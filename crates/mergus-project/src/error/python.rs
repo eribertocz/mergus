@@ -63,10 +63,10 @@ pub enum PythonModelError {
         /// What the step returns, and what it should return instead.
         problem: String,
     },
-    /// A parameter names no step of the file, model, raw table or seed (MG-REQ-0614.1).
+    /// A parameter names no parameter of the project, step of the file, model, raw table or seed (MG-REQ-0614.1).
     #[error(
         "`{path}` line {line} column {column}: parameter `{parameter}` of step `{step}` is not \
-         a step of this file, a model, a raw table or a seed{}",
+         a parameter, a step of this file, a model, a raw table or a seed{}",
         hint(suggestion.as_deref())
     )]
     UnresolvedParameter {

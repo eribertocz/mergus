@@ -14,6 +14,11 @@ pub(crate) const BASE: [i64; 2] = [1, 2];
 /// A version no adapter returns.
 const UNKNOWN: &str = "mergus-certify-unknown-version";
 
+/// A version no adapter returns.
+pub(crate) fn unknown() -> VersionRef {
+    VersionRef::new(UNKNOWN)
+}
+
 /// Opens a client on a new store and commits [`BASE`] with the base mode.
 pub(crate) fn based<H: Harness>(harness: &H) -> Result<(Client, WriteMode, VersionRef), String> {
     let store = calls::store(harness)?;

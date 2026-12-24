@@ -9,6 +9,7 @@ mod fingerprint;
 mod gates;
 mod lookback;
 mod names;
+mod parameters;
 mod plan;
 mod refresh;
 mod segments;

@@ -203,8 +203,29 @@ pub(crate) fn utc() -> DataType {
 /// bits of `random` (MG-REQ-0514).
 #[must_use]
 pub fn new_load_id(clock: &dyn Clock, random: &dyn Random) -> String {
+    load_id_at(millis_of(clock), random)
+}
+
+/// [`new_load_id`], greater than `last`, the greatest id recorded for the table, also when
+/// the clock went back since: the unfinished load of a table is the one after it.
+pub(crate) fn load_id_after(clock: &dyn Clock, random: &dyn Random, last: &str) -> String {
+    let digits: String = last
+        .chars()
+        .filter(|digit| *digit != '-')
+        .take(12)
+        .collect();
+    let last = u64::from_str_radix(&digits, 16).unwrap_or(0);
+    load_id_at(millis_of(clock).max(last.saturating_add(1)), random)
+}
+
+/// The time of `clock` in milliseconds since the epoch, within the 48 bits of a load id.
+fn millis_of(clock: &dyn Clock) -> u64 {
     let millis = clock.now().unix_nanos().div_euclid(1_000_000);
-    let millis = u64::try_from(millis.clamp(0, 0xFFFF_FFFF_FFFF)).unwrap_or(0);
+    u64::try_from(millis.clamp(0, 0xFFFF_FFFF_FFFF)).unwrap_or(0)
+}
+
+/// The load id of the time `millis` with the bits of `random`.
+fn load_id_at(millis: u64, random: &dyn Random) -> String {
     let mut bytes = [0_u8; 16];
     random.fill(&mut bytes[6..]);
     bytes[..6].copy_from_slice(&millis.to_be_bytes()[2..]);
@@ -225,4 +246,28 @@ pub fn new_load_id(clock: &dyn Clock, random: &dyn Random) -> String {
 pub(crate) fn micros(at: Timestamp) -> i64 {
     let micros = at.unix_nanos().div_euclid(1_000);
     i64::try_from(micros).unwrap_or(if micros < 0 { i64::MIN } else { i64::MAX })
+}
+
+#[cfg(test)]
+mod tests {
+    use mergus_sim::{ClockFaults, SimClock, SimRandom};
+
+    use super::*;
+
+    /// A load of a clock that went back has an id after the last one all the same
+    /// (MG-REQ-0418.2).
+    #[test]
+    fn mg_req_0514_a_load_id_is_after_the_last() {
+        let clock = |hours: i128| {
+            let at = Timestamp::from_unix_nanos(hours * 3_600_000_000_000);
+            SimClock::new(1, at, ClockFaults::default())
+        };
+        let random = SimRandom::new(3);
+        let last = new_load_id(&clock(400_000), &random);
+        for hours in [399_999, 400_000, 400_001] {
+            let id = load_id_after(&clock(hours), &random, &last);
+            assert!(id > last, "{id} {last}");
+        }
+        assert!(load_id_after(&clock(1), &random, "") < last);
+    }
 }

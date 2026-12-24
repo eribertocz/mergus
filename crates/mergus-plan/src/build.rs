@@ -19,7 +19,7 @@ use crate::{Numbered, PlanError, PlanModel, PlanRequest, Storage, execution};
 
 /// The prefix of a macro among the inputs of a model, `macro:<name>` (MG-REQ-0644.2): an input
 /// of its fingerprint, valued by the caller's version, but not a table the step reads.
-const MACRO_INPUT: &str = "macro:";
+pub(crate) const MACRO_INPUT: &str = "macro:";
 
 /// A plan: a `mergus_plan` document valid against its schema, identified by its hash
 /// (MG-REQ-0714). It cannot be changed once made.
@@ -119,7 +119,7 @@ pub fn plan(models: &[PlanModel], request: &PlanRequest) -> Result<Plan, PlanErr
     }
     let refreshes = incremental::resolve(&graph, request)?;
     let fingerprints = fingerprints(&graph, request)?;
-    let definitions = definitions(&graph);
+    let definitions = definitions(&graph, request);
     let results = Results {
         request,
         fingerprints: &fingerprints,
@@ -169,7 +169,7 @@ fn fingerprints<'a>(
     graph: &Graph<'a>,
     request: &PlanRequest,
 ) -> Result<BTreeMap<&'a str, String>, PlanError> {
-    let parameters = BTreeMap::new();
+    let none = BTreeMap::new();
     let mut found: BTreeMap<&str, String> = BTreeMap::new();
     for name in &graph.order {
         let Some(model) = graph.models.get(name) else {
@@ -193,7 +193,7 @@ fn fingerprints<'a>(
             code: &model.code,
             config: &model.config,
             inputs: &inputs,
-            parameters: &parameters,
+            parameters: request.parameters.get(&model.name).unwrap_or(&none),
             engines: &request.engines,
             output_contract: None,
         };

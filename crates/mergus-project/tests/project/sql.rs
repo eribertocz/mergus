@@ -6,8 +6,8 @@ use std::path::Path;
 
 use mergus_ports::FileSystem;
 use mergus_project::{
-    ConfigFile, Configuration, KnownTables, Layout, LayoutError, Model, ModelLanguage,
-    ProjectError, Publication, Source, check_sql, check_sql_models, read_sql_references,
+    ConfigFile, Configuration, KnownTables, Layout, LayoutError, Model, ModelLanguage, Parameters,
+    ProjectError, Publication, Source, check_sql, check_sql_models, read_model_reads,
 };
 use mergus_sim::{SimFileSystem, SimSqlParser};
 use serde_json::{Value, json};
@@ -126,6 +126,7 @@ fn project() -> (Layout, Configuration) {
             name: "erp".to_owned(),
             file: config("sources/erp.toml", json!({"tables": {"orders": {}}})),
         }],
+        parameters: Parameters::default(),
     };
     (layout, configuration)
 }
@@ -280,7 +281,7 @@ fn check_project(models: &[(&str, &str)]) -> Result<(), LayoutError> {
         &fs,
         Path::new("/project"),
         &layout,
-        &configuration,
+        &KnownTables::new(&layout, &configuration),
         &parser(),
     )
 }
@@ -328,7 +329,7 @@ fn python_models_are_not_parsed() {
             &fs,
             Path::new("/project"),
             &only_python,
-            &configuration,
+            &KnownTables::new(&layout, &configuration),
             &parser
         ),
         Ok(())
@@ -349,14 +350,11 @@ fn references(models: &[(&str, &str)]) -> Result<Vec<(String, Vec<String>)>, Lay
         layout.models.push(model(name, &path, ModelLanguage::Sql));
     }
     layout.models.remove(0);
-    let found = read_sql_references(
-        &fs,
-        Path::new("/project"),
-        &layout,
-        &configuration,
-        &parser(),
-    )?;
-    Ok(found.into_iter().collect())
+    let known = KnownTables::new(&layout, &configuration);
+    let root = Path::new("/project");
+    let found = read_model_reads(&fs, root, &layout, &known, &parser(), &[])?;
+    let found = found.into_iter().map(|(name, reads)| (name, reads.tables));
+    Ok(found.collect())
 }
 
 #[test]

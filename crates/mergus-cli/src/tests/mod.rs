@@ -3,6 +3,8 @@
 mod alerts;
 mod care;
 mod contract;
+mod dev;
+mod dev_raw;
 mod diagnostics;
 mod doctor;
 mod encrypted_gold;
@@ -24,6 +26,7 @@ mod ops;
 mod ops_failures;
 mod partition_by;
 mod plan;
+mod plan_reads;
 mod port_failures;
 mod preview;
 mod project;

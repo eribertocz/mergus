@@ -1,7 +1,7 @@
 //! `mergus plan [<selection>]` (MG-REQ-0746): writes the plan of the selected models to
 //! `.mergus/plans/<plan_id>.json` and executes nothing.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -9,12 +9,10 @@ use mergus_contracts::generated::mergus_events_v1::{
     CommandResult, Planned, SourceImpact, Step as EventStep,
 };
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
-use mergus_plan::{Plan, PlanError, PlanModel, PlanRequest, RefreshError};
+use mergus_plan::{Plan, PlanRequest, RefreshError};
 use mergus_ports::{FileSystem, PortError};
-use mergus_project::{Configuration, PROD, Source, read_configuration, read_layout};
-use mergus_runtime::{
-    prod_manifest, raw_off_sources, raw_retention, reused_definitions, show_retention,
-};
+use mergus_project::{Configuration, Source};
+use mergus_runtime::{ReadProject, raw_off_sources, raw_retention, show_retention};
 use mergus_source::{ImpactUnknown, SourceCare, TableImpact, declared_tables, source_impact};
 
 use crate::args::Invocation;
@@ -22,16 +20,16 @@ use crate::care::attach;
 use crate::commands::{Command, EXCLUDE, MAX_PARALLEL, SELECTION};
 use crate::diagnostic::{Diagnostic, Location};
 use crate::error::CliError;
-use crate::execution::stored;
-use crate::inputs::{extracted_first, last_tokens, raw_summary};
-use crate::models::{self, Project};
+use crate::execution::found::{missed, planned_models, selected, with_results};
+use crate::execution::gates::gold_pii;
+use crate::execution::upstream::{Requested, joined, with_unpublished};
+use crate::inputs::{extracted_first, raw_summary};
+use crate::models::{self, Opened, Project};
 use crate::output::{Output, no_result};
 use crate::pii;
 use crate::run::Ports;
-use crate::selection::select;
 use crate::settings::max_parallel;
 use crate::time::run_start;
-use crate::validate::{collect, whole_project};
 
 /// The folder of the plans, relative to the project root.
 const PLANS: &str = ".mergus/plans";
@@ -41,7 +39,11 @@ pub(crate) struct Made {
     pub(crate) plan: Plan,
     project: Project,
     configuration: Configuration,
-    /// The warnings found while reading the configuration.
+    /// The lines of the models it computes that the selection leaves out.
+    needed: String,
+    /// The warnings of the results a run of it would miss.
+    missed: Vec<Diagnostic>,
+    /// The warnings found while reading the project.
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -62,6 +64,8 @@ pub(crate) fn plan(
         plan,
         project,
         configuration,
+        needed,
+        missed,
         mut diagnostics,
     } = match make(ports, invocation, output.run_id())? {
         Ok(made) => made,
@@ -70,6 +74,7 @@ pub(crate) fn plan(
     let relative = write(ports.files, &project.root, &plan)?;
     output.plan_ready(steps(&plan))?;
     let mut text = summary(&plan, &relative);
+    text.push_str(&needed);
     text.push_str(&raw_summary(&configuration));
     let (impacts, warnings) = all_impacts(ports, &project.root, &configuration);
     text.extend(impacts.iter().map(|impact| format!("{impact}\n")));
@@ -79,6 +84,11 @@ pub(crate) fn plan(
         output.set_result(planned(&plan, relative, &configuration, &impacts));
     }
     output.report(&text)?;
+    // Warnings of a code that is an error in a run: what `diagnostic` returns is that exit code,
+    // which is not the one of a plan (MG-REQ-0717.3).
+    for warning in &missed {
+        output.diagnostic(warning)?;
+    }
     Ok(diagnostics)
 }
 
@@ -94,43 +104,43 @@ pub(crate) fn make(
     invocation: &Invocation,
     run_id: &str,
 ) -> Result<Result<Made, Vec<Diagnostic>>, CliError> {
-    let project = match models::read(ports)? {
-        Ok(project) => project,
+    // MG-REQ-0681.1: as in a run, the first plan of a Polars step creates its environment.
+    let asked = |project: &Project, read: &ReadProject| {
+        plan_request(ports, invocation, project, &read.configuration)
+    };
+    let Opened {
+        project,
+        read,
+        asked: (asked, mut request),
+        ..
+    } = match models::open::<_, CliError>(ports, run_id, asked)? {
+        Ok(opened) => opened,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
-    let mut diagnostics = Vec::new();
-    let read = read_configuration(ports.files, &project.root);
-    let Some(configuration) = collect(read, &mut diagnostics)? else {
-        return Ok(Err(diagnostics));
-    };
-    let mut request = plan_request(ports, invocation, &project)?;
-    // MG-REQ-0687, MG-REQ-0689: the `.py` models, read as `validate` does.
-    whole_project(ports, &project.root, run_id, &mut diagnostics);
-    if diagnostics.iter().any(|found| !found.warning) {
+    let diagnostics: Vec<Diagnostic> = read.warnings.iter().map(Diagnostic::of_warning).collect();
+    let configuration = read.configuration;
+    if let Err(diagnostics) = with_results(ports, &project, &configuration, &mut request)? {
         return Ok(Err(diagnostics));
     }
-    match reuse(ports, &project.root, &configuration)? {
-        Ok(reuse) => request.reuse = reuse,
-        Err(diagnostics) => return Ok(Err(diagnostics)),
-    }
-    // MG-REQ-0711.2: nothing is extracted; the raw tokens are those of the last loads.
-    match last_tokens(ports, &project, &configuration)? {
-        Ok(tokens) => request.versions = tokens,
-        Err(diagnostics) => return Ok(Err(diagnostics)),
-    }
-    match stored::tables(ports, &project, &configuration)? {
-        Ok(stored) => request.stored = stored,
-        Err(diagnostic) => return Ok(Err(vec![diagnostic])),
-    }
-    let plan = match mergus_plan::plan(&planned_models(&project), &request) {
+    let plan = match planned_models(&project, &request)? {
         Ok(plan) => plan,
-        Err(PlanError::Refresh(errors)) => return Ok(Err(refresh_diagnostics(&project, &errors))),
-        Err(error) => return Err(CliError::Internal(error.to_string())),
+        Err(diagnostics) => return Ok(Err(diagnostics)),
     };
-    if let Err(found) = pii::of_project(ports.sql_parser, &project, &configuration.sources)? {
-        return Ok(Err(found));
+    let missed = match missed(&project, &asked, &plan, request)? {
+        Ok(missed) => missed,
+        Err(diagnostics) => return Ok(Err(diagnostics)),
+    };
+    let refused = match pii::of_project(ports.sql_parser, &project, &configuration.sources)? {
+        // The run of this plan would be refused in stage 4, before anything is extracted.
+        Ok(pii) => gold_pii(&pii),
+        Err(found) => found,
+    };
+    if !refused.is_empty() {
+        return Ok(Err(refused));
     }
     Ok(Ok(Made {
+        needed: joined(&project, &asked, &plan),
+        missed,
         plan,
         project,
         configuration,
@@ -138,40 +148,9 @@ pub(crate) fn make(
     }))
 }
 
-/// The definitions an environment other than `prod` reuses from the current `prod` manifest
-/// of the project at `root` (MG-REQ-1203.1); none for `prod`, or when `prod` has never
-/// published. The diagnostics are those of the `MG-1203` failure, or of the layout.
-///
-/// # Errors
-///
-/// Fails when the layout cannot be read.
-fn reuse(
-    ports: &Ports<'_>,
-    root: &Path,
-    configuration: &Configuration,
-) -> Result<Result<BTreeMap<String, String>, Vec<Diagnostic>>, CliError> {
-    if ports.env == PROD {
-        return Ok(Ok(BTreeMap::new()));
-    }
-    let prod = match prod_manifest(ports.files, root, configuration) {
-        Ok(Some(prod)) => prod,
-        Ok(None) => return Ok(Ok(BTreeMap::new())),
-        Err(error) => {
-            let diagnostic = Diagnostic::of_code(error.code(), error.to_string());
-            return Ok(Err(vec![diagnostic]));
-        }
-    };
-    let mut diagnostics = Vec::new();
-    Ok(
-        match collect(read_layout(ports.files, root), &mut diagnostics)? {
-            Some(layout) => Ok(reused_definitions(&layout, &prod)),
-            None => Err(diagnostics),
-        },
-    )
-}
-
-/// The plan request of `invocation` for `project`: its selection, `max_parallel` and the
-/// run's start.
+/// The models `invocation` selects of `project`, and its plan request: these with the
+/// unpublished models they need (MG-REQ-0717.2), `max_parallel` and the run's start. Or the
+/// diagnostics of why the changed models are not known.
 ///
 /// # Errors
 ///
@@ -180,21 +159,23 @@ fn plan_request(
     ports: &Ports<'_>,
     invocation: &Invocation,
     project: &Project,
-) -> Result<PlanRequest, CliError> {
-    let selected = select(
-        project,
-        &invocation.values(SELECTION),
-        invocation.value(EXCLUDE),
-    )?;
+    configuration: &Configuration,
+) -> Result<Result<Requested, Vec<Diagnostic>>, CliError> {
+    let words = invocation.values(SELECTION);
+    let words = (words.as_slice(), invocation.value(EXCLUDE));
+    let asked: BTreeSet<String> = match selected(ports, project, configuration, words)? {
+        Ok(selected) => selected.into_keys().collect(),
+        Err(diagnostics) => return Ok(Err(diagnostics)),
+    };
     let flag = invocation
         .value(MAX_PARALLEL)
         .map(|value| (MAX_PARALLEL, value));
     let setting = max_parallel(flag, ports.environment, ports.files)?;
-    let names: BTreeSet<String> = selected.into_keys().collect();
+    let names = with_unpublished(project, &asked);
     let mut request = PlanRequest::new(env!("CARGO_PKG_VERSION"), ports.env, names);
     request.max_parallel = setting.value;
     request.run_start = Some(run_start(ports.clock)?);
-    Ok(request)
+    Ok(Ok((asked, request)))
 }
 
 /// One coded diagnostic per refresh error, in their order, located at the file of its model
@@ -214,23 +195,6 @@ pub(crate) fn refresh_diagnostics(project: &Project, errors: &[RefreshError]) ->
                     column: None,
                 });
             diagnostic
-        })
-        .collect()
-}
-
-/// The models of `project` as `mergus-plan` plans them.
-fn planned_models(project: &Project) -> Vec<PlanModel> {
-    project
-        .models
-        .iter()
-        .map(|model| {
-            PlanModel::from_project(
-                &model.options,
-                &model.identifier,
-                &model.definition_code,
-                &model.inputs,
-            )
-            .with_tests(&model.tests)
         })
         .collect()
 }
@@ -297,7 +261,7 @@ fn impacts(
         return (Vec::new(), None);
     }
     let care = SourceCare::of(source, ports.env);
-    let (mut attached, mut reason) = match attach(ports, root, source, &care) {
+    let (mut attached, mut reason) = match attach(ports, ports.database, (root, source, &care)) {
         Ok(attached) => (attached, None),
         Err(diagnostic) => (
             None,

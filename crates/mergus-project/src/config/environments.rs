@@ -1,7 +1,9 @@
 //! The environments of `project.toml` (MG-REQ-1206): `prod`, which always exists, and each
-//! `[environments.<name>]`, which overrides only the gold zone in this phase.
+//! `[environments.<name>]`, which overrides the gold zone and the values of the parameters.
 
-use serde_json::Value;
+use std::path::Path;
+
+use serde_json::{Value, json};
 
 use super::Configuration;
 use crate::names::closest_within;
@@ -15,12 +17,26 @@ const ENVIRONMENTS: &str = "environments";
 /// The key of the gold zone, in `project.toml` and in an environment's table.
 const GOLD: &str = "gold";
 
+/// The zones a `dev-*` environment has of its own (MG-REQ-1205.1).
+const OWN_ZONES: [&str; 2] = ["raw", "ops"];
+
+/// The keys of a zone that do not say where it is stored: a `dev-*` environment keeps what
+/// `project.toml` declares for them.
+const NOT_STORAGE: [&str; 3] = ["detail_days", "summary_months", "failing_rows_sample"];
+
 /// The table of `project.toml` that says how `mergus promote` accepts a manifest
 /// (MG-REQ-1225).
 const PROMOTION: &str = "promotion";
 
 /// The promotion branch when `[promotion]` names none (MG-REQ-1225.1).
 pub const DEFAULT_PROMOTION_BRANCH: &str = "main";
+
+/// Whether the environment `name` is a development one, `dev` or a name that starts with
+/// `dev-`: its raw and its registry of loads are its own, and masked (MG-REQ-1205).
+#[must_use]
+pub fn is_dev(name: &str) -> bool {
+    name == "dev" || name.starts_with("dev-")
+}
 
 /// An environment that `project.toml` does not declare (MG-REQ-1206.3).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -64,7 +80,8 @@ impl Configuration {
 
     /// The configuration seen from the environment `name`: its `[gold]` is the environment's
     /// own gold, or, for `prod` without one, `[gold]` (MG-REQ-1206.2). Another environment
-    /// without a gold has none. Nothing else changes (MG-REQ-1206.1, MG-REQ-1206.4).
+    /// without a gold has none. A parameter has the environment's value when it gives one
+    /// (MG-REQ-0693.4). Nothing else changes (MG-REQ-1206.1, MG-REQ-1206.4).
     ///
     /// # Errors
     ///
@@ -89,6 +106,7 @@ impl Configuration {
             .and_then(|environment| environment.get(GOLD))
             .cloned();
         let mut selected = self.clone();
+        selected.parameters = self.parameters.for_environment(name);
         if let Value::Object(project) = &mut selected.project.value {
             match own {
                 Some(gold) => {
@@ -101,5 +119,32 @@ impl Configuration {
             }
         }
         Ok(selected)
+    }
+
+    /// The configuration with the raw and ops zones local, in `raw/` and `ops/` of
+    /// `directory`, wherever `project.toml` stores them; `None` leaves it without either
+    /// (MG-REQ-1205.1). Its `ops/` holds the registry of loads, never `ops.duckdb`.
+    #[must_use]
+    pub fn with_own_raw(mut self, directory: Option<&Path>) -> Self {
+        if let Value::Object(project) = &mut self.project.value {
+            for zone in OWN_ZONES {
+                match directory {
+                    Some(directory) => {
+                        let location = directory.join(zone).display().to_string();
+                        let mut own = json!({ "profile": "local", "location": location });
+                        for key in NOT_STORAGE {
+                            if let Some(value) = project.get(zone).and_then(|zone| zone.get(key)) {
+                                own[key] = value.clone();
+                            }
+                        }
+                        project.insert(zone.to_owned(), own);
+                    }
+                    None => {
+                        project.remove(zone);
+                    }
+                }
+            }
+        }
+        self
     }
 }

@@ -8,16 +8,17 @@ use mergus_ports::FileSystem;
 use mergus_source::{FileOptions, FileTable, file_options, list_files};
 
 use crate::Stores;
-use crate::chunk_rows::read_or_none;
 use crate::file_error::FileLoadError;
 use crate::file_load::{
     FileLoad, FilePorts, in_catalog, raw_columns, raw_names, recorded, registry, rows_error,
 };
 use crate::file_pii::FilePii;
 use crate::file_plan::{Action, Planned, plan};
-use crate::file_prepare::{prepare, raw_types};
+use crate::file_prepare::prepare;
 use crate::file_registry::PathState;
 use crate::file_rows::{RawTypes, held_types};
+use crate::file_types::raw_types;
+use crate::raw_reads::columns_at;
 use crate::registry_read::TableLoads;
 
 /// The source columns of the raw tables of `load` once it is loaded, each raw name with its
@@ -43,7 +44,7 @@ pub(crate) fn file_columns(
     };
     let (states, recorded) = recorded(stores, load, &loads)?;
     let changes = in_catalog(&load.table.raw(&load.source.name).changes);
-    let history = read_or_none(stores.raw, &changes, load.raw_version.as_ref())?;
+    let history = columns_at(stores.raw, &changes, load.raw_version.as_ref())?;
     let pii = FilePii::of(load)?.with_existing(history.as_ref().map(raw_columns));
     let read = to_read(ports.fs, load, &options, &states)?;
     let held = history

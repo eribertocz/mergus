@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 
 use std::path::Path;
 
-use mergus_ops::{OpsSettings, freshness_facts};
+use mergus_ops::{FreshnessFacts, OpsSettings, freshness_facts};
 use mergus_ports::Python;
-use mergus_project::read_layout;
+use mergus_project::{Configuration, read_layout};
 use mergus_runtime::{
     ReadProject, breaches as judged, child_environment, fresh_tables, scratch_dir, with_loads,
 };
@@ -43,29 +43,40 @@ pub(crate) fn project_python(
             Box::new(Diagnostic::warning_of_code(
                 NO_PYTHON,
                 format!(
-                    "no Python can read the `.py` models ({error}): the tables whose lineage \
-                     passes through one are not judged for freshness"
+                    "no Python can read the `.py` models ({error}): the inputs of those \
+                     models are not known, and the tables whose lineage passes through one are \
+                     not judged for freshness"
                 ),
             ))
         })
 }
 
-/// The reason of each table of `read` in breach now, by published name, for the environment
-/// of `ports`, with `rows` the `ops.loads` rows of the run that ends. An ops database that
-/// cannot be read finds no breach: it never blocks a run (MG-REQ-0277).
+/// What the ops tables of the project know of the loads and the runs of the environment of
+/// `ports`, and the `ops.loads` rows `rows` of the run that ends. An ops database that cannot
+/// be read says nothing: it never blocks a run (MG-REQ-0277).
+///
+/// `every` is the configuration of the project at `root` as `project.toml` declares it: a
+/// `dev-*` environment has its own registry of loads, but its run history is in the ops
+/// directory of the project (MG-REQ-1205.1).
+pub(crate) fn facts(
+    ports: &Ports<'_>,
+    (root, every): (&Path, &Configuration),
+    rows: &[Map<String, Value>],
+) -> FreshnessFacts {
+    let settings = OpsSettings::of_project(root, Some(&every.project.value));
+    let known = ports
+        .ops_database
+        .and_then(|database| freshness_facts(database, ports.files, &settings, ports.env).ok())
+        .unwrap_or_default();
+    with_loads(known, rows)
+}
+
+/// The reason of each table of `read` in breach now, by published name (MG-REQ-0732.1),
+/// judged from `facts`.
 pub(crate) fn breaches(
     ports: &Ports<'_>,
     read: &ReadProject,
-    settings: &OpsSettings,
-    rows: &[Map<String, Value>],
+    facts: &FreshnessFacts,
 ) -> BTreeMap<String, String> {
-    let tables = fresh_tables(read);
-    if tables.is_empty() {
-        return BTreeMap::new();
-    }
-    let facts = ports
-        .ops_database
-        .and_then(|database| freshness_facts(database, ports.files, settings, ports.env).ok())
-        .unwrap_or_default();
-    judged(&tables, &with_loads(facts, rows), ports.clock.now())
+    judged(&fresh_tables(read), facts, ports.clock.now())
 }

@@ -6,7 +6,8 @@
 //! ```json
 //! {"version": 1,
 //!  "functions": [{"name": "f", "async": false, "line": 1, "column": 1,
-//!                 "parameters": [{"name": "a", "kind": "positional", "line": 1, "column": 7}],
+//!                 "parameters": [{"name": "a", "kind": "positional", "annotation": "int",
+//!                                 "line": 1, "column": 7}],
 //!                 "returns": [{"kind": "string", "value": "SELECT 1", "line": 2, "column": 5}]}],
 //!  "imports": [{"module": "polars", "name": null, "alias": "pl", "level": 0,
 //!               "line": 3, "column": 1}],
@@ -181,6 +182,9 @@ pub struct PythonParameter {
     pub name: String,
     /// How it is passed.
     pub kind: PythonParameterKind,
+    /// Its annotation, as Python writes the expression back, such as `list[str]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotation: Option<String>,
     /// Its line.
     pub line: u32,
     /// Its column.

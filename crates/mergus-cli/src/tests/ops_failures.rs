@@ -32,6 +32,10 @@ impl Database for Failing {
 }
 
 impl DatabaseConnection for FailingConnection {
+    fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(Box::new(Self(self.0.connect_again()?, self.1)))
+    }
+
     fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
         if sql.contains(self.1) {
             return Err(PortError::Failed("No space left on device".to_owned()));

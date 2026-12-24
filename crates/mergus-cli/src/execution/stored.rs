@@ -14,6 +14,7 @@ use mergus_runtime::{
 
 use super::of_run;
 use crate::diagnostic::Diagnostic;
+use crate::environment;
 use crate::error::CliError;
 use crate::inputs::{of_input, secrets};
 use crate::models::Project;
@@ -80,8 +81,7 @@ pub(crate) fn tables(
     let Some(database) = ports.database else {
         return Ok(Ok(BTreeMap::new()));
     };
-    let seen = configuration
-        .for_environment(ports.env)
+    let seen = environment::seen(ports, &project.root, configuration)
         .map_err(|error| CliError::Internal(error.to_string()))?;
     let options = project.models.iter().map(|model| &model.options);
     let store = match open((ports, database), (&project.root, &seen), options)? {

@@ -288,7 +288,6 @@ fn attached(load: &Load, earlier: &[i64]) -> mergus_source::AttachedSource {
         earlier,
         chunk,
         DEFAULT_OVERLAP,
-        None,
         &ALL,
         Vec::new(),
     )
@@ -359,7 +358,7 @@ fn mg_req_0198_a_duplicated_load_is_a_violation() {
     let simulator = Simulator::new(ExactlyOnce);
     let load = simulator.steps(0).remove(0);
     let mut worlds = ExactlyOnce.start(0);
-    let mut attached = attach(&load.rows, Some(load.chunk), DEFAULT_OVERLAP, None, &ALL);
+    let mut attached = attach(&load.rows, Some(load.chunk), DEFAULT_OVERLAP, &ALL);
     let (source, table) = (worlds.source.clone(), worlds.table.clone());
     worlds
         .crashed

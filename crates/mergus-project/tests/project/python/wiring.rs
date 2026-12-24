@@ -120,7 +120,7 @@ fn assert_miswired_messages(found: &[PythonModelError]) {
     assert_eq!(
         messages[0].2,
         "`models/miswired.py` line 1 column 14: parameter `stg_ordrs` of step `miswired` is not \
-         a step of this file, a model, a raw table or a seed; did you mean `stg_orders`?"
+         a parameter, a step of this file, a model, a raw table or a seed; did you mean `stg_orders`?"
     );
     assert_eq!(
         messages[3].2,

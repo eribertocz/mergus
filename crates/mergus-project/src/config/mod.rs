@@ -1,8 +1,8 @@
 //! The configuration files `project.toml`, `sources/*.toml` and folder `mergus.toml`: TOML 1.0
 //! validated by their JSON Schemas (MG-REQ-0316), literal values only (MG-REQ-0364), secrets
 //! by reference only (MG-REQ-0320), canonical
-//! JSON (MG-REQ-0318), the effective options of each model (MG-REQ-0332), and the
-//! configuration each environment sees (MG-REQ-1206).
+//! JSON (MG-REQ-0318), the effective options of each model (MG-REQ-0332), the project's
+//! parameters (MG-REQ-0693), and the configuration each environment sees (MG-REQ-1206).
 
 mod checks;
 mod convert;
@@ -12,6 +12,7 @@ mod environments;
 mod folder;
 mod limits;
 mod options;
+mod parameters;
 mod reference;
 mod schedule;
 mod schema;
@@ -20,9 +21,13 @@ mod secret;
 pub use checks::{CheckList, Section, check_lists};
 pub use cron::Cron;
 pub use duration::{DeprecatedValue, deprecated_values};
-pub use environments::{DEFAULT_PROMOTION_BRANCH, PROD, UndeclaredEnvironment};
+pub use environments::{DEFAULT_PROMOTION_BRANCH, PROD, UndeclaredEnvironment, is_dev};
 pub use limits::{ProjectLimits, parse_positive, parse_wall_time};
 pub use options::{Effective, ModelOptions, Origin, Setting, read_model_options};
+pub use parameters::{
+    Parameter, ParameterOrigin, ParameterType, ParameterValueError, Parameters, RUN_PARAMETERS,
+    RunParameter, ScalarType,
+};
 pub use reference::{SecretForm, SecretUse, secret_references};
 pub use schedule::{
     DEFAULT_EVERY, DEFAULT_PAUSE_AFTER, DEFAULT_TIME_ZONE, Schedule, Trigger, TriggerKind,
@@ -108,6 +113,8 @@ pub struct Configuration {
     pub project: ConfigFile,
     /// The sources, in the sorted order of their files.
     pub sources: Vec<Source>,
+    /// The parameters of `[parameters]` of `project.toml` (MG-REQ-0693).
+    pub parameters: Parameters,
 }
 
 impl Configuration {
@@ -155,16 +162,22 @@ pub fn read_configuration(
             }
         }
     }
+    let mut parameters = Parameters::default();
     if let Some(project) = &project {
         let text = files.read(&root.join("project.toml"))?;
         let text = String::from_utf8_lossy(&text);
         let mut found = Vec::new();
         schedule::check(&text, &project.value, &sources, &mut found);
+        parameters = Parameters::read(&project.path, &text, &mut found);
         sort_problems(&mut found);
         problems.append(&mut found);
     }
     match project {
-        Some(project) if problems.is_empty() => Ok(Configuration { project, sources }),
+        Some(project) if problems.is_empty() => Ok(Configuration {
+            project,
+            sources,
+            parameters,
+        }),
         _ => Err(LayoutError::Invalid(problems)),
     }
 }
@@ -246,6 +259,9 @@ fn parse(
     };
     schema::validate(kind, path, &converted, problems)?;
     duration::check(kind, path, text, &converted, problems);
+    if kind == ConfigKind::Project {
+        parameters::check(path, text, problems);
+    }
     reference::check(kind, path, &mut converted, problems);
     let canonical = mergus_contracts::canonical_json(&converted.value);
     Ok(Some(ConfigFile {

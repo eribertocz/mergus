@@ -80,6 +80,9 @@ pub(crate) struct RunContext<'a> {
     pub(crate) lease: Option<&'a dyn mergus_runtime::PointerLease>,
     /// The reason of each table in breach at publication (MG-REQ-0732.2); `None` for none.
     pub(crate) breaches: Option<&'a std::collections::BTreeMap<String, String>>,
+    /// The `_extracted_at` of the newest load of each raw table, by this run or an earlier one
+    /// of its environment (MG-REQ-0259.1).
+    pub(crate) extracted: std::collections::BTreeMap<mergus_ops::RawTable, mergus_ports::Timestamp>,
 }
 
 /// What a run is built from: whether the gold of its environment is `prod`'s
@@ -120,6 +123,7 @@ impl<'a> RunContext<'a> {
             origin: Origin::default(),
             lease: None,
             breaches: None,
+            extracted: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -195,6 +199,7 @@ fn publish(
         force_schema: recorder.force_schema(),
         lease: run.lease,
         breaches: run.breaches.unwrap_or(&no_breach),
+        extracted: &run.extracted,
     };
     match publish_run(&publication, read, plan, target) {
         Ok(Some(published)) => moved(&published, output),
@@ -223,14 +228,14 @@ fn moved(published: &Published, output: &mut Output<'_>) -> Stage6 {
 /// The key of the pseudonyms of a sampled `pii` value (MG-REQ-0815.4), resolved only when a
 /// source of `read` has `[pii]` decisions, which every `pii` label comes from; `None` when it
 /// does not resolve.
-fn pii_key(ports: &Ports<'_>, read: &ReadProject) -> Option<PiiKey> {
+pub(crate) fn pii_key(ports: &Ports<'_>, read: &ReadProject) -> Option<PiiKey> {
     let labelled = read
         .configuration
         .sources
         .iter()
         .any(|source| source.file.value.get("pii").is_some());
     labelled
-        .then(|| mergus_security::pii_key(ports.environment, ports.keychain).ok())
+        .then(|| mergus_security::pii_key(ports.env, ports.environment, ports.keychain).ok())
         .flatten()
 }
 

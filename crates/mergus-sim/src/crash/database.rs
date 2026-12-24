@@ -93,6 +93,13 @@ impl DatabaseConnection for CrashingConnection {
         self.inner.lock(lock)
     }
 
+    fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(Box::new(Self {
+            inner: self.inner.connect_again()?,
+            crash: Arc::clone(&self.crash),
+        }))
+    }
+
     fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
         let inner = &mut self.inner;
         self.crash

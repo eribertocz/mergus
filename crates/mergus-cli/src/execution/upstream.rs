@@ -1,0 +1,212 @@
+//! The models upstream of a selection that it leaves out (MG-REQ-0717): an unpublished one joins
+//! the plan, which skips it when it has a current result; a published one is only read, from its
+//! current result, and a run that finds none stops.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::path::PathBuf;
+
+use arrow::datatypes::SchemaRef;
+use arrow::ipc::reader::FileReader;
+use mergus_contracts::generated::mergus_plan_v1::StepAction;
+use mergus_plan::{Plan, PlanError, PlanRequest};
+use mergus_ports::FileSystem;
+use mergus_runtime::{ReadProject, plan_project};
+
+use super::stages::StageContext;
+use crate::diagnostic::Diagnostic;
+use crate::error::CliError;
+use crate::models::{Project, ProjectModel};
+use crate::planning::refresh_diagnostics;
+
+/// The code of a published model left out of a selection that has no current result
+/// (MG-REQ-0717.3).
+const NO_CURRENT_RESULT: &str = "MG-0720";
+
+/// The models a selection names, and the plan request with those they need too.
+pub(crate) type Requested = (BTreeSet<String>, PlanRequest);
+
+/// The result file of each model a plan reads and leaves out, by its name.
+pub(super) type Left = BTreeMap<String, PathBuf>;
+
+/// The models of `project` in `asked`, and the unpublished ones upstream of them, up to the
+/// first published model.
+pub(crate) fn with_unpublished(project: &Project, asked: &BTreeSet<String>) -> BTreeSet<String> {
+    let mut joined = asked.clone();
+    let mut pending: Vec<String> = asked.iter().cloned().collect();
+    while let Some(name) = pending.pop() {
+        let inputs = project.model(&name).map(|model| model.inputs.as_slice());
+        for input in inputs.unwrap_or_default() {
+            let unpublished = |model: &ProjectModel| !model.published;
+            if project.model(input).is_some_and(unpublished) && joined.insert(input.clone()) {
+                pending.push(input.clone());
+            }
+        }
+    }
+    joined
+}
+
+/// The first model of `asked` that reads `name`, directly or through steps of `plan`.
+fn needing<'a>(
+    project: &'a Project,
+    plan: &Plan,
+    asked: &BTreeSet<String>,
+    name: &'a str,
+) -> Option<&'a str> {
+    let planned: BTreeSet<&str> = steps(plan).collect();
+    let (mut seen, mut near) = (BTreeSet::new(), BTreeSet::from([name]));
+    while !near.is_empty() {
+        let readers = near.iter().flat_map(|name| project.readers(name));
+        let readers: BTreeSet<&str> = readers.filter(|name| planned.contains(name)).collect();
+        if let Some(found) = readers.iter().find(|name| asked.contains(**name)) {
+            return Some(found);
+        }
+        near = readers
+            .into_iter()
+            .filter(|name| seen.insert(*name))
+            .collect();
+    }
+    None
+}
+
+/// The names of the models of `plan`.
+fn steps(plan: &Plan) -> impl Iterator<Item = &str> {
+    plan.document().steps.iter().map(|step| step.model.as_str())
+}
+
+/// One line per model `plan` computes that `asked` leaves out, with the model of `asked` that
+/// needs it (MG-REQ-0717.2).
+pub(crate) fn joined(project: &Project, asked: &BTreeSet<String>, plan: &Plan) -> String {
+    let mut text = String::new();
+    for step in &plan.document().steps {
+        if step.action == StepAction::Skip || asked.contains(&step.model) {
+            continue;
+        }
+        if let Some(reader) = needing(project, plan, asked, &step.model) {
+            // Writing to a `String` cannot fail.
+            let _ = writeln!(
+                text,
+                "`{}` is computed too: `{reader}` needs it and it has no current result",
+                step.model
+            );
+        }
+    }
+    text
+}
+
+/// The models of `project` that the steps of `plan` read and that are not in it: published ones.
+pub(crate) fn left_out(project: &Project, plan: &Plan) -> BTreeSet<String> {
+    let planned: BTreeSet<&str> = steps(plan).collect();
+    plan.document()
+        .steps
+        .iter()
+        .flat_map(|step| &step.inputs)
+        .filter(|input| project.model(input).is_some() && !planned.contains(input.as_str()))
+        .cloned()
+        .collect()
+}
+
+/// The diagnostic of each model of `left` that has no current result: `wide`, a plan with them
+/// too, computes it. It names the selector of `asked` that includes it (MG-REQ-0717.3).
+pub(crate) fn stale(
+    project: &Project,
+    asked: &BTreeSet<String>,
+    (plan, wide): (&Plan, &Plan),
+    left: &BTreeSet<String>,
+) -> Vec<Diagnostic> {
+    let computed = wide
+        .document()
+        .steps
+        .iter()
+        .filter(|step| step.action == StepAction::Compute && left.contains(&step.model));
+    computed
+        .filter_map(|step| {
+            let reader = needing(project, plan, asked, &step.model)?;
+            let message = format!(
+                "model `{}` is published and not selected, and there is no result at hand with its \
+                 current fingerprint; `{reader}` needs it: select it too, with `+{reader}`",
+                step.model
+            );
+            Some(Diagnostic::of_code(NO_CURRENT_RESULT, message))
+        })
+        .collect()
+}
+
+/// The file of the current result of each published model that `plan`, made for `request`, reads
+/// and leaves out: its candidate in work, or its pinned table of `prod` when its definition is
+/// reused, which `earlier` holds once it was read. Or the diagnostics of those that have none,
+/// or that cannot be read.
+///
+/// # Errors
+///
+/// Fails with [`CliError::Internal`] for a plan that cannot be made.
+pub(super) fn results(
+    (context, cycle, reuse): StageContext<'_, '_>,
+    (project, read, asked): (&Project, &ReadProject, &BTreeSet<String>),
+    (request, plan): (&PlanRequest, &Plan),
+    earlier: &Left,
+) -> Result<Result<Left, Vec<Diagnostic>>, CliError> {
+    let left = left_out(project, plan);
+    if left.is_empty() {
+        return Ok(Ok(BTreeMap::new()));
+    }
+    let mut request = request.clone();
+    request.selected.extend(left.iter().cloned());
+    let wide = match plan_project(read, &request, cycle.available()) {
+        Ok(wide) => wide,
+        Err(PlanError::Refresh(errors)) => return Ok(Err(refresh_diagnostics(project, &errors))),
+        Err(error) => return Err(CliError::Internal(error.to_string())),
+    };
+    let stale = stale(project, asked, (plan, &wide), &left);
+    if !stale.is_empty() {
+        return Ok(Err(stale));
+    }
+    let (mut files, mut pinned) = (BTreeMap::new(), BTreeSet::new());
+    for step in &wide.document().steps {
+        if !left.contains(&step.model) {
+            continue;
+        }
+        if cycle.available().contains(&step.fingerprint) {
+            files.insert(step.model.clone(), cycle.result(&step.fingerprint));
+        } else if let Some(file) = earlier.get(&step.model) {
+            files.insert(step.model.clone(), file.clone());
+        } else {
+            pinned.insert(step.model.clone());
+        }
+    }
+    if let (Some(reuse), false) = (reuse, pinned.is_empty()) {
+        // Read whatever their readers do: a reader skipped now is described with their columns,
+        // and may be computed once the sources are extracted.
+        request.available.clear();
+        request.reuse.retain(|model, _| pinned.contains(model));
+        let reading = plan_project(read, &request, &BTreeSet::new())
+            .map_err(|error| CliError::Internal(error.to_string()))?;
+        match reuse.pinned(context, &reading, cycle.scratch()) {
+            Ok(found) => files.extend(found),
+            Err(diagnostic) => return Ok(Err(vec![*diagnostic])),
+        }
+    }
+    Ok(Ok(files))
+}
+
+/// The schema of each result file of `results`, by model.
+///
+/// # Errors
+///
+/// Fails when one cannot be read.
+pub(super) fn schemas(
+    files: &dyn FileSystem,
+    results: &Left,
+) -> Result<BTreeMap<String, SchemaRef>, CliError> {
+    let schema = |(model, path): (&String, &PathBuf)| {
+        let unreadable =
+            |error: String| CliError::Unreadable(format!("the result of model `{model}`: {error}"));
+        let file = files
+            .open(path)
+            .map_err(|error| unreadable(error.to_string()))?;
+        let rows =
+            FileReader::try_new(file, None).map_err(|error| unreadable(error.to_string()))?;
+        Ok((model.clone(), rows.schema()))
+    };
+    results.iter().map(schema).collect()
+}

@@ -14,6 +14,7 @@ use mergus_source::{Chunk, ColumnChange, SchemaChange, SourceColumn};
 
 use crate::file_rows::duckdb_type;
 use crate::load_error::LoadError;
+use crate::mask::Mask;
 use crate::raw_rows::METADATA;
 
 /// The decisions of one table, with the key of its pseudonyms.
@@ -22,6 +23,10 @@ pub(crate) struct TablePii<'a> {
     table: String,
     decisions: BTreeMap<String, PiiDecision>,
     key: Option<&'a PiiKey>,
+    /// The mask of each `allow` column in a `dev-*` environment, by its name in the source.
+    masks: BTreeMap<String, Mask>,
+    /// The name in the source of each column raw holds under another name (MG-REQ-0408).
+    renamed: BTreeMap<String, String>,
 }
 
 impl<'a> TablePii<'a> {
@@ -48,7 +53,26 @@ impl<'a> TablePii<'a> {
             table: table.to_owned(),
             decisions,
             key,
+            masks: BTreeMap::new(),
+            renamed: BTreeMap::new(),
         })
+    }
+
+    /// Takes the DuckDB types of `columns`, those of the source, which say how each `allow`
+    /// column is masked when the key is that of a `dev-*` environment (MG-REQ-1205.3).
+    pub(crate) fn mask(&mut self, columns: &[SourceColumn]) {
+        if self.key.is_some_and(PiiKey::masks) {
+            self.masks = columns
+                .iter()
+                .filter(|column| self.decisions.get(&column.name) == Some(&PiiDecision::Allow))
+                .map(|column| (column.name.clone(), Mask::of(&column.data_type)))
+                .collect();
+        }
+    }
+
+    /// Takes the columns raw holds under another name: each raw name, then the source's.
+    pub(crate) fn rename(&mut self, renamed: BTreeMap<String, String>) {
+        self.renamed = renamed;
     }
 
     /// The decisions, by column.
@@ -61,9 +85,16 @@ impl<'a> TablePii<'a> {
         self.decided(|decision| decision == PiiDecision::Block)
     }
 
-    /// The columns read as text to be pseudonymized.
-    pub(crate) fn pseudonymized(&self) -> Vec<String> {
-        self.decided(|decision| matches!(decision, PiiDecision::Pseudonymize(_)))
+    /// The columns read as text: those to be pseudonymized, and the integers to be masked, of
+    /// any size.
+    pub(crate) fn as_text(&self) -> Vec<String> {
+        let mut columns = self.decided(|decision| matches!(decision, PiiDecision::Pseudonymize(_)));
+        let integers = self
+            .masks
+            .iter()
+            .filter(|(_, mask)| **mask == Mask::Integer);
+        columns.extend(integers.map(|(column, _)| column.clone()));
+        columns
     }
 
     fn decided(&self, wanted: impl Fn(PiiDecision) -> bool) -> Vec<String> {
@@ -113,7 +144,8 @@ impl<'a> TablePii<'a> {
         })
     }
 
-    /// `chunk` with its blocked columns dropped and its pseudonymized ones replaced.
+    /// `chunk` with its blocked columns dropped, and its pseudonymized and masked ones
+    /// replaced.
     pub(crate) fn chunk(&self, chunk: Chunk) -> Result<Chunk, ArrowError> {
         if self.decisions.is_empty() {
             return Ok(chunk);
@@ -135,13 +167,26 @@ impl<'a> TablePii<'a> {
         })
     }
 
-    /// `batch` with its blocked columns dropped and each pseudonymized column, read as
-    /// DuckDB's `VARCHAR`, replaced by the pseudonyms of its values (MG-REQ-1033).
+    /// `batch` with its blocked columns dropped, each pseudonymized column, read as DuckDB's
+    /// `VARCHAR`, replaced by the pseudonyms of its values (MG-REQ-1033), and in a `dev-*`
+    /// environment each `allow` one masked (MG-REQ-1205.3).
     fn batch(&self, batch: &RecordBatch) -> Result<RecordBatch, ArrowError> {
         let mut fields = Vec::new();
         let mut columns: Vec<ArrayRef> = Vec::new();
         for (field, column) in batch.schema().fields().iter().zip(batch.columns()) {
-            match self.decisions.get(field.name()) {
+            let name = self.renamed.get(field.name()).unwrap_or(field.name());
+            match self.decisions.get(name) {
+                Some(PiiDecision::Allow) if let Some(key) = self.key.filter(|key| key.masks()) => {
+                    // A column of no known type is NULL, never passed unmasked.
+                    let mask = self.masks.get(name).copied().unwrap_or(Mask::Null);
+                    let masked = mask.apply(key, column)?;
+                    fields.push(Arc::new(Field::new(
+                        field.name(),
+                        masked.data_type().clone(),
+                        true,
+                    )));
+                    columns.push(masked);
+                }
                 Some(PiiDecision::Block) => {}
                 Some(PiiDecision::Pseudonymize(form)) => {
                     let (Some(key), Some(text)) = (self.key, column.as_string_opt::<i32>()) else {
@@ -168,12 +213,15 @@ impl<'a> TablePii<'a> {
 }
 
 /// The columns of a raw table of `table` of `source`, as the source gives `columns`: without
-/// its blocked columns, and its pseudonymized ones as `VARCHAR` (MG-REQ-1031.3).
+/// its blocked columns, its pseudonymized ones as `VARCHAR` (MG-REQ-1031.3) and, when `key` is
+/// that of a `dev-*` environment, its `allow` ones as they are masked (MG-REQ-1205.3).
 pub(crate) fn raw_columns(
     source: &Source,
     table: &str,
     columns: Vec<ResultColumn>,
+    key: Option<&PiiKey>,
 ) -> Vec<ResultColumn> {
+    let masks = key.is_some_and(PiiKey::masks);
     let decisions = PiiDecisions::of(source).table(table);
     columns
         .into_iter()
@@ -184,7 +232,77 @@ pub(crate) fn raw_columns(
                 name: column.name,
                 data_type: "VARCHAR".to_owned(),
             }),
+            Some(PiiDecision::Allow) if masks => Some(ResultColumn {
+                data_type: Mask::raw_type(&column.data_type),
+                name: column.name,
+            }),
             _ => Some(column),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use mergus_project::ConfigFile;
+    use mergus_security::SecretString;
+
+    use super::*;
+
+    /// A source whose table `sales` has `decision` for its column `floor`.
+    fn source(decision: serde_json::Value) -> Source {
+        let mut value = serde_json::json!({ "kind": "database", "tables": { "sales": {} } });
+        value["pii"]["sales.floor"] = decision;
+        Source {
+            name: "erp".to_owned(),
+            file: ConfigFile {
+                path: "sources/erp.toml".to_owned(),
+                canonical: value.to_string(),
+                value,
+            },
+        }
+    }
+
+    fn secret() -> SecretString {
+        SecretString::from("0123456789abcdef0123456789abcdef")
+    }
+
+    /// The decision of a column holds also when raw has it under another name (MG-REQ-0408).
+    #[test]
+    fn mg_req_1031_a_renamed_column_keeps_its_decision() {
+        let source = source("pseudonymize".into());
+        let key = PiiKey::new(secret()).unwrap();
+        let mut pii = TablePii::of(&source, "sales", Some(&key)).unwrap();
+        pii.rename([("floor_2".to_owned(), "floor".to_owned())].into());
+        let text: ArrayRef = Arc::new(StringArray::from(vec!["first"]));
+        let names = [("floor_2", text.clone()), ("other", text)];
+        let batch = RecordBatch::try_from_iter(names).unwrap();
+        let masked = pii.batch(&batch).unwrap();
+        let value = |column: usize| masked.column(column).as_string::<i32>().value(0).to_owned();
+        assert_eq!(Some(value(0)), key.pseudonym(None, Some("first")));
+        assert_eq!(value(1), "first");
+    }
+
+    /// MG-REQ-1205.3: a model is described with the type raw holds an `allow` column in: any
+    /// integer is a `BIGINT` where the key masks, and keeps its type everywhere else.
+    #[test]
+    fn mg_req_1205_3_an_allowed_integer_is_described_as_raw_holds_it() {
+        let source = source(serde_json::json!({ "allow": true, "reason": "needed" }));
+        let types = |key: Option<PiiKey>| {
+            let columns = ["floor", "size"].map(|name| ResultColumn {
+                name: name.to_owned(),
+                data_type: "SMALLINT".to_owned(),
+            });
+            let found = raw_columns(&source, "sales", columns.to_vec(), key.as_ref());
+            found
+                .into_iter()
+                .map(|column| column.data_type)
+                .collect::<Vec<_>>()
+        };
+        let dev = PiiKey::dev(secret()).unwrap();
+        assert_eq!(types(Some(dev)), ["BIGINT", "SMALLINT"]);
+        let prod = PiiKey::new(secret()).unwrap();
+        for key in [Some(prod), None] {
+            assert_eq!(types(key), ["SMALLINT", "SMALLINT"]);
+        }
+    }
 }

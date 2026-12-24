@@ -12,6 +12,8 @@ use mergus_sim::{DatabaseFaults, SimDatabase};
 use mergus_source::{AttachedSource, DatabaseEngine, DeclaredTable, EngineIdentity, Temporal};
 use serde_json::{Value, json};
 
+use crate::incremental::comparing::comparing;
+
 /// 2026-01-01T00:00:00Z, in microseconds since the epoch.
 pub const DAY_ONE: i64 = 1_767_225_600_000_000;
 /// One hour, in microseconds.
@@ -113,16 +115,15 @@ const FROM: &str = "\"erp\".\"sales\"";
 #[cfg(test)]
 /// The source holding `rows`, attached as `erp` to a new simulated database that answers
 /// every statement a load of `table` can send: its `DESCRIBE`, its reads from any `since`
-/// a watermark of these rows gives, by chunks of `chunk` after any key, and its compares,
-/// within `window` back from `now` when given. `describe` names the columns the source has.
+/// a watermark of these rows gives, by chunks of `chunk` after any key, and its compares.
+/// `describe` names the columns the source has.
 pub fn attach(
     rows: &[Row],
     chunk: Option<u32>,
     overlap: Duration,
-    window: Option<(Duration, i64)>,
     describe: &[&str],
 ) -> AttachedSource {
-    attach_with(rows, chunk, overlap, window, describe, Vec::new())
+    attach_with(rows, chunk, overlap, describe, Vec::new())
 }
 
 /// An answer recorded after the others, so that it wins: `(sql, params, rows)`.
@@ -134,11 +135,10 @@ pub fn attach_with(
     rows: &[Row],
     chunk: Option<u32>,
     overlap: Duration,
-    window: Option<(Duration, i64)>,
     describe: &[&str],
     first: Vec<Answer>,
 ) -> AttachedSource {
-    attach_after(rows, &[], chunk, overlap, window, describe, first)
+    attach_after(rows, &[], chunk, overlap, describe, first)
 }
 
 #[cfg(test)]
@@ -149,7 +149,6 @@ pub fn attach_after(
     earlier: &[i64],
     chunk: Option<u32>,
     overlap: Duration,
-    window: Option<(Duration, i64)>,
     describe: &[&str],
     first: Vec<Answer>,
 ) -> AttachedSource {
@@ -175,14 +174,13 @@ pub fn attach_after(
         record_reads(&database, &kept, &sorted, since.as_deref(), chunk);
         record_counts(&database, &kept, &sorted, since.as_deref());
     }
-    record_compare(&database, &sorted, window);
     // A statement recorded again answers with its last recording.
     for (sql, params, rows) in first {
         database.record_query(sql, params, rows);
     }
     let connection = database.connect(&DatabaseLocation::InMemory).unwrap();
     AttachedSource {
-        connection,
+        connection: comparing(connection, batch(&sorted)),
         alias: "erp".to_owned(),
         identity: EngineIdentity {
             engine: DatabaseEngine::DuckDb,
@@ -329,32 +327,6 @@ fn record_counts(database: &SimDatabase, kept: &[Row], all: &[Row], since: Optio
         let rows = kept.iter().filter(|row| row.id <= key.id).count();
         let bound = [params.clone(), vec![SqlValue::Integer(key.id)]].concat();
         database.record_query(with_where(select, &through), bound, count(rows));
-    }
-}
-
-#[cfg(test)]
-/// Records the compare of the key and incremental columns, within `window` back from `now`.
-fn record_compare(database: &SimDatabase, rows: &[Row], window: Option<(Duration, i64)>) {
-    let keys = |rows: &[Row]| {
-        let batch = batch(rows);
-        vec![batch.project(&[0, 2]).unwrap()]
-    };
-    let sql = "SELECT \"sale_id\", \"updated_at\" FROM \"erp\".\"sales\"";
-    database.record_query(sql, Vec::new(), keys(rows));
-    if let Some((window, now)) = window {
-        let since = Temporal::Timestamp
-            .minus(&Temporal::Timestamp.format(now), window)
-            .unwrap();
-        let inside: Vec<Row> = rows
-            .iter()
-            .filter(|row| newer(row, &since))
-            .copied()
-            .collect();
-        database.record_query(
-            format!("{sql} WHERE \"updated_at\" >= ?"),
-            vec![SqlValue::Text(since)],
-            keys(&inside),
-        );
     }
 }
 

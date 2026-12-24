@@ -21,7 +21,7 @@ use mergus_source::{
 use serde_json::{Value, json};
 
 #[cfg(test)]
-fn source(table: Value, overlap: Option<&str>) -> Source {
+pub(crate) fn source(table: Value, overlap: Option<&str>) -> Source {
     let mut value = json!({ "kind": "database", "engine": "duckdb", "tables": { "sales": table } });
     if let Some(overlap) = overlap {
         value["overlap"] = json!(overlap);
@@ -37,7 +37,7 @@ fn source(table: Value, overlap: Option<&str>) -> Source {
 }
 
 #[cfg(test)]
-fn attach(database: &SimDatabase) -> AttachedSource {
+pub(crate) fn attach(database: &SimDatabase) -> AttachedSource {
     AttachedSource {
         connection: database.connect(&DatabaseLocation::InMemory).unwrap(),
         alias: "erp".to_owned(),
@@ -50,7 +50,7 @@ fn attach(database: &SimDatabase) -> AttachedSource {
 
 #[cfg(test)]
 /// A simulated source whose `sales` has the columns `columns`, `(name, DuckDB type)`.
-fn describe(columns: &[(&str, &str)]) -> SimDatabase {
+pub(crate) fn describe(columns: &[(&str, &str)]) -> SimDatabase {
     let database = SimDatabase::new(1, DatabaseFaults::default());
     let names: ArrayRef = Arc::new(StringArray::from_iter_values(columns.iter().map(|c| c.0)));
     let types: ArrayRef = Arc::new(StringArray::from_iter_values(columns.iter().map(|c| c.1)));
@@ -76,7 +76,7 @@ fn ids(values: &[i64]) -> RecordBatch {
 }
 
 #[cfg(test)]
-fn declared(source: &Source) -> DeclaredTable {
+pub(crate) fn declared(source: &Source) -> DeclaredTable {
     declared_tables(source).remove(0)
 }
 
@@ -143,7 +143,7 @@ fn mg_req_0412_table_overlap_wins() {
 }
 
 #[cfg(test)]
-fn source_default() -> Source {
+pub(crate) fn source_default() -> Source {
     source(json!({ "key": "id" }), None)
 }
 
@@ -275,7 +275,7 @@ fn mg_req_0415_delete_column_splits_rows() {
 }
 
 #[cfg(test)]
-fn source_flag() -> Source {
+pub(crate) fn source_flag() -> Source {
     source(
         json!({ "key": "sale_id", "deletes": "column:removed" }),
         None,
@@ -323,6 +323,9 @@ fn mg_req_0418_position_moves_only_on_commit() {
     assert_eq!(read(last), [3]);
     reader.committed();
     assert!(reader.next_chunk().unwrap().is_none());
+    // The chunks read ahead of a decision are read again from the first (MG-REQ-0460.1).
+    reader.restart();
+    assert_eq!(read(reader.next_chunk().unwrap().unwrap()), [1, 2]);
 }
 
 #[test]

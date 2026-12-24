@@ -30,11 +30,16 @@ pub enum SqlValue {
     Text(String),
     /// A `DATE`: days since 1970-01-01.
     Date(i32),
+    /// A `TIMESTAMP`: microseconds since 1970-01-01 00:00:00, without a time zone.
+    Timestamp(i64),
     /// A `TIMESTAMPTZ`: microseconds since 1970-01-01 00:00:00 UTC. The `duckdb` crate binds
     /// no `TIMESTAMPTZ`, so it is bound as the `TIMESTAMP` of that UTC instant, which the SQL
     /// reads with `CAST(<parameter> AS TIMESTAMPTZ)`. Without the `icu` extension, which
     /// MG-REQ-0194 does not load, DuckDB casts it as UTC: the instant is kept.
     TimestampTz(i64),
+    /// A list of values of one type. One of `TIMESTAMPTZ` is bound as one of `TIMESTAMP`,
+    /// which the SQL reads with `CAST(<parameter> AS TIMESTAMPTZ[])`.
+    List(Vec<SqlValue>),
 }
 
 /// Where a connection keeps its database.
@@ -168,6 +173,22 @@ pub trait DatabaseConnection: Send {
             each(batch)?;
         }
         Ok(())
+    }
+
+    /// Opens another connection to the database of this one: it sees the same tables and
+    /// attached catalogs, runs its statements in transactions of its own, and watches the same
+    /// cancel token. A read that streams takes one, so that this connection stays free.
+    ///
+    /// A connection that wraps another MUST forward this method and wrap what it returns: the
+    /// default fails.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::Failed`] when the connection cannot be opened.
+    fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Err(PortError::Failed(
+            "this connection cannot open another to its database".to_owned(),
+        ))
     }
 
     /// Returns the columns of the result of the query `sql` with `params` bound to its

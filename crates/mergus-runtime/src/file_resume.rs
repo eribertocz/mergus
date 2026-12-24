@@ -1,70 +1,42 @@
 //! What a file load reads when it starts or resumes: the files to prepare, the files an
-//! unfinished load committed that stay as they are, and the rows of `__changes` to rewrite
+//! unfinished load committed that stay as they are, and those it reads again
 //! (MG-REQ-0453.4, MG-REQ-0456.4).
 
 use std::collections::BTreeSet;
 
-use arrow::array::{BooleanArray, RecordBatch};
-use arrow::compute::filter_record_batch;
 use arrow::datatypes::SchemaRef;
 use mergus_ports::{DatabaseConnection, FileSystem};
 use mergus_source::{FileFormat, FileScan, sniff_dialect};
 
-use crate::file_current::texts;
 use crate::file_error::FileLoadError;
-use crate::file_load::rows_error;
 use crate::file_plan::{Action, Plan, Planned};
 use crate::file_prepare::{Prepared, prepare};
 use crate::file_read::{Ctx, Read};
-use crate::file_rows::{FILE_COLUMNS, RawTypes};
-use crate::raw_rows::{METADATA, raw_schema};
+use crate::file_rows::RawTypes;
+use crate::raw_rows::raw_schema;
 use crate::registry::micros;
 
-/// The state of a load before its first file: the schema of raw, and the rows of `__changes`
-/// to rewrite with the raw columns the load adds, less the rows of the files it reads again.
+/// The state of a load before its first file: the schema of raw, the files it reads again,
+/// whose rows it committed before it was interrupted, and whether it adds a raw column.
 pub(crate) fn begin(
     ctx: &Ctx<'_>,
     files: &[Prepared],
-    history: Option<&RecordBatch>,
     held: Option<&RawTypes>,
     (types, source): (&RawTypes, &SchemaRef),
-) -> Result<Read, FileLoadError> {
-    let again: BTreeSet<&str> = files
+) -> Read {
+    let committed = ctx.step.resumed.as_ref();
+    let again = files
         .iter()
-        .map(|file| file.planned.file.path.as_str())
-        .filter(|path| {
-            ctx.step
-                .resumed
-                .as_ref()
-                .is_some_and(|done| done.contains(*path))
-        })
+        .map(|file| &file.planned.file.path)
+        .filter(|path| committed.is_some_and(|done| done.contains_key(*path)))
+        .cloned()
         .collect();
-    let widened = held.is_some_and(|held| held.len() < types.len());
-    let rewrite = match history.filter(|_| widened || !again.is_empty()) {
-        Some(history) => {
-            let mine = texts(history, METADATA[0]).map_err(|error| rows_error(ctx.load, error))?;
-            let file =
-                texts(history, FILE_COLUMNS[0]).map_err(|error| rows_error(ctx.load, error))?;
-            let keep: BooleanArray = mine
-                .iter()
-                .zip(&file)
-                .map(|(id, file)| {
-                    let stale = id.as_deref() == Some(ctx.step.load_id.as_str())
-                        && file.as_deref().is_some_and(|file| again.contains(file));
-                    Some(!stale)
-                })
-                .collect();
-            let rows =
-                filter_record_batch(history, &keep).map_err(|error| rows_error(ctx.load, error))?;
-            Some(rows)
-        }
-        None => None,
-    };
-    Ok(Read {
+    Read {
         schema: Some(raw_schema(source)),
-        widen: rewrite,
+        again,
+        widens: held.is_some_and(|held| held.len() != types.len()),
         ..Read::default()
-    })
+    }
 }
 
 /// The files of `plan` to read, prepared, and the files an unfinished load committed and
@@ -91,7 +63,7 @@ pub(crate) fn prepare_all(
             .step
             .resumed
             .as_ref()
-            .is_some_and(|done| done.contains(&planned.file.path));
+            .is_some_and(|done| done.contains_key(&planned.file.path));
         if committed && planned.file.modified < started {
             kept.push(planned.clone());
             continue;

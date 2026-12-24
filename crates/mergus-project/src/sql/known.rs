@@ -1,21 +1,48 @@
-//! The tables a `.sql` model may read (MG-REQ-0373).
+//! What the steps of a project may name: its tables (MG-REQ-0373), its parameters
+//! (MG-REQ-0694, MG-REQ-0695) and its table macros.
 
 use std::collections::BTreeSet;
 
+use mergus_ports::SqlValue;
 use serde_json::Value;
 
-use crate::{Configuration, Layout};
+use crate::{
+    Configuration, Effective, Layout, Macros, ModelOptions, PARTITION_BY, ParameterError,
+    ParameterType, Parameters, RUN_PARAMETERS, closest_name,
+};
 
 /// The schema of the raw tables of sources and seeds (MG-REQ-0373.2).
 const RAW: &str = "raw";
 
 /// The tables a `.sql` model may read: the models of the project, and in schema `raw` the
 /// tables of the declared sources, the `__changes` of each table of a source that keeps raw
-/// (MG-REQ-0667), and the seeds (MG-REQ-0373). Every name is lowercase.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// (MG-REQ-0667), and the seeds (MG-REQ-0373). Every name is lowercase. With them, the
+/// parameters every step may name, with the values of the configuration it was made from.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct KnownTables {
     models: BTreeSet<String>,
     raw: BTreeSet<String>,
+    parameters: Parameters,
+    /// The paths of the models that have a period; `None` when their options are not known.
+    periods: Option<BTreeSet<String>>,
+    /// The table macros of the project.
+    macros: BTreeSet<String>,
+    /// Whether the macros of the project could not be read, so that a table function may be one.
+    macros_unread: bool,
+    /// The text of each file of macros.
+    macro_texts: Vec<String>,
+}
+
+/// Where a step names a parameter.
+pub(crate) struct ParameterPlace<'a> {
+    /// The path of the model.
+    pub(crate) path: &'a str,
+    /// The name of the step.
+    pub(crate) step: &'a str,
+    pub(crate) line: usize,
+    pub(crate) column: usize,
+    /// What the language writes before the name: `$` in SQL.
+    pub(crate) mark: &'static str,
 }
 
 impl KnownTables {
@@ -45,7 +72,112 @@ impl KnownTables {
                 .map(|model| model.name.to_lowercase())
                 .collect(),
             raw,
+            parameters: configuration.parameters.clone(),
+            periods: None,
+            macros: BTreeSet::new(),
+            macros_unread: false,
+            macro_texts: Vec::new(),
         }
+    }
+
+    /// The same names, knowing the options of each model: only an incremental model with
+    /// `partition_by` may name `period_start` and `period_end` (MG-REQ-0694.1). Until then
+    /// every model may.
+    #[must_use]
+    pub fn with_options(mut self, options: &[ModelOptions]) -> Self {
+        let periods = options.iter().filter(|options| has_period(options));
+        self.periods = Some(periods.map(|options| options.path.clone()).collect());
+        self
+    }
+
+    /// The same names and the macros of `macros`, each table macro of which a `.sql` model may
+    /// read as it reads a table (MG-REQ-0643).
+    #[must_use]
+    pub fn with_macros(mut self, macros: &Macros) -> Self {
+        let tables = macros.macros.values().filter(|found| found.table);
+        self.macros = tables.map(|found| found.name.clone()).collect();
+        self.macro_texts = macros.texts();
+        self
+    }
+
+    /// The same names, for a project whose macros have errors: a table function no model may
+    /// call is not told from one of them, whose own error says enough.
+    #[must_use]
+    pub fn with_unread_macros(mut self) -> Self {
+        self.macros_unread = true;
+        self
+    }
+
+    /// No table, and the table macros `macros`, each of which another macro may call.
+    pub(crate) fn of_macros(macros: BTreeSet<String>) -> Self {
+        Self {
+            macros,
+            ..Self::default()
+        }
+    }
+
+    /// The text of each file of macros of the project.
+    pub(crate) fn macro_texts(&self) -> &[String] {
+        &self.macro_texts
+    }
+
+    /// Whether `name`, in any case, is a table macro of the project, or may be one of those that
+    /// could not be read.
+    pub(crate) fn is_table_macro(&self, name: &str) -> bool {
+        self.macros_unread || self.macros.contains(&name.to_lowercase())
+    }
+
+    /// Whether `name` is a parameter of the project or of a run.
+    pub(crate) fn is_parameter(&self, name: &str) -> bool {
+        self.parameters.get(name).is_some() || RUN_PARAMETERS.iter().any(|run| run.name == name)
+    }
+
+    /// The value of the project's parameter `name`, as a statement binds it.
+    pub(crate) fn parameter_value(&self, name: &str) -> Option<&SqlValue> {
+        self.parameters.get(name).map(|parameter| &parameter.sql)
+    }
+
+    /// The names of the parameters the model at `path` may use: those of a run, then the
+    /// project's (MG-REQ-0694.1).
+    pub(crate) fn parameters_of(&self, path: &str) -> Vec<&str> {
+        let periods = self.periods.as_ref();
+        let period = periods.is_none_or(|periods| periods.contains(path));
+        let run = RUN_PARAMETERS.iter().filter(|run| period || !run.of_period);
+        run.map(|run| run.name)
+            .chain(self.parameters.iter().map(|(name, _)| name))
+            .collect()
+    }
+
+    /// The type of the parameter `name`, named at `place`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ParameterError::Unknown`] when the model may not use it.
+    pub(crate) fn parameter(
+        &self,
+        name: &str,
+        place: &ParameterPlace<'_>,
+    ) -> Result<ParameterType, Box<ParameterError>> {
+        let usable = self.parameters_of(place.path);
+        let run = RUN_PARAMETERS.iter().find(|run| run.name == name);
+        let found = run.map(|run| run.data_type);
+        let found = found.or_else(|| Some(self.parameters.get(name)?.data_type));
+        if let Some(found) = found.filter(|_| usable.contains(&name)) {
+            return Ok(found);
+        }
+        let written = |name: &str| format!("{}{name}", place.mark);
+        Err(Box::new(ParameterError::Unknown {
+            path: place.path.to_owned(),
+            step: place.step.to_owned(),
+            line: place.line,
+            column: place.column,
+            name: written(name),
+            of_period: run.is_some(),
+            suggestion: closest_name(&name.to_lowercase(), usable.iter().copied())
+                .filter(|_| run.is_none())
+                .map(written),
+            usable: usable.into_iter().map(written).collect(),
+        }))
     }
 
     /// Returns whether the reference `schema.table` (`schema` empty when the reference has
@@ -95,6 +227,16 @@ impl KnownTables {
     }
 }
 
+/// Whether the model of `options` recomputes periods: it is incremental with `partition_by`
+/// (MG-REQ-0652).
+fn has_period(options: &ModelOptions) -> bool {
+    let value = |name: &str| match options.options.get(name) {
+        Some(Effective::Single(setting)) => setting.value.as_str(),
+        _ => None,
+    };
+    value("refresh") == Some("incremental") && value(PARTITION_BY).is_some()
+}
+
 /// The keys of the table `key` of the configuration `value`, when it is one.
 fn keys<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a String> {
     value
@@ -109,7 +251,7 @@ mod tests {
     use serde_json::json;
 
     use super::KnownTables;
-    use crate::{ConfigFile, Configuration, Layout, Source};
+    use crate::{ConfigFile, Configuration, Layout, Parameters, Source};
 
     fn source(name: &str, value: serde_json::Value) -> Source {
         Source {
@@ -130,6 +272,7 @@ mod tests {
                 source("crm", json!({ "raw": false, "tables": { "leads": {} } })),
             ],
             project: source("project", json!({})).file,
+            parameters: Parameters::default(),
         };
         let known = KnownTables::new(&Layout::default(), &configuration);
         assert!(known.resolves("", "raw", "erp__sales"));

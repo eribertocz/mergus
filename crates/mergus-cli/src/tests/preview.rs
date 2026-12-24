@@ -24,30 +24,30 @@ fn kept_steps(files: &SimFileSystem) -> Vec<String> {
 }
 
 #[test]
-fn mg_req_0680_3_a_changed_macro_is_a_change_of_every_step() {
+fn mg_req_0680_3_a_changed_macro_is_a_change_of_the_steps_that_call_it() {
     let files = project(&[
         ("project.toml", PROJECT),
         ("macros/grown.sql", "CREATE MACRO grown(a) AS a + 1;"),
-        ("models/one.sql", "SELECT 1 AS id"),
+        ("models/one.sql", "SELECT grown(1) AS id"),
     ]);
-    // The fingerprint of the result kept for the step.
-    let kept = || {
-        assert_eq!(
-            first(&run_on_duckdb(&files, &["preview", "one", "--json"])),
-            "1"
-        );
+    // The preview of the model, and the fingerprint of the result kept for its step.
+    let previewed = || {
+        let value = first(&run_on_duckdb(&files, &["preview", "one", "--json"]));
         let path = Path::new(ROOT).join(".mergus/work/previews/one.json");
-        files.read(&path).unwrap()
+        (value, files.read(&path).unwrap())
     };
-    let before = kept();
-    assert_eq!(kept(), before);
-    let path = Path::new(ROOT).join("macros/grown.sql");
+    let macros = Path::new(ROOT).join("macros");
+    let before = previewed();
+    assert_eq!(before.0, "2");
+    // A macro no step calls is not a change of any.
+    let unused = b"CREATE MACRO unused(a) AS a;";
+    files.write(&macros.join("unused.sql"), unused).unwrap();
+    assert_eq!(previewed(), before);
     let changed = b"CREATE MACRO grown(a) AS a + 10;";
-    files.write(&path, changed).unwrap();
-    let after = kept();
-    assert_ne!(after, before);
-    files.remove_file(&path).unwrap();
-    assert_ne!(kept(), after);
+    files.write(&macros.join("grown.sql"), changed).unwrap();
+    let after = previewed();
+    assert_eq!(after.0, "11");
+    assert_ne!(after.1, before.1);
 }
 
 #[test]

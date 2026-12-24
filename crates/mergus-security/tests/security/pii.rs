@@ -149,14 +149,14 @@ fn mg_req_1033_key_is_secret_pii_key() {
     assert_eq!(PII_KEY, "pii_key");
     let keychain = SimKeychain::with_entries([("mergus", "pii_key", KEY)]);
     let none = SimEnvironment::new(std::iter::empty::<(&str, &str)>(), None);
-    let resolved = pii_key(&none, &keychain).unwrap();
+    let resolved = pii_key("prod", &none, &keychain).unwrap();
     assert_eq!(
         resolved.pseudonym(Some(NormalForm::Text), Some("x")),
         key.pseudonym(Some(NormalForm::Text), Some("x"))
     );
-    let missing = pii_key(&none, &SimKeychain::new()).unwrap_err();
+    let missing = pii_key("prod", &none, &SimKeychain::new()).unwrap_err();
     let short = SimEnvironment::new([("MERGUS_SECRET_PII_KEY", "too-short")], None);
-    let too_short = pii_key(&short, &keychain).unwrap_err();
+    let too_short = pii_key("prod", &short, &keychain).unwrap_err();
     for error in [missing, too_short] {
         assert_eq!(error.code(), "MG-1003");
         assert_eq!(error.fix(), "mergus secret set pii_key");
@@ -217,14 +217,64 @@ fn mg_req_1031_decisions_and_labels() {
     assert_eq!(PiiDecision::Block.label(), None);
     assert_eq!(PiiLabel::Pseudonymized.as_str(), "pseudonymized");
     assert!(decisions.pseudonymizes());
+}
 
-    // MG-REQ-1033.1: the key is resolved only when a decision pseudonymizes.
+#[test]
+fn mg_req_1033_key_is_resolved_when_a_decision_pseudonymizes() {
+    let decided = source(json!({ "customers.email": "pseudonymize" }));
     let none = SimEnvironment::new(std::iter::empty::<(&str, &str)>(), None);
     let empty = SimKeychain::new();
     let blocked = source(json!({ "customers.phone": "block" }));
-    assert!(run_pii_key(&[blocked], &none, &empty).unwrap().is_none());
-    let error = run_pii_key(std::slice::from_ref(&decided), &none, &empty).unwrap_err();
+    assert!(
+        run_pii_key("prod", &[blocked], &none, &empty)
+            .unwrap()
+            .is_none()
+    );
+    let error = run_pii_key("prod", std::slice::from_ref(&decided), &none, &empty).unwrap_err();
     assert_eq!(error.code(), "MG-1003");
     let keychain = SimKeychain::with_entries([("mergus", "pii_key", KEY)]);
-    assert!(run_pii_key(&[decided], &none, &keychain).unwrap().is_some());
+    assert!(
+        run_pii_key("prod", &[decided], &none, &keychain)
+            .unwrap()
+            .is_some()
+    );
+}
+
+/// MG-REQ-1033.4: every `dev-*` environment takes `pii_key_dev`, needed by `allow` too, and
+/// never `pii_key`; no other takes `pii_key_dev`.
+#[test]
+fn mg_req_1033_4_dev_has_its_own_key() {
+    let none = SimEnvironment::new(std::iter::empty::<(&str, &str)>(), None);
+    let project = SimKeychain::with_entries([("mergus", "pii_key", KEY)]);
+    let dev = SimKeychain::with_entries([("mergus", "pii_key_dev", KEY)]);
+    let allowed = [source(
+        json!({ "customers.notes": { "allow": true, "reason": "r" } }),
+    )];
+    for name in ["dev", "dev-ana"] {
+        let key = run_pii_key(name, &allowed, &none, &dev).unwrap().unwrap();
+        assert!(key.masks());
+        let error = run_pii_key(name, &allowed, &none, &project).unwrap_err();
+        assert_eq!(error.code(), "MG-1003");
+        assert_eq!(error.fix(), "mergus secret set pii_key_dev");
+        assert!(
+            error
+                .to_string()
+                .contains("`mergus secret set pii_key_dev`"),
+            "{error}"
+        );
+    }
+    for name in ["prod", "staging", "devel"] {
+        assert!(run_pii_key(name, &allowed, &none, &dev).unwrap().is_none());
+        assert!(pii_key(name, &none, &dev).is_err());
+        assert!(!pii_key(name, &none, &project).unwrap().masks());
+    }
+}
+
+/// MG-REQ-1205.3: an integer is masked by the first 8 bytes of the HMAC of its text,
+/// big-endian, modulo 10^15.
+#[test]
+fn mg_req_1205_3_an_integer_is_masked_below_a_bound() {
+    let key = PiiKey::dev(SecretString::from(KEY)).unwrap();
+    assert_eq!(key.masked_integer("42"), 693_576_176_600_521);
+    assert_ne!(key.masked_integer("42"), key.masked_integer("-42"));
 }

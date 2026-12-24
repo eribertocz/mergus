@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use mergus_contracts::canonical_json;
 use mergus_contracts::hash::sha256_hex;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::period::hashed;
 use crate::{PlanRequest, Storage, physical_name};
@@ -19,7 +19,7 @@ pub struct FingerprintInputs<'a> {
     pub config: &'a BTreeMap<String, Value>,
     /// Each input name to the upstream fingerprint, the version the caller gives, or `None`.
     pub inputs: &'a BTreeMap<String, Option<String>>,
-    /// The run parameters the model uses: none in 0.2.
+    /// Each project parameter the model reads to its [`parameter_entry`] (MG-REQ-0696).
     pub parameters: &'a BTreeMap<String, Value>,
     /// Each engine name to its version, as the caller gives.
     pub engines: &'a BTreeMap<String, String>,
@@ -49,6 +49,14 @@ pub fn fingerprint(of: &FingerprintInputs<'_>) -> String {
     );
     object.insert("output_contract".to_owned(), optional(of.output_contract));
     sha256_hex(canonical_json(&Value::Object(object)).as_bytes())
+}
+
+/// The entry of a project parameter in the fingerprint of a model that reads it: its DuckDB
+/// type and its value, a JSON value (MG-REQ-0696). The type is there because a date and its
+/// text, or `1` and `1.0`, are one value in canonical JSON.
+#[must_use]
+pub fn parameter_entry(data_type: &str, value: &Value) -> Value {
+    json!({ "type": data_type, "value": value })
 }
 
 /// The results the request gives, against the fingerprint, the definition hash and the storage

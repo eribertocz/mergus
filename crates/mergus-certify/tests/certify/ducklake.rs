@@ -1,6 +1,7 @@
 //! MG-REQ-0289: the conformance kit runs on the DuckLake adapter over a real DuckLake catalog.
 //! Crash points are the simulated `Database`'s error faults: once the kit crashes the client,
-//! every later call of its connections goes to a `SimDatabase` that fails every call.
+//! every later call of its connections goes to a `SimDatabase` that fails every call. The
+//! connections report the rows DuckDB gives, batch by batch (MG-REQ-0279.2).
 //!
 //! The real `Database` installs the signed `ducklake` extension into the user cache the first
 //! time. Outside CI, the test returns at once when the extension is not cached and cannot be
@@ -16,7 +17,7 @@ use mergus_certify::{Faults, Harness, certify};
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Environment, Extension,
-    FileSystem, LoadedExtension, PortError, Random, SqlValue,
+    FileSystem, LoadedExtension, PortError, Random, ResultColumn, SqlValue,
 };
 use mergus_sim::{DatabaseFaults, Rate, SimDatabase};
 
@@ -72,12 +73,42 @@ impl DatabaseConnection for CrashingConnection {
         self.target().execute(sql, params)
     }
 
+    /// Another client connection of the same database, which crashes with this one.
+    fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(Box::new(Self {
+            real: self.real.connect_again()?,
+            failing: self.failing.connect_again()?,
+            faults: Arc::clone(&self.faults),
+        }))
+    }
+
     fn query_arrow(
         &mut self,
         sql: &str,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
-        self.target().query_arrow(sql, params)
+        let batches = self.target().query_arrow(sql, params)?;
+        for batch in &batches {
+            self.faults.given(batch.num_rows() as u64);
+        }
+        Ok(batches)
+    }
+
+    fn query_arrow_each(
+        &mut self,
+        sql: &str,
+        params: &[SqlValue],
+        each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
+    ) -> Result<(), PortError> {
+        let faults = Arc::clone(&self.faults);
+        self.target().query_arrow_each(sql, params, &mut |batch| {
+            faults.given(batch.num_rows() as u64);
+            each(batch)
+        })
+    }
+
+    fn describe(&mut self, sql: &str, params: &[SqlValue]) -> Result<Vec<ResultColumn>, PortError> {
+        self.target().describe(sql, params)
     }
 
     fn append_arrow(&mut self, table: &str, batch: &RecordBatch) -> Result<(), PortError> {

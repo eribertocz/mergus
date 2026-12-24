@@ -10,7 +10,7 @@ use mergus_adapter::{BatchStream, Capabilities, WriteMode};
 pub(crate) const TABLE: &str = "mergus_certify";
 
 /// The column every check writes.
-const COLUMN: &str = "id";
+pub(crate) const COLUMN: &str = "id";
 
 /// Returns a stream of one batch holding `ids`.
 pub(crate) fn stream(ids: &[i64]) -> Result<BatchStream, String> {

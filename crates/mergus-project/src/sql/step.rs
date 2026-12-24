@@ -1,30 +1,37 @@
-//! A `.sql` model as a step: one query (MG-REQ-0601) whose run parameters are bound
-//! (MG-REQ-0603) and whose schema DuckDB gives against empty inputs (MG-REQ-0604).
+//! A `.sql` model as a step: one query (MG-REQ-0601) whose parameters are bound
+//! (MG-REQ-0603, MG-REQ-0694) and whose schema DuckDB gives against empty inputs (MG-REQ-0604).
 
 use std::collections::BTreeMap;
 
-use mergus_ports::{Database, DatabaseLocation, PortError, ResultColumn, SqlParser, SqlValue};
+use mergus_ports::{
+    Database, DatabaseLocation, PortError, ResultColumn, SessionLock, SqlParser, SqlValue,
+};
 
 use super::tree::Rewrite;
 use super::{KnownTables, walk_sql};
 use crate::{LayoutError, ProjectError};
 
 /// A `.sql` model that passed the checks of MG-REQ-0374 and MG-REQ-0603.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SqlStep {
     /// The path of the model, relative to the project root.
     pub path: String,
     /// The text of the model, exactly as in its file.
     pub text: String,
-    /// The statement Mergus sends: [`SqlStep::text`] with each `$period_start` and
-    /// `$period_end` read as `CAST($period_start AS TIMESTAMPTZ)`, so that DuckDB types them
+    /// The statement Mergus sends: [`SqlStep::text`] with each parameter of type
+    /// `TIMESTAMPTZ` read as `CAST($period_start AS TIMESTAMPTZ)`, so that DuckDB types it
     /// `TIMESTAMPTZ` from the bound instant (see [`SqlValue::TimestampTz`]), and each raw table
     /// or seed named without its schema as `raw.<table>` (MG-REQ-0676.1). Values are never
     /// written into it.
     pub sql: String,
-    /// The run parameters the query names (`$run_date` is `run_date`), in the order DuckDB
+    /// The parameters the query names (`$run_date` is `run_date`), in the order DuckDB
     /// numbers them, which is the order [`SqlStep::bind`] gives their values in.
     pub parameters: Vec<String>,
+    /// The text of each file of macros of the project, which the session that runs the step
+    /// runs first (MG-REQ-0643).
+    pub macros: Vec<String>,
+    /// The value of each project parameter among them, by name.
+    values: BTreeMap<String, SqlValue>,
 }
 
 /// The values of the run parameters, each of its fixed type (MG-REQ-0603). The default, all
@@ -33,6 +40,8 @@ pub struct SqlStep {
 pub struct RunParameters {
     /// `$run_date`, a `DATE`: days since 1970-01-01.
     pub run_date: i32,
+    /// `$run_time`, a `TIMESTAMP`: microseconds since 1970-01-01 00:00:00 UTC.
+    pub run_time: i64,
     /// `$period_start`, a `TIMESTAMPTZ`: microseconds since 1970-01-01 00:00:00 UTC.
     pub period_start: i64,
     /// `$period_end`, a `TIMESTAMPTZ`: microseconds since 1970-01-01 00:00:00 UTC.
@@ -41,9 +50,11 @@ pub struct RunParameters {
 
 impl RunParameters {
     /// The value of the run parameter `name`, when it is one.
-    fn value(&self, name: &str) -> Option<SqlValue> {
+    #[must_use]
+    pub fn value(&self, name: &str) -> Option<SqlValue> {
         match name {
             "run_date" => Some(SqlValue::Date(self.run_date)),
+            "run_time" => Some(SqlValue::Timestamp(self.run_time)),
             "period_start" => Some(SqlValue::TimestampTz(self.period_start)),
             "period_end" => Some(SqlValue::TimestampTz(self.period_end)),
             _ => None,
@@ -52,13 +63,13 @@ impl RunParameters {
 }
 
 impl SqlStep {
-    /// Returns the values of `run` for the parameters of the step, in the order of
-    /// [`SqlStep::parameters`], to bind with [`SqlStep::sql`].
+    /// Returns the value of each parameter of the step, a run parameter's from `run`, in the
+    /// order of [`SqlStep::parameters`], to bind with [`SqlStep::sql`].
     #[must_use]
     pub fn bind(&self, run: &RunParameters) -> Vec<SqlValue> {
         self.parameters
             .iter()
-            .filter_map(|name| run.value(name))
+            .filter_map(|name| run.value(name).or_else(|| self.values.get(name).cloned()))
             .collect()
     }
 }
@@ -81,7 +92,10 @@ pub fn read_sql_step(
     }
     let text = String::from_utf8_lossy(bytes).into_owned();
     let sql = rewritten(&text, checked.rewrites);
+    let value = |name: &String| Some((name.clone(), known.parameter_value(name)?.clone()));
     Ok(SqlStep {
+        values: checked.parameters.iter().filter_map(value).collect(),
+        macros: known.macro_texts().to_vec(),
         path: path.to_owned(),
         text,
         sql,
@@ -107,14 +121,17 @@ fn rewritten(text: &str, mut rewrites: Vec<Rewrite>) -> String {
 }
 
 /// Returns the columns of the result of `step` (MG-REQ-0604). A new in-memory connection of
-/// `database` holds one empty table per input of `inputs`, by reference (`<model>` or
+/// `database`, locked as the one that runs the step (MG-REQ-0134), has the macros of the
+/// project (MG-REQ-0643) and holds one empty table per input of `inputs`, by reference (`<model>` or
 /// `raw.<table>`) with its columns; DuckDB then describes the step with a typed placeholder
-/// for each run parameter. No data exists, so none is read.
+/// for each run parameter and the value of each project parameter (MG-REQ-0694.2). No data
+/// exists, so none is read.
 ///
 /// # Errors
 ///
 /// Fails with [`LayoutError::Invalid`] carrying [`ProjectError::UnpreparableSql`] when DuckDB
-/// refuses the step ([`PortError::Refused`]), and with [`LayoutError::Port`] when the
+/// refuses the step ([`PortError::Refused`]) or its macros read what the session may not
+/// ([`PortError::LockRefused`]), and with [`LayoutError::Port`] when the
 /// database fails otherwise.
 pub fn sql_schema(
     database: &dyn Database,
@@ -122,6 +139,12 @@ pub fn sql_schema(
     inputs: &BTreeMap<String, Vec<ResultColumn>>,
 ) -> Result<Vec<ResultColumn>, LayoutError> {
     let mut connection = database.connect(&DatabaseLocation::InMemory)?;
+    // The body of a macro may name a file, which a session that runs a step may not read
+    // (MG-REQ-0134).
+    connection.lock(&SessionLock::default())?;
+    for text in &step.macros {
+        connection.execute(text, &[])?;
+    }
     for (reference, columns) in inputs {
         let (schema, table) = reference
             .split_once('.')
@@ -131,14 +154,15 @@ pub fn sql_schema(
         connection.create_empty_table(schema, table, columns)?;
     }
     let placeholders = step.bind(&RunParameters::default());
-    match connection.describe(&step.sql, &placeholders) {
-        Ok(columns) => Ok(columns),
-        Err(PortError::Refused(message)) => {
-            Err(LayoutError::Invalid(vec![ProjectError::UnpreparableSql {
-                path: step.path.clone(),
-                message,
-            }]))
-        }
-        Err(other) => Err(LayoutError::Port(other)),
-    }
+    let message = match connection.describe(&step.sql, &placeholders) {
+        Ok(columns) => return Ok(columns),
+        Err(PortError::Refused(message)) => message,
+        Err(refused @ PortError::LockRefused { .. }) => refused.to_string(),
+        Err(other) => return Err(LayoutError::Port(other)),
+    };
+    let path = step.path.clone();
+    Err(LayoutError::Invalid(vec![ProjectError::UnpreparableSql {
+        path,
+        message,
+    }]))
 }

@@ -18,7 +18,7 @@ fn listed(args: &[&str]) -> Vec<String> {
 #[test]
 fn mg_req_1305_selectors() {
     let all = ["dim_customer", "fact_sales", "stg_customers", "stg_orders"];
-    let cases: [(&[&str], &[&str]); 17] = [
+    let cases: [(&[&str], &[&str]); 20] = [
         (&[], &all),
         (&["stg_orders"], &["stg_orders"]),
         (&["stg_orders+"], &["fact_sales", "stg_orders"]),
@@ -40,6 +40,9 @@ fn mg_req_1305_selectors() {
         (&["path:models/gold"], &["dim_customer", "fact_sales"]),
         (&["path:models/gold/sales/fact_sales.sql"], &["fact_sales"]),
         (&["changed"], &all),
+        (&["tag:staging,changed"], &["stg_customers", "stg_orders"]),
+        (&["fact_sales+ changed"], &all),
+        (&["stg_orders+", "--exclude", "stg_customers changed"], &[]),
         (
             &["stg_orders", "dim_customer"],
             &["dim_customer", "stg_orders"],
