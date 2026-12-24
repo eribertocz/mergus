@@ -65,7 +65,7 @@ The work of a command MUST grow no faster than the size of the project and of th
    same project, never the time.
 
 - Kind: behavior
-- Verify: test `mg_req_1355_work_grows_with_the_change`
+- Verify: test `mg_req_1355_work_grows_with_the_change_in_a_plan`
 - Phase: 0.9
 - Decision: 0163
 

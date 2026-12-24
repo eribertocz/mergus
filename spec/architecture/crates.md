@@ -52,8 +52,9 @@ mergus/
 | `mergus-fetch` | 3 | no | Download, verify and cache versions and adapters |
 | `mergus-load` | 4 | no | Load extracted rows into raw: chunks, files, resume and PII at load |
 | `mergus-publish` | 4 | no | Stage 6: judge the candidates and publish gold, catalog and manifest |
-| `mergus-cycle` | 5 | no | Run one cycle: plan, compute and preview the models, when their schedule says |
-| `mergus-upkeep` | 5 | no | Back up, verify and migrate the state of a project |
+| `mergus-cycle` | 5 | no | Run one cycle: plan, compute and preview the models |
+| `mergus-schedule` | 5 | no | Decide when the models run, and keep the state of the schedule |
+| `mergus-upkeep` | 5 | no | Back up, verify, roll back and migrate the state of a project |
 | `mergus-runtime` | 6 | no | The command API: one typed function for every command |
 | `mergus-cli` | 7 | no | The `mergus` binary; translates arguments and output only |
 | `mergus-py` | 7 | no | Python bindings (maturin) |

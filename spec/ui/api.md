@@ -42,7 +42,7 @@ project in the current directory until it is stopped:
    opens it in the user's browser, unless `--no-open` is given or there is no browser. A port in
    use stops it with its own next free `MG-14xx` code and exit code 1.
 2. MG-REQ-1430.2: it starts even when the project has errors, and the UI shows them where they
-   are. Outside a project it stops as every command does.
+   are. Outside a project it does what MG-REQ-1461 says.
 3. MG-REQ-1430.3: it holds no lock while idle: every command works in a terminal at the same
    time, and two servers may serve one project.
 4. MG-REQ-1430.4: Ctrl+C stops accepting requests, waits up to 10 seconds for the requests that
@@ -155,3 +155,18 @@ and a rename). Undo in the editor (MG-REQ-1408.7, phase 0.11) is a new save and 
 - Verify: test `mg_req_1434_concurrent_edit_is_refused`
 - Depends: MG-REQ-0377
 - Decision: 0144
+
+### MG-REQ-1458 · One number follows a request through the platform
+
+1. MG-REQ-1458.1: the HTTP API accepts the header `traceparent` of W3C Trace Context. Every log
+   record of that request, and the run it starts, carry its trace identifier as `trace_id`, an
+   optional member of their contracts.
+2. MG-REQ-1458.2: a missing or malformed header is ignored: the request goes on, without
+   `trace_id`, and answers the same.
+3. MG-REQ-1458.3: the header is data from outside: it never decides a permission, a result or a
+   fingerprint, and nothing but the identifier is kept from it.
+
+- Kind: behavior
+- Verify: test `mg_req_1458_a_request_is_followed_by_its_trace`
+- Depends: MG-REQ-1433, MG-REQ-0260
+- Decision: 0168

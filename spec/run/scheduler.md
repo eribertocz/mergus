@@ -1,7 +1,7 @@
 ---
 id: run-scheduler
 title: The schedule process, retries, brake, time limits and why
-crate: mergus-cycle
+crate: mergus-schedule
 phase: "0.8"
 status: draft
 depends_on: [run-scheduling, cli-commands]

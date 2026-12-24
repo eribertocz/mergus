@@ -97,7 +97,8 @@ Implementers never use this map: they use `just spec-context`.
 | Map, side panel, column lineage (phase 0.10) | ui | [map](ui/map.md) |
 | Design tokens, manifest and messages of the pieces (phase 0.10) | ui | [host](ui/host.md) |
 | Code, build, libraries and tests of the UI (phase 0.10) | ui | [build](ui/build.md) |
-| From a CSV or Excel file to a published table (phase 0.10) | ui | [first-table](ui/first-table.md) |
+| From a file or a database to a published table (phase 0.10) | ui | [first-table](ui/first-table.md) |
+| The whole journey: first project, schedule and alerts, download (phase 0.10) | ui | [journey](ui/journey.md) |
 | Resource governor | ops | [resources](ops/resources.md) |
 | Backups and recovery | ops | [recovery](ops/recovery.md) |
 | Migrations and upgrades | ops | [upgrades](ops/upgrades.md) |

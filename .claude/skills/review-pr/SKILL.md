@@ -38,6 +38,10 @@ description: Review one Mergus pull request against its issue and the specificat
      - `explicit-ports` (MG-REQ-0132): ports passed as arguments, never global or thread-local.
      - `no-rust-for-users` (MG-REQ-0101): no user feature that needs Rust.
      - `ai-same-doors` (MG-REQ-0182): AI features use the same commands and permissions.
+     - `one-time-module` (MG-REQ-0154): civil dates, intervals and partition grains are computed
+       by `mergus_contracts::time`; no other crate counts days, months or leap years.
+     - `one-validator` (MG-REQ-0155): a document of the root `schemas/` is checked only by the
+       function of `mergus-contracts`.
      - `new-invariant` (MG-REQ-0150): a new guarantee of the same kind is added as an invariant.
      - `dependency-criteria`, `dependency-wrapped` (MG-REQ-0185, MG-REQ-0186): a new dependency
        meets the criteria and, used by two crates, sits behind an own interface.
@@ -48,6 +52,7 @@ description: Review one Mergus pull request against its issue and the specificat
      - `no-row-security` (MG-REQ-1015): no row-level security in Mergus.
      - `guards-from-base` (MG-REQ-1722): workflow changes keep guards running from the base.
      - `license-pledge` (MG-REQ-1743): no change of license terms.
+     - `subagents-only-read` (MG-REQ-1717): no commit, push or comment was made by a subagent.
      - `spec-defect-stop`, `escalation` (MG-REQ-1710, MG-REQ-1709): a doubt about behavior is a
        `spec-defect` issue that blocks only its issue; only owner matters reach the owner.
    - Parallel work: the issue's "Depends on" is closed, and no open implementation pull request outside its "Parallel with" changes the same files (MG-REQ-1714).

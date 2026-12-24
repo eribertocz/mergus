@@ -240,12 +240,20 @@ def rule_state(rule, tests, checks, checklist):
     kind, _, name = verify.partition(" ")
     name = name.strip("`")
     if kind == "test":
-        return "tested" if name in tests else "pending"
+        if name in tests:
+            return "tested"
+        return "replaced" if replaced(rule) else "pending"
     if kind == "check":
         return "by check" if name in checks else "unresolved check"
     if f"`{name}`" in checklist or rule["id"] in checklist:
         return "by review"
     return "unresolved review"
+
+
+def replaced(rule):
+    """A rule whose `Until` phase is the current one or earlier: another rule has its test."""
+    until = re.match(r"^(\d+)\.(\d+) ", rule["meta"].get("Until", ""))
+    return bool(until) and (int(until.group(1)), int(until.group(2))) <= current_phase()
 
 
 def current_phase():

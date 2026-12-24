@@ -133,9 +133,11 @@ a model MUST be classified compatible or breaking, from what the consumers of it
 1. MG-REQ-1204.1: the `code` of a `.sql` model, in its fingerprint (MG-REQ-0743) and its
    definition hash (MG-REQ-1201.1), is the canonical JSON text (MG-REQ-0208) of the tree the
    `SqlParser` port returns for the file (MG-REQ-0193), with every `query_location` and
-   `query_location_length` member removed. Comments, whitespace, line ends and the case of
-   keywords therefore change neither hash: such a change is form only, the model keeps its
-   physical table, and it is skipped when its result is available (MG-REQ-0744.2).
+   `query_location_length` member removed, and each list that DuckDB keeps without an order,
+   such as that of `EXCLUDE`, sorted: the order it prints depends on the platform. Comments,
+   whitespace, line ends and the case of keywords therefore change neither hash: such a
+   change is form only, the model keeps its physical table, and it is skipped when its result
+   is available (MG-REQ-0744.2).
 2. MG-REQ-1204.2: the `code` of a `.py` model stays its text with CRLF turned into LF. Mergus
    does not analyse a Polars plan, so every change of that text is a change of the model.
 3. MG-REQ-1204.3: a model whose `definition` differs between two manifests is `breaking` when
