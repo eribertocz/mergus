@@ -14,7 +14,6 @@
 | `StorageProblem` | One problem: code, file, line, key and message |
 | `Intermediates`, `IntermediatePorts` | The stored intermediates (MG-REQ-0526) |
 | `StepModels`, `Page` | The steps of a model as models, and the pages of a preview (MG-REQ-0680) |
-| `Scheduler`, `ScheduleWorld`, `ScheduleState`, `tick` | The schedule process and its state (MG-REQ-0748, MG-REQ-0749) |
 | `diff`, `promote`, `find_rollback`, `roll_back` | What compares and moves the manifests of environments |
 | `prod_manifest`, `reused_definitions`, `mixed_run` | What an environment reuses from `prod` (MG-REQ-1202) |
 
@@ -40,14 +39,13 @@ zones are `local` or `shared`, or both `cloud`; catalog secrets when both are `c
 
 ## Dependencies
 
-- `mergus-load`: the extractions, raw's catalog and the checks of the `source` triggers.
-- `mergus-publish`: the freshness of gold, the previous manifest and the layout of the work zone.
+- `mergus-load`: the extractions and raw's catalog.
+- `mergus-publish`: the previous manifest and the layout of the work zone.
 - `mergus-engine-duckdb`, `mergus-engine-polars`: the steps.
 - `mergus-adapter`, `mergus-adapter-ducklake`: the zones and the stored intermediates.
 - `mergus-catalog`: manifests, pointer and leases; `mergus-quality`: the tests of the models.
 - `mergus-plan`, `mergus-project`, `mergus-contracts`: the plan, the project, the documents.
 - `mergus-ops`, `mergus-security`, `mergus-source`: load rows, secrets and source tables.
 - `mergus-ports`: every effect, `CancelToken` and `PortError`.
-- `arrow`: the candidates' Arrow IPC files; `serde_json`: `complete.json` and the state of the
-  schedule; `thiserror`: the errors.
-- Dev-dependencies only: `mergus-sim`, the simulated ports; `mergus-ports` with `real`; `jiff`.
+- `arrow`: the candidates' Arrow IPC files; `serde_json`: `complete.json`; `thiserror`: the errors.
+- Dev-dependencies only: `mergus-sim`, the simulated ports; `mergus-ports` with `real`.

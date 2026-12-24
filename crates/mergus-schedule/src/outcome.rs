@@ -37,7 +37,7 @@ pub(super) fn ended(
     let mut lines = vec![format!("run ended with exit code {shown}")];
     match (code, run) {
         (Some(3 | 4), Some(run)) if run.retries_left > 0 => {
-            let attempt = super::RETRIES.saturating_sub(run.retries_left).min(2);
+            let attempt = super::tick::RETRIES.saturating_sub(run.retries_left).min(2);
             let at = add(now, wait(attempt, random));
             lines.push(format!(
                 "retry planned at {} with {} retries left after it",

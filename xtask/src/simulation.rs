@@ -101,9 +101,9 @@ pub(crate) const SCENARIOS: [Scenario; 12] = [
         &["scenarios::chains::mg_req_0148_hash_chains_verify"],
     ),
     (
-        "mergus-cycle",
-        "cycle",
-        &["schedule::simultaneous::mg_req_0735_simultaneous_triggers_fire_together"],
+        "mergus-schedule",
+        "schedule",
+        &["simultaneous::mg_req_0735_simultaneous_triggers_fire_together"],
     ),
 ];
 

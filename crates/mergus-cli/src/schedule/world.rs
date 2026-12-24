@@ -8,7 +8,7 @@ use std::rc::Rc;
 use mergus_adapter_ducklake::{Zone, zone_storage};
 use mergus_catalog::{CatalogStore, Lease};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_cycle::{ReadPorts, ScheduleWorld, ScheduledTable, read_project};
+use mergus_cycle::{ReadPorts, read_project};
 use mergus_load::{ListedFile, SourceCheck};
 use mergus_ops::alerts::{AlertKind, Findings, Incident, Resolved};
 use mergus_ops::{OpsSettings, freshness_facts};
@@ -18,6 +18,7 @@ use mergus_publish::{
     FreshTable, Judged, Lineage, Taker, current_manifest, fresh_tables, judge, live_for_reader,
     scratch_dir,
 };
+use mergus_schedule::{ScheduleWorld, ScheduledTable};
 
 use crate::environment;
 use crate::ops::alerts::Alerts;

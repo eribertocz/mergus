@@ -36,7 +36,7 @@ readonly CRATES=(
   mergus-contracts mergus-ports mergus-project mergus-plan mergus-engine-duckdb
   mergus-engine-polars mergus-source mergus-source-rest mergus-adapter
   mergus-adapter-ducklake mergus-catalog mergus-quality mergus-ops mergus-security
-  mergus-menura mergus-fetch mergus-load mergus-publish mergus-cycle mergus-upkeep
+  mergus-menura mergus-fetch mergus-load mergus-publish mergus-cycle mergus-schedule mergus-upkeep
   mergus-runtime mergus-cli mergus-py mergus-mcp mergus-http mergus-certify mergus-sim
   mergus-testkit
 )

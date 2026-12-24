@@ -3,11 +3,11 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use mergus_cycle::{
-    InProgress, Retry, ScheduleState, Scheduler, SchedulerPorts, Signals, TriggerState,
-};
 use mergus_load::ListedFile;
 use mergus_ports::FileSystem;
+use mergus_schedule::{
+    InProgress, Retry, ScheduleState, Scheduler, SchedulerPorts, Signals, TriggerState,
+};
 use mergus_sim::{SimFileSystem, SimRandom, SimSpawner};
 
 use super::driver::{Printed, clock, files};

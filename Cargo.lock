@@ -2107,6 +2107,7 @@ dependencies = [
  "mergus-project",
  "mergus-publish",
  "mergus-quality",
+ "mergus-schedule",
  "mergus-security",
  "mergus-sim",
  "mergus-source",
@@ -2145,7 +2146,6 @@ name = "mergus-cycle"
 version = "0.8.0"
 dependencies = [
  "arrow",
- "jiff",
  "mergus-adapter",
  "mergus-adapter-ducklake",
  "mergus-catalog",
@@ -2317,6 +2317,23 @@ dependencies = [
  "mergus-ports",
  "mergus-project",
  "proptest",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "mergus-schedule"
+version = "0.8.0"
+dependencies = [
+ "jiff",
+ "mergus-catalog",
+ "mergus-contracts",
+ "mergus-load",
+ "mergus-ops",
+ "mergus-ports",
+ "mergus-project",
+ "mergus-publish",
+ "mergus-sim",
  "serde_json",
  "thiserror",
 ]

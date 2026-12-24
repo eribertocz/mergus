@@ -42,7 +42,7 @@ const fn row(name: &'static str, layer: u8, core: bool, responsibility: &'static
 }
 
 /// Every crate of `architecture/crates.md`, in the order of the table.
-const CRATES: [Crate; 29] = [
+const CRATES: [Crate; 30] = [
     row(
         "mergus-contracts",
         0,
@@ -146,7 +146,13 @@ const CRATES: [Crate; 29] = [
         "mergus-cycle",
         5,
         false,
-        "Run one cycle: plan, compute and preview the models, when their schedule says",
+        "Run one cycle: plan, compute and preview the models",
+    ),
+    row(
+        "mergus-schedule",
+        5,
+        false,
+        "Decide when the models run, and keep the state of the schedule",
     ),
     row(
         "mergus-upkeep",

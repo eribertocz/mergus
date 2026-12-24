@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Run one cycle: plan, compute and preview the models, when their schedule says."
+description = "Run one cycle: plan, compute and preview the models."
 
 [dependencies]
 # The candidates are Arrow IPC files; the version of `mergus-adapter`.
@@ -36,7 +36,5 @@ workspace = true
 
 # The real `Database` runs the tests on DuckLake when its extensions are in the user cache.
 [dev-dependencies]
-# The time zone of the schedules the tests build (MG-REQ-0733.1), as `mergus-project` takes it.
-jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 mergus-ports = { path = "../mergus-ports", features = ["real"] }
 mergus-sim = { path = "../mergus-sim" }

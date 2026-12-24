@@ -1,6 +1,6 @@
 # mergus-cycle
 
-Run one cycle: plan, compute and preview the models, when their schedule says.
+Run one cycle: plan, compute and preview the models.
 
 ## What it does
 
@@ -43,8 +43,6 @@ Run one cycle: plan, compute and preview the models, when their schedule says.
   when they are not (MG-REQ-0501).
 - Stores the intermediates with `materialize = true` in the raw store (MG-REQ-0526), and
   previews a model or one of its steps (MG-REQ-0680).
-- Runs the schedule of an environment (MG-REQ-0748): one tick a minute judges freshness and
-  triggers and starts at most one run.
 - Decides what an environment reuses from `prod`, and compares, promotes and rolls back its
   manifests (MG-REQ-1202, MG-REQ-1221 to MG-REQ-1226).
 
@@ -58,4 +56,5 @@ Run one cycle: plan, compute and preview the models, when their schedule says.
   kill a running Python child or interrupt a DuckDB segment mid-stream. It does not map the
   read project onto `ModelWork`s: the caller gives the work of each computed model and the
   extractions.
+- It does not decide when a run starts: `mergus-schedule` does.
 - It does not load raw: `mergus-load` gives it the extractions to run.

@@ -3,13 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mergus_cycle::{
-    HeldBy, ScheduleState, ScheduledTable, TableDecision, Tick, WhyFacts, WhyRun, tick,
-    why_document,
-};
 use mergus_ops::{EarlierRun, NewestRun, RunStep};
 use mergus_ports::Timestamp;
 use mergus_project::Schedule;
+use mergus_schedule::{
+    HeldBy, ScheduleState, ScheduledTable, TableDecision, Tick, WhyFacts, WhyRun, tick,
+    why_document,
+};
 use mergus_sim::SimFileSystem;
 
 use super::driver::files;

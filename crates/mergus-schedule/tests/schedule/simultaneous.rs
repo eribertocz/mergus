@@ -10,9 +10,9 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use mergus_cycle::{ScheduleState, Tick, tick};
 use mergus_ports::{Clock, Random, Timestamp};
 use mergus_project::{Schedule, Trigger};
+use mergus_schedule::{ScheduleState, Tick, tick};
 use mergus_sim::{ClockFaults, FaultClass, Reached, Scenario, SimClock, SimTriggers, Violation};
 
 use super::simulation::{Campaign, simulate};

@@ -6,14 +6,14 @@ mod human;
 mod sources;
 pub(crate) mod world;
 
-use mergus_cycle::{
-    NOT_SCHEDULED, SCHEDULED, ScheduleError, ScheduleFiles, ScheduleOutput, ScheduleWorld,
-    Scheduler, SchedulerPorts, Signals, StatusFacts, schedule_status,
-};
 use mergus_ops::OpsSettings;
 use mergus_ops::alerts::{AlertKind, Findings, Resolved};
 use mergus_ports::{ParseOnce, ReadOnce};
 use mergus_project::{Configuration, read_configuration};
+use mergus_schedule::{
+    NOT_SCHEDULED, SCHEDULED, ScheduleError, ScheduleFiles, ScheduleOutput, ScheduleWorld,
+    Scheduler, SchedulerPorts, Signals, StatusFacts, schedule_status,
+};
 
 pub(crate) use world::breach_findings;
 use world::{Turn, World};

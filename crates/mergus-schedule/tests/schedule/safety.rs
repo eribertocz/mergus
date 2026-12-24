@@ -7,11 +7,11 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
-use mergus_cycle::{
-    InProgress, Retry, ScheduleState, Scheduler, SchedulerPorts, Signals, Tick, tick,
-};
 use mergus_ports::Timestamp;
 use mergus_project::Schedule;
+use mergus_schedule::{
+    InProgress, Retry, ScheduleState, Scheduler, SchedulerPorts, Signals, Tick, tick,
+};
 use mergus_sim::{SimChildScript, SimFileSystem, SimRandom, SimSpawner};
 
 use super::driver::{Printed, clock, files};

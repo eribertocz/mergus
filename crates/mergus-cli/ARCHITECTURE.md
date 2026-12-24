@@ -109,7 +109,7 @@ Cargo cannot read a Rust constant. A unit test checks that it equals `name::PROD
 - `rpassword`: reads the line typed on a terminal without echo, in `main` only.
 - `mergus-plan`: the fingerprints and the `mergus_plan` document of `mergus plan`.
 - `thiserror`: derives `CliError`.
-- `mergus-cycle`: the run cycle and `SqlWork` of `run` and `backfill`, the schedule, the
+- `mergus-cycle`: the run cycle and `SqlWork` of `run` and `backfill`, the
   previews, and what compares and moves the manifests of environments.
 - `mergus-load`: the extractions of a run, the retention of raw and the `source` triggers.
 - `mergus-publish`: stage 6, the publisher lease and the freshness of gold.

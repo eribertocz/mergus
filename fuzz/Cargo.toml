@@ -25,6 +25,7 @@ mergus-ports = { path = "../crates/mergus-ports", features = ["real"] }
 mergus-project = { path = "../crates/mergus-project" }
 mergus-publish = { path = "../crates/mergus-publish" }
 mergus-quality = { path = "../crates/mergus-quality" }
+mergus-schedule = { path = "../crates/mergus-schedule" }
 mergus-sim = { path = "../crates/mergus-sim" }
 # What the modules of the binary `mergus` use, which `selectors` and `user_toml` include.
 arrow = { version = "60.2.0", default-features = false }
