@@ -1,4 +1,6 @@
-//! The queries of [`super`], each with the labelled columns it gives.
+//! Queries of the tables `raw.erp__runs`, whose columns `run_id` and `detail` are labelled,
+//! `raw.erp__sites` and `erp__runs`, each with the labelled columns it gives. The tests of
+//! `mergus-runtime` run them on DuckDB.
 
 /// References the parse does not follow to a column.
 pub(super) const OPAQUE: &[&str] = &[

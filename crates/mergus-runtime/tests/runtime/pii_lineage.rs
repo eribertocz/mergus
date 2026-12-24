@@ -5,7 +5,7 @@
 
 #![cfg(test)]
 
-mod members;
+#[path = "../../../mergus-plan/tests/plan/lineage/queries.rs"]
 mod queries;
 
 use std::collections::{BTreeMap, BTreeSet};
