@@ -3,7 +3,7 @@
 
 use crate::common;
 
-use common::{planned, request, step, with_steps};
+use common::{names, planned, request, step, with_steps};
 use std::collections::BTreeMap;
 
 use mergus_plan::{Engine, ModelStep, PlanModel, segment};
@@ -159,5 +159,30 @@ fn mg_req_0747_polars_fields_only_on_polars_segments() {
         let polars = segment["engine"] == json!("polars");
         assert_eq!(segment.get("polars_level").is_some(), polars);
         assert_eq!(segment.get("polars_reason").is_some(), polars);
+    }
+}
+
+#[test]
+fn mg_req_0304_only_an_intermediate_model_is_not_published() {
+    let identifier = Identifier::parse("mdl_aaaaaaaaaaaaaaaa").unwrap();
+    let gold = Publication::Gold {
+        schema: "shop".to_owned(),
+        table: "a".to_owned(),
+    };
+    for (path, publication, published, steps) in [
+        ("a.sql", Publication::Intermediate, false, 1),
+        ("a.sql", gold.clone(), true, 1),
+        ("a.py", gold, true, 0),
+    ] {
+        let options = ModelOptions {
+            name: "a".to_owned(),
+            path: path.to_owned(),
+            publication,
+            options: BTreeMap::new(),
+        };
+        let model = PlanModel::from_project(&options, &identifier, "", &["raw.b".to_owned()]);
+        assert_eq!((model.published, model.steps.len()), (published, steps));
+        assert_eq!(model.model_id, "mdl_aaaaaaaaaaaaaaaa");
+        assert_eq!(model.inputs, names(&["raw.b"]));
     }
 }
