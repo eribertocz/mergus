@@ -52,6 +52,7 @@ description: Review one Mergus pull request against its issue and the specificat
      - `no-row-security` (MG-REQ-1015): no row-level security in Mergus.
      - `guards-from-base` (MG-REQ-1722): workflow changes keep guards running from the base.
      - `license-pledge` (MG-REQ-1743): no change of license terms.
+     - `subagents-only-read` (MG-REQ-1717): no commit, push or comment was made by a subagent.
      - `spec-defect-stop`, `escalation` (MG-REQ-1710, MG-REQ-1709): a doubt about behavior is a
        `spec-defect` issue that blocks only its issue; only owner matters reach the owner.
    - Parallel work: the issue's "Depends on" is closed, and no open implementation pull request outside its "Parallel with" changes the same files (MG-REQ-1714).

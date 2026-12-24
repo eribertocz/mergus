@@ -36,7 +36,8 @@ Your role comes from the label of the issue or pull request you were given:
 
 If you cannot tell your role, stop and ask. One session has one role. An implementer session
 has one issue and one pull request, never more (MG-REQ-1702). The specifier also reviews
-implementation pull requests, never one it wrote code in (MG-REQ-1703).
+implementation pull requests, never one it wrote code in (MG-REQ-1703). A subagent only
+reads: it never writes code, pushes or comments, and at most two work at once (MG-REQ-1717).
 
 ## 2. What to read (token budget)
 

@@ -149,6 +149,25 @@ request belongs to an issue that is not listed in its "Parallel with".
 - Verify: review `parallel-without-conflicts`
 - Decision: 0035, 0140
 
+### MG-REQ-1717 · Subagents only read
+
+A session MAY start a subagent only for a short task that reads: a search across many files that
+returns its conclusion, or a second independent review for security or errors, which receives
+the code and the rules and never the opinion of who asks.
+
+1. A subagent MUST NOT write code, push, comment on GitHub or start another subagent, and a
+   session MUST NOT have more than two at work at once.
+2. A session SHOULD NOT start one for what a few queries of its own answer, and MUST confirm
+   in the code what a subagent says before it relies on it.
+3. The review of a subagent is an addition: it never takes the place of the review of
+   MG-REQ-1703, and gives no permission to anyone.
+
+- Kind: process
+- Verify: review `subagents-only-read`
+- Phase: 0.9
+- Depends: MG-REQ-1702, MG-REQ-1703
+- Decision: 0167
+
 ## 3. Doubts and escalation
 
 | Doubt | Who decides | How |

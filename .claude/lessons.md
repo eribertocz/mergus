@@ -87,8 +87,8 @@ row in "What others need from `mergus`". Ornis is public: its tags are read with
 
 ## Reviewing
 
-- Review with the `review-pr` skill, reading the diff yourself. No subagents for reviews or
-  audits: they cost tokens.
+- Review with the `review-pr` skill, reading the diff yourself. A subagent may add a
+  second independent review or a long search, never write or replace yours (MG-REQ-1717).
 - A verdict is a comment that ends with `Verdict: ready` or `Verdict: changes-needed`,
   `Claude-Session: <url>` and the footer. The `independent-review` guard needs a verdict
   newer than the head commit, so a push after a verdict needs a new verdict.
