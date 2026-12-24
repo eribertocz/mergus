@@ -112,8 +112,7 @@ since the previous manifest and stays equal when the table was not written:
    not the newest version of the catalog;
 2. MG-REQ-0251.2: levels C and C+: the identifier of the publication that last wrote the
    table, valid because only publication writes gold (INV-02);
-3. MG-REQ-0251.3: level F (`live`): null, so absent (MG-REQ-0253.6), and the entry is marked
-   live.
+3. MG-REQ-0251.3: level F (`live`): absent (MG-REQ-0253.6), and the entry is marked live.
 
 A rewrite with identical rows MAY change it; between entries of one `physical` and `location`,
 the only ones compared, equal tokens always mean equal data.
