@@ -90,7 +90,8 @@ seconds. The benchmark fails above it, or when it is 10 % slower than the last r
    form is never filled again with it.
 3. MG-REQ-1459.3: nothing is written before the connection answers, read-only
    (MG-REQ-0429). When it does not, the error says which part is wrong (the address, the network,
-   the password, TLS, the permission) and what to do, with no part of the secret. A user that
+   the password, TLS, the permission; for a file: the file, its format, the permission) and
+   what to do, with no part of the secret. A user that
    may write in the database is accepted, with the statements that make one that only reads.
 4. MG-REQ-1459.4: the tables and views that the user of the database may read are listed by schema,
    with search, their columns, and their number of rows as the database estimates it, and none is

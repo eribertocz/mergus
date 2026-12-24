@@ -62,13 +62,17 @@ runs and who hears of a failure:
 3. MG-REQ-1462.3: the page tells the truth about it: running since when; or stopped, with the action
    that starts it. It says that nothing runs while this computer is off or asleep, and
    `mergus ui` starts again a schedule that the person had left on.
-4. MG-REQ-1462.4: a day with a missed run shows it on Home with "Run now". Nothing is run in
-   silence for the hours missed.
+4. MG-REQ-1462.4: missed runs are one line on Home, with how many and since when, and one "Run now",
+   which runs once. Nothing is run in silence for the hours missed.
 5. MG-REQ-1462.5: for alerts the page asks for the address of a channel of Slack, of Teams or of any other
    tool (`[alerts] webhook`, a secret stored as MG-REQ-1009 says), and `[alerts] format` tells which:
    `mergus`, the default, `slack` or `teams`, with the cause, what it affects and the way out in
    words. "Send a test" shows the answer of the channel. Only a failure, a late table and their
    solution are told, never each good run.
+
+6. MG-REQ-1462.6: with "when a source has new data", the page says how often Mergus looks, and names the
+   sources it looks at and those it cannot look at, with the reason (MG-REQ-0733.4). For the latter it
+   offers a time.
 
 - Kind: behavior
 - Verify: test `mg_req_1462_schedule_and_alerts_set_from_the_ui`
@@ -80,8 +84,8 @@ runs and who hears of a failure:
 The page of a published table MUST give it to the person and to their tools:
 
 1. MG-REQ-1463.1: "Download" gives CSV (UTF-8, RFC 4180), Excel (`.xlsx`) or Parquet, of all the rows or of
-   those the view filters, and says how many before it starts. The rows are those of the
-   manifest shown.
+   those the view filters, and says how many before it starts. The rows and values are those of
+   the manifest shown: what the table publishes protected is protected in the file.
 2. MG-REQ-1463.2: an Excel sheet holds at most 1,048,576 rows with its header, 16,384 columns and 32,767
    characters in a cell. A table over one of them is not cut: the page says which limit and offers
    CSV and Parquet.
