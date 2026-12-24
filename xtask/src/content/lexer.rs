@@ -89,7 +89,7 @@ impl Lexer {
 
     fn run(&mut self) {
         while let Some(current) = self.peek(0) {
-            let line = self.line;
+            let (start, line) = (self.at, self.line);
             match current {
                 '/' if self.peek(1) == Some('/') => self.line_comment(),
                 '/' if self.peek(1) == Some('*') => self.block_comment(),
@@ -98,6 +98,10 @@ impl Lexer {
                     self.code(c, line);
                     self.code_lines.extend(line..=self.line);
                 }
+            }
+            // A turn that reads nothing would never end, and add tokens until no memory is left.
+            if self.at == start {
+                self.bump();
             }
         }
     }

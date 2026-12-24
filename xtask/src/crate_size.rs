@@ -114,19 +114,18 @@ impl Source {
         let tokens = lexer::tokens(text);
         let mut code: BTreeSet<usize> = lexer::code_lines(text);
         let mut test_modules = Vec::new();
-        let mut at = 0;
-        while let Some(first) = tokens.get(at).map(|token| token.line) {
-            let Some(module) = TestModule::at(&tokens, at) else {
-                at += 1;
+        let mut starts = 0..tokens.len();
+        while let Some(at) = starts.next() {
+            let Some((first, module)) = tokens.get(at).zip(TestModule::at(&tokens, at)) else {
                 continue;
             };
             let last = tokens
                 .get(module.end)
                 .map_or(usize::MAX, |token| token.line);
-            code.retain(|line| !(first..=last).contains(line));
+            code.retain(|line| !(first.line..=last).contains(line));
             test_modules.extend(module.file);
             // The end is a `;` or a `}`: no module starts there.
-            at = module.end;
+            starts = module.end..tokens.len();
         }
         Self {
             lines: code.len(),
