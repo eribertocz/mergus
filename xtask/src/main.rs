@@ -269,7 +269,7 @@ fn report_warning(warning: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{DOC, check, slow_check};
+    use super::{DOC, check, missing_docs, slow_check};
     use crate::failure::Failure;
     use crate::revision::Ran;
 
@@ -280,6 +280,12 @@ mod tests {
         for flag in ["--workspace", "--lib", "--bins", "--examples"] {
             assert!(DOC.contains(&flag), "{flag}");
         }
+    }
+
+    #[test]
+    fn mg_req_0175_a_folder_without_a_workspace_fails() {
+        let folder = format!("mergus-xtask-{}-no-workspace", std::process::id());
+        assert!(missing_docs(&std::env::temp_dir().join(folder)).is_err());
     }
 
     /// Each slow check is a command, a recipe of the `justfile` and a job of `ci.yml`.
