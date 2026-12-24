@@ -29,6 +29,7 @@ impl Output<'_> {
     /// Reports `diagnostic` without an event: beside a document given alone (MG-REQ-1348),
     /// or after the last event. It is for a person, and one log line (MG-REQ-1128.2).
     pub(crate) fn aside(&mut self, diagnostic: &Diagnostic) -> Result<(), CommandError> {
+        let diagnostic = &self.shown(diagnostic);
         let resolved = Resolved::of(diagnostic)?;
         let coded = (diagnostic.code, diagnostic.warning);
         let line = diagnostic_line(self.clock, &self.run_id, coded)?;

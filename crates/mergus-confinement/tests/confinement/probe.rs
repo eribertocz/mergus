@@ -7,6 +7,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use crate::child::MARK;
+use crate::process;
 
 /// Runs the probe the environment names and prints what it saw.
 #[test]
@@ -35,11 +36,7 @@ fn attempt(name: &str, target: &str) -> io::Result<String> {
             fs::hard_link(target, "linked")?;
             drop(fs::read("linked")?);
         }
-        "read-only" => {
-            let mut permissions = fs::metadata(target)?.permissions();
-            permissions.set_readonly(true);
-            fs::set_permissions(target, permissions)?;
-        }
+        "read-only" => read_only(target)?,
         "connect" => drop(TcpStream::connect_timeout(
             &target.parse().map_err(io::Error::other)?,
             Duration::from_secs(3),
@@ -57,6 +54,12 @@ fn attempt(name: &str, target: &str) -> io::Result<String> {
             return Ok(names.join(" "));
         }
         "places" => return places(),
+        "change" => return Ok(process::change(target.parse().map_err(io::Error::other)?)),
+        #[cfg(target_os = "linux")]
+        "reach" => {
+            let process = target.parse().map_err(io::Error::other)?;
+            return process::reach(process, &std::env::current_dir()?);
+        }
         #[cfg(target_os = "linux")]
         "attribute" => attribute(target)?,
         #[cfg(target_os = "linux")]
@@ -73,7 +76,16 @@ fn attempt(name: &str, target: &str) -> io::Result<String> {
     Ok("ok".to_owned())
 }
 
-/// Writes a file in each place of its own the child has, and returns them.
+/// Lets nobody write the file at `target`.
+#[cfg(test)]
+fn read_only(target: &str) -> io::Result<()> {
+    let mut permissions = fs::metadata(target)?.permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(target, permissions)
+}
+
+/// Writes a file in each place for the user's own files, and returns those places.
+#[cfg(test)]
 fn places() -> io::Result<String> {
     let mut places = Vec::new();
     for name in ["LOCALAPPDATA", "TEMP", "TMP"] {

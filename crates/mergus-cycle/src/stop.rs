@@ -256,3 +256,47 @@ pub fn secret_diagnostic(error: &SecretError) -> Diagnostic {
         ..found
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use mergus_contracts::Location;
+    use mergus_project::ProjectWarning;
+    use mergus_security::{SecretError, SecretRef};
+
+    use super::{secret_diagnostic, warning_diagnostic};
+
+    #[test]
+    fn mg_req_0689_a_warning_says_where_it_is() {
+        let path = "models/rated.py".to_owned();
+        let warning = warning_diagnostic(&ProjectWarning::RowFunction {
+            path: path.clone(),
+            line: 3,
+            column: 9,
+            method: "map_elements".to_owned(),
+        });
+        assert!(warning.warning);
+        let place = Location {
+            file: path,
+            line: Some(3),
+            column: Some(9),
+        };
+        assert_eq!(warning.location, Some(place));
+    }
+
+    #[test]
+    fn mg_req_1004_3_a_secret_that_is_not_found_says_how_to_set_it() {
+        let found = secret_diagnostic(&SecretError::NotFound {
+            reference: SecretRef::from_name("till").unwrap(),
+            keychain: None,
+        });
+        assert_eq!(found.hint.unwrap(), "Run `mergus secret set till`.");
+        assert_eq!(found.next, [["mergus", "secret", "set", "till"]]);
+
+        let file = secret_diagnostic(&SecretError::File {
+            key: "gold.catalog".to_owned(),
+            path: "key".to_owned(),
+            problem: "is empty".to_owned(),
+        });
+        assert_eq!((file.code, file.hint), ("MG-1018", None));
+    }
+}

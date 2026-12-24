@@ -148,8 +148,8 @@ fn execute<'s>(
         output.keep_lease((read.root.clone(), gold.to_owned()), held.detach());
     }
     let (ran, stage6) = renewed?;
-    let report = cycle.finish(ran.outcome);
-    Ok(ended(&report, &ran.plan, (stage6, ran.warnings), output)?)
+    let held = (stage6, ran.warnings);
+    Ok(ended(&ran.outcome, &ran.plan, held, output)?)
 }
 
 /// Stages 2 to 6 of `begun` as `stage`: what it ran, then what it published, or why nothing was.

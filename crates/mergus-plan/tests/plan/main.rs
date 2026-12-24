@@ -3,7 +3,6 @@
 
 mod backfill;
 mod code;
-mod column_lineage;
 #[cfg(test)]
 mod common;
 mod execution_gates;

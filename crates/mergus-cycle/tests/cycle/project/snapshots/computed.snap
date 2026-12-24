@@ -31,8 +31,12 @@ tested Test(TestResult { model: "copied", test: "expect = \"id > 5\"", action: W
 tested FailingRows { model: "copied", test: "expect = \"id > 5\"", rows: [{"1": String("20"), "Total": String("20"), "id": String("2")}] }
 executed
 read {"column_name": String("id"), "input_column": String("id"), "input_table": String("apart"), "model": String("after")}
+read {"column_name": String("city"), "input_column": String("c"), "input_table": String("orders"), "model": String("cities")}
+read {"column_name": String("city"), "input_column": String("c"), "input_table": String("raw.seed__codes"), "model": String("cities")}
 read {"column_name": String("city"), "input_column": String("city"), "input_table": String("raw.seed__codes"), "model": String("cities")}
 read {"column_name": String("total"), "input_column": String("amount"), "input_table": String("orders"), "model": String("cities")}
+read {"column_name": String("total"), "input_column": String("o"), "input_table": String("orders"), "model": String("cities")}
+read {"column_name": String("total"), "input_column": String("o"), "input_table": String("raw.seed__codes"), "model": String("cities")}
 read {"column_name": String("id"), "input_column": String("id"), "input_table": String("orders"), "model": String("copied")}
 read {"column_name": String("1"), "input_column": String("amount"), "input_table": String("orders"), "model": String("copied")}
 read {"column_name": String("Total"), "input_column": String("amount"), "input_table": String("orders"), "model": String("copied")}
@@ -109,8 +113,12 @@ tested Test(TestResult { model: "orders", test: "unique = \"id\"", action: Block
 started cities
 finished cities true
 executed
+read {"column_name": String("city"), "input_column": String("c"), "input_table": String("orders"), "model": String("cities")}
+read {"column_name": String("city"), "input_column": String("c"), "input_table": String("raw.seed__codes"), "model": String("cities")}
 read {"column_name": String("city"), "input_column": String("city"), "input_table": String("raw.seed__codes"), "model": String("cities")}
 read {"column_name": String("total"), "input_column": String("amount"), "input_table": String("orders"), "model": String("cities")}
+read {"column_name": String("total"), "input_column": String("o"), "input_table": String("orders"), "model": String("cities")}
+read {"column_name": String("total"), "input_column": String("o"), "input_table": String("raw.seed__codes"), "model": String("cities")}
 read {"column_name": String("id"), "input_column": String("id"), "input_table": String("raw.till__sales"), "model": String("orders")}
 read {"column_name": String("amount"), "input_column": String("amount"), "input_table": String("raw.till__sales"), "model": String("orders")}
 loaded [{"finished_at": String("2026-11-22T23:15:14.000Z"), "mode": String("full"), "rows": Number(3), "source": String("till"), "started_at": String("2026-11-22T23:15:14.000Z"), "status": String("succeeded"), "table_name": String("sales"), "watermark": Null}]

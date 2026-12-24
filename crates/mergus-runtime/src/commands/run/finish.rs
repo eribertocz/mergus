@@ -1,7 +1,7 @@
 //! How a run ends: its exit code and diagnostics (MG-REQ-0709.2, MG-REQ-0719.3).
 
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
-use mergus_cycle::{Executed, RunReport};
+use mergus_cycle::{Executed, RunError};
 use mergus_ops::{CANCELLED, NO_GOLD};
 use mergus_plan::Plan;
 
@@ -13,18 +13,18 @@ use crate::commands::exit;
 use crate::commands::output::Output;
 use mergus_contracts::Diagnostic;
 
-/// The exit code and the diagnostics of the run `report` of `plan`, ended by `stage6` when
-/// it ran, after its human summary, which names the manifest published (MG-REQ-0719.3); the
-/// finalizer's failures are warnings after the run's own error (MG-REQ-0709.2), and after them
-/// the warnings `held` of the columns the PII detector held (MG-REQ-0406.2) and of very late
-/// rows (MG-REQ-0420.2). Why nothing was published goes to the run report (MG-REQ-1106.2).
+/// The exit code and the diagnostics of the run of `plan` that did `outcome`, ended by `stage6`
+/// when it ran, after its human summary, which names the manifest published (MG-REQ-0719.3);
+/// after its own error, the warnings `held` of the columns the PII detector held
+/// (MG-REQ-0406.2) and of very late rows (MG-REQ-0420.2). Why nothing was published goes to
+/// the run report (MG-REQ-1106.2).
 pub(super) fn ended(
-    report: &RunReport,
+    outcome: &Result<Executed, RunError>,
     plan: &Plan,
     (stage6, held): (Option<Stage6>, Vec<Diagnostic>),
     output: &mut Output<'_>,
 ) -> Result<Ending, CommandError> {
-    let (code, mut diagnostics) = match (&report.outcome, stage6) {
+    let (code, mut diagnostics) = match (outcome, stage6) {
         (Ok(Executed::Finished { .. }), None) => {
             output.planned(|planned| planned.not_published = Some(NO_GOLD.to_owned()));
             output.outcome(ran(plan, None))?;
@@ -57,12 +57,6 @@ pub(super) fn ended(
         }
         (Err(error), _) => (exit::SUCCESS, vec![error.diagnostic()?]),
     };
-    for error in &report.warnings {
-        diagnostics.push(Diagnostic {
-            warning: true,
-            ..error.diagnostic()?
-        });
-    }
     diagnostics.extend(held);
     Ok((code, diagnostics))
 }

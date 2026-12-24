@@ -21,6 +21,7 @@ mod results;
 mod resume;
 mod same_result;
 mod scanned;
+mod small_project;
 mod stages;
 mod tested;
 mod unproved;

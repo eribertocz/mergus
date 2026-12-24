@@ -10,7 +10,7 @@ use mergus_sim::SimFileSystem;
 use mergus_upkeep::{Migrated, State, UpkeepError, UpkeepPorts};
 use serde_json::json;
 
-use crate::support::{Ops, PROJECT, ROOT, project, text, write};
+use crate::support::{Ops, PROJECT, ROOT, project, shown, text, write};
 
 /// A pending record as 0.8 wrote it, without a state version.
 const RECORD: &str =
@@ -53,7 +53,8 @@ fn mg_req_1541_state_of_another_version_is_refused() {
         found: "state version 0".to_owned(),
         binary: "state version 1".to_owned(),
     };
-    assert_eq!((error.code(), &error), ("MG-1504", &expected));
+    assert_eq!(error.code(), "MG-1504");
+    assert_eq!(shown(&error), shown(&expected));
 
     write(&files, ".mergus/state_version", "{\"state_version\":2}");
     let error = state(&files, None).check().unwrap_err();
@@ -62,8 +63,9 @@ fn mg_req_1541_state_of_another_version_is_refused() {
         found: "state version 2".to_owned(),
         binary: "state version 1".to_owned(),
     };
-    assert_eq!((error.code(), &error), ("MG-1501", &expected));
-    assert_eq!(state(&files, None).migrate(false).unwrap_err(), expected);
+    assert_eq!(error.code(), "MG-1501");
+    assert_eq!(shown(&error), shown(&expected));
+    assert_eq!(state(&files, None).migrate(false).unwrap_err(), error);
 
     // The gold is a state root too.
     write(&files, ".mergus/state_version", MARKED);
@@ -117,19 +119,17 @@ fn mg_req_1553_a_migration_is_backed_up_and_restored() {
         backup: None,
         changed: changed(),
     };
-    assert_eq!(state.migrate(true).unwrap(), planned);
+    assert_eq!(shown(&state.migrate(true).unwrap()), shown(&planned));
     assert_eq!(text(&files, PENDING).unwrap(), RECORD);
     assert_eq!(text(&files, ".mergus/state_version"), None);
 
     let backup = Some(PathBuf::from("/work/shop/.mergus/backup/state-0"));
     let done = state.migrate(false).unwrap();
-    assert_eq!(
-        done,
-        Migrated {
-            backup: backup.clone(),
-            ..planned
-        }
-    );
+    let expected = Migrated {
+        backup: backup.clone(),
+        ..planned
+    };
+    assert_eq!(shown(&done), shown(&expected));
     let record = text(&files, PENDING).unwrap();
     assert!(record.contains("\"state_version\":1"), "{record}");
     assert_eq!(text(&files, ".mergus/state_version").unwrap(), MARKED);
@@ -146,12 +146,10 @@ fn mg_req_1553_a_migration_is_backed_up_and_restored() {
         changed: changed(),
         ..nothing(0)
     };
-    assert_eq!(state.restore(true).unwrap(), planned);
+    assert_eq!(shown(&state.restore(true).unwrap()), shown(&planned));
     assert_eq!(text(&files, ".mergus/state_version").unwrap(), MARKED);
-    assert_eq!(
-        state.restore(false).unwrap(),
-        Migrated { backup, ..planned }
-    );
+    let restored = state.restore(false).unwrap();
+    assert_eq!(shown(&restored), shown(&Migrated { backup, ..planned }));
     assert_eq!(text(&files, PENDING).unwrap(), RECORD);
     assert_eq!(text(&files, ".mergus/state_version"), None);
     assert_eq!(text(&files, "/work/gold/catalog/state_version"), None);

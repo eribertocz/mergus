@@ -11,7 +11,7 @@ use mergus_upkeep::{
     CopyToVerify, UpkeepPorts, audit_chain, environment_chain, missing_project, plain, verify,
 };
 
-use crate::support::{PROJECT, ROOT, configuration, id, project, publish, write};
+use crate::support::{PROJECT, ROOT, configuration, id, project, publish, shown, write};
 
 /// The directory of the copy.
 const COPY: &str = "/copy";
@@ -96,11 +96,8 @@ fn mg_req_1551_a_whole_copy_has_no_problem_and_a_torn_one_has() {
         ("MG-1501".to_owned(), message)
     };
     let found = problems(&files);
-    assert_eq!(
-        found[..2],
-        [newer("/copy/project/.mergus"), newer("/copy/gold/catalog")],
-        "{found:?}"
-    );
+    let expected = [newer("/copy/project/.mergus"), newer("/copy/gold/catalog")];
+    assert_eq!(shown(&&found[..2]), shown(&expected));
 
     // Older state, which 0.8 did not mark, is what `mergus migrate` brings up to date.
     let files = copied();
@@ -125,7 +122,7 @@ fn mg_req_1551_a_place_that_is_not_in_the_copy_is_named() {
                      catalog = { secret = \"far\" }\n";
     write(&files, "/copy/project/project.toml", elsewhere);
     insta::with_settings!({prepend_module_to_snapshot => false, omit_expression => true}, {
-        insta::assert_debug_snapshot!("missing_places", problems(&files));
+        insta::assert_snapshot!("missing_places", shown(&problems(&files)));
     });
 
     let manifest = Path::new("/copy/project/project.toml");

@@ -4,10 +4,11 @@
 //! It needs no network: it reads both versions of the file with `git`.
 
 use std::path::Path;
+use std::process::{Command, Stdio};
 
 use crate::failure::Failure;
 use crate::json::Json;
-use crate::{revision, workspace};
+use crate::workspace;
 
 /// The settings file, relative to the repository root.
 pub(crate) const SETTINGS: &str = ".claude/settings.json";
@@ -61,7 +62,28 @@ fn deny_list(settings: &Json) -> Vec<&str> {
 ///
 /// Fails if `git` cannot run or the revision does not exist.
 pub(crate) fn at_revision(root: &Path, revision: &str) -> Result<Option<String>, Failure> {
-    revision::file_at(root, revision, SETTINGS)
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .args(args)
+            .current_dir(root)
+            .stderr(Stdio::null())
+            .output()
+            .map_err(|error| Failure::new(format!("cannot run git: {error}")))
+    };
+    let commit = format!("{revision}^{{commit}}");
+    if !git(&["rev-parse", "--verify", "--quiet", &commit])?
+        .status
+        .success()
+    {
+        return Err(Failure::new(format!("git has no commit `{revision}`")));
+    }
+    let output = git(&["show", &format!("{revision}:{SETTINGS}")])?;
+    if !output.status.success() {
+        return Ok(None);
+    }
+    String::from_utf8(output.stdout)
+        .map(Some)
+        .map_err(|_| Failure::new(format!("{SETTINGS} at `{revision}` is not UTF-8")))
 }
 
 /// Reads the settings in the working tree, `None` when the file does not exist.

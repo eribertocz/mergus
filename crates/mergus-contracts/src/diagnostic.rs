@@ -94,3 +94,23 @@ impl Diagnostic {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Diagnostic;
+
+    #[test]
+    fn mg_req_1324_a_warning_is_no_error() {
+        let message = || "the column `email` is held".to_owned();
+        let warning = Diagnostic::warning_of_code("MG-1008", message());
+        assert!(warning.warning);
+        let error = Diagnostic::of_code("MG-1008", message());
+        assert_eq!(
+            warning,
+            Diagnostic {
+                warning: true,
+                ..error
+            }
+        );
+    }
+}

@@ -242,7 +242,7 @@ fn mg_req_0432_a_plan_says_what_the_copied_tables_cost() {
         let engine = "kind = \"database\"\nengine = \"duckdb\"";
         (
             path,
-            format!("{engine}\nlocation = \"{name}.duckdb\"\n{more}"),
+            format!("{engine}\nlocation = \"<gold>/{name}.duckdb\"\n{more}"),
         )
     };
     for (path, text) in [

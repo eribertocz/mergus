@@ -2,9 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
+use mergus_ports::ParseOnce;
+use mergus_ports::real::RealSqlParser;
 use mergus_sim::SimFileSystem;
 
-use super::environment;
+use super::{environment, on_a_project};
+use crate::commands::ports::Ports;
 use crate::commands::project::{is_project_file, of_command};
 
 /// Only the texts of the project are read once: not its data, nor what Mergus writes.
@@ -22,6 +25,18 @@ fn mg_req_1355_the_files_read_once() {
     ] {
         assert!(!once(path), "{path}");
     }
+}
+
+#[test]
+fn mg_req_1355_a_command_reads_and_parses_with_what_it_is_given() {
+    on_a_project(|machine, call, _| {
+        let (files, real) = (SimFileSystem::new(), RealSqlParser::new());
+        let parser = ParseOnce::new(&real);
+        let ports = Ports::new(machine, call);
+        let reading = ports.reading_with(&files, &parser);
+        assert!(std::ptr::addr_eq(reading.files, &raw const files));
+        assert!(std::ptr::addr_eq(reading.sql_parser, &raw const parser));
+    });
 }
 
 /// MG-REQ-1551.7: a copy is read with the cache its own project sets.

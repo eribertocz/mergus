@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use mergus_ports::real::{RealFileSystem, RealSqlParser};
 use mergus_ports::{FileSystem, SqlParser};
+use serde_json::Value;
 
 /// The name, the SQL text and the recorded tree of the fixture `name`.
 macro_rules! fixture {
@@ -64,10 +65,40 @@ const FIXTURES: &[(&str, &str, &str)] = &[
     fixture!("with_catalog"),
 ];
 
-/// The JSON value of `tree`. Trees are compared as values: DuckDB orders the keys of an error
-/// object differently on Windows, and `mergus-project` reads the tree as JSON.
-fn json(tree: &str) -> serde_json::Result<serde_json::Value> {
-    serde_json::from_str(tree)
+/// The lists that DuckDB keeps in a hash table, so that their order depends on the system.
+const UNORDERED: [&str; 5] = [
+    "exclude_list",
+    "named_param_map",
+    "qualified_exclude_list",
+    "rename_list",
+    "replace_list",
+];
+
+/// The JSON value of `tree`, its [`UNORDERED`] lists sorted. Trees are compared as values: DuckDB
+/// orders the keys of an error object differently on Windows, and `mergus-project` reads the tree
+/// as JSON.
+fn json(tree: &str) -> serde_json::Result<Value> {
+    let mut tree = serde_json::from_str(tree)?;
+    sort_unordered(&mut tree);
+    Ok(tree)
+}
+
+/// Sorts the [`UNORDERED`] lists of `value`, at every depth.
+fn sort_unordered(value: &mut Value) {
+    match value {
+        Value::Array(items) => items.iter_mut().for_each(sort_unordered),
+        Value::Object(members) => {
+            for (name, member) in members {
+                sort_unordered(member);
+                if let Value::Array(items) = member
+                    && UNORDERED.contains(&name.as_str())
+                {
+                    items.sort_by_cached_key(Value::to_string);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 #[test]
@@ -81,16 +112,13 @@ fn mg_req_0193_sql_parsed_without_execution() {
         );
     }
 
-    // The texts of the tests of steps and of column lineage, each with its tree. The failure of a
-    // new text recorded as `null` shows its tree.
-    for trees in [
-        include_str!("../../../mergus-plan/tests/sql/trees.json"),
-        include_str!("../../../mergus-project/tests/sql/steps.json"),
-    ] {
-        let trees: BTreeMap<String, serde_json::Value> = serde_json::from_str(trees).unwrap();
-        for (sql, tree) in trees {
-            assert_eq!(json(&parser.parse(&sql).unwrap()).unwrap(), tree, "{sql}");
-        }
+    // The texts of the tests of steps, each with its tree. The failure of a new text recorded as
+    // `null` shows its tree.
+    let trees = include_str!("../../../mergus-project/tests/sql/steps.json");
+    let trees: BTreeMap<String, Value> = serde_json::from_str(trees).unwrap();
+    for (sql, mut tree) in trees {
+        sort_unordered(&mut tree);
+        assert_eq!(json(&parser.parse(&sql).unwrap()).unwrap(), tree, "{sql}");
     }
 
     // Integration tests run in the crate's directory: an executed `COPY` would create

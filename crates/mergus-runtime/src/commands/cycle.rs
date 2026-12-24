@@ -200,6 +200,7 @@ fn reported(
         (ports.clock, ports.files),
         ports.random,
     );
+    output.hide(words);
     // MG-REQ-1541.2, MG-REQ-1541.3: state of another version stops a command that needs it.
     let failure = failure.or_else(|| super::migrate::refused(ports, words));
     let code = match drive(ports, words, failure, &mut output) {
@@ -291,7 +292,10 @@ fn dispatch(
         Command::Run | Command::Backfill => run::command(ports, invocation, output),
         Command::Rollback => rollback::command(ports, invocation, output),
         Command::RunStatus => run_status::command(ports, invocation, output),
-        command if command.schedules() => schedule::command(ports, invocation, output),
+        Command::Schedule
+        | Command::SchedulePause
+        | Command::ScheduleResume
+        | Command::ScheduleStatus => schedule::command(ports, invocation, output),
         Command::Fmt => super::fmt::command(ports, invocation, output),
         Command::Migrate => super::migrate::command(ports, invocation, output),
         _ => {

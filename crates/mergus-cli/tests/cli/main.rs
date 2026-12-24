@@ -32,6 +32,7 @@ mod released_state;
 #[cfg(test)]
 #[path = "../../../mergus-ports/tests/scratch/mod.rs"]
 mod scratch;
+mod secret_arguments_run;
 mod secret_run;
 mod slt;
 mod snapshots;

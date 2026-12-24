@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::process::ExitCode;
 
 use crate::failure::Failure;
-use crate::{print, workspace};
+use crate::workspace;
 use sources::{Outcome, Test};
 use spec::{Phase, Rule};
 
@@ -60,7 +60,7 @@ pub(crate) fn run(args: &[String]) -> Result<ExitCode, Failure> {
         .warnings
         .iter()
         .chain(&report.findings)
-        .for_each(|line| print::line(&format!("{NAME}: {line}")));
+        .for_each(|line| print_line(&format!("{NAME}: {line}")));
     Ok(if report.findings.is_empty() {
         ExitCode::SUCCESS
     } else {
@@ -187,4 +187,13 @@ fn issue_findings(
         }
     }
     Ok(findings)
+}
+
+/// Prints one line of the report on standard output.
+#[expect(
+    clippy::print_stdout,
+    reason = "MG-REQ-0165: `cargo xtask traceability` lists what it found"
+)]
+fn print_line(line: &str) {
+    println!("{line}");
 }

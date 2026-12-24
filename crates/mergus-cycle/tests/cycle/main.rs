@@ -4,7 +4,6 @@
 mod change_classification;
 mod diff;
 mod intermediate;
-mod lake;
 mod port_failures;
 mod preview;
 mod prod;

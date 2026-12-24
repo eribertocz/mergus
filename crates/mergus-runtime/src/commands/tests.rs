@@ -1,11 +1,13 @@
 //! Tests of what the commands do inside, on simulated ports.
 
 mod dev;
+mod diagnostics;
 mod diff;
 mod errors;
 mod freshness;
 mod grouping;
 mod guarantee;
+mod hidden;
 mod listener;
 mod pii_key;
 mod port_failures;

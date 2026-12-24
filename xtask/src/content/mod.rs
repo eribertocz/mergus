@@ -10,9 +10,9 @@ mod sql;
 use std::fmt;
 use std::fs;
 use std::path::Path;
+use std::process::Command;
 
 use crate::failure::Failure;
-use crate::revision;
 
 /// The generated files of the specification, never scanned (MG-REQ-0176).
 const GENERATED: [&str; 2] = ["spec/RULES.md", "spec/crates.md"];
@@ -168,7 +168,19 @@ fn in_scope(path: &str) -> bool {
 ///
 /// Fails if git cannot run, fails, or prints a non-UTF-8 path.
 fn tracked(root: &Path) -> Result<Vec<String>, Failure> {
-    let list = revision::git(root, &["ls-files", "-z"])?;
+    let output = Command::new("git")
+        .args(["ls-files", "-z"])
+        .current_dir(root)
+        .output()
+        .map_err(|error| Failure::new(format!("cannot run git: {error}")))?;
+    if !output.status.success() {
+        return Err(Failure::new(format!(
+            "`git ls-files` failed: {}",
+            output.status
+        )));
+    }
+    let list = String::from_utf8(output.stdout)
+        .map_err(|_| Failure::new("`git ls-files` printed a non-UTF-8 path"))?;
     Ok(list
         .split('\0')
         .filter(|path| !path.is_empty())

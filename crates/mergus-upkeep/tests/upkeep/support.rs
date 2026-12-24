@@ -1,5 +1,6 @@
 //! A project whose gold is `/work/gold`, and the manifests its environments published.
 
+use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 
 use mergus_catalog::{CatalogStore, ManifestId, Publication, Sealed, seal};
@@ -49,6 +50,11 @@ pub(crate) fn write(files: &SimFileSystem, path: &str, text: &str) {
 pub(crate) fn text(files: &SimFileSystem, path: &str) -> Option<String> {
     let bytes = files.read(&Path::new(ROOT).join(path)).ok()?;
     Some(String::from_utf8(bytes).unwrap())
+}
+
+/// `value` as it is shown, with `/` in its paths on every system.
+pub(crate) fn shown(value: &impl Debug) -> String {
+    format!("{value:#?}").replace("\\\\", "/")
 }
 
 /// The configuration of the project as `prod` sees it.

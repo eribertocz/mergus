@@ -98,10 +98,13 @@ fn mg_req_0681_uv_gets_its_own_settings_and_its_failure_is_told() {
     let run = |args: &[&str]| once_free(|| run_uv(&uv, args, &home, &home.join("cache")));
     run(&["venv", "here"]).unwrap();
     let shown = home.display();
+    // The shell says the folder without its links, which the temporary one has on macOS.
+    let real = home.canonicalize().unwrap();
+    let real = real.display();
     assert_eq!(
         std::fs::read_to_string(home.join("seen")).unwrap(),
         format!(
-            "venv here\n{shown}\nUV_CACHE_DIR={shown}/cache\nUV_MANAGED_PYTHON=1\n\
+            "venv here\n{real}\nUV_CACHE_DIR={shown}/cache\nUV_MANAGED_PYTHON=1\n\
              UV_NO_CONFIG=1\nUV_NO_PROGRESS=1\nUV_PYTHON_INSTALL_DIR={shown}/base\n\
              UV_SYSTEM_CERTS=1\nnone\n"
         )

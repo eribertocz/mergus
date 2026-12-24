@@ -39,7 +39,7 @@ use std::process::ExitCode;
 
 use crate::failure::Failure;
 use crate::json::Json;
-use crate::{print, workspace};
+use crate::workspace;
 use github::Api;
 
 /// The pull request a guard judges, as the event file gives it.
@@ -72,7 +72,9 @@ impl Event {
         let json = Json::parse(&workspace::read(path)?)?;
         let missing = |what: &str| Failure::new(format!("{}: no {what}", workspace::shown(path)));
         let repository = json
-            .text_at(&["repository", "full_name"])
+            .get("repository")
+            .and_then(|repository| repository.get("full_name"))
+            .and_then(Json::as_str)
             .ok_or_else(|| missing("repository.full_name"))?;
         let pull_request = json
             .get("pull_request")
@@ -91,17 +93,26 @@ impl Event {
         repository: &str,
         pull_request: &Json,
     ) -> Result<Self, &'static str> {
-        let text = |at: &[&str]| pull_request.text_at(at).map(str::to_owned);
         Ok(Self {
             repository: repository.to_owned(),
             number: pull_request
                 .get("number")
                 .and_then(Json::as_u64)
                 .ok_or("number")?,
-            branch: text(&["head", "ref"]).ok_or("head.ref")?,
-            head_repository: text(&["head", "repo", "full_name"]),
-            base: text(&["base", "sha"]).ok_or("base.sha")?,
-            head: text(&["head", "sha"]).ok_or("head.sha")?,
+            branch: pull_request
+                .get("head")
+                .and_then(|head| head.get("ref"))
+                .and_then(Json::as_str)
+                .ok_or("head.ref")?
+                .to_owned(),
+            head_repository: pull_request
+                .get("head")
+                .and_then(|head| head.get("repo"))
+                .and_then(|repo| repo.get("full_name"))
+                .and_then(Json::as_str)
+                .map(str::to_owned),
+            base: sha(pull_request, "base").ok_or("base.sha")?,
+            head: sha(pull_request, "head").ok_or("head.sha")?,
             body: github::text(pull_request.get("body")),
         })
     }
@@ -111,6 +122,15 @@ impl Event {
     pub(crate) fn is_from_fork(&self) -> bool {
         self.head_repository.as_deref() != Some(self.repository.as_str())
     }
+}
+
+/// The commit `pull_request.<side>.sha` of an event.
+fn sha(pull_request: &Json, side: &str) -> Option<String> {
+    pull_request
+        .get(side)
+        .and_then(|side| side.get("sha"))
+        .and_then(Json::as_str)
+        .map(str::to_owned)
 }
 
 /// A guard: its name, which is also its command, and its findings on a pull request.
@@ -180,7 +200,8 @@ pub(crate) struct Report {
 pub(crate) fn run(guard: Guard, args: &[String]) -> Result<ExitCode, Failure> {
     let event = Event::read(&event_path(args)?)?;
     let lines = findings(guard, &event, &github::Rest::from_env())?;
-    Ok(told(&lines))
+    lines.iter().for_each(|line| print_finding(line));
+    Ok(exit_code(&lines))
 }
 
 /// Runs the `deny-rules` guard (MG-REQ-1737). With `--base <revision>` it compares the
@@ -209,7 +230,8 @@ pub(crate) fn run_deny_rules(args: &[String]) -> Result<ExitCode, Failure> {
     let base = base
         .ok_or_else(|| Failure::new(format!("{} is missing at the base", deny_rules::SETTINGS)))?;
     let lines = prefixed(DENY_RULES, deny_rules::judge(&base, head.as_deref())?);
-    Ok(told(&lines))
+    lines.iter().for_each(|line| print_finding(line));
+    Ok(exit_code(&lines))
 }
 
 /// Runs `cargo xtask owner-queue` (MG-REQ-1713).
@@ -231,10 +253,11 @@ pub(crate) fn run_repository_settings(args: &[String]) -> Result<ExitCode, Failu
     let event = Event::read(&event_path(args)?)?;
     let report = repository_settings::judge(&event, &github::Rest::from_env())?;
     for warning in report.warnings {
-        print::note(&format!("{REPOSITORY_SETTINGS}: warning: {warning}"));
+        print_warning(&format!("{REPOSITORY_SETTINGS}: warning: {warning}"));
     }
     let lines = prefixed(REPOSITORY_SETTINGS, report.findings);
-    Ok(told(&lines))
+    lines.iter().for_each(|line| print_finding(line));
+    Ok(exit_code(&lines))
 }
 
 /// The name of the `deny-rules` guard.
@@ -260,12 +283,6 @@ fn prefixed(guard: &str, messages: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-/// Prints each finding and returns the status of the guard.
-fn told(findings: &[String]) -> ExitCode {
-    findings.iter().for_each(|line| print::line(line));
-    exit_code(findings)
-}
-
 /// Status 1 when there is a finding, 0 otherwise.
 fn exit_code(findings: &[String]) -> ExitCode {
     if findings.is_empty() {
@@ -287,4 +304,24 @@ fn event_path(args: &[String]) -> Result<PathBuf, Failure> {
              --base <revision>",
         )),
     }
+}
+
+/// Prints one finding on standard output.
+// reason: MG-REQ-1730 asks each guard to print its findings, one per line.
+#[expect(
+    clippy::print_stdout,
+    reason = "MG-REQ-1730: a guard prints its findings, one per line"
+)]
+fn print_finding(finding: &str) {
+    println!("{finding}");
+}
+
+/// Prints one warning on standard error.
+// reason: MG-REQ-1738 has the `repository-settings` guard warn without failing.
+#[expect(
+    clippy::print_stderr,
+    reason = "MG-REQ-1738: the `repository-settings` guard warns without failing"
+)]
+fn print_warning(warning: &str) {
+    eprintln!("{warning}");
 }
