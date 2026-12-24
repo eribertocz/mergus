@@ -1,21 +1,21 @@
 ---
 id: ui-first-table
-title: From a CSV or Excel file to a verified, published table
+title: From a file or a database to a verified, published table
 crate: none
 phase: "0.10"
 status: draft
-depends_on: [ui-api, extract-excel, extract-files]
+depends_on: [ui-api, extract-excel, extract-files, extract-sources]
 ---
 
-# From a file to a table
+# From a file or a database to a table
 
-A person with a file and no technician gets a verified, published table in a few minutes. Mergus
+A person with a file, or with access to a database, and no technician gets a verified, published table in a few minutes. Mergus
 invents nothing on the way: it shows what it read, the person confirms, and every choice is
 written in the project's files. A first dashboard belongs to Menura and Ceyx, which read the
 published catalog.
 
 ```
-drop a file → what Mergus read: sheet, columns, types, PII → confirm → load → test → publish
+a file, or a database and its tables → what Mergus read → confirm → load → test → publish
 ```
 
 ### MG-REQ-1451 · The flow in the UI
@@ -75,3 +75,39 @@ seconds. The benchmark fails above it, or when it is 10 % slower than the last r
 - Verify: test `mg_req_1453_file_to_table_under_a_minute`
 - Depends: MG-REQ-1451
 - Decision: 0144
+
+### MG-REQ-1459 · A database connected from the UI
+
+"Add data" MUST offer, beside the files, each database that this version of Mergus reads
+(MG-REQ-0409.4), and lead a person who never used a terminal from there to the loaded tables:
+
+1. MG-REQ-1459.1: the list is that of the engines Mergus reads, PostgreSQL and DuckDB files in
+   phase 0.10. An engine that a later phase adds appears there without a change of the screen.
+   One that is not read yet is not shown.
+2. MG-REQ-1459.2: for PostgreSQL the form asks for host, port, database, user and password, with
+   the usual port filled and TLS required, or for one address that holds them all. For a DuckDB
+   file it asks for the file. The whole connection is one secret, stored as MG-REQ-1009 says; the
+   form is never filled again with it.
+3. MG-REQ-1459.3: nothing is written before the connection answers, read-only
+   (MG-REQ-0429). When it does not, the error says which part is wrong (the address, the network,
+   the password, TLS, the permission) and what to do, with no part of the secret. A user that
+   may write in the database is accepted, with the statements that make one that only reads.
+4. MG-REQ-1459.4: the tables and views that the user of the database may read are listed by schema,
+   with search, their columns, and their number of rows as the database estimates it, and none is
+   chosen. Listing reads the catalog of the database only.
+5. MG-REQ-1459.5: for each table chosen, the key comes from its primary key or is asked. The columns
+   are shown with their types and the findings of PII (MG-REQ-1032), and each finding has a
+   decision before anything is loaded. A table of more than one million rows by the estimate is
+   proposed as an incremental load (MG-REQ-0412) when a column fits, with its reason.
+6. MG-REQ-1459.6: "Save the data" writes the source file with the tables chosen
+   (MG-REQ-0402) and loads them into raw. "Publish" also writes the gold models and the tests of
+   MG-REQ-1451.4. The page shows the files, and it ends as MG-REQ-1451.5 does.
+7. MG-REQ-1459.7: `mergus add source <name> --engine <engine> --tables <schema.table>,…`, with
+   `--location` for a file and the connection taken from the secret `<name>`, does points 3 to 6
+   without running anything, as MG-REQ-1452 does. For the same answers both write the same bytes.
+   No option takes a password or an address that holds one.
+
+- Kind: behavior
+- Verify: test `mg_req_1459_database_connected_and_loaded`
+- Depends: MG-REQ-0196, MG-REQ-0402, MG-REQ-0409, MG-REQ-1009, MG-REQ-1032, MG-REQ-1451, MG-REQ-1452
+- Decision: 0169
