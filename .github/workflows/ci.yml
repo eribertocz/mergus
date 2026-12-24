@@ -383,7 +383,7 @@ jobs:
         # modules of the contract tests.
         if: steps.mode.outputs.build == 'true'
         run: |
-          cargo test --locked -p mergus-runtime --test runtime -- menura_contract:: schema_gate::
+          cargo test --locked -p mergus-publish --test publish -- menura_contract:: schema_gate::
           cargo test --locked -p mergus-catalog --test catalog -- menura_contract::
 
   traceability:
