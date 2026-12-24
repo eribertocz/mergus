@@ -36,6 +36,17 @@ impl fmt::Display for Violation {
 /// # Errors
 ///
 /// Fails if the schema cannot be used, as [`Schema::parse`] does.
+///
+/// ```
+/// use mergus_contracts::check_against;
+/// use serde_json::json;
+///
+/// let schema = r#"{"type": "object", "required": ["name"]}"#;
+/// assert!(check_against(schema, &json!({"name": "shop"}))?.is_empty());
+/// let violations = check_against(schema, &json!({}))?;
+/// assert_eq!(violations[0].message, "the required property `name` is missing");
+/// # Ok::<(), mergus_contracts::SchemaError>(())
+/// ```
 pub fn check_against(schema: &str, document: &Value) -> Result<Vec<Violation>, SchemaError> {
     Ok(Schema::parse(schema)?.validate(document))
 }
@@ -43,6 +54,16 @@ pub fn check_against(schema: &str, document: &Value) -> Result<Vec<Violation>, S
 impl Schema {
     /// Returns every violation of `value` against this schema, in document order; none when
     /// it is valid.
+    ///
+    /// ```
+    /// use mergus_contracts::Schema;
+    /// use serde_json::json;
+    ///
+    /// let schema = Schema::parse(r#"{"type": "array", "items": {"type": "string"}}"#)?;
+    /// assert!(schema.validate(&json!(["a"])).is_empty());
+    /// assert_eq!(schema.validate(&json!(["a", 1]))[0].pointer, "/1");
+    /// # Ok::<(), mergus_contracts::SchemaError>(())
+    /// ```
     pub fn validate(&self, value: &Value) -> Vec<Violation> {
         let mut violations = Vec::new();
         self.check(&self.root, value, "", &mut violations);
@@ -211,6 +232,19 @@ enum Format {
 ///
 /// Fails as [`crate::validate`] does, and with [`EmitError::Invalid`] listing every member
 /// whose format is wrong and every `pin` whose members do not match its `kind`.
+///
+/// ```
+/// use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+/// use mergus_contracts::{read, validate_manifest};
+///
+/// let text = include_str!("../../../schemas/mergus_manifest/v1/valid/first_manifest.json");
+/// let mut manifest: MergusManifest = read(&serde_json::from_str(text)?)?;
+/// assert!(validate_manifest(&manifest).is_ok());
+///
+/// manifest.published_at = "yesterday".to_owned();
+/// assert!(validate_manifest(&manifest).is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn validate_manifest(manifest: &MergusManifest) -> Result<ValidDocument, EmitError> {
     let valid = crate::emit::validate(manifest)?;
     let mut out = Vec::new();

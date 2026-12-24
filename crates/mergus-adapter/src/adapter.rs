@@ -12,6 +12,91 @@ pub type BatchStream = Box<dyn RecordBatchReader + Send>;
 /// methods without a default body. [`read_rows_at`](Self::read_rows_at) and
 /// [`write_rows`](Self::write_rows) are two of them on some rows (MG-REQ-0285.2), and
 /// [`snapshot`](Self::snapshot) is a [`commit`](Self::commit) of no row (MG-REQ-0211.2).
+///
+/// ```
+/// use std::collections::BTreeMap;
+/// use std::sync::Arc;
+///
+/// use arrow::array::{ArrayRef, Int64Array, RecordBatch, RecordBatchIterator};
+/// use mergus_adapter::{
+///     AdapterError, BatchStream, Capabilities, PinRecipe, Retention, StorageAdapter, VersionRef,
+///     Versioning, WriteMode,
+/// };
+///
+/// /// An adapter that keeps every version of its tables in memory.
+/// #[derive(Default)]
+/// struct Memory {
+///     pending: BTreeMap<String, RecordBatch>,
+///     versions: Vec<BTreeMap<String, RecordBatch>>,
+/// }
+///
+/// impl StorageAdapter for Memory {
+///     fn capabilities(&self) -> Capabilities {
+///         Capabilities {
+///             versioning: Versioning::Native,
+///             multi_table_transactions: true,
+///             write_modes: vec![WriteMode::Replace],
+///             ..Capabilities::default()
+///         }
+///     }
+///
+///     fn write(
+///         &mut self,
+///         table: &str,
+///         _mode: WriteMode,
+///         data: BatchStream,
+///     ) -> Result<(), AdapterError> {
+///         let schema = data.schema();
+///         let batches = data.collect::<Result<Vec<_>, _>>()?;
+///         let rows = arrow::compute::concat_batches(&schema, &batches)?;
+///         self.pending.insert(table.to_owned(), rows);
+///         Ok(())
+///     }
+///
+///     fn commit(&mut self) -> Result<VersionRef, AdapterError> {
+///         let mut tables = self.versions.last().cloned().unwrap_or_default();
+///         tables.append(&mut self.pending);
+///         self.versions.push(tables);
+///         Ok(VersionRef::new(self.versions.len().to_string()))
+///     }
+///
+///     fn pin_recipe(&self, table: &str, version: &VersionRef) -> Result<PinRecipe, AdapterError> {
+///         let version = version.as_str();
+///         Ok(PinRecipe::new(format!(
+///             r#"{{"format":"memory","table":"{table}","version":"{version}"}}"#
+///         )))
+///     }
+///
+///     fn read_at(&self, table: &str, version: &VersionRef) -> Result<BatchStream, AdapterError> {
+///         let index = version.as_str().parse::<usize>().ok();
+///         let batch = index
+///             .and_then(|index| self.versions.get(index.checked_sub(1)?)?.get(table))
+///             .cloned()
+///             .ok_or_else(|| AdapterError::VersionUnavailable {
+///                 table: table.to_owned(),
+///                 version: version.clone(),
+///             })?;
+///         let schema = batch.schema();
+///         Ok(Box::new(RecordBatchIterator::new([Ok(batch)], schema)))
+///     }
+///
+///     fn expire(&mut self, _retention: &Retention) -> Result<(), AdapterError> {
+///         Ok(())
+///     }
+/// }
+///
+/// let ids: ArrayRef = Arc::new(Int64Array::from(vec![1, 2]));
+/// let batch = RecordBatch::try_from_iter([("id", ids)])?;
+/// let schema = batch.schema();
+/// let stream = Box::new(RecordBatchIterator::new([Ok(batch.clone())], schema));
+///
+/// let mut memory = Memory::default();
+/// memory.write("orders", WriteMode::Replace, stream)?;
+/// let version = memory.commit()?;
+/// let read = memory.read_at("orders", &version)?.collect::<Result<Vec<_>, _>>()?;
+/// assert_eq!(read, [batch]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub trait StorageAdapter: Send {
     /// Declares what the adapter implements, and nothing more (MG-REQ-0287).
     fn capabilities(&self) -> Capabilities;

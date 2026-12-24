@@ -12,6 +12,18 @@ use crate::schema::SchemaError;
 use crate::validate::{Violation, check_against};
 
 /// A contract type generated from its schema in `schemas/` (MG-REQ-0202).
+///
+/// ```
+/// use mergus_contracts::Contract;
+/// use mergus_contracts::generated::mergus_rollback_v1::MergusRollback;
+///
+/// /// The file name of a document of the contract `T`.
+/// fn file_name<T: Contract>() -> String {
+///     format!("{}_v{}.json", T::NAME, T::VERSION)
+/// }
+///
+/// assert_eq!(file_name::<MergusRollback>(), "mergus_rollback_v1.json");
+/// ```
 pub trait Contract: Serialize {
     /// The name of the contract: the name of its directory in `schemas/`.
     const NAME: &'static str;
@@ -37,6 +49,14 @@ pub struct ContractSchema {
 
 impl ContractSchema {
     /// Returns the schema of the contract `T`.
+    ///
+    /// ```
+    /// use mergus_contracts::ContractSchema;
+    /// use mergus_contracts::generated::mergus_rollback_v1::MergusRollback;
+    ///
+    /// let schema = ContractSchema::of::<MergusRollback>();
+    /// assert_eq!((schema.name, schema.version), ("mergus_rollback", 1));
+    /// ```
     pub const fn of<T: Contract>() -> Self {
         Self {
             name: T::NAME,
@@ -55,21 +75,97 @@ pub struct ValidDocument {
 
 impl ValidDocument {
     /// The name of the contract of the document.
+    ///
+    /// ```
+    /// use mergus_contracts::{read, validate};
+    /// use mergus_contracts::generated::mergus_rollback_v1::MergusRollback;
+    /// use serde_json::json;
+    ///
+    /// let document = json!({
+    ///     "contract": "mergus_rollback",
+    ///     "contract_version": 1,
+    ///     "environment": "prod",
+    ///     "withdrawn_manifest_id": "m2",
+    ///     "manifest_id": "m1",
+    ///     "published_at": "2026-01-15T10:00:00.000Z",
+    ///     "dry_run": false,
+    /// });
+    /// let valid = validate(&read::<MergusRollback>(&document)?)?;
+    /// assert_eq!(valid.contract(), "mergus_rollback");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn contract(&self) -> &'static str {
         self.contract
     }
 
     /// The document as a JSON value.
+    ///
+    /// ```
+    /// use mergus_contracts::{read, validate};
+    /// use mergus_contracts::generated::mergus_rollback_v1::MergusRollback;
+    /// use serde_json::json;
+    ///
+    /// let document = json!({
+    ///     "contract": "mergus_rollback",
+    ///     "contract_version": 1,
+    ///     "environment": "prod",
+    ///     "withdrawn_manifest_id": "m2",
+    ///     "manifest_id": "m1",
+    ///     "published_at": "2026-01-15T10:00:00.000Z",
+    ///     "dry_run": false,
+    /// });
+    /// let valid = validate(&read::<MergusRollback>(&document)?)?;
+    /// assert_eq!(valid.value()["environment"], "prod");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn value(&self) -> &Value {
         &self.value
     }
 
     /// The bytes to hash or sign: the canonical JSON of the document (MG-REQ-0208).
+    ///
+    /// ```
+    /// use mergus_contracts::{read, validate};
+    /// use mergus_contracts::generated::mergus_rollback_v1::MergusRollback;
+    /// use serde_json::json;
+    ///
+    /// let document = json!({
+    ///     "contract": "mergus_rollback",
+    ///     "contract_version": 1,
+    ///     "environment": "prod",
+    ///     "withdrawn_manifest_id": "m2",
+    ///     "manifest_id": "m1",
+    ///     "published_at": "2026-01-15T10:00:00.000Z",
+    ///     "dry_run": false,
+    /// });
+    /// let valid = validate(&read::<MergusRollback>(&document)?)?;
+    /// assert!(valid.hash_input().starts_with(br#"{"contract":"mergus_rollback","#));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn hash_input(&self) -> Vec<u8> {
         crate::canonical::canonical_json(&self.value).into_bytes()
     }
 
     /// Takes the document as a JSON value.
+    ///
+    /// ```
+    /// use mergus_contracts::{read, validate};
+    /// use mergus_contracts::generated::mergus_rollback_v1::MergusRollback;
+    /// use serde_json::json;
+    ///
+    /// let document = json!({
+    ///     "contract": "mergus_rollback",
+    ///     "contract_version": 1,
+    ///     "environment": "prod",
+    ///     "withdrawn_manifest_id": "m2",
+    ///     "manifest_id": "m1",
+    ///     "published_at": "2026-01-15T10:00:00.000Z",
+    ///     "dry_run": false,
+    /// });
+    /// let valid = validate(&read::<MergusRollback>(&document)?)?;
+    /// assert_eq!(valid.into_value(), document);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn into_value(self) -> Value {
         self.value
     }
@@ -120,6 +216,29 @@ fn list(violations: &[Violation]) -> String {
 /// Fails with [`EmitError::Serialize`] if the document cannot be serialized, with
 /// [`EmitError::Schema`] if the schema of the contract cannot be used, and with
 /// [`EmitError::Invalid`] if the document does not match it.
+///
+/// ```
+/// use mergus_contracts::{read, validate};
+/// use mergus_contracts::generated::mergus_rollback_v1::MergusRollback;
+/// use serde_json::json;
+///
+/// let document = json!({
+///     "contract": "mergus_rollback",
+///     "contract_version": 1,
+///     "environment": "prod",
+///     "withdrawn_manifest_id": "m2",
+///     "manifest_id": "m1",
+///     "published_at": "2026-01-15T10:00:00.000Z",
+///     "dry_run": false,
+/// });
+/// let mut rollback: MergusRollback = read(&document)?;
+/// assert_eq!(validate(&rollback)?.value(), &document);
+///
+/// // A document of another contract is not emitted.
+/// rollback.contract = "mergus_status".to_owned();
+/// assert!(validate(&rollback).is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 pub fn validate<T: Contract>(document: &T) -> Result<ValidDocument, EmitError> {
     let contract = T::NAME;
     let value = serde_json::to_value(document).map_err(|error| EmitError::Serialize {
