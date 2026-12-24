@@ -70,3 +70,27 @@ fn mg_req_1349_1_without_a_terminal_nothing_is_asked() {
     let project = String::from_utf8(project).unwrap();
     assert!(project.contains("name = \"empty\""), "{project}");
 }
+
+/// A secret typed at a terminal is asked for once and is not shown; one that a program writes is
+/// read without a question. `--dry-run` leaves the keychain of this machine alone.
+#[test]
+fn mg_req_1007_2_a_secret_is_typed_without_being_shown() {
+    let root = new_project("secret-typed");
+    let secret = format!("{MERGUS} secret set crm --dry-run");
+    // The answer comes once the question is there and the terminal shows no more what is typed.
+    let typed = "for wait in $(seq 100); do grep -q Value shown && break; sleep 0.1; done; sleep 1; \
+         printf 'hunter2\\n'";
+    let asked = format!(": > shown; ({typed}) | script -qec '{secret}' /dev/null > shown");
+    let output = ran("sh", &["-c", &asked], &root);
+    let shown = RealFileSystem.read(&root.join("shown")).unwrap();
+    let shown = String::from_utf8(shown).unwrap();
+    assert_eq!(output.code, Some(0), "{shown}");
+    assert_eq!(shown.matches("Value of secret crm: ").count(), 1, "{shown}");
+    assert!(!shown.contains("hunter2"), "{shown}");
+
+    let piped = format!("printf 'hunter2\\n' | {secret} 2>&1");
+    let output = ran("sh", &["-c", &piped], &root);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.code, Some(0), "{text}");
+    assert!(!text.contains("Value of secret"), "{text}");
+}
