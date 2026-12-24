@@ -16,8 +16,8 @@ use super::documents::gold_columns;
 use super::failed;
 use super::gold::{self, GOLD_ALIAS, manifest_location};
 use super::tables::{PlanTable, Start, published_names};
-use crate::reuse::prod_gold;
-use crate::{PublicationStep, PublishError, ReadProject, ReuseError};
+use crate::reuse::{PROD_UNREADABLE, ProdUnreadable, prod_gold};
+use crate::{PublicationStep, PublishError, ReadProject};
 
 /// The name the gold of `prod` is attached as, when it is not the one published to.
 pub(super) const PROD_ALIAS: &str = "mergus_prod_gold";
@@ -135,9 +135,8 @@ impl ProdGold {
         ];
         let unreadable = |reason: String| {
             let location = self.location.clone();
-            let error = ReuseError::ProdUnreadable { location, reason };
-            let (code, message) = (error.code(), error.to_string());
-            failed(PublicationStep::Tests, "gold", code, message)
+            let message = ProdUnreadable { location, reason }.to_string();
+            failed(PublicationStep::Tests, "gold", PROD_UNREADABLE, message)
         };
         let mut connection = session.connection();
         connection
