@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use mergus_plan::Plan;
+use mergus_ports::FileSystem;
 use mergus_runtime::{
     CancelToken, ReadProject, ResultRecord, ResultTests, Run, StageTests, TestPlan, TestedResult,
     publication_target,
@@ -52,6 +53,7 @@ fn mg_req_0803_4_a_run_tests_what_it_computes_or_publishes() {
     let customers = BTreeSet::from(["customers".to_owned()]);
     assert_eq!(tested(&plan, &tests), ["customers", "orders", "sold"]);
     assert_eq!(tests.named(&plan), customers);
+    assert_eq!(tests.withheld().named(&plan), customers);
 
     // Every result is in work, and none is published.
     let models = ["customers", "orders", "sold"];
@@ -67,6 +69,27 @@ fn mg_req_0803_4_a_run_tests_what_it_computes_or_publishes() {
     let (_, plan, tests) = planned(&lake, &available);
     assert_eq!(tested(&plan, &tests), Vec::<&str>::new());
     assert_eq!(tests.named(&plan), BTreeSet::new());
+
+    // The table published holds another result of the same definition.
+    let entry = lake.entry(PROD, "sold");
+    let id = lake.manifest(PROD).manifest_id;
+    let path = lake
+        .gold
+        .join("catalog")
+        .join("manifests")
+        .join([&id, ".json"].concat());
+    let print = fingerprint(&plan, "sold");
+    let text = String::from_utf8(lake.files.read(&path).unwrap()).unwrap();
+    assert!(text.contains(&print));
+    let other = text.replace(&print, &"1".repeat(64));
+    lake.files.write(&path, other.as_bytes()).unwrap();
+    let (_, plan, tests) = planned(&lake, &available);
+    assert_eq!(tested(&plan, &tests), ["sold"]);
+    lake.publish("run2", PROD, &[]);
+    let now = lake.entry(PROD, "sold");
+    assert_eq!(now.physical, entry.physical);
+    assert_ne!(now.data_token, entry.data_token);
+    assert_eq!(now.fingerprint, Some(print));
 }
 
 /// MG-REQ-0803.3: stage 5 tests the results stage 6 does not publish, samples the rows that fail,

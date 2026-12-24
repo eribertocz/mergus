@@ -68,6 +68,10 @@ fn mg_req_1202_1_another_gold_reads_the_tables_of_prod() {
     assert_eq!(lake.never_null(OWN, "a"), ["id"]);
     assert_eq!(lake.entry(OWN, "b"), of_prod[1]);
     assert_eq!(lake.entry(PROD, "a"), of_prod[0]);
+
+    // A plan that leaves it out keeps it.
+    lake.publish("dev4", OWN, &["b"]);
+    assert_eq!(lake.entry(OWN, "a").physical, own.physical);
 }
 
 /// MG-REQ-0258.4: a copied table that the plan leaves out is the one of `prod` too.
