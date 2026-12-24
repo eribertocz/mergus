@@ -2,7 +2,9 @@
 
 use std::path::Path;
 
-use mergus_adapter_ducklake::{Catalog, Clients, Profile, Zone, ZoneStorage, zone_storage};
+use mergus_adapter_ducklake::{
+    Catalog, Clients, Profile, Zone, ZoneStorage, resolve_location, zone_storage,
+};
 use mergus_ports::{FileSystem, PortError};
 use mergus_project::{LayoutError, read_configuration};
 use mergus_sim::SimFileSystem;
@@ -128,4 +130,11 @@ fn mg_req_0521_overrides_and_other_keys() {
     assert_eq!(no_location.unwrap_err(), ["MG-0305 gold.location"]);
     let server = zones("name = \"sales\"\n[gold]\nprofile = \"server\"\nlocation = \"g\"\n");
     assert_eq!(server.unwrap_err(), ["MG-0305 gold.profile"]);
+}
+
+#[test]
+fn mg_req_0521_a_relative_location_is_under_the_project_root() {
+    let root = Path::new(ROOT);
+    assert_eq!(resolve_location(root, "lake/raw"), root.join("lake/raw"));
+    assert_eq!(resolve_location(root, "/srv/gold"), Path::new("/srv/gold"));
 }

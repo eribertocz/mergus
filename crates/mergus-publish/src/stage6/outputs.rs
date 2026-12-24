@@ -348,32 +348,4 @@ fn integer(batch: &RecordBatch, index: usize, model: &str) -> Result<i64, StepFa
 }
 
 #[cfg(test)]
-mod tests {
-    use mergus_security::{NormalForm, PiiKey, SecretString};
-    use serde_json::Value;
-
-    use super::sampled_value;
-
-    #[test]
-    fn mg_req_0815_pii_value_is_its_pseudonym() {
-        let key = PiiKey::new(SecretString::from("k".repeat(32))).unwrap();
-        let pseudonym = key.pseudonym(None, Some(" Ana@x.org ")).unwrap();
-        assert_eq!(
-            sampled_value(true, Some(&key), Some(" Ana@x.org ")),
-            Value::String(pseudonym.clone())
-        );
-        // No normal form: the text is hashed exactly as DuckDB casts it.
-        assert_ne!(
-            key.pseudonym(Some(NormalForm::Email), Some(" Ana@x.org ")),
-            Some(pseudonym)
-        );
-        assert_eq!(sampled_value(true, Some(&key), None), Value::Null);
-        assert_eq!(sampled_value(true, None, Some("ana")), Value::Null);
-        // A `pseudonymized` or unlabelled column keeps its text.
-        assert_eq!(
-            sampled_value(false, Some(&key), Some("ab")),
-            Value::String("ab".into())
-        );
-        assert_eq!(sampled_value(false, None, None), Value::Null);
-    }
-}
+mod tests;

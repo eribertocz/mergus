@@ -143,6 +143,21 @@ fn mg_req_0803_4_a_model_that_is_not_planned_is_not_waited_for() {
     assert!(events.contains(&"test stg_orders [] [] false".to_owned()));
 }
 
+/// Neither the model itself nor one the run does not compute is waited for.
+#[test]
+fn mg_req_0803_4_a_test_waits_only_for_other_models_of_the_run() {
+    let names = [("stg_orders", "elsewhere"), ("orders_big", "orders_big")];
+    let (events, ended, _, _) = ran(&names, None);
+    assert!(matches!(ended, Ok(Executed::Finished { .. })), "{ended:?}");
+    let tests: Vec<&str> = events
+        .iter()
+        .filter_map(|event| event.strip_prefix("test "))
+        .collect();
+    assert!(tests.contains(&"stg_orders [] [] false"), "{tests:?}");
+    assert!(tests.contains(&"orders_big [] [] false"), "{tests:?}");
+    assert_eq!(tests.len(), 3);
+}
+
 #[test]
 fn mg_req_0803_3_a_result_a_test_blocks_is_not_read_and_not_reused() {
     let (events, ended, _, available) = ran(&[], Some("stg_orders"));

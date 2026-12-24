@@ -9,12 +9,13 @@ use mergus_publish::{LEASE_HELD, LeaseError, Taker, acquire};
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem};
 
 /// The simulated file system, where, when `racing`, another writer comes and goes on the
-/// lease: each second of three reads of it finds a file, the others none; and where removing
-/// the lease fails.
+/// lease: each second of three reads of it finds a file, the first none, the third the lease
+/// of that writer if it `left` one; and where removing the lease fails.
 #[cfg(test)]
 struct Racing<'a> {
     inner: &'a SimFileSystem,
     racing: bool,
+    left: Option<Vec<u8>>,
     reads: AtomicUsize,
 }
 
@@ -29,8 +30,9 @@ impl FileSystem for Racing<'_> {
         if !self.racing || !is_lease(path) {
             return self.inner.read(path);
         }
-        match self.reads.fetch_add(1, Ordering::SeqCst) % 3 {
-            1 => Ok(b"{}".to_vec()),
+        match (self.reads.fetch_add(1, Ordering::SeqCst) % 3, &self.left) {
+            (1, _) => Ok(b"{}".to_vec()),
+            (2, Some(lease)) => Ok(lease.clone()),
             _ => Err(PortError::NotFound(Place::new(
                 PortName::FileSystem,
                 "read",
@@ -113,6 +115,7 @@ fn mg_req_0734_a_raced_lease_is_tried_once_more_then_refused() {
     let racing = Racing {
         inner: &files,
         racing: true,
+        left: None,
         reads: AtomicUsize::new(0),
     };
     let clock = clock();
@@ -143,6 +146,7 @@ fn mg_req_0734_a_lease_that_cannot_be_removed_keeps_the_catalog_error() {
     let failing = Racing {
         inner: &files,
         racing: false,
+        left: None,
         reads: AtomicUsize::new(0),
     };
     let store = CatalogStore::local(&failing, Path::new("/gold"));
@@ -154,4 +158,31 @@ fn mg_req_0734_a_lease_that_cannot_be_removed_keeps_the_catalog_error() {
             .exists(Path::new("/gold/catalog/envs/prod/.lease"))
             .unwrap()
     );
+}
+
+#[test]
+fn mg_req_0734_5_the_writer_that_wins_the_race_is_named() {
+    let files = SimFileSystem::new();
+    let clock = clock();
+    let winner = Taker {
+        run_id: "b2".to_owned(),
+        ..taker()
+    };
+    let gold = CatalogStore::local(&files, Path::new("/gold"));
+    let held = acquire(gold, &files, &clock, "prod", winner).unwrap();
+    let left = files.read(Path::new("/gold/catalog/envs/prod/.lease"));
+    drop(held);
+    let racing = Racing {
+        inner: &files,
+        racing: true,
+        left: Some(left.unwrap()),
+        reads: AtomicUsize::new(0),
+    };
+    let store = CatalogStore::local(&racing, Path::new("/gold"));
+    let refused = acquire(store, &racing, &clock, "prod", taker());
+    let Err(LeaseError::Held { run_id, .. }) = refused else {
+        panic!("taken: {refused:?}", refused = refused.is_ok());
+    };
+    assert_eq!(run_id, "b2");
+    assert_eq!(racing.reads.load(Ordering::SeqCst), 3, "one attempt");
 }

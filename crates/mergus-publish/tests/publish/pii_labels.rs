@@ -148,6 +148,9 @@ fn mg_req_1037_labels_in_manifest() {
             .iter()
             .all(|column| column.labels == [PiiColumnLabelsItem::Pii])
     );
+    let labels = pii.labels("customers").unwrap();
+    assert!(!labels.of("contact").is_empty());
+    assert!(pii.labels("none").is_none());
     // No labelled column: the member is absent.
     assert_eq!(pii.member("customers", &["id".to_owned()]), None);
     // The member reads back as the manifest writes it.

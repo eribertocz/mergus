@@ -14,15 +14,16 @@ mod scanned;
 mod seeds;
 mod shared;
 mod tokens;
+mod watermarks;
 pub(crate) mod world;
 
 use std::sync::{Arc, Mutex};
 
 use arrow::array::AsArray;
 use arrow::datatypes::{DataType, Int64Type};
-use mergus_cycle::{Executed, Run, RunError, Work};
-use mergus_load::{Extraction, RunInputs, table_loads};
-use mergus_plan::{Plan, StepFailure};
+use mergus_cycle::{Run, Work};
+use mergus_load::{RunInputs, table_loads};
+use mergus_plan::Plan;
 use mergus_ports::{CancelToken, FileSystem};
 
 use world::{ERP, Probe, World, column_names, texts};
@@ -128,28 +129,6 @@ fn mg_req_0704_execution_matches_plan_made_after_extractions() {
     assert!(next.available().contains(&print(&second)));
     assert!(!next.available().contains(&print(&first)));
     world::end(next);
-}
-
-/// An extraction that fails, or a run cancelled before it, ends stage 5 there.
-#[test]
-fn mg_req_0704_extraction_that_does_not_end_stops_the_run() {
-    let world = World::new(&[("project.toml", "name = \"sales\"\n")]);
-    let cancel = CancelToken::new();
-    let run = Run::begin(&world.files, world::root(), "run1", cancel.clone()).unwrap();
-    let fails: Extraction<'_> = Box::new(|_cancel| {
-        Err(StepFailure {
-            name: "raw.erp__sales".to_owned(),
-            code: None,
-            message: "no network".to_owned(),
-        })
-    });
-    let error = run.extract(&world::cleared(), vec![fails]).unwrap_err();
-    assert!(matches!(error, RunError::Extraction(_)), "{error:?}");
-    cancel.cancel();
-    let never: Extraction<'_> = Box::new(|_cancel| panic!("extracted after the cancellation"));
-    let ended = run.extract(&world::cleared(), vec![never]).unwrap();
-    assert!(matches!(ended, Some(Executed::Cancelled)), "{ended:?}");
-    world::end(run);
 }
 
 /// The columns of each raw table the plan reads, before anything executes: the source's, then

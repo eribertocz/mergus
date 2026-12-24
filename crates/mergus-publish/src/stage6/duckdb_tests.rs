@@ -23,7 +23,6 @@ use mergus_project::ReadProject;
 use mergus_quality::Scope;
 use mergus_sim::{SimFileSystem, SimProcess};
 
-use super::RunPublication;
 use super::candidate::{Rows, load};
 use super::checks::ProjectChecks;
 use super::documents::{gold_columns, local_columns, schema};
@@ -32,10 +31,11 @@ use super::outputs::Outputs;
 use super::place::Place;
 use super::record::{MonitorHistory, NoRecorder, QualityRecord, QualityRecorder};
 use super::tables::{PlanTable, Tables};
+use super::{JudgedResults, RunPublication};
 use crate::SummaryPlan;
 
 /// The rows of a candidate: three identifiers and two different notes, one missing.
-fn rows() -> Rows {
+pub(super) fn rows() -> Rows {
     let ids: ArrayRef = Arc::new(Int64Array::from(vec![1, 2, 3]));
     let notes: ArrayRef = Arc::new(StringArray::from(vec![Some("a"), None, Some("b")]));
     let batch = RecordBatch::try_from_iter([("id", ids), ("no\"te", notes)]).unwrap();
@@ -64,7 +64,7 @@ fn memory() -> Box<dyn DatabaseConnection> {
 
 /// The gold `name`, holding `sales` with two orders at the version returned and a third
 /// later; `None` outside CI when the `ducklake` extension cannot be downloaded.
-fn gold(name: &str) -> Option<(GoldLake, VersionRef)> {
+pub(super) fn gold(name: &str) -> Option<(GoldLake, VersionRef)> {
     let in_ci = RealEnvironment.var("CI").is_some();
     let cache = RealEnvironment.cache_dir()?;
     let dir = scratch(name);
@@ -204,7 +204,7 @@ fn mg_req_0818_every_column_of_a_candidate_is_profiled() {
 }
 
 /// An empty project.
-fn project() -> ReadProject {
+pub(super) fn project() -> ReadProject {
     let files = SimFileSystem::new();
     let root = Path::new("/p");
     files.create_dir_all(root).unwrap();
@@ -220,16 +220,17 @@ fn project() -> ReadProject {
     read_project(&ports, root).unwrap()
 }
 
-/// `read`'s checks of `tables` in `lake`, given to `check`.
-fn with_checks<T>(
-    lake: &GoldLake,
-    tables: &Tables,
-    check: impl FnOnce(&ProjectChecks<'_>) -> T,
+/// The ports of a run of `dev` on `files` and `database`, which `judge` takes the results of,
+/// given to `run`.
+pub(super) fn with_ports<T>(
+    (files, database): (&dyn FileSystem, &dyn Database),
+    judge: &dyn Fn(&JudgedResults<'_>) -> Result<(), String>,
+    run: impl FnOnce(&RunPublication<'_>) -> T,
 ) -> T {
     let (cancel, clock) = (CancelToken::new(), RealClock::new());
     let ports = RunPublication {
-        files: &RealFileSystem,
-        database: &RealDatabase::new(Path::new("unused")),
+        files,
+        database,
         parser: &RealSqlParser::new(),
         process: &SimProcess::new(),
         environment_variables: &RealEnvironment,
@@ -253,13 +254,43 @@ fn with_checks<T>(
         breaches: &BTreeMap::new(),
         extracted: &BTreeMap::new(),
         named: &BTreeMap::new(),
-        judge: &|_| Ok(()),
+        judge,
     };
+    run(&ports)
+}
+
+/// The checks of an empty project of `tables` in `lake`, which `judge` takes the results of,
+/// given to `check`.
+pub(super) fn with_checks<T>(
+    lake: &GoldLake,
+    tables: &Tables,
+    judge: &dyn Fn(&JudgedResults<'_>) -> Result<(), String>,
+    check: impl FnOnce(&ProjectChecks<'_>) -> T,
+) -> T {
+    let database = RealDatabase::new(Path::new("unused"));
     let (read, model) = (project(), Path::new("unused"));
     let catalog = CatalogStore::local(&RealFileSystem, Path::new(&lake.location));
-    check(&ProjectChecks::new(
-        &ports, &read, tables, lake, model, &catalog, None,
-    ))
+    with_ports((&RealFileSystem, &database), judge, |ports| {
+        check(&ProjectChecks::new(
+            ports, &read, tables, lake, model, &catalog, None,
+        ))
+    })
+}
+
+/// The table of the model `name`, whose result is `sha256:<name>`.
+pub(super) fn planned(name: &str) -> PlanTable {
+    PlanTable {
+        model: name.to_owned(),
+        name: name.to_owned(),
+        physical: format!("{name}__1"),
+        definition: "1".to_owned(),
+        rows: Some(rows()),
+        previous: None,
+        copied: false,
+        reused: false,
+        elsewhere: false,
+        fingerprint: format!("sha256:{name}"),
+    }
 }
 
 #[test]
@@ -268,18 +299,7 @@ fn mg_req_0237_6_a_summary_check_reads_the_version_it_verifies() {
         return;
     };
     let tables = Tables {
-        planned: vec![PlanTable {
-            model: "sales".to_owned(),
-            name: "sales".to_owned(),
-            physical: "sales__1".to_owned(),
-            definition: "1".to_owned(),
-            rows: Some(rows()),
-            previous: None,
-            copied: false,
-            reused: false,
-            elsewhere: false,
-            fingerprint: "sha256:0".to_owned(),
-        }],
+        planned: vec![planned("sales")],
         kept: Vec::new(),
         levels: BTreeMap::new(),
         crossed: BTreeSet::new(),
@@ -303,7 +323,7 @@ fn mg_req_0237_6_a_summary_check_reads_the_version_it_verifies() {
         range: None,
         built_from: Vec::new(),
     };
-    with_checks(&lake, &tables, |checks| {
+    with_checks(&lake, &tables, &|_| Ok(()), |checks| {
         // The third order is of a later version.
         let found = checks.run_summary_check(&version, &plan("SELECT id FROM sales"));
         assert_eq!(found.unwrap().unwrap(), 2);

@@ -336,4 +336,13 @@ mod tests {
         let failure = check("no-such-check").unwrap_err();
         assert!(format!("{failure:?}").starts_with("usage: cargo xtask <"));
     }
+
+    /// Whatever the check finds, its name is a command.
+    #[test]
+    fn mg_req_0117_the_size_of_the_crates_is_a_command() {
+        if let Err(failure) = check("crate-size") {
+            let failure = format!("{failure:?}");
+            assert!(!failure.starts_with("usage"), "{failure}");
+        }
+    }
 }

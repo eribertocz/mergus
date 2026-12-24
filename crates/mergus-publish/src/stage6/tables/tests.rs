@@ -67,3 +67,22 @@ fn mg_req_0259_only_entries_of_prod_keep_their_target() {
     ];
     assert_eq!(found, expected);
 }
+
+/// The columns of a table are those of its rows, so only a table this run writes has them.
+#[test]
+fn mg_req_1037_1_the_columns_of_a_written_table_are_those_of_its_rows() {
+    let mut written = planned("sales", false, false);
+    written.rows = Some(super::super::duckdb_tests::rows());
+    let tables = Tables {
+        planned: vec![written, planned("stock", false, false)],
+        kept: vec![entry("kept")],
+        levels: BTreeMap::new(),
+        crossed: BTreeSet::new(),
+        lineage: BTreeMap::new(),
+    };
+    let columns = ["id", "no\"te"].map(str::to_owned).to_vec();
+    assert_eq!(
+        tables.columns(),
+        BTreeMap::from([("sales".to_owned(), columns)])
+    );
+}

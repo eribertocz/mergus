@@ -94,7 +94,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use mergus_adapter::VersionRef;
-    use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+    use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, TableLevel};
     use serde_json::json;
 
     use super::check_complete;
@@ -146,5 +146,23 @@ mod tests {
             let error = check(prod, copied, version).unwrap_err();
             assert!(error.contains(broken), "{error}");
         }
+    }
+
+    /// INV-01: a table without a `data_version` is judged by its pin alone.
+    #[test]
+    fn mg_req_0140_a_table_pinned_at_another_version_is_broken() {
+        let mut manifest = manifest("7");
+        manifest.tables.truncate(1);
+        manifest.catalogs.truncate(1);
+        let table = &mut manifest.tables[0];
+        (table.level, table.data_version) = (TableLevel::C, None);
+        let check = |manifest: &MergusManifest| {
+            let expected = (&["a".to_owned()][..], &BTreeSet::new());
+            check_complete(manifest, expected, &VersionRef::new("9".to_owned()))
+        };
+        assert!(check(&manifest).is_ok());
+        manifest.tables[0].pin.snapshot_id = Some("8".to_owned());
+        let error = check(&manifest).unwrap_err().to_string();
+        assert!(error.contains("the table `a` is not read at"), "{error}");
     }
 }

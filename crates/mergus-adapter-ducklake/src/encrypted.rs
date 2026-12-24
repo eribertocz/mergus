@@ -127,7 +127,20 @@ mod tests {
     };
     use mergus_sim::{DatabaseFaults, SimDatabase};
 
-    use super::{Encrypted, EncryptedConnection};
+    use mergus_adapter::AdapterError;
+
+    use super::{Encrypted, EncryptedConnection, is_unencrypted};
+    use crate::DuckLakeError;
+
+    #[test]
+    fn mg_req_0515_3_only_the_refusal_of_an_unencrypted_catalog_is_one() {
+        let refused = |error: PortError| AdapterError::from(DuckLakeError::Port(error));
+        assert!(is_unencrypted(&refused(PortError::UnencryptedCatalog {
+            catalog: "raw.ducklake".to_owned(),
+        })));
+        assert!(!is_unencrypted(&refused(PortError::Cancelled)));
+        assert!(!is_unencrypted(&AdapterError::Storage("other".into())));
+    }
 
     #[test]
     fn encrypted_connection_forwards_describe_and_create_empty_table() {
