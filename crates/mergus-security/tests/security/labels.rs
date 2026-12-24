@@ -4,6 +4,8 @@
 
 #![cfg(test)]
 
+mod stored;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_plan::{ColumnLineage, column_lineage};
