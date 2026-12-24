@@ -70,11 +70,24 @@ fn cached_extension(
     dir.join(version).join(platform).join(file_name(extension))
 }
 
-/// Returns a user cache that got `extension` from a local repository holding the signed
+/// Returns the empty folder `name` that a library is loaded from. DuckDB never unloads a
+/// library, and Windows deletes no file that is mapped, so the folder stays when the test ends:
+/// its name is fixed, and the next run empties it. Each load of a process has a name of its own.
+fn library_folder(name: &str) -> PathBuf {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/tmp")
+        .join(format!("extension-{name}"));
+    // One that another process still holds stays as it is.
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+/// Returns the user cache `name` that got `extension` from a local repository holding the signed
 /// extension of the real user cache, and the path of the extension under it. When the real
 /// user cache does not hold it, CI (the variable `CI` set) first installs it there from
 /// `extensions.duckdb.org`, so a failed install fails the test; elsewhere it returns `None`.
-fn downloaded(extension: Extension) -> Option<(PathBuf, PathBuf)> {
+fn downloaded(extension: Extension, name: &str) -> Option<(PathBuf, PathBuf)> {
     let real = RealDatabase::new(&RealEnvironment.cache_dir()?);
     let mut probe = real.connect(&DatabaseLocation::InMemory).unwrap();
     let cached = cached_extension(probe.as_mut(), real.extension_dir(), extension);
@@ -88,7 +101,7 @@ fn downloaded(extension: Extension) -> Option<(PathBuf, PathBuf)> {
     let relative = cached.strip_prefix(real.extension_dir()).unwrap();
     fs::create_dir_all(repository.join(relative).parent().unwrap()).unwrap();
     fs::copy(&cached, repository.join(relative)).unwrap();
-    let user_cache = scratch("download");
+    let user_cache = library_folder(name);
     let downloading = database(&user_cache, &repository.display().to_string());
     let mut connection = downloading.connect(&DatabaseLocation::InMemory).unwrap();
     connection.load_extension(extension).unwrap();
@@ -202,7 +215,7 @@ fn mg_req_0194_ducklake_extension_pinned_and_cached() {
 /// there with the repository unreachable, and a DuckLake catalog is attached and used.
 fn download_then_cache_hit() {
     // Download: the first use installs it from the repository into the cache.
-    let Some((user_cache, _)) = downloaded(Extension::DuckLake) else {
+    let Some((user_cache, _)) = downloaded(Extension::DuckLake, "ducklake") else {
         return;
     };
 
@@ -218,7 +231,7 @@ fn download_then_cache_hit() {
 /// the user cache: installed into the cache on first use, then loaded from there offline,
 /// with its version recorded.
 fn postgres_download_then_cache_hit() {
-    let Some((user_cache, _)) = downloaded(Extension::Postgres) else {
+    let Some((user_cache, _)) = downloaded(Extension::Postgres, "postgres") else {
         return;
     };
     let offline = database(&user_cache, UNREACHABLE);
@@ -282,7 +295,7 @@ fn mg_req_0196_database_sources_read_by_duckdb() {
 /// socket directory that does not exist, after the pool and timeout settings were set; the
 /// error never holds the connection value and no secret is left behind.
 fn postgres_without_server() {
-    let Some((user_cache, _)) = downloaded(Extension::Postgres) else {
+    let Some((user_cache, _)) = downloaded(Extension::Postgres, "postgres-without-server") else {
         return;
     };
     let offline = database(&user_cache, UNREACHABLE);

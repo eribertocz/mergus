@@ -61,7 +61,7 @@ const EXTERNAL: [(&str, &str); 11] = [
     ),
     (
         "crates/mergus-source/src/file_types.rs",
-        "a type DuckDB named, checked to be one type",
+        "a type DuckDB named, checked to stay inside its CAST",
     ),
     (
         "crates/mergus-runtime/src/preview.rs",
