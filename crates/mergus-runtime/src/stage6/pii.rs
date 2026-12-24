@@ -4,37 +4,28 @@
 
 use std::collections::BTreeMap;
 
-use mergus_contracts::generated::mergus_plan_v1::StepAction;
-use mergus_plan::Plan;
-use mergus_ports::{FileSystem, SqlParser};
+use mergus_plan::{Plan, Storage};
+use mergus_ports::{FileSystem, PortError, SqlParser};
 
 use super::candidate;
 use crate::{GoldTable, ProjectPii, PublicationStep, PublishError, ReadProject, StepFailure};
 
-/// The labels of the project of `read`, with the real output columns of each model `plan`
-/// computed, read from its candidate.
+/// The labels of the project of `read`, with the real output columns of each model of `plan`,
+/// read from its candidate: of a skipped one too, which an earlier run may have computed and
+/// refused here. `prod` checked a model reused from it.
 ///
 /// # Errors
 ///
 /// Fails with [`PublishError::Pii`] holding every `MG-1011`, `MG-1012` and `MG-1010` error
-/// of the models that are not resolved, before any commit, and with an internal error when
-/// the parser cannot be reached.
+/// of the models that are not resolved, before any commit; when the columns of a gold
+/// model cannot be read; and with an internal error when the parser cannot be reached.
 pub(super) fn labels(
     files: &dyn FileSystem,
     parser: &dyn SqlParser,
     read: &ReadProject,
     plan: &Plan,
 ) -> Result<ProjectPii, PublishError> {
-    let columns: BTreeMap<String, Vec<String>> = plan
-        .document()
-        .steps
-        .iter()
-        .filter(|step| step.action == StepAction::Compute)
-        .filter_map(|step| {
-            let columns = candidate::columns(files, &read.root, &step.fingerprint).ok()?;
-            Some((step.model.clone(), columns))
-        })
-        .collect();
+    let columns = columns(files, read, plan).map_err(super::unusable)?;
     let pii = ProjectPii::of_read(read, parser, &columns).map_err(|error| {
         super::failed(
             PublicationStep::Tests,
@@ -68,6 +59,32 @@ pub(super) fn labels(
     } else {
         Err(PublishError::Pii(failures))
     }
+}
+
+/// The real output columns of each model of `plan`, by name, read from its candidate.
+///
+/// # Errors
+///
+/// Fails when those of a gold model cannot be read: it could not be checked.
+fn columns(
+    files: &dyn FileSystem,
+    read: &ReadProject,
+    plan: &Plan,
+) -> Result<BTreeMap<String, Vec<String>>, PortError> {
+    let mut columns = BTreeMap::new();
+    for step in &plan.document().steps {
+        let model = &step.model;
+        // A model reused from `prod` has no candidate, nor has an intermediate the raw store holds.
+        let is_gold = plan.storage(model) == Some(Storage::Published) && !plan.reused(model);
+        match candidate::columns(files, &read.root, &step.fingerprint) {
+            Ok(found) => {
+                columns.insert(model.clone(), found);
+            }
+            Err(error) if is_gold => return Err(error),
+            Err(_) => {}
+        }
+    }
+    Ok(columns)
 }
 
 /// A failure of the PII checks of step 1.

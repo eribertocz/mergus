@@ -10,6 +10,23 @@ use crate::{FileLock, PortError};
 /// first when `create` is true; `None` when another holder has it. Without `create`, the file
 /// is opened for reading only, so testing a lock never writes.
 pub(super) fn try_lock(path: &Path, create: bool) -> Result<Option<FileLock>, PortError> {
+    Ok(hold(path, create)?.map(|held| FileLock::new(Box::new(held))))
+}
+
+/// A file whose lock this process has.
+struct Held(fs::File);
+
+impl Drop for Held {
+    /// Unlocks the file itself, not only this handle: on Unix, a child process that another
+    /// thread starts holds a copy of the handle until it runs its program, and closing one
+    /// copy would leave the lock taken. An error leaves the lock to the close that follows.
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+/// Takes the lock for [`try_lock`].
+fn hold(path: &Path, create: bool) -> Result<Option<Held>, PortError> {
     let file = fs::OpenOptions::new()
         .read(true)
         .write(create)
@@ -18,7 +35,7 @@ pub(super) fn try_lock(path: &Path, create: bool) -> Result<Option<FileLock>, Po
         .open(path)
         .map_err(at("lock", path))?;
     match file.try_lock() {
-        Ok(()) => Ok(Some(FileLock::new(Box::new(file)))),
+        Ok(()) => Ok(Some(Held(file))),
         Err(fs::TryLockError::WouldBlock) => Ok(None),
         Err(fs::TryLockError::Error(error)) => Err(at("lock", path)(error)),
     }
@@ -52,5 +69,20 @@ mod tests {
         assert!(fs_port.lock_existing(&path).unwrap().is_none());
         drop(held);
         assert!(fs_port.lock_existing(&path).unwrap().is_some());
+    }
+
+    #[test]
+    fn mg_req_1316_a_dropped_lock_is_free_while_a_copy_of_its_file_is_open() {
+        let dir = crate::real::scratch::new_in(std::env::temp_dir(), "mergus-lock-copy");
+        let path = dir.join("run.lock");
+        for create in [true, false] {
+            let held = super::hold(&path, create).unwrap().unwrap();
+            // The copy that a new child process has until it runs its program.
+            let copy = held.0.try_clone().unwrap();
+            assert!(RealFileSystem.lock(&path).unwrap().is_none());
+            drop(held);
+            assert!(RealFileSystem.lock(&path).unwrap().is_some());
+            drop(copy);
+        }
     }
 }

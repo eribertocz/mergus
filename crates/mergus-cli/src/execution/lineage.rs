@@ -209,11 +209,13 @@ fn parsed(parser: &dyn SqlParser, model: &ReadModel) -> Result<Vec<LineageEntry>
         return Ok(Vec::new());
     }
     let tree = parser.parse(&model.code)?;
-    let lineage =
-        serde_json::from_str(&tree).map_or(ColumnLineage::Opaque, |tree| column_lineage(&tree));
+    let lineage = serde_json::from_str(&tree)
+        .map_or(ColumnLineage::Opaque { part: None }, |tree| {
+            column_lineage(&tree)
+        });
     Ok(match lineage.qualified(&model.inputs) {
         ColumnLineage::Resolved(entries) => entries,
-        ColumnLineage::Opaque => Vec::new(),
+        ColumnLineage::Opaque { .. } => Vec::new(),
     })
 }
 

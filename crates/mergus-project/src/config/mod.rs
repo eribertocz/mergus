@@ -32,6 +32,7 @@ pub use reference::{SecretForm, SecretUse, secret_references};
 pub use schedule::{
     DEFAULT_EVERY, DEFAULT_PAUSE_AFTER, DEFAULT_TIME_ZONE, Schedule, Trigger, TriggerKind,
 };
+pub use secret::secrets_of;
 
 pub(crate) use convert::key_order;
 

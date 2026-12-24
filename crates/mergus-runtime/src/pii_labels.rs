@@ -146,7 +146,8 @@ impl ProjectPii {
     }
 
     /// The `MG-1012` errors of stage 2: one per `pii` entry of a resolved model that names
-    /// no output column its parse names (MG-REQ-1035.5, MG-REQ-1035.7).
+    /// no output column its parse names (MG-REQ-1035.5, MG-REQ-1035.7). One that may be a
+    /// labelled column stored under a numbered name is checked in stage 6.
     #[must_use]
     pub fn unknown_columns(&self) -> Vec<PiiOptionError> {
         self.models
@@ -156,6 +157,10 @@ impl ProjectPii {
                 labels
                     .is_resolved()
                     .then(|| pii.unknown(name, labels.names()))
+                    .map(|mut unknown| {
+                        unknown.retain(|error| !may_number(labels, error));
+                        unknown
+                    })
             })
             .flatten()
             .collect()
@@ -178,8 +183,9 @@ impl ProjectPii {
             .collect()
     }
 
-    /// The checks of step 1 of stage 6 for the models that are not resolved, on their real
-    /// output columns `columns`, by model: `MG-1012` for each `pii` entry that names none of
+    /// The checks of step 1 of stage 6 for the models that are not resolved, and for the
+    /// labelled columns stored under a numbered name (MG-REQ-0639), on their real output columns
+    /// `columns`, by model: `MG-1012` for each `pii` entry that names none of
     /// them (MG-REQ-1035.7), and the gold gate's `MG-1010` for a gold one (MG-REQ-1036.2).
     #[must_use]
     pub fn stage6_errors(
@@ -192,11 +198,13 @@ impl ProjectPii {
             let (Some(labels), Some(real)) = (self.tables.get(name), columns.get(name)) else {
                 continue;
             };
-            if labels.is_resolved() {
-                continue;
-            }
-            unknown.extend(pii.unknown(name, real));
+            // Of a resolved model, only the columns its parse does not name are left.
+            let left = |column: &str| !labels.is_resolved() || labels.may_number(column);
+            let mut wrong = pii.unknown(name, real);
+            wrong.retain(|error| !labels.is_resolved() || may_number(labels, error));
+            unknown.extend(wrong);
             if *gold {
+                let real = real.iter().filter(|column| left(column));
                 gate.extend(gold_gate(name, labels, pii, real));
             }
         }
@@ -204,13 +212,24 @@ impl ProjectPii {
     }
 }
 
+/// Whether `error` is of an entry that names what may be a labelled column of `labels` stored
+/// under a numbered name.
+fn may_number(labels: &TableLabels, error: &PiiOptionError) -> bool {
+    matches!(error, PiiOptionError::UnknownColumn { column, .. } if labels.may_number(column))
+}
+
 /// The column lineage of the model at `path` whose text is `code`: from its tree for a
 /// `.sql` model, [`ColumnLineage::Opaque`] for a Python model (MG-REQ-1035.3).
 fn lineage(parser: &dyn SqlParser, path: &str, code: &str) -> Result<ColumnLineage, PortError> {
     if !path.ends_with(".sql") {
-        return Ok(ColumnLineage::Opaque);
+        return Ok(ColumnLineage::Opaque {
+            part: Some("the code of a Python model"),
+        });
     }
     let tree = parser.parse(code)?;
-    Ok(serde_json::from_str::<Value>(&tree)
-        .map_or(ColumnLineage::Opaque, |tree| column_lineage(&tree)))
+    Ok(
+        serde_json::from_str::<Value>(&tree).map_or(ColumnLineage::Opaque { part: None }, |tree| {
+            column_lineage(&tree)
+        }),
+    )
 }

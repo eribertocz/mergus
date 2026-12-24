@@ -23,8 +23,23 @@ pub struct TableLabels {
     names: BTreeSet<String>,
     /// The columns whose labels a `none` entry removes (MG-REQ-1035.4).
     cleared: BTreeSet<String>,
+    /// The labelled names that another of its columns may have too, so that a later one is
+    /// stored as `<name>_<n>` (MG-REQ-0639): the parse does not say which.
+    repeated: BTreeMap<String, Repeated>,
     /// Whether its parse names every output column (MG-REQ-1035.7); a raw table is.
     resolved: bool,
+    /// The part of its code that is not followed, in words, when it is not resolved and the
+    /// parse can tell (MG-REQ-1036.2).
+    unfollowed: Option<String>,
+}
+
+/// What a name that may be repeated gives the columns stored as `<name>_<n>`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Repeated {
+    /// Their labels.
+    labels: BTreeSet<PiiLabel>,
+    /// The columns whose labels a `none` entry of a model before removed (MG-REQ-1035.4).
+    cleared: BTreeSet<String>,
 }
 
 impl TableLabels {
@@ -38,10 +53,36 @@ impl TableLabels {
         }
         let mut labels = self.rest.clone();
         labels.extend(self.columns.get(&column).into_iter().flatten().copied());
+        labels.extend(self.numbered(&column));
         if labels.contains(&PiiLabel::Pii) {
             labels.remove(&PiiLabel::Pseudonymized);
         }
         labels
+    }
+
+    /// The labels of `column`, lowercase, as one stored under a numbered name.
+    fn numbered(&self, column: &str) -> BTreeSet<PiiLabel> {
+        let mut labels = BTreeSet::new();
+        let mut name = column;
+        while let Some((first, number)) = name.rsplit_once('_')
+            && !number.is_empty()
+            && number.chars().all(|digit| digit.is_ascii_digit())
+        {
+            let repeated = self.repeated.get(first);
+            if let Some(repeated) = repeated.filter(|it| !it.cleared.contains(column)) {
+                labels.extend(&repeated.labels);
+            }
+            name = first;
+        }
+        labels
+    }
+
+    /// Whether `column` may be a labelled column stored under a numbered name, which its parse
+    /// does not name: only the real output columns say whether it exists.
+    #[must_use]
+    pub fn may_number(&self, column: &str) -> bool {
+        let column = column.to_lowercase();
+        !self.names.contains(&column) && !self.numbered(&column).is_empty()
     }
 
     /// The labelled columns its parse names, with their labels, by name.
@@ -67,12 +108,31 @@ impl TableLabels {
         self.resolved
     }
 
+    /// Adds the repeated names of `passed`, a table that a `*` passes whole.
+    fn pass_repeated(&mut self, passed: &Self) {
+        for (name, found) in &passed.repeated {
+            let mut found = found.clone();
+            found.cleared.extend(passed.cleared.iter().cloned());
+            if let Some(earlier) = self.repeated.get(name) {
+                // The same number may be a column of either table.
+                found.labels.extend(&earlier.labels);
+                found
+                    .cleared
+                    .retain(|column| earlier.cleared.contains(column));
+            }
+            self.repeated.insert(name.clone(), found);
+        }
+    }
+
     /// The labels of every column any column of the table may carry: what a model that is
     /// not resolved gives each of its output columns (MG-REQ-1035.3).
     fn every(&self) -> BTreeSet<PiiLabel> {
         let mut labels = self.rest.clone();
         for labelled in self.labelled().into_values() {
             labels.extend(labelled);
+        }
+        for repeated in self.repeated.values() {
+            labels.extend(&repeated.labels);
         }
         labels
     }
@@ -160,16 +220,17 @@ fn raw_labels(sources: &[Source]) -> BTreeMap<String, TableLabels> {
 fn model_labels(model: &LabelModel<'_>, tables: &BTreeMap<String, TableLabels>) -> TableLabels {
     let empty = TableLabels::default();
     let input = |name: &str| tables.get(name).unwrap_or(&empty);
-    let mut labels = match model.lineage {
+    let found = match model.lineage {
         ColumnLineage::Resolved(entries) => resolved(entries, &input),
-        ColumnLineage::Opaque => None,
-    }
-    .unwrap_or_else(|| TableLabels {
+        ColumnLineage::Opaque { part } => Err(part.map(str::to_owned)),
+    };
+    let mut labels = found.unwrap_or_else(|unfollowed| TableLabels {
         rest: model
             .inputs
             .iter()
             .flat_map(|name| input(name).every())
             .collect(),
+        unfollowed,
         ..TableLabels::default()
     });
     if let Some(columns) = model.columns
@@ -190,12 +251,13 @@ fn model_labels(model: &LabelModel<'_>, tables: &BTreeMap<String, TableLabels>) 
     labels
 }
 
-/// The labels of a resolved model, or `None` when a `*` passes a table whose columns are not
-/// all named, which leaves the model's columns unnamed.
+/// The labels of a resolved model. When a `*` passes a labelled table whose columns are not all
+/// named, which leaves the model's columns unnamed, the part that is not followed: also once
+/// stage 5 computed the columns of that table, as stage 4 could not check them.
 fn resolved<'a>(
     entries: &[LineageEntry],
     input: &impl Fn(&str) -> &'a TableLabels,
-) -> Option<TableLabels> {
+) -> Result<TableLabels, Option<String>> {
     let mut labels = TableLabels {
         resolved: true,
         ..TableLabels::default()
@@ -224,8 +286,10 @@ fn resolved<'a>(
                 except,
             } => {
                 let passed = input(table);
-                if !passed.rest.is_empty() {
-                    return None;
+                if !passed.resolved && !passed.every().is_empty() {
+                    return Err(Some(format!(
+                        "a `*` over `{table}`, whose own code is not followed"
+                    )));
                 }
                 for (column, found) in passed.labelled() {
                     if !except.contains(&column) {
@@ -233,10 +297,36 @@ fn resolved<'a>(
                         labels.columns.entry(column).or_default().extend(found);
                     }
                 }
+                labels.pass_repeated(passed);
             }
         }
     }
-    Some(labels)
+    repeat(&mut labels, entries);
+    Ok(labels)
+}
+
+/// Adds to `labels`, those of `entries`, the labelled columns that may be stored under a
+/// numbered name.
+fn repeat(labels: &mut TableLabels, entries: &[LineageEntry]) {
+    let repeated = labels
+        .columns
+        .iter()
+        .filter(|(name, found)| !found.is_empty() && is_repeated(entries, name));
+    for (name, found) in repeated {
+        let earlier = labels.repeated.entry(name.clone()).or_default();
+        earlier.labels.extend(found);
+        earlier.cleared.clear();
+    }
+}
+
+/// Whether two of `entries` may be columns named `name`: the parse does not give the columns of
+/// an input table.
+fn is_repeated(entries: &[LineageEntry], name: &str) -> bool {
+    let may_be = |entry: &&LineageEntry| match entry {
+        LineageEntry::Column { name: output, .. } => output == name,
+        LineageEntry::Star { except, .. } => !except.contains(name),
+    };
+    entries.iter().filter(may_be).count() > 1
 }
 
 /// The errors of the gold gate for the gold model `model` whose labels are `labels`: one
@@ -259,13 +349,45 @@ pub fn gold_gate<'a>(
         .filter(|column| {
             labels.of(column).contains(&PiiLabel::Pii) && !allowed.contains(&column.to_lowercase())
         })
-        .map(|column| GateError {
-            gate: Gate::Pii,
-            code: GOLD_PII,
-            model: Some(model.to_owned()),
-            step: None,
-            message: format!("the gold column `{column}` is labelled `pii` and is not allowed"),
-            fix: format!("pii = {{ {column} = {{ allow = true, reason = \"<why>\" }} }}"),
+        .map(|column| {
+            let (message, fix) = refusal(labels, column);
+            GateError {
+                gate: Gate::Pii,
+                code: GOLD_PII,
+                model: Some(model.to_owned()),
+                step: None,
+                message,
+                fix,
+            }
         })
         .collect()
+}
+
+/// The message and the fix of the error of the gold column `column` of `labels`: for a model that
+/// is not resolved, they also say which part is not followed, and what to do about a column
+/// that is not personal (MG-REQ-1036.2).
+fn refusal(labels: &TableLabels, column: &str) -> (String, String) {
+    let message = format!("the gold column `{column}` is labelled `pii` and is not allowed");
+    let entry = |decision: &str| {
+        format!("pii = {{ {column} = {{ {decision} = true, reason = \"<why>\" }} }}")
+    };
+    let allow = entry("allow");
+    if labels.resolved {
+        return (message, allow);
+    }
+    let part = labels
+        .unfollowed
+        .as_deref()
+        .unwrap_or("a part of its query");
+    (
+        format!(
+            "{message}: Mergus does not follow {part}, so every column of the model takes the \
+             labels of all that it reads"
+        ),
+        format!(
+            "{allow}; or, if the column is not personal, {}, or name the column by its table in \
+             a query that Mergus follows",
+            entry("none")
+        ),
+    )
 }

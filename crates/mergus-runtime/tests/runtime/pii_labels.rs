@@ -5,6 +5,8 @@
 
 #![cfg(test)]
 
+mod unfollowed;
+
 use std::collections::BTreeMap;
 
 use mergus_contracts::generated::mergus_manifest_v1::{PiiColumn, PiiColumnLabelsItem};
@@ -184,5 +186,100 @@ fn mg_req_0676_1_a_raw_table_named_without_its_schema_keeps_its_labels() {
         assert_eq!(found[0].labels, [PiiColumnLabelsItem::Pii]);
         let same = code.replace("erp__customers", "raw.erp__customers");
         assert_eq!(member(&same).unwrap(), found, "{code}");
+    }
+}
+
+/// The columns of a join that has two of them named `email`: the second one, which is personal,
+/// is stored as `email_1` (MG-REQ-0639).
+const NUMBERED: [&str; 4] = ["id", "email", "email_1", "tax_id"];
+
+/// The labels of `pairs`, that join, whose `pii` option is `pairs_pii`, and of `after`, which
+/// reads it; `columns` is whether the real columns of both are known.
+fn numbered(pairs_pii: Value, columns: bool) -> ProjectPii {
+    let raw = ["raw.erp__contacts", "raw.erp__customers"].map(str::to_owned);
+    let pairs = ["pairs".to_owned()];
+    let models = [
+        options("pairs", "models/gold/crm/pairs.sql", pairs_pii),
+        options("after", "models/gold/crm/after.sql", Value::Null),
+    ];
+    let models = [
+        PiiModel {
+            options: &models[0],
+            code: "SELECT c.*, t.* FROM raw.erp__contacts AS c \
+                   JOIN raw.erp__customers AS t USING (id)",
+            inputs: &raw,
+        },
+        PiiModel {
+            options: &models[1],
+            code: "SELECT * EXCLUDE (email) FROM pairs",
+            inputs: &pairs,
+        },
+    ];
+    let columns = if columns { real() } else { BTreeMap::new() };
+    let parser = RealSqlParser::new();
+    ProjectPii::of(&models, &[source()], &parser, &columns)
+        .unwrap()
+        .unwrap()
+}
+
+/// The real columns of the models of [`numbered`].
+fn real() -> BTreeMap<String, Vec<String>> {
+    let columns = NUMBERED.map(str::to_owned).to_vec();
+    ["pairs", "after"]
+        .map(|model| (model.to_owned(), columns.clone()))
+        .into()
+}
+
+/// The labelled columns of `model`.
+fn listed(pii: &ProjectPii, model: &str) -> Vec<String> {
+    let member = pii.member(model, &real()[model]).unwrap_or_default();
+    member.into_iter().map(|column| column.column).collect()
+}
+
+/// The models the gate of stage 6 stops, each for the column `email_1`.
+fn gated(pii: &ProjectPii) -> Vec<String> {
+    let gate = pii.stage6_errors(&real()).1;
+    let fix = "pii = { email_1 = { allow = true, reason = \"<why>\" } }";
+    assert!(gate.iter().all(|error| error.fix == fix), "{gate:?}");
+    gate.into_iter().filter_map(|error| error.model).collect()
+}
+
+#[test]
+fn mg_req_1037_a_numbered_column_is_labelled_allowed_and_listed() {
+    let pii = numbered(Value::Null, true);
+    assert_eq!(listed(&pii, "pairs"), ["email", "email_1", "tax_id"]);
+    assert_eq!(listed(&pii, "after"), ["email_1", "tax_id"]);
+    assert_eq!(gated(&pii), ["after", "pairs"]);
+    let allowed = numbered(
+        json!({ "email_1": { "allow": true, "reason": "x" } }),
+        false,
+    );
+    assert_eq!(gated(&allowed), ["after"]);
+    // A label removed there is not back in what reads it.
+    let cleared = numbered(json!({ "email_1": { "none": true, "reason": "x" } }), true);
+    assert_eq!(listed(&cleared, "pairs"), ["email", "tax_id"]);
+    assert_eq!(listed(&cleared, "after"), ["tax_id"]);
+    assert_eq!(gated(&cleared), Vec::<String>::new());
+}
+
+/// Whether a numbered column exists is known in stage 6 only.
+#[test]
+fn mg_req_1035_7_an_entry_may_name_a_numbered_column() {
+    let entry = |column: &str| {
+        let pii = [(column.to_owned(), json!({ "allow": true, "reason": "x" }))];
+        numbered(Value::Object(pii.into_iter().collect()), true)
+    };
+    let stage2 = |pii: &ProjectPii| codes(&pii.unknown_columns(), |error| error.code());
+    let stage6 = |pii: &ProjectPii| codes(&pii.stage6_errors(&real()).0, |error| error.code());
+    for (column, before, after) in [
+        ("email_1", [].as_slice(), [].as_slice()),
+        ("email_7", &[], &["MG-1012"]),
+        ("id_1", &["MG-1012"], &[]),
+        ("email_x", &["MG-1012"], &[]),
+        ("email_", &["MG-1012"], &[]),
+    ] {
+        let pii = entry(column);
+        assert_eq!(stage2(&pii), before, "{column}");
+        assert_eq!(stage6(&pii), after, "{column}");
     }
 }
