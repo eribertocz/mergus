@@ -6,10 +6,11 @@ use std::collections::BTreeMap;
 
 use mergus_contracts::generated::mergus_plan_v1::Step;
 use mergus_ports::MonotonicTime;
-use mergus_runtime::{ReadProject, StepEnd, StepEvents};
+use mergus_runtime::{ReadProject, ResultRecord, StepEnd, StepEvents};
 
 use crate::error::CliError;
 use crate::output::Output;
+use crate::quality::Recorder;
 
 /// The engine of the segment of each model: DuckDB for a `.sql` model, Polars for a `.py`
 /// one (MG-REQ-0710.2).
@@ -91,6 +92,11 @@ impl StepEvents for Events<'_, '_> {
             end,
             now.saturating_sub(since),
         );
+        self.keep(written);
+    }
+
+    fn tested(&mut self, record: &ResultRecord) {
+        let written = Recorder::report(self.output, record.quality());
         self.keep(written);
     }
 }

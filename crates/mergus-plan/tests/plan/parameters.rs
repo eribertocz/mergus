@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 
 use mergus_contracts::hash::sha256_hex;
-use mergus_plan::{FingerprintInputs, PlanModel, PlanRequest, fingerprint, parameter_entry};
+use mergus_plan::{
+    FingerprintInputs, Instant, PlanModel, PlanRequest, fingerprint, parameter_entry,
+};
 use serde_json::{Value, json};
 
 use crate::common::{fingerprint_of, planned, request, shop};
@@ -104,4 +106,19 @@ fn mg_req_0696_the_member_parameters_holds_the_type_and_the_value() {
     });
     let object = r#"{"code":"SELECT 1\n","config":{},"engines":{},"inputs":{},"output_contract":null,"parameters":{"since":{"type":"DATE","value":"2026-04-01"}}}"#;
     assert_eq!(print, sha256_hex(object.as_bytes()));
+}
+
+/// MG-REQ-0603: `$run_time` is the start of the run in microseconds, and `$run_date` its day,
+/// also before 1970.
+#[test]
+fn mg_req_0603_the_run_parameters_are_the_start_of_the_run() {
+    let at = |seconds| {
+        let mut request = request(&MODELS);
+        request.run_start = Some(Instant::from_unix_seconds(seconds).unwrap());
+        (request.run_time(), request.run_date())
+    };
+    assert_eq!(at(2 * 86_400 + 5), (172_805_000_000, 2));
+    assert_eq!(at(-1), (-1_000_000, -1));
+    let request = request(&MODELS);
+    assert_eq!((request.run_time(), request.run_date()), (0, 0));
 }

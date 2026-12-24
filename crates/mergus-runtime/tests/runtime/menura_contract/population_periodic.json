@@ -1,0 +1,19 @@
+{
+  "contract": "menura.integrity_checks",
+  "contract_version": "1.5.0",
+  "model_hash": "2d1aa5ef90d08f06beb5f6bc5eaf23eb1afd52806d711a7f58dbacbfbb101d2a",
+  "dialect": "duckdb",
+  "checks": [
+    {
+      "check_id": "population:MONTHLY",
+      "kind": "population",
+      "target": "MONTHLY",
+      "definition_hash": "bc0634174e87bbe3475cbc3712e2c4e1f8b9a61b9f4d7613c869d378c9f83f42",
+      "sql": "WITH\n  \"menura_1_scan\" AS (\n    SELECT\n      \"customer_id\" AS \"CUSTOMER_ID\",\n      \"seen_on\" AS \"SEEN_ON\"\n    FROM \"gold\".\"sales\".\"roster\"\n  ),\n  \"menura_2_periods\" AS (\n    SELECT\n      \"CUSTOMER_ID\",\n      \"SEEN_ON\",\n      CAST(date_trunc('month', \"SEEN_ON\") AS DATE) AS \"menura.period\"\n    FROM \"menura_1_scan\"\n  )\nSELECT\n  \"CUSTOMER_ID\" AS \"CUSTOMER_ID\",\n  \"menura.period\" AS \"SEEN_ON\",\n  CAST(COUNT(*) AS BIGINT) AS \"row_count\"\nFROM \"menura_2_periods\"\nWHERE \"CUSTOMER_ID\" IS NOT NULL AND \"SEEN_ON\" IS NOT NULL\nGROUP BY 1, 2\nHAVING COUNT(*) > 1",
+      "parameters": [],
+      "sources": [
+        "gold.sales.roster"
+      ]
+    }
+  ]
+}

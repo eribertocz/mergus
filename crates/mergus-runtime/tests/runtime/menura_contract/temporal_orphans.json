@@ -1,0 +1,31 @@
+{
+  "contract": "menura.integrity_checks",
+  "contract_version": "1.5.0",
+  "model_hash": "8bec908d5796ec2a30e432f937a985a509beb5f1a90fce56b37b85991bf79af7",
+  "dialect": "duckdb",
+  "checks": [
+    {
+      "check_id": "population:HISTORY",
+      "kind": "population",
+      "target": "HISTORY",
+      "definition_hash": "7cc47fb01d4a812b3e5b98b7915797dad0f0b158ed8d64e20b39ee4a1629ad52",
+      "sql": "WITH\n  \"menura_1_scan\" AS (\n    SELECT\n      \"customer_id\" AS \"CUSTOMER_ID\",\n      \"valid_from\" AS \"VALID_FROM\",\n      \"valid_to\" AS \"VALID_TO\"\n    FROM \"gold\".\"crm\".\"versions\"\n  ),\n  \"menura_2_days\" AS (\n    SELECT\n      \"CUSTOMER_ID\",\n      \"VALID_FROM\",\n      \"VALID_TO\",\n      \"VALID_FROM\" AS \"menura.from_day\",\n      \"VALID_TO\" AS \"menura.to_day\",\n      row_number() OVER (ORDER BY \"CUSTOMER_ID\", \"VALID_FROM\", \"VALID_TO\") AS \"menura.row\"\n    FROM \"menura_1_scan\"\n  ),\n  \"menura_3_overlaps\" AS (\n    SELECT\n      \"menura_row\".\"menura.row\" AS \"menura.row\"\n    FROM \"menura_2_days\" AS \"menura_row\"\n    JOIN \"menura_2_days\" AS \"menura_other\" ON \"menura_row\".\"menura.row\" <> \"menura_other\".\"menura.row\" AND \"menura_row\".\"CUSTOMER_ID\" IS NOT NULL AND \"menura_row\".\"CUSTOMER_ID\" = \"menura_other\".\"CUSTOMER_ID\" AND \"menura_row\".\"menura.from_day\" IS NOT NULL AND (\"menura_row\".\"menura.to_day\" IS NULL OR \"menura_row\".\"menura.from_day\" <= \"menura_row\".\"menura.to_day\") AND \"menura_other\".\"menura.from_day\" IS NOT NULL AND (\"menura_other\".\"menura.to_day\" IS NULL OR \"menura_other\".\"menura.from_day\" <= \"menura_other\".\"menura.to_day\") AND (\"menura_other\".\"menura.to_day\" IS NULL OR \"menura_row\".\"menura.from_day\" <= \"menura_other\".\"menura.to_day\") AND (\"menura_row\".\"menura.to_day\" IS NULL OR \"menura_other\".\"menura.from_day\" <= \"menura_row\".\"menura.to_day\")\n    GROUP BY 1\n  )\nSELECT\n  \"CUSTOMER_ID\" AS \"CUSTOMER_ID\",\n  \"VALID_FROM\" AS \"VALID_FROM\",\n  \"VALID_TO\" AS \"VALID_TO\",\n  'invalid_interval' AS \"violation\"\nFROM \"menura_2_days\"\nWHERE \"menura.from_day\" IS NOT NULL AND \"menura.to_day\" IS NOT NULL AND \"menura.from_day\" > \"menura.to_day\"\nUNION ALL\nSELECT\n  \"CUSTOMER_ID\" AS \"CUSTOMER_ID\",\n  \"VALID_FROM\" AS \"VALID_FROM\",\n  \"VALID_TO\" AS \"VALID_TO\",\n  'overlap' AS \"violation\"\nFROM \"menura_2_days\"\nWHERE \"menura.row\" IN (SELECT \"menura.row\" FROM \"menura_3_overlaps\")",
+      "parameters": [],
+      "sources": [
+        "gold.crm.versions"
+      ]
+    },
+    {
+      "check_id": "temporal_orphans:BUYER",
+      "kind": "temporal_orphans",
+      "target": "BUYER",
+      "definition_hash": "0b48e555f184db639b9e8ab9c2829517c9b735f2ec6c93daa65b523c1d8fd1ba",
+      "sql": "WITH\n  \"menura_1_scan\" AS (\n    SELECT\n      \"customer_id\" AS \"CUSTOMER_ID\",\n      \"seen_on\" AS \"SEEN_ON\"\n    FROM \"gold\".\"sales\".\"sales\"\n  ),\n  \"menura_2_filter\" AS (\n    SELECT\n      \"CUSTOMER_ID\",\n      \"SEEN_ON\"\n    FROM \"menura_1_scan\"\n    WHERE (\"CUSTOMER_ID\" IS NOT NULL) AND (\"SEEN_ON\" IS NOT NULL)\n  ),\n  \"menura_3_scan\" AS (\n    SELECT\n      \"customer_id\" AS \"CUSTOMER_ID\",\n      \"valid_from\" AS \"VALID_FROM\",\n      \"valid_to\" AS \"VALID_TO\"\n    FROM \"gold\".\"crm\".\"versions\"\n  ),\n  \"menura_4_rows\" AS (\n    SELECT\n      \"CUSTOMER_ID\",\n      \"SEEN_ON\",\n      row_number() OVER (ORDER BY \"CUSTOMER_ID\", \"SEEN_ON\") AS \"menura.row\"\n    FROM \"menura_2_filter\"\n  ),\n  \"menura_5_covered\" AS (\n    SELECT\n      \"menura_row\".\"menura.row\" AS \"menura.row\"\n    FROM \"menura_4_rows\" AS \"menura_row\"\n    JOIN \"menura_3_scan\" AS \"menura_version\" ON \"menura_row\".\"CUSTOMER_ID\" = \"menura_version\".\"CUSTOMER_ID\" AND \"menura_version\".\"VALID_FROM\" IS NOT NULL AND \"menura_version\".\"VALID_FROM\" <= \"menura_row\".\"SEEN_ON\" AND (\"menura_version\".\"VALID_TO\" IS NULL OR \"menura_row\".\"SEEN_ON\" <= \"menura_version\".\"VALID_TO\")\n    GROUP BY 1\n  )\nSELECT\n  \"CUSTOMER_ID\" AS \"CUSTOMER_ID\",\n  \"SEEN_ON\" AS \"SEEN_ON\"\nFROM \"menura_4_rows\"\nWHERE \"menura.row\" NOT IN (SELECT \"menura.row\" FROM \"menura_5_covered\")",
+      "parameters": [],
+      "sources": [
+        "gold.crm.versions",
+        "gold.sales.sales"
+      ]
+    }
+  ]
+}

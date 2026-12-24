@@ -1,6 +1,5 @@
 //! `mergus dev` (MG-REQ-1308) on simulated ports: each look of the command at the files is
 //! one step of a script that saves files, and ends with Ctrl-C.
-// size: every script of `dev` shares the clock and the ports of this file
 
 use std::cell::RefCell;
 use std::path::Path;

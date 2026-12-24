@@ -6,7 +6,7 @@ use mergus_ports::{PortError, SqlParser};
 use mergus_project::{Effective, LayoutError, ModelOptions, Origin, ProjectError};
 use serde_json::Value;
 
-use crate::syntax::{parse_table, table_text, texts};
+use crate::syntax::{named, named_by_table, parse_table, table_text, texts};
 use crate::{Action, Check, CheckContext, LocatedError, parse_check};
 
 /// One parsed test and where it is written.
@@ -71,6 +71,27 @@ pub fn read_checks(
     } else {
         Err(ReadError::Invalid(errors))
     }
+}
+
+/// The other models of `models` that the tests of `model` name, those of `checks` and of
+/// `warnings`: each `relationship` reads the one it names (MG-REQ-0803.4). A test that is not
+/// valid names none.
+#[must_use]
+pub fn named_models(model: &ModelOptions, models: &BTreeSet<String>) -> BTreeSet<String> {
+    let settings = ["checks", "warnings"]
+        .into_iter()
+        .filter_map(|option| model.options.get(option))
+        .flat_map(|effective| match effective {
+            Effective::List(settings) => settings.as_slice(),
+            Effective::Single(setting) => std::slice::from_ref(setting),
+        });
+    settings
+        .filter_map(|setting| match &setting.value {
+            Value::String(text) => named(text, models),
+            table => named_by_table(table, models),
+        })
+        .filter(|name| *name != model.name)
+        .collect()
 }
 
 /// Checks the tests of every model of `models`, the whole project (MG-REQ-0806.7), and returns

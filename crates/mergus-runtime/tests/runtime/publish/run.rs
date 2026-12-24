@@ -44,6 +44,7 @@ fn mg_req_0719_a_run_without_its_candidate_fails() {
         environment: "prod",
         prod: None,
         shares_prod: false,
+        every: None,
         source_commit: None,
         mergus_version: "0.0.0",
         scratch: root(),
@@ -54,6 +55,7 @@ fn mg_req_0719_a_run_without_its_candidate_fails() {
         lease: None,
         breaches: &BTreeMap::new(),
         extracted: &BTreeMap::new(),
+        named: &BTreeMap::new(),
     };
     let Err(PublishError::Check { step, failure }) =
         publish_run(&publication, &read, &plan, &target)

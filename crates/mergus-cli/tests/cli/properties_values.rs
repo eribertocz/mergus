@@ -38,6 +38,7 @@ fn words() -> impl Strategy<Value = String> {
         "profile",
         "failing_row",
         "load",
+        "lineage",
         "incident",
     ]);
     prop_oneof![known.prop_map(str::to_owned), "[a-z_]{0,8}"]
@@ -56,7 +57,7 @@ proptest! {
         prop_assert_eq!(shown.as_deref().unwrap_or(word), word);
         prop_assert!(reads(
             word,
-            &["event", "step", "quality", "profile", "failing_row", "load", "incident"],
+            &["event", "step", "quality", "profile", "failing_row", "load", "lineage", "incident"],
             shown.is_some(),
         ));
         let shown = SourceKind::parse(word).map(|kind| kind.to_string());

@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_contracts::generated::mergus_manifest_v1::{PiiColumn, PiiColumnLabelsItem};
-use mergus_plan::{ColumnLineage, GateError, InputColumn, LineageEntry, column_lineage};
+use mergus_plan::{ColumnLineage, GateError, column_lineage};
 use mergus_ports::{PortError, SqlParser};
 use mergus_project::{ModelOptions, Publication, Source};
 use mergus_security::{
@@ -85,7 +85,7 @@ impl ProjectPii {
                 Err(found) => errors.extend(found),
             }
             let found = lineage(parser, &model.options.path, model.code)?;
-            lineages.push(qualified(found, model.inputs));
+            lineages.push(found.qualified(model.inputs));
         }
         if !errors.is_empty() {
             return Ok(Err(errors));
@@ -213,37 +213,4 @@ fn lineage(parser: &dyn SqlParser, path: &str, code: &str) -> Result<ColumnLinea
     let tree = parser.parse(code)?;
     Ok(serde_json::from_str::<Value>(&tree)
         .map_or(ColumnLineage::Opaque, |tree| column_lineage(&tree)))
-}
-
-/// `lineage` with each input as `inputs`, the resolved references of the model, names it: a raw
-/// table or a seed that the model names without its schema is `raw.<table>` (MG-REQ-0676.1).
-fn qualified(lineage: ColumnLineage, inputs: &[String]) -> ColumnLineage {
-    let ColumnLineage::Resolved(entries) = lineage else {
-        return lineage;
-    };
-    let named = |input: String| {
-        let raw = format!("raw.{input}");
-        if !inputs.contains(&input) && inputs.contains(&raw) {
-            raw
-        } else {
-            input
-        }
-    };
-    let entries = entries.into_iter().map(|entry| match entry {
-        LineageEntry::Column { name, sources } => LineageEntry::Column {
-            name,
-            sources: sources
-                .into_iter()
-                .map(|source| InputColumn {
-                    input: named(source.input),
-                    column: source.column,
-                })
-                .collect(),
-        },
-        LineageEntry::Star { input, except } => LineageEntry::Star {
-            input: named(input),
-            except,
-        },
-    });
-    ColumnLineage::Resolved(entries.collect())
 }

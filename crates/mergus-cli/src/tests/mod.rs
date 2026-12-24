@@ -47,6 +47,7 @@ mod settings;
 mod sources;
 mod stage6_errors;
 mod storage;
+mod summaries;
 mod typing;
 
 use std::cell::RefCell;

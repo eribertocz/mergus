@@ -70,11 +70,11 @@ mod tests {
 
     use super::unchanged;
 
-    /// The newest snapshot of the catalog `gold`.
+    /// The newest snapshot of the gold catalog.
     fn snapshot(connection: &mut dyn DatabaseConnection) -> VersionRef {
         let batches = connection
             .query_arrow(
-                "SELECT max(snapshot_id) FROM ducklake_snapshots('gold')",
+                "SELECT max(snapshot_id) FROM ducklake_snapshots('mergus_gold')",
                 &[],
             )
             .unwrap();
@@ -107,7 +107,7 @@ mod tests {
             Err(error) => panic!("{error}"),
         }
         let lake = DuckLakeCatalog {
-            alias: "gold".to_owned(),
+            alias: "mergus_gold".to_owned(),
             metadata: root.join("catalog.ducklake").display().to_string(),
             data_path: format!("{}/", root.join("data").display()),
         };
@@ -117,17 +117,20 @@ mod tests {
         };
         run(
             &mut connection,
-            "CREATE TABLE gold.t AS SELECT * FROM range(3) AS r(n)",
+            "CREATE TABLE mergus_gold.t AS SELECT * FROM range(3) AS r(n)",
         );
         let written = snapshot(connection.as_mut());
-        run(&mut connection, "CREATE TABLE gold.other AS SELECT 1 AS n");
+        run(
+            &mut connection,
+            "CREATE TABLE mergus_gold.other AS SELECT 1 AS n",
+        );
         let other = snapshot(connection.as_mut());
         assert!(unchanged(connection.as_mut(), "t", &written, &other).unwrap());
-        run(&mut connection, "INSERT INTO gold.t VALUES (9)");
+        run(&mut connection, "INSERT INTO mergus_gold.t VALUES (9)");
         let rewritten = snapshot(connection.as_mut());
         assert!(!unchanged(connection.as_mut(), "t", &written, &rewritten).unwrap());
         assert!(unchanged(connection.as_mut(), "t", &rewritten, &rewritten).unwrap());
-        run(&mut connection, "DELETE FROM gold.t WHERE n = 0");
+        run(&mut connection, "DELETE FROM mergus_gold.t WHERE n = 0");
         let deleted = snapshot(connection.as_mut());
         assert!(!unchanged(connection.as_mut(), "t", &rewritten, &deleted).unwrap());
     }

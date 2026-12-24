@@ -19,7 +19,8 @@ pub struct FingerprintInputs<'a> {
     pub config: &'a BTreeMap<String, Value>,
     /// Each input name to the upstream fingerprint, the version the caller gives, or `None`.
     pub inputs: &'a BTreeMap<String, Option<String>>,
-    /// Each project parameter the model reads to its [`parameter_entry`] (MG-REQ-0696).
+    /// Each parameter the model reads to its [`parameter_entry`]: the project's (MG-REQ-0696)
+    /// and those of the run (MG-REQ-0711).
     pub parameters: &'a BTreeMap<String, Value>,
     /// Each engine name to its version, as the caller gives.
     pub engines: &'a BTreeMap<String, String>,
@@ -51,7 +52,7 @@ pub fn fingerprint(of: &FingerprintInputs<'_>) -> String {
     sha256_hex(canonical_json(&Value::Object(object)).as_bytes())
 }
 
-/// The entry of a project parameter in the fingerprint of a model that reads it: its DuckDB
+/// The entry of a parameter in the fingerprint of a model that reads it: its DuckDB
 /// type and its value, a JSON value (MG-REQ-0696). The type is there because a date and its
 /// text, or `1` and `1.0`, are one value in canonical JSON.
 #[must_use]
