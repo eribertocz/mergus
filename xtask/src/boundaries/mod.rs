@@ -12,7 +12,7 @@ use std::path::Path;
 
 use crate::failure::Failure;
 use crate::metadata::{self, Dependency, Kind, Package, Workspace};
-use crates::{Layer, REAL_PORTS_USERS, SHARED_LAYER_3, TEST_CRATES};
+use crates::{EDGE_LAYER, LINKED_BY_EDGES, Layer, REAL_PORTS_USERS, SHARED_LAYER_3, TEST_CRATES};
 
 /// Checks the boundaries of the workspace that contains `dir`.
 ///
@@ -33,15 +33,34 @@ pub(crate) fn problems(workspace: &Workspace) -> Vec<String> {
     core(workspace, &mut problems);
     real_ports(workspace, &mut problems);
     graph::planning(workspace, &mut problems);
-    keyring(workspace, &mut problems);
-    confinement(workspace, &mut problems);
+    behind_real(workspace, "MG-REQ-0126.7", "keyring", &mut problems);
+    behind_real(workspace, "MG-REQ-0126.2", CONFINEMENT, &mut problems);
     test_crates(workspace, &mut problems);
+    edges(workspace, &mut problems);
     problems
 }
 
 /// Whether a dependency is linked into the crate: a normal or build dependency.
 fn linked(dependency: &Dependency) -> bool {
     dependency.kind != Kind::Dev
+}
+
+/// Adds the problem of each crate that `member` depends on and that is `wrong`: the item it
+/// breaks and why, which ends its text.
+fn refuse(
+    (item, why): (&str, &str),
+    member: &Package,
+    wrong: impl Fn(&Dependency) -> bool,
+    problems: &mut Vec<String>,
+) {
+    let dependencies = member.dependencies.iter();
+    let names: BTreeSet<&str> = dependencies
+        .filter(|dependency| wrong(dependency))
+        .map(|dependency| dependency.name.as_str())
+        .collect();
+    let of = &member.name;
+    let told = names.iter();
+    problems.extend(told.map(|name| format!("{item}: `{of}` depends on `{name}`{why}")));
 }
 
 /// The members that a member links through normal or build dependencies.
@@ -94,7 +113,7 @@ fn layers(workspace: &Workspace, problems: &mut Vec<String>) {
             let Some(to) = crates::find(&target.name) else {
                 continue;
             };
-            // `confinement` judges the one dependency inside layer 0.
+            // `behind_real` judges the one dependency inside layer 0.
             if to.layer != Layer::Test && to.name != CONFINEMENT && !layer_allows(from, to) {
                 problems.push(format!(
                     "MG-REQ-0126.2: `{}` (layer {}) depends on `{}` (layer {})",
@@ -123,19 +142,12 @@ fn layer_allows(from: &crates::Crate, to: &crates::Crate) -> bool {
 
 /// MG-REQ-0126.3: every dependency on a crate named `mergus-*` resolves to a member.
 fn resolution(workspace: &Workspace, problems: &mut Vec<String>) {
+    let lost = |dependency: &Dependency| {
+        dependency.name.starts_with("mergus-") && workspace.resolve(dependency).is_none()
+    };
+    let why = ", which does not resolve to a workspace member";
     for member in &workspace.members {
-        let mut reported = BTreeSet::new();
-        for dependency in &member.dependencies {
-            if dependency.name.starts_with("mergus-")
-                && workspace.resolve(dependency).is_none()
-                && reported.insert(&dependency.name)
-            {
-                problems.push(format!(
-                    "MG-REQ-0126.3: `{}` depends on `{}`, which does not resolve to a workspace member",
-                    member.name, dependency.name
-                ));
-            }
-        }
+        refuse(("MG-REQ-0126.3", why), member, lost, problems);
     }
 }
 
@@ -193,51 +205,20 @@ fn real_ports(workspace: &Workspace, problems: &mut Vec<String>) {
 /// The crate that starts a confined child.
 const CONFINEMENT: &str = "mergus-confinement";
 
-/// MG-REQ-0126.2: only `mergus-ports` depends on `mergus-confinement`, and only under its
-/// feature `real`.
-fn confinement(workspace: &Workspace, problems: &mut Vec<String>) {
+/// MG-REQ-0126.2 and MG-REQ-0126.7: only `mergus-ports` depends on the crate `name`, and only
+/// under its feature `real`. `item` is the item the problem breaks.
+fn behind_real(workspace: &Workspace, item: &str, name: &str, problems: &mut Vec<String>) {
     for member in &workspace.members {
-        let mut dependencies = member
-            .dependencies
-            .iter()
-            .filter(|dependency| dependency.name == CONFINEMENT);
-        if member.name != "mergus-ports" {
-            if dependencies.next().is_some() {
-                problems.push(format!(
-                    "MG-REQ-0126.2: `{}` depends on `{CONFINEMENT}`",
-                    member.name
-                ));
-            }
-        } else if dependencies.any(|dependency| outside_real(member, dependency)) {
-            problems.push(format!(
-                "MG-REQ-0126.2: `{}` depends on `{CONFINEMENT}` outside its feature `real`",
-                member.name
-            ));
-        }
-    }
-}
-
-/// MG-REQ-0126.7: only `mergus-ports` depends on `keyring`, and only under its feature
-/// `real`.
-fn keyring(workspace: &Workspace, problems: &mut Vec<String>) {
-    for member in &workspace.members {
-        let mut dependencies = member
-            .dependencies
-            .iter()
-            .filter(|dependency| dependency.name == "keyring");
-        if member.name != "mergus-ports" {
-            if dependencies.next().is_some() {
-                problems.push(format!(
-                    "MG-REQ-0126.7: `{}` depends on `keyring`",
-                    member.name
-                ));
-            }
-        } else if dependencies.any(|dependency| outside_real(member, dependency)) {
-            problems.push(format!(
-                "MG-REQ-0126.7: `{}` depends on `keyring` outside its feature `real`",
-                member.name
-            ));
-        }
+        let ports = member.name == "mergus-ports";
+        let wrong = |dependency: &Dependency| {
+            dependency.name == name && (!ports || outside_real(member, dependency))
+        };
+        let why = if ports {
+            " outside its feature `real`"
+        } else {
+            ""
+        };
+        refuse((item, why), member, wrong, problems);
     }
 }
 
@@ -268,19 +249,28 @@ fn enables_dependency(value: &str, key: &str) -> bool {
 
 /// MG-REQ-0126.8: the test crates are only dev-dependencies.
 fn test_crates(workspace: &Workspace, problems: &mut Vec<String>) {
+    let wrong = |dependency: &Dependency| {
+        linked(dependency) && TEST_CRATES.contains(&dependency.name.as_str())
+    };
+    let why = " outside `[dev-dependencies]`";
     for member in &workspace.members {
-        let mut reported = BTreeSet::new();
-        for dependency in &member.dependencies {
-            if linked(dependency)
-                && TEST_CRATES.contains(&dependency.name.as_str())
-                && reported.insert(&dependency.name)
-            {
-                problems.push(format!(
-                    "MG-REQ-0126.8: `{}` depends on `{}` outside `[dev-dependencies]`",
-                    member.name, dependency.name
-                ));
-            }
-        }
+        refuse(("MG-REQ-0126.8", why), member, wrong, problems);
+    }
+}
+
+/// MG-REQ-0126.9: an edge links only `mergus-runtime`, whose command API is its one way to
+/// reach Mergus, `mergus-contracts` and `mergus-ports`.
+fn edges(workspace: &Workspace, problems: &mut Vec<String>) {
+    let edge =
+        |member: &&Package| crates::find(&member.name).is_some_and(|row| row.layer == EDGE_LAYER);
+    let wrong = |dependency: &Dependency| {
+        linked(dependency)
+            && workspace.resolve(dependency).is_some()
+            && !LINKED_BY_EDGES.contains(&dependency.name.as_str())
+    };
+    let why = "; an edge depends only on `mergus-runtime`, `mergus-contracts` and `mergus-ports`";
+    for member in workspace.members.iter().filter(edge) {
+        refuse(("MG-REQ-0126.9", why), member, wrong, problems);
     }
 }
 

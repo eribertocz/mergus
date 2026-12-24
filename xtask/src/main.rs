@@ -26,6 +26,8 @@
 //! - `error-catalog`: every error code has a complete file in `crates/mergus-cli/errors/`, in
 //!   the range of its rules and emitted by a test, and the codes of an area have no gap
 //!   (MG-REQ-1335).
+//! - `doctests`: every public function and trait of the command API and of the contracts has
+//!   an example that runs (MG-REQ-0106).
 //! - `license-headers`: every member declares its license in `Cargo.toml` (MG-REQ-1747).
 //! - `governance-files`: the governance documents exist and are not empty (MG-REQ-1749).
 //! - `release-trigger`: only a workflow triggered by a push of tags matching `v*` grants
@@ -86,6 +88,7 @@ mod contracts;
 mod coverage;
 mod crate_docs;
 mod crate_size;
+mod doctests;
 mod error_catalog;
 mod failure;
 mod governance_files;
@@ -121,8 +124,8 @@ use failure::Failure;
 
 const USAGE: &str = "usage: cargo xtask <clippy|unsafe|missing-docs|reproducible-build|\
      check-boundaries|language|size|secrets|sql-concatenation|typed-sql|crate-docs|crate-size|\
-     error-catalog|license-headers|governance-files|release-trigger|test-levels|property-tests|\
-     fuzz-targets|nightly|release-notices|release-licenses|release-sheet|contracts-generate|\
+     doctests|error-catalog|license-headers|governance-files|release-trigger|test-levels|\
+     property-tests|fuzz-targets|nightly|release-notices|release-licenses|release-sheet|contracts-generate|\
      contracts-generated|schema-documented|scope|commit-format|contract-compatibility|\
      session-identity|independent-review|issue-format|pr-format|deny-rules|repository-settings|\
      traceability|owner-queue|simulation|mutation|coverage|benchmarks|semver-checks|ci>";
@@ -199,6 +202,7 @@ fn check(command: &str) -> Result<(), Failure> {
         "typed-sql" => content::check(&root, typed_sql::TYPED_SQL),
         "crate-docs" => crate_docs::check(&root),
         "crate-size" => crate_size::check(&root),
+        "doctests" => content::check(&root, doctests::DOCTESTS),
         "error-catalog" => error_catalog::check(&root),
         "license-headers" => license::check(&root),
         "governance-files" => governance_files::check(&root),
@@ -344,5 +348,10 @@ mod tests {
             let failure = format!("{failure:?}");
             assert!(!failure.starts_with("usage"), "{failure}");
         }
+    }
+
+    #[test]
+    fn mg_req_0106_the_examples_of_the_entry_points_are_a_command() {
+        check("doctests").unwrap();
     }
 }
