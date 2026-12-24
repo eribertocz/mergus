@@ -85,9 +85,14 @@ pub(crate) fn setting(name: &str) -> Setting {
 /// Starts the probe `name` on `target`, confined.
 #[cfg(test)]
 pub(crate) fn start(setting: &Setting, name: &str, target: &str) -> ConfinedChild {
-    let command = setting.command(name, target);
+    started(&setting.command(name, target))
+}
+
+/// Starts `command`, confined.
+#[cfg(test)]
+fn started(command: &Command) -> ConfinedChild {
     once_free(
-        || spawn(&command),
+        || spawn(command),
         |error| match error {
             ConfinementError::Start { error, .. } => Some(error.kind()),
             _ => None,
@@ -117,7 +122,13 @@ pub(crate) fn once_free<T, E: Debug>(
 /// What the probe `name` saw on `target`: `ok`, the kind of the error, or what it printed.
 #[cfg(test)]
 pub(crate) fn outcome(setting: &Setting, name: &str, target: &str) -> String {
-    let mut child = start(setting, name, target);
+    seen_by(&setting.command(name, target))
+}
+
+/// What the probe of `command` saw.
+#[cfg(test)]
+pub(crate) fn seen_by(command: &Command) -> String {
+    let mut child = started(command);
     let mut pipes = child.take_pipes().unwrap();
     drop(pipes.stdin);
     let mut stdout = String::new();
@@ -134,5 +145,5 @@ pub(crate) fn outcome(setting: &Setting, name: &str, target: &str) -> String {
         .lines()
         .find_map(|line| line.split_once(MARK))
         .map(|(_, seen)| seen.to_owned())
-        .unwrap_or_else(|| panic!("{name} {target}: {code:?}\n{stdout}\n{stderr}"))
+        .unwrap_or_else(|| panic!("{:?}: {code:?}\n{stdout}\n{stderr}", command.env))
 }
