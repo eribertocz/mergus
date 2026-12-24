@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use super::{Crate, check_sboms, crates, linked, notices, sbom};
+use super::{Crate, check_sboms, crates, linked, notices, run, sbom};
 use crate::json::Json;
 use crate::workspace;
 
@@ -124,4 +124,38 @@ fn mg_req_1631_the_release_workflow_writes_and_checks_the_notices() {
     assert!(at("cargo xtask release-licenses") < at("- name: Attest every file"));
     assert!(workflow.contains("mergus LICENSE NOTICES"));
     assert!(workflow.contains("mergus.exe LICENSE NOTICES"));
+}
+
+#[test]
+fn mg_req_1631_1_the_text_of_the_isc_license_is_not_that_of_0bsd() {
+    let entry = notices_of("0BSD", "zero-bsd").unwrap();
+    assert!(entry.contains("License: 0BSD\nCopyright (C) 2024 One\n"));
+    assert!(notices_of("ISC", "isc").is_ok());
+    let failure = notices_of("0BSD", "isc").unwrap_err();
+    assert!(failure.contains("has no text of `0BSD`"), "{failure}");
+}
+
+/// The crates of `Cargo.lock`, for every target of a release: a license whose text is not known
+/// is found before the tag.
+#[test]
+fn mg_req_1631_1_the_notices_of_every_target_can_be_written() {
+    let root = workspace::root().unwrap();
+    let workflow = workspace::read(&root.join(".github/workflows/release.yml")).unwrap();
+    let targets: Vec<&str> = workflow
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("- target: "))
+        .collect();
+    assert_eq!(targets.len(), 5, "{targets:?}");
+    let written = root.join("target/tmp");
+    std::fs::create_dir_all(&written).unwrap();
+    for target in targets {
+        let output = written.join(format!("notices-{target}"));
+        let shown = output.display().to_string();
+        let args = ["--target", target, "--output", &shown].map(str::to_owned);
+        let result = run(&args).map_err(|failure| format!("{failure:?}"));
+        assert_eq!(result, Ok(()), "{target}");
+        let text = workspace::read(&output).unwrap();
+        assert!(text.contains("\nadler2 "), "{target}");
+        std::fs::remove_file(&output).unwrap();
+    }
 }
