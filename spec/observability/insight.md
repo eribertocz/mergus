@@ -109,7 +109,8 @@ Mergus MUST alert on: failed run, publication blocked by quality, freshness brea
 anomaly, emergency brake, abnormal duration. The MVP channel is an outgoing webhook.
 
 1. MG-REQ-1124.1: the webhook is `[alerts] webhook`, a secret reference (MG-REQ-1001,
-   MG-REQ-1008) to an HTTPS URL, with the optional `signing_key`, another secret reference.
+   MG-REQ-1008) to an HTTPS URL, with the optional `signing_key`, another secret reference,
+   and from phase 0.10 the optional `format` (MG-REQ-1462.5).
    With no `[alerts]`, alerts are recorded in `ops` and sent nowhere. Environments named
    `dev` or starting with `dev-` record and send nothing. `mergus-project` validates the
    table with the `project.toml` schema: a missing `webhook` or a value that is not a secret

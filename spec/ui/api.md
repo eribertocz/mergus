@@ -42,7 +42,7 @@ project in the current directory until it is stopped:
    opens it in the user's browser, unless `--no-open` is given or there is no browser. A port in
    use stops it with its own next free `MG-14xx` code and exit code 1.
 2. MG-REQ-1430.2: it starts even when the project has errors, and the UI shows them where they
-   are. Outside a project it stops as every command does.
+   are. Outside a project it does what MG-REQ-1461 says.
 3. MG-REQ-1430.3: it holds no lock while idle: every command works in a terminal at the same
    time, and two servers may serve one project.
 4. MG-REQ-1430.4: Ctrl+C stops accepting requests, waits up to 10 seconds for the requests that
