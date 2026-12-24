@@ -228,6 +228,9 @@ fn mg_req_0654_incremental_needs_partition_or_key() {
             grain: Grain::Month,
         }
     );
+    // A list without a column is no key.
+    let empty = [("refresh", json!("incremental")), ("key", json!([]))];
+    assert!(refresh(&configured("fact_sales", &[], &empty)).is_err());
 }
 
 #[test]

@@ -243,7 +243,7 @@ mod tests {
     use std::io::Read as _;
     use std::path::PathBuf;
 
-    use super::{SIGNALS, spawn, version};
+    use super::{SIGNALS, result, spawn, version};
     use crate::{Command, ReadPath};
 
     /// What a confined shell prints for `script`, with this process as its `$1`.
@@ -267,6 +267,13 @@ mod tests {
         let mut printed = String::new();
         pipes.stdout.read_to_string(&mut printed).unwrap();
         printed
+    }
+
+    #[test]
+    fn mg_req_0688_a_refused_call_and_a_kernel_without_landlock_are_known() {
+        assert!(result(-1).is_err());
+        assert!(result(0).is_ok() && result(1).is_ok());
+        assert!(version().unwrap() >= 1);
     }
 
     #[test]

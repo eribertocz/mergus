@@ -305,6 +305,7 @@ mod tests {
             r"password=a\'b options=x",
             "password='' options=x",
             "password=it's options=x",
+            "=nameless options=x",
             "postgres://db/crm?options=x",
             "postgresql://db/crm?sslmode=require&options",
             // The keyword is read as the server reads it: decoded.

@@ -63,6 +63,10 @@ fn attempt(name: &str, target: &str) -> io::Result<String> {
         "descriptor" => {
             fs::symlink_metadata(format!("/proc/self/fd/{target}"))?;
         }
+        #[cfg(target_os = "linux")]
+        "descriptors" => {
+            return Ok(fs::read_dir("/proc/self/fd")?.count().to_string());
+        }
         "wait" => drop(io::stdin().read(&mut [0])?),
         other => return Err(io::Error::other(format!("no probe `{other}`"))),
     }

@@ -211,12 +211,14 @@ fn mg_req_1035_2_a_name_given_before_may_be_a_column_too() {
 
 /// A star that writes another expression over a column does not pass it.
 #[test]
-fn mg_req_1035_3_a_star_that_replaces_a_column_is_opaque() {
+fn mg_req_1035_3_a_star_that_does_more_than_leave_out_is_opaque() {
     let replaced = tree("SELECT * REPLACE (id + 1 AS id) FROM orders");
     let replaced = replaced.pointer("/statements/0/node/select_list/0/replace_list");
     let sql = "SELECT * EXCLUDE (id) FROM (SELECT id, city FROM orders) AS o";
     let tree = with(sql, "0/replace_list", replaced.unwrap().clone());
     assert_eq!(shown(&tree), "opaque");
+    // So is `COLUMNS(*)`, a star without an expression.
+    assert_eq!(shown(&with(sql, "0/columns", true.into())), "opaque");
 }
 
 /// Every output column then takes every input column.

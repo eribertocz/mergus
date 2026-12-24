@@ -8,7 +8,8 @@
 //! of the `origin` remote; the token is `GITHUB_TOKEN`, as for the guards.
 
 use std::collections::BTreeSet;
-use std::process::{Command, ExitCode};
+use std::path::Path;
+use std::process::ExitCode;
 
 use super::github::{self, Api};
 use super::release_gates::RELEASE_BRANCH;
@@ -16,6 +17,7 @@ use super::repository_settings::REQUIRED_CHECKS;
 use super::{Event, branch, independent_review};
 use crate::failure::Failure;
 use crate::json::Json;
+use crate::{print, revision};
 
 /// The label of the issues that wait for the owner.
 const NEEDS_OWNER: &str = "needs-owner";
@@ -36,7 +38,7 @@ pub(crate) fn run(args: &[String], api: &dyn Api) -> Result<ExitCode, Failure> {
         return Err(Failure::new("usage: cargo xtask owner-queue"));
     }
     let repo = repository()?;
-    items(api, &repo)?.iter().for_each(|line| print_item(line));
+    items(api, &repo)?.iter().for_each(|line| print::line(line));
     Ok(ExitCode::SUCCESS)
 }
 
@@ -115,9 +117,9 @@ fn is_green(api: &dyn Api, repo: &str, sha: &str) -> Result<bool, Failure> {
 /// (MG-REQ-1713.3).
 fn is_untagged_release(item: &Json, tags: &BTreeSet<String>) -> bool {
     let merged = item.get("merged_at").and_then(Json::as_str).is_some();
-    let head = github::text(item.get("head").and_then(|head| head.get("ref")));
+    let head = item.text_at(&["head", "ref"]).unwrap_or_default();
     head.strip_prefix(RELEASE_BRANCH).is_some_and(|version| {
-        merged && branch::is_valid(&head) && !tags.contains(&format!("v{version}"))
+        merged && branch::is_valid(head) && !tags.contains(&format!("v{version}"))
     })
 }
 
@@ -144,13 +146,8 @@ fn repository() -> Result<String, Failure> {
     {
         return Ok(repo);
     }
-    let output = Command::new("git")
-        .args(["remote", "get-url", "origin"])
-        .output()
-        .map_err(|error| Failure::new(format!("cannot run git: {error}")))?;
-    String::from_utf8(output.stdout)
+    revision::git(Path::new("."), &["remote", "get-url", "origin"])
         .ok()
-        .filter(|_| output.status.success())
         .and_then(|url| repository_from_remote(&url))
         .ok_or_else(|| {
             Failure::new("set GITHUB_REPOSITORY to <owner>/<name>; the origin remote names none")
@@ -165,13 +162,4 @@ pub(crate) fn repository_from_remote(url: &str) -> Option<String> {
     let name = segments.next().filter(|name| !name.is_empty())?;
     let owner = segments.next().filter(|owner| !owner.is_empty())?;
     Some(format!("{owner}/{name}"))
-}
-
-/// Prints one item of the queue on standard output.
-#[expect(
-    clippy::print_stdout,
-    reason = "MG-REQ-1713: `owner-queue` prints its items, one per line"
-)]
-fn print_item(item: &str) {
-    println!("{item}");
 }

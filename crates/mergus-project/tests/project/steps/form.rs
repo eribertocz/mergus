@@ -66,12 +66,30 @@ fn mg_req_0677_sql_steps_round_trip() {
         "WITH a AS (SELECT 1 AS id) SELECT * FROM a;",
         "with a as (\n        SELECT 1 AS id\n\n    )\n\n\n    SELECT * FROM a",
         "WITH a AS (\n    SELECT 1 AS id\n)\nSELECT * FROM a\n",
+        // DuckDB accepts a comma after the last common table expression.
+        "WITH a AS (SELECT 1 AS id), SELECT * FROM a",
     ] {
         assert_eq!(
             canonical(text),
             "WITH a AS (\n    SELECT 1 AS id\n)\nSELECT * FROM a\n"
         );
     }
+    // The last step keeps its indentation, on lines of its own or after the `)`.
+    let form = "WITH a AS (\n    SELECT 1 AS id\n)\nSELECT *\n    FROM a\n";
+    for text in [
+        "WITH a AS (SELECT 1 AS id)\n  SELECT *\n      FROM a",
+        "WITH a AS (SELECT 1 AS id) SELECT *\n    FROM a",
+    ] {
+        assert_eq!(canonical(text), form, "{text}");
+    }
+    // The spaces after the `(` of a step are no indentation.
+    let form = "WITH a AS (\n    SELECT 1 AS id,\n        2 AS n\n)\nSELECT * FROM a\n";
+    let text = "WITH a AS (  SELECT 1 AS id,\n    2 AS n) SELECT * FROM a";
+    assert_eq!(canonical(text), form);
+    // The end of a line inside a literal is part of it.
+    let literal = "SELECT 'a\r\nb' AS id,\r\n    2 AS n\r\n";
+    let form = "SELECT 'a\r\nb' AS id,\n    2 AS n\n";
+    assert_eq!(canonical(literal), form);
     // A name that is a word of SQL is quoted, as every other name that needs it.
     assert_eq!(
         canonical("WITH \"left\" AS (SELECT 1) SELECT * FROM \"left\""),

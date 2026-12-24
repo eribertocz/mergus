@@ -65,3 +65,22 @@ fn mg_req_0658_2_the_deprecated_partitions_are_found_where_they_are() {
     // A project without models has none.
     assert_eq!(found(&[("project.toml", "name = \"shop\"\n")]), []);
 }
+
+/// Any other expression, column or grain is no period.
+#[test]
+fn mg_req_0658_1_only_a_column_and_a_grain_make_a_period() {
+    let sold = PartitionBy::parse(" DATE_TRUNC ( 'day' , sold ) ").unwrap();
+    assert_eq!(sold.to_string(), "date_trunc('day', sold)");
+    assert_eq!(PartitionBy::parse("sold:day"), Some(sold));
+    for other in [
+        "date_trunc('hour', sold)",
+        "date_trunc('day', Sold At)",
+        "date_trunc(day, sold)",
+        "date_part('day', sold)",
+        "sold:hour",
+        "Sold At:day",
+        "sold",
+    ] {
+        assert_eq!(PartitionBy::parse(other), None, "{other}");
+    }
+}

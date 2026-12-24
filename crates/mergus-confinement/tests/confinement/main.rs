@@ -17,8 +17,12 @@ use std::net::{TcpListener, UdpSocket};
 use std::path::Path;
 use std::time::Duration;
 
+#[cfg(target_os = "linux")]
+use mergus_confinement::ReadPath;
 use mergus_confinement::{Command, ConfinementError, check, spawn};
 
+#[cfg(target_os = "linux")]
+use child::seen_by;
 use child::{once_free, outcome, setting, start};
 
 #[test]
@@ -177,6 +181,30 @@ fn mg_req_0688_no_open_file_of_mergus_reaches_the_child() {
     let shared = unsafe { OwnedFd::from_raw_fd(copy) };
     let seen = outcome(&setting, "descriptor", &shared.as_raw_fd().to_string());
     assert_eq!(seen, "NotFound");
+}
+
+/// The child has its three pipes, and the list it opens to count them.
+#[cfg(target_os = "linux")]
+#[test]
+fn mg_req_0688_the_child_starts_with_its_pipes_only() {
+    let setting = setting("descriptors");
+    assert_eq!(outcome(&setting, "descriptors", ""), "4");
+}
+
+/// A file given by its own path is one the child reads and does not write.
+#[cfg(target_os = "linux")]
+#[test]
+fn mg_req_0688_a_file_given_to_read_is_not_written() {
+    let setting = setting("file");
+    let file = setting.outside.join("secret.txt");
+    for (name, expected) in [("read", "ok"), ("write", "PermissionDenied")] {
+        let mut command = setting.command(name, &shown(&file));
+        command.read.push(ReadPath {
+            path: file.clone(),
+            owned: true,
+        });
+        assert_eq!(seen_by(&command), expected, "{name}");
+    }
 }
 
 #[test]

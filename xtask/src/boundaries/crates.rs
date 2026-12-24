@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use Layer::{Number, Test};
+
 /// The layer of a crate: a number from 0 to 7, or the test crates.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Layer {
@@ -32,177 +34,48 @@ pub(crate) struct Crate {
     pub(crate) responsibility: &'static str,
 }
 
-const fn row(name: &'static str, layer: u8, core: bool, responsibility: &'static str) -> Crate {
+const fn row(name: &'static str, layer: Layer, core: bool, responsibility: &'static str) -> Crate {
     Crate {
         name,
-        layer: Layer::Number(layer),
+        layer,
         core,
         responsibility,
     }
 }
 
-/// Every crate of `architecture/crates.md`, in the order of the table.
+/// Every crate of `architecture/crates.md`, in the order of the table, one row on each line.
+#[rustfmt::skip]
 const CRATES: [Crate; 30] = [
-    row(
-        "mergus-contracts",
-        0,
-        true,
-        "Rust types generated from `schemas/`",
-    ),
-    row(
-        "mergus-ports",
-        0,
-        false,
-        "I/O traits and their real implementations",
-    ),
-    row(
-        "mergus-confinement",
-        0,
-        false,
-        "Start a child process confined by the operating system",
-    ),
-    row(
-        "mergus-project",
-        1,
-        true,
-        "Read and validate the project: files, `project.toml`, folder `mergus.toml`",
-    ),
-    row(
-        "mergus-plan",
-        2,
-        true,
-        "Resolve, order and fingerprint the work; produce the plan",
-    ),
-    row("mergus-engine-duckdb", 3, false, "Execute DuckDB steps"),
-    row("mergus-engine-polars", 3, false, "Execute Polars steps"),
-    row(
-        "mergus-source",
-        3,
-        false,
-        "Extract from databases (ADBC) and files",
-    ),
-    row(
-        "mergus-source-rest",
-        3,
-        false,
-        "Extract from REST APIs declared in TOML",
-    ),
-    row(
-        "mergus-adapter",
-        3,
-        false,
-        "Storage adapter contract (public API for third parties)",
-    ),
-    row(
-        "mergus-adapter-ducklake",
-        3,
-        false,
-        "DuckLake storage adapter",
-    ),
-    row(
-        "mergus-catalog",
-        3,
-        false,
-        "Catalog documents, manifests, pointer compare-and-swap",
-    ),
-    row(
-        "mergus-quality",
-        3,
-        false,
-        "Tests, contracts, monitors, gate decisions",
-    ),
-    row(
-        "mergus-ops",
-        3,
-        false,
-        "Journal, ops tables, logs, OpenTelemetry, OpenLineage",
-    ),
-    row(
-        "mergus-security",
-        3,
-        false,
-        "Secret resolution, PII handling, hash chains",
-    ),
-    row("mergus-menura", 3, false, "Bridge to Menura contracts"),
-    row(
-        "mergus-fetch",
-        3,
-        false,
-        "Download, verify and cache versions and adapters",
-    ),
-    row(
-        "mergus-load",
-        4,
-        false,
-        "Load extracted rows into raw: chunks, files, resume and PII at load",
-    ),
-    row(
-        "mergus-publish",
-        4,
-        false,
-        "Stage 6: judge the candidates and publish gold, catalog and manifest",
-    ),
-    row(
-        "mergus-cycle",
-        5,
-        false,
-        "Run one cycle: plan, compute and preview the models",
-    ),
-    row(
-        "mergus-schedule",
-        5,
-        false,
-        "Decide when the models run, and keep the state of the schedule",
-    ),
-    row(
-        "mergus-upkeep",
-        5,
-        false,
-        "Back up, verify, roll back and migrate the state of a project",
-    ),
-    row(
-        "mergus-runtime",
-        6,
-        false,
-        "The command API: one typed function for every command",
-    ),
-    row(
-        "mergus-cli",
-        7,
-        false,
-        "The `mergus` binary; translates arguments and output only",
-    ),
-    row("mergus-py", 7, false, "Python bindings (maturin)"),
-    row(
-        "mergus-mcp",
-        7,
-        false,
-        "MCP server: maps MCP tools onto `mergus` commands (MG-REQ-0290)",
-    ),
-    row(
-        "mergus-http",
-        7,
-        false,
-        "The Mergus HTTP API and UI files; maps requests onto the command API (phase 0.10)",
-    ),
-    row(
-        "mergus-certify",
-        3,
-        false,
-        "Conformance kit every storage adapter must pass",
-    ),
-    Crate {
-        name: "mergus-sim",
-        layer: Layer::Test,
-        core: false,
-        responsibility: "Deterministic simulator",
-    },
-    Crate {
-        name: "mergus-testkit",
-        layer: Layer::Test,
-        core: false,
-        responsibility: "Fixtures, generators, golden datasets",
-    },
+    row("mergus-contracts", Number(0), true, "Rust types generated from `schemas/`"),
+    row("mergus-ports", Number(0), false, "I/O traits and their real implementations"),
+    row("mergus-confinement", Number(0), false, "Start a child process confined by the operating system"),
+    row("mergus-project", Number(1), true, "Read and validate the project: files, `project.toml`, folder `mergus.toml`"),
+    row("mergus-plan", Number(2), true, "Resolve, order and fingerprint the work; produce the plan"),
+    row("mergus-engine-duckdb", Number(3), false, "Execute DuckDB steps"),
+    row("mergus-engine-polars", Number(3), false, "Execute Polars steps"),
+    row("mergus-source", Number(3), false, "Extract from databases (ADBC) and files"),
+    row("mergus-source-rest", Number(3), false, "Extract from REST APIs declared in TOML"),
+    row("mergus-adapter", Number(3), false, "Storage adapter contract (public API for third parties)"),
+    row("mergus-adapter-ducklake", Number(3), false, "DuckLake storage adapter"),
+    row("mergus-catalog", Number(3), false, "Catalog documents, manifests, pointer compare-and-swap"),
+    row("mergus-quality", Number(3), false, "Tests, contracts, monitors, gate decisions"),
+    row("mergus-ops", Number(3), false, "Journal, ops tables, logs, OpenTelemetry, OpenLineage"),
+    row("mergus-security", Number(3), false, "Secret resolution, PII handling, hash chains"),
+    row("mergus-menura", Number(3), false, "Bridge to Menura contracts"),
+    row("mergus-fetch", Number(3), false, "Download, verify and cache versions and adapters"),
+    row("mergus-load", Number(4), false, "Load extracted rows into raw: chunks, files, resume and PII at load"),
+    row("mergus-publish", Number(4), false, "Stage 6: judge the candidates and publish gold, catalog and manifest"),
+    row("mergus-cycle", Number(5), false, "Run one cycle: plan, compute and preview the models"),
+    row("mergus-schedule", Number(5), false, "Decide when the models run, and keep the state of the schedule"),
+    row("mergus-upkeep", Number(5), false, "Back up, verify, roll back and migrate the state of a project"),
+    row("mergus-runtime", Number(6), false, "The command API: one typed function for every command"),
+    row("mergus-cli", Number(7), false, "The `mergus` binary; translates arguments and output only"),
+    row("mergus-py", Number(7), false, "Python bindings (maturin)"),
+    row("mergus-mcp", Number(7), false, "MCP server: maps MCP tools onto `mergus` commands (MG-REQ-0290)"),
+    row("mergus-http", Number(7), false, "The Mergus HTTP API and UI files; maps requests onto the command API (phase 0.10)"),
+    row("mergus-certify", Number(3), false, "Conformance kit every storage adapter must pass"),
+    row("mergus-sim", Test, false, "Deterministic simulator"),
+    row("mergus-testkit", Test, false, "Fixtures, generators, golden datasets"),
 ];
 
 /// The test crates (MG-REQ-0124).
@@ -235,7 +108,7 @@ pub(crate) const REAL_PORTS_USERS: [&str; 6] = [
 ];
 
 /// The layer of the edges: the crates that translate between Mergus and who calls it.
-pub(crate) const EDGE_LAYER: Layer = Layer::Number(7);
+pub(crate) const EDGE_LAYER: Layer = Number(7);
 
 /// The members an edge may link (MG-REQ-0116.3).
 pub(crate) const LINKED_BY_EDGES: [&str; 3] =

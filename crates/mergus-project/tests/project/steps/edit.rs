@@ -141,6 +141,16 @@ fn mg_req_0377_model_steps_round_trip() {
     );
 }
 
+/// The final `;` goes, and the comment after it stays.
+#[test]
+fn mg_req_0677_2_the_text_of_an_edit_is_kept_in_its_form() {
+    assert_edit(
+        ONE,
+        &edit("_step1", None, "SELECT 2 AS x; -- why\n"),
+        "SELECT 2 AS x -- why\n",
+    );
+}
+
 #[test]
 fn mg_req_0377_3_rename_and_move() {
     let (renamed, codes) = after(THREE, &rename("_step1", "sales"));
@@ -150,6 +160,12 @@ fn mg_req_0377_3_rename_and_move() {
     assert!(
         renamed.contains("SELECT sales.id, sales.* EXCLUDE (id)\n"),
         "{renamed}"
+    );
+    // A raw table of the same name is another table.
+    assert_edit(
+        "WITH erp__sales AS (\n    SELECT * FROM raw.erp__sales\n)\nSELECT * FROM erp__sales\n",
+        &rename("erp__sales", "base"),
+        "WITH base AS (\n    SELECT * FROM raw.erp__sales\n)\nSELECT * FROM base\n",
     );
     // Renamed back, the text is the same.
     assert_eq!(done(&renamed, &rename("sales", "_step1")).unwrap(), THREE);
@@ -199,6 +215,14 @@ fn mg_req_0377_4_delete() {
          SELECT * FROM b\n",
         &delete("a"),
         "WITH b AS (\n    SELECT stg_orders.id FROM stg_orders\n)\nSELECT * FROM b\n",
+    );
+    // Every other step that read it reads that relation too.
+    assert_edit(
+        "WITH a AS (\n    SELECT * FROM stg_orders\n),\nb AS (\n    SELECT a.id FROM a\n)\n\
+         SELECT b.id FROM b JOIN a USING (id)\n",
+        &delete("a"),
+        "WITH b AS (\n    SELECT stg_orders.id FROM stg_orders\n)\n\
+         SELECT b.id FROM b JOIN stg_orders USING (id)\n",
     );
     // It read none: the next one is left as written.
     let (left, codes) = after(

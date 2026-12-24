@@ -171,6 +171,21 @@ fn mg_req_0671_2_python_steps_are_public_functions() {
     assert_eq!(problems[0].code(), "MG-0632");
 }
 
+/// A quote, a bracket or a `#` inside a string, and a line that goes on, end no function.
+#[test]
+fn mg_req_0671_2_a_python_step_is_whole_whatever_its_strings_hold() {
+    let path = "models/marts/fact_sales.py";
+    let first = "def first():\n    return 'it\\'s ( # \\\\' + \\\n\"\"\"a \\\"\"\"\nb\"\"\" \\\n+ 'c' # it's (";
+    let last = "def fact_sales():\n    return first()";
+    let text = format!("{first}\nTOTAL = 'no ( step'\n{last}\n");
+    let functions = vec![function("first", None, 1), function("fact_sales", None, 7)];
+    let steps = read_python_steps(path, text.as_bytes(), &python(&text, functions)).unwrap();
+    assert_eq!(
+        shown(&steps),
+        [("first", None, first), ("fact_sales", None, last)]
+    );
+}
+
 #[test]
 fn mg_req_0672_step_names_checked() {
     let model = |first: &str, second: &str| {

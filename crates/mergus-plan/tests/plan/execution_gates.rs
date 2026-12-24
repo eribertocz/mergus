@@ -103,6 +103,21 @@ fn mg_req_0634_lossless_boundaries_pass() {
         ],
     );
     assert!(type_passport(&[back]).is_empty());
+    // A later DuckDB segment reads an earlier one past the Polars segment between them.
+    let past = with_steps(
+        "past",
+        vec![
+            step("load", Engine::Duckdb, &["id INTEGER", "big HUGEINT"], &[]),
+            step("score", Engine::Polars, &["id INTEGER"], &[("load", "id")]),
+            step(
+                "join",
+                Engine::Duckdb,
+                &["big HUGEINT"],
+                &[("load", "big"), ("score", "id")],
+            ),
+        ],
+    );
+    assert!(type_passport(&[past]).is_empty());
     let digits = into_polars(&["wide DECIMAL(39,2)"]);
     assert_eq!(type_passport(&[digits]).len(), 1);
 }

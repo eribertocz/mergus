@@ -8,7 +8,7 @@ use std::time::Duration;
 use mergus_ports::real::{RealClock, RealFileSystem, RealPython};
 use mergus_ports::{CancelToken, Clock, Conversation, FileSystem, PortError, Python};
 
-use crate::python::{python, scratch};
+use crate::python::{python, scratch, search_path};
 
 /// The program that runs the command its first argument gives.
 const RUN: &str = "import subprocess, sys\nsubprocess.run(sys.argv[1], check=True)\n";
@@ -85,8 +85,27 @@ fn mg_req_0679_a_child_speaks_over_its_pipes() {
     assert!(output.stdout.is_empty());
     // The end of its standard error is kept, and its temporary files are its own.
     let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(stderr.len() <= 64 * 1024);
+    assert_eq!(stderr.len(), 65_536);
     assert!(stderr.ends_with(&format!("e {}", dir.display())));
+}
+
+#[test]
+fn mg_req_0688_a_child_has_the_variables_of_its_interpreter_and_its_own_temporary_files() {
+    let root = scratch("variables");
+    let Some((_, dir)) = confined(&root) else {
+        return;
+    };
+    let mut env = search_path();
+    env.push(("PURPOSE".to_owned(), "sales".to_owned()));
+    let python = RealPython::locate(None, &root, env).unwrap();
+    let script = "import os\nprint(os.environ['PURPOSE'], os.environ['TMPDIR'], flush=True)\n";
+    let mut said = String::new();
+    let cancel = CancelToken::new();
+    let output = python.converse(&program(script, &dir, &cancel), &mut |from, _| {
+        from.read_to_string(&mut said).map(|_| ()).map_err(pipe)
+    });
+    assert_eq!(output.unwrap().code, Some(0));
+    assert_eq!(said.trim_end(), format!("sales {}", dir.display()));
 }
 
 #[test]

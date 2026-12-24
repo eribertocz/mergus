@@ -99,6 +99,7 @@ mod license;
 mod lints;
 mod metadata;
 mod mutation;
+mod print;
 mod release_notices;
 mod release_sheet;
 mod release_trigger;
@@ -138,7 +139,7 @@ fn main() -> Result<ExitCode, Failure> {
     match slow_check(command) {
         Some(check) => {
             let found = check(&workspace::root()?, rest, &revision::execute)?;
-            report_warning(&found);
+            print::note(&found);
             Ok(ExitCode::SUCCESS)
         }
         None => dispatch(command, rest),
@@ -258,20 +259,10 @@ fn language(root: &Path) -> Result<(), Failure> {
     match content::warnings(root, content::LANGUAGE) {
         Ok(findings) => findings
             .iter()
-            .for_each(|finding| report_warning(&finding.to_string())),
-        Err(failure) => report_warning(&format!("{failure:?}")),
+            .for_each(|finding| print::note(&finding.to_string())),
+        Err(failure) => print::note(&format!("{failure:?}")),
     }
     Ok(())
-}
-
-/// Prints one warning on standard error.
-#[expect(
-    clippy::print_stderr,
-    reason = "MG-REQ-0177: the `language` check reports warnings without failing, so it \
-              prints them itself; xtask is a developer tool, not a crate that logs"
-)]
-fn report_warning(warning: &str) {
-    eprintln!("{warning}");
 }
 
 #[cfg(test)]

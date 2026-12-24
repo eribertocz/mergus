@@ -5,7 +5,7 @@
 #![cfg(test)]
 
 mod edit;
-mod form;
+mod fingerprint;
 mod model;
 mod python;
 

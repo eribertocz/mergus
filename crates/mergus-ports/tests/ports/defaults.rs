@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use arrow::datatypes::Schema;
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
@@ -71,7 +72,8 @@ impl DatabaseConnection for Recorder {
         sql: &SqlText,
         _: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
-        self.asked(sql.to_string()).map(|()| Vec::new())
+        let empty = || RecordBatch::new_empty(Arc::new(Schema::empty()));
+        self.asked(sql.to_string()).map(|()| vec![empty(), empty()])
     }
 
     fn append_arrow(&mut self, table: &str, _: &RecordBatch) -> Result<(), PortError> {
@@ -215,4 +217,22 @@ fn mg_req_0604_a_connection_that_cannot_do_a_part_says_so() {
         assert!(error.contains(says), "{error}");
     }
     assert!(connection.asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn mg_req_0279_a_connection_that_does_not_stream_gives_each_batch_too() {
+    let mut given = 0;
+    let (_, done) = asked("nothing", |connection| {
+        connection.query_arrow_each(&sql!("SELECT 1"), &[], &mut |_| {
+            given += 1;
+            Ok(())
+        })
+    });
+    assert_eq!((given, done), (2, true));
+    let (_, done) = asked("nothing", |connection| {
+        connection.query_arrow_each(&sql!("SELECT 1"), &[], &mut |_| {
+            Err(PortError::Failed("full".to_owned()))
+        })
+    });
+    assert!(!done);
 }
