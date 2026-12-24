@@ -101,7 +101,6 @@ impl<'p> Progress<'p> {
         step: &'p Step,
         done: Result<Option<Ran>, RunError>,
     ) {
-        self.running -= 1;
         match done {
             Ok(Some(ran)) => {
                 self.results.insert(step.model.clone(), ran.result);
