@@ -147,6 +147,9 @@ impl Stage<'_> {
                 let Ok(done) = receiver.recv() else {
                     break;
                 };
+                // Counted here, beside the start, so that the loop never waits for a job that
+                // has ended.
+                progress.running = progress.running.saturating_sub(1);
                 if let Job::Compute(step) = &done.job {
                     events.finished(step, &ended(&done.ended));
                 }
