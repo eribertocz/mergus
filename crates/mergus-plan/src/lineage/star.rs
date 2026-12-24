@@ -73,7 +73,8 @@ pub(super) fn star(item: &Map<String, Value>, scope: &Scope<'_>) -> Option<Vec<L
         meant.map(|it| (it, it.entries.clone())).collect()
     };
     let is_there = |it: &Named| relations.iter().any(|(relation, _)| it.is_of(relation));
-    if (relations.is_empty() && !name.is_empty()) || !named.iter().all(is_there) {
+    // `a.*` may be the fields of a column `a`.
+    if relations.is_empty() || !named.iter().all(is_there) {
         return None;
     }
     let mut entries = Vec::new();

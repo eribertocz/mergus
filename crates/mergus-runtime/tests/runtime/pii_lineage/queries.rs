@@ -34,7 +34,10 @@ pub(super) const OPAQUE: &[&str] = &[
     // Two tables with one name: the schema says which one loses its column.
     "SELECT * EXCLUDE (main.erp__runs.run_id) FROM raw.erp__runs, erp__runs",
     "SELECT * RENAME (main.erp__runs.run_id AS zz) FROM raw.erp__runs, erp__runs",
+    "SELECT * EXCLUDE (memory.raw.erp__runs.run_id) FROM raw.erp__runs, erp__runs",
+    "SELECT detail.* FROM raw.erp__runs",
     // A join that merges columns.
+    "SELECT * EXCLUDE (erp__runs.run_id) FROM raw.erp__runs FULL JOIN erp__runs USING (run_id)",
     "SELECT * EXCLUDE (s.run_id, r.run_id) FROM raw.erp__sites s FULL JOIN raw.erp__runs r USING (run_id)",
     "SELECT * RENAME (r.run_id AS zz) FROM raw.erp__sites s FULL JOIN raw.erp__runs r USING (run_id)",
     "SELECT * FROM (SELECT run_id FROM raw.erp__sites) NATURAL FULL JOIN (SELECT run_id FROM raw.erp__runs)",
