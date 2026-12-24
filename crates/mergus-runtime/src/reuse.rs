@@ -55,7 +55,7 @@ impl MixedRun {
                 .join(", ")
         };
         format!(
-            "the run reuses the `prod` entries of {} and computes {}; until phase 0.8 such a run \
+            "the run reuses the `prod` entries of {} and computes {}; until phase 0.13 such a run \
              publishes nothing: its results stay as candidates in work",
             names(&self.reused),
             names(&self.computed)
@@ -118,11 +118,22 @@ impl ReuseError {
 
 /// The gold of `prod` of `configuration`: `[environments.prod].gold`, else `[gold]`
 /// (MG-REQ-1206.2); `None` when it has none.
-fn prod_gold(configuration: &Configuration) -> Option<ZoneStorage> {
+pub(crate) fn prod_gold(configuration: &Configuration) -> Option<ZoneStorage> {
     let configuration = configuration.for_environment(PROD).ok()?;
     zone_storage(&configuration)
         .into_iter()
         .find(|storage| storage.zone == Zone::Gold)
+}
+
+/// The catalog of the `prod` gold of the project at `root` with `configuration`, whatever
+/// environment is selected; `None` when `prod` has no gold.
+pub(crate) fn prod_catalog<'f>(
+    files: &'f dyn FileSystem,
+    root: &Path,
+    configuration: &Configuration,
+) -> Option<CatalogStore<'f>> {
+    let gold = prod_gold(configuration)?;
+    Some(CatalogStore::local(files, &resolve(root, &gold.location)))
 }
 
 /// Whether the gold of `environment` of `configuration` is `prod`'s (MG-REQ-1206.2): an
@@ -190,9 +201,9 @@ pub fn reused_definitions(layout: &Layout, prod: &MergusManifest) -> BTreeMap<St
         .collect()
 }
 
-/// Those of `models`, each with the tables it reads, that a `dev-*` environment never reuses from `prod`: those that read,
-/// directly or through other models, a raw table with a column decided `pseudonymize` or
-/// `allow` in `sources`, whose values its own raw holds under its own key (MG-REQ-1203.6).
+/// Those of `models`, each with the tables it reads, that a `dev-*` environment never reuses
+/// from `prod`: those that read, directly or through other models, a raw table with a column
+/// decided `pseudonymize` or `allow` in `sources`, whose values its own raw holds under its own key (MG-REQ-1203.6).
 #[must_use]
 pub fn masked_models(models: &[(&str, &[String])], sources: &[Source]) -> BTreeSet<String> {
     let mut masked: BTreeSet<String> = BTreeSet::new();
@@ -210,15 +221,16 @@ pub fn masked_models(models: &[(&str, &[String])], sources: &[Source]) -> BTreeS
     loop {
         let reads =
             |input: &String| masked.contains(&input.to_lowercase()) || own.contains(input.as_str());
-        let found: Vec<String> = models
+        let found: BTreeSet<String> = models
             .iter()
-            .filter(|(name, inputs)| !own.contains(*name) && inputs.iter().any(reads))
+            .filter(|(_, inputs)| inputs.iter().any(reads))
             .map(|(name, _)| (*name).to_owned())
             .collect();
-        if found.is_empty() {
+        // Each round holds what the one before held.
+        if found.len() == own.len() {
             return own;
         }
-        own.extend(found);
+        own = found;
     }
 }
 
@@ -291,8 +303,9 @@ pub struct ReusePorts<'a> {
 }
 
 /// Reads, into the run's `scratch` directory, the pinned version of each reused gold model
-/// of `plan` that a computed step reads, from the `prod` gold of `project` (MG-REQ-1203.2),
-/// and returns each file by model. Reads nothing when no computed step reads a reused model.
+/// of `plan` that a computed step reads, or that a test of the run names, one of `tested`
+/// (MG-REQ-0803.4), from the `prod` gold of `project` (MG-REQ-1203.2), and returns each file by
+/// model. Reads nothing when none is.
 ///
 /// # Errors
 ///
@@ -302,7 +315,7 @@ pub fn read_reused(
     ports: &ReusePorts<'_>,
     project: ProdProject<'_>,
     plan: &Plan,
-    prod: &MergusManifest,
+    (prod, tested): (&MergusManifest, &BTreeSet<String>),
     scratch: &Path,
 ) -> Result<BTreeMap<String, PathBuf>, ReuseError> {
     let steps = &plan.document().steps;
@@ -310,6 +323,7 @@ pub fn read_reused(
         .iter()
         .filter(|step| step.action == StepAction::Compute)
         .flat_map(|step| step.inputs.iter().map(String::as_str))
+        .chain(tested.iter().map(String::as_str))
         .filter(|input| plan.reused(input))
         .collect();
     let (Some(gold), false) = (prod_gold(project.configuration), wanted.is_empty()) else {

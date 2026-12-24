@@ -1,13 +1,12 @@
 //! Loading a journal into the ops tables (MG-REQ-1102.3, MG-REQ-1102.4).
 
-use mergus_ports::SqlValue;
-use mergus_ports::quote_identifier;
+use mergus_ports::{SqlText, SqlValue, quote_identifier, sql};
 use serde_json::{Map, Value, json};
 
 use crate::error::OpsError;
 use crate::journal::LineKind;
 use crate::store::OpsStore;
-use crate::tables::{ALERTS, Column, INCIDENTS, RUNS, TABLES, Table, qualified};
+use crate::tables::{ALERTS, Column, ColumnKind, INCIDENTS, RUNS, TABLES, Table, qualified};
 
 /// The lines of one journal, read back.
 #[derive(Clone, Debug, PartialEq)]
@@ -182,15 +181,13 @@ pub(crate) fn insert(store: &mut OpsStore, journal: &JournalLines) -> Result<(),
                     let id = data.get(key).and_then(Value::as_str);
                     if let (Some(id), true) = (id, kind.table() == Some(table)) {
                         let key = quote_identifier(key);
-                        // sql: identifiers quoted by quote_identifier
-                        let sql = format!("DELETE FROM {name} WHERE {key} = ?");
+                        let sql = sql!("DELETE FROM {name} WHERE {key} = ?", name, key);
                         store.execute(&sql, &[SqlValue::Text(id.to_owned())])?;
                     }
                 }
             }
             None => {
-                // sql: identifiers quoted by quote_identifier
-                store.execute(&format!("DELETE FROM {name} WHERE run_id = ?"), &run)?;
+                store.execute(&sql!("DELETE FROM {name} WHERE run_id = ?", name), &run)?;
             }
         }
     }
@@ -254,31 +251,33 @@ fn insert_row(
 fn bind(value: &Value, column: &Column) -> Option<SqlValue> {
     match (value, column.kind) {
         (Value::Null, _) if column.nullable => Some(SqlValue::Null),
-        (Value::Number(number), "BIGINT" | "INTEGER") => number.as_i64().map(SqlValue::Integer),
-        (Value::Number(number), "DOUBLE") => number.as_f64().map(SqlValue::Double),
-        (Value::String(text), "VARCHAR" | "TIMESTAMP" | "DATE") => {
+        (Value::Number(number), ColumnKind::BigInt | ColumnKind::Integer) => {
+            number.as_i64().map(SqlValue::Integer)
+        }
+        (Value::Number(number), ColumnKind::Double) => number.as_f64().map(SqlValue::Double),
+        (Value::String(text), ColumnKind::Varchar | ColumnKind::Timestamp | ColumnKind::Date) => {
             Some(SqlValue::Text(text.clone()))
         }
-        (value, "JSON") if !value.is_null() => Some(SqlValue::Text(value.to_string())),
+        (value, ColumnKind::Json) if !value.is_null() => Some(SqlValue::Text(value.to_string())),
         _ => None,
     }
 }
 
 /// The `INSERT` of one row of `table`, each parameter cast to its column type.
-fn insert_statement(table: &Table) -> String {
+fn insert_statement(table: &Table) -> SqlText {
     let columns = table
         .columns
         .iter()
-        .map(|column| quote_identifier(column.name))
-        .collect::<Vec<_>>()
-        .join(", ");
+        .map(|column| quote_identifier(column.name));
     let values = table
         .columns
         .iter()
-        .map(|column| format!("CAST(? AS {})", column.sql_type()))
-        .collect::<Vec<_>>()
-        .join(", ");
+        .map(|column| sql!("CAST(? AS {kind})", kind = column.kind.sql_type()));
     let name = qualified(table);
-    // sql: identifiers quoted by quote_identifier
-    format!("INSERT INTO {name} ({columns}) VALUES ({values})")
+    sql!(
+        "INSERT INTO {name} ({columns}) VALUES ({values})",
+        name,
+        columns = SqlText::join(columns, &sql!(", ")),
+        values = SqlText::join(values, &sql!(", "))
+    )
 }

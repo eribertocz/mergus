@@ -3,10 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess, RealRandom};
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess};
 use mergus_ports::{
     Database, DatabaseLocation, Environment, Extension, FileSystem, PortError, Process,
-    ProcessCommand, Random,
+    ProcessCommand,
 };
 use serde_json::Value;
 
@@ -49,12 +49,7 @@ const CODES: &str = "id\n7\n8\n";
 /// A new, empty directory for the test `name`, under the target directory of the tests.
 #[cfg(test)]
 fn scratch(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-cli-{name}-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
-    dir
+    crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), &format!("mergus-cli-{name}"))
 }
 
 #[cfg(test)]
@@ -114,4 +109,21 @@ pub fn mergus(root: &Path, args: &[&str]) -> (Vec<Value>, Option<i32>, String) {
         .collect();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     (events, output.code, stderr)
+}
+
+/// The text of each cell of the rows of `preview`, the result of `mergus preview --json`;
+/// `None` for a `NULL`.
+#[cfg(test)]
+pub fn texts(preview: &Value) -> Vec<Vec<Option<String>>> {
+    let rows = preview["untrusted_rows"].as_array().unwrap().iter();
+    let cells = |row: &Value| {
+        let cells = row.as_array().unwrap().iter();
+        cells
+            .map(|cell| {
+                cell.get("text")
+                    .map(|text| text.as_str().unwrap().to_owned())
+            })
+            .collect()
+    };
+    rows.map(cells).collect()
 }

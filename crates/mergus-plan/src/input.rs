@@ -11,6 +11,9 @@ use crate::{Engine, Instant, ModelStep, Range};
 /// The `max_parallel` the planner uses when the caller sets none (MG-REQ-0744.1).
 pub const DEFAULT_MAX_PARALLEL: NonZeroU32 = NonZeroU32::MIN.saturating_add(3);
 
+/// The microseconds of a day.
+const MICROS_PER_DAY: i64 = 86_400_000_000;
+
 /// One model of the read project, as the planner needs it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlanModel {
@@ -136,6 +139,10 @@ pub struct PlanRequest {
     /// The project parameters each model reads, by model name, each by its name to its
     /// [`crate::parameter_entry`] (MG-REQ-0696); a model that reads none has no entry.
     pub parameters: BTreeMap<String, BTreeMap<String, Value>>,
+    /// The values of the run parameters each model reads that change from run to run, by model
+    /// name, as [`PlanRequest::parameters`]: they enter its fingerprint (MG-REQ-0711), and
+    /// never its definition (MG-REQ-1201.1).
+    pub run_parameters: BTreeMap<String, BTreeMap<String, Value>>,
     /// The version of each input that is not a model, by input name: the raw token of a raw
     /// table (`raw.<table>`), `None` before its first load, the hash of a seed or of a macro
     /// (MG-REQ-0711.1). An input with no entry stops the plan (MG-REQ-0711.3).
@@ -195,6 +202,7 @@ impl PlanRequest {
             stored: BTreeMap::new(),
             stores: true,
             parameters: BTreeMap::new(),
+            run_parameters: BTreeMap::new(),
             versions: BTreeMap::new(),
             engines: BTreeMap::new(),
             affected: BTreeMap::new(),
@@ -202,5 +210,20 @@ impl PlanRequest {
             backfill: BTreeMap::new(),
             history_rebuild_confirmed: false,
         }
+    }
+
+    /// The value of `$run_time`: the start of the run in microseconds since 1970-01-01
+    /// 00:00:00 UTC (MG-REQ-0603), zero without [`PlanRequest::run_start`].
+    #[must_use]
+    pub fn run_time(&self) -> i64 {
+        let seconds = self.run_start.map_or(0, Instant::unix_seconds);
+        seconds.saturating_mul(1_000_000)
+    }
+
+    /// The value of `$run_date`: the day of [`PlanRequest::run_time`], in days since
+    /// 1970-01-01.
+    #[must_use]
+    pub fn run_date(&self) -> i32 {
+        i32::try_from(self.run_time().div_euclid(MICROS_PER_DAY)).unwrap_or_default()
     }
 }

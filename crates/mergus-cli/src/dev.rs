@@ -66,8 +66,11 @@ pub(crate) fn dev(
                 show(ports, (&watched, &models), preview, &mut waiting, output)?;
             }
         }
+        if ports.cancel.is_cancelled() {
+            break;
+        }
         saved = watched.saved();
-        if saved.is_none() && !ports.cancel.is_cancelled() {
+        if saved.is_none() {
             ports.clock.sleep(POLL);
         }
     }
@@ -132,10 +135,11 @@ fn show(
         let found = until(ports, watched, &stop, || {
             preview.refresh(&stopping, model, output)
         });
-        if let Some(diagnostics) = found? {
-            shown(diagnostics, output)?;
-            waiting.remove(&file);
-        }
+        let Some(diagnostics) = found? else {
+            break;
+        };
+        shown(diagnostics, output)?;
+        waiting.remove(&file);
         if stop.is_cancelled() {
             break;
         }

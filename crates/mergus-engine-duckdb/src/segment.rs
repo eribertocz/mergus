@@ -1,26 +1,28 @@
 //! One segment: a DuckDB session that loads the project's macros, opens its inputs, runs the
 //! step's SQL and leaves its rows at its output boundary.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use arrow::datatypes::{Schema, SchemaRef};
+use arrow::datatypes::SchemaRef;
 use mergus_ports::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
-    FileSystem, PortError, PostgresSource, SessionLock, SqlValue,
+    FileSystem, PortError, PostgresSource, SessionLock, SqlText, SqlValue, quote_identifier, sql,
 };
 
-use crate::checks::{declared, described, without_icu};
-use crate::exact::{Zones, conform, duckdb_type, unrepresentable};
+use crate::checks::{declared, described};
+use crate::error::{refused, rejected};
 use crate::history::AS_OF;
-use crate::output::{write_parquet, write_shared};
-use crate::transport::{open_arrow, place, unreadable};
+use crate::input::{Held, open_inputs};
+use crate::output::{StepResult, write_parquet, write_shared};
+use crate::transport::place;
 use crate::{Boundary, EngineError, Transport};
 
 /// What a segment runs: the input of this crate, onto which the runtime maps the plan.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Segment {
     /// The step's SQL.
-    pub sql: String,
+    pub sql: SqlText,
     /// The values bound to its parameters, in order (MG-REQ-0007).
     pub params: Vec<SqlValue>,
     /// The text of each of the project's macro files, in the order they are loaded.
@@ -66,22 +68,22 @@ pub struct Table {
 /// to the declared output schema and writes them with the transport the plan recorded
 /// (MG-REQ-0633).
 ///
-/// Every declared schema is checked first. The session must not have `icu` loaded, so that
-/// DuckDB gives zoned timestamps back in UTC: it is checked when the session opens, after the
-/// macros and before the result is read. The step's result is described before it runs, and
+/// Every declared schema is checked first. The step's result is described before it runs, and
 /// every declared column must have its declared type, or a type it widens exactly, even when
-/// there are no rows.
+/// there are no rows. A type a run holds as another one, such as `HUGEINT` as `DECIMAL(38,0)`,
+/// widens to it, and each of its values must fit (MG-REQ-0604.2).
 ///
 /// A shared-memory input is read as Arrow, conformed to its schema and appended to a table of
-/// its name. A Parquet input is described first, every declared column must have its declared
+/// its name; one that does not fit in the memory limit of a session of `database` is appended
+/// to a DuckDB file next to the output instead, read through a view and removed at the end
+/// (MG-REQ-0716). A Parquet input is described first, every declared column must have its declared
 /// type, then it becomes a view of its name that reads the file lazily. A shared-memory output
 /// is written as an Arrow IPC file; a Parquet output is gathered in a second DuckDB session
 /// backed by a scratch file next to it, then written by DuckDB's `COPY`. Either way the rows
 /// are streamed out of DuckDB one batch at a time, so Rust never holds more than one batch. Both keep the
 /// declared columns when there are no rows, and the declared time zones: DuckDB keeps only the
-/// instant of a `TIMESTAMPTZ` and, without the `icu` extension, which the port never loads,
-/// gives it back in UTC whatever the host's zone; the declared zone is put back on the same
-/// instants.
+/// instant of a `TIMESTAMPTZ` and gives it back in UTC, the zone of every session of the port
+/// (MG-REQ-0605); the declared zone is put back on the same instants.
 ///
 /// `cancel` is checked before the session opens, between the batches of each shared-memory
 /// input it appends and between the batches of the output it streams, and every statement of
@@ -95,8 +97,7 @@ pub struct Table {
 /// DuckDB cannot hold exactly or a column twice, before the session opens; when a Parquet
 /// input or the step's result, as DuckDB describes them, lacks a declared column or has it in
 /// another type, whatever the number of rows; or when a value cannot be represented exactly
-/// in its declared type, before anything is written. Fails with
-/// [`EngineError::ZoneExtensionLoaded`] (`MG-0102`) when the session has `icu` loaded;
+/// in its declared type, before anything is written. Fails
 /// with [`EngineError::DuckDbFileNotAttached`] or [`EngineError::PostgresNotAttached`] when
 /// a source it reads in place cannot be attached;
 /// with [`EngineError::Sql`] (`MG-0708`) when DuckDB rejects the step's SQL or fails to
@@ -115,27 +116,27 @@ pub fn run_segment(
         declared(table)?;
     }
     unless_cancelled(cancel)?;
-    let mut session = locked_session(database, segment, cancel)?;
-    run_locked(session.as_mut(), database, files, segment, cancel).map_err(|error| match error {
-        EngineError::Port(PortError::LockRefused { access }) => EngineError::Locked {
-            model: segment.output.name.clone(),
-            access,
-        },
-        other => other,
-    })
+    let held = Held::gather(database, files, segment, cancel)?;
+    let ran = locked_session(database, segment, &held, cancel).and_then(|mut session| {
+        run_locked(session.as_mut(), (database, files), segment, &held, cancel)
+    });
+    let removed = held.remove(files);
+    // A failure of the segment is the one reported.
+    ran.map_err(|error| refused(&segment.output.name, error))
+        .and(removed)
 }
 
 /// Opens the session of `segment` on `database`, attaches what it reads, and locks it before
 /// any project text: it may still read its Parquet inputs, with the same path text it reads
 /// them by, and under the data path of each catalog (MG-REQ-0134.3).
-fn locked_session(
+pub(crate) fn locked_session(
     database: &dyn Database,
     segment: &Segment,
+    held: &Held,
     cancel: &CancelToken,
 ) -> Result<Box<dyn DatabaseConnection>, EngineError> {
     let mut session = database.connect(&DatabaseLocation::InMemory)?;
     session.interrupt_on(cancel);
-    without_icu(session.as_mut())?;
     let access = DuckLakeAccess {
         read_only: true,
         snapshot: segment.snapshot,
@@ -146,7 +147,8 @@ fn locked_session(
             .map_err(|error| not_attached(&format!("catalog `{}`", catalog.alias), &error))?;
     }
     attach_in_place(session.as_mut(), segment)?;
-    session.execute(AS_OF, &[])?;
+    held.attach(session.as_mut())?;
+    session.execute(&AS_OF, &[])?;
     let mut lock = SessionLock::default();
     for input in &segment.inputs {
         if input.boundary.transport == Transport::Parquet
@@ -168,30 +170,42 @@ fn locked_session(
 /// output.
 fn run_locked(
     session: &mut dyn DatabaseConnection,
-    database: &dyn Database,
-    files: &dyn FileSystem,
+    (database, files): (&dyn Database, &dyn FileSystem),
     segment: &Segment,
+    held: &Held,
     cancel: &CancelToken,
 ) -> Result<(), EngineError> {
+    let result = StepResult {
+        segment,
+        types: prepare(session, files, (segment, held), cancel)?,
+        cancel,
+    };
+    match segment.output.boundary.transport {
+        Transport::SharedMemory => write_shared(session, files, &result),
+        Transport::Parquet => write_parquet(session, database, files, &result),
+    }
+}
+
+/// Runs the macros of `segment` in its locked `session`, opens its inputs and checks the
+/// described result of its SQL against its output: what comes before its rows are read. Returns
+/// the DuckDB type of each column of the result, by its declared name.
+pub(crate) fn prepare(
+    session: &mut dyn DatabaseConnection,
+    files: &dyn FileSystem,
+    (segment, held): (&Segment, &Held),
+    cancel: &CancelToken,
+) -> Result<BTreeMap<String, String>, EngineError> {
     for text in &segment.macros {
-        session.execute(text, &[])?;
+        session.execute(&SqlText::external(text), &[])?;
     }
-    without_icu(session)?;
-    for (index, input) in segment.inputs.iter().enumerate() {
-        open_input(session, files, index, input, cancel)?;
-    }
+    open_inputs(session, files, segment, held, cancel)?;
     let output = &segment.output;
-    let describe = format!("DESCRIBE {}", segment.sql);
+    let describe = sql!("DESCRIBE {query}", query = segment.sql);
     let result = ("the step's result", true);
     // `DESCRIBE` is the first statement that runs the step's SQL: DuckDB failing it is
     // DuckDB rejecting that SQL.
     described(session, &describe, &segment.params, output, result)
-        .map_err(|error| rejected(&output.name, error))?;
-    without_icu(session)?;
-    match output.boundary.transport {
-        Transport::SharedMemory => write_shared(session, files, segment, cancel),
-        Transport::Parquet => write_parquet(session, database, files, segment, cancel),
-    }
+        .map_err(|error| rejected(&output.name, error))
 }
 
 /// Attaches each source `segment` reads in place read-only, then makes each table it reads
@@ -224,22 +238,26 @@ fn attach_in_place(
     if segment.in_place.is_empty() {
         return Ok(());
     }
-    session.execute("CREATE SCHEMA raw", &[])?;
+    session.execute(&sql!("CREATE SCHEMA raw"), &[])?;
     for (name, alias, table) in &segment.in_place {
         let (name, alias, table) = (
             quote_identifier(name),
             quote_identifier(alias),
             quote_identifier(table),
         );
-        // sql: identifiers quoted by quote_identifier
-        let view = format!("CREATE VIEW raw.{name} AS SELECT * FROM {alias}.{table}");
+        let view = sql!(
+            "CREATE VIEW raw.{name} AS SELECT * FROM {alias}.{table}",
+            name,
+            alias,
+            table
+        );
         session.execute(&view, &[])?;
     }
     Ok(())
 }
 
 /// Attaches the DuckDB file at `path` read-only as `alias`, whatever its file name.
-fn attach_file(
+pub(crate) fn attach_file(
     session: &mut dyn DatabaseConnection,
     alias: &str,
     path: &Path,
@@ -250,8 +268,10 @@ fn attach_file(
             path.display()
         ))
     })?;
-    // sql: identifiers quoted by quote_identifier
-    let attach = format!("ATTACH ? AS {} (READ_ONLY)", quote_identifier(alias));
+    let attach = sql!(
+        "ATTACH ? AS {alias} (READ_ONLY)",
+        alias = quote_identifier(alias)
+    );
     session
         .execute(&attach, &[SqlValue::Text(path.to_owned())])
         .map(|_| ())
@@ -281,92 +301,11 @@ fn not_attached(what: &str, error: &PortError) -> EngineError {
     }
 }
 
-/// The failure `error` of a statement that runs the step's SQL: [`EngineError::Sql`] for
-/// `model` when DuckDB refuses its text or fails to compute its rows (MG-REQ-0710.2,
-/// MG-REQ-0134.1), else `error`.
-pub(crate) fn rejected(model: &str, error: EngineError) -> EngineError {
-    match error {
-        EngineError::Port(PortError::Refused(message) | PortError::Failed(message)) => {
-            EngineError::Sql {
-                model: model.to_owned(),
-                message,
-            }
-        }
-        other => other,
-    }
-}
-
 /// Fails with [`EngineError::Cancelled`] when `cancel` is set (MG-REQ-0708.1).
 pub(crate) fn unless_cancelled(cancel: &CancelToken) -> Result<(), EngineError> {
     if cancel.is_cancelled() {
         return Err(EngineError::Cancelled);
     }
-    Ok(())
-}
-
-/// Makes `input`, the `index`-th of its segment, readable by its name, checking `cancel`
-/// before each batch it appends.
-fn open_input(
-    session: &mut dyn DatabaseConnection,
-    files: &dyn FileSystem,
-    index: usize,
-    input: &Table,
-    cancel: &CancelToken,
-) -> Result<(), EngineError> {
-    match input.boundary.transport {
-        Transport::SharedMemory => {
-            let path = &input.boundary.path;
-            let reader = open_arrow(files, path)?;
-            create_table(session, &input.name, &input.name, &input.schema)?;
-            for batch in reader {
-                unless_cancelled(cancel)?;
-                let batch = batch.map_err(|error| unreadable(path, &error))?;
-                let batch = conform(&input.name, &batch, &input.schema, Zones::Keep)?;
-                session.append_arrow(&input.name, &batch)?;
-            }
-        }
-        Transport::Parquet => {
-            let variable = format!("mergus_input_{index}");
-            let set = format!("SET VARIABLE {variable} = ?");
-            session.execute(&set, &[path_value(&input.boundary)?])?;
-            let file = format!("read_parquet(getvariable('{variable}'))");
-            let describe = format!("DESCRIBE SELECT * FROM {file}");
-            described(session, &describe, &[], input, ("the Parquet file", false))?;
-            let name = quote_identifier(&input.name);
-            let columns = input
-                .schema
-                .fields()
-                .iter()
-                .map(|field| quote_identifier(field.name()))
-                .collect::<Vec<_>>()
-                .join(", ");
-            // sql: identifiers quoted by quote_identifier
-            let view = format!("CREATE VIEW {name} AS SELECT {columns} FROM {file}");
-            session.execute(&view, &[])?;
-        }
-    }
-    Ok(())
-}
-
-/// Creates the table `table` with the columns of `schema`, each in the DuckDB type that holds
-/// it exactly. `label` names the input or output in errors.
-pub(crate) fn create_table(
-    session: &mut dyn DatabaseConnection,
-    label: &str,
-    table: &str,
-    schema: &Schema,
-) -> Result<(), EngineError> {
-    let mut columns = Vec::with_capacity(schema.fields().len());
-    for field in schema.fields() {
-        let data_type = duckdb_type(field.data_type())
-            .map_err(|reason| unrepresentable(label, field.name(), reason))?;
-        columns.push(format!("{} {data_type}", quote_identifier(field.name())));
-    }
-    let table = quote_identifier(table);
-    let columns = columns.join(", ");
-    // sql: identifiers quoted by quote_identifier
-    let create = format!("CREATE TABLE {table} ({columns})");
-    session.execute(&create, &[])?;
     Ok(())
 }
 
@@ -381,9 +320,6 @@ pub(crate) fn path_value(boundary: &Boundary) -> Result<SqlValue, EngineError> {
             source: place("read", &boundary.path).failed("the path is not valid Unicode"),
         })
 }
-
-/// The one quoting function of DuckDB identifiers, from the ports.
-pub(crate) use mergus_ports::quote_identifier;
 
 #[cfg(test)]
 mod tests {

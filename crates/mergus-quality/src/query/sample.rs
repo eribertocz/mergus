@@ -1,9 +1,9 @@
 //! The sample of the rows that fail a test, which the ops zone stores (MG-REQ-0815).
 
-use mergus_ports::SqlValue;
+use mergus_ports::{SqlText, SqlValue, quote_identifier, sql};
 
 use super::measure::{Measures, column_of};
-use super::{CompileError, Parameter, QualityQuery, Relation, Scope, changed, qualified, quote};
+use super::{CompileError, Parameter, QualityQuery, Relation, Scope, changed, source};
 use crate::Test;
 
 /// The number of failing rows sampled per test when `[ops]` sets none (MG-REQ-0815.1).
@@ -37,57 +37,24 @@ pub fn compile_sample(
     let (changed, mut parameters) = changed(scope);
     parameters.append(&mut measures.parameters);
     parameters.push(Parameter::Value(SqlValue::Integer(i64::from(limit))));
-    let select: Vec<String> = relation
-        .columns
-        .iter()
-        .map(|column| {
-            format!(
-                "CAST({} AS VARCHAR) AS {}",
-                column_of(column),
-                quote(column)
-            )
-        })
-        .collect();
-    let order: Vec<String> = key
-        .iter()
-        .chain(relation.columns)
-        .map(|column| column_of(column))
-        .collect();
-    let mut sql = String::from("SELECT ");
-    sql.push_str(&select.join(", "));
-    sql.push_str(&source(relation, &changed, &measures));
-    for part in [
-        " WHERE t.__mergus_changed AND (",
-        &violation,
-        ") ORDER BY ",
-        &order.join(", "),
-        " LIMIT ?",
-    ] {
-        sql.push_str(part);
-    }
+    let select = relation.columns.iter().map(|column| {
+        sql!(
+            "CAST({value} AS VARCHAR) AS {name}",
+            value = column_of(column),
+            name = quote_identifier(column)
+        )
+    });
+    let order = key.iter().chain(relation.columns);
+    let sql = sql!(
+        "SELECT {select}{from} WHERE t.__mergus_changed AND ({violation}) ORDER BY {order} LIMIT ?",
+        select = SqlText::join(select, &sql!(", ")),
+        from = source(relation, &changed, &measures),
+        violation,
+        order = SqlText::join(order.map(|column| column_of(column)), &sql!(", "))
+    );
     Ok(Some(QualityQuery {
         sql,
         parameters,
         columns: relation.columns.to_vec(),
     }))
-}
-
-/// The rows a sample reads: ` FROM (<relation> with the changed flag and the windows of
-/// `measures`) AS t`, then the joins of `measures`.
-fn source(relation: &Relation<'_>, changed: &str, measures: &Measures<'_>) -> String {
-    let mut sql = String::from(" FROM (SELECT *, ");
-    sql.push_str(changed);
-    sql.push_str(" AS __mergus_changed");
-    for window in &measures.windows {
-        sql.push_str(", ");
-        sql.push_str(window);
-    }
-    sql.push_str(" FROM ");
-    sql.push_str(&qualified(relation.name));
-    sql.push_str(") AS t");
-    for join in &measures.joins {
-        sql.push(' ');
-        sql.push_str(join);
-    }
-    sql
 }

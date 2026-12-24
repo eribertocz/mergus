@@ -7,7 +7,7 @@ use crate::alerts::common::alerts::{
     Bench, HOST, URL, failed_run, findings, kinds, pair, warning, webhook,
 };
 use mergus_ops::alerts::{AlertSecret, Findings, Webhook};
-use mergus_ports::{Clock, Place, PortError, PortName};
+use mergus_ports::{Clock, Place, PortError, PortName, sql};
 use mergus_security::SecretString;
 
 #[cfg(test)]
@@ -88,7 +88,7 @@ fn mg_req_1124_events_wait_for_a_later_check() {
     // Without `[alerts]`, the incident is recorded and sent nowhere.
     assert_eq!(check(&bench, None), []);
     assert_eq!(bench.requests().len(), 0);
-    assert_eq!(bench.rows("SELECT recipients FROM alerts"), ["[]"]);
+    assert_eq!(bench.rows(&sql!("SELECT recipients FROM alerts")), ["[]"]);
     // The next check sends it, once.
     assert_eq!(check(&bench, Some(&webhook(URL, None))), []);
     assert_eq!(kinds(&bench.sent()), [pair("run_failed", "opened")]);
@@ -131,5 +131,8 @@ fn mg_req_1124_one_check_sends_for_30_seconds_in_all() {
         [seconds(10), seconds(10), seconds(7)]
     );
     assert_eq!(bench.clock.monotonic().elapsed() - before, seconds(30));
-    assert_eq!(bench.rows("SELECT recipients FROM alerts"), ["[]", "[]"]);
+    assert_eq!(
+        bench.rows(&sql!("SELECT recipients FROM alerts")),
+        ["[]", "[]"]
+    );
 }

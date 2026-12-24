@@ -1,5 +1,5 @@
-//! The sources a `.sql` model reads in place, those with `raw = false`, attached read-only in
-//! its segment and read as `raw.<source>__<table>` (MG-REQ-0517.1).
+//! The sources a model reads in place, those with `raw = false`, attached read-only in its
+//! segment, or in that of each such input of a `.py` model, and read as `raw.<source>__<table>` (MG-REQ-0517.1).
 //!
 //! A model that reads such a source and raw too gets the raw catalog under [`RAW_IN_PLACE`]:
 //! its tables become views of `raw.<table>` like those of the sources, so that `raw` names
@@ -11,8 +11,7 @@ use std::path::Path;
 use mergus_ports::verified_connection;
 use mergus_project::Source;
 use mergus_runtime::{
-    InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, RawOffTable, ReadModel, ReadProject,
-    SqlCatalog,
+    InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, RawOffTable, ReadProject, SqlCatalog,
 };
 use mergus_security::{ExposeSecret, Reference};
 use mergus_source::SourceCare;
@@ -37,24 +36,20 @@ fn source_alias(name: &str) -> String {
     format!("{SOURCE_ALIAS_PREFIX}{name}")
 }
 
-/// The tables of `raw_off` that `model` reads.
+/// The tables of `raw_off` among `inputs`.
 pub(crate) fn read_in_place<'r>(
-    model: &ReadModel,
+    inputs: &[String],
     raw_off: &'r [RawOffTable],
 ) -> Vec<&'r RawOffTable> {
-    let inputs: BTreeSet<String> = model
-        .inputs
-        .iter()
-        .map(|input| input.to_lowercase())
-        .collect();
+    let inputs: BTreeSet<String> = inputs.iter().map(|input| input.to_lowercase()).collect();
     raw_off
         .iter()
         .filter(|table| inputs.contains(&table.table))
         .collect()
 }
 
-/// What `model`, which reads the tables `off` in place and the raw catalogs `catalogs`,
-/// attaches in its segment: each source of `off`, then the catalogs under [`RAW_IN_PLACE`]
+/// What a segment that reads `inputs`, the tables `off` of them in place, and the raw catalogs
+/// `catalogs`, attaches: each source of `off`, then the catalogs under [`RAW_IN_PLACE`]
 /// with each other raw table it reads as a view. Returns the diagnostic of a secret that
 /// does not resolve.
 ///
@@ -65,7 +60,7 @@ pub(crate) fn read_in_place<'r>(
 pub(crate) fn in_place(
     ports: &Ports<'_>,
     project: &ReadProject,
-    model: &ReadModel,
+    inputs: &[String],
     off: &[&RawOffTable],
     catalogs: Vec<SqlCatalog>,
 ) -> Result<Result<(InPlace, Vec<SqlCatalog>), Diagnostic>, CliError> {
@@ -92,7 +87,7 @@ pub(crate) fn in_place(
     if off.is_empty() {
         return Ok(Ok((attached, catalogs)));
     }
-    attached.tables.extend(raw_views(model, off));
+    attached.tables.extend(raw_views(inputs, off));
     let catalogs = catalogs
         .into_iter()
         .map(|mut catalog| {
@@ -103,12 +98,11 @@ pub(crate) fn in_place(
     Ok(Ok((attached, catalogs)))
 }
 
-/// A view of each table of the raw catalog `model` reads, other than the tables `off` it
-/// reads in place.
-fn raw_views(model: &ReadModel, off: &[&RawOffTable]) -> Vec<InPlaceTable> {
+/// A view of each table of the raw catalog among `inputs`, other than the tables `off`, read
+/// in place.
+fn raw_views(inputs: &[String], off: &[&RawOffTable]) -> Vec<InPlaceTable> {
     let read: BTreeSet<&str> = off.iter().map(|table| table.table.as_str()).collect();
-    model
-        .inputs
+    inputs
         .iter()
         .map(|input| input.to_lowercase())
         .filter(|input| crate::work::is_raw(input) && !read.contains(input.as_str()))

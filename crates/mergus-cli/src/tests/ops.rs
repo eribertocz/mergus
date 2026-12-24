@@ -4,7 +4,7 @@
 mod audit;
 mod audit_at;
 mod diff;
-mod freshness;
+pub(super) mod freshness;
 mod lineage;
 mod report;
 mod run_status;
@@ -15,9 +15,10 @@ use std::path::{Path, PathBuf};
 
 use arrow::array::Array;
 use arrow::util::display::array_value_to_string;
-use mergus_ports::Random;
-use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError};
+use mergus_ports::real::{RealDatabase, RealFileSystem};
+use mergus_ports::{
+    Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlText, sql,
+};
 use mergus_sim::SimRandom;
 use serde_json::Value;
 
@@ -33,10 +34,8 @@ pub(super) struct FileOps {
 impl FileOps {
     pub(super) fn new() -> Self {
         // The temporary directory of the workspace's target directory.
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/tmp")
-            .join(format!("cli-ops-{:016x}", RealRandom::new().next_u64()));
-        RealFileSystem.create_dir_all(&dir).unwrap();
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+        let dir = super::publish::scratch::new_in(base, "cli-ops");
         Self {
             file: dir.join("ops.duckdb"),
             database: RealDatabase::new(&dir),
@@ -44,10 +43,10 @@ impl FileOps {
     }
 
     /// Every value of the first column of `sql`, as text.
-    pub(super) fn strings(&self, sql: &str) -> Vec<String> {
+    pub(super) fn strings(&self, sql: &SqlText) -> Vec<String> {
         let mut connection = self.connect(&DatabaseLocation::InMemory).unwrap();
         // The catalog of `ops.duckdb` is named `ops`, as its schema.
-        connection.execute("USE ops.ops", &[]).unwrap();
+        connection.execute(&sql!("USE ops.ops"), &[]).unwrap();
         let mut values = Vec::new();
         for batch in connection.query_arrow(sql, &[]).unwrap() {
             let column = batch.column(0);
@@ -133,16 +132,16 @@ fn mg_req_1101_run_id_of_events_journal_log_and_ops_rows() {
     // The journal was loaded, then deleted.
     assert_eq!(journals(&files), Vec::<PathBuf>::new());
     assert_eq!(
-        ops.strings(
+        ops.strings(&sql!(
             "SELECT run_id || ' ' || command || ' ' || status || ' ' || exit_code FROM runs"
-        ),
+        )),
         [format!("{run_id} run succeeded 0")]
     );
     assert_eq!(
-        ops.strings("SELECT DISTINCT run_id FROM steps"),
+        ops.strings(&sql!("SELECT DISTINCT run_id FROM steps")),
         std::slice::from_ref(&run_id)
     );
-    assert_eq!(ops.strings("SELECT count(*) FROM steps"), ["3"]);
+    assert_eq!(ops.strings(&sql!("SELECT count(*) FROM steps")), ["3"]);
     let log = Path::new(ROOT)
         .join(".mergus")
         .join("ops")
@@ -162,7 +161,7 @@ fn mg_req_1102_run_without_json_writes_its_journal() {
     let outcome = run(&files, &["run"], &ops);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
     assert_eq!(
-        ops.strings("SELECT command || ' ' || status FROM runs"),
+        ops.strings(&sql!("SELECT command || ' ' || status FROM runs")),
         ["run succeeded"]
     );
 }
@@ -208,11 +207,13 @@ fn mg_req_0277_locked_ops_keeps_the_exit_code_and_warns() {
     assert_eq!(later.exit, 0, "{later:?}");
     assert_eq!(journals(&files), Vec::<PathBuf>::new());
     assert_eq!(
-        ops.strings("SELECT code || ' ' || state FROM incidents"),
+        ops.strings(&sql!("SELECT code || ' ' || state FROM incidents")),
         ["MG-1101 open"]
     );
     assert_eq!(
-        ops.strings("SELECT command || ' ' || status FROM runs ORDER BY command"),
+        ops.strings(&sql!(
+            "SELECT command || ' ' || status FROM runs ORDER BY command"
+        )),
         ["run succeeded", "run succeeded"]
     );
 }

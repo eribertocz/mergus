@@ -3,9 +3,10 @@
 //! publishes nothing, and keeps the result of each step until the step or its inputs change.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use mergus_ports::FileSystem;
-use mergus_ports::real::RealFileSystem;
+use mergus_ports::real::{RealClock, RealFileSystem};
+use mergus_ports::{Clock, FileSystem};
 use serde_json::{Value, json};
 
 use crate::polars_run::polars_python;
@@ -185,6 +186,27 @@ fn mg_req_0680_3_a_change_recomputes_only_the_steps_after_it() {
     assert_eq!(after["numbers"], before["numbers"]);
     assert_ne!(after["sums"], before["sums"]);
     assert_ne!(after["totals"], before["totals"]);
+}
+
+#[test]
+fn mg_req_0680_3_a_step_that_reads_the_time_is_computed_again() {
+    let root = project("preview-time");
+    write(
+        &root.join("models").join("times.sql"),
+        "SELECT strftime($run_time, '%Y-%m-%dT%H:%M:%S.000') AS now",
+    );
+    let times = [(); 2].map(|()| {
+        // The start of a run has whole seconds.
+        RealClock::new().sleep(Duration::from_millis(1_100));
+        let shown = preview(&root, &["times"]);
+        let now = shown["untrusted_rows"][0][0]["text"].clone();
+        let now = now.as_str().unwrap().to_owned();
+        let parameter = &shown["parameters"][0];
+        assert_eq!(parameter["name"], "run_time", "{shown}");
+        assert_eq!(parameter["value"], format!("\"{now}\""), "{shown}");
+        now
+    });
+    assert_ne!(times[0], times[1]);
 }
 
 #[test]

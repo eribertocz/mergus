@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use mergus_contracts::generated::mergus_lineage_v1::{Node, NodeKind, Version};
 
-use super::read::{RAW, Reading};
+use super::read::{RAW, Reader, Reading};
 use super::{Direction, Traced};
 
 /// The note of a column of a model built by a Polars step (MG-REQ-1122.4).
@@ -20,8 +20,8 @@ pub(super) struct Found {
     pub(super) nodes: Vec<Node>,
     /// The edges, from the input to the node that reads it, sorted.
     pub(super) edges: BTreeSet<(String, String)>,
-    /// When the run that reads each raw node started, by its id.
-    pub(super) raw: BTreeMap<String, String>,
+    /// The run that reads each raw node, by its id.
+    pub(super) raw: BTreeMap<String, Reader>,
 }
 
 /// A walk in progress: the nodes and edges found, and the models still to follow.
@@ -32,9 +32,8 @@ pub(super) struct Walk<'a> {
     tables: BTreeMap<&'a str, &'a str>,
     nodes: BTreeMap<String, Node>,
     edges: BTreeSet<(String, String)>,
-    /// When the run that reads each raw node started, by its id: that of the first model
-    /// found reading it.
-    raw: BTreeMap<String, String>,
+    /// The run that reads each raw node, by its id: that of the first model found reading it.
+    raw: BTreeMap<String, Reader>,
     queue: VecDeque<Key>,
 }
 
@@ -93,7 +92,10 @@ impl<'a> Walk<'a> {
         let inputs: BTreeSet<Key> = reading
             .rows
             .iter()
-            .filter(|row| column.is_none() || row.column.as_deref() == column)
+            // A row without a column is of the whole model: its parse gave no column.
+            .filter(|row| {
+                column.is_none() || row.column.is_none() || row.column.as_deref() == column
+            })
             .map(|row| {
                 let input_column = column.and(row.input_column.clone());
                 (row.input.clone(), input_column)
@@ -104,7 +106,7 @@ impl<'a> Walk<'a> {
                 let from = self.raw_node(&input, input_column.as_deref());
                 self.raw
                     .entry(from.clone())
-                    .or_insert_with(|| reading.started_at.clone());
+                    .or_insert_with(|| reading.reader.clone());
                 from
             } else {
                 self.reach(&input, input_column.as_deref(), false)
@@ -133,7 +135,7 @@ impl<'a> Walk<'a> {
                 None => BTreeSet::from([None]),
                 Some(column) => reads
                     .iter()
-                    .filter(|row| row.input_column.as_deref() == Some(column))
+                    .filter(|row| row.input_column.as_deref().is_none_or(|it| it == column))
                     .map(|row| row.column.clone())
                     .collect(),
             };

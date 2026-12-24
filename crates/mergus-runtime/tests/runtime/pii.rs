@@ -15,7 +15,7 @@ use mergus_adapter::VersionRef;
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension, LoadedExtension,
-    PortError, SqlValue, Timestamp,
+    PortError, SqlText, SqlValue, Timestamp,
 };
 use mergus_project::{ConfigFile, Source};
 use mergus_runtime::{LoadError, LoadOutcome, Stores, TableLoad, load_table};
@@ -37,16 +37,16 @@ struct Recording {
 
 #[cfg(test)]
 impl DatabaseConnection for Recording {
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
-        self.sent.lock().unwrap().push(sql.to_owned());
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
+        self.sent.lock().unwrap().push(sql.to_string());
         self.inner.execute(sql, params)
     }
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
-        self.sent.lock().unwrap().push(sql.to_owned());
+        self.sent.lock().unwrap().push(sql.to_string());
         self.inner.query_arrow(sql, params)
     }
     fn append_arrow(&mut self, table: &str, batch: &RecordBatch) -> Result<(), PortError> {
@@ -100,7 +100,7 @@ fn attached(changes: &[&str]) -> (AttachedSource, Arc<Mutex<Vec<String>>>) {
          (3, 'bob@example.com', NULL, 'new', '87654321', DATE '2025-12-01', 'Quito')",
     ];
     for sql in setup.iter().chain(changes) {
-        connection.execute(sql, &[]).unwrap();
+        connection.execute(&SqlText::external(*sql), &[]).unwrap();
     }
     let sent = Arc::new(Mutex::new(Vec::new()));
     let recording = Recording {

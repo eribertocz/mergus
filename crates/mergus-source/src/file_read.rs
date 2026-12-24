@@ -5,7 +5,7 @@ use std::path::Path;
 use arrow::array::{Array, AsArray, RecordBatch};
 use arrow::compute::cast;
 use arrow::datatypes::DataType;
-use mergus_ports::{DatabaseConnection, PortError, SqlValue, quote_identifier};
+use mergus_ports::{DatabaseConnection, PortError, SqlText, SqlValue, quote_identifier, sql};
 
 use crate::file_names::names_in_file;
 use crate::file_options::{CsvOptions, FileFormat};
@@ -148,9 +148,9 @@ pub fn sniff_dialect(
 ) -> Result<Dialect, FileReadError> {
     let (options, mut params) = csv_options(scan, None);
     params.insert(0, SqlValue::Text(scan.path.to_string_lossy().into_owned()));
-    let sql = format!(
-        // sql: identifiers quoted by quote_identifier; the options bind every value
-        "SELECT \"Delimiter\", \"Quote\", \"Escape\", \"HasHeader\" FROM sniff_csv(?{options})"
+    let sql = sql!(
+        "SELECT \"Delimiter\", \"Quote\", \"Escape\", \"HasHeader\" FROM sniff_csv(?{options})",
+        options
     );
     let batches = connection
         .query_arrow(&sql, &params)
@@ -205,8 +205,7 @@ pub fn file_columns(
     keep: &mut dyn FnMut(&[String]) -> Vec<bool>,
 ) -> Result<Vec<FileColumn>, FileReadError> {
     let (from, params) = source(scan, dialect, None);
-    // sql: identifiers quoted by quote_identifier; the source binds every value
-    let all = format!("SELECT * FROM {from}");
+    let all = sql!("SELECT * FROM {from}", from);
     let described = connection
         .describe(&all, &params)
         .map_err(|error| read_error(scan, error))?;
@@ -219,14 +218,13 @@ pub fn file_columns(
         .zip(flags.iter().chain(std::iter::repeat(&false)))
         .filter_map(|(column, kept)| kept.then_some(column))
         .collect();
-    let mut counts = vec!["count(*)".to_owned()];
+    let mut counts = vec![sql!("count(*)")];
     counts.extend(
         kept.iter()
-            .map(|column| format!("count({})", quote_identifier(&column.name))),
+            .map(|column| sql!("count({column})", column = quote_identifier(&column.name))),
     );
-    let counts = counts.join(", ");
-    // sql: identifiers quoted by quote_identifier
-    let sql = format!("SELECT {counts} FROM {from}");
+    let counts = SqlText::join(counts, &sql!(", "));
+    let sql = sql!("SELECT {counts} FROM {from}", counts, from);
     let batches = connection
         .query_arrow(&sql, &params)
         .map_err(|error| read_error(scan, error))?;
@@ -268,8 +266,13 @@ pub fn read_file(
     let (from, params) = source(scan, dialect, types.as_deref());
     let (selected, bad) = selection(&columns)
         .map_err(|data_type| malformed(scan, format!("`{data_type}` is not a DuckDB type")))?;
-    // sql: identifiers quoted by quote_identifier; types checked by sql_type
-    let sql = format!("SELECT {selected}, {bad} AS \"{BAD}\" FROM {from}");
+    let sql = sql!(
+        "SELECT {selected}, {bad} AS {flag} FROM {from}",
+        selected,
+        bad,
+        flag = quote_identifier(BAD),
+        from
+    );
     let mut record = 0_usize;
     let mut failure: Option<FileReadError> = None;
     let mut checked = |batch: RecordBatch| -> Result<(), PortError> {

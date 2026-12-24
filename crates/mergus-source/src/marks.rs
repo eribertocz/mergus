@@ -7,11 +7,11 @@ use arrow::datatypes::{DataType, Int64Type};
 use arrow::error::ArrowError;
 use arrow::record_batch::RecordBatch;
 use arrow::row::{OwnedRow, RowConverter, SortField};
-use mergus_ports::{PortError, SqlValue};
+use mergus_ports::{PortError, SqlText, SqlValue, quote_identifier, quote_qualified, sql};
 
 use crate::incremental::IncrementalReader;
 use crate::incremental_error::ExtractError;
-use crate::read::{last_key, quote_identifier};
+use crate::read::last_key;
 use crate::temporal::bound_text;
 
 /// The value, as an array of one, of the largest non-NULL value of `column` in `batches`;
@@ -29,12 +29,11 @@ fn largest(batches: &[RecordBatch], column: &str) -> Result<Option<ArrayRef>, Po
         let rows = converter
             .convert_columns(std::slice::from_ref(values))
             .map_err(failed)?;
-        for index in (0..values.len()).filter(|index| !values.is_null(*index)) {
-            let row = rows.row(index);
-            if best.as_ref().is_none_or(|(known, _)| row > known.row()) {
-                best = Some((row.owned(), values.slice(index, 1)));
-            }
-        }
+        let found = (0..values.len())
+            .filter(|index| !values.is_null(*index))
+            .max_by_key(|index| rows.row(*index))
+            .map(|index| (rows.row(index).owned(), values.slice(index, 1)));
+        best = best.into_iter().chain(found).max_by(|a, b| a.0.cmp(&b.0));
     }
     Ok(best.map(|(_, value)| value))
 }
@@ -91,20 +90,12 @@ impl IncrementalReader<'_> {
     /// `column` of the table. The value is bound as text and cast to the column's type by
     /// `COALESCE` with the column itself, read from no row, so no type name enters the SQL.
     fn duckdb_text(&mut self, column: &str, value: &dyn Array) -> Result<String, PortError> {
-        let from = [
-            quote_identifier(&self.attached.alias),
-            ".".to_owned(),
-            quote_identifier(&self.table.name),
-        ]
-        .concat();
-        let sql = [
-            "SELECT CAST(COALESCE((SELECT ",
-            &quote_identifier(column),
-            " FROM ",
-            &from,
-            " WHERE false), ?) AS VARCHAR)",
-        ]
-        .concat();
+        let from = quote_qualified(&[&self.attached.alias, &self.table.name]);
+        let sql = sql!(
+            "SELECT CAST(COALESCE((SELECT {column} FROM {from} WHERE false), ?) AS VARCHAR)",
+            column = quote_identifier(column),
+            from
+        );
         let params = [SqlValue::Text(bound_text(value, 0)?)];
         let rows = self.attached.connection.query_arrow(&sql, &params)?;
         let text = rows
@@ -131,31 +122,27 @@ impl IncrementalReader<'_> {
     /// Fails with [`ExtractError::Port`] when the statement fails or `through` lacks a key
     /// column.
     pub fn rows_through(&mut self, through: Option<&RecordBatch>) -> Result<i64, ExtractError> {
-        let from = [
-            quote_identifier(&self.attached.alias),
-            ".".to_owned(),
-            quote_identifier(&self.table.name),
-        ]
-        .concat();
+        let from = quote_qualified(&[&self.attached.alias, &self.table.name]);
         let mut conditions = Vec::new();
         let mut params = Vec::new();
         if let (Some(column), Some(since)) = (&self.table.incremental, &self.read.since) {
-            conditions.push([quote_identifier(column), " >= ?".to_owned()].concat());
+            conditions.push(sql!("{column} >= ?", column = quote_identifier(column)));
             params.push(since.clone());
         }
         if let Some(through) = through.filter(|_| !self.table.key.is_empty()) {
-            let key: Vec<String> = self.table.key.iter().map(|c| quote_identifier(c)).collect();
-            let marks = vec!["?"; key.len()].join(", ");
-            conditions.push(match key.as_slice() {
-                [column] => [column, " <= ?"].concat(),
-                _ => ["(", &key.join(", "), ") <= (", &marks, ")"].concat(),
+            let key = self.table.key.iter().map(|c| quote_identifier(c));
+            let marks = SqlText::placeholders(self.table.key.len());
+            let columns = SqlText::join(key, &sql!(", "));
+            conditions.push(match self.table.key.as_slice() {
+                [_] => sql!("{columns} <= ?", columns),
+                _ => sql!("({columns}) <= ({marks})", columns, marks),
             });
             params.extend(last_key(std::slice::from_ref(through), &self.table.key)?);
         }
-        let mut sql = ["SELECT count(*) FROM ", &from].concat();
+        let mut sql = sql!("SELECT count(*) FROM {from}", from);
         if !conditions.is_empty() {
-            sql.push_str(" WHERE ");
-            sql.push_str(&conditions.join(" AND "));
+            sql.push(&sql!(" WHERE "));
+            sql.push(&SqlText::join(conditions, &sql!(" AND ")));
         }
         let rows = self.attached.connection.query_arrow(&sql, &params)?;
         let count = rows

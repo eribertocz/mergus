@@ -21,9 +21,13 @@ mod profiles;
 mod publish;
 mod raw;
 mod raw_symlink;
+mod reuse;
 mod run_cycle;
 mod schedule;
 mod schema_gate;
+#[cfg(test)]
+#[path = "../../../mergus-ports/tests/scratch/mod.rs"]
+mod scratch;
 mod simulation;
 mod spill;
 mod steps;

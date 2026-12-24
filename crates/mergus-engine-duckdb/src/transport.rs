@@ -28,10 +28,10 @@ pub enum Transport {
 
 impl Transport {
     /// Returns the transport of a boundary of `arrow_bytes` bytes of Arrow: shared memory
-    /// when it fits [`MEMORY_BUDGET`], Parquet otherwise.
+    /// when it fits `budget`, such as [`MEMORY_BUDGET`], Parquet otherwise.
     #[must_use]
-    pub const fn for_size(arrow_bytes: u64) -> Self {
-        if arrow_bytes <= MEMORY_BUDGET {
+    pub const fn for_size(arrow_bytes: u64, budget: u64) -> Self {
+        if arrow_bytes <= budget {
             Self::SharedMemory
         } else {
             Self::Parquet

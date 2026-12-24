@@ -16,30 +16,29 @@ use super::stage::{
     Documents, GoldTable, PublicationChecks, Published, Stage6, Stop, Verified, proceed,
 };
 use super::summary::{Entries, Written, follow_bases};
+use super::write::{Body, fits, write_documents, write_manifest};
 use crate::StepFailure;
 
 /// The code of a table copied from `prod` that `prod` wrote since the run planned
 /// (MG-REQ-1209.1).
 pub const PROD_MOVED: &str = "MG-1207";
-use super::write::{Body, write_documents, write_manifest};
 
 /// Steps 5 to 8, after step 4 committed the summaries at `version`: the entries, the catalog
 /// documents, the manifest and the pointer, then the records this run restored are settled.
 pub(super) fn finish(
     stage: &Stage6<'_>,
-    gold: &dyn StorageAdapter,
+    gold: &mut dyn StorageAdapter,
     checks: &mut dyn PublicationChecks,
     entries_of: &Entries,
     verified: Verified,
     version: &VersionRef,
     restored: &Restored,
 ) -> Result<Published, Stop> {
-    let (manifest_id, mut tables) = step5(stage, gold, entries_of, version)?;
+    let manifest_id = ManifestId::draw(stage.random);
     let now = stage.clock.now();
-    judge_health(stage, &mut tables);
-    follow_bases(&mut tables, &verified.summaries);
-    proceed(stage)?;
-    let documents = evidence(stage, checks, version, &verified, &tables)?;
+    let of = (entries_of, &verified, &manifest_id);
+    let ((tables, documents), version) = fitting(stage, gold, checks, of, version)?;
+    write_documents(stage.catalog, stage.witness, &documents)?;
     proceed(stage)?;
     let body = Body {
         manifest_id: &manifest_id,
@@ -47,7 +46,7 @@ pub(super) fn finish(
         documents: &documents,
         tables,
         expected: &entries_of.expected,
-        version,
+        version: &version,
         now,
     };
     write_manifest(stage, body)?;
@@ -56,9 +55,50 @@ pub(super) fn finish(
     omitted.extend(verified.summaries.omitted);
     Ok(Published {
         manifest_id,
-        version: version.clone(),
+        version,
         omitted,
     })
+}
+
+/// The entries and the catalog documents of the publication `manifest_id`, with the version they
+/// name: `version`, or, when its snapshot already has other documents, one of their own
+/// (MG-REQ-0211.2).
+fn fitting(
+    stage: &Stage6<'_>,
+    gold: &mut dyn StorageAdapter,
+    checks: &mut dyn PublicationChecks,
+    (entries_of, verified, manifest_id): (&Entries, &Verified, &ManifestId),
+    version: &VersionRef,
+) -> Result<((Vec<Table>, Documents), VersionRef), Stop> {
+    let of = (entries_of, verified);
+    let found = described(stage, gold, checks, of, (manifest_id, version))?;
+    if fits(stage.catalog, &found.1)? {
+        return Ok((found, version.clone()));
+    }
+    let own = gold.snapshot().map_err(PublishError::gold(
+        stage.location,
+        PublicationStep::Documents,
+        "commit",
+    ))?;
+    let found = described(stage, gold, checks, of, (manifest_id, &own))?;
+    Ok((found, own))
+}
+
+/// Steps 5 and 6 of the publication `manifest_id` at `version`, but for the writes: the entry
+/// of each table and the catalog documents.
+fn described(
+    stage: &Stage6<'_>,
+    gold: &dyn StorageAdapter,
+    checks: &mut dyn PublicationChecks,
+    (entries_of, verified): (&Entries, &Verified),
+    (manifest_id, version): (&ManifestId, &VersionRef),
+) -> Result<(Vec<Table>, Documents), Stop> {
+    let mut tables = step5(stage, gold, entries_of, (manifest_id, version))?;
+    judge_health(stage, &mut tables);
+    follow_bases(&mut tables, &verified.summaries);
+    proceed(stage)?;
+    let documents = evidence(stage, checks, version, verified, &tables)?;
+    Ok((tables, documents))
 }
 
 /// After the commit of step 2: the `data_token` of each table copied from the `prod` manifest
@@ -118,15 +158,14 @@ fn judge_health(stage: &Stage6<'_>, tables: &mut [Table]) {
     }
 }
 
-/// Step 5: the identifier of the new manifest, and the entry of each table pinned at
-/// `version`, with its token, pin and quality.
+/// Step 5: the entry of each table of the new manifest `manifest_id`, pinned at `version`, with
+/// its token, pin and quality.
 fn step5(
     stage: &Stage6<'_>,
     gold: &dyn StorageAdapter,
     entries_of: &Entries,
-    version: &VersionRef,
-) -> Result<(ManifestId, Vec<Table>), PublishError> {
-    let manifest_id = ManifestId::draw(stage.random);
+    (manifest_id, version): (&ManifestId, &VersionRef),
+) -> Result<Vec<Table>, PublishError> {
     let previous = stage.previous;
     let written = entries_of.written.clone();
     let recomputed: Vec<bool> = written.iter().map(|(_, at)| at.is_some()).collect();
@@ -137,7 +176,7 @@ fn step5(
         (&entries_of.levels, &stage.copied, &stage.reused),
         version,
         previous,
-        &manifest_id,
+        manifest_id,
     )?;
     qualities(
         stage.lineage,
@@ -159,7 +198,7 @@ fn step5(
             *table = entry;
         }
     }
-    Ok((manifest_id, tables))
+    Ok(tables)
 }
 
 /// Step 3: the integrity checks of `version`, which block under `strict_integrity` when one
@@ -184,7 +223,7 @@ pub(super) fn verify(
 }
 
 /// Step 6: builds the catalog documents, checks them, withdraws the evidence Mergus cannot
-/// vouch for (MG-REQ-0903) and stores them.
+/// vouch for (MG-REQ-0903).
 fn evidence(
     stage: &Stage6<'_>,
     checks: &mut dyn PublicationChecks,
@@ -200,7 +239,6 @@ fn evidence(
         documents.state = state;
         conform(stage.catalog, &documents)?;
     }
-    write_documents(stage.catalog, stage.witness, &documents)?;
     Ok(documents)
 }
 

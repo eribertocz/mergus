@@ -16,21 +16,28 @@
 //!
 //! [`FileSizes`], beside the contract, measures the files of a table at a version from the
 //! storage's metadata, for the run limit on bytes scanned (MG-REQ-0718.2).
+//!
+//! [`Deferred`] and [`HeldRows`], beside the contract too, make one commit of many small appends
+//! and one read of many small questions, for the registries of a run (MG-REQ-1355.2).
 
 #![forbid(unsafe_code)]
 
 mod adapter;
 mod capabilities;
 mod check;
+mod deferred;
 mod error;
 mod files;
+mod held;
 mod rows;
 mod version;
 
 pub use adapter::{BatchStream, StorageAdapter};
 pub use capabilities::{Capabilities, Versioning, WriteMode};
 pub use check::{Requirement, check_capabilities};
+pub use deferred::Deferred;
 pub use error::{AdapterError, CapabilityError};
 pub use files::FileSizes;
+pub use held::HeldRows;
 pub use rows::RowFilter;
 pub use version::{PinRecipe, Retention, VersionRef};

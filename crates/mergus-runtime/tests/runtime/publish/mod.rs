@@ -15,6 +15,8 @@ mod health;
 #[cfg(test)]
 mod integrity;
 #[cfg(test)]
+mod lake;
+#[cfg(test)]
 mod levels;
 #[cfg(test)]
 mod locked;
@@ -28,6 +30,8 @@ mod propagation;
 mod quality;
 #[cfg(test)]
 mod reused;
+#[cfg(test)]
+mod run;
 #[cfg(test)]
 mod secrets;
 #[cfg(test)]

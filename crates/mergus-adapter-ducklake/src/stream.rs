@@ -7,7 +7,7 @@ use std::thread::{Builder, JoinHandle};
 use arrow::array::{RecordBatch, RecordBatchReader};
 use arrow::datatypes::SchemaRef;
 use arrow::error::ArrowError;
-use mergus_ports::{DatabaseConnection, PortError, SqlValue};
+use mergus_ports::{DatabaseConnection, PortError, SqlText, SqlValue};
 
 use crate::DuckLakeError;
 
@@ -34,9 +34,9 @@ impl Rows {
     /// Fails with the port's error when the query fails before its first batch.
     pub(crate) fn open(
         mut connection: Box<dyn DatabaseConnection>,
-        sql: String,
+        sql: SqlText,
         params: Vec<SqlValue>,
-        last: Option<String>,
+        last: Option<SqlText>,
     ) -> Result<Self, PortError> {
         // Of no capacity: a batch is handed over only when the consumer asks for it.
         let (sender, receiver) = sync_channel(0);
@@ -76,10 +76,15 @@ impl Rows {
         Stream { rows: self, schema }
     }
 
-    /// The next batch of the query, `None` once it ended, after which nothing is received.
+    /// The next batch of the query, `None` once it ended. After its end or its first error
+    /// nothing is received.
     fn receive(&mut self) -> Option<Result<RecordBatch, PortError>> {
-        match self.rest.as_ref()?.recv() {
-            Ok(Ok(batch)) => Some(Ok(batch)),
+        let rest = self.rest.take()?;
+        match rest.recv() {
+            Ok(Ok(batch)) => {
+                self.rest = Some(rest);
+                Some(Ok(batch))
+            }
             Ok(Err(error)) => {
                 self.close();
                 Some(Err(error))

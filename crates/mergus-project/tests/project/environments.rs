@@ -77,17 +77,17 @@ fn mg_req_1205_1_dev_has_its_own_raw_and_ops() {
                 catalog = \"secret:raw_catalog\"\n[ops]\nprofile = \"local\"\nlocation = \"/o\"\n\
                 failing_rows_sample = 0\n[gold]\nprofile = \"local\"\nlocation = \"/g\"\n";
     let configuration = read(toml).unwrap();
-    let own = configuration
-        .clone()
-        .with_own_raw(Some(Path::new("/cache/dev-ana")));
+    let directory = Path::new("/cache/dev-ana");
+    let own = configuration.clone().with_own_raw(Some(directory));
+    let location = |zone: &str| directory.join(zone).display().to_string();
     let zone = |name: &str| own.project.value[name].clone();
     assert_eq!(
         zone("raw"),
-        json!({"profile": "local", "location": "/cache/dev-ana/raw"})
+        json!({"profile": "local", "location": location("raw")})
     );
     assert_eq!(
         zone("ops"),
-        json!({"profile": "local", "location": "/cache/dev-ana/ops", "failing_rows_sample": 0})
+        json!({"profile": "local", "location": location("ops"), "failing_rows_sample": 0})
     );
     assert_eq!(zone("gold"), configuration.project.value["gold"]);
     let none = configuration.with_own_raw(None);

@@ -16,7 +16,8 @@ languages, copied into the project when used (`model/presets.md`).
 ```sql
 -- macros/finance.sql
 CREATE MACRO safe_div(a, b) AS CASE WHEN b = 0 THEN NULL ELSE a / b END;
-CREATE MACRO clean_sales(t) AS TABLE SELECT * FROM query_table(t) WHERE status <> 'VOID';
+CREATE MACRO months(first, n) AS TABLE
+  SELECT first + to_months(m::INTEGER) AS month FROM range(n) AS r(m);
 ```
 
 ### MG-REQ-0641 · Macros are DuckDB macros only
@@ -71,13 +72,20 @@ through another macro:
    against the project's macros:
    - for a model, the tree of its query;
    - for a scalar macro, the tree of `SELECT <macro_definition>`;
-   - for a table macro, the tree of its `macro_definition`.
+   - for a table macro, the tree of its `macro_definition`;
+   - for both, also the names followed by `(` in its statement, since the tree has no default
+     value.
 2. MG-REQ-0644.2: a model uses every macro reachable from its calls. Each used macro enters
    the fingerprint's `inputs` as `macro:<name>` (the lowercase name), valued
-   `sha256:<hex of the SHA-256 of its macro_definition>`.
+   `sha256:<hex of the SHA-256 of its statement>`: its `CREATE MACRO` statement as its file
+   writes it, without comments and with each blank outside a literal or a quoted name
+   as one space. So a default value, a parameter's name, order or type count like the body.
+   The text of the whole file counts when it does not show exactly one statement of that macro,
+   or holds a statement that is not a `CREATE MACRO`, which could change a default value.
 
 - Kind: behavior
 - Verify: test `mg_req_0644_macro_change_refingerprints_callers_only`
+- Decision: 0161
 
 ### MG-REQ-0645 · Seeds
 

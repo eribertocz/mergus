@@ -1,18 +1,20 @@
 //! MG-REQ-0131: every port has a simulated implementation, deterministic for a seed.
 
+use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use mergus_ports::real::RealDatabase;
 use mergus_ports::{
-    Clock, Environment, FileSystem, HttpRequest, HttpResponse, Keychain, Network, ObjectStore,
-    PortError, Process, ProcessCommand, ProcessOutput, Random, SourceConnector, Spawner, SqlParser,
-    Timestamp,
+    Clock, Database, Environment, FileSystem, HttpRequest, HttpResponse, Keychain, Network,
+    ObjectStore, PortError, Process, ProcessCommand, ProcessOutput, Random, SessionLimit,
+    SourceConnector, Spawner, SqlParser, Timestamp,
 };
 use mergus_sim::{
-    ClockFaults, NetworkFaults, ObjectStoreFaults, Rate, SimChildScript, SimClock, SimEnvironment,
-    SimFileSystem, SimKeychain, SimNetwork, SimObjectStore, SimProcess, SimRandom,
-    SimSourceConnector, SimSpawner, SimSqlParser, SourceFaults,
+    ClockFaults, CrashingDatabase, NetworkFaults, ObjectStoreFaults, Rate, SimChildScript,
+    SimClock, SimCrash, SimEnvironment, SimFileSystem, SimKeychain, SimNetwork, SimObjectStore,
+    SimProcess, SimRandom, SimSourceConnector, SimSpawner, SimSqlParser, SourceFaults,
 };
 
 /// One value of every port, as the code under simulation receives them.
@@ -242,4 +244,22 @@ fn mg_req_0131_every_port_is_simulated() {
     assert!(first.contains("simulated object-store error"), "{first}");
     assert!(first.contains("simulated network error"), "{first}");
     assert!(first.contains("\"line 7\\n\""), "{first}");
+}
+
+/// A process that can crash shares the machine as another does (MG-REQ-0716).
+#[test]
+fn mg_req_0716_a_crashing_database_has_the_limits_of_its_own() {
+    let real = Arc::new(RealDatabase::new(Path::new("cache")));
+    let inner: Arc<dyn Database> = real.clone();
+    let database = CrashingDatabase::new(inner, Arc::new(SimCrash::never()));
+    let resources = real.resources().unwrap();
+    assert!(resources.is_some());
+    assert_eq!(database.resources().unwrap(), resources);
+    assert_eq!(database.session_limit(), None);
+    let limit = SessionLimit {
+        memory: 1 << 28,
+        threads: NonZeroU32::MIN,
+    };
+    let limited = database.limited_to(limit).unwrap();
+    assert_eq!(limited.session_limit(), Some(limit));
 }

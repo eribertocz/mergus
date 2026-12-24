@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use mergus_ports::real::RealDatabase;
-use mergus_ports::{Database, DatabaseLocation};
+use mergus_ports::{Database, DatabaseLocation, SqlText, sql};
 use mergus_source::{AttachedSource, DatabaseEngine, DeclaredTable, EngineIdentity, has_newer};
 
 #[cfg(test)]
@@ -12,12 +12,12 @@ fn source(rows: &str) -> AttachedSource {
     let database = RealDatabase::new(Path::new("/nonexistent"));
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
     for statement in [
-        "ATTACH ':memory:' AS erp",
-        "CREATE TABLE erp.orders (id INTEGER, updated TIMESTAMP)",
-        rows,
+        sql!("ATTACH ':memory:' AS erp"),
+        sql!("CREATE TABLE erp.orders (id INTEGER, updated TIMESTAMP)"),
+        SqlText::external(rows),
     ] {
-        if !statement.is_empty() {
-            connection.execute(statement, &[]).unwrap();
+        if !statement.as_str().is_empty() {
+            connection.execute(&statement, &[]).unwrap();
         }
     }
     AttachedSource {

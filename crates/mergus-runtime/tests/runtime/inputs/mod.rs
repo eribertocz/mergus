@@ -2,7 +2,9 @@
 //! and the loads of its seeds (MG-REQ-0704, MG-REQ-0645, MG-REQ-0517), written through
 //! storage adapters in memory, from a source answered by the simulated `Database` port.
 
+mod files;
 use crate::incremental::fixture;
+mod bounded;
 mod in_place_errors;
 use crate::raw::memory;
 mod pii;
@@ -11,6 +13,7 @@ mod report;
 mod scanned;
 mod seeds;
 mod shared;
+mod tokens;
 pub(crate) mod world;
 
 use std::sync::{Arc, Mutex};

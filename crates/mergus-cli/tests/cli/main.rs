@@ -6,6 +6,7 @@ mod containers;
 mod corpus;
 mod demo_run;
 mod dev_raw_run;
+mod first_steps_run;
 mod freshness_run;
 mod held_run;
 mod installer;
@@ -18,7 +19,9 @@ mod new_rows_run;
 mod numbered_run;
 mod parameters_run;
 mod pii_gate_run;
+mod polars_inputs_run;
 mod polars_only_run;
+mod polars_plan_run;
 mod polars_run;
 mod port_failures;
 mod preview_run;
@@ -26,6 +29,9 @@ mod properties;
 mod properties_values;
 mod raw_off_run;
 mod released_state;
+#[cfg(test)]
+#[path = "../../../mergus-ports/tests/scratch/mod.rs"]
+mod scratch;
 mod secret_run;
 mod slt;
 mod snapshots;
@@ -34,4 +40,8 @@ mod state;
 mod stored_run;
 #[cfg(test)]
 mod support;
+mod true_runs;
+mod types_run;
+mod upstream_run;
 mod value_run;
+mod zones_run;

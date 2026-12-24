@@ -7,7 +7,8 @@ use mergus_source::{DEFAULT_OVERLAP, ExtractError};
 use serde_json::json;
 
 use crate::incremental::ALL;
-use crate::incremental::fixture::{Row, attach, declared, row, source};
+use crate::incremental::comparing::comparing;
+use crate::incremental::fixture::{Row, at, attach, batch, declared, row, source};
 use crate::incremental::world::{World, texts, versions};
 
 #[cfg(test)]
@@ -192,4 +193,39 @@ fn mg_req_0415_delete_of_a_key_not_current_is_ignored() {
     assert_eq!(versions(&world.current()), [(1, 10, false)]);
     let table = declared(&source(json!({})));
     assert_eq!(versions(&world.changes(&table)), [(1, 10, false)]);
+}
+
+/// A row the load read, which the source deleted before the compare: it is a delete with the
+/// values the load itself read (MG-REQ-0415.3).
+#[test]
+fn mg_req_0415_a_row_deleted_during_the_load_is_a_delete() {
+    let source = source(json!({ "deletes": "compare", "delete_check": "every_run" }));
+    let table = declared(&source);
+    let mut world = World::new();
+    let left = [row(1, 10, Some(10)), row(3, 30, Some(10))];
+    let read = [left[0], row(2, 20, Some(11)), left[1]];
+    for rows in [&left[..], &read[..]] {
+        let mut attached = attach(rows, None, DEFAULT_OVERLAP, &ALL);
+        attached.connection = comparing(attached.connection, batch(&left));
+        world
+            .load(&mut attached, &source, &table, None, None)
+            .unwrap();
+    }
+    assert_eq!(versions(&world.current()), [(1, 10, false), (3, 30, false)]);
+    let changes = versions(&world.changes(&table));
+    let of_two: Vec<_> = changes.iter().filter(|(id, ..)| *id == 2).collect();
+    assert_eq!(of_two, [&(2, 20, false), &(2, 20, true)]);
+}
+
+/// The watermark after a load is the largest value it read, that of a row it read as deleted
+/// included (MG-REQ-0412.1).
+#[test]
+fn mg_req_0412_1_a_deleted_row_moves_the_watermark() {
+    let first = [row(1, 10, Some(10)), row(2, 20, Some(10))];
+    let mut removed = row(2, 20, Some(12));
+    removed.removed = true;
+    let second = [first[0], removed];
+    let world = twice(json!({ "deletes": "column:removed" }), &first, &second);
+    let after = texts(&world.registry(), "watermark_after");
+    assert_eq!(after, [Some(at(10)), Some(at(12))]);
 }

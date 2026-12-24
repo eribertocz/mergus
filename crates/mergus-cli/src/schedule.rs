@@ -4,18 +4,19 @@
 
 mod human;
 mod sources;
-mod world;
+pub(crate) mod world;
 
 use mergus_ops::OpsSettings;
 use mergus_ops::alerts::{AlertKind, Findings, Resolved};
+use mergus_ports::{ParseOnce, ReadOnce};
 use mergus_project::{Configuration, read_configuration};
 use mergus_runtime::{
     NOT_SCHEDULED, SCHEDULED, ScheduleError, ScheduleFiles, ScheduleOutput, ScheduleWorld,
     Scheduler, SchedulerPorts, Signals, StatusFacts, schedule_status,
 };
 
-use world::World;
 pub(crate) use world::breach_findings;
+use world::{Turn, World};
 
 use crate::args::Invocation;
 use crate::commands::Command;
@@ -56,6 +57,11 @@ pub(crate) fn command(
             vec![Diagnostic::of_code(NOT_SCHEDULED, message)],
         ));
     }
+    // MG-REQ-1355.1: a turn of the scheduler reads and parses each file of the project once.
+    let files = ReadOnce::new(ports.files, project::is_project_file);
+    let parser = ParseOnce::new(ports.sql_parser);
+    let ports = &ports.reading_with(&files, &parser);
+    let turn = Turn::new(&files, &parser);
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();
     let Some(configuration) = collect(read_configuration(ports.files, &root), &mut diagnostics)?
@@ -66,6 +72,7 @@ pub(crate) fn command(
     let files = ScheduleFiles::new(&settings.dir, ports.env);
     let world = World {
         ports,
+        turn,
         root: root.clone(),
         python: python(ports, &root, output)?,
         host: ports.environment.host_name().unwrap_or_default(),

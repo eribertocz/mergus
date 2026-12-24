@@ -5,8 +5,6 @@
 mod changes;
 mod keys;
 
-use std::path::PathBuf;
-
 use arrow::array::{Array, AsArray};
 use arrow::compute::cast;
 use arrow::datatypes::DataType;
@@ -14,9 +12,9 @@ use mergus_engine_duckdb::{
     AS_OF, ChangeDetection, Deletes, EngineError, History, HistoryInput, RebuildHistory,
     apply_history, rebuild_history,
 };
-use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
+use mergus_ports::real::RealDatabase;
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, FileSystem, Random, SqlValue, Timestamp,
+    Database, DatabaseConnection, DatabaseLocation, SqlText, SqlValue, Timestamp, sql,
 };
 
 /// 2026-03-01 00:00:00 UTC and 2026-04-01 00:00:00 UTC, in seconds.
@@ -26,11 +24,7 @@ const APRIL: i128 = 1_775_001_600;
 /// An in-memory session of the real DuckDB.
 #[cfg(test)]
 fn session() -> Box<dyn DatabaseConnection> {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-engine-duckdb-history-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
+    let dir = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-engine-duckdb-history");
     RealDatabase::new(&dir.join("cache"))
         .connect(&DatabaseLocation::InMemory)
         .unwrap()
@@ -57,17 +51,21 @@ fn segment_city() -> ChangeDetection {
 /// Replaces the input `src` with `rows`, a `VALUES` list of `(id, updated_at, segment, city)`.
 #[cfg(test)]
 fn input(session: &mut dyn DatabaseConnection, values: &str) {
-    session.execute("DROP TABLE IF EXISTS src", &[]).unwrap();
+    session
+        .execute(&sql!("DROP TABLE IF EXISTS src"), &[])
+        .unwrap();
     session
         .execute(
-            "CREATE TABLE src (id BIGINT, updated_at TIMESTAMP, segment VARCHAR, city VARCHAR)",
+            &sql!(
+                "CREATE TABLE src (id BIGINT, updated_at TIMESTAMP, segment VARCHAR, city VARCHAR)"
+            ),
             &[],
         )
         .unwrap();
     if !values.is_empty() {
         let mut insert = "INSERT INTO src VALUES ".to_owned();
         insert.push_str(values);
-        session.execute(&insert, &[]).unwrap();
+        session.execute(&SqlText::external(insert), &[]).unwrap();
     }
 }
 
@@ -77,10 +75,12 @@ type Version = (i64, Option<String>, String, String, bool, bool);
 /// The versions of `dim`, by key and then `_valid_from`.
 #[cfg(test)]
 fn versions(session: &mut dyn DatabaseConnection) -> Vec<Version> {
-    let sql = "SELECT id, segment, CAST(_valid_from AS VARCHAR), CAST(_valid_to AS VARCHAR), \
-               _is_current, _is_deleted FROM dim ORDER BY id, _valid_from";
+    let sql = sql!(
+        "SELECT id, segment, CAST(_valid_from AS VARCHAR), CAST(_valid_to AS VARCHAR), \
+               _is_current, _is_deleted FROM dim ORDER BY id, _valid_from"
+    );
     let mut versions = Vec::new();
-    for batch in session.query_arrow(sql, &[]).unwrap() {
+    for batch in session.query_arrow(&sql, &[]).unwrap() {
         let id = cast(batch.column(0), &DataType::Int64).unwrap();
         let id = id.as_primitive::<arrow::datatypes::Int64Type>();
         let text = |column: usize, row: usize| {
@@ -198,7 +198,7 @@ fn mg_req_0663_by_column_must_be_a_time() {
     let mut session = session();
     session
         .execute(
-            "CREATE TABLE src AS SELECT 1 AS id, CAST(7 AS BIGINT) AS version",
+            &sql!("CREATE TABLE src AS SELECT 1 AS id, CAST(7 AS BIGINT) AS version"),
             &[],
         )
         .unwrap();
@@ -211,7 +211,11 @@ fn mg_req_0663_by_column_must_be_a_time() {
             if column == "version" && data_type == "BIGINT"
     ));
     assert_eq!(error.code(), Some("MG-0609"));
-    assert!(session.query_arrow("SELECT * FROM dim", &[]).is_err());
+    assert!(
+        session
+            .query_arrow(&sql!("SELECT * FROM dim"), &[])
+            .is_err()
+    );
 }
 
 #[test]
@@ -220,7 +224,7 @@ fn mg_req_0663_validity_columns() {
     input(session.as_mut(), "(1, NULL, 'a', 'x')");
     let lists = history(segment_city(), Deletes::Ignore, HistoryInput::Other, MARCH);
     apply_history(session.as_mut(), &lists).unwrap();
-    let described = session.describe("SELECT * FROM dim", &[]).unwrap();
+    let described = session.describe(&sql!("SELECT * FROM dim"), &[]).unwrap();
     let columns: Vec<(&str, &str)> = described
         .iter()
         .map(|column| (column.name.as_str(), column.data_type.as_str()))
@@ -243,16 +247,18 @@ fn mg_req_0663_validity_columns() {
     let april = history(segment_city(), Deletes::Ignore, HistoryInput::Other, APRIL);
     apply_history(session.as_mut(), &april).unwrap();
     let at = SqlValue::TimestampTz(i64::try_from(APRIL).unwrap() * 1_000_000);
-    let count = "SELECT count(*) FROM dim WHERE _valid_from <= CAST(? AS TIMESTAMPTZ) \
-                 AND CAST(? AS TIMESTAMPTZ) < _valid_to";
-    let found = session.query_arrow(count, &[at.clone(), at]).unwrap();
+    let count = sql!(
+        "SELECT count(*) FROM dim WHERE _valid_from <= CAST(? AS TIMESTAMPTZ) \
+                 AND CAST(? AS TIMESTAMPTZ) < _valid_to"
+    );
+    let found = session.query_arrow(&count, &[at.clone(), at]).unwrap();
     let found = cast(found[0].column(0), &DataType::Int64).unwrap();
     assert_eq!(
         found.as_primitive::<arrow::datatypes::Int64Type>().value(0),
         1
     );
-    let current = "SELECT count(*) FROM dim WHERE _is_current";
-    let current = session.query_arrow(current, &[]).unwrap();
+    let current = sql!("SELECT count(*) FROM dim WHERE _is_current");
+    let current = session.query_arrow(&current, &[]).unwrap();
     let current = cast(current[0].column(0), &DataType::Int64).unwrap();
     assert_eq!(
         current
@@ -312,7 +318,11 @@ fn mg_req_0665_history_rebuild_needs_flag() {
     assert_eq!(error.code(), Some("MG-0607"));
     assert_eq!(versions(session.as_mut()).len(), 1);
     rebuild_history(session.as_mut(), "dim", RebuildHistory::Confirmed).unwrap();
-    assert!(session.query_arrow("SELECT * FROM dim", &[]).is_err());
+    assert!(
+        session
+            .query_arrow(&sql!("SELECT * FROM dim"), &[])
+            .is_err()
+    );
 }
 
 #[test]
@@ -323,11 +333,11 @@ fn mg_req_0666_as_of_returns_valid_versions() {
     apply_history(session.as_mut(), &run(MARCH)).unwrap();
     input(session.as_mut(), "(1, NULL, 'c', 'x')");
     apply_history(session.as_mut(), &run(APRIL)).unwrap();
-    session.execute(AS_OF, &[]).unwrap();
+    session.execute(&AS_OF, &[]).unwrap();
     let segments = |session: &mut dyn DatabaseConnection, at: i128| {
         let at = SqlValue::TimestampTz(i64::try_from(at).unwrap() * 1_000_000);
-        let sql = "SELECT id, segment FROM as_of('dim', CAST(? AS TIMESTAMPTZ)) ORDER BY id";
-        let batches = session.query_arrow(sql, &[at]).unwrap();
+        let sql = sql!("SELECT id, segment FROM as_of('dim', CAST(? AS TIMESTAMPTZ)) ORDER BY id");
+        let batches = session.query_arrow(&sql, &[at]).unwrap();
         let mut rows = Vec::new();
         for batch in batches {
             let ids = batch

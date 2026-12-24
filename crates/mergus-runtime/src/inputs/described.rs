@@ -5,14 +5,16 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use mergus_ports::{
-    Database, DatabaseLocation, DuckLakeAccess, PortError, ResultColumn, SqlValue, quote_identifier,
+    Database, DatabaseLocation, DuckLakeAccess, PortError, ResultColumn, SqlValue,
+    quote_identifier, sql,
 };
 use mergus_project::Source;
 use mergus_security::PiiKey;
 use mergus_source::{AttachedSource, DeclaredTable, RawNames, source_columns};
 
+use super::load::RunStores;
 use super::planned::{Item, file_location};
-use super::{InputError, InputPorts, InputStores};
+use super::{InputError, InputPorts};
 use crate::file_describe::file_columns;
 use crate::file_rows::FILE_COLUMNS;
 use crate::raw_rows::METADATA;
@@ -97,7 +99,7 @@ fn typed(names: &[&str], types: &[&str]) -> Vec<ResultColumn> {
 pub(super) fn described_files(
     ports: &InputPorts<'_>,
     root: &Path,
-    stores: &mut InputStores<'_>,
+    stores: &mut RunStores<'_>,
     (source, table): (&Source, &DeclaredTable),
 ) -> Result<Vec<ResultColumn>, InputError> {
     let location = file_location(source).unwrap_or_default();
@@ -109,12 +111,12 @@ pub(super) fn described_files(
         directory: &directory,
         projection: None,
         raw_version: stores.raw_version.clone(),
-        ops_version: stores.ops_version.clone(),
+        ops_version: stores.ops.version(),
         pii_key: stores.pii_key.as_ref(),
     };
     let found = Stores {
         raw: stores.raw.as_mut(),
-        ops: stores.ops.as_mut(),
+        ops: &mut stores.ops,
         clock: ports.clock,
         random: ports.random,
         cancel: None,
@@ -160,8 +162,10 @@ pub(super) fn raw_columns(
             .split_once('.')
             .map_or(table.as_str(), |(_, name)| name);
         let held = session.query_arrow(
-            "SELECT 1 FROM information_schema.tables \
-             WHERE table_catalog = ? AND table_schema = 'main' AND lower(table_name) = ?",
+            &sql!(
+                "SELECT 1 FROM information_schema.tables \
+             WHERE table_catalog = ? AND table_schema = 'main' AND lower(table_name) = ?"
+            ),
             &[
                 SqlValue::Text(alias.clone()),
                 SqlValue::Text(name.to_owned()),
@@ -171,8 +175,7 @@ pub(super) fn raw_columns(
             continue;
         }
         let (alias, name) = (quote_identifier(alias), quote_identifier(name));
-        // sql: identifiers quoted by quote_identifier
-        let query = format!("SELECT * FROM {alias}.main.{name}");
+        let query = sql!("SELECT * FROM {alias}.main.{name}", alias, name);
         found.insert(table.clone(), session.describe(&query, &[])?);
     }
     Ok(found)

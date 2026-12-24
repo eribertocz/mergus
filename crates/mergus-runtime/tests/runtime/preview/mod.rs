@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use arrow::array::AsArray;
 use mergus_ports::real::RealSqlParser;
-use mergus_ports::{Database, DatabaseLocation, ResultColumn};
+use mergus_ports::{Database, DatabaseLocation, ResultColumn, SqlText, sql};
 use mergus_project::{Publication, WrittenStep, read_sql_steps};
 use mergus_runtime::{ReadModel, StepModels, as_text, salted};
 
@@ -60,10 +60,12 @@ fn rows(query: &str) -> Vec<String> {
         "CREATE SCHEMA raw",
         "CREATE TABLE raw.erp__sales AS SELECT 5 AS amount",
     ] {
-        session.execute(setup, &[]).unwrap();
+        session.execute(&SqlText::external(setup), &[]).unwrap();
     }
-    // sql: identifiers quoted by quote_identifier
-    let query = format!("SELECT CAST(COLUMNS(*) AS VARCHAR) FROM ({query})");
+    let query = sql!(
+        "SELECT CAST(COLUMNS(*) AS VARCHAR) FROM ({query})",
+        query = SqlText::external(query)
+    );
     let batches = session.query_arrow(&query, &[]).unwrap();
     let texts = batches.iter().flat_map(|batch| {
         let column = batch.column(0).as_string::<i32>().clone();
@@ -152,7 +154,9 @@ fn mg_req_0680_a_column_no_run_carries_is_read_as_text() {
     let text = as_text(&model, &columns, &carried, &RealSqlParser::new()).unwrap();
     assert_ne!(text.definition_code, model.definition_code);
     let mut session = database().connect(&DatabaseLocation::InMemory).unwrap();
-    let described = session.describe(&text.code, &[]).unwrap();
+    let described = session
+        .describe(&SqlText::external(&text.code), &[])
+        .unwrap();
     let types: Vec<String> = described.into_iter().map(|found| found.data_type).collect();
     assert_eq!(types, ["INTEGER", "VARCHAR"]);
 }

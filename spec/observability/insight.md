@@ -59,7 +59,7 @@ MVP; Polars steps have table lineage in the MVP and column lineage later.
    transitively to raw tables (upstream) or to the last models (downstream).
 3. MG-REQ-1122.3: each node gives its version: for a model, the `data_version` of its manifest
    entry; for a raw table, the `run_id`, `finished_at` and `rows` of the newest `ops.loads`
-   row with status `succeeded` that finished before the reading run started.
+   row with status `succeeded` that the reading run itself wrote or that finished before it started.
 4. MG-REQ-1122.4: a column of a model built by a Polars step is followed at table level: its
    node says `column lineage not available for Polars steps`, and the walk goes on through the
    step's input tables.
@@ -68,9 +68,13 @@ MVP; Polars steps have table lineage in the MVP and column lineage later.
    `contract_version`, `environment`, `manifest_id`, `direction`, `root`, `nodes` (each
    {`id`, `kind` `model` or `raw`, `name`, `column`, `version`, `note`}) and `edges` (each
    {`from`, `to`}), sorted by `id`.
+6. MG-REQ-1122.6: every run writes the `ops.lineage` rows of each model it computes or publishes,
+   and of the unpublished models a published one reads, computed or not, so the run of a manifest
+   entry is enough for point 2: one per column and input column its parse gives, or one without
+   columns per input table when it gives none.
 
 - Kind: behavior
-- Decision: 0105
+- Decision: 0105, 0163, 0164
 - Verify: test `mg_req_1122_lineage_with_versions`
 
 ### MG-REQ-1123 · Audit in time

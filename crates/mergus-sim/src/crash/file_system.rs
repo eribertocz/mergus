@@ -69,6 +69,12 @@ impl FileSystem for CrashingFileSystem {
         })
     }
 
+    fn append(&self, path: &Path, length: u64, contents: &[u8]) -> Result<(), PortError> {
+        self.write_at(CrashPoint::FileWrite, "append", path, || {
+            self.inner.append(path, length, contents)
+        })
+    }
+
     fn write_new(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
         self.write_at(CrashPoint::FileWrite, "write", path, || {
             self.inner.write_new(path, contents)

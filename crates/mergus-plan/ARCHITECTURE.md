@@ -81,8 +81,9 @@ Only `BTreeMap` and `BTreeSet` are used, so no output depends on hash order (MG-
 
 - `mergus-contracts`: the generated `mergus_plan` type, `validate`, `canonical_json` and
   `hash::sha256_hex`, the SHA-256 behind a Mergus interface (MG-REQ-0186).
+- `mergus-ports`: the one table of types, for the types that lose information (MG-REQ-0604).
 - `mergus-project`: the read project (`ModelOptions`, `Effective`, `Identifier`).
 - `serde_json`: the JSON values of options and documents.
 - `thiserror`: derives `PlanError` and `Blocked`.
-- Dev-dependencies on `mergus-ports` and `mergus-sim`: the tests build the existence map from
+- Dev-dependency on `mergus-sim`: the tests build the existence map from
   a simulated keychain whose value must never reach an output.

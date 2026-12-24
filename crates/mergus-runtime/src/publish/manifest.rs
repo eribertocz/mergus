@@ -29,6 +29,8 @@ const CONTRACT_VERSION: i64 = 1;
 pub struct Previous {
     id: ManifestId,
     manifest: MergusManifest,
+    /// The location of another gold it copied tables from; see [`Self::beside`].
+    beside: Option<String>,
 }
 
 impl Previous {
@@ -54,7 +56,11 @@ impl Previous {
             .read_manifest(&id)
             .map_err(PublishError::catalog(step))?;
         let manifest = read_manifest(&id, &bytes).map_err(PublishError::chain(step))?;
-        Ok(Some(Self { id, manifest }))
+        Ok(Some(Self {
+            id,
+            manifest,
+            beside: None,
+        }))
     }
 
     /// Its identifier.
@@ -77,11 +83,20 @@ impl Previous {
             .any(|table| table.physical == physical)
     }
 
-    /// The version it pins the table stored as `physical` at, `None` when it pins none.
+    /// It, for a publication into a gold other than the one of `prod` at `location`: a table it
+    /// copied from there is none of the gold published to.
+    pub(crate) fn beside(mut self, location: Option<String>) -> Self {
+        self.beside = location;
+        self
+    }
+
+    /// The version it pins the table stored as `physical` at, `None` when it pins none in the
+    /// gold published to.
     pub(super) fn pinned(&self, physical: &str) -> Option<VersionRef> {
         self.manifest
             .tables
             .iter()
+            .filter(|table| self.beside.as_ref() != Some(&table.location))
             .find(|table| table.physical == physical)
             .and_then(|table| table.data_version.as_deref())
             .map(VersionRef::new)

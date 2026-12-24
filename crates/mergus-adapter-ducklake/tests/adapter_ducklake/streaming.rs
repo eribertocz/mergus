@@ -11,7 +11,7 @@ use mergus_adapter_ducklake::DuckLakeAdapter;
 use mergus_ports::real::RealClock;
 use mergus_ports::{
     Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension,
-    LoadedExtension, PortError, SqlValue, Timestamp,
+    LoadedExtension, PortError, SqlText, SqlValue, Timestamp,
 };
 use mergus_sim::{ClockFaults, DatabaseFaults, SimClock, SimDatabase};
 
@@ -71,17 +71,17 @@ impl DatabaseConnection for CountingConnection {
         }))
     }
 
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
         self.inner.execute(sql, params)
     }
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
         let batches = self.inner.query_arrow(sql, params)?;
-        if sql == READ_ORDERS {
+        if sql.as_str() == READ_ORDERS {
             self.counting
                 .produced
                 .fetch_add(batches.len(), Ordering::SeqCst);
@@ -91,7 +91,7 @@ impl DatabaseConnection for CountingConnection {
 
     fn query_arrow_each(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
         each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
     ) -> Result<(), PortError> {

@@ -3,29 +3,36 @@
 //! through the run cycle of `mergus-runtime`, then stage 6 when every step succeeded or was
 //! skipped (MG-REQ-0710.3, MG-REQ-0719).
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_plan::{Instant, PlanRequest};
+use mergus_plan::PlanRequest;
 use mergus_ports::{Database, Python};
 use mergus_project::{Configuration, RunParameters};
 use mergus_runtime::{
-    Held, PublishTarget, ReadError, ReadPorts, ReadProject, Run, RunError, child_environment,
-    read_project, scratch_dir,
+    Held, PublishTarget, ReadProject, Run, RunError, Shared, child_environment, scratch_dir,
+    sharing,
 };
 
 pub(crate) mod check;
+mod extracted;
 mod finish;
+pub(crate) mod found;
 pub(crate) mod gates;
 pub(crate) mod lease;
+mod lineage;
 mod request;
 pub(crate) mod reuse;
-mod stages;
+pub(crate) mod stages;
 pub(crate) mod stored;
+mod tested;
+pub(crate) mod upstream;
 
 use finish::ended;
 use reuse::{Reuse, prod_of};
-use stages::{Staged, stages};
+use stages::{Asked, Staged, stages};
+use tested::Publishing;
 
 use crate::args::Invocation;
 use crate::diagnostic::Diagnostic;
@@ -34,14 +41,12 @@ use crate::error::CliError;
 use crate::exit;
 use crate::freshness;
 use crate::limits;
-use crate::models::{self, Project};
+use crate::models::{self, Opened, Project};
 use crate::output::Output;
 use crate::publication::{self, Origin, RunContext};
 use crate::python;
 use crate::run::Ports;
 use crate::work::Context;
-
-const SECONDS_PER_DAY: i64 = 86_400;
 
 /// Runs stages 1 to 5 for `invocation` and returns the exit code the run itself ends with,
 /// 7 when cancelled, with its diagnostics. An error in stages 1 to 4 executes nothing
@@ -57,20 +62,21 @@ pub(crate) fn run(
     invocation: &Invocation,
     output: &mut Output<'_>,
 ) -> Result<(u8, Vec<Diagnostic>), CliError> {
-    let project = match models::read(ports)? {
-        Ok(project) => project,
-        Err(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
-    };
-    let mut request = request::request(ports, invocation, &project)?;
-    let database = ports.database.ok_or(CliError::NoDatabase)?;
-    let python = match interpreter(ports, &project, output.run_id()) {
+    let Stage1 {
+        project,
+        read,
+        asked,
+        request,
+        python,
+        database,
+        target,
+        every,
+        prod,
+    } = match stage1(ports, invocation, output.run_id()) {
+        Ok(Ok(stage1)) => stage1,
+        Ok(Err(diagnostics)) => return Ok((exit::SUCCESS, diagnostics)),
         Err(_) if ports.cancel.is_cancelled() => return Ok((exit::CANCELLED, Vec::new())),
-        python => python?,
-    };
-    let root = (project.root.as_path(), &mut request);
-    let (read, target, every, prod) = match read_stage(ports, database, python.as_deref(), root)? {
-        Ok(read) => read,
-        Err(diagnostics) => return Ok((exit::SUCCESS, diagnostics)),
+        Err(error) => return Err(error),
     };
     let reuse = prod.as_ref().map(|prod| Reuse::new(prod, &read, &every));
     let mut cycle = match begin(ports, invocation, &project.root, &read, output.run_id()) {
@@ -88,8 +94,7 @@ pub(crate) fn run(
         Err(diagnostic) => return Ok((exit::SUCCESS, vec![*diagnostic])),
     };
     let begun = Begun {
-        project: &project,
-        read: &read,
+        whole: (&project, &read, &asked),
         every: &every,
         request: &request,
         python: python.as_deref(),
@@ -113,8 +118,7 @@ fn warned(ended: (u8, Vec<Diagnostic>), read: &ReadProject) -> (u8, Vec<Diagnost
 
 /// What a run has once its run lock and its lease are taken.
 struct Begun<'s> {
-    project: &'s Project,
-    read: &'s ReadProject,
+    whole: Asked<'s>,
     /// The configuration of every environment, as `project.toml` declares it.
     every: &'s Configuration,
     request: &'s PlanRequest,
@@ -127,17 +131,36 @@ struct Begun<'s> {
     gold: Option<&'s str>,
 }
 
+/// The database of `shared`, for what runs beside no model, and `cycle` with its models sharing
+/// the machine (MG-REQ-0716); both as they are without one.
+pub(crate) fn with_share<'s>(
+    shared: Option<&'s Shared>,
+    database: &'s dyn Database,
+    cycle: Run<'s>,
+) -> (&'s dyn Database, Run<'s>) {
+    match shared {
+        Some(shared) => (
+            shared.database.as_ref(),
+            cycle.with_resources(shared.resources),
+        ),
+        None => (database, cycle),
+    }
+}
+
 /// Stages 2 to 6 of `begun` in its run cycle `cycle`, under its lease renewed every 30
-/// seconds (MG-REQ-0734.3), with DuckDB spilling into the run's scratch directory.
+/// seconds (MG-REQ-0734.3), with DuckDB spilling into the run's private
+/// scratch directory, removed with it (MG-REQ-1053.2). The tables in breach at publication are
+/// `stale` (MG-REQ-0259.3, MG-REQ-0732.2).
 fn execute<'s>(
     ports: &'s Ports<'_>,
     invocation: &Invocation,
     (begun, cycle, database): (Begun<'s>, Run<'s>, &'s dyn Database),
     output: &mut Output<'_>,
 ) -> Result<(u8, Vec<Diagnostic>), CliError> {
-    // MG-REQ-1053.2: DuckDB spills into the run's private scratch directory, removed with it.
     let spilling = database.spilling_to(cycle.scratch());
     let database = spilling.as_deref().unwrap_or(database);
+    let shared = sharing(database).map_err(CliError::Port)?;
+    let (database, cycle) = with_share(shared.as_ref(), database, cycle);
     let context = Context {
         ports,
         database,
@@ -145,32 +168,32 @@ fn execute<'s>(
         scratch: cycle.scratch().to_path_buf(),
         parameters: parameters(begun.request),
     };
-    let stage = (&context, &cycle, begun.reuse);
-    let held = begun.held.as_ref();
+    let (stage, held) = ((&context, &cycle, begun.reuse), begun.held.as_ref());
     let renewed = lease::renewing(held, || {
-        let (plan, outcome, warned, loads) =
-            match stages(stage, begun.project, begun.read, begun.request, output)? {
-                Staged::Refused(diagnostics) => return Ok(Err(diagnostics)),
-                Staged::Ran(plan, outcome, warned, loads) => (plan, outcome, warned, loads),
-            };
-        let run_id = output.run_id().to_owned();
+        let publishing = Publishing::new(begun.target, &begun.origin, begun.prod);
+        let request = (begun.request, publishing);
+        let ran = match stages(stage, begun.whole, request, output)? {
+            Staged::Refused(diagnostics) => return Ok(Err(diagnostics)),
+            Staged::Ran(ran) => *ran,
+        };
+        let (run_id, read) = (output.run_id().to_owned(), begun.whole.1);
         let mut run = RunContext::new(&run_id, cycle.scratch(), database, begun.prod);
         run.force_reason = crate::force_schema::reason(invocation);
         run.origin = begun.origin;
         run.lease = held.map(|held| held as &dyn mergus_runtime::PointerLease);
-        // MG-REQ-0259.3 and MG-REQ-0732.2: the tables in breach at publication are `stale`.
-        let read = begun.read;
-        let facts = freshness::facts(ports, (&read.root, begun.every), &loads);
+        let facts = freshness::facts(ports, (&read.root, begun.every), &ran.loads);
         let breaches = freshness::breaches(ports, read, &facts);
         run.breaches = Some(&breaches);
         run.extracted = facts.last_checked;
+        run.named = ran.named;
+        let (plan, outcome) = (&ran.plan, &ran.outcome);
         let stage6 =
-            publication::after_stage5(ports, &run, read, &plan, begun.target, &outcome, output);
-        Ok::<_, CliError>(Ok((plan, outcome, stage6, warned)))
+            publication::after_stage5(ports, &run, read, plan, begun.target, outcome, output);
+        Ok::<_, CliError>(Ok((ran.plan, ran.outcome, stage6, ran.warned)))
     })?;
     // MG-REQ-1102.6: the finalizer removes the lease after the journal load and the report.
     if let (Some(held), Some(gold)) = (begun.held, begun.gold) {
-        output.keep_lease((begun.project.root.clone(), gold.to_owned()), held.detach());
+        output.keep_lease((begun.whole.0.root.clone(), gold.to_owned()), held.detach());
     }
     let (plan, outcome, stage6, warned) = match renewed {
         Ok(ran) => ran,
@@ -196,7 +219,11 @@ fn begin<'a>(
         limits::of(invocation, limits::of_project(&read.configuration)),
         ports.clock,
     )
-    .map(|run| run.with_model_wall_times(mergus_runtime::model_wall_times(read)))
+    .map(|run| {
+        let models = read.models.iter().map(|model| model.options.name.clone());
+        run.with_models(models.collect())
+            .with_model_wall_times(mergus_runtime::model_wall_times(read))
+    })
 }
 
 /// The Python of the Polars steps, opened once for the run `run_id` of `project` when it
@@ -225,51 +252,70 @@ pub(crate) fn interpreter(
     python::ready(ports, &project.root, env).map(Some)
 }
 
-/// The read project, as the selected environment sees it, where its run publishes, `None`
-/// when it does not, the configuration of every environment, and the current `prod`
-/// manifest an environment other than `prod` reuses.
-type Stage1 = (
-    ReadProject,
-    Option<PublishTarget>,
-    Configuration,
-    Option<MergusManifest>,
-);
+/// What stage 1 gives a run.
+struct Stage1<'p> {
+    project: Project,
+    /// The read project, as the selected environment sees it.
+    read: ReadProject,
+    /// The models its selection names.
+    asked: BTreeSet<String>,
+    request: PlanRequest,
+    /// The Python of its Polars steps, `None` without a `.py` model.
+    python: Option<Box<dyn Python>>,
+    database: &'p dyn Database,
+    /// Where the run publishes; `None` when it does not.
+    target: Option<PublishTarget>,
+    /// The configuration of every environment.
+    every: Configuration,
+    /// The current `prod` manifest an environment other than `prod` reuses.
+    prod: Option<MergusManifest>,
+}
 
-/// Stage 1 through the runtime, every error at once (MG-REQ-0702), of the project at `root`,
-/// seen from the environment of `ports` (MG-REQ-1206.2), and where the run publishes, refused
-/// before anything is executed when it cannot (MG-REQ-0719.4, .6). For an environment other
-/// than `prod`, `request` reuses the current `prod` manifest (MG-REQ-1203.1).
-fn read_stage(
-    ports: &Ports<'_>,
-    database: &dyn Database,
-    python: Option<&dyn Python>,
-    (root, request): (&Path, &mut PlanRequest),
-) -> Result<Result<Stage1, Vec<Diagnostic>>, CliError> {
-    let read_ports = ReadPorts {
-        files: ports.files,
-        parser: ports.sql_parser,
-        python,
-        database: Some(database),
+/// Stage 1 of the run `run_id` of `invocation`: its project and its request, seen from the
+/// environment of `ports` (MG-REQ-1206.2), and where the run publishes, refused before anything
+/// is executed when it cannot (MG-REQ-0719.4, .6). For an environment other than `prod`, the
+/// request reuses the current `prod` manifest (MG-REQ-1203.1).
+fn stage1<'p>(
+    ports: &'p Ports<'_>,
+    invocation: &Invocation,
+    run_id: &str,
+) -> Result<Result<Stage1<'p>, Vec<Diagnostic>>, CliError> {
+    let asked = |project: &Project, read: &ReadProject| {
+        let request = request::request(ports, invocation, project, read)?;
+        let database = ports.database.ok_or(CliError::NoDatabase)?;
+        Ok::<_, CliError>(request.map(|(asked, request)| (asked, request, database)))
     };
-    match read_project(&read_ports, root) {
-        Ok(mut read) => {
-            let original = read.configuration.clone();
-            read.configuration = environment::seen(ports, root, &original)
-                .map_err(|error| CliError::Internal(error.to_string()))?;
-            let target = match publication::target(ports, &read)? {
-                Ok(target) => target,
-                Err(diagnostic) => return Ok(Err(vec![*diagnostic])),
-            };
-            Ok(prod_of(ports, &read, &original, request)
-                .map(|prod| (read, target, original, prod))
-                .map_err(|diagnostic| vec![*diagnostic]))
-        }
-        Err(ReadError::Invalid(files)) => Ok(Err(files
-            .iter()
-            .flat_map(|file| file.errors.iter().map(Diagnostic::of_project))
-            .collect())),
-        Err(ReadError::Unreadable(error)) => Err(CliError::Unreadable(error.to_string())),
-    }
+    let Opened {
+        project,
+        mut read,
+        python,
+        asked: (asked, mut request, database),
+    } = match models::open(ports, run_id, asked)? {
+        Ok(opened) => opened,
+        Err(diagnostics) => return Ok(Err(diagnostics)),
+    };
+    let every = read.configuration.clone();
+    read.configuration = environment::seen(ports, &read.root, &every)
+        .map_err(|error| CliError::Internal(error.to_string()))?;
+    let target = match publication::target(ports, &read)? {
+        Ok(target) => target,
+        Err(diagnostic) => return Ok(Err(vec![*diagnostic])),
+    };
+    let prod = match prod_of(ports, &read, &every, &mut request) {
+        Ok(prod) => prod,
+        Err(diagnostic) => return Ok(Err(vec![*diagnostic])),
+    };
+    Ok(Ok(Stage1 {
+        project,
+        read,
+        asked,
+        request,
+        python,
+        database,
+        target,
+        every,
+        prod,
+    }))
 }
 
 /// The diagnostic of a failed run cycle; an error without a code is a defect of Mergus.
@@ -280,13 +326,38 @@ pub(crate) fn of_run(error: &RunError) -> Result<Diagnostic, CliError> {
         .ok_or_else(|| CliError::Internal(error.to_string()))
 }
 
+/// 0001-01-01T00:00:00Z, the first instant a `TIMESTAMPTZ` of a Polars step can have: the
+/// `period_start` of a model computed whole (MG-REQ-0652.6).
+const FIRST_INSTANT: i64 = -62_135_596_800_000_000;
+
+/// 9999-12-31T23:59:59.999999Z, the last one: the `period_end` of a model computed whole
+/// (MG-REQ-0652.6).
+const LAST_INSTANT: i64 = 253_402_300_799_999_999;
+
 /// The run parameters: `run_time` is the instant the run of `request` starts and `run_date`
-/// its day, both in UTC (MG-REQ-0603).
+/// its day, both in UTC (MG-REQ-0603). A run computes every incremental model whole, so its
+/// period is every instant (MG-REQ-0652.6).
 pub(crate) fn parameters(request: &PlanRequest) -> RunParameters {
-    let seconds = request.run_start.map_or(0, Instant::unix_seconds);
     RunParameters {
-        run_date: i32::try_from(seconds.div_euclid(SECONDS_PER_DAY)).unwrap_or_default(),
-        run_time: seconds.saturating_mul(1_000_000),
-        ..RunParameters::default()
+        run_date: request.run_date(),
+        run_time: request.run_time(),
+        period_start: FIRST_INSTANT,
+        period_end: LAST_INSTANT,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mergus_plan::Instant;
+
+    use super::*;
+
+    #[test]
+    fn mg_req_0603_the_run_parameters_are_the_start_of_the_run() {
+        let mut request = PlanRequest::new("0.5.0", "staging", BTreeSet::new());
+        request.run_start = Instant::from_unix_seconds(20_809 * 86_400 + 3_723);
+        let values = parameters(&request);
+        assert_eq!(values.run_date, 20_809);
+        assert_eq!(values.run_time, (20_809 * 86_400 + 3_723) * 1_000_000);
     }
 }

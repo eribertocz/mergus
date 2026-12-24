@@ -7,11 +7,11 @@ use mergus_plan::PlanError;
 use mergus_runtime::{ReadModel, ReadProject, plan_project};
 
 use super::reuse::Reuse;
-use super::{gates, interpreter, read_stage, request, stages};
+use super::{Stage1, gates, stage1, stages};
 use crate::args::Invocation;
+use crate::arrow_types::uncarried_columns;
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;
-use crate::models;
 use crate::pii;
 use crate::planning::refresh_diagnostics;
 use crate::run::Ports;
@@ -28,16 +28,15 @@ pub(crate) fn check(
     invocation: &Invocation,
     run_id: &str,
 ) -> Result<Result<BTreeMap<String, String>, Vec<Diagnostic>>, CliError> {
-    let project = match models::read(ports)? {
-        Ok(project) => project,
-        Err(diagnostics) => return Ok(Err(diagnostics)),
-    };
-    let mut request = request::request(ports, invocation, &project)?;
-    let database = ports.database.ok_or(CliError::NoDatabase)?;
-    let python = interpreter(ports, &project, run_id)?;
-    let root = (project.root.as_path(), &mut request);
-    let (read, _, every, prod) = match read_stage(ports, database, python.as_deref(), root)? {
-        Ok(read) => read,
+    let Stage1 {
+        project,
+        read,
+        mut request,
+        every,
+        prod,
+        ..
+    } = match stage1(ports, invocation, run_id)? {
+        Ok(stage1) => stage1,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
     // As in a run, why the tokens of the last loads cannot be read is said once the gates
@@ -73,14 +72,16 @@ pub(crate) fn check(
     Ok(unread.map_or(Ok(models), |diagnostic| Err(vec![diagnostic])))
 }
 
-/// The diagnostics of the gates of stage 4 that block `read`.
+/// The diagnostics of the gates of stage 4 that block `read`, else those of the columns whose
+/// type no run carries (MG-REQ-0604.3).
 fn stage4(ports: &Ports<'_>, read: &ReadProject) -> Result<Vec<Diagnostic>, CliError> {
     let pii = match pii::of_read(ports.sql_parser, read)? {
         Ok(pii) => pii,
         Err(diagnostics) => return Ok(diagnostics),
     };
     let cleared = gates::stage4(read, &pii)?.clear();
-    Ok(cleared
-        .err()
-        .map_or_else(Vec::new, |found| gates::blocked(&found)))
+    Ok(match cleared {
+        Ok(_) => uncarried_columns(ports, read, true),
+        Err(found) => gates::blocked(&found),
+    })
 }
