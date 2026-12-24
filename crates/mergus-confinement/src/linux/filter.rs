@@ -99,12 +99,12 @@ const ON_A_PROCESS: [i64; 8] = [
     libc::SYS_pidfd_open,
 ];
 
-/// The calls that change a priority: their second argument is a process when the first is the
-/// number here, and otherwise a group of processes or a user, Mergus's own among them.
-const PRIORITIES: [(i64, u32); 2] = [
-    (libc::SYS_setpriority, libc::PRIO_PROCESS),
-    (libc::SYS_ioprio_set, 1),
-];
+/// The calls that change a priority, each with the first argument that makes the second a
+/// process, `PRIO_PROCESS` and `IOPRIO_WHO_PROCESS`: with another it is a group of processes or
+/// a user, Mergus's own among them.
+///
+/// They are numbers because `PRIO_PROCESS` has another type in musl than in glibc.
+const PRIORITIES: [(i64, u32); 2] = [(libc::SYS_setpriority, 0), (libc::SYS_ioprio_set, 1)];
 
 /// The requests of `fcntl` that name the process a file signals, `F_SETOWN` and `F_SETOWN_EX`,
 /// and the one that watches a directory, `F_NOTIFY`.
