@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::ops::{FileOps, run_full};
 use super::ops_failures::Failing;
 use super::{Outcome, PROJECT, ROOT, Setup, mergus, mergus_in, project, shop};
-use crate::run::SecretInput;
+use mergus_runtime::{Answer, Asked, CancelToken, Person};
 
 /// The lines of standard error, each checked to be one log line of MG-REQ-1103.1.
 fn log_lines(outcome: &Outcome) -> Vec<Value> {
@@ -132,17 +132,13 @@ fn mg_req_1128_no_text_for_a_person() {
 /// A terminal where the user types one hidden line.
 struct Terminal;
 
-impl SecretInput for Terminal {
-    fn is_terminal(&self) -> bool {
-        true
+impl Person for Terminal {
+    fn can_answer(&self, asked: Asked) -> bool {
+        asked == Asked::Secret
     }
 
-    fn hidden_line(&self) -> Option<String> {
-        Some("hunter2".to_owned())
-    }
-
-    fn all(&self) -> Option<String> {
-        None
+    fn answer(&self, _: Asked, _: &CancelToken) -> Answer {
+        Answer::Text("hunter2".to_owned())
     }
 }
 

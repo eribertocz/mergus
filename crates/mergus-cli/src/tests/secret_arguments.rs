@@ -3,14 +3,12 @@
 
 use std::path::PathBuf;
 
-use mergus_ports::{FileSystem, Timestamp};
-use mergus_sim::{ClockFaults, SimClock, SimRandom};
+use mergus_ports::FileSystem;
 
-use super::{Outcome, PROJECT, ROOT, START, mergus, project};
-use crate::error::CliError;
-use crate::mode::Mode;
-use crate::output::Output;
-use crate::output::hidden::PLACEHOLDER;
+use super::{Outcome, PROJECT, ROOT, mergus, project};
+
+/// The text in the place of a secret.
+const PLACEHOLDER: &str = "<hidden>";
 
 /// The password of every value below.
 const PASSWORD: &str = "hunter2";
@@ -189,26 +187,4 @@ fn mg_req_1002_an_event_keeps_every_other_argument() {
     let args = ["run", "erp_token", "orders", "--json"];
     let started = &mergus(&files, &args).of("run_started")[0]["arguments"];
     assert_eq!(*started, serde_json::json!(args));
-}
-
-/// An error that no event can carry is hidden too.
-#[test]
-fn mg_req_1002_an_internal_error_shows_no_secret() {
-    let files = project(&[]);
-    let clock = SimClock::new(7, Timestamp::from_unix_nanos(START), ClockFaults::default());
-    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-    let mut output = Output::new(
-        Mode::Plain,
-        false,
-        (&clock, &files),
-        &SimRandom::new(7),
-        &mut stdout,
-        &mut stderr,
-    );
-    output.hide(&["a://u:hunter2@h".to_owned()]);
-    output.internal(&CliError::Internal("no a://u:hunter2@h".to_owned()));
-    drop(output);
-    let shown = String::from_utf8(stderr).unwrap();
-    let expected = format!("error[MG-1304]: internal error: no {PLACEHOLDER}\n");
-    assert!(shown.starts_with(&expected), "{shown}");
 }

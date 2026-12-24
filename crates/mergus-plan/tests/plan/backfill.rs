@@ -7,7 +7,9 @@ use crate::common;
 use common::refresh::{configured, day, periods, plan_of, range, refresh_errors, step_of, texts};
 use common::{model, names, planned, request};
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason, StepRefresh};
-use mergus_plan::{Backfill, By, Deletes, Refresh, RefreshError, Storage, plan, refresh};
+use mergus_plan::{
+    Backfill, By, Deletes, PlanError, Refresh, RefreshError, Storage, plan, refresh,
+};
 use serde_json::json;
 
 #[test]
@@ -70,6 +72,38 @@ fn mg_req_0657_backfill_recomputes_range() {
         periods(step),
         vec![texts("2026-03-02T00:00:00Z", "2026-03-23T00:00:00Z")]
     );
+}
+
+#[test]
+fn mg_req_0657_1_a_backfill_is_of_a_selected_model_and_ends_after_it_starts() {
+    let daily = configured(
+        "fact_sales",
+        &[],
+        &[
+            ("refresh", json!("incremental")),
+            ("partition_by", json!("sold_at:day")),
+        ],
+    );
+    let of = |model: &str, to| {
+        let mut request = request(&["fact_sales"]);
+        let from = day(2026, 3, 4);
+        request
+            .backfill
+            .insert(model.to_owned(), Backfill { from, to });
+        plan(std::slice::from_ref(&daily), &request)
+    };
+    // Up to its own start, a backfill holds no instant, and is not inverted.
+    for to in [day(2026, 3, 4), day(2026, 3, 5)] {
+        assert!(of("fact_sales", to).is_ok());
+    }
+    assert!(matches!(
+        of("fact_sales", day(2026, 3, 3)),
+        Err(PlanError::InvertedBackfill(model)) if model == "fact_sales"
+    ));
+    assert!(matches!(
+        of("dim_day", day(2026, 3, 5)),
+        Err(PlanError::UnknownBackfill(model)) if model == "dim_day"
+    ));
 }
 
 #[test]

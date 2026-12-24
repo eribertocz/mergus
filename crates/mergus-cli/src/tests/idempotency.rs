@@ -232,7 +232,7 @@ fn mg_req_1313_crash_after_effect_does_not_repeat() {
 fn mg_req_1313_run_streams_its_events_with_a_key() {
     // Each write reaches the output at once, and is kept for the record.
     let mut out = Vec::new();
-    let mut tee = Tee::new(&mut out);
+    let mut tee = Tee::new(&mut out, true);
     tee.write_all(b"{\"type\":\"run_started\"}\n").unwrap();
     tee.write_all(b"{\"type\":\"plan_ready\"}\n").unwrap();
     let copy = tee.copy;
@@ -278,4 +278,17 @@ fn mg_req_1313_key_expires_after_24_hours() {
     // An expired key is a new key: the command runs again.
     assert_eq!(mergus(&files, &args).exit, 0);
     assert!(exists(&files, "models/orders.sql"));
+}
+
+#[test]
+fn mg_req_1313_a_claim_that_cannot_be_written_names_its_file() {
+    // A file is where the folder of the records goes.
+    let files = project(&[("project.toml", PROJECT), (".mergus/idempotency", "")]);
+    let args = ["new", "model", "orders", "--idempotency-key", "k1"];
+    let stopped = mergus(&files, &args);
+    assert_eq!(stopped.exit, 1, "{stopped:?}");
+    assert!(stopped.stderr.contains("MG-1308"), "{stopped:?}");
+    let lock = format!(".mergus/idempotency/{}.lock", sha256_hex(b"k1"));
+    assert!(stopped.stderr.contains(&lock), "{stopped:?}");
+    assert!(!exists(&files, "models/orders.sql"));
 }

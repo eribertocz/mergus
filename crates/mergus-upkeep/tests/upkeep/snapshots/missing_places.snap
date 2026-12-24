@@ -1,0 +1,21 @@
+---
+source: crates/mergus-upkeep/tests/upkeep/copies.rs
+---
+[
+    (
+        "MG-1502",
+        "the place `gold` is missing from the copy: `gold.data_path` names a path outside `gold.location`",
+    ),
+    (
+        "MG-1502",
+        "the place `ops` is missing from the copy: `/copy/ops` does not exist",
+    ),
+    (
+        "MG-1502",
+        "the place `gold` is missing from the copy: `environments.dev.gold.location` names a path outside every place",
+    ),
+    (
+        "MG-1502",
+        "the place `gold` is missing from the copy: `environments.far.gold.location` is not a directory",
+    ),
+]

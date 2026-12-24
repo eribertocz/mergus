@@ -1,0 +1,104 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/running.rs
+---
+
+$ schedule status
+event {"arguments":["schedule","status"],"command":"schedule status","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+document {
+  "contract": "mergus_schedule",
+  "contract_version": 1,
+  "environment": "prod",
+  "failed_runs": 0,
+  "paused": false,
+  "scheduler_running": false,
+  "tables": [],
+  "triggers": [
+    {
+      "kind": "cron",
+      "name": "nightly",
+      "next_at": "2026-11-23T03:00:00.000Z"
+    },
+    {
+      "kind": "source",
+      "name": "sales",
+      "next_at": "2026-11-22T23:15:14.000Z"
+    }
+  ]
+}
+exit code 0
+
+$ schedule pause
+event {"arguments":["schedule","pause"],"command":"schedule pause","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+ScheduleChanged {
+    environment: "prod",
+    paused: true,
+    warning: None,
+}
+exit code 0
+
+$ schedule status
+event {"arguments":["schedule","status"],"command":"schedule status","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+document {
+  "contract": "mergus_schedule",
+  "contract_version": 1,
+  "environment": "prod",
+  "failed_runs": 0,
+  "paused": true,
+  "paused_reason": "paused by `mergus schedule pause`",
+  "scheduler_running": false,
+  "tables": [],
+  "triggers": [
+    {
+      "kind": "cron",
+      "name": "nightly",
+      "next_at": "2026-11-23T03:00:00.000Z"
+    },
+    {
+      "kind": "source",
+      "name": "sales",
+      "next_at": "2026-11-22T23:15:14.000Z"
+    }
+  ]
+}
+exit code 0
+
+$ schedule resume --idempotency-key=k1
+event {"arguments":["schedule","resume","--idempotency-key=k1"],"command":"schedule resume","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+ScheduleChanged {
+    environment: "prod",
+    paused: false,
+    warning: None,
+}
+exit code 0
+
+$ schedule resume --idempotency-key=k1
+shown again
+exit code 0
+
+$ schedule pause --idempotency-key=k1
+event {"arguments":["schedule","pause","--idempotency-key=k1"],"command":"schedule pause","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1314","hint":"Use a new key for a new call, or repeat the first call's arguments to get its result again.","message":"idempotency key `k1` was used with other arguments","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1314", warning: false, message: "idempotency key `k1` was used with other arguments", location: None, hint: None, next: [], source: None }, hint: "Use a new key for a new call, or repeat the first call's arguments to get its result again.", why: "A command that changes state was given `--idempotency-key` with a key that another call used less than 24 hours ago with other arguments. The key's record in `.mergus/idempotency/` keeps the hash of the first call's arguments, and a key stands for one call only. Nothing is done.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1314", warning: false, message: "idempotency key `k1` was used with other arguments", location: None, hint: None, next: [], source: None }
+exit code 1
+
+$ schedule pause --env=dev-ana
+event {"arguments":["schedule","pause","--env=dev-ana"],"command":"schedule pause","environment":"dev-ana","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-0716","hint":"Use `--env prod` or `--env staging`, or run the environment on demand with `mergus run --env <env>`.","message":"`dev-ana` is not scheduled: `mergus schedule` runs only `prod` and `staging`","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0716", warning: false, message: "`dev-ana` is not scheduled: `mergus schedule` runs only `prod` and `staging`", location: None, hint: None, next: [], source: None }, hint: "Use `--env prod` or `--env staging`, or run the environment on demand with `mergus run --env <env>`.", why: "`mergus schedule` and its subcommands run the schedule of `prod` or `staging` only. Every other environment, `dev-*` included, runs on demand.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-0716", warning: false, message: "`dev-ana` is not scheduled: `mergus schedule` runs only `prod` and `staging`", location: None, hint: None, next: [], source: None }
+exit code 1
+--- /work/shop/dev/catalog/state_version
+{"state_version":1}
+
+$ schedule
+event {"arguments":["schedule"],"command":"schedule","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+OnlyRelayed
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+exit code 0

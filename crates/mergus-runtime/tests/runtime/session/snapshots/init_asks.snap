@@ -1,0 +1,50 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/authoring.rs
+---
+
+$ init
+event {"arguments":["init"],"command":"init","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+Question("Project name [shop]: ")
+Question("Storage profile [local]: ")
+Question("Gold location [gold]: ")
+event {"code":"MG-1305","hint":"Use `bakery`.","message":"project name `../bakery` is not a lowercase identifier; use `bakery`","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1305", warning: false, message: "project name `../bakery` is not a lowercase identifier; use `bakery`", location: None, hint: Some("Use `bakery`."), next: [], source: None }, hint: "Use `bakery`.", why: "`mergus init`, `mergus new model` or `mergus add source` was given a project, model, schema or source name that does not match `^[a-z][a-z0-9_]{0,62}$`, or `mergus init` derived from the folder name a project name that does not. Nothing is written.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1305", warning: false, message: "project name `../bakery` is not a lowercase identifier; use `bakery`", location: None, hint: Some("Use `bakery`."), next: [], source: None }
+exit code 1
+
+$ init
+event {"arguments":["init"],"command":"init","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+Question("Project name [shop]: ")
+Question("Storage profile [local]: ")
+Question("Gold location [gold]: ")
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Created {
+    paths: [
+        "project.toml",
+        "models/",
+        "sources/",
+        ".gitignore",
+    ],
+    dry_run: false,
+}
+exit code 0
+--- /work/shop/.gitignore
+.mergus/
+
+--- /work/shop/project.toml
+#:schema https://mergus.dev/schemas/project.schema.json
+name = "shop"
+
+[gold]
+profile = "local"
+location = "gold"
+
+
+$ init --name=bakery --demo --yes
+event {"arguments":["init","--name=bakery","--demo","--yes"],"command":"init","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1307","hint":"Choose another name or folder, or move the existing file away first.","message":"`project.toml` already exists","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1307", warning: false, message: "`project.toml` already exists", location: None, hint: None, next: [], source: None }, hint: "Choose another name or folder, or move the existing file away first.", why: "A file that `mergus init`, `mergus new model` or `mergus add source` creates already exists: `project.toml` or `.gitignore` for `init`, the model or source file for the others. The command never replaces a file, so it writes nothing.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1307", warning: false, message: "`project.toml` already exists", location: None, hint: None, next: [], source: None }
+exit code 1

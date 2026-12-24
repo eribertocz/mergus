@@ -26,6 +26,15 @@ pub struct Deferred<'a> {
 
 impl<'a> Deferred<'a> {
     /// `adapter` at `version`, whose rows about some keys are read once, by `held`.
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/adapter/example.rs"));
+    /// # fn main() -> Result<(), AdapterError> {
+    /// let deferred = Deferred::new(Box::new(Memory::default()), None, held());
+    /// assert_eq!(deferred.version(), None);
+    /// # Ok(())
+    /// # }
+    /// ```
     #[must_use]
     pub fn new(
         adapter: Box<dyn StorageAdapter + 'a>,
@@ -42,12 +51,35 @@ impl<'a> Deferred<'a> {
     }
 
     /// The latest version; `None` before the first commit.
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/adapter/example.rs"));
+    /// # fn main() -> Result<(), AdapterError> {
+    /// let mut deferred = Deferred::new(Box::new(Memory::default()), None, held());
+    /// deferred.write("loads", WriteMode::Append, data(row("erp")?))?;
+    /// deferred.flush()?;
+    /// assert_eq!(deferred.version(), Some(VersionRef::new("1")));
+    /// # Ok(())
+    /// # }
+    /// ```
     #[must_use]
     pub fn version(&self) -> Option<VersionRef> {
         self.version.clone()
     }
 
     /// The rows committed since the last call, each batch with its table, in order.
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/adapter/example.rs"));
+    /// # fn main() -> Result<(), AdapterError> {
+    /// let mut deferred = Deferred::new(Box::new(Memory::default()), None, held());
+    /// deferred.write("loads", WriteMode::Append, data(row("erp")?))?;
+    /// assert!(deferred.take_committed().is_empty());
+    /// deferred.flush()?;
+    /// assert_eq!(deferred.take_committed(), [("loads".to_owned(), row("erp")?)]);
+    /// # Ok(())
+    /// # }
+    /// ```
     #[must_use]
     pub fn take_committed(&mut self) -> Vec<(String, RecordBatch)> {
         std::mem::take(&mut self.committed)
@@ -59,6 +91,22 @@ impl<'a> Deferred<'a> {
     /// # Errors
     ///
     /// Fails when they cannot be written or committed; they are not tried again.
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/adapter/example.rs"));
+    /// # fn main() -> Result<(), AdapterError> {
+    /// let mut deferred = Deferred::new(Box::new(Memory::default()), None, held());
+    /// for source in ["erp", "crm"] {
+    ///     deferred.write("loads", WriteMode::Append, data(row(source)?))?;
+    /// }
+    /// deferred.flush()?;
+    /// // One commit, of one batch of both rows.
+    /// let committed = deferred.take_committed();
+    /// assert_eq!(committed.len(), 1);
+    /// assert_eq!(committed[0].1.num_rows(), 2);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn flush(&mut self) -> Result<(), AdapterError> {
         let pending = std::mem::take(&mut self.pending);
         if pending.is_empty() {

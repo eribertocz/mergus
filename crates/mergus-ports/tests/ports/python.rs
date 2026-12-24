@@ -24,7 +24,7 @@ pub fn scratch(name: &str) -> PathBuf {
 
 /// The search path of this process, the only variable the interpreter is given here.
 #[cfg(test)]
-fn search_path() -> Vec<(String, String)> {
+pub fn search_path() -> Vec<(String, String)> {
     RealEnvironment
         .var("PATH")
         .map(|path| ("PATH".to_owned(), path))

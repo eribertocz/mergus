@@ -7,6 +7,9 @@ mod intermediate;
 mod port_failures;
 mod preview;
 mod prod;
+#[cfg(test)]
+mod project;
+#[cfg(test)]
 mod reuse;
 mod run_cycle;
 #[cfg(test)]

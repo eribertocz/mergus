@@ -1,0 +1,198 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/running.rs
+---
+
+$ run
+event {"actor":{"id":"sim","kind":"person"},"arguments":["run"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"compute","model":"orders","reason":"no_result"},{"action":"compute","model":"sales","reason":"no_result"},{"action":"compute","model":"totals","reason":"no_result"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"orders","sequence":3,"step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"orders\",\"rows\":3},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"orders","rows":3,"sequence":4,"status":"succeeded","step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"sales","sequence":5,"step_id":"<hash 1>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"sales\",\"rows\":3},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"sales","rows":3,"sequence":6,"status":"succeeded","step_id":"<hash 1>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"totals","sequence":7,"step_id":"<hash 2>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"totals\",\"rows\":1},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"totals","rows":1,"sequence":8,"status":"succeeded","step_id":"<hash 2>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"sales","sequence":9,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"sales","sequence":10,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"totals","sequence":11,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"totals","sequence":12,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","manifest_id":"022ab1ba804098e6cb293e6770eb3a95","sequence":13,"timestamp":"2026-11-22T23:15:14.000Z","type":"published"}
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":0,"retryable":false,"sequence":14,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Ran {
+    computed: 3,
+    skipped: 0,
+    manifest_id: Some(
+        "022ab1ba804098e6cb293e6770eb3a95",
+    ),
+}
+exit code 0
+
+$ run --env=staging
+event {"actor":{"id":"sim","kind":"person"},"arguments":["run","--env=staging"],"command":"run","environment":"staging","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"staging","sequence":2,"steps":[{"action":"skip","model":"orders","reason":"result_available"},{"action":"skip","model":"sales","reason":"result_available"},{"action":"compute","model":"totals","reason":"no_result"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"totals","sequence":3,"step_id":"<hash 3>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"totals\",\"rows\":1},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"da211e6a663bd37311aabecb86beda3f\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"totals","rows":1,"sequence":4,"status":"succeeded","step_id":"<hash 3>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"sales","sequence":5,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"sales","sequence":6,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"totals","sequence":7,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"totals","sequence":8,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"staging","manifest_id":"f6d0c233a1c4cb77febe023d51d6fc53","sequence":9,"timestamp":"2026-11-22T23:15:14.000Z","type":"published"}
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":0,"retryable":false,"sequence":10,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Ran {
+    computed: 1,
+    skipped: 2,
+    manifest_id: Some(
+        "f6d0c233a1c4cb77febe023d51d6fc53",
+    ),
+}
+exit code 0
+
+$ diff prod staging
+event {"arguments":["diff","prod","staging"],"command":"diff","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+document {
+  "contract": "mergus_diff",
+  "contract_version": 1,
+  "cost": {
+    "duration_ms": 0,
+    "others": 2,
+    "shared": 0
+  },
+  "from": {
+    "environment": "prod",
+    "manifest_id": "022ab1ba804098e6cb293e6770eb3a95"
+  },
+  "models": [
+    {
+      "class": "compatible",
+      "name": "gold.trade.totals"
+    }
+  ],
+  "rows": [
+    {
+      "from": {
+        "row_count": 3,
+        "sums": [
+          {
+            "column": "id",
+            "sum": "6"
+          }
+        ]
+      },
+      "table": "gold.trade.sales",
+      "to": {
+        "row_count": 3,
+        "sums": [
+          {
+            "column": "id",
+            "sum": "6"
+          }
+        ]
+      }
+    },
+    {
+      "from": {
+        "row_count": 1,
+        "sums": [
+          {
+            "column": "n",
+            "sum": "3"
+          }
+        ]
+      },
+      "table": "gold.trade.totals",
+      "to": {
+        "row_count": 1,
+        "sums": [
+          {
+            "column": "n",
+            "sum": "3"
+          }
+        ]
+      }
+    }
+  ],
+  "schema": [
+    {
+      "change": "added",
+      "column": "one",
+      "table": "gold.trade.totals",
+      "to": {
+        "logical_type": "{\"bits\":32,\"kind\":\"integer\",\"signed\":true}",
+        "nullable": true
+      }
+    }
+  ],
+  "schema_gate": {
+    "differs": false,
+    "from_model_hash": "<hash 4>",
+    "to_model_hash": "<hash 4>"
+  },
+  "tests": [],
+  "to": {
+    "environment": "staging",
+    "manifest_id": "f6d0c233a1c4cb77febe023d51d6fc53"
+  }
+}
+exit code 0
+
+$ promote staging --to=dev
+event {"actor":{"id":"sim","kind":"person"},"arguments":["promote","staging","--to=dev"],"command":"promote","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"code":"MG-1208","hint":"Promote an environment whose gold in `project.toml` is `prod`'s, such as `staging`, with `--to prod`.","message":"`staging` cannot be promoted to `prod`: promotion needs an environment that writes to the `prod` store, such as `staging`","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1208", warning: false, message: "`staging` cannot be promoted to `prod`: promotion needs an environment that writes to the `prod` store, such as `staging`", location: None, hint: None, next: [], source: None }, hint: "Promote an environment whose gold in `project.toml` is `prod`'s, such as `staging`, with `--to prod`.", why: "`mergus promote <env> --to prod` moves a manifest between environments that share one gold store, so no data is copied. The source environment is `prod`, its gold is not `prod`'s, or `--to` names an environment other than `prod`. Nothing was changed.", exit_code: 1 })
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1208", warning: false, message: "`staging` cannot be promoted to `prod`: promotion needs an environment that writes to the `prod` store, such as `staging`", location: None, hint: None, next: [], source: None }
+exit code 1
+
+$ promote staging --to=prod --dry-run
+event {"actor":{"id":"sim","kind":"person"},"arguments":["promote","staging","--to=prod","--dry-run"],"command":"promote","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Promoted {
+    environment: "staging",
+    source_manifest_id: "f6d0c233a1c4cb77febe023d51d6fc53",
+    manifest_id: None,
+    tables: 2,
+}
+exit code 0
+
+$ promote staging --to=prod
+event {"actor":{"id":"sim","kind":"person"},"arguments":["promote","staging","--to=prod"],"command":"promote","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"code":"MG-1317","hint":"This action cannot be undone, so an agent asks its user first, then runs the command again with `--yes`.","message":"`promote` cannot be undone and cannot ask for confirmation here: standard input and standard error are not both terminals, or `--json` is given; nothing was changed","next":[["mergus","promote","staging","--to=prod","--yes"]],"sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1317", warning: false, message: "`promote` cannot be undone and cannot ask for confirmation here: standard input and standard error are not both terminals, or `--json` is given; nothing was changed", location: None, hint: None, next: [["mergus", "promote", "staging", "--to=prod", "--yes"]], source: None }, hint: "This action cannot be undone, so an agent asks its user first, then runs the command again with `--yes`.", why: "An irreversible command, such as `promote --to prod` or `rollback`, asks the user to type the environment name before it changes anything. It cannot ask here: standard input or standard error is not a terminal, or `--json` is given, and `--yes` is not. Nothing was changed.", exit_code: 1 })
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1317", warning: false, message: "`promote` cannot be undone and cannot ask for confirmation here: standard input and standard error are not both terminals, or `--json` is given; nothing was changed", location: None, hint: None, next: [["mergus", "promote", "staging", "--to=prod", "--yes"]], source: None }
+exit code 1
+
+$ promote staging --to=prod
+event {"actor":{"id":"sim","kind":"person"},"arguments":["promote","staging","--to=prod"],"command":"promote","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+Question("Environment: prod\nCurrent manifest: 022ab1ba804098e6cb293e6770eb3a95 (published 2026-11-22T23:15:14.000Z)\nSource: staging f6d0c233a1c4cb77febe023d51d6fc53\nTables: 2\nInstant: prod did not move\nType prod to continue: ")
+event {"actor":{"id":"sim","kind":"person"},"code":"MG-1318","hint":"Run the command again and type the environment name exactly as the question shows it.","message":"the answer is not `prod`: `promote` changed nothing","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1318", warning: false, message: "the answer is not `prod`: `promote` changed nothing", location: None, hint: None, next: [], source: None }, hint: "Run the command again and type the environment name exactly as the question shows it.", why: "An irreversible command asked the user to type the name of the environment it changes, and the answer was not exactly that name: another word, an empty line, or the end of the input. Nothing was changed.", exit_code: 1 })
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1318", warning: false, message: "the answer is not `prod`: `promote` changed nothing", location: None, hint: None, next: [], source: None }
+exit code 1
+
+$ promote staging --to=prod --yes
+event {"actor":{"id":"sim","kind":"person"},"arguments":["promote","staging","--to=prod","--yes"],"command":"promote","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"code":"MG-1209","hint":"Merge the change into the branch, run the environment again from a clean working tree of that commit, then promote.","message":"the commit `1111111111111111111111111111111111111111` is not reachable from the branch `main`: only a commit of `main` is promoted to `prod`","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1209", warning: false, message: "the commit `1111111111111111111111111111111111111111` is not reachable from the branch `main`: only a commit of `main` is promoted to `prod`", location: None, hint: None, next: [], source: None }, hint: "Merge the change into the branch, run the environment again from a clean working tree of that commit, then promote.", why: "Promotion to `prod` is accepted only from a commit on the promotion branch, `main` unless `project.toml` names another. The manifest promoted has no `source_commit`, its commit is not reachable from the branch, the project is outside a Git work tree, or there is no `git` program. When the environment runs again first, the working tree is checked the same way. The message names the commit and the branch. Nothing was changed.", exit_code: 1 })
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1209", warning: false, message: "the commit `1111111111111111111111111111111111111111` is not reachable from the branch `main`: only a commit of `main` is promoted to `prod`", location: None, hint: None, next: [], source: None }
+exit code 1
+
+$ promote staging --to=prod --yes
+event {"actor":{"id":"sim","kind":"person"},"arguments":["promote","staging","--to=prod","--yes"],"command":"promote","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","manifest_id":"9d271da917672d58ff90b8601c5b7c6c","sequence":2,"timestamp":"2026-11-22T23:15:14.000Z","type":"published"}
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":0,"retryable":false,"sequence":3,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Promoted {
+    environment: "staging",
+    source_manifest_id: "f6d0c233a1c4cb77febe023d51d6fc53",
+    manifest_id: Some(
+        "9d271da917672d58ff90b8601c5b7c6c",
+    ),
+    tables: 2,
+}
+exit code 0

@@ -1,0 +1,52 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/authoring.rs
+---
+
+$ fmt
+event {"arguments":["fmt"],"command":"fmt","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-0314","hint":"Remove the construct: declare files and URLs as a source in `sources/<source>.toml` and read them as `raw.<source>__<table>`.","location":{"column":13,"file":"models/broken.sql","line":1},"message":"`models/broken.sql` line 1 column 13: a statement DuckDB does not parse as a SELECT (syntax error at or near \"from\") is not allowed; a model is exactly one read-only SELECT","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0314", warning: false, message: "`models/broken.sql` line 1 column 13: a statement DuckDB does not parse as a SELECT (syntax error at or near \"from\") is not allowed; a model is exactly one read-only SELECT", location: Some(Location { file: "models/broken.sql", line: Some(1), column: Some(13) }), hint: None, next: [], source: Some("select from from") }, hint: "Remove the construct: declare files and URLs as a source in `sources/<source>.toml` and read them as `raw.<source>__<table>`.", why: "A `.sql` model is not exactly one `SELECT` that DuckDB can parse, or it reads files, URLs or the environment: it calls a table function other than `range`, `generate_series` and `unnest`, reads a table whose name is not a lowercase identifier (such as `'file.csv'`), or calls `getenv`, `nextval`, `currval` or `setseed`. A model only reads the tables Mergus gives it. The error names the file, the line and column and the rejected construct.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-0314", warning: false, message: "`models/broken.sql` line 1 column 13: a statement DuckDB does not parse as a SELECT (syntax error at or near \"from\") is not allowed; a model is exactly one read-only SELECT", location: Some(Location { file: "models/broken.sql", line: Some(1), column: Some(13) }), hint: None, next: [], source: Some("select from from") }
+exit code 1
+
+$ fmt --check
+event {"arguments":["fmt","--check"],"command":"fmt","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":2,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Formatted {
+    changed: [
+        "models/orders.sql",
+    ],
+}
+exit code 1
+
+$ fmt --dry-run
+event {"arguments":["fmt","--dry-run"],"command":"fmt","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Formatted {
+    changed: [
+        "models/orders.sql",
+    ],
+}
+exit code 0
+
+$ fmt
+event {"arguments":["fmt"],"command":"fmt","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Formatted {
+    changed: [
+        "models/orders.sql",
+    ],
+}
+exit code 0
+--- /work/shop/models/orders.sql
+select 1 as id
+
+
+$ fmt --check
+event {"arguments":["fmt","--check"],"command":"fmt","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Formatted {
+    changed: [],
+}
+exit code 0

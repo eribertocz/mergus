@@ -1,0 +1,104 @@
+---
+source: crates/mergus-cycle/tests/cycle/project/computed.rs
+---
+planned
+  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "after", model_id: "mdl_mhsvcpowcwiujsvo", fingerprint: "<hash 1>", inputs: ["apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["after"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 2
+started apart
+finished apart false
+executed
+loaded []
+$ run ["apart", "after"]
+  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "after", model_id: "mdl_mhsvcpowcwiujsvo", fingerprint: "<hash 1>", inputs: ["apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["after"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Err(
+        Step(
+            StepFailure {
+                name: "apart",
+                code: Some(
+                    "MG-0708",
+                ),
+                message: "model `apart`: DuckDB rejected its SQL: the database cannot run a statement: DuckDB failed: Invalid Input Error: apart",
+            },
+        ),
+    ),
+    warnings: [],
+}
+planned
+  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 2>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "after", model_id: "mdl_mhsvcpowcwiujsvo", fingerprint: "<hash 3>", inputs: ["apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["after"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 2
+started apart
+finished apart false
+tested Test(TestResult { model: "apart", test: "expect = \"id > 1\"", action: Block, failing_rows: 1, total_rows: 2, examples: NoKey })
+tested FailingRows { model: "apart", test: "expect = \"id > 1\"", rows: [{"id": String("1")}] }
+executed
+loaded []
+$ run ["apart", "after"]
+  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 2>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "after", model_id: "mdl_mhsvcpowcwiujsvo", fingerprint: "<hash 3>", inputs: ["apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["after"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Err(
+        Step(
+            StepFailure {
+                name: "apart",
+                code: Some(
+                    "MG-0804",
+                ),
+                message: "test `expect = \"id > 1\"` of `apart` failed on 1 of 2 rows; the model has no key\nnothing was published: no version was published before",
+            },
+        ),
+    ),
+    warnings: [],
+}
+planned
+  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 4>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 1
+started apart
+finished apart false
+executed
+loaded []
+$ run ["apart"]
+  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 4>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Err(
+        Limit(
+            LimitStop {
+                limit: RowsWritten,
+                value: 1,
+                reached: 2,
+            },
+        ),
+    ),
+    warnings: [],
+}
+planned
+  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 4>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "after", model_id: "mdl_mhsvcpowcwiujsvo", fingerprint: "<hash 5>", inputs: ["apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["after"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 2
+note `apart` is computed too: `after` needs it and it has no current result
+executed
+loaded []
+$ run ["after"]
+  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 4>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "after", model_id: "mdl_mhsvcpowcwiujsvo", fingerprint: "<hash 5>", inputs: ["apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["after"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Cancelled,
+    ),
+    warnings: [],
+}

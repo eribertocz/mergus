@@ -18,8 +18,12 @@ use std::net::{TcpListener, UdpSocket};
 use std::path::Path;
 use std::time::Duration;
 
+#[cfg(target_os = "linux")]
+use mergus_confinement::ReadPath;
 use mergus_confinement::{Command, ConfinementError, check, spawn};
 
+#[cfg(target_os = "linux")]
+use child::seen_by;
 use child::{MARK, Setting, once_free, outcome, setting, start};
 
 #[test]
@@ -153,6 +157,7 @@ fn mg_req_0688_no_other_process_is_read() {
     let setting = setting("proc");
     let own = "/proc/self/environ";
     assert_eq!(outcome(&setting, "read", own), "ok");
+    assert_eq!(outcome(&setting, "list", "/proc/self"), "ok");
     let ours = format!("/proc/{}/environ", std::process::id());
     assert_eq!(outcome(&setting, "read", &ours), "PermissionDenied");
 }
@@ -200,6 +205,49 @@ fn mg_req_0688_9_no_group_is_changed_and_no_directory_is_watched() {
     let setting = setting("reach");
     let seen = outcome(&setting, "reach", &std::process::id().to_string());
     assert_eq!(others(&seen, "PermissionDenied"), Vec::<&str>::new());
+}
+
+/// A descriptor of a store stays readable whatever the rules say.
+#[cfg(target_os = "linux")]
+#[test]
+#[allow(
+    unsafe_code,
+    reason = "MG-REQ-0170: the standard library opens no descriptor that a child inherits"
+)]
+fn mg_req_0688_no_open_file_of_mergus_reaches_the_child() {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    let setting = setting("descriptor");
+    let secret = std::fs::File::open(setting.outside.join("secret.txt")).unwrap();
+    // SAFETY: the descriptor is open. The child gives no file of its own a number from 500.
+    let copy = unsafe { libc::fcntl(secret.as_raw_fd(), libc::F_DUPFD, 500) };
+    // SAFETY: the new descriptor is owned here only.
+    let shared = unsafe { OwnedFd::from_raw_fd(copy) };
+    let seen = outcome(&setting, "descriptor", &shared.as_raw_fd().to_string());
+    assert_eq!(seen, "NotFound");
+}
+
+/// The child has its three pipes, and the list it opens to count them.
+#[cfg(target_os = "linux")]
+#[test]
+fn mg_req_0688_the_child_starts_with_its_pipes_only() {
+    let setting = setting("descriptors");
+    assert_eq!(outcome(&setting, "descriptors", ""), "4");
+}
+
+/// A file given by its own path is one the child reads and does not write.
+#[cfg(target_os = "linux")]
+#[test]
+fn mg_req_0688_a_file_given_to_read_is_not_written() {
+    let setting = setting("file");
+    let file = setting.outside.join("secret.txt");
+    for (name, expected) in [("read", "ok"), ("write", "PermissionDenied")] {
+        let mut command = setting.command(name, &shown(&file));
+        command.read.push(ReadPath {
+            path: file.clone(),
+            owned: true,
+        });
+        assert_eq!(seen_by(&command), expected, "{name}");
+    }
 }
 
 #[test]

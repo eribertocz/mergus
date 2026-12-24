@@ -84,6 +84,11 @@ fn assert_form_only(parser: &RealSqlParser) {
     assert_eq!(base, form);
     assert_eq!(hashes(&base), hashes(&form));
     assert!(!base.contains("query_location"));
+    // DuckDB keeps no order of the columns of an `EXCLUDE`.
+    let one = sql(parser, "SELECT * EXCLUDE (id, note) FROM orders");
+    let other = sql(parser, "SELECT * EXCLUDE (note, id) FROM orders");
+    assert_eq!(one, other);
+    assert_eq!(hashes(&one), hashes(&other));
     let changed = sql(parser, "SELECT id, amount FROM orders WHERE amount > 0\n");
     assert_ne!(hashes(&base).0, hashes(&changed).0);
     assert_ne!(hashes(&base).1, hashes(&changed).1);

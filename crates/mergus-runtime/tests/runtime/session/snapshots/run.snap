@@ -1,0 +1,278 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/running.rs
+---
+
+$ run
+event {"actor":{"id":"sim","kind":"person"},"arguments":["run"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"compute","model":"orders","reason":"no_result"},{"action":"compute","model":"sales","reason":"no_result"},{"action":"compute","model":"totals","reason":"no_result"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"orders","sequence":3,"step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"orders\",\"rows\":3},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"orders","rows":3,"sequence":4,"status":"succeeded","step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"sales","sequence":5,"step_id":"<hash 1>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"sales\",\"rows\":3},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"sales","rows":3,"sequence":6,"status":"succeeded","step_id":"<hash 1>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"totals","sequence":7,"step_id":"<hash 2>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"totals\",\"rows\":1},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"totals","rows":1,"sequence":8,"status":"succeeded","step_id":"<hash 2>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"sales","sequence":9,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"sales","sequence":10,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"totals","sequence":11,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"totals","sequence":12,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","manifest_id":"022ab1ba804098e6cb293e6770eb3a95","sequence":13,"timestamp":"2026-11-22T23:15:14.000Z","type":"published"}
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":0,"retryable":false,"sequence":14,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Ran {
+    computed: 3,
+    skipped: 0,
+    manifest_id: Some(
+        "022ab1ba804098e6cb293e6770eb3a95",
+    ),
+}
+exit code 0
+
+$ run orders
+event {"actor":{"id":"sim","kind":"person"},"arguments":["run","orders"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"skip","model":"orders","reason":"result_available"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","manifest_id":"f6d0c233a1c4cb77febe023d51d6fc53","sequence":3,"timestamp":"2026-11-22T23:15:14.000Z","type":"published"}
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":0,"retryable":false,"sequence":4,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Ran {
+    computed: 0,
+    skipped: 1,
+    manifest_id: Some(
+        "f6d0c233a1c4cb77febe023d51d6fc53",
+    ),
+}
+exit code 0
+
+$ status
+event {"arguments":["status"],"command":"status","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+document {
+  "checked_at": "2026-11-22T23:15:14.000Z",
+  "contract": "mergus_status",
+  "contract_version": 1,
+  "environment": "prod",
+  "manifest_id": "f6d0c233a1c4cb77febe023d51d6fc53",
+  "tables": [
+    {
+      "name": "gold.trade.sales",
+      "reasons": [],
+      "state": "healthy"
+    },
+    {
+      "name": "gold.trade.totals",
+      "reasons": [],
+      "state": "healthy"
+    }
+  ]
+}
+exit code 0
+
+$ lineage sales --upstream
+event {"arguments":["lineage","sales","--upstream"],"command":"lineage","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+document {
+  "contract": "mergus_lineage",
+  "contract_version": 1,
+  "direction": "upstream",
+  "edges": [],
+  "environment": "prod",
+  "manifest_id": "f6d0c233a1c4cb77febe023d51d6fc53",
+  "nodes": [
+    {
+      "id": "sales",
+      "kind": "model",
+      "name": "sales",
+      "version": {
+        "data_version": "1"
+      }
+    }
+  ],
+  "root": "sales"
+}
+exit code 0
+
+$ lineage sales.id --downstream
+event {"arguments":["lineage","sales.id","--downstream"],"command":"lineage","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+document {
+  "contract": "mergus_lineage",
+  "contract_version": 1,
+  "direction": "downstream",
+  "edges": [],
+  "environment": "prod",
+  "manifest_id": "f6d0c233a1c4cb77febe023d51d6fc53",
+  "nodes": [
+    {
+      "column": "id",
+      "id": "sales.id",
+      "kind": "model",
+      "name": "sales",
+      "version": {
+        "data_version": "1"
+      }
+    }
+  ],
+  "root": "sales.id"
+}
+exit code 0
+
+$ why sales
+event {"arguments":["why","sales"],"command":"why","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+document {
+  "contract": "mergus_why",
+  "contract_version": 1,
+  "environment": "prod",
+  "model": "sales",
+  "sources": []
+}
+exit code 0
+
+$ audit gold.trade.sales --at=2026-11-23T00:00:00Z
+event {"arguments":["audit","gold.trade.sales","--at=2026-11-23T00:00:00Z"],"command":"audit","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+document {
+  "contract": "mergus_audit_at",
+  "contract_version": 1,
+  "entry": {
+    "data_version": "1",
+    "freshness": {},
+    "health": {
+      "status": "healthy"
+    },
+    "physical": "gold.trade.sales__db1051e2",
+    "quality": {
+      "failed": 0,
+      "passed": 0,
+      "status": "passed",
+      "warned": 0
+    }
+  },
+  "environment": "prod",
+  "loads": [],
+  "manifest_id": "f6d0c233a1c4cb77febe023d51d6fc53",
+  "published_at": "2026-11-22T23:15:14.000Z",
+  "quality": [],
+  "retained": false,
+  "table": "gold.trade.sales",
+  "withdrawn": false
+}
+exit code 0
+
+$ audit verify
+event {"arguments":["audit","verify"],"command":"audit verify","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+ChainsWhole {
+    entries: 2,
+    environment: "prod",
+    manifests: 2,
+}
+exit code 0
+
+$ run status d70d3259e4e1cb631c663cf4d73c4c04
+event {"arguments":["run","status","d70d3259e4e1cb631c663cf4d73c4c04"],"command":"run status","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+document {
+  "command": "run",
+  "contract": "mergus_run_status",
+  "contract_version": 1,
+  "current_steps": [],
+  "environment": "prod",
+  "exit_code": 0,
+  "report": {
+    "actor": {
+      "id": "sim",
+      "kind": "person"
+    },
+    "command": "run",
+    "contract": "mergus_run_report",
+    "contract_version": 1,
+    "environment": "prod",
+    "exit_code": 0,
+    "failing_row_samples": [],
+    "finished_at": "2026-11-22T23:15:14.000Z",
+    "gates": [
+      {
+        "gate": "type_passport",
+        "status": "passed"
+      },
+      {
+        "gate": "sql_safety",
+        "status": "passed"
+      },
+      {
+        "gate": "determinism",
+        "status": "passed"
+      },
+      {
+        "gate": "credentials",
+        "status": "passed"
+      },
+      {
+        "gate": "pii",
+        "status": "passed"
+      }
+    ],
+    "manifest_id": "022ab1ba804098e6cb293e6770eb3a95",
+    "models": [
+      {
+        "action": "full",
+        "boundaries": [],
+        "duration_ms": 0,
+        "model": "orders",
+        "periods": [],
+        "rows": 3
+      },
+      {
+        "action": "full",
+        "boundaries": [],
+        "duration_ms": 0,
+        "model": "sales",
+        "periods": [],
+        "rows": 3
+      },
+      {
+        "action": "full",
+        "boundaries": [],
+        "duration_ms": 0,
+        "model": "totals",
+        "periods": [],
+        "rows": 1
+      }
+    ],
+    "plan_id": "<hash 3>",
+    "run_id": "d70d3259e4e1cb631c663cf4d73c4c04",
+    "started_at": "2026-11-22T23:15:14.000Z",
+    "status": "succeeded",
+    "tests": [
+      {
+        "failing_rows": 0,
+        "model": "sales",
+        "status": "skipped",
+        "test": "volume"
+      },
+      {
+        "failing_rows": 0,
+        "model": "sales",
+        "status": "skipped",
+        "test": "freshness"
+      },
+      {
+        "failing_rows": 0,
+        "model": "totals",
+        "status": "skipped",
+        "test": "volume"
+      },
+      {
+        "failing_rows": 0,
+        "model": "totals",
+        "status": "skipped",
+        "test": "freshness"
+      }
+    ]
+  },
+  "run_id": "d70d3259e4e1cb631c663cf4d73c4c04",
+  "status": "succeeded",
+  "timed_out": false
+}
+exit code 0

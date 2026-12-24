@@ -1,0 +1,25 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/keyed.rs
+---
+
+$ new model days --idempotency-key=k1
+event {"arguments":["new","model","days","--idempotency-key=k1"],"command":"new model","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Created {
+    paths: [
+        "models/days.sql",
+    ],
+    dry_run: false,
+}
+exit code 0
+--- /work/shop/models/days.sql
+SELECT 1 AS id
+
+
+$ new model weeks --idempotency-key=k1
+event {"arguments":["new","model","weeks","--idempotency-key=k1"],"command":"new model","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1314","hint":"Use a new key for a new call, or repeat the first call's arguments to get its result again.","message":"idempotency key `k1` was used with other arguments","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1314", warning: false, message: "idempotency key `k1` was used with other arguments", location: None, hint: None, next: [], source: None }, hint: "Use a new key for a new call, or repeat the first call's arguments to get its result again.", why: "A command that changes state was given `--idempotency-key` with a key that another call used less than 24 hours ago with other arguments. The key's record in `.mergus/idempotency/` keeps the hash of the first call's arguments, and a key stands for one call only. Nothing is done.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1314", warning: false, message: "idempotency key `k1` was used with other arguments", location: None, hint: None, next: [], source: None }
+exit code 1

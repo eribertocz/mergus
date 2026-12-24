@@ -1,0 +1,224 @@
+//! An environment that shares what `prod` published (MG-REQ-1202, MG-REQ-1203).
+
+use mergus_adapter_ducklake::{Zone, zone_storage};
+use mergus_catalog::{CatalogStore, Publication, seal};
+use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_cycle::{Asked, StepRequest, check_run, plan_run};
+use mergus_plan::{Backfill, physical_name};
+use mergus_ports::{
+    Database as _, DatabaseLocation, FileSystem as _, SqlText, Timestamp, quote_qualified, sql,
+};
+use mergus_publish::gold_lake;
+use serde_json::{Value, json};
+
+use super::story::shown;
+use super::{Machine, START, assert_story};
+
+/// A project of two published tables, one read by the other, and one by day, whose environment
+/// `staging` has a gold of its own.
+const SHOP: [(&str, &str); 6] = [
+    (
+        "project.toml",
+        "name = \"shop\"\n[gold]\nprofile = \"local\"\nlocation = \"<directory>/gold\"\n\
+         [environments.staging]\n\
+         gold = { profile = \"local\", location = \"<directory>/staging\" }\n\
+         [environments.dev-ana]\n",
+    ),
+    ("ossie/latest", "sales.yaml\n"),
+    ("ossie/sales.yaml", "model: sales\n"),
+    (
+        "models/gold/trade/orders.sql",
+        "SELECT 1 AS id UNION ALL SELECT 2 UNION ALL SELECT 3\n",
+    ),
+    (
+        "models/gold/trade/daily.sql",
+        "SELECT DATE '2026-01-02' AS sold_at, 1 AS n\n",
+    ),
+    (
+        "models/gold/trade/mergus.toml",
+        "[daily]\npartition_by = \"date_trunc('day', sold_at)\"\n",
+    ),
+];
+
+impl Machine {
+    /// Publishes to `prod` a manifest of `tables`, each a model as the project defines it now and
+    /// the query of its rows, in the gold of `prod` when it has DuckLake.
+    fn publish(&self, tables: &[(&str, &str)]) {
+        let view = self.view().unwrap();
+        let asked = Asked::of(&self.ports(), &view, &[], None).unwrap();
+        let plan = plan_run(&self.ports(), &view, asked).unwrap().plan;
+        let mut session = self.database.connect(&DatabaseLocation::InMemory).unwrap();
+        let storage = zone_storage(&view.every);
+        let gold = storage.iter().find(|it| it.zone == Zone::Gold).unwrap();
+        let lake = gold_lake(&self.root(), gold).unwrap();
+        if self.has_ducklake() {
+            let data = std::path::Path::new(&lake.data_path);
+            self.files.create_dir_all(data).unwrap();
+            session.attach_ducklake(&lake).unwrap();
+        }
+        // Each table is one snapshot after that of the catalog.
+        let last = tables.len().to_string();
+        let mut entries: Vec<Value> = Vec::new();
+        for (model, rows) in tables {
+            let name = format!("gold.trade.{model}");
+            let definition = plan.definition(model).unwrap();
+            let physical = physical_name(&name, definition);
+            if self.has_ducklake() {
+                let table = quote_qualified(&[&lake.alias, &physical]);
+                let rows = SqlText::external(*rows);
+                let make = sql!("CREATE TABLE {table} AS {rows}", table, rows);
+                session.execute(&make, &[]).unwrap();
+            }
+            entries.push(json!({
+                "name": name, "physical": physical, "definition": definition, "level": "A",
+                "engine": "ducklake", "location": "gold", "encrypted": false, "live": false,
+                "freshness": {"data_as_of": "2026-11-22T20:00:00.000Z", "fresh": "1h"},
+                "pin": {"kind": "ducklake_snapshot", "snapshot_id": last},
+                "quality": {"status": "passed", "passed": 1, "warned": 0, "failed": 0},
+                "health": {"status": "healthy"},
+            }));
+        }
+        // Later versions, which no manifest names.
+        for entry in entries.iter().filter(|_| self.has_ducklake()) {
+            let physical = entry["physical"].as_str().unwrap();
+            let table = quote_qualified(&[&lake.alias, physical]);
+            let more = sql!("INSERT INTO {table} SELECT * FROM {table}", table);
+            session.execute(&more, &[]).unwrap();
+        }
+        self.point_to(&entries, &last);
+    }
+
+    /// Points `prod` to a manifest of `tables`, of the snapshot `last` of its gold.
+    fn point_to(&self, tables: &[Value], last: &str) {
+        let version = json!({"origin": "ducklake:prod", "snapshot": "1"});
+        let manifest: MergusManifest = serde_json::from_value(json!({
+            "contract": "mergus_manifest", "contract_version": 1,
+            "manifest_id": "00f067aa0ba902b7a3ce929d0e0e4736", "environment": "prod",
+            "schema_document_id": version, "state_document_id": version,
+            "published_at": "2026-11-22T20:00:00.000Z",
+            "readable_until": "2026-11-29T20:00:00.000Z",
+            "catalogs": [{"engine": "ducklake", "location": "gold", "snapshot_id": last}],
+            "tables": tables,
+            "model_hash": format!("sha256:{:064x}", 1),
+            "run_id": format!("{:032x}", 1), "mergus_version": "0.8.0", "hash": "",
+        }))
+        .unwrap();
+        let catalog = CatalogStore::local(&self.files, &self.directory.join("gold"));
+        catalog.mark_state().unwrap();
+        let publication = Publication {
+            schema: Some(b"{}"),
+            state: b"{}",
+            manifest: &seal(manifest, None).unwrap(),
+            moved_at: Timestamp::from_unix_nanos(START),
+            clock: self.clock.as_ref(),
+        };
+        catalog.publish(&publication).unwrap();
+    }
+
+    /// The check of a backfill of `daily`.
+    fn check_backfill(&self) {
+        let given = self.view().and_then(|view| {
+            let ports = self.ports();
+            let mut request = Asked::of(&ports, &view, &["daily"], None)?.request;
+            let to = request.run_start.unwrap();
+            let backfill = Backfill { from: to, to };
+            request.backfill = [("daily".to_owned(), backfill)].into();
+            check_run(&ports, &view, request)
+        });
+        self.tell("check a backfill", &shown(given));
+    }
+}
+
+/// A plan that would write a table of `prod` is refused; one that reuses it is not.
+#[test]
+fn mg_req_1202_2_no_environment_writes_a_table_of_prod() {
+    let mut machine = Machine::new(&SHOP);
+    machine.env = "staging";
+    machine.check_backfill();
+    machine.env = "prod";
+    machine.publish(&[("daily", "SELECT DATE '2026-01-02' AS sold_at, 1 AS n")]);
+    machine.check_backfill();
+    machine.env = "staging";
+    machine.check();
+    machine.check_backfill();
+    // Its gold is its own, and so is what it computes.
+    machine.env = "dev-ana";
+    machine.check_backfill();
+    assert_story!(machine, "shared");
+}
+
+/// A run that shares `prod` reads its pinned tables, for a step, a test or a model left out, and
+/// publishes nothing when it computes too.
+#[test]
+fn mg_req_1203_2_a_run_reads_what_prod_published() {
+    let mut machine = Machine::new(&SHOP);
+    if !machine.has_ducklake() {
+        return;
+    }
+    machine.publish(&[
+        ("orders", "SELECT i::INTEGER AS id FROM range(1, 4) AS r(i)"),
+        ("daily", "SELECT DATE '2026-01-02' AS sold_at, 1 AS n"),
+    ]);
+    machine.env = "staging";
+    machine.run(&[]);
+    machine.write(
+        "models/gold/trade/large.sql",
+        "SELECT id FROM orders WHERE id > 1\n",
+    );
+    machine.write("models/gold/trade/apart.sql", "SELECT 9 AS id\n");
+    machine.write(
+        "models/gold/trade/mergus.toml",
+        "[daily]\npartition_by = \"date_trunc('day', sold_at)\"\n\
+         [apart]\nwarnings = { relationship = { id = \"orders.id\" } }\n",
+    );
+    machine.preview(&StepRequest {
+        model: "large",
+        step: None,
+        offset: 0,
+        limit: 10,
+    });
+    machine.run(&[]);
+    // It publishes nothing: what it would have published is not read.
+    machine.damage_results();
+    machine.run(&[]);
+    machine.write("models/gold/trade/large.sql", "SELECT id FROM orders\n");
+    machine.run(&["large"]);
+    machine.write("models/gold/trade/apart.sql", "SELECT 8 AS id\n");
+    machine.run(&["apart"]);
+    // The damaged result of `apart` is found only once a computed step reads it.
+    machine.damage_results();
+    for rows in [
+        "SELECT id + 1 AS id FROM orders\n",
+        "SELECT id FROM apart\n",
+    ] {
+        machine.write("models/gold/trade/large.sql", rows);
+        machine.run(&[]);
+    }
+    assert_story!(machine, "reused");
+}
+
+/// A result kept in work whose rows are damaged is computed again when the run reads it: for a
+/// step, or for the publication.
+#[test]
+fn mg_req_0707_1_a_damaged_result_is_computed_again() {
+    let mut machine = Machine::new(&SHOP);
+    if !machine.has_ducklake() {
+        return;
+    }
+    machine.run(&[]);
+    machine.damage_results();
+    machine.run(&[]);
+    machine.run(&[]);
+    machine.write(
+        "models/gold/trade/large.sql",
+        "SELECT id FROM orders WHERE id > 1\n",
+    );
+    machine.damage_results();
+    machine.run(&["large"]);
+    // The pointer of the environment cannot be read.
+    machine.publish(&[("daily", "SELECT 1 AS n")]);
+    let pointer = machine.directory.join("gold/catalog/envs/prod/latest");
+    machine.files.write(&pointer, b"nothing").unwrap();
+    machine.run(&[]);
+    assert_story!(machine, "damaged");
+}

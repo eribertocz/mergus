@@ -1,0 +1,16 @@
+---
+source: crates/mergus-cycle/tests/cycle/project/in_place.rs
+---
+planned
+  Step { model: "sold", model_id: "mdl_j5wq3wnzza3gcszh", fingerprint: "<hash 0>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["sold"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+$ run ["sold"]
+refused:
+Diagnostic { code: "MG-1003", warning: false, message: "till: secret `{ secret = \"till\" }` was not found: the environment variable `MERGUS_SECRET_TILL` is not set and the keychain has no entry of service `mergus` and account `till`", location: None, hint: None, next: [], source: None }
+
+planned
+  Step { model: "sold", model_id: "mdl_j5wq3wnzza3gcszh", fingerprint: "<hash 0>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["sold"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+$ run ["sold"]
+refused:
+Diagnostic { code: "MG-1013", warning: false, message: "till: the PostgreSQL connection `host=db.shop.example sslmode=disable application_name=mergus options='-c lock_timeout=5000'` sets `sslmode=disable`, which does not verify the server's certificate and host name; only a local connection may, so use `sslmode=verify-full`", location: None, hint: None, next: [], source: None }

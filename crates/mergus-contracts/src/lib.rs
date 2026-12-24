@@ -25,11 +25,14 @@
 //!
 //! [`hash`] holds SHA-256, the only hash Mergus uses (MG-REQ-0186).
 //!
+//! [`Diagnostic`] is one error or warning a command found (MG-REQ-1324).
+//!
 //! The crate is pure: it performs no I/O (MG-REQ-0004).
 
 #![forbid(unsafe_code)]
 
 mod canonical;
+mod diagnostic;
 mod emit;
 mod events;
 pub mod generated;
@@ -42,6 +45,7 @@ pub mod time;
 mod validate;
 
 pub use canonical::canonical_json;
+pub use diagnostic::{Diagnostic, Location};
 pub use emit::{Contract, ContractSchema, EmitError, ValidDocument, validate};
 pub use events::{required_fields, validate_event};
 pub use read::{ReadError, read};

@@ -1,0 +1,87 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/reading.rs
+---
+
+$ plan rated
+event {"arguments":["plan","rated"],"command":"plan","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":7,"retryable":true,"sequence":2,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+exit code 7
+
+$ preview rated
+event {"arguments":["preview","rated"],"command":"preview","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":7,"retryable":true,"sequence":2,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+exit code 7
+
+$ run rated
+event {"actor":{"id":"sim","kind":"person"},"arguments":["run","rated"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":7,"retryable":true,"sequence":2,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+exit code 7
+
+$ ls
+event {"arguments":["ls"],"command":"ls","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-0719","hint":"Run `mergus python install`, or correct `[python] interpreter` in `project.toml`, then run the command again.","message":"no Python can read the `.py` models (`[python] interpreter` `tools/python` cannot run the Polars steps (`/work/shop/tools/python` was not found: the file system cannot read it); set one with polars 2.2.0, or remove `[python] interpreter` to use the environment Mergus manages): the inputs of those models are not known, and the tables whose lineage passes through one are not judged for freshness","sequence":2,"severity":"warning","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0719", warning: true, message: "no Python can read the `.py` models (`[python] interpreter` `tools/python` cannot run the Polars steps (`/work/shop/tools/python` was not found: the file system cannot read it); set one with polars 2.2.0, or remove `[python] interpreter` to use the environment Mergus manages): the inputs of those models are not known, and the tables whose lineage passes through one are not judged for freshness", location: None, hint: None, next: [], source: None }, hint: "Run `mergus python install`, or correct `[python] interpreter` in `project.toml`, then run the command again.", why: "`status`, `validate`, `ls`, `explain`, `why` and the scheduler read the `.py` models with the Python of the Polars steps: the interpreter `[python] interpreter` sets, else the environment Mergus manages. These commands never create that environment, and it is not created yet, or the configured interpreter cannot be used. The gold tables whose lineage passes through a `.py` model are not judged: they are neither due nor in breach, and get no `MG-0718`. `ls`, `explain` and `why` do not follow what a `.py` model reads, so a selector such as `+orders` misses the models upstream of one. `validate` and these commands do not check the `.py` files either, so they do not report `MG-0644`, `MG-0645` or `MG-0646`. The command goes on with exit code 0. `plan` and `run` create the environment instead, and fail when they cannot.", exit_code: 0 })
+event {"duration_ms":0,"exit_code":0,"result":{"models":[{"name":"arrivals","reasons":["no selection: every model"]},{"name":"best","reasons":["no selection: every model"]},{"name":"cities","reasons":["no selection: every model"]},{"name":"orders","reasons":["no selection: every model"]},{"name":"rated","reasons":["no selection: every model"]}]},"retryable":false,"sequence":3,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-0719", warning: true, message: "no Python can read the `.py` models (`[python] interpreter` `tools/python` cannot run the Polars steps (`/work/shop/tools/python` was not found: the file system cannot read it); set one with polars 2.2.0, or remove `[python] interpreter` to use the environment Mergus manages): the inputs of those models are not known, and the tables whose lineage passes through one are not judged for freshness", location: None, hint: None, next: [], source: None }
+Result(
+    CommandResult {
+        models: Some(
+            [
+                SelectedModel {
+                    name: "arrivals",
+                    reasons: [
+                        "no selection: every model",
+                    ],
+                },
+                SelectedModel {
+                    name: "best",
+                    reasons: [
+                        "no selection: every model",
+                    ],
+                },
+                SelectedModel {
+                    name: "cities",
+                    reasons: [
+                        "no selection: every model",
+                    ],
+                },
+                SelectedModel {
+                    name: "orders",
+                    reasons: [
+                        "no selection: every model",
+                    ],
+                },
+                SelectedModel {
+                    name: "rated",
+                    reasons: [
+                        "no selection: every model",
+                    ],
+                },
+            ],
+        ),
+        catalog: None,
+        model: None,
+        secrets: None,
+        plan: None,
+        python: None,
+        preview: None,
+        parameters: None,
+    },
+)
+exit code 0
+
+$ plan rated
+event {"arguments":["plan","rated"],"command":"plan","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-0643","hint":"Install the `polars` version the message asks for in that interpreter, or remove `[python] interpreter` from `project.toml` to use the environment Mergus creates and manages.","message":"`[python] interpreter` `tools/python` has polars 1.0.0, and Mergus <version> needs polars 2.2.0; install polars 2.2.0 in it, or remove `[python] interpreter` to use the environment Mergus manages","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0643", warning: false, message: "`[python] interpreter` `tools/python` has polars 1.0.0, and Mergus <version> needs polars 2.2.0; install polars 2.2.0 in it, or remove `[python] interpreter` to use the environment Mergus manages", location: None, hint: None, next: [], source: None }, hint: "Install the `polars` version the message asks for in that interpreter, or remove `[python] interpreter` from `project.toml` to use the environment Mergus creates and manages.", why: "`project.toml` sets `[python] interpreter`, and the `polars` of that interpreter is not the version this Mergus was tested with. Another version may give other results, so no step ran.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-0643", warning: false, message: "`[python] interpreter` `tools/python` has polars 1.0.0, and Mergus <version> needs polars 2.2.0; install polars 2.2.0 in it, or remove `[python] interpreter` to use the environment Mergus manages", location: None, hint: None, next: [], source: None }
+exit code 1
+
+$ plan rated
+event {"arguments":["plan","rated"],"command":"plan","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1303","hint":"Make every file and directory of the project readable by the user who runs Mergus, then run the command again.","message":"the project cannot be read: `a recorded Python tree for the source of 33 bytes whose first line is `def rated(best):`` was not found: the Python runner cannot answer from it","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1303", warning: false, message: "the project cannot be read: `a recorded Python tree for the source of 33 bytes whose first line is `def rated(best):`` was not found: the Python runner cannot answer from it", location: None, hint: None, next: [], source: None }, hint: "Make every file and directory of the project readable by the user who runs Mergus, then run the command again.", why: "The file system refused to read a file or directory of the project, for example because of its permissions, or the current directory cannot be known.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1303", warning: false, message: "the project cannot be read: `a recorded Python tree for the source of 33 bytes whose first line is `def rated(best):`` was not found: the Python runner cannot answer from it", location: None, hint: None, next: [], source: None }
+exit code 1

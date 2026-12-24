@@ -352,7 +352,9 @@ mod tests {
             RealPython::locate(Some(Path::new("configured")), &root, Vec::new()).unwrap();
         assert_eq!(configured.interpreter(), root.join("configured"));
         // A file that cannot be run is not an interpreter.
-        std::fs::write(root.join("plain"), "").unwrap();
+        std::fs::write(root.join("plain"), "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(root.join("plain"), std::fs::Permissions::from_mode(0o644))
+            .unwrap();
         assert!(matches!(
             RealPython::locate(Some(Path::new("plain")), &root, Vec::new()),
             Err(PortError::PythonNotFound { .. })

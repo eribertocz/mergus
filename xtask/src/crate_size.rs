@@ -359,7 +359,9 @@ mod tests {
     }
 
     #[test]
-    fn mg_req_0117_the_justfile_has_the_check() {
+    fn mg_req_0117_this_repository_passes_and_ci_runs_the_check() {
+        check(&workspace::root().unwrap()).unwrap();
+        assert!(crate::ci::STEPS.contains(&"crate-size"));
         assert!(crate::USAGE.contains("|crate-size|"));
         let justfile = workspace::read(&workspace::root().unwrap().join("justfile")).unwrap();
         assert!(justfile.contains("\ncrate-size:\n    cargo xtask crate-size\n"));

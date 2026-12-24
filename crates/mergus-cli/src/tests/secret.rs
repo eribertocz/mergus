@@ -4,7 +4,7 @@ use mergus_ports::{Keychain, PortError};
 use mergus_sim::{SimKeychain, SimRandom};
 
 use super::{Outcome, ROOT, Setup, project};
-use crate::run::SecretInput;
+use mergus_runtime::{Answer, Asked, CancelToken, Person};
 
 /// What standard input holds, and whether it is a terminal.
 struct Stdin<'a> {
@@ -12,23 +12,18 @@ struct Stdin<'a> {
     text: &'a str,
 }
 
-impl SecretInput for Stdin<'_> {
-    fn is_terminal(&self) -> bool {
-        self.terminal
+impl Person for Stdin<'_> {
+    fn can_answer(&self, asked: Asked) -> bool {
+        self.terminal && asked == Asked::Secret
     }
 
-    fn hidden_line(&self) -> Option<String> {
-        Some(
-            self.text
-                .split(['\r', '\n'])
-                .next()
-                .unwrap_or_default()
-                .to_owned(),
-        )
-    }
-
-    fn all(&self) -> Option<String> {
-        Some(self.text.to_owned())
+    fn answer(&self, _: Asked, _: &CancelToken) -> Answer {
+        let mut lines = self.text.split(['\r', '\n']);
+        Answer::Text(if self.terminal {
+            lines.next().unwrap_or_default().to_owned()
+        } else {
+            self.text.to_owned()
+        })
     }
 }
 

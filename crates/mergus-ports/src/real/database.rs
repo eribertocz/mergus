@@ -24,6 +24,8 @@ use protection::not_loaded;
 #[cfg(test)]
 mod describe_tests;
 mod files;
+#[cfg(test)]
+mod interrupt_tests;
 mod locked;
 mod protection;
 mod resources;

@@ -1,0 +1,12 @@
+[package]
+name = "mergus-py"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+mergus-cli = { path = "../mergus-cli" }
+mergus-runtime = { path = "../mergus-runtime" }
+
+[build-dependencies]
+mergus-plan = { path = "../mergus-plan" }

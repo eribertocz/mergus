@@ -1,0 +1,211 @@
+---
+source: crates/mergus-cycle/tests/cycle/project/shown.rs
+---
+$ StepRequest { model: "orders", step: None, offset: 0, limit: 10 }
+PreviewedStep {
+    step: "_step1",
+    page: Page {
+        columns: [
+            ResultColumn {
+                name: "id",
+                data_type: "INTEGER",
+            },
+        ],
+        rows: [
+            [
+                Some(
+                    "1",
+                ),
+            ],
+            [
+                Some(
+                    "2",
+                ),
+            ],
+            [
+                Some(
+                    "3",
+                ),
+            ],
+        ],
+        row_count: 3,
+    },
+    parameters: [],
+    warnings: [],
+}
+$ StepRequest { model: "large", step: None, offset: 0, limit: 10 }
+PreviewedStep {
+    step: "_step3",
+    page: Page {
+        columns: [
+            ResultColumn {
+                name: "total",
+                data_type: "DECIMAL(38,0)",
+            },
+        ],
+        rows: [
+            [
+                Some(
+                    "10",
+                ),
+            ],
+        ],
+        row_count: 1,
+    },
+    parameters: [
+        UsedParameter {
+            name: "least",
+            value: "2",
+            origin: "project.toml",
+        },
+    ],
+    warnings: [],
+}
+$ StepRequest { model: "large", step: Some("big"), offset: 0, limit: 10 }
+PreviewedStep {
+    step: "big",
+    page: Page {
+        columns: [
+            ResultColumn {
+                name: "id",
+                data_type: "INTEGER",
+            },
+        ],
+        rows: [
+            [
+                Some(
+                    "2",
+                ),
+            ],
+            [
+                Some(
+                    "3",
+                ),
+            ],
+        ],
+        row_count: 2,
+    },
+    parameters: [
+        UsedParameter {
+            name: "least",
+            value: "2",
+            origin: "project.toml",
+        },
+    ],
+    warnings: [],
+}
+$ StepRequest { model: "large", step: Some("twice"), offset: 0, limit: 10 }
+PreviewedStep {
+    step: "twice",
+    page: Page {
+        columns: [
+            ResultColumn {
+                name: "id",
+                data_type: "INTEGER",
+            },
+            ResultColumn {
+                name: "twice",
+                data_type: "INTEGER",
+            },
+        ],
+        rows: [
+            [
+                Some(
+                    "2",
+                ),
+                Some(
+                    "4",
+                ),
+            ],
+            [
+                Some(
+                    "3",
+                ),
+                Some(
+                    "6",
+                ),
+            ],
+        ],
+        row_count: 2,
+    },
+    parameters: [
+        UsedParameter {
+            name: "least",
+            value: "2",
+            origin: "project.toml",
+        },
+    ],
+    warnings: [],
+}
+$ StepRequest { model: "orders", step: None, offset: 1, limit: 1 }
+PreviewedStep {
+    step: "_step1",
+    page: Page {
+        columns: [
+            ResultColumn {
+                name: "id",
+                data_type: "INTEGER",
+            },
+        ],
+        rows: [
+            [
+                Some(
+                    "2",
+                ),
+            ],
+        ],
+        row_count: 3,
+    },
+    parameters: [],
+    warnings: [],
+}
+planned
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 1
+started orders
+finished orders true
+executed
+loaded []
+$ run ["orders"]
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {
+                "orders": 3,
+            },
+        },
+    ),
+    warnings: [],
+}
+$ StepRequest { model: "large", step: None, offset: 0, limit: 10 }
+PreviewedStep {
+    step: "_step3",
+    page: Page {
+        columns: [
+            ResultColumn {
+                name: "total",
+                data_type: "DECIMAL(38,0)",
+            },
+        ],
+        rows: [
+            [
+                Some(
+                    "10",
+                ),
+            ],
+        ],
+        row_count: 1,
+    },
+    parameters: [
+        UsedParameter {
+            name: "least",
+            value: "2",
+            origin: "project.toml",
+        },
+    ],
+    warnings: [],
+}

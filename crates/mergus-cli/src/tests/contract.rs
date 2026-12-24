@@ -5,8 +5,6 @@ use mergus_contracts::validate_event;
 use mergus_sim::SimRandom;
 
 use super::{Outcome, PROJECT, ROOT, Setup, broken, mergus, project};
-use crate::catalog;
-use crate::exit;
 
 /// Runs that cover success, project errors and an invalid command line.
 fn outcomes() -> Vec<Outcome> {
@@ -56,32 +54,6 @@ fn mg_req_0262_exit_code_matches_table() {
         let finished = &outcome.of("run_finished")[0];
         assert_eq!(finished["exit_code"], u64::from(code));
         assert_eq!(finished["retryable"], false);
-    }
-    let table = [
-        (0, Some(false)),
-        (1, Some(false)),
-        (2, Some(false)),
-        (3, Some(true)),
-        (4, Some(true)),
-        (5, Some(false)),
-        (6, Some(false)),
-        (7, None),
-        (8, None),
-        (10, Some(false)),
-        (19, Some(false)),
-        (20, None),
-    ];
-    for (code, retryable) in table {
-        assert_eq!(exit::retryable(code), retryable, "exit code {code}");
-    }
-    for entry in catalog::entries() {
-        let entry = entry.unwrap();
-        assert_eq!(
-            exit::retryable(entry.exit_code),
-            Some(entry.retryable),
-            "{}",
-            entry.code
-        );
     }
     let secret = project(&[(
         "project.toml",

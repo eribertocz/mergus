@@ -36,11 +36,7 @@ fn attempt(name: &str, target: &str) -> io::Result<String> {
             fs::hard_link(target, "linked")?;
             drop(fs::read("linked")?);
         }
-        "read-only" => {
-            let mut permissions = fs::metadata(target)?.permissions();
-            permissions.set_readonly(true);
-            fs::set_permissions(target, permissions)?;
-        }
+        "read-only" => read_only(target)?,
         "connect" => drop(TcpStream::connect_timeout(
             &target.parse().map_err(io::Error::other)?,
             Duration::from_secs(3),
@@ -66,10 +62,26 @@ fn attempt(name: &str, target: &str) -> io::Result<String> {
         }
         #[cfg(target_os = "linux")]
         "attribute" => attribute(target)?,
+        #[cfg(target_os = "linux")]
+        "descriptor" => {
+            fs::symlink_metadata(format!("/proc/self/fd/{target}"))?;
+        }
+        #[cfg(target_os = "linux")]
+        "descriptors" => {
+            return Ok(fs::read_dir("/proc/self/fd")?.count().to_string());
+        }
         "wait" => drop(io::stdin().read(&mut [0])?),
         other => return Err(io::Error::other(format!("no probe `{other}`"))),
     }
     Ok("ok".to_owned())
+}
+
+/// Lets nobody write the file at `target`.
+#[cfg(test)]
+fn read_only(target: &str) -> io::Result<()> {
+    let mut permissions = fs::metadata(target)?.permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(target, permissions)
 }
 
 /// Writes a file in each place for the user's own files, and returns those places.

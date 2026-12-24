@@ -14,49 +14,45 @@ name = "mergus"
 path = "src/main.rs"
 
 [dependencies]
-# The declared schemas of DuckDB segments are Arrow schemas; the version of `mergus-cycle`.
-arrow = { version = "60.2.0", default-features = false }
 # MG-REQ-0710.4: Ctrl-C sets the run's cancel token instead of ending the process.
 ctrlc = "3.5.3"
-mergus-adapter-ducklake = { path = "../mergus-adapter-ducklake" }
-# MG-REQ-1122.1: `lineage` reads the columns of a model from the `catalog_schema` of the
-# current manifest; the tests read the manifest and the documents a run publishes
-# (MG-REQ-0719).
-mergus-catalog = { path = "../mergus-catalog" }
 mergus-contracts = { path = "../mergus-contracts" }
-mergus-cycle = { path = "../mergus-cycle" }
-mergus-engine-duckdb = { path = "../mergus-engine-duckdb" }
-mergus-engine-polars = { path = "../mergus-engine-polars" }
-mergus-load = { path = "../mergus-load" }
-# MG-REQ-1102: the journal, the log and the ops tables of every command run in a project.
-mergus-ops = { path = "../mergus-ops" }
-mergus-plan = { path = "../mergus-plan" }
-mergus-ports = { path = "../mergus-ports", features = ["real"] }
-mergus-project = { path = "../mergus-project" }
-mergus-publish = { path = "../mergus-publish" }
-mergus-quality = { path = "../mergus-quality" }
-mergus-schedule = { path = "../mergus-schedule" }
-mergus-security = { path = "../mergus-security" }
-mergus-source = { path = "../mergus-source" }
+mergus-ports = { path = "../mergus-ports" }
+mergus-runtime = { path = "../mergus-runtime" }
 # MG-REQ-1007: `secret set` reads the value typed on a terminal with echo turned off.
 rpassword = "7.5.5"
-# MG-REQ-1313: the record of an idempotency key is a JSON document.
+# The contract documents and the events are JSON.
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
-thiserror = "2.0.21"
 
 [lints]
 workspace = true
 
 [dev-dependencies]
+arrow = { version = "60.2.0", default-features = false }
 # MG-REQ-0109: the benchmarks of the targets of `cli/performance.md`.
 divan = "0.1.21"
 # MG-REQ-1548: the fixtures of released state are `.tar.gz` archives the tests unpack.
 flate2 = "1.1.11"
 # MG-REQ-0105: the snapshots.
 insta = { version = "1.49.0", default-features = false }
+mergus-adapter-ducklake = { path = "../mergus-adapter-ducklake" }
+# The tests read the manifest and the documents a run publishes (MG-REQ-0719).
+mergus-catalog = { path = "../mergus-catalog" }
+mergus-cycle = { path = "../mergus-cycle" }
+mergus-engine-polars = { path = "../mergus-engine-polars" }
+mergus-load = { path = "../mergus-load" }
 # MG-REQ-1302: the demo test validates the published catalog with the Menura on `PATH`.
 mergus-menura = { path = "../mergus-menura" }
+mergus-ops = { path = "../mergus-ops" }
+mergus-plan = { path = "../mergus-plan" }
+mergus-ports = { path = "../mergus-ports", features = ["real"] }
+mergus-project = { path = "../mergus-project" }
+mergus-publish = { path = "../mergus-publish" }
+mergus-schedule = { path = "../mergus-schedule" }
+mergus-security = { path = "../mergus-security" }
 mergus-sim = { path = "../mergus-sim" }
+mergus-source = { path = "../mergus-source" }
+mergus-upkeep = { path = "../mergus-upkeep" }
 # MG-REQ-0157: the round-trip tests of the parsers and serializers.
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 # MG-REQ-0105: the transformations end to end of `tests/slt/`.
