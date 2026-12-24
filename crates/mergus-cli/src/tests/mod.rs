@@ -43,6 +43,7 @@ mod schedule;
 mod schema;
 mod schema_gate;
 mod secret;
+mod secret_arguments;
 mod secret_tables;
 mod selection;
 mod settings;
@@ -349,8 +350,7 @@ pub(crate) fn exists(files: &dyn FileSystem, path: &str) -> bool {
     files.exists(&Path::new(ROOT).join(path)).unwrap()
 }
 
-/// A project with two problems of `mergus-project`: an invalid model name and an unknown
-/// key of `project.toml`.
+/// A project with an invalid model name and an unknown key of `project.toml`.
 pub(crate) fn broken() -> SimFileSystem {
     project(&[
         ("project.toml", "name = \"sales\"\nnmae = \"x\"\n"),

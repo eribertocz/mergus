@@ -4,6 +4,8 @@
 
 #![cfg(test)]
 
+mod stored;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_plan::{ColumnLineage, column_lineage};
@@ -146,7 +148,7 @@ fn chain() -> BTreeMap<String, TableLabels> {
         Model {
             name: "scored",
             inputs: vec!["stg_customers".to_owned()],
-            lineage: ColumnLineage::Opaque,
+            lineage: ColumnLineage::Opaque { part: None },
             pii: ModelPii::default(),
             columns: Some(vec!["score".to_owned()]),
         },
