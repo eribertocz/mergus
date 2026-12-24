@@ -558,7 +558,7 @@ fn cut(";
 #[cfg(target_os = \"linux\")]
 mod linux;
 #[cfg(windows)]
-#[allow(
+#[deny(
     unsafe_code,
     reason = \"MG-REQ-0170\"
 )]

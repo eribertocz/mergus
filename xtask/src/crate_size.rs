@@ -324,10 +324,10 @@ mod tests {
             2
         );
         assert_eq!(
-            lines("#[allow(x)]\n#[cfg(test)]\n#[doc = \"]\"]\npub(crate) mod t {\n}\na();\n"),
+            lines("#[deny(x)]\n#[cfg(test)]\n#[doc = \"]\"]\npub(crate) mod t {\n}\na();\n"),
             1
         );
-        assert_eq!(lines("#![allow(x)]\n#[cfg(test)]\nmod t {\n}\na();\n"), 2);
+        assert_eq!(lines("#![deny(x)]\n#[cfg(test)]\nmod t {\n}\na();\n"), 2);
         assert_eq!(lines("#[cfg(test)]\npub mod t {}\na();\n"), 1);
         // Without a body it is no module: its lines count.
         assert_eq!(lines("#[cfg(test)]\nmod t a\n"), 2);
