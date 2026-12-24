@@ -30,8 +30,8 @@ use mergus_project::Configuration;
 use mergus_runtime::{
     CancelToken, Executed, InPlace, ModelWork, MonitorHistory, PublishError, PublishTarget,
     Published, QualityRecord, QualityRecorder, ReadProject, ResultPorts, Run, RunPublication,
-    SqlWork, StageTests, TestPlan, Work, plan_project, prod_manifest, publication_target,
-    publish_run, reused_definitions, shares_prod_gold,
+    SqlWork, StageTests, TestPlan, Work, judge_results, plan_project, prod_manifest,
+    publication_target, publish_run, reused_definitions, shares_prod_gold,
 };
 use mergus_sim::{SimEnvironment, SimFileSystem};
 use serde_json::{Value, json};
@@ -296,6 +296,10 @@ impl Lake {
             breaches: &BTreeMap::new(),
             extracted: &BTreeMap::new(),
             named: &results(&of.run, &of.plan),
+            judge: &|judged| {
+                judge_results(&self.files, root(), (id, of.run.scratch()), judged)
+                    .map_err(|error| error.to_string())
+            },
         };
         let published = publish_run(&publication, &of.read, &of.plan, &of.target);
         end(of.run);

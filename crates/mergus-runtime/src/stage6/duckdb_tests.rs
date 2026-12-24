@@ -251,6 +251,7 @@ fn with_checks<T>(
         breaches: &BTreeMap::new(),
         extracted: &BTreeMap::new(),
         named: &BTreeMap::new(),
+        judge: &|_| Ok(()),
     };
     let (read, model) = (project(), Path::new("unused"));
     let catalog = CatalogStore::local(&RealFileSystem, Path::new(&lake.location));

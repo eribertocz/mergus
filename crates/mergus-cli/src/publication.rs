@@ -11,8 +11,8 @@ use mergus_ports::real::RealClock;
 use mergus_project::Configuration;
 use mergus_runtime::{
     Executed, MIXED_RUN, PublishError, PublishTarget, Published, ReadProject, RunError,
-    RunPublication, TargetError, mixed_run, publication_target, publish_run, shares_prod_gold,
-    source_commit,
+    RunPublication, TargetError, judge_results, mixed_run, publication_target, publish_run,
+    shares_prod_gold, source_commit,
 };
 use mergus_security::PiiKey;
 
@@ -212,6 +212,10 @@ fn publish(
         breaches: run.breaches.unwrap_or(&no_breach),
         extracted: &run.extracted,
         named: &run.named,
+        judge: &|judged| {
+            judge_results(ports.files, &read.root, (run.run_id, run.scratch), judged)
+                .map_err(|error| error.to_string())
+        },
     };
     match publish_run(&publication, read, plan, target) {
         Ok(Some(published)) => moved(&published, output),

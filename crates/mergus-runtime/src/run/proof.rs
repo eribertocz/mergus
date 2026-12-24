@@ -10,7 +10,9 @@ use mergus_ports::{FileSystem, PortError};
 use mergus_project::Configuration;
 
 use super::candidate::Candidates;
+use super::owners::discard;
 use super::{Run, RunError};
+use crate::stage6::JudgedResults;
 use crate::{Zone, mixed_run, shares_prod_gold, zone_storage};
 
 /// The folder of a candidate with one file per model whose blocking tests are left to stage 6
@@ -132,11 +134,31 @@ impl Candidates<'_> {
     }
 
     /// Records that the candidate of `fingerprint` passed the blocking tests of `model`.
-    pub(crate) fn prove(&self, fingerprint: &str, model: &str) -> Result<(), RunError> {
+    pub(super) fn prove(&self, fingerprint: &str, model: &str) -> Result<(), RunError> {
         let mark = self.dir(fingerprint).join(UNPROVED).join(model);
         match self.files.remove_file(&mark) {
             Ok(()) | Err(PortError::NotFound(_)) => Ok(()),
             Err(error) => Err(RunError::work(self.root, &mark, &error)),
         }
     }
+}
+
+/// Records what stage 6 of the run `run_id`, of the scratch directory `scratch`, of the project at
+/// `root` said of its results: a plan may take those that passed, and no later one takes those
+/// that failed (MG-REQ-0803.3).
+///
+/// # Errors
+///
+/// Fails with [`RunError::Work`] when one cannot be recorded, deleted or marked.
+pub fn judge_results(
+    files: &dyn FileSystem,
+    root: &Path,
+    (run_id, scratch): (&str, &Path),
+    judged: &JudgedResults<'_>,
+) -> Result<(), RunError> {
+    let candidates = Candidates::new(files, root, scratch);
+    for (fingerprint, model) in &judged.passed {
+        candidates.prove(fingerprint, model)?;
+    }
+    discard(&candidates, run_id, judged.failed.iter().copied())
 }

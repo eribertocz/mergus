@@ -7,7 +7,8 @@ use std::sync::Arc;
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_ports::FileSystem;
 use mergus_runtime::{
-    CancelToken, Found, ResultTests, ResultVerdict, Run, StepFailure, TestedResult,
+    CancelToken, Found, JudgedResults, ResultTests, ResultVerdict, Run, StepFailure, TestedResult,
+    judge_results,
 };
 use mergus_sim::{CrashingFileSystem, SimCrash, SimFileSystem};
 
@@ -221,4 +222,36 @@ fn mg_req_0803_3_a_crash_never_leaves_a_result_without_its_mark() {
         !crash.crashed()
     });
     assert!(whole.is_some() && owned > 2, "{whole:?} {owned}");
+}
+
+/// What stage 6 says of the results left to it: one of two models is proved once both passed,
+/// and one that failed is deleted with no other run alive, and marked while one is.
+#[test]
+fn mg_req_0803_3_stage_6_proves_or_discards_the_results_it_tests() {
+    for beside in [false, true] {
+        let files = both();
+        let tests = Left {
+            left: &["orders_big", "orders_same"],
+            blocks: None,
+        };
+        assert_eq!(ran(&files, "run1", &tests), ("run1".into(), false, true));
+        let _held = beside.then(|| live(&files, "live"));
+        let shared = fingerprint(&plan(&read(&files), &BTreeSet::new(), 1), "orders_big");
+        let judge = |passed: &[&str], failed: &[&String]| {
+            let judged = JudgedResults {
+                passed: passed.iter().map(|model| (&*shared, *model)).collect(),
+                failed: failed.to_vec(),
+            };
+            let run = ("run2", &*at(".mergus/work/runs/run2"));
+            judge_results(&files, root(), run, &judged).unwrap();
+            Run::results(&files, root()).unwrap()
+        };
+        assert!(judge(&["orders_big"], &[]).unproved.contains(&shared));
+        assert!(judge(&["orders_same"], &[]).proved.contains(&shared));
+
+        let found = judge(&[], &[&shared]);
+        assert!(!found.proved.contains(&shared) && !found.unproved.contains(&shared));
+        let dir = at(".mergus/work/candidates").join(&shared);
+        assert_eq!(files.exists(&dir).unwrap(), beside);
+    }
 }

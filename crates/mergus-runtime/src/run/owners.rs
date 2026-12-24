@@ -172,7 +172,7 @@ pub(super) fn newest(owned: &BTreeMap<String, Owners>) -> BTreeMap<&str, &Timest
 /// blocking test failed, whichever model each is of (MG-REQ-0803.3): deletes them, or, with
 /// another run of the project alive than `run_id`, which may read them (MG-REQ-0503.3), marks
 /// them for a later run to delete.
-pub(crate) fn discard<'f>(
+pub(super) fn discard<'f>(
     candidates: &Candidates<'_>,
     run_id: &str,
     fingerprints: impl IntoIterator<Item = &'f String>,
