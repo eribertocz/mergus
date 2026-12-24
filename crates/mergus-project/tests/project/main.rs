@@ -15,6 +15,8 @@ mod names;
 mod ops_retention;
 mod ops_sample;
 mod parameters;
+#[cfg(test)]
+mod partitions;
 mod properties;
 mod python;
 mod python_interpreter;
@@ -26,4 +28,6 @@ mod secrets;
 mod sources;
 mod sql;
 mod standard_values;
+#[cfg(test)]
+mod steps;
 mod strict_integrity;

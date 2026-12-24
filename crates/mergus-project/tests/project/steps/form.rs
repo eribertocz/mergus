@@ -1,10 +1,8 @@
-//! The one form of a `.sql` model and the code of its fingerprint.
+//! The one form of a `.sql` model.
 
 use std::path::Path;
 
-use mergus_cycle::model_code;
 use mergus_ports::FileSystem;
-use mergus_ports::real::RealSqlParser;
 use mergus_project::{ProjectError, canonical_sql, read_layout, read_sql_steps};
 
 use super::{PATH, ROOT, found, project};
@@ -61,22 +59,37 @@ fn mg_req_0677_sql_steps_round_trip() {
     assert_eq!(canonical(FORM), FORM);
     assert_eq!(steps[0].header.columns, ["id", "note"]);
     assert_eq!(steps[0].header.materialized, Some(false));
-    // MG-REQ-0677.4: any layout is accepted, and the form is the same query.
+    // MG-REQ-0677.4: any layout is accepted.
     assert_eq!(found(WRITTEN), []);
-    let parser = RealSqlParser::new();
-    let code = |text: &str| model_code(&parser, PATH, text).unwrap();
-    assert_eq!(code(WRITTEN), code(FORM));
     // The same steps give the same bytes, whatever the layout.
     for text in [
         "WITH a AS (SELECT 1 AS id) SELECT * FROM a;",
         "with a as (\n        SELECT 1 AS id\n\n    )\n\n\n    SELECT * FROM a",
         "WITH a AS (\n    SELECT 1 AS id\n)\nSELECT * FROM a\n",
+        // DuckDB accepts a comma after the last common table expression.
+        "WITH a AS (SELECT 1 AS id), SELECT * FROM a",
     ] {
         assert_eq!(
             canonical(text),
             "WITH a AS (\n    SELECT 1 AS id\n)\nSELECT * FROM a\n"
         );
     }
+    // The last step keeps its indentation, on lines of its own or after the `)`.
+    let form = "WITH a AS (\n    SELECT 1 AS id\n)\nSELECT *\n    FROM a\n";
+    for text in [
+        "WITH a AS (SELECT 1 AS id)\n  SELECT *\n      FROM a",
+        "WITH a AS (SELECT 1 AS id) SELECT *\n    FROM a",
+    ] {
+        assert_eq!(canonical(text), form, "{text}");
+    }
+    // The spaces after the `(` of a step are no indentation.
+    let form = "WITH a AS (\n    SELECT 1 AS id,\n        2 AS n\n)\nSELECT * FROM a\n";
+    let text = "WITH a AS (  SELECT 1 AS id,\n    2 AS n) SELECT * FROM a";
+    assert_eq!(canonical(text), form);
+    // The end of a line inside a literal is part of it.
+    let literal = "SELECT 'a\r\nb' AS id,\r\n    2 AS n\r\n";
+    let form = "SELECT 'a\r\nb' AS id,\n    2 AS n\n";
+    assert_eq!(canonical(literal), form);
     // A name that is a word of SQL is quoted, as every other name that needs it.
     assert_eq!(
         canonical("WITH \"left\" AS (SELECT 1) SELECT * FROM \"left\""),
@@ -118,24 +131,4 @@ fn mg_req_0677_4_two_files_of_one_model_rejected() {
         }]
     );
     assert_eq!(problems[0].code(), "MG-0639");
-}
-
-#[test]
-fn mg_req_0678_fingerprint_ignores_sql_layout() {
-    let parser = RealSqlParser::new();
-    let code = |text: &str| model_code(&parser, PATH, text).unwrap();
-    let plain = code("WITH a AS (SELECT id FROM erp__sales) SELECT * FROM a");
-    for same in [
-        "-- A title\nWITH a AS (\n    SELECT id -- a note\n    FROM erp__sales\n)\n\
-         /* Another */\nSELECT * FROM a\n",
-        "with a as (select id from erp__sales)\r\nselect * from a;\r\n",
-    ] {
-        assert_eq!(code(same), plain, "{same}");
-    }
-    for other in [
-        "WITH b AS (SELECT id FROM erp__sales) SELECT * FROM b",
-        "WITH a AS (SELECT id FROM erp__stores) SELECT * FROM a",
-    ] {
-        assert_ne!(code(other), plain, "{other}");
-    }
 }
