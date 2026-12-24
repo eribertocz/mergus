@@ -8,7 +8,10 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use mergus_ports::real::{RealDatabase, RealSqlParser};
-use mergus_ports::{Entry, FileLock, FileSystem, PortError, SqlParser};
+use mergus_ports::{
+    Entry, FileLock, FileSystem, PortError, SqlParser, SqlText, quote_identifier, quote_integer,
+    quote_qualified, sql,
+};
 use mergus_runtime::CancelToken;
 use mergus_sim::{SimFileSystem, SimKeychain, SimRandom};
 
@@ -35,7 +38,8 @@ impl SqlParser for Counting {
     }
 
     fn parse_select_list(&self, expression: &str) -> Result<String, PortError> {
-        let text = ["SELECT ", expression].concat();
+        let expression_text = SqlText::external(expression);
+        let text = sql!("SELECT {expression_text}", expression_text).into();
         PARSED.with_borrow_mut(|parsed| *parsed.entry(text).or_default() += 1);
         self.0.parse_select_list(expression)
     }
@@ -115,18 +119,21 @@ fn shop(count: usize) -> SimFileSystem {
     ];
     for at in 0..count {
         let from = match at {
-            0 => "raw.erp__orders".to_owned(),
-            _ => format!("m{:03}", at - 1),
+            0 => quote_qualified(&["raw", "erp__orders"]),
+            _ => quote_identifier(&format!("m{:03}", at - 1)),
         };
         files.push((
             format!("models/m{at:03}.sql"),
-            // sql: identifiers quoted by name, whose names need no quotes: letters, digits and `_`
-            format!("SELECT * FROM {from}\n"),
+            sql!("SELECT * FROM {from}\n", from).into(),
         ));
         files.push((
             format!("models/gold/sales/g{at:03}.sql"),
-            // sql: identifiers quoted by name, whose names need no quotes: letters, digits and `_`
-            format!("SELECT *, {at} AS g FROM m{:03}\n", count - 1),
+            sql!(
+                "SELECT *, {at} AS g FROM {last}\n",
+                at = quote_integer(at),
+                last = quote_identifier(&format!("m{:03}", count - 1))
+            )
+            .into(),
         ));
     }
     let fresh: String = (0..count / 2)

@@ -12,7 +12,7 @@ mod tables;
 
 use std::collections::BTreeSet;
 
-use mergus_ports::{PortError, SqlParser};
+use mergus_ports::{PortError, SqlParser, SqlText};
 use mergus_project::closest_name;
 
 use crate::expr::{self, Refusal};
@@ -89,7 +89,9 @@ fn expression(
     let entry = entry.to_owned();
     Ok(match expr::check(sql, &tree) {
         Ok(parameters) => {
-            let negated = context.parser.parse_select_list(&expr::negated(sql))?;
+            let negated = context
+                .parser
+                .parse_select_list(expr::negated(&SqlText::external(sql)).as_str())?;
             if expr::splices(&negated) {
                 Ok(Test::Expr {
                     sql: sql.to_owned(),

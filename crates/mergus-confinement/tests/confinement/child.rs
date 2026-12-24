@@ -48,6 +48,15 @@ impl Setting {
     }
 }
 
+impl Drop for Setting {
+    fn drop(&mut self) {
+        if let Some(root) = self.dir.parent() {
+            let removed = std::fs::remove_dir_all(root);
+            assert!(removed.is_ok() || std::thread::panicking(), "{removed:?}");
+        }
+    }
+}
+
 /// New directories for the test `name`.
 #[cfg(test)]
 pub(crate) fn setting(name: &str) -> Setting {

@@ -6,15 +6,13 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use std::time::Duration;
 
 use super::RealDatabase;
 use crate::real::RealEnvironment;
 use crate::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Environment, Extension,
-    LoadedExtension, PortError, PostgresSource, SqlValue,
+    LoadedExtension, PortError, PostgresSource, SqlText, SqlValue, sql,
 };
 
 /// A repository no extension can be downloaded from: nothing listens on port 1.
@@ -22,12 +20,7 @@ const UNREACHABLE: &str = "http://127.0.0.1:1";
 
 /// Returns a new, empty directory for one test.
 fn scratch(name: &str) -> PathBuf {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("mergus-db-{}-{name}-{id}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
+    crate::real::scratch::new_in(std::env::temp_dir(), &format!("mergus-db-{name}"))
 }
 
 /// A database caching extensions under `user_cache` and installing them from `repository`.
@@ -38,7 +31,11 @@ fn database(user_cache: &Path, repository: &str) -> RealDatabase {
 }
 
 /// Returns the one text value of `sql` with `params`.
-fn text_with(connection: &mut dyn DatabaseConnection, sql: &str, params: &[SqlValue]) -> String {
+fn text_with(
+    connection: &mut dyn DatabaseConnection,
+    sql: &SqlText,
+    params: &[SqlValue],
+) -> String {
     let batches = connection.query_arrow(sql, params).unwrap();
     let column = batches[0].column(0);
     let column = arrow::array::cast::as_string_array(column);
@@ -46,7 +43,7 @@ fn text_with(connection: &mut dyn DatabaseConnection, sql: &str, params: &[SqlVa
 }
 
 /// Returns the one text value of `sql`.
-fn text(connection: &mut dyn DatabaseConnection, sql: &str) -> String {
+fn text(connection: &mut dyn DatabaseConnection, sql: &SqlText) -> String {
     text_with(connection, sql, &[])
 }
 
@@ -65,16 +62,32 @@ fn cached_extension(
     dir: &Path,
     extension: Extension,
 ) -> PathBuf {
-    let version = text(connection, "SELECT library_version FROM pragma_version()");
-    let platform = text(connection, "SELECT platform FROM pragma_platform()");
+    let version = text(
+        connection,
+        &sql!("SELECT library_version FROM pragma_version()"),
+    );
+    let platform = text(connection, &sql!("SELECT platform FROM pragma_platform()"));
     dir.join(version).join(platform).join(file_name(extension))
 }
 
-/// Returns a user cache that got `extension` from a local repository holding the signed
+/// Returns the empty folder `name` that a library is loaded from. DuckDB never unloads a
+/// library, and Windows deletes no file that is mapped, so the folder stays when the test ends:
+/// its name is fixed, and the next run empties it. Each load of a process has a name of its own.
+fn library_folder(name: &str) -> PathBuf {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/tmp")
+        .join(format!("extension-{name}"));
+    // One that another process still holds stays as it is.
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+/// Returns the user cache `name` that got `extension` from a local repository holding the signed
 /// extension of the real user cache, and the path of the extension under it. When the real
 /// user cache does not hold it, CI (the variable `CI` set) first installs it there from
 /// `extensions.duckdb.org`, so a failed install fails the test; elsewhere it returns `None`.
-fn downloaded(extension: Extension) -> Option<(PathBuf, PathBuf)> {
+fn downloaded(extension: Extension, name: &str) -> Option<(PathBuf, PathBuf)> {
     let real = RealDatabase::new(&RealEnvironment.cache_dir()?);
     let mut probe = real.connect(&DatabaseLocation::InMemory).unwrap();
     let cached = cached_extension(probe.as_mut(), real.extension_dir(), extension);
@@ -88,7 +101,7 @@ fn downloaded(extension: Extension) -> Option<(PathBuf, PathBuf)> {
     let relative = cached.strip_prefix(real.extension_dir()).unwrap();
     fs::create_dir_all(repository.join(relative).parent().unwrap()).unwrap();
     fs::copy(&cached, repository.join(relative)).unwrap();
-    let user_cache = scratch("download");
+    let user_cache = library_folder(name);
     let downloading = database(&user_cache, &repository.display().to_string());
     let mut connection = downloading.connect(&DatabaseLocation::InMemory).unwrap();
     connection.load_extension(extension).unwrap();
@@ -100,10 +113,12 @@ fn downloaded(extension: Extension) -> Option<(PathBuf, PathBuf)> {
 /// Checks that the registry of `connection` records the version DuckDB reports for
 /// `extension`, and only it.
 fn assert_recorded(connection: &mut dyn DatabaseConnection, extension: Extension) {
-    let sql = "SELECT extension_version FROM duckdb_extensions() \
-               WHERE extension_name = ? OR list_contains(aliases, ?)";
+    let sql = sql!(
+        "SELECT extension_version FROM duckdb_extensions() \
+               WHERE extension_name = ? OR list_contains(aliases, ?)"
+    );
     let name = SqlValue::Text(extension.name().to_owned());
-    let version = text_with(connection, sql, &[name.clone(), name]);
+    let version = text_with(connection, &sql, &[name.clone(), name]);
     assert!(!version.is_empty());
     let recorded = LoadedExtension { extension, version };
     assert_eq!(connection.loaded_extensions(), vec![recorded]);
@@ -118,13 +133,19 @@ fn attach_and_use(connection: &mut dyn DatabaseConnection, dir: &Path) {
     };
     connection.attach_ducklake(&catalog).unwrap();
     connection
-        .execute("CREATE TABLE lake.items (id BIGINT)", &[])
+        .execute(&sql!("CREATE TABLE lake.items (id BIGINT)"), &[])
         .unwrap();
     let inserted = connection
-        .execute("INSERT INTO lake.items VALUES (?)", &[SqlValue::Integer(7)])
+        .execute(
+            &sql!("INSERT INTO lake.items VALUES (?)"),
+            &[SqlValue::Integer(7)],
+        )
         .unwrap();
     assert_eq!(inserted, 1);
-    assert_eq!(text(connection, "SELECT id::VARCHAR FROM lake.items"), "7");
+    assert_eq!(
+        text(connection, &sql!("SELECT id::VARCHAR FROM lake.items")),
+        "7"
+    );
 }
 
 /// MG-REQ-0194.3: `ducklake` and `postgres`, missing and unreachable, fail with a typed error
@@ -167,10 +188,10 @@ fn mg_req_0194_ducklake_extension_pinned_and_cached() {
         "autoload_known_extensions",
         "allow_unsigned_extensions",
     ] {
-        let sql = "SELECT current_setting(?)::VARCHAR";
+        let sql = sql!("SELECT current_setting(?)::VARCHAR");
         let value = text_with(
             connection.as_mut(),
-            sql,
+            &sql,
             &[SqlValue::Text(setting.to_owned())],
         );
         assert_eq!(value, "false", "{setting}");
@@ -194,7 +215,7 @@ fn mg_req_0194_ducklake_extension_pinned_and_cached() {
 /// there with the repository unreachable, and a DuckLake catalog is attached and used.
 fn download_then_cache_hit() {
     // Download: the first use installs it from the repository into the cache.
-    let Some((user_cache, _)) = downloaded(Extension::DuckLake) else {
+    let Some((user_cache, _)) = downloaded(Extension::DuckLake, "ducklake") else {
         return;
     };
 
@@ -210,7 +231,7 @@ fn download_then_cache_hit() {
 /// the user cache: installed into the cache on first use, then loaded from there offline,
 /// with its version recorded.
 fn postgres_download_then_cache_hit() {
-    let Some((user_cache, _)) = downloaded(Extension::Postgres) else {
+    let Some((user_cache, _)) = downloaded(Extension::Postgres, "postgres") else {
         return;
     };
     let offline = database(&user_cache, UNREACHABLE);
@@ -239,24 +260,30 @@ fn mg_req_0196_database_sources_read_by_duckdb() {
         .connect(&DatabaseLocation::File(file.clone()))
         .unwrap();
     connection
-        .execute("CREATE TABLE orders (id BIGINT)", &[])
+        .execute(&sql!("CREATE TABLE orders (id BIGINT)"), &[])
         .unwrap();
     connection
-        .execute("INSERT INTO orders VALUES (?)", &[SqlValue::Integer(42)])
+        .execute(
+            &sql!("INSERT INTO orders VALUES (?)"),
+            &[SqlValue::Integer(42)],
+        )
         .unwrap();
     drop(connection);
     let reader = database(&dir, UNREACHABLE);
     let mut connection = reader.connect(&DatabaseLocation::InMemory).unwrap();
     connection.attach_duckdb_file(&file).unwrap();
-    let id = text(connection.as_mut(), "SELECT id::VARCHAR FROM sales.orders");
+    let id = text(
+        connection.as_mut(),
+        &sql!("SELECT id::VARCHAR FROM sales.orders"),
+    );
     assert_eq!(id, "42");
-    let insert = "INSERT INTO sales.orders VALUES (1)";
-    assert!(connection.execute(insert, &[]).is_err());
+    let insert = sql!("INSERT INTO sales.orders VALUES (1)");
+    assert!(connection.execute(&insert, &[]).is_err());
     assert!(connection.loaded_extensions().is_empty());
     connection.detach("sales").unwrap();
     assert!(
         connection
-            .query_arrow("SELECT id FROM sales.orders", &[])
+            .query_arrow(&sql!("SELECT id FROM sales.orders"), &[])
             .is_err()
     );
 
@@ -268,7 +295,7 @@ fn mg_req_0196_database_sources_read_by_duckdb() {
 /// socket directory that does not exist, after the pool and timeout settings were set; the
 /// error never holds the connection value and no secret is left behind.
 fn postgres_without_server() {
-    let Some((user_cache, _)) = downloaded(Extension::Postgres) else {
+    let Some((user_cache, _)) = downloaded(Extension::Postgres, "postgres-without-server") else {
         return;
     };
     let offline = database(&user_cache, UNREACHABLE);
@@ -294,12 +321,12 @@ fn postgres_without_server() {
         ("pg_pool_acquire_mode", "wait"),
         ("pg_statement_timeout_millis", "90000"),
     ] {
-        let sql = "SELECT current_setting(?)::VARCHAR";
+        let sql = sql!("SELECT current_setting(?)::VARCHAR");
         let params = [SqlValue::Text(setting.to_owned())];
-        assert_eq!(text_with(connection.as_mut(), sql, &params), expected);
+        assert_eq!(text_with(connection.as_mut(), &sql, &params), expected);
     }
-    let secrets = "SELECT count(*)::VARCHAR FROM duckdb_secrets()";
-    assert_eq!(text(connection.as_mut(), secrets), "0");
+    let secrets = sql!("SELECT count(*)::VARCHAR FROM duckdb_secrets()");
+    assert_eq!(text(connection.as_mut(), &secrets), "0");
     assert_recorded(connection.as_mut(), Extension::Postgres);
 }
 
@@ -310,20 +337,23 @@ fn real_database_runs_sql_and_reads_and_writes_arrow() {
     let location = DatabaseLocation::File(dir.join("main.duckdb"));
     let mut connection = database.connect(&location).unwrap();
     connection
-        .execute("CREATE TABLE items (id BIGINT, name VARCHAR)", &[])
+        .execute(&sql!("CREATE TABLE items (id BIGINT, name VARCHAR)"), &[])
         .unwrap();
     let params = [SqlValue::Integer(1), SqlValue::Text("a'b".to_owned())];
     let inserted = connection
-        .execute("INSERT INTO items VALUES (?, ?)", &params)
+        .execute(&sql!("INSERT INTO items VALUES (?, ?)"), &params)
         .unwrap();
     assert_eq!(inserted, 1);
     let batches = connection
-        .query_arrow("SELECT * FROM items WHERE id > ?", &[SqlValue::Integer(0)])
+        .query_arrow(
+            &sql!("SELECT * FROM items WHERE id > ?"),
+            &[SqlValue::Integer(0)],
+        )
         .unwrap();
     connection.append_arrow("items", &batches[0]).unwrap();
-    let count = "SELECT count(*)::VARCHAR FROM items WHERE name = ?";
+    let count = sql!("SELECT count(*)::VARCHAR FROM items WHERE name = ?");
     let text_param = [SqlValue::Text("a'b".to_owned())];
-    assert_eq!(text_with(connection.as_mut(), count, &text_param), "2");
+    assert_eq!(text_with(connection.as_mut(), &count, &text_param), "2");
 }
 
 #[test]
@@ -334,13 +364,13 @@ fn real_database_writes_parquet_with_no_network() {
     let file = dir.join("x.parquet");
     let offline = database(&dir, UNREACHABLE);
     let mut connection = offline.connect(&DatabaseLocation::InMemory).unwrap();
-    let copy = "COPY (SELECT 42 AS id) TO ? (FORMAT parquet)";
+    let copy = sql!("COPY (SELECT 42 AS id) TO ? (FORMAT parquet)");
     let path = SqlValue::Text(file.display().to_string());
     connection
-        .execute(copy, std::slice::from_ref(&path))
+        .execute(&copy, std::slice::from_ref(&path))
         .unwrap();
     assert!(file.is_file());
-    let read = "SELECT id::VARCHAR FROM read_parquet(?)";
-    assert_eq!(text_with(connection.as_mut(), read, &[path]), "42");
+    let read = sql!("SELECT id::VARCHAR FROM read_parquet(?)");
+    assert_eq!(text_with(connection.as_mut(), &read, &[path]), "42");
     assert!(connection.loaded_extensions().is_empty());
 }

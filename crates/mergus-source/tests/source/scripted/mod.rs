@@ -7,7 +7,7 @@ use arrow::array::{ArrayRef, Int64Array};
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension,
-    LoadedExtension, MonotonicTime, PortError, SqlValue, Timestamp,
+    LoadedExtension, MonotonicTime, PortError, SqlText, SqlValue, Timestamp,
 };
 use mergus_sim::{ClockFaults, SimClock};
 use mergus_source::{DeclaredTable, Projection};
@@ -61,18 +61,18 @@ impl Database for Scripted {
 }
 
 impl DatabaseConnection for ScriptedConnection {
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
-        self.0.push(sql, params);
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
+        self.0.push(sql.as_str(), params);
         Ok(0)
     }
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
-        self.0.push(sql, params);
-        (self.0.answer)(sql, params)
+        self.0.push(sql.as_str(), params);
+        (self.0.answer)(sql.as_str(), params)
     }
 
     fn append_arrow(&mut self, _table: &str, _batch: &RecordBatch) -> Result<(), PortError> {

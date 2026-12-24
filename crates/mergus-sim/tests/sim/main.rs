@@ -13,5 +13,8 @@ mod ports;
 mod python;
 mod query_each;
 mod scenarios;
+#[cfg(test)]
+#[path = "../../../mergus-ports/tests/scratch/mod.rs"]
+mod scratch;
 mod simulation;
 mod streams;

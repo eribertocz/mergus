@@ -6,6 +6,8 @@ mod candidate;
 mod checks;
 mod definitions;
 mod documents;
+#[cfg(test)]
+mod duckdb_tests;
 mod freshness;
 mod gold;
 mod outputs;

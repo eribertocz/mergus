@@ -10,7 +10,7 @@ use mergus_ops::{
     Journal, LineKind, OpsSettings, OpsStore, Retention, load_incident, recover, rfc3339,
 };
 use mergus_ports::FileSystem;
-use mergus_ports::{SqlValue, Timestamp};
+use mergus_ports::{SqlValue, Timestamp, sql};
 use serde_json::json;
 
 const OLD: &str = "0af7651916cd43dd8448eb211c80319c";
@@ -67,13 +67,15 @@ fn old_run(root: &std::path::Path, settings: &OpsSettings) {
     .unwrap();
     // Two summary rows of the whole project: 14 months old, and 12 months old.
     let mut store = reopen(root, settings);
-    let sql = "INSERT INTO daily_summary VALUES \
-               (CAST(? AS DATE), '*', 1, 1, 1, 1, 0, 0, 0), (CAST(? AS DATE), '*', 1, 1, 1, 1, 0, 0, 0)";
+    let sql = sql!(
+        "INSERT INTO daily_summary VALUES \
+               (CAST(? AS DATE), '*', 1, 1, 1, 1, 0, 0, 0), (CAST(? AS DATE), '*', 1, 1, 1, 1, 0, 0, 0)"
+    );
     let days = [
         SqlValue::Text(ago(14 * 31)[..10].to_owned()),
         SqlValue::Text(ago(12 * 30)[..10].to_owned()),
     ];
-    store.execute(sql, &days).unwrap();
+    store.execute(&sql, &days).unwrap();
 }
 
 #[test]
@@ -105,24 +107,27 @@ fn mg_req_1104_ops_retention_tiers() {
     assert!(!FILES.exists(&settings.log(OLD)).unwrap());
 
     let mut store = reopen(&root, &settings);
-    let summary = "SELECT model || ' ' || runs || ' ' || succeeded || ' ' || duration_ms || ' ' \
+    let summary = sql!(
+        "SELECT model || ' ' || runs || ' ' || succeeded || ' ' || duration_ms || ' ' \
                    || \"rows\" || ' ' || tests_passed || ' ' || tests_warned || ' ' || tests_failed \
-                   FROM daily_summary WHERE day = CAST(? AS DATE) ORDER BY model";
+                   FROM daily_summary WHERE day = CAST(? AS DATE) ORDER BY model"
+    );
     let day = [SqlValue::Text(ago(40)[..10].to_owned())];
     assert_eq!(
-        query(&mut store, summary, &day),
+        query(&mut store, &summary, &day),
         ["* 1 1 1500 5 1 1 1", "orders 1 1 20 5 1 1 1"]
     );
-    assert_eq!(strings(&mut store, "SELECT run_id FROM runs"), [RUN]);
-    assert_eq!(strings(&mut store, "SELECT count(*) FROM steps"), ["1"]);
-    assert_eq!(strings(&mut store, "SELECT count(*) FROM quality"), ["0"]);
-    // The open incident stays; the resolved one goes.
-    assert_eq!(strings(&mut store, "SELECT state FROM incidents"), ["open"]);
-    // Summary rows more than 13 months old go.
-    assert_eq!(
-        strings(&mut store, "SELECT count(*) FROM daily_summary"),
-        ["3"]
-    );
+    for (rows, expected) in [
+        (sql!("SELECT run_id FROM runs"), RUN),
+        (sql!("SELECT count(*) FROM steps"), "1"),
+        (sql!("SELECT count(*) FROM quality"), "0"),
+        // The open incident stays; the resolved one goes.
+        (sql!("SELECT state FROM incidents"), "open"),
+        // Summary rows more than 13 months old go.
+        (sql!("SELECT count(*) FROM daily_summary"), "3"),
+    ] {
+        assert_eq!(strings(&mut store, &rows), [expected], "{rows}");
+    }
 }
 
 #[cfg(test)]
@@ -164,8 +169,8 @@ fn mg_req_1104_retention_is_configurable() {
     // A run 10 days ago is detail no longer after 7 days.
     assert_eq!(ten_days_later(&root, &custom), [OLD]);
     let mut store = reopen(&root, &custom);
-    let summary = "SELECT model || ' ' || runs || ' ' || succeeded FROM daily_summary";
-    assert_eq!(strings(&mut store, summary), ["* 1 0"]);
+    let summary = sql!("SELECT model || ' ' || runs || ' ' || succeeded FROM daily_summary");
+    assert_eq!(strings(&mut store, &summary), ["* 1 0"]);
 }
 
 #[test]
@@ -178,9 +183,12 @@ fn mg_req_1104_invalid_retention_expires_nothing() {
         // The journals are loaded, and nothing is expired or summarized.
         assert_eq!(ten_days_later(&root, &invalid), Vec::<String>::new());
         let mut store = reopen(&root, &invalid);
-        assert_eq!(strings(&mut store, "SELECT count(*) FROM runs"), ["2"]);
         assert_eq!(
-            strings(&mut store, "SELECT count(*) FROM daily_summary"),
+            strings(&mut store, &sql!("SELECT count(*) FROM runs")),
+            ["2"]
+        );
+        assert_eq!(
+            strings(&mut store, &sql!("SELECT count(*) FROM daily_summary")),
             ["0"]
         );
     }

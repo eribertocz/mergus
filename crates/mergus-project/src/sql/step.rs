@@ -5,12 +5,18 @@ use std::collections::BTreeMap;
 
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, PortError, ResultColumn, SessionLock,
-    SqlParser, SqlValue,
+    SqlParser, SqlText, SqlValue, sql,
 };
 
 use super::tree::Rewrite;
 use super::{KnownTables, walk_sql};
 use crate::{LayoutError, ProjectError};
+
+/// The query of every row of `text`, the SQL of a step of a model, on lines of its own.
+pub(super) fn every_row(text: &str) -> SqlText {
+    let text = SqlText::external(text);
+    sql!("SELECT * FROM (\n{text}\n)", text)
+}
 
 /// A `.sql` model that passed the checks of MG-REQ-0374 and MG-REQ-0603.
 #[derive(Clone, Debug, PartialEq)]
@@ -24,7 +30,7 @@ pub struct SqlStep {
     /// `TIMESTAMPTZ` from the bound instant (see [`SqlValue::TimestampTz`]), and each raw table
     /// or seed named without its schema as `raw.<table>` (MG-REQ-0676.1). Values are never
     /// written into it.
-    pub sql: String,
+    pub sql: SqlText,
     /// The parameters the query names (`$run_date` is `run_date`), in the order DuckDB
     /// numbers them, which is the order [`SqlStep::bind`] gives their values in.
     pub parameters: Vec<String>,
@@ -92,7 +98,7 @@ pub fn read_sql_step(
         return Err(LayoutError::Invalid(checked.problems));
     }
     let text = String::from_utf8_lossy(bytes).into_owned();
-    let sql = rewritten(&text, checked.rewrites);
+    let sql = SqlText::external(rewritten(&text, checked.rewrites));
     let value = |name: &String| Some((name.clone(), known.parameter_value(name)?.clone()));
     Ok(SqlStep {
         values: checked.parameters.iter().filter_map(value).collect(),
@@ -165,7 +171,7 @@ impl SchemaSession {
         // (MG-REQ-0134).
         connection.lock(&SessionLock::default())?;
         for text in macros {
-            connection.execute(text, &[])?;
+            connection.execute(&SqlText::external(text), &[])?;
         }
         Ok(Self { connection })
     }
@@ -200,5 +206,20 @@ impl SchemaSession {
             path,
             message,
         }]))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::every_row;
+
+    /// A comment at the end of the step hides nothing after it.
+    #[test]
+    fn mg_req_0151_1_a_step_is_put_in_a_query_as_it_is() {
+        let query = every_row("SELECT '{x}' AS a -- one");
+        assert_eq!(
+            query.as_str(),
+            "SELECT * FROM (\nSELECT '{x}' AS a -- one\n)"
+        );
     }
 }

@@ -8,13 +8,14 @@ use arrow::array::{Array, ArrayRef, AsArray, make_array};
 use arrow::compute::{CastOptions, cast, cast_with_options};
 use arrow::datatypes::{DataType, Decimal128Type, Field, Schema, SchemaRef};
 use arrow::record_batch::RecordBatch;
+use mergus_ports::SqlText;
 use mergus_ports::types::{self, Carried};
 
 use crate::EngineError;
 
 /// Returns the type DuckDB describes for the column that holds every value of `data_type`
 /// exactly, or why there is none.
-pub(crate) fn duckdb_type(data_type: &DataType) -> Result<String, String> {
+pub(crate) fn duckdb_type(data_type: &DataType) -> Result<SqlText, String> {
     types::duckdb_type(data_type)
         .ok_or_else(|| format!("DuckDB has no exact type for the Arrow type {data_type}"))
 }

@@ -14,8 +14,8 @@ use mergus_catalog::{
 };
 use mergus_menura::{IntegrityInputs, Menura};
 use mergus_plan::GateCheck;
-use mergus_ports::real::{RealEnvironment, RealFileSystem, RealProcess, RealRandom};
-use mergus_ports::{FileSystem, Random};
+use mergus_ports::FileSystem;
+use mergus_ports::real::{RealEnvironment, RealFileSystem, RealProcess};
 use mergus_runtime::{PublishedSchema, SchemaChange, schema_gate};
 
 /// The Ossie model of the test: one dataset over the gold relation `orders`.
@@ -49,11 +49,7 @@ fn mg_req_0217_menura_accepts_emitted_documents() {
     let schema = catalog_schema(&id, &engine, &[orders]).document;
     check_document(&schema).unwrap();
 
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-menura-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
+    let dir = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-menura");
     let candidate = dir.join("catalog_schema.json");
     RealFileSystem
         .write(&candidate, schema.to_string().as_bytes())
@@ -77,5 +73,4 @@ fn mg_req_0217_menura_accepts_emitted_documents() {
         schema_document_id: "",
     };
     menura.integrity_checks(None, &inputs).unwrap();
-    RealFileSystem.remove_dir_all(&dir).unwrap();
 }

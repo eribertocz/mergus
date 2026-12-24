@@ -3,7 +3,7 @@
 use arrow::datatypes::{DataType, TimeUnit};
 
 use super::{Carried, carried, change, duckdb_type, held, is_scalar, is_type, members};
-use crate::is_column_type;
+use crate::{SqlText, is_column_type};
 
 #[test]
 fn mg_req_0604_1_a_type_carried_as_it_is_is_the_type_of_its_arrow_type() {
@@ -36,7 +36,11 @@ fn mg_req_0604_1_a_type_carried_as_it_is_is_the_type_of_its_arrow_type() {
         let Carried::Same(arrow) = carried(name) else {
             panic!("{name} is not carried as it is");
         };
-        assert_eq!(duckdb_type(&arrow).as_deref(), Some(name), "{arrow}");
+        assert_eq!(
+            duckdb_type(&arrow).as_ref().map(SqlText::as_str),
+            Some(name),
+            "{arrow}"
+        );
         assert_eq!(held(name), Some((name, arrow)));
     }
 }
@@ -105,7 +109,10 @@ fn mg_req_0604_an_arrow_type_without_an_exact_duckdb_type_has_none() {
         (zone(TimeUnit::Microsecond), "TIMESTAMP WITH TIME ZONE"),
         (zone(TimeUnit::Nanosecond), "TIMESTAMPTZ_NS"),
     ] {
-        assert_eq!(duckdb_type(&arrow).as_deref(), Some(name));
+        assert_eq!(
+            duckdb_type(&arrow).as_ref().map(SqlText::as_str),
+            Some(name)
+        );
     }
     for arrow in [
         zone(TimeUnit::Second),

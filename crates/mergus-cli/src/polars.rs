@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use arrow::datatypes::SchemaRef;
-use mergus_ports::{Python, ResultColumn, SqlValue, quote_identifier};
+use mergus_ports::{Python, ResultColumn, SqlValue, quote_qualified, sql};
 use mergus_project::{
     InputSource, LayoutError, PythonModel, PythonStep, read_python_lib, read_python_model,
 };
@@ -148,8 +148,10 @@ fn raw_table<'a>(
     Ok(Ok(SqlWork {
         database: context.database,
         files: context.ports.files,
-        // sql: identifiers quoted by quote_identifier
-        sql: format!("SELECT * FROM {RAW_ALIAS}.{}", quote_identifier(table)),
+        sql: sql!(
+            "SELECT * FROM {table}",
+            table = quote_qualified(&[RAW_ALIAS, table])
+        ),
         params: Vec::new(),
         macros: Vec::new(),
         inputs: Vec::new(),

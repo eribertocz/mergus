@@ -9,7 +9,7 @@ use arrow::record_batch::RecordBatch;
 use duckdb::Connection;
 
 use super::failed;
-use crate::{PortError, quote_identifier};
+use crate::{PortError, SqlText, quote_identifier, sql};
 
 #[cfg(test)]
 mod tests;
@@ -22,7 +22,9 @@ mod tests;
 /// Fails when DuckDB refuses the setting.
 pub(super) fn in_utc(connection: &Connection) -> Result<(), PortError> {
     connection
-        .execute_batch("SET GLOBAL TimeZone = 'UTC'; SET GLOBAL Calendar = 'gregorian'")
+        .execute_batch(
+            sql!("SET GLOBAL TimeZone = 'UTC'; SET GLOBAL Calendar = 'gregorian'").as_str(),
+        )
         .map_err(failed)
 }
 
@@ -81,24 +83,27 @@ pub(super) fn append(
 ) -> Result<(), duckdb::Error> {
     const PASSED: &str = "mergus_instants";
     let table = quote_identifier(table);
-    let columns: Vec<String> = naive
-        .names
-        .iter()
-        .map(|name| quote_identifier(name))
-        .map(|name| format!("CAST({name} AS TIMESTAMP_NS) AS {name}"))
-        .collect();
-    connection.execute_batch(&format!(
-        // sql: identifiers quoted by quote_identifier
-        "CREATE OR REPLACE TEMP TABLE {PASSED} AS \
-         SELECT * REPLACE ({}) FROM main.{table} LIMIT 0",
-        columns.join(", ")
-    ))?;
+    let passed = quote_identifier(PASSED);
+    let columns = naive.names.iter().map(|name| {
+        let name = quote_identifier(name);
+        sql!("CAST({name} AS TIMESTAMP_NS) AS {name}", name)
+    });
+    let create = sql!(
+        "CREATE OR REPLACE TEMP TABLE {passed} AS \
+         SELECT * REPLACE ({columns}) FROM main.{table} LIMIT 0",
+        passed,
+        columns = SqlText::join(columns, &sql!(", ")),
+        table
+    );
+    connection.execute_batch(create.as_str())?;
     let mut appender = connection.appender_to_catalog_and_db(PASSED, "temp", "main")?;
     appender.append_record_batch(naive.batch)?;
     appender.flush()?;
     drop(appender);
-    connection.execute_batch(&format!(
-        // sql: identifiers quoted by quote_identifier
-        "INSERT INTO main.{table} SELECT * FROM temp.{PASSED}; DROP TABLE temp.{PASSED}"
-    ))
+    let insert = sql!(
+        "INSERT INTO main.{table} SELECT * FROM temp.{passed}; DROP TABLE temp.{passed}",
+        table,
+        passed
+    );
+    connection.execute_batch(insert.as_str())
 }

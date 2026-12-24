@@ -6,4 +6,9 @@ mod failures;
 mod once;
 mod python;
 mod python_child;
+#[cfg(test)]
+#[path = "../scratch/mod.rs"]
+mod scratch;
 mod sql_parser;
+mod sql_text;
+mod streaming;

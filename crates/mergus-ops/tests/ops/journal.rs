@@ -15,7 +15,9 @@ use mergus_ops::{
     journal_locked, load_incident, prepare, recover,
 };
 use mergus_ports::FileSystem;
-use mergus_ports::{Clock, Database, DatabaseConnection, DatabaseLocation, PortError, Timestamp};
+use mergus_ports::{
+    Clock, Database, DatabaseConnection, DatabaseLocation, PortError, Timestamp, sql,
+};
 use mergus_ports::{Keychain, quote_identifier};
 use mergus_security::KEYCHAIN_SERVICE;
 use mergus_security::Witness;
@@ -76,14 +78,16 @@ fn mg_req_1102_journal_survives_crash() {
     assert_eq!(recovery.loaded, std::slice::from_ref(&kept));
     assert!(!FILES.exists(&kept).unwrap());
     let mut store = reopen(&root);
-    let run = "SELECT run_id || ' ' || command || ' ' || status || ' ' \
-               || coalesce(CAST(exit_code AS VARCHAR), 'null') FROM runs";
+    let run = sql!(
+        "SELECT run_id || ' ' || command || ' ' || status || ' ' \
+               || coalesce(CAST(exit_code AS VARCHAR), 'null') FROM runs"
+    );
     assert_eq!(
-        strings(&mut store, run),
+        strings(&mut store, &run),
         [format!("{OTHER} run crashed null")]
     );
-    let steps = strings(&mut store, "SELECT model || ' ' || \"rows\" FROM steps");
-    assert_eq!(steps, ["orders 3"]);
+    let steps = sql!("SELECT model || ' ' || \"rows\" FROM steps");
+    assert_eq!(strings(&mut store, &steps), ["orders 3"]);
     drop(store);
 
     // Loading it twice adds no row twice.
@@ -97,8 +101,12 @@ fn mg_req_1102_journal_survives_crash() {
     )
     .unwrap();
     let mut store = reopen(&root);
-    assert_eq!(strings(&mut store, "SELECT count(*) FROM runs"), ["1"]);
-    assert_eq!(strings(&mut store, "SELECT count(*) FROM steps"), ["1"]);
+    for rows in [
+        sql!("SELECT count(*) FROM runs"),
+        sql!("SELECT count(*) FROM steps"),
+    ] {
+        assert_eq!(strings(&mut store, &rows), ["1"], "{rows}");
+    }
     drop(store);
     locked_journals(&root, &settings);
 }
@@ -179,7 +187,10 @@ fn mg_req_1102_journals_load_oldest_first() {
     .unwrap();
     assert_eq!(recovery.loaded, [older, newer]);
     let mut store = reopen(&root);
-    assert_eq!(strings(&mut store, "SELECT command FROM runs"), ["run"]);
+    assert_eq!(
+        strings(&mut store, &sql!("SELECT command FROM runs")),
+        ["run"]
+    );
 }
 
 #[test]
@@ -197,10 +208,12 @@ fn mg_req_1102_finalizer_loads_then_deletes_the_journal() {
         Timestamp::from_unix_nanos(NOW),
     );
     let mut store = reopen(&root);
-    let mine = "SELECT status || ' ' || exit_code || ' ' || duration_ms || ' ' \
-                || CAST(finished_at AS VARCHAR) FROM runs";
+    let mine = sql!(
+        "SELECT status || ' ' || exit_code || ' ' || duration_ms || ' ' \
+                || CAST(finished_at AS VARCHAR) FROM runs"
+    );
     let expected = ["succeeded 0 1500 2026-11-22 23:15:16"];
-    assert_eq!(strings(&mut store, mine), expected);
+    assert_eq!(strings(&mut store, &mine), expected);
 }
 
 #[test]
@@ -233,10 +246,10 @@ fn mg_req_1101_run_id_everywhere() {
     );
     let mut store = reopen(&root);
     for sql in [
-        "SELECT DISTINCT run_id FROM runs",
-        "SELECT DISTINCT run_id FROM steps",
+        sql!("SELECT DISTINCT run_id FROM runs"),
+        sql!("SELECT DISTINCT run_id FROM steps"),
     ] {
-        assert_eq!(strings(&mut store, sql), [RUN], "{sql}");
+        assert_eq!(strings(&mut store, &sql), [RUN], "{sql}");
     }
 }
 
@@ -289,9 +302,9 @@ fn mg_req_0276_ops_tables_hold_no_secret_or_pii() {
     for table in mergus_ops::tables::TABLES {
         let name = table.name;
         let table = quote_identifier(name);
-        let sql = format!(
-            // sql: identifiers quoted by quote_identifier
-            "SELECT count(*) FROM {table} t WHERE CAST(t AS VARCHAR) LIKE '%hunter2%'"
+        let sql = sql!(
+            "SELECT count(*) FROM {table} t WHERE CAST(t AS VARCHAR) LIKE '%hunter2%'",
+            table
         );
         assert_eq!(strings(&mut store, &sql), ["0"], "ops.{name}");
     }
@@ -350,13 +363,17 @@ fn mg_req_0277_ops_failure_does_not_block_publication() {
     let recovery = recover(&database(&root), &FILES, &settings, OTHER, now).unwrap();
     assert_eq!(recovery.loaded, [kept]);
     let mut store = reopen(&root);
-    let incidents = "SELECT code || ' ' || state || ' ' || affected_tables || ' ' || run_id \
-                     FROM incidents";
+    let incidents = sql!(
+        "SELECT code || ' ' || state || ' ' || affected_tables || ' ' || run_id \
+                     FROM incidents"
+    );
     let expected = format!("MG-1101 open [\"ops.runs\",\"ops.steps\"] {RUN}");
-    assert_eq!(strings(&mut store, incidents), [expected]);
-    assert!(strings(&mut store, "SELECT cause FROM incidents")[0].contains("Could not set lock"));
+    assert_eq!(strings(&mut store, &incidents), [expected]);
+    assert!(
+        strings(&mut store, &sql!("SELECT cause FROM incidents"))[0].contains("Could not set lock")
+    );
     assert_eq!(
-        strings(&mut store, "SELECT status FROM runs"),
+        strings(&mut store, &sql!("SELECT status FROM runs")),
         ["succeeded"]
     );
 }

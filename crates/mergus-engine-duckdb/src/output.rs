@@ -4,14 +4,16 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use arrow::datatypes::Schema;
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
-    CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError,
+    CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlText,
+    quote_identifier, sql,
 };
 
 use crate::error::rejected;
-use crate::exact::{conform, held, nullable};
-use crate::segment::{create_table, path_value, quote_identifier, unless_cancelled};
+use crate::exact::{conform, duckdb_type, held, nullable, unrepresentable};
+use crate::segment::{path_value, unless_cancelled};
 use crate::stored::stored_batch;
 use crate::transport::ArrowSink;
 use crate::{EngineError, Segment};
@@ -147,8 +149,7 @@ fn gather_and_copy(
     unless_cancelled(cancel)?;
     let path = path_value(&output.boundary)?;
     let quoted = quote_identifier(OUTPUT_TABLE);
-    // sql: identifiers quoted by quote_identifier
-    let copy = format!("COPY {quoted} TO ? (FORMAT parquet)");
+    let copy = sql!("COPY {quoted} TO ? (FORMAT parquet)", quoted);
     gathered.execute(&copy, &[path])?;
     Ok(())
 }
@@ -181,5 +182,27 @@ pub(crate) fn remove(files: &dyn FileSystem, path: &Path) -> Result<(), EngineEr
             .remove_dir_all(&spill)
             .map_err(|error| fail(&spill, error))?;
     }
+    Ok(())
+}
+
+/// Creates the table `table` with the columns of `schema`, each in the DuckDB type that holds
+/// it exactly. `label` names the input or output in errors.
+pub(crate) fn create_table(
+    session: &mut dyn DatabaseConnection,
+    label: &str,
+    table: &str,
+    schema: &Schema,
+) -> Result<(), EngineError> {
+    let mut columns = Vec::with_capacity(schema.fields().len());
+    for field in schema.fields() {
+        let data_type = duckdb_type(field.data_type())
+            .map_err(|reason| unrepresentable(label, field.name(), reason))?;
+        let name = quote_identifier(field.name());
+        columns.push(sql!("{name} {data_type}", name, data_type));
+    }
+    let table = quote_identifier(table);
+    let columns = SqlText::join(columns, &sql!(", "));
+    let create = sql!("CREATE TABLE {table} ({columns})", table, columns);
+    session.execute(&create, &[])?;
     Ok(())
 }

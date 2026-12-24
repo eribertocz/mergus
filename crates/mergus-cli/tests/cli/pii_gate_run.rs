@@ -9,10 +9,10 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess, RealRandom};
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess};
 use mergus_ports::{
     Database, DatabaseLocation, Environment, Extension, FileSystem, PortError, Process,
-    ProcessCommand, Random,
+    ProcessCommand,
 };
 
 /// Whether the DuckDB extensions a run loads are cached or can be downloaded. `false` skips
@@ -69,12 +69,7 @@ fn orders_pii(root: &Path, pii: &str) {
 
 /// A new demo project without a gold zone, whose source allows `orders.amount`.
 fn demo() -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!(
-            "mergus-cli-pii-{:016x}",
-            RealRandom::new().next_u64()
-        ))
-        .join("demo");
+    let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-cli-pii").join("demo");
     RealFileSystem.create_dir_all(&root).unwrap();
     let (code, _, stderr) = mergus(&root, &["init", "--demo", "--yes"]);
     assert_eq!(code, Some(0), "{stderr}");

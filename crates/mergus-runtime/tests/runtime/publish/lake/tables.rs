@@ -1,7 +1,7 @@
 //! What a publication writes, and what it keeps of the one before.
 
 use mergus_catalog::DocumentKind;
-use mergus_ports::FileSystem;
+use mergus_ports::{FileSystem, sql};
 use serde_json::{Value, json};
 
 use super::{Lake, PROD, orphans, published};
@@ -23,21 +23,21 @@ const FILES: [(&str, &str); 3] = [
 fn summary() -> Value {
     let period = |position: u8, binding: &str| json!({"position": position, "logical_type": {"kind": "text"}, "binding": binding});
     let parameters = json!([period(1, "period_from"), period(2, "period_to")]);
-    let rows = "SELECT \"at\", count(*) AS total FROM gold.sales.a \
-                WHERE \"at\" BETWEEN $1::VARCHAR::DATE AND $2::VARCHAR::DATE GROUP BY 1";
-    let check = [
-        "(",
-        rows,
-        ") EXCEPT ALL SELECT \"at\", total FROM gold.sales.a_daily",
-    ]
-    .concat();
+    let rows = sql!(
+        "SELECT \"at\", count(*) AS total FROM gold.sales.a \
+         WHERE \"at\" BETWEEN $1::VARCHAR::DATE AND $2::VARCHAR::DATE GROUP BY 1"
+    );
+    let check = sql!(
+        "({rows}) EXCEPT ALL SELECT \"at\", total FROM gold.sales.a_daily",
+        rows
+    );
     json!({
         "check_id": "summary:A_DAILY", "kind": "summary", "target": "A_DAILY",
         "definition_hash": "2".repeat(64), "parameters": parameters,
         "sources": ["gold.sales.a", "gold.sales.a_daily"],
         "coverage_grain": "day", "base": "gold.sales.a",
-        "build": {"sql": rows, "parameters": parameters, "columns": ["at", "total"]},
-        "sql": check,
+        "build": {"sql": rows.as_str(), "parameters": parameters, "columns": ["at", "total"]},
+        "sql": check.as_str(),
     })
 }
 

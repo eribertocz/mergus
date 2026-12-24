@@ -234,7 +234,7 @@ fn compared(
         .filter_map(|field| {
             Some(ResultColumn {
                 name: field.name().clone(),
-                data_type: duckdb_type(field.data_type())?,
+                data_type: duckdb_type(field.data_type())?.into(),
             })
         })
         .collect();

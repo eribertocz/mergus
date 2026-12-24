@@ -10,7 +10,8 @@ use std::sync::Arc;
 use mergus_adapter::{AdapterError, BatchStream, StorageAdapter, VersionRef};
 use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError};
 use mergus_ports::{
-    DatabaseConnection, DatabaseLocation, DuckLakeAccess, FileSystem, PortError, quote_identifier,
+    DatabaseConnection, DatabaseLocation, DuckLakeAccess, FileSystem, PortError, SqlText,
+    quote_identifier, quote_qualified, sql,
 };
 use mergus_project::{Configuration, Seed, Source};
 use mergus_security::ExposeSecret;
@@ -308,12 +309,10 @@ impl<'c> Changes<'c> {
         if !tables.contains(name) {
             return Ok(BTreeSet::new());
         }
-        let sql = format!(
-            // sql: identifiers quoted by quote_identifier
-            "SELECT DISTINCT {} FROM {}.{}",
-            quote_identifier(METADATA[0]),
-            quote_identifier(RAW_ALIAS),
-            quote_identifier(name)
+        let sql = sql!(
+            "SELECT DISTINCT {load} FROM {table}",
+            load = quote_identifier(METADATA[0]),
+            table = quote_qualified(&[RAW_ALIAS, name])
         );
         first_column(session.as_mut(), &sql).map_err(|error| failed(&zone, &error))
     }
@@ -343,8 +342,8 @@ impl<'c> Changes<'c> {
         session
             .attach_ducklake_encrypted(&raw.catalog, &access)
             .map_err(failed)?;
-        let sql = "SELECT table_name FROM duckdb_tables() WHERE database_name = 'raw'";
-        let tables = first_column(session.as_mut(), sql).map_err(failed)?;
+        let sql = sql!("SELECT table_name FROM duckdb_tables() WHERE database_name = 'raw'");
+        let tables = first_column(session.as_mut(), &sql).map_err(failed)?;
         Ok((session, tables))
     }
 }
@@ -352,7 +351,7 @@ impl<'c> Changes<'c> {
 /// The values of the first column of `sql` on `session`.
 fn first_column(
     session: &mut dyn DatabaseConnection,
-    sql: &str,
+    sql: &SqlText,
 ) -> Result<BTreeSet<String>, PortError> {
     let mut found = BTreeSet::new();
     for batch in session.query_arrow(sql, &[])? {

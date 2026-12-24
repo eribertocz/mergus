@@ -4,8 +4,8 @@
 use std::path::{Path, PathBuf};
 
 use mergus_catalog::CatalogStore;
-use mergus_ports::FileSystem;
 use mergus_ports::real::RealFileSystem;
+use mergus_ports::{FileSystem, SqlText, sql};
 use serde_json::Value;
 
 use super::{counted, diagnosed, gold_project, manifest, model, passes};
@@ -56,9 +56,11 @@ pub(super) fn started(events: &[Value]) -> Vec<&str> {
 /// The `ops.quality` rows of `root` of the model `clean`: the status and the failing rows.
 #[cfg(test)]
 fn journaled(root: &Path) -> usize {
-    let query = "SELECT count(*) AS found FROM ops.ops.quality WHERE model = 'clean' \
-                 AND kind = 'test' AND failing_rows = 1";
-    counted(root, query)
+    let query = sql!(
+        "SELECT count(*) AS found FROM ops.ops.quality WHERE model = 'clean' \
+         AND kind = 'test' AND failing_rows = 1"
+    );
+    counted(root, &query)
 }
 
 #[test]
@@ -117,10 +119,11 @@ fn mg_req_0803_3_a_warning_of_an_intermediate_is_told_and_the_run_goes_on() {
 /// `orders` names `customers`, which reads it when `reads`.
 #[cfg(test)]
 fn related(name: &str, reads: bool, id: u32) -> PathBuf {
+    let id = SqlText::external(id.to_string());
     let customers = if reads {
-        ["SELECT DISTINCT ", &id.to_string(), " AS id FROM orders"].concat()
+        sql!("SELECT DISTINCT {id} AS id FROM orders", id)
     } else {
-        ["SELECT ", &id.to_string(), " AS id"].concat()
+        sql!("SELECT {id} AS id", id)
     };
     let root = new_project(name);
     let files = [

@@ -17,7 +17,7 @@ use mergus_contracts::hash::sha256_hex;
 use mergus_engine_duckdb::column_type;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, FileSystem, Place, PortError, PortName,
-    ResultColumn, SqlParser, quote_identifier,
+    ResultColumn, SqlParser, SqlText, quote_identifier, sql,
 };
 use mergus_project::{ModelOptions, Publication, WrittenStep};
 use serde_json::Value;
@@ -236,33 +236,36 @@ fn resolved(
 /// The query of `step`, with the steps of `steps` at the positions `inline` before it.
 fn composed(steps: &[WrittenStep], inline: &BTreeSet<usize>, step: &WrittenStep) -> String {
     let columns = |step: &WrittenStep| match step.header.columns.as_slice() {
-        [] => String::new(),
-        columns => format!("({})", columns.join(", ")),
+        [] => sql!(""),
+        columns => sql!("({names})", names = SqlText::external(columns.join(", "))),
     };
-    let held: Vec<String> = inline
+    let held: Vec<SqlText> = inline
         .iter()
         .filter_map(|position| steps.get(*position))
         .map(|held| {
-            let name = quote_identifier(&held.name);
-            // sql: identifiers quoted by quote_identifier
-            format!("{name}{} AS (\n{}\n)", columns(held), held.text)
+            sql!(
+                "{name}{columns} AS (\n{text}\n)",
+                name = quote_identifier(&held.name),
+                columns = columns(held),
+                text = SqlText::external(&held.text)
+            )
         })
         .collect();
     if held.is_empty() && step.header.columns.is_empty() {
         return step.text.clone();
     }
     let with = match held.as_slice() {
-        [] => String::new(),
-        // sql: identifiers quoted by quote_identifier
-        held => format!("WITH {}\n", held.join(",\n")),
+        [] => sql!(""),
+        held => sql!("WITH {held}\n", held = SqlText::join(held, &sql!(",\n"))),
     };
-    let name = quote_identifier(&step.name);
-    format!(
-        // sql: identifiers quoted by quote_identifier
-        "{with}SELECT * FROM (\n{}\n) AS {name}{}",
-        step.text,
-        columns(step)
-    )
+    let query = sql!(
+        "{with}SELECT * FROM (\n{text}\n) AS {name}{columns}",
+        with,
+        text = SqlText::external(&step.text),
+        name = quote_identifier(&step.name),
+        columns = columns(step)
+    );
+    query.into()
 }
 
 /// `model`, whose result has `columns`, with each column whose type a run cannot carry, by
@@ -278,29 +281,25 @@ pub fn as_text(
     parser: &dyn SqlParser,
 ) -> Result<ReadModel, PortError> {
     // Two columns can have one name: each is read by its position.
-    let positions: Vec<String> = (0..columns.len())
+    let positions: Vec<SqlText> = (0..columns.len())
         .map(|position| quote_identifier(&format!("c{position}")))
         .collect();
-    let read: Vec<String> = positions
-        .iter()
-        .zip(columns)
-        .map(|(position, column)| {
-            let name = quote_identifier(&column.name);
-            // sql: identifiers quoted by quote_identifier
-            match carried(column) {
-                true => format!("{position} AS {name}"),
-                false => format!("CAST({position} AS VARCHAR) AS {name}"),
-            }
-        })
-        .collect();
+    let read = positions.iter().zip(columns).map(|(position, column)| {
+        let name = quote_identifier(&column.name);
+        match carried(column) {
+            true => sql!("{position} AS {name}", position, name),
+            false => sql!("CAST({position} AS VARCHAR) AS {name}", position, name),
+        }
+    });
     let step = quote_identifier("step");
-    let code = format!(
-        // sql: identifiers quoted by quote_identifier
-        "SELECT {} FROM (\n{}\n) AS {step}({})",
-        read.join(", "),
-        model.code,
-        positions.join(", ")
-    );
+    let code: String = sql!(
+        "SELECT {read} FROM (\n{model}\n) AS {step}({positions})",
+        read = SqlText::join(read, &sql!(", ")),
+        model = SqlText::external(&model.code),
+        step,
+        positions = SqlText::join(&positions, &sql!(", "))
+    )
+    .into();
     Ok(ReadModel {
         definition_code: model_code(parser, &model.options.path, &code)?,
         code,
@@ -370,18 +369,19 @@ fn page_session(
     database: &dyn Database,
     schema: &SchemaRef,
 ) -> Result<Box<dyn DatabaseConnection>, PortError> {
-    let columns: Vec<String> = (schema.fields().iter().enumerate())
-        .map(|(position, field)| {
-            let name = quote_identifier(&format!("c{position}"));
-            format!("{name} {}", engine_type(&plain(field.data_type())))
-        })
-        .collect();
+    let columns = (schema.fields().iter().enumerate()).map(|(position, field)| {
+        let name = quote_identifier(&format!("c{position}"));
+        sql!(
+            "{name} {data_type}",
+            name,
+            data_type = engine_type(&plain(field.data_type()))
+        )
+    });
     let mut session = database.connect(&DatabaseLocation::InMemory)?;
-    let create = format!(
-        // sql: identifiers quoted by quote_identifier
-        "CREATE TABLE {} ({})",
-        quote_identifier(PAGE),
-        columns.join(", ")
+    let create = sql!(
+        "CREATE TABLE {page} ({columns})",
+        page = quote_identifier(PAGE),
+        columns = SqlText::join(columns, &sql!(", "))
     );
     session.execute(&create, &[])?;
     Ok(session)
@@ -406,8 +406,7 @@ fn page_text(
     row_count: u64,
 ) -> Result<Page, PortError> {
     let page = quote_identifier(PAGE);
-    // sql: identifiers quoted by quote_identifier
-    let described = session.describe(&format!("SELECT * FROM {page}"), &[])?;
+    let described = session.describe(&sql!("SELECT * FROM {page}", page), &[])?;
     let columns: Vec<ResultColumn> = described
         .into_iter()
         .zip(schema.fields())
@@ -416,15 +415,15 @@ fn page_text(
             data_type: column.data_type,
         })
         .collect();
-    let texts: Vec<String> = (0..columns.len())
-        .map(|position| {
-            let column = quote_identifier(&format!("c{position}"));
-            // sql: identifiers quoted by quote_identifier
-            format!("CAST({column} AS VARCHAR) AS {column}")
-        })
-        .collect();
-    // sql: identifiers quoted by quote_identifier
-    let query = format!("SELECT {} FROM {page} ORDER BY rowid", texts.join(", "));
+    let texts = (0..columns.len()).map(|position| {
+        let column = quote_identifier(&format!("c{position}"));
+        sql!("CAST({column} AS VARCHAR) AS {column}", column)
+    });
+    let query = sql!(
+        "SELECT {texts} FROM {page} ORDER BY rowid",
+        texts = SqlText::join(texts, &sql!(", ")),
+        page
+    );
     let mut rows = Vec::new();
     for batch in session.query_arrow(&query, &[])? {
         for row in 0..batch.num_rows() {
@@ -468,20 +467,23 @@ fn plain(data_type: &DataType) -> DataType {
 }
 
 /// The DuckDB type of a [`plain`] type.
-fn engine_type(data_type: &DataType) -> String {
+fn engine_type(data_type: &DataType) -> SqlText {
     match data_type {
-        DataType::List(item) => format!("{}[]", engine_type(item.data_type())),
+        DataType::List(item) => sql!("{item}[]", item = engine_type(item.data_type())),
         DataType::Struct(fields) => {
-            let fields: Vec<String> = fields
-                .iter()
-                .map(|field| {
-                    let name = quote_identifier(field.name());
-                    format!("{name} {}", engine_type(field.data_type()))
-                })
-                .collect();
-            format!("STRUCT({})", fields.join(", "))
+            let fields = fields.iter().map(|field| {
+                sql!(
+                    "{name} {data_type}",
+                    name = quote_identifier(field.name()),
+                    data_type = engine_type(field.data_type())
+                )
+            });
+            sql!(
+                "STRUCT({fields})",
+                fields = SqlText::join(fields, &sql!(", "))
+            )
         }
-        other => column_type(other).unwrap_or_else(|_| "VARCHAR".to_owned()),
+        other => column_type(other).unwrap_or_else(|_| sql!("VARCHAR")),
     }
 }
 

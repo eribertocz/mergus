@@ -73,12 +73,7 @@ mod tests {
 
     #[test]
     fn real_file_system_renames_a_directory_once() {
-        let dir = std::env::temp_dir()
-            .join("mergus-ports-tests")
-            .join(format!("rename-dir-{}", std::process::id()));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir).unwrap();
-        }
+        let dir = crate::real::scratch::new_in(std::env::temp_dir(), "mergus-rename-dir");
         let fs = RealFileSystem;
         let from = dir.join("scratch").join("candidate");
         fs.create_dir_all(&from).unwrap();

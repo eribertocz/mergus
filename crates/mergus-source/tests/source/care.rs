@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use arrow::array::{ArrayRef, StringArray};
 use arrow::record_batch::RecordBatch;
-use mergus_ports::{Clock, SqlValue, Timestamp};
+use mergus_ports::{Clock, PortError, SqlValue, Timestamp};
 use mergus_project::{ConfigFile, Source};
 use mergus_source::{
     Brake, Budget, Load, LoadKind, SourceCare, Window, attach_postgres, read_with_brake,
@@ -60,15 +60,15 @@ fn server(total: i64) -> Scripted {
                 .into_iter()
                 .collect());
         }
-        let limit = match params.last() {
-            Some(SqlValue::Integer(limit)) => *limit,
-            _ => total,
+        // Rows for a read with no limit would never end the read.
+        let Some(SqlValue::Integer(limit)) = params.last() else {
+            return Err(PortError::Failed(format!("no chunk is asked for: {sql}")));
         };
         let after = match params.first() {
             Some(SqlValue::Integer(after)) if params.len() == 2 => *after,
             _ => 0,
         };
-        Ok(ids(after + 1, limit.min(total - after).max(0)))
+        Ok(ids(after + 1, (*limit).min(total - after).max(0)))
     })
 }
 

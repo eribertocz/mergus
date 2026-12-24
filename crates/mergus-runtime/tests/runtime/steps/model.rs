@@ -6,7 +6,7 @@ use std::path::Path;
 use mergus_ports::real::{RealDatabase, RealSqlParser};
 use mergus_ports::{
     PythonFunction, PythonParameter, PythonParameterKind, PythonReturn, PythonReturned,
-    ResultColumn,
+    ResultColumn, SqlText, sql,
 };
 use mergus_project::{
     KnownTables, LayoutError, ModelLanguage, PythonLib, WrittenStep, read_configuration,
@@ -67,6 +67,12 @@ fn python(text: &str, functions: Vec<PythonFunction>) -> SimPython {
     python
 }
 
+/// A query whose list of steps is recursive.
+const RECURSIVE: SqlText = sql!(
+    "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM t \
+         WHERE n < 3) SELECT * FROM t"
+);
+
 #[test]
 fn mg_req_0671_model_is_ordered_steps() {
     // MG-REQ-0671.1 and .5: each top-level CTE is a step, the final query the last one.
@@ -99,15 +105,14 @@ fn mg_req_0671_model_is_ordered_steps() {
     assert_eq!(one[0].name, "_step1");
 
     // MG-REQ-0671.3: a recursive list of steps is an error; inside a step it is not.
-    let recursive = "WITH RECURSIVE t AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM t \
-                     WHERE n < 3) SELECT * FROM t";
     assert_error(
-        recursive,
+        RECURSIVE.as_str(),
         "MG-0631",
         1,
         "write the recursive expression inside a step",
     );
-    assert_eq!(found(&["SELECT * FROM (", recursive, ")"].concat()), []);
+    let inside = sql!("SELECT * FROM ({text})", text = RECURSIVE);
+    assert_eq!(found(inside.as_str()), []);
     // MG-REQ-0671.4: at least one step.
     for text in ["", "-- nothing\n", ";\n"] {
         let found = found(text);
@@ -240,7 +245,7 @@ fn mg_req_0674_parameters_bound_and_schema_prepared() {
     assert_eq!(read.parameters, ["run_date", "period_end"]);
     assert_eq!(read.text, text);
     assert_eq!(
-        read.sql,
+        read.sql.as_str(),
         step(
             "SELECT $run_date AS day, amount FROM raw.erp__sales WHERE sold_at < \
              CAST($period_end AS TIMESTAMPTZ)"

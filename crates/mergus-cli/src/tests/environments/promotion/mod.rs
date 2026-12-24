@@ -12,7 +12,9 @@ use std::sync::Mutex;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ports::real::RealDatabase;
-use mergus_ports::{FileSystem, PortError, Process, ProcessCommand, ProcessOutput};
+use mergus_ports::{
+    FileSystem, PortError, Process, ProcessCommand, ProcessOutput, quote_integer, sql,
+};
 use mergus_sim::{SimFileSystem, SimRandom};
 use serde_json::Value;
 
@@ -243,6 +245,9 @@ fn shared(gold: &Path) -> SimFileSystem {
 /// Changes the gold model `big_orders` to read the ids above `threshold`, so that `staging`
 /// computes it and reuses the others.
 pub(super) fn change_big_orders(files: &SimFileSystem, threshold: u8) {
-    let query = ["SELECT id FROM orders WHERE id > ", &threshold.to_string()].concat();
-    write(files, "models/gold/sales/big_orders.sql", &query);
+    let query = sql!(
+        "SELECT id FROM orders WHERE id > {threshold}",
+        threshold = quote_integer(threshold.into())
+    );
+    write(files, "models/gold/sales/big_orders.sql", query.as_str());
 }

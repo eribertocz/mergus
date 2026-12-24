@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use arrow::array::{Array, Int64Array};
 use mergus_ports::real::{RealDatabase, RealSqlParser};
-use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, SqlValue};
+use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, SqlText, SqlValue};
 use mergus_quality::{Check, CheckContext, CheckError, QualityQuery, Test, parse_check};
 
 /// The models of the test project.
@@ -44,7 +44,9 @@ pub fn connection(setup: &str) -> Box<dyn DatabaseConnection> {
     let database = RealDatabase::new(&cache);
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
     for statement in setup.split(';').filter(|text| !text.trim().is_empty()) {
-        connection.execute(statement, &[]).unwrap();
+        connection
+            .execute(&SqlText::external(statement), &[])
+            .unwrap();
     }
     connection
 }

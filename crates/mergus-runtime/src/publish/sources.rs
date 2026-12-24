@@ -2,7 +2,9 @@
 //! the manifest being built pins (MG-REQ-0234.3).
 
 use mergus_catalog::PinnedTable;
-use mergus_ports::{DatabaseConnection, PortError, SqlValue, quote_identifier};
+use mergus_ports::{
+    DatabaseConnection, PortError, SqlText, SqlValue, quote_identifier, quote_literal, sql,
+};
 
 /// The prefix of the session variable that holds the pinned version of each table.
 const PIN_VARIABLE: &str = "mergus_pin_";
@@ -40,17 +42,19 @@ pub fn pin_sources(
         })?;
         let variable = format!("{PIN_VARIABLE}{alias}_{index}");
         let name = quote_identifier(&variable);
-        // sql: identifiers quoted by quote_identifier
-        let set = format!("SET VARIABLE {name} = ?");
+        let set = sql!("SET VARIABLE {name} = ?", name);
         connection.execute(&set, &[SqlValue::Integer(snapshot)])?;
         let view = place_of(connection, &table.name)?;
         let catalog = quote_identifier(alias);
         let physical = quote_identifier(&table.table);
         let pinned = quote_literal(&variable);
-        let create = format!(
-            // sql: identifiers quoted by quote_identifier, the variable name by quote_literal
+        let create = sql!(
             "CREATE OR REPLACE {view} AS SELECT * FROM {catalog}.{physical} \
-             AT (VERSION => getvariable({pinned}))"
+             AT (VERSION => getvariable({pinned}))",
+            view,
+            catalog,
+            physical,
+            pinned
         );
         connection.execute(&create, &[])?;
     }
@@ -59,10 +63,10 @@ pub fn pin_sources(
 
 /// The view, as `CREATE` names it, that a query naming each part of `source` reads; the
 /// database and the schema it is in are created when they are missing.
-fn place_of(connection: &mut dyn DatabaseConnection, source: &str) -> Result<String, PortError> {
+fn place_of(connection: &mut dyn DatabaseConnection, source: &str) -> Result<SqlText, PortError> {
     let parts = relation_parts(source).unwrap_or_default();
     let (database, schema, table) = match parts.as_slice() {
-        [table] => return Ok(["TEMP VIEW ", &quote_identifier(table)].concat()),
+        [table] => return Ok(sql!("TEMP VIEW {table}", table = quote_identifier(table))),
         [database, table] => (database, MAIN, table),
         [database, schema, table] => (database, schema.as_str(), table),
         _ => {
@@ -71,14 +75,20 @@ fn place_of(connection: &mut dyn DatabaseConnection, source: &str) -> Result<Str
         }
     };
     let database = quote_identifier(database);
-    // sql: identifiers quoted by quote_identifier
-    let attach = format!("ATTACH IF NOT EXISTS ':memory:' AS {database}");
+    let attach = sql!("ATTACH IF NOT EXISTS ':memory:' AS {database}", database);
     connection.execute(&attach, &[])?;
-    let schema = [database, quote_identifier(schema)].join(".");
-    // sql: identifiers quoted by quote_identifier
-    let create = format!("CREATE SCHEMA IF NOT EXISTS {schema}");
+    let schema = sql!(
+        "{database}.{name}",
+        database,
+        name = quote_identifier(schema)
+    );
+    let create = sql!("CREATE SCHEMA IF NOT EXISTS {schema}", schema);
     connection.execute(&create, &[])?;
-    Ok(["VIEW ", &schema, ".", &quote_identifier(table)].concat())
+    Ok(sql!(
+        "VIEW {schema}.{table}",
+        schema,
+        table = quote_identifier(table)
+    ))
 }
 
 /// The parts of the qualified name `source`, read as Menura reads them (E6-4.3): separated by
@@ -122,11 +132,6 @@ fn quoted_part(text: &str) -> Option<(String, &str)> {
             None => return Some((part, after)),
         }
     }
-}
-
-/// `text` as a DuckDB string literal.
-fn quote_literal(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "''"))
 }
 
 #[cfg(test)]

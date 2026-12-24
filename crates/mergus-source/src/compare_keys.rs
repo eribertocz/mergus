@@ -6,9 +6,7 @@ use arrow::array::{ArrayRef, AsArray, RecordBatch};
 use arrow::compute::cast;
 use arrow::datatypes::{DataType, Int64Type};
 use arrow::error::ArrowError;
-use mergus_ports::{DatabaseConnection, PortError, SqlValue};
-
-use crate::read::quote_identifier;
+use mergus_ports::{DatabaseConnection, PortError, SqlText, SqlValue, quote_identifier, sql};
 
 /// The keys of the source, with its incremental column.
 pub(crate) const SOURCE: &str = "mergus_compare_source";
@@ -38,40 +36,38 @@ pub(crate) fn failed(error: &ArrowError) -> PortError {
 }
 
 /// `columns` quoted, each of the row `row`, such as `m.`, separated by commas.
-pub(crate) fn list(row: &str, columns: &[String]) -> String {
-    let quoted: Vec<String> = columns
+pub(crate) fn list(row: &SqlText, columns: &[String]) -> SqlText {
+    let quoted = columns
         .iter()
-        .map(|column| [row, &quote_identifier(column)].concat())
-        .collect();
-    quoted.join(", ")
+        .map(|column| sql!("{row}{column}", row, column = quote_identifier(column)));
+    SqlText::join(quoted, &sql!(", "))
 }
 
 impl Keys {
     /// The condition that the rows `left` and `right` have the same key. No key column is
     /// ever NULL (MG-REQ-0417.1).
-    pub(crate) fn same(&self, left: &str, right: &str) -> String {
-        let pairs: Vec<String> = self
-            .key
-            .iter()
-            .map(|column| {
-                let column = quote_identifier(column);
-                // sql: identifiers quoted by quote_identifier
-                format!("{left}.{column} = {right}.{column}")
-            })
-            .collect();
-        pairs.join(" AND ")
+    pub(crate) fn same(&self, left: &SqlText, right: &SqlText) -> SqlText {
+        let pairs = self.key.iter().map(|column| {
+            let column = quote_identifier(column);
+            sql!("{left}.{column} = {right}.{column}", left, right, column)
+        });
+        SqlText::join(pairs, &sql!(" AND "))
     }
 
     /// The query of the raw rows once the load is applied: the live rows of the load, less
     /// those it deleted since, and the current rows whose key it does not hold.
-    pub(crate) fn merged(&self) -> String {
-        let (gone, touched) = (self.same("g", "r"), self.same("l", "r"));
-        format!(
-            // sql: identifiers quoted by quote_identifier
-            "SELECT * FROM {RAW} AS r WHERE r.{LOADED} AND NOT r.{GONE} \
-             AND NOT EXISTS (SELECT 1 FROM {RAW} AS g WHERE g.{GONE} AND {gone}) \
-             UNION ALL SELECT * FROM {RAW} AS r WHERE NOT r.{LOADED} \
-             AND NOT EXISTS (SELECT 1 FROM {RAW} AS l WHERE l.{LOADED} AND {touched})"
+    pub(crate) fn merged(&self) -> SqlText {
+        let current = sql!("r");
+        sql!(
+            "SELECT * FROM {raw} AS r WHERE r.{loaded} AND NOT r.{gone} \
+             AND NOT EXISTS (SELECT 1 FROM {raw} AS g WHERE g.{gone} AND {deleted}) \
+             UNION ALL SELECT * FROM {raw} AS r WHERE NOT r.{loaded} \
+             AND NOT EXISTS (SELECT 1 FROM {raw} AS l WHERE l.{loaded} AND {touched})",
+            raw = quote_identifier(RAW),
+            loaded = quote_identifier(LOADED),
+            gone = quote_identifier(GONE),
+            deleted = self.same(&sql!("g"), &current),
+            touched = self.same(&sql!("l"), &current)
         )
     }
 
@@ -79,8 +75,7 @@ impl Keys {
     pub(crate) fn drop_tables(&mut self) -> Result<(), PortError> {
         for table in [SOURCE, RAW, DELETED, BATCH] {
             let table = quote_identifier(table);
-            // sql: identifiers quoted by quote_identifier
-            let drop = format!("DROP TABLE IF EXISTS {table}");
+            let drop = sql!("DROP TABLE IF EXISTS {table}", table);
             self.connection.execute(&drop, &[])?;
         }
         Ok(())
@@ -89,7 +84,7 @@ impl Keys {
     /// Runs `sql`, which gives one row, and returns it.
     pub(crate) fn one_row(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<RecordBatch, PortError> {
         let batches = self.connection.query_arrow(sql, params)?;

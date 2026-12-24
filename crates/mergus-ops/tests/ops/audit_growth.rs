@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use mergus_ops::{OpsSettings, append_audit};
-use mergus_ports::real::{RealClock, RealFileSystem, RealRandom};
-use mergus_ports::{FileLock, FileSystem, PortError, Random, SeekRead};
+use mergus_ports::real::{RealClock, RealFileSystem};
+use mergus_ports::{FileLock, FileSystem, PortError, SeekRead};
 use mergus_security::{next_link, verify_audit};
 use mergus_sim::SimFileSystem;
 
@@ -189,10 +189,7 @@ fn mg_req_1355_lines_that_are_no_entries_are_counted() {
 /// Writers at once wait for each other: every entry is in the log, in one chain.
 #[test]
 fn mg_req_1355_two_writers_at_once_keep_one_chain() {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-audit-writers-{:016x}",
-        RealRandom::new().next_u64()
-    ));
+    let dir = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-audit-writers");
     let settings = OpsSettings::of_project(&dir, None);
     std::thread::scope(|scope| {
         for _ in 0..2 {
@@ -208,5 +205,4 @@ fn mg_req_1355_two_writers_at_once_keep_one_chain() {
     let text = String::from_utf8(RealFileSystem.read(&settings.audit()).unwrap()).unwrap();
     let check = verify_audit(&text);
     assert_eq!((check.entries, check.findings), (50, Vec::new()));
-    RealFileSystem.remove_dir_all(&dir).unwrap();
 }

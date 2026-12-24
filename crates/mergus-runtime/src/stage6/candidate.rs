@@ -125,7 +125,7 @@ pub(super) fn load(
                 .ok_or_else(|| PortError::UnsupportedType(field.data_type().to_string()))?;
             Ok(ResultColumn {
                 name: field.name().clone(),
-                data_type,
+                data_type: data_type.into(),
             })
         })
         .collect::<Result<Vec<_>, PortError>>()?;
@@ -142,7 +142,7 @@ mod tests {
 
     use arrow::array::{ArrayRef, Int64Array, RecordBatch, TimestampMicrosecondArray};
     use mergus_ports::real::RealDatabase;
-    use mergus_ports::{Database, DatabaseLocation};
+    use mergus_ports::{Database, DatabaseLocation, sql};
 
     use super::{Rows, load};
 
@@ -160,11 +160,11 @@ mod tests {
         let database = RealDatabase::new("".as_ref());
         let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
         load(connection.as_mut(), "orders", &rows).unwrap();
-        let sql = "SELECT 1 FROM orders WHERE id = 1 AND made = to_timestamp(1700000000)";
-        let found = connection.query_arrow(sql, &[]).unwrap();
+        let sql = sql!("SELECT 1 FROM orders WHERE id = 1 AND made = to_timestamp(1700000000)");
+        let found = connection.query_arrow(&sql, &[]).unwrap();
         assert_eq!(found.iter().map(RecordBatch::num_rows).sum::<usize>(), 2);
-        let nulls = "SELECT 1 FROM orders WHERE id IS NULL AND made IS NULL";
-        let found = connection.query_arrow(nulls, &[]).unwrap();
+        let nulls = sql!("SELECT 1 FROM orders WHERE id IS NULL AND made IS NULL");
+        let found = connection.query_arrow(&nulls, &[]).unwrap();
         assert_eq!(found.iter().map(RecordBatch::num_rows).sum::<usize>(), 2);
     }
 }

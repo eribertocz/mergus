@@ -10,7 +10,7 @@ use arrow::datatypes::Int64Type;
 use mergus_catalog::{CatalogStore, rfc3339};
 use mergus_contracts::generated::mergus_manifest_v1::{HealthStatus, Table};
 use mergus_ports::real::{RealDatabase, RealFileSystem};
-use mergus_ports::{Database, DatabaseLocation, FileSystem, Timestamp};
+use mergus_ports::{Database, DatabaseLocation, FileSystem, SqlText, Timestamp, sql};
 
 use crate::dev_raw_run::own;
 use crate::new_rows_run::{can_publish, in_shop, orders_project, shop_source, succeeded};
@@ -39,22 +39,24 @@ fn orders_of(gold: &Path, name: &str) -> (String, Table) {
 /// When the newest load of `raw.shop__orders` started, as the manifest writes a time, from the
 /// ops database of `root`, after `change` when there is one.
 #[cfg(test)]
-fn newest(root: &Path, change: Option<&str>) -> String {
+fn newest(root: &Path, change: Option<&SqlText>) -> String {
     let database = RealDatabase::new(&root.join("cache"));
     let file = root.join("lake").join("ops").join("ops.duckdb");
     let mut connection = database.connect(&DatabaseLocation::File(file)).unwrap();
     if let Some(change) = change {
         connection.execute(change, &[]).unwrap();
     }
-    let sql = "SELECT CAST(epoch_us(max(started_at)) AS BIGINT) FROM ops.ops.loads \
-               WHERE table_name = 'orders' AND status = 'succeeded'";
-    let batches = connection.query_arrow(sql, &[]).unwrap();
+    let sql = sql!(
+        "SELECT CAST(epoch_us(max(started_at)) AS BIGINT) FROM ops.ops.loads \
+               WHERE table_name = 'orders' AND status = 'succeeded'"
+    );
+    let batches = connection.query_arrow(&sql, &[]).unwrap();
     let micros = batches[0].column(0).as_primitive::<Int64Type>().value(0);
     rfc3339(Timestamp::from_unix_nanos(i128::from(micros) * 1_000))
 }
 
 /// Makes every load of an ops database two days older.
-const AGED: &str = "UPDATE ops.ops.loads SET started_at = started_at - INTERVAL 2 DAY";
+const AGED: SqlText = sql!("UPDATE ops.ops.loads SET started_at = started_at - INTERVAL 2 DAY");
 
 #[test]
 fn mg_req_0259_a_publication_writes_the_freshness() {
@@ -91,7 +93,7 @@ fn mg_req_0259_a_publication_writes_the_freshness() {
 
     // Two days later, a run that does not read the source publishes the table as it was: its
     // rows, and so its `data_as_of`, are the same, and it is older than its target.
-    newest(&root, Some(AGED));
+    newest(&root, Some(&AGED));
     write(&models.join("marks.sql"), "SELECT 2 AS mark");
     write(&sales, "[orders]\nfresh = \"1d\"\n");
     let (events, code, stderr) = run(&root, &["marks"]);
@@ -139,7 +141,7 @@ fn mg_req_0732_a_dev_table_is_judged_with_an_earlier_load() {
     assert_eq!(table.health.status, HealthStatus::Healthy);
     assert_eq!(table.freshness.data_as_of, Some(newest(&root, None)));
 
-    newest(&root, Some(AGED));
+    newest(&root, Some(&AGED));
     write(&models.join("marks.sql"), "SELECT 2 AS mark");
     let (second, table) = published(&["marks", "--env", "dev-ana"]);
     assert_ne!(second, first);

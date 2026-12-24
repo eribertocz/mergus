@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use arrow::array::AsArray;
 use mergus_ports::types::{self, Carried};
-use mergus_ports::{DatabaseConnection, SqlValue};
+use mergus_ports::{DatabaseConnection, SqlText, SqlValue};
 
 use crate::exact::{duckdb_type, unrepresentable};
 use crate::stored::declared_names;
@@ -35,7 +35,7 @@ pub(crate) fn declared(table: &Table) -> Result<(), EngineError> {
 /// file". Returns the DuckDB type of each column, by its declared name.
 pub(crate) fn described(
     session: &mut dyn DatabaseConnection,
-    describe: &str,
+    describe: &SqlText,
     params: &[SqlValue],
     table: &Table,
     (source, widen): (&str, bool),
@@ -62,8 +62,8 @@ pub(crate) fn described(
         let declared = duckdb_type(field.data_type())
             .map_err(|reason| unrepresentable(&table.name, field.name(), reason))?;
         let reason = match found.iter().find(|(name, _)| name == field.name()) {
-            Some((_, actual)) if *actual == declared => continue,
-            Some((_, actual)) if widen && widens(actual, &declared) => continue,
+            Some((_, actual)) if actual == declared.as_str() => continue,
+            Some((_, actual)) if widen && widens(actual, declared.as_str()) => continue,
             Some((_, actual)) => format!("{source} holds {actual}, the schema declares {declared}"),
             None => format!("{source} has no such column"),
         };

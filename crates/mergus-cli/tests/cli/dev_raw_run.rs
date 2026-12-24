@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 
 use mergus_contracts::hash::sha256_hex;
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess};
-use mergus_ports::{Database, DatabaseLocation, Environment, FileSystem, Process, ProcessCommand};
+use mergus_ports::{
+    Database, DatabaseLocation, Environment, FileSystem, Process, ProcessCommand, SqlText,
+};
 use mergus_security::{PII_KEY_DEV, SecretRef};
 
 use crate::support::{has_extensions, new_project, write};
@@ -42,7 +44,7 @@ fn with_source(root: &Path) {
         "CREATE TABLE customers (id BIGINT, email VARCHAR)",
         "INSERT INTO customers VALUES (1, 'ana@example.com'), (2, 'bob@example.com'), (3, NULL)",
     ] {
-        erp.execute(sql, &[]).unwrap();
+        erp.execute(&SqlText::external(sql), &[]).unwrap();
     }
     write(
         &root.join("sources").join("erp.toml"),

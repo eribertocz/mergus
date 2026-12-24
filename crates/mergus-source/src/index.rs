@@ -9,7 +9,7 @@ use std::fmt;
 use arrow::array::{Array, AsArray};
 use arrow::datatypes::{DataType, Int64Type};
 use arrow::record_batch::RecordBatch;
-use mergus_ports::{PortError, SqlValue};
+use mergus_ports::{PortError, SqlText, SqlValue, quote_postgres_identifier, sql};
 use mergus_project::Source;
 
 use crate::engine::{AttachedSource, DatabaseEngine};
@@ -21,20 +21,24 @@ pub(crate) const SCHEMA: &str = "public";
 /// The PostgreSQL query of the index check: the columns of every index of the server, one
 /// row per indexed column, in index order. The text is fixed: the schema is chosen by a bound
 /// parameter outside it (MG-REQ-0007).
-pub const PG_INDEXES: &str = "SELECT n.nspname::text AS schema_name, t.relname::text AS table_name, \
+pub const PG_INDEXES: SqlText = sql!(
+    "SELECT n.nspname::text AS schema_name, t.relname::text AS table_name, \
      i.relname::text AS index_name, k.ord::bigint AS position, a.attname::text AS column_name \
      FROM pg_index x \
      JOIN pg_class t ON t.oid = x.indrelid \
      JOIN pg_class i ON i.oid = x.indexrelid \
      JOIN pg_namespace n ON n.oid = t.relnamespace \
      CROSS JOIN LATERAL unnest(x.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord) \
-     LEFT JOIN pg_attribute a ON a.attrelid = x.indrelid AND a.attnum = k.attnum";
+     LEFT JOIN pg_attribute a ON a.attrelid = x.indrelid AND a.attnum = k.attnum"
+);
 
 /// The DuckDB query of the indexes of every table of one schema, read once per source from
 /// the answer of [`PG_INDEXES`], with the parameters alias, [`PG_INDEXES`] and schema.
-pub const SCHEMA_INDEXES: &str = "SELECT table_name, index_name, column_name \
+pub const SCHEMA_INDEXES: SqlText = sql!(
+    "SELECT table_name, index_name, column_name \
      FROM postgres_query(?, ?) WHERE schema_name = ? \
-     ORDER BY table_name, index_name, position";
+     ORDER BY table_name, index_name, position"
+);
 
 /// One index of a table: its name and its columns in index order; an expression is `None`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -92,12 +96,17 @@ impl IndexWarning {
         let columns = self
             .columns
             .iter()
-            .map(|column| quote(column))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let (schema, table) = (quote(SCHEMA), quote(&self.table));
-        // sql: identifiers quoted by quote
-        format!("CREATE INDEX ON {schema}.{table} ({columns});")
+            .map(|column| quote_postgres_identifier(column));
+        let columns = SqlText::join(columns, &sql!(", "));
+        let schema = quote_postgres_identifier(SCHEMA);
+        let table = quote_postgres_identifier(&self.table);
+        sql!(
+            "CREATE INDEX ON {schema}.{table} ({columns});",
+            schema,
+            table,
+            columns
+        )
+        .into()
     }
 }
 
@@ -166,10 +175,10 @@ pub(crate) fn schema_indexes(
 ) -> Result<BTreeMap<String, Vec<Index>>, PortError> {
     let params = [
         SqlValue::Text(attached.alias.clone()),
-        SqlValue::Text(PG_INDEXES.to_owned()),
+        SqlValue::Text(PG_INDEXES.into()),
         SqlValue::Text(SCHEMA.to_owned()),
     ];
-    let rows = attached.connection.query_arrow(SCHEMA_INDEXES, &params)?;
+    let rows = attached.connection.query_arrow(&SCHEMA_INDEXES, &params)?;
     let mut catalog: BTreeMap<String, Vec<Index>> = BTreeMap::new();
     for batch in &rows {
         for row in 0..batch.num_rows() {
@@ -212,9 +221,4 @@ pub(crate) fn integer_at(batch: &RecordBatch, column: usize, row: usize) -> Opti
         return None;
     }
     Some(column.as_primitive::<Int64Type>().value(row))
-}
-
-/// Quotes `identifier` for PostgreSQL: in double quotes, with each double quote doubled.
-fn quote(identifier: &str) -> String {
-    format!("\"{}\"", identifier.replace('"', "\"\""))
 }

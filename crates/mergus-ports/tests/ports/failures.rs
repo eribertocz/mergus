@@ -9,22 +9,16 @@ use std::time::Duration;
 use arrow::error::ArrowError;
 use mergus_ports::real::{
     RealDatabase, RealEnvironment, RealFileSystem, RealNetwork, RealPython, RealPythonInstaller,
-    RealRandom,
 };
 use mergus_ports::{
     Cause, Database, DatabaseLocation, Environment, FileSystem, HttpRequest, Network, Place,
-    PortError, PortName, PythonInstaller, Random,
+    PortError, PortName, PythonInstaller,
 };
 
 /// A new, empty directory for the test `name`, under the target directory of the tests.
 #[cfg(test)]
 fn scratch(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "failures-{name}-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
-    dir
+    crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), &format!("failures-{name}"))
 }
 
 #[cfg(test)]

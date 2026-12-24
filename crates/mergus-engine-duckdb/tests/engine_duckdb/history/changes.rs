@@ -1,7 +1,7 @@
 //! MG-REQ-0667: a history model reads the changes view of a raw table.
 
 use mergus_engine_duckdb::{ChangeDetection, Deletes, HistoryInput, apply_history};
-use mergus_ports::DatabaseConnection;
+use mergus_ports::{DatabaseConnection, SqlText, sql};
 
 use super::{APRIL, CLOSED, CURRENT, END, MARCH, TOMBSTONE, history, session, version, versions};
 
@@ -9,13 +9,17 @@ use super::{APRIL, CLOSED, CURRENT, END, MARCH, TOMBSTONE, history, session, ver
 /// `(id, segment, _load_id, _extracted_at, _deleted, _deleted_at)`.
 #[cfg(test)]
 fn changes(session: &mut dyn DatabaseConnection, values: &str) {
-    session.execute("DROP TABLE IF EXISTS src", &[]).unwrap();
-    let create = "CREATE TABLE src (id BIGINT, segment VARCHAR, _load_id VARCHAR, \
-                  _extracted_at TIMESTAMPTZ, _deleted BOOLEAN, _deleted_at TIMESTAMPTZ)";
-    session.execute(create, &[]).unwrap();
+    session
+        .execute(&sql!("DROP TABLE IF EXISTS src"), &[])
+        .unwrap();
+    let create = sql!(
+        "CREATE TABLE src (id BIGINT, segment VARCHAR, _load_id VARCHAR, \
+                  _extracted_at TIMESTAMPTZ, _deleted BOOLEAN, _deleted_at TIMESTAMPTZ)"
+    );
+    session.execute(&create, &[]).unwrap();
     let mut insert = "INSERT INTO src VALUES ".to_owned();
     insert.push_str(values);
-    session.execute(&insert, &[]).unwrap();
+    session.execute(&SqlText::external(insert), &[]).unwrap();
 }
 
 #[cfg(test)]
@@ -86,7 +90,7 @@ fn mg_req_0667_history_reads_changes_view() {
     let feb1 = "2026-02-01 00:00:00+00";
     assert_eq!(rows[2], version(1, Some("c"), feb1, END, CURRENT));
     // The raw metadata columns are not columns of the history table.
-    let described = session.describe("SELECT * FROM dim", &[]).unwrap();
+    let described = session.describe(&sql!("SELECT * FROM dim"), &[]).unwrap();
     let names: Vec<&str> = described
         .iter()
         .map(|column| column.name.as_str())

@@ -2,6 +2,7 @@
 
 use super::lex::{Token, tokens};
 use super::name::identifier;
+use super::step::every_row;
 use super::steps::{automatic, comment_lines, lines, normal, title_lines};
 use super::{StepHeader, WrittenStep};
 
@@ -83,7 +84,7 @@ pub(crate) fn as_last(mut step: WrittenStep, position: usize) -> WrittenStep {
         step.text = normal(&step.text[start..], true);
     }
     if with {
-        step.text = ["SELECT * FROM (", &step.text, ")"].join("\n");
+        step.text = every_row(&step.text).into();
     }
     step
 }

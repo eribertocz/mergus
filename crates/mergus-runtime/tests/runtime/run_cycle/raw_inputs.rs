@@ -11,8 +11,8 @@ use arrow::datatypes::{DataType, Field, Int64Type, Schema, SchemaRef};
 use arrow::ipc::reader::FileReader;
 use mergus_adapter::{AdapterError, StorageAdapter, WriteMode};
 use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError};
-use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
-use mergus_ports::{Environment, FileSystem, PortError, Random, Timestamp};
+use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem};
+use mergus_ports::{Environment, FileSystem, PortError, SqlText, Timestamp};
 use mergus_runtime::{
     CANDIDATES, CancelToken, Catalog, Clients, Executed, InPlace, ModelWork, Profile, RESULT,
     RawError, RawLoad, Run, RunError, SqlCatalog, SqlWork, StepFailure, Work, Zone, ZoneStorage,
@@ -170,7 +170,7 @@ pub(crate) fn named_work<'a>(
     let named = SqlWork {
         database,
         files,
-        sql: NAMED.to_owned(),
+        sql: SqlText::external(NAMED),
         params: Vec::new(),
         macros,
         inputs: Vec::new(),
@@ -280,12 +280,7 @@ pub(crate) fn raw_storage(dir: &Path) -> ZoneStorage {
 /// A new, empty directory under the target directory of the tests.
 #[cfg(test)]
 pub(crate) fn scratch() -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-raw-inputs-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
-    dir
+    crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-raw-inputs")
 }
 
 #[cfg(test)]
@@ -331,7 +326,7 @@ fn mg_req_0515_segment_errors_hide_the_raw_connection() {
     let work = SqlWork {
         database: &database,
         files: &files,
-        sql: NAMED.to_owned(),
+        sql: SqlText::external(NAMED),
         params: Vec::new(),
         macros: Vec::new(),
         inputs: Vec::new(),

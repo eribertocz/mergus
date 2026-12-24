@@ -1,14 +1,13 @@
 //! Tests of the immutable versions of raw (MG-REQ-0513) and of its retention (MG-REQ-0516).
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use arrow::array::{ArrayRef, Int64Array, RecordBatch, RecordBatchIterator};
 use mergus_adapter::{AdapterError, Retention, VersionRef, WriteMode};
 use mergus_adapter_ducklake::{DuckLakeError, DuckLakeSession, IntermediateTables, StoredRow};
-use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
-use mergus_ports::{Clock, DuckLakeCatalog, Environment, FileSystem, PortError, Random, Timestamp};
+use mergus_ports::real::{RealDatabase, RealEnvironment};
+use mergus_ports::{Clock, DuckLakeCatalog, Environment, PortError, Timestamp};
 use mergus_project::{ConfigFile, Configuration, Parameters, Source};
 use mergus_runtime::{
     DEFAULT_RETENTION, expire_intermediates, expire_raw, load_raw, raw_retention, show_retention,
@@ -33,7 +32,7 @@ fn file(path: &str, value: Value) -> ConfigFile {
 
 #[cfg(test)]
 /// A configuration with the sources `sources`, each a name and the JSON of its file.
-pub(super) fn configuration(sources: &[(&str, Value)]) -> Configuration {
+pub(crate) fn configuration(sources: &[(&str, Value)]) -> Configuration {
     Configuration {
         project: file("project.toml", json!({})),
         sources: sources
@@ -169,11 +168,7 @@ fn mg_req_0516_raw_retention_default_and_override() {
 #[cfg(test)]
 fn real_tables() -> Option<IntermediateTables> {
     let in_ci = RealEnvironment.var("CI").is_some();
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-retention-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
+    let dir = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-retention");
     let catalog = DuckLakeCatalog {
         alias: "raw".to_owned(),
         metadata: dir.join("raw.ducklake").display().to_string(),

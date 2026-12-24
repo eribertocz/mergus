@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use common::{FILES, database, reopen, settings, temp_root};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ops::{Audited, OpsStore, audit_at};
-use mergus_ports::SqlValue;
+use mergus_ports::{SqlText, SqlValue, sql};
 use serde_json::{Value, json};
 
 /// The run that published the manifest.
@@ -47,7 +47,7 @@ fn manifest() -> MergusManifest {
 
 #[cfg(test)]
 /// Runs `sql` with `params` against `store`.
-fn execute(store: &mut OpsStore, sql: &str, params: &[&str]) {
+fn execute(store: &mut OpsStore, sql: &SqlText, params: &[&str]) {
     let params: Vec<SqlValue> = params
         .iter()
         .map(|value| SqlValue::Text((*value).to_owned()))
@@ -61,15 +61,19 @@ fn execute(store: &mut OpsStore, sql: &str, params: &[&str]) {
 fn history(store: &mut OpsStore) {
     execute(
         store,
-        "INSERT INTO runs (run_id, command, environment, started_at, status, manifest_id) \
+        &sql!(
+            "INSERT INTO runs (run_id, command, environment, started_at, status, manifest_id) \
          VALUES (?, 'run', 'prod', CAST('2026-11-22 10:00:00' AS TIMESTAMP), 'succeeded', \
-         '00f067aa0ba902b7a3ce929d0e0e4736')",
+         '00f067aa0ba902b7a3ce929d0e0e4736')"
+        ),
         &[PUBLISHER],
     );
     execute(
         store,
-        "INSERT INTO lineage VALUES (?, 'orders', NULL, 'raw.erp__orders', NULL, \
-         CAST('2026-11-22 10:00:00' AS TIMESTAMP))",
+        &sql!(
+            "INSERT INTO lineage VALUES (?, 'orders', NULL, 'raw.erp__orders', NULL, \
+         CAST('2026-11-22 10:00:00' AS TIMESTAMP))"
+        ),
         &[PUBLISHER],
     );
     for (model, test, status, failing) in [
@@ -79,8 +83,10 @@ fn history(store: &mut OpsStore) {
     ] {
         execute(
             store,
-            "INSERT INTO quality VALUES (?, ?, ?, 'builtin', ?, CAST(? AS BIGINT), NULL, \
-             CAST('2026-11-22 10:00:03' AS TIMESTAMP))",
+            &sql!(
+                "INSERT INTO quality VALUES (?, ?, ?, 'builtin', ?, CAST(? AS BIGINT), NULL, \
+             CAST('2026-11-22 10:00:03' AS TIMESTAMP))"
+            ),
             &[PUBLISHER, model, test, status, failing],
         );
     }
@@ -90,9 +96,11 @@ fn history(store: &mut OpsStore) {
     ] {
         execute(
             store,
-            "INSERT INTO loads (run_id, source, table_name, mode, rows, status, started_at, \
+            &sql!(
+                "INSERT INTO loads (run_id, source, table_name, mode, rows, status, started_at, \
              finished_at) SELECT ?, 'erp', 'orders', 'full', CAST(? AS BIGINT), 'succeeded', \
-             f, f FROM (SELECT CAST(? AS TIMESTAMP) AS f)",
+             f, f FROM (SELECT CAST(? AS TIMESTAMP) AS f)"
+            ),
             &[run, rows, finished],
         );
     }
@@ -158,7 +166,7 @@ fn mg_req_1123_audit_at_time_does_not_invent_what_retention_removed() {
     history(&mut store);
     execute(
         &mut store,
-        "DELETE FROM runs WHERE run_id = ?",
+        &sql!("DELETE FROM runs WHERE run_id = ?"),
         &[PUBLISHER],
     );
     drop(store);

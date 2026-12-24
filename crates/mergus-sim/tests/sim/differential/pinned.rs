@@ -8,7 +8,7 @@ use arrow::array::{RecordBatch, RecordBatchIterator};
 use mergus_adapter::{AdapterError, StorageAdapter, VersionRef, WriteMode};
 use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError};
 use mergus_ports::real::RealClock;
-use mergus_ports::{Database, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, PortError};
+use mergus_ports::{Database, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, PortError, sql};
 
 use crate::differential::draw::{Draw, orders, orders_schema};
 use crate::differential::encrypted::Encrypted;
@@ -94,7 +94,7 @@ fn direct(database: &dyn Database, catalog: &DuckLakeCatalog, version: &VersionR
     let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
     session.attach_ducklake_encrypted(catalog, &access).unwrap();
     let batches = session
-        .query_arrow("SELECT * FROM \"lake\".\"orders\"", &[])
+        .query_arrow(&sql!("SELECT * FROM \"lake\".\"orders\""), &[])
         .unwrap();
     rows(&batches)
 }

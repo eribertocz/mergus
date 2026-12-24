@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use mergus_ports::{
     Clock, Database, DatabaseLocation, DuckLakeCatalog, FileSystem, ObjectStore, PortError,
-    SourceConnector, Timestamp,
+    SourceConnector, Timestamp, sql,
 };
 use mergus_sim::{
     ClockFaults, CrashingFileSystem, CrashingObjectStore, DatabaseFaults, DuckLakeFaults,
@@ -162,7 +162,7 @@ fn ducklake_catalog_errors() {
         let mut results = Vec::new();
         for _ in 0..16 {
             results.push(connection.attach_ducklake(&catalog()).map(|()| 0));
-            results.push(connection.execute("INSERT INTO lake.items VALUES (1)", &[]));
+            results.push(connection.execute(&sql!("INSERT INTO lake.items VALUES (1)"), &[]));
         }
         results
     };
@@ -179,8 +179,8 @@ fn ducklake_catalog_errors() {
 #[cfg(test)]
 fn ducklake_catalog_errors_stop_after_detach() {
     let database = SimDatabase::new(4, DatabaseFaults::default());
-    let insert = "INSERT INTO lake.items VALUES (1)";
-    database.record_execute(insert, Vec::new(), 1);
+    let insert = sql!("INSERT INTO lake.items VALUES (1)");
+    database.record_execute(insert.clone(), Vec::new(), 1);
     database.record_execute("DETACH \"lake\"", Vec::new(), 0);
     database.record_execute(
         "DROP TEMPORARY SECRET IF EXISTS \"mergus_source_lake\"",
@@ -193,14 +193,14 @@ fn ducklake_catalog_errors_stop_after_detach() {
     let lake = SimDuckLake::new(10, faults, database);
     let mut connection = lake.connect(&DatabaseLocation::InMemory).unwrap();
     while connection.attach_ducklake(&catalog()).is_err() {}
-    let attached: Vec<_> = (0..32).map(|_| connection.execute(insert, &[])).collect();
+    let attached: Vec<_> = (0..32).map(|_| connection.execute(&insert, &[])).collect();
     assert!(
         attached
             .iter()
             .any(|result| is_simulated(result, "simulated DuckLake"))
     );
     connection.detach("lake").unwrap();
-    assert!((0..32).all(|_| connection.execute(insert, &[]) == Ok(1)));
+    assert!((0..32).all(|_| connection.execute(&insert, &[]) == Ok(1)));
 }
 
 #[cfg(test)]

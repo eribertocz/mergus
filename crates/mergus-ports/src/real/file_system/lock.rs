@@ -33,11 +33,7 @@ mod tests {
 
     #[test]
     fn mg_req_1316_lock_existing_reads_only_and_creates_nothing() {
-        let dir = std::env::temp_dir()
-            .join("mergus-ports-tests")
-            .join(format!("lock-existing-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::real::scratch::new_in(std::env::temp_dir(), "mergus-lock-existing");
         let fs_port = RealFileSystem;
         let missing = dir.join("missing.lock");
         assert!(matches!(
