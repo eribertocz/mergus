@@ -150,12 +150,7 @@ impl Stage<'_> {
                 // Counted here, beside the start, so that the loop never waits for a job that
                 // has ended.
                 progress.running = progress.running.saturating_sub(1);
-                if let Job::Compute(step) = &done.job {
-                    events.finished(step, &ended(&done.ended));
-                }
-                for record in &done.records {
-                    events.tested(record);
-                }
+                tell(&done, events);
                 progress.record(steps, done.job.step(), done.ended);
             }
         });
@@ -272,6 +267,16 @@ pub(super) fn halted(
         return Ok(true);
     }
     Ok(false)
+}
+
+/// Tells `events` how the job of `done` ended, and what its tests found.
+fn tell(done: &Done<'_>, events: &mut dyn StepEvents) {
+    if let Job::Compute(step) = &done.job {
+        events.finished(step, &ended(&done.ended));
+    }
+    for record in &done.records {
+        events.tested(record);
+    }
 }
 
 /// How the step that sent `done` ended, for its event.
