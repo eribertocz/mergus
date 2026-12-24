@@ -188,6 +188,23 @@ fn mg_req_1123_audit_at_time_before_the_first_move_or_without_the_table_stops() 
         "--json",
     ];
     assert_eq!(refused(&mergus(&files, &unknown)), "MG-1103");
+    // MG-REQ-0359: a name close to that of a table says which.
+    for (name, hint) in [
+        ("gold.sales.ordres", Some("Use `gold.sales.orders`.")),
+        ("gold.finance.invoices", None),
+    ] {
+        let outcome = mergus(
+            &files,
+            &["audit", name, "--at", "2026-11-22T11:00:00Z", "--json"],
+        );
+        assert_eq!(refused(&outcome), "MG-1103");
+        let found = outcome.of("diagnostic")[0]["hint"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(found.starts_with("Use `"), hint.is_some(), "{found}");
+        assert!(hint.is_none_or(|hint| hint == found), "{found}");
+    }
     // With `--at`, `verify` is a table name (MG-REQ-1123.1).
     let verify = ["audit", "verify", "--at", "2026-11-22T11:00:00Z", "--json"];
     assert_eq!(refused(&mergus(&files, &verify)), "MG-1103");

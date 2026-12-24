@@ -224,7 +224,7 @@ fn mg_req_0704_first_failure_in_plan_order() {
         work.models
             .insert("orders_big".to_owned(), Box::new(Broken(Some("MG-0101"))));
         work.models
-            .insert("orders_count".to_owned(), Box::new(Broken(Some("MG-0102"))));
+            .insert("orders_count".to_owned(), Box::new(Broken(Some("MG-0103"))));
         let adopted = run.adopt(&planned).unwrap();
         let failed = run.execute(&adopted, &cleared(), &mut work).unwrap_err();
         assert_eq!(failed.code(), Some("MG-0101"), "attempt {attempt}");

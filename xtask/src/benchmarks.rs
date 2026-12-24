@@ -16,7 +16,7 @@ use crate::revision;
 use crate::revision::Program;
 
 /// The benchmark of each target of MG-REQ-1341 whose command exists.
-const TARGETS: [&str; 1] = ["validate_200_models"];
+const TARGETS: [&str; 2] = ["help", "validate_200_models"];
 
 /// How much slower than the base a benchmark may be, in percent.
 const BUDGET: f64 = 10.0;
@@ -291,13 +291,13 @@ mod tests {
     const TABLE: &str = "\
 Timer precision: 20 ns
 performance             fastest       │ slowest       │ median        │ mean          │ samples │ iters
-├─ plan                 4.812 ms      │ 9.21 ms       │ 5.03 ms       │ 5.1 ms        │ 100     │ 100
+├─ help                 4.812 ms      │ 9.21 ms       │ 5.03 ms       │ 5.1 ms        │ 100     │ 100
 ╰─ validate_200_models  210.4 ms      │ 1.2 s         │ 221.9 ms      │ 230 ms        │ 40      │ 40
 ";
 
-    fn figures(plan: f64, validate: f64) -> Figures {
+    fn figures(help: f64, validate: f64) -> Figures {
         [
-            ("plan".to_owned(), plan),
+            ("help".to_owned(), help),
             ("validate_200_models".to_owned(), validate),
         ]
         .into()
@@ -333,7 +333,7 @@ performance             fastest       │ slowest       │ median        │ me
                     runs.set(runs.get() + 1);
                     let time = fs::read_to_string(&place).unwrap();
                     format!(
-                        "├─ plan  1 ms │ 1 ms │ {time} ms │ 1 ms │ 9 │ 9\n\
+                        "├─ help  1 ms │ 1 ms │ {time} ms │ 1 ms │ 9 │ 9\n\
                          ╰─ validate_200_models 1 ms │ 1 ms │ 1 ms │ 1 ms │ 9 │ 9\n"
                     )
                 }
@@ -352,19 +352,19 @@ performance             fastest       │ slowest       │ median        │ me
         let (found, runs) = on_change(Some(100), Some(105));
         assert_eq!(
             found.unwrap(),
-            "benchmarks: plan 105.00 ms, +5.0 % from its base\n\
+            "benchmarks: help 105.00 ms, +5.0 % from its base\n\
              benchmarks: validate_200_models 1.00 ms, +0.0 % from its base"
         );
         assert_eq!(runs, 2 * TURNS);
         let (found, runs) = on_change(Some(100), Some(120));
-        assert!(format!("{:?}", found.unwrap_err()).contains("`plan` is 20.0 % slower"));
+        assert!(format!("{:?}", found.unwrap_err()).contains("`help` is 20.0 % slower"));
         assert_eq!(runs, 2 * (TURNS + MORE_TURNS));
     }
 
     #[test]
     fn mg_req_0109_no_benchmark_to_run_fails() {
         let (found, runs) = on_change(None, Some(100));
-        assert!(found.unwrap().contains("plan 100.00 ms, no baseline yet"));
+        assert!(found.unwrap().contains("help 100.00 ms, no baseline yet"));
         assert_eq!(runs, TURNS);
         let (found, runs) = on_change(Some(100), None);
         assert!(format!("{:?}", found.unwrap_err()).contains("no benchmark to run"));

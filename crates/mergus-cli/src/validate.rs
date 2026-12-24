@@ -17,6 +17,7 @@ use mergus_runtime::{
 use mergus_security::Reference;
 use mergus_source::check_sources;
 
+use crate::arrow_types::uncarried_columns;
 use crate::diagnostic::{Diagnostic, Location};
 use crate::error::CliError;
 use crate::output::Output;
@@ -34,6 +35,7 @@ use crate::run::Ports;
 /// are checked only when the layout is valid, since they name its models; the storage and the
 /// sources only when the configuration is valid; the `.sql` models only when both are, since the
 /// configuration declares the tables they may read.
+/// When none of them is an error, the columns no run carries are looked for (MG-REQ-0604.3).
 /// Each diagnostic with a line carries the text of that line when its file can be read.
 /// When none of them is an error, it also returns the guarantee of each gold table, in model
 /// order (MG-REQ-0522.1).
@@ -51,10 +53,12 @@ pub(crate) fn validate(
     if configuration.is_some() {
         diagnostics.extend(secret_files(ports, &root)?);
         if let Some(read) = whole_project(ports, &root, run_id, &mut diagnostics)
-            // MG-REQ-1323: `MG-0718` needs a clean project.
+            // MG-REQ-1323, MG-REQ-0604.3: `MG-0718` and the types of the columns need a clean
+            // project.
             && diagnostics.iter().all(|found| found.warning)
         {
             diagnostics.extend(fresh_without_raw(&read));
+            diagnostics.extend(uncarried_columns(ports, &read, false));
         }
     }
     for diagnostic in &mut diagnostics {

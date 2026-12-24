@@ -14,22 +14,22 @@
 | `apply_history` | Applies a run to its history table in one transaction (MG-REQ-0662 to MG-REQ-0664, MG-REQ-0667) |
 | `rebuild_history`, `RebuildHistory` | Drops a history table only for a confirmed rebuild (MG-REQ-0665) |
 | `table_hash` | The hash of a table, independent of row order (MG-REQ-0638) |
-| `EngineError` | `Unrepresentable` (`MG-0101`), `ZoneExtensionLoaded` (`MG-0102`), `HistoryRebuild` (`MG-0607`), `HistoryRepeatedKey` (`MG-0608`), `HistoryByType` (`MG-0609`), `HistoryNullKey` (`MG-0610`), `RolledBack`, `Boundary`, `Scratch`, `Hash` or a `PortError` |
+| `EngineError` | `Unrepresentable` (`MG-0101`), `HistoryRebuild` (`MG-0607`), `HistoryRepeatedKey` (`MG-0608`), `HistoryByType` (`MG-0609`), `HistoryNullKey` (`MG-0610`), `RolledBack`, `Boundary`, `Scratch`, `Hash` or a `PortError` |
 
 ## Data flow
 
 ```
 Segment ─► check every declared schema                  (MG-REQ-0180)
-        ─► Database::connect (in memory) ─► no `icu` loaded (duckdb_extensions())
+        ─► Database::connect (in memory, `icu` in it, `TimeZone` UTC)
         ─► execute AS_OF, then each macro text          (MG-REQ-0666, MG-REQ-0643)
-        ─► no `icu` loaded
         ─► each input:
              SharedMemory: FileSystem::open ─► CREATE TABLE <name> ─► per Arrow IPC batch:
                            conform to schema (MG-REQ-0180) ─► append_arrow
              Parquet:      SET VARIABLE ─► DESCRIBE, check declared types (MG-REQ-0180)
                            ─► CREATE VIEW <name> AS SELECT <columns> FROM read_parquet(...)
         ─► DESCRIBE <SQL>, check declared or exactly widened types
-        ─► no `icu` loaded ─► query_arrow_each(SQL, parameters), per batch:
+        ─► query_arrow_each(SQL, parameters), per batch:
+             hold each type a run converts (MG-REQ-0604.2),
              conform to the output schema, zones restored, then
              SharedMemory: write to the Arrow IPC file of FileSystem::create
                            (on failure: FileSystem::remove_file)

@@ -105,6 +105,20 @@ fn mg_req_1322_error_layout() {
     }
 }
 
+/// MG-REQ-1346.2: the caret is under the column the message names.
+#[test]
+fn mg_req_1346_2_the_caret_is_at_the_column_of_the_error() {
+    let files = project(&[
+        ("project.toml", "name = \"sales\"\n"),
+        ("models/orders.sql", "SELECT\n  1 AS id, FROM WHERE\n"),
+    ]);
+    let outcome = human(&files, &["validate"], false, &[]);
+    let start =
+        "  --> models/orders.sql:2:17\n   |\n 2 |   1 AS id, FROM WHERE\n   |                 ^\n";
+    let (_, shown) = outcome.stderr.split_once('\n').unwrap();
+    assert!(shown.starts_with(start), "{}", outcome.stderr);
+}
+
 #[test]
 fn mg_req_1323_errors_grouped_by_file() {
     let outcome = human(&three_errors(), &["validate"], false, &[]);
