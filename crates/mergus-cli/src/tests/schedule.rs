@@ -1,7 +1,5 @@
 //! MG-REQ-0748, MG-REQ-0750 and MG-REQ-1227: `mergus schedule` and its subcommands.
 
-mod world;
-
 use std::path::Path;
 
 use mergus_ports::FileSystem;

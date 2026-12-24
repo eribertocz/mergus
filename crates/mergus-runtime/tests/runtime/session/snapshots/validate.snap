@@ -1,0 +1,49 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/reading.rs
+---
+
+$ validate
+event {"arguments":["validate"],"command":"validate","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+Stage { number: 1, duration: 0ns }
+Note("guarantee gold.trade.best: Verified (level A)")
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+exit code 0
+
+$ validate --env=staging
+event {"arguments":["validate","--env=staging"],"command":"validate","environment":"staging","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1201","hint":"Use a declared name, or declare the environment in `project.toml`: `[environments.staging]` with its `gold = { profile = \"local\", location = \"...\" }`.","message":"the environment `staging` is not declared; the closest declared one is `prod`","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1201", warning: false, message: "the environment `staging` is not declared; the closest declared one is `prod`", location: None, hint: None, next: [], source: None }, hint: "Use a declared name, or declare the environment in `project.toml`: `[environments.staging]` with its `gold = { profile = \"local\", location = \"...\" }`.", why: "`--env` names an environment that `project.toml` does not declare. `prod` always exists; any other environment exists only as an `[environments.<name>]` table. The message names the closest declared environment. Nothing was done.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1201", warning: false, message: "the environment `staging` is not declared; the closest declared one is `prod`", location: None, hint: None, next: [], source: None }
+exit code 1
+
+$ validate
+event {"arguments":["validate"],"command":"validate","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+Stage { number: 1, duration: 0ns }
+event {"code":"MG-0401","hint":"Add `key` to the table, a column or a list of columns, or remove `incremental` to load the whole table each time.","location":{"file":"sources/till.toml","line":5},"message":"`sources/till.toml` line 5: table `sales` of source `till` is incremental but declares no `key`","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0401", warning: false, message: "`sources/till.toml` line 5: table `sales` of source `till` is incremental but declares no `key`", location: Some(Location { file: "sources/till.toml", line: Some(5), column: None }), hint: None, next: [], source: Some("incremental = \"at\"") }, hint: "Add `key` to the table, a column or a list of columns, or remove `incremental` to load the whole table each time.", why: "A table of a source file declares `incremental` but no `key`. An incremental load merges the new and changed rows into those already loaded, and it needs the business key to match them. The error names the file, the line of `incremental`, the table and the source.", exit_code: 1 })
+event {"code":"MG-0403","hint":"Declare `deletes` on the table: `{ column = \"<name>\" }` for a soft-delete column, `\"compare\"` to compare keys with the source, or `\"none\"` to state that deletes are ignored.","location":{"file":"sources/till.toml","line":5},"message":"`sources/till.toml` line 5: table `sales` of source `till` is incremental but declares no `deletes`; rows deleted in the source will not be seen","sequence":3,"severity":"warning","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0403", warning: true, message: "`sources/till.toml` line 5: table `sales` of source `till` is incremental but declares no `deletes`; rows deleted in the source will not be seen", location: Some(Location { file: "sources/till.toml", line: Some(5), column: None }), hint: None, next: [], source: Some("incremental = \"at\"") }, hint: "Declare `deletes` on the table: `{ column = \"<name>\" }` for a soft-delete column, `\"compare\"` to compare keys with the source, or `\"none\"` to state that deletes are ignored.", why: "A warning: a table of a source file declares `incremental` but no `deletes`. An incremental load reads only new and changed rows, so rows deleted in the source will not be seen and stay in raw. The warning names the file, the line of `incremental`, the table and the source.", exit_code: 0 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":4,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-0401", warning: false, message: "`sources/till.toml` line 5: table `sales` of source `till` is incremental but declares no `key`", location: Some(Location { file: "sources/till.toml", line: Some(5), column: None }), hint: None, next: [], source: Some("incremental = \"at\"") }
+Diagnostic { code: "MG-0403", warning: true, message: "`sources/till.toml` line 5: table `sales` of source `till` is incremental but declares no `deletes`; rows deleted in the source will not be seen", location: Some(Location { file: "sources/till.toml", line: Some(5), column: None }), hint: None, next: [], source: Some("incremental = \"at\"") }
+exit code 1
+
+$ validate
+event {"arguments":["validate"],"command":"validate","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+Stage { number: 1, duration: 0ns }
+event {"code":"MG-0305","hint":"Write a value of the expected type and form, or add the missing key.","location":{"file":"sources/till.toml","line":1},"message":"`sources/till.toml` line 1: key `kind`: \"databse\" is not one of \"database\", \"files\" or \"rest\"; did you mean `database`?","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0305", warning: false, message: "`sources/till.toml` line 1: key `kind`: \"databse\" is not one of \"database\", \"files\" or \"rest\"; did you mean `database`?", location: Some(Location { file: "sources/till.toml", line: Some(1), column: None }), hint: None, next: [], source: Some("kind = \"databse\"") }, hint: "Write a value of the expected type and form, or add the missing key.", why: "A value of a configuration file has the wrong type or is not allowed by its schema, or a required key is missing. The error names the file, the line, the key and what the schema expects, with the closest allowed value when the value is one of a fixed list.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-0305", warning: false, message: "`sources/till.toml` line 1: key `kind`: \"databse\" is not one of \"database\", \"files\" or \"rest\"; did you mean `database`?", location: Some(Location { file: "sources/till.toml", line: Some(1), column: None }), hint: None, next: [], source: Some("kind = \"databse\"") }
+exit code 1
+
+$ validate
+event {"arguments":["validate"],"command":"validate","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+Stage { number: 1, duration: 0ns }
+event {"code":"MG-1302","hint":"Run `mergus init` to create a project, or run the command inside a project directory.","message":"no `project.toml` in `/work/shop` or in any directory above it","next":[["mergus","init"]],"sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1302", warning: false, message: "no `project.toml` in `/work/shop` or in any directory above it", location: None, hint: None, next: [["mergus", "init"]], source: None }, hint: "Run `mergus init` to create a project, or run the command inside a project directory.", why: "A command that reads a project found no `project.toml` in the current directory or in any directory above it.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1302", warning: false, message: "no `project.toml` in `/work/shop` or in any directory above it", location: None, hint: None, next: [["mergus", "init"]], source: None }
+exit code 1
+--- /work/shop/project.toml is no more

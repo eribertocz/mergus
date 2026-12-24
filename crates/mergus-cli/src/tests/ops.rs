@@ -4,7 +4,6 @@
 mod audit;
 mod audit_at;
 mod diff;
-pub(super) mod freshness;
 mod lineage;
 mod report;
 mod run_status;

@@ -1,0 +1,70 @@
+---
+source: crates/mergus-cycle/tests/cycle/project/planned.rs
+---
+$ plan ["best"]
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 1>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "best", model_id: "mdl_ak3volw54226nigj", fingerprint: "<hash 2>", inputs: ["large"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["best"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+joined ["`orders` is computed too: `best` needs it and it has no current result", "`large` is computed too: `best` needs it and it has no current result"]
+extracted first []
+
+$ check
+{
+    "models/gold/trade/best.sql": "best",
+    "models/large.sql": "large",
+    "models/orders.sql": "orders",
+    "models/other.sql": "other",
+}
+planned
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 1>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "best", model_id: "mdl_ak3volw54226nigj", fingerprint: "<hash 2>", inputs: ["large"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["best"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 3
+started orders
+finished orders true
+started large
+finished large true
+started best
+finished best true
+executed
+read {"column_name": Null, "input_column": Null, "input_table": String("large"), "model": String("best")}
+read {"column_name": String("id"), "input_column": String("id"), "input_table": String("orders"), "model": String("large")}
+loaded []
+$ run ["+best"]
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 1>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "best", model_id: "mdl_ak3volw54226nigj", fingerprint: "<hash 2>", inputs: ["large"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["best"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {
+                "best": 1,
+                "large": 2,
+                "orders": 3,
+            },
+        },
+    ),
+    warnings: [],
+}
+$ plan ["best"]
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 1>", inputs: ["orders"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "best", model_id: "mdl_ak3volw54226nigj", fingerprint: "<hash 2>", inputs: ["large"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["best"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+joined []
+extracted first []
+
+$ plan ["large"]
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 3>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 4>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+joined ["`orders` is computed too: `large` needs it and it has no current result"]
+extracted first []
+
+$ plan ["best"]
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 3>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 4>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "best", model_id: "mdl_ak3volw54226nigj", fingerprint: "<hash 5>", inputs: ["large"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["best"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+joined ["`orders` is computed too: `best` needs it and it has no current result", "`large` is computed too: `best` needs it and it has no current result"]
+extracted first []

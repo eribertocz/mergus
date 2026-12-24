@@ -1,0 +1,242 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/reading.rs
+---
+
+$ ls
+event {"arguments":["ls"],"command":"ls","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"result":{"models":[{"name":"arrivals","reasons":["no selection: every model"]},{"name":"best","reasons":["no selection: every model"]},{"name":"cities","reasons":["no selection: every model"]},{"name":"orders","reasons":["no selection: every model"]}]},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Result(
+    CommandResult {
+        models: Some(
+            [
+                SelectedModel {
+                    name: "arrivals",
+                    reasons: [
+                        "no selection: every model",
+                    ],
+                },
+                SelectedModel {
+                    name: "best",
+                    reasons: [
+                        "no selection: every model",
+                    ],
+                },
+                SelectedModel {
+                    name: "cities",
+                    reasons: [
+                        "no selection: every model",
+                    ],
+                },
+                SelectedModel {
+                    name: "orders",
+                    reasons: [
+                        "no selection: every model",
+                    ],
+                },
+            ],
+        ),
+        catalog: None,
+        model: None,
+        secrets: None,
+        plan: None,
+        python: None,
+        preview: None,
+        parameters: None,
+    },
+)
+exit code 0
+
+$ ls
+event {"arguments":["ls"],"command":"ls","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-0719","hint":"Run `mergus python install`, or correct `[python] interpreter` in `project.toml`, then run the command again.","message":"no Python can read the `.py` models (the Python environment at `/home/ana/.cache/mergus/python/<version>` is not created yet; run `mergus python install`): the inputs of those models are not known, and the tables whose lineage passes through one are not judged for freshness","sequence":2,"severity":"warning","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0719", warning: true, message: "no Python can read the `.py` models (the Python environment at `/home/ana/.cache/mergus/python/<version>` is not created yet; run `mergus python install`): the inputs of those models are not known, and the tables whose lineage passes through one are not judged for freshness", location: None, hint: None, next: [], source: None }, hint: "Run `mergus python install`, or correct `[python] interpreter` in `project.toml`, then run the command again.", why: "`status`, `validate`, `ls`, `explain`, `why` and the scheduler read the `.py` models with the Python of the Polars steps: the interpreter `[python] interpreter` sets, else the environment Mergus manages. These commands never create that environment, and it is not created yet, or the configured interpreter cannot be used. The gold tables whose lineage passes through a `.py` model are not judged: they are neither due nor in breach, and get no `MG-0718`. `ls`, `explain` and `why` do not follow what a `.py` model reads, so a selector such as `+orders` misses the models upstream of one. `validate` and these commands do not check the `.py` files either, so they do not report `MG-0644`, `MG-0645` or `MG-0646`. The command goes on with exit code 0. `plan` and `run` create the environment instead, and fail when they cannot.", exit_code: 0 })
+event {"duration_ms":0,"exit_code":0,"result":{"models":[{"name":"arrivals","reasons":["no selection: every model"]},{"name":"best","reasons":["no selection: every model"]},{"name":"cities","reasons":["no selection: every model"]},{"name":"orders","reasons":["no selection: every model"]},{"name":"rated","reasons":["no selection: every model"]}]},"retryable":false,"sequence":3,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-0719", warning: true, message: "no Python can read the `.py` models (the Python environment at `/home/ana/.cache/mergus/python/<version>` is not created yet; run `mergus python install`): the inputs of those models are not known, and the tables whose lineage passes through one are not judged for freshness", location: None, hint: None, next: [], source: None }
+Result(
+    CommandResult {
+        models: Some(
+            [
+                SelectedModel {
+                    name: "arrivals",
+                    reasons: [
+                        "no selection: every model",
+                    ],
+                },
+                SelectedModel {
+                    name: "best",
+                    reasons: [
+                        "no selection: every model",
+                    ],
+                },
+                SelectedModel {
+                    name: "cities",
+                    reasons: [
+                        "no selection: every model",
+                    ],
+                },
+                SelectedModel {
+                    name: "orders",
+                    reasons: [
+                        "no selection: every model",
+                    ],
+                },
+                SelectedModel {
+                    name: "rated",
+                    reasons: [
+                        "no selection: every model",
+                    ],
+                },
+            ],
+        ),
+        catalog: None,
+        model: None,
+        secrets: None,
+        plan: None,
+        python: None,
+        preview: None,
+        parameters: None,
+    },
+)
+exit code 0
+
+$ python status
+event {"arguments":["python","status"],"command":"python status","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"result":{"python":{"exists":false,"path":"/home/ana/.cache/mergus/python/<version>","polars_models":1}},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Result(
+    CommandResult {
+        models: None,
+        catalog: None,
+        model: None,
+        secrets: None,
+        plan: None,
+        python: Some(
+            PythonEnvironment {
+                exists: false,
+                path: "/home/ana/.cache/mergus/python/<version>",
+                polars_models: 1,
+                python_version: None,
+                polars_version: None,
+                bytes: None,
+            },
+        ),
+        preview: None,
+        parameters: None,
+    },
+)
+exit code 0
+
+$ python install
+event {"arguments":["python","install"],"command":"python install","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"result":{"python":{"bytes":<size>,"exists":true,"path":"/home/ana/.cache/mergus/python/<version>","polars_models":1,"polars_version":"2.2.0","python_version":"3.13.0"}},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Result(
+    CommandResult {
+        models: None,
+        catalog: None,
+        model: None,
+        secrets: None,
+        plan: None,
+        python: Some(
+            PythonEnvironment {
+                exists: true,
+                path: "/home/ana/.cache/mergus/python/<version>",
+                polars_models: 1,
+                python_version: Some(
+                    "3.13.0",
+                ),
+                polars_version: Some(
+                    "2.2.0",
+                ),
+                bytes: Some(
+                    12,
+                ),
+            },
+        ),
+        preview: None,
+        parameters: None,
+    },
+)
+exit code 0
+
+$ python status
+event {"arguments":["python","status"],"command":"python status","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"result":{"python":{"bytes":<size>,"exists":true,"path":"/home/ana/.cache/mergus/python/<version>","polars_models":1,"polars_version":"2.2.0","python_version":"3.13.0"}},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Result(
+    CommandResult {
+        models: None,
+        catalog: None,
+        model: None,
+        secrets: None,
+        plan: None,
+        python: Some(
+            PythonEnvironment {
+                exists: true,
+                path: "/home/ana/.cache/mergus/python/<version>",
+                polars_models: 1,
+                python_version: Some(
+                    "3.13.0",
+                ),
+                polars_version: Some(
+                    "2.2.0",
+                ),
+                bytes: Some(
+                    12,
+                ),
+            },
+        ),
+        preview: None,
+        parameters: None,
+    },
+)
+exit code 0
+
+$ python remove
+event {"arguments":["python","remove"],"command":"python remove","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"result":{"python":{"exists":false,"path":"/home/ana/.cache/mergus/python/<version>","polars_models":1}},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Result(
+    CommandResult {
+        models: None,
+        catalog: None,
+        model: None,
+        secrets: None,
+        plan: None,
+        python: Some(
+            PythonEnvironment {
+                exists: false,
+                path: "/home/ana/.cache/mergus/python/<version>",
+                polars_models: 1,
+                python_version: None,
+                polars_version: None,
+                bytes: None,
+            },
+        ),
+        preview: None,
+        parameters: None,
+    },
+)
+exit code 0
+
+$ python remove
+event {"arguments":["python","remove"],"command":"python remove","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"result":{"python":{"exists":false,"path":"/home/ana/.cache/mergus/python/<version>","polars_models":1}},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Result(
+    CommandResult {
+        models: None,
+        catalog: None,
+        model: None,
+        secrets: None,
+        plan: None,
+        python: Some(
+            PythonEnvironment {
+                exists: false,
+                path: "/home/ana/.cache/mergus/python/<version>",
+                polars_models: 1,
+                python_version: None,
+                polars_version: None,
+                bytes: None,
+            },
+        ),
+        preview: None,
+        parameters: None,
+    },
+)
+exit code 0

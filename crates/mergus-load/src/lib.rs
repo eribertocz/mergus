@@ -108,7 +108,7 @@ pub use registry::{
 };
 pub use registry_read::{LastLoad, TableLoads, table_loads};
 pub use retention::{
-    DEFAULT_RETENTION, expire_intermediates, expire_raw, keeps_raw, raw_off_sources, raw_retention,
+    DEFAULT_RETENTION, expire_intermediates, expire_raw, raw_off_sources, raw_retention,
     show_retention, source_retention,
 };
 pub use source_check::{
@@ -121,3 +121,4 @@ pub use unclassified::UnclassifiedPii;
 pub use watermarks::last_watermarks;
 
 use file_names::RAW_COLUMNS;
+use retention::keeps_raw;

@@ -14,31 +14,15 @@ cargo-fuzz = true
 [workspace]
 
 [dependencies]
+arrow = { version = "60.2.0", default-features = false }
 libfuzzer-sys = "0.4.13"
-mergus-adapter-ducklake = { path = "../crates/mergus-adapter-ducklake" }
 mergus-cycle = { path = "../crates/mergus-cycle" }
-mergus-engine-duckdb = { path = "../crates/mergus-engine-duckdb" }
 mergus-engine-polars = { path = "../crates/mergus-engine-polars" }
-mergus-load = { path = "../crates/mergus-load" }
 mergus-menura = { path = "../crates/mergus-menura" }
 mergus-ports = { path = "../crates/mergus-ports", features = ["real"] }
 mergus-project = { path = "../crates/mergus-project" }
-mergus-publish = { path = "../crates/mergus-publish" }
-mergus-quality = { path = "../crates/mergus-quality" }
-mergus-schedule = { path = "../crates/mergus-schedule" }
+mergus-runtime = { path = "../crates/mergus-runtime" }
 mergus-sim = { path = "../crates/mergus-sim" }
-# What the modules of the binary `mergus` use, which `selectors` and `user_toml` include.
-arrow = { version = "60.2.0", default-features = false }
-ctrlc = "3.5.3"
-mergus-catalog = { path = "../crates/mergus-catalog" }
-mergus-contracts = { path = "../crates/mergus-contracts" }
-mergus-ops = { path = "../crates/mergus-ops" }
-mergus-plan = { path = "../crates/mergus-plan" }
-mergus-security = { path = "../crates/mergus-security" }
-mergus-source = { path = "../crates/mergus-source" }
-rpassword = "7.5.5"
-serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
-thiserror = "2.0.21"
 
 [[bin]]
 name = "menura_documents"

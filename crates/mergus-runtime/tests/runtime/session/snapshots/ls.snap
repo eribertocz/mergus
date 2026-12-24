@@ -1,0 +1,167 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/reading.rs
+---
+
+$ ls
+event {"arguments":["ls"],"command":"ls","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"result":{"models":[{"name":"arrivals","reasons":["no selection: every model"]},{"name":"best","reasons":["no selection: every model"]},{"name":"cities","reasons":["no selection: every model"]},{"name":"orders","reasons":["no selection: every model"]}]},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Result(
+    CommandResult {
+        models: Some(
+            [
+                SelectedModel {
+                    name: "arrivals",
+                    reasons: [
+                        "no selection: every model",
+                    ],
+                },
+                SelectedModel {
+                    name: "best",
+                    reasons: [
+                        "no selection: every model",
+                    ],
+                },
+                SelectedModel {
+                    name: "cities",
+                    reasons: [
+                        "no selection: every model",
+                    ],
+                },
+                SelectedModel {
+                    name: "orders",
+                    reasons: [
+                        "no selection: every model",
+                    ],
+                },
+            ],
+        ),
+        catalog: None,
+        model: None,
+        secrets: None,
+        plan: None,
+        python: None,
+        preview: None,
+        parameters: None,
+    },
+)
+exit code 0
+
+$ ls +best --exclude=orders
+event {"arguments":["ls","+best","--exclude=orders"],"command":"ls","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"result":{"models":[{"name":"best","reasons":["named"]},{"name":"cities","reasons":["upstream of `best`"]}]},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Result(
+    CommandResult {
+        models: Some(
+            [
+                SelectedModel {
+                    name: "best",
+                    reasons: [
+                        "named",
+                    ],
+                },
+                SelectedModel {
+                    name: "cities",
+                    reasons: [
+                        "upstream of `best`",
+                    ],
+                },
+            ],
+        ),
+        catalog: None,
+        model: None,
+        secrets: None,
+        plan: None,
+        python: None,
+        preview: None,
+        parameters: None,
+    },
+)
+exit code 0
+
+$ ls --parameters
+event {"arguments":["ls","--parameters"],"command":"ls","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"result":{"parameters":[{"description":"The date of the run's start time in UTC","name":"run_date","origin":"mergus","read_by":[],"type":"DATE"},{"description":"The run's start time in UTC","name":"run_time","origin":"mergus","read_by":[],"type":"TIMESTAMP"},{"description":"Start of the period recomputed, incremental models only","name":"period_start","origin":"mergus","read_by":[],"type":"TIMESTAMPTZ"},{"description":"End of that period, excluded","name":"period_end","origin":"mergus","read_by":[],"type":"TIMESTAMPTZ"},{"name":"least","origin":"project.toml","read_by":["cities"],"type":"BIGINT","value":"2"}]},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Result(
+    CommandResult {
+        models: None,
+        catalog: None,
+        model: None,
+        secrets: None,
+        plan: None,
+        python: None,
+        preview: None,
+        parameters: Some(
+            [
+                DeclaredParameter {
+                    name: "run_date",
+                    type: "DATE",
+                    origin: "mergus",
+                    read_by: [],
+                    value: None,
+                    description: Some(
+                        "The date of the run's start time in UTC",
+                    ),
+                },
+                DeclaredParameter {
+                    name: "run_time",
+                    type: "TIMESTAMP",
+                    origin: "mergus",
+                    read_by: [],
+                    value: None,
+                    description: Some(
+                        "The run's start time in UTC",
+                    ),
+                },
+                DeclaredParameter {
+                    name: "period_start",
+                    type: "TIMESTAMPTZ",
+                    origin: "mergus",
+                    read_by: [],
+                    value: None,
+                    description: Some(
+                        "Start of the period recomputed, incremental models only",
+                    ),
+                },
+                DeclaredParameter {
+                    name: "period_end",
+                    type: "TIMESTAMPTZ",
+                    origin: "mergus",
+                    read_by: [],
+                    value: None,
+                    description: Some(
+                        "End of that period, excluded",
+                    ),
+                },
+                DeclaredParameter {
+                    name: "least",
+                    type: "BIGINT",
+                    origin: "project.toml",
+                    read_by: [
+                        "cities",
+                    ],
+                    value: Some(
+                        "2",
+                    ),
+                    description: None,
+                },
+            ],
+        ),
+    },
+)
+exit code 0
+
+$ ls bets
+event {"arguments":["ls","bets"],"command":"ls","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1310","hint":"Use `best`.","message":"model `bets` does not exist; did you mean `best`?","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1310", warning: false, message: "model `bets` does not exist; did you mean `best`?", location: None, hint: Some("Use `best`."), next: [], source: None }, hint: "Use `best`.", why: "A selector, or `mergus explain`, names a model or a source the project does not have. The command stops before selecting or explaining anything.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1310", warning: false, message: "model `bets` does not exist; did you mean `best`?", location: None, hint: Some("Use `best`."), next: [], source: None }
+exit code 1
+
+$ ls tag:
+event {"arguments":["ls","tag:"],"command":"ls","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1309","hint":"Write the selector as one of the forms above, such as `tag:finance` or `+fact_sales`.","message":"`tag:` is not a selector: the method has no value","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1309", warning: false, message: "`tag:` is not a selector: the method has no value", location: None, hint: None, next: [], source: None }, hint: "Write the selector as one of the forms above, such as `tag:finance` or `+fact_sales`.", why: "A word of the selection of `mergus ls` or `mergus plan`, or of its `--exclude`, is not one of the selectors of MG-REQ-1305: `<model>`, `<model>+`, `+<model>`, `+<model>+`, `tag:<t>`, `source:<s>`, `path:<folder>` or `changed`, joined by commas. Nothing is selected.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1309", warning: false, message: "`tag:` is not a selector: the method has no value", location: None, hint: None, next: [], source: None }
+exit code 1

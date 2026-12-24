@@ -1,0 +1,153 @@
+---
+source: crates/mergus-cycle/tests/cycle/project/planned.rs
+---
+$ words [] without None
+{
+    "best": {
+        "no selection: every model",
+    },
+    "large": {
+        "no selection: every model",
+    },
+    "orders": {
+        "no selection: every model",
+    },
+    "other": {
+        "no selection: every model",
+    },
+}
+$ words ["+best"] without None
+{
+    "best": {
+        "named",
+    },
+    "large": {
+        "upstream of `best`",
+    },
+    "orders": {
+        "upstream of `best`",
+    },
+}
+$ words ["orders+"] without Some("best")
+{
+    "large": {
+        "downstream of `orders`",
+    },
+    "orders": {
+        "named",
+    },
+}
+$ words ["orders+1"] without None
+failed MG-1309: `orders+1` is not a selector: `+` comes only first or last
+  hint None
+$ words ["tag:daily", "best"] without None
+{
+    "best": {
+        "named",
+    },
+    "orders": {
+        "has tag `daily`",
+    },
+    "other": {
+        "has tag `daily`",
+    },
+}
+$ words ["gold.trade"] without None
+failed MG-1310: model `gold.trade` does not exist
+  hint None
+$ words ["changed"] without None
+{
+    "best": {
+        "changed: no result of `prod` is available",
+    },
+    "large": {
+        "changed: no result of `prod` is available",
+    },
+    "orders": {
+        "changed: no result of `prod` is available",
+    },
+    "other": {
+        "changed: no result of `prod` is available",
+    },
+}
+planned
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 1
+started orders
+finished orders true
+executed
+loaded []
+$ run ["orders"]
+  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {
+                "orders": 3,
+            },
+        },
+    ),
+    warnings: [],
+}
+$ words ["changed"] without None
+{
+    "best": {
+        "changed: no result of `prod` is available",
+    },
+    "large": {
+        "changed: no result of `prod` is available",
+    },
+    "other": {
+        "changed: no result of `prod` is available",
+    },
+}
+$ words ["changed+"] without Some("tag:daily")
+{
+    "best": {
+        "changed: no result of `prod` is available",
+        "downstream of `large`",
+    },
+    "large": {
+        "changed: no result of `prod` is available",
+    },
+}
+$ words ["odrers"] without None
+failed MG-1310: model `odrers` does not exist; did you mean `orders`?
+  hint Some("Use `orders`.")
+$ words ["tag:dayly"] without None
+{}
+$ words ["tag:"] without None
+failed MG-1309: `tag:` is not a selector: the method has no value
+  hint None
+$ words ["path:models/orders.sql"] without None
+{
+    "orders": {
+        "is under `models/orders.sql`",
+    },
+}
+$ words ["path:models/gold/"] without None
+{
+    "best": {
+        "is under `models/gold`",
+    },
+}
+$ words ["path:models/gol"] without None
+{}
+$ words ["source:erp"] without None
+failed MG-1310: source `erp` does not exist
+  hint None
+$ words ["source:erp"] without None
+{
+    "other": {
+        "reads source `erp`",
+    },
+}
+$ words ["source:erq"] without None
+failed MG-1310: source `erq` does not exist; did you mean `erp`?
+  hint Some("Use `erp`.")
+$ words ["+"] without None
+failed MG-1309: `+` is not a selector: it names no model
+  hint None

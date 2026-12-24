@@ -1,11 +1,9 @@
 //! What an environment publishes of the tables of `prod` (MG-REQ-1202.1, MG-REQ-1209.1).
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::collections::BTreeSet;
 
-use mergus_cycle::{ProdProject, ReusePorts, Run, prod_manifest, publishes, read_reused};
+use mergus_cycle::{Run, publishes};
 use mergus_ports::FileSystem;
-use mergus_ports::real::RealClock;
 
 use super::{Computed, Lake, OWN, PROD, SHARED, orphans, published};
 use crate::run_cycle::fixture::{at, end, fingerprint, project, read, root};
@@ -82,7 +80,6 @@ fn mg_req_1202_1_a_table_left_out_follows_prod() {
     };
     mixed_runs_publish_in_the_gold_of_prod_only(&lake);
     lake.publish("dev1", OWN, &[]);
-    tested_tables_are_read_from_prod(&lake);
     lake.write("models/gold/sales/a.sql", TWO);
     lake.publish("prod2", PROD, &[]);
     assert_eq!(lake.publish("dev2", OWN, &["b"]), ["orphans failed 1"]);
@@ -91,38 +88,11 @@ fn mg_req_1202_1_a_table_left_out_follows_prod() {
     assert_eq!(days(&lake, OWN), ["2026-01-02"]);
 }
 
-/// MG-REQ-0803.4: the tables of `prod` that the tests of a run name are read from its gold, and
-/// no other.
-fn tested_tables_are_read_from_prod(lake: &Lake) {
-    let of = lake.compute("pinned", OWN, &[]);
-    let ports = ReusePorts {
-        files: &lake.files,
-        database: &lake.database,
-        clock: Arc::new(RealClock::new()),
-    };
-    let project = ProdProject {
-        root: root(),
-        configuration: &of.every,
-        layout: &of.read.layout,
-    };
-    let prod = of.prod.as_ref().unwrap();
-    let pinned = |tested: &[&str]| {
-        let tested = tested.iter().map(|model| (*model).to_owned()).collect();
-        let scratch = of.run.scratch();
-        read_reused(&ports, project, &of.plan, (prod, &tested), scratch).unwrap()
-    };
-    assert_eq!(pinned(&[]), BTreeMap::new());
-    let found = pinned(&["a", "other"]);
-    assert_eq!(found.keys().collect::<Vec<_>>(), ["a"]);
-    assert!(lake.files.exists(&found["a"]).unwrap());
-    end(of.run);
-}
-
 /// MG-REQ-1203.5: a run that reuses some gold models and computes others publishes only in the
 /// gold of `prod`; one of another environment that reuses them all publishes.
 fn mixed_runs_publish_in_the_gold_of_prod_only(lake: &Lake) {
     let every = read(&lake.files).configuration;
-    let prod = prod_manifest(&lake.files, root(), &every).unwrap();
+    let prod = lake.prod(OWN);
     let plan = |environment: &str| {
         let prod = prod.as_ref().filter(|_| environment != PROD);
         let read = lake.read(environment);

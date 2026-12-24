@@ -1,0 +1,111 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/running.rs
+---
+
+$ run orders
+event {"actor":{"id":"sim","kind":"person"},"arguments":["run","orders"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"compute","model":"orders","reason":"no_result"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"orders","sequence":3,"step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"orders\",\"rows\":0},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"orders","rows":0,"sequence":4,"status":"failed","step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"code":"MG-0708","hint":"Correct the model's SQL as DuckDB's message says, then run again.","message":"step failed: orders: model `orders`: DuckDB rejected its SQL: the database cannot run a statement: DuckDB failed: Invalid Input Error: no orders","sequence":5,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0708", warning: false, message: "step failed: orders: model `orders`: DuckDB rejected its SQL: the database cannot run a statement: DuckDB failed: Invalid Input Error: no orders", location: None, hint: None, next: [], source: None }, hint: "Correct the model's SQL as DuckDB's message says, then run again.", why: "`mergus run` or `mergus backfill` executed a `.sql` model in its DuckDB session, and DuckDB rejected the model's SQL: a parser, catalog or binder error, such as a table or a column that does not exist in the session, or an error while DuckDB computed the rows, such as a text that is not a number. The step failed and left no output, and nothing was published.", exit_code: 1 })
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":1,"retryable":false,"sequence":6,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-0708", warning: false, message: "step failed: orders: model `orders`: DuckDB rejected its SQL: the database cannot run a statement: DuckDB failed: Invalid Input Error: no orders", location: None, hint: None, next: [], source: None }
+exit code 1
+
+$ why orders
+event {"arguments":["why","orders"],"command":"why","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+document {
+  "contract": "mergus_why",
+  "contract_version": 1,
+  "environment": "prod",
+  "model": "orders",
+  "sources": []
+}
+exit code 0
+
+$ run status d70d3259e4e1cb631c663cf4d73c4c04 --wait
+event {"arguments":["run","status","d70d3259e4e1cb631c663cf4d73c4c04","--wait"],"command":"run status","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+document {
+  "command": "run",
+  "contract": "mergus_run_status",
+  "contract_version": 1,
+  "current_steps": [],
+  "environment": "prod",
+  "exit_code": 1,
+  "report": {
+    "actor": {
+      "id": "sim",
+      "kind": "person"
+    },
+    "command": "run",
+    "contract": "mergus_run_report",
+    "contract_version": 1,
+    "environment": "prod",
+    "error_code": "MG-0708",
+    "exit_code": 1,
+    "failing_row_samples": [],
+    "finished_at": "2026-11-22T23:15:14.000Z",
+    "gates": [
+      {
+        "gate": "type_passport",
+        "status": "passed"
+      },
+      {
+        "gate": "sql_safety",
+        "status": "passed"
+      },
+      {
+        "gate": "determinism",
+        "status": "passed"
+      },
+      {
+        "gate": "credentials",
+        "status": "passed"
+      },
+      {
+        "gate": "pii",
+        "status": "passed"
+      }
+    ],
+    "models": [
+      {
+        "action": "full",
+        "boundaries": [],
+        "duration_ms": 0,
+        "model": "orders",
+        "periods": [],
+        "rows": 0
+      }
+    ],
+    "not_published": "MG-0708",
+    "plan_id": "<hash 1>",
+    "run_id": "d70d3259e4e1cb631c663cf4d73c4c04",
+    "started_at": "2026-11-22T23:15:14.000Z",
+    "status": "failed",
+    "tests": []
+  },
+  "run_id": "d70d3259e4e1cb631c663cf4d73c4c04",
+  "status": "failed",
+  "timed_out": false
+}
+exit code 0
+
+$ run arrivals
+event {"actor":{"id":"sim","kind":"person"},"arguments":["run","arrivals"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"code":"MG-1304","hint":"Report the message in an issue of the Mergus repository, with the command you ran.","message":"internal error: raw.till__sales: the database cannot run a statement: DuckDB failed: Catalog Error: Table with name sales does not exist!\nDid you mean \"information_schema.tables\"?","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1304", warning: false, message: "internal error: raw.till__sales: the database cannot run a statement: DuckDB failed: Catalog Error: Table with name sales does not exist!\nDid you mean \"information_schema.tables\"?", location: None, hint: None, next: [], source: None }, hint: "Report the message in an issue of the Mergus repository, with the command you ran.", why: "Mergus found a defect in itself: a bundled schema cannot be used, an event it built does not match the `mergus_events` contract, or its output cannot be written.", exit_code: 10 })
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":10,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Log("{\"event\":\"internal_error\",\"fields\":{},\"level\":\"error\",\"message\":\"internal_error\",\"run_id\":\"616750997ac05e226953798876a2c369\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+Diagnostic { code: "MG-1304", warning: false, message: "internal error: raw.till__sales: the database cannot run a statement: DuckDB failed: Catalog Error: Table with name sales does not exist!\nDid you mean \"information_schema.tables\"?", location: None, hint: None, next: [], source: None }
+exit code 10
+
+$ run orders
+event {"actor":{"id":"sim","kind":"person"},"arguments":["run","orders"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"compute","model":"orders","reason":"no_result"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
+Progress("run cancelled; nothing was published")
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":7,"retryable":true,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+exit code 7

@@ -1,0 +1,154 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/reading.rs
+---
+
+$ preview cities
+event {"arguments":["preview","cities"],"command":"preview","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"result":{"preview":{"columns":[{"name":"city","type":"VARCHAR"},{"name":"n","type":"BIGINT"}],"model":"cities","offset":0,"parameters":[{"name":"least","origin":"project.toml","value":"2"}],"row_count":2,"step":"_step2","untrusted_rows":[[{"text":"Cusco"},{"text":"1"}],[{"text":"Puno"},{"text":"1"}]]}},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Result(
+    CommandResult {
+        models: None,
+        catalog: None,
+        model: None,
+        secrets: None,
+        plan: None,
+        python: None,
+        preview: Some(
+            Preview {
+                model: "cities",
+                step: "_step2",
+                columns: [
+                    PreviewColumn {
+                        name: "city",
+                        type: "VARCHAR",
+                    },
+                    PreviewColumn {
+                        name: "n",
+                        type: "BIGINT",
+                    },
+                ],
+                row_count: 2,
+                offset: 0,
+                untrusted_rows: [
+                    [
+                        PreviewCell {
+                            text: Some(
+                                "Cusco",
+                            ),
+                        },
+                        PreviewCell {
+                            text: Some(
+                                "1",
+                            ),
+                        },
+                    ],
+                    [
+                        PreviewCell {
+                            text: Some(
+                                "Puno",
+                            ),
+                        },
+                        PreviewCell {
+                            text: Some(
+                                "1",
+                            ),
+                        },
+                    ],
+                ],
+                parameters: [
+                    UsedParameter {
+                        name: "least",
+                        value: "2",
+                        origin: "project.toml",
+                    },
+                ],
+            },
+        ),
+        parameters: None,
+    },
+)
+exit code 0
+
+$ preview cities --step=large --param=least=1 --limit=1 --offset=1
+event {"arguments":["preview","cities","--step=large","--param=least=1","--limit=1","--offset=1"],"command":"preview","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"result":{"preview":{"columns":[{"name":"id","type":"INTEGER"},{"name":"city","type":"VARCHAR"}],"model":"cities","offset":1,"parameters":[{"name":"least","origin":"--param","value":"1"}],"row_count":3,"step":"large","untrusted_rows":[[{"text":"2"},{"text":"Cusco"}]]}},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Result(
+    CommandResult {
+        models: None,
+        catalog: None,
+        model: None,
+        secrets: None,
+        plan: None,
+        python: None,
+        preview: Some(
+            Preview {
+                model: "cities",
+                step: "large",
+                columns: [
+                    PreviewColumn {
+                        name: "id",
+                        type: "INTEGER",
+                    },
+                    PreviewColumn {
+                        name: "city",
+                        type: "VARCHAR",
+                    },
+                ],
+                row_count: 3,
+                offset: 1,
+                untrusted_rows: [
+                    [
+                        PreviewCell {
+                            text: Some(
+                                "2",
+                            ),
+                        },
+                        PreviewCell {
+                            text: Some(
+                                "Cusco",
+                            ),
+                        },
+                    ],
+                ],
+                parameters: [
+                    UsedParameter {
+                        name: "least",
+                        value: "1",
+                        origin: "--param",
+                    },
+                ],
+            },
+        ),
+        parameters: None,
+    },
+)
+exit code 0
+
+$ preview cities --step=larg
+event {"arguments":["preview","cities","--step=larg"],"command":"preview","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1310","hint":"Use `large`.","message":"step `larg` does not exist; did you mean `large`?","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1310", warning: false, message: "step `larg` does not exist; did you mean `large`?", location: None, hint: Some("Use `large`."), next: [], source: None }, hint: "Use `large`.", why: "A selector, or `mergus explain`, names a model or a source the project does not have. The command stops before selecting or explaining anything.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1310", warning: false, message: "step `larg` does not exist; did you mean `large`?", location: None, hint: Some("Use `large`."), next: [], source: None }
+exit code 1
+
+$ preview cities --param=most=1
+event {"arguments":["preview","cities","--param=most=1"],"command":"preview","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-0656","hint":"Write the name of a declared parameter and a TOML value of its type.","message":"`--param`: `[parameters]` of `project.toml` declares no `most`","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0656", warning: false, message: "`--param`: `[parameters]` of `project.toml` declares no `most`", location: None, hint: None, next: [], source: None }, hint: "Write the name of a declared parameter and a TOML value of its type.", why: "`--param <name>=<value>` names a parameter that `[parameters]` of `project.toml` does not declare, or its value is not a TOML value of the type of the parameter. A run parameter cannot be given. The error names the parameter and its type, never the value.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-0656", warning: false, message: "`--param`: `[parameters]` of `project.toml` declares no `most`", location: None, hint: None, next: [], source: None }
+exit code 1
+
+$ preview citis
+event {"arguments":["preview","citis"],"command":"preview","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1310","hint":"Use `cities`.","message":"model `citis` does not exist; did you mean `cities`?","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1310", warning: false, message: "model `citis` does not exist; did you mean `cities`?", location: None, hint: Some("Use `cities`."), next: [], source: None }, hint: "Use `cities`.", why: "A selector, or `mergus explain`, names a model or a source the project does not have. The command stops before selecting or explaining anything.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1310", warning: false, message: "model `citis` does not exist; did you mean `cities`?", location: None, hint: Some("Use `cities`."), next: [], source: None }
+exit code 1
+
+$ preview orders
+event {"arguments":["preview","orders"],"command":"preview","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":7,"retryable":true,"sequence":2,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+exit code 7

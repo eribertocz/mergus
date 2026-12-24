@@ -1,0 +1,106 @@
+---
+source: crates/mergus-runtime/tests/runtime/session/authoring.rs
+---
+
+$ add source till --dry-run
+event {"arguments":["add","source","till","--dry-run"],"command":"add source","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Created {
+    paths: [
+        "sources/till.toml",
+    ],
+    dry_run: true,
+}
+exit code 0
+
+$ add source till
+event {"arguments":["add","source","till"],"command":"add source","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Created {
+    paths: [
+        "sources/till.toml",
+    ],
+    dry_run: false,
+}
+exit code 0
+--- /work/shop/sources/till.toml
+#:schema https://mergus.dev/schemas/source.schema.json
+kind = "database"
+engine = "postgresql"
+connection = { secret = "till" }
+
+
+$ add source till
+event {"arguments":["add","source","till"],"command":"add source","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1307","hint":"Choose another name or folder, or move the existing file away first.","message":"`sources/till.toml` already exists","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1307", warning: false, message: "`sources/till.toml` already exists", location: None, hint: None, next: [], source: None }, hint: "Choose another name or folder, or move the existing file away first.", why: "A file that `mergus init`, `mergus new model` or `mergus add source` creates already exists: `project.toml` or `.gitignore` for `init`, the model or source file for the others. The command never replaces a file, so it writes nothing.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1307", warning: false, message: "`sources/till.toml` already exists", location: None, hint: None, next: [], source: None }
+exit code 1
+
+$ add source Till 2
+event {"arguments":["add","source","Till 2"],"command":"add source","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1305","hint":"Use `till_2`.","message":"source name `Till 2` is not a lowercase identifier; use `till_2`","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1305", warning: false, message: "source name `Till 2` is not a lowercase identifier; use `till_2`", location: None, hint: Some("Use `till_2`."), next: [], source: None }, hint: "Use `till_2`.", why: "`mergus init`, `mergus new model` or `mergus add source` was given a project, model, schema or source name that does not match `^[a-z][a-z0-9_]{0,62}$`, or `mergus init` derived from the folder name a project name that does not. Nothing is written.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1305", warning: false, message: "source name `Till 2` is not a lowercase identifier; use `till_2`", location: None, hint: Some("Use `till_2`."), next: [], source: None }
+exit code 1
+
+$ new model sales --dry-run
+event {"arguments":["new","model","sales","--dry-run"],"command":"new model","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Created {
+    paths: [
+        "models/sales.sql",
+    ],
+    dry_run: true,
+}
+exit code 0
+
+$ new model sales
+event {"arguments":["new","model","sales"],"command":"new model","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Created {
+    paths: [
+        "models/sales.sql",
+    ],
+    dry_run: false,
+}
+exit code 0
+--- /work/shop/models/sales.sql
+SELECT 1 AS id
+
+
+$ new model sales --py
+event {"arguments":["new","model","sales","--py"],"command":"new model","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1306","hint":"Choose a name no model of the project has.","message":"model name `sales` is taken by `models/sales.sql`","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1306", warning: false, message: "model name `sales` is taken by `models/sales.sql`", location: None, hint: None, next: [], source: None }, hint: "Choose a name no model of the project has.", why: "`mergus new model` was given the name of a model the project already has, in another folder. Model names are unique in a project, whatever their folder, so nothing is written.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1306", warning: false, message: "model name `sales` is taken by `models/sales.sql`", location: None, hint: None, next: [], source: None }
+exit code 1
+
+$ new model days --py --gold=trade
+event {"arguments":["new","model","days","--py","--gold=trade"],"command":"new model","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Created {
+    paths: [
+        "models/gold/trade/days.py",
+    ],
+    dry_run: false,
+}
+exit code 0
+--- /work/shop/models/gold/trade/days.py
+import polars as pl
+
+
+def days() -> pl.LazyFrame:
+    return pl.LazyFrame({"id": [1]})
+
+
+$ new model Sales Day
+event {"arguments":["new","model","Sales Day"],"command":"new model","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1305","hint":"Use `sales_day`.","message":"model name `Sales Day` is not a lowercase identifier; use `sales_day`","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1305", warning: false, message: "model name `Sales Day` is not a lowercase identifier; use `sales_day`", location: None, hint: Some("Use `sales_day`."), next: [], source: None }, hint: "Use `sales_day`.", why: "`mergus init`, `mergus new model` or `mergus add source` was given a project, model, schema or source name that does not match `^[a-z][a-z0-9_]{0,62}$`, or `mergus init` derived from the folder name a project name that does not. Nothing is written.", exit_code: 1 })
+event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-1305", warning: false, message: "model name `Sales Day` is not a lowercase identifier; use `sales_day`", location: None, hint: Some("Use `sales_day`."), next: [], source: None }
+exit code 1
