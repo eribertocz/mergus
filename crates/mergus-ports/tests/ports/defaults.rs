@@ -1,0 +1,238 @@
+//! What a port answers for a method its implementation does not write: it fails, or says that it
+//! has nothing, and never seems to have done the work.
+
+use std::num::NonZeroU32;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use arrow::datatypes::Schema;
+use arrow::record_batch::RecordBatch;
+use mergus_ports::{
+    Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
+    LoadedExtension, ObjectStore, PortError, PostgresSource, SessionLimit, SqlText, SqlValue, sql,
+};
+
+/// Implements only what each port requires.
+struct Bare;
+
+impl ObjectStore for Bare {
+    fn get(&self, key: &str) -> Result<Vec<u8>, PortError> {
+        Err(PortError::Failed(key.to_owned()))
+    }
+
+    fn put(&self, _: &str, _: &[u8]) -> Result<(), PortError> {
+        Ok(())
+    }
+
+    fn delete(&self, _: &str) -> Result<(), PortError> {
+        Ok(())
+    }
+
+    fn list(&self, _: &str) -> Result<Vec<String>, PortError> {
+        Ok(Vec::new())
+    }
+}
+
+impl Database for Bare {
+    fn connect(&self, _: &DatabaseLocation) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Err(PortError::Failed("no connection".to_owned()))
+    }
+}
+
+/// A connection that keeps what it is asked, each statement with its parameters, and refuses
+/// the statements that hold `refused`.
+struct Recorder {
+    asked: Arc<Mutex<Vec<String>>>,
+    refused: &'static str,
+}
+
+impl Recorder {
+    fn asked(&self, what: String) -> Result<(), PortError> {
+        let refused = what.contains(self.refused);
+        self.asked
+            .lock()
+            .map_err(|error| PortError::Failed(error.to_string()))?
+            .push(what);
+        if refused {
+            return Err(PortError::Failed("refused".to_owned()));
+        }
+        Ok(())
+    }
+}
+
+impl DatabaseConnection for Recorder {
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
+        let params: Vec<String> = params.iter().map(|value| format!(" [{value:?}]")).collect();
+        self.asked(format!("{sql}{}", params.concat())).map(|()| 0)
+    }
+
+    fn query_arrow(
+        &mut self,
+        sql: &SqlText,
+        _: &[SqlValue],
+    ) -> Result<Vec<RecordBatch>, PortError> {
+        let empty = || RecordBatch::new_empty(Arc::new(Schema::empty()));
+        self.asked(sql.to_string()).map(|()| vec![empty(), empty()])
+    }
+
+    fn append_arrow(&mut self, table: &str, _: &RecordBatch) -> Result<(), PortError> {
+        self.asked(table.to_owned())
+    }
+
+    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
+        self.asked(catalog.metadata.clone())
+    }
+
+    fn load_extension(&mut self, extension: Extension) -> Result<(), PortError> {
+        self.asked(format!("load {extension:?}"))
+    }
+
+    fn loaded_extensions(&self) -> Vec<LoadedExtension> {
+        Vec::new()
+    }
+}
+
+/// What a connection that refuses `refused` is asked by `work`, and whether `work` succeeds.
+#[cfg(test)]
+fn asked(
+    refused: &'static str,
+    work: impl FnOnce(&mut Recorder) -> Result<(), PortError>,
+) -> (Vec<String>, bool) {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let mut connection = Recorder {
+        asked: Arc::clone(&asked),
+        refused,
+    };
+    let done = work(&mut connection).is_ok();
+    let asked = asked.lock().unwrap().clone();
+    (asked, done)
+}
+
+/// The text of the failure of `result`.
+#[cfg(test)]
+fn failure<T>(result: Result<T, PortError>) -> String {
+    match result {
+        Ok(_) => "it was done".to_owned(),
+        Err(error) => error.to_string(),
+    }
+}
+
+#[test]
+fn mg_req_0248_a_store_that_cannot_write_conditionally_says_so() {
+    let error = failure(Bare.put_if("prod/current", b"{}", None));
+    assert!(
+        error.contains("cannot write `prod/current` conditionally"),
+        "{error}"
+    );
+}
+
+#[test]
+fn mg_req_0454_a_database_without_limits_opens_no_limited_session() {
+    let folder = Path::new("landing");
+    let error = failure(Bare.connect_files(folder));
+    assert!(
+        error.contains("cannot limit a connection to `landing`"),
+        "{error}"
+    );
+    let error = failure(Bare.run_macros(&sql!("SELECT 1")));
+    assert!(error.contains("cannot run macro files"), "{error}");
+    let limit = SessionLimit {
+        memory: 1,
+        threads: NonZeroU32::MIN,
+    };
+    assert!(Bare.spilling_to(folder).is_none());
+    assert!(Bare.limited_to(limit).is_none());
+    assert_eq!(Bare.session_limit(), None);
+    assert_eq!(Bare.resources().unwrap(), None);
+}
+
+/// The PostgreSQL source `crm`.
+#[cfg(test)]
+fn crm() -> PostgresSource {
+    PostgresSource {
+        alias: "crm".to_owned(),
+        connection: "postgresql://me@db.test/crm".to_owned(),
+        max_connections: 3,
+        query_timeout: Duration::from_millis(1500),
+    }
+}
+
+#[test]
+fn mg_req_0196_2_a_postgres_source_is_attached_read_only_through_a_secret() {
+    let (statements, done) = asked("nothing", |connection| connection.attach_postgres(&crm()));
+    assert!(done);
+    assert_eq!(statements.len(), 6, "{statements:#?}");
+    assert_eq!(statements[0], "load Postgres");
+    assert_eq!(
+        statements[1..4],
+        [
+            "SET pg_pool_max_connections = ? [Integer(3)]",
+            "SET pg_pool_acquire_mode = ? [Text(\"wait\")]",
+            "SET pg_statement_timeout_millis = ? [Integer(1500)]",
+        ]
+    );
+    let create = "CREATE TEMPORARY SECRET \"mergus_source_crm\" (TYPE postgres, URI ?) ";
+    assert!(statements[4].starts_with(create), "{}", statements[4]);
+    assert!(statements[4].contains("sslmode=verify-full"));
+    assert!(statements[4].contains("application_name=mergus"));
+    let attach = "ATTACH '' AS \"crm\" (TYPE postgres, SECRET \"mergus_source_crm\", READ_ONLY)";
+    assert_eq!(statements[5], attach);
+}
+
+#[test]
+fn mg_req_0196_2_the_secret_of_a_source_that_is_not_attached_is_dropped() {
+    let drop_secret = "DROP TEMPORARY SECRET IF EXISTS \"mergus_source_crm\"";
+    let (statements, done) = asked("ATTACH", |connection| connection.attach_postgres(&crm()));
+    assert!(!done);
+    assert_eq!(statements.last().unwrap(), drop_secret);
+    // Detaching drops it too, after the source.
+    let (statements, done) = asked("nothing", |connection| connection.detach("crm"));
+    assert!(done);
+    assert_eq!(statements, ["DETACH \"crm\"", drop_secret]);
+}
+
+#[test]
+fn mg_req_0604_a_connection_that_cannot_do_a_part_says_so() {
+    let catalog = DuckLakeCatalog {
+        alias: "raw".to_owned(),
+        metadata: "raw.ducklake".to_owned(),
+        data_path: "raw".to_owned(),
+    };
+    let mut connection = Recorder {
+        asked: Arc::default(),
+        refused: "nothing",
+    };
+    for (error, says) in [
+        (failure(connection.connect_again()), "cannot open another"),
+        (
+            failure(connection.describe(&sql!("SELECT 1"), &[])),
+            "cannot describe `SELECT 1`",
+        ),
+        (
+            failure(connection.attach_ducklake_encrypted(&catalog, &DuckLakeAccess::default())),
+            "cannot attach the DuckLake catalog `raw.ducklake` encrypted",
+        ),
+    ] {
+        assert!(error.contains(says), "{error}");
+    }
+    assert!(connection.asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn mg_req_0279_a_connection_that_does_not_stream_gives_each_batch_too() {
+    let mut given = 0;
+    let (_, done) = asked("nothing", |connection| {
+        connection.query_arrow_each(&sql!("SELECT 1"), &[], &mut |_| {
+            given += 1;
+            Ok(())
+        })
+    });
+    assert_eq!((given, done), (2, true));
+    let (_, done) = asked("nothing", |connection| {
+        connection.query_arrow_each(&sql!("SELECT 1"), &[], &mut |_| {
+            Err(PortError::Failed("full".to_owned()))
+        })
+    });
+    assert!(!done);
+}
