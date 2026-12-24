@@ -10,10 +10,10 @@ use common::{FILES, database, settings, strings, temp_root};
 use mergus_ops::migrations::{MIGRATIONS, compare, missing};
 use mergus_ops::tables::CONTRACT_VERSION;
 use mergus_ops::{OpsError, OpsSettings, OpsStore, ops_version};
-use mergus_ports::FileSystem;
+use mergus_ports::{FileSystem, SqlText, sql};
 
 /// Opens the ops database of `settings`, runs `sql` on it, and closes it.
-fn alter(root: &std::path::Path, settings: &OpsSettings, sql: &[&str]) {
+fn alter(root: &std::path::Path, settings: &OpsSettings, sql: &[SqlText]) {
     let mut store = OpsStore::open(&database(root), &FILES, settings).unwrap();
     for statement in sql {
         store.connection().execute(statement, &[]).unwrap();
@@ -51,9 +51,9 @@ fn mg_req_1547_ops_schema_migrates_in_order() {
         &root,
         &settings,
         &[
-            "ALTER TABLE alerts DROP COLUMN environment",
-            "ALTER TABLE incidents DROP COLUMN environment",
-            "UPDATE contract SET version = '1.0.0'",
+            sql!("ALTER TABLE alerts DROP COLUMN environment"),
+            sql!("ALTER TABLE incidents DROP COLUMN environment"),
+            sql!("UPDATE contract SET version = '1.0.0'"),
         ],
     );
     assert_eq!(
@@ -62,12 +62,14 @@ fn mg_req_1547_ops_schema_migrates_in_order() {
     );
     let mut store = OpsStore::open(&database(&root), &FILES, &settings).unwrap();
     assert_eq!(
-        strings(&mut store, "SELECT version FROM contract"),
+        strings(&mut store, &sql!("SELECT version FROM contract")),
         ["1.1.0"]
     );
-    let sql = "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'ops' \
-               AND column_name = 'environment' AND table_name IN ('alerts', 'incidents')";
-    assert_eq!(strings(&mut store, sql), ["2"]);
+    let sql = sql!(
+        "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'ops' \
+               AND column_name = 'environment' AND table_name IN ('alerts', 'incidents')"
+    );
+    assert_eq!(strings(&mut store, &sql), ["2"]);
     drop(store);
     let backup = settings.database_backup("1.0.0");
     assert!(FILES.exists(&backup).unwrap());
@@ -89,7 +91,10 @@ fn mg_req_1547_newer_ops_database_is_refused_untouched() {
     alter(
         &root,
         &settings,
-        &["UPDATE contract SET version = '9.0.0'", "CHECKPOINT"],
+        &[
+            sql!("UPDATE contract SET version = '9.0.0'"),
+            sql!("CHECKPOINT"),
+        ],
     );
     let before = FILES.read(&settings.database()).unwrap();
     let error = OpsStore::open(&database(&root), &FILES, &settings)
@@ -112,7 +117,7 @@ fn mg_req_1547_table_of_another_shape_is_refused() {
     alter(
         &root,
         &shaped,
-        &["ALTER TABLE runs ADD COLUMN extra VARCHAR"],
+        &[sql!("ALTER TABLE runs ADD COLUMN extra VARCHAR")],
     );
     let error = OpsStore::open(&database(&root), &FILES, &shaped)
         .err()
@@ -124,7 +129,11 @@ fn mg_req_1547_table_of_another_shape_is_refused() {
     // A version no migration starts from is refused too.
     let root = temp_root("unknown");
     let unknown = settings(&root);
-    alter(&root, &unknown, &["UPDATE contract SET version = '0.9.0'"]);
+    alter(
+        &root,
+        &unknown,
+        &[sql!("UPDATE contract SET version = '0.9.0'")],
+    );
     let error = OpsStore::open(&database(&root), &FILES, &unknown)
         .err()
         .unwrap();

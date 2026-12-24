@@ -4,10 +4,10 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::real::{RealEnvironment, RealFileSystem, RealPython, RealRandom};
+use mergus_ports::real::{RealEnvironment, RealFileSystem, RealPython};
 use mergus_ports::{
     Environment, FileSystem, PortError, Python, PythonParameterKind, PythonReturned, PythonSegment,
-    PythonTree, Random,
+    PythonTree,
 };
 
 const MODEL: &str = include_str!("../fixtures/python/model.py");
@@ -16,12 +16,10 @@ const MODEL_TREE: &str = include_str!("../fixtures/python/model.json");
 /// A new, empty directory for the test `name`, under the target directory of the tests.
 #[cfg(test)]
 pub fn scratch(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-python-{name}-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
-    dir
+    crate::scratch::new_in(
+        env!("CARGO_TARGET_TMPDIR"),
+        &format!("mergus-python-{name}"),
+    )
 }
 
 /// The search path of this process, the only variable the interpreter is given here.

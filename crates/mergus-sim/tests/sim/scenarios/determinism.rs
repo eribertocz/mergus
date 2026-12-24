@@ -13,7 +13,7 @@ use mergus_adapter::{VersionRef, WriteMode};
 use mergus_catalog::{EngineVersion, SchemaColumn, SchemaRelation, document_id};
 use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
 use mergus_plan::{PlanModel, PlanRequest, plan};
-use mergus_ports::Random;
+use mergus_ports::{Random, SqlText, sql};
 use mergus_quality::Gate;
 use mergus_runtime::{
     CancelToken, Documents, Integrity, Previous, PublicationChecks, Stage6, StepFailure, Verified,
@@ -198,7 +198,11 @@ fn model((name, _, inputs): &(&str, TableLevel, &[&str])) -> PlanModel {
     PlanModel {
         name: (*name).to_owned(),
         model_id: format!("mdl_{:a<16}", name.replace('_', "")),
-        code: ["select * from ", &inputs.join(", "), "\n"].concat(),
+        code: sql!(
+            "select * from {inputs}\n",
+            inputs = SqlText::external(inputs.join(", "))
+        )
+        .into(),
         config: BTreeMap::from([("refresh".to_owned(), Value::from("full"))]),
         inputs: inputs.iter().map(|input| (*input).to_owned()).collect(),
         published: true,

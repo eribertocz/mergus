@@ -3,6 +3,7 @@
 //! of such a result are taken in output order and stored under the declared names, which
 //! number the later ones.
 
+use mergus_ports::SqlText;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -18,7 +19,7 @@ use crate::exact::{duckdb_type, unrepresentable};
 /// # Errors
 ///
 /// Fails with why DuckDB has none.
-pub fn column_type(data_type: &DataType) -> Result<String, String> {
+pub fn column_type(data_type: &DataType) -> Result<SqlText, String> {
     duckdb_type(data_type)
 }
 

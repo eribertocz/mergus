@@ -10,7 +10,7 @@ use mergus_engine_polars::{
     Input, Model, Output, Parameter, Rows as ReadRows, Source, Step, execute_model,
 };
 use mergus_ports::real::{RealFileSystem, RealPython};
-use mergus_ports::{CancelToken, PortError, SqlValue};
+use mergus_ports::{CancelToken, PortError, SqlText, SqlValue};
 
 use crate::differential::draw::{Draw, orders, orders_schema};
 use crate::differential::real::{Real, read_ipc, scratch, write, write_ipc};
@@ -98,7 +98,7 @@ pub fn agree(real: &Real, seed: u64) {
 /// The result of `step` run by DuckDB on the orders at `input`, through `output`.
 fn in_duckdb(real: &Real, step: &Sql, input: &Path, output: &Path) -> Rows {
     let segment = Segment {
-        sql: step.sql.to_owned(),
+        sql: SqlText::external(step.sql),
         params: (step.params)(),
         macros: Vec::new(),
         catalogs: Vec::new(),

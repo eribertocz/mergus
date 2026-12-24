@@ -19,6 +19,8 @@
 //! - `secrets`: no secret, secret file, build artifact, data file or commented-out code is
 //!   tracked (MG-REQ-0179).
 //! - `sql-concatenation`: no SQL text is built with formatting macros (MG-REQ-0184).
+//! - `typed-sql`: a statement is a value of `SqlText`, and one module quotes names and literals
+//!   into it (MG-REQ-0151, MG-REQ-0152).
 //! - `crate-docs`: every crate documents its one responsibility (MG-REQ-0115).
 //! - `error-catalog`: every error code has a complete file in `crates/mergus-cli/errors/`, in
 //!   the range of its rules and emitted by a test, and the codes of an area have no gap
@@ -105,6 +107,7 @@ mod simulation;
 #[cfg(test)]
 mod single_writers;
 mod traceability;
+mod typed_sql;
 mod unsafe_code;
 mod workspace;
 
@@ -115,7 +118,7 @@ use std::process::ExitCode;
 use failure::Failure;
 
 const USAGE: &str = "usage: cargo xtask <clippy|unsafe|missing-docs|reproducible-build|\
-     check-boundaries|language|size|secrets|sql-concatenation|crate-docs|error-catalog|\
+     check-boundaries|language|size|secrets|sql-concatenation|typed-sql|crate-docs|error-catalog|\
      license-headers|governance-files|release-trigger|test-levels|property-tests|\
      fuzz-targets|nightly|release-notices|release-licenses|release-sheet|contracts-generate|\
      contracts-generated|schema-documented|scope|commit-format|contract-compatibility|\
@@ -191,6 +194,7 @@ fn check(command: &str) -> Result<(), Failure> {
         "size" => content::check(&root, content::SIZE),
         "secrets" => content::check(&root, content::SECRETS),
         "sql-concatenation" => content::check(&root, content::SQL_CONCATENATION),
+        "typed-sql" => content::check(&root, typed_sql::TYPED_SQL),
         "crate-docs" => crate_docs::check(&root),
         "error-catalog" => error_catalog::check(&root),
         "license-headers" => license::check(&root),
@@ -221,11 +225,24 @@ fn clippy(root: &Path) -> Result<(), Failure> {
     cargo::run(root, &args, &[])
 }
 
+/// The command of the `missing-docs` step. `--lib --bins` are the targets `cargo doc` documents
+/// by itself. No member has an example: `--examples` is there because it makes Cargo count the
+/// development dependencies, as `clippy` and the tests do. Without them `syn` has fewer
+/// features, so every crate above it, DuckDB included, is built a second time.
+const DOC: [&str; 7] = [
+    "doc",
+    "--workspace",
+    "--no-deps",
+    "--locked",
+    "--lib",
+    "--bins",
+    "--examples",
+];
+
 fn missing_docs(root: &Path) -> Result<(), Failure> {
     lints::check("missing-docs", &workspace::members(root)?)?;
     let flags = OsString::from("-D warnings");
-    let args = ["doc", "--workspace", "--no-deps", "--locked"];
-    cargo::run(root, &args, &[("RUSTDOCFLAGS", &flags)])
+    cargo::run(root, &DOC, &[("RUSTDOCFLAGS", &flags)])
 }
 
 /// Prints the findings of the `language` check on standard error, and always succeeds, even
@@ -252,9 +269,24 @@ fn report_warning(warning: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{check, slow_check};
+    use super::{DOC, check, missing_docs, slow_check};
     use crate::failure::Failure;
     use crate::revision::Ran;
+
+    /// The documentation of every library and program, with the dependencies `clippy` and the
+    /// tests already built.
+    #[test]
+    fn mg_req_0175_the_documentation_builds_no_dependency_again() {
+        for flag in ["--workspace", "--lib", "--bins", "--examples"] {
+            assert!(DOC.contains(&flag), "{flag}");
+        }
+    }
+
+    #[test]
+    fn mg_req_0175_a_folder_without_a_workspace_fails() {
+        let folder = format!("mergus-xtask-{}-no-workspace", std::process::id());
+        assert!(missing_docs(&std::env::temp_dir().join(folder)).is_err());
+    }
 
     /// Each slow check is a command, a recipe of the `justfile` and a job of `ci.yml`.
     #[test]

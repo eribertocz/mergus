@@ -10,8 +10,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use arrow::array::RecordBatch;
-use arrow::datatypes::{Field, Schema, SchemaRef};
+use arrow::array::{Array, ArrayRef, RecordBatch, make_array};
+use arrow::datatypes::{DataType, Field, Fields, Schema, SchemaRef};
+use arrow::error::ArrowError;
 use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use mergus_engine_polars::PolarsError;
@@ -94,7 +95,7 @@ impl PolarsWork<'_> {
         failed: &'c Failed,
     ) -> Result<BTreeMap<String, Box<dyn Input + 'c>>, StepFailure> {
         let mut inputs: BTreeMap<String, Box<dyn Input + 'c>> = BTreeMap::new();
-        for name in self.schemas.keys() {
+        for (name, planned) in &self.schemas {
             if let Some(work) = self.raw.get(name) {
                 let rows = RawRows::new(name, work, context, failed)?;
                 inputs.insert(name.clone(), Box::new(rows));
@@ -106,6 +107,7 @@ impl PolarsWork<'_> {
                 .ok_or_else(|| self.internal(&format!("no result for `{name}`")))?;
             let input =
                 ResultFile::new(self.files, path).map_err(|error| self.failure(&error.into()))?;
+            let input = input.planned_as(planned);
             inputs.insert(name.clone(), Box::new(input));
         }
         Ok(inputs)
@@ -157,6 +159,48 @@ impl<'a> ResultFile<'a> {
             schema: reader.schema(),
         })
     }
+
+    /// The file with the time zones of `planned`, the schema its reader was planned against: a
+    /// result a table stored, which keeps the instants, comes back in UTC (MG-REQ-0180).
+    fn planned_as(self, planned: &Schema) -> Self {
+        let fields = self.schema.fields().iter().map(|field| {
+            let zone = planned.field_with_name(field.name()).map(Field::data_type);
+            match (field.data_type(), zone) {
+                (
+                    DataType::Timestamp(unit, Some(_)),
+                    Ok(zoned @ DataType::Timestamp(other, Some(_))),
+                ) if unit == other => {
+                    Arc::new(field.as_ref().clone().with_data_type(zoned.clone()))
+                }
+                _ => field.clone(),
+            }
+        });
+        let fields: Fields = fields.collect();
+        let schema = Schema::new_with_metadata(fields, self.schema.metadata().clone());
+        Self {
+            schema: Arc::new(schema),
+            ..self
+        }
+    }
+}
+
+/// `batch` with the columns `columns` of `schema`, the same values but for the zone an instant
+/// is shown in.
+fn in_zones(
+    batch: &RecordBatch,
+    schema: &Schema,
+    columns: &[usize],
+) -> Result<RecordBatch, ArrowError> {
+    let schema = Arc::new(schema.project(columns)?);
+    let zoned = |(column, field): (&ArrayRef, &Arc<Field>)| {
+        let data = column.to_data().into_builder();
+        Ok(make_array(
+            data.data_type(field.data_type().clone()).build()?,
+        ))
+    };
+    let columns = batch.columns().iter().zip(schema.fields()).map(zoned);
+    let columns = columns.collect::<Result<Vec<_>, ArrowError>>()?;
+    RecordBatch::try_new(schema, columns)
 }
 
 impl Input for ResultFile<'_> {
@@ -168,8 +212,11 @@ impl Input for ResultFile<'_> {
         let stream = self.files.open(&self.path)?;
         let reader = FileReader::try_new(stream, Some(columns.to_vec()))
             .map_err(|error| at("read", &self.path).decoding(&error))?;
-        Ok(Box::new(reader.map(|batch| {
-            batch.map_err(|error| at("read", &self.path).decoding(&error))
+        let columns = columns.to_vec();
+        Ok(Box::new(reader.map(move |batch| {
+            batch
+                .and_then(|batch| in_zones(&batch, &self.schema, &columns))
+                .map_err(|error| at("read", &self.path).decoding(&error))
         })))
     }
 }
@@ -240,97 +287,4 @@ pub fn stored_schema(schema: &Schema) -> SchemaRef {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-    use std::path::{Path, PathBuf};
-    use std::sync::Arc;
-
-    use arrow::array::{Int64Array, RecordBatch};
-    use arrow::datatypes::{DataType, Field, Schema};
-    use mergus_engine_polars::{Input, Output};
-    use mergus_ports::{CancelToken, FileSystem, PortError};
-    use mergus_sim::{SimFileSystem, SimPython};
-
-    use super::{
-        Failed, PolarsModel, PolarsWork, ResultFile, StepContext, StoredResult, stored_schema,
-    };
-
-    /// The result of a model is a file that the next model reads.
-    #[test]
-    fn mg_req_0679_a_polars_result_is_the_input_of_the_next_model() {
-        let files = SimFileSystem::new();
-        let path = Path::new("/result.arrow");
-        let result = || StoredResult {
-            files: &files,
-            path,
-            writer: None,
-        };
-        let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, true)]));
-        let ids = Arc::new(Int64Array::from(vec![1, 2]));
-        let batch = RecordBatch::try_new(schema.clone(), vec![ids]).unwrap();
-        let mut output = result();
-        output.start(&schema).unwrap();
-        output.write(&batch).unwrap();
-        output.finish().unwrap();
-        let input = ResultFile::new(&files, path).unwrap();
-        let rows: Result<Vec<_>, _> = input.read(&[0]).unwrap().collect();
-        assert_eq!(rows.unwrap(), std::slice::from_ref(&batch));
-
-        // Without its schema no rows are written, and no file ends.
-        assert!(result().write(&batch).is_err());
-        assert!(result().finish().is_err());
-    }
-
-    /// MG-REQ-0153.4: an input that cannot be read keeps its kind and names its file.
-    #[test]
-    fn mg_req_0153_an_input_that_is_missing_or_damaged_keeps_its_kind() {
-        let files = SimFileSystem::new();
-        let path = PathBuf::from("/stg.arrow");
-        let work = PolarsWork {
-            python: &SimPython::new(),
-            files: &files,
-            model: PolarsModel {
-                name: "orders".to_owned(),
-                module: PathBuf::from("/orders.py"),
-                lib: PathBuf::from("/lib"),
-                steps: Vec::new(),
-            },
-            schemas: BTreeMap::from([("stg".to_owned(), Arc::new(Schema::empty()))]),
-            raw: BTreeMap::new(),
-        };
-        let failure = |inputs: &BTreeMap<String, PathBuf>| {
-            let context = StepContext {
-                model: "orders",
-                inputs,
-                output: Path::new("/result.arrow"),
-                scratch: Path::new("/scratch"),
-                cancel: &CancelToken::new(),
-                raw_snapshot: None,
-            };
-            work.inputs(&context, &Failed::default()).err().unwrap()
-        };
-        assert_eq!(failure(&BTreeMap::new()).code, None);
-        let inputs = BTreeMap::from([("stg".to_owned(), path.clone())]);
-        let missing = failure(&inputs);
-        assert_eq!(missing.code, Some("MG-0108"));
-        assert!(missing.message.contains("/stg.arrow"), "{missing:?}");
-        files.write(&path, b"no rows").unwrap();
-        assert_eq!(failure(&inputs).code, Some("MG-0109"));
-        let opened = ResultFile::new(&files, &path).err();
-        assert!(matches!(opened, Some(PortError::Undecodable(_))));
-    }
-
-    #[test]
-    fn mg_req_0639_a_polars_result_is_stored_under_numbered_names() {
-        let schema = Schema::new(vec![
-            Field::new("nombre", DataType::Utf8, true),
-            Field::new("Nombre", DataType::Int64, false),
-            Field::new("id", DataType::Int64, true),
-        ]);
-        let stored = stored_schema(&schema);
-        let names: Vec<&str> = stored.fields().iter().map(|f| f.name().as_str()).collect();
-        assert_eq!(names, ["nombre", "Nombre_1", "id"]);
-        assert_eq!(stored.field(1).data_type(), &DataType::Int64);
-        assert!(!stored.field(1).is_nullable());
-    }
-}
+mod tests;

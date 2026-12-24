@@ -13,10 +13,10 @@ use arrow::datatypes::Int64Type;
 use mergus_catalog::{CatalogStore, Publication, seal};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ops::{OpsSettings, OpsStore};
-use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
+use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
     Database, DatabaseLocation, DuckLakeCatalog, Environment, Extension, FileSystem, PortError,
-    Random, SqlValue, Timestamp,
+    SqlText, SqlValue, Timestamp, sql,
 };
 use mergus_project::read_configuration;
 use mergus_runtime::{Catalog, DiffError, DiffPorts, DiffProject, Zone, diff, zone_storage};
@@ -56,11 +56,7 @@ fn database() -> Option<RealDatabase> {
 
 /// A new project under the target directory of the tests.
 fn project() -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-runtime-diff-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&root).unwrap();
+    let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-runtime-diff");
     RealFileSystem
         .write(&root.join("project.toml"), PROJECT.as_bytes())
         .unwrap();
@@ -104,11 +100,13 @@ fn write_tables(database: &RealDatabase, catalog: &DuckLakeCatalog) -> String {
         "CREATE TABLE gold.\"gold.sales.shops__cccc\" AS SELECT 1 AS id",
         "CREATE TABLE gold.\"gold.sales.items__dddd\" AS SELECT 7 AS id",
     ] {
-        connection.execute(statement, &[]).unwrap();
+        connection
+            .execute(&SqlText::external(statement), &[])
+            .unwrap();
     }
     let batches = connection
         .query_arrow(
-            "SELECT max(snapshot_id) FROM ducklake_snapshots('gold')",
+            &sql!("SELECT max(snapshot_id) FROM ducklake_snapshots('gold')"),
             &[],
         )
         .unwrap();
@@ -247,8 +245,10 @@ fn record_ops(database: &RealDatabase, settings: &OpsSettings) {
         let values = [text(run), text(model), text(test), text(status)];
         store
             .execute(
-                "INSERT INTO quality VALUES (?, ?, ?, 'test', ?, NULL, NULL, \
-                 TIMESTAMP '2026-11-22 20:00:00')",
+                &sql!(
+                    "INSERT INTO quality VALUES (?, ?, ?, 'test', ?, NULL, NULL, \
+                 TIMESTAMP '2026-11-22 20:00:00')"
+                ),
                 &values,
             )
             .unwrap();
@@ -262,9 +262,11 @@ fn record_ops(database: &RealDatabase, settings: &OpsSettings) {
         ];
         store
             .execute(
-                "INSERT INTO steps (run_id, step_id, model, engine, status, duration_ms, \
+                &sql!(
+                    "INSERT INTO steps (run_id, step_id, model, engine, status, duration_ms, \
                  started_at) VALUES (?, ?, ?, 'duckdb', 'success', ?, \
-                 TIMESTAMP '2026-11-22 20:00:00')",
+                 TIMESTAMP '2026-11-22 20:00:00')"
+                ),
                 &values,
             )
             .unwrap();

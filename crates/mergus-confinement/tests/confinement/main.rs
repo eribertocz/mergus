@@ -11,6 +11,7 @@
 
 mod child;
 mod probe;
+mod process;
 
 use std::io::Read;
 use std::net::{TcpListener, UdpSocket};
@@ -19,7 +20,7 @@ use std::time::Duration;
 
 use mergus_confinement::{Command, ConfinementError, check, spawn};
 
-use child::{once_free, outcome, setting, start};
+use child::{MARK, Setting, once_free, outcome, setting, start};
 
 #[test]
 fn mg_req_0688_the_mechanism_of_this_system_is_there() {
@@ -106,10 +107,7 @@ fn mg_req_0688_no_datagram_arrives() {
     server.set_read_timeout(Some(wait)).unwrap();
     let address = server.local_addr().unwrap();
     // The server does hear the same probe when nothing confines it.
-    let probe = setting.command("datagram", &address.to_string());
-    let mut command = std::process::Command::new(&probe.program);
-    command.args(&probe.args).envs(probe.env);
-    let free = once_free(|| command.output(), |error| Some(error.kind()));
+    let free = unconfined(&setting, "datagram", &address.to_string());
     let mut heard = [0; 8];
     assert_eq!(server.recv(&mut heard).unwrap(), 5, "{free:?}");
 
@@ -157,6 +155,51 @@ fn mg_req_0688_no_other_process_is_read() {
     assert_eq!(outcome(&setting, "read", own), "ok");
     let ours = format!("/proc/{}/environ", std::process::id());
     assert_eq!(outcome(&setting, "read", &ours), "PermissionDenied");
+}
+
+/// The calls of a probe that did not answer as `expected`, among what it `seen`.
+#[cfg(test)]
+fn others<'a>(seen: &'a str, expected: &str) -> Vec<&'a str> {
+    let calls: Vec<&str> = seen.split(' ').collect();
+    assert!(calls.iter().all(|call| call.contains(':')), "{seen}");
+    let differs = |call: &&str| {
+        call.split_once(':')
+            .is_none_or(|(_, seen)| seen != expected)
+    };
+    calls.into_iter().filter(differs).collect()
+}
+
+/// MG-REQ-0688.9: a process outside keeps its limits, its priority and its processors, and gets
+/// no signal; the child changes its own, but for what the system refuses to every confined child.
+#[test]
+fn mg_req_0688_9_only_the_child_itself_is_changed() {
+    let setting = setting("change");
+    let outside = std::process::id().to_string();
+    // The same calls do reach this process when nothing confines them.
+    let free = unconfined(&setting, "change", &outside);
+    let free = String::from_utf8(free.stdout).unwrap();
+    let free = free.lines().find_map(|line| line.split_once(MARK)).unwrap();
+    assert_eq!(others(free.1, "ok"), Vec::<&str>::new());
+
+    let seen = outcome(&setting, "change", &outside);
+    assert_eq!(others(&seen, "PermissionDenied"), Vec::<&str>::new());
+    let own = outcome(&setting, "change", "0");
+    // On Linux before Landlock 6 no signal is sent at all. The sandbox of macOS lets no process
+    // change a priority, its own included.
+    let refused = others(&own, "ok");
+    let known = |call: &&str| {
+        (cfg!(target_os = "linux") && *call == "signal:PermissionDenied")
+            || (cfg!(target_os = "macos") && *call == "priority:PermissionDenied")
+    };
+    assert!(refused.iter().all(known), "{own}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn mg_req_0688_9_no_group_is_changed_and_no_directory_is_watched() {
+    let setting = setting("reach");
+    let seen = outcome(&setting, "reach", &std::process::id().to_string());
+    assert_eq!(others(&seen, "PermissionDenied"), Vec::<&str>::new());
 }
 
 #[test]
@@ -211,6 +254,15 @@ fn mg_req_0688_a_missing_program_is_an_error() {
     let error = spawn(&command).unwrap_err();
     // `sandbox-exec` starts, and says itself that the program does not.
     assert!(matches!(error, ConfinementError::Start { .. }), "{error:?}");
+}
+
+/// What the probe `name` on `target` prints when nothing confines it.
+#[cfg(test)]
+fn unconfined(setting: &Setting, name: &str, target: &str) -> std::process::Output {
+    let probe = setting.command(name, target);
+    let mut command = std::process::Command::new(&probe.program);
+    command.args(&probe.args).envs(probe.env);
+    once_free(|| command.output(), |error| Some(error.kind()))
 }
 
 /// `path` as an argument.

@@ -9,7 +9,7 @@ use crate::alerts::common::alerts::{
 };
 use mergus_contracts::generated::mergus_alert_v1::MergusAlert;
 use mergus_ops::alerts::{AlertKind, Findings, Incident, Resolved};
-use mergus_ports::HttpRequest;
+use mergus_ports::{HttpRequest, sql};
 use mergus_security::{SecretString, sign};
 use serde_json::{Value, json};
 
@@ -96,11 +96,15 @@ fn mg_req_1124_alert_types_sent_by_webhook() {
     );
     assert_eq!(duration["affected_tables"], json!([]));
     assert_eq!(
-        bench.rows("SELECT DISTINCT recipients || ' ' || environment FROM alerts"),
+        bench.rows(&sql!(
+            "SELECT DISTINCT recipients || ' ' || environment FROM alerts"
+        )),
         ["[\"webhook\"] prod"]
     );
     assert_eq!(
-        bench.rows("SELECT DISTINCT environment || ' ' || state FROM incidents"),
+        bench.rows(&sql!(
+            "SELECT DISTINCT environment || ' ' || state FROM incidents"
+        )),
         ["prod open"]
     );
     // MG-REQ-0732.1: a table in breach opens `freshness_breach`, rooted at the table and
@@ -232,5 +236,8 @@ fn mg_req_1124_dev_environments_record_and_send_nothing() {
     }
     assert_eq!(bench.requests().len(), 0);
     bench.check("develop", findings(&failed_run(), 1, 10), None);
-    assert_eq!(bench.rows("SELECT environment FROM incidents"), ["develop"]);
+    assert_eq!(
+        bench.rows(&sql!("SELECT environment FROM incidents")),
+        ["develop"]
+    );
 }

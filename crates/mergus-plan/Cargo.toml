@@ -9,6 +9,8 @@ description = "Resolve, order and fingerprint the work; produce the plan."
 
 [dependencies]
 mergus-contracts = { version = "0.8.0", path = "../mergus-contracts" }
+# The one table of types (MG-REQ-0604).
+mergus-ports = { path = "../mergus-ports" }
 mergus-project = { path = "../mergus-project" }
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 thiserror = "2.0.21"
@@ -19,5 +21,6 @@ workspace = true
 [dev-dependencies]
 # MG-REQ-0105: the snapshots.
 insta = { version = "1.49.0", default-features = false }
-mergus-ports = { path = "../mergus-ports" }
+# MG-REQ-1035: the lineage of the trees of DuckDB's real parser.
+mergus-ports = { path = "../mergus-ports", features = ["real"] }
 mergus-sim = { path = "../mergus-sim" }

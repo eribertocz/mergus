@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use mergus_ports::SqlValue;
 use mergus_ports::real::RealSqlParser;
+use mergus_ports::{SqlValue, quote_literal};
 use mergus_project::{Effective, ModelOptions, Origin, Publication, Setting};
 use mergus_quality::{Action, Check, CheckContext, Test, parse_check, read_checks};
 use proptest::prelude::*;
@@ -66,7 +66,7 @@ fn literal(value: &SqlValue) -> String {
         SqlValue::Boolean(value) => value.to_string(),
         SqlValue::Integer(value) => value.to_string(),
         SqlValue::Double(value) => format!("{value:?}"),
-        SqlValue::Text(text) => format!("'{}'", text.replace('\'', "''")),
+        SqlValue::Text(text) => quote_literal(text).into(),
         other => panic!("{other:?} is not a literal"),
     }
 }
@@ -92,7 +92,7 @@ fn written(test: &Test) -> String {
             model,
             model_column,
         } => format!("relationship({column}, {model}.{model_column})"),
-        Test::Expr { sql, .. } => format!("expr('{}')", sql.replace('\'', "''")),
+        Test::Expr { sql, .. } => format!("expr({})", quote_literal(sql)),
         Test::RowCountChange { max_percent } => format!("row_count_change(max={max_percent}%)"),
         Test::Freshness {
             column,
@@ -144,7 +144,7 @@ proptest! {
         text in "[^\u{0}]{0,12}",
         number in any::<i32>(),
     ) {
-        let sql = format!("{column} <> '{}' OR {column} > {number}", text.replace('\'', "''"));
+        let sql = format!("{column} <> {} OR {column} > {number}", quote_literal(&text));
         let test = Test::Expr { sql, parameters: Vec::new() };
         let entry = written(&test);
         prop_assert_eq!(parse(&entry), Ok(Check { action: Action::Block, test }), "{}", entry);

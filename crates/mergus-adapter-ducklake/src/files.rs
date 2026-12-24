@@ -51,9 +51,9 @@ pub fn file_bytes(
     }
     let params = [SqlValue::Text(alias.to_owned()), name, at];
     let rows = connection
-        .query_arrow(sql::FILE_BYTES, &params)
+        .query_arrow(&sql::FILE_BYTES, &params)
         .map_err(port)?;
-    let bytes = snapshots::single_int(&rows, sql::FILE_BYTES)?.unwrap_or(0);
+    let bytes = snapshots::single_int(&rows, &sql::FILE_BYTES)?.unwrap_or(0);
     u64::try_from(bytes)
-        .map_err(|_| DuckLakeError::UnexpectedRows(sql::FILE_BYTES.to_owned()).into())
+        .map_err(|_| DuckLakeError::UnexpectedRows(sql::FILE_BYTES.to_string()).into())
 }

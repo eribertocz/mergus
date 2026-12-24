@@ -29,11 +29,13 @@ pub enum LineKind {
     Load,
     /// A row of `ops.incidents`.
     Incident,
+    /// A row of `ops.lineage`.
+    Lineage,
 }
 
 impl LineKind {
     /// Every kind.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Event,
         Self::Step,
         Self::Quality,
@@ -41,6 +43,7 @@ impl LineKind {
         Self::FailingRow,
         Self::Load,
         Self::Incident,
+        Self::Lineage,
     ];
 
     /// The `kind` of the line.
@@ -54,6 +57,7 @@ impl LineKind {
             Self::FailingRow => "failing_row",
             Self::Load => "load",
             Self::Incident => "incident",
+            Self::Lineage => "lineage",
         }
     }
 
@@ -74,6 +78,7 @@ impl LineKind {
             Self::FailingRow => "failing_rows",
             Self::Load => "loads",
             Self::Incident => "incidents",
+            Self::Lineage => "lineage",
         };
         tables::table(name)
     }

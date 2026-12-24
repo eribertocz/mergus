@@ -29,5 +29,9 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_System_Threading",
 ] }
 
+# MG-REQ-0688.9: the tests try to change another process.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+libc = "0.2.189"
+
 [lints]
 workspace = true

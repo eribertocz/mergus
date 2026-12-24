@@ -15,14 +15,14 @@ use mergus_engine_duckdb::{
 use mergus_ports::real::{RealClock, RealDatabase, RealFileSystem};
 use mergus_ports::{
     CancelToken, Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension,
-    LoadedExtension, PortError, ResultColumn, SessionLock, SqlValue,
+    LoadedExtension, PortError, ResultColumn, SessionLock, SqlText, SqlValue,
 };
 
 /// The segment `sql` of the model `ids`, whose one column `id` is of the type `data_type`.
 #[cfg(test)]
 fn segment(sql: &str, data_type: DataType) -> Segment {
     Segment {
-        sql: sql.to_owned(),
+        sql: SqlText::external(sql),
         params: Vec::new(),
         macros: Vec::new(),
         catalogs: Vec::new(),
@@ -84,13 +84,13 @@ impl DatabaseConnection for Session {
         self.inner.lock(lock)
     }
 
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
         self.inner.execute(sql, params)
     }
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
         self.inner.query_arrow(sql, params)
@@ -98,7 +98,7 @@ impl DatabaseConnection for Session {
 
     fn query_arrow_each(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
         each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
     ) -> Result<(), PortError> {
@@ -106,7 +106,11 @@ impl DatabaseConnection for Session {
         self.inner.query_arrow_each(sql, params, each)
     }
 
-    fn describe(&mut self, sql: &str, params: &[SqlValue]) -> Result<Vec<ResultColumn>, PortError> {
+    fn describe(
+        &mut self,
+        sql: &SqlText,
+        params: &[SqlValue],
+    ) -> Result<Vec<ResultColumn>, PortError> {
         self.inner.describe(sql, params)
     }
 

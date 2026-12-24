@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use arrow::datatypes::{DataType, Field, Schema};
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
-use mergus_ports::real::{RealClock, RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{CancelToken, Clock, FileSystem, PortError, Random, SeekRead};
+use mergus_ports::real::{RealClock, RealDatabase, RealFileSystem};
+use mergus_ports::{CancelToken, Clock, FileSystem, PortError, SeekRead, SqlText, sql};
 
 /// The step's SQL: 200,000 rows, many DuckDB batches of 2048 rows.
 const SQL: &str = "SELECT range AS id FROM range(200000)";
@@ -96,12 +96,7 @@ impl FileSystem for CtrlC {
 /// Returns a new, empty directory under the target directory of the tests.
 #[cfg(test)]
 fn scratch() -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-engine-duckdb-cancel-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
-    dir
+    crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-engine-duckdb-cancel")
 }
 
 /// A segment of the rows of `SQL` whose output goes to `path` with `transport`.
@@ -109,7 +104,7 @@ fn scratch() -> PathBuf {
 fn segment(transport: Transport, path: &Path) -> Segment {
     let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, true)]));
     Segment {
-        sql: SQL.to_owned(),
+        sql: SqlText::external(SQL),
         params: vec![],
         macros: vec![],
         catalogs: Vec::new(),
@@ -184,7 +179,7 @@ fn mg_req_0708_cancel_interrupts_a_query_before_its_first_batch() {
         let mut segment = segment(transport, &output);
         // One row, after DuckDB has counted far more rows than the test waits for: the
         // query produces no batch before Ctrl-C.
-        segment.sql = "SELECT count(*) AS id FROM range(1000000000000)".to_owned();
+        segment.sql = sql!("SELECT count(*) AS id FROM range(1000000000000)");
         let cancel = CancelToken::new();
         let ctrl_c = cancel.clone();
         let clock = RealClock::new();

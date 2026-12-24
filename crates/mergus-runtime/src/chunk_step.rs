@@ -57,6 +57,8 @@ pub(crate) struct Progress {
     pub(crate) shape: Option<Shape>,
     /// The latest version of raw.
     pub(crate) raw_version: Option<VersionRef>,
+    /// Whether raw holds every column of its rows, each of its type.
+    pub(crate) held: bool,
     /// The rows read, those committed before a resume included (MG-REQ-0514).
     pub(crate) read: i64,
     /// The keys of the chunk read last, to find one read twice (MG-REQ-0518.3): each chunk
@@ -83,9 +85,11 @@ pub(crate) fn finish(
         ended.read = 0;
         return recorded(stores, reader, step, progress.raw_version, None, ended);
     };
+    let unchanged = progress.held && !step.resumed && progress.raw_version == step.load.raw_version;
     let target = Target {
         changes,
         current,
+        unchanged,
         version: progress.raw_version,
         source,
         schema,
@@ -122,6 +126,7 @@ pub(crate) fn record_only(
     let target = Target {
         changes,
         current: changes,
+        unchanged: false,
         version: raw_version.clone(),
         source: std::sync::Arc::clone(&empty),
         schema: empty,

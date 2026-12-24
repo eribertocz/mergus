@@ -11,7 +11,7 @@ use arrow::array::{
 use arrow::compute::cast;
 use arrow::datatypes::{DataType, Field, Int64Type, Schema, SchemaRef, TimestampMicrosecondType};
 use arrow::error::ArrowError;
-use mergus_adapter::{AdapterError, StorageAdapter, VersionRef, WriteMode};
+use mergus_adapter::{AdapterError, BatchStream, StorageAdapter, VersionRef, WriteMode};
 
 use mergus_security::Witness;
 
@@ -174,6 +174,15 @@ pub(crate) fn recorded_files(
         Err(AdapterError::VersionUnavailable { .. }) => return Ok(BTreeMap::new()),
         Err(error) => return Err(RawError::Registry(error)),
     };
+    file_states(stream, order)
+}
+
+/// The state of each path of the one table whose rows of `ops.load_files` are `stream`, from
+/// those of the loads of `order`.
+pub(crate) fn file_states(
+    stream: BatchStream,
+    order: &[(i64, String)],
+) -> Result<BTreeMap<String, PathState>, RawError> {
     let rank: BTreeMap<&str, usize> = order
         .iter()
         .enumerate()

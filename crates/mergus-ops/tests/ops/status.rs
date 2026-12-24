@@ -11,7 +11,7 @@ use mergus_contracts::generated::mergus_manifest_v1::{
     HealthStatus, MergusManifest, QualityStatus, Table,
 };
 use mergus_ops::{Checked, OpsStore, breach_reason, publication_health, status};
-use mergus_ports::{FileSystem, SqlValue, Timestamp};
+use mergus_ports::{FileSystem, SqlValue, Timestamp, sql};
 use serde_json::{Value, json};
 
 /// The run that published the manifest.
@@ -77,8 +77,10 @@ fn run(store: &mut OpsStore, run: &str, environment: &str, started_at: &str, sta
     ];
     store
         .execute(
-            "INSERT INTO runs (run_id, command, environment, started_at, status) \
-             VALUES (?, 'run', ?, CAST(? AS TIMESTAMP), ?)",
+            &sql!(
+                "INSERT INTO runs (run_id, command, environment, started_at, status) \
+             VALUES (?, 'run', ?, CAST(? AS TIMESTAMP), ?)"
+            ),
             &params,
         )
         .unwrap();
@@ -96,8 +98,10 @@ fn step(store: &mut OpsStore, run: &str, model: &str, started_at: &str, status: 
     ];
     store
         .execute(
-            "INSERT INTO steps (run_id, step_id, model, engine, status, started_at) \
-             VALUES (?, ?, ?, 'duckdb', ?, CAST(? AS TIMESTAMP))",
+            &sql!(
+                "INSERT INTO steps (run_id, step_id, model, engine, status, started_at) \
+             VALUES (?, ?, ?, 'duckdb', ?, CAST(? AS TIMESTAMP))"
+            ),
             &params,
         )
         .unwrap();

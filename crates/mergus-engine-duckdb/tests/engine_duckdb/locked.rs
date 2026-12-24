@@ -11,18 +11,13 @@ use arrow::array::{AsArray, Int64Array, RecordBatch};
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use arrow::ipc::reader::FileReader;
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
-use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
-use mergus_ports::{CancelToken, Database, DatabaseLocation, FileSystem, Random, SqlValue};
+use mergus_ports::real::{RealDatabase, RealFileSystem};
+use mergus_ports::{CancelToken, Database, DatabaseLocation, FileSystem, SqlText, SqlValue, sql};
 
 /// A new, empty directory under the target directory of the tests.
 #[cfg(test)]
 fn scratch() -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-locked-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
-    dir
+    crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-locked")
 }
 
 #[cfg(test)]
@@ -53,7 +48,7 @@ fn segment(
     schema: SchemaRef,
 ) -> Segment {
     Segment {
-        sql: sql.to_owned(),
+        sql: SqlText::external(sql),
         params: Vec::new(),
         macros: macros.iter().map(|text| (*text).to_owned()).collect(),
         catalogs: Vec::new(),
@@ -126,10 +121,10 @@ fn taken(dir: &Path) -> Vec<RecordBatch> {
 fn reads_its_boundary(database: &dyn Database, dir: &Path) {
     let staged = dir.join("staged.parquet");
     let mut writer = database.connect(&DatabaseLocation::InMemory).unwrap();
-    let copy = "COPY (SELECT 7::BIGINT AS id) TO ? (FORMAT parquet)";
-    writer.execute(copy, &[path(&staged)]).unwrap();
+    let copy = sql!("COPY (SELECT 7::BIGINT AS id) TO ? (FORMAT parquet)");
+    writer.execute(&copy, &[path(&staged)]).unwrap();
     writer
-        .execute(copy, &[path(&dir.join("other.parquet"))])
+        .execute(&copy, &[path(&dir.join("other.parquet"))])
         .unwrap();
     let input = table("staged", ids(), Transport::Parquet, &staged);
     let macros = ["CREATE MACRO same(a) AS a;"];

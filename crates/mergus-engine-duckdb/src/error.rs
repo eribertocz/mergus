@@ -20,13 +20,6 @@ pub enum EngineError {
         /// What cannot be represented, and in which type.
         reason: String,
     },
-    /// The DuckDB session has the `icu` extension loaded. With it, DuckDB gives a
-    /// `TIMESTAMPTZ` back in the session's time zone, which can be the host's, so zoned
-    /// timestamps would depend on the machine (MG-REQ-0180). The step failed before it ran.
-    #[error(
-        "the DuckDB session has the `icu` extension loaded, so time zones would depend on the host"
-    )]
-    ZoneExtensionLoaded,
     /// DuckDB rejected the step's SQL when the segment ran it: a parser, catalog or binder
     /// error in its text (MG-REQ-0710.2), or an error while it computed the rows
     /// (MG-REQ-0134.1). No output was written.
@@ -187,7 +180,6 @@ impl EngineError {
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::Unrepresentable { .. } => Some("MG-0101"),
-            Self::ZoneExtensionLoaded => Some("MG-0102"),
             Self::Sql { .. } => Some("MG-0708"),
             Self::Locked { .. } => Some("MG-0103"),
             Self::HistoryRebuild { .. } => Some("MG-0607"),

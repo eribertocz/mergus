@@ -1,6 +1,8 @@
 //! MG-REQ-1054.2, MG-REQ-1054.4: the hash chain of the audit log.
 
-use mergus_security::{FIRST_PREVIOUS, line_hash, next_link, verify_audit};
+use mergus_security::{
+    FIRST_PREVIOUS, is_whole_line, last_link, line_hash, next_link, verify_audit,
+};
 use serde_json::json;
 
 #[cfg(test)]
@@ -65,4 +67,30 @@ fn mg_req_1054_audit_verify_finds_every_break() {
     let broken: Vec<usize> = check.findings.iter().map(|finding| finding.line).collect();
     assert_eq!(broken, [2, 3]);
     assert_eq!(check.entries, 3);
+}
+
+#[test]
+fn mg_req_1355_the_end_of_a_log_gives_its_next_link() {
+    let lines = log(5);
+    let all: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let link = next_link(&text(&all));
+    assert_eq!(link.0, 6);
+    for from in 0..5 {
+        assert_eq!(last_link(&text(&all[from..])), Some(link.clone()));
+    }
+    // A line without a sequence counts, and needs one before it that has one.
+    let bare = "not an entry";
+    let link = Some((6, line_hash(bare)));
+    assert_eq!(last_link(&text(&[all[2], all[3], bare])), link);
+    assert_eq!(last_link(&text(&[bare])), None);
+    assert_eq!(last_link(""), None);
+}
+
+#[test]
+fn mg_req_1355_a_cut_line_is_not_whole() {
+    let line = &log(1)[0];
+    assert!(is_whole_line(line));
+    for end in 0..line.len() {
+        assert!(!is_whole_line(&line[..end]), "{end}");
+    }
 }

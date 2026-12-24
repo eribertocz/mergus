@@ -7,8 +7,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use mergus_ports::real::{RealFileSystem, RealProcess, RealRandom};
-use mergus_ports::{EntryKind, FileSystem, Process, ProcessCommand, Random};
+use mergus_ports::real::{RealFileSystem, RealProcess};
+use mergus_ports::{EntryKind, FileSystem, Process, ProcessCommand};
 use serde_json::Value;
 
 /// A project whose gold is local, in `gold/`.
@@ -95,12 +95,7 @@ pub fn at(root: &Path, relative: &str) -> PathBuf {
 
 /// A new, empty directory for the test `name`.
 pub fn scratch(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-cli-{name}-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
-    dir
+    crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), &format!("mergus-cli-{name}"))
 }
 
 pub fn write(path: &Path, bytes: &[u8]) {

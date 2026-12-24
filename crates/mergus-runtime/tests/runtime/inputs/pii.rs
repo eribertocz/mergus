@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use mergus_ports::{Clock, Database, DatabaseLocation, FileSystem, Timestamp};
+use mergus_ports::{Clock, Database, DatabaseLocation, FileSystem, SqlText, Timestamp};
 use mergus_project::Source;
 use mergus_runtime::{
     CancelToken, CatalogSecrets, InputPorts, Run, RunError, RunInputs, StepFailure, Work,
@@ -47,7 +47,7 @@ fn attached(database: &dyn Database) -> AttachedSource {
         "CREATE TABLE erp.orders (id BIGINT, amount BIGINT)",
         "INSERT INTO erp.orders VALUES (7, 70)",
     ] {
-        connection.execute(sql, &[]).unwrap();
+        connection.execute(&SqlText::external(sql), &[]).unwrap();
     }
     AttachedSource {
         connection,

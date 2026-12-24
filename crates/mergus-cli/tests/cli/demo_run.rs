@@ -12,12 +12,10 @@ use std::time::Duration;
 use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_menura::Menura;
-use mergus_ports::real::{
-    RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealProcess, RealRandom,
-};
+use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealProcess};
 use mergus_ports::{
     Clock, Database, DatabaseLocation, Environment, Extension, FileSystem, PortError, Process,
-    ProcessCommand, Random,
+    ProcessCommand,
 };
 use serde_json::Value;
 
@@ -55,12 +53,7 @@ fn ready() -> bool {
 
 /// A new, empty project folder, under the target directory of the tests.
 fn folder() -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!(
-            "mergus-cli-demo-{:016x}",
-            RealRandom::new().next_u64()
-        ))
-        .join("demo");
+    let dir = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-cli-demo").join("demo");
     RealFileSystem.create_dir_all(&dir).unwrap();
     dir
 }

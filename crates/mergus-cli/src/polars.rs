@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use arrow::datatypes::SchemaRef;
-use mergus_ports::{Python, ResultColumn, SqlValue, quote_identifier};
+use mergus_ports::{Python, ResultColumn, SqlValue, quote_qualified, sql};
 use mergus_project::{
     InputSource, LayoutError, PythonModel, PythonStep, read_python_lib, read_python_model,
 };
@@ -109,10 +109,7 @@ fn read_by<'a>(
             tables.insert(name.clone(), table);
             schema
         } else {
-            match input_schema(name, found) {
-                Ok(schema) => schema,
-                Err(diagnostic) => return Ok(Err(diagnostic)),
-            }
+            input_schema(name, found)?
         };
         schemas.insert(name.clone(), schema);
     }
@@ -151,8 +148,10 @@ fn raw_table<'a>(
     Ok(Ok(SqlWork {
         database: context.database,
         files: context.ports.files,
-        // sql: identifiers quoted by quote_identifier
-        sql: format!("SELECT * FROM {RAW_ALIAS}.{}", quote_identifier(table)),
+        sql: sql!(
+            "SELECT * FROM {table}",
+            table = quote_qualified(&[RAW_ALIAS, table])
+        ),
         params: Vec::new(),
         macros: Vec::new(),
         inputs: Vec::new(),
@@ -267,13 +266,16 @@ fn visit(
 }
 
 /// The schema of the model `name`, a `.py` step planned or a `.sql` step described.
-fn input_schema(name: &str, (columns, schemas): Found<'_>) -> Result<SchemaRef, Box<Diagnostic>> {
+fn input_schema(name: &str, (columns, schemas): Found<'_>) -> Result<SchemaRef, CliError> {
     if let Some(found) = schemas.get(name) {
         return Ok(found.clone());
     }
     let found = columns.get(name).map(Vec::as_slice).unwrap_or_default();
-    schema(found)
-        .map_err(|(column, data_type)| uncarried(&format!("model `{name}`"), &column, &data_type))
+    schema(found).map_err(|(column, data_type)| {
+        CliError::Internal(format!(
+            "column `{column}` of `{name}` has type `{data_type}`, which no check refused"
+        ))
+    })
 }
 
 /// `relative`, a path separated by `/`, under `root`.

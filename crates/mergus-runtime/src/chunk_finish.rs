@@ -36,12 +36,16 @@ pub(crate) struct Target<'t> {
     pub(crate) source: SchemaRef,
     /// The schema of the raw tables.
     pub(crate) schema: SchemaRef,
+    /// Whether raw is as the load found it: it holds every column of the load's rows, and no
+    /// chunk of the load changed a row.
+    pub(crate) unchanged: bool,
 }
 
 /// Writes the last commit of the load of `step` and returns its version with the very late
 /// rows its `compare`, when `compare` is set, found. A table without `key` is replaced by the
 /// load's rows; of a keyed one only the rows of the keys the load touched change
-/// (MG-REQ-0460.4).
+/// (MG-REQ-0460.4), and nothing is written nor committed when there is none
+/// (MG-REQ-1355.2).
 pub(crate) fn last_commit(
     stores: &mut Stores<'_>,
     reader: &mut IncrementalReader<'_>,
@@ -62,6 +66,15 @@ pub(crate) fn last_commit(
         };
         if let Some(found) = &mut found {
             late.clone_from(&found.late);
+        }
+        let deleted = found.as_ref().map_or(0, |found| found.deleted);
+        if let (true, 0, Some(version)) = (target.unchanged, deleted, &target.version) {
+            if let Some(found) = found {
+                found.close()?;
+            }
+            return Ok((version.clone(), late));
+        }
+        if let Some(found) = &mut found {
             append_deletes(stores, step, target, found)?;
         }
         let again = |found: &mut Option<Found>| found.as_mut().map(Found::again).transpose();
@@ -221,7 +234,7 @@ fn compared(
         .filter_map(|field| {
             Some(ResultColumn {
                 name: field.name().clone(),
-                data_type: duckdb_type(field.data_type())?,
+                data_type: duckdb_type(field.data_type())?.into(),
             })
         })
         .collect();

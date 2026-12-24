@@ -10,7 +10,8 @@ use mergus_engine_duckdb::{
     AS_OF, Boundary, EngineError, Segment, Table, Transport, run_segment, table_hash,
 };
 use mergus_ports::{
-    CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlValue,
+    CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlText,
+    SqlValue,
 };
 use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
 
@@ -20,8 +21,6 @@ const MACROS: [&str; 2] = [
     "CREATE MACRO clean(t) AS TABLE SELECT * FROM query_table(t) WHERE status <> 'VOID';",
 ];
 const CREATE_OUTPUT: &str = "CREATE TABLE \"mergus_output\" (\"id\" BIGINT)";
-const LOADED_ICU: &str =
-    "SELECT DISTINCT function_name FROM duckdb_functions() WHERE function_name = ?";
 const COPY: &str = "COPY \"mergus_output\" TO ? (FORMAT parquet)";
 
 /// The answer of `DESCRIBE` for these columns and DuckDB types.
@@ -44,11 +43,6 @@ fn describe(columns: &[(&str, &str)]) -> Vec<RecordBatch> {
 fn database() -> SimDatabase {
     let database = SimDatabase::new(7, DatabaseFaults::default());
     database.record_execute(AS_OF, vec![], 0);
-    database.record_query(
-        LOADED_ICU,
-        vec![SqlValue::Text("icu_sort_key".to_owned())],
-        vec![],
-    );
     for text in MACROS {
         database.record_execute(text, vec![], 0);
     }
@@ -75,7 +69,7 @@ fn segment() -> Segment {
         path: PathBuf::from("/zone/work/a.parquet"),
     };
     Segment {
-        sql: SQL.to_owned(),
+        sql: SqlText::external(SQL),
         params: vec![],
         macros: MACROS.iter().map(|text| (*text).to_owned()).collect(),
         catalogs: Vec::new(),
@@ -128,7 +122,8 @@ fn mg_req_0643_macros_loaded_in_each_session() {
         *database.locations.lock().unwrap(),
         [expected.clone(), expected].concat()
     );
-    let session = [AS_OF, MACROS[0], MACROS[1], CREATE_OUTPUT, COPY];
+    let as_of = AS_OF;
+    let session = [as_of.as_str(), MACROS[0], MACROS[1], CREATE_OUTPUT, COPY];
     let expected: Vec<String> = session
         .iter()
         .chain(session.iter())

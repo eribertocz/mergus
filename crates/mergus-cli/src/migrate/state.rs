@@ -6,9 +6,7 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use mergus_catalog::{
-    CatalogError, CatalogStore, STATE_FILE, STATE_VERSION, StateFound, read_marker,
-};
+use mergus_catalog::{CatalogError, CatalogStore, STATE_FILE, StateFound, read_marker};
 use mergus_ops::migrations::compare;
 use mergus_ops::tables::CONTRACT_VERSION;
 use mergus_ops::{OpsSettings, ops_version};
@@ -86,7 +84,10 @@ impl<'a> State<'a> {
                 .exists(&path)
                 .map_err(|error| unreadable(&path, &error))?
             {
-                return Ok(StateFound::Version(0));
+                // The marker comes before any state: state another command wrote since the
+                // first look has its marker now, and state without one is of 0.8.
+                let marked = read_marker(files, &self.dir).map_err(|error| refusal(&error))?;
+                return Ok(StateFound::Version(marked.unwrap_or(0)));
             }
         }
         Ok(StateFound::Fresh)
@@ -156,7 +157,7 @@ fn mark(ports: &Ports<'_>, state: &State<'_>, invocation: &Invocation) -> Result
         return Ok(());
     }
     if state.local(ports.files)? == StateFound::Fresh {
-        mergus_catalog::write_marker(ports.files, &state.dir, STATE_VERSION)
+        mergus_catalog::create_marker(ports.files, &state.dir)
             .map_err(|error| unwritable(&state.dir.join(STATE_FILE), &error))?;
     }
     let environment = match invocation.command {

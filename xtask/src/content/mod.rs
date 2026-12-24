@@ -2,7 +2,7 @@
 //! files tracked by git, not the build (MG-REQ-0176).
 
 mod language;
-mod lexer;
+pub(crate) mod lexer;
 mod secrets;
 mod size;
 mod sql;
@@ -50,7 +50,7 @@ pub(crate) struct File {
 
 impl File {
     /// Creates a finding about this file.
-    fn finding(&self, line: usize, check: &'static str, message: String) -> Finding {
+    pub(crate) fn finding(&self, line: usize, check: &'static str, message: String) -> Finding {
         Finding {
             path: self.path.clone(),
             line,
@@ -63,8 +63,10 @@ impl File {
 /// A content check: its name and the function that reports the findings of one file.
 #[derive(Clone, Copy)]
 pub(crate) struct Check {
-    name: &'static str,
-    findings: fn(&File) -> Vec<Finding>,
+    /// The name.
+    pub(crate) name: &'static str,
+    /// The function that reports the findings of one file.
+    pub(crate) findings: fn(&File) -> Vec<Finding>,
 }
 
 /// The `language` check (MG-REQ-0177). It only warns.

@@ -2,11 +2,11 @@
 //! first chunk, since keyset chunks never reach them (MG-REQ-0417.1).
 
 use arrow::record_batch::RecordBatch;
-use mergus_ports::{PortError, SqlValue};
+use mergus_ports::{PortError, SqlText, SqlValue, quote_identifier, quote_qualified, sql};
 
 use crate::engine::AttachedSource;
 use crate::incremental_error::ExtractError;
-use crate::read::{quote_identifier, value_at};
+use crate::read::value_at;
 use crate::table::DeclaredTable;
 
 /// Counts the rows of `table` of the source `source_name` in which any key column is NULL,
@@ -27,13 +27,14 @@ pub(crate) fn refuse_null_keys(
     let condition = table
         .key
         .iter()
-        .map(|column| format!("{} IS NULL", quote_identifier(column)))
-        .collect::<Vec<_>>()
-        .join(" OR ");
-    let alias = quote_identifier(&attached.alias);
-    let name = quote_identifier(&table.name);
-    // sql: identifiers quoted by quote_identifier
-    let sql = format!("SELECT count(*) FROM {alias}.{name} WHERE {condition}");
+        .map(|column| sql!("{column} IS NULL", column = quote_identifier(column)));
+    let condition = SqlText::join(condition, &sql!(" OR "));
+    let from = quote_qualified(&[&attached.alias, &table.name]);
+    let sql = sql!(
+        "SELECT count(*) FROM {from} WHERE {condition}",
+        from,
+        condition
+    );
     let batches = attached.connection.query_arrow(&sql, &[])?;
     let count = first_count(&batches)?;
     if count == 0 {

@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mergus_plan::PlanRequest;
+use mergus_plan::{Instant, PlanRequest};
 use mergus_ports::real::RealSqlParser;
 use mergus_project::read_sql_step;
 use mergus_runtime::{ReadProject, add_uses, plan_project};
@@ -58,6 +58,38 @@ fn mg_req_0696_the_plan_takes_the_parameters_of_their_readers() {
         request.parameters,
         BTreeMap::from([("large".to_owned(), large)])
     );
+}
+
+/// MG-REQ-0711: each reader of a parameter of the run has its value at the start of the run, and
+/// only those of its day and its time, since the period of a run is always the same.
+#[test]
+fn mg_req_0711_the_plan_takes_the_day_and_the_time_of_the_run() {
+    let mut request = PlanRequest::new("0.9.0", "dev", BTreeSet::new());
+    request.run_start = Instant::from_unix_seconds(20_809 * 86_400 + 3_723);
+    let none = parameters("1");
+    let declared = &none.configuration.parameters;
+    for (model, reads) in [
+        ("dated", "run_date"),
+        ("timed", "run_time"),
+        ("by_period", "period_start"),
+    ] {
+        let reads = [reads.to_owned()];
+        add_uses(&mut request, model, &BTreeMap::new(), (&reads, declared));
+    }
+    let entry = |model: &str, name: &str, value: serde_json::Value| {
+        let entry = BTreeMap::from([(name.to_owned(), value)]);
+        (model.to_owned(), entry)
+    };
+    let day = json!({"type": "DATE", "value": 20_809});
+    let time = json!({"type": "TIMESTAMP", "value": 1_797_901_323_000_000_i64});
+    assert_eq!(
+        request.run_parameters,
+        BTreeMap::from([
+            entry("dated", "run_date", day),
+            entry("timed", "run_time", time),
+        ])
+    );
+    assert!(request.parameters.is_empty());
 }
 
 #[test]

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use arrow::array::{Array, Int64Array, StringArray};
-use mergus_ports::{Database, FileSystem, SqlValue, Timestamp};
+use mergus_ports::{Database, FileSystem, SqlText, SqlValue, Timestamp, sql};
 
 use crate::error::OpsError;
 use crate::settings::OpsSettings;
@@ -13,15 +13,19 @@ use crate::store::OpsStore;
 
 /// The newest `started_at` of the `succeeded` loads of each raw table made by a run of an
 /// environment, whether or not they brought rows, in microseconds since the epoch.
-const LAST_CHECKED: &str = "SELECT l.source, l.table_name, \
+const LAST_CHECKED: SqlText = sql!(
+    "SELECT l.source, l.table_name, \
  CAST(epoch_us(max(l.started_at)) AS BIGINT) FROM loads l JOIN runs r ON r.run_id = l.run_id \
- WHERE r.environment = ? AND l.status = 'succeeded' GROUP BY l.source, l.table_name";
+ WHERE r.environment = ? AND l.status = 'succeeded' GROUP BY l.source, l.table_name"
+);
 
 /// The median `duration_ms` of the last 10 succeeded `run` rows of an environment, and how
 /// many there are.
-const EXPECTED: &str = "SELECT CAST(round(median(duration_ms)) AS BIGINT), count(*) FROM (\
+const EXPECTED: SqlText = sql!(
+    "SELECT CAST(round(median(duration_ms)) AS BIGINT), count(*) FROM (\
  SELECT duration_ms FROM runs WHERE environment = ? AND command = 'run' \
- AND status = 'succeeded' AND duration_ms IS NOT NULL ORDER BY started_at DESC LIMIT 10) AS h";
+ AND status = 'succeeded' AND duration_ms IS NOT NULL ORDER BY started_at DESC LIMIT 10) AS h"
+);
 
 /// The fewest runs whose median is the expected duration (MG-REQ-0731.2).
 const FEWEST_RUNS: i64 = 3;
@@ -61,8 +65,8 @@ pub fn freshness_facts(
     }
     let mut store = OpsStore::open(database, files, settings)?;
     let params = [SqlValue::Text(environment.to_owned())];
-    let last_checked = last_checked(&query(&mut store, LAST_CHECKED, &params)?);
-    let expected = expected(&query(&mut store, EXPECTED, &params)?);
+    let last_checked = last_checked(&query(&mut store, &LAST_CHECKED, &params)?);
+    let expected = expected(&query(&mut store, &EXPECTED, &params)?);
     Ok(FreshnessFacts {
         last_checked,
         expected,
@@ -117,7 +121,7 @@ fn expected(batches: &[arrow::array::RecordBatch]) -> Option<Duration> {
 
 fn query(
     store: &mut OpsStore,
-    sql: &str,
+    sql: &SqlText,
     params: &[SqlValue],
 ) -> Result<Vec<arrow::array::RecordBatch>, OpsError> {
     store

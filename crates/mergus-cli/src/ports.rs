@@ -147,6 +147,22 @@ impl<'a> Ports<'a> {
         }
     }
 
+    /// These ports, reading files with `files` and parsing SQL with `sql_parser`.
+    pub(crate) fn reading_with<'b>(
+        &self,
+        files: &'b dyn FileSystem,
+        sql_parser: &'b dyn SqlParser,
+    ) -> Ports<'b>
+    where
+        'a: 'b,
+    {
+        Ports {
+            files,
+            sql_parser,
+            ..self.on_environment(self.env)
+        }
+    }
+
     /// These ports, with the environment `environment`.
     pub(crate) fn with_environment<'b>(&self, environment: &'b dyn Environment) -> Ports<'b>
     where

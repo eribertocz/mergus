@@ -31,19 +31,37 @@ pub fn line_hash(line: &str) -> String {
 }
 
 /// The `sequence` and `previous` of the line that follows the last line of `log`, the text of
-/// an audit log: `1` and [`FIRST_PREVIOUS`] for an empty one. A last line that is not an entry
-/// is followed by the next line number.
+/// an audit log: `1` and [`FIRST_PREVIOUS`] for an empty one. Last lines that are not entries
+/// each count one more than the line before.
 #[must_use]
 pub fn next_link(log: &str) -> (u64, String) {
-    let lines = lines(log);
-    match lines.last() {
-        None => (1, FIRST_PREVIOUS.to_owned()),
-        Some(last) => {
-            let count = u64::try_from(lines.len()).unwrap_or(u64::MAX);
-            let sequence = parse(last).and_then(|entry| entry.0).unwrap_or(count);
-            (sequence.saturating_add(1), line_hash(last))
-        }
-    }
+    last_link(log).unwrap_or_else(|| {
+        let lines = lines(log);
+        let count = u64::try_from(lines.len()).unwrap_or(u64::MAX);
+        let previous = lines.last().map(|last| line_hash(last));
+        let previous = previous.unwrap_or_else(|| FIRST_PREVIOUS.to_owned());
+        (count.saturating_add(1), previous)
+    })
+}
+
+/// [`next_link`] of a log that ends with `tail`, some of its last whole lines; `None` when
+/// none of them has a `sequence` to count from, so that more lines are needed
+/// (MG-REQ-1355.3).
+#[must_use]
+pub fn last_link(tail: &str) -> Option<(u64, String)> {
+    let lines = lines(tail);
+    let last = lines.last()?;
+    let (after, sequence) = (1..)
+        .zip(lines.iter().rev())
+        .find_map(|(after, line)| Some((after, parse(line)?.0?)))?;
+    Some((sequence.saturating_add(after), line_hash(last)))
+}
+
+/// Whether `line`, the end of a log after its last line feed, is a whole line: a JSON object.
+/// A write that was cut leaves only the start of one, which is none.
+#[must_use]
+pub fn is_whole_line(line: &str) -> bool {
+    parse(line).is_some()
 }
 
 /// A line of the audit log that breaks the chain (MG-REQ-1054.4).

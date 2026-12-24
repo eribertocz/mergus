@@ -88,8 +88,9 @@ impl Overtaken<'_> {
         if !self.armed.swap(false, Ordering::SeqCst) {
             return Ok(());
         }
-        let name = to.file_name().unwrap_or_default();
-        let staged = at(".mergus/work/runs/run1/candidates").join(name);
+        // The run computes one model at a time, each in a folder of its own.
+        let staged = at(".mergus/work/runs/run1/candidates");
+        let staged = self.inner.list_dir(&staged)?.remove(0);
         let rows = self.inner.read(&staged.join("result.arrow"))?;
         self.inner.create_dir_all(to)?;
         self.inner.write(&to.join("result.arrow"), &rows)?;

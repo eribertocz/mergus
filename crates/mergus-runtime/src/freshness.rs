@@ -3,7 +3,12 @@
 //! last checked, and it is due when its age plus the expected duration of a run reaches
 //! `fresh`.
 
+mod lineage;
+#[cfg(test)]
+mod tests;
+
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::time::Duration;
 
 use mergus_contracts::time::{Interval, Unit};
@@ -11,6 +16,8 @@ use mergus_ops::{FreshnessFacts, RawTable};
 use mergus_ports::Timestamp;
 use mergus_project::{Effective, ModelLanguage, Publication};
 use serde_json::Value;
+
+pub use lineage::{Lineage, Readers};
 
 use crate::{ReadModel, ReadProject};
 
@@ -30,11 +37,20 @@ pub struct FreshTable {
     pub fresh: Duration,
     /// The raw tables it reads through its lineage; seeds and the tables of `connect` and
     /// `live` sources are not raw tables.
-    pub raw: BTreeSet<RawTable>,
-    /// The published names of the gold tables downstream of it.
-    pub downstream: BTreeSet<String>,
+    pub raw: Arc<BTreeSet<RawTable>>,
+    /// The models that read each model of its project, for [`FreshTable::downstream`].
+    pub readers: Arc<Readers>,
     /// Its model's `owner`, when declared.
     pub owner: Option<String>,
+}
+
+impl FreshTable {
+    /// The published names of the gold tables downstream of it, walked when asked for: only a
+    /// table in breach needs them (MG-REQ-1355.1).
+    #[must_use]
+    pub fn downstream(&self) -> BTreeSet<String> {
+        self.readers.downstream(&self.model)
+    }
 }
 
 /// What the age of a table says now.
@@ -70,14 +86,8 @@ pub fn fresh_duration(text: &str) -> Option<Duration> {
 /// not be started, is not judged (MG-REQ-0731.5).
 #[must_use]
 pub fn fresh_tables(read: &ReadProject) -> Vec<FreshTable> {
-    let inputs: BTreeMap<&str, &[String]> = read
-        .models
-        .iter()
-        .map(|model| (model.options.name.as_str(), model.inputs.as_slice()))
-        .collect();
     let published = published_names(read);
-    let copied = copied_sources(read);
-    let unread = unread_python(read);
+    let lineage = Lineage::new(read);
     let mut tables = Vec::new();
     for model in &read.models {
         let name = model.options.name.as_str();
@@ -89,47 +99,21 @@ pub fn fresh_tables(read: &ReadProject) -> Vec<FreshTable> {
         let Some(fresh) = fresh_text(model).as_deref().and_then(target) else {
             continue;
         };
-        let graph = Graph {
-            inputs: &inputs,
-            published: &published,
-            copied: &copied,
-        };
-        if unread.contains(name) || graph.upstream(name).iter().any(|up| unread.contains(up)) {
+        if !lineage.is_known(name) {
             continue;
         }
-        let (raw, downstream) = (graph.raw(name), graph.downstream(name));
         tables.push(FreshTable {
             model: name.to_owned(),
             table: table.clone(),
             fresh_text: fresh.compact(),
             fresh: fresh.duration(),
-            raw,
-            downstream,
+            raw: lineage.raw(name),
+            readers: lineage.readers(),
             owner: text_option(&model.options.options, "owner"),
         });
     }
     tables.sort_by(|left, right| left.model.cmp(&right.model));
     tables
-}
-
-/// The raw tables `model` of `read` reads through its lineage (MG-REQ-0731.1), as
-/// `mergus why` lists them (MG-REQ-0740.2); seeds and the tables of `connect` and `live`
-/// sources are not raw tables.
-#[must_use]
-pub fn raw_tables(read: &ReadProject, model: &str) -> BTreeSet<RawTable> {
-    let inputs: BTreeMap<&str, &[String]> = read
-        .models
-        .iter()
-        .map(|model| (model.options.name.as_str(), model.inputs.as_slice()))
-        .collect();
-    let published = published_names(read);
-    let copied = copied_sources(read);
-    Graph {
-        inputs: &inputs,
-        published: &published,
-        copied: &copied,
-    }
-    .raw(model)
 }
 
 /// The published name of each gold model of `read`, by model.
@@ -145,61 +129,6 @@ pub(crate) fn published_names(read: &ReadProject) -> BTreeMap<&str, String> {
         .collect()
 }
 
-/// The model graph of a project, which the lineage of a gold table is walked through.
-struct Graph<'g> {
-    /// The tables each model reads, by model.
-    inputs: &'g BTreeMap<&'g str, &'g [String]>,
-    /// The published name of each gold model.
-    published: &'g BTreeMap<&'g str, String>,
-    /// The sources that keep raw tables.
-    copied: &'g BTreeSet<String>,
-}
-
-impl Graph<'_> {
-    /// The models `model` reads through its lineage, read or not.
-    fn upstream(&self, model: &str) -> BTreeSet<String> {
-        walk(model, |name| {
-            self.inputs
-                .get(name)
-                .map(|inputs| {
-                    inputs
-                        .iter()
-                        .filter(|input| inputs_of(input))
-                        .cloned()
-                        .collect()
-                })
-                .unwrap_or_default()
-        })
-    }
-
-    /// The raw tables `model` reads through its lineage.
-    fn raw(&self, model: &str) -> BTreeSet<RawTable> {
-        let upstream = self.upstream(model);
-        upstream
-            .iter()
-            .map(String::as_str)
-            .chain(std::iter::once(model))
-            .filter_map(|name| self.inputs.get(name))
-            .flat_map(|inputs| inputs.iter())
-            .filter_map(|input| raw_table(input, self.copied))
-            .collect()
-    }
-
-    /// The published names of the gold tables downstream of `model`.
-    fn downstream(&self, model: &str) -> BTreeSet<String> {
-        walk(model, |name| {
-            self.inputs
-                .iter()
-                .filter(|(_, inputs)| inputs.iter().any(|input| input == name))
-                .map(|(reader, _)| (*reader).to_owned())
-                .collect()
-        })
-        .iter()
-        .filter_map(|name| self.published.get(name.as_str()).cloned())
-        .collect()
-    }
-}
-
 /// The `.py` models of `read` whose lineage it did not read, without the project's Python.
 fn unread_python(read: &ReadProject) -> BTreeSet<String> {
     if read.python_read {
@@ -211,25 +140,6 @@ fn unread_python(read: &ReadProject) -> BTreeSet<String> {
         .filter(|model| model.language == ModelLanguage::Python)
         .map(|model| model.name.clone())
         .collect()
-}
-
-/// Whether `input` names a model rather than a raw table.
-fn inputs_of(input: &str) -> bool {
-    !input.starts_with("raw.")
-}
-
-/// Every model reached from `start` by `next`, without `start`.
-fn walk(start: &str, next: impl Fn(&str) -> Vec<String>) -> BTreeSet<String> {
-    let mut found = BTreeSet::new();
-    let mut pending = vec![start.to_owned()];
-    while let Some(model) = pending.pop() {
-        for reached in next(&model) {
-            if reached != start && found.insert(reached.clone()) {
-                pending.push(reached);
-            }
-        }
-    }
-    found
 }
 
 /// The sources read in `copy` mode, which keep raw tables, by name.
@@ -245,14 +155,16 @@ fn copied_sources(read: &ReadProject) -> BTreeSet<String> {
         .collect()
 }
 
-/// The raw table `raw.<source>__<table>` of a source of `copied`.
+/// The raw table `raw.<source>__<table>` of a source of `copied`; of several, the first in name
+/// order, so the shortest.
 fn raw_table(input: &str, copied: &BTreeSet<String>) -> Option<RawTable> {
     let name = input.strip_prefix("raw.")?;
-    copied.iter().find_map(|source| {
-        name.strip_prefix(source.as_str())
-            .and_then(|rest| rest.strip_prefix("__"))
-            .filter(|table| !table.is_empty())
-            .map(|table| (source.clone(), table.to_owned()))
+    name.char_indices().find_map(|(at, _)| {
+        let (source, rest) = name.split_at(at);
+        let table = rest.strip_prefix("__").filter(|table| !table.is_empty())?;
+        copied
+            .contains(source)
+            .then(|| (source.to_owned(), table.to_owned()))
     })
 }
 
@@ -325,15 +237,17 @@ pub fn add(at: Timestamp, duration: Duration) -> Timestamp {
 /// (MG-REQ-0731.3), as (model, path).
 #[must_use]
 pub fn fresh_without_raw(read: &ReadProject) -> Vec<(String, String)> {
-    let tables = fresh_tables(read);
-    tables
+    let paths: BTreeMap<&str, &str> = read
+        .models
         .iter()
+        .map(|model| (model.options.name.as_str(), model.options.path.as_str()))
+        .collect();
+    fresh_tables(read)
+        .into_iter()
         .filter(|table| table.raw.is_empty())
         .filter_map(|table| {
-            read.models
-                .iter()
-                .find(|model| model.options.name == table.model)
-                .map(|model| (table.model.clone(), model.options.path.clone()))
+            let path = paths.get(table.model.as_str())?;
+            Some((table.model, (*path).to_owned()))
         })
         .collect()
 }

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, MacroRun, PortError, PostgresSource, ResultColumn, SqlValue,
+    LoadedExtension, MacroRun, PortError, PostgresSource, ResultColumn, SqlText, SqlValue,
 };
 
 use crate::rng::{Rate, SimRng, lock};
@@ -85,7 +85,7 @@ impl Database for SimDuckLake {
         Ok(self.connection(self.database.connect_files(location)?))
     }
 
-    fn run_macros(&self, script: &str) -> Result<MacroRun, PortError> {
+    fn run_macros(&self, script: &SqlText) -> Result<MacroRun, PortError> {
         self.database.run_macros(script)
     }
 }
@@ -127,32 +127,36 @@ impl DatabaseConnection for DuckLakeConnection {
         }))
     }
 
-    fn execute(&mut self, sql: &str, params: &[SqlValue]) -> Result<usize, PortError> {
-        self.catalog(sql, false)?;
+    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
+        self.catalog(sql.as_str(), false)?;
         self.inner.execute(sql, params)
     }
 
     fn query_arrow(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
-        self.catalog(sql, false)?;
+        self.catalog(sql.as_str(), false)?;
         self.inner.query_arrow(sql, params)
     }
 
     fn query_arrow_each(
         &mut self,
-        sql: &str,
+        sql: &SqlText,
         params: &[SqlValue],
         each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
     ) -> Result<(), PortError> {
-        self.catalog(sql, false)?;
+        self.catalog(sql.as_str(), false)?;
         self.inner.query_arrow_each(sql, params, each)
     }
 
-    fn describe(&mut self, sql: &str, params: &[SqlValue]) -> Result<Vec<ResultColumn>, PortError> {
-        self.catalog(sql, false)?;
+    fn describe(
+        &mut self,
+        sql: &SqlText,
+        params: &[SqlValue],
+    ) -> Result<Vec<ResultColumn>, PortError> {
+        self.catalog(sql.as_str(), false)?;
         self.inner.describe(sql, params)
     }
 

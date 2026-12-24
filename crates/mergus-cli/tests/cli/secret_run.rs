@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess, RealRandom};
 use mergus_ports::{
     Database, DatabaseLocation, EntryKind, Environment, Extension, FileSystem, PortError, Process,
-    ProcessCommand, Random,
+    ProcessCommand, Random, SqlText,
 };
 use mergus_security::{PII_KEY, SecretRef};
 
@@ -77,10 +77,7 @@ fn secret(prefix: &str, len: usize) -> String {
 /// The demo project in a new directory, without its gold zone, so stage 6 needs no Menura,
 /// and whose source gains `contact`, a column of emails decided `pseudonymize`.
 fn demo() -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-cli-secret-{:016x}",
-        RealRandom::new().next_u64()
-    ));
+    let dir = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-cli-secret");
     let root = dir.join("demo");
     RealFileSystem.create_dir_all(&root).unwrap();
     let (code, text) = mergus(&root, &["init", "--demo", "--yes"], "");
@@ -102,7 +99,7 @@ fn demo() -> PathBuf {
         "ALTER TABLE orders ADD COLUMN contact VARCHAR",
         "UPDATE orders SET contact = 'buyer' || id || '@example.com'",
     ] {
-        shop.execute(sql, &[]).unwrap();
+        shop.execute(&SqlText::external(sql), &[]).unwrap();
     }
     root
 }

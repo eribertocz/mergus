@@ -12,8 +12,8 @@ use std::sync::Arc;
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use mergus_engine_duckdb::{Segment, run_segment};
 use mergus_plan::{ColumnRead, Crossing, Engine, ModelStep, OutputColumn, segment};
-use mergus_ports::CancelToken;
 use mergus_ports::real::{RealFileSystem, RealPython};
+use mergus_ports::{CancelToken, SqlText, quote_identifier, sql};
 
 use crate::differential::draw::{Draw, orders, orders_schema};
 use crate::differential::engines::{Frame, in_polars, shared};
@@ -155,7 +155,11 @@ fn one_by_one(real: &Real, python: &RealPython, root: &Path, input: &Path) -> Ro
     let mut read = ("orders", orders_schema(), input.to_path_buf());
     for (name, sql, columns) in SQL {
         let output = root.join(format!("{name}.arrow"));
-        let segment = duckdb(sql, read.clone(), (name, schema(columns), output.clone()));
+        let segment = duckdb(
+            SqlText::external(sql),
+            read.clone(),
+            (name, schema(columns), output.clone()),
+        );
         run_segment(
             &real.database,
             &RealFileSystem,
@@ -171,35 +175,29 @@ fn one_by_one(real: &Real, python: &RealPython, root: &Path, input: &Path) -> Ro
 
 /// The DuckDB steps fused into one session, which writes only the columns of `crossing`.
 fn fused(real: &Real, python: &RealPython, root: &Path, input: &Path, crossing: &Crossing) -> Rows {
-    let ctes: Vec<String> = SQL
-        .iter()
-        .map(|(name, sql, _)| {
-            [
-                quote(name),
-                " AS (".to_owned(),
-                (*sql).to_owned(),
-                ")".to_owned(),
-            ]
-            .concat()
-        })
-        .collect();
+    let ctes = SQL.iter().map(|(name, sql, _)| {
+        sql!(
+            "{name} AS ({sql})",
+            name = quote_identifier(name),
+            sql = SqlText::external(*sql)
+        )
+    });
     let crossed: Vec<(&str, &str)> = crossing
         .columns
         .iter()
         .map(|column| (column.name.as_str(), column.data_type.as_str()))
         .collect();
-    let names: Vec<String> = crossed.iter().map(|(name, _)| quote(name)).collect();
+    let names = crossed.iter().map(|(name, _)| quote_identifier(name));
     let last = SQL[SQL.len() - 1].0;
-    let sql = format!(
-        // sql: identifiers quoted by quote
-        "WITH {} SELECT {} FROM {}",
-        ctes.join(", "),
-        names.join(", "),
-        quote(last)
+    let sql = sql!(
+        "WITH {ctes} SELECT {names} FROM {last}",
+        ctes = SqlText::join(ctes, &sql!(", ")),
+        names = SqlText::join(names, &sql!(", ")),
+        last = quote_identifier(last)
     );
     let output = root.join("fused.arrow");
     let read = ("orders", orders_schema(), input.to_path_buf());
-    let segment = duckdb(&sql, read, (last, schema(&crossed), output.clone()));
+    let segment = duckdb(sql, read, (last, schema(&crossed), output.clone()));
     run_segment(
         &real.database,
         &RealFileSystem,
@@ -211,20 +209,15 @@ fn fused(real: &Real, python: &RealPython, root: &Path, input: &Path, crossing: 
     polars(python, root, &schema, batches)
 }
 
-/// `name` as a DuckDB identifier, in double quotes, each inner quote doubled.
-fn quote(name: &str) -> String {
-    ["\"", &name.replace('"', "\"\""), "\""].concat()
-}
-
 /// A DuckDB segment that runs `sql` on `input`, and writes `output`, each as its name,
 /// schema and Arrow IPC file.
 fn duckdb(
-    sql: &str,
+    sql: SqlText,
     input: (&str, SchemaRef, std::path::PathBuf),
     output: (&str, SchemaRef, std::path::PathBuf),
 ) -> Segment {
     Segment {
-        sql: sql.to_owned(),
+        sql,
         params: Vec::new(),
         macros: Vec::new(),
         catalogs: Vec::new(),

@@ -12,7 +12,7 @@ mod tables;
 
 use std::collections::BTreeSet;
 
-use mergus_ports::{PortError, SqlParser};
+use mergus_ports::{PortError, SqlParser, SqlText};
 use mergus_project::closest_name;
 
 use crate::expr::{self, Refusal};
@@ -20,7 +20,7 @@ use crate::{Action, Check, CheckError, TESTS, Test};
 pub use glob::matches_column;
 pub(crate) use item::texts;
 use lexer::Token;
-pub(crate) use table::{parse as parse_table, text as table_text};
+pub(crate) use table::{named as named_by_table, parse as parse_table, text as table_text};
 pub use tables::{Rewritten, TestTables, rewrite_checks};
 
 /// The general form of an entry.
@@ -89,7 +89,9 @@ fn expression(
     let entry = entry.to_owned();
     Ok(match expr::check(sql, &tree) {
         Ok(parameters) => {
-            let negated = context.parser.parse_select_list(&expr::negated(sql))?;
+            let negated = context
+                .parser
+                .parse_select_list(expr::negated(&SqlText::external(sql)).as_str())?;
             if expr::splices(&negated) {
                 Ok(Test::Expr {
                     sql: sql.to_owned(),
@@ -105,6 +107,15 @@ fn expression(
         Err(Refusal::OutsideRow(construct)) => Err(CheckError::OutsideRow { entry, construct }),
         Err(Refusal::Clock(function)) => Err(CheckError::NonDeterministic { entry, function }),
     })
+}
+
+/// The model of `models` that the entry `entry` names: that of its `relationship`.
+pub(crate) fn named(entry: &str, models: &BTreeSet<String>) -> Option<String> {
+    let (_, test, arguments) = tokens(entry).ok()?;
+    match builders::build(test, &arguments, models) {
+        Ok(Test::Relationship { model, .. }) => Some(model),
+        _ => None,
+    }
 }
 
 /// Splits an entry into its action, its test and its arguments.

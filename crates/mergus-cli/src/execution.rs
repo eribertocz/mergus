@@ -7,27 +7,32 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_plan::{Instant, PlanRequest};
+use mergus_plan::PlanRequest;
 use mergus_ports::{Database, Python};
 use mergus_project::{Configuration, RunParameters};
 use mergus_runtime::{
-    Held, PublishTarget, ReadProject, Run, RunError, child_environment, scratch_dir,
+    Held, PublishTarget, ReadProject, Run, RunError, Shared, child_environment, scratch_dir,
+    sharing,
 };
 
 pub(crate) mod check;
+mod extracted;
 mod finish;
 pub(crate) mod found;
 pub(crate) mod gates;
 pub(crate) mod lease;
+mod lineage;
 mod request;
 pub(crate) mod reuse;
-mod stages;
+pub(crate) mod stages;
 pub(crate) mod stored;
+mod tested;
 pub(crate) mod upstream;
 
 use finish::ended;
 use reuse::{Reuse, prod_of};
 use stages::{Asked, Staged, stages};
+use tested::Publishing;
 
 use crate::args::Invocation;
 use crate::diagnostic::Diagnostic;
@@ -42,8 +47,6 @@ use crate::publication::{self, Origin, RunContext};
 use crate::python;
 use crate::run::Ports;
 use crate::work::Context;
-
-const SECONDS_PER_DAY: i64 = 86_400;
 
 /// Runs stages 1 to 5 for `invocation` and returns the exit code the run itself ends with,
 /// 7 when cancelled, with its diagnostics. An error in stages 1 to 4 executes nothing
@@ -128,17 +131,36 @@ struct Begun<'s> {
     gold: Option<&'s str>,
 }
 
+/// The database of `shared`, for what runs beside no model, and `cycle` with its models sharing
+/// the machine (MG-REQ-0716); both as they are without one.
+pub(crate) fn with_share<'s>(
+    shared: Option<&'s Shared>,
+    database: &'s dyn Database,
+    cycle: Run<'s>,
+) -> (&'s dyn Database, Run<'s>) {
+    match shared {
+        Some(shared) => (
+            shared.database.as_ref(),
+            cycle.with_resources(shared.resources),
+        ),
+        None => (database, cycle),
+    }
+}
+
 /// Stages 2 to 6 of `begun` in its run cycle `cycle`, under its lease renewed every 30
-/// seconds (MG-REQ-0734.3), with DuckDB spilling into the run's scratch directory.
+/// seconds (MG-REQ-0734.3), with DuckDB spilling into the run's private
+/// scratch directory, removed with it (MG-REQ-1053.2). The tables in breach at publication are
+/// `stale` (MG-REQ-0259.3, MG-REQ-0732.2).
 fn execute<'s>(
     ports: &'s Ports<'_>,
     invocation: &Invocation,
     (begun, cycle, database): (Begun<'s>, Run<'s>, &'s dyn Database),
     output: &mut Output<'_>,
 ) -> Result<(u8, Vec<Diagnostic>), CliError> {
-    // MG-REQ-1053.2: DuckDB spills into the run's private scratch directory, removed with it.
     let spilling = database.spilling_to(cycle.scratch());
     let database = spilling.as_deref().unwrap_or(database);
+    let shared = sharing(database).map_err(CliError::Port)?;
+    let (database, cycle) = with_share(shared.as_ref(), database, cycle);
     let context = Context {
         ports,
         database,
@@ -146,28 +168,28 @@ fn execute<'s>(
         scratch: cycle.scratch().to_path_buf(),
         parameters: parameters(begun.request),
     };
-    let stage = (&context, &cycle, begun.reuse);
-    let held = begun.held.as_ref();
+    let (stage, held) = ((&context, &cycle, begun.reuse), begun.held.as_ref());
     let renewed = lease::renewing(held, || {
-        let (plan, outcome, warned, loads) =
-            match stages(stage, begun.whole, begun.request, output)? {
-                Staged::Refused(diagnostics) => return Ok(Err(diagnostics)),
-                Staged::Ran(plan, outcome, warned, loads) => (plan, outcome, warned, loads),
-            };
-        let run_id = output.run_id().to_owned();
+        let publishing = Publishing::new(begun.target, &begun.origin, begun.prod);
+        let request = (begun.request, publishing);
+        let ran = match stages(stage, begun.whole, request, output)? {
+            Staged::Refused(diagnostics) => return Ok(Err(diagnostics)),
+            Staged::Ran(ran) => *ran,
+        };
+        let (run_id, read) = (output.run_id().to_owned(), begun.whole.1);
         let mut run = RunContext::new(&run_id, cycle.scratch(), database, begun.prod);
         run.force_reason = crate::force_schema::reason(invocation);
         run.origin = begun.origin;
         run.lease = held.map(|held| held as &dyn mergus_runtime::PointerLease);
-        // MG-REQ-0259.3 and MG-REQ-0732.2: the tables in breach at publication are `stale`.
-        let read = begun.whole.1;
-        let facts = freshness::facts(ports, (&read.root, begun.every), &loads);
+        let facts = freshness::facts(ports, (&read.root, begun.every), &ran.loads);
         let breaches = freshness::breaches(ports, read, &facts);
         run.breaches = Some(&breaches);
         run.extracted = facts.last_checked;
+        run.named = ran.named;
+        let (plan, outcome) = (&ran.plan, &ran.outcome);
         let stage6 =
-            publication::after_stage5(ports, &run, read, &plan, begun.target, &outcome, output);
-        Ok::<_, CliError>(Ok((plan, outcome, stage6, warned)))
+            publication::after_stage5(ports, &run, read, plan, begun.target, outcome, output);
+        Ok::<_, CliError>(Ok((ran.plan, ran.outcome, stage6, ran.warned)))
     })?;
     // MG-REQ-1102.6: the finalizer removes the lease after the journal load and the report.
     if let (Some(held), Some(gold)) = (begun.held, begun.gold) {
@@ -304,27 +326,36 @@ pub(crate) fn of_run(error: &RunError) -> Result<Diagnostic, CliError> {
         .ok_or_else(|| CliError::Internal(error.to_string()))
 }
 
+/// 0001-01-01T00:00:00Z, the first instant a `TIMESTAMPTZ` of a Polars step can have: the
+/// `period_start` of a model computed whole (MG-REQ-0652.6).
+const FIRST_INSTANT: i64 = -62_135_596_800_000_000;
+
+/// 9999-12-31T23:59:59.999999Z, the last one: the `period_end` of a model computed whole
+/// (MG-REQ-0652.6).
+const LAST_INSTANT: i64 = 253_402_300_799_999_999;
+
 /// The run parameters: `run_time` is the instant the run of `request` starts and `run_date`
-/// its day, both in UTC (MG-REQ-0603).
+/// its day, both in UTC (MG-REQ-0603). A run computes every incremental model whole, so its
+/// period is every instant (MG-REQ-0652.6).
 pub(crate) fn parameters(request: &PlanRequest) -> RunParameters {
-    let seconds = request.run_start.map_or(0, Instant::unix_seconds);
     RunParameters {
-        run_date: i32::try_from(seconds.div_euclid(SECONDS_PER_DAY)).unwrap_or_default(),
-        run_time: seconds.saturating_mul(1_000_000),
-        ..RunParameters::default()
+        run_date: request.run_date(),
+        run_time: request.run_time(),
+        period_start: FIRST_INSTANT,
+        period_end: LAST_INSTANT,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use mergus_plan::Instant;
 
     use super::*;
 
     #[test]
     fn mg_req_0603_the_run_parameters_are_the_start_of_the_run() {
         let mut request = PlanRequest::new("0.5.0", "staging", BTreeSet::new());
-        request.run_start = Instant::from_unix_seconds(20_809 * SECONDS_PER_DAY + 3_723);
+        request.run_start = Instant::from_unix_seconds(20_809 * 86_400 + 3_723);
         let values = parameters(&request);
         assert_eq!(values.run_date, 20_809);
         assert_eq!(values.run_time, (20_809 * 86_400 + 3_723) * 1_000_000);

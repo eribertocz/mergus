@@ -46,7 +46,7 @@ impl ProjectChecks<'_> {
             }
             let Relation {
                 name,
-                physical,
+                place,
                 not_null,
                 rows,
             } = relation;
@@ -57,7 +57,7 @@ impl ProjectChecks<'_> {
                     .map_err(|message| storage(name, message))?
             } else {
                 let mut gold = self.gold.session.connection();
-                documents::gold_columns(gold.as_mut(), physical, None)
+                documents::gold_columns(gold.as_mut(), place, None)
                     .map_err(|message| self.storage(name, "be described", &message))?
             };
             described.push(SchemaRelation {

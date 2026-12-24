@@ -4,7 +4,7 @@ use arrow::datatypes::SchemaRef;
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
 use std::path::PathBuf;
 
-use mergus_ports::{Database, DuckLakeCatalog, FileSystem, PostgresSource, SqlValue};
+use mergus_ports::{Database, DuckLakeCatalog, FileSystem, PostgresSource, SqlText, SqlValue};
 
 use super::{ModelWork, StepContext, StepFailure};
 
@@ -104,7 +104,7 @@ pub struct SqlWork<'a> {
     /// The file system of the boundaries.
     pub files: &'a dyn FileSystem,
     /// The step's SQL.
-    pub sql: String,
+    pub sql: SqlText,
     /// The values bound to its parameters, in order (MG-REQ-0007).
     pub params: Vec<SqlValue>,
     /// The project's macro texts, in the order they are loaded.
@@ -124,8 +124,9 @@ pub struct SqlWork<'a> {
 impl ModelWork for SqlWork<'_> {
     fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
         let segment = self.segment(context)?;
-        run_segment(self.database, self.files, &segment, context.cancel)
-            .map_err(|error| self.failure(context, &error))
+        let run = |on: &dyn Database| run_segment(on, self.files, &segment, context.cancel);
+        let ran = context.on(self.database, run);
+        ran.map_err(|error| self.failure(context, &error))
     }
 }
 
@@ -317,7 +318,7 @@ mod tests {
     use std::time::Duration;
 
     use arrow::datatypes::Schema;
-    use mergus_ports::{DuckLakeCatalog, PostgresSource};
+    use mergus_ports::{DuckLakeCatalog, PostgresSource, SqlText};
     use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
 
     use super::{InPlace, InPlacePostgres, SqlCatalog, SqlWork, replace_word};
@@ -329,7 +330,7 @@ mod tests {
         let work = SqlWork {
             database: &database,
             files: &files,
-            sql: String::new(),
+            sql: SqlText::default(),
             params: Vec::new(),
             macros: Vec::new(),
             inputs: Vec::new(),

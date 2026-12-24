@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use arrow::datatypes::SchemaRef;
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Plan, PlanError, PlanRequest};
+use mergus_ports::types::{self, Carried};
 use mergus_ports::{PortError, ResultColumn};
 use mergus_project::{
     KnownTables, LayoutError, Model, ModelLanguage, Parameters, Publication, WrittenStep,
@@ -19,18 +20,18 @@ use mergus_project::{
 };
 use mergus_runtime::{
     Executed, ModelWork, Page, ReadModel, ReadProject, Run, RunError, RunInputs, SqlCatalog,
-    StepFailure, StepModels, Work, as_text, column_type, needed_results, plan_project, read_page,
-    salted, take_raw_snapshot,
+    StepFailure, StepModels, Work, as_text, needed_results, plan_project, read_page, salted,
+    sharing, take_raw_snapshot,
 };
 
 use crate::args::Invocation;
-use crate::arrow_types::schema;
+use crate::arrow_types::carried;
 use crate::commands::{LIMIT, MODEL, OFFSET, PARAM, STEP};
 use crate::diagnostic::Diagnostic;
 use crate::environment;
 use crate::error::CliError;
 use crate::execution::reuse::{Reuse, prod_of};
-use crate::execution::{of_run, parameters as run_parameters, stored};
+use crate::execution::{of_run, parameters as run_parameters, stored, with_share};
 use crate::exit;
 use crate::inputs::{loaded_inputs, raw_tokens};
 use crate::limits::count;
@@ -208,10 +209,13 @@ fn shown(
     let cycle = Run::begin_preview(ports.files, &project.root, &run_id, cancel, name)?;
     // MG-REQ-1053.2: DuckDB spills into the private scratch directory, removed with it.
     let spilling = database.spilling_to(cycle.scratch());
+    let database = spilling.as_deref().unwrap_or(database);
+    let shared = sharing(database).map_err(CliError::Port)?;
+    let (database, cycle) = with_share(shared.as_ref(), database, cycle);
     let mut preview = Preview {
         context: Context {
             ports,
-            database: spilling.as_deref().unwrap_or(database),
+            database,
             python: python.as_deref(),
             scratch: cycle.scratch().to_path_buf(),
             parameters: run_parameters(&request),
@@ -435,14 +439,16 @@ impl<'p> Preview<'p> {
             return Ok(());
         };
         let mut sql = self.described((&model, shown), from, steps)?;
+        if is_last {
+            sql.columns = carried(&model, sql.columns).map_err(Stop::Refused)?;
+        }
         let types = sql.columns.clone();
-        // MG-0101 stays for the result of the model, where a run gives it.
-        if !is_last && !types.iter().all(carried) {
+        if !types.iter().all(crosses) {
             split.hold(position);
             if !is_target {
                 return Ok(());
             }
-            model = as_text(&model, &types, &carried, parser).map_err(port)?;
+            model = as_text(&model, &types, &crosses, parser).map_err(port)?;
             sql = self.described((&model, shown), from, steps)?;
             steps.text = true;
         }
@@ -633,7 +639,7 @@ impl<'p> Preview<'p> {
             }
         }
         if let Some(reuse) = &self.reuse {
-            let read = reuse.pinned(&self.context, &plan, scratch);
+            let read = reuse.pinned(&self.context, (&plan, &BTreeSet::new()), scratch);
             for (model, file) in read.map_err(|found| *found)? {
                 pinned.entry(model).or_insert(file);
             }
@@ -642,13 +648,50 @@ impl<'p> Preview<'p> {
     }
 
     /// The plan of `steps`, which computes only what the step shown needs and no kept result
-    /// gives, and the file of each candidate a run left that it reads.
+    /// gives, and the file of each candidate a run left that it reads. The rows of each result
+    /// it reads are checked: one that does not match its checksum is computed (MG-REQ-0707.1).
     fn reusing(&self, steps: &Steps<'_>) -> Result<(Plan, BTreeMap<String, PathBuf>), Stop> {
-        let mut available = self.cycle.available().clone();
+        let mut damaged = BTreeSet::new();
+        loop {
+            let (plan, pinned) = self.reusing_but(steps, &damaged)?;
+            let needed = needed_results(&plan);
+            let known = damaged.len();
+            for step in &plan.document().steps {
+                let read = needed.contains(&step.model) || step.model == steps.target.0;
+                if step.action == StepAction::Compute || !read {
+                    continue;
+                }
+                let print = &step.fingerprint;
+                let whole = if pinned.contains_key(&step.model) {
+                    self.cycle.candidate_is_whole(print)?
+                } else {
+                    self.cycle
+                        .verify(&BTreeSet::from([print.clone()]))?
+                        .is_empty()
+                };
+                if !whole {
+                    damaged.insert(print.clone());
+                }
+            }
+            if damaged.len() == known {
+                return Ok((plan, pinned));
+            }
+        }
+    }
+
+    /// [`Self::reusing`] with every result but the `damaged` ones, unchecked.
+    fn reusing_but(
+        &self,
+        steps: &Steps<'_>,
+        damaged: &BTreeSet<String>,
+    ) -> Result<(Plan, BTreeMap<String, PathBuf>), Stop> {
+        let kept = self.cycle.available().difference(damaged);
+        let mut available: BTreeSet<String> = kept.cloned().collect();
         let mut pinned = BTreeMap::new();
         let plan = self.plan(steps.models.clone(), &available)?;
         for step in &plan.document().steps {
             if !available.contains(&step.fingerprint)
+                && !damaged.contains(&step.fingerprint)
                 && let Some(file) = self.cycle.candidate(&step.fingerprint)?
             {
                 available.insert(step.fingerprint.clone());
@@ -749,11 +792,8 @@ struct Read<'w> {
 }
 
 /// Whether the values of `column` leave the engine exactly, so that its step can be kept.
-fn carried(column: &ResultColumn) -> bool {
-    schema(std::slice::from_ref(column)).is_ok_and(|schema| {
-        let mut fields = schema.fields().iter();
-        fields.all(|field| column_type(field.data_type()).is_ok())
-    })
+fn crosses(column: &ResultColumn) -> bool {
+    matches!(types::carried(&column.data_type), Carried::Same(_))
 }
 
 /// A port that failed while the project or a result was read, with the code of its kind when it

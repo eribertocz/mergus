@@ -4,8 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::real::{RealEnvironment, RealFileSystem, RealProcess, RealPython, RealRandom};
-use mergus_ports::{Environment, FileSystem, Process, ProcessCommand, Python, Random};
+use mergus_ports::real::{RealEnvironment, RealFileSystem, RealProcess, RealPython};
+use mergus_ports::{Environment, FileSystem, Process, ProcessCommand, Python};
 use serde_json::Value;
 
 const PROJECT: &str = "name = \"sales\"\n";
@@ -34,12 +34,7 @@ def sales_usd(rated):
 /// A new, empty directory for the test `name`, under the target directory of the tests.
 #[cfg(test)]
 fn scratch(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-cli-{name}-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
-    dir
+    crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), &format!("mergus-cli-{name}"))
 }
 
 #[cfg(test)]
@@ -212,4 +207,69 @@ fn work_zone(root: &Path) {
     assert_eq!(complete, 2);
     let runs = root.join(".mergus").join("work").join("runs");
     assert!(RealFileSystem.list_dir(&runs).unwrap().is_empty());
+}
+
+/// A step that sets its own limits, priority and processors, as any program may, and cannot
+/// set those of the process that started it, nor signal it. The sandbox of macOS refuses the
+/// priority of the step itself too.
+const ON_PROCESSES: &str = r#"import os
+import sys
+
+import polars as pl
+
+
+def _refused(call, *arguments):
+    try:
+        call(*arguments)
+    except OSError:
+        return True
+    return False
+
+
+def _set_own_priority(process, nice):
+    try:
+        os.setpriority(os.PRIO_PROCESS, process, nice)
+    except PermissionError:
+        if sys.platform != "darwin":
+            raise
+
+
+def steps(stg_sales):
+    parent = os.getppid()
+    seen = []
+    if hasattr(os, "setpriority"):
+        nice = os.getpriority(os.PRIO_PROCESS, 0)
+        _set_own_priority(0, nice)
+        _set_own_priority(os.getpid(), nice)
+        seen.append(_refused(os.setpriority, os.PRIO_PROCESS, parent, nice))
+        seen.append(_refused(os.kill, parent, 0))
+    if hasattr(os, "sched_setaffinity"):
+        import resource
+
+        processors = os.sched_getaffinity(0)
+        os.sched_setaffinity(0, processors)
+        seen.append(_refused(os.sched_setaffinity, parent, processors))
+        limits = resource.getrlimit(resource.RLIMIT_CORE)
+        resource.setrlimit(resource.RLIMIT_CORE, limits)
+        resource.prlimit(os.getpid(), resource.RLIMIT_CORE, limits)
+        seen.append(_refused(resource.prlimit, parent, resource.RLIMIT_CORE, limits))
+    if not all(seen):
+        raise RuntimeError(f"the step changed another process: {seen}")
+    return stg_sales.with_columns(pl.lit(1.0).alias("rate"))
+"#;
+
+#[test]
+fn mg_req_0688_9_a_step_changes_no_other_process() {
+    let root = scratch("polars-processes");
+    write(&root.join("models").join("stg_sales.sql"), STG);
+    write(&root.join("models").join("steps.py"), ON_PROCESSES);
+    let Some(interpreter) = polars_python(&root) else {
+        return;
+    };
+    write(
+        &root.join("project.toml"),
+        &format!("{PROJECT}[python]\ninterpreter = '{interpreter}'\n"),
+    );
+    let (events, code, stderr) = run(&root);
+    assert_eq!(code, Some(0), "{events:?}\n{stderr}");
 }

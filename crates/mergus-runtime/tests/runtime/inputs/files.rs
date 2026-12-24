@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use mergus_ports::FileSystem;
 use mergus_ports::real::{RealDatabase, RealFileSystem, RealSqlParser};
-use mergus_ports::{FileSystem, Random};
 use mergus_runtime::{InputPorts, InputStores, ReadPorts, RunInputs, read_project};
 
 use crate::inputs::shared::Shared;
@@ -13,8 +13,7 @@ use crate::inputs::world::{World, column_names, plan};
 /// A project on disk whose one model reads a table of files; its directory.
 #[cfg(test)]
 fn written() -> PathBuf {
-    let seed = mergus_ports::real::RealRandom::new().next_u64();
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("files-seen-{seed:016x}"));
+    let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "files-seen");
     for (path, text) in [
         ("project.toml", "name = \"sales\"\n"),
         (
@@ -71,5 +70,4 @@ fn mg_req_0704_the_columns_of_files_are_known_before_their_load() {
         columns[2..4],
         ["_source_file VARCHAR", "_source_row BIGINT"]
     );
-    RealFileSystem.remove_dir_all(&root).unwrap();
 }

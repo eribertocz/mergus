@@ -7,6 +7,7 @@ mod common;
 mod execution_gates;
 mod fingerprint;
 mod gates;
+mod lineage;
 mod lookback;
 mod names;
 mod parameters;

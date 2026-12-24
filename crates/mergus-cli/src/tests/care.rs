@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use mergus_ports::real::RealDatabase;
-use mergus_ports::{Database, DatabaseLocation, Extension, SqlValue};
+use mergus_ports::{Database, DatabaseLocation, Extension, SqlText, SqlValue};
 use mergus_sim::{DatabaseFaults, SimDatabase, SimRandom};
 use mergus_source::{PG_ESTIMATES, PG_INDEXES, SCHEMA_ESTIMATES, SCHEMA_INDEXES};
 
@@ -29,7 +29,7 @@ fn record(
     let real = RealDatabase::new(Path::new("/nonexistent"));
     let batches = real
         .connect(&DatabaseLocation::InMemory)
-        .and_then(|mut connection| connection.query_arrow(rows, bound))
+        .and_then(|mut connection| connection.query_arrow(&SqlText::external(rows), bound))
         .unwrap_or_default();
     database.record_query(sql, params, batches);
 }
@@ -104,8 +104,8 @@ fn indexes(database: &SimDatabase, tables: Indexes<'_>) {
         let rows = vec!["(?::VARCHAR, ?::VARCHAR, ?::VARCHAR)"; bound.len() / 3].join(", ");
         "SELECT * FROM (VALUES ".to_owned() + &rows + ") AS t(table_name, index_name, column_name)"
     };
-    let params = vec![text("erp"), text(PG_INDEXES), text("public")];
-    record(database, SCHEMA_INDEXES, params, (&answer, &bound));
+    let params = vec![text("erp"), text(PG_INDEXES.as_str()), text("public")];
+    record(database, SCHEMA_INDEXES.as_str(), params, (&answer, &bound));
 }
 
 /// Records the row estimates of the schema `public`, read once per source.
@@ -116,8 +116,13 @@ fn estimates(database: &SimDatabase, tables: &[(&str, i64)]) {
         .collect();
     let rows = vec!["(?::VARCHAR, ?::BIGINT)"; tables.len()].join(", ");
     let answer = "SELECT * FROM (VALUES ".to_owned() + &rows + ") AS t(table_name, estimate)";
-    let params = vec![text("erp"), text(PG_ESTIMATES), text("public")];
-    record(database, SCHEMA_ESTIMATES, params, (&answer, &bound));
+    let params = vec![text("erp"), text(PG_ESTIMATES.as_str()), text("public")];
+    record(
+        database,
+        SCHEMA_ESTIMATES.as_str(),
+        params,
+        (&answer, &bound),
+    );
 }
 
 /// Runs `mergus <args>` on a project whose source `erp` is `erp` and whose source `local`

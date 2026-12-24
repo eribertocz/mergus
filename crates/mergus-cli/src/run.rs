@@ -5,7 +5,7 @@ use std::io::Write;
 
 use mergus_contracts::generated::mergus_events_v1::{Actor, ActorKind};
 use mergus_ops::JournalLock;
-use mergus_ports::FileSystem;
+use mergus_ports::{FileSystem, ParseOnce, ReadOnce};
 
 use crate::args::{self, Invocation};
 use crate::audit::audit_verify;
@@ -68,12 +68,19 @@ impl Ended {
 /// arguments (MG-REQ-1313). The journal lock of the command is released last, after its
 /// idempotency result (MG-REQ-1102.6). With `--project-file` it works on the project of that
 /// file, or stops with `MG-1320` (MG-REQ-1354.2). `--version` alone prints the version and
-/// reads nothing (MG-REQ-1354.1).
+/// reads nothing (MG-REQ-1354.1); so does `--help`, which prints what the binary or a command
+/// accepts.
 pub(crate) fn run(ports: &Ports<'_>, stdout: &mut dyn Write, stderr: &mut dyn Write) -> u8 {
     let arguments = ports.environment.args();
     if args::wants_version(&arguments) {
         let line = format!("{} {}\n", crate::name::PRODUCT, env!("CARGO_PKG_VERSION"));
         return match stdout.write_all(line.as_bytes()) {
+            Ok(()) => exit::SUCCESS,
+            Err(_) => exit::INTERNAL,
+        };
+    }
+    if let Some(help) = args::help(&arguments) {
+        return match stdout.write_all(help.as_bytes()) {
             Ok(()) => exit::SUCCESS,
             Err(_) => exit::INTERNAL,
         };
@@ -181,6 +188,24 @@ fn once(
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> Ended {
+    // MG-REQ-1355.1: these commands read and parse each file of the project once.
+    let files = ReadOnce::new(ports.files, project::is_project_file);
+    let parser = ParseOnce::new(ports.sql_parser);
+    let reading = ports.reading_with(&files, &parser);
+    let reads_once = args::parse(arguments).is_ok_and(|it| it.command.reads_project_once());
+    let ports = if reads_once { &reading } else { ports };
+    reported(ports, arguments, failure, stdout, stderr)
+}
+
+/// Runs the command of `arguments`, or reports `failure` in its place, and logs an internal
+/// error.
+fn reported(
+    ports: &Ports<'_>,
+    arguments: &[String],
+    failure: Option<CliError>,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> Ended {
     let mode = detect(
         args::wants_json(arguments),
         ports.terminal,
@@ -195,6 +220,7 @@ fn once(
         stdout,
         stderr,
     );
+    output.hide(arguments);
     // MG-REQ-1541.2, MG-REQ-1541.3: state of another version stops a command that needs it.
     let failure = failure.or_else(|| crate::migrate::refused(ports, arguments));
     let failed = failure.is_some();

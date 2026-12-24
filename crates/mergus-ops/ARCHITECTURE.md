@@ -56,8 +56,8 @@
    database fails. Loading a journal replaces only the `ops.alerts` and `ops.incidents` rows
    of its own lines.
 
-Rows are inserted with bound parameters, each cast to its column type; identifiers are
-quoted with `quote_identifier` (MG-REQ-0007).
+Rows are inserted with bound parameters, each cast to its column type (`ColumnKind`);
+each statement is a `SqlText` whose identifiers `quote_identifier` quoted (MG-REQ-0151).
 
 ## Dependencies
 

@@ -1,7 +1,8 @@
+// size: one file system: every operation of the port, and the tests of what it writes at once
 //! The local file system.
 
 use std::fs::{self, File};
-use std::io::{self, BufReader, BufWriter, Write};
+use std::io::{self, BufReader, BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -53,6 +54,30 @@ impl FileSystem for RealFileSystem {
 
     fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
         fs::write(path, contents).map_err(at("write", path))
+    }
+
+    /// Cuts the file at `length`, writes `contents` there and flushes the file to the disk;
+    /// on Unix it then flushes its directory when the file may be new.
+    fn append(&self, path: &Path, length: u64, contents: &[u8]) -> Result<(), PortError> {
+        let failed = at("append", path);
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(may_be_new(length))
+            .truncate(false)
+            .open(path)
+            .map_err(&failed)?;
+        if file.metadata().map_err(&failed)?.len() < length {
+            return Err(place("append", path).failed("it is shorter than the part to keep"));
+        }
+        file.set_len(length)
+            .and_then(|()| file.seek(SeekFrom::Start(length)))
+            .and_then(|_| file.write_all(contents))
+            .and_then(|()| file.sync_all())
+            .map_err(&failed)?;
+        if may_be_new(length) {
+            sync_directory(path)?;
+        }
+        Ok(())
     }
 
     /// Writes a temporary file of its own next to `path` and flushes it to the disk, then
@@ -145,6 +170,12 @@ impl FileSystem for RealFileSystem {
     }
 }
 
+/// Whether a file of which an append keeps `length` bytes may be a new one: the append then
+/// creates it when it is missing, and flushes its directory, or a power cut could lose it.
+fn may_be_new(length: u64) -> bool {
+    length == 0
+}
+
 /// A temporary path next to `path` that no other call of this process uses:
 /// `.<name>.<process>.<count>.new`.
 fn temporary(path: &Path) -> Result<PathBuf, PortError> {
@@ -207,18 +238,11 @@ fn write_synced(path: &Path, contents: &[u8]) -> io::Result<()> {
 mod tests {
     use std::path::PathBuf;
 
-    use super::RealFileSystem;
+    use super::{RealFileSystem, may_be_new};
     use crate::{FileSystem, PortError};
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir()
-            .join("mergus-ports-tests")
-            .join(format!("{name}-{}", std::process::id()));
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir).unwrap();
-        }
-        RealFileSystem.create_dir_all(&dir).unwrap();
-        dir
+        crate::real::scratch::new_in(std::env::temp_dir(), &format!("mergus-{name}"))
     }
 
     #[test]
@@ -247,6 +271,15 @@ mod tests {
             fs.read(&dir.join("a.txt")),
             Err(PortError::NotFound(_))
         ));
+    }
+
+    /// MG-REQ-1355: an append flushes the directory of a file it may have created, and of no
+    /// other.
+    #[test]
+    fn mg_req_1355_only_an_append_that_keeps_nothing_may_make_a_file() {
+        assert!(may_be_new(0));
+        assert!(!may_be_new(1));
+        assert!(!may_be_new(u64::MAX));
     }
 
     #[test]

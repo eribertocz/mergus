@@ -10,7 +10,7 @@ use arrow::error::ArrowError;
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     Database, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension, LoadedExtension,
-    PortError, PostgresSource, ResultColumn, SqlValue,
+    PortError, PostgresSource, ResultColumn, SqlValue, sql,
 };
 use mergus_sim::{DatabaseFaults, Rate, SimDatabase};
 
@@ -27,17 +27,19 @@ fn mg_req_0194_simulated_database_replays_recorded_results() {
     database.record_query("SELECT id FROM items", Vec::new(), vec![batch().unwrap()]);
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
 
-    let insert = "INSERT INTO items VALUES (?)";
-    assert_eq!(connection.execute(insert, &params).unwrap(), 1);
+    let insert = sql!("INSERT INTO items VALUES (?)");
+    assert_eq!(connection.execute(&insert, &params).unwrap(), 1);
     let other = [SqlValue::Integer(8)];
     assert!(matches!(
-        connection.execute(insert, &other),
+        connection.execute(&insert, &other),
         Err(PortError::NotFound(_))
     ));
-    let rows = connection.query_arrow("SELECT id FROM items", &[]).unwrap();
+    let rows = connection
+        .query_arrow(&sql!("SELECT id FROM items"), &[])
+        .unwrap();
     assert_eq!(rows, vec![batch().unwrap()]);
     assert!(matches!(
-        connection.execute("SELECT id FROM items", &[]),
+        connection.execute(&sql!("SELECT id FROM items"), &[]),
         Err(PortError::NotFound(_))
     ));
 
@@ -93,7 +95,7 @@ fn mg_req_0194_simulated_database_injects_errors_for_a_seed() {
         database.record_execute("DELETE FROM items", Vec::new(), 0);
         let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
         (0..64)
-            .map(|_| connection.execute("DELETE FROM items", &[]).is_ok())
+            .map(|_| connection.execute(&sql!("DELETE FROM items"), &[]).is_ok())
             .collect::<Vec<_>>()
     };
     let run = outcomes(3);
@@ -361,14 +363,14 @@ fn simulated_database_replays_described_schemas() {
     connection
         .create_empty_table(Some("raw"), "items", &columns)
         .unwrap();
-    let described = connection.describe("SELECT id FROM items", &params);
+    let described = connection.describe(&sql!("SELECT id FROM items"), &params);
     assert_eq!(described.unwrap(), columns);
     assert_eq!(
-        connection.describe("SELECT nope", &[]),
+        connection.describe(&sql!("SELECT nope"), &[]),
         Err(PortError::Refused("Binder Error".to_owned()))
     );
     assert!(matches!(
-        connection.describe("SELECT id FROM items", &[]),
+        connection.describe(&sql!("SELECT id FROM items"), &[]),
         Err(PortError::NotFound(_))
     ));
     assert_eq!(database.described().len(), 3);
@@ -376,7 +378,7 @@ fn simulated_database_replays_described_schemas() {
         database.created(),
         [(Some("raw".to_owned()), "items".to_owned(), columns)]
     );
-    assert!(connection.query_arrow("SELECT 3", &[]).is_err());
+    assert!(connection.query_arrow(&sql!("SELECT 3"), &[]).is_err());
     assert_eq!(database.queried(), [("SELECT 3".to_owned(), Vec::new())]);
     assert!(database.executed().is_empty());
 }

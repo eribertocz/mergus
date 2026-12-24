@@ -12,10 +12,10 @@ use mergus_adapter::{
     AdapterError, BatchStream, FileSizes, Retention, StorageAdapter, VersionRef, WriteMode,
 };
 use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError, file_bytes, latest_snapshot};
-use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
+use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem,
-    PortError, Random,
+    PortError, sql,
 };
 
 /// Opens the adapter on `catalog` with the real `Database`, which installs `ducklake` into
@@ -51,12 +51,7 @@ pub fn open(catalog: &DuckLakeCatalog) -> Option<DuckLakeAdapter> {
 /// Returns a new, empty directory under the target directory of the tests.
 #[cfg(test)]
 pub fn scratch() -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-ducklake-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
-    dir
+    crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-ducklake")
 }
 
 #[cfg(test)]
@@ -191,7 +186,7 @@ fn mg_req_0718_delete_files_count_in_bytes_scanned() {
     // A delete of some rows of a Parquet file writes a delete file beside it.
     let mut session = session(&catalog);
     session
-        .execute("DELETE FROM lake.orders WHERE id % 7 = 0", &[])
+        .execute(&sql!("DELETE FROM lake.orders WHERE id % 7 = 0"), &[])
         .unwrap();
     let deleted = latest_snapshot(session.as_mut(), "lake").unwrap().unwrap();
     let bytes = file_bytes(session.as_mut(), "lake", "orders", deleted).unwrap();
@@ -220,9 +215,11 @@ fn mg_req_0718_table_existence_is_read_at_the_snapshot() {
     drop(adapter);
     // `orders` is dropped after the snapshot, and `customers` created after it.
     let mut session = session(&catalog);
-    session.execute("DROP TABLE lake.orders", &[]).unwrap();
     session
-        .execute("CREATE TABLE lake.customers AS SELECT 1 AS id", &[])
+        .execute(&sql!("DROP TABLE lake.orders"), &[])
+        .unwrap();
+    session
+        .execute(&sql!("CREATE TABLE lake.customers AS SELECT 1 AS id"), &[])
         .unwrap();
     let at_first = file_bytes(session.as_mut(), "lake", "orders", snapshot).unwrap();
     assert_eq!(at_first, measured);
@@ -306,4 +303,50 @@ fn mg_req_0285_1_write_adds_missing_columns() {
         .unwrap();
     let fourth = adapter.commit().unwrap();
     assert_eq!(notes(&adapter, &fourth), [(5, None)]);
+}
+
+/// The names of the schemas of `catalog` that DuckLake did not make itself.
+#[cfg(test)]
+fn schemas(catalog: &DuckLakeCatalog) -> i64 {
+    let query = sql!(
+        "SELECT count(*) AS found FROM duckdb_schemas() \
+         WHERE database_name = 'lake' AND schema_name = 'mergus_snapshot'"
+    );
+    let batches = session(catalog).query_arrow(&query, &[]).unwrap();
+    batches[0].column(0).as_primitive::<Int64Type>().value(0)
+}
+
+#[test]
+fn mg_req_0211_2_a_snapshot_of_its_own_is_new_and_changes_nothing() {
+    let dir = scratch();
+    let catalog = DuckLakeCatalog {
+        alias: "lake".to_owned(),
+        metadata: dir.join("metadata.ducklake").display().to_string(),
+        data_path: dir.join("data").display().to_string(),
+    };
+    let Some(mut adapter) = open(&catalog) else {
+        return;
+    };
+    adapter
+        .write("orders", WriteMode::Append, orders(vec![1, 2]))
+        .unwrap();
+    let first = adapter.commit().unwrap();
+    // A commit of nothing returns the version there is, which another run may have published.
+    assert_eq!(adapter.commit().unwrap(), first);
+    let second = adapter.snapshot().unwrap();
+    let third = adapter.snapshot().unwrap();
+    assert!(first != second && second != third && first != third);
+    assert_eq!(ids(&adapter, &third), [1, 2]);
+    drop(adapter);
+    assert_eq!(schemas(&catalog), 0);
+
+    // What a run stopped between the two statements left is dropped.
+    session(&catalog)
+        .execute(&sql!("CREATE SCHEMA lake.mergus_snapshot"), &[])
+        .unwrap();
+    assert_eq!(schemas(&catalog), 1);
+    let mut adapter = open(&catalog).unwrap();
+    adapter.snapshot().unwrap();
+    drop(adapter);
+    assert_eq!(schemas(&catalog), 0);
 }

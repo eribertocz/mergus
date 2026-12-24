@@ -9,8 +9,8 @@ use arrow::datatypes::SchemaRef;
 use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use mergus_engine_polars::child_environment;
-use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealPython, RealRandom};
-use mergus_ports::{Environment, FileSystem, Python, Random};
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealPython};
+use mergus_ports::{Environment, FileSystem, Python};
 
 /// The real DuckDB, and whether a missing engine fails the test (in CI) or skips its pair.
 pub struct Real {
@@ -62,8 +62,7 @@ impl Real {
     }
 }
 
-/// A scratch directory, removed when dropped unless the test is failing, so that a failure
-/// leaves its files to look at.
+/// A scratch directory, removed when dropped: a scenario makes one per seed.
 pub struct Scratch(PathBuf);
 
 impl Deref for Scratch {
@@ -76,19 +75,16 @@ impl Deref for Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        if !std::thread::panicking() {
-            let _ = RealFileSystem.remove_dir_all(&self.0);
-        }
+        let _ = RealFileSystem.remove_dir_all(&self.0);
     }
 }
 
 /// A new, empty directory for the pair `name`, under the target directory of the tests.
 pub fn scratch(name: &str) -> Scratch {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mergus-differential-{name}-{:016x}",
-        RealRandom::new().next_u64()
-    ));
-    RealFileSystem.create_dir_all(&dir).unwrap();
+    let dir = crate::scratch::new_in(
+        env!("CARGO_TARGET_TMPDIR"),
+        &format!("mergus-differential-{name}"),
+    );
     Scratch(dir)
 }
 

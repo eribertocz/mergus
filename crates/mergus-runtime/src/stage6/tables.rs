@@ -1,7 +1,7 @@
 //! The tables of stage 6 (MG-REQ-0719.1): the gold models of the plan, each at its published
 //! name, from its candidate, in the physical table of its definition (MG-REQ-1201); the
 //! entries of the `prod` manifest an environment reuses, copied unchanged (MG-REQ-1202.1);
-//! and every other gold table the current manifest names, kept.
+//! and every other gold table the current manifest names, kept while the project has its model.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,6 +16,7 @@ use mergus_ports::{FileSystem, PortError};
 
 use super::candidate::{self, Rows};
 use super::freshness::{self, Members};
+use super::place::{Place, ProdGold, crossed, left_out};
 use crate::{GoldTable, ReadProject, gold_capabilities, plan_levels};
 
 /// The engine of every gold table: the DuckLake adapter.
@@ -31,6 +32,8 @@ pub(super) struct PlanTable {
     pub(super) physical: String,
     /// Its definition hash (MG-REQ-1201.1).
     pub(super) definition: String,
+    /// The fingerprint of its step, the result the table is to hold (MG-REQ-0712).
+    pub(super) fingerprint: String,
     /// The rows of its candidate; `None` when this run does not write it.
     pub(super) rows: Option<Rows>,
     /// Its entry in the current manifest; for a reused model, its entry in the `prod`
@@ -41,16 +44,22 @@ pub(super) struct PlanTable {
     /// Whether its entry is the `prod` one of the same gold store, pinned at the new
     /// snapshot (MG-REQ-1209.1).
     pub(super) reused: bool,
+    /// Whether its table is in the gold of `prod`, not in the one published to.
+    pub(super) elsewhere: bool,
 }
 
 /// What stage 6 publishes.
 pub(super) struct Tables {
     /// The gold models of the plan, in plan order.
     pub(super) planned: Vec<PlanTable>,
-    /// The gold tables of the current manifest that the plan does not compute, kept.
+    /// The gold tables of the current manifest that the plan does not compute, kept: those of
+    /// the other models of the project, and the summaries.
     pub(super) kept: Vec<Table>,
     /// The level of each table, by model.
     pub(super) levels: BTreeMap<String, TableLevel>,
+    /// The tables that are in the gold of `prod` when the current manifest reads them in the one
+    /// published to, or the other way round.
+    pub(super) crossed: BTreeSet<String>,
     /// The upstream models of each model of the plan.
     pub(super) lineage: BTreeMap<String, Vec<String>>,
 }
@@ -59,13 +68,15 @@ pub(super) struct Tables {
 /// `prod` one an environment other than `prod` reuses (MG-REQ-1203).
 pub(super) type Manifests<'m> = (Option<&'m MergusManifest>, Option<&'m MergusManifest>);
 
-/// The manifests a publication starts from, and whether its gold is `prod`'s
-/// (MG-REQ-1206.2).
-pub(super) type Start<'m> = (Manifests<'m>, bool);
+/// The manifests a publication starts from, whether its gold is `prod`'s (MG-REQ-1206.2), and
+/// the gold of `prod` when it is another one.
+pub(super) type Start<'m> = (Manifests<'m>, bool, Option<&'m ProdGold>);
 
 /// The tables of the plan of `read` in gold `storage`, given the `manifests`. A gold model is
 /// written when its step computed it, or the previous manifest does not map its name to its
-/// physical table and definition (MG-REQ-1201.5); a reused one is the `prod` entry.
+/// physical table and definition (MG-REQ-1201.5) or its table holds another result, that of an
+/// earlier run, as after one that failed before it published or a rollback (MG-REQ-0712); a
+/// reused one is the `prod` entry.
 ///
 /// # Errors
 ///
@@ -74,33 +85,50 @@ pub(super) fn tables(
     files: &dyn FileSystem,
     read: &ReadProject,
     plan: &Plan,
-    (manifests, shares_prod): Start<'_>,
+    start: Start<'_>,
 ) -> Result<Tables, PortError> {
-    let previous = manifests.0;
-    let planned = planned(files, read, plan, (manifests, shares_prod))?;
+    let ((previous, _), _, gold) = start;
+    let mut planned = planned(files, read, plan, start)?;
+    let left = left_out(read, &planned, start);
+    planned.extend(left);
     let names: BTreeSet<&str> = planned.iter().map(|t| t.name.as_str()).collect();
+    let models: BTreeSet<String> = published_names(read).into_values().collect();
     let kept: Vec<Table> = previous
         .map(|manifest| manifest.tables.as_slice())
         .unwrap_or_default()
         .iter()
         .filter(|table| !names.contains(table.name.as_str()))
+        .filter(|table| {
+            // A model the project no longer has leaves the publication (MG-REQ-0211.2); a
+            // summary has no definition, and no model of the project (MG-REQ-0237).
+            table.definition.is_none() || models.contains(&table.name)
+        })
+        .filter(|table| !gold.is_some_and(|gold| gold.holds(table)))
         .cloned()
         .collect();
     let mut levels = plan_levels(plan, &gold_capabilities());
+    for table in planned.iter().filter(|table| table.elsewhere) {
+        if let Some(entry) = &table.previous {
+            levels.insert(table.model.clone(), entry.level);
+        }
+    }
     for table in &kept {
         levels.insert(table.name.clone(), table.level);
     }
+    let before = previous.map_or(&[][..], |manifest| manifest.tables.as_slice());
+    let crossed = crossed(&planned, before, gold);
     let lineage = lineage(plan);
     Ok(Tables {
         planned,
         kept,
         levels,
+        crossed,
         lineage,
     })
 }
 
 /// The published name of each gold model of `read`, by model.
-fn published_names(read: &ReadProject) -> BTreeMap<&str, String> {
+pub(super) fn published_names(read: &ReadProject) -> BTreeMap<&str, String> {
     read.layout
         .models
         .iter()
@@ -108,9 +136,15 @@ fn published_names(read: &ReadProject) -> BTreeMap<&str, String> {
         .collect()
 }
 
-/// The gold models of `plan`, each with the rows of its candidate when it is written. A
-/// reused model's `prod` entry is copied unchanged, or, when the gold is `prod`'s, pinned at
-/// the new snapshot (MG-REQ-1209.1).
+/// One gold model of a plan, before its candidate is read.
+pub(super) struct Chosen {
+    /// It, without its rows.
+    pub(super) table: PlanTable,
+    /// Whether this publication writes its candidate.
+    pub(super) write: bool,
+}
+
+/// The gold models of `plan`, each with the rows of its candidate when it is written.
 ///
 /// # Errors
 ///
@@ -119,13 +153,32 @@ fn planned(
     files: &dyn FileSystem,
     read: &ReadProject,
     plan: &Plan,
-    ((previous, prod), shares_prod): Start<'_>,
+    start: Start<'_>,
 ) -> Result<Vec<PlanTable>, PortError> {
+    let with_rows = |mut chosen: Chosen| {
+        if chosen.write {
+            let rows = candidate::read(files, &read.root, &chosen.table.fingerprint)?;
+            chosen.table.rows = Some(rows);
+        }
+        Ok(chosen.table)
+    };
+    let chosen = chosen(read, plan, start).into_iter();
+    chosen.map(with_rows).collect()
+}
+
+/// The gold models of `plan`, and which of them a publication from the manifests writes. A
+/// reused model's `prod` entry is copied unchanged, or, when the gold is `prod`'s, pinned at
+/// the new snapshot (MG-REQ-1209.1).
+pub(super) fn chosen(
+    read: &ReadProject,
+    plan: &Plan,
+    ((previous, prod), shares_prod, gold): Start<'_>,
+) -> Vec<Chosen> {
     let published = published_names(read);
     let named = |manifest: Option<&MergusManifest>, name: &str| {
         manifest.and_then(|m| m.tables.iter().find(|t| t.name == name).cloned())
     };
-    let mut planned = Vec::new();
+    let mut found = Vec::new();
     for step in &plan.document().steps {
         if plan.storage(&step.model) != Some(Storage::Published) {
             continue;
@@ -141,24 +194,27 @@ fn planned(
         let from_prod = reused.is_some();
         let previous = reused.or_else(|| named(previous, name));
         let same = previous.as_ref().is_some_and(|entry| {
-            entry.physical == physical && entry.definition.as_deref() == Some(definition)
+            entry.physical == physical
+                && entry.definition.as_deref() == Some(definition)
+                && entry.fingerprint.as_ref() == Some(&step.fingerprint)
+                && !gold.is_some_and(|gold| gold.holds(entry))
         });
         let write = !from_prod && (step.action == StepAction::Compute || !same);
-        let rows = write
-            .then(|| candidate::read(files, &read.root, &step.fingerprint))
-            .transpose()?;
-        planned.push(PlanTable {
+        let table = PlanTable {
             model: step.model.clone(),
             name: name.clone(),
             physical,
             definition: definition.to_owned(),
-            rows,
+            fingerprint: step.fingerprint.clone(),
+            rows: None,
             previous,
             copied: from_prod && !shares_prod,
             reused: from_prod && shares_prod,
-        });
+            elsewhere: from_prod && !shares_prod && gold.is_some(),
+        };
+        found.push(Chosen { table, write });
     }
-    Ok(planned)
+    found
 }
 
 /// The direct upstream models of each model of `plan`.
@@ -185,24 +241,31 @@ fn lineage(plan: &Plan) -> BTreeMap<String, Vec<String>> {
 }
 
 impl PlanTable {
-    /// The physical table that holds it after this publication: its own when it is written,
-    /// else the one of the entry it keeps.
-    pub(super) fn stored(&self) -> &str {
+    /// Where it is read after this publication: in its own table when it is written, else in
+    /// the one of the entry it keeps.
+    pub(super) fn place(&self) -> Place<'_> {
         match (&self.rows, &self.previous) {
-            (None, Some(previous)) => &previous.physical,
-            _ => &self.physical,
+            (None, Some(entry)) if self.elsewhere => Place::of_prod(entry),
+            (None, Some(entry)) => Place::own(&entry.physical),
+            _ => Place::own(&self.physical),
         }
     }
 }
 
 impl Tables {
-    /// The physical table that holds the planned table `name` after this publication; `name`
-    /// itself when no planned table has that name.
-    pub(super) fn stored<'t>(&'t self, name: &'t str) -> &'t str {
-        self.planned
-            .iter()
-            .find(|table| table.name == name)
-            .map_or(name, PlanTable::stored)
+    /// Where each gold table is read after this publication, by name.
+    pub(super) fn places(&self) -> BTreeMap<&str, Place<'_>> {
+        let planned = self.planned.iter().map(|it| (it.name.as_str(), it.place()));
+        let kept = self.kept.iter();
+        let kept = kept.map(|it| (it.name.as_str(), Place::own(&it.physical)));
+        planned.chain(kept).collect()
+    }
+
+    /// Where the planned table `name` is read after this publication; the table `name` itself
+    /// when no planned table has that name.
+    pub(super) fn place<'t>(&'t self, name: &'t str) -> Place<'t> {
+        let found = self.planned.iter().find(|table| table.name == name);
+        found.map_or_else(|| Place::own(name), PlanTable::place)
     }
 
     /// The names of the tables whose entry is copied from the `prod` manifest
@@ -259,6 +322,7 @@ impl Tables {
             let write = table.rows.as_ref().map(|rows| {
                 entry.physical.clone_from(&table.physical);
                 entry.definition = Some(table.definition.clone());
+                entry.fingerprint = Some(table.fingerprint.clone());
                 entry.row_count = Some(rows.count());
                 (WriteMode::Replace, rows.stream())
             });
@@ -293,6 +357,7 @@ fn new_entry(name: &str, location: &str) -> Table {
         name: name.to_owned(),
         physical: name.to_owned(),
         definition: None,
+        fingerprint: None,
         level: TableLevel::A,
         engine: ENGINE.to_owned(),
         location: location.to_owned(),
@@ -327,69 +392,4 @@ fn new_entry(name: &str, location: &str) -> Table {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// An entry at `/before`, not encrypted, of data of `before`, without a target.
-    fn entry(name: &str) -> Table {
-        let mut entry = new_entry(name, "/before");
-        entry.freshness.data_as_of = Some("before".to_owned());
-        entry
-    }
-
-    /// The gold model `name` of a plan, not written by the run.
-    fn planned(name: &str, copied: bool, reused: bool) -> PlanTable {
-        PlanTable {
-            model: name.to_owned(),
-            name: name.to_owned(),
-            physical: name.to_owned(),
-            definition: String::new(),
-            rows: None,
-            previous: Some(entry(name)),
-            copied,
-            reused,
-        }
-    }
-
-    /// MG-REQ-0259: an entry not written keeps its `data_as_of` and takes the declared target;
-    /// one of `prod` keeps both. Only one copied from another gold keeps where it is.
-    #[test]
-    fn mg_req_0259_only_entries_of_prod_keep_their_target() {
-        let tables = Tables {
-            planned: vec![
-                planned("skipped", false, false),
-                planned("copied", true, false),
-                planned("reused", false, true),
-            ],
-            kept: vec![entry("kept"), entry("removed")],
-            levels: BTreeMap::new(),
-            lineage: BTreeMap::new(),
-        };
-        let declared = Freshness {
-            data_as_of: Some("now".to_owned()),
-            fresh: Some("1d".to_owned()),
-        };
-        let names = ["skipped", "copied", "reused", "kept"];
-        let declared: Members = names.map(|name| (name.to_owned(), declared.clone())).into();
-        let gold = tables.gold("/gold", true, &declared);
-        let found: Vec<_> = gold
-            .iter()
-            .map(|table| {
-                let entry = &table.entry;
-                assert!(table.write.is_none());
-                assert_eq!(entry.freshness.data_as_of.as_deref(), Some("before"));
-                let fresh = entry.freshness.fresh.as_deref();
-                let place = (entry.location.as_str(), entry.encrypted);
-                (entry.name.as_str(), place, fresh)
-            })
-            .collect();
-        let expected = [
-            ("skipped", ("/gold", true), Some("1d")),
-            ("copied", ("/before", false), None),
-            ("reused", ("/gold", true), None),
-            ("kept", ("/gold", true), Some("1d")),
-            ("removed", ("/gold", true), None),
-        ];
-        assert_eq!(found, expected);
-    }
-}
+mod tests;
