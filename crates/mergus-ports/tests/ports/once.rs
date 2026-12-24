@@ -4,9 +4,10 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
-use mergus_ports::real::RealFileSystem;
-use mergus_ports::{FileSystem, ParseOnce, PortError, ReadOnce, SeekRead, SqlParser};
+use mergus_ports::real::{RealClock, RealFileSystem};
+use mergus_ports::{Clock, FileSystem, ParseOnce, PortError, ReadOnce, SeekRead, SqlParser};
 
 /// The real file system, which records the files read.
 #[derive(Default)]
@@ -161,7 +162,21 @@ fn mg_req_1355_the_rest_is_asked_of_the_file_system() {
     assert!(held.is_some());
     assert!(RealFileSystem.lock(&lock).unwrap().is_none());
     drop(held);
-    assert!(files.lock_existing(&lock).unwrap().is_some());
+    assert!(becomes_free(&files, &lock));
+}
+
+/// Whether the lock of `path`, which its holder let go, is free within ten seconds. A test beside
+/// this one may be starting a child process: until the child runs its program it has a copy of
+/// every open file of this process, and a lock is held until its last copy is closed.
+#[cfg(test)]
+fn becomes_free(files: &dyn FileSystem, path: &Path) -> bool {
+    (0..1000).any(|_| {
+        let free = files.lock_existing(path).unwrap().is_some();
+        if !free {
+            RealClock::new().sleep(Duration::from_millis(10));
+        }
+        free
+    })
 }
 
 /// A change, and what the two files then hold.
