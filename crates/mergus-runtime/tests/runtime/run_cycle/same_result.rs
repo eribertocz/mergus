@@ -22,7 +22,7 @@ use crate::run_cycle::fixture::{
 use crate::run_cycle::live::live;
 
 /// The two models with the same SQL.
-const BOTH: [&str; 2] = ["orders_big", "orders_same"];
+pub(super) const BOTH: [&str; 2] = ["orders_big", "orders_same"];
 
 /// How often the second model looks for the candidate of the first one, 10 ms apart.
 const LOOKS: u32 = 1000;
@@ -79,7 +79,7 @@ impl ResultTests for Ordered<'_> {
 
 /// The project of `stg_orders` and [`BOTH`].
 #[cfg(test)]
-fn both() -> SimFileSystem {
+pub(super) fn both() -> SimFileSystem {
     project(&[
         ("project.toml", "name = \"sales\"\n"),
         ("models/stg_orders.sql", STG),
@@ -91,7 +91,7 @@ fn both() -> SimFileSystem {
 /// Runs every model of `files` as the run `id`, where `second` completes last and fails its test
 /// when `blocks`; returns how it ended and its plan.
 #[cfg(test)]
-fn ran(
+pub(super) fn ran(
     files: &SimFileSystem,
     id: &str,
     (second, blocks): (&'static str, bool),
@@ -127,7 +127,7 @@ fn ran(
 
 /// The project after a run where `second` completed last, with the plan of the run.
 #[cfg(test)]
-fn finished(second: &'static str) -> (SimFileSystem, ReadProject, Plan) {
+pub(super) fn finished(second: &'static str) -> (SimFileSystem, ReadProject, Plan) {
     let files = both();
     let (ended, planned) = ran(&files, "run1", (second, false));
     let Ok(Executed::Finished { rows }) = ended else {
@@ -142,7 +142,13 @@ fn finished(second: &'static str) -> (SimFileSystem, ReadProject, Plan) {
 
 /// Adopts, in the run `id` of the project whose models are `there`, the plan of `selected`.
 #[cfg(test)]
-fn adopt(files: &SimFileSystem, read: &ReadProject, id: &str, there: &[&str], selected: &[&str]) {
+pub(super) fn adopt(
+    files: &SimFileSystem,
+    read: &ReadProject,
+    id: &str,
+    there: &[&str],
+    selected: &[&str],
+) {
     let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
     let run = Run::begin(files, root(), id, CancelToken::new())
         .unwrap()

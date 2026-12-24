@@ -135,6 +135,14 @@ fn mg_req_0803_4_the_test_of_a_model_that_names_its_reader_waits_for_it() {
     assert_eq!(available.len(), planned.document().steps.len());
 }
 
+/// A model the plan leaves out is never computed, so no step waits for it.
+#[test]
+fn mg_req_0803_4_a_model_that_is_not_planned_is_not_waited_for() {
+    let (events, ended, _, _) = ran(&[("stg_orders", "left_out")], None);
+    assert!(matches!(ended, Ok(Executed::Finished { .. })), "{ended:?}");
+    assert!(events.contains(&"test stg_orders [] [] false".to_owned()));
+}
+
 #[test]
 fn mg_req_0803_3_a_result_a_test_blocks_is_not_read_and_not_reused() {
     let (events, ended, _, available) = ran(&[], Some("stg_orders"));

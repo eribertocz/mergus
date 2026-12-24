@@ -15,6 +15,8 @@ mod health;
 #[cfg(test)]
 mod integrity;
 #[cfg(test)]
+mod lake;
+#[cfg(test)]
 mod levels;
 #[cfg(test)]
 mod locked;
