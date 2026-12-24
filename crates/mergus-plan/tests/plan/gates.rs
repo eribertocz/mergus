@@ -266,7 +266,7 @@ fn mg_req_0720_not_applicable_needs_a_later_phase() {
     };
     // Gates due in 0.6, the current phase, or before are always evaluated.
     for phase in [
-        "", "0.6", "0.6.0", "0.5", "0.5.1", "0.4", "0.3", "0.1.9", "x", "0.", "1..2",
+        "", "0.6", "0.6.0", "0.5", "0.5.1", "0.4", "0.3", "0.1.9", "x", "0.", "1..2", "1.+0",
     ] {
         assert!(
             matches!(
