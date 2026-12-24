@@ -8,7 +8,7 @@ use mergus_ports::FileSystem;
 use mergus_ports::real::RealClock;
 
 use super::{Computed, Lake, OWN, PROD, SHARED, orphans, published};
-use crate::run_cycle::fixture::{at, end, fingerprint, project, read, root};
+use crate::small_project::{at, end, fingerprint, project, read, root};
 
 /// `a` has a column that is never null; `b` names rows of `a`.
 const FILES: [(&str, &str); 3] = [

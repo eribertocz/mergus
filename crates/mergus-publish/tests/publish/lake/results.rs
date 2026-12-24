@@ -11,7 +11,7 @@ use mergus_publish::{
 };
 
 use super::{Lake, PROD, results};
-use crate::run_cycle::fixture::{cleared, end, fingerprint, root};
+use crate::small_project::{cleared, end, fingerprint, root};
 
 /// `orders`, of no zone, and the gold model `sold`, whose tests name `customers`.
 const FILES: [(&str, &str); 4] = [

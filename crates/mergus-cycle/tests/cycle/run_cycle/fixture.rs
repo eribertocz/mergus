@@ -7,17 +7,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
-use mergus_cycle::{
-    Executed, InPlace, ModelWork, ReadPorts, Run, SqlInput, SqlWork, StepContext, Work,
-    plan_project, read_project,
-};
-use mergus_plan::{Cleared, Gate, GateCheck, GateInput, Plan, PlanRequest, StepFailure, evaluate};
-use mergus_ports::real::{RealDatabase, RealSqlParser};
+use mergus_cycle::{InPlace, ModelWork, SqlInput, SqlWork, StepContext, Work, plan_project};
+use mergus_plan::{Plan, PlanRequest, StepFailure};
+use mergus_ports::real::RealDatabase;
 use mergus_ports::{FileSystem, PortError, SeekRead, SqlText};
 use mergus_project::ReadProject;
 use mergus_sim::SimFileSystem;
 
-pub const ROOT: &str = "/p";
+pub use super::small_project::{at, cleared, end, fingerprint, project, read, root};
+
 pub const STG: &str = "SELECT 1 AS id UNION ALL SELECT 2 AS id UNION ALL SELECT 3 AS id";
 pub const BIG: &str = "SELECT id FROM stg_orders WHERE id > 1";
 pub const COUNT: &str = "SELECT count(*) AS n FROM stg_orders";
@@ -32,32 +30,6 @@ key = \"sale_id\"\n\
 incremental = \"updated_at\"\n\
 deletes = \"none\"\n";
 
-#[cfg(test)]
-pub fn root() -> &'static Path {
-    Path::new(ROOT)
-}
-
-/// `relative`, separated by `/`, under the root, one component at a time.
-#[cfg(test)]
-pub fn at(relative: &str) -> PathBuf {
-    relative
-        .split('/')
-        .fold(root().to_path_buf(), |path, part| path.join(part))
-}
-
-/// A file system holding `files`, each relative to the root.
-#[cfg(test)]
-pub fn project(files: &[(&str, &str)]) -> SimFileSystem {
-    let system = SimFileSystem::new();
-    system.create_dir_all(root()).unwrap();
-    for (path, text) in files {
-        let path = at(path);
-        system.create_dir_all(path.parent().unwrap()).unwrap();
-        system.write(&path, text.as_bytes()).unwrap();
-    }
-    system
-}
-
 /// The three models, with `count` as the SQL of `orders_count`.
 #[cfg(test)]
 pub fn orders(count: &str) -> SimFileSystem {
@@ -67,18 +39,6 @@ pub fn orders(count: &str) -> SimFileSystem {
         ("models/orders_big.sql", BIG),
         ("models/orders_count.sql", count),
     ])
-}
-
-#[cfg(test)]
-pub fn read(files: &dyn FileSystem) -> ReadProject {
-    let parser = RealSqlParser::new();
-    let ports = ReadPorts {
-        files,
-        parser: &parser,
-        python: None,
-        database: None,
-    };
-    read_project(&ports, root()).unwrap()
 }
 
 /// The plan of every model of `project`, at most `max_parallel` at once.
@@ -111,25 +71,6 @@ pub fn plan_of(
         .map(|input| (input.clone(), None))
         .collect();
     plan_project(project, &request, available).unwrap()
-}
-
-/// Stage 4 with every gate but credentials waiting for a later phase.
-#[cfg(test)]
-pub fn cleared() -> Cleared {
-    let checks = Gate::ALL
-        .into_iter()
-        .filter(|gate| *gate != Gate::Credentials)
-        .map(|gate| {
-            let phase = "9.0".to_owned();
-            (gate, GateCheck::NotApplicable { phase })
-        })
-        .collect();
-    let input = GateInput {
-        checks,
-        required: Vec::new(),
-        existence: BTreeMap::new(),
-    };
-    evaluate(&input).unwrap().clear().unwrap()
 }
 
 #[cfg(test)]
@@ -230,14 +171,6 @@ pub fn models<'a>(
     }
 }
 
-/// Finalizes `run`, whose outcome is not under test, and checks that the finalizer itself
-/// did not fail.
-#[cfg(test)]
-pub fn end(run: Run<'_>) {
-    let report = run.finish(Ok(Executed::Cancelled));
-    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-}
-
 /// A real database for in-memory sessions; its extension cache is never used.
 #[cfg(test)]
 pub fn database() -> RealDatabase {
@@ -266,18 +199,6 @@ pub fn tree(files: &dyn FileSystem, dir: &Path) -> Vec<String> {
     }
     found.sort();
     found
-}
-
-/// The fingerprint of `model` in `plan`.
-#[cfg(test)]
-pub fn fingerprint(plan: &Plan, model: &str) -> String {
-    plan.document()
-        .steps
-        .iter()
-        .find(|step| step.model == model)
-        .unwrap()
-        .fingerprint
-        .clone()
 }
 
 /// The simulated file system, crashing once right after it renames a file named `file`.

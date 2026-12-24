@@ -38,7 +38,7 @@ use mergus_publish::{
 use mergus_sim::{SimEnvironment, SimFileSystem};
 use serde_json::{Value, json};
 
-use crate::run_cycle::fixture::{at, cleared, end, project, read, root};
+use crate::small_project::{at, cleared, end, project, read, root};
 
 const PROD: &str = "prod";
 /// An environment whose gold is its own.

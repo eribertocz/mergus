@@ -3,6 +3,7 @@
 
 mod current;
 mod freshness;
+mod lake;
 mod lease;
 mod lease_races;
 mod menura_contract;
@@ -11,4 +12,7 @@ mod schema_gate;
 #[cfg(test)]
 #[path = "../../../mergus-ports/tests/scratch/mod.rs"]
 mod scratch;
+#[cfg(test)]
+#[path = "../../../mergus-cycle/tests/cycle/run_cycle/small_project.rs"]
+mod small_project;
 mod stage6;
