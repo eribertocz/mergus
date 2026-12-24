@@ -99,7 +99,16 @@ pub(super) fn current() -> Option<&'static Pin> {
 
 #[cfg(test)]
 mod tests {
-    use super::PINS;
+    use super::{PINS, current};
+
+    #[test]
+    fn mg_req_0681_the_hashes_used_are_those_of_this_platform() {
+        let pin = current().unwrap();
+        assert_eq!(
+            (pin.os, pin.arch),
+            (std::env::consts::OS, std::env::consts::ARCH)
+        );
+    }
 
     #[test]
     fn mg_req_0681_every_platform_has_whole_hashes() {

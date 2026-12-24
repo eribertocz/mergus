@@ -212,3 +212,135 @@ pub(crate) fn drop_secret(alias: &str) -> SqlText {
     let secret = quote_identifier(&secret_name(alias));
     sql!("DROP TEMPORARY SECRET IF EXISTS {secret}", secret)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::{PostgresSource, drop_secret, protected_connection};
+    use crate::PortError;
+
+    /// What Mergus adds to a keyword/value string.
+    const ADDED: &str = "application_name=mergus options='-c lock_timeout=5000'";
+
+    /// What Mergus adds to a URI.
+    const ADDED_TO_URI: &str = "application_name=mergus&options=-c%20lock_timeout%3D5000";
+
+    /// The parameter `connection` sets itself, which Mergus refuses.
+    fn refused(connection: &str) -> String {
+        match protected_connection("crm", connection) {
+            Err(PortError::SessionParameterSet {
+                source_name,
+                parameter,
+            }) => {
+                assert_eq!(source_name, "crm");
+                parameter
+            }
+            other => panic!("{connection}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn mg_req_0429_2_a_keyword_string_gets_the_parameters_after_its_own() {
+        for (connection, own) in [
+            ("host=db user=me", "host=db user=me "),
+            ("host=db \n", "host=db "),
+            ("", ""),
+            // A value that names a parameter, or holds `=`, is a value.
+            (
+                r"password='options=1 application_name = it\'s' host=db",
+                r"password='options=1 application_name = it\'s' host=db ",
+            ),
+            (
+                r"password=a\ options=1 host=db",
+                r"password=a\ options=1 host=db ",
+            ),
+            ("password=it's options2=1", "password=it's options2=1 "),
+        ] {
+            assert_eq!(
+                protected_connection("crm", connection).unwrap(),
+                format!("{own}{ADDED}"),
+                "{connection}"
+            );
+        }
+    }
+
+    #[test]
+    fn mg_req_0429_2_a_uri_gets_the_parameters_in_its_query() {
+        for (connection, own) in [
+            ("postgresql://me@db/crm", "postgresql://me@db/crm?"),
+            ("postgres://db/crm?", "postgres://db/crm?"),
+            (
+                "postgres://db/crm?sslmode=require",
+                "postgres://db/crm?sslmode=require&",
+            ),
+            ("postgres://db/crm?a=1&", "postgres://db/crm?a=1&"),
+            // The value of another parameter, and what is before the query, name none.
+            (
+                "postgres://options/crm?a=options",
+                "postgres://options/crm?a=options&",
+            ),
+            // An escape that is not one stays as it is.
+            (
+                "postgres://db/crm?%6=1&%zz=2&option%7=3",
+                "postgres://db/crm?%6=1&%zz=2&option%7=3&",
+            ),
+        ] {
+            assert_eq!(
+                protected_connection("crm", connection).unwrap(),
+                format!("{own}{ADDED_TO_URI}"),
+                "{connection}"
+            );
+        }
+    }
+
+    #[test]
+    fn mg_req_0429_3_a_connection_that_sets_a_parameter_is_refused() {
+        for connection in [
+            "options=-csearch_path=x",
+            "host=db options = '-c a=b'",
+            "host = db  options=x",
+            "password='a b' options=x",
+            r"password='it\'s' options=x",
+            r"password=a\'b options=x",
+            "password='' options=x",
+            "password=it's options=x",
+            "=nameless options=x",
+            "postgres://db/crm?options=x",
+            "postgresql://db/crm?sslmode=require&options",
+            // The keyword is read as the server reads it: decoded.
+            "postgres://db/crm?option%73=x",
+            "postgres://db/crm?%6Fptions=x",
+            "postgres://db/crm?%6f%70tions=x",
+        ] {
+            assert_eq!(refused(connection), "options", "{connection}");
+        }
+        for connection in [
+            "host=db application_name=me",
+            "postgres://db/crm?application%5Fname=me",
+        ] {
+            assert_eq!(refused(connection), "application_name", "{connection}");
+        }
+        // Not a keyword/value string: the server reports it.
+        assert!(protected_connection("crm", "host options=x").is_ok());
+    }
+
+    #[test]
+    fn mg_req_0196_the_secret_of_a_source_has_its_alias_and_is_never_shown() {
+        assert_eq!(
+            drop_secret("Crm").as_str(),
+            r#"DROP TEMPORARY SECRET IF EXISTS "mergus_source_Crm""#
+        );
+        let source = PostgresSource {
+            alias: "crm".to_owned(),
+            connection: "password=hunter2".to_owned(),
+            max_connections: 2,
+            query_timeout: Duration::from_secs(5),
+        };
+        assert_eq!(
+            format!("{source:?}"),
+            "PostgresSource { alias: \"crm\", connection: \"<redacted>\", max_connections: 2, \
+             query_timeout: 5s }"
+        );
+    }
+}
