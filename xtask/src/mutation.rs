@@ -405,6 +405,37 @@ mod tests {
         (run(&root, &strings(&all), &program), ran.take())
     }
 
+    /// A mutant may ask for memory without end: its test must die, not the runner that its
+    /// four test processes share, which has 16 GB.
+    #[test]
+    fn mg_req_0107_a_runner_holds_the_tests_of_a_mutant() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let text = fs::read_to_string(root.join(".config").join("nextest.toml")).unwrap();
+        let config: toml::Table = toml::from_str(&text).unwrap();
+        let rules = config["profile"]["mutants"]["scripts"].as_array().unwrap();
+        let [rule] = rules.as_slice() else {
+            panic!("one wrapper for every test: {rules:?}");
+        };
+        assert_eq!(rule["filter"].as_str(), Some("all()"));
+        assert_eq!(
+            rule["platform"].as_str(),
+            Some("cfg(target_os = \"linux\")")
+        );
+        let name = rule["run-wrapper"].as_str().unwrap();
+        let command: Vec<&str> = config["scripts"]["wrapper"][name]["command"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|word| word.as_str().unwrap())
+            .collect();
+        let [program, limit] = command[..] else {
+            panic!("a program and its limit: {command:?}");
+        };
+        assert_eq!(program, "prlimit");
+        let limit: u64 = limit.strip_prefix("--data=").unwrap().parse().unwrap();
+        assert!(limit * 4 <= 12 << 30, "{limit}");
+    }
+
     #[test]
     fn mg_req_0159_the_mutants_of_a_change_must_be_caught() {
         let left = outcomes(&[
