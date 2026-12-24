@@ -16,25 +16,20 @@ release of 0.8.0.
 
 ## Next version
 
-- 0.9: implementation 2026-12-22 to 12-25, freeze and tag 2026-12-26 (0.8 shipped a day
-  early; dates moved up by one day, MG-REQ-1790, said on #783). 17 issues, milestone 0.9,
-  two sessions at a time.
-- #832 (#795) merged on 2026-12-21. #839 (#797) is `Verdict: ready`; its session
-  (session_01MFyANQb6oMDPKzzSwtReSr) was merging main in at 23:30 UTC. When CI is green and
-  clean on the new head: a new bare `Verdict: ready`, the merge link, then archive the session.
-- First step: #794 (Ornis delivery, and the aarch64 link fix; Ornis 0.1.1 is tagged). Then, in pairs: #796 ‖ #798;
-  #799 ‖ #802; #800 ‖ #803; #801 ‖ #804; #805 ‖ #806; #807. #808, #809, #810 likely move to
-  0.10: decide on 12-23 with the owner.
-- Risk: 15 issues in four days. Group, never cut (MG-REQ-1705).
-- Later: 0.10 on 2026-12-31, 0.11 (second half of the UI, decision 0144) on 2027-01-05, 1.0 on
-  2027-01-30; the roadmap has the rest.
+- 0.9: implementation 2026-12-22 to 12-24, 24 issues closed (milestone 0.9). Freeze and
+  release on 2026-12-25, a day early (MG-REQ-1790, said on #783), once the
+  nightly run 51626077555 of `abec888e` is green.
+- Later dates moved up by one day: 0.10 on 2026-12-30, 0.11 on 2027-01-04, 1.0 on
+  2027-01-29; the roadmap has the rest. 0.10 starts the day after 0.9.0 ships.
+- 0.10 and 0.11: issues #853 to #865 and #876 are filed.
 
-## Neighbors (read on 2026-12-21)
+## Neighbors (read on 2026-12-24)
 
 - Board: https://github.com/eribertocz/ornis/issues/28. Request issue: #783.
-- Ornis 0.1.1 (tag; no release object). Ornis 0.3.0 needs Mergus 0.9.0 (DEP-6).
-- Menura 1.6.2 (2026-12-21); Mergus 0.9 pins 1.3.0.
-- Ceyx 0.2.0; nothing needed before Ceyx 0.16.0.
+- Ornis 0.2.2 (tag). The release workflow of 0.9 pins `ornis-delivery` 0.1.1; the pin of
+  0.2.2 comes after 0.9.0. Ornis 0.3.0 needs Mergus 0.9.0 (DEP-6).
+- Menura 1.7.0 (tag); Mergus 0.9 pins 1.3.0.
+- Ceyx 0.3.0 (tag); nothing needed before Ceyx 0.16.0.
 
 ## Open items
 
@@ -42,7 +37,6 @@ release of 0.8.0.
   (`--no-extract`), #496 (maintenance), #453 (suite run twice). None blocks 0.9.
 - Needs-owner: #136, #140 (CI time for bundled DuckDB), #123 (`deny.toml` for duckdb), #773,
   #774 (not planned).
-- Pull requests: #839, waiting for its update from main (above).
 - Before the 0.9 tag: build every target of `release.yml` locally (aarch64 under QEMU) and
   give no merge link of a 0.10 pull request until the release run is green.
 - Spec questions with no issue: a load whose source returns partial data or changes
