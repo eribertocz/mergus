@@ -3,9 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use mergus_contracts::hash::sha256_hex;
+use mergus_cycle::{ReadPorts, read_project};
 use mergus_ports::FileSystem;
 use mergus_project::{PROD, read_configuration};
-use mergus_runtime::{ReadPorts, read_project};
 use mergus_sim::{SimFileSystem, SimRandom};
 
 use super::ops::freshness::in_environment;

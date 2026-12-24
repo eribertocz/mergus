@@ -6,7 +6,7 @@
 
 use std::fmt::Write as _;
 
-use mergus_runtime::{Detected, LoadReport};
+use mergus_load::{Detected, LoadReport};
 
 use crate::diagnostic::Diagnostic;
 

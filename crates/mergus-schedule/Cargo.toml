@@ -1,0 +1,31 @@
+[package]
+name = "mergus-schedule"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Decide when the models run, and keep the state of the schedule."
+
+[dependencies]
+# The lease of the environment and the form of its timestamps.
+mergus-catalog = { path = "../mergus-catalog" }
+mergus-contracts = { path = "../mergus-contracts" }
+# What a check of a source answers (MG-REQ-0733.4).
+mergus-load = { path = "../mergus-load" }
+# The newest run, whose errors `why` tells.
+mergus-ops = { path = "../mergus-ops" }
+mergus-ports = { path = "../mergus-ports" }
+mergus-project = { path = "../mergus-project" }
+# The freshness of the gold tables (MG-REQ-0731).
+mergus-publish = { path = "../mergus-publish" }
+serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+thiserror = "2.0.21"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+# The time zone of the schedules the tests build (MG-REQ-0733.1), as `mergus-project` takes it.
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+mergus-sim = { path = "../mergus-sim" }

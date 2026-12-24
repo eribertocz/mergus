@@ -9,11 +9,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use mergus_contracts::generated::mergus_events_v1::{CommandResult, PythonEnvironment};
+use mergus_engine_polars::child_environment;
 use mergus_ports::{
     EntryKind, FileLock, FileSystem, PortError, Python, PythonInstallError, PythonVersions,
 };
 use mergus_project::{Layout, ModelLanguage, read_configuration, read_layout};
-use mergus_runtime::child_environment;
 
 use crate::commands::Command;
 use crate::diagnostic::Diagnostic;

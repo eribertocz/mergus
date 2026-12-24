@@ -1,0 +1,13 @@
+//! The failure of one step of a run.
+
+/// A failure of one extraction or one step, with the code of the crate that found it.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{name}: {message}")]
+pub struct StepFailure {
+    /// The table extracted or the model computed.
+    pub name: String,
+    /// Its `MG-####` code (MG-REQ-0008); `None` for a port failure without one.
+    pub code: Option<&'static str>,
+    /// What failed.
+    pub message: String,
+}

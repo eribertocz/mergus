@@ -12,10 +12,10 @@ use mergus_ports::{FileSystem, PortError};
 use mergus_sim::SimFileSystem;
 
 /// The root of every project of these tests.
-const ROOT: &str = "/project";
+pub(crate) const ROOT: &str = "/project";
 
 /// A simulated project holding `files`, given relative to the root.
-fn project(files: &[(&str, &[u8])]) -> Result<SimFileSystem, PortError> {
+pub(crate) fn project(files: &[(&str, &[u8])]) -> Result<SimFileSystem, PortError> {
     let fs = SimFileSystem::new();
     for (path, contents) in files {
         let path = Path::new(ROOT).join(path);

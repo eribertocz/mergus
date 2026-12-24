@@ -2,10 +2,10 @@
 
 use std::fmt;
 
-/// The layer of a crate: a number from 0 to 5, or the test crates.
+/// The layer of a crate: a number from 0 to 7, or the test crates.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Layer {
-    /// A product layer, 0 to 5.
+    /// A product layer, 0 to 7.
     Number(u8),
     /// `mergus-sim` and `mergus-testkit`.
     Test,
@@ -42,7 +42,7 @@ const fn row(name: &'static str, layer: u8, core: bool, responsibility: &'static
 }
 
 /// Every crate of `architecture/crates.md`, in the order of the table.
-const CRATES: [Crate; 23] = [
+const CRATES: [Crate; 30] = [
     row(
         "mergus-contracts",
         0,
@@ -131,18 +131,60 @@ const CRATES: [Crate; 23] = [
         "Download, verify and cache versions and adapters",
     ),
     row(
-        "mergus-runtime",
+        "mergus-load",
         4,
         false,
-        "Run cycle and scheduling; wires ports to crates",
+        "Load extracted rows into raw: chunks, files, resume and PII at load",
+    ),
+    row(
+        "mergus-publish",
+        4,
+        false,
+        "Stage 6: judge the candidates and publish gold, catalog and manifest",
+    ),
+    row(
+        "mergus-cycle",
+        5,
+        false,
+        "Run one cycle: plan, compute and preview the models",
+    ),
+    row(
+        "mergus-schedule",
+        5,
+        false,
+        "Decide when the models run, and keep the state of the schedule",
+    ),
+    row(
+        "mergus-upkeep",
+        5,
+        false,
+        "Back up, verify and migrate the state of a project",
+    ),
+    row(
+        "mergus-runtime",
+        6,
+        false,
+        "The command API: one typed function for every command",
     ),
     row(
         "mergus-cli",
-        5,
+        7,
         false,
         "The `mergus` binary; translates arguments and output only",
     ),
-    row("mergus-py", 5, false, "Python bindings (maturin)"),
+    row("mergus-py", 7, false, "Python bindings (maturin)"),
+    row(
+        "mergus-mcp",
+        7,
+        false,
+        "MCP server: maps MCP tools onto `mergus` commands (MG-REQ-0290)",
+    ),
+    row(
+        "mergus-http",
+        7,
+        false,
+        "The Mergus HTTP API and UI files; maps requests onto the command API (phase 0.10)",
+    ),
     row(
         "mergus-certify",
         3,
@@ -169,23 +211,26 @@ pub(crate) const TEST_CRATES: [&str; 2] = ["mergus-sim", "mergus-testkit"];
 /// Layer-3 crates every other layer-3 crate may depend on (MG-REQ-0120).
 pub(crate) const SHARED_LAYER_3: [&str; 3] = ["mergus-security", "mergus-ops", "mergus-adapter"];
 
-/// The engine, source and adapter crates, and `mergus-runtime`, that `mergus-plan` must not
-/// reach (MG-REQ-0121).
-pub(crate) const UNREACHABLE_FROM_PLAN: [&str; 7] = [
+/// The engine, source and adapter crates, `mergus-cycle` and `mergus-runtime`, that
+/// `mergus-plan` must not reach (MG-REQ-0121).
+pub(crate) const UNREACHABLE_FROM_PLAN: [&str; 8] = [
     "mergus-engine-duckdb",
     "mergus-engine-polars",
     "mergus-source",
     "mergus-source-rest",
     "mergus-adapter",
     "mergus-adapter-ducklake",
+    "mergus-cycle",
     "mergus-runtime",
 ];
 
 /// The members that may enable the feature `real` of `mergus-ports` (MG-REQ-0126.5).
-pub(crate) const REAL_PORTS_USERS: [&str; 4] = [
+pub(crate) const REAL_PORTS_USERS: [&str; 6] = [
     "mergus-runtime",
     "mergus-cli",
     "mergus-py",
+    "mergus-mcp",
+    "mergus-http",
     "mergus-testkit",
 ];
 

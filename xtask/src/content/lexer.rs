@@ -1,5 +1,7 @@
-//! A small Rust tokenizer: enough to find functions, braces and string literals while
-//! skipping comments, character literals and lifetimes.
+//! A small Rust tokenizer: enough to find functions, braces, string literals and the lines
+//! that hold code, while skipping comments, character literals and lifetimes.
+
+use std::collections::BTreeSet;
 
 /// The kind of a token.
 #[derive(Debug, PartialEq, Eq)]
@@ -15,7 +17,7 @@ pub(crate) enum Kind {
 /// A token and the line it starts on, starting at 1.
 #[derive(Debug)]
 pub(crate) struct Token {
-    /// What it is.
+    /// What the token is.
     pub(crate) kind: Kind,
     /// The line it starts on.
     pub(crate) line: usize,
@@ -34,6 +36,18 @@ pub(super) fn line_comments(source: &str) -> Vec<usize> {
     lex(source).line_comments
 }
 
+/// Returns the lines, starting at 1, that hold code: neither blank nor only a comment. A
+/// string literal over several lines is code on each of them that is not blank.
+pub(crate) fn code_lines(source: &str) -> BTreeSet<usize> {
+    let mut code = lex(source).code_lines;
+    for (line, number) in source.lines().zip(1..) {
+        if line.trim().is_empty() {
+            code.remove(&number);
+        }
+    }
+    code
+}
+
 fn lex(source: &str) -> Lexer {
     let mut lexer = Lexer {
         chars: source.chars().collect(),
@@ -41,6 +55,7 @@ fn lex(source: &str) -> Lexer {
         line: 1,
         tokens: Vec::new(),
         line_comments: Vec::new(),
+        code_lines: BTreeSet::new(),
     };
     lexer.run();
     lexer
@@ -52,6 +67,7 @@ struct Lexer {
     line: usize,
     tokens: Vec<Token>,
     line_comments: Vec<usize>,
+    code_lines: BTreeSet<usize>,
 }
 
 impl Lexer {
@@ -73,21 +89,36 @@ impl Lexer {
 
     fn run(&mut self) {
         while let Some(current) = self.peek(0) {
-            let line = self.line;
+            let (start, line) = (self.at, self.line);
             match current {
                 '/' if self.peek(1) == Some('/') => self.line_comment(),
                 '/' if self.peek(1) == Some('*') => self.block_comment(),
-                '"' => {
-                    let text = self.string(0, false);
-                    self.push(Kind::Str(text), line);
-                }
-                '\'' => self.quote_or_lifetime(),
-                c if c.is_alphanumeric() || c == '_' => self.word(),
                 c if c.is_whitespace() => self.bump(),
                 c => {
-                    self.bump();
-                    self.push(Kind::Punct(c), line);
+                    self.code(c, line);
+                    self.code_lines.extend(line..=self.line);
                 }
+            }
+            // A turn that reads nothing would never end, and add tokens until no memory is left.
+            if self.at == start {
+                self.bump();
+            }
+        }
+    }
+
+    /// Reads what starts with `first`, neither a comment nor whitespace, at the current
+    /// position on `line`.
+    fn code(&mut self, first: char, line: usize) {
+        match first {
+            '"' => {
+                let text = self.string(0, false);
+                self.push(Kind::Str(text), line);
+            }
+            '\'' => self.quote_or_lifetime(),
+            c if c.is_alphanumeric() || c == '_' => self.word(),
+            c => {
+                self.bump();
+                self.push(Kind::Punct(c), line);
             }
         }
     }
@@ -200,7 +231,7 @@ impl Lexer {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, line_comments, tokens};
+    use super::{Kind, code_lines, line_comments, tokens};
 
     fn kinds(source: &str) -> Vec<Kind> {
         tokens(source).into_iter().map(|token| token.kind).collect()
@@ -249,6 +280,16 @@ mod tests {
     fn line_comments_outside_strings_are_found() {
         let source = "// a\nlet s = \"\n// not a comment\n\";\nx; // b\n/* // c */";
         assert_eq!(line_comments(source), [1, 5]);
+    }
+
+    #[test]
+    fn mg_req_0117_code_lines_are_neither_blank_nor_comments() {
+        let source = "//! a\n\nuse b; // c\n/* d\ne */\n/* f */ g\n    'h'\nlet i = \"j\n\n  \
+                      // k\n\";\n   \n/// l\nm";
+        assert_eq!(
+            code_lines(source).into_iter().collect::<Vec<_>>(),
+            [3, 6, 7, 8, 10, 11, 14]
+        );
     }
 
     #[test]

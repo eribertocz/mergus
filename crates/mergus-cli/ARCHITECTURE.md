@@ -21,7 +21,7 @@
 | `selection::select` | The models a selection selects, each with its reasons (MG-REQ-1305) |
 | `settings::max_parallel` | `max_parallel` from the flag, the variable, the user file or the default |
 | `planning::plan` | `mergus plan`: the plan of `mergus-plan`, written under `.mergus/plans/` |
-| `execution::run` | `mergus run` and `mergus backfill`: stages 1 to 5 through the run cycle of `mergus-runtime` |
+| `execution::run` | `mergus run` and `mergus backfill`: stages 1 to 5 through the run cycle of `mergus-cycle` |
 | `python` | The Python of the Polars steps: `ready` opens the interpreter of `[python]`, or the managed environment, created when it is missing or different; `existing` creates nothing, for the commands that only read; `command` is `mergus python status`, `install` and `remove` |
 | `work::work` | One `SqlWork` per `.sql` model the plan computes, its schema described by DuckDB |
 | `arrow_types::schema` | The Arrow schema of the columns DuckDB describes |
@@ -77,7 +77,7 @@
    `mergus-security`; the binary only ever holds the `SecretOrigin`. A reference that does not
    resolve prints `missing` and becomes an `MG-1003` diagnostic with `secret set` as `next`.
 9. `run` and `backfill` read the project as `plan` does, then through
-   `mergus_runtime::read_project`, open the run cycle (`Run::begin`), plan with its complete
+   `mergus_cycle::read_project`, open the run cycle (`Run::begin`), plan with its complete
    candidates, check stage 4, map each computed `.sql` model onto a `SqlWork`, adopt the
    plan, emit `plan_ready`, execute, and always `finish`. Results stay as candidates in work.
    `main` sets the cancel token on Ctrl-C; a cancelled run ends with exit code 7.
@@ -109,7 +109,13 @@ Cargo cannot read a Rust constant. A unit test checks that it equals `name::PROD
 - `rpassword`: reads the line typed on a terminal without echo, in `main` only.
 - `mergus-plan`: the fingerprints and the `mergus_plan` document of `mergus plan`.
 - `thiserror`: derives `CliError`.
-- `mergus-runtime`: the run cycle, `SqlWork` and the cancel token of `run` and `backfill`.
+- `mergus-cycle`: the run cycle and `SqlWork` of `run` and `backfill`, the
+  previews, and what compares and moves the manifests of environments.
+- `mergus-load`: the extractions of a run, the retention of raw and the `source` triggers.
+- `mergus-publish`: stage 6, the publisher lease and the freshness of gold.
+- `mergus-adapter-ducklake`: the zones of the project and their catalogs.
+- `mergus-engine-duckdb`: the type of a described column; `mergus-engine-polars`: the
+  environment of the Python child; `mergus-quality`: the tests of the models.
 - `arrow`: the declared schemas of the DuckDB segments.
 - `ctrlc`: Ctrl-C sets the cancel token instead of ending the process (MG-REQ-0710.4).
 - `serde_json`: the records of idempotency keys.

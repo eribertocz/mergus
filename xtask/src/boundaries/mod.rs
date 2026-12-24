@@ -83,7 +83,7 @@ fn placement(workspace: &Workspace, problems: &mut Vec<String>) {
 }
 
 /// MG-REQ-0126.2: linked members are of a strictly lower layer, except the shared layer-3
-/// crates; the test crates may depend on layers 0 to 4. Dependencies on the test crates
+/// crates; the test crates may depend on layers 0 to 6. Dependencies on the test crates
 /// belong to MG-REQ-0126.8.
 fn layers(workspace: &Workspace, problems: &mut Vec<String>) {
     for member in &workspace.members {
@@ -110,7 +110,7 @@ fn layer_allows(from: &crates::Crate, to: &crates::Crate) -> bool {
         return false;
     };
     match from.layer {
-        Layer::Test => to_layer <= 4,
+        Layer::Test => to_layer <= 6,
         Layer::Number(from_layer) => {
             to_layer < from_layer
                 || (from_layer == 3

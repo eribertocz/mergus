@@ -129,13 +129,13 @@ Extract from databases (ADBC) and files.
 
 - It does not check `kind` itself: the schema of `mergus-project` already rejects a missing
   or unknown kind with `MG-0305`.
-- It does not write raw tables: `mergus-runtime` and the storage adapter do. It does not resolve the secret of a PostgreSQL source: the caller
+- It does not write raw tables: `mergus-load` and the storage adapter do. It does not resolve the secret of a PostgreSQL source: the caller
   passes the resolved connection value. Remote DuckDB over Quack (`whoami()`) is phase 0.7.
 - It does not store the columns of the last load, nor show the spread: the caller keeps the
   columns each read returns, and the run report shows the spread.
 - It writes nothing and prints nothing: `mergus validate` reports its problems.
 - It does not commit chunks, drop re-read rows that did not change, or store the watermark:
-  `mergus-runtime` does, through the storage adapters.
+  `mergus-load` does, through the storage adapters.
 - It runs no `mergus backfill`: the command comes with backfill of raw in a later phase.
 - It does not read files: the extraction of a file table lists them with `list_files` and
   reads them through the `Database` port.

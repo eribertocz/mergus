@@ -1,5 +1,5 @@
 //! The parts of a query that a column lineage does not follow (MG-REQ-1036.2). The tests of
-//! `mergus-runtime` read them too.
+//! `mergus-publish` read them too.
 
 /// The part each query has that is not followed; one has none that the parse can tell.
 pub(super) const PARTS: &[(&str, Option<&str>)] = &[

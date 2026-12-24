@@ -5,8 +5,9 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ports::{ParseOnce, PythonInstaller, ReadOnce, Timestamp};
-use mergus_runtime::{CancelToken, FreshTable, ScheduleWorld as _, ScheduledTable};
+use mergus_ports::{CancelToken, ParseOnce, PythonInstaller, ReadOnce, Timestamp};
+use mergus_publish::{FreshTable, Taker, acquire, gold_catalog};
+use mergus_schedule::{ScheduleWorld as _, ScheduledTable};
 use mergus_sim::{
     ClockFaults, SimClock, SimEnvironment, SimKeychain, SimPythonInstaller, SimRandom,
 };
@@ -21,12 +22,23 @@ use crate::tests::{
     CACHE_DIR, NoInput, NoNetwork, OPS_DATABASE, ROOT, SPAWNER, SQL_PARSER, START, project,
 };
 
+/// Its zones, each at its own location.
+const PROJECT: &str = "\
+name = \"sales\"
+[raw]
+profile = \"local\"
+location = \"data/raw\"
+[gold]
+profile = \"local\"
+location = \"data/gold\"
+";
+
 // size: every port of a simulated scheduler is set here, one per line
 #[test]
 fn mg_req_0731_the_scheduler_reads_the_fresh_tables_and_their_sources() {
     let source = "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n";
     let files = project(&[
-        ("project.toml", "name = \"sales\"\n"),
+        ("project.toml", PROJECT),
         ("sources/erp.toml", source),
         ("models/stg.sql", "SELECT 1 AS id FROM raw.erp__orders"),
         ("models/gold/sales/fresh.sql", "SELECT id FROM stg"),
@@ -99,6 +111,26 @@ fn mg_req_0731_the_scheduler_reads_the_fresh_tables_and_their_sources() {
         ]
     );
     a_breach_reaches_the_published_tables(&found[0].0);
+    the_lease_of_the_gold_is_seen(&world, now);
+}
+
+/// The scheduler sees the lease another command holds in the gold of its environment
+/// (MG-REQ-0734).
+fn the_lease_of_the_gold_is_seen(world: &World<'_, '_>, now: Timestamp) {
+    assert!(world.live_lease(now).is_none());
+    let (files, clock) = (world.ports.files, world.ports.clock);
+    let gold = gold_catalog(files, &world.root, "data/gold");
+    let taker = Taker {
+        run_id: "b2".to_owned(),
+        command: "run".to_owned(),
+        host: "alpha".to_owned(),
+        project: world.root.clone(),
+        pid: 77,
+    };
+    let held = acquire(gold, files, clock, world.ports.env, taker).unwrap();
+    let seen = world.live_lease(now).map(|lease| lease.run_id);
+    assert_eq!(seen.as_deref(), Some("b2"));
+    held.release().unwrap();
 }
 
 /// The breach of `table` affects it and what reads it, but `new`, which no manifest names;

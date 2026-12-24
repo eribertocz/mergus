@@ -10,9 +10,9 @@ use mergus_contracts::generated::mergus_events_v1::{
     Actor, CommandResult, Location, MergusEvents, MergusEventsSeverity, MergusEventsType, Step,
 };
 use mergus_contracts::{Contract, ValidDocument, validate_event};
+use mergus_cycle::StepEnd;
 use mergus_ops::{Planned, rfc3339};
 use mergus_ports::{Clock, FileSystem, MonotonicTime, Random};
-use mergus_runtime::StepEnd;
 
 use crate::commands::Command;
 use crate::diagnostic::Diagnostic;

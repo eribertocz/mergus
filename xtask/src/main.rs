@@ -22,6 +22,7 @@
 //! - `typed-sql`: a statement is a value of `SqlText`, and one module quotes names and literals
 //!   into it (MG-REQ-0151, MG-REQ-0152).
 //! - `crate-docs`: every crate documents its one responsibility (MG-REQ-0115).
+//! - `crate-size`: no crate holds more than 10,000 lines of code (MG-REQ-0117).
 //! - `error-catalog`: every error code has a complete file in `crates/mergus-cli/errors/`, in
 //!   the range of its rules and emitted by a test, and the codes of an area have no gap
 //!   (MG-REQ-1335).
@@ -84,6 +85,7 @@ mod content;
 mod contracts;
 mod coverage;
 mod crate_docs;
+mod crate_size;
 mod error_catalog;
 mod failure;
 mod governance_files;
@@ -118,8 +120,8 @@ use std::process::ExitCode;
 use failure::Failure;
 
 const USAGE: &str = "usage: cargo xtask <clippy|unsafe|missing-docs|reproducible-build|\
-     check-boundaries|language|size|secrets|sql-concatenation|typed-sql|crate-docs|error-catalog|\
-     license-headers|governance-files|release-trigger|test-levels|property-tests|\
+     check-boundaries|language|size|secrets|sql-concatenation|typed-sql|crate-docs|crate-size|\
+     error-catalog|license-headers|governance-files|release-trigger|test-levels|property-tests|\
      fuzz-targets|nightly|release-notices|release-licenses|release-sheet|contracts-generate|\
      contracts-generated|schema-documented|scope|commit-format|contract-compatibility|\
      session-identity|independent-review|issue-format|pr-format|deny-rules|repository-settings|\
@@ -196,6 +198,7 @@ fn check(command: &str) -> Result<(), Failure> {
         "sql-concatenation" => content::check(&root, content::SQL_CONCATENATION),
         "typed-sql" => content::check(&root, typed_sql::TYPED_SQL),
         "crate-docs" => crate_docs::check(&root),
+        "crate-size" => crate_size::check(&root),
         "error-catalog" => error_catalog::check(&root),
         "license-headers" => license::check(&root),
         "governance-files" => governance_files::check(&root),
@@ -332,5 +335,14 @@ mod tests {
     fn mg_req_1727_an_unknown_command_fails() {
         let failure = check("no-such-check").unwrap_err();
         assert!(format!("{failure:?}").starts_with("usage: cargo xtask <"));
+    }
+
+    /// Whatever the check finds, its name is a command.
+    #[test]
+    fn mg_req_0117_the_size_of_the_crates_is_a_command() {
+        if let Err(failure) = check("crate-size") {
+            let failure = format!("{failure:?}");
+            assert!(!failure.starts_with("usage"), "{failure}");
+        }
     }
 }

@@ -267,7 +267,7 @@ fn mg_req_0107_nightly_workflow() {
             "cargo mutants",
             "the full mutation set",
         ),
-        ("shard: [0, 1, ", "shard: [1, ", "run the 63 shards"),
+        ("shard: [0, 1, ", "shard: [1, ", "run the 127 shards"),
         ("selectors, ", "", "fuzz target `selectors`"),
         ("total_time=600", "total_time=60", "600 seconds"),
         ("-- differential::", "", "every differential pair"),
@@ -301,7 +301,11 @@ fn mg_req_0107_nightly_workflow() {
 fn mg_req_0108_mg_req_0159_the_night_builds_twice_and_scores_the_mutants() {
     let (text, targets) = workflow();
     for (part, without, expected) in [
-        ("--shards 64", "--shards 63", "the score of the 64 shards"),
+        (
+            "--shards 128",
+            "--shards 127",
+            "the score of the 128 shards",
+        ),
         (
             "cargo xtask reproducible-build",
             "true",

@@ -255,22 +255,22 @@ file = "crates/mergus-quality/tests/quality/properties.rs"
 test = "mg_req_0157_checks_round_trip"
 
 [[parser]]
-function = "mergus_runtime::ScheduleState::parse"
+function = "mergus_schedule::ScheduleState::parse"
 file = "crates/mergus-cli/tests/cli/properties.rs"
 test = "mg_req_0157_schedule_states_round_trip"
 
 [[parser]]
-function = "mergus_runtime::ScheduleState::to_json"
+function = "mergus_schedule::ScheduleState::to_json"
 file = "crates/mergus-cli/tests/cli/properties.rs"
 test = "mg_req_0157_schedule_states_round_trip"
 
 [[parser]]
-function = "mergus_runtime::Previous::read"
+function = "mergus_publish::Previous::read"
 file = "crates/mergus-cli/tests/cli/properties.rs"
 test = "mg_req_0157_previous_manifests_round_trip"
 
 [[parser]]
-function = "mergus_runtime::Profile::parse"
+function = "mergus_adapter_ducklake::Profile::parse"
 file = "crates/mergus-cli/tests/cli/properties_values.rs"
 test = "mg_req_0157_names_round_trip"
 

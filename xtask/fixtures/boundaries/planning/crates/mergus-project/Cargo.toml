@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+mergus-cycle = { path = "../mergus-cycle" }
 mergus-runtime = { path = "../mergus-runtime" }
 
 [build-dependencies]

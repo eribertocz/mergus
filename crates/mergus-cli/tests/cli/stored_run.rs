@@ -5,13 +5,14 @@
 use std::path::Path;
 
 use arrow::array::AsArray;
+use mergus_adapter_ducklake::{Zone, zone_storage};
+use mergus_load::raw_catalog;
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
     Database, DatabaseLocation, DuckLakeAccess, Environment, FileSystem, SqlText, quote_identifier,
     sql,
 };
 use mergus_project::read_configuration;
-use mergus_runtime::{Zone, raw_catalog, zone_storage};
 use serde_json::Value;
 
 use crate::new_rows_run::{actions, succeeded};
