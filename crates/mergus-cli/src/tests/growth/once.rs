@@ -7,11 +7,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use mergus_cycle::CancelToken;
 use mergus_ports::real::{RealDatabase, RealSqlParser};
 use mergus_ports::{
-    Entry, FileLock, FileSystem, PortError, SqlParser, SqlText, quote_identifier, quote_integer,
-    quote_qualified, sql,
+    CancelToken, Entry, FileLock, FileSystem, PortError, SqlParser, SqlText, quote_identifier,
+    quote_integer, quote_qualified, sql,
 };
 use mergus_sim::{SimFileSystem, SimKeychain, SimRandom};
 

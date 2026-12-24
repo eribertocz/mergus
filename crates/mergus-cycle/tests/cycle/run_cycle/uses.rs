@@ -3,10 +3,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mergus_cycle::{ReadProject, add_uses, plan_project};
+use mergus_cycle::{add_uses, plan_project};
 use mergus_plan::{Instant, PlanRequest};
 use mergus_ports::real::RealSqlParser;
-use mergus_project::read_sql_step;
+use mergus_project::{ReadProject, read_sql_step};
 use serde_json::json;
 
 use super::fixture::{plan, project, read};

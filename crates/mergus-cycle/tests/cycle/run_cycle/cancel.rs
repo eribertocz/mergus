@@ -5,12 +5,13 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use mergus_cycle::{
-    CANCELLED_EXIT_CODE, CANDIDATES, Executed, PolarsModel, PolarsParameter, PolarsSource,
-    PolarsStep, PolarsWork, Run,
+    CANCELLED_EXIT_CODE, Executed, PolarsModel, PolarsParameter, PolarsSource, PolarsStep,
+    PolarsWork, Run,
 };
 use mergus_ports::{
     CancelToken, Conversation, FileSystem, PortError, ProcessOutput, Python, PythonTree, Talk,
 };
+use mergus_publish::CANDIDATES;
 
 use crate::run_cycle::fixture::{
     COUNT, Log, at, cleared, database, end, fingerprint, models, orders, plan, read, root, tree,

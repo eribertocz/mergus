@@ -10,7 +10,7 @@ use std::time::Duration;
 use arrow::array::RecordBatch;
 use mergus_adapter::StorageAdapter;
 use mergus_adapter_ducklake::DuckLakeAdapter;
-use mergus_cycle::{Stores, TableLoad, load_table};
+use mergus_load::{Stores, TableLoad, load_table};
 use mergus_ports::real::RealFileSystem;
 use mergus_ports::{
     Database, DatabaseLocation, DuckLakeCatalog, FileSystem, SqlValue, Timestamp, sql,

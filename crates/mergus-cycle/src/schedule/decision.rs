@@ -5,11 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_ports::Timestamp;
 use mergus_project::{Schedule, Trigger, TriggerKind};
+use mergus_publish::Judged;
 
 use super::state::ScheduleState;
 use super::status::next_time;
 use super::tick::{Decision, Tick};
-use crate::Judged;
 
 /// What holds a table that waits (MG-REQ-0740.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -7,11 +7,11 @@ use std::path::Path;
 
 use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
-use mergus_ports::{FileSystem, PortError};
+use mergus_ports::{CancelToken, FileSystem, PortError};
 
+use super::RunError;
 use super::checksum::Checksummed;
 use super::limits::{Meter, StepWatch};
-use super::{CancelToken, RunError};
 
 /// What [`copy_result`] wrote.
 #[derive(Clone, Debug, PartialEq, Eq)]

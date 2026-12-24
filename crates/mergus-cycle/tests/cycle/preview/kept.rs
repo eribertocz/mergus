@@ -7,8 +7,8 @@ use std::sync::Arc;
 use arrow::array::{ArrayRef, RecordBatch, StringArray};
 use arrow::ipc::writer::FileWriter;
 use mergus_contracts::hash::{sha256, sha256_hex};
-use mergus_cycle::{CancelToken, Run};
-use mergus_ports::FileSystem;
+use mergus_cycle::Run;
+use mergus_ports::{CancelToken, FileSystem};
 use mergus_sim::SimFileSystem;
 
 use crate::run_cycle::fixture::{at, end, project, root, tree};

@@ -2,21 +2,10 @@
 
 use std::path::Path;
 
+use mergus_plan::StepFailure;
 use mergus_ports::PortError;
 
 use super::{LimitStop, ModelTimeStop};
-
-/// A failure of one extraction or one step, with the code of the crate that found it.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("{name}: {message}")]
-pub struct StepFailure {
-    /// The table extracted or the model computed.
-    pub name: String,
-    /// Its `MG-####` code (MG-REQ-0008); `None` for a port failure without one.
-    pub code: Option<&'static str>,
-    /// What failed.
-    pub message: String,
-}
 
 /// Why stages 1 to 5 of a run, or the cleanup of its work zone, failed.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]

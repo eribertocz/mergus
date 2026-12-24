@@ -4,16 +4,17 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use mergus_adapter_ducklake::{Zone, zone_storage};
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Plan, Storage};
 use mergus_ports::{FileSystem, PortError};
 use mergus_project::Configuration;
+use mergus_publish::JudgedResults;
 
 use super::candidate::Candidates;
 use super::owners::discard;
 use super::{Run, RunError};
-use crate::stage6::JudgedResults;
-use crate::{Zone, mixed_run, shares_prod_gold, zone_storage};
+use crate::{mixed_run, shares_prod_gold};
 
 /// The folder of a candidate with one file per model whose blocking tests are left to stage 6
 /// and did not pass on it yet: two models with the same fingerprint have one candidate. One of

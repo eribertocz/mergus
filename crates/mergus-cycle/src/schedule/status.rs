@@ -9,9 +9,9 @@ use mergus_contracts::generated::mergus_schedule_v1::{
 use mergus_contracts::{Contract, ValidDocument, validate};
 use mergus_ports::Timestamp;
 use mergus_project::{Schedule, TriggerKind};
+use mergus_publish::{FreshTable, Judged, add};
 
 use super::state::{ScheduleState, TriggerState};
-use crate::{FreshTable, Judged, add};
 
 /// Nanoseconds per minute.
 const MINUTE: i128 = 60_000_000_000;

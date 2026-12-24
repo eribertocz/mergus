@@ -6,12 +6,11 @@ use std::collections::BTreeMap;
 
 use std::path::Path;
 
-use mergus_cycle::{
-    ReadProject, breaches as judged, child_environment, fresh_tables, scratch_dir, with_loads,
-};
+use mergus_engine_polars::child_environment;
 use mergus_ops::{FreshnessFacts, OpsSettings, freshness_facts};
 use mergus_ports::Python;
-use mergus_project::{Configuration, read_layout};
+use mergus_project::{Configuration, ReadProject, read_layout};
+use mergus_publish::{breaches as judged, fresh_tables, scratch_dir, with_loads};
 use serde_json::{Map, Value};
 
 use crate::diagnostic::Diagnostic;

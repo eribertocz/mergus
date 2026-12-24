@@ -7,6 +7,7 @@ mod git;
 
 use std::path::Path;
 
+use mergus_adapter_ducklake::{Zone, resolve_location, zone_storage};
 use mergus_catalog::{
     CatalogError, CatalogStore, DEFAULT_ROLLBACK_WINDOW, DocumentKind, ManifestId, Publication,
     readable_until, rfc3339, seal,
@@ -14,11 +15,11 @@ use mergus_catalog::{
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ports::{Clock, FileSystem, Process, Random, Timestamp};
 use mergus_project::{Configuration, PROD};
+use mergus_publish::Previous;
 
 pub use git::{on_branch, source_commit};
 
-use crate::stage6::resolve;
-use crate::{Previous, Zone, shares_prod_gold, zone_storage};
+use crate::shares_prod_gold;
 
 /// The code of a promotion from an environment that does not write to the `prod` store
 /// (MG-REQ-1222.1).
@@ -163,7 +164,7 @@ fn prod_store<'f>(
         .find(|storage| storage.zone == Zone::Gold)?;
     Some(CatalogStore::local(
         files,
-        &resolve(project.root, &gold.location),
+        &resolve_location(project.root, &gold.location),
     ))
 }
 

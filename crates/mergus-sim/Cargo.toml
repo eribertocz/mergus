@@ -13,7 +13,7 @@ arrow = { version = "60.2.0", default-features = false }
 mergus-ports = { path = "../mergus-ports" }
 
 # The differential pairs of MG-REQ-0164 run the real engines and DuckLake (issue #352). These
-# are dev-dependencies only: MG-REQ-0126.2 allows layers 0 to 4 and MG-REQ-0126.5 ignores
+# are dev-dependencies only: MG-REQ-0126.2 allows layers 0 to 6 and MG-REQ-0126.5 ignores
 # dev-dependencies.
 [dev-dependencies]
 # `ipc` writes and reads the Arrow IPC files of the boundaries; the version of the engines.
@@ -24,14 +24,16 @@ mergus-adapter-ducklake = { path = "../mergus-adapter-ducklake" }
 # catalog, the manifests and the pointer (MG-REQ-0128).
 mergus-catalog = { path = "../mergus-catalog" }
 mergus-contracts = { path = "../mergus-contracts" }
+mergus-cycle = { path = "../mergus-cycle" }
 mergus-engine-duckdb = { path = "../mergus-engine-duckdb" }
 mergus-engine-polars = { path = "../mergus-engine-polars" }
+mergus-load = { path = "../mergus-load" }
 mergus-ops = { path = "../mergus-ops" }
 mergus-plan = { path = "../mergus-plan" }
 mergus-ports = { path = "../mergus-ports", features = ["real"] }
 mergus-project = { path = "../mergus-project" }
+mergus-publish = { path = "../mergus-publish" }
 mergus-quality = { path = "../mergus-quality" }
-mergus-cycle = { path = "../mergus-cycle" }
 mergus-security = { path = "../mergus-security" }
 mergus-source = { path = "../mergus-source" }
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }

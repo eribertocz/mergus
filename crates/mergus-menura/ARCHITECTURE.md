@@ -29,7 +29,7 @@
 4. `validate` reads the report into `Finding`s; `integrity_checks` keeps the document with the
    `model_hash` and `schema_document_id` the caller gave.
 5. `IntegrityChecks::checks` reads the checks; `bind` gives the values of a query's
-   parameters in position order, for `mergus-cycle` to run.
+   parameters in position order, for `mergus-publish` to run.
 6. `probe_version` reads `producer.compiler_version` and compares it with `MENURA_VERSION`.
 
 ## Dependencies

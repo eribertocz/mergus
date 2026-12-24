@@ -3,9 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use mergus_cycle::{PiiModel, ProjectPii, ReadProject};
 use mergus_ports::SqlParser;
-use mergus_project::Source;
+use mergus_project::{ReadProject, Source};
+use mergus_publish::{PiiModel, ProjectPii};
 
 use crate::diagnostic::Diagnostic;
 use crate::error::CliError;

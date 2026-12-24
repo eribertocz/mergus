@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use mergus_catalog::rfc3339;
 use mergus_ports::{Random, Timestamp};
+use mergus_publish::add;
 
 use super::state::{Retry, ScheduleState};
-use crate::add;
 
 /// The wait before the first retry; each next one waits twice as long (MG-REQ-0736.1).
 const FIRST_WAIT: Duration = Duration::from_secs(60);

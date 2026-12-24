@@ -7,13 +7,12 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_cycle::{
-    Held, PublishTarget, ReadProject, Run, RunError, Shared, child_environment, scratch_dir,
-    sharing,
-};
+use mergus_cycle::{Run, RunError, Shared, sharing};
+use mergus_engine_polars::child_environment;
 use mergus_plan::PlanRequest;
 use mergus_ports::{Database, Python};
-use mergus_project::{Configuration, RunParameters};
+use mergus_project::{Configuration, ReadProject, RunParameters};
+use mergus_publish::{Held, PublishTarget, scratch_dir};
 
 pub(crate) mod check;
 mod extracted;
@@ -180,7 +179,7 @@ fn execute<'s>(
         let mut run = RunContext::new(&run_id, cycle.scratch(), database, begun.prod);
         run.force_reason = crate::force_schema::reason(invocation);
         run.origin = begun.origin;
-        run.lease = held.map(|held| held as &dyn mergus_cycle::PointerLease);
+        run.lease = held.map(|held| held as &dyn mergus_publish::PointerLease);
         let facts = freshness::facts(ports, (&read.root, begun.every), &ran.loads);
         let breaches = freshness::breaches(ports, read, &facts);
         run.breaches = Some(&breaches);

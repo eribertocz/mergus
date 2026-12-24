@@ -223,7 +223,7 @@ fn signals(ports: &Ports<'_>) -> Signals {
     let signals = Signals {
         interrupt: ports.cancel.clone(),
         interrupt_again: ports.cancel_again.clone(),
-        terminate: mergus_cycle::CancelToken::new(),
+        terminate: mergus_ports::CancelToken::new(),
     };
     ports.spawner.on_termination(signals.terminate.clone());
     signals

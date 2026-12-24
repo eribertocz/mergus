@@ -3,25 +3,26 @@
 //! MG-REQ-0515). It runs on the real DuckDB, and returns at once when an extension is not
 //! cached and cannot be downloaded, except in CI (`CI` set), where that fails the test.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
-use arrow::array::{ArrayRef, AsArray, Int64Array, RecordBatch, StringArray};
+use arrow::array::{ArrayRef, AsArray, RecordBatch, StringArray};
 use arrow::datatypes::{DataType, Field, Int64Type, Schema, SchemaRef};
 use arrow::ipc::reader::FileReader;
-use mergus_adapter::{AdapterError, StorageAdapter, WriteMode};
-use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError};
-use mergus_cycle::{
-    CANDIDATES, CancelToken, Catalog, Clients, Executed, InPlace, ModelWork, Profile, RESULT,
-    RawError, RawLoad, Run, RunError, SqlCatalog, SqlWork, StepFailure, Work, Zone, ZoneStorage,
-    open_raw, raw_catalog, raw_snapshot, take_raw_snapshot, write_raw,
+use mergus_adapter::{StorageAdapter, WriteMode};
+use mergus_adapter_ducklake::{Catalog, Clients, DuckLakeAdapter, Profile, Zone, ZoneStorage};
+use mergus_cycle::{Executed, InPlace, ModelWork, Run, RunError, SqlWork, Work};
+use mergus_load::{
+    RawError, SqlCatalog, open_raw, raw_catalog, raw_snapshot, take_raw_snapshot, write_raw,
 };
-use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem};
-use mergus_ports::{Environment, FileSystem, PortError, SqlText, Timestamp};
+use mergus_plan::StepFailure;
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
+use mergus_ports::{CancelToken, Environment, FileSystem, SqlText};
+use mergus_publish::{CANDIDATES, RESULT};
 use mergus_sim::SimFileSystem;
-use mergus_source::DeclaredTable;
 
 use crate::run_cycle::fixture::{at, cleared, fingerprint, plan, project, read, root};
+use crate::run_cycle::on_disk::{clock, extension_unavailable, orders, scratch};
 
 /// The model: each order with the name of its country.
 const NAMED: &str = "SELECT o.id, c.name FROM raw.app__orders AS o \
@@ -221,30 +222,6 @@ pub(crate) fn latest(database: &RealDatabase, storage: &ZoneStorage) -> Option<i
     raw_snapshot(&raw).unwrap()
 }
 
-/// The load of `app.orders` holding `rows`, each `(id, country)`.
-#[cfg(test)]
-pub(crate) fn orders(rows: &[(i64, &str)]) -> RawLoad {
-    let schema = Arc::new(Schema::new(vec![
-        Field::new("id", DataType::Int64, false),
-        Field::new("country", DataType::Utf8, false),
-    ]));
-    let ids: ArrayRef = Arc::new(Int64Array::from_iter_values(rows.iter().map(|row| row.0)));
-    let countries: ArrayRef = Arc::new(StringArray::from_iter_values(rows.iter().map(|row| row.1)));
-    RawLoad {
-        source: "app".to_owned(),
-        table: DeclaredTable {
-            name: "orders".to_owned(),
-            key: vec!["id".to_owned()],
-            incremental: None,
-        },
-        load_id: format!("load-{}", rows.len()),
-        extracted_at: Timestamp::from_unix_nanos(0),
-        rows: vec![RecordBatch::try_new(Arc::clone(&schema), vec![ids, countries]).unwrap()],
-        schema,
-        deleted: Vec::new(),
-    }
-}
-
 /// Writes the seed `countries` to `raw.seed__countries`, as a seed load would.
 #[cfg(test)]
 pub(crate) fn write_seed(raw: &mut DuckLakeAdapter) {
@@ -277,17 +254,6 @@ pub(crate) fn raw_storage(dir: &Path) -> ZoneStorage {
     }
 }
 
-/// A new, empty directory under the target directory of the tests.
-#[cfg(test)]
-pub(crate) fn scratch() -> PathBuf {
-    crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-raw-inputs")
-}
-
-#[cfg(test)]
-pub(crate) fn clock() -> Arc<dyn mergus_ports::Clock> {
-    Arc::new(RealClock::new())
-}
-
 /// `error` as the failure of taking the snapshot.
 #[cfg(test)]
 fn failure(error: RawError) -> StepFailure {
@@ -296,18 +262,6 @@ fn failure(error: RawError) -> StepFailure {
         code: error.code(),
         message: error.to_string(),
     }
-}
-
-/// Whether `error` says an extension is not cached and cannot be downloaded.
-#[cfg(test)]
-pub(crate) fn extension_unavailable(error: &RawError) -> bool {
-    let RawError::Storage(AdapterError::Storage(inner)) = error else {
-        return false;
-    };
-    matches!(
-        inner.downcast_ref::<DuckLakeError>(),
-        Some(DuckLakeError::Port(PortError::ExtensionUnavailable { .. }))
-    )
 }
 
 #[test]

@@ -16,6 +16,8 @@ mergus-adapter = { path = "../mergus-adapter" }
 mergus-contracts = { path = "../mergus-contracts" }
 # DuckDB and the clock are reached only through the ports (MG-REQ-0194).
 mergus-ports = { path = "../mergus-ports" }
+# The zones of the project, whose storage the profiles decide (MG-REQ-0521).
+mergus-project = { path = "../mergus-project" }
 # Builds the pin recipe object that `canonical_json` serializes; the version of
 # `mergus-contracts`.
 serde_json = "1.0.154"

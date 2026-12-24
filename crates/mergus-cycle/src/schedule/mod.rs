@@ -12,27 +12,23 @@ mod codec;
 mod decision;
 mod driver;
 mod outcome;
-mod sources;
 mod state;
 mod status;
 mod tick;
 mod why;
 
 use mergus_catalog::Lease;
+use mergus_load::{ListedFile, SourceCheck};
 use mergus_ports::Timestamp;
 use mergus_project::Schedule;
+use mergus_publish::{FreshTable, Judged};
 
 pub use decision::{HeldBy, ScheduledTable, TableDecision};
 pub use driver::{ScheduleOutput, Scheduler, SchedulerPorts, Signals};
-pub use sources::{AttachSource, Registry, TriggerCheck, check_source, check_source_in};
-pub use state::{
-    InProgress, ListedFile, Pending, Retry, ScheduleFiles, ScheduleState, TriggerState,
-};
+pub use state::{InProgress, Pending, Retry, ScheduleFiles, ScheduleState, TriggerState};
 pub use status::{StatusFacts, schedule_status};
 pub use tick::{Decision, DueCheck, RETRIES, Tick, due_checks, tick};
 pub use why::{WhyFacts, WhyRun, why_document};
-
-use crate::{FreshTable, Judged};
 
 /// The code of an environment other than `prod` and `staging` (MG-REQ-0748.1).
 pub const NOT_SCHEDULED: &str = "MG-0716";
@@ -72,17 +68,6 @@ impl ScheduleError {
             Self::State(_) | Self::Start(_) => None,
         }
     }
-}
-
-/// What a `source` trigger's check found (MG-REQ-0733.4).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SourceCheck {
-    /// The source has new data; for a files source, the listing of this firing.
-    Fired(Vec<ListedFile>),
-    /// Nothing new.
-    Quiet,
-    /// The check failed; it fires nothing and is tried again after `every`.
-    Failed(String),
 }
 
 /// What the scheduler asks of the project, its ops tables, its sources and its gold.

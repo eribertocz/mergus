@@ -4,9 +4,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use mergus_ports::{Database, FileSystem, SessionLimit};
+use mergus_load::{BytesScanned, Extraction, RawSnapshot};
+use mergus_plan::StepFailure;
+use mergus_ports::{CancelToken, Database, FileSystem, SessionLimit};
 
-use super::{CancelToken, RunError, StepFailure};
+use super::RunError;
 
 /// What one model's work sees when it runs.
 #[derive(Debug)]
@@ -65,20 +67,6 @@ pub trait ModelWork: Send + Sync {
         Ok(())
     }
 }
-
-/// One extraction, run before any segment (MG-REQ-0704): typically the chunk load of one
-/// table by [`crate::load_table`].
-pub type Extraction<'a> = Box<dyn FnMut(&CancelToken) -> Result<(), StepFailure> + 'a>;
-
-/// Takes the snapshot of raw that the segments read, once, after every extraction ran:
-/// typically [`crate::raw_snapshot`] of the raw adapter, which is closed then, so that the
-/// segments attach raw read-only without it.
-pub type RawSnapshot<'a> = Box<dyn FnOnce() -> Result<Option<i64>, StepFailure> + 'a>;
-
-/// Measures the bytes the plan scans at the snapshot of raw the segments read, once the
-/// extractions ran: typically [`crate::measure_raw`] of the raw tables the computed steps
-/// read (MG-REQ-0718.2).
-pub type BytesScanned<'a> = Box<dyn FnOnce(Option<i64>) -> Result<u64, StepFailure> + 'a>;
 
 /// What stage 5 runs, beyond the plan.
 pub struct Work<'a> {

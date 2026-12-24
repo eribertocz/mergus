@@ -9,26 +9,22 @@ use std::sync::Arc;
 
 use arrow::ipc::writer::FileWriter;
 use mergus_adapter::VersionRef;
-use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeSession};
+use mergus_adapter_ducklake::{
+    DuckLakeAdapter, DuckLakeSession, Encrypted, Zone, ZoneStorage, resolve_location, zone_storage,
+};
 use mergus_catalog::CatalogStore;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Plan, Storage, physical_name};
 use mergus_ports::{Clock, Database, FileSystem};
 use mergus_project::{Configuration, Layout, PROD, Source};
+use mergus_publish::{PROD_UNREADABLE, Previous, ProdUnreadable, gold_lake, prod_gold};
 use mergus_security::PiiDecisions;
 use mergus_source::declared_tables;
-
-use crate::encrypted::Encrypted;
-use crate::stage6::{gold_catalog, resolve};
-use crate::{Previous, Zone, ZoneStorage, zone_storage};
 
 /// The code of a plan of an environment other than `prod` that would write a physical
 /// table the current `prod` manifest names (MG-REQ-1202.2).
 pub const SHARED_TABLE: &str = "MG-1202";
-
-/// The code of a `prod` gold location that cannot be read (MG-REQ-1203.3).
-pub const PROD_UNREADABLE: &str = "MG-1203";
 
 /// The code of the warning of a run that both reuses `prod` entries and computes gold
 /// models, and so publishes nothing in this phase (MG-REQ-1203.5).
@@ -79,17 +75,6 @@ pub fn mixed_run(plan: &Plan) -> Option<MixedRun> {
     (!reused.is_empty() && !computed.is_empty()).then_some(MixedRun { reused, computed })
 }
 
-/// The `prod` gold location, its pointer, its manifest or a pinned table cannot be read
-/// (MG-REQ-1203.3): the code [`PROD_UNREADABLE`].
-#[derive(Debug, thiserror::Error)]
-#[error("the `prod` gold location `{location}` cannot be read: {reason}")]
-pub struct ProdUnreadable {
-    /// The `prod` gold location.
-    pub location: String,
-    /// Why.
-    pub reason: String,
-}
-
 /// Why reusing `prod` failed.
 #[derive(Debug, thiserror::Error)]
 pub enum ReuseError {
@@ -119,26 +104,6 @@ impl ReuseError {
             Self::SharedTable { .. } => SHARED_TABLE,
         }
     }
-}
-
-/// The gold of `prod` of `configuration`: `[environments.prod].gold`, else `[gold]`
-/// (MG-REQ-1206.2); `None` when it has none.
-pub(crate) fn prod_gold(configuration: &Configuration) -> Option<ZoneStorage> {
-    let configuration = configuration.for_environment(PROD).ok()?;
-    zone_storage(&configuration)
-        .into_iter()
-        .find(|storage| storage.zone == Zone::Gold)
-}
-
-/// The catalog of the `prod` gold of the project at `root` with `configuration`, whatever
-/// environment is selected; `None` when `prod` has no gold.
-pub(crate) fn prod_catalog<'f>(
-    files: &'f dyn FileSystem,
-    root: &Path,
-    configuration: &Configuration,
-) -> Option<CatalogStore<'f>> {
-    let gold = prod_gold(configuration)?;
-    Some(CatalogStore::local(files, &resolve(root, &gold.location)))
 }
 
 /// Whether the gold of `environment` of `configuration` is `prod`'s (MG-REQ-1206.2): an
@@ -174,7 +139,7 @@ pub fn prod_manifest(
     let Some(gold) = prod_gold(configuration) else {
         return Ok(None);
     };
-    let directory = resolve(root, &gold.location);
+    let directory = resolve_location(root, &gold.location);
     let catalog = CatalogStore::local(files, &directory);
     let previous = Previous::read(&catalog, PROD).map_err(|error| ProdUnreadable {
         location: gold.location.clone(),
@@ -341,7 +306,7 @@ pub fn read_reused(
         })
     };
     let adapter = prod_adapter(ports, project, &gold).map_err(&unreadable)?;
-    let store = CatalogStore::local(ports.files, &resolve(project.root, &gold.location));
+    let store = CatalogStore::local(ports.files, &resolve_location(project.root, &gold.location));
     let directory = scratch.join("pinned");
     ports
         .files
@@ -373,7 +338,7 @@ fn prod_adapter(
     project: ProdProject<'_>,
     gold: &ZoneStorage,
 ) -> Result<DuckLakeAdapter, String> {
-    let catalog = gold_catalog(project.root, gold)?;
+    let catalog = gold_lake(project.root, gold)?;
     let prod = project.configuration.for_environment(PROD).ok();
     let session = if prod.is_some_and(|config| config.gold_encrypted()) {
         DuckLakeSession::open(&Encrypted(ports.database), &catalog)

@@ -6,14 +6,15 @@ use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 
 use mergus_contracts::generated::mergus_plan_v1::Step;
+use mergus_plan::StepFailure;
 use mergus_ports::SessionLimit;
+use mergus_publish::{ResultRecord, TestedResult};
 
 use super::copy::{Copied, copy_result};
 use super::execute::{Stage, halted};
 use super::progress::{Job, Ran};
-use super::result_tests::{ResultRecord, TestedResult};
 use super::work::step_scratch;
-use super::{ModelWork, RunError, StepContext, StepFailure};
+use super::{ModelWork, RunError, StepContext};
 
 /// What the thread of one job sends back.
 pub(super) struct Done<'p> {
@@ -81,7 +82,7 @@ impl Stage<'_> {
         let limit = self.model_wall_times.get(&step.model).copied();
         let watch = self.meter.step_watch(&step.model, limit);
         let scratch = step_scratch(self.files, (self.root, self.scratch), &step.model)?;
-        let output = scratch.join(super::candidate::RESULT);
+        let output = scratch.join(mergus_publish::RESULT);
         let context = self.context(step, given, (&scratch, &output));
         if let Err(failure) = work.run(&context) {
             // A step stopped by the token (a Polars child killed, a DuckDB statement
@@ -125,7 +126,7 @@ impl Stage<'_> {
         records: &mut Vec<ResultRecord>,
     ) -> Result<Option<Ran>, RunError> {
         let scratch = step_scratch(self.files, (self.root, self.scratch), &step.model)?;
-        let output = scratch.join(super::candidate::RESULT);
+        let output = scratch.join(mergus_publish::RESULT);
         let context = self.context(step, given, (&scratch, &output));
         if let Err(failure) = self.test((given, true), &context, records) {
             return self.failed(failure);

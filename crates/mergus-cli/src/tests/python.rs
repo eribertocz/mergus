@@ -3,9 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_cycle::CancelToken;
 use mergus_ports::real::RealDatabase;
-use mergus_ports::{FileSystem, PythonInstallError, PythonInstaller, PythonVersions};
+use mergus_ports::{CancelToken, FileSystem, PythonInstallError, PythonInstaller, PythonVersions};
 use mergus_sim::{SimFileSystem, SimKeychain, SimPythonInstaller, SimRandom};
 use serde_json::{Value, json};
 

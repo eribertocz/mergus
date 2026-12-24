@@ -4,8 +4,9 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use mergus_cycle::{
-    InProgress, ListedFile, Retry, ScheduleState, Scheduler, SchedulerPorts, Signals, TriggerState,
+    InProgress, Retry, ScheduleState, Scheduler, SchedulerPorts, Signals, TriggerState,
 };
+use mergus_load::ListedFile;
 use mergus_ports::FileSystem;
 use mergus_sim::{SimFileSystem, SimRandom, SimSpawner};
 

@@ -15,14 +15,15 @@ use arrow::error::ArrowError;
 use arrow::ipc::reader::FileReader;
 use mergus_contracts::hash::sha256_hex;
 use mergus_engine_duckdb::column_type;
+use mergus_load::RAW_ALIAS;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, FileSystem, Place, PortError, PortName,
     ResultColumn, SqlParser, SqlText, quote_identifier, sql,
 };
-use mergus_project::{ModelOptions, Publication, WrittenStep};
+use mergus_project::{ModelOptions, Publication, ReadModel, WrittenStep};
 use serde_json::Value;
 
-use crate::{COMPLETE, RAW_ALIAS, ReadModel, model_code};
+use crate::{COMPLETE, model_code};
 
 /// The table a page is read back from.
 const PAGE: &str = "page";

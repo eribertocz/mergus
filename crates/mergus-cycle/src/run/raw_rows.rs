@@ -9,9 +9,10 @@ use std::sync::Arc;
 use arrow::datatypes::SchemaRef;
 use mergus_engine_duckdb::{EngineError, Segment, read_segment};
 use mergus_engine_polars::{Input, Rows};
+use mergus_plan::StepFailure;
 use mergus_ports::{Database, PortError, SqlText, quote_identifier, sql};
 
-use super::{SqlWork, StepContext, StepFailure};
+use super::{SqlWork, StepContext};
 
 /// Why the rows of an input could not be read, first: the exchange with the child carries a
 /// failure of a port, which has not the code nor the words of the engine.
@@ -128,6 +129,7 @@ mod tests {
     use arrow::ipc::reader::FileReader;
     use mergus_engine_duckdb::read_segment;
     use mergus_engine_polars::Input;
+    use mergus_load::SqlCatalog;
     use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
     use mergus_ports::{
         CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess,
@@ -135,7 +137,7 @@ mod tests {
     };
 
     use super::{Failed, RawRows};
-    use crate::run::{InPlace, ModelWork, SqlCatalog, SqlWork, StepContext};
+    use crate::run::{InPlace, ModelWork, SqlWork, StepContext};
 
     /// What `run` gives with a session attached to raw for writing, closed when this returns:
     /// Windows keeps a file a session opened for writing locked against any other.

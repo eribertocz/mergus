@@ -3,16 +3,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use mergus_cycle::{
-    CatalogSecrets, LoadMode, LoadRecord, LoadResult, TriggerCheck, Zone, last_watermarks,
-    open_ops, record_load, zone_storage,
+use mergus_adapter_ducklake::{Zone, zone_storage};
+use mergus_load::{
+    CatalogSecrets, LoadMode, LoadRecord, LoadResult, TriggerCheck, last_watermarks, open_ops,
+    record_load,
 };
 use mergus_ports::real::RealFileSystem;
 use mergus_ports::{FileSystem, Timestamp};
 use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimKeychain};
 
 use super::store::Store;
-use crate::inputs::world::ERP;
+use crate::run_cycle::fixture::ERP;
 
 /// The load of `table` at `second` that reached `watermark`.
 #[cfg(test)]

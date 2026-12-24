@@ -3,11 +3,12 @@
 use std::collections::BTreeMap;
 
 use mergus_catalog::{parse_rfc3339, rfc3339};
+use mergus_load::ListedFile;
 use mergus_ports::Timestamp;
 use serde_json::{Map, Value, json};
 
 use super::decision::{HeldBy, TableDecision};
-use super::state::{InProgress, ListedFile, Pending, Retry, ScheduleState, TriggerState};
+use super::state::{InProgress, Pending, Retry, ScheduleState, TriggerState};
 
 fn time(value: &Value) -> Option<Timestamp> {
     value.as_str().and_then(parse_rfc3339)

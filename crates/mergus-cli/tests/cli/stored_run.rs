@@ -5,7 +5,8 @@
 use std::path::Path;
 
 use arrow::array::AsArray;
-use mergus_cycle::{Zone, raw_catalog, zone_storage};
+use mergus_adapter_ducklake::{Zone, zone_storage};
+use mergus_load::raw_catalog;
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
     Database, DatabaseLocation, DuckLakeAccess, Environment, FileSystem, SqlText, quote_identifier,

@@ -4,61 +4,6 @@ Run one cycle: plan, compute and preview the models, when their schedule says.
 
 ## What it does
 
-- Turns the storage of each zone of `project.toml` (`[raw]`, `[gold]`, `[ops]`), as
-  `mergus-project` has validated it, into what DuckLake needs, from `location` alone
-  (MG-REQ-0521):
-
-  | `profile` | Catalog | Data files | Clients |
-  |---|---|---|---|
-  | `local` | `ducklake:<location>/catalog.ducklake` | `<location>/data/` | one process |
-  | `shared` | `ducklake:sqlite:<location>/catalog.sqlite` | `<location>/data/` | several local processes |
-  | `cloud` | `ducklake:postgres:<value of the secret catalog>` | `<location>` | several, remote |
-
-  `catalog` and `data_path` override the defaults (MG-REQ-0521.2). The catalog names the one
-  extension it needs besides `ducklake`: `sqlite` or `postgres` (MG-REQ-0521.3).
-- Checks that raw and gold are separate stores, and reports `MG-0501` with the shared value
-  when they are not (MG-REQ-0501).
-- Opens raw with `open_raw`: the DuckLake catalog is attached as `raw` with the `ENCRYPTED`
-  option, with data inlining off, so every row lands in an encrypted Parquet file
-  (MG-REQ-0515.1). A `local` or `shared` catalog inside the project is refused with `MG-0502`
-  before anything is attached (MG-REQ-0515.2), and an existing unencrypted catalog with
-  `MG-0503` (MG-REQ-0515.3).
-- Writes one load of a declared table with `write_raw`, in one commit (MG-REQ-0518.1):
-
-  | Table | Holds | Write |
-  |---|---|---|
-  | `raw.<source>__<table>__changes` | every version, and each detected delete with the last known values | `append` |
-  | `raw.<source>__<table>` | the current, not deleted row per key; without `key`, the rows of the latest load | `replace` |
-
-  Both keep the source's columns with their native types (MG-REQ-0511), followed by
-  `_load_id VARCHAR`, `_extracted_at TIMESTAMPTZ`, `_deleted BOOLEAN` and
-  `_deleted_at TIMESTAMPTZ` (MG-REQ-0512). A load that returns a key twice fails with
-  `MG-0504` and writes nothing (MG-REQ-0518.3).
-
-- Records every load in `ops.loads` (MG-REQ-0514) with `load_raw`, after the raw commit,
-  through the adapter of the ops zone. A failed load, one refused with `MG-0504` too, is
-  recorded with `result = 'failed'`, 0 rows, an unchanged watermark and its code.
-  `load_raw_off` records the extraction of a source with `raw = false` as `raw_off` and writes
-  nothing to raw (MG-REQ-0517). `new_load_id` makes the load id, a UUID version 7, and
-  `last_watermark` gives the last recorded `watermark_after`, where the next load starts.
-- Gives the retention of each source, 30 days unless it sets `retention`, and expires the
-  shared raw catalog with the longest of the sources that keep raw (MG-REQ-0516), through the
-  adapter's `expire`.
-- Loads an incremental table by chunks with `load_table` (MG-REQ-0412, MG-REQ-0413,
-  MG-REQ-0415, MG-REQ-0418, MG-REQ-0420): each chunk is a commit that appends to
-  `__changes` the rows that differ from the current row of their key and the rows the delete
-  column marks deleted; the last commit appends the deletes of a due `compare` and rewrites
-  the current table; only then is the `ops.loads` row written, with the largest incremental
-  value of the committed rows as `watermark_after`, the rows read as `rows` and, after a
-  compare, its time as `deletes_checked_at`, NULL otherwise. A key read twice across the
-  chunks is `MG-0504`, recorded `failed`; readers see only loads recorded `ok`. A load id of `__changes` with no `ops.loads` row is resumed with the
-  same id after its largest key, or only recorded when its last commit was made; without
-  `key` it is ignored and the table read again.
-  `finished_changes` gives the rows of `__changes` readers see.
-- Loads a table of a `files` source with `load_files` (MG-REQ-0453 to MG-REQ-0459): new content
-  only, one commit per file, through DuckDB limited to the location; `_source_file` and
-  `_source_row` follow the columns; the current table is by file; `ops.load_files` records each
-  file, `ops.raw_columns` the file's name of each new raw column (MG-REQ-0455).
 - Runs the cycle of a run (MG-REQ-0701): stage 1, `read_project`, reads the project and
   returns every error at once, grouped by file in the order of the layout (`project.toml`,
   `ids.toml`, `sources/`, `models/`, `macros/`, `lib/`, `seeds/`, `contracts/`, then the
@@ -94,56 +39,23 @@ Run one cycle: plan, compute and preview the models, when their schedule says.
   candidates, and returns the `RunReport`: the run's outcome, with its error code, and the
   finalizer's own failures as warnings after it. A `Run` dropped without `finish` is finalized
   on drop. Notifications are a no-op (MG-REQ-0503.1, MG-REQ-0708, MG-REQ-0709).
-- Runs the tests of the candidates in step 1 of stage 6 with `test_candidates`, before the
-  commit to gold (MG-REQ-0811): one query per table, then up to three keys of each failing
-  row-level test, each result given to the caller as a `quality_result`. A failing test
-  without prefix or with `block` stops `publish` with `MG-0804` (exit code 2), naming the
-  test, the model, the failing and total rows, the example keys and the manifest that stays
-  visible (MG-REQ-0803, MG-REQ-0816); a failing `warn` test publishes, and the table's
-  `quality` entry is `warned` with its counts.
-- Sets each table's `quality` (MG-REQ-0819): its own counts, kept from the previous manifest
-  when not recomputed, and `warned` while it or a gold table upstream through
-  `Stage6::lineage`, of any layer, warns; otherwise `passed`.
-- Checks the schema gate of stage 4 with `schema_gate` (MG-REQ-0232): a candidate
-  `catalog_schema` that differs from the published one is validated by Menura `validate`
-  with the current model, through `mergus-menura`; every error, and every `W0*` warning the
-  report of the published schema lacks with the same code and location, is an `MG-0209`
-  error of the gate (exit code 5). With nothing published, every `W0*` warning is new.
-- Runs Menura's integrity checks with `run_checks`, every check whose kind is not `summary`,
-  on a session where `pin_sources` makes each source name read the version the manifest
-  being built pins, with the check's SQL unchanged and each parameter bound by `position`
-  (`time_zone` to `UTC`). A check passes on zero rows; only the number of rows it returns is
-  reported, as `failing_rows` of its `quality_result`, and no row is kept (MG-REQ-0234). A
-  check whose query errors, or runs past `CHECK_TIME_LIMIT` (10 minutes) and is cancelled, is
-  omitted from the results `catalog_state` lists and reported as an `MG-0210` warning (exit
-  code 0) naming the check, its relation and the cause; the rest still run (MG-REQ-0235).
-  With `Stage6::strict_integrity`, from `strict_integrity` of `project.toml`, a check that
-  returned rows stops `publish` after step 3 with `MG-0805` (exit code 2), naming each
-  failed check, its relation and its row count; an omitted check never blocks (MG-REQ-0805).
-- Asserts INV-01 before the manifest is written: the manifest has one entry per table of the
-  plan, and every table and catalog read at a version is read at the version committed in
-  step 2. A violation stops `publish` with `PublishError::Invariant`, `MG-1304`, an internal
-  error, and nothing is published (MG-REQ-0140). The invariants of publication run under the
-  simulator in `tests/invariants/` (MG-REQ-0140, MG-REQ-0706, MG-REQ-0147, MG-REQ-0144,
-  MG-REQ-0525).
+- Checks that raw and gold are separate stores, and reports `MG-0501` with the shared value
+  when they are not (MG-REQ-0501).
+- Stores the intermediates with `materialize = true` in the raw store (MG-REQ-0526), and
+  previews a model or one of its steps (MG-REQ-0680).
+- Runs the schedule of an environment (MG-REQ-0748): one tick a minute judges freshness and
+  triggers and starts at most one run.
+- Decides what an environment reuses from `prod`, and compares, promotes and rolls back its
+  manifests (MG-REQ-1202, MG-REQ-1221 to MG-REQ-1226).
 
 ## What it does not
 
-- It does not check the keys of a zone: the schema of `mergus-project` rejects an unknown
-  key or profile, a missing `profile` or `location`, and a `cloud` zone without a `catalog`
-  secret reference.
-- It reads no secret: a `cloud` catalog's connection value is given resolved. The caller
-  gives the version of the table's last commit and the watermarks of each load.
-- It does not expire raw during a run: `expire_raw` is maintenance work (MG-REQ-0513).
-- `write_raw` does not detect deletes: its load carries the keys found deleted. `load_table`
-  has `mergus-source` detect them.
-- The current table is rewritten in full at each load.
-- It builds no summary and runs no check of kind `summary` before phase 0.6
-  (MG-REQ-0237.3).
-- The run cycle does not publish (stage 6), emit events or handle Ctrl-C: the CLI sets the
+- The run cycle does not publish (stage 6 is
+  `mergus-publish`), emit events or handle Ctrl-C: the CLI sets the
   token and emits `run_finished` from the `RunReport`: the exit code `Executed::exit_code`
   gives, or the catalog's for the error's code. It does not read `[limits]` or the flags, nor
   measure the DuckLake files the plan reads: the caller gives both. It does not
   kill a running Python child or interrupt a DuckDB segment mid-stream. It does not map the
   read project onto `ModelWork`s: the caller gives the work of each computed model and the
   extractions.
+- It does not load raw: `mergus-load` gives it the extractions to run.

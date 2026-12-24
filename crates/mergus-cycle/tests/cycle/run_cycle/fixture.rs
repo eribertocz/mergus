@@ -8,18 +8,29 @@ use std::sync::{Arc, Mutex};
 
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use mergus_cycle::{
-    Executed, InPlace, ModelWork, ReadPorts, ReadProject, Run, SqlInput, SqlWork, StepContext,
-    StepFailure, Work, plan_project, read_project,
+    Executed, InPlace, ModelWork, ReadPorts, Run, SqlInput, SqlWork, StepContext, Work,
+    plan_project, read_project,
 };
-use mergus_plan::{Cleared, Gate, GateCheck, GateInput, Plan, PlanRequest, evaluate};
+use mergus_plan::{Cleared, Gate, GateCheck, GateInput, Plan, PlanRequest, StepFailure, evaluate};
 use mergus_ports::real::{RealDatabase, RealSqlParser};
 use mergus_ports::{FileSystem, PortError, SeekRead, SqlText};
+use mergus_project::ReadProject;
 use mergus_sim::SimFileSystem;
 
 pub const ROOT: &str = "/p";
 pub const STG: &str = "SELECT 1 AS id UNION ALL SELECT 2 AS id UNION ALL SELECT 3 AS id";
 pub const BIG: &str = "SELECT id FROM stg_orders WHERE id > 1";
 pub const COUNT: &str = "SELECT count(*) AS n FROM stg_orders";
+
+/// The source `erp`, a DuckDB file declaring `sales`, keyed and incremental.
+pub const ERP: &str = "kind = \"database\"\n\
+engine = \"duckdb\"\n\
+location = \"erp.duckdb\"\n\
+\n\
+[tables.sales]\n\
+key = \"sale_id\"\n\
+incremental = \"updated_at\"\n\
+deletes = \"none\"\n";
 
 #[cfg(test)]
 pub fn root() -> &'static Path {

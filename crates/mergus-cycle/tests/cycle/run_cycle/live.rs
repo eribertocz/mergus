@@ -1,8 +1,9 @@
 //! Two runs of one project at once: a run is alive while it holds its lock, and no other run
 //! deletes what it uses (MG-REQ-0503.3, MG-REQ-0707, MG-REQ-0709.1).
 
-use mergus_cycle::{CANDIDATES, CancelToken, Run};
-use mergus_ports::{FileLock, FileSystem};
+use mergus_cycle::Run;
+use mergus_ports::{CancelToken, FileLock, FileSystem};
+use mergus_publish::CANDIDATES;
 use mergus_sim::SimFileSystem;
 
 use crate::run_cycle::fixture::{COUNT, at, end, orders, root, tree};
