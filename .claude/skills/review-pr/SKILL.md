@@ -38,6 +38,10 @@ description: Review one Mergus pull request against its issue and the specificat
      - `explicit-ports` (MG-REQ-0132): ports passed as arguments, never global or thread-local.
      - `no-rust-for-users` (MG-REQ-0101): no user feature that needs Rust.
      - `ai-same-doors` (MG-REQ-0182): AI features use the same commands and permissions.
+     - `one-time-module` (MG-REQ-0154): civil dates, intervals and partition grains are computed
+       by `mergus_contracts::time`; no other crate counts days, months or leap years.
+     - `one-validator` (MG-REQ-0155): a document of the root `schemas/` is checked only by the
+       function of `mergus-contracts`.
      - `new-invariant` (MG-REQ-0150): a new guarantee of the same kind is added as an invariant.
      - `dependency-criteria`, `dependency-wrapped` (MG-REQ-0185, MG-REQ-0186): a new dependency
        meets the criteria and, used by two crates, sits behind an own interface.
