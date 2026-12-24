@@ -174,7 +174,10 @@ fn a_source_that_cannot_be_attached_is_named_with_the_kind_only() {
 #[test]
 fn a_catalog_that_cannot_be_attached_is_named_without_its_connection() {
     let dir = scratch();
-    let database = RealDatabase::new(&dir.join("cache"));
+    // The attach loads extensions, which Windows cannot delete while the process lives, so their
+    // cache has a fixed name and stays.
+    let cache = Path::new(env!("CARGO_TARGET_TMPDIR")).join("mergus-in-place-cache");
+    let database = RealDatabase::new(&cache);
     let mut segment = segment(&dir, "SELECT 1::BIGINT AS id", Vec::new(), Vec::new());
     segment.catalogs = vec![mergus_ports::DuckLakeCatalog {
         alias: "raw".to_owned(),
