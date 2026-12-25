@@ -15,9 +15,11 @@ release of 0.9.1.
 - 0.10 (The UI: see and trust): implementation 2026-12-26 to 12-29, freeze and tag on
   2026-12-30. Then 0.11 on 2027-01-04 and 1.0 on 2027-01-29; the roadmap has the rest.
 - **Step 1, asked by the owner: before any implementation, review the specification and the
-  issues of 0.10** (#853 to #861 and #876), and correct what you find.
-- Then #853 and #855 in parallel; the rest by "Depends on". #855 also adds the state fixture of
-  0.9.1 (MG-REQ-1548). @PYPI@ (MG-REQ-1632) needs the owner's label and goes after #857. 0.11 is #862 to #865.
+  issues of 0.10** (#853 to #861, #876, #925 to #927), and correct what you find. Three issues came
+  on 2026-12-25 from two audits (decision 0173): **confirm or move the date on the first day**, and say it on #783.
+- Then #853, #855 and #925 in parallel; #926 next (already `owner-authorized`), before #854; the rest by "Depends on". #855 also adds the state fixture of
+  0.9.1 (MG-REQ-1548). @PYPI@ (MG-REQ-1632) needs the owner's label and goes after #857. #927 goes after #861;
+  its first test is on macOS. 0.11 is #862 to #865 and #928.
 - Prototype of the UI, for 0.10 and 0.11: https://claude.ai/artifact/UX28n9zaWBenUG9sbSALg4.
   The owner approved it on 2026-12-25 as the direction, with a condition that rules every UI
   issue: **show them each screen, one at a time, with real data and few words, and merge only after their
@@ -28,7 +30,7 @@ release of 0.9.1.
 - Board: https://github.com/eribertocz/ornis/issues/28. Request issue: #783.
 - Ornis 0.2.2 (tag). `release.yml` pins `ornis-delivery` 0.1.1: move the pin to 0.2.2 in 0.10
   (needs `owner-authorized`). Ornis 0.3.0 needs Mergus 0.9.0 (DEP-6).
-- Menura 1.7.0; Mergus 0.10 pins 1.3.0. Ceyx 0.3.0; nothing needed before Ceyx 0.16.0.
+- Menura 1.7.0; Mergus 0.10 moves its pin from 1.3.0 to it (#926). Ceyx 0.3.0; nothing needed before Ceyx 0.16.0.
 
 ## Open items
 
@@ -57,8 +59,12 @@ release of 0.9.1.
   candidate: prepare the "Code signing policy" of the README and give the owner the form to
   send. It may refuse. No version waits for it.
 
+- Adding data asks nothing, saving is not publishing, the tree of the editor only helps to write the open
+  model, and tables are managed in Data (MG-REQ-1451, MG-REQ-1473, MG-REQ-1408).
+
 ## Decisions pending
 
+- Requests to Ornis and Nucifraga from the audits are written and not sent: they wait for the owner's word.
 - Lines or bands between the layers of the map: show both with the real map (#859).
 - The specifier recommended a "No binaries for 0.8.0" note on that release; not confirmed.
 - Four corrections of the instruction files found by an audit wait for the owner's yes.

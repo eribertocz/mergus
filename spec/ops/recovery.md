@@ -147,3 +147,35 @@ nothing:
 - Phase: 0.9
 - Depends: MG-REQ-1550, MG-REQ-1054, MG-REQ-1541
 - Decision: 0138
+
+### MG-REQ-1555 · What expired is removed, and nothing else
+
+`mergus maintain` MUST remove what no one can need any more, by itself after a successful `run` when a day
+has passed since the last time, and when it is called:
+
+1. MG-REQ-1555.1: it expires raw versions past their retention (MG-REQ-0516), stored tables
+   (MG-REQ-0526.5), abandoned candidates, garbage of failed publications (MG-REQ-0902) and the gold
+   versions, tables and documents that no manifest inside its rollback window names, in any
+   environment (MG-REQ-1207);
+2. MG-REQ-1555.2: it reads every environment of the store first. When one cannot be read, or belongs to a
+   project it does not know, nothing that it could use is removed;
+3. MG-REQ-1555.3: it never races a run, a pinned reader inside its window or a backup (MG-REQ-1522).
+   Stopped at any point, the next call finishes it;
+4. MG-REQ-1555.4: `--dry-run` lists what would go, with its size and reason. It is an audited action
+   (MG-REQ-1055). A failure after a `run` is a warning and never changes the run's result.
+
+- Kind: behavior
+- Phase: 0.12
+- Verify: test `mg_req_1555_only_expired_data_removed`
+- Depends: MG-REQ-0516, MG-REQ-1207, MG-REQ-1522
+- Decision: 0173
+
+### MG-REQ-1556 · A remedy that does not exist is not offered
+
+A message, a guide or a page MUST NOT name a command that its own version does not have. The check reads
+every command named in the documentation and the message files and compares it with `mergus schema`.
+
+- Kind: process
+- Phase: 0.12
+- Verify: check `docs`
+- Decision: 0173

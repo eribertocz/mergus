@@ -116,7 +116,8 @@ raw load whose fingerprint or `load_id` matches, so that finished work is not re
    and `ls` read no rows of a result.
 2. MG-REQ-0707.2: after the plan is built, a complete candidate is deleted when its model is
    no longer in the project or has a newer complete candidate, so a run of some models keeps the
-   results of the others. It is deleted only when no other run of the project is alive (MG-REQ-0503.3); otherwise it
+   results of the others. It is deleted only when no other run of the project is alive
+   (MG-REQ-0503.3); otherwise it
    is kept for a later run to delete.
 
 - Kind: behavior
@@ -184,10 +185,12 @@ run stage 6 (`publish/sequence.md`) on the run's candidates:
    manifest it published.
 4. MG-REQ-0719.4: the Menura inputs are the project's Ossie model: the file under the
    project's `ossie/` that `ossie/latest` names (MG-REQ-0231). `ossie/latest` is a UTF-8 text
-   file holding that file's name relative to `ossie/`, surrounding whitespace ignored. Stage 6 passes it to every
+   file holding that file's name relative to `ossie/`, surrounding whitespace ignored. Stage 6
+   passes it to every
    Menura command of MG-REQ-0230. A run that would publish and finds no `ossie/latest`, or
    finds one that names no file, ends in stages 1 to 4 with the next free `MG-07xx` code and
-   exit code 1. Nothing is executed then.
+   exit code 1. Nothing is executed then. From phase 0.10 a project with no semantic model at all
+   publishes as MG-REQ-0751 says.
 5. MG-REQ-0719.5: stage 6 is skipped, and the human output says nothing was published, when
    the project declares no `[gold]` or has no gold model. Stages 1 to 5 run as in
    MG-REQ-0710, and no Ossie model is required.
@@ -248,3 +251,29 @@ step, publish nothing, and end with a typed error naming the limit:
 - Kind: behavior
 - Verify: test `mg_req_0718_run_stops_at_limit_without_publishing`
 - Decision: 0010, 0056
+
+### MG-REQ-0751 · A project without metrics publishes
+
+A project whose `ossie/` directory is absent or empty has no semantic model, and MUST publish its gold
+tables without Menura:
+
+1. MG-REQ-0751.1: Mergus neither looks for Menura, nor runs it, nor downloads it. The schema gate
+   (MG-REQ-0232), step 3 and step 4 of MG-REQ-0901 have nothing to check. Every test and gate of
+   Mergus itself runs and blocks as always;
+2. MG-REQ-0751.2: the publication writes the same documents in the same places, with the manifest
+   of MG-REQ-0220, and `catalog_state` lists no integrity check and no summary;
+3. MG-REQ-0751.3: files under `ossie/` without a valid `ossie/latest` are a model half set up: the
+   run ends as MG-REQ-0719.4 says;
+4. MG-REQ-0751.4: when the environment's current manifest has a `model_hash` and the project has no
+   semantic model, `run`, `backfill` and `promote` stop before executing with their own next free
+   `MG-07xx` code, exit code 1: the metrics would lose their protection. The hint names
+   `ossie/latest` and, for `run`, `--force-schema --reason <text>`, which goes on and is recorded
+   as MG-REQ-0233 says;
+5. MG-REQ-0751.5: `run`, `plan` and `status` say in one line that the project has no metrics; it
+   is neither a warning nor an error. Adding a model later needs no migration.
+
+- Kind: behavior
+- Phase: 0.10
+- Verify: test `mg_req_0751_project_without_metrics_publishes`
+- Depends: MG-REQ-0719, MG-REQ-0901, MG-REQ-0220
+- Decision: 0173

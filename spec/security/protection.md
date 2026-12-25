@@ -113,7 +113,8 @@ identity:
    `identity` (which identity, MG-REQ-1011) from phase 0.12, absent before. It holds no secret
    and no row value;
 2. MG-REQ-1055.2: in this phase the audited actions are `run` and `backfill`; each other
-   action listed is audited by the issue that adds it. A command whose ops directory cannot be
+   action listed is audited by the issue that adds it, and changes of PII decisions and of labels from
+   phase 0.12: the first command that reads a changed decision writes the entry. A command whose ops directory cannot be
    written warns as MG-REQ-1102.5 and appends nothing.
 
 - Kind: behavior
