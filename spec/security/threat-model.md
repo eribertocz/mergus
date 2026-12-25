@@ -29,8 +29,9 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
 
 ## 2. Trust boundaries
 
-1. The project files: written by the user, trusted as configuration, never as code that may
-   read the host (MG-REQ-0807, MG-REQ-0134).
+1. The project files: written by the user or by a stranger, trusted as configuration, never as code
+   that may read the host (MG-REQ-0807, MG-REQ-0134) and never to name a program to run
+   (MG-REQ-1068).
 2. The Python child: runs user code with a clean environment (MG-REQ-1003) and, from phase
    0.9, confined by the operating system, with no network and no file outside its own
    directory (MG-REQ-0688); its output is data, never commands.
@@ -43,22 +44,30 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
 6. The local server of `mergus ui` (phase 0.10): any page of the user's browser and any process
    of the machine can reach its port; only the session of the person who started it is served
    (MG-REQ-1431). A dropped file is data, never code (MG-REQ-1451).
+7. Programs Mergus fetches or finds (Menura, `uv`, extensions): fetched over verified TLS and run
+   only with the hash or signature recorded for them (MG-REQ-0221, MG-REQ-0681, MG-REQ-0194).
+8. A program the person lets in (phase 0.11): it has the permissions given and never what is kept for
+   the person (MG-REQ-1469, MG-REQ-1471).
 
 ## 3. Attackers
 
 | Attacker | Can | Cannot |
 |---|---|---|
-| A project author | Write models, checks and Python | Read files or the network from a check (MG-REQ-0807) or from a Polars model (MG-REQ-0688) |
+| A project author, also of a project somebody else opens | Write models, checks and Python; name an interpreter | Run a program nobody allowed (MG-REQ-1068); read files or the network from a check (MG-REQ-0807) or from a Polars model (MG-REQ-0688) |
 | Another local user | Read files left readable to all | Read files of mode `0600` |
 | A holder of the disk or a backup | Read every file Mergus wrote | Read encrypted raw without its catalog credentials |
 | A compromised source | Send any value | Run code or change a query (bound parameters) |
 | A web page open in the same browser | Send requests to the port of `mergus ui` | Get an answer or change anything (MG-REQ-1431) |
+| A program let in, mistaken or deceived | What its permissions say (MG-REQ-1469) | Promote, roll back, delete, or read a secret (MG-REQ-1471) |
+| A program running as the same user | Everything that user can, `mergus` included | Nothing Mergus can prevent; a copy of the audit log kept elsewhere shows it (MG-REQ-1071) |
 | A network observer | See traffic | Read it, or pose as a server (MG-REQ-1052) |
 
 ## 4. Known gaps
 
 The audit of 2026-12-14 (decision 0112, findings AUD-05, AUD-21 and AUD-23) found gaps against the disk holder
-and the project author. MG-REQ-1062 to MG-REQ-1066 close them in phase 0.11.
+and the project author. MG-REQ-1063 closes its part in phase 0.10, and MG-REQ-1062 and MG-REQ-1064 to
+MG-REQ-1066 theirs in phase 0.12. Until 0.12, whoever can read the raw catalog can read encrypted
+raw: the README says so.
 
 ### MG-REQ-1061 · The threat model is kept current
 
@@ -94,9 +103,9 @@ catalog MUST be readable and writable only by the running user: mode `0600` for 
 one of them readable by others fixes its mode and writes a warning.
 
 - Kind: behavior
-- Phase: 0.12
+- Phase: 0.10
 - Verify: test `mg_req_1063_local_files_are_private`
-- Decision: 0120
+- Decision: 0120, 0173
 
 ### MG-REQ-1064 · Candidates and samples follow the encryption of their zone
 
@@ -132,7 +141,8 @@ rewritten:
 The Python child (MG-REQ-1003) MUST run in its own process group, within the time limit of
 its step (MG-REQ-0739), with its standard output and standard error each capped at 16 MiB.
 When it ends, fails or exceeds a limit, the whole group is stopped, grandchildren included.
-Output past the cap is dropped and named in a warning.
+Output past the cap is dropped and named in a warning. Its memory has a limit given by the operating
+system, half of the machine's by default; past it the step fails with a typed error and Mergus goes on.
 
 - Kind: behavior
 - Phase: 0.12

@@ -123,7 +123,8 @@ example keys, and which published version stays visible.
 1. MG-REQ-0816.1: the example keys are the values, in the failing rows, of the columns of the
    model's `key` option (MG-REQ-0653); with no `key`, of the columns of the model's first
    `unique` test; with neither, the message prints no example key and says that the model has
-   no key. Example keys are printed, never stored.
+   no key. Example keys are printed, never stored, and from phase 0.10 personal ones are hidden
+   (MG-REQ-1069).
 2. MG-REQ-0816.2: for a row-level test (MG-REQ-0814.1) the failing count is its violations and
    the total is `checked_rows` (MG-REQ-0812.1).
 3. MG-REQ-0816.3: `row_count_change` and `freshness` judge the whole table: their message

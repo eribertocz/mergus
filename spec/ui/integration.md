@@ -121,7 +121,8 @@ Mergus MUST keep no users, roles or permissions of its own:
    (MG-REQ-1405);
 2. MG-REQ-1410.2: standalone, every person who signs in to the mini-host (the local token
    link of MG-REQ-1431, or OIDC in the server mode of phase 1.4) may see and do everything. Restricting who sees or does what
-   needs the host;
+   needs the host. A program is not a person: from phase 0.11 it has only the permissions of
+   MG-REQ-1469;
 3. MG-REQ-1410.3: the UI, the CLI and the documentation say so where access is configured.
 
 - Kind: behavior

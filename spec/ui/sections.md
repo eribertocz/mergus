@@ -58,8 +58,8 @@ Home MUST answer "are my data OK?" with one sentence and its evidence:
 3. MG-REQ-1443.3: then the last publication and the next scheduled run, or that nothing is
    scheduled. Healthy tables are one line with their number, not a list.
 4. MG-REQ-1443.4: a project that never published shows the way to the first table
-   (MG-REQ-1451) in place of all this. One that has loaded data and published nothing offers to
-   publish them as its main action. A draft of "Add data" is kept and offered to go on.
+   (MG-REQ-1451) in place of all this. One that has saved data and published nothing is
+   not a problem: it shows its tables and offers to make a model of them or to publish them. A draft of "Add data" is kept and offered to go on.
 
 - Kind: behavior
 - Verify: test `mg_req_1443_home_shows_only_problems`
@@ -142,7 +142,7 @@ names:
    field that stores a secret (MG-REQ-1009). Each secret has its origin and whether it
    resolves, never its value.
 2. MG-REQ-1447.2: PII: every labelled column with its action and the columns that wait for a
-   decision. Deciding writes the project file that holds it (MG-REQ-1434).
+   decision, decided as MG-REQ-1473 says.
 3. MG-REQ-1447.3: the findings of `mergus doctor`, each with its fix, and the destinations of
    the network.
 4. MG-REQ-1447.4: schedules with their next run, pause and resume; the alert channel, whether it
@@ -162,18 +162,66 @@ names:
 The section Data MUST show every table that Mergus stores in the environment, as an explorer of a
 database does:
 
-1. MG-REQ-1466.1: at its left a tree with a search: Raw by connection, Intermediate with the models
-   stored (`materialize`, MG-REQ-0526), and Gold by schema; under each table, its columns with their types.
-   With 10,000 tables it opens under 1 second.
+1. MG-REQ-1466.1: at its left a tree with one search over all of it: Raw by connection, each with the icon
+   of its kind, Intermediate with the models stored (`materialize`, MG-REQ-0526), and Gold by schema;
+   under each table, its columns with their types. Under a connection to a database, also its tables that
+   are not loaded, dimmed, read from the catalog of the database when the connection is opened, never a
+   row. Above the connections, one filter for each kind the project has (Databases, Files, APIs), with
+   its number, and "All", which is chosen on entering; with a single kind there are no filters. The
+   search always covers every kind. With 10,000 tables it opens under 1 second.
 2. MG-REQ-1466.2: a table chosen shows its rows (MG-REQ-1460), its columns and its history, with its state,
    its size and when it was last written in one line. Only a gold table can be downloaded
    (MG-REQ-1463.5).
 3. MG-REQ-1466.3: one line says that the other models are computed when they are read, and are under
    Models. A model that is not stored never appears here as if it were.
 4. MG-REQ-1466.4: from a table one goes to the model that writes it, and to its node of the map.
-   Nothing here changes a table.
+   Nothing here changes a row. What is changed is what the project declares (MG-REQ-1473).
 
 - Kind: behavior
 - Verify: test `mg_req_1466_stored_tables_explored_as_a_tree`
 - Depends: MG-REQ-0526, MG-REQ-1460
 - Decision: 0171
+
+### MG-REQ-1473 · One click looks, the menu holds the rest
+
+In the tree of MG-REQ-1466 one click MUST only look, and never change anything: on a connection it opens the
+panel of point 6, on a table its rows, on a column that column in them. A double click does no more than
+one. The rest is in a menu that opens with the secondary click, with a "⋯" that appears on hover and
+focus, and with the keyboard, the most used first, and only what serves that table where it is:
+
+| In Data, the menu of | offers |
+|---|---|
+| any table | its rows, copy its name, create a model from it, its history, its node of the map |
+| a raw table | also load or load again, and "Publish as it is", which writes the model that copies it (MG-REQ-1451.4) |
+| a table of a model, intermediate or gold | also open its model, where it is edited and published; gold, also download |
+| a column of raw | copy its name, personal data (point 1), its type and the key (point 3) |
+| any other column | copy its name: its type and its content come from the model |
+| a connection | edit, check, add tables |
+
+The tree of the editor has its own, shorter menu (MG-REQ-1408.2).
+
+1. MG-REQ-1473.1: a column of raw offers what is done with its personal data, each choice in one line with an
+   example of what is kept: keep it as it is, replace it by a code, do not keep it, or it is not
+   personal (MG-REQ-1031). The action proposed comes first. One that keeps the value or says that it is not
+   personal has the reason already written, which can be changed. Any column can be marked, also one that
+   the detector did not see. Several columns are decided at once;
+2. MG-REQ-1473.2: a column that waits has a lock and "not saved yet: it looks personal" in place of its
+   values. Waiting is not an error nor an incident to close: it blocks nothing, and Home does not show it
+   as a problem;
+3. MG-REQ-1473.3: a column of a loaded table can also be made its key, after Mergus checks that it has no
+   NULL and no repeated value, and its type can be changed. The choices that such a column does not
+   admit (MG-REQ-1031.4) are shown off, with why;
+4. MG-REQ-1473.4: "Create a model" and "Publish as it is" leave the table as it was. From phase 0.11 the first
+   opens the new model in the editor; in phase 0.10 it gives the command that makes it (MG-REQ-1460.3);
+5. MG-REQ-1473.5: a choice writes the source file (MG-REQ-1434), shows the lines it wrote, and loads that
+   table again whole, so that the column is complete from the first row. When the values were already kept
+   and must not be, it says until when the older versions keep them (MG-REQ-0516);
+6. MG-REQ-1473.6: a connection is edited in a panel beside the tree, which leaves what is open as it is:
+   its name on the screen, its address or file, its tables and how each is
+   loaded. The password is never shown: it is kept, or written again. Nothing is saved before the new
+   connection answers (MG-REQ-1459.3), and the tables already loaded stay as they are until the next load.
+
+- Kind: behavior
+- Verify: test `mg_req_1473_column_decided_from_its_menu`
+- Depends: MG-REQ-1466, MG-REQ-1031, MG-REQ-0406, MG-REQ-1434
+- Decision: 0173

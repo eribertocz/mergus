@@ -109,3 +109,23 @@ follows contract versioning (MG-REQ-0204). Each `tables[]` entry has exactly:
 - Kind: behavior
 - Verify: test `mg_req_0253_manifest_validates_against_schema`
 - Decision: 0054, 0057, 0060, 0104
+
+### MG-REQ-0220 · The manifest of a project without metrics
+
+A publication with no semantic model (MG-REQ-0751) MUST write a manifest of `contract_version` 2,
+which is version 1 without the member `model_hash`:
+
+1. MG-REQ-0220.1: its schema is `schemas/mergus_manifest/v2/schema.json`. Every other member, format
+   and rule of this file and of `contracts/manifest.md` is the same, and a member added to one
+   version is added to the other in the same release;
+2. MG-REQ-0220.2: a publication with a semantic model goes on writing version 1, unchanged, so no
+   consumer of today breaks. A consumer that answers metrics refuses version 2 by its number, and
+   has nothing to answer from it;
+3. MG-REQ-0220.3: every command of Mergus reads both, in one chain of an environment. The pointer
+   document does not change.
+
+- Kind: behavior
+- Phase: 0.10
+- Verify: test `mg_req_0220_manifest_without_metrics`
+- Depends: MG-REQ-0204, MG-REQ-0253
+- Decision: 0173

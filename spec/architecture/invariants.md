@@ -52,7 +52,9 @@ MUST receive a new token.
 
 ### MG-REQ-0143 · INV-04 Resuming never duplicates or loses rows
 
-Resuming an interrupted run MUST produce exactly the rows an uninterrupted run would.
+Resuming an interrupted run over an unchanged source MUST produce exactly the rows an
+uninterrupted run would. When the source changes meanwhile, no change MUST be lost: the next load
+reads it (MG-REQ-0465).
 
 - Kind: behavior
 - Verify: test `mg_req_0143_resume_is_exactly_once`
