@@ -11,9 +11,8 @@ depends_on: [project-layout, model-sql]
 
 A `.py` model is a Polars model written as Python functions. Every public function is a
 step; its parameters name what it reads; the function named like the file is the model. The
-user may write helper functions, variables and classes, and share code in `lib/`. Until
-phase 0.9 a step may also return SQL (MG-REQ-0613); from phase 0.9 a `.py` model is Polars
-only (MG-REQ-0687, decision 0128), and SQL is written in `.sql` models.
+user may write helper functions, variables and classes, and share code in `lib/`. A `.py`
+model is Polars only (MG-REQ-0687, decision 0128); SQL is written in `.sql` models.
 
 ```python
 # models/work/sales/sales_by_segment.py
@@ -62,24 +61,11 @@ starting with `_` are private helpers:
 
 ### MG-REQ-0613 · The return decides the engine
 
-A step that returns a string literal MUST be a DuckDB step; a step that returns a Polars
-LazyFrame MUST be a Polars step. A step that returns anything else, or SQL built from
-variables or f-strings, MUST be a validation error:
-
-1. MG-REQ-0613.1: a return of a string literal, including adjacent literals Python joins, is
-   SQL. Any other expression is Polars, confirmed when the step runs (MG-REQ-0617.4).
-2. MG-REQ-0613.2: the following are each a validation error with the next free `MG-06xx` code
-   and exit code 1, naming the step and the line:
-   - a return of an f-string, of any binary operation (a LazyFrame has no binary operator that
-     returns a LazyFrame), or of a bare variable name;
-   - a return of a `.format(...)` call on a string literal, that is a call named `format`
-     whose receiver is a literal, on the return's line;
-   - a return of `None`, or a step with no `return`;
-   - a step whose returns do not all have the same kind.
-
-- Until: 0.9 (replaced by MG-REQ-0687, decision 0128)
+- Status: retired
+- Reason: replaced by MG-REQ-0687; a `.py` model is Polars only, so its return no longer decides the engine.
 - Kind: behavior
 - Verify: test `mg_req_0613_return_kind_selects_engine`
+- Decision: 0128
 
 ### MG-REQ-0614 · Parameter names wire the steps
 
@@ -126,45 +112,18 @@ reject it with the fix ("return the LazyFrame"):
 
 ### MG-REQ-0617 · Polars schema from empty frames
 
-Mergus MUST obtain a Polars step's plan and output schema by calling the function once with
-empty LazyFrames that carry the input schemas. In server mode this call runs inside the
-same isolation as execution:
-
-1. MG-REQ-0617.1: at the `subprocess` level (MG-REQ-0635.3), the call runs in a Python child
-   process started through the Python port. Its environment is only the allowlisted one of
-   MG-REQ-0006, and its working directory is the step's own directory under the run's work
-   directory. The child imports the model file by its path, with the project's `lib`
-   directory first on `sys.path`, and calls the step with one keyword argument per
-   parameter.
-2. MG-REQ-0617.2: for planning, each argument is an empty LazyFrame with its input's schema.
-   The child writes the schema of the returned LazyFrame as a zero-row Arrow IPC file in its
-   working directory, and Mergus reads the output schema from that file.
-3. MG-REQ-0617.3: for execution, Mergus writes each input as an Arrow IPC file in that
-   directory, and the child passes it as `pl.scan_ipc(<file>)`. The child collects the
-   result once and writes it as an Arrow IPC file, which Mergus reads.
-4. MG-REQ-0617.4: an exception in the call, or a return value that is not a LazyFrame, is a
-   typed error with the next free `MG-06xx` code and exit code 1. It names the model, the step,
-   and the exception's type and message. A child that cannot import `polars` gets its own
-   next free `MG-06xx` code, with the fix "install polars in the project's Python". The same
-   code, exit code 1, covers a project where no interpreter is found at all (the configured
-   `[python] interpreter`, the project's `.venv`, then `python3` on the search path), with the
-   fix "set `[python] interpreter` or create the project's `.venv` with polars".
-5. MG-REQ-0617.5: the step's own failures, an exception in the call and an exception while
-   the result is collected, share the code of MG-REQ-0617.4. A model file that cannot be
-   loaded, because importing it raises or the step's function is not in the module, is a
-   different error with its own next free `MG-06xx` code and exit code 1. It names the model,
-   the file, and the exception's type and message, and its fix is to fix the file.
-
-- Until: 0.9 (replaced by MG-REQ-0679, decision 0128)
+- Status: retired
+- Reason: replaced by MG-REQ-0679; a Polars model is fed and read by Arrow streams, with no handoff file.
 - Kind: behavior
 - Verify: test `mg_req_0617_polars_planned_with_empty_frames`
+- Decision: 0128
 
 ### MG-REQ-0618 · Shared code lives in lib
 
 Reusable Python MUST live in `lib/*.py` and be imported normally. Mergus MUST include the
 imported `lib` modules in the fingerprint of the models that import them:
 
-1. MG-REQ-0618.1: `lib` is first on the child's `sys.path` (MG-REQ-0617.1), so `lib/helpers.py`
+1. MG-REQ-0618.1: `lib` is first on the child's `sys.path` (MG-REQ-0679.1), so `lib/helpers.py`
    is imported as `helpers`. An absolute import whose first name part is the stem of a
    `lib/*.py` file imports that module. Lib modules are read without importing them, as
    models are (MG-REQ-0611), to follow their own lib imports.
@@ -193,10 +152,10 @@ From phase 0.9 every step of a `.py` model MUST return a Polars LazyFrame. Besid
 steps, the file MAY hold any other Python: imports, constants, classes and private helper
 functions:
 
-1. MG-REQ-0687.1: a step whose return is a string literal, the SQL step of MG-REQ-0613.1, is
+1. MG-REQ-0687.1: a step whose return is a string literal, adjacent literals included, is
    a validation error with the next free `MG-06xx` code and exit code 1. It names the file,
    the step and the line, and its fix is to write that query as a `.sql` model that this
-   model reads. The other errors of MG-REQ-0613.2 stay as they are.
+   model reads.
 2. MG-REQ-0687.2: a model file and a `lib` module may import only `polars`, the modules of
    the standard library of the pinned Python (MG-REQ-0681.3) and the project's `lib` modules
    (MG-REQ-0618). Any other import is a validation error with the next free `MG-06xx` code
@@ -205,6 +164,12 @@ functions:
    error too; when `lib` has the module, the fix is the right line, `import helpers`.
 3. MG-REQ-0687.3: Mergus never writes or reformats a `.py` model. The step operations of
    MG-REQ-0377 do not apply to it; a client saves its whole text (MG-REQ-0377.7).
+4. MG-REQ-0687.4: each of these is a validation error with one `MG-06xx` code and exit
+   code 1, naming the step and the line:
+   - a return of an f-string, of any binary operation (a LazyFrame has no binary operator that
+     returns a LazyFrame), or of a bare variable name;
+   - a return of a `.format(...)` call on a string literal;
+   - a return of `None`, or a step with no `return`.
 
 - Kind: behavior
 - Verify: test `mg_req_0687_py_model_is_polars_only`

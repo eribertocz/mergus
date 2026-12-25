@@ -195,3 +195,16 @@ hand-off is rewritten, this file grows, and nothing is left running.
 - Subscribe to every pull request, those of the specification too, before giving its link.
 - A second, independent read-only review pays for a wide refactor: it found a defect that only Windows would have shown. Check its finding in the code before acting.
 - "It passes alone" is not a cause: loop the test binary under load until the assertion that fails is known.
+
+## Learned in phase 0.9, at its release (2026-12-25)
+
+- The nightly run and the campaign take a night: start both as soon as the last code of the version is in `main`, side by side, and write the release pull request while they run.
+- A nightly part that dies without a failed test is a program out of memory: look for a mutant that makes a loop endless, and bound the memory of the test process.
+- Retiring a rule: search every live rule and every comment of the code that names it or one of its parts first, and move what still holds into the rule that replaces it.
+- A rule with operations that only tests call leaves orphan code. Before a rule is written, name the command or screen that uses it; before a screen changes, look for what it leaves without a caller.
+- Never tell the owner what the code does from memory: look for the caller first.
+- The prototype of a screen comes before its rules, at one fixed link. A reader that was not told how it was made finds what the reviewer no longer sees. Rules change only when the owner has approved the prototype.
+- A screen gets dirty one good idea at a time. Each control answers one question: is it used in almost every step? If not, it shows only when it has something to say.
+- To the owner: few words, one question per message, no question asked twice, everything that needs a permission joined in one message. When the owner asks for the prototype, give the link.
+- A review of another tool or model that the owner pastes is read point by point against the rules: say what is good, what is already there and what is refused, with the reason.
+- A workflow that runs only on the tag is not tested by anything before it: 0.8.0 failed to link, and 0.9.0 lost its files between Windows and Linux. The campaign rehearses it since #919. Every step that no rehearsal reaches is read against the source of the program that receives it: that reading found that `ornis-delivery` would have refused our signatures.

@@ -43,19 +43,11 @@ At each boundary Mergus MUST transfer only the columns the next segment uses.
 
 ### MG-REQ-0633 · Adaptive transport
 
-A boundary MUST use Arrow in shared memory when it fits the memory budget, otherwise Parquet
-in the work zone read lazily:
-
-1. MG-REQ-0633.1: the plan chooses the transport. The caller gives an optional row estimate
-   for each upstream model. The boundary's size is that estimate times the sum of its column
-   widths: the fixed width of each fixed-width type, and 64 bytes for each variable-width type
-   (`VARCHAR`, `BLOB`, nested types).
-2. MG-REQ-0633.2: the boundary uses `arrow` when that size is at most the budget, 1 GiB until
-   `[resources]` exists. It uses `parquet` when the size is larger or no estimate is given.
-
-- Until: 0.9 (replaced by MG-REQ-0679, decision 0128)
+- Status: retired
+- Reason: replaced by MG-REQ-0679; every boundary crosses as an Arrow stream, so there is no transport to choose.
 - Kind: behavior
 - Verify: test `mg_req_0633_transport_falls_back_to_parquet`
+- Decision: 0128
 
 ### MG-REQ-0634 · Type passport
 
@@ -64,7 +56,7 @@ information MUST block the run (MG-REQ-0180). Types are checked again at executi
 
 1. MG-REQ-0634.1: the caller gives the planner each step's output columns, with their DuckDB
    type names as `DESCRIBE` writes them. For a Polars step, these are the types of its empty
-   frame (MG-REQ-0617; MG-REQ-0679 from phase 0.9), mapped to DuckDB names.
+   frame (MG-REQ-0679), mapped to DuckDB names.
 2. MG-REQ-0634.2: these types lose information across a DuckDB to Polars boundary, and only
    these: `HUGEINT`, `UHUGEINT`, `UNION`, `BIT`, `INTERVAL`, `DECIMAL` with more than 38 digits,
    and any type name the planner does not know. Every other conversion is lossless.
@@ -99,10 +91,10 @@ an optimization, never a requirement:
 In server mode, every Polars step with Python code MUST run isolated, with no access to
 credentials, the network or files outside its work directory:
 
-1. MG-REQ-0636.1: until phase 0.9, the isolation of every Polars step is the one of
-   MG-REQ-0617.1. No secret value is in the child's environment, its arguments or the files
+1. MG-REQ-0636.1: the isolation of every Polars step is the one of MG-REQ-0679.1.
+   No secret value is in the child's environment, its arguments or the files
    of its working directory, and the step's working directory is fresh for each step and
-   each run. From phase 0.9 the child is confined in every mode (MG-REQ-0688).
+   each run. The child is confined in every mode (MG-REQ-0688).
 
 - Kind: behavior
 - Verify: test `mg_req_0636_server_mode_isolates_python`
