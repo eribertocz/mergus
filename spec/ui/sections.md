@@ -182,16 +182,25 @@ database does:
 - Depends: MG-REQ-0526, MG-REQ-1460
 - Decision: 0171
 
-### MG-REQ-1473 · One click for the usual, the menu for the rest
+### MG-REQ-1473 · One click looks, the menu holds the rest
 
-In the tree of MG-REQ-1466, in Data and in the editor, one click MUST do what is done most, and nothing else be
-in sight: on a connection it opens the panel of point 6; on a table or a column it shows its rows in Data,
-and writes it in the code in the editor (MG-REQ-1408.2). A double click does the same as one click, once,
-and hides no option of its own. The rest of the options of each connection, table and
-column are in a menu that opens with the secondary click, with a "⋯" that appears on hover and focus, and
-with the keyboard, the most used first and those that remove something last and apart:
+In the tree of MG-REQ-1466 one click MUST only look, and never change anything: on a connection it opens the
+panel of point 6, on a table its rows, on a column that column in them. A double click does no more than
+one. The rest is in a menu that opens with the secondary click, with a "⋯" that appears on hover and
+focus, and with the keyboard, the most used first, and only what serves that table where it is:
 
-1. MG-REQ-1473.1: a column offers what is done with its personal data, each choice in one line with an
+| In Data, the menu of | offers |
+|---|---|
+| any table | its rows, copy its name, create a model from it, its history, its node of the map |
+| a raw table | also load or load again, and "Publish as it is", which writes the model that copies it (MG-REQ-1451.4) |
+| a table of a model, intermediate or gold | also open its model, where it is edited and published; gold, also download |
+| a column of raw | copy its name, personal data (point 1), its type and the key (point 3) |
+| any other column | copy its name: its type and its content come from the model |
+| a connection | edit, check, add tables |
+
+The tree of the editor has its own, shorter menu (MG-REQ-1408.2).
+
+1. MG-REQ-1473.1: a column of raw offers what is done with its personal data, each choice in one line with an
    example of what is kept: keep it as it is, replace it by a code, do not keep it, or it is not
    personal (MG-REQ-1031). The action proposed comes first. One that keeps the value or says that it is not
    personal has the reason already written, which can be changed. Any column can be marked, also one that
@@ -202,13 +211,13 @@ with the keyboard, the most used first and those that remove something last and 
 3. MG-REQ-1473.3: a column of a loaded table can also be made its key, after Mergus checks that it has no
    NULL and no repeated value, and its type can be changed. The choices that such a column does not
    admit (MG-REQ-1031.4) are shown off, with why;
-4. MG-REQ-1473.4: a table offers its rows, copy its name, load or load again, create a model from it,
-   publish it, its history and its node of the map; a connection, edit, check, and add tables;
+4. MG-REQ-1473.4: "Create a model" and "Publish as it is" leave the table as it was. From phase 0.11 the first
+   opens the new model in the editor; in phase 0.10 it gives the command that makes it (MG-REQ-1460.3);
 5. MG-REQ-1473.5: a choice writes the source file (MG-REQ-1434), shows the lines it wrote, and loads that
    table again whole, so that the column is complete from the first row. When the values were already kept
    and must not be, it says until when the older versions keep them (MG-REQ-0516);
-6. MG-REQ-1473.6: a connection is edited in a panel beside the tree, which leaves what is open as it is, the
-   code of the editor included: its name on the screen, its address or file, its tables and how each is
+6. MG-REQ-1473.6: a connection is edited in a panel beside the tree, which leaves what is open as it is:
+   its name on the screen, its address or file, its tables and how each is
    loaded. The password is never shown: it is kept, or written again. Nothing is saved before the new
    connection answers (MG-REQ-1459.3), and the tables already loaded stay as they are until the next load.
 
