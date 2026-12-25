@@ -118,10 +118,11 @@ fn mg_req_1631_an_sbom_component_without_an_spdx_license_fails() {
 #[test]
 fn mg_req_1631_the_release_workflow_writes_and_checks_the_notices() {
     let root = workspace::root().unwrap();
-    let workflow = workspace::read(&root.join(".github/workflows/release.yml")).unwrap();
+    let workflow = workspace::read(&root.join(".github/workflows/release-build.yml")).unwrap();
     let at = |text: &str| workflow.find(text).unwrap();
     assert!(at("cargo xtask release-notices --target") < at("- name: Pack the archive"));
-    assert!(at("cargo xtask release-licenses") < at("- name: Attest every file"));
+    // Every signature is made after this workflow ends.
+    assert!(at("cargo xtask release-licenses") < at("- name: Keep the files"));
     assert!(workflow.contains("mergus LICENSE NOTICES"));
     assert!(workflow.contains("mergus.exe LICENSE NOTICES"));
 }
@@ -140,7 +141,7 @@ fn mg_req_1631_1_the_text_of_the_isc_license_is_not_that_of_0bsd() {
 #[test]
 fn mg_req_1631_1_the_notices_of_every_target_can_be_written() {
     let root = workspace::root().unwrap();
-    let workflow = workspace::read(&root.join(".github/workflows/release.yml")).unwrap();
+    let workflow = workspace::read(&root.join(".github/workflows/release-build.yml")).unwrap();
     let targets: Vec<&str> = workflow
         .lines()
         .filter_map(|line| line.trim().strip_prefix("- target: "))

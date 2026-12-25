@@ -2,7 +2,7 @@
 //! `xtask/fixtures/release_sheet/` (MG-REQ-1629, MG-REQ-1630).
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use mergus_contracts::names;
 use serde_json::{Value, json};
@@ -335,20 +335,30 @@ fn mg_req_1630_the_pinned_ornis_files_are_those_of_source() {
 
 #[test]
 fn mg_req_1630_the_workflow_checks_the_delivery_between_signing_and_attaching() {
-    let path = Path::new(".github/workflows/release.yml");
-    let workflow = workspace::read(&workspace::root().unwrap().join(path)).unwrap();
-    let steps = [
+    let root = workspace::root().unwrap().join(".github/workflows");
+    let build = [
         "cargo xtask release-sheet --directory",
         "- name: Write the checksums",
+        "- name: Fetch and verify ornis-delivery",
+        "check \"$GITHUB_WORKSPACE/dist\" --report",
+        "- name: Keep the files",
+    ];
+    let release = [
+        "uses: ./.github/workflows/release-build.yml",
         "- name: Attest every file",
         "- name: Verify every bundle",
-        "- name: Fetch and verify ornis-delivery",
         "check \"$GITHUB_WORKSPACE/dist\" --report",
         "- name: Attach the files to the release",
     ];
-    let places: Vec<usize> = steps
-        .iter()
-        .map(|step| workflow.find(step).unwrap())
-        .collect();
-    assert!(places.is_sorted(), "{places:?}");
+    for (name, steps) in [
+        ("release-build.yml", &build[..]),
+        ("release.yml", &release[..]),
+    ] {
+        let workflow = workspace::read(&root.join(name)).unwrap();
+        let places: Vec<usize> = steps
+            .iter()
+            .map(|step| workflow.find(step).unwrap())
+            .collect();
+        assert!(places.is_sorted(), "{name}: {places:?}");
+    }
 }
