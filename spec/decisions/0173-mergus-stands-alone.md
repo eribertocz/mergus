@@ -8,7 +8,7 @@
   MG-REQ-0916,
   MG-REQ-1063, MG-REQ-1066 to MG-REQ-1073, MG-REQ-1230, MG-REQ-1410, MG-REQ-1431, MG-REQ-1433,
   MG-REQ-1451,
-  MG-REQ-1469 to MG-REQ-1472, MG-REQ-1555, MG-REQ-1556, MG-REQ-1629, MG-REQ-1634
+  MG-REQ-1443, MG-REQ-1447, MG-REQ-1452, MG-REQ-1459, MG-REQ-1466, MG-REQ-1469 to MG-REQ-1473, MG-REQ-1555, MG-REQ-1556, MG-REQ-1629, MG-REQ-1634
 
 ## Context
 The owner asked for two audits, of Mergus and of Nucifraga, each used alone and inside Ornis, and
@@ -28,6 +28,10 @@ approved one proposal from both on 2026-12-25. Tried with Mergus 0.9.1:
   requires `model_hash`, reads what it read.
 - **Saving is not publishing.** A file, like a database, can be saved as a source and used later (the owner,
   2026-12-25): "Add data" offered only "Publish" for a file (MG-REQ-1451, MG-REQ-1452).
+- **Adding data asks nothing** (the owner, 2026-12-25). A column that looks personal is left out, as a run already
+  does (MG-REQ-0406), so the safe answer needs no question, and it is decided from its own menu when it is
+  needed (MG-REQ-1473). Asking first stopped a person who only wanted to save; loading it first would keep
+  what nobody chose to keep.
 - **Menura is brought, not asked for,** verified by a hash inside Mergus, and stays a program apart.
 - **The bound of a load comes from the source, before it reads.** A clock of Mergus is wrong for a
   numeric column and for a source whose clock differs.

@@ -10,12 +10,12 @@ depends_on: [ui-api, extract-excel, extract-files, extract-sources]
 # From a file or a database to a table
 
 A person with a file, or with access to a database, and no technician gets a verified, published table in a few minutes. Mergus
-invents nothing on the way: it shows what it read, the person confirms, and every choice is
+invents nothing on the way: it shows what it read, asks nothing it can leave for later, and every choice is
 written in the project's files. A first dashboard belongs to Menura and Ceyx, which read the
 published catalog.
 
 ```
-a file, or a database and its tables → what Mergus read → confirm → load ( → test → publish, now or later)
+a file, or a database and its tables → what Mergus read → save → load ( → test → publish, now or later)
 ```
 
 ### MG-REQ-1451 · The flow in the UI
@@ -30,19 +30,19 @@ chosen, and lead to their saved tables (MG-REQ-0464) and, when the person wants 
    way to place it by hand.
 2. MG-REQ-1451.2: Mergus shows the tables it proposes, with the matrix of MG-REQ-0464.3, the
    sheet, header or dialect it found, the first 100 rows, each column
-   with its inferred type and how many of all the values fit it, and the PII findings
-   (MG-REQ-1032) with the action proposed. The file is read whole for this, not a sample.
-3. MG-REQ-1451.3: the person confirms or changes the name of the table, its columns and types,
-   the key and the PII actions. Nothing is loaded before every finding of PII has a decision.
-   A type that some value does not fit shows those cells and is not accepted. Only what needs a
-   decision is asked, each as one question with its answers as buttons and the cell in question;
-   when nothing does, one click saves or publishes.
+   with its inferred type and how many of all the values fit it, and a lock on the
+   columns that look personal (MG-REQ-1032). The file is read whole for this, not a sample.
+3. MG-REQ-1451.3: nothing is asked. Mergus proposes the name of the table, its columns, the key and, for
+   each column, a type that all its values fit; one click saves. Whoever wants changes any of them there,
+   or later (MG-REQ-1473); a type that some value does not fit shows those cells and is not accepted.
+   A column that looks personal is left out and waits (MG-REQ-0406), and one line says which; it is
+   never proposed as the key, and a table with no key loads whole (MG-REQ-0418.3).
 4. MG-REQ-1451.4: the person chooses between "Save the data" and "Publish", and nothing asks for the
    second. "Save the data" writes the source file only and loads its tables into raw: no model, no
    test, nothing published. They stay in the tree of stored tables (MG-REQ-1466), to be queried, read by any
    model, or published any day from their page, which then writes the same files as here.
-   "Publish" writes the source file, a gold model that selects the confirmed
-   columns by name, and tests `not_null` and `unique` for the key, then runs them in the
+   "Publish" writes the source file, a gold model that selects by name the
+   columns that do not wait, and tests `not_null` and `unique` when there is a key, then runs them in the
    environment shown. The files are the ones MG-REQ-1452 writes, and the page shows them. In a
    project without metrics it publishes as MG-REQ-0751 says: it never asks for a semantic model,
    and works with no Menura and no network.
@@ -61,10 +61,10 @@ chosen, and lead to their saved tables (MG-REQ-0464) and, when the person wants 
 ### MG-REQ-1452 · The same flow in the terminal
 
 `mergus add source <name> --from <file or folder> [--sheet <name>] [--gold <schema>] [--yes]` MUST do the
-same as MG-REQ-1451.2 to .4 without running anything: it shows what it read, asks for the
-decisions and writes the files, which `mergus validate` accepts. Without a terminal it needs
-`--yes`, which accepts the types and the key found and stops, with its own next free `MG-14xx`
-code, when a column is a finding of PII: a person decides that. `--dry-run` shows the files and
+same as MG-REQ-1451.2 to .4 without running anything: it shows what it read, writes the files, which
+`mergus validate` accepts, and names each column that waits for a decision with the lines that decide it
+(MG-REQ-0406.2). On a terminal it lets the person change what it proposes; without one it needs
+`--yes`, which accepts it. `--dry-run` shows the files and
 writes none. Without `--gold` it writes the source file only, as "Save the data" does; with it, also
 the model and its tests. For the same file and answers, the UI and the terminal write the same bytes.
 
@@ -104,12 +104,12 @@ seconds. The benchmark fails above it, or when it is 10 % slower than the last r
 4. MG-REQ-1459.4: the tables and views that the user of the database may read are listed by schema,
    with search, their columns, and their number of rows as the database estimates it, and none is
    chosen. Listing reads the catalog of the database only.
-5. MG-REQ-1459.5: for each table chosen, the key comes from its primary key or is asked. The columns
-   are shown with their types and the findings of PII (MG-REQ-1032), and each finding has a
-   decision before anything is loaded. A table of more than one million rows by the estimate is
-   proposed as an incremental load (MG-REQ-0412) when a column fits, with its reason.
-6. MG-REQ-1459.6: the two buttons are those of MG-REQ-1451.4. "Save the data" writes the source
-   file with the tables chosen (MG-REQ-0402) and loads them into raw. "Publish" also writes the gold models and the tests of
+5. MG-REQ-1459.5: "Save the connection" writes the source file, with the tables chosen or with none, which
+   is valid, and asks nothing else. Its tables are then in the tree of MG-REQ-1466, where any of them
+   is loaded or published the day it is needed. The key is the primary key, or none; a column that looks
+   personal waits as in MG-REQ-1451.3. A table of more than one million rows by the estimate is loaded as
+   incremental (MG-REQ-0412) when it has a key and a column fits, and one line says so, with its reason.
+6. MG-REQ-1459.6: tables chosen are loaded into raw. "Publish" also writes the gold models and the tests of
    MG-REQ-1451.4. The page shows the files, and it ends as MG-REQ-1451.5 does.
 7. MG-REQ-1459.7: `mergus add source <name> --engine <engine> --tables <schema.table>,…`, with
    `--location` for a file and the connection taken from the secret `<name>`, does points 3 to 6

@@ -142,7 +142,7 @@ names:
    field that stores a secret (MG-REQ-1009). Each secret has its origin and whether it
    resolves, never its value.
 2. MG-REQ-1447.2: PII: every labelled column with its action and the columns that wait for a
-   decision. Deciding writes the project file that holds it (MG-REQ-1434).
+   decision, decided as MG-REQ-1473 says.
 3. MG-REQ-1447.3: the findings of `mergus doctor`, each with its fix, and the destinations of
    the network.
 4. MG-REQ-1447.4: schedules with their next run, pause and resume; the alert channel, whether it
@@ -163,7 +163,9 @@ The section Data MUST show every table that Mergus stores in the environment, as
 database does:
 
 1. MG-REQ-1466.1: at its left a tree with a search: Raw by connection, Intermediate with the models
-   stored (`materialize`, MG-REQ-0526), and Gold by schema; under each table, its columns with their types.
+   stored (`materialize`, MG-REQ-0526), and Gold by schema; under each table, its columns with their types. Under a connection
+   to a database, also its tables that are not loaded, dimmed, read from the catalog of the database when
+   the connection is opened, never a row.
    With 10,000 tables it opens under 1 second.
 2. MG-REQ-1466.2: a table chosen shows its rows (MG-REQ-1460), its columns and its history, with its state,
    its size and when it was last written in one line. Only a gold table can be downloaded
@@ -171,9 +173,36 @@ database does:
 3. MG-REQ-1466.3: one line says that the other models are computed when they are read, and are under
    Models. A model that is not stored never appears here as if it were.
 4. MG-REQ-1466.4: from a table one goes to the model that writes it, and to its node of the map.
-   Nothing here changes a table.
+   Nothing here changes a row. What is changed is what the project declares (MG-REQ-1473).
 
 - Kind: behavior
 - Verify: test `mg_req_1466_stored_tables_explored_as_a_tree`
 - Depends: MG-REQ-0526, MG-REQ-1460
 - Decision: 0171
+
+### MG-REQ-1473 · A column is decided where it is seen
+
+In the tree and the table of MG-REQ-1466, each table and column MUST offer its options in a menu that opens
+with the secondary click, with "⋯" and with the keyboard:
+
+1. MG-REQ-1473.1: a column offers what is done with its personal data, each choice in one line with an
+   example of what is kept: keep it as it is, replace it by a code, do not keep it, or it is not
+   personal (MG-REQ-1031). The action proposed comes first. One that keeps the value or says that it is not
+   personal has the reason already written, which can be changed. Any column can be marked, also one that
+   the detector did not see. Several columns are decided at once;
+2. MG-REQ-1473.2: a column that waits has a lock and "not saved yet: it looks personal" in place of its
+   values. Waiting is not an error nor an incident to close: it blocks nothing, and Home does not show it
+   as a problem;
+3. MG-REQ-1473.3: a column of a loaded table can also be made its key, after Mergus checks that it has no
+   NULL and no repeated value, and its type can be changed. The choices that such a column does not
+   admit (MG-REQ-1031.4) are shown off, with why;
+4. MG-REQ-1473.4: a table offers load, load again, create a model from it and publish it; a
+   connection, check it and add tables;
+5. MG-REQ-1473.5: a choice writes the source file (MG-REQ-1434), shows the lines it wrote, and loads that
+   table again whole, so that the column is complete from the first row. When the values were already kept
+   and must not be, it says until when the older versions keep them (MG-REQ-0516).
+
+- Kind: behavior
+- Verify: test `mg_req_1473_column_decided_from_its_menu`
+- Depends: MG-REQ-1466, MG-REQ-1031, MG-REQ-0406, MG-REQ-1434
+- Decision: 0173
