@@ -9,7 +9,7 @@ before it executes, journaled, and recorded in a hash-chained audit log.
 ## Status
 
 Mergus is in early development and not ready for production data. The released version is
-**0.9.0**. With it, you can:
+**0.9.1**. With it, you can:
 
 - create a project, or a demo project with `mergus init --demo`, and check it with
   `mergus validate`, `mergus plan` and `mergus ls`;
@@ -31,7 +31,7 @@ The [changelog](CHANGELOG.md) lists what each release added.
 
 ## Try it from a release
 
-From version 0.9.0, every [GitHub release](https://github.com/eribertocz/mergus/releases)
+From version 0.9.1, every [GitHub release](https://github.com/eribertocz/mergus/releases)
 carries an archive per platform, holding at its root the `mergus` binary, `LICENSE` and
 `NOTICES`, with the license of every third-party crate linked into the binary:
 
@@ -55,7 +55,7 @@ verify them before you run anything. With
 that the release workflow of this repository attested the checksums at that tag:
 
 ```sh
-version=0.9.0
+version=0.9.1
 cosign verify-blob-attestation "mergus-$version-sha256sums.txt" \
   --bundle "mergus-$version-sha256sums.txt.sigstore.json" \
   --type slsaprovenance1 \
