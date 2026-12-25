@@ -15,13 +15,13 @@ written in the project's files. A first dashboard belongs to Menura and Ceyx, wh
 published catalog.
 
 ```
-a file, or a database and its tables → what Mergus read → confirm → load → test → publish
+a file, or a database and its tables → what Mergus read → confirm → load ( → test → publish, now or later)
 ```
 
 ### MG-REQ-1451 · The flow in the UI
 
 "Add data" MUST take one or many CSV, TSV, Parquet, JSON or Excel files, or a folder, dropped or
-chosen, and lead to their published tables (MG-REQ-0464):
+chosen, and lead to their saved tables (MG-REQ-0464) and, when the person wants it, published:
 
 1. MG-REQ-1451.1: the frame of the mini-host takes the file (MG-REQ-1457.5) and streams it to the
    local server, never held whole in the browser or
@@ -36,15 +36,20 @@ chosen, and lead to their published tables (MG-REQ-0464):
    the key and the PII actions. Nothing is loaded before every finding of PII has a decision.
    A type that some value does not fit shows those cells and is not accepted. Only what needs a
    decision is asked, each as one question with its answers as buttons and the cell in question;
-   when nothing does, one click publishes.
-4. MG-REQ-1451.4: "Publish" writes the source file, a gold model that selects the confirmed
+   when nothing does, one click saves or publishes.
+4. MG-REQ-1451.4: the person chooses between "Save the data" and "Publish", and nothing asks for the
+   second. "Save the data" writes the source file only and loads its tables into raw: no model, no
+   test, nothing published. They stay in the tree of stored tables (MG-REQ-1466), to be queried, read by any
+   model, or published any day from their page, which then writes the same files as here.
+   "Publish" writes the source file, a gold model that selects the confirmed
    columns by name, and tests `not_null` and `unique` for the key, then runs them in the
    environment shown. The files are the ones MG-REQ-1452 writes, and the page shows them. In a
    project without metrics it publishes as MG-REQ-0751 says: it never asks for a semantic model,
    and works with no Menura and no network.
-5. MG-REQ-1451.5: it ends at the page of the published table, with its number of rows equal to
+5. MG-REQ-1451.5: it ends at the page of the saved or published table, with its number of rows equal to
    that of the file, or at the error with the row and the column of the file. What was
-   confirmed is kept, so a second try starts from there.
+   confirmed is kept, so a second try starts from there. Leaving before either button writes no
+   source file and keeps a draft (MG-REQ-1443.4); discarding the draft removes the copy of the file.
 6. MG-REQ-1451.6: adding a newer file of the same table goes to that table, by the rules of file
    sources (MG-REQ-0453).
 
@@ -60,7 +65,8 @@ same as MG-REQ-1451.2 to .4 without running anything: it shows what it read, ask
 decisions and writes the files, which `mergus validate` accepts. Without a terminal it needs
 `--yes`, which accepts the types and the key found and stops, with its own next free `MG-14xx`
 code, when a column is a finding of PII: a person decides that. `--dry-run` shows the files and
-writes none. For the same file and answers, the UI and the terminal write the same bytes.
+writes none. Without `--gold` it writes the source file only, as "Save the data" does; with it, also
+the model and its tests. For the same file and answers, the UI and the terminal write the same bytes.
 
 - Kind: behavior
 - Verify: test `mg_req_1452_add_source_from_a_file`
@@ -102,8 +108,8 @@ seconds. The benchmark fails above it, or when it is 10 % slower than the last r
    are shown with their types and the findings of PII (MG-REQ-1032), and each finding has a
    decision before anything is loaded. A table of more than one million rows by the estimate is
    proposed as an incremental load (MG-REQ-0412) when a column fits, with its reason.
-6. MG-REQ-1459.6: "Save the data" writes the source file with the tables chosen
-   (MG-REQ-0402) and loads them into raw. "Publish" also writes the gold models and the tests of
+6. MG-REQ-1459.6: the two buttons are those of MG-REQ-1451.4. "Save the data" writes the source
+   file with the tables chosen (MG-REQ-0402) and loads them into raw. "Publish" also writes the gold models and the tests of
    MG-REQ-1451.4. The page shows the files, and it ends as MG-REQ-1451.5 does.
 7. MG-REQ-1459.7: `mergus add source <name> --engine <engine> --tables <schema.table>,…`, with
    `--location` for a file and the connection taken from the secret `<name>`, does points 3 to 6

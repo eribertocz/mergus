@@ -58,8 +58,8 @@ Home MUST answer "are my data OK?" with one sentence and its evidence:
 3. MG-REQ-1443.3: then the last publication and the next scheduled run, or that nothing is
    scheduled. Healthy tables are one line with their number, not a list.
 4. MG-REQ-1443.4: a project that never published shows the way to the first table
-   (MG-REQ-1451) in place of all this. One that has loaded data and published nothing offers to
-   publish them as its main action. A draft of "Add data" is kept and offered to go on.
+   (MG-REQ-1451) in place of all this. One that has saved data and published nothing is
+   not a problem: it shows its tables and offers to make a model of them or to publish them. A draft of "Add data" is kept and offered to go on.
 
 - Kind: behavior
 - Verify: test `mg_req_1443_home_shows_only_problems`

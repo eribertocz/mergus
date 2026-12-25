@@ -26,6 +26,8 @@ approved one proposal from both on 2026-12-25. Tried with Mergus 0.9.1:
 - **Metrics are optional.** Menura protects metrics; with none there is nothing to protect. The manifest
   of a project without them is version 2, and version 1 does not change, so Accipiter, which
   requires `model_hash`, reads what it read.
+- **Saving is not publishing.** A file, like a database, can be saved as a source and used later (the owner,
+  2026-12-25): "Add data" offered only "Publish" for a file (MG-REQ-1451, MG-REQ-1452).
 - **Menura is brought, not asked for,** verified by a hash inside Mergus, and stays a program apart.
 - **The bound of a load comes from the source, before it reads.** A clock of Mergus is wrong for a
   numeric column and for a source whose clock differs.
