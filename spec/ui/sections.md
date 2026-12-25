@@ -186,7 +186,8 @@ database does:
 
 In the tree of MG-REQ-1466, in Data and in the editor, one click MUST do what is done most, and nothing else be
 in sight: on a connection it opens the panel of point 6; on a table or a column it shows its rows in Data,
-and writes it in the code in the editor (MG-REQ-1408.2). The rest of the options of each connection, table and
+and writes it in the code in the editor (MG-REQ-1408.2). A double click does the same as one click, once,
+and hides no option of its own. The rest of the options of each connection, table and
 column are in a menu that opens with the secondary click, with a "⋯" that appears on hover and focus, and
 with the keyboard, the most used first and those that remove something last and apart:
 
