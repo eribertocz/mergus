@@ -318,6 +318,29 @@ jobs:
               }
             }' > "$RUNNER_TEMP/tools/provenance.json"
           cat "$RUNNER_TEMP/tools/provenance.json"
+      - name: Write the statements to sign
+        # MG-REQ-1607.2: for each archive, SBOM, the release sheet and the checksums, the in-toto
+        # Statement v1 whose only subject is that file. `release.yml` signs it byte for byte:
+        # from the predicate alone, cosign would write a statement v0.1.
+        working-directory: dist
+        run: |
+          mkdir "$RUNNER_TEMP/tools/statements"
+          for file in *; do
+            digest="$(sha256sum "$file" | cut -d ' ' -f 1)"
+            jq --arg name "$file" --arg digest "$digest" \
+              '{
+                _type: "https://in-toto.io/Statement/v1",
+                subject: [{ name: $name, digest: { sha256: $digest } }],
+                predicateType: "https://slsa.dev/provenance/v1",
+                predicate: .
+              }' "$RUNNER_TEMP/tools/provenance.json" \
+              > "$RUNNER_TEMP/tools/statements/$file.json"
+          done
+          count="$(ls "$RUNNER_TEMP/tools/statements" | wc -l)"
+          if [ "$count" != 12 ]; then
+            echo "expected 12 statements, found $count" >&2
+            exit 1
+          fi
       - name: Fetch and verify ornis-delivery
         # MG-REQ-1630.1, .2 and .5: the archive of the one pinned Ornis release, kept only when
         # its SHA-256 is the pinned one and the one of the sums file, and its bundle was signed
@@ -378,7 +401,7 @@ jobs:
           path: dist
           if-no-files-found: error
           overwrite: true
-      - name: Keep the provenance and ornis-delivery
+      - name: Keep the statements and ornis-delivery
         # An artifact loses the permissions of its files, so the program stays in its archive.
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:

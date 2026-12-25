@@ -149,3 +149,13 @@ fn mg_req_1607_the_workflow_that_builds_the_files_neither_signs_nor_attaches() {
         assert!(!text.contains(write), "{write}");
     }
 }
+
+#[test]
+fn mg_req_1607_each_file_has_a_statement_v1_that_is_signed_as_it_is() {
+    let build = workflow("release-build.yml");
+    assert!(build.contains("_type: \"https://in-toto.io/Statement/v1\""));
+    let release = workflow("release.yml");
+    assert!(release.contains("--statement \"$RUNNER_TEMP/tools/statements/$file.json\""));
+    // With a predicate alone, cosign writes a statement v0.1.
+    assert!(!release.contains("--predicate"));
+}

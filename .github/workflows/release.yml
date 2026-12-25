@@ -62,8 +62,8 @@ jobs:
         run: |
           for file in mergus-*.tar.gz mergus-*.zip mergus-*.cdx.json \
             mergus-*-release.json mergus-*-sha256sums.txt; do
-            cosign attest-blob --yes --type slsaprovenance1 \
-              --predicate "$RUNNER_TEMP/tools/provenance.json" \
+            cosign attest-blob --yes \
+              --statement "$RUNNER_TEMP/tools/statements/$file.json" \
               --bundle "$file.sigstore.json" "$file"
           done
       - name: Verify every bundle
