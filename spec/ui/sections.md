@@ -182,10 +182,13 @@ database does:
 - Depends: MG-REQ-0526, MG-REQ-1460
 - Decision: 0171
 
-### MG-REQ-1473 · A column is decided where it is seen
+### MG-REQ-1473 · One click for the usual, the menu for the rest
 
-In the tree and the table of MG-REQ-1466, each table and column MUST offer its options in a menu that opens
-with the secondary click, with "⋯" and with the keyboard:
+In the tree of MG-REQ-1466, in Data and in the editor, one click MUST do what is done most, and nothing else be
+in sight: on a connection it opens the panel of point 6; on a table or a column it shows its rows in Data,
+and writes it in the code in the editor (MG-REQ-1408.2). The rest of the options of each connection, table and
+column are in a menu that opens with the secondary click, with a "⋯" that appears on hover and focus, and
+with the keyboard, the most used first and those that remove something last and apart:
 
 1. MG-REQ-1473.1: a column offers what is done with its personal data, each choice in one line with an
    example of what is kept: keep it as it is, replace it by a code, do not keep it, or it is not
@@ -198,11 +201,15 @@ with the secondary click, with "⋯" and with the keyboard:
 3. MG-REQ-1473.3: a column of a loaded table can also be made its key, after Mergus checks that it has no
    NULL and no repeated value, and its type can be changed. The choices that such a column does not
    admit (MG-REQ-1031.4) are shown off, with why;
-4. MG-REQ-1473.4: a table offers load, load again, create a model from it and publish it; a
-   connection, check it and add tables;
+4. MG-REQ-1473.4: a table offers its rows, copy its name, load or load again, create a model from it,
+   publish it, its history and its node of the map; a connection, edit, check, and add tables;
 5. MG-REQ-1473.5: a choice writes the source file (MG-REQ-1434), shows the lines it wrote, and loads that
    table again whole, so that the column is complete from the first row. When the values were already kept
-   and must not be, it says until when the older versions keep them (MG-REQ-0516).
+   and must not be, it says until when the older versions keep them (MG-REQ-0516);
+6. MG-REQ-1473.6: a connection is edited in a panel beside the tree, which leaves what is open as it is, the
+   code of the editor included: its name on the screen, its address or file, its tables and how each is
+   loaded. The password is never shown: it is kept, or written again. Nothing is saved before the new
+   connection answers (MG-REQ-1459.3), and the tables already loaded stay as they are until the next load.
 
 - Kind: behavior
 - Verify: test `mg_req_1473_column_decided_from_its_menu`

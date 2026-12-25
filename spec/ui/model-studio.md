@@ -50,9 +50,12 @@ or Polars, with no list of steps, no form and no text that is locked:
 1. MG-REQ-1408.1: the code stands above, the result below, and between them a bar with "Run", "Close
    editor" and the rows. A model never run, a new one, or one whose code has an error opens here
    directly.
-2. MG-REQ-1408.2: at the left, the tables of the project as a tree by layer, open by default, with
-   those the model reads first. A click shows the columns of a table with their types; a double click,
-   Enter or a drag writes its name at the cursor, and a play mark shows its rows. The open model is
+2. MG-REQ-1408.2: at the left, the tree of MG-REQ-1466 with the models of the project by layer, open by
+   default, with the tables the model reads first. A click, Enter or a drag on a table or a column writes
+   it at the cursor, ready to run in the language of the model: in DuckDB SQL its name, quoted when it needs
+   it; in Polars the table as an input of the function and the column as `pl.col("…")`. The arrow beside a
+   table opens its columns with their types and writes nothing, and one undo takes back what a click wrote.
+   Everything else, its rows included, is in the menu of MG-REQ-1473. The open model is
    listed and cannot be inserted. Ctrl+B hides the panel.
 3. MG-REQ-1408.3: "Run" and Ctrl+Enter compute the model over all rows (MG-REQ-0680) without
    publishing. A faint play mark in the margin of each named part of the query (`WITH`) and of
