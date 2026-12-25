@@ -83,7 +83,9 @@ possibly incompatible, or affecting history.
 
 The runtime MUST offer operations that add, edit, rename, move and delete the steps of a
 `.sql` model, writing the model file itself, so that no client writes the code around a
-step, and one operation that saves the text of a `.py` model:
+step, and one operation that saves the text of a `.py` model. From phase 0.11 the only operation is
+that of MG-REQ-0377.7, for a model of either language: those of MG-REQ-0377.1 to .6 have no caller
+and are deleted with their code and tests (decision 0171):
 
 1. MG-REQ-0377.1: the client gives only a step's name, title and text. Mergus writes the
    file in the form of MG-REQ-0677, with the code around each step.
@@ -108,8 +110,7 @@ step, and one operation that saves the text of a `.py` model:
    the first relation the former first step read, or `SELECT 1 AS id` when it read none. A
    model never has zero steps.
 6. MG-REQ-0377.6: each operation returns the new list of steps and the validation result of
-   the model, with the CLI's errors. The operations are the ones the UI (MG-REQ-1408) and
-   the MCP adapter (MG-REQ-0290) use.
+   the model, with the CLI's errors.
 7. MG-REQ-0377.7: the operation that saves a `.py` model takes the whole text of the file,
    writes it unchanged and returns its steps (MG-REQ-0612) and the validation result. The
    step operations above refuse a `.py` model with a typed error that names this operation.
@@ -122,4 +123,4 @@ step, and one operation that saves the text of a `.py` model:
 - Kind: behavior
 - Verify: test `mg_req_0377_model_steps_round_trip`
 - Phase: 0.9
-- Decision: 0078, 0106, 0143
+- Decision: 0078, 0106, 0143, 0171

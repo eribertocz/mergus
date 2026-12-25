@@ -10,10 +10,10 @@ depends_on: [contracts-overview]
 # UI integration
 
 The UI answers "are my data OK?" in three seconds and leads to cause and action. It lets the
-user write transformations step by step (MG-REQ-1408), observes and operates. The code it
+user write the code of a model and see its result (MG-REQ-1408), observes and operates. The code it
 writes lives in the project's files, so Git stays the source of truth. It is part of the MVP:
 phase 0.10 brings what is needed to see and trust the data, and phase 0.11 what changes them:
-the step editor with its quick actions, environments and the time machine.
+the editor of a model with its publication, environments and the time machine.
 
 Ecosystem rule, agreed with Menura: **the host is the only owner of the experience. Modules
 contribute isolated pieces declared in a manifest and data through contracts, share a design
@@ -99,45 +99,6 @@ is the only exception to "no third-party scripts" of MG-REQ-1406.
 - Phase: 0.11
 - Depends: MG-REQ-1402, MG-REQ-1406
 - Decision: 0008
-
-### MG-REQ-1408 · Transformations written step by step
-
-In the UI the user of a `.sql` model MUST write only the transformation of each step, never
-a file or the code around a step; Mergus writes and maintains that code. A `.py` model is
-shown as its steps and edited as its code:
-
-1. MG-REQ-1408.1: a `.sql` model is shown as its ordered steps, each with its
-   transformation in DuckDB SQL; the user adds, edits, reorders and deletes steps, by
-   writing SQL or with the quick actions of `ui/quick-actions.md`;
-2. MG-REQ-1408.2: Mergus saves the model as the project file that `model/steps.md` defines,
-   through the operations of MG-REQ-0377, and shows a file edited by hand as its steps
-   again;
-3. MG-REQ-1408.3: saving is an action of MG-REQ-1405: it goes through the runtime, is audited,
-   and shows its equivalent CLI command;
-4. MG-REQ-1408.4: the user picks the language when creating a model, DuckDB SQL by default,
-   and a model keeps it. A `.py` model is shown as one code editor with the whole file, and
-   beside it the list of its steps (MG-REQ-0612); the quick actions do not apply to it;
-5. MG-REQ-1408.5: above each step the UI shows what it reads, each name with its columns
-   and their types, and below it the name its result is saved under and the step that
-   reads it. Both are labels, not part of the text. A new step opens with the template of
-   MG-REQ-0377.2, and nothing in the text is locked;
-6. MG-REQ-1408.6: each step of a model, in either language and whether the model is gold or
-   intermediate, shows its result on all rows (MG-REQ-0680), read on demand as the user
-   scrolls, never a sample. A step that fails shows its error in place, and the steps after
-   it are shown as not computed;
-7. MG-REQ-1408.7: deleting or moving a step, deleting every step and changing what the first
-   step reads take effect after 5 seconds. Until then the step stays in place with a
-   countdown and an undo action, nothing is written, and the UI names the steps and the
-   models that read a column the change removes. After that, the editor's undo restores the
-   steps while the model stays open;
-8. MG-REQ-1408.8: when the user picks what a model reads, the UI lists the raw tables, seeds
-   and models of the project, intermediate ones included and of either language, each with
-   its columns and types and a way to open its full result (MG-REQ-1408.6).
-
-- Kind: behavior
-- Verify: test `mg_req_1408_steps_edited_in_the_ui`
-- Phase: 0.11
-- Decision: 0106, 0128
 
 ### MG-REQ-1409 · The signed-in user is the actor
 

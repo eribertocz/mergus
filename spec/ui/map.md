@@ -9,8 +9,8 @@ depends_on: [ui-sections, observability-insight]
 
 # Map
 
-The map draws the project as a graph that flows from left to right: sources, raw tables, models,
-gold tables and, when the pinned Menura gives them, the metrics that read them.
+The map draws the project as a graph that flows from left to right: connections, raw tables, the
+layers of models, gold tables and, when the pinned Menura gives them, the metrics that read them.
 
 | Lens | Colors each node by | From |
 |---|---|---|
@@ -25,22 +25,32 @@ gold tables and, when the pinned Menura gives them, the metrics that read them.
 The map MUST draw every source table, raw table, model and gold table of the project, and only
 edges that Mergus knows from the plan or the manifest:
 
-1. MG-REQ-1448.1: a node shows its name, kind, state with icon and word, rows, time of its last
-   data and a line of its last 20 runs. An edge shows the rows and the time of the last run when
-   it is selected.
-2. MG-REQ-1448.2: the place of every node is computed from the graph alone, so that the same
-   project gives the same map on any machine, and adding a model moves only its neighbors.
-3. MG-REQ-1448.3: choosing a node keeps it and everything upstream and downstream and fades the
-   rest; "focus" shows only them, to a depth of one, two or all.
+1. MG-REQ-1448.1: a node is one line: the icon of its engine and its name. A second line appears only
+   when there is something to do or to know: it failed, warns, is late, runs, or has changes to
+   publish, with icon and word. An edge shows the rows and the time of the last run when it is
+   selected. Everything else is in the panel (MG-REQ-1449).
+2. MG-REQ-1448.2: the place of every node is computed from the graph and its layers alone, so that
+   the same project gives the same map on any machine, and adding a model moves only its neighbors.
+3. MG-REQ-1448.3: choosing a node keeps it and everything upstream and downstream, fades the
+   rest and does not move the map; "focus" shows only them, to a depth of one, two or all.
 4. MG-REQ-1448.4: past 300 visible nodes the map groups them by folder; a group shows its worst
    state and opens in place. Zoom, a small map of the whole, and filters by state, folder, tag,
    owner and kind apply at any size.
 5. MG-REQ-1448.5: with 10,000 models it opens under 1 second and moves at 60 frames per second
-   on the reference machine of the CI (MG-REQ-1438.4).
+   on the reference machine of the CI (MG-REQ-1438.4). Its pictures and its tests use projects of 5,
+   50, 500 and 2,000 models.
 6. MG-REQ-1448.6: "as table" shows the same nodes, filters and lens as a table, with the same
    actions, and is what a screen reader meets first. With the keyboard, the arrows go along
-   the edges.
+   the edges, and Enter does what a double click does.
 7. MG-REQ-1448.7: during a run, the nodes change as their steps do (MG-REQ-1432).
+8. MG-REQ-1448.8: each layer is a column with its name and its number of nodes: Connections, Raw, one
+   for each folder directly under `models/` in the order of the flow, and Gold. Models in no
+   such folder stand in "No layer", after the others and before Gold, only when there are any. A thin line divides
+   the columns; the owner chooses between lines and bands when the real map is shown
+   (MG-REQ-1464.4), and one of them is built.
+9. MG-REQ-1448.9: one click chooses and opens the panel. A double click opens the thing itself: a
+   model its page (MG-REQ-1465), a raw table its rows in Data (MG-REQ-1466), a connection its page,
+   and a group its nodes, in place.
 
 - Kind: behavior
 - Verify: test `mg_req_1448_map_draws_the_project_graph`
@@ -49,25 +59,28 @@ edges that Mergus knows from the plan or the manifest:
 
 ### MG-REQ-1449 · The side panel of a node
 
-Choosing a node MUST open a panel beside the map, which stays in place, with tabs that load when
-they are opened:
+Choosing a node MUST open a panel beside the map, as tall as what it says and with no tabs, that
+answers "is it OK, and what is it?" at a glance:
 
-1. MG-REQ-1449.1: summary: description, owner, state with its reason, freshness, rows, columns
-   with their types, tests and labels, and who reads it;
-2. MG-REQ-1449.2: code: the steps of the model, read only, with "Edit" to the step editor
-   from phase 0.11 (MG-REQ-1408), the path of the file and the way to open it in the user's own editor;
-3. MG-REQ-1449.3: data: the rows of the table at the manifest shown, 100 at a time, with sort and
-   filter done by DuckDB on all rows, never on those loaded, and personal columns masked
-   (MG-REQ-1404);
-4. MG-REQ-1449.4: quality: each test with its last results and its failing rows, and the
-   monitors with their history;
-5. MG-REQ-1449.5: runs: the last runs of the node, and why each ran or was reused;
-6. MG-REQ-1449.6: lineage: MG-REQ-1450 for one of its columns.
+1. MG-REQ-1449.1: in this order: the name; one line of state with its reason; one sentence that says
+   what it holds, from its `description` (MG-REQ-0386) or, with none, from its columns; one button,
+   "Open", which does what a double click does (MG-REQ-1448.9); "Comes from" and "Used by", the
+   direct ones, each a link; and one line with its rows and the date its data reach.
+2. MG-REQ-1449.2: "More details", closed, holds the rest: engine, layer, owner, schedule, tags, labels, each test
+   with its last result and the way to its failing rows, the monitors, the last runs and why each ran or
+   was reused, and the columns with their types, each with its lineage (MG-REQ-1450). Each part is
+   read when it is opened.
+3. MG-REQ-1449.3: the other actions are in "⋯" and in the right click, with the same list.
+4. MG-REQ-1449.4: when it failed, the state line gives the cause, the first button leads to the way
+   out (MG-REQ-1446), and "Open" stands quiet beside it.
+5. MG-REQ-1449.5: with "More details" closed it does not scroll at 1440 by 900 nor at 390 by 844, and has at most
+   eight controls besides the links of "Comes from" and "Used by". More than five of either are
+   the first five and their number.
 
 - Kind: behavior
-- Verify: test `mg_req_1449_node_panel_shows_code_data_and_quality`
-- Depends: MG-REQ-1448
-- Decision: 0144
+- Verify: test `mg_req_1449_node_panel_answers_at_a_glance`
+- Depends: MG-REQ-0386, MG-REQ-1448
+- Decision: 0171
 
 ### MG-REQ-1450 · Lineage of a column
 
@@ -82,7 +95,7 @@ gold columns that use it:
 3. MG-REQ-1450.3: where the lineage is known only by table, as in a Polars model, the edge is
    dashed and says so. A path is never drawn as complete when it is not.
 4. MG-REQ-1450.4: "what breaks if I change it" lists the models, tests and gold columns that use
-   it, and is the same list the editor shows before a change (MG-REQ-1408.7).
+   it, and is the same list shown before publishing a change (MG-REQ-1467.3).
 5. MG-REQ-1450.5: the lineage is copied as a link, and saved as the `mergus_lineage` document or
    as an SVG picture.
 
@@ -98,13 +111,14 @@ A person MUST be able to look at the whole of what each part of the way from raw
 1. MG-REQ-1460.1: a raw table, a model of any kind and each step of a model have the same view of their
    rows: all of them, never a sample, read as the person scrolls and never all at once, with the
    number of rows, the columns with their types, a jump to a row number, and sort and filter done by
-   the engine on all rows.
+   the engine on all rows. A filter that takes long can be stopped, a filter by date takes the
+   whole day, and the total of a number column is shown on demand.
 2. MG-REQ-1460.2: the rows of a step are those of `mergus preview` (MG-REQ-0680), and those of the last
    step are the result of the model. The view says whether what it shows is published, or computed
    for looking only. A step that is being computed shows its progress and can be stopped.
 3. MG-REQ-1460.3: raw is read only: nothing on the screen, and no action of the API, edits, adds or
    deletes a row or a column of it. The view says so in words and gives the way that exists:
-   from phase 0.11 "Create a model with these data", whose steps read raw and leave it as it is,
+   from phase 0.11 "Create a model with these data", which reads raw and leaves it as it is,
    and before it the command that makes the model.
 4. MG-REQ-1460.4: columns that hold personal data in raw are masked as MG-REQ-1404 says, also in a
    filter, which never answers what a masked value is, and in the rows of a step.

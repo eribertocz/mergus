@@ -9,15 +9,16 @@ depends_on: [ui-experience, ui-api]
 
 # Frame and sections
 
-The six sections of `ui/experience.md` share one frame: the project's name, the environment, the
+The sections of `ui/experience.md` share one frame: the project's name, the environment, the
 time shown, the search and the state of the connection. The Map has its own file (`ui/map.md`),
-and so has the editor (`ui/integration.md`, `ui/quick-actions.md`).
+and so has the page of a model (`ui/model-studio.md`).
 
 | Section | First thing the user reads | Its actions |
 |---|---|---|
 | Home | "Everything is OK" or what is not, worst first | Open the incident, run |
 | Runs | The run in progress, then the past ones | Run, backfill, stop, retry |
-| Environments | Which one is ahead, and by what | Compare, promote, roll back |
+| Data | The tables stored, as a tree | Look, download |
+| Environments (from the frame) | Which one is ahead, and by what | Compare, promote, roll back |
 | Incidents | What broke, since when, what to do | Open the cause, retry |
 | Settings | What has access to what | Store a secret, check a connection |
 
@@ -57,7 +58,8 @@ Home MUST answer "are my data OK?" with one sentence and its evidence:
 3. MG-REQ-1443.3: then the last publication and the next scheduled run, or that nothing is
    scheduled. Healthy tables are one line with their number, not a list.
 4. MG-REQ-1443.4: a project that never published shows the way to the first table
-   (MG-REQ-1451) in place of all this.
+   (MG-REQ-1451) in place of all this. One that has loaded data and published nothing offers to
+   publish them as its main action. A draft of "Add data" is kept and offered to go on.
 
 - Kind: behavior
 - Verify: test `mg_req_1443_home_shows_only_problems`
@@ -123,6 +125,8 @@ can act on:
    Nobody closes an incident by hand.
 4. MG-REQ-1446.4: the list holds the open ones first and the resolved ones as long as `ops`
    keeps them.
+5. MG-REQ-1446.5: a way out that is a change outside Mergus, as a value to correct in the source, gives the
+   instruction and the rows to copy first, and "Run again" after them.
 
 - Kind: behavior
 - Verify: test `mg_req_1446_incident_page_leads_to_the_fix`
@@ -152,3 +156,24 @@ names:
 - Verify: test `mg_req_1447_settings_show_access_without_values`
 - Depends: MG-REQ-1009, MG-REQ-1004, MG-REQ-1410
 - Decision: 0144
+
+### MG-REQ-1466 · Data: what is stored, as a tree
+
+The section Data MUST show every table that Mergus stores in the environment, as an explorer of a
+database does:
+
+1. MG-REQ-1466.1: at its left a tree with a search: Raw by connection, Intermediate with the models
+   stored (`materialize`, MG-REQ-0526), and Gold by schema; under each table, its columns with their types.
+   With 10,000 tables it opens under 1 second.
+2. MG-REQ-1466.2: a table chosen shows its rows (MG-REQ-1460), its columns and its history, with its state,
+   its size and when it was last written in one line. Only a gold table can be downloaded
+   (MG-REQ-1463.5).
+3. MG-REQ-1466.3: one line says that the other models are computed when they are read, and are under
+   Models. A model that is not stored never appears here as if it were.
+4. MG-REQ-1466.4: from a table one goes to the model that writes it, and to its node of the map.
+   Nothing here changes a table.
+
+- Kind: behavior
+- Verify: test `mg_req_1466_stored_tables_explored_as_a_tree`
+- Depends: MG-REQ-0526, MG-REQ-1460
+- Decision: 0171

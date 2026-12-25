@@ -15,7 +15,7 @@ stays in English (MG-REQ-0001); a second language lives only in translation file
 
 | Text | Read by | Language |
 |---|---|---|
-| UI labels, help, quick actions, confirmations | a person | English and Spanish |
+| UI labels, help, actions, confirmations | a person | English and Spanish |
 | Terminal text: errors (title, cause, fix), prompts, summaries, `--help` | a person | English and Spanish |
 | Documentation | a person | English and Spanish (MG-REQ-1716) |
 | Error codes `MG-####`, commands, options, TOML keys, column names | both | the same in every language |
