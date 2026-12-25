@@ -17,7 +17,7 @@ release of 0.9.1.
 - **Step 1, asked by the owner: before any implementation, review the specification and the
   issues of 0.10** (#853 to #861 and #876), and correct what you find.
 - Then #853 and #855 in parallel; the rest by "Depends on". #855 also adds the state fixture of
-  0.9.1 (MG-REQ-1548). @PYPI@ (MG-REQ-1632) needs the owner's label and touches no crate. 0.11 is #862 to #865.
+  0.9.1 (MG-REQ-1548). @PYPI@ (MG-REQ-1632) needs the owner's label and goes after #857. 0.11 is #862 to #865.
 - Prototype of the UI, for 0.10 and 0.11: https://claude.ai/artifact/UX28n9zaWBenUG9sbSALg4.
   The owner approved it on 2026-12-25 as the direction, with a condition that rules every UI
   issue: **show them each screen, one at a time, with real data and few words, and merge only after their
