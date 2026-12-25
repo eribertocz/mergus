@@ -162,7 +162,8 @@ names:
 The section Data MUST show every table that Mergus stores in the environment, as an explorer of a
 database does:
 
-1. MG-REQ-1466.1: at its left a tree with a search: Raw by connection, Intermediate with the models
+1. MG-REQ-1466.1: at its left a tree with a search: Raw by kind of connection (Databases,
+   Files, APIs; each with its icon and its number, and only those the project has) and then by connection, Intermediate with the models
    stored (`materialize`, MG-REQ-0526), and Gold by schema; under each table, its columns with their types. Under a connection
    to a database, also its tables that are not loaded, dimmed, read from the catalog of the database when
    the connection is opened, never a row.

@@ -92,6 +92,7 @@ seconds. The benchmark fails above it, or when it is 10 % slower than the last r
 1. MG-REQ-1459.1: the list is that of the engines Mergus reads, PostgreSQL and DuckDB files in
    phase 0.10. An engine that a later phase adds appears there without a change of the screen.
    One that is not read yet is not shown.
+   "Add data" groups what it offers by the kinds of MG-REQ-1466.1, and a new kind of source brings its group.
 2. MG-REQ-1459.2: for PostgreSQL the form asks for host, port, database, user and password, with
    the usual port filled and TLS required, or for one address that holds them all. For a DuckDB
    file it asks for the file. The whole connection is one secret, stored as MG-REQ-1009 says; the
