@@ -66,6 +66,11 @@ release of 0.9.1.
 ## Decisions pending
 
 - Requests to Ornis and Nucifraga from the audits are written and not sent: they wait for the owner's word.
+- **Proposal, not approved: draft, in review, published** instead of dev and prod for the user; the
+  owner decides before 0.11 starts. Draft: its author only. In review: a fixed numbered copy seen by
+  the role Reviewer. Published: exactly what was approved. With Git, the review is the Git one
+  (MG-REQ-0191, 1225). Whether `dev-*` stays is decided in 0.12 with tests. It needs Accipiter to
+  read unpublished data, not asked yet. Write no rule and send no request before the owner's yes.
 - Lines or bands between the layers of the map: show both with the real map (#859).
 - The specifier recommended a "No binaries for 0.8.0" note on that release; not confirmed.
 - Four corrections of the instruction files found by an audit wait for the owner's yes.
