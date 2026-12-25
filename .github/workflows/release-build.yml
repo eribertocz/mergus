@@ -1,0 +1,388 @@
+# The files of a release (MG-REQ-1607) that need no signature, named as the Ornis delivery
+# contract C6 1.0 names them: for every platform of MG-REQ-1601, an archive with the binary,
+# `LICENSE` and `NOTICES` (MG-REQ-1631) at its root and its CycloneDX SBOM; the release sheet of
+# C6 (MG-REQ-1629); and the checksums of these files. Each binary passes the smoke test of
+# MG-REQ-1606.2 first.
+# `release.yml` calls it on a tag, then signs and attaches the files. `simulation-campaign.yml`
+# calls it on the release branch, so that a fault is found before the tag. It has no permission
+# to write (MG-REQ-1715).
+# Files pass between jobs as artifacts of the run, which every system reads and a re-run of the
+# failed jobs still finds. A cache does not serve: one saved on Windows is never found on Linux.
+name: release-build
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  version:
+    # The version of the root `Cargo.toml`, which the tag or the release branch must name.
+    name: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the version
+        id: version
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          version="$(sed -n '/^\[workspace\.package\]$/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)"
+          case "$REF" in
+            "refs/tags/v$version" | "refs/heads/release/$version") ;;
+            *)
+              echo "Cargo.toml has the version $version, and the run is on $REF" >&2
+              exit 1
+              ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: build (${{ matrix.target }})
+    needs: version
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      # MG-REQ-1607.3: one failed platform leaves no file to attach.
+      fail-fast: true
+      matrix:
+        include:
+          # MG-REQ-1601: static musl builds, compiled in Alpine, whose C and C++ toolchain
+          # targets musl natively, on a runner of the same architecture.
+          - target: x86_64-unknown-linux-musl
+            platform: linux-x86-64
+            os: ubuntu-24.04
+            musl: true
+          - target: aarch64-unknown-linux-musl
+            platform: linux-arm64
+            os: ubuntu-24.04-arm
+            musl: true
+          - target: aarch64-apple-darwin
+            platform: macos-arm64
+            os: macos-15
+          - target: x86_64-apple-darwin
+            platform: macos-x86-64
+            os: macos-15-intel
+          - target: x86_64-pc-windows-msvc
+            platform: windows-x86-64
+            os: windows-2025
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build in Alpine
+        if: matrix.musl
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src -e TARGET alpine:3.22 sh -euc '
+            apk add --no-cache build-base cmake rustup
+            rustup-init -y --profile minimal --default-toolchain none
+            . "$HOME/.cargo/env"
+            # #831: the rustup of Alpine 3.22 cannot install the toolchain of
+            # `rust-toolchain.toml` without its name, so the channel is read from that file.
+            channel="$(sed -n "s/^channel = \"\(.*\)\"\$/\1/p" rust-toolchain.toml)"
+            if [ -z "$channel" ]; then
+              echo "rust-toolchain.toml names no channel" >&2
+              exit 1
+            fi
+            rustup toolchain install "$channel" --profile minimal --target "$TARGET"
+            # MG-REQ-1601: on arm64, GCC calls the outline atomics of `libgcc` by default. The
+            # static link of Rust has only some of them, and the vendored C of `libdbus-sys`
+            # needs another (`__aarch64_ldadd4_sync`), so the C and C++ use inline atomics.
+            case "$TARGET" in
+              aarch64-*) export CFLAGS=-mno-outline-atomics CXXFLAGS=-mno-outline-atomics ;;
+            esac
+            cargo build --release --locked --target "$TARGET" -p mergus-cli
+            if readelf -l "target/$TARGET/release/mergus" | grep -q INTERP; then
+              echo "target/$TARGET/release/mergus is not statically linked" >&2
+              exit 1
+            fi
+          '
+      - name: Build
+        if: ${{ !matrix.musl }}
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          # MG-REQ-1601: the Windows binary links the C runtime statically.
+          RUSTFLAGS: ${{ contains(matrix.target, 'windows') && '-C target-feature=+crt-static' || '' }}
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+          cargo build --release --locked --target "$TARGET" -p mergus-cli
+      - name: Smoke test the binary
+        # MG-REQ-1606.2: the release binary itself, in an empty folder. `schema` needs a
+        # command or `--all`; its `mergus_version` must be the version of the release.
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          binary="$PWD/target/$TARGET/release/mergus"
+          [ -f "$binary.exe" ] && binary="$binary.exe"
+          project="$RUNNER_TEMP/smoke"
+          mkdir "$project"
+          cd "$project"
+          found="$("$binary" schema --all | grep -o '"mergus_version":"[^"]*"')"
+          if [ "$found" != "\"mergus_version\":\"$VERSION\"" ]; then
+            echo "mergus schema --all gives $found, expected the version $VERSION" >&2
+            exit 1
+          fi
+          "$binary" init --demo --yes
+          "$binary" validate
+          "$binary" plan
+      - name: Write the notices
+        # MG-REQ-1631.1: `NOTICES`, from the locked dependency graph of this target. The Alpine
+        # build leaves a `target/` that root owns, so `xtask` builds in a directory of its own.
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          CARGO_TARGET_DIR: ${{ runner.temp }}/xtask
+        run: |
+          rustup toolchain install
+          mkdir -p "$RUNNER_TEMP/pack"
+          cargo xtask release-notices --target "$TARGET" --output "$RUNNER_TEMP/pack/NOTICES"
+      - name: Pack the archive
+        # MG-REQ-1607.1 and MG-REQ-1631.1: `mergus-<version>-<platform>`, the binary, `LICENSE`
+        # and `NOTICES` at the root of the archive, with no enclosing directory.
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          PLATFORM: ${{ matrix.platform }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          name="mergus-$VERSION-$PLATFORM"
+          mkdir -p dist
+          cp LICENSE "$RUNNER_TEMP/pack/"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "target/$TARGET/release/mergus.exe" "$RUNNER_TEMP/pack/"
+            (cd "$RUNNER_TEMP/pack" \
+              && 7z a -tzip "$GITHUB_WORKSPACE/dist/$name.zip" mergus.exe LICENSE NOTICES)
+          else
+            cp "target/$TARGET/release/mergus" "$RUNNER_TEMP/pack/"
+            tar -czf "dist/$name.tar.gz" -C "$RUNNER_TEMP/pack" mergus LICENSE NOTICES
+          fi
+      - name: Keep the archive
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: archive-${{ matrix.platform }}
+          path: dist
+          if-no-files-found: error
+          overwrite: true
+
+  files:
+    # MG-REQ-1607.2, .3: runs only when every platform built and passed its smoke test.
+    name: files
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # Reads the archives, artifacts of this run.
+      actions: read
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Take the archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'archive-*' --dir "$RUNNER_TEMP/archives"
+          mkdir dist
+          mv "$RUNNER_TEMP"/archives/*/* dist/
+          ls -l dist
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - name: Install cargo-cyclonedx and cosign
+        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-cyclonedx,cosign@3
+      - name: Write the SBOMs
+        # MG-REQ-1607.2: one CycloneDX 1.5 SBOM of the `mergus` crate per archive.
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          for pair in x86_64-unknown-linux-musl:linux-x86-64 \
+            aarch64-unknown-linux-musl:linux-arm64 aarch64-apple-darwin:macos-arm64 \
+            x86_64-apple-darwin:macos-x86-64 x86_64-pc-windows-msvc:windows-x86-64; do
+            cargo cyclonedx --manifest-path crates/mergus-cli/Cargo.toml --format json \
+              --spec-version 1.5 --target "${pair%%:*}" --override-filename sbom
+            # C6 DLV-4.5, which MG-REQ-1630 checks: `components` holds the program of the
+            # archive, which cargo-cyclonedx nests in the crate that `metadata` describes.
+            jq -e '[.metadata.component.components[] | select(.name == "mergus")] as $program
+              | if ($program | length) == 1 then . else error("no program `mergus`") end
+              | .metadata.component.components -= $program
+              | .components = $program + .components' crates/mergus-cli/sbom.json \
+              > "dist/mergus-$VERSION-${pair#*:}.cdx.json"
+          done
+      - name: Check the licenses of the SBOMs
+        # MG-REQ-1631.2: before anything is signed or attached, every component carries its
+        # license as an SPDX expression or identifier.
+        run: cargo xtask release-licenses dist/mergus-*.cdx.json
+      - name: Write the release sheet
+        # MG-REQ-1629: from the files of `dist/` and the repository. MG-REQ-1629.6: it fails when
+        # a key of the `project.toml` schema of the previous minor version is gone.
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          IFS=. read -r major minor _ <<< "$VERSION"
+          if [ "$minor" = 0 ]; then
+            echo "$VERSION has no previous minor version (MG-REQ-1629.6)" >&2
+            exit 1
+          fi
+          previous="v$major.$((minor - 1)).0"
+          git fetch --depth 1 origin "refs/tags/$previous"
+          git show FETCH_HEAD:crates/mergus-project/schemas/project.schema.json \
+            > "$RUNNER_TEMP/previous.schema.json"
+          cargo xtask release-sheet --directory dist --version "$VERSION" \
+            --commit "$(git rev-parse HEAD)" \
+            --previous-schema "$RUNNER_TEMP/previous.schema.json"
+          cat "dist/mergus-$VERSION-release.json"
+      - name: Write the checksums
+        # MG-REQ-1607.2 and MG-REQ-1629.9: `sha256sum` over every archive and SBOM and the
+        # release sheet, sorted by name.
+        working-directory: dist
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          files="$(ls mergus-*.tar.gz mergus-*.zip mergus-*.cdx.json mergus-*-release.json)"
+          count="$(wc -l <<< "$files")"
+          if [ "$count" != 11 ]; then
+            echo "expected 5 archives, 5 SBOMs and the release sheet, found $count files" >&2
+            exit 1
+          fi
+          LC_ALL=C sort <<< "$files" | xargs sha256sum \
+            > "mergus-$VERSION-sha256sums.txt"
+          cat "mergus-$VERSION-sha256sums.txt"
+      - name: Write the SLSA provenance
+        # MG-REQ-1607.2: the SLSA Provenance v1 predicate of this run, in the GitHub Actions
+        # build type, shared by the statement of every file. In a workflow that is called, these
+        # variables describe the run and the workflow that calls it: `release.yml` at the tag.
+        run: |
+          mkdir "$RUNNER_TEMP/tools"
+          jq -n \
+            --arg server "$GITHUB_SERVER_URL" \
+            --arg repository "$GITHUB_REPOSITORY" \
+            --arg workflow_ref "$GITHUB_WORKFLOW_REF" \
+            --arg ref "$GITHUB_REF" \
+            --arg sha "$GITHUB_SHA" \
+            --arg event "$GITHUB_EVENT_NAME" \
+            --arg repository_id "$GITHUB_REPOSITORY_ID" \
+            --arg owner_id "$GITHUB_REPOSITORY_OWNER_ID" \
+            --arg run "$GITHUB_RUN_ID" \
+            --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            --arg runner_environment "$RUNNER_ENVIRONMENT" \
+            '{
+              buildDefinition: {
+                buildType: "https://actions.github.io/buildtypes/workflow/v1",
+                externalParameters: {
+                  workflow: {
+                    ref: $ref,
+                    repository: "\($server)/\($repository)",
+                    path: ($workflow_ref | sub("^[^/]+/[^/]+/"; "") | sub("@.*$"; ""))
+                  }
+                },
+                internalParameters: {
+                  github: {
+                    event_name: $event,
+                    repository_id: $repository_id,
+                    repository_owner_id: $owner_id,
+                    runner_environment: $runner_environment
+                  }
+                },
+                resolvedDependencies: [
+                  { uri: "git+\($server)/\($repository)@\($ref)", digest: { gitCommit: $sha } }
+                ]
+              },
+              runDetails: {
+                builder: { id: "\($server)/\($workflow_ref)" },
+                metadata: {
+                  invocationId:
+                    "\($server)/\($repository)/actions/runs/\($run)/attempts/\($attempt)"
+                }
+              }
+            }' > "$RUNNER_TEMP/tools/provenance.json"
+          cat "$RUNNER_TEMP/tools/provenance.json"
+      - name: Fetch and verify ornis-delivery
+        # MG-REQ-1630.1, .2 and .5: the archive of the one pinned Ornis release, kept only when
+        # its SHA-256 is the pinned one and the one of the sums file, and its bundle was signed
+        # by the Ornis release workflow for that tag, on a push, in the repository with that
+        # identifier and on a GitHub-hosted runner. cosign has no option for the last two, so
+        # they are read from the certificate it verified.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUER: https://token.actions.githubusercontent.com
+          REPOSITORY_ID: "1472578545"
+        run: |
+          pins=(vendor/ornis/*/)
+          if [ "${#pins[@]}" != 1 ] || [ ! -f "${pins[0]}SOURCE" ]; then
+            echo "expected one pinned Ornis release, found: ${pins[*]}" >&2
+            exit 1
+          fi
+          version="$(basename "${pins[0]}")"
+          read -r _ pinned archive < <(grep '^archive ' "${pins[0]}SOURCE")
+          if [ "$archive" != "ornis-$version-linux-x86-64.tar.gz" ]; then
+            echo "SOURCE pins the archive $archive of Ornis $version" >&2
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/ornis" "$RUNNER_TEMP/ornis-delivery"
+          cd "$RUNNER_TEMP/ornis"
+          gh release download "v$version" --repo eribertocz/ornis --pattern "$archive" \
+            --pattern "$archive.sigstore.json" --pattern "ornis-$version-sha256sums.txt"
+          sha256sum --check --strict <<< "$pinned  $archive"
+          grep -Fx "$pinned  $archive" "ornis-$version-sha256sums.txt"
+          cosign verify-blob-attestation --type slsaprovenance1 \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/eribertocz/ornis/.github/workflows/release.yml@refs/tags/v$version" \
+            --certificate-oidc-issuer "$ISSUER" \
+            --certificate-github-workflow-trigger push \
+            "$archive"
+          jq -r '.verificationMaterial
+            | (.certificate // .x509CertificateChain.certificates[0]).rawBytes' \
+            "$archive.sigstore.json" | base64 -d > certificate.der
+          # The value of a Fulcio extension, a DER UTF8String of less than 128 bytes.
+          extension() {
+            openssl asn1parse -inform DER -in certificate.der \
+              | grep -A 1 ":1\.3\.6\.1\.4\.1\.57264\.1\.$1\$" \
+              | sed -n 's/.*\[HEX DUMP\]:0C[0-9A-F][0-9A-F]//p' \
+              | sed 's/../\\x&/g' | xargs -0 printf '%b'
+          }
+          runner="$(extension 11)"
+          repository="$(extension 15)"
+          if [ "$runner" != github-hosted ] || [ "$repository" != "$REPOSITORY_ID" ]; then
+            echo "signed on a $runner runner of repository $repository" >&2
+            exit 1
+          fi
+          tar -xzf "$archive" -C "$RUNNER_TEMP/ornis-delivery"
+          test -x "$RUNNER_TEMP/ornis-delivery/ornis-delivery"
+          cp "$archive" "$RUNNER_TEMP/tools/"
+      - name: Keep the files
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: release-files
+          path: dist
+          if-no-files-found: error
+          overwrite: true
+      - name: Keep the provenance and ornis-delivery
+        # An artifact loses the permissions of its files, so the program stays in its archive.
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: release-tools
+          path: ${{ runner.temp }}/tools
+          if-no-files-found: error
+          overwrite: true

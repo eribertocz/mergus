@@ -5,6 +5,8 @@
 # of simulated time (MG-REQ-0129.2), each job running new seeds from where the last one
 # stopped. Its successful run is the evidence of the Invariants gate; its summary records the
 # seeds run, the time simulated, the wall time and the commit.
+# Beside the simulation, it builds and checks the files of the release up to their signatures
+# (MG-REQ-1607) and attaches nothing: without them the campaign fails, before the tag exists.
 name: simulation-campaign
 
 on:
@@ -14,6 +16,11 @@ permissions:
   contents: read
 
 jobs:
+  release-build:
+    uses: ./.github/workflows/release-build.yml
+    permissions:
+      contents: read
+      actions: read
   part-1:
     # Seeds start at `run_id × 10⁸`: no campaign repeats another's, nor the 1,000 seeds of
     # pull requests.
@@ -47,7 +54,7 @@ jobs:
       first: ${{ needs.part-4.outputs.next }}
   summary:
     name: summary
-    needs: [part-1, part-2, part-3, part-4, part-5]
+    needs: [release-build, part-1, part-2, part-3, part-4, part-5]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -66,6 +73,7 @@ jobs:
             echo "- Seeds: $FIRST..$NEXT, all passed"
             echo "- Time simulated: $seconds seconds ($(( seconds / 3600 )) h $(( seconds % 3600 / 60 )) min)"
             echo "- Wall time: $wall seconds ($(( wall / 3600 )) h $(( wall % 3600 / 60 )) min), builds not counted"
+            echo "- Release files: built and checked up to their signatures"
           } >> "$GITHUB_STEP_SUMMARY"
         env:
           COMMIT: ${{ github.sha }}
