@@ -173,3 +173,18 @@ of both sides. With `--json` it prints the same as a versioned contract document
 - Depends: MG-REQ-1208, MG-REQ-1221
 - Phase: 0.13
 - Decision: 0014, 0093
+
+### MG-REQ-1230 · Two environments never write one table
+
+From phase 0.12 an environment other than `prod` MUST write each gold model to a physical table that
+no other environment writes: `<logical>__<h>__<e>`, where `<h>` is that of MG-REQ-1201.2 and `<e>` the
+first 8 hexadecimal digits of the SHA-256 of the environment's name and, when the current `prod`
+manifest names a table of this environment, of that manifest's id. So a promoted table is never written
+again by where it came from. `promote` checks, at the moment it moves the pointer, that each table
+still has the version its source manifest pins, and otherwise stops with exit code 4, retryable.
+
+- Kind: behavior
+- Phase: 0.12
+- Verify: test `mg_req_1230_environments_write_their_own_tables`
+- Depends: MG-REQ-1201, MG-REQ-1202, MG-REQ-1223
+- Decision: 0173

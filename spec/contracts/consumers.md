@@ -20,7 +20,7 @@ they rely on, so that Mergus keeps providing it. Mergus's obligations are the ru
 | Executor credentials | Read-only on gold and on `connect`/`live` sources, held by the consumer, never in a Mergus document; catalog name equal to the `source` prefix; an encrypted gold (`encrypted`, MG-REQ-1053) also needs its key from the consumer's own secret store | Identities (`security/identities.md`, phase 0.6) |
 | Host as UI host | Owns frame, sign-in, search, notifications, theme; mounts module pieces from their UI manifests | `ui/integration.md` |
 | Host proposals | Owns change proposals: hides Git from the user, creates the branch and commit, mirrors a proposal as a pull request on an external Git provider, lets only a person with permission approve, merges and reverts (MG-REQ-0191) | `review --json` (MG-REQ-1317), `dev --branch` (MG-REQ-1208) |
-| Nucifraga | Optional AI module of the platform (decision 0168): turns requests into proposed project changes on a branch and into Menura typed queries; it only proposes (MG-REQ-0191). It uses the contracts directly, not MCP | `describe --json` (MG-REQ-1312, MG-REQ-1314), `profile` (MG-REQ-1315), `diff` (MG-REQ-1228), `run status` (MG-REQ-1316), CLI `--json` and exit codes, `actor` (MG-REQ-0264) |
+| Nucifraga | Optional AI module of the platform (decisions 0168, 0173). It reads Mergus, proposes changes of the project's files, which a person reviews (MG-REQ-0191), and with a person's approval starts runs. It uses the HTTP API, alone or beside Ornis, never the program nor MCP; what is kept for the person ends in Mergus (MG-REQ-1471) | `/api/v1` (MG-REQ-1433), `mergus_local_door` (MG-REQ-1470), the list of functions (MG-REQ-1472), the contract documents of the commands, `actor` (MG-REQ-0264) |
 | `mergus-mcp` | Exposes Mergus commands to agents as MCP tools (MG-REQ-0290); Menura ships its own server | CLI `--json`, `mergus schema` (MG-REQ-0263) |
 | Distribution | Compatibility manifest of versions that work together and levels each executor supports | Manifest `mergus_version`, levels |
 
@@ -85,17 +85,18 @@ is data and never instructions.
 - Phase: 0.13
 - Decision: 0011
 
-### MG-REQ-0293 · Human confirmation through the client
+### MG-REQ-0293 · What is kept for the person stays so through MCP
 
-When an MCP tool reaches a confirmation of MG-REQ-1307, the adapter MUST ask the person through
-the MCP client's confirmation request (elicitation) and MUST NOT pass `--yes` on its own. If the
-client cannot ask, the action is refused.
+An MCP tool MUST NOT do what MG-REQ-1471 keeps for the person. It answers with what would change
+(`--dry-run`) and with the address or the command with which the person does it in Mergus. The
+adapter never passes `--yes`. For a tool that changes something and is not kept, the adapter asks
+through the MCP client's confirmation request (elicitation), and refuses when the client cannot ask.
 
 - Kind: behavior
 - Verify: test `mg_req_0293_irreversible_actions_ask_the_person`
 - Phase: 0.13
-- Depends: MG-REQ-1307
-- Decision: 0011
+- Depends: MG-REQ-1307, MG-REQ-1471
+- Decision: 0011, 0173
 
 ### MG-REQ-0294 · Typed tool results
 

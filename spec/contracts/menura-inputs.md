@@ -24,8 +24,9 @@ JSON Schemas and a compatibility matrix (decision 0058).
 
 ### MG-REQ-0299 · Pinned Menura release
 
-Mergus MUST be pinned to exactly one Menura release, 1.3.0, and use only that release's
-contracts and command-line interface:
+Mergus MUST be pinned to one Menura release, 1.3.0 until phase 0.9 and 1.7.0 from phase 0.10,
+and use only that release's contracts and command-line interface. How it finds the program and
+reads newer releases from phase 0.10 is MG-REQ-0221 and MG-REQ-0222:
 
 1. MG-REQ-0299.1: the pin is written once, as the constant `MENURA_VERSION` of
    `mergus-contracts` (MG-REQ-0207), next to the program name `menura`.

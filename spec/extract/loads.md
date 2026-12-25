@@ -36,7 +36,8 @@ An incremental table MUST read rows whose incremental column is greater than or 
 overlap are not duplicated.
 
 1. MG-REQ-0412.1: the watermark is the largest non-NULL incremental value among a load's
-   committed rows; rows with a NULL incremental value are loaded and do not move it, and a
+   committed rows, and from phase 0.10 the bound of MG-REQ-0465 instead; rows with a NULL
+   incremental value are loaded and do not move it, and a
    load with no non-NULL value keeps the previous watermark; after the first load, rows whose
    incremental value is NULL are read again only by a full load;
 2. MG-REQ-0412.2: `overlap` is subtracted only from `DATE`, `TIMESTAMP` (read as UTC) and
@@ -196,3 +197,29 @@ ranges, the last committed key), never by reading a whole table and filtering it
 - Phase: 0.9
 - Depends: MG-REQ-0417, MG-REQ-0418, MG-REQ-0285
 - Decision: 0118
+
+### MG-REQ-0465 · No change is lost while a load reads
+
+The watermark an incremental load leaves MUST never pass what its source held when the load began,
+however long the load takes and however often it is interrupted:
+
+1. MG-REQ-0465.1: before its first chunk, the load asks the source for the largest non-NULL value
+   of the incremental column, in the snapshot of its first read, and records it in the raw catalog
+   as the load's bound, with the `load_id`, the source and the table, in a commit of its own. No
+   row of the load is committed before it;
+2. MG-REQ-0465.2: `watermark_after` is that bound, whatever values its rows hold. A source with no
+   non-NULL value keeps the previous watermark. The bound comes from the source, never from a
+   clock, so it is right for dates and for numbers alike;
+3. MG-REQ-0465.3: a resumed load (MG-REQ-0418.2) keeps the bound of its beginning. A load that an
+   earlier version left unfinished has none: it ends with the previous watermark;
+4. MG-REQ-0465.4: a row read above the bound is kept, and the next load reads it again without
+   duplicating it (MG-REQ-0412.3);
+5. MG-REQ-0465.5: the bound is removed in the commit that writes the `ops.loads` row of its load.
+
+A change that the source commits later with a value below the bound is found only inside `overlap`.
+
+- Kind: behavior
+- Phase: 0.10
+- Verify: test `mg_req_0465_change_during_a_load_is_not_lost`
+- Depends: MG-REQ-0412, MG-REQ-0418
+- Decision: 0173

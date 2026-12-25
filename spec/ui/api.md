@@ -60,7 +60,7 @@ project in the current directory until it is stopped:
 ### MG-REQ-1431 · Only the person who started the server reaches it
 
 The server MUST refuse every request that does not prove it comes from the browser session of
-the person who started it:
+the person who started it or, from phase 0.11, from a program that person let in (MG-REQ-1469):
 
 1. MG-REQ-1431.1: each start creates a random token of 256 bits. The first address carries it
    after `#`, so it is in no request line and no log; the page exchanges it once, within 60
@@ -130,7 +130,7 @@ types of the server and of the UI are generated (MG-REQ-0188):
    internal error and no internal detail.
 4. MG-REQ-1433.4: `POST /actions/{command}` takes the options of the command, an idempotency
    key (MG-REQ-1313) that the page creates once per intent, and, for a command of MG-REQ-1307,
-   the word the user typed. With `dry_run` it returns what would change. It answers 202 with a
+   the word the user typed, which counts only from a browser session (MG-REQ-1471.2). With `dry_run` it returns what would change. It answers 202 with a
    `run_id` for a command that runs, whose progress is in the events, and never blocks on it.
 5. MG-REQ-1433.5: every response that shows an environment names the manifest it was read from,
    and a page asks for its other parts at the same manifest, so that one screen never mixes two

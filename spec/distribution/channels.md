@@ -167,7 +167,9 @@ files and from data in the repository, never by hand:
    before a major version (MG-REQ-1546); the workflow fails when a key of the previous minor
    version's `project.toml` schema is missing from the current one;
 7. MG-REQ-1629.7: `accepts` has one entry, `menura`, with the range `=<pin>` of MG-REQ-0299, or
-   `>=<pin>, <=<next>` when `MENURA_NEXT_VERSION` is set (MG-REQ-0217.3), and as `contracts` the
+   `>=<pin>, <=<next>` when `MENURA_NEXT_VERSION` is set (MG-REQ-0217.3); from phase 0.10 the
+   range is the one the program accepts (MG-REQ-0221.4), `>=<pin>, <<next major>.0.0`. Its
+   `contracts` are the
    documents Mergus reads (MG-REQ-0217.1), each with the range of the major version of its
    vendored schema. `provides` lists each contract under `schemas/` and the two documents Mergus
    emits for Menura, each with the version this release writes;
@@ -237,3 +239,18 @@ DLV-4.5), or `ornis-delivery check` reports `ORN_DLV_ARCHIVE_LAYOUT` (MG-REQ-163
 - Phase: 0.9
 - Depends: MG-REQ-1607, MG-REQ-1630
 - Decision: 0138
+
+### MG-REQ-1634 · The archive holds the extensions it needs
+
+From phase 0.12 each archive and image MUST hold the DuckDB extensions of MG-REQ-0194 that a
+DuckLake store
+needs (`ducklake`, `httpfs` and `parquet` when they are not built in), at the build of its DuckDB and with
+the signature of DuckDB, which is still checked when they load. So a machine with no network creates a
+project, runs and publishes. `sqlite`, `postgres`, the scanners and Python stay optional parts, downloaded
+the first time, and the release sheet and the guide say so.
+
+- Kind: behavior
+- Phase: 0.12
+- Verify: check `release-artifacts`
+- Depends: MG-REQ-0194, MG-REQ-1607
+- Decision: 0173

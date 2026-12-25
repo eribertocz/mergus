@@ -216,7 +216,7 @@ MG-REQ-0207 and the CI matrix MUST test against the current and the next Menura 
 3. MG-REQ-0217.3: the newer release is a fixed version, never looked up on the network,
    written once as `MENURA_NEXT_VERSION` in `.github/workflows/ci.yml`. It changes only by a
    specification change that names it, followed by an owner pull request (MG-REQ-1723). While
-   the pin is the newest 1.x release, as 1.3.0 is now, the variable is empty and the matrix
+   the pin is the newest 1.x release, the variable is empty and the matrix
    runs the pin alone. The job installs the newer release by MG-REQ-0299.3 with its own tag;
    nothing of it is vendored, and Mergus still validates every document against the pin's
    vendored schemas (MG-REQ-0299.5). The job proves only that the newer Menura accepts the

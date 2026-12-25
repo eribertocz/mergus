@@ -39,7 +39,9 @@ chosen, and lead to their published tables (MG-REQ-0464):
    when nothing does, one click publishes.
 4. MG-REQ-1451.4: "Publish" writes the source file, a gold model that selects the confirmed
    columns by name, and tests `not_null` and `unique` for the key, then runs them in the
-   environment shown. The files are the ones MG-REQ-1452 writes, and the page shows them.
+   environment shown. The files are the ones MG-REQ-1452 writes, and the page shows them. In a
+   project without metrics it publishes as MG-REQ-0751 says: it never asks for a semantic model,
+   and works with no Menura and no network.
 5. MG-REQ-1451.5: it ends at the page of the published table, with its number of rows equal to
    that of the file, or at the error with the row and the column of the file. What was
    confirmed is kept, so a second try starts from there.
@@ -48,8 +50,8 @@ chosen, and lead to their published tables (MG-REQ-0464):
 
 - Kind: behavior
 - Verify: test `mg_req_1451_file_to_published_table`
-- Depends: MG-REQ-0461, MG-REQ-0464, MG-REQ-1452, MG-REQ-1032
-- Decision: 0144
+- Depends: MG-REQ-0461, MG-REQ-0464, MG-REQ-1452, MG-REQ-1032, MG-REQ-0751
+- Decision: 0144, 0173
 
 ### MG-REQ-1452 · The same flow in the terminal
 

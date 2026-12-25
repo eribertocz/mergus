@@ -32,6 +32,7 @@ Implementers never use this map: they use `just spec-context`.
 | Which contracts exist, versioning, compatibility | contracts | [overview](contracts/overview.md) |
 | catalog_schema / catalog_state for Menura, tokens, type mapping | contracts | [menura-catalog](contracts/menura-catalog.md) |
 | Pinned Menura release, install, version check, validate, integrity checks, summaries, schema gate | contracts | [menura-inputs](contracts/menura-inputs.md) |
+| Finding, fetching and reading the Menura program (phase 0.10) | contracts | [menura-program](contracts/menura-program.md) |
 | Manifest, pointer, catalog layout | contracts | [manifest](contracts/manifest.md) |
 | Manifest schema, member types and formats | contracts | [manifest-schema](contracts/manifest-schema.md) |
 | `--json` events, exit codes | contracts | [events](contracts/events.md) |
@@ -72,11 +73,13 @@ Implementers never use this map: they use `just spec-context`.
 | How tests run, monitors, profiles | quality | [evaluation](quality/evaluation.md) |
 | Publication order, all-or-nothing | publish | [sequence](publish/sequence.md) |
 | Publication levels, safe degradation | publish | [levels](publish/levels.md) |
+| Several machines and environments on one store (phase 0.12) | publish | [shared-stores](publish/shared-stores.md) |
 | Secret references and resolution | security | [secrets](security/secrets.md) |
 | Four identities, least privilege | security | [identities](security/identities.md) |
 | PII decisions, detector, labels, gold gate | security | [pii](security/pii.md) |
 | Sandbox, TLS, encryption, audit chain, forget, supply chain | security | [protection](security/protection.md) |
 | Threat model, private local files, key wrapping, bounded Python child | security | [threat-model](security/threat-model.md) |
+| Programs a project names, what children receive, personal values on screen | security | [programs](security/programs.md) |
 | run_id, journal, retention, run report | observability | [journal](observability/journal.md) |
 | Status, lineage, audit at time, alerts, OTel, OpenLineage | observability | [insight](observability/insight.md) |
 | Environments, physical tables, dev raw | environments | [environments](environments/environments.md) |
@@ -98,6 +101,7 @@ Implementers never use this map: they use `just spec-context`.
 | Design tokens, manifest and messages of the pieces (phase 0.10) | ui | [host](ui/host.md) |
 | Code, build, libraries and tests of the UI (phase 0.10) | ui | [build](ui/build.md) |
 | From a file or a database to a published table (phase 0.10) | ui | [first-table](ui/first-table.md) |
+| Another program let in on one computer: credential, permissions, functions (phase 0.11) | ui | [programs](ui/programs.md) |
 | The whole journey: first project, schedule and alerts, download (phase 0.10) | ui | [journey](ui/journey.md) |
 | Resource governor | ops | [resources](ops/resources.md) |
 | Backups and recovery | ops | [recovery](ops/recovery.md) |

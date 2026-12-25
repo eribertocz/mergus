@@ -101,3 +101,41 @@ one table.
 - Verify: test `mg_req_0525_no_mixed_versions_at_any_level`
 - Phase: 0.5
 - Decision: 0042
+
+### MG-REQ-0527 · One load of a table at a time
+
+Two runs MUST NOT load the same raw table at once, whatever their environment. The second waits for the
+first and then loads from its watermark. On one machine a load
+is under way while its run holds the lock of MG-REQ-0503.3. From two machines, the first to record its
+bound (MG-REQ-0465) loads, and the other stops with exit code 4, retryable, before writing a row; a
+bound whose load committed nothing for 10 minutes is taken over, and its load resumed.
+
+- Kind: behavior
+- Phase: 0.12
+- Verify: test `mg_req_0527_one_load_of_a_table_at_a_time`
+- Depends: MG-REQ-0418, MG-REQ-0465
+- Decision: 0173
+
+### MG-REQ-0528 · A folder of the network is named
+
+`validate` and `doctor` MUST warn, with their own next free `MG-05xx` code and exit code 0, when a local
+`location` is on a network file system, whose locks two machines cannot trust: one machine at a time
+may use it. The documentation lists the file systems tested.
+
+- Kind: behavior
+- Phase: 0.12
+- Verify: test `mg_req_0528_network_folder_warned`
+- Decision: 0173
+
+### MG-REQ-0529 · Published data survives a power cut
+
+Before the pointer moves, every data file, catalog and document the publication names MUST be flushed to
+the disk, with the directory that holds it, and after it the pointer and its directory. On Windows
+the rename asks the system to write through. A test cuts the power of a virtual machine at each step and
+reads what was published.
+
+- Kind: behavior
+- Phase: 0.12
+- Verify: test `mg_req_0529_published_data_survives_power_cut`
+- Depends: MG-REQ-0140
+- Decision: 0173

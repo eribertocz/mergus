@@ -202,3 +202,16 @@ everything new.
 - Kind: behavior
 - Verify: test `mg_req_0735_triggers_coalesce`
 - Decision: 0131
+
+### MG-REQ-0752 · A dead run is seen before it is cleaned
+
+A command that takes the lease MUST apply the first test of MG-REQ-0734.4 before anything deletes the lock
+file of a dead run (MG-REQ-0503.1), so that on the same machine the next run starts at once after a
+crash, with no wait and no `MG-0713`. The missing lock file of a run whose lease names this
+machine and this project also proves it dead.
+
+- Kind: behavior
+- Phase: 0.12
+- Verify: test `mg_req_0752_next_run_starts_at_once_after_a_crash`
+- Depends: MG-REQ-0734, MG-REQ-0503
+- Decision: 0173
