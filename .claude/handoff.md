@@ -66,13 +66,14 @@ release of 0.9.1.
 ## Decisions pending
 
 - Requests to Ornis and Nucifraga from the audits are written and not sent: they wait for the owner's word.
-- **Proposal, not approved: draft, in review, published** instead of dev and prod for the user; the
-  owner decides before 0.11 starts. Draft: its author only. In review: a fixed numbered copy seen by
-  the role Reviewer. Published: exactly what was approved. With Git, the review is the Git one
-  (MG-REQ-0191, 1225). Whether `dev-*` stays is decided in 0.12 with tests. It needs Accipiter to
-  read unpublished data, not asked yet. Write no rule and send no request before the owner's yes.
-- **Proposal, not approved, for Ceyx before its 0.10**: who sees which rows is set on one screen, group to
-  values picked from lists, and Ceyx writes the Menura policy. Nothing for Mergus (MG-REQ-1015); not sent.
+- **Who sees what, and draft, in review, published** (proposed to the modules by the owner on 2026-12-25;
+  Ornis, Accipiter and Ceyx answered). Each module keeps its own states. Mergus has no users, so 0.11 stays as
+  MG-REQ-1474 says: draft and publish; review between persons waits for the host or Git. The rows a
+  group sees are chosen in Ceyx, after its 0.19; nothing for Mergus (MG-REQ-1015). After 1.0, Accipiter may read
+  drafts: for each one a pointer, a full manifest, author, state, expiry and base publication. Open: Menura
+  on a permissions document apart from the model; whether `dev-*` stays, in 0.12 with tests.
+- A renamed column that the active model uses blocks both changes in Accipiter until its 0.12: publish it under both
+  names first. A warning before publishing may belong to #863.
 - Lines or bands between the layers of the map: show both with the real map (#859).
 - The specifier recommended a "No binaries for 0.8.0" note on that release; not confirmed.
 - Four corrections of the instruction files found by an audit wait for the owner's yes.
