@@ -8,7 +8,7 @@ publish.workspace = true
 description = "Resolve, order and fingerprint the work; produce the plan."
 
 [dependencies]
-mergus-contracts = { version = "0.8.0", path = "../mergus-contracts" }
+mergus-contracts = { version = "0.9.0", path = "../mergus-contracts" }
 # The one table of types (MG-REQ-0604).
 mergus-ports = { path = "../mergus-ports" }
 mergus-project = { path = "../mergus-project" }

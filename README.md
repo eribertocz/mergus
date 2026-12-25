@@ -9,28 +9,31 @@ before it executes, journaled, and recorded in a hash-chained audit log.
 ## Status
 
 Mergus is in early development and not ready for production data. The released version is
-**0.8.0**. With it, you can:
+**0.9.0**. With it, you can:
 
 - create a project, or a demo project with `mergus init --demo`, and check it with
   `mergus validate`, `mergus plan` and `mergus ls`;
 - load sources into encrypted raw storage, resuming an interrupted load;
-- run SQL and Python models, tests and quality gates, and publish gold with its manifest and
-  catalog;
+- write models step by step, in DuckDB SQL or as Polars functions in Python, with typed
+  parameters, look at any step over all its rows with `mergus preview`, and check each save with
+  `mergus dev`;
+- run the models with tests and quality gates, and publish gold with its manifest and catalog;
 - handle personal data, read the run journal, the run report and the `ops` tables, and
   verify the audit log with `mergus audit verify`;
 - run unattended with `mergus schedule`, triggers, freshness, retries and time limits, and see
   why a model ran or waited with `mergus why`;
 - compare, promote and roll back environments with `mergus diff`, `promote` and `rollback`;
-- follow a project with `mergus status`, `lineage`, `audit --at`, `run status` and alerts.
+- follow a project with `mergus status`, `lineage`, `audit --at`, `run status` and alerts;
+- move the state of a project to a new version with `mergus migrate`, which makes a backup first,
+  and check a backup with `mergus backup verify`.
 
 The [changelog](CHANGELOG.md) lists what each release added.
 
 ## Try it from a release
 
-From version 0.8.0, every [GitHub release](https://github.com/eribertocz/mergus/releases)
-carries an archive per platform, holding at its root the `mergus` binary, `LICENSE` and,
-from 0.9.0, `NOTICES`, with the license of every third-party crate linked into the binary
-(0.8.0 has `NOTICE`):
+From version 0.9.0, every [GitHub release](https://github.com/eribertocz/mergus/releases)
+carries an archive per platform, holding at its root the `mergus` binary, `LICENSE` and
+`NOTICES`, with the license of every third-party crate linked into the binary:
 
 | Platform | Archive |
 |---|---|
@@ -41,7 +44,7 @@ from 0.9.0, `NOTICES`, with the license of every third-party crate linked into t
 | Windows x64 | `mergus-<version>-windows-x86-64.zip` |
 
 Each archive has a CycloneDX SBOM, `mergus-<version>-<platform>.cdx.json`. The release also
-carries, from 0.9.0, `mergus-<version>-release.json`, the release sheet of the Ornis delivery
+carries `mergus-<version>-release.json`, the release sheet of the Ornis delivery
 contract, which describes the release to an installer; `mergus-<version>-sha256sums.txt`, the
 checksums of every other file; and, for each of these files, `<file>.sigstore.json`: a Sigstore bundle of its SLSA provenance, signed
 by the release workflow and recorded in the public transparency log.
@@ -52,7 +55,7 @@ verify them before you run anything. With
 that the release workflow of this repository attested the checksums at that tag:
 
 ```sh
-version=0.8.0
+version=0.9.0
 cosign verify-blob-attestation "mergus-$version-sha256sums.txt" \
   --bundle "mergus-$version-sha256sums.txt.sigstore.json" \
   --type slsaprovenance1 \
