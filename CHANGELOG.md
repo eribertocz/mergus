@@ -2,6 +2,30 @@
 
 All notable changes to Mergus. Generated from the commit messages of `main`.
 
+## 0.9.1 - 2026-12-26
+
+A patch of phase 0.9. The program is that of 0.9.0: what changes is how its release is built.
+Commits merged after the 0.9.0 release commit are listed here.
+
+- Fixed: the release carries its files. The release run of 0.9.0 failed when it gathered the
+  archive of Windows, so 0.9.0 has no archives, checksums or signatures: use 0.9.1.
+- Fixed: each file is signed with an in-toto Statement v1, which the Ornis delivery contract
+  asks for.
+- Added, changed, deprecated: nothing. To upgrade from 0.9.0, replace the binary; the state of a
+  project does not change.
+- Contracts produced and accepted: those of 0.9.0.
+
+### Fixes
+
+- fix(xtask): run the tests of a mutant under a memory limit (#915)
+- fix(xtask): pass the release files as artifacts and rehearse them before the tag (#919)
+- fix(xtask): sign one in-toto statement v1 per release file (#919)
+- fix(xtask): check the unsigned release files with ornis-delivery (#919)
+
+### Tests
+
+- test(ports): wait for the signal longer than any pause of the test (#915)
+
 ## 0.9.0 - 2026-12-25
 
 Phase 0.9, Write step by step. Commits merged after the 0.8.0 release commit are listed here.
