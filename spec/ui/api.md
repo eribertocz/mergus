@@ -27,7 +27,7 @@ browser ──HTTP, token──▶ mergus-http ──typed request──▶ comm
 | `GET /tables/{ref}`, `/tables/{ref}/rows` | One table: contract, quality, versions; its rows as typed JSON |
 | `GET /search` | Models, tables, columns, sources, runs and incidents by name, as `ceyx.search_entry` |
 | `POST /uploads` | A file the person chose, streamed to disk (MG-REQ-1451.1); only for the mini-host |
-| `GET /models/{name}`, `PUT`, `POST`, `DELETE` | The steps of a model; the operations on them (MG-REQ-0377) from phase 0.11 |
+| `GET /models/{name}`, `PUT`, `POST`, `DELETE` | The code of a model and its steps; from phase 0.11 its draft, saved whole (MG-REQ-0377.7), and its publication (MG-REQ-1467) |
 | `POST /models/{name}/steps/{step}/result` | The result of a step (MG-REQ-0680), from phase 0.11 |
 | `POST /actions/{command}` | One command that changes something (MG-REQ-1433) |
 | `GET /events` | The live event stream (MG-REQ-1432) |
@@ -149,7 +149,7 @@ Every request that changes a project file MUST carry the hash of the file as the
 The runtime compares it with the file on disk and, when they differ, writes nothing and answers
 409 with its own next free `MG-14xx` code. The page then shows both texts side by side and lets
 the user keep one or edit the result. Files are written whole or not at all (a temporary file
-and a rename). Undo in the editor (MG-REQ-1408.7, phase 0.11) is a new save and follows this rule.
+and a rename). Undo in the editor (MG-REQ-1408.5, phase 0.11) is a new save and follows this rule.
 
 - Kind: behavior
 - Verify: test `mg_req_1434_concurrent_edit_is_refused`

@@ -1,0 +1,180 @@
+---
+id: ui-model-studio
+title: Model Studio, the one page of a model, its editor and its publication
+crate: none
+phase: "0.10"
+status: draft
+depends_on: [ui-integration, ui-map, model-steps, model-reuse]
+---
+
+# Model Studio
+
+A model has one page, reached from everywhere. It opens to look: the result, whole. The code is one
+click away. Whoever writes models knows SQL or Polars, so there is one editor with the whole code of
+the model and no form in between.
+
+```
+look  ‹ name, state                    ⋯      edit  ‹ name, state          Publish  ⋯
+      ✎ Edit │ rows, columns       search           tables of  │ code of the model
+      the result of the model                       the project│ ▷ Run  ✎ Close editor │ rows
+                                                               │ the result
+```
+
+### MG-REQ-1465 · One page for a model, and it opens to look
+
+Every way to a model (map, search, Models, Data, Changes, an incident, a link) MUST open the same page,
+and no other page shows a model:
+
+1. MG-REQ-1465.1: it opens to look: the name, one line of state, and the last result over the whole
+   height (MG-REQ-1460). No code, no tables of the project and no way to run are in sight.
+2. MG-REQ-1465.2: in the bar over the rows, at the left, one button with icon and word shows the code: in
+   phase 0.10 "View code", the whole file read only, with its path and a way to open it in the
+   person's own editor; from phase 0.11 "Edit" (MG-REQ-1408). On a narrow screen it is fixed at the
+   bottom. Ctrl+E (Cmd+E) does the same.
+3. MG-REQ-1465.3: "⋯" holds the rest: see it on the map, see the stored table, download, open in another
+   tool, history, settings of the model, file and keys.
+4. MG-REQ-1465.4: "Back" returns to where the person came from, as it was.
+5. MG-REQ-1465.5: a model whose last run failed says so in the line of state with the way out
+   (MG-REQ-1446), and shows the last good result, named as such.
+
+- Kind: behavior
+- Verify: test `mg_req_1465_model_has_one_page_that_opens_to_look`
+- Depends: MG-REQ-1442, MG-REQ-1460
+- Decision: 0171
+
+### MG-REQ-1408 · One editor with the whole code
+
+From the page of MG-REQ-1465, "Edit" MUST open one editor that holds the whole code of the model, DuckDB SQL
+or Polars, with no list of steps, no form and no text that is locked:
+
+1. MG-REQ-1408.1: the code stands above, the result below, and between them a bar with "Run", "Close
+   editor" and the rows. A model never run, a new one, or one whose code has an error opens here
+   directly.
+2. MG-REQ-1408.2: at the left, the tables of the project as a tree by layer, open by default, with
+   those the model reads first. A click shows the columns of a table with their types; a double click,
+   Enter or a drag writes its name at the cursor, and a play mark shows its rows. The open model is
+   listed and cannot be inserted. Ctrl+B hides the panel.
+3. MG-REQ-1408.3: "Run" and Ctrl+Enter compute the model over all rows (MG-REQ-0680) without
+   publishing. A faint play mark in the margin of each named part of the query (`WITH`) and of
+   each function of a `.py` model shows the rows of that part, in the same place, with its name.
+4. MG-REQ-1408.4: a change makes the result say that it is from before the change and the state say
+   "changes not run". An error is shown in its line and under the code, with its fix; the last good
+   result stays.
+5. MG-REQ-1408.5: what is written is kept at once as a draft, without a button. "Close editor" goes back to
+   looking, never asks and never loses anything; Escape does not close. Undo and redo reach back while the
+   page is open.
+6. MG-REQ-1408.6: a draft lives outside `models/`, in the work folder of the project, so that no run
+   and no schedule reads it. A draft that reads a model with its own draft reads that draft, and
+   the page says so. A run of drafts changes no published table and no state of a run.
+7. MG-REQ-1408.7: "Settings of the model" changes its engine: the code starts again from the template
+   of the other engine with the old text as a comment, after saying so. Mergus never translates code.
+8. MG-REQ-1408.8: every request that saves follows MG-REQ-1434, and publishing MG-REQ-1405.
+
+- Kind: behavior
+- Verify: test `mg_req_1408_model_code_edited_whole`
+- Phase: 0.11
+- Depends: MG-REQ-0377, MG-REQ-0680, MG-REQ-1434, MG-REQ-1465
+- Decision: 0106, 0128, 0171
+
+### MG-REQ-1428 · Quick actions write one DuckDB step
+
+- Status: retired
+- Reason: whoever writes a model knows SQL or Polars, and the forms stood in the way: the editor
+  holds the whole code (MG-REQ-1408). Retired before any release had it. Decision 0171.
+- Kind: behavior
+- Verify: test `mg_req_1428_quick_actions_write_one_duckdb_step`
+- Decision: 0128, 0129
+
+### MG-REQ-1429 · Preset functions and parameters in the editor
+
+The editor MUST show, on demand, what the code can use besides its tables:
+
+1. MG-REQ-1429.1: a list of the preset functions (`model/presets.md`) with their state in
+   each language (MG-REQ-0690.1), the text of each, its example, and the actions `add` and
+   `restore` of MG-REQ-1405; and the project's own macros and `lib` functions.
+2. MG-REQ-1429.2: a list of the parameters of MG-REQ-0698, the run parameters apart from the
+   project's, each with its type, its value, its origin and, for a run parameter, its
+   description.
+3. MG-REQ-1429.3: while the person types, the editor offers the tables, columns, functions and, after `$`
+   in DuckDB SQL, the parameters the model may use, each with its type.
+4. MG-REQ-1429.4: a result names the values of the parameters it was computed with, when there are any, and lets
+   the person compute it again with another value of a project parameter, as `--param` does
+   (MG-REQ-0697), without saving or publishing it.
+
+- Kind: behavior
+- Verify: test `mg_req_1429_presets_and_parameters_in_the_editor`
+- Phase: 0.11
+- Decision: 0128, 0129, 0171
+- Depends: MG-REQ-0690, MG-REQ-0697, MG-REQ-0698
+
+### MG-REQ-1454 · The result is looked at, over all the rows
+
+The table of a result MUST only be looked at: it sorts, filters, searches, hides and pins columns and
+copies cells, and never writes code by itself:
+
+1. MG-REQ-1454.1: the profile of a column is closed. Opened from its header it gives the number of empty
+   values, a histogram of nine bars, and one line: the range of a number or date, the number of
+   distinct values of a text, or "no repeats", computed by DuckDB over all the rows and never over a
+   sample.
+2. MG-REQ-1454.2: when the profile takes over 2 seconds it goes on in the background and can be
+   stopped; what is not computed is shown as "calculating", never as zero.
+3. MG-REQ-1454.3: a column labelled `pii` shows only its type and its number of empty values
+   (MG-REQ-1404).
+4. MG-REQ-1454.4: "Copy as SQL" gives the text of the filters and order in use, to paste in the code.
+   "Watch this column" opens the tests that fit it (MG-REQ-0801) and writes the chosen one in the
+   configuration of the model.
+5. MG-REQ-1454.5: when a join gives more rows than the table on its left, the result says so once, with how
+   many and an example key.
+
+- Kind: behavior
+- Verify: test `mg_req_1454_result_looked_at_over_all_rows`
+- Phase: 0.11
+- Depends: MG-REQ-0801, MG-REQ-1404, MG-REQ-1460
+- Decision: 0144, 0171
+
+### MG-REQ-1467 · Publishing is one decision, for what goes out
+
+"Publish" MUST put in gold exactly what the person ran and saw, and appear only where it means something:
+
+1. MG-REQ-1467.1: it is offered on a model that no other model reads, once its draft ran well over
+   all rows with the code that is in the editor. On a model in the middle it is under "⋯", and its
+   changes go out with those of the tables that read it.
+2. MG-REQ-1467.2: the first time it asks for the area (a gold schema, existing or new) and the name, and writes the model
+   under `models/gold/<schema>/`. Later it asks neither.
+3. MG-REQ-1467.3: before it acts it shows, for each table that goes out, the rows and the totals of its number columns
+   before and after, the models and gold columns that use what changed (MG-REQ-1450.4), and
+   MG-REQ-1423 when it applies.
+4. MG-REQ-1467.4: it takes the drafts the table reads and recomputes the other gold tables they feed. All of
+   it is published or nothing is: with a failure `models/` and gold stay as they were, and
+   the drafts are kept.
+5. MG-REQ-1467.5: the section Changes lists every model with changes, groups those that share one, and
+   publishes one group or several. Its number counts the changed models.
+6. MG-REQ-1467.6: the state of a model tells apart what is published ("published, today 06:00") from
+   what is not yet ("changes to publish", "changes not run"), and the last run from both.
+7. MG-REQ-1467.7: "History" shows the published versions of the model with who and when, and brings the
+   code of one back as a draft.
+
+- Kind: behavior
+- Verify: test `mg_req_1467_what_ran_is_what_is_published`
+- Phase: 0.11
+- Depends: MG-REQ-1408, MG-REQ-1423, MG-REQ-1450
+- Decision: 0171
+
+### MG-REQ-1468 · Models are made and arranged from the map
+
+The map and the section Models MUST let a person make a model and arrange the layers:
+
+1. MG-REQ-1468.1: "New model" asks for its engine and its layer, any but Gold, which only publishing fills,
+   and opens the editor. Made from a table, its code begins by reading that table.
+2. MG-REQ-1468.2: a layer is a folder directly under `models/`. It is created, renamed, ordered and hidden
+   from the map; one that holds models is not deleted.
+3. MG-REQ-1468.3: moving a model to another layer shows first which options it would gain or lose from the
+   `mergus.toml` of each folder (MG-REQ-0332), and whether its table is computed again.
+4. MG-REQ-1468.4: a model that many read and that takes long says once that storing its result
+   (`materialize`, MG-REQ-0656) would save time, with how much. The person decides.
+
+- Kind: behavior
+- Verify: test `mg_req_1468_models_and_layers_arranged_from_the_map`
+- Phase: 0.11
+- Depends: MG-REQ-0332, MG-REQ-0656, MG-REQ-1448
+- Decision: 0171

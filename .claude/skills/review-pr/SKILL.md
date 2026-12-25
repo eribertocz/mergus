@@ -31,6 +31,11 @@ description: Review one Mergus pull request against its issue and the specificat
      - `world-class` (MG-REQ-0017): the common case needs no configuration; no second way to do
        the same thing; decisions carry their evidence; no known defect or half-made part. For a
        screen, look at its pictures against the eight points of MG-REQ-1455.
+     - `owner-sees-screens` (MG-REQ-1464): each new or changed screen has its pictures and its
+       count of controls and words, and the owner's yes is written in the pull request with
+       its date. Show the owner one screen at a time, in few words. Without the yes the verdict
+       is not `ready`.
+     - `ui-sections` (MG-REQ-1421): the sections of the table, in its order, and none before it works.
      - `naming` (MG-REQ-0173): names state intent in full English words.
      - `types` (MG-REQ-0174): enums and newtypes instead of strings and flags for states.
      - `content-check-scope` (MG-REQ-0176): content checks cover the files the rule lists.

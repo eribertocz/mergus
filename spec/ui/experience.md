@@ -9,23 +9,31 @@ depends_on: [ui-integration]
 
 # UI experience
 
-| Section | Answers |
-|---|---|
-| Home | Is everything OK? Only what has a problem, with cause and action |
-| Map | Where? Graph sources → raw → models → gold → Menura with lenses (health, freshness, duration, cost, PII) |
-| Runs | What is happening now? Live timeline of stages and segments |
-| Environments | What differs? Model, schema and value-level data diffs; promote and roll back |
-| Incidents | What do I do? One page per problem, closing itself when solved |
-| Settings | Is it safe? Permissions review, secret origins, PII queue |
+| Section | Answers | Phase |
+|---|---|---|
+| Home | Is everything OK? Only what has a problem, with cause and action | 0.10 |
+| Map | Where? Connections → raw → the layers of models → gold, with lenses (health, freshness, duration, cost, PII) | 0.10 |
+| Data | What is stored? Raw, stored intermediate and gold tables as a tree, with their rows | 0.10 |
+| Runs | What is happening now? Live timeline of stages and segments | 0.10 |
+| Incidents | What do I do? One page per problem, closing itself when solved | 0.10 |
+| Changes | What waits to be published? | 0.11 |
+| Connections | Where does it come from? Each source, with the way to add one | 0.10 |
+| Models | Which models are there? By layer, with the way to add one (from phase 0.11) | 0.10 |
+| Settings | Is it safe? Permissions review, secret origins, PII queue | 0.10 |
 
-### MG-REQ-1421 · Six sections, no submenus
+### MG-REQ-1421 · One level of navigation
 
-The navigation MUST have exactly the six sections of this table, without submenus. In phase 0.10
-it has five: Environments arrives with MG-REQ-1445, and until then a click on the environment of
-the frame shows its name and its last publication. No section is shown before it works.
+The navigation MUST have exactly the sections of this table, in this order, without submenus:
+
+1. MG-REQ-1421.1: no section is shown before it works, and none is shown as coming later.
+2. MG-REQ-1421.2: the environment is in the frame (MG-REQ-1442.1), not in the navigation. Choosing it
+   shows its name and its last publication; from phase 0.11 it opens the page of MG-REQ-1445.
+3. MG-REQ-1421.3: on a narrow screen the bar holds Home, Map, Runs, Incidents and "More", and marks the
+   section from which the person came.
 
 - Kind: behavior
-- Verify: review `ui-six-sections`
+- Verify: review `ui-sections`
+- Decision: 0171
 
 ### MG-REQ-1422 · Time machine
 
@@ -139,3 +147,29 @@ it with pictures of the screen in light and dark, at 1440 and at 390 pixels wide
 - Verify: test `mg_req_1455_components_states_and_pictures`
 - Depends: MG-REQ-1438, MG-REQ-1439
 - Decision: 0144
+
+### MG-REQ-1464 · Clean first, and the owner sees each screen
+
+No screen MUST ever overwhelm the person who opens it, and a new screen is part of Mergus only after the owner saw it
+and said yes:
+
+1. MG-REQ-1464.1: always in sight is only what a person uses in almost every visit. The rest is one
+   click away ("⋯", "More details"), or appears by itself when it has something to say. What is
+   doubtful is left out.
+2. MG-REQ-1464.2: a panel gives its answer without scrolling: one state, one sentence, one main
+   button. A fact is said once on a screen.
+3. MG-REQ-1464.3: the pull request counts, for each screen, the controls and the words in sight at
+   1440 and at 390 pixels, beside those of the same screen of the prototype. More of either needs a
+   reason, and "useful to know" is not one.
+4. MG-REQ-1464.4: as soon as a screen works with real data, its session puts in the pull request the
+   pictures of MG-REQ-1455, and the specifier shows them to the owner, one screen at a time and in
+   few words. The pull request is not merged before the owner said yes to each of its screens. The
+   yes is written there by the specifier, with its date.
+5. MG-REQ-1464.5: the prototype that `.claude/handoff.md` names shows the direction the owner
+   approved on 2026-12-25. The rules win over it, and what a screen does otherwise is said with its pictures.
+   A later change of what is always in sight on an approved screen is shown again.
+
+- Kind: process
+- Verify: review `owner-sees-screens`
+- Depends: MG-REQ-1455
+- Decision: 0171

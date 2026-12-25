@@ -123,7 +123,9 @@ MAY also read earlier steps, models, raw tables and seeds, and nothing else. The
 3. MG-REQ-0676.3: a step that does not read the step before it, and a step that names
    itself or a later step, are each a validation
    error with its own next free `MG-06xx` code and exit code 1. Each names the file, the
-   step, the line and the name the step is expected to read.
+   step, the line and the name the step is expected to read. From phase 0.11 a step that does not
+   read the step before it is accepted, and one that no later step reads is a warning that
+   names it.
 4. MG-REQ-0676.4: an unresolved name is the error of MG-REQ-0307. The closest match is the
    known name with the smallest edit distance (Levenshtein), ties broken by name order. A
    name farther than 3 edits from every known name gets no suggestion.
@@ -132,7 +134,7 @@ MAY also read earlier steps, models, raw tables and seeds, and nothing else. The
 
 - Kind: behavior
 - Verify: test `mg_req_0676_steps_chain_and_resolve`
-- Decision: 0106, 0128, 0143
+- Decision: 0106, 0128, 0143, 0171
 
 ### MG-REQ-0677 · One canonical form of a `.sql` model
 

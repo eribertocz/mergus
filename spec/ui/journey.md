@@ -18,7 +18,7 @@ true, refreshes itself and is in use, without a terminal and without a file edit
 | Connect | Files, PostgreSQL, a DuckDB file (MG-REQ-1451, MG-REQ-1459) | Other databases and APIs: 0.13 |
 | Choose | Sheets, tables, columns, key, personal data (MG-REQ-0464, MG-REQ-1451) | |
 | Bring | Follows the load, looks at raw whole (MG-REQ-1444, MG-REQ-1460) | |
-| Transform | Publishes as it is, or sees the steps of a model and their results (MG-REQ-1460) | Writes steps: 0.11 (MG-REQ-1408) |
+| Transform | Publishes as it is, or sees the result and the code of a model (MG-REQ-1465, MG-REQ-1460) | Writes models: 0.11 (MG-REQ-1408) |
 | Check | Sees the tests, their history and the rows that fail (MG-REQ-1449) | Writes tests: 0.11 |
 | Publish | Sees the plan, then all or nothing (MG-REQ-1444) | Compares, promotes, goes back: 0.11 (MG-REQ-1445) |
 | Keep alive | Says when it runs and who is told of a failure (MG-REQ-1462) | |
