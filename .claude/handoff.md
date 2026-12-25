@@ -70,8 +70,10 @@ release of 0.9.1.
   Ornis, Accipiter and Ceyx answered). Each module keeps its own states. Mergus has no users, so 0.11 stays as
   MG-REQ-1474 says: draft and publish; review between persons waits for the host or Git. The rows a
   group sees are chosen in Ceyx, after its 0.19; nothing for Mergus (MG-REQ-1015). After 1.0, Accipiter may read
-  drafts: for each one a pointer, a full manifest, author, state, expiry and base publication. Open: Menura
-  on a permissions document apart from the model; whether `dev-*` stays, in 0.12 with tests.
+  drafts: for each one a pointer, a full manifest, author, state, expiry and base publication. Menura 1.9.0
+  brings the document `menura.permissions`, apart from the model, and removes permissions from the model in 2.0:
+  Mergus must then pass it to `validate`, because a model without `access` gives `W0C-41`, which blocks under
+  MG-REQ-0232; write that rule when Menura publishes the contract. Open: whether `dev-*` stays, in 0.12 with tests.
 - A renamed column that the active model uses blocks both changes in Accipiter until its 0.12: publish it under both
   names first. A warning before publishing may belong to #863.
 - Lines or bands between the layers of the map: show both with the real map (#859).
