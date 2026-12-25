@@ -156,8 +156,8 @@ copies cells, and never writes code by itself:
    publishes one group or several. Its number counts the changed models.
 6. MG-REQ-1467.6: the state of a model tells apart what is published ("published, today 06:00") from
    what is not yet ("changes to publish", "changes not run"), and the last run from both.
-7. MG-REQ-1467.7: "History" shows the published versions of the model with who and when, and brings the
-   code of one back as a draft.
+7. MG-REQ-1467.7: publishing tells the history of the model who edited the draft and who published it
+   (MG-REQ-1475).
 
 - Kind: behavior
 - Verify: test `mg_req_1467_what_ran_is_what_is_published`
@@ -183,3 +183,36 @@ The map and the section Models MUST let a person make a model and arrange the la
 - Phase: 0.11
 - Depends: MG-REQ-0332, MG-REQ-0656, MG-REQ-1448
 - Decision: 0171
+
+### MG-REQ-1475 · Who made a model and who changed it
+
+Mergus MUST know, for every model, when it was made, each change of its code and who made it, and never
+name a person it does not know:
+
+1. MG-REQ-1475.1: when a `run` or a publication reads a model whose text is not the last one known, it
+   keeps the text and appends one entry of action `model_change` to the audit log (MG-REQ-1054.1): the
+   model, whether it was made, changed, moved or removed, the SHA-256 of the text before and after, and the
+   `actor` of the command. Nothing is written for each save or each key.
+2. MG-REQ-1475.2: a change published from the page of the model also names who edited its draft. Any other
+   change is "changed outside Mergus": the entry says who ran it, and that nobody knows who wrote it.
+   Neither Git nor the owner of a file is taken as an answer. The commit is shown when it is known
+   (MG-REQ-1209.3).
+3. MG-REQ-1475.3: a model that is there the first time Mergus looks says "known since" and the date, and
+   claims no maker. Line endings alone are no change. A moved model keeps its history (MG-REQ-0303).
+4. MG-REQ-1475.4: each text is kept once in the ops directory, named by its SHA-256, private to the user
+   as the audit log is, for as long as the log. `mergus audit verify` also checks that each text is there
+   and matches its entry; a finding is `MG-1015`.
+5. MG-REQ-1475.5: a record that cannot be written warns and never stops the run (MG-REQ-1102.5). The
+   history changes no fingerprint, so that it computes nothing again.
+6. MG-REQ-1475.6: the page of the model shows one line, "Made by … · last change by …, when", and under
+   "⋯", "History": the versions with who edited, who published and when, the lines that changed between
+   two of them, and a way to bring one back as a draft. `mergus audit model <name> [--json]` gives the
+   same.
+7. MG-REQ-1475.7: the person is the one the host signed in (MG-REQ-1409), or else the account of the
+   computer (MG-REQ-1108). "History" says once which of the two it is, because an account can be shared.
+
+- Kind: behavior
+- Verify: test `mg_req_1475_model_history_names_who_is_known`
+- Phase: 0.11
+- Depends: MG-REQ-1054, MG-REQ-1108, MG-REQ-1409, MG-REQ-1467
+- Decision: 0175

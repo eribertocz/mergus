@@ -65,6 +65,7 @@ release of 0.9.1.
 
 ## Decisions pending
 
+- Moving a project and the history of each model were agreed with the owner and Ornis on 2026-12-25 (decision 0175): MG-REQ-0530 in 0.10, MG-REQ-1475 in 0.11, `ops/moving.md` in 0.12. Before 0.12 starts, read the text of C6 1.3 in Ornis: it brings the two commands of MG-REQ-1560.
 - Requests to Ornis and Nucifraga from the audits are written and not sent: they wait for the owner's word.
 - **Who sees what, and draft, in review, published** (proposed to the modules by the owner on 2026-12-25;
   Ornis, Accipiter and Ceyx answered). Each module keeps its own states. Mergus has no users, so 0.11 stays as

@@ -105,6 +105,7 @@ Implementers never use this map: they use `just spec-context`.
 | The whole journey: first project, schedule and alerts, download (phase 0.10) | ui | [journey](ui/journey.md) |
 | Resource governor | ops | [resources](ops/resources.md) |
 | Backups and recovery | ops | [recovery](ops/recovery.md) |
+| A copy in one file, and a project brought to another installation (phase 0.12) | ops | [moving](ops/moving.md) |
 | Migrations and upgrades | ops | [upgrades](ops/upgrades.md) |
 | Platforms and channels | distribution | [channels](distribution/channels.md) |
 | Installer, version manager, adapters, offline | distribution | [install](distribution/install.md) |
