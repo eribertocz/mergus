@@ -340,6 +340,7 @@ fn mg_req_1630_the_workflow_checks_the_delivery_between_signing_and_attaching() 
         "cargo xtask release-sheet --directory",
         "- name: Write the checksums",
         "- name: Fetch and verify ornis-delivery",
+        "check \"$GITHUB_WORKSPACE/dist\" --report",
         "- name: Keep the files",
     ];
     let release = [

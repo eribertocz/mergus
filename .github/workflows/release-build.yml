@@ -394,6 +394,23 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP/ornis-delivery"
           test -x "$RUNNER_TEMP/ornis-delivery/ornis-delivery"
           cp "$archive" "$RUNNER_TEMP/tools/"
+      - name: Check the delivery before the signatures
+        # MG-REQ-1630: the files have no signature yet, so the check must end with findings (1),
+        # and every one must be a missing signature. Any other finding fails here, before the tag.
+        run: |
+          report="$RUNNER_TEMP/unsigned-report.json"
+          status=0
+          "$RUNNER_TEMP/ornis-delivery/ornis-delivery" \
+            check "$GITHUB_WORKSPACE/dist" --report "$report" || status=$?
+          if [ "$status" != 1 ]; then
+            echo "ornis-delivery check ended with $status, expected 1" >&2
+            exit 1
+          fi
+          jq -e '.findings | length > 0 and all(.code == "ORN_DLV_SIGNATURE_MISSING")' \
+            "$report" && exit 0
+          echo "findings that are not a missing signature:" >&2
+          jq '.findings[] | select(.code != "ORN_DLV_SIGNATURE_MISSING")' "$report" >&2
+          exit 1
       - name: Keep the files
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
