@@ -176,9 +176,10 @@ mod tests {
 
     #[test]
     fn real_spawner_interrupts_the_group_of_the_child() {
-        // It ends by itself, after 5 seconds or more, when no signal comes.
+        // Without a signal it ends by itself after 60 seconds or more, far longer than any
+        // pause of this process between its lines, and says so.
         let script = "trap 'echo stopped; exit 7' INT; echo ready; \
-                      for i in $(seq 100); do sleep 0.05; done";
+                      for i in $(seq 1200); do sleep 0.05; done; echo no signal came; exit 8";
         let mut child = RealSpawner.spawn(&shell(script)).unwrap();
         let mut stdout = child.take_stdout().unwrap();
         let mut ready = [0_u8; 6];
@@ -186,8 +187,8 @@ mod tests {
         child.interrupt().unwrap();
         let mut rest = String::new();
         stdout.read_to_string(&mut rest).unwrap();
-        assert_eq!(rest, "stopped\n");
-        assert_eq!(wait(child.as_mut()), Some(7));
+        let code = wait(child.as_mut());
+        assert_eq!((rest.as_str(), code), ("stopped\n", Some(7)));
     }
 
     #[test]

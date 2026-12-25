@@ -1,3 +1,11 @@
+# A runner has 16 GB. A mutant may ask for memory without end: its test process gets 3 GB at
+# most, so that the four of a runner fit, and dies there, which catches the mutant
+# (MG-REQ-0107). `--data` and not `--as`, because DuckDB reserves more addresses than it uses.
+experimental = ["wrapper-scripts"]
+
+[scripts.wrapper.memory-limit]
+command = ["prlimit", "--data=3221225472"]
+
 # Every test runs, so that one failure does not hide another: any failure still fails the run.
 [profile.default]
 fail-fast = false
@@ -9,3 +17,8 @@ fail-fast = false
 [[profile.mutants.overrides]]
 filter = "kind(lib) | kind(bin)"
 priority = 100
+
+[[profile.mutants.scripts]]
+filter = "all()"
+platform = 'cfg(target_os = "linux")'
+run-wrapper = "memory-limit"
