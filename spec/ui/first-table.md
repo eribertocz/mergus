@@ -43,7 +43,7 @@ chosen, and lead to their saved tables (MG-REQ-0464) and, when the person wants 
    model, or published any day from their page, which then writes the same files as here.
    "Publish" writes the source file, a gold model that selects by name the
    columns that do not wait, and tests `not_null` and `unique` when there is a key, then runs them in the
-   environment shown. The files are the ones MG-REQ-1452 writes, and the page shows them. In a
+   environment that the button names (MG-REQ-1474). The files are the ones MG-REQ-1452 writes, and the page shows them. In a
    project without metrics it publishes as MG-REQ-0751 says: it never asks for a semantic model,
    and works with no Menura and no network.
 5. MG-REQ-1451.5: it ends at the page of the saved or published table, with its number of rows equal to

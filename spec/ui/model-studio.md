@@ -139,7 +139,7 @@ copies cells, and never writes code by itself:
 
 ### MG-REQ-1467 · Publishing is one decision, for what goes out
 
-"Publish" MUST put in gold exactly what the person ran and saw, and appear only where it means something:
+"Publish" MUST put in gold, in the environment its button names (MG-REQ-1474), exactly what the person ran and saw, and appear only where it means something:
 
 1. MG-REQ-1467.1: it is offered on a model that no other model reads, once its draft ran well over
    all rows with the code that is in the editor. On a model in the middle it is under "⋯", and its

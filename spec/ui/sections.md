@@ -26,8 +26,8 @@ and so has the page of a model (`ui/model-studio.md`).
 
 Every screen MUST have the same frame and the same behavior:
 
-1. MG-REQ-1442.1: the environment is always visible, `prod` marked with a color, an icon and its
-   name; changing it changes every part of the screen at once.
+1. MG-REQ-1442.1: when the project has more than one environment (MG-REQ-1474), the one shown is always visible,
+   `prod` marked with a color, an icon and its name; changing it changes every part of the screen at once.
 2. MG-REQ-1442.2: the address of the page holds the section, the object, the environment, the
    time shown and the filters, by stable reference (MG-REQ-1441.4), so that a link opens the
    same screen for another person; back and forward work.
@@ -225,3 +225,26 @@ The tree of the editor has its own, shorter menu (MG-REQ-1408.2).
 - Verify: test `mg_req_1473_column_decided_from_its_menu`
 - Depends: MG-REQ-1466, MG-REQ-1031, MG-REQ-0406, MG-REQ-1434
 - Decision: 0173
+
+### MG-REQ-1474 · What others will see is said, the rest is not
+
+Mergus MUST do in silence what only the person sees, and say in plain words, once and at the moment it is
+decided, what others will see. Nobody chooses an environment to begin to work:
+
+1. MG-REQ-1474.1: what is created or changed is the person's draft, whatever the environment at the top. Its line of
+   state says "Draft: only you see it", and nothing leaves it before a button that publishes;
+2. MG-REQ-1474.2: that button says who will see the result. In a project with `prod` alone it is "Publish", with
+   one line, "everyone who uses these data will see it", and the word environment appears nowhere on the screen;
+3. MG-REQ-1474.3: when the project has an environment to review, any that is neither `prod` nor `dev-*`, the button names
+   it ("Publish in staging"), and once published there the page offers "Move to production", which is
+   `promote` (MG-REQ-1445.3; in phase 0.10 it gives the command). With several, the one used last.
+   Publishing straight to production is under "⋯" and is confirmed;
+4. MG-REQ-1474.4: the environment at the top (MG-REQ-1442.1) is there only when the project has more than one. It
+   changes what is looked at, and says so; it moves no draft and is not where a button publishes;
+5. MG-REQ-1474.5: a project gains an environment only when somebody adds it. No screen asks a person who has
+   only `prod` to have another.
+
+- Kind: behavior
+- Verify: test `mg_req_1474_publishing_says_who_will_see_it`
+- Depends: MG-REQ-1442, MG-REQ-1206, MG-REQ-1451
+- Decision: 0174

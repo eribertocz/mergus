@@ -60,7 +60,8 @@ release of 0.9.1.
   send. It may refuse. No version waits for it.
 
 - Adding data asks nothing, saving is not publishing, the tree of the editor only helps to write the open
-  model, and tables are managed in Data (MG-REQ-1451, MG-REQ-1473, MG-REQ-1408).
+  model, tables are managed in Data (MG-REQ-1451, MG-REQ-1473, MG-REQ-1408), and only publishing speaks of
+  an environment (MG-REQ-1474, decision 0174: add it to #861 and #863).
 
 ## Decisions pending
 
