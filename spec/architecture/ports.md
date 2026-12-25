@@ -182,7 +182,7 @@ it executes the first text that comes from the project:
    `allowed_directories` (extract/files.md), and the `SqlParser` port keeps its own
    (MG-REQ-0193).
 3. MG-REQ-0134.3: after the lock, DuckDB lets the session reach only: each Parquet boundary
-   file it reads (MG-REQ-0633, MG-REQ-0679 from phase 0.9), named in `allowed_paths` with the
+   file it reads (MG-REQ-0679), named in `allowed_paths` with the
    same path text it reads; the `data_path` of each DuckLake catalog it attaches, in
    `allowed_directories`; the files of the catalogs it attaches and its temporary directory,
    which DuckDB allows by itself. That temporary directory is a directory of its own inside the

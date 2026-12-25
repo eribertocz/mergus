@@ -183,7 +183,7 @@ From phase 0.4 the `mergus_plan` contract MUST carry what execution applies with
 again (MG-REQ-0704), as minor version 1.1.0 of the contract (MG-REQ-0205):
 
 1. MG-REQ-0747.1: per model, its `segments` (MG-REQ-0631) and their `boundaries`, each with
-   its `transport` (`arrow` or `parquet`, MG-REQ-0633) and its `polars_level` with the reason
+   its `transport` (`arrow` or `parquet`, MG-REQ-0679) and its `polars_level` with the reason
    (MG-REQ-0635);
 2. MG-REQ-0747.2: per incremental model, the `periods` it recomputes (MG-REQ-0652);
 3. MG-REQ-0747.3: the `gates` of stage 4 with their status (`pass`, `block` or
