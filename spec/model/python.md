@@ -9,7 +9,7 @@ depends_on: [project-layout, model-sql]
 
 # Python models
 
-From phase 0.11 a `.py` model is free code (`model/polars.md`). The form with functions below is the one of
+From phase 0.11 a `.py` model is free code (`model/free-python.md`). The form with functions below is the one of
 0.9 and 0.10; `lib/`, the imports and the reading without running stay.
 
 A `.py` model is a Polars model written as Python functions. Every public function is a
@@ -179,7 +179,7 @@ functions:
    - a return of a `.format(...)` call on a string literal;
    - a return of `None`, or a step with no `return`.
 
-From phase 0.11 the first sentence, .1 and .4 no longer apply (MG-REQ-0620, MG-REQ-0622); .2 and .3 do.
+From phase 0.11 only .3 applies, and any library may be imported (MG-REQ-0620.2).
 
 - Kind: behavior
 - Verify: test `mg_req_0687_py_model_is_polars_only`

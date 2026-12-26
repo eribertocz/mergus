@@ -22,6 +22,8 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
 | Dev raw and its ops | `mergus/dev/<h>/<environment>/` under the user cache directory; every personal value masked (MG-REQ-1205) |
 | Raw encryption keys | The raw catalog (MG-REQ-0515.1) |
 | Pseudonym keys | The secret chain (MG-REQ-1033) |
+| Copies of the sources for a draft | A store of the draft, encrypted as raw, under the user cache directory (MG-REQ-1483) |
+| Trained models and reports that models write | `files/` of the project, not encrypted, out of Git (MG-REQ-0628) |
 | Candidates | `.mergus/work/` until published (MG-REQ-0705) |
 | The first address of `mergus ui`, with its token | A file under `.mergus/work/` for 60 seconds at most, usable once (MG-REQ-1431.7) |
 | Failing-row samples, journals | The ops database and the ops directory (MG-REQ-0278) |

@@ -40,7 +40,7 @@ columns = { code = "text", name = "text" }
 | `[seeds.<name>]` | Seed schemas | `model/reuse.md` |
 | `[parameters]` | Typed values that models read as `$name` or as an argument (phase 0.9) | `model/parameters.md` |
 | `[extensions]` | DuckDB extensions the project declares (phase 0.13) | `project/extensions.md` |
-| `[python]` | `interpreter`: a Python to use instead of the managed environment | `model/python-environment.md` |
+| `[python]` | `interpreter`: a Python to use instead of the managed environment, until phase 0.11 (MG-REQ-0627.2) | `model/python-environment.md` |
 | `[recovery]` | `rpo`, `rto`, backups | `ops/recovery.md` |
 | `[resources]` | Memory, threads, temporary disk | `ops/resources.md` |
 | `strict_integrity` | Failed Menura integrity checks block publication | `quality/tests.md` |
