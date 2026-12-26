@@ -1,5 +1,7 @@
 //! A folder of files grouped into tables by their columns (MG-REQ-0464).
 
+#![cfg(test)]
+
 use mergus_source::{
     ChangeRefused, FileFormat, FolderProposal, FoundTable, Presence, propose_tables,
 };
@@ -108,11 +110,11 @@ fn mg_req_0464_3_the_matrix_and_its_changes() {
     let mut proposal = propose_tables(
         "ventas",
         vec![
-            file("a.csv", &["id BIGINT", "Monto BIGINT", "Nota -"]),
-            file("b.csv", &["id BIGINT", "Monto DOUBLE"]),
-            file("c.csv", &["id VARCHAR", "Monto BIGINT", "Nota VARCHAR"]),
-            file("d.csv", &["Zona VARCHAR"]),
-            file("e.xlsx#Uno", &["Zona VARCHAR"]),
+            file("a.xlsx", &["id BIGINT", "Monto BIGINT", "Nota -"]),
+            file("b.xlsx", &["id BIGINT", "Monto DOUBLE"]),
+            file("c.xlsx", &["id VARCHAR", "Monto BIGINT", "Nota VARCHAR"]),
+            file("d.xlsx", &["Zona VARCHAR"]),
+            file("e.csv", &["Zona VARCHAR"]),
         ],
     );
     use Presence::{Absent, Present, Unfit};
@@ -126,16 +128,19 @@ fn mg_req_0464_3_the_matrix_and_its_changes() {
     assert_eq!(proposal.columns(9), []);
 
     assert_eq!(proposal.split(0, &[2]), Ok(3));
-    assert_eq!(tables(&proposal)[3], table("c", &["c.csv"]));
+    assert_eq!(tables(&proposal)[3], table("c", &["c.xlsx"]));
     assert_eq!(proposal.split(0, &[0, 1]), Err(ChangeRefused::Empty));
     assert_eq!(proposal.split(0, &[3]), Err(ChangeRefused::Unknown));
     assert_eq!(proposal.move_file(4, 0), Err(ChangeRefused::Formats));
     assert_eq!(proposal.join(0, 2), Err(ChangeRefused::Formats));
-    // `d.csv` was alone in its table, which goes.
+    // `d.xlsx` was alone in its table, which goes.
     assert_eq!(proposal.move_file(3, 0), Ok(()));
     assert_eq!(proposal.tables().len(), 3);
     assert_eq!(proposal.join(0, 2), Ok(()));
-    assert_eq!(tables(&proposal)[0].1, ["a.csv", "b.csv", "c.csv", "d.csv"]);
+    assert_eq!(
+        tables(&proposal)[0].1,
+        ["a.xlsx", "b.xlsx", "c.xlsx", "d.xlsx"]
+    );
     assert_eq!(proposal.join(0, 0), Err(ChangeRefused::Unknown));
 }
 

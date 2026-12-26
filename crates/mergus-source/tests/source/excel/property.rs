@@ -1,11 +1,15 @@
 //! For any workbook, the cells read and those reported are the cells of the file
 //! (MG-REQ-0461).
 
+#![cfg(test)]
+
 use std::fmt::Write as _;
 use std::io::{Cursor, Write as _};
 use std::path::PathBuf;
 
 use arrow::array::Array;
+use mergus_ports::FileSystem;
+use mergus_ports::real::RealFileSystem;
 use mergus_source::ExcelOptions;
 use proptest::prelude::*;
 use zip::ZipWriter;
@@ -132,9 +136,9 @@ proptest! {
         required in any::<bool>(),
     ) {
         let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("mergus-excel-property");
-        std::fs::create_dir_all(&folder).unwrap();
+        RealFileSystem.create_dir_all(&folder).unwrap();
         let path = folder.join("any.xlsx");
-        std::fs::write(&path, xlsx(above, &rows)).unwrap();
+        RealFileSystem.write(&path, &xlsx(above, &rows)).unwrap();
         let mut options = ExcelOptions { errors_null: true, ..ExcelOptions::default() };
         if required {
             options.required = vec!["Two".to_owned()];

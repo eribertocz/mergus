@@ -1,8 +1,11 @@
 //! The largest sheet that Excel allows is read with less than 1 GB of memory (MG-REQ-0461.9).
 
-use std::fmt::Write as _;
-use std::process::Command;
+#![cfg(test)]
 
+use std::fmt::Write as _;
+
+use mergus_ports::real::{RealEnvironment, RealFileSystem, RealProcess, RealSpawner};
+use mergus_ports::{Environment, FileSystem, Process, ProcessCommand, Spawner};
 use mergus_source::ExcelOptions;
 
 use super::property::package;
@@ -15,28 +18,32 @@ const ROWS: u32 = 1_048_576;
 const CHILD: &str = "MERGUS_TEST_EXCEL_MEMORY";
 
 #[test]
-#[cfg(target_os = "linux")]
 fn mg_req_0461_9_the_largest_sheet_is_read_with_little_memory() {
-    if let Some(path) = std::env::var_os(CHILD) {
+    if let Some(path) = RealEnvironment.var(CHILD) {
         let read = read_at(path.as_ref(), &ExcelOptions::default(), None).unwrap();
         assert_eq!(read.rows.num_rows(), ROWS as usize - 1);
-        let status = std::fs::read_to_string("/proc/self/status").unwrap();
+        let status = RealFileSystem.read("/proc/self/status".as_ref()).unwrap();
+        let status = String::from_utf8(status).unwrap();
         let peak = status.lines().find_map(|line| line.strip_prefix("VmHWM:"));
         println!("peak {}", peak.unwrap().trim().trim_end_matches(" kB"));
         return;
     }
     let folder = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-excel-memory");
     let path = folder.join("largest.xlsx");
-    std::fs::write(&path, package(&largest())).unwrap();
+    RealFileSystem.write(&path, &package(&largest())).unwrap();
     // The memory is that of a process that reads the sheet and does nothing else.
     let this = "excel::memory::mg_req_0461_9_the_largest_sheet_is_read_with_little_memory";
-    let child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", this, "--nocapture"])
-        .env(CHILD, &path)
-        .output()
+    let child = RealProcess
+        .run(&ProcessCommand {
+            program: RealSpawner.current_exe().unwrap().display().to_string(),
+            args: ["--exact", this, "--nocapture"].map(str::to_owned).to_vec(),
+            current_dir: None,
+            env: vec![(CHILD.to_owned(), path.display().to_string())],
+            clear_env: false,
+        })
         .unwrap();
     let output = String::from_utf8_lossy(&child.stdout);
-    assert!(child.status.success(), "{output}");
+    assert!(child.code == Some(0), "{output}");
     let peak = output.split("peak ").nth(1).unwrap();
     let kibibytes: u64 = peak.lines().next().unwrap().trim().parse().unwrap();
     assert!(kibibytes < 1_000_000_000 / 1024, "{kibibytes} KiB");

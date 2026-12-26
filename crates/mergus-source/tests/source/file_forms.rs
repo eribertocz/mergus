@@ -1,5 +1,7 @@
 //! The numbers and dates of CSV files in the forms of `decimal` and `dates` (MG-REQ-0461.4).
 
+#![cfg(test)]
+
 use std::path::Path;
 
 use arrow::array::{ArrayRef, AsArray, RecordBatch, StringArray};
@@ -16,6 +18,7 @@ fn options() -> CsvOptions {
     CsvOptions {
         delimiter: Some(";".to_owned()),
         header: Some(true),
+        encoding: "utf-8".to_owned(),
         forms: TextForms {
             dates: Some("%d/%m/%Y".to_owned()),
             decimal: Some(",".to_owned()),

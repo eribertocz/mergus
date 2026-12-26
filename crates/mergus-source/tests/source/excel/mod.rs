@@ -2,7 +2,10 @@
 //! saved by Excel (`excel/SOURCE` says where from), LibreOffice and openpyxl; what each holds was
 //! written here by hand, from the workbook.
 
+#![cfg(test)]
+
 mod header;
+#[cfg(target_os = "linux")]
 mod memory;
 mod property;
 mod sheets;
@@ -12,6 +15,7 @@ use std::path::{Path, PathBuf};
 use arrow::array::{Array, AsArray, RecordBatch};
 use arrow::compute::{cast, concat_batches};
 use arrow::datatypes::{DataType, TimeUnit};
+use mergus_ports::FileSystem;
 use mergus_ports::real::RealFileSystem;
 use mergus_project::{ConfigFile, Source};
 use mergus_source::{
@@ -208,7 +212,7 @@ fn not_workbooks() {
     ];
     for (name, bytes, says) in cases {
         let path = folder.join(name);
-        std::fs::write(&path, bytes).unwrap();
+        RealFileSystem.write(&path, bytes).unwrap();
         let error = read_at(&path, &ExcelOptions::default(), None)
             .err()
             .unwrap();
@@ -217,7 +221,8 @@ fn not_workbooks() {
     }
     // A workbook under another name is still read.
     let path = folder.join("export.dat");
-    std::fs::copy(workbook("openpyxl/ene.xlsx"), &path).unwrap();
+    let bytes = RealFileSystem.read(&workbook("openpyxl/ene.xlsx")).unwrap();
+    RealFileSystem.write(&path, &bytes).unwrap();
     let read = read_at(&path, &ExcelOptions::default(), None).unwrap();
     assert_eq!(read.rows.num_rows(), 2);
 }

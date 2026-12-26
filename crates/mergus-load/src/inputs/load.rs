@@ -216,14 +216,12 @@ impl<'a> Loader<'a> {
         };
         let outcome = load_files(&mut stores, ports, &load)
             .map_err(|error| failure(error.code(), error.to_string()))?;
+        let project = (self.root, self.sources);
+        let lines = lines(project, (source, table), &outcome);
+        self.report.borrow_mut().lines.extend(lines);
         let mut detected = self.detected.borrow_mut();
         detected.held.extend(outcome.held);
         detected.passed.extend(outcome.passed);
-        let mut report = self.report.borrow_mut();
-        let project = (self.root, self.sources);
-        report
-            .lines
-            .extend(lines(project, (source, table), &outcome));
         self.stores.raw_version = outcome.raw_version;
         self.stores.resumed = outcome.resumed;
         Ok(())

@@ -101,7 +101,7 @@ fn mg_req_0461_decisions_hold_for_the_columns_of_a_workbook() {
     let books = [("a.xlsx", "openpyxl/ene.xlsx")];
     let mut world = world("decided", &books);
     let mut decided = excel(json!({}));
-    decided.file.value["pii"] = json!({ "orders.Cliente": "drop" });
+    decided.file.value["pii"] = json!({ "orders.Cliente": "block" });
     world.load(&decided).unwrap();
     assert!(world.current().column_by_name("Cliente").is_none());
     assert_eq!(rows(&world, &["id", "Monto"]), ["1|10.0", "2|20.5"]);

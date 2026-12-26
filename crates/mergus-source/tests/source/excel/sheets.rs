@@ -1,5 +1,7 @@
 //! Which sheets are read (MG-REQ-0462).
 
+#![cfg(test)]
+
 use mergus_source::ExcelOptions;
 
 use super::{failure, read, sheets};

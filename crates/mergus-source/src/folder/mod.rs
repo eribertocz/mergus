@@ -144,11 +144,14 @@ impl FolderProposal {
         &self.tables
     }
 
-    /// The matrix of the files and the columns of the table at `table` (MG-REQ-0464.3), its
+    /// The matrix of the files and the columns of the table at `place` (MG-REQ-0464.3), its
     /// columns as its files first give them; empty for a place without a table.
     #[must_use]
-    pub fn columns(&self, table: usize) -> Vec<ProposedColumn> {
-        let Some(table) = self.tables.get(table) else {
+    pub fn columns(&self, place: usize) -> Vec<ProposedColumn> {
+        let Some(table) = self.tables.get(place) else {
+            return Vec::new();
+        };
+        let Ok(format) = self.format(place) else {
             return Vec::new();
         };
         let mut order = Vec::new();
@@ -165,7 +168,7 @@ impl FolderProposal {
         order
             .iter()
             .filter_map(|key| found.get(key))
-            .map(|cells| proposed(cells, table.files.len()))
+            .map(|cells| proposed(format, cells, table.files.len()))
             .collect()
     }
 
@@ -253,8 +256,13 @@ impl FolderProposal {
     }
 }
 
-/// The column that the files of a table of `members` files give as `cells`, each by its place.
-fn proposed(cells: &BTreeMap<usize, &(String, Option<String>)>, members: usize) -> ProposedColumn {
+/// The column that the files of a table of `members` files of `format` give as `cells`, each by
+/// its place.
+fn proposed(
+    format: FileFormat,
+    cells: &BTreeMap<usize, &(String, Option<String>)>,
+    members: usize,
+) -> ProposedColumn {
     let name = most(cells.values().map(|(name, _)| name)).unwrap_or_default();
     let mut others: Vec<String> = Vec::new();
     for (other, _) in cells.values() {
@@ -262,14 +270,11 @@ fn proposed(cells: &BTreeMap<usize, &(String, Option<String>)>, members: usize) 
             others.push(other.clone());
         }
     }
-    let data_type = column_type(
-        cells
-            .values()
-            .filter_map(|(_, data_type)| data_type.as_deref()),
-    );
+    let types = cells.values().filter_map(|(_, given)| given.as_deref());
+    let data_type = column_type(format, types);
     let presence = |member: usize| match cells.get(&member) {
         None => Presence::Absent,
-        Some((_, Some(given))) if !fits(given, data_type.as_deref()) => Presence::Unfit,
+        Some((_, Some(given))) if !fits(format, given, data_type.as_deref()) => Presence::Unfit,
         Some(_) => Presence::Present,
     };
     ProposedColumn {
@@ -282,17 +287,32 @@ fn proposed(cells: &BTreeMap<usize, &(String, Option<String>)>, members: usize) 
 
 /// The type most files give, the first on a tie, widened by those that reach it without
 /// becoming text.
-fn column_type<'a>(types: impl Iterator<Item = &'a str> + Clone) -> Option<String> {
+fn column_type<'a>(
+    format: FileFormat,
+    types: impl Iterator<Item = &'a str> + Clone,
+) -> Option<String> {
     let most = most(types.clone())?;
     Some(types.fold(most, |held, given| {
-        let common = common_type(&held, given);
+        let common = common(format, &held, given);
         if common == VARCHAR { held } else { common }
     }))
 }
 
-/// Whether the values of a file, of the type `given`, fit a column of type `held`.
-fn fits(given: &str, held: Option<&str>) -> bool {
-    held.is_some_and(|held| given == held || common_type(held, given) == held && held != VARCHAR)
+/// The type that the first load gives a column of `left` in one file of `format` and of `right` in
+/// another. The type of an Excel column is that of all its cells (MG-REQ-0461.3).
+fn common(format: FileFormat, left: &str, right: &str) -> String {
+    let both = |one, other| (left, right) == (one, other) || (left, right) == (other, one);
+    match format {
+        FileFormat::Excel if both("BIGINT", "DOUBLE") => "DOUBLE".to_owned(),
+        FileFormat::Excel if both("DATE", "TIMESTAMP") => "TIMESTAMP".to_owned(),
+        _ => common_type(left, right),
+    }
+}
+
+/// Whether the values of a file of `format`, of the type `given`, fit a column of type `held`.
+fn fits(format: FileFormat, given: &str, held: Option<&str>) -> bool {
+    let fits = |held| given == held || held != VARCHAR && common(format, held, given) == held;
+    held.is_some_and(fits)
 }
 
 /// The value most of `values` have, the first of them on a tie.

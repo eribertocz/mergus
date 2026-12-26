@@ -2,17 +2,20 @@
 //! the real DuckDB and stores in memory (MG-REQ-0461 to MG-REQ-0464). The workbooks are those
 //! that `mergus-source` tests, saved by Excel, LibreOffice and openpyxl.
 
+#![cfg(test)]
+
 mod cells;
 mod files;
 mod folder;
 mod header;
 mod sheets;
 
-#[cfg(test)]
 #[path = "../../../mergus-ports/tests/scratch/mod.rs"]
 mod scratch;
 
 use mergus_load::{FileLoadError, FileOutcome};
+use mergus_ports::FileSystem;
+use mergus_ports::real::RealFileSystem;
 use mergus_project::Source;
 use serde_json::{Value, json};
 
@@ -31,7 +34,7 @@ fn world(name: &str, books: &[(&str, &str)]) -> World {
 fn put(world: &World, path: &str, workbook: &str) {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let books = root.join("../mergus-source/tests/source/excel/workbooks");
-    world.write(path, &std::fs::read(books.join(workbook)).unwrap());
+    world.write(path, &RealFileSystem.read(&books.join(workbook)).unwrap());
 }
 
 /// The source whose table `orders` reads every workbook, with the keys `more`.

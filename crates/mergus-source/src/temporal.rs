@@ -190,3 +190,22 @@ fn parse_offset(text: &str) -> Option<i64> {
     }
     Some(sign * seconds * 1_000_000)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Temporal;
+
+    #[test]
+    fn mg_req_0461_4_a_day_that_does_not_exist_is_no_date() {
+        for day in [
+            "2026-02-31",
+            "2026-02-29",
+            "2026-04-31",
+            "2026-13-01",
+            "2026-01-00",
+        ] {
+            assert_eq!(Temporal::Date.parse(day), None, "{day}");
+        }
+        assert!(Temporal::Date.parse("2028-02-29").is_some());
+    }
+}

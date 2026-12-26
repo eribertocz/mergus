@@ -1,5 +1,7 @@
 //! Where a table starts and which rows it leaves out (MG-REQ-0463).
 
+#![cfg(test)]
+
 use mergus_source::{ExcelOptions, KnownNames};
 
 use super::{Read, failure, range, read, read_at, sheets, workbook};

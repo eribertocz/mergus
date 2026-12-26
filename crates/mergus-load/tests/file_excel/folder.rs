@@ -1,5 +1,7 @@
 //! A folder of workbooks as tables (MG-REQ-0464).
 
+#![cfg(test)]
+
 use mergus_ports::real::RealFileSystem;
 use mergus_source::{
     ExcelField, ExcelOptions, ExcelScan, FileFormat, FoundTable, KnownNames, describe_workbook,
@@ -32,7 +34,7 @@ fn found(world: &World, path: &str) -> FoundTable {
     FoundTable {
         path: path.to_owned(),
         format: FileFormat::Excel,
-        sheet: file.sheets.first().cloned(),
+        sheet: Some("Hoja1".to_owned()),
         columns: file.names.iter().cloned().zip(types.map(Some)).collect(),
     }
 }
