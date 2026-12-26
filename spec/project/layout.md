@@ -137,10 +137,14 @@ rejected construct, with exit code 1, when:
    'file.csv'` and URLs);
 4. MG-REQ-0374.4: it calls `getenv`, `nextval`, `currval` or `setseed`.
 
+From phase 0.11 whatever DuckDB has to transform the tables of the project is accepted (MG-REQ-0630.5): .2 also lets `json_each`,
+`json_tree`, `repeat` and `repeat_row`, and .1 lets `PIVOT` with no list of values, at the top or inside the query, whose columns are known when it
+runs (as in MG-REQ-0623.2).
+
 - Kind: behavior
 - Verify: test `mg_req_0374_side_effects_rejected`
 - Depends: MG-REQ-0308, MG-REQ-0193
-- Decision: 0023, 0158, 0187
+- Decision: 0023, 0158, 0187, 0189
 
 
 ### MG-REQ-0375 · Models form no cycle

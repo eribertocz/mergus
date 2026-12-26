@@ -95,8 +95,10 @@ From phase 0.11 a `.sql` model MUST be plain DuckDB SQL, and what runs MUST be t
    whole.
 4. MG-REQ-0630.4: the text changes only when the person asks, with `mergus fmt`, its button, or a rename
    that shows the lines first (MG-REQ-0387.5). Saving, running and publishing keep it byte by byte.
-5. MG-REQ-0630.5: what is refused is what protects the data, not a way of writing: more than one statement
-   (MG-REQ-0601), writing (MG-REQ-0308), and reading outside the tables of the project (MG-REQ-0374).
+5. MG-REQ-0630.5: everything in DuckDB that transforms data is accepted: `LIMIT`, `SAMPLE`, `PIVOT`, `UNPIVOT`, `QUALIFY`, `ASOF`, windows, `random()`
+   and any other. What is refused is what does not transform: more than one statement (MG-REQ-0601), creating, changing
+   or deleting a table, extensions, settings and secrets (MG-REQ-0308), and files, the network or databases outside the
+   project, which come in by a connection (MG-REQ-0374). The error says which of these it is and what to do.
 
 - Kind: behavior
 - Verify: test `mg_req_0630_sql_model_runs_as_written`

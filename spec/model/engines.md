@@ -164,8 +164,10 @@ model declares them in `nondeterministic = [...]`:
 4. MG-REQ-0637.4: an operation that a published model does not declare is an error of the
    `Determinism` gate (MG-REQ-0720). It names the model, the step, the name and the location.
    Its code is the next free `MG-07xx`, with exit code 1.
-5. MG-REQ-0637.5: from phase 0.11 it is a warning in a `.py` model and stops nothing: a call named `unique` or `first`
-   may be of any library, and a training that depends on chance is normal. Models in SQL do not change.
+5. MG-REQ-0637.5: from phase 0.11 nothing of this rule stops a model, in SQL or in Python: `LIMIT`, `random()` and the rest are what
+   the person wrote. `validate` and `plan` say once, as a notice, which line may give other rows when it is computed again,
+   and a name in `nondeterministic` silences it. In a `.py` model only the queries are looked at, because a call named
+   `unique` may be of any library.
 
 - Kind: behavior
 - Verify: test `mg_req_0637_nondeterminism_flagged`

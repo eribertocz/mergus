@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-12-26
 - Amends: 0106, 0128, 0187
-- Rules: MG-REQ-0602, MG-REQ-0630, MG-REQ-0631, MG-REQ-0635, MG-REQ-0637, MG-REQ-0671, MG-REQ-0672,
+- Rules: MG-REQ-0374, MG-REQ-0602, MG-REQ-0630, MG-REQ-0631, MG-REQ-0635, MG-REQ-0637, MG-REQ-0671, MG-REQ-0672,
   MG-REQ-0676, MG-REQ-0679, MG-REQ-0693, MG-REQ-0711, MG-REQ-1122, MG-REQ-1450, MG-REQ-1460, MG-REQ-1502, MG-REQ-1545,
   MG-REQ-1550
 
@@ -18,8 +18,12 @@ a query are read only when somebody asks to see the rows of one. The query runs 
 stores its result, because a result has to be stored somewhere, and nothing of that is inside the query.
 
 The owner then asked for a review of the whole specification for what no longer holds. It took out the version of Polars from the fingerprint and
-from the pins of a release, the levels of Polars, the word step from the screens, and the blocking of a Python model by the
-names `unique` and `first`, which are now of any library.
+from the pins of a release, the levels of Polars, and the word step from the screens.
+
+The owner also found it absurd that a `LIMIT` without an order stops a publication: native SQL is allowed, and only what does not transform
+data is refused, such as creating tables or installing extensions. The detector of what may change between runs now only says so.
+Tried on 2026-12-26 with DuckDB 2.0.1: of twenty ways to transform, the reader of queries refused only `PIVOT` without a list of values
+(`json_serialize_sql` takes `SELECT` alone), and it reads the same `PIVOT` with `IN` and an enumerated type.
 
 ## Alternatives
 - Keep the names for the editor of steps: that editor went with 0171.
