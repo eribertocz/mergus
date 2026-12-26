@@ -21,7 +21,7 @@ documentation. Synonyms in the right column are forbidden in user-facing text.
 | **raw** | The encrypted, append-only layer holding extracted data as received | bronze, landing |
 | **changes table** | `raw.<source>__<table>__changes`: the row-level changes captured for a table | delta table, CDC log |
 | **model** | One `.sql` or `.py` file that defines one table | transformation, job |
-| **step** | One transformation inside a model: a top-level common table expression of a `.sql` model, or a public function of a `.py` model returning a LazyFrame | node, task |
+| **step** | One transformation inside a model: a top-level common table expression of a `.sql` model, or, until phase 0.11, a public function of a `.py` model. People read "part" (MG-REQ-0625) | node, task |
 | **intermediate table** | Any model table not under `models/gold/` | silver, staging |
 | **gold table** | A model under `models/gold/<schema>/<table>`, published as `gold.<schema>.<table>` | mart, published model |
 | **macro** | A DuckDB `CREATE MACRO` in `macros/*.sql` | function, UDF |

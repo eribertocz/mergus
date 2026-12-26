@@ -55,13 +55,13 @@ or Polars, with no list of steps, no form and no text that is locked:
    One click looks: it chooses a table and opens its columns with their types. A double click, Enter,
    a drag, or the "+" that appears beside the name on hover and focus writes the table or the column at the cursor,
    once, ready to run in the language of the model: in DuckDB SQL its name, quoted when it needs it; in
-   Polars the table as an input of the function and the column as `pl.col("…")`. One undo takes it back.
+   Polars the name of the table and the column as `pl.col("…")`. One undo takes it back.
    Its menu has four options: add to the code, see its rows, copy its name, and open it in Data.
    "Publish" on this page is always the open model; no other table is published, loaded or changed from here. The open
    model is listed and cannot be inserted. Ctrl+B hides the panel.
 3. MG-REQ-1408.3: "Run" and Ctrl+Enter compute the model over all rows (MG-REQ-0680) without
-   publishing. A faint play mark in the margin of each named part of the query (`WITH`) and of
-   each function of a `.py` model shows the rows of that part, in the same place, with its name.
+   publishing. A faint play mark in the margin of each part (MG-REQ-0625) shows the rows of that part, in
+   the same place, with its name.
 4. MG-REQ-1408.4: a change makes the result say that it is from before the change and the state say
    "changes not run". An error is shown in its line and under the code, with its fix; the last good
    result stays.
@@ -80,6 +80,26 @@ or Polars, with no list of steps, no form and no text that is locked:
 - Phase: 0.11
 - Depends: MG-REQ-0377, MG-REQ-0680, MG-REQ-1434, MG-REQ-1465
 - Decision: 0106, 0128, 0171
+
+### MG-REQ-1477 · The output of a Polars model is seen in the editor
+
+In a `.py` model the editor MUST show which line is the output, and leave the code to who writes it:
+
+1. MG-REQ-1477.1: a grey "→ output" stands after the last line, outside the text, and follows it while the
+   person writes. On hover and focus it says: "This is the output of the model. Mergus computes it when it
+   runs, you do not need `.collect()`. If you write it, it is respected."
+2. MG-REQ-1477.2: when the last line is no table (MG-REQ-0622.3), the place of the rows says what it is and its
+   line, and shows no row, not even the earlier ones. One button, "Use <variable> as output", writes that
+   name on a new last line; it is offered only when there is such a variable, and nothing is written without it.
+3. MG-REQ-1477.3: after a run, one line gives the rows, the time and the memory, for models of both languages,
+   and no advice.
+4. MG-REQ-1477.4: what `print` wrote is under the rows, closed, as "Messages (n)" (MG-REQ-0625.3).
+
+- Kind: behavior
+- Verify: test `mg_req_1477_output_of_a_polars_model_is_seen`
+- Phase: 0.11
+- Depends: MG-REQ-1408, MG-REQ-0622, MG-REQ-0623, MG-REQ-0625
+- Decision: 0176
 
 ### MG-REQ-1428 · Quick actions write one DuckDB step
 

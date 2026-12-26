@@ -139,7 +139,8 @@ a model MUST be classified compatible or breaking, from what the consumers of it
    change is form only, the model keeps its physical table, and it is skipped when its result
    is available (MG-REQ-0744.2).
 2. MG-REQ-1204.2: the `code` of a `.py` model stays its text with CRLF turned into LF. Mergus
-   does not analyse a Polars plan, so every change of that text is a change of the model.
+   does not analyse a Polars plan, so every change of that text is a change of the model. From phase
+   0.11 it is the one of MG-REQ-0624, which leaves out comments and layout.
 3. MG-REQ-1204.3: a model whose `definition` differs between two manifests is `breaking` when
    a column of its table in the older manifest's `catalog_schema` is missing from the newer
    one, changed logical type, or became nullable; otherwise it is `compatible`. Added columns

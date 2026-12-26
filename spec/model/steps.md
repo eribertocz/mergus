@@ -43,7 +43,8 @@ The output of the last step is the model:
    `WITH` is a model of one step. A common table expression written inside a step belongs to
    that step and is not a step.
 2. MG-REQ-0671.2: in a `.py` file, the steps are the public functions of MG-REQ-0612, in the
-   order written, and the last step is the function of MG-REQ-0615.
+   order written, and the last step is the function of MG-REQ-0615. From phase 0.11 a `.py` model
+   is one step, its whole code (MG-REQ-0620), and what follows on names is for `.sql` models.
 3. MG-REQ-0671.3: a top-level `WITH RECURSIVE` is a validation error with the next free
    `MG-06xx` code and exit code 1, with the fix "write the recursive expression inside a
    step".
@@ -110,7 +111,8 @@ it (MG-REQ-0604).
 
 Every step of a `.sql` model after the first MUST read the step directly before it. A step
 MAY also read earlier steps, models, raw tables and seeds, and nothing else. The steps of a
-`.py` model read what their parameters name (MG-REQ-0614):
+`.py` model read what their parameters name (MG-REQ-0614), and from phase 0.11 the model reads the names
+of MG-REQ-0621:
 
 1. MG-REQ-0676.1: a name in a step resolves to an earlier step of the same model, a model, a
    raw table or a seed, in that order. Raw tables and seeds are named without the schema:
@@ -194,7 +196,7 @@ the form of MG-REQ-0677, and touch nothing else. From phase 0.13 it also formats
 For the fingerprint (MG-REQ-0711) and the definition hash, the code of a `.sql` model MUST
 be the code of MG-REQ-1204.1 and the code of a `.py` model the code of MG-REQ-1204.2 with
 its `lib` entries (MG-REQ-0618.2). The layout, the comments and the titles of a `.sql` model
-MUST NOT change its fingerprint.
+MUST NOT change its fingerprint. From phase 0.11 neither do those of a `.py` model (MG-REQ-0624).
 
 - Kind: behavior
 - Verify: test `mg_req_0678_fingerprint_ignores_sql_layout`
@@ -233,7 +235,9 @@ Arrow record batches over pipes between the two processes:
    that names the model, the file, and the exception's type and message. An exception in a
    step or while its result is computed, and a result that is not a LazyFrame, are
    the error `MG-0627`, with exit code 1, that names
-   the model, the step, and the exception's type and message.
+   the model, the step, and the exception's type and message. From phase 0.11 the child runs the copy
+   with the tables of MG-REQ-0621 as its names, calls no function, and takes the output of
+   MG-REQ-0622; the errors name the line in place of the step.
 6. MG-REQ-0679.6: a segment of a `.py` model has the transport `arrow` and the level
    `subprocess` in the plan (MG-REQ-0747).
 
@@ -260,7 +264,8 @@ same for a gold model and an intermediate one, in either language. It MUST never
 3. MG-REQ-0680.3: the result of a step is kept in work under the fingerprint of the steps up
    to it and of their inputs. A later preview reuses it when that fingerprint is unchanged,
    so a change to a step recomputes only that step and the ones after it. In a `.py` model
-   that fingerprint is the model's own, so any change of the file recomputes its steps.
+   that fingerprint is the model's own, so any change of the file recomputes its steps. From phase
+   0.11 the option is `--part` (MG-REQ-0625).
 4. MG-REQ-0680.4: with `--json` the command emits the same content in its `run_finished`
    (MG-REQ-0010, MG-REQ-0265).
 
