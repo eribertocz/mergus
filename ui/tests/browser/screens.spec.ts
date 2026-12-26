@@ -58,11 +58,8 @@ const SCREENS: Readonly<Record<string, Screen>> = {
   },
   opening: {
     change: { slow: 9000 },
-    show: async (page) => {
-      await page.getByText('Opening your project\u2026').waitFor();
-      // Its last image: the logo takes 3.4 seconds to form.
-      await page.waitForTimeout(4000);
-    },
+    // With less motion the logo is still, and whole.
+    show: (page) => page.getByText('Opening your project\u2026').waitFor(),
   },
   more: {
     width: 390,

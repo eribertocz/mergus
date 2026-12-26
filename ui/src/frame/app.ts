@@ -3,8 +3,10 @@ import { css, html, nothing, type TemplateResult } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { live } from 'lit/directives/live.js';
 import { repeat } from 'lit/directives/repeat.js';
-import opening from '../../../spec/ui/logo/mergus-opening.svg?url&no-inline';
-import openingDark from '../../../spec/ui/logo/mergus-opening-dark.svg?url&no-inline';
+import markDark from '../../../spec/ui/logo/mergus-mark-dark.svg?url&no-inline';
+import mark from '../../../spec/ui/logo/mergus-mark.svg?url&no-inline';
+import movingDark from '../../../spec/ui/logo/mergus-moving-dark.svg?url&no-inline';
+import moving from '../../../spec/ui/logo/mergus-moving.svg?url&no-inline';
 import { base, MgElement } from '../components/base';
 import { type IconName, ICONS } from '../components/icons';
 import type { Key, Level, Question } from '../messages/messages';
@@ -117,6 +119,7 @@ export class App extends MgElement {
         padding: var(--space-16);
       }
       .center img {
+        display: block;
         block-size: calc(var(--signin-logo-height) * 2);
       }
       .center p {
@@ -573,7 +576,14 @@ export class App extends MgElement {
       return html`<main class="center" aria-busy="true">
         ${
           this.slow
-            ? html`<img src=${dark ? openingDark : opening} alt="" />
+            ? html`<picture>
+                  <!-- Not every browser tells an image that the person wants less motion. -->
+                  <source
+                    media="(prefers-reduced-motion: reduce)"
+                    srcset=${dark ? markDark : mark}
+                  />
+                  <img src=${dark ? movingDark : moving} alt="" />
+                </picture>
                 <p role="status">${text('frame-opening')}</p>`
             : nothing
         }

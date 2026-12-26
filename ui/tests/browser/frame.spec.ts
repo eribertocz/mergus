@@ -333,12 +333,12 @@ test('mg_req_1421_the_navigation_of_a_computer', async ({ page }) => {
   await expect(page.getByRole('link')).toHaveCount(0);
 });
 
-test('mg_req_1427_the_logo_forms_only_in_a_long_opening', async ({ page }) => {
+test('mg_req_1427_the_logo_moves_only_in_a_long_opening', async ({ page }) => {
   await openApp(page, '', { theme: 'dark' }, { slow: 1500 });
   const logo = page.locator('mg-app img');
   await expect(page.locator('mg-app main[aria-busy]')).toBeAttached();
   expect(await logo.count()).toBe(0);
-  await expect(logo).toHaveAttribute('src', /mergus-opening-dark/);
+  await expect(logo).toHaveAttribute('src', /mergus-moving-dark/);
   await expect(page.getByRole('status')).toHaveText('Opening your project\u2026');
   expect(await logo.evaluate((one: HTMLImageElement) => one.naturalWidth)).toBeGreaterThan(0);
   await section(page, 'home');
@@ -631,3 +631,25 @@ test('mg_req_1427_a_phone_says_mergus_before_the_project', async ({ page }) => {
   await expect(page.locator('mg-logo')).toHaveCount(1);
   await expect(page.locator('mg-logo[named]')).toBeVisible();
 });
+
+for (const motion of ['no-preference', 'reduce'] as const) {
+  test(`mg_req_1427_the_logo_repeats_while_it_opens ${motion}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: motion });
+    await openApp(page, '', {}, { slow: 9000 });
+    const logo = page.locator('mg-app img');
+    await expect(logo).toBeVisible();
+    const still = motion === 'reduce';
+    await expect
+      .poll(() => logo.evaluate((one: HTMLImageElement) => one.currentSrc))
+      .toMatch(still ? /mergus-mark-/ : /mergus-moving-/);
+    // It takes 3.4 seconds to form. After them it forms again, or it is still.
+    await page.waitForTimeout(3600);
+    const images = new Set<string>();
+    for (let turn = 0; turn < 4; turn += 1) {
+      images.add((await logo.screenshot()).toString('base64'));
+      await page.waitForTimeout(200);
+    }
+    if (still) expect(images.size).toBe(1);
+    else expect(images.size).toBeGreaterThan(1);
+  });
+}
