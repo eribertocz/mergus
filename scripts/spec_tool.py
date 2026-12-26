@@ -33,7 +33,8 @@ RULE = re.compile(r"^### (MG-REQ-(\d{4})) · (.+)$")
 HEADING = re.compile(r"^#{1,3} ")
 META = re.compile(r"^- (\w+): (.+)$")
 LINK = re.compile(r"\]\(([^)#\s]+)(#[^)]*)?\)")
-TEST_FN = re.compile(r"fn (mg_req_(\d{4})_\w+)")
+# A Rust test function, or a test of the UI by its title.
+TEST_FN = re.compile(r"""(?:fn |\b(?:test|it)\(\s*["'`])(mg_req_(\d{4})_\w+)""")
 
 
 def slug(text):
@@ -191,23 +192,26 @@ def render_crates(docs):
     return "\n".join(out) + "\n"
 
 
+def test_files():
+    """The files that may hold a test: Rust anywhere, TypeScript under `ui/tests/` or beside its code."""
+    for path in ROOT.rglob("*.rs"):
+        if "target" not in path.parts:
+            yield path
+    for path in (ROOT / "ui").rglob("*.test.ts*"):
+        if "node_modules" not in path.parts:
+            yield path
+
+
 def found_tests():
     tests = {}
-    for path in ROOT.rglob("*.rs"):
-        if "target" in path.parts:
-            continue
+    for path in test_files():
         for name, number in TEST_FN.findall(path.read_text(encoding="utf-8", errors="ignore")):
             tests.setdefault(int(number), []).append(name)
     return tests
 
 
 def found_test_names():
-    names = set()
-    for path in ROOT.rglob("*.rs"):
-        if "target" in path.parts:
-            continue
-        names.update(re.findall(r"fn (mg_req_\w+)", path.read_text(encoding="utf-8", errors="ignore")))
-    return names
+    return {name for names in found_tests().values() for name in names}
 
 
 def found_checks():

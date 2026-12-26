@@ -111,13 +111,14 @@ offer a table alternative to the graph, and be fully usable by keyboard.
 
 ### MG-REQ-1427 · Visual identity
 
-Standalone mode MUST use the Mergus identity (logo with the merging crest, palette Merganser
-Teal, Serrator Red, Rust, Bone, Ink; Space Grotesk, Inter, JetBrains Mono; dark, light, high
-contrast and system themes) expressed only as design tokens. The final logo and mockups are
-designed during implementation.
+Standalone mode MUST use the Mergus identity (logo with the merging crest; the palette of the bird,
+Petroleum, Salmon, Ink, Bone and, only in the logo, Coral; Space Grotesk, Inter, JetBrains Mono;
+dark, light, high contrast and system themes) expressed only as design tokens, with the values of
+MG-REQ-1480. The final logo is designed during implementation.
 
 - Kind: behavior
 - Verify: review `ui-identity-tokens`
+- Decision: 0177
 
 ### MG-REQ-1455 · The bar of every screen
 
@@ -147,6 +148,27 @@ it with pictures of the screen in light and dark, at 1440 and at 390 pixels wide
 - Verify: test `mg_req_1455_components_states_and_pictures`
 - Depends: MG-REQ-1438, MG-REQ-1439
 - Decision: 0144
+
+### MG-REQ-1481 · Motion that is felt, not seen
+
+The UI MUST feel smooth and calm, as the approved prototype does (owner, 2026-12-26):
+
+1. MG-REQ-1481.1: all motion uses one curve, `cubic-bezier(.2, .8, .2, 1)`, and two times, 120 ms for what
+   answers a pointer or a key and 200 ms for what enters, leaves or changes place. They are tokens; no
+   component writes its own.
+2. MG-REQ-1481.2: only opacity and position or scale are animated, never a size that moves the text around it.
+   What enters moves 8 pixels at most. Nothing bounces, blinks or loops, but the sign of what is running.
+3. MG-REQ-1481.3: a motion can be interrupted: a second action starts from where the first one is, and
+   nobody waits for a motion to end. Going back restores the place and the scroll.
+4. MG-REQ-1481.4: on the reference machine of the CI, opening a panel, changing section, scrolling rows and
+   moving the map drop no more than 1 % of their frames at 60 per second.
+5. MG-REQ-1481.5: depth comes from the ground, one soft shadow and space. No gradient decorates and no
+   line stands where space is enough.
+
+- Kind: behavior
+- Verify: test `mg_req_1481_motion_uses_tokens_and_drops_no_frames`
+- Depends: MG-REQ-1438, MG-REQ-1455
+- Decision: 0177
 
 ### MG-REQ-1464 · Clean first, and the owner sees each screen
 
