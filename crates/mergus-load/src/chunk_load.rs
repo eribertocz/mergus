@@ -6,10 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use arrow::array::{RecordBatch, RecordBatchIterator};
+use arrow::array::RecordBatch;
 use arrow::datatypes::{Schema, SchemaRef};
 use arrow::error::ArrowError;
-use mergus_adapter::{StorageAdapter, VersionRef, WriteMode};
+use mergus_adapter::{StorageAdapter, VersionRef};
 use mergus_ports::{CancelToken, Clock, Random};
 use mergus_project::Source;
 use mergus_security::{PiiKey, Witness};
@@ -17,6 +17,7 @@ use mergus_source::{
     AttachedSource, DeclaredTable, IncrementalReader, LateRows, Renumbered, Start,
 };
 
+use crate::chunk_bound;
 use crate::chunk_names::{Named, name_columns};
 use crate::chunk_rows::{Unfinished, finalized, finished, read_or_none, unfinished};
 use crate::chunk_step::{Step, finish, record_failed, record_only};
@@ -100,9 +101,12 @@ pub struct LoadOutcome {
 ///   load's `_load_id` and `_extracted_at`, in a commit of its own; the read moves past a
 ///   chunk only once it is committed (MG-REQ-0418.1).
 /// - The last commit appends the deletes a due `compare` found (MG-REQ-0415.3) and rewrites
-///   the current table from the load's rows. Only then is the `ops.loads` row written, with
-///   the largest incremental value of the load's committed rows as `watermark_after`
-///   (MG-REQ-0412.1, MG-REQ-0413).
+///   the current table from the load's rows. Only then is the `ops.loads` row written
+///   (MG-REQ-0413).
+/// - Its `watermark_after` is the load's bound: the largest incremental value the source held
+///   before the first chunk, kept in raw from the commit of the load's first rows, so that a
+///   change made while the load reads, or is interrupted, is above it and the next load reads
+///   it (MG-REQ-0465).
 /// - A load id of `__changes` with no `ops.loads` row is resumed with the same id, after its
 ///   largest key, when the table has a `key`; without one it is ignored and the table read
 ///   again whole (MG-REQ-0418.2, MG-REQ-0418.3).
@@ -157,15 +161,15 @@ pub fn load_table(
     };
     let held = step.held.clone();
     let of_raw = (columns.as_ref(), &held);
-    let (mut reader, mut pii, mut detector) = open_reader(attached, load, start, of_raw)
+    let (mut reader, mut pii, mut detector, asked) = open_reader(attached, load, start, of_raw)
         .map_err(|error| record_failed(stores, &step, step.resumed, error))?;
+    step.bound = step.bound.or(asked);
     let skipped = [pii.blocked(), detector.named()].concat();
     step.named = name_columns(&mut reader, &load.table.name, of_raw, &skipped);
     pii.rename(step.named.renamed.clone());
     if done {
         // The last commit was made before the crash (MG-REQ-0418.2).
-        let outcome = record_only(stores, &mut reader, &step, &changes)?;
-        return Ok(reported(outcome, detector));
+        return record_only(stores, &mut reader, &step).map(|done| reported(done, detector));
     }
     let already = read_before(&mut reader, last.as_ref())
         .map_err(|error| record_failed(stores, &step, true, error))?;
@@ -176,8 +180,8 @@ pub fn load_table(
         (columns.as_ref(), &changes, &current),
         (last, already),
     )?;
-    finish(stores, &mut reader, &step, progress, (&changes, &current))
-        .map(|outcome| reported(outcome, detector))
+    let outcome = finish(stores, &mut reader, &step, progress, (&changes, &current))?;
+    Ok(reported(outcome, detector))
 }
 
 /// The rows a resumed load read, up to the key `last`, before it was interrupted
@@ -197,16 +201,31 @@ fn reported(mut outcome: LoadOutcome, detector: Detector) -> LoadOutcome {
     outcome
 }
 
+/// The read of a table, with its `[pii]` decisions, its detector and its bound.
+type Opened<'r, 'k> = (
+    IncrementalReader<'r>,
+    TablePii<'k>,
+    Detector,
+    Option<String>,
+);
+
 /// Opens the read of `load` at `start`, with the `[pii]` decisions of its table applied: the
 /// decisions are read, and the key checked, before the source is; a decided column must be
 /// in the source (MG-REQ-1031, MG-REQ-1033.1). The columns raw does not have pass through
-/// the PII detector: one its name flags is not read (MG-REQ-0406.1).
+/// the PII detector: one its name flags is not read (MG-REQ-0406.1). A load that is not resumed
+/// also asks for its bound, given with the read (MG-REQ-0465.1).
 fn open_reader<'r, 'k>(
     attached: &'r mut AttachedSource,
     load: &TableLoad<'k>,
     start: Start,
     (current_rows, held): (Option<&RecordBatch>, &BTreeMap<String, String>),
-) -> Result<(IncrementalReader<'r>, TablePii<'k>, Detector), LoadError> {
+) -> Result<Opened<'r, 'k>, LoadError> {
+    // Asked before the first chunk; its failure is told after those of the table itself,
+    // which say more.
+    let asked = match start.resume_after {
+        Some(_) => Ok(None),
+        None => chunk_bound::largest(attached, load.table),
+    };
     let mut pii = TablePii::of(load.source, &load.table.name, load.pii_key)?;
     let mut reader = IncrementalReader::open(attached, load.source, load.table, start)?;
     pii.check(reader.columns(), current_rows)?;
@@ -232,7 +251,7 @@ fn open_reader<'r, 'k>(
     }
     let skipped = [pii.blocked(), detector.named()].concat();
     reader.project(&skipped, &pii.as_text());
-    Ok((reader, pii, detector))
+    Ok((reader, pii, detector, asked?))
 }
 
 /// The load to run: a new one, or the unfinished one of `changes` to resume, with the key
@@ -272,14 +291,14 @@ fn prepare<'a>(
         [load.source.name.as_str(), &load.table.name],
         &loads.ok,
     )?;
+    let before = loads.last.as_ref();
+    let before = before.and_then(|last| last.watermark_after.clone());
     let step = Step {
         load,
+        bound: chunk_bound::recorded(stores.raw, load, resume.as_ref())?,
         load_id,
         extracted_at,
-        before: loads
-            .last
-            .as_ref()
-            .and_then(|last| last.watermark_after.clone()),
+        before,
         checked: loads.deletes_checked_at,
         resumed: resume.is_some(),
         held,
@@ -322,21 +341,6 @@ pub(crate) fn source_schema(
         .cloned()
         .collect::<Vec<_>>();
     Some(Arc::new(Schema::new(fields)))
-}
-
-/// Appends `rows` to `table` through `raw` and commits.
-pub(crate) fn append(
-    raw: &mut dyn StorageAdapter,
-    table: &str,
-    rows: RecordBatch,
-) -> Result<VersionRef, RawError> {
-    let schema = rows.schema();
-    raw.write(
-        table,
-        WriteMode::Append,
-        Box::new(RecordBatchIterator::new([Ok(rows)], schema)),
-    )?;
-    Ok(raw.commit()?)
 }
 
 /// An Arrow failure on the rows of `load`.
