@@ -19,6 +19,7 @@ mod managed_python;
 mod moved_store;
 mod new_rows_kinds;
 mod new_rows_run;
+mod no_metrics;
 mod numbered_run;
 mod parameters_run;
 mod pii_gate_run;

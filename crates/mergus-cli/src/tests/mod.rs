@@ -23,6 +23,7 @@ mod json_stderr;
 mod kept_results;
 mod layout;
 mod lease;
+mod lost_metrics;
 mod once;
 mod ops;
 mod ops_failures;

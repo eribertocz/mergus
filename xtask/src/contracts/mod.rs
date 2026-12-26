@@ -144,6 +144,7 @@ fn expected(root: &Path, schemas: &Path, out: &Path) -> Result<Vec<(PathBuf, Str
             items,
         });
     }
+    model::relax(&mut modules);
     let mut files = vec![(
         out.join("mod.rs"),
         render::format(

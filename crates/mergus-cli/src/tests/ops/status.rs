@@ -130,7 +130,9 @@ fn mg_req_1121_status_lists_every_table_with_its_state() {
     // loads of its raw inputs, not from `data_as_of`: this project loads none.
     assert_eq!(
         outcome.stdout,
-        "gold.sales.orders  warning  2 tests warned\n\
+        "This project has no metrics: it publishes its tables alone, without Menura; to add \
+         metrics, put an Ossie model in `ossie/`.\n\
+         gold.sales.orders  warning  2 tests warned\n\
          gold.sales.shops   healthy\n"
     );
     let json = status(&files, &["status", "--json"]);

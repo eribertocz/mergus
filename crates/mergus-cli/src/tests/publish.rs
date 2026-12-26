@@ -236,7 +236,7 @@ fn mg_req_0719_run_publishes_gold() {
     );
     let tables: BTreeSet<String> = manifest.tables.iter().map(|t| t.name.clone()).collect();
     assert_eq!(tables, gold_names());
-    assert_eq!(manifest.model_hash, MODEL_HASH);
+    assert_eq!(manifest.model_hash.as_deref(), Some(MODEL_HASH));
     let orders = manifest
         .tables
         .iter()

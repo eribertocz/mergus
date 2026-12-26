@@ -13,6 +13,7 @@ use mergus_load::{raw_off_sources, raw_retention, show_retention};
 use mergus_plan::Plan;
 use mergus_ports::{FileSystem, PortError};
 use mergus_project::{Configuration, ReadProject, Source};
+use mergus_publish::publication_target;
 use mergus_source::{ImpactUnknown, SourceCare, TableImpact, declared_tables, source_impact};
 
 use crate::Outcome;
@@ -20,6 +21,7 @@ use crate::commands::args::Invocation;
 use crate::commands::asked::asked;
 use crate::commands::error::CommandError;
 use crate::commands::halt::Halt;
+use crate::commands::metrics;
 use crate::commands::models::{self, Opened};
 use crate::commands::output::{Output, no_result};
 use crate::commands::ports::Ports;
@@ -57,6 +59,10 @@ pub(crate) fn command(
     let relative = write(ports.files, &read.root, plan)?;
     output.plan_ready(steps(plan))?;
     let (impacts, warnings) = all_impacts(ports, &read.root, configuration);
+    let target = publication_target(ports.files, &read);
+    if matches!(target, Ok(Some(target)) if target.model.is_none()) {
+        output.progress(metrics::NONE)?;
+    }
     let result = result(plan, relative, configuration, &impacts);
     // `promote --dry-run` plans too, and has no result of its own (MG-REQ-0265.1).
     if invocation.command == Command::Plan {

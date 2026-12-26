@@ -142,8 +142,9 @@ pub struct Verified {
     /// The bytes of the new `catalog_schema`; `None` when the structure did not change and
     /// the document is already stored.
     pub schema: Option<Vec<u8>>,
-    /// The `model_hash` of `integrity_checks` (MG-REQ-0214).
-    pub model_hash: String,
+    /// The `model_hash` of `integrity_checks` (MG-REQ-0214); `None` for a project with no
+    /// semantic model, which has no check (MG-REQ-0751).
+    pub model_hash: Option<String>,
     /// The checks of kind `summary` of `integrity_checks`, which step 4 builds from.
     pub summary_checks: Vec<Check>,
     /// What step 4 did; empty until it ran.
@@ -171,8 +172,9 @@ pub struct Documents {
     pub state_document_id: DocumentId,
     /// The bytes of the `catalog_state`.
     pub state: Vec<u8>,
-    /// The `model_hash` of `integrity_checks` (MG-REQ-0214).
-    pub model_hash: String,
+    /// The `model_hash` of `integrity_checks` (MG-REQ-0214); `None` for a project with no
+    /// semantic model, whose manifest is of version 2 (MG-REQ-0220).
+    pub model_hash: Option<String>,
 }
 
 /// One gold table of the plan.

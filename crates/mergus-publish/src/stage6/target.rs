@@ -1,5 +1,6 @@
 //! What a publishing run needs, checked before anything is executed (MG-REQ-0719.4 to .6):
-//! the gold zone, at least one gold model and the project's Ossie model.
+//! the gold zone, at least one gold model and the project's Ossie model, when it has one
+//! (MG-REQ-0751).
 
 use std::path::{Path, PathBuf};
 
@@ -7,7 +8,8 @@ use mergus_adapter_ducklake::{Profile, Zone, ZoneStorage, zone_storage};
 use mergus_ports::{FileSystem, PortError};
 use mergus_project::ReadProject;
 
-/// The code of a publishing run whose project has no Ossie model (MG-REQ-0719.4).
+/// The code of a publishing run whose project has a semantic model half set up: files under
+/// `ossie/` and no valid `ossie/latest` (MG-REQ-0719.4, MG-REQ-0751.3).
 pub const NO_OSSIE_MODEL: &str = "MG-0710";
 
 /// The code of a publishing run whose gold is `cloud` (MG-REQ-0719.6).
@@ -24,8 +26,9 @@ const LATEST: &str = "latest";
 pub struct PublishTarget {
     /// The storage of `[gold]`, of profile `local` or `shared`.
     pub gold: ZoneStorage,
-    /// The Ossie model file that `ossie/latest` names.
-    pub model: PathBuf,
+    /// The Ossie model file that `ossie/latest` names; `None` for a project without metrics,
+    /// which publishes without Menura (MG-REQ-0751).
+    pub model: Option<PathBuf>,
     /// Whether `[gold]` sets `encrypted = true`, so that the gold catalog is attached
     /// encrypted (MG-REQ-1053.1).
     pub encrypted: bool,
@@ -34,9 +37,10 @@ pub struct PublishTarget {
 /// Why a run that would publish cannot start (MG-REQ-0719.4, MG-REQ-0719.6).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum TargetError {
-    /// The project has no `ossie/latest`, or it names no file.
+    /// The project has files under `ossie/` and no `ossie/latest`, or it names no file.
     #[error(
-        "the run would publish and the project has no Ossie model: {reason}; nothing was executed"
+        "the run would publish and the semantic model of the project is half set up: {reason}; \
+         nothing was executed"
     )]
     NoOssieModel {
         /// What is missing.
@@ -92,12 +96,31 @@ pub fn publication_target(
     if gold.profile == Profile::Cloud {
         return Err(TargetError::CloudGold);
     }
-    let model = ossie_model(files, &read.root)?;
+    let model = semantic_model(files, &read.root)?;
     Ok(Some(PublishTarget {
         gold,
         model,
         encrypted: read.configuration.gold_encrypted(),
     }))
+}
+
+/// The Ossie model of the project at `root`: the file that `ossie/latest` names, or `None` when
+/// `ossie/` is absent or empty and the project has no metrics (MG-REQ-0751).
+///
+/// # Errors
+///
+/// Fails with [`TargetError::NoOssieModel`] when `ossie/` holds something and `ossie/latest` is
+/// missing, empty or names no file, and with [`TargetError::Port`] when it cannot be read.
+pub fn semantic_model(files: &dyn FileSystem, root: &Path) -> Result<Option<PathBuf>, TargetError> {
+    let folder = root.join(OSSIE);
+    let entries = match files.list_dir(&folder) {
+        Err(PortError::NotFound(_)) => return Ok(None),
+        entries => entries?,
+    };
+    if entries.is_empty() {
+        return Ok(None);
+    }
+    ossie_model(files, root).map(Some)
 }
 
 /// The file under `<root>/ossie/` that `ossie/latest` names: its text, surrounding whitespace

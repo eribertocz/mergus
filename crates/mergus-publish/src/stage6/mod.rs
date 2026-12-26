@@ -49,7 +49,7 @@ use mergus_project::{Configuration, ReadProject};
 
 pub use record::{ColumnProfile, MonitorHistory, NoRecorder, QualityRecord, QualityRecorder};
 pub use results::{ResultPorts, StageTests, TestPlan};
-pub use target::{PublishTarget, TargetError, publication_target};
+pub use target::{PublishTarget, TargetError, publication_target, semantic_model};
 
 pub use gold::{catalog as gold_lake, manifest_location, placed_today};
 
@@ -197,7 +197,10 @@ pub fn publish_run(
         lease: ports.lease,
         breaches: ports.breaches,
     };
-    let (model, at) = (&target.model, gold::manifest_location(&gold.catalog));
+    let (model, at) = (
+        target.model.as_deref(),
+        gold::manifest_location(&gold.catalog),
+    );
     let mut checks = ProjectChecks::new(ports, read, &tables, &gold, model, &catalog, manifest);
     checks.labels = Some(&labels);
     let fresh = freshness::members(read, ports.extracted, ports.clock.now())?;

@@ -353,7 +353,7 @@ impl PublicationChecks for Checks {
             schema: Some(schema),
             state_document_id: id,
             state,
-            model_hash: "sha256:00".to_owned(),
+            model_hash: Some("sha256:00".to_owned()),
         })
     }
 }
@@ -367,7 +367,7 @@ fn verified(version: &VersionRef) -> Verified {
             snapshot: version.as_str().to_owned(),
         },
         schema: None,
-        model_hash: "sha256:00".to_owned(),
+        model_hash: Some("sha256:00".to_owned()),
         summary_checks: Vec::new(),
         summaries: mergus_publish::Summaries::default(),
     }

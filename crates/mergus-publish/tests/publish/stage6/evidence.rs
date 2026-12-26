@@ -114,7 +114,7 @@ impl PublicationChecks for Evidence {
             integrity: Integrity::default(),
             schema_document_id: id(version.as_str()),
             schema: None,
-            model_hash: "sha256:00".to_owned(),
+            model_hash: Some("sha256:00".to_owned()),
             summary_checks: Vec::new(),
             summaries: mergus_publish::Summaries::default(),
         })
@@ -137,7 +137,7 @@ impl PublicationChecks for Evidence {
             schema: Some(schema(&id).to_string().into_bytes()),
             state_document_id: id,
             state: state.to_string().into_bytes(),
-            model_hash: "sha256:00".to_owned(),
+            model_hash: Some("sha256:00".to_owned()),
         })
     }
 }

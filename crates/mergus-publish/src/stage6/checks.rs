@@ -26,8 +26,9 @@ use super::record::QualityRecord;
 use super::tables::Tables;
 use super::{INTERNAL, JudgedResults, MENURA, RunPublication, failure};
 use crate::{
-    CheckEvent, CheckSession, Documents, GOLD_STORAGE, OmitCause, ProjectPii, PublicationChecks,
-    Summaries, SummaryPlan, SummaryRows, Verified, pin_sources, prod_catalog, run_checks,
+    CheckEvent, CheckSession, Documents, GOLD_STORAGE, Integrity, OmitCause, ProjectPii,
+    PublicationChecks, Summaries, SummaryPlan, SummaryRows, Verified, pin_sources, prod_catalog,
+    run_checks,
 };
 
 /// The file the `catalog_schema` of the committed version is written to for Menura, in the
@@ -56,7 +57,8 @@ pub(super) struct ProjectChecks<'a> {
     pub(super) read: &'a ReadProject,
     pub(super) tables: &'a Tables,
     pub(super) gold: &'a GoldLake,
-    pub(super) model: &'a Path,
+    /// The Ossie model given to Menura; `None` for a project without metrics (MG-REQ-0751).
+    pub(super) model: Option<&'a Path>,
     pub(super) catalog: &'a CatalogStore<'a>,
     pub(super) previous: Option<&'a MergusManifest>,
     /// The PII labels of the project's tables, which the samples of failing rows follow
@@ -73,7 +75,7 @@ impl<'a> ProjectChecks<'a> {
         read: &'a ReadProject,
         tables: &'a Tables,
         gold: &'a GoldLake,
-        model: &'a Path,
+        model: Option<&'a Path>,
         catalog: &'a CatalogStore<'a>,
         previous: Option<&'a MergusManifest>,
     ) -> Self {
@@ -220,17 +222,23 @@ impl<'a> ProjectChecks<'a> {
         Ok(path)
     }
 
-    /// Runs `menura integrity-checks` on the model and `schema`.
-    fn generate(&self, schema: &Schema) -> Result<IntegrityChecks, StepFailure> {
+    /// The Menura of this publication.
+    pub(super) fn menura(&self) -> Menura<'_> {
+        let ports = self.ports;
+        Menura::new(ports.process, ports.environment_variables)
+    }
+
+    /// Runs `menura integrity-checks` on `model` and `schema`.
+    fn generate(&self, model: &Path, schema: &Schema) -> Result<IntegrityChecks, StepFailure> {
         let path = self.scratch_file(SCHEMA_FILE, &schema.document)?;
         let schema_id = format!("{}@{}", schema.id.origin, schema.id.snapshot);
         let inputs = IntegrityInputs {
-            model: self.model,
+            model,
             catalog_schema: &path,
             model_hash: "",
             schema_document_id: &schema_id,
         };
-        Menura::new(self.ports.process, self.ports.environment_variables)
+        self.menura()
             .integrity_checks(None, &inputs)
             .map_err(|error| StepFailure {
                 name: "integrity_checks".to_owned(),
@@ -281,6 +289,19 @@ impl ProjectChecks<'_> {
     }
 }
 
+/// What step 3 gives for a project without metrics, whose `catalog_schema` is `schema`: nothing
+/// was checked (MG-REQ-0751.1).
+fn unverified(schema: Schema) -> Verified {
+    Verified {
+        integrity: Integrity::default(),
+        schema_document_id: schema.id,
+        schema: schema.bytes,
+        model_hash: None,
+        summary_checks: Vec::new(),
+        summaries: Summaries::default(),
+    }
+}
+
 impl PublicationChecks for ProjectChecks<'_> {
     fn run_tests(&mut self) -> Result<Gate, StepFailure> {
         let outputs = Outputs {
@@ -320,7 +341,10 @@ impl PublicationChecks for ProjectChecks<'_> {
     fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
         let mut connection = self.gold.session.connection();
         let schema = self.build_schema(connection.as_mut(), version, &[])?;
-        let generated = self.generate(&schema)?;
+        let Some(model) = self.model else {
+            return Ok(unverified(schema));
+        };
+        let generated = self.generate(model, &schema)?;
         let unreadable = |error: String| {
             let message =
                 format!("the output of `menura integrity-checks` cannot be read: {error}");
@@ -353,7 +377,7 @@ impl PublicationChecks for ProjectChecks<'_> {
             integrity,
             schema_document_id: schema.id,
             schema: schema.bytes,
-            model_hash,
+            model_hash: Some(model_hash),
             summary_checks: checks.into_iter().filter(Check::is_summary).collect(),
             summaries: Summaries::default(),
         })

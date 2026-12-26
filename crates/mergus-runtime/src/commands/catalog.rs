@@ -10,7 +10,7 @@ macro_rules! files {
 }
 
 /// The text of every catalog file, by code.
-const FILES: [(&str, &str); 222] = files![
+const FILES: [(&str, &str); 223] = files![
     "MG-0101" "MG-0103" "MG-0104" "MG-0105" "MG-0106"
     "MG-0107" "MG-0108" "MG-0109" "MG-0201" "MG-0202" "MG-0203"
     "MG-0204" "MG-0205" "MG-0206" "MG-0207" "MG-0208" "MG-0209"
@@ -35,7 +35,7 @@ const FILES: [(&str, &str); 222] = files![
     "MG-0701" "MG-0702" "MG-0703" "MG-0704" "MG-0705" "MG-0706"
     "MG-0707" "MG-0708" "MG-0709" "MG-0710" "MG-0711" "MG-0712"
     "MG-0713" "MG-0714" "MG-0715" "MG-0716" "MG-0717" "MG-0718"
-    "MG-0719" "MG-0720" "MG-0801" "MG-0802" "MG-0803" "MG-0804"
+    "MG-0719" "MG-0720" "MG-0721" "MG-0801" "MG-0802" "MG-0803" "MG-0804"
     "MG-0805" "MG-0806" "MG-0807" "MG-0808" "MG-0901" "MG-0902"
     "MG-0903" "MG-1001" "MG-1002" "MG-1003" "MG-1004" "MG-1005"
     "MG-1006" "MG-1007" "MG-1008" "MG-1009" "MG-1010" "MG-1011"

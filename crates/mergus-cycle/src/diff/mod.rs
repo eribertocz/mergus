@@ -110,8 +110,8 @@ pub fn diff(
         models,
         schema,
         schema_gate: SchemaGate {
-            from_model_hash: older.manifest.model_hash.clone(),
-            to_model_hash: newer.manifest.model_hash.clone(),
+            from_model_hash: model_hash(&older),
+            to_model_hash: model_hash(&newer),
             differs: older.manifest.model_hash != newer.manifest.model_hash,
         },
         rows,
@@ -119,6 +119,12 @@ pub fn diff(
         cost,
     };
     validate(&document).map_err(|error| unreadable(to, &error.to_string()))
+}
+
+/// The `model_hash` of the manifest of `compared`, empty for a project without metrics
+/// (MG-REQ-0220).
+fn model_hash(compared: &Compared) -> String {
+    compared.manifest.model_hash.clone().unwrap_or_default()
 }
 
 /// The `from` or `to` member of `compared`.

@@ -7,7 +7,8 @@
 use mergus_contracts::generated::{
     mergus_alert_v1::MergusAlert, mergus_audit_at_v1::MergusAuditAt, mergus_cli_v1::MergusCli,
     mergus_diff_v1::MergusDiff, mergus_events_v1::MergusEvents, mergus_lineage_v1::MergusLineage,
-    mergus_manifest_v1::MergusManifest, mergus_plan_v1::MergusPlan,
+    mergus_manifest_v1::MergusManifest,
+    mergus_manifest_v2::MergusManifest as ManifestWithoutMetrics, mergus_plan_v1::MergusPlan,
     mergus_rollback_v1::MergusRollback, mergus_run_report_v1::MergusRunReport,
     mergus_run_status_v1::MergusRunStatus, mergus_schedule_v1::MergusSchedule,
     mergus_status_v1::MergusStatus, mergus_why_v1::MergusWhy,
@@ -161,6 +162,7 @@ contracts!(
     MergusEvents,
     MergusLineage,
     MergusManifest,
+    ManifestWithoutMetrics,
     MergusPlan,
     MergusRollback,
     MergusRunReport,

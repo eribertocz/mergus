@@ -33,8 +33,9 @@ pub struct MergusManifest {
     pub catalogs: Vec<Catalog>,
     /// One entry per gold, `connect` and `live` table (MG-REQ-0253).
     pub tables: Vec<Table>,
-    /// The Ossie model hash the catalog was validated against: the `model_hash` of `integrity_checks`, copied verbatim (MG-REQ-0214).
-    pub model_hash: String,
+    /// The Ossie model hash the catalog was validated against: the `model_hash` of `integrity_checks`, copied verbatim (MG-REQ-0214). Absent from a document of version 2, and only from one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_hash: Option<String>,
     /// The run that produced it: 32 lowercase hexadecimal characters, not all zero (MG-REQ-0296.1).
     pub run_id: String,
     /// The Mergus version that produced it, as in the plan.

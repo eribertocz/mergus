@@ -16,6 +16,7 @@ use crate::commands::confirm::{confirm, current_line};
 use crate::commands::error::CommandError;
 use crate::commands::exit;
 use crate::commands::halt::Halt;
+use crate::commands::metrics;
 use crate::commands::name::VERSION;
 use crate::commands::output::Output;
 use crate::commands::plan::{self, make};
@@ -59,6 +60,12 @@ pub(crate) fn command(
         root: &root,
         configuration: &configuration,
     };
+    // MG-REQ-0751.4: `prod` never loses the metrics it was published with.
+    let prod = configuration.for_environment(PROD).ok();
+    let lost = prod.and_then(|prod| metrics::lost(ports.files, &root, &prod, PROD));
+    if let Some(lost) = lost {
+        return Ok((exit::SUCCESS, vec![lost]));
+    }
     let source = match invocation.value(TARGET_ENV) {
         Some(PROD) => read_source(ports.files, project, environment),
         _ => Err(not_prod_store(environment)),

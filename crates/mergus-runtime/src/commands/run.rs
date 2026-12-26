@@ -26,10 +26,12 @@ use progress::Progress;
 use crate::commands::args::Invocation;
 use crate::commands::asked::asked;
 use crate::commands::error::CommandError;
+use crate::commands::force_schema;
 use crate::commands::freshness;
 use crate::commands::halt::Halt;
 use crate::commands::lease;
 use crate::commands::limits;
+use crate::commands::metrics;
 use crate::commands::models::{self, Opened};
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
@@ -54,8 +56,33 @@ pub(crate) fn command(
         stage1 => stage1,
     };
     stage1
-        .and_then(|stage1| begun(ports, invocation, &stage1, output))
+        .and_then(|stage1| {
+            ready(ports, invocation, &stage1, output)?;
+            begun(ports, invocation, &stage1, output)
+        })
         .or_else(Halt::ending)
+}
+
+/// Checks what the run of `stage1` needs before it writes anything: that each of its stores is
+/// where it is given (MG-REQ-0530), and that it may publish
+/// without metrics when it has none (MG-REQ-0751).
+fn ready(
+    ports: &Ports<'_>,
+    invocation: &Invocation,
+    stage1: &Stage1<'_>,
+    output: &mut Output<'_>,
+) -> Result<(), Halt> {
+    // MG-REQ-0530.3: a store that moved is whole, or the run stops before it writes anything.
+    let misplaced = check_stores(ports.files, stage1.database, &stage1.view);
+    if !misplaced.is_empty() {
+        return Err(misplaced.into());
+    }
+    match &stage1.target {
+        Some(target) if target.model.is_none() => {
+            without_metrics(ports, invocation, &stage1.view.read, output)
+        }
+        _ => Ok(()),
+    }
 }
 
 /// The run of `stage1`, once its run lock and its lease are taken, with the warnings of its
@@ -67,11 +94,6 @@ fn begun(
     output: &mut Output<'_>,
 ) -> Result<Ending, Halt> {
     let ProjectView { read, every } = &stage1.view;
-    // MG-REQ-0530.3: a store that moved is whole, or the run stops before it writes anything.
-    let misplaced = check_stores(ports.files, stage1.database, &stage1.view);
-    if !misplaced.is_empty() {
-        return Err(misplaced.into());
-    }
     let reuse = reused(&ports.cycle(), &stage1.view)?;
     let mut cycle = begin(ports, invocation, read, output.run_id()).map_err(Stop::from)?;
     // MG-REQ-1102.6: the finalizer removes the scratch directory and the run lock after the
@@ -93,6 +115,24 @@ fn begun(
     let (code, mut diagnostics) = execute(ports, invocation, (begun, cycle), output)?;
     diagnostics.extend(read.warnings.iter().map(warning_diagnostic));
     Ok((code, diagnostics))
+}
+
+/// Says that the project publishes without metrics (MG-REQ-0751.5), once its environment loses
+/// none by it, or the run forces it, which is recorded as the forced schema gate is
+/// (MG-REQ-0751.4, MG-REQ-0233).
+fn without_metrics(
+    ports: &Ports<'_>,
+    invocation: &Invocation,
+    read: &ReadProject,
+    output: &mut Output<'_>,
+) -> Result<(), Halt> {
+    if let Some(lost) = metrics::lost(ports.files, &read.root, &read.configuration, ports.env) {
+        let Some(reason) = force_schema::reason(invocation) else {
+            return Err(lost.into());
+        };
+        force_schema::report_lost(output, &lost, reason)?;
+    }
+    Ok(output.progress(metrics::NONE)?)
 }
 
 /// What a run has once its run lock and its lease are taken.
@@ -174,7 +214,7 @@ fn stages(
         stage.context.database,
         begun.reuse,
     );
-    run.force_reason = crate::commands::force_schema::reason(invocation);
+    run.force_reason = force_schema::reason(invocation);
     run.origin = begun.origin.clone();
     let held = begun.held.as_ref();
     run.lease = held.map(|held| held as &dyn mergus_publish::PointerLease);

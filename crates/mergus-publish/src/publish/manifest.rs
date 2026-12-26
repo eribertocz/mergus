@@ -19,8 +19,12 @@ use super::stage::{Documents, Stage6};
 /// The name of the manifest contract.
 const CONTRACT: &str = "mergus_manifest";
 
-/// The major version of the manifest contract.
+/// The major version of the manifest of a publication with a semantic model.
 const CONTRACT_VERSION: i64 = 1;
+
+/// The major version of the manifest of a publication without one, which has no `model_hash`
+/// (MG-REQ-0220).
+const WITHOUT_METRICS: i64 = 2;
 
 /// The manifest the pointer named before this publication, read once before step 1: every
 /// table the run keeps, the new manifest's chain and the base of its documents come from it
@@ -233,7 +237,11 @@ pub(super) fn manifest(
 ) -> Result<MergusManifest, PublishError> {
     Ok(MergusManifest {
         contract: CONTRACT.to_owned(),
-        contract_version: CONTRACT_VERSION,
+        contract_version: if documents.model_hash.is_some() {
+            CONTRACT_VERSION
+        } else {
+            WITHOUT_METRICS
+        },
         manifest_id: id.as_str().to_owned(),
         environment: stage.environment.to_owned(),
         previous_manifest_id: previous.map(|previous| previous.id.as_str().to_owned()),

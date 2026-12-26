@@ -11,6 +11,7 @@ use serde_json::Value;
 use crate::Contract;
 use crate::emit::{EmitError, ValidDocument};
 use crate::generated::mergus_manifest_v1::MergusManifest;
+use crate::generated::mergus_manifest_v2::MergusManifest as WithoutMetrics;
 use crate::schema::{Kind, Node, Schema, SchemaError};
 use crate::time::is_rfc3339_millis;
 
@@ -225,7 +226,8 @@ enum Format {
     Count,
 }
 
-/// Validates `manifest` against the `mergus_manifest` schema, then checks the format of
+/// Validates `manifest` against the `mergus_manifest` schema of its version, 1 with a semantic
+/// model and 2 without one (MG-REQ-0220), then checks the format of
 /// every member and that each `pin` has exactly the members of its `kind` (MG-REQ-0253.8).
 ///
 /// # Errors
@@ -246,7 +248,12 @@ enum Format {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn validate_manifest(manifest: &MergusManifest) -> Result<ValidDocument, EmitError> {
-    let valid = crate::emit::validate(manifest)?;
+    let schema = if manifest.contract_version == i64::from(WithoutMetrics::VERSION) {
+        WithoutMetrics::SCHEMA
+    } else {
+        MergusManifest::SCHEMA
+    };
+    let valid = crate::emit::validate_with(manifest, schema)?;
     let mut out = Vec::new();
     let value = valid.value();
     use Format::{Hash, Id, NonEmpty, Time, Version};
