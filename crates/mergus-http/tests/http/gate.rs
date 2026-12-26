@@ -12,12 +12,20 @@ fn read(site: &Site, headers: &str) -> u16 {
 #[test]
 fn mg_req_1431_server_refuses_foreign_requests() {
     let site = Site::with_session();
-    let (cookie, port, host) = (site.cookie(), site.port, site.host());
-    assert_eq!(read(&site, &cookie), 404);
-    let own = format!("{cookie}Origin: http://{host}\r\nSec-Fetch-Site: same-origin\r\n");
-    assert_eq!(read(&site, &own), 404);
+    another_origin(&site);
+    another_host(&site);
+    no_session(&site);
+    another_body(&site);
+    assert!(site.listening.asked(std::time::Duration::ZERO).is_none());
+}
 
-    // Another origin, whoever has it, and another site or port that hides it.
+/// Another origin, whoever has it, and another site or port that hides it.
+fn another_origin(site: &Site) {
+    let (cookie, port, host) = (site.cookie(), site.port, site.host());
+    assert_eq!(read(site, &cookie), 404);
+    let own = format!("{cookie}Origin: http://{host}\r\nSec-Fetch-Site: same-origin\r\n");
+    assert_eq!(read(site, &own), 404);
+
     for origin in [
         "http://example.com".to_owned(),
         "null".to_owned(),
@@ -27,7 +35,7 @@ fn mg_req_1431_server_refuses_foreign_requests() {
         String::new(),
     ] {
         assert_eq!(
-            read(&site, &format!("{cookie}Origin: {origin}\r\n")),
+            read(site, &format!("{cookie}Origin: {origin}\r\n")),
             403,
             "{origin}"
         );
@@ -36,16 +44,19 @@ fn mg_req_1431_server_refuses_foreign_requests() {
         assert_eq!(run.status, 403, "{origin}");
     }
     let two = format!("{cookie}Origin: http://{host}\r\nOrigin: http://example.com\r\n");
-    assert_eq!(read(&site, &two), 403);
+    assert_eq!(read(site, &two), 403);
     for from in ["cross-site", "same-site", "other"] {
         assert_eq!(
-            read(&site, &format!("{cookie}Sec-Fetch-Site: {from}\r\n")),
+            read(site, &format!("{cookie}Sec-Fetch-Site: {from}\r\n")),
             403,
             "{from}"
         );
     }
+}
 
-    // Another host, even for the files of the UI: its name leads here (DNS rebinding).
+/// Another host, even for the files of the UI: its name leads here (DNS rebinding).
+fn another_host(site: &Site) {
+    let (port, own) = (site.port, site.host());
     for (host, path) in [
         (format!("example.com:{port}"), "/api/v1/nothing"),
         (format!("localhost:{port}"), "/"),
@@ -56,10 +67,13 @@ fn mg_req_1431_server_refuses_foreign_requests() {
         assert_eq!(site.send(&request).status, 403, "{host}");
     }
     let absolute =
-        format!("GET http://example.com/ HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+        format!("GET http://example.com/ HTTP/1.1\r\nHost: {own}\r\nConnection: close\r\n\r\n");
     assert_eq!(site.send(&absolute).status, 403);
+}
 
-    // No session, or one that was never opened, with no detail.
+/// No session, or one that was never opened, with no detail.
+fn no_session(site: &Site) {
+    let port = site.port;
     for headers in [
         String::new(),
         format!("Cookie: mergus_{port}=x\r\n"),
@@ -81,8 +95,11 @@ fn mg_req_1431_server_refuses_foreign_requests() {
         );
         assert_eq!(run.status, 401, "{headers}");
     }
+}
 
-    // Another type of body, which a form of another page can send, or none; and no header.
+/// Another type of body, which a form of another page can send, or none; and no header.
+fn another_body(site: &Site) {
+    let cookie = site.cookie();
     for headers in [
         "X-Mergus-Request: 1\r\n",
         "X-Mergus-Request: 1\r\nContent-Type: text/plain\r\n",
@@ -103,7 +120,6 @@ fn mg_req_1431_server_refuses_foreign_requests() {
             "{headers}"
         );
     }
-    assert!(site.listening.asked(std::time::Duration::ZERO).is_none());
 }
 
 #[test]

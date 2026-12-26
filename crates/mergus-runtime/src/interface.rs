@@ -10,6 +10,28 @@ use std::time::Duration;
 use mergus_contracts::TraceId;
 
 /// The interface of Mergus, as an edge holds it.
+///
+/// # Examples
+///
+/// ```
+/// use mergus_runtime::{Interface, ListenError, Listening};
+///
+/// /// The pieces for a host, on a computer where nothing may listen.
+/// struct Pieces;
+///
+/// impl Interface for Pieces {
+///     fn manifest(&self) -> Option<&[u8]> {
+///         Some(b"{}")
+///     }
+///
+///     fn listen(&self, _: Option<u16>, _: &str) -> Result<Box<dyn Listening>, ListenError> {
+///         Err(ListenError::Failed("not here".to_owned()))
+///     }
+/// }
+///
+/// assert_eq!(Pieces.manifest(), Some(&b"{}"[..]));
+/// assert!(Pieces.listen(None, "start").is_err());
+/// ```
 pub trait Interface: Sync {
     /// The `ceyx.ui_manifest` document of its pieces, as its build wrote it; `None` when it has
     /// none (MG-REQ-1440).
@@ -39,6 +61,44 @@ pub enum ListenError {
 }
 
 /// A server that listens.
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::Mutex;
+/// use std::time::Duration;
+///
+/// use mergus_runtime::{ActionRequest, Listening, LiveEvent, Offer, Served};
+///
+/// /// A server that keeps the names of what it tells, and that nobody visits.
+/// #[derive(Default)]
+/// struct Silent(Mutex<Vec<&'static str>>);
+///
+/// impl Listening for Silent {
+///     fn address(&self) -> String {
+///         "http://127.0.0.1:4173/".to_owned()
+///     }
+///     fn offer(&self, _: Offer) {}
+///     fn withdraw(&self) {}
+///     fn taken(&self) -> bool {
+///         false
+///     }
+///     fn tell(&self, event: LiveEvent) {
+///         self.0.lock().unwrap().push(event.name);
+///     }
+///     fn asked(&self, _: Duration) -> Option<ActionRequest> {
+///         None
+///     }
+///     fn served(&self) -> Vec<Served> {
+///         Vec::new()
+///     }
+///     fn stop(&self, _: Duration) {}
+/// }
+///
+/// let server = Silent::default();
+/// server.tell(LiveEvent { name: "resync", data: "{}".to_owned() });
+/// assert_eq!(*server.0.lock().unwrap(), ["resync"]);
+/// ```
 pub trait Listening: Sync {
     /// Its address, with a `/` at its end and no token, such as `http://127.0.0.1:4173/`.
     fn address(&self) -> String;

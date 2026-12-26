@@ -33,10 +33,13 @@ fn mg_req_1432_live_events_from_any_origin() {
     let (first, second) = (page.id_of("{\"n\":1}"), page.id_of("{\"n\":2}"));
     assert_ne!(first, second);
     assert_eq!(other.id_of("{\"n\":2}"), second);
-
-    // One that comes back gets what it missed, by the header or by the parameter; the header is
-    // newer when there are both.
     drop(page);
+    comes_back(&site, &first, &second);
+}
+
+/// One that comes back gets what it missed after the events `first` or `second`, by the header
+/// or by the parameter; the header is newer when there are both.
+fn comes_back(site: &Site, first: &str, second: &str) {
     site.tell("published", "{\"n\":3}");
     let after = format!("?after={first}");
     let last = format!("Last-Event-ID: {second}\r\n");

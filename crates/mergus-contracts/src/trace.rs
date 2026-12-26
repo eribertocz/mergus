@@ -44,6 +44,15 @@ impl TraceId {
     }
 
     /// Its 32 characters.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mergus_contracts::TraceId;
+    ///
+    /// let trace = TraceId::parse("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01");
+    /// assert_eq!(trace.unwrap().as_str().len(), 32);
+    /// ```
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
@@ -51,6 +60,16 @@ impl TraceId {
 
     /// The `traceparent` that hands this trace to a program, from the part of it that `span`
     /// names; it does not say that the trace is recorded.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mergus_contracts::TraceId;
+    ///
+    /// let header = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+    /// let given = TraceId::parse(header).unwrap().traceparent(10);
+    /// assert_eq!(given, "00-0af7651916cd43dd8448eb211c80319c-000000000000000a-00");
+    /// ```
     #[must_use]
     pub fn traceparent(&self, span: u64) -> String {
         // All zero is not the name of a part.

@@ -80,6 +80,11 @@ fn mg_req_1456_pieces_served_under_the_restrictions_of_ceyx() {
             assert_eq!(answer.header(name), Some(value), "{path}: {name}");
         }
     }
+    refused_files(&site, frame);
+}
+
+/// What is not a file of a piece, asked for with the headers `frame`.
+fn refused_files(site: &Site, frame: &str) {
     for (path, headers) in [
         // The document of a piece is a frame, never a page.
         ("/pieces/mergus/home/home/index.html", ""),
