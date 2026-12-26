@@ -93,8 +93,9 @@ function logos(): Entry {
     name: 'logo',
     title: text('catalog-logos'),
     states: [
-      [text('catalog-large'), html`<mg-logo named large></mg-logo>`],
-      [text('catalog-small'), html`<mg-logo named></mg-logo>`],
+      [text('catalog-rest'), html`<mg-logo named large></mg-logo>`],
+      [text('catalog-large'), html`<mg-logo large></mg-logo>`],
+      [text('catalog-small'), html`<mg-logo></mg-logo>`],
       [text('catalog-on-bar'), html`<div class="bar"><mg-logo named bar large></mg-logo></div>`],
     ],
   };

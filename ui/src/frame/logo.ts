@@ -1,14 +1,16 @@
-import { css, html, nothing } from 'lit';
+import { css, html } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { unsafeSVG } from 'lit/directives/unsafe-svg.js';
+import horizontal from '../../../spec/ui/logo/mergus-horizontal.svg?raw';
 import mark from '../../../spec/ui/logo/mergus-mark.svg?raw';
 import small from '../../../spec/ui/logo/mergus-mark-small.svg?raw';
 import { base, MgElement } from '../components/base';
 
 /**
- * The logo of Mergus, from the drawings the owner approved (MG-REQ-1427): three streams that
- * become one head, and a beak. Its colors are tokens of the frame, the only place where Coral is
- * (MG-REQ-1480.1). It goes on the ground, on a panel or, with `bar`, on the bar.
+ * The logo of Mergus, from the files the owner approved (MG-REQ-1427): three columns, the layers
+ * raw, intermediate and gold. The files for a light ground, a dark one and one ink differ only
+ * in their colors, which here are tokens of the frame. It follows its ground: with `bar`, that
+ * of the bar.
  */
 @customElement('mg-logo')
 export class Logo extends MgElement {
@@ -16,54 +18,42 @@ export class Logo extends MgElement {
     base,
     css`
       :host {
-        display: inline-flex;
-        align-items: center;
-        gap: var(--space-8);
-        color: inherit;
-        font: var(--font-size-panel-title);
+        display: inline-block;
         block-size: var(--logo-height);
       }
       :host([large]) {
-        gap: var(--space-16);
-        font: var(--font-size-figure);
         block-size: var(--signin-logo-height);
       }
-      .mark,
       svg {
         display: block;
+        max-inline-size: 100%;
         block-size: 100%;
       }
-      path:first-child {
-        fill: var(--mg-logo-body);
+      svg > :is(g, path) {
+        fill: var(--mg-logo-dots);
       }
-      path:last-child {
-        fill: var(--mg-logo-beak);
+      svg > rect {
+        fill: var(--mg-logo-bar);
       }
-      :host([bar]) path:first-child {
-        fill: var(--mg-bar-logo-body);
+      :host([bar]) svg > :is(g, path) {
+        fill: var(--mg-bar-logo-dots);
       }
-      :host([bar]) path:last-child {
-        fill: var(--mg-bar-logo-beak);
+      :host([bar]) svg > rect {
+        fill: var(--mg-bar-logo-bar);
       }
     `,
   ];
 
-  /** Writes the word at the right of the drawing. */
+  /** With its word. */
   @property({ type: Boolean, reflect: true }) named = false;
-  /** Over 32 pixels, with the drawing that has an eye. */
+  /** Over 32 pixels. */
   @property({ type: Boolean, reflect: true }) large = false;
   /** On the bar, which is a dark ground in every theme. */
   @property({ type: Boolean, reflect: true }) bar = false;
 
   override render() {
-    // The text is a file of the build, never data.
-    return html`<span
-        class="mark"
-        role=${this.named ? nothing : 'img'}
-        aria-label=${this.named ? nothing : 'Mergus'}
-        aria-hidden=${this.named ? 'true' : nothing}
-        >${unsafeSVG(this.large ? mark : small)}</span
-      >
-      ${this.named ? html`<span>mergus</span>` : nothing}`;
+    // The text is a file of the build, never data. Each file says its own name.
+    if (this.named) return html`${unsafeSVG(horizontal)}`;
+    return html`${unsafeSVG(this.large ? mark : small)}`;
   }
 }

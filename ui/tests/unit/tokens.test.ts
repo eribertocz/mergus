@@ -100,27 +100,29 @@ describe('mg_req_1439', () => {
 
 describe('mg_req_1480', () => {
   const VALUES: Record<string, readonly [string, string]> = {
-    action: ['#025F5D', '#76DBD7'],
-    focus: ['#025F5D', '#76DBD7'],
-    'text-on-action': ['#FFFFFF', '#06201F'],
-    'surface-dimmed': ['#F8F5F1', '#0B1214'],
-    'surface-sunken': ['#F8F5F1', '#0B1214'],
-    surface: ['#FFFFFF', '#121C1F'],
-    'surface-raised-1': ['#FFFFFF', '#121C1F'],
-    text: ['#0E1A1C', '#F5F1EC'],
-    'text-dimmed': ['#55666B', '#9AABB0'],
-    'text-muted': ['#55666B', '#9AABB0'],
-    border: ['#E4DED6', '#24343A'],
-    'grid-line': ['#E4DED6', '#24343A'],
-    'border-control': ['#7D898C', '#6B7D82'],
+    action: ['#007199', '#10BFFF'],
+    focus: ['#007199', '#10BFFF'],
+    'text-on-action': ['#FFFFFF', '#04181F'],
+    'surface-dimmed': ['#F7FBFC', '#061015'],
+    'surface-sunken': ['#F7FBFC', '#061015'],
+    surface: ['#FFFFFF', '#111E24'],
+    'surface-raised-1': ['#FFFFFF', '#111E24'],
+    text: ['#111E24', '#EFF4F7'],
+    'text-dimmed': ['#506169', '#99A7AF'],
+    'text-muted': ['#506169', '#99A7AF'],
+    border: ['#DCE4E9', '#2A3B43'],
+    'grid-line': ['#DCE4E9', '#2A3B43'],
+    'border-control': ['#72838C', '#72838C'],
   };
   const FRAME: Record<string, readonly [string, string]> = {
-    'bar-surface': ['#0E1A1C', '#121C1F'],
-    'bar-text': ['#9AABB0', '#9AABB0'],
-    'bar-selected-surface': ['#24343A', '#24343A'],
+    'bar-surface': ['#111E24', '#111E24'],
+    'bar-text': ['#99A7AF', '#99A7AF'],
+    'bar-selected-surface': ['#2A3B43', '#2A3B43'],
     'bar-selected-text': ['#FFFFFF', '#FFFFFF'],
-    'action-hover': ['#004D4B', '#97E9E5'],
-    'bar-selected-mark': ['#F2B8A2', '#F2B8A2'],
+    'action-hover': ['#025A7B', '#75D1FF'],
+    'bar-selected-mark': ['#10BFFF', '#10BFFF'],
+    'logo-dots': ['#111E24', '#EFF4F7'],
+    'logo-bar': ['#028CBC', '#10BFFF'],
   };
 
   test('mg_req_1480_palette_values_and_contrast', () => {
@@ -160,6 +162,31 @@ describe('mg_req_1480', () => {
     }
   });
 
+  test('mg_req_1480_high_contrast_takes_the_next_step_of_the_scale', () => {
+    for (const [theme, value] of [
+      ['high-contrast-light', '#025a7b'],
+      ['high-contrast-dark', '#75d1ff'],
+    ] as const) {
+      const tokens = flatten(MERGUS, theme);
+      expect([tokens['color.action'], tokens['color.focus']]).toEqual([value, value]);
+    }
+  });
+
+  test('mg_req_1480_every_color_is_of_the_two_scales_or_of_ceyx', () => {
+    const scales =
+      'eef9ff d5f0ff ace2ff 75d1ff 10bfff 05a6de 028cbc 007199 025a7b 0f4359 0b2a39 ' +
+      'f7fbfc eff4f7 dce4e9 c1cdd3 99a7af 72838c 506169 2a3b43 1a2930 111e24 061015 ffffff 04181f';
+    const state = /^color\.(positive|negative|warning|highlight|chart\.)/;
+    for (const theme of THEMES) {
+      const all = { ...flatten(MERGUS, theme), ...frameTokens(MERGUS, theme) };
+      const other = Object.entries(all).filter(([name, value]) => {
+        const hex = /^#([0-9a-f]{6})/.exec(value)?.[1];
+        return hex !== undefined && !state.test(name) && !scales.includes(hex);
+      });
+      expect(other, theme).toEqual([]);
+    }
+  });
+
   test('mg_req_1480_the_contrast_is_that_of_wcag', () => {
     expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5);
     expect(contrast('#777777', '#ffffff')).toBeCloseTo(4.478, 3);
@@ -172,8 +199,9 @@ describe('mg_req_1480', () => {
     const asked = pieces().flatMap((path) => used(path).filter((name) => own.includes(name)));
     // The main button takes its hover from a page that gives one, and has its own without it.
     expect(new Set(asked)).toEqual(new Set(['--mg-action-hover']));
-    const coral = drawn().filter((path) => code(path).includes('logo-beak'));
-    expect(coral).toEqual(['src/frame/logo.ts']);
+    // The colors of the logo are in nothing else.
+    const logo = drawn().filter((path) => /--mg-(bar-)?logo-/.test(code(path)));
+    expect(logo).toEqual(['src/frame/logo.ts']);
   });
 });
 

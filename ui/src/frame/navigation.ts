@@ -32,7 +32,6 @@ export class Navigation extends MgElement {
       }
       mg-logo {
         margin: 0 var(--space-8) var(--space-16);
-        color: var(--mg-bar-strong);
       }
       a {
         position: relative;
