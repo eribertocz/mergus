@@ -61,8 +61,15 @@ test('mg_req_1438_an_old_browser_is_told_so', async ({ page }) => {
 
 test('mg_req_1438_the_first_content_shows_within_a_second', async ({ page }) => {
   await open(page);
+  // The browser tells the time of a paint after it, so what is in the page may not have it yet.
   const time = await page.evaluate(
-    () => performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? Infinity,
+    () =>
+      new Promise<number>((told) => {
+        new PerformanceObserver((list) => {
+          const paint = list.getEntriesByName('first-contentful-paint')[0];
+          if (paint !== undefined) told(paint.startTime);
+        }).observe({ type: 'paint', buffered: true });
+      }),
   );
   expect(time).toBeLessThan(1000);
 });

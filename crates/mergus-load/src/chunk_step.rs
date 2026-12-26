@@ -3,15 +3,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
 use mergus_adapter::VersionRef;
 use mergus_ports::Timestamp;
 use mergus_source::{IncrementalReader, LateRows};
 
 use crate::RawError;
-use crate::chunk_finish::{Target, last_commit, live_rows, load_rows};
-use crate::chunk_load::{LoadOutcome, Stores, TableLoad, rows_error};
+use crate::chunk_finish::{Target, last_commit};
+use crate::chunk_load::{LoadOutcome, Stores, TableLoad};
 use crate::chunk_names::Named;
 use crate::file_names::stage_names;
 use crate::load_error::LoadError;
@@ -28,6 +27,9 @@ pub(crate) struct Step<'a> {
     pub(crate) extracted_at: Timestamp,
     /// The `watermark_after` of the table's last recorded load.
     pub(crate) before: Option<String>,
+    /// The bound of the load, its `watermark_after`: the largest incremental value the source
+    /// held when it began; `None` without one (MG-REQ-0465).
+    pub(crate) bound: Option<String>,
     /// When the last `compare` of the table ran: the latest non-NULL `deletes_checked_at`.
     pub(crate) checked: Option<Timestamp>,
     /// Whether it resumes an unfinished load.
@@ -83,7 +85,7 @@ pub(crate) fn finish(
     };
     let Some((source, schema)) = progress.shape else {
         ended.read = 0;
-        return recorded(stores, reader, step, progress.raw_version, None, ended);
+        return recorded(stores, step, progress.raw_version, ended);
     };
     let unchanged = progress.held && !step.resumed && progress.raw_version == step.load.raw_version;
     let target = Target {
@@ -94,7 +96,6 @@ pub(crate) fn finish(
         source,
         schema,
     };
-    let highest = highest(stores, reader, step, &target)?;
     let compare = reader.compare_due(step.checked, step.extracted_at);
     let (raw_version, late) = match last_commit(stores, reader, step, &target, compare) {
         Ok(ended) => ended,
@@ -102,7 +103,7 @@ pub(crate) fn finish(
     };
     ended.checked = compare.then_some(step.extracted_at);
     ended.late = late;
-    recorded(stores, reader, step, Some(raw_version), highest, ended)
+    recorded(stores, step, Some(raw_version), ended)
 }
 
 /// Records the unfinished load of `step`, whose last commit was made: only its `ops.loads`
@@ -112,7 +113,6 @@ pub(crate) fn record_only(
     stores: &mut Stores<'_>,
     reader: &mut IncrementalReader<'_>,
     step: &Step<'_>,
-    changes: &str,
 ) -> Result<LoadOutcome, LoadError> {
     let compare = reader.compare_due(step.checked, step.extracted_at);
     let read = reader.rows_through(None)?;
@@ -122,45 +122,7 @@ pub(crate) fn record_only(
         late: None,
     };
     let raw_version = step.load.raw_version.clone();
-    let empty: SchemaRef = std::sync::Arc::new(arrow::datatypes::Schema::empty());
-    let target = Target {
-        changes,
-        current: changes,
-        unchanged: false,
-        version: raw_version.clone(),
-        source: std::sync::Arc::clone(&empty),
-        schema: empty,
-    };
-    let highest = highest(stores, reader, step, &target)?;
-    recorded(stores, reader, step, raw_version, highest, ended)
-}
-
-/// The row with the largest incremental value among the rows of the load of `step` that were
-/// read from the source: all but the deletes of a `compare`, which carry the last known
-/// values. With `column:<name>` a delete was read; with another policy every delete comes
-/// from a `compare` (MG-REQ-0412.1).
-fn highest(
-    stores: &Stores<'_>,
-    reader: &IncrementalReader<'_>,
-    step: &Step<'_>,
-    target: &Target<'_>,
-) -> Result<Option<RecordBatch>, LoadError> {
-    if step.load.table.incremental.is_none() {
-        return Ok(None);
-    }
-    let reads_deletes = matches!(
-        reader.options().deletes,
-        mergus_source::DeletePolicy::Column(_)
-    );
-    let mut highest = None;
-    for batch in load_rows(stores, step, target)?.into_iter().flatten() {
-        let mut batch = crate::raw_reads::read(batch)?;
-        if !reads_deletes {
-            batch = live_rows(&batch).map_err(|error| rows_error(step.load, error))?;
-        }
-        highest = reader.highest(highest, &batch)?;
-    }
-    Ok(highest)
+    recorded(stores, step, raw_version, ended)
 }
 
 /// How a load ended, for its `ops.loads` row.
@@ -174,21 +136,15 @@ struct Ended {
 }
 
 /// Records the finished load of `step` in `ops.loads`, in one commit with the raw columns it
-/// added in `ops.raw_columns` (MG-REQ-0408), with the incremental value of `highest` as
-/// `watermark_after`, or the previous watermark without one (MG-REQ-0412.1, MG-REQ-0413).
+/// added in `ops.raw_columns` (MG-REQ-0408), with its bound as `watermark_after`,
+/// or the previous watermark without one (MG-REQ-0465.2, MG-REQ-0413).
 fn recorded(
     stores: &mut Stores<'_>,
-    reader: &mut IncrementalReader<'_>,
     step: &Step<'_>,
     raw_version: Option<VersionRef>,
-    highest: Option<RecordBatch>,
     ended: Ended,
 ) -> Result<LoadOutcome, LoadError> {
-    let watermark = match highest {
-        Some(row) => reader.watermark(&[row])?,
-        None => None,
-    };
-    let watermark = watermark.or_else(|| step.before.clone());
+    let watermark = step.bound.clone().or_else(|| step.before.clone());
     let record = record(
         stores,
         step,

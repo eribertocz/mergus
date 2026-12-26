@@ -155,6 +155,7 @@ pub fn attach_after(
     let database = SimDatabase::new(1, DatabaseFaults::default());
     record_describe(&database, describe);
     record_texts(&database, rows);
+    record_largest(&database, rows);
     let mut sorted = rows.to_vec();
     sorted.sort_by_key(|row| row.id);
     let mut sinces = vec![None];
@@ -200,6 +201,16 @@ fn record_texts(database: &SimDatabase, rows: &[Row]) {
         let answer = RecordBatch::try_from_iter([("text", text)]).unwrap();
         database.record_query(sql, vec![SqlValue::Text(at(hour))], vec![answer]);
     }
+}
+
+#[cfg(test)]
+/// Records the largest `updated_at` of `rows`, the bound of a load (MG-REQ-0465.1).
+fn record_largest(database: &SimDatabase, rows: &[Row]) {
+    let largest = rows.iter().filter_map(|row| row.hour).max().map(at);
+    let text: ArrayRef = Arc::new(StringArray::from(vec![largest]));
+    let answer = RecordBatch::try_from_iter_with_nullable([("text", text, true)]).unwrap();
+    let sql = "SELECT CAST(max(\"updated_at\") AS VARCHAR) FROM \"erp\".\"sales\"";
+    database.record_query(sql, Vec::new(), vec![answer]);
 }
 
 #[cfg(test)]
