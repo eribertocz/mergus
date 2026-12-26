@@ -172,7 +172,7 @@ describe('mg_req_1480', () => {
     const asked = pieces().flatMap((path) => used(path).filter((name) => own.includes(name)));
     // The main button takes its hover from a page that gives one, and has its own without it.
     expect(new Set(asked)).toEqual(new Set(['--mg-action-hover']));
-    const coral = drawn().filter((path) => code(path).includes('--mg-brand-coral'));
+    const coral = drawn().filter((path) => code(path).includes('logo-beak'));
     expect(coral).toEqual(['src/frame/logo.ts']);
   });
 });

@@ -1031,6 +1031,54 @@
               ],
               "hex": "#f2b8a2"
             }
+          },
+          "logo-body": {
+            "$type": "color",
+            "$value": {
+              "colorSpace": "srgb",
+              "components": [
+                0.007843,
+                0.372549,
+                0.364706
+              ],
+              "hex": "#025f5d"
+            }
+          },
+          "logo-beak": {
+            "$type": "color",
+            "$value": {
+              "colorSpace": "srgb",
+              "components": [
+                0.901961,
+                0.223529,
+                0.27451
+              ],
+              "hex": "#e63946"
+            }
+          },
+          "bar-logo-body": {
+            "$type": "color",
+            "$value": {
+              "colorSpace": "srgb",
+              "components": [
+                0.462745,
+                0.858824,
+                0.843137
+              ],
+              "hex": "#76dbd7"
+            }
+          },
+          "bar-logo-beak": {
+            "$type": "color",
+            "$value": {
+              "colorSpace": "srgb",
+              "components": [
+                0.901961,
+                0.223529,
+                0.27451
+              ],
+              "hex": "#e63946"
+            }
           }
         },
         "pairs": [
@@ -1056,6 +1104,36 @@
           },
           {
             "foreground": "bar-selected-mark",
+            "background": "bar-surface",
+            "kind": "mark"
+          },
+          {
+            "foreground": "logo-body",
+            "background": "surface",
+            "kind": "mark"
+          },
+          {
+            "foreground": "logo-body",
+            "background": "surface-sunken",
+            "kind": "mark"
+          },
+          {
+            "foreground": "bar-logo-body",
+            "background": "bar-surface",
+            "kind": "mark"
+          },
+          {
+            "foreground": "logo-beak",
+            "background": "surface",
+            "kind": "mark"
+          },
+          {
+            "foreground": "logo-beak",
+            "background": "surface-sunken",
+            "kind": "mark"
+          },
+          {
+            "foreground": "bar-logo-beak",
             "background": "bar-surface",
             "kind": "mark"
           }
@@ -2044,6 +2122,54 @@
               ],
               "hex": "#f2b8a2"
             }
+          },
+          "logo-body": {
+            "$type": "color",
+            "$value": {
+              "colorSpace": "srgb",
+              "components": [
+                0.462745,
+                0.858824,
+                0.843137
+              ],
+              "hex": "#76dbd7"
+            }
+          },
+          "logo-beak": {
+            "$type": "color",
+            "$value": {
+              "colorSpace": "srgb",
+              "components": [
+                0.901961,
+                0.223529,
+                0.27451
+              ],
+              "hex": "#e63946"
+            }
+          },
+          "bar-logo-body": {
+            "$type": "color",
+            "$value": {
+              "colorSpace": "srgb",
+              "components": [
+                0.462745,
+                0.858824,
+                0.843137
+              ],
+              "hex": "#76dbd7"
+            }
+          },
+          "bar-logo-beak": {
+            "$type": "color",
+            "$value": {
+              "colorSpace": "srgb",
+              "components": [
+                0.901961,
+                0.223529,
+                0.27451
+              ],
+              "hex": "#e63946"
+            }
           }
         },
         "pairs": [
@@ -2069,6 +2195,36 @@
           },
           {
             "foreground": "bar-selected-mark",
+            "background": "bar-surface",
+            "kind": "mark"
+          },
+          {
+            "foreground": "logo-body",
+            "background": "surface",
+            "kind": "mark"
+          },
+          {
+            "foreground": "logo-body",
+            "background": "surface-sunken",
+            "kind": "mark"
+          },
+          {
+            "foreground": "bar-logo-body",
+            "background": "bar-surface",
+            "kind": "mark"
+          },
+          {
+            "foreground": "logo-beak",
+            "background": "surface",
+            "kind": "mark"
+          },
+          {
+            "foreground": "logo-beak",
+            "background": "surface-sunken",
+            "kind": "mark"
+          },
+          {
+            "foreground": "bar-logo-beak",
             "background": "bar-surface",
             "kind": "mark"
           }
@@ -3119,6 +3275,54 @@
               ],
               "hex": "#f2b8a2"
             }
+          },
+          "logo-body": {
+            "$type": "color",
+            "$value": {
+              "colorSpace": "srgb",
+              "components": [
+                0.054902,
+                0.101961,
+                0.109804
+              ],
+              "hex": "#0e1a1c"
+            }
+          },
+          "logo-beak": {
+            "$type": "color",
+            "$value": {
+              "colorSpace": "srgb",
+              "components": [
+                0.054902,
+                0.101961,
+                0.109804
+              ],
+              "hex": "#0e1a1c"
+            }
+          },
+          "bar-logo-body": {
+            "$type": "color",
+            "$value": {
+              "colorSpace": "srgb",
+              "components": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "hex": "#ffffff"
+            }
+          },
+          "bar-logo-beak": {
+            "$type": "color",
+            "$value": {
+              "colorSpace": "srgb",
+              "components": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "hex": "#ffffff"
+            }
           }
         },
         "pairs": [
@@ -3144,6 +3348,36 @@
           },
           {
             "foreground": "bar-selected-mark",
+            "background": "bar-surface",
+            "kind": "mark"
+          },
+          {
+            "foreground": "logo-body",
+            "background": "surface",
+            "kind": "mark"
+          },
+          {
+            "foreground": "logo-body",
+            "background": "surface-sunken",
+            "kind": "mark"
+          },
+          {
+            "foreground": "bar-logo-body",
+            "background": "bar-surface",
+            "kind": "mark"
+          },
+          {
+            "foreground": "logo-beak",
+            "background": "surface",
+            "kind": "mark"
+          },
+          {
+            "foreground": "logo-beak",
+            "background": "surface-sunken",
+            "kind": "mark"
+          },
+          {
+            "foreground": "bar-logo-beak",
             "background": "bar-surface",
             "kind": "mark"
           }
@@ -4132,6 +4366,54 @@
               ],
               "hex": "#f2b8a2"
             }
+          },
+          "logo-body": {
+            "$type": "color",
+            "$value": {
+              "colorSpace": "srgb",
+              "components": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "hex": "#ffffff"
+            }
+          },
+          "logo-beak": {
+            "$type": "color",
+            "$value": {
+              "colorSpace": "srgb",
+              "components": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "hex": "#ffffff"
+            }
+          },
+          "bar-logo-body": {
+            "$type": "color",
+            "$value": {
+              "colorSpace": "srgb",
+              "components": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "hex": "#ffffff"
+            }
+          },
+          "bar-logo-beak": {
+            "$type": "color",
+            "$value": {
+              "colorSpace": "srgb",
+              "components": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "hex": "#ffffff"
+            }
           }
         },
         "pairs": [
@@ -4157,6 +4439,36 @@
           },
           {
             "foreground": "bar-selected-mark",
+            "background": "bar-surface",
+            "kind": "mark"
+          },
+          {
+            "foreground": "logo-body",
+            "background": "surface",
+            "kind": "mark"
+          },
+          {
+            "foreground": "logo-body",
+            "background": "surface-sunken",
+            "kind": "mark"
+          },
+          {
+            "foreground": "bar-logo-body",
+            "background": "bar-surface",
+            "kind": "mark"
+          },
+          {
+            "foreground": "logo-beak",
+            "background": "surface",
+            "kind": "mark"
+          },
+          {
+            "foreground": "logo-beak",
+            "background": "surface-sunken",
+            "kind": "mark"
+          },
+          {
+            "foreground": "bar-logo-beak",
             "background": "bar-surface",
             "kind": "mark"
           }
@@ -4728,72 +5040,6 @@
         "$value": {
           "value": 144,
           "unit": "px"
-        }
-      }
-    }
-  },
-  "$extensions": {
-    "mergus": {
-      "brand": {
-        "petroleum": {
-          "$type": "color",
-          "$value": {
-            "colorSpace": "srgb",
-            "components": [
-              0.007843,
-              0.372549,
-              0.364706
-            ],
-            "hex": "#025f5d"
-          }
-        },
-        "salmon": {
-          "$type": "color",
-          "$value": {
-            "colorSpace": "srgb",
-            "components": [
-              0.94902,
-              0.721569,
-              0.635294
-            ],
-            "hex": "#f2b8a2"
-          }
-        },
-        "ink": {
-          "$type": "color",
-          "$value": {
-            "colorSpace": "srgb",
-            "components": [
-              0.054902,
-              0.101961,
-              0.109804
-            ],
-            "hex": "#0e1a1c"
-          }
-        },
-        "bone": {
-          "$type": "color",
-          "$value": {
-            "colorSpace": "srgb",
-            "components": [
-              0.972549,
-              0.960784,
-              0.945098
-            ],
-            "hex": "#f8f5f1"
-          }
-        },
-        "coral": {
-          "$type": "color",
-          "$value": {
-            "colorSpace": "srgb",
-            "components": [
-              0.901961,
-              0.223529,
-              0.27451
-            ],
-            "hex": "#e63946"
-          }
         }
       }
     }

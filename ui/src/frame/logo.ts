@@ -1,11 +1,14 @@
 import { css, html, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
+import { unsafeSVG } from 'lit/directives/unsafe-svg.js';
+import mark from '../../../spec/ui/logo/mergus-mark.svg?raw';
+import small from '../../../spec/ui/logo/mergus-mark-small.svg?raw';
 import { base, MgElement } from '../components/base';
 
 /**
- * The logo of Mergus: the head of the bird, whose crest is three streams that merge into one.
- * It takes its colors from the brand of the tokens, the only place where Coral is
- * (MG-REQ-1480.1). It is shown only by the frame of the mini-host.
+ * The logo of Mergus, from the drawings the owner approved (MG-REQ-1427): three streams that
+ * become one head, and a beak. Its colors are tokens of the frame, the only place where Coral is
+ * (MG-REQ-1480.1). It goes on the ground, on a panel or, with `bar`, on the bar.
  */
 @customElement('mg-logo')
 export class Logo extends MgElement {
@@ -20,52 +23,47 @@ export class Logo extends MgElement {
         font: var(--font-size-panel-title);
         block-size: var(--logo-height);
       }
+      :host([large]) {
+        gap: var(--space-16);
+        font: var(--font-size-figure);
+        block-size: var(--signin-logo-height);
+      }
+      .mark,
       svg {
         display: block;
         block-size: 100%;
       }
-      .stream {
-        fill: none;
-        stroke-linecap: round;
-        stroke-width: 3;
+      path:first-child {
+        fill: var(--mg-logo-body);
       }
-      .one,
-      .three {
-        stroke: var(--mg-brand-salmon);
+      path:last-child {
+        fill: var(--mg-logo-beak);
       }
-      .two {
-        stroke: var(--mg-brand-coral);
+      :host([bar]) path:first-child {
+        fill: var(--mg-bar-logo-body);
       }
-      .head {
-        fill: var(--mg-brand-petroleum);
-        stroke: var(--mg-brand-salmon);
-      }
-      .beak {
-        fill: var(--mg-brand-coral);
-      }
-      .eye {
-        fill: var(--mg-brand-bone);
+      :host([bar]) path:last-child {
+        fill: var(--mg-bar-logo-beak);
       }
     `,
   ];
 
-  /** Draws the name next to the bird. */
+  /** Writes the word at the right of the drawing. */
   @property({ type: Boolean, reflect: true }) named = false;
+  /** Over 32 pixels, with the drawing that has an eye. */
+  @property({ type: Boolean, reflect: true }) large = false;
+  /** On the bar, which is a dark ground in every theme. */
+  @property({ type: Boolean, reflect: true }) bar = false;
 
   override render() {
-    return html`<svg
-        viewBox="0 0 48 32"
-        role="img"
+    // The text is a file of the build, never data.
+    return html`<span
+        class="mark"
+        role=${this.named ? nothing : 'img'}
         aria-label=${this.named ? nothing : 'Mergus'}
         aria-hidden=${this.named ? 'true' : nothing}
+        >${unsafeSVG(this.large ? mark : small)}</span
       >
-        <path class="stream one" d="M3 6C11 6 14 11 22 14" />
-        <path class="stream two" d="M2 15C9 15 14 15 21 16" />
-        <path class="stream three" d="M4 25C11 24 14 20 22 18" />
-        <path class="beak" d="M34 13L47 17.5C47 19.5 45 20 43 20L33 20Z" />
-        <circle class="head" cx="28" cy="16" r="9" />
-        <circle class="eye" cx="31" cy="14" r="1.75" />
-      </svg>
-      ${this.named ? html`<span>Mergus</span>` : nothing}`;
+      ${this.named ? html`<span>mergus</span>` : nothing}`;
   }
 }

@@ -58,6 +58,11 @@ export class Catalog extends MgElement {
         flex-direction: column;
         flex-wrap: nowrap;
       }
+      .bar {
+        padding: var(--space-16);
+        background: var(--mg-bar-surface);
+        color: var(--mg-bar-strong);
+      }
       h3 {
         margin: 0 0 var(--space-8);
         font: var(--font-size-label);

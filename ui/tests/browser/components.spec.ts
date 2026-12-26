@@ -21,6 +21,7 @@ const COMPONENTS = [
   'page-header',
   'over',
   'navigation',
+  'logo',
 ];
 /** What opens over the page, by the button that opens it: each has a picture of the window. */
 const OVER = {
