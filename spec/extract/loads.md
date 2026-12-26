@@ -203,10 +203,10 @@ ranges, the last committed key), never by reading a whole table and filtering it
 The watermark an incremental load leaves MUST never pass what its source held when the load began,
 however long the load takes and however often it is interrupted:
 
-1. MG-REQ-0465.1: before its first chunk, the load asks the source for the largest non-NULL value
-   of the incremental column, in the snapshot of its first read, and records it in the raw catalog
-   as the load's bound, with the `load_id`, the source and the table, in a commit of its own. No
-   row of the load is committed before it;
+1. MG-REQ-0465.1: before its first chunk, in a statement of its own, the load asks the source for the
+   largest non-NULL value of the incremental column: that is its bound. It is recorded in the raw catalog in
+   the same commit as the first rows of the load, so no row is there without it, and a load that changes
+   nothing commits nothing to raw (MG-REQ-1355.2);
 2. MG-REQ-0465.2: `watermark_after` is that bound, whatever values its rows hold. A source with no
    non-NULL value keeps the previous watermark. The bound comes from the source, never from a
    clock, so it is right for dates and for numbers alike;
@@ -214,7 +214,12 @@ however long the load takes and however often it is interrupted:
    earlier version left unfinished has none: it ends with the previous watermark;
 4. MG-REQ-0465.4: a row read above the bound is kept, and the next load reads it again without
    duplicating it (MG-REQ-0412.3);
-5. MG-REQ-0465.5: the bound is removed in the commit that writes the `ops.loads` row of its load.
+5. MG-REQ-0465.5: the bounds are in the table `raw._load_bounds`, with one row for each source and table:
+   `source`, `table`, `load_id`, `column` and `bound`, all text, the last as MG-REQ-0413 writes a value. The first
+   load that needs it creates it; no command or screen lists it as a table. The next load of that
+   table replaces the row, and nothing removes it before: raw and ops do not share a commit;
+6. MG-REQ-0465.6: a bound counts only for the load it names, while that load has no `ops.loads` row. When its
+   `column` is no longer the declared one, the resumed load ends with the previous watermark.
 
 A change that the source commits later with a value below the bound is found only inside `overlap`.
 
@@ -222,4 +227,4 @@ A change that the source commits later with a value below the bound is found onl
 - Phase: 0.10
 - Verify: test `mg_req_0465_change_during_a_load_is_not_lost`
 - Depends: MG-REQ-0412, MG-REQ-0418
-- Decision: 0173
+- Decision: 0173, 0178
