@@ -6,6 +6,10 @@ frame-title = { $piece } · { $project } · Mergus
 frame-sections = Sections
 frame-more = More
 frame-opening = Opening your project…
+frame-open = { $count ->
+    [one] 1 open
+   *[other] { $count } open
+  }
 frame-look = Look
 frame-unreached = Mergus does not answer
 frame-unreached-more = Check that mergus ui is still running in its terminal. This page tries again by itself.

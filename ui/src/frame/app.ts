@@ -12,6 +12,7 @@ import { formatRoute, parseRoute, type Route } from '../messages/route';
 import { language, text } from '../text/messages';
 import { choose, languageOf, lookOf, type Preferences } from '../tokens/preferences';
 import { type Address, exists, follow, formatAddress, parseAddress, sections } from './address';
+import { Incidents } from './incidents';
 import { inLanguage, type Piece } from './manifest';
 import { Narrow } from '../components/narrow';
 import type { Place } from './navigation';
@@ -33,7 +34,7 @@ import './search';
 /** The order of the navigation (MG-REQ-1421). A section that is not here has no place in it. */
 const ORDER = [
   'home',
-  'map',
+  'flow',
   'data',
   'runs',
   'incidents',
@@ -45,7 +46,7 @@ const ORDER = [
 /** The module whose questions need no name. */
 const OWN = 'mergus';
 /** What the bar of a phone holds, besides "More" (MG-REQ-1421.3). */
-const BAR = ['home', 'map', 'runs', 'incidents'];
+const BAR = ['home', 'flow', 'runs', 'incidents'];
 /** The sections that stay loaded, so that going back to one shows it at once. */
 const KEPT = 3;
 /** An opening that takes less shows nothing (MG-REQ-1427.5). */
@@ -198,6 +199,9 @@ export class App extends MgElement {
   readonly #session = new Session(() => {
     this.#ready();
   });
+  readonly #incidents = new Incidents(this.#session, () => {
+    this.requestUpdate();
+  });
   readonly #narrow = new Narrow(this);
   /** The titles that the pieces gave, by section. */
   readonly #titles = new Map<string, string>();
@@ -223,6 +227,8 @@ export class App extends MgElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.#incidents.stop();
+    this.#session.events.stop();
     window.removeEventListener('popstate', this.#arrived);
     window.removeEventListener('keydown', this.#key);
   }
@@ -580,6 +586,12 @@ export class App extends MgElement {
     </button>`;
   }
 
+  /** The number beside Incidents: nothing when none is open (MG-REQ-1421.4). */
+  #open(): Pick<Place, 'count' | 'counted'> {
+    const count = this.#incidents.open ?? 0;
+    return count === 0 ? {} : { count, counted: text('frame-open', { count }) };
+  }
+
   #navigation(): TemplateResult {
     const places: readonly Place[] = this.#places().map(({ id, icon = '' }) => ({
       value: id,
@@ -587,6 +599,7 @@ export class App extends MgElement {
       icon: icon in ICONS ? (icon as IconName) : 'circle-help',
       href: formatAddress(this.#start(id)),
       rest: !BAR.includes(id),
+      ...(id === 'incidents' ? this.#open() : {}),
     }));
     const name = html`<p slot="head" class="project">${this.#session.project?.name}</p>`;
     return html`<mg-navigation
@@ -671,6 +684,13 @@ export class App extends MgElement {
           }</span
         ></mg-toast
       >`;
+  }
+
+  protected override updated(): void {
+    const { state: now, project, since } = this.#session;
+    if (now !== 'ready' || since !== undefined || this.#piece('incidents') === undefined) return;
+    const chosen = this.address?.route.environment ?? '';
+    this.#incidents.follow(chosen === '' ? (project?.environments[0]?.name ?? '') : chosen);
   }
 
   override render() {

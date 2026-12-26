@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { exists, follow, formatAddress, parseAddress, tokenOf } from '../../src/frame/address';
 import type { Manifest } from '../../src/frame/manifest';
+import { Events } from '../../src/frame/events';
 import { Relay } from '../../src/frame/relay';
 import { idOfName, parseReference, reference } from '../../src/messages/reference';
 import { formatRoute, parseRoute } from '../../src/messages/route';
@@ -121,7 +122,12 @@ describe('mg_req_1442', () => {
 
 describe('mg_req_1403', () => {
   test('mg_req_1403_piece_isolation_and_budgets: a piece reaches only what it declares', () => {
-    const relay = new Relay('api', MANIFEST.backend.paths, () => undefined);
+    const relay = new Relay(
+      'api',
+      MANIFEST.backend.paths,
+      new Events('api', () => undefined),
+      () => undefined,
+    );
     const get = (path: string, ...names: string[]) =>
       relay.find({
         method: 'GET',

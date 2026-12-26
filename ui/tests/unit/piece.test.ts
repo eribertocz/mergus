@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { Backoff } from '../../src/messages/backoff';
 import { inParts } from '../../src/piece/cut';
-import { EventReader } from '../../src/piece/events';
+import { EventReader } from '../../src/messages/events';
 
 describe('mg_req_1457', () => {
   test('mg_req_1457_pieces_work_inside_the_sandbox: it waits from 1 to 30 seconds', () => {

@@ -49,7 +49,9 @@ test('mg_req_1442_frame_links_search_and_states: a section, the environment and 
   await runs.getByRole('menuitemradio', { name: /staging/ }).click();
   await expect.poll(() => hash(page)).toBe('#/runs?env=staging');
   // Every part reads again, and only for the environment that is shown now.
-  await expect.poll(async () => (await server(page)).asked).toEqual(['GET /runs?env=staging']);
+  const parts = async () =>
+    (await server(page)).asked.filter((one) => !one.startsWith('GET /incidents'));
+  await expect.poll(parts).toEqual(['GET /runs?env=staging']);
 
   // The environment stays when the section changes.
   await link(page, 'Home').click();
@@ -139,8 +141,8 @@ test('mg_req_1442_frame_links_search_and_states: the search finds, forgives and 
   await expect(options(page).getByRole('option')).toHaveCount(1);
   await expect(options(page).getByRole('option')).toContainText('orders_clean_8000');
   await page.keyboard.press('Enter');
-  await section(page, 'map');
-  expect(hash(page)).toBe('#/map/model/orders_clean_8000?env=prod');
+  await section(page, 'flow');
+  expect(hash(page)).toBe('#/flow/model/orders_clean_8000?env=prod');
 
   await page.keyboard.press('Control+k');
   // The focus comes from the frame of the piece, which is another process.
@@ -302,26 +304,26 @@ test('mg_req_1421_the_bar_of_a_phone', async ({ page }) => {
   await openApp(page);
   await section(page, 'home');
   const bar = page.getByRole('navigation');
-  await expect(bar.getByRole('link')).toHaveText(['Home', 'Map', 'Runs', 'Incidents']);
-  await link(page, 'Map').click();
-  await section(page, 'map');
+  await expect(bar.getByRole('link')).toHaveText(['Home', 'Flow', 'Runs', /^\s*Incidents/]);
+  await link(page, 'Flow').click();
+  await section(page, 'flow');
   await bar.getByRole('button', { name: 'More' }).click();
   await expect(bar.getByRole('link')).toHaveText([
-    ...['Home', 'Map', 'Runs', 'Incidents'],
-    ...['Data', 'Connections', 'Models', 'Settings'],
+    ...['Home', 'Flow', 'Runs', /^\s*Incidents/],
+    ...['Stored data', 'Connections', 'Models', 'Settings'],
   ]);
   await link(page, 'Settings').click();
   await section(page, 'settings');
   await expect(link(page, 'Settings')).toBeHidden();
   // The bar marks where the person came from.
-  await expect(link(page, 'Map')).toHaveAttribute('aria-current', 'true');
+  await expect(link(page, 'Flow')).toHaveAttribute('aria-current', 'true');
 });
 
 test('mg_req_1421_the_navigation_of_a_computer', async ({ page }) => {
   await openApp(page);
   await section(page, 'home');
   await expect(page.getByRole('navigation').getByRole('link')).toHaveText([
-    ...['Home', 'Map', 'Data', 'Runs', 'Incidents'],
+    ...['Home', 'Flow', 'Stored data', 'Runs', /^\s*Incidents/],
     ...['Connections', 'Models', 'Settings'],
   ]);
   // A build without sections has no manifest, and says it.
@@ -524,5 +526,36 @@ for (const [width, height] of [
     await expect(runs.getByRole('row')).toHaveCount(4);
     await page.waitForTimeout(300);
     expect(await seen(runs)).toHaveLength(1);
+  });
+}
+
+for (const width of [390, 1280]) {
+  test(`mg_req_1421_the_open_incidents_are_counted ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openApp(page, '', {}, { incidents: 0 });
+    await section(page, 'home');
+    const incidents = page.getByRole('navigation').getByRole('link', { name: /^Incidents/ });
+    const number = page.locator('mg-navigation b');
+    await expect
+      .poll(async () => (await server(page)).asked)
+      .toContain('GET /incidents?state=open&env=prod&limit=1000');
+    // Nothing when none is open.
+    await expect(incidents).toHaveAccessibleName('Incidents');
+    await expect(number).toHaveCount(0);
+    // Another one opens, whoever ran it: the number changes by itself.
+    await server(page, { incidents: 2, event: 'incident' });
+    await expect(incidents).toHaveAccessibleName('Incidents 2 open');
+    await expect(number).toHaveText(['2']);
+    await expect(number).toBeVisible();
+    // A number that is not known is not shown, and comes back when it is.
+    await server(page, { fails: '/incidents', event: 'incident' });
+    await expect(number).toHaveCount(0);
+    await server(page, { fails: '', event: 'published' });
+    await expect(number).toHaveText(['2']);
+    // It is the one of the environment that is seen.
+    await page.goto('/#/home?env=staging');
+    await expect
+      .poll(async () => (await server(page)).asked)
+      .toContain('GET /incidents?state=open&env=staging&limit=1000');
   });
 }

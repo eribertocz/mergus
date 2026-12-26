@@ -17,7 +17,8 @@ import info from 'lucide-static/icons/info.svg?raw';
 import inbox from 'lucide-static/icons/inbox.svg?raw';
 import layers from 'lucide-static/icons/layers.svg?raw';
 import loaderCircle from 'lucide-static/icons/loader-circle.svg?raw';
-import map from 'lucide-static/icons/map.svg?raw';
+import workflow from 'lucide-static/icons/workflow.svg?raw';
+import chartGantt from 'lucide-static/icons/chart-gantt.svg?raw';
 import pause from 'lucide-static/icons/pause.svg?raw';
 import play from 'lucide-static/icons/play.svg?raw';
 import plus from 'lucide-static/icons/plus.svg?raw';
@@ -55,7 +56,8 @@ export const ICONS = {
   inbox: inbox,
   layers: layers,
   'loader-circle': loaderCircle,
-  map: map,
+  workflow: workflow,
+  'chart-gantt': chartGantt,
   pause: pause,
   play: play,
   plus: plus,

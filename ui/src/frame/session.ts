@@ -4,6 +4,7 @@ import { Backoff } from '../messages/backoff';
 import type { SearchEntry } from '../messages/messages';
 import { isEntry } from '../messages/messages';
 import { tokenOf } from './address';
+import { Events } from './events';
 import type { Manifest } from './manifest';
 import { Relay } from './relay';
 
@@ -29,6 +30,10 @@ export class Session {
   relay: Relay | undefined;
   /** Since when the server does not answer; `undefined` while it does. */
   since: Date | undefined;
+  /** The live events, in the one stream of the page. */
+  readonly events = new Events(API, (reached, status) => {
+    this.#reached(reached, status);
+  });
   readonly #changed: () => void;
   readonly #backoff = new Backoff();
   #answered = new Date();
@@ -59,7 +64,7 @@ export class Session {
       this.project = project;
       this.manifest = manifest;
       if (manifest !== undefined) {
-        this.relay ??= new Relay(API, manifest.backend.paths, this.#reached);
+        this.relay ??= new Relay(API, manifest.backend.paths, this.events, this.#reached);
       }
       this.state = 'ready';
       this.#back();
@@ -82,6 +87,14 @@ export class Session {
     const entries = Array.isArray(found) ? found : (found as { entries?: unknown }).entries;
     if (!Array.isArray(entries)) throw new Error('the search has no entries');
     return entries.filter(isEntry).slice(0, ENTRIES);
+  }
+
+  /** The incidents that are open in `environment`; `undefined` when it cannot be known. */
+  async incidents(environment: string, signal: AbortSignal): Promise<number | undefined> {
+    // The most that one answer has (MG-REQ-1433.1).
+    const query = new URLSearchParams({ state: 'open', env: environment, limit: '1000' });
+    const found = await this.#read(`incidents?${query.toString()}`, signal);
+    return Array.isArray(found) ? found.length : undefined;
   }
 
   async #exchange(token: string): Promise<void> {

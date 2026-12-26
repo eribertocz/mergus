@@ -1,34 +1,7 @@
 /** The live events of the project, in the one stream of a piece (MG-REQ-1457.7). */
 import { Backoff } from '../messages/backoff';
+import { EventReader, type LiveEvent } from '../messages/events';
 import type { Host } from './host';
-
-export interface LiveEvent {
-  readonly id: string;
-  /** Its name; `resync` says that events were lost, and that everything is read again. */
-  readonly name: string;
-  readonly data: string;
-}
-
-/** Reads Server-Sent Events from text that comes in parts. */
-export class EventReader {
-  #rest = '';
-
-  read(part: string): LiveEvent[] {
-    const blocks = (this.#rest + part).replace(/\r\n|\r(?!$)/g, '\n').split('\n\n');
-    this.#rest = blocks.pop() ?? '';
-    return blocks.flatMap((block) => {
-      const fields: Record<string, string[]> = {};
-      for (const line of block.split('\n')) {
-        const [, name = '', value = ''] = /^([^:]*):? ?(.*)$/.exec(line) ?? [];
-        // A line that starts with a colon only keeps the stream open.
-        if (name !== '') (fields[name] ??= []).push(value);
-      }
-      const { id = [''], event = ['message'], data } = fields;
-      if (data === undefined) return [];
-      return [{ id: id.at(-1) ?? '', name: event.at(-1) ?? '', data: data.join('\n') }];
-    });
-  }
-}
 
 /**
  * Calls `heard` with each event while the piece is seen. The stream may end at any time: it is

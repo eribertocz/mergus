@@ -2,9 +2,11 @@
  * Sends to the API what a piece asks for (MG-REQ-1456.3), after checking it as CON-22.8 says:
  * a piece reaches only the paths, the methods and the names that its manifest declares.
  */
+import { type LiveEvent, written } from '../messages/events';
 import { type Ask, MESSAGE_LIMIT, size } from '../messages/messages';
 import { matches } from '../messages/route';
 import type { Code } from './errors';
+import { EVENTS, type Events } from './events';
 import type { BackendPath } from './manifest';
 
 /** The most time without an answer, or without a byte of a stream. */
@@ -38,16 +40,19 @@ function leaves(path: string): boolean {
 export class Relay {
   readonly #base: string;
   readonly #paths: readonly BackendPath[];
+  readonly #events: Events;
   readonly #reached: (reached: boolean, status?: number) => void;
 
   /** `reached` hears whether the server answered each request, and how. */
   constructor(
     base: string,
     paths: readonly BackendPath[],
+    events: Events,
     reached: (reached: boolean, status?: number) => void,
   ) {
     this.#base = base;
     this.#paths = paths;
+    this.#events = events;
     this.#reached = reached;
   }
 
@@ -67,6 +72,10 @@ export class Relay {
     const path = this.find(ask);
     if (path === undefined) {
       to.failed('CYX_HOST_REQUEST_REFUSED');
+      return;
+    }
+    if (path.template === EVENTS) {
+      this.#live(ask, to, cancel);
       return;
     }
     const late = new AbortController();
@@ -92,6 +101,16 @@ export class Relay {
     }
   }
 
+  /** The events of the project come to every piece from the one stream of the page. */
+  #live(ask: Ask, to: Receiver, cancel: AbortSignal): void {
+    if (cancel.aborted) return;
+    const after = ask.query?.find(({ name }) => name === 'after')?.value ?? '';
+    const heard = (event: LiveEvent): void => {
+      parts(written(event), to);
+    };
+    cancel.addEventListener('abort', this.#events.listen({ heard }, after), { once: true });
+  }
+
   async #fetch(ask: Ask, signal: AbortSignal): Promise<Response> {
     const values = new URLSearchParams((ask.query ?? []).map(({ name, value }) => [name, value]));
     const query = values.size === 0 ? '' : `?${values.toString()}`;
@@ -109,6 +128,12 @@ export class Relay {
     });
     this.#reached(true, response.status);
     return response;
+  }
+}
+
+function parts(text: string, to: Receiver): void {
+  for (let start = 0; start < text.length; start += PART) {
+    to.part(text.slice(start, start + PART));
   }
 }
 
@@ -130,9 +155,7 @@ async function stream(response: Response, to: Receiver, heard: () => void): Prom
     const read = await reader?.read();
     if (read?.done !== false) break;
     heard();
-    for (let start = 0; start < read.value.length; start += PART) {
-      to.part(read.value.slice(start, start + PART));
-    }
+    parts(read.value, to);
   }
   to.end();
 }

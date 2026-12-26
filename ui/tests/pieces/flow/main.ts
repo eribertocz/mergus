@@ -5,6 +5,6 @@ import { SampleList } from '../shared/list';
 void startPiece(() => {
   const screen = new SampleList();
   screen.path = '/models';
-  screen.heading = text('sample-map');
+  screen.heading = text('sample-flow');
   return screen;
 });

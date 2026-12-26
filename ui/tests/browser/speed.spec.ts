@@ -43,7 +43,7 @@ test('mg_req_1426_ui_performance_and_accessibility: what a person does shows wit
   });
   await openApp(page);
   await section(page, 'home');
-  for (const name of ['Runs', 'Map', 'Models', 'Home']) {
+  for (const name of ['Runs', 'Flow', 'Models', 'Home']) {
     await page.getByRole('navigation').getByRole('link', { name }).click();
     await section(page, name.toLowerCase());
   }
@@ -73,7 +73,7 @@ test('mg_req_1426_ui_performance_and_accessibility: the frame is used with the k
   // The order of the page is the order in which it is read.
   expect(reached.map((name) => name.replace(/\s*Ctrl K/, ''))).toEqual([
     'Search',
-    ...['Home', 'Map', 'Data', 'Runs', 'Incidents', 'Connections', 'Models', 'Settings'],
+    ...['Home', 'Flow', 'Stored data', 'Runs', 'Incidents', 'Connections', 'Models', 'Settings'],
     'Look',
     'the piece',
   ]);
@@ -127,7 +127,7 @@ test('mg_req_1426_ui_performance_and_accessibility: WCAG 2.2 AA on a phone, and 
   await page.keyboard.press('Escape');
   await settings.getByLabel('Name of the table').fill('orders');
   await page.getByRole('button', { name: 'More' }).click();
-  await page.getByRole('navigation').getByRole('link', { name: 'Data' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Stored data' }).click();
   await expect(page.locator('mg-dialog#question dialog')).toBeVisible();
   expect(await violations(page)).toEqual([]);
   // Nothing is wider than the phone.

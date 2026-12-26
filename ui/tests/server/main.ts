@@ -39,6 +39,8 @@ interface Test {
   fails: string;
   /** The path that has nothing. */
   empty: string;
+  /** How many incidents are open. */
+  incidents: number;
   /** The time of the examples; empty is that of the clock. */
   now: string;
 }
@@ -49,6 +51,7 @@ const START: Test = {
   slow: 0,
   fails: '',
   empty: '',
+  incidents: 1,
   now: '',
 };
 let test = { ...START };
@@ -159,7 +162,8 @@ async function api(request: IncomingMessage, response: ServerResponse, url: URL)
     return;
   }
   if (path === '/events') {
-    stream(response, query.get('after'));
+    const last = request.headers['last-event-id'];
+    stream(response, query.get('after') ?? (last === undefined ? null : String(last)));
     return;
   }
   if (test.slow > 0) await new Promise((go) => setTimeout(go, test.slow));
@@ -184,6 +188,9 @@ function answers(path: string, query: URLSearchParams): unknown {
   }
   if (path.startsWith('/runs/')) return runs().find((run) => path.endsWith(run.run_id));
   if (path.startsWith('/actions/')) return { run_id: runs()[0]?.run_id };
+  if (path === '/incidents') {
+    return Array.from({ length: test.incidents }, () => lists['incidents']?.[0]);
+  }
   if (path.startsWith('/tables/')) {
     return lists['tables']?.find((one) => one.reference.endsWith(path.slice(7)));
   }

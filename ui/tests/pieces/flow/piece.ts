@@ -1,10 +1,10 @@
 import type { Definition } from '../../../src/piece/definition';
 
 export const piece: Definition = {
-  id: 'map',
+  id: 'flow',
   kind: 'section',
-  title: 'sample-map',
-  icon: 'map',
+  title: 'sample-flow',
+  icon: 'workflow',
   routes: ['/', '/model/{model}', '/column/{column}'],
   asks: [
     { template: '/project', methods: ['GET'] },

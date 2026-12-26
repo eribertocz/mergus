@@ -4,7 +4,7 @@ import { server } from './page';
 
 const HOST = `http://127.0.0.1:${port}/`;
 const PIECES = [
-  ...['connections', 'data', 'home', 'incidents', 'map', 'models', 'runs', 'settings'],
+  ...['connections', 'data', 'flow', 'home', 'incidents', 'models', 'runs', 'settings'],
   'table_detail',
 ];
 

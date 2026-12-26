@@ -14,6 +14,8 @@ export interface Place {
   readonly href: string;
   /** How many things wait there for the person. */
   readonly count?: number;
+  /** The same in words, for who does not see the number. */
+  readonly counted?: string;
   /** On a narrow screen it is under "More" (MG-REQ-1421.3). */
   readonly rest?: boolean;
 }
@@ -102,9 +104,14 @@ export class Navigation extends MgElement {
           block-size: auto;
           padding: var(--space-4);
         }
-        mg-logo,
-        b {
+        mg-logo {
           display: none;
+        }
+        /* Beside the icon, which has its name under it. */
+        nav > a b {
+          position: absolute;
+          inset-block-start: var(--space-4);
+          inset-inline-start: calc(50% + var(--space-12));
         }
         nav > :is(a, .more) {
           flex: 1 1 0;
@@ -161,7 +168,10 @@ export class Navigation extends MgElement {
           aria-current=${place.value === this.value ? 'page' : place.value === on ? 'true' : nothing}
           @click=${this.#picked}
           ><mg-icon size="20" name=${place.icon}></mg-icon><span>${place.label}</span>${
-            place.count === undefined ? nothing : html`<b>${place.count}</b>`
+            place.count === undefined
+              ? nothing
+              : html`<b aria-hidden="true">${place.count}</b>
+                  <span class="hidden">${place.counted}</span>`
           }</a
         >`,
     );

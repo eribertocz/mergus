@@ -4,7 +4,7 @@ export const piece: Definition = {
   id: 'runs',
   kind: 'section',
   title: 'sample-runs',
-  icon: 'play',
+  icon: 'chart-gantt',
   routes: ['/', '/{run}'],
   asks: [
     { template: '/project', methods: ['GET'] },

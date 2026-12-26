@@ -140,8 +140,8 @@ test('mg_req_1403_piece_isolation_and_budgets: a piece loads when it is opened',
   expect(of('home').length).toBe(before);
   // Only the last three stay.
   for (const [name, id] of [
-    ['Map', 'map'],
-    ['Data', 'data'],
+    ['Flow', 'flow'],
+    ['Stored data', 'data'],
     ['Models', 'models'],
   ] as const) {
     await open(name, id);
@@ -413,6 +413,7 @@ test('mg_req_1457_pieces_work_inside_the_sandbox: one stream that loses nothing'
       () => (document.querySelector('sample-runs') as unknown as { heard: string[] }).heard,
     );
   const streams = async () => (await server(page)).streams;
+  // One stream is for the whole page: the frame, which counts the incidents, and the piece.
   await expect.poll(streams).toBe(1);
   await server(page, { event: 'project_changed' });
   await expect.poll(heard).toEqual(['1']);
@@ -425,7 +426,6 @@ test('mg_req_1457_pieces_work_inside_the_sandbox: one stream that loses nothing'
   // It ends while the piece is hidden, and goes on when it is seen.
   await page.getByRole('navigation').getByRole('link', { name: 'Home' }).click();
   await section(page, 'home');
-  await expect.poll(streams).toBe(0);
   await server(page, { event: 'incident' });
   await page.getByRole('navigation').getByRole('link', { name: 'Runs' }).click();
   await expect.poll(heard).toEqual(['1', '2', '3', '4']);

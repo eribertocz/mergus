@@ -33,6 +33,7 @@ export async function open(page: Page, look: Look = {}): Promise<void> {
 
 /** What a test changes in the server of examples (`tests/server/main.ts`). */
 export interface Change {
+  readonly incidents?: number;
   readonly reset?: boolean;
   readonly silent?: boolean;
   readonly session?: boolean;

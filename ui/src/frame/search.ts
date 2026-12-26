@@ -23,7 +23,7 @@ const KINDS: Readonly<Record<string, { readonly icon: IconName; readonly label: 
   model: { icon: 'boxes', label: () => text('kind-model') },
   gold: { icon: 'table-2', label: () => text('kind-gold') },
   column: { icon: 'columns-3', label: () => text('kind-column') },
-  run: { icon: 'play', label: () => text('kind-run') },
+  run: { icon: 'chart-gantt', label: () => text('kind-run') },
   incident: { icon: 'triangle-alert', label: () => text('kind-incident') },
   environment: { icon: 'layers', label: () => text('kind-environment') },
   section: { icon: 'arrow-right', label: () => text('kind-section') },
