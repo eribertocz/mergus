@@ -25,8 +25,10 @@ data is refused, such as creating tables or installing extensions. The detector 
 Tried on 2026-12-26 with DuckDB 2.0.1: of twenty ways to transform, the reader of queries refused only `PIVOT` without a list of values
 (`json_serialize_sql` takes `SELECT` alone), and it reads the same `PIVOT` with `IN` and an enumerated type.
 
-`files/` is only a place of exit: a model reads there what models wrote, such as a trained model, and never a file that a person
-put. An Excel read from there would go around raw, its history, the protection of personal data and Flow.
+In `files/` a model reads what models wrote and the trained models that a person brings from a notebook, and never data that a person
+put: an Excel read from there would go around raw, its history, the protection of personal data and Flow. Data come in by a connection,
+which may point at a file of `files/` too. The ending of the file tells data from the rest: it guides who works, and is no barrier, because the
+confinement of the child is what protects.
 
 ## Alternatives
 - Keep the names for the editor of steps: that editor went with 0171.
