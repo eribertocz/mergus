@@ -2,7 +2,6 @@ import { expect, type Page, test } from '@playwright/test';
 import { isEntry } from '../server/check';
 import { openApp, question, section, server } from './page';
 
-const RULE = 'mg_req_1442_frame_links_search_and_states';
 const FAILED = '0194f0aa-1111-7000-8000-000000000002';
 
 const hash = (page: Page): string => new URL(page.url()).hash;
@@ -11,7 +10,9 @@ const options = (page: Page) => page.getByRole('listbox');
 const link = (page: Page, name: string) =>
   page.getByRole('navigation').getByRole('link', { name, exact: true });
 
-test(`${RULE}: the first address opens the session once`, async ({ page }) => {
+test('mg_req_1442_frame_links_search_and_states: the first address opens the session once', async ({
+  page,
+}) => {
   await openApp(page, '#example-token-of-the-first-address', {}, { session: true });
   await section(page, 'home');
   // The token is in no address, in no history and in no storage.
@@ -31,7 +32,9 @@ test(`${RULE}: the first address opens the session once`, async ({ page }) => {
   await expect(page.getByRole('navigation')).toHaveCount(0);
 });
 
-test(`${RULE}: a section, the environment and back`, async ({ page }) => {
+test('mg_req_1442_frame_links_search_and_states: a section, the environment and back', async ({
+  page,
+}) => {
   await openApp(page);
   await section(page, 'home');
   await expect.poll(() => hash(page)).toBe('#/home?env=prod');
@@ -61,7 +64,10 @@ test(`${RULE}: a section, the environment and back`, async ({ page }) => {
   await expect(runs.getByRole('button', { name: 'staging' })).toBeVisible();
 });
 
-test(`${RULE}: a link opens the same screen for another person`, async ({ page, browser }) => {
+test('mg_req_1442_frame_links_search_and_states: a link opens the same screen for another person', async ({
+  page,
+  browser,
+}) => {
   await openApp(page);
   await (await section(page, 'home')).getByRole('button', { name: 'Runs' }).click();
   const run = await section(page, 'runs');
@@ -89,7 +95,9 @@ test(`${RULE}: a link opens the same screen for another person`, async ({ page, 
   await other.context().close();
 });
 
-test(`${RULE}: a panel beside a section has its address`, async ({ page }) => {
+test('mg_req_1442_frame_links_search_and_states: a panel beside a section has its address', async ({
+  page,
+}) => {
   await openApp(page, '#/data');
   const data = await section(page, 'data');
   await data.getByRole('button', { name: 'sales_by_day' }).click();
@@ -104,7 +112,9 @@ test(`${RULE}: a panel beside a section has its address`, async ({ page }) => {
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test(`${RULE}: an address of nothing says so`, async ({ page }) => {
+test('mg_req_1442_frame_links_search_and_states: an address of nothing says so', async ({
+  page,
+}) => {
   for (const wrong of ['#/unknown', '#/runs/1/2', '#ornis:mergus/unknown/1', '#nothing']) {
     await openApp(page, wrong);
     await expect(page.getByText('This address shows nothing')).toBeVisible();
@@ -115,7 +125,9 @@ test(`${RULE}: an address of nothing says so`, async ({ page }) => {
   await section(page, 'home');
 });
 
-test(`${RULE}: the search finds, forgives and never runs`, async ({ page }) => {
+test('mg_req_1442_frame_links_search_and_states: the search finds, forgives and never runs', async ({
+  page,
+}) => {
   await openApp(page);
   const home = await section(page, 'home');
   // The keys work inside the frame of a piece too.
@@ -162,7 +174,9 @@ test(`${RULE}: the search finds, forgives and never runs`, async ({ page }) => {
   expect(await ran()).toHaveLength(1);
 });
 
-test(`${RULE}: the search answers within 100 ms`, async ({ page }) => {
+test('mg_req_1442_frame_links_search_and_states: the search answers within 100 ms', async ({
+  page,
+}) => {
   await openApp(page);
   await section(page, 'home');
   await page.keyboard.press('Control+k');
@@ -197,7 +211,9 @@ test(`${RULE}: the search answers within 100 ms`, async ({ page }) => {
   expect(body.every(isEntry)).toBe(true);
 });
 
-test(`${RULE}: loading, empty, error and stale`, async ({ page }) => {
+test('mg_req_1442_frame_links_search_and_states: loading, empty, error and stale', async ({
+  page,
+}) => {
   // Loading: the shape of what comes, which is drawn after 200 ms and not before.
   await openApp(page, '#/runs', {}, { slow: 900 });
   const runs = await section(page, 'runs');
@@ -255,7 +271,7 @@ test(`${RULE}: loading, empty, error and stale`, async ({ page }) => {
   await expect(empty.getByRole('button', { name: 'Run now' })).toHaveCount(2);
 });
 
-test(`${RULE}: times are of the project`, async ({ page }) => {
+test('mg_req_1442_frame_links_search_and_states: times are of the project', async ({ page }) => {
   await openApp(page, '#/runs');
   const runs = await section(page, 'runs');
   const time = runs.locator('mg-time').nth(1);
@@ -271,7 +287,9 @@ test(`${RULE}: times are of the project`, async ({ page }) => {
   await expect(time).toContainText(`${(value ?? '').slice(0, 16).replace('T', ' ')} UTC`);
 });
 
-test(`${RULE}: one environment is not a choice`, async ({ page }) => {
+test('mg_req_1442_frame_links_search_and_states: one environment is not a choice', async ({
+  page,
+}) => {
   await openApp(page, '', {}, { many: false });
   const home = await section(page, 'home');
   await expect(home.getByText('The orders of today did not load')).toBeVisible();

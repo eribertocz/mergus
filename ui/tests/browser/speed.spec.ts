@@ -2,9 +2,9 @@ import { expect, type Page, test } from '@playwright/test';
 import { THEMES } from '../../src/tokens/tokens';
 import { openApp, section, violations } from './page';
 
-const RULE = 'mg_req_1426_ui_performance_and_accessibility';
-
-test(`${RULE}: the first load takes under a second`, async ({ page }) => {
+test('mg_req_1426_ui_performance_and_accessibility: the first load takes under a second', async ({
+  page,
+}) => {
   await openApp(page);
   const home = await section(page, 'home');
   await expect(home.getByText('The orders of today did not load')).toBeVisible();
@@ -29,7 +29,10 @@ const slowest = (page: Page): Promise<number> =>
       }),
   );
 
-test(`${RULE}: what a person does shows within 100 ms`, async ({ page, browserName }) => {
+test('mg_req_1426_ui_performance_and_accessibility: what a person does shows within 100 ms', async ({
+  page,
+  browserName,
+}) => {
   test.skip(browserName !== 'chromium', 'only Chromium tells the time of every interaction');
   await page.addInitScript(() => {
     const times: number[] = [];
@@ -51,7 +54,9 @@ test(`${RULE}: what a person does shows within 100 ms`, async ({ page, browserNa
   expect(await slowest(page)).toBeLessThan(100);
 });
 
-test(`${RULE}: the frame is used with the keyboard alone`, async ({ page }) => {
+test('mg_req_1426_ui_performance_and_accessibility: the frame is used with the keyboard alone', async ({
+  page,
+}) => {
   await openApp(page);
   await section(page, 'home');
   const focused = (): Promise<string> =>
@@ -91,7 +96,9 @@ test(`${RULE}: the frame is used with the keyboard alone`, async ({ page }) => {
 
 for (const theme of THEMES) {
   for (const language of ['en', 'es'] as const) {
-    test(`${RULE}: WCAG 2.2 AA ${theme} ${language}`, async ({ page }) => {
+    test(`mg_req_1426_ui_performance_and_accessibility: WCAG 2.2 AA ${theme} ${language}`, async ({
+      page,
+    }) => {
       await openApp(page, '#/runs', { theme, language });
       const runs = await section(page, 'runs');
       await expect(runs.getByRole('row')).toHaveCount(4);
@@ -105,7 +112,9 @@ for (const theme of THEMES) {
   }
 }
 
-test(`${RULE}: WCAG 2.2 AA on a phone, and what is over the page`, async ({ page }) => {
+test('mg_req_1426_ui_performance_and_accessibility: WCAG 2.2 AA on a phone, and what is over the page', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openApp(page, '#/settings');
