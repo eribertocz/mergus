@@ -14,6 +14,9 @@ The person ticks one table, several or all, in every format: a sheet each in Exc
 and a file each in CSV and Parquet, in a `.zip`. CSV offers its separator, comma by default, as the owner asked the same day. Excel splits a long table into sheets and says it before. What Excel cannot
 hold in another sheet, its columns and the length of a cell, offers the other formats.
 
+The owner asked that Mergus carry DuckDB's `excel` extension: it is built into the program, with no download, and writes the `.xlsx` files.
+It takes the place of the writer of our own that 0177 foresaw, which stays only if the extension cannot give all of MG-REQ-1463.
+
 ## Alternatives
 - Refuse a long table, as before: the person who lives in Excel is left with nothing.
 
