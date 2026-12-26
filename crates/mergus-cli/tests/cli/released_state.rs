@@ -5,9 +5,11 @@
 //! A fixture is `tests/fixtures/state/<version>.tar.gz`: the project `demo/` of
 //! `mergus init --demo`, run by that version once to a publication, then once more and killed
 //! during its publication, so that it holds manifests, a pending record, `.mergus/` files and
-//! an ops database, with the two DuckLake catalogs beside the project. DuckLake keeps the
-//! absolute data path of the gold that created it, so the run to a publication happens only
-//! in the folder that wrote the fixture, `/tmp/mergus-state-fixtures/<version>/`, on Linux;
+//! an ops database, with the two DuckLake catalogs. From 0.9 on, the folders `demo-raw/` and
+//! `demo-ops/` lie beside the project, and one row is added to `data/shop.duckdb` before the
+//! second run, which would publish no table without it. DuckLake keeps the absolute data path
+//! of the gold that created it, so the run to a publication happens only in the folder that
+//! wrote the fixture, `/tmp/mergus-state-fixtures/<version>/`, on Linux;
 //! everywhere else the fixture is read after its migration.
 
 #![cfg(test)]
@@ -19,10 +21,10 @@ use mergus_ports::FileSystem;
 use mergus_ports::real::RealFileSystem;
 use serde_json::Value;
 
-use crate::state::{mergus, migrate, scratch, snapshot};
+use crate::state::{at, mergus, migrate, scratch, snapshot};
 
 /// The released versions whose state the repository keeps, oldest first (MG-REQ-1552.3).
-const FIXTURES: [&str; 1] = ["0.8.0"];
+const FIXTURES: [&str; 2] = ["0.8.0", "0.9.1"];
 
 /// The state version each fixture was written with, by version: 0.8 wrote none (MG-REQ-1552.1).
 fn state_version(version: &str) -> u64 {
@@ -46,31 +48,49 @@ pub fn unpack(version: &str, into: &Path) -> PathBuf {
     into.join("demo")
 }
 
+/// The pending records of production of `project`.
+fn pending(project: &Path) -> Vec<PathBuf> {
+    let paths = RealFileSystem
+        .list_dir(&at(project, "gold/catalog/envs/prod/pending"))
+        .unwrap();
+    let records = paths.into_iter();
+    records
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "json")
+        })
+        .collect()
+}
+
 #[test]
 fn mg_req_1548_released_state_fixtures_are_read() {
     for version in FIXTURES {
         let project = unpack(version, &scratch(&format!("state-{version}")));
+        let old = state_version(version) == 0;
         // State of an older state version needs `mergus migrate` first.
         let ran = mergus(&project, &["status"]);
-        assert!(ran.stderr.contains("MG-1504"), "{version}: {}", ran.stderr);
+        assert_eq!(
+            ran.stderr.contains("MG-1504"),
+            old,
+            "{version}: {}",
+            ran.stderr
+        );
 
         let done = migrate(&project, &[]);
         assert_eq!(done["from"], state_version(version), "{version}: {done}");
         assert_eq!(done["to"], 1);
-        assert_ne!(done["backup"], Value::Null);
-        let pending: Vec<&str> = done["changed"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(Value::as_str)
-            .filter(|path| path.contains("pending"))
-            .collect();
-        assert_eq!(pending.len(), 1, "{version}: {done}");
-        let record = RealFileSystem.read(Path::new(pending[0])).unwrap();
+        assert_eq!(done["backup"] != Value::Null, old, "{version}: {done}");
+        // The pending record is migrated when it is old, and there in any case.
+        let changed = done["changed"].as_array().unwrap();
+        let changed = changed.iter().filter_map(Value::as_str);
+        let changed: Vec<&str> = changed.filter(|path| path.contains("pending")).collect();
+        assert_eq!(changed.len(), usize::from(old), "{version}: {done}");
+        let pending = pending(&project);
+        assert_eq!(pending.len(), 1, "{version}: {pending:?}");
+        let record = String::from_utf8(RealFileSystem.read(&pending[0]).unwrap()).unwrap();
         assert!(
-            String::from_utf8(record)
-                .unwrap()
-                .contains(r#""state_version":1"#)
+            record.contains(r#""state_version":1"#),
+            "{version}: {record}"
         );
 
         // MG-REQ-1552.3: run twice, `migrate` leaves the same state.
@@ -97,7 +117,7 @@ mod publication {
         ProcessCommand,
     };
 
-    use super::{FIXTURES, unpack};
+    use super::{FIXTURES, pending, unpack};
     use crate::state::{at, mergus, migrate};
 
     /// The folder in which each fixture was written, as `<folder>/<version>/`.
@@ -130,15 +150,8 @@ mod publication {
                 before + 1
             );
             // The publication restored the pending record the killed run left.
-            let pending = RealFileSystem
-                .list_dir(&at(&project, "gold/catalog/envs/prod/pending"))
-                .unwrap();
-            assert!(
-                !pending
-                    .iter()
-                    .any(|path| path.extension().is_some_and(|e| e == "json")),
-                "{pending:?}"
-            );
+            let pending = pending(&project);
+            assert!(pending.is_empty(), "{version}: {pending:?}");
             RealFileSystem.remove_dir_all(&folder).unwrap();
         }
     }

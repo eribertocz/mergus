@@ -21,7 +21,9 @@ mergus-ports = { path = "../mergus-ports" }
 mergus-project = { path = "../mergus-project" }
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 thiserror = "2.0.21"
-zip = { version = "9.1.0", default-features = false, features = ["deflate"] }
+# At most 9.4.1. Later ones need `constant_time_eq`, under a license that the notices of
+# MG-REQ-1631 do not know.
+zip = { version = ">=9.1.0, <=9.4.1", default-features = false, features = ["deflate"] }
 
 [lints]
 workspace = true

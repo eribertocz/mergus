@@ -2,8 +2,8 @@
 
 use serde_json::json;
 
+use super::{data_type, excel, failed, put, rows, world};
 use crate::files::world::source;
-use crate::{data_type, excel, failed, put, rows, world};
 
 #[test]
 fn mg_req_0461_excel_cells_read_without_silent_loss() {

@@ -316,7 +316,7 @@ impl SheetCells {
         };
         let left = &self.left_out;
         let without = format!(
-            "without `{}` left out: {left}",
+            "left out, without `{}`: {left}",
             options.required.join("`, `")
         );
         let outside = counted(table.outside, "cell");

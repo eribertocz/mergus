@@ -27,8 +27,8 @@ pub struct Presentation {
 }
 
 impl Presentation {
-    /// What `words` ask for, those [`perform`](crate::args::invocation) takes. Words that are no command
-    /// ask for the defaults.
+    /// What `words` ask for, those [`invocation`](crate::args::invocation) takes. Words that are
+    /// no command ask for the defaults.
     ///
     /// # Examples
     ///

@@ -9,8 +9,8 @@ use mergus_source::{
 };
 use serde_json::json;
 
-use crate::files::world::World;
-use crate::{excel, put, rows, world};
+use super::{excel, put, rows, world};
+use crate::files::world::{World, source};
 
 /// The first sheet of the workbook at `path`, as a file of a folder.
 fn found(world: &World, path: &str) -> FoundTable {
@@ -82,7 +82,7 @@ fn mg_req_0464_folder_grouped_by_columns() {
 fn mg_req_0464_5_a_csv_file_of_another_table_fails() {
     let mut world = world("other", &[]);
     world.write("a.csv", b"id,amount\n1,10\n");
-    let orders = crate::source(json!({ "path": "*.csv", "format": "csv" }));
+    let orders = source(json!({ "path": "*.csv", "format": "csv" }));
     world.load(&orders).unwrap();
     world.write("b.csv", b"name,phone\nx,1\n");
     let error = world.load(&orders).unwrap_err();

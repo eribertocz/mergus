@@ -153,7 +153,7 @@ proptest! {
 
         let read = read_at(&path, &options, None).unwrap();
         prop_assert_eq!(read.rows.num_rows(), kept.len());
-        prop_assert_eq!(told(&read.file.notices, "without `Two` left out"), left.len());
+        prop_assert_eq!(told(&read.file.notices, "left out, without `Two`"), left.len());
         prop_assert_eq!(told(&read.file.notices, "above the header"), above);
         let errors = count(&kept, |cell| matches!(cell, Cell::Error));
         let formulas = count(&kept, |cell| matches!(cell, Cell::Formula));

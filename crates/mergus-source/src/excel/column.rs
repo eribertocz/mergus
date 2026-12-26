@@ -262,7 +262,12 @@ mod tests {
             let odd = stats(values).odd();
             odd.map(|(kind, cells)| format!("{kind}: {cells}"))
         };
-        assert_eq!(odd(&[text("a"), text("5")]), None);
+        assert_eq!(odd(&[text("a"), text("b")]), None);
+        // With `decimal`, the text `5` is a number.
+        assert_eq!(
+            odd(&[text("a"), text("5")]).as_deref(),
+            Some("numbers: a.xlsx, S, A1: \"a\"")
+        );
         assert_eq!(
             odd(&[Value::Day(0), Value::Day(1), text("2/30")]).as_deref(),
             Some("dates: a.xlsx, S, A3: \"2/30\"")

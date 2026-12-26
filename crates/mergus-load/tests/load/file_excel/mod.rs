@@ -5,13 +5,9 @@
 #![cfg(test)]
 
 mod cells;
-mod files;
 mod folder;
 mod header;
 mod sheets;
-
-#[path = "../../../mergus-ports/tests/scratch/mod.rs"]
-mod scratch;
 
 use mergus_load::{FileLoadError, FileOutcome};
 use mergus_ports::FileSystem;
@@ -19,7 +15,7 @@ use mergus_ports::real::RealFileSystem;
 use mergus_project::Source;
 use serde_json::{Value, json};
 
-use files::world::{World, column, source};
+use crate::files::world::{World, column, source};
 
 /// A new world with each test workbook of `books` at its path: `(path, workbook)`.
 fn world(name: &str, books: &[(&str, &str)]) -> World {

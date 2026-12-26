@@ -2,6 +2,7 @@
 //! one program for the crate (MG-REQ-0136.9).
 
 mod encryption;
+mod file_excel;
 mod files;
 mod held;
 mod incremental;

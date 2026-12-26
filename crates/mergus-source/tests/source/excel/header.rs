@@ -128,7 +128,7 @@ fn mg_req_0463_5_rows_without_a_required_column_are_left_out() {
     );
     assert_eq!(
         without.file.notices[1],
-        "titulo.xlsx, Hoja1: 1 row without `id` left out: titulo.xlsx, Hoja1, B7: \"TOTAL\""
+        "titulo.xlsx, Hoja1: 1 row left out, without `id`: titulo.xlsx, Hoja1, B7: \"TOTAL\""
     );
     let (code, message) = failure("openpyxl/titulo.xlsx", &required(&["id", "Zona"]));
     assert_eq!(code, "MG-0427");

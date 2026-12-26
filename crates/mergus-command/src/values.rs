@@ -47,7 +47,7 @@ pub fn count(value: &str) -> Option<u64> {
 const MAX_REASON: usize = 500;
 
 /// Fails when `invocation` gives one of `--force-schema` and `--reason` without the other,
-/// or a reason that is empty, only white space or longer than [`MAX_REASON`] characters
+/// or a reason that is empty, only white space or longer than 500 characters
 /// (MG-REQ-0233.1). Only `run` takes them, which the table of commands enforces.
 ///
 /// # Errors

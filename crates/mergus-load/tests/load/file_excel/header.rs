@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use crate::{excel, failed, put, rows, world};
+use super::{excel, failed, put, rows, world};
 
 #[test]
 fn mg_req_0463_header_and_totals() {
@@ -17,7 +17,7 @@ fn mg_req_0463_header_and_totals() {
         load.notices,
         [
             "abr.xlsx, Hoja1: 1 row above the header",
-            "abr.xlsx, Hoja1: 1 row without `id` left out: abr.xlsx, Hoja1, B7: \"TOTAL\"",
+            "abr.xlsx, Hoja1: 1 row left out, without `id`: abr.xlsx, Hoja1, B7: \"TOTAL\"",
         ]
     );
     // The header of a later file is where the names of raw are.
