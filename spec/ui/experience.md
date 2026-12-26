@@ -127,20 +127,22 @@ values of MG-REQ-1480. The owner approved the logo on 2026-12-26:
    | `mergus-mark-mono.svg` | One ink, that of the text: high contrast, print, and a ground of color |
    | `mergus-horizontal.svg`, `mergus-horizontal-dark.svg` | The logo with its word |
    | `mergus-favicon.svg`, `mergus-icon.svg` | The tab of the browser; the icon of the application |
+   | `mergus-opening.svg`, `mergus-moving.svg`, each with its `-dark` | The logo that forms, once and again (MG-REQ-1427.5) |
 3. MG-REQ-1427.3: the drawing follows the ground it is on, not the theme: on the bar it is the dark one. It has no
    gradient, shadow, outline or turn, its first two columns never have color, and it keeps free around it at
    least the width of one column.
 4. MG-REQ-1427.4: its word is `mergus`, in lower case, in Space Grotesk 600, at the right of the drawing and in
    the color of the dots.
-5. MG-REQ-1427.5: it does not move. It is shown, with one sentence, where there is nothing to show yet: while
-   `mergus ui` opens, when that takes more than 500 ms, and in Home while the first load of a new project
-   runs. Data that loads shows the form of what comes, never the logo.
+5. MG-REQ-1427.5: it moves only where there is nothing to show yet, and with one sentence: while `mergus ui` opens,
+   when that takes more than 500 ms, it forms once and stays (`mergus-opening.svg`); in Home, while the first load
+   of a new project runs, it repeats (`mergus-moving.svg`). It never delays what is ready, and it is still when the
+   person asked for less motion. Data that loads shows the form of what comes, never the logo.
 6. MG-REQ-1427.6: inside Ceyx the logo of Mergus is not shown. Where Ceyx says which module something comes
    from, Mergus is its name, in text.
 
 - Kind: behavior
 - Verify: review `ui-identity-tokens`
-- Decision: 0177, 0183
+- Decision: 0177, 0183, 0184
 
 ### MG-REQ-1455 · The bar of every screen
 
@@ -179,7 +181,8 @@ The UI MUST feel smooth and calm, as the approved prototype does (owner, 2026-12
    answers a pointer or a key and 200 ms for what enters, leaves or changes place. They are tokens; no
    component writes its own.
 2. MG-REQ-1481.2: only opacity and position or scale are animated, never a size that moves the text around it.
-   What enters moves 8 pixels at most. Nothing bounces, blinks or loops, but the sign of what is running.
+   What enters moves 8 pixels at most. Nothing bounces, blinks or loops, but the sign of what is running
+   and the logo of MG-REQ-1427.5, which has its own time of 3.4 s.
 3. MG-REQ-1481.3: a motion can be interrupted: a second action starts from where the first one is, and
    nobody waits for a motion to end. Going back restores the place and the scroll.
 4. MG-REQ-1481.4: on the reference machine of the CI, opening a panel, changing section, scrolling rows and
