@@ -108,7 +108,8 @@ library, and sets no version of a library:
    it, for a server and for CI. The key `[python] interpreter` is an error whose fix is to remove it.
 3. MG-REQ-0627.3: a Python serves when its version is in the range that the release declares and is tested with, and a short test, confined
    as MG-REQ-0688 says, passes: `duckdb` and `pyarrow` are there and a small table goes in and comes out equal. What is missing is
-   told with the command that installs it in that Python. These two are the only libraries that Mergus itself needs.
+   told with the command that installs it in that Python. These two are the only libraries that Mergus itself needs, and
+   the list of MG-REQ-0627.1, Settings and the help of the editor say so before anything fails, with the range of versions of Python.
 4. MG-REQ-0627.4: the test is done when it is chosen and when its files change, not on each run.
 5. MG-REQ-0627.5: each run records the versions of Python and of the libraries the model imported, and its page shows them. They
    are not in the fingerprint: a new version computes nothing again, and `plan` says once that it changed.

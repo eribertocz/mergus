@@ -96,7 +96,9 @@ In a `.py` model the editor MUST show which line is the output, and leave the co
 4. MG-REQ-1477.4: what `print` wrote is under the rows, closed, as "Messages (n)" (MG-REQ-0625.3).
 5. MG-REQ-1477.5: a "?" beside "Run" opens a short help, the only one: how a table is read; that the last line is any object that
    becomes Arrow, at once or in batches, such as a table of DuckDB, Polars, PyArrow or pandas; the connections there
-   are (MG-REQ-0621.5); what to do from lazy Polars back to SQL (MG-REQ-0621.7); and `files/`. Nobody needs it to begin.
+   are (MG-REQ-0621.5); what to do from lazy Polars back to SQL (MG-REQ-0621.7); `files/`; and
+   what this Python needs at least, `duckdb` and `pyarrow`, each with whether it is there, and that any other library is the
+   choice of the person, who installs them all. Nobody needs the help to begin.
 
 - Kind: behavior
 - Verify: test `mg_req_1477_output_of_a_python_model_is_seen`
