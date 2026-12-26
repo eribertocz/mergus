@@ -9,7 +9,7 @@
 | `ObjectStore` | Get, put, delete and list objects by key |
 | `Network` | HTTP requests (`HttpRequest`, `HttpResponse`), with a timeout (`http_within`), and TCP `Connection`s |
 | `SourceConnector` | Opens a source as a `SourceReader` that yields batches of bytes |
-| `Random` | Random numbers and bytes |
+| `Random` | Random numbers and bytes, and the bytes of a secret |
 | `Process` | Runs a `ProcessCommand` and returns its `ProcessOutput` |
 | `Environment` | Command-line arguments, current directory, environment variables, the user configuration and cache directories, and the host name |
 | `PortError` | `NotFound`, `Failed`, `ExtensionUnavailable` (extension, host, cache directory), `PythonNotFound` (what was tried), `PythonSyntax` (message, line, column) or `TimedOut` (program, limit), among others, returned by every fallible call |

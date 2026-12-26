@@ -30,6 +30,8 @@ pub enum PortName {
     Environment,
     /// [`crate::Keychain`].
     Keychain,
+    /// [`crate::Random`].
+    Random,
 }
 
 impl fmt::Display for PortName {
@@ -45,6 +47,7 @@ impl fmt::Display for PortName {
             Self::Python => "the Python runner",
             Self::Environment => "the environment",
             Self::Keychain => "the keychain",
+            Self::Random => "the random numbers",
         })
     }
 }
