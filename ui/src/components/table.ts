@@ -96,6 +96,9 @@ export class Table<Row = unknown> extends MgElement {
         font: var(--font-size-label);
         text-overflow: ellipsis;
       }
+      .under > * {
+        font: inherit;
+      }
       @media (width < 640px) {
         [role='table'] {
           min-inline-size: 0;
@@ -109,6 +112,16 @@ export class Table<Row = unknown> extends MgElement {
         }
         .under {
           display: block;
+        }
+        /* A row is as high as its lines: nothing of it is cut. */
+        .rows [role='row'] {
+          block-size: auto;
+          min-block-size: var(--row-comfortable);
+          padding-block: var(--space-8);
+        }
+        [role='cell'] {
+          overflow-wrap: anywhere;
+          white-space: normal;
         }
       }
       .number {
@@ -161,6 +174,8 @@ export class Table<Row = unknown> extends MgElement {
     },
   });
   #leave: (() => void) | undefined;
+  /** On a phone each row has its own height. */
+  readonly #phone = matchMedia('(width < 640px)');
   #size = 0;
   #head: HTMLElement | null = null;
   /** The density, the width of the page and the finger change the height of a row. */
@@ -169,6 +184,11 @@ export class Table<Row = unknown> extends MgElement {
     this.#size = 0;
     this.#virtual.measure();
   });
+
+  readonly #turned = (): void => {
+    this.#size = 0;
+    this.#virtual.measure();
+  };
 
   #rowSize(): number {
     if (this.#size === 0) {
@@ -179,11 +199,13 @@ export class Table<Row = unknown> extends MgElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    this.#phone.addEventListener('change', this.#turned);
     this.requestUpdate();
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.#phone.removeEventListener('change', this.#turned);
     this.#leave?.();
     this.#leave = undefined;
     this.#watch(null);
@@ -206,6 +228,10 @@ export class Table<Row = unknown> extends MgElement {
     }
     this.#leave ??= this.#virtual._didMount();
     this.#virtual._willUpdate();
+    if (!this.#phone.matches) return;
+    for (const row of this.renderRoot.querySelectorAll<HTMLElement>('.rows [role="row"]')) {
+      this.#virtual.measureElement(row);
+    }
   }
 
   #sort(column: Column<Row>): void {
@@ -259,6 +285,7 @@ export class Table<Row = unknown> extends MgElement {
     if (row === undefined) return nothing;
     return html`<div
       role="row"
+      data-index=${index}
       aria-rowindex=${index + 2}
       aria-selected=${index === this.selected ? 'true' : nothing}
       ${place({ transform: `translateY(${start}px)` })}

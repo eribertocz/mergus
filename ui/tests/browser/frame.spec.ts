@@ -357,3 +357,38 @@ test('mg_req_1439_the_person_picks_the_look_in_the_frame', async ({ page }) => {
   const again = await section(page, 'settings');
   await expect(again.getByRole('heading', { name: 'Ajustes' })).toBeVisible();
 });
+
+test('mg_req_1421_a_table_on_a_phone_cuts_nothing', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page, '#/runs');
+  const runs = await section(page, 'runs');
+  await expect(runs.getByRole('row')).toHaveCount(4);
+  const rows = runs.locator('.rows [role="row"]');
+  await expect
+    .poll(() =>
+      rows.evaluateAll((all) => {
+        const areas = all.map((row) => row.getBoundingClientRect());
+        const cut = all.flatMap((row) =>
+          [...row.children].filter(
+            (cell) => cell.scrollHeight > cell.clientHeight || cell.scrollWidth > cell.clientWidth,
+          ),
+        );
+        const over = areas.filter((area, at) => area.top < (areas[at - 1]?.bottom ?? 0) - 0.5);
+        return [cut.length, over.length];
+      }),
+    )
+    .toEqual([0, 0]);
+  await expect(rows.first()).toContainText('now');
+});
+
+test('mg_req_1442_only_another_module_says_its_name_in_a_question', async ({ page }) => {
+  await page.route('**/ceyx.ui_manifest.json', async (route) => {
+    const manifest = (await (await route.fetch()).json()) as object;
+    await route.fulfill({ json: { ...manifest, module: 'other' } });
+  });
+  await openApp(page, '#/runs');
+  await (await section(page, 'runs')).getByRole('button', { name: 'Run now' }).click();
+  await expect(
+    question(page).getByText('This question is from Runs, a part of other.'),
+  ).toBeAttached();
+});

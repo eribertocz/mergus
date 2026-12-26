@@ -22,8 +22,6 @@ export class Time extends MgElement {
       }
       button {
         max-inline-size: 100%;
-        overflow: hidden;
-        text-overflow: ellipsis;
         min-block-size: var(--mg-control);
         padding: 0;
         border: 0;

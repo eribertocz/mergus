@@ -92,6 +92,7 @@ export class Search extends MgElement {
         list-style: none;
       }
       li {
+        position: relative;
         display: grid;
         grid-template-columns: auto minmax(0, 1fr) auto;
         align-items: center;
@@ -103,6 +104,16 @@ export class Search extends MgElement {
       }
       li[aria-selected='true'] {
         background: var(--color-selection);
+      }
+      /* Its ground alone does not tell it in every theme. */
+      li[aria-selected='true']::before {
+        content: '';
+        position: absolute;
+        inset-block: var(--space-4);
+        inset-inline-start: 0;
+        inline-size: var(--space-4);
+        border-radius: var(--radius-mark);
+        background: var(--color-focus);
       }
       li[aria-selected='true'] small {
         color: var(--color-text);

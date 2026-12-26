@@ -3,6 +3,9 @@ import { type Change, NOW, openApp, section } from './page';
 
 /** What the owner sees before the merge (MG-REQ-1464): each state of the frame has a picture. */
 interface Screen {
+  /** The only width that has it. */
+  readonly width?: number;
+  readonly language?: 'es';
   readonly hash?: string;
   readonly change?: Change;
   /** Leaves the page as the picture has it. */
@@ -51,6 +54,27 @@ const SCREENS: Readonly<Record<string, Screen>> = {
       await page.getByRole('dialog', { name: 'Look' }).waitFor();
     },
   },
+  opening: {
+    change: { slow: 9000 },
+    show: async (page) => {
+      await page.getByText('Opening your project\u2026').waitFor();
+      // Its last image: the logo takes 3.4 seconds to form.
+      await page.waitForTimeout(4000);
+    },
+  },
+  more: {
+    width: 390,
+    show: async (page) => {
+      await section(page, 'home');
+      await page.getByRole('button', { name: 'More' }).click();
+      await page.getByRole('button', { name: 'Look' }).waitFor();
+    },
+  },
+  spanish: {
+    hash: '#/runs',
+    language: 'es',
+    show: async (page) => (await section(page, 'runs')).getByRole('row').nth(3).waitFor(),
+  },
   out: {
     change: { session: true },
     show: (page) => page.getByText('This page needs a new address').waitFor(),
@@ -60,19 +84,29 @@ const SCREENS: Readonly<Record<string, Screen>> = {
 for (const theme of ['light', 'dark'] as const) {
   for (const width of [1440, 390]) {
     test(`mg_req_1464_owner_sees_the_frame states_and_pictures ${theme} ${width}`, async ({
-      page,
+      browser,
       browserName,
     }) => {
       test.skip(browserName !== 'chromium', 'the pictures are those of Chromium');
-      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
-      await page.emulateMedia({ reducedMotion: 'reduce' });
-      await page.clock.setFixedTime(NOW);
-      for (const [name, { hash = '', change = {}, show }] of Object.entries(SCREENS)) {
-        await openApp(page, hash, { theme }, { now: NOW, ...change });
+      for (const [name, screen] of Object.entries(SCREENS)) {
+        const { hash = '', change = {}, language, show } = screen;
+        if (screen.width !== undefined && screen.width !== width) continue;
+        // Each one is of a person who comes for the first time.
+        const context = await browser.newContext({
+          viewport: { width, height: width === 390 ? 844 : 900 },
+          reducedMotion: 'reduce',
+        });
+        const page = await context.newPage();
+        await page.clock.setFixedTime(NOW);
+        await openApp(
+          page,
+          hash,
+          { theme, ...(language && { language }) },
+          { now: NOW, ...change },
+        );
         await show(page);
         await expect.soft(page).toHaveScreenshot(`frame-${name}-${theme}-${width}.png`);
-        await page.context().clearCookies();
-        await page.goto('about:blank');
+        await context.close();
       }
     });
   }

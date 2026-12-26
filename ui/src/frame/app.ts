@@ -24,6 +24,7 @@ import '../components/empty';
 import '../components/icon';
 import '../components/notice';
 import '../components/toast';
+import './logo';
 import './look';
 import './navigation';
 import './piece';
@@ -41,6 +42,8 @@ const ORDER = [
   'models',
   'settings',
 ];
+/** The module whose questions need no name. */
+const OWN = 'mergus';
 /** What the bar of a phone holds, besides "More" (MG-REQ-1421.3). */
 const BAR = ['home', 'map', 'runs', 'incidents'];
 /** The sections that stay loaded, so that going back to one shows it at once. */
@@ -59,8 +62,8 @@ const command = (event: Pick<Key, 'key' | 'alt' | 'shift'>, control: boolean): b
   control && !event.alt && !event.shift && event.key.toLowerCase() === 'k';
 
 interface Asking {
-  /** The name of the piece that asks. */
-  readonly from: string;
+  /** Whose question it is, when it is not of Mergus. */
+  readonly from?: string;
   readonly question: Question;
   /** The button that does nothing. */
   readonly no: string;
@@ -354,10 +357,7 @@ export class App extends MgElement {
       destructive: true,
     };
     const lose = await new Promise<boolean>((answer) => {
-      this.asking = [
-        ...this.asking,
-        { from: this.#name(id), no: text('frame-stay'), question, answer },
-      ];
+      this.asking = [...this.asking, { no: text('frame-stay'), question, answer }];
     });
     if (lose) this.loaded = this.loaded.filter((one) => one.id !== id);
     return lose;
@@ -452,6 +452,13 @@ export class App extends MgElement {
     return this.#begun.begin;
   }
 
+  /** A person who pressed a button of Mergus knows who asks: only another module is named. */
+  #whose(id: string): Pick<Asking, 'from'> {
+    const module = this.#session.manifest?.module ?? OWN;
+    if (module === OWN) return {};
+    return { from: text('frame-from', { piece: this.#name(id), module }) };
+  }
+
   #mount(piece: Piece, route: string, shown: boolean): TemplateResult | typeof nothing {
     const { relay } = this.#session;
     if (relay === undefined) return nothing;
@@ -481,8 +488,10 @@ export class App extends MgElement {
         this.told = notice;
       })}
       @piece-confirm=${on<'piece-confirm'>((asked) => {
-        const from = this.#name(piece.id);
-        this.asking = [...this.asking, { from, no: text('frame-cancel'), ...asked }];
+        this.asking = [
+          ...this.asking,
+          { ...this.#whose(piece.id), no: text('frame-cancel'), ...asked },
+        ];
       })}
       @piece-key=${on<'piece-key'>((key) => {
         if (command(key, key.ctrl || key.meta)) this.searching = true;
@@ -542,6 +551,7 @@ export class App extends MgElement {
     }
     const out = now === 'out';
     return html`<main class="center">
+      <mg-logo named large></mg-logo>
       <mg-notice
         kind=${out ? 'info' : 'error'}
         heading=${text(out ? 'frame-signed-out' : 'frame-unreached')}
@@ -630,9 +640,10 @@ export class App extends MgElement {
           this.#answer(false);
         }}
       >
-        <span>${text('frame-from', { piece: asked?.from ?? '' })}</span>
+        ${asked?.from}
         <mg-button
           slot="actions"
+          first
           @click=${() => {
             this.#answer(false);
           }}

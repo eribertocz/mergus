@@ -394,7 +394,9 @@ test('mg_req_1457_pieces_work_inside_the_sandbox: copy, files and a typed word',
   await settings.getByLabel('Two models read it').fill('orders');
   await settings.getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByRole('dialog', { name: 'Delete the table of orders?' })).toBeVisible();
-  await expect(question(page).getByText('Settings asks')).toBeVisible();
+  // Who asks is plain, and what changes nothing is what Enter presses.
+  await expect(question(page).getByText('a part of')).toHaveCount(0);
+  await expect(question(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
   await question(page).getByRole('button', { name: 'Delete' }).click();
   await expect
     .poll(async () => (await server(page)).asked.at(-1))

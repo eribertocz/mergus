@@ -20,7 +20,7 @@ frame-unsaved = Lo que no guardaste aquí se pierde.
 frame-lose = Salir sin guardar
 frame-cancel = Cancelar
 frame-stay = Quedarme
-frame-from = { $piece } pregunta
+frame-from = Esta pregunta es de { $piece }, una parte de { $module }.
 piece-failed = Esta parte no se abrió
 piece-failed-more = El resto de la página funciona. Ábrela de nuevo y, si vuelve a fallar, actualiza Mergus.
 
