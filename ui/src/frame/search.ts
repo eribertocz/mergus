@@ -212,7 +212,10 @@ export class Search extends MgElement {
     this.waits = false;
   }
 
-  /** What answers, the best first. What came for the words of before stays until the new comes. */
+  /**
+   * What answers, the best first. Until the answer for these words comes,
+   * of what came for the ones of before only what matches stays.
+   */
   #found(): readonly Found[] {
     if (this.words.trim() === '') return this.own.filter(({ kind }) => kind === 'action');
     const asked = name(this.words);
@@ -220,10 +223,11 @@ export class Search extends MgElement {
       const place = rank(asked, name(one.title));
       return place === undefined ? [] : [{ one, place }];
     });
-    const entries = this.entries.map(({ reference, title, kind, summary }) => ({
-      one: { to: reference, title, kind, ...(summary === undefined ? {} : { summary }) },
-      place: rank(asked, name(title)) ?? LAST,
-    }));
+    const entries = this.entries.flatMap(({ reference, title, kind, summary }) => {
+      const place = rank(asked, name(title)) ?? (this.waits ? undefined : LAST);
+      const one = { to: reference, title, kind, ...(summary === undefined ? {} : { summary }) };
+      return place === undefined ? [] : [{ one, place }];
+    });
     return [...own, ...entries]
       .toSorted((left, right) => left.place - right.place)
       .slice(0, MOST)

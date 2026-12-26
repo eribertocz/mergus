@@ -392,3 +392,40 @@ test('mg_req_1442_only_another_module_says_its_name_in_a_question', async ({ pag
     question(page).getByText('This question is from Runs, a part of other.'),
   ).toBeAttached();
 });
+
+test('mg_req_1431_a_token_waits_in_memory_for_an_answer', async ({ page }) => {
+  let lost = 0;
+  await page.route('**/api/v1/session', async (route) => {
+    lost += 1;
+    await (lost === 1 ? route.abort() : route.continue());
+  });
+  await openApp(page, '#example-token-of-the-first-address', {}, { session: true });
+  await expect(page.getByRole('alert')).toContainText('Mergus does not answer');
+  expect(page.url()).not.toContain('token');
+  await section(page, 'home');
+  expect(lost).toBe(2);
+  // It was answered: the frame has it no more, and what comes later opens nothing.
+  const { asked } = await server(page);
+  expect(asked.filter((one) => one.startsWith('POST /session'))).toHaveLength(1);
+});
+
+test('mg_req_1442_the_search_opens_only_what_matches_the_words', async ({ page }) => {
+  await openApp(page);
+  await section(page, 'home');
+  await page.keyboard.press('Control+k');
+  const field = page.getByRole('combobox', { name: 'Search' });
+  await expect(field).toBeFocused();
+  await field.fill('orders_clean_8000');
+  await expect(options(page).getByRole('option')).toContainText(['orders_clean_8000']);
+
+  // The project has not answered the new words: what came for the old ones is not theirs.
+  await server(page, { slow: 3000 });
+  await field.fill('customers');
+  await expect(options(page).getByText('orders_clean_8000')).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await expect(field).toBeVisible();
+  expect(hash(page)).not.toContain('orders_clean_8000');
+  // What matches them stays while the answer comes.
+  await field.fill('orders_clean_80');
+  await expect(options(page).getByText('orders_clean_8000')).toBeVisible({ timeout: 2000 });
+});

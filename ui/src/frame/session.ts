@@ -34,6 +34,8 @@ export class Session {
   #answered = new Date();
   #timer: ReturnType<typeof setTimeout> | undefined;
   #asking = false;
+  /** The token of the address, in memory alone and only until its exchange is answered. */
+  #token: string | undefined;
 
   /** `changed` hears each change of what this holds. */
   constructor(changed: () => void) {
@@ -44,9 +46,12 @@ export class Session {
   async open(): Promise<void> {
     const token = tokenOf(location.hash);
     // The token leaves the address, and the history of the browser, before anything else.
-    if (token !== undefined) history.replaceState(null, '', location.pathname);
+    if (token !== undefined) {
+      history.replaceState(null, '', location.pathname);
+      this.#token = token;
+    }
     try {
-      if (token !== undefined) await this.#exchange(token);
+      if (this.#token !== undefined) await this.#exchange(this.#token);
       const [project, manifest] = await Promise.all([
         this.#read<Project>('project'),
         this.manifest ?? pieces(),
@@ -85,6 +90,7 @@ export class Session {
       headers: { 'Content-Type': 'application/json', 'X-Mergus-Request': '1' },
       body: JSON.stringify({ token }),
     });
+    this.#token = undefined;
     if (answer.status === 401) throw new Out();
     if (!answer.ok) throw new Error('the session did not open');
   }
