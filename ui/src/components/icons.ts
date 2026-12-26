@@ -11,8 +11,11 @@ import clock from 'lucide-static/icons/clock.svg?raw';
 import copy from 'lucide-static/icons/copy.svg?raw';
 import ellipsis from 'lucide-static/icons/ellipsis.svg?raw';
 import heartPulse from 'lucide-static/icons/heart-pulse.svg?raw';
+import fileUp from 'lucide-static/icons/file-up.svg?raw';
+import globe from 'lucide-static/icons/globe.svg?raw';
 import info from 'lucide-static/icons/info.svg?raw';
 import inbox from 'lucide-static/icons/inbox.svg?raw';
+import layers from 'lucide-static/icons/layers.svg?raw';
 import loaderCircle from 'lucide-static/icons/loader-circle.svg?raw';
 import map from 'lucide-static/icons/map.svg?raw';
 import pause from 'lucide-static/icons/pause.svg?raw';
@@ -23,10 +26,15 @@ import search from 'lucide-static/icons/search.svg?raw';
 import settings from 'lucide-static/icons/settings.svg?raw';
 import table2 from 'lucide-static/icons/table-2.svg?raw';
 import triangleAlert from 'lucide-static/icons/triangle-alert.svg?raw';
+import triangleExclamationPoint from 'lucide-static/icons/triangle-exclamation-point.svg?raw';
 import undo2 from 'lucide-static/icons/undo-2.svg?raw';
 import x from 'lucide-static/icons/x.svg?raw';
 import plug from 'lucide-static/icons/plug.svg?raw';
 import boxes from 'lucide-static/icons/boxes.svg?raw';
+import arrowRight from 'lucide-static/icons/arrow-right.svg?raw';
+import columns3 from 'lucide-static/icons/columns-3.svg?raw';
+import sunMoon from 'lucide-static/icons/sun-moon.svg?raw';
+import zap from 'lucide-static/icons/zap.svg?raw';
 
 export const ICONS = {
   'arrow-down': arrowDown,
@@ -41,8 +49,11 @@ export const ICONS = {
   copy: copy,
   ellipsis: ellipsis,
   'heart-pulse': heartPulse,
+  'file-up': fileUp,
+  globe: globe,
   info: info,
   inbox: inbox,
+  layers: layers,
   'loader-circle': loaderCircle,
   map: map,
   pause: pause,
@@ -53,10 +64,15 @@ export const ICONS = {
   settings: settings,
   'table-2': table2,
   'triangle-alert': triangleAlert,
+  'triangle-exclamation-point': triangleExclamationPoint,
   'undo-2': undo2,
   x: x,
   plug: plug,
   boxes: boxes,
+  'arrow-right': arrowRight,
+  'columns-3': columns3,
+  'sun-moon': sunMoon,
+  zap: zap,
 } as const satisfies Record<string, string>;
 
 export type IconName = keyof typeof ICONS;

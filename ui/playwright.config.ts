@@ -2,7 +2,9 @@ import { defineConfig, devices } from '@playwright/test';
 
 /** Chromium on each pull request; the three engines each night (MG-REQ-1438.2). */
 const every = process.env['MERGUS_UI_BROWSERS'] === 'all';
-const port = 4179;
+/** The server of examples, and the reference host of MG-REQ-1402. */
+const port = Number(process.env['MERGUS_UI_PORT'] ?? 4179);
+export const reference = Number(process.env['MERGUS_REFERENCE_PORT'] ?? 4180);
 
 export default defineConfig({
   testDir: 'tests/browser',
@@ -16,10 +18,11 @@ export default defineConfig({
   snapshotPathTemplate: 'tests/browser/pictures/{arg}{ext}',
   expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.01, animations: 'disabled' } },
   use: { baseURL: `http://127.0.0.1:${port}/`, locale: 'en-US', timezoneId: 'UTC' },
-  webServer: {
-    command: `npx vite preview --host 127.0.0.1 --port ${port} --strictPort`,
-    url: `http://127.0.0.1:${port}/`,
-  },
+  // The two servers read `dist-samples/`, which the script `browser` builds first.
+  webServer: [
+    { command: 'node tests/server/main.ts', url: `http://127.0.0.1:${port}/` },
+    { command: 'node tests/reference-host/main.ts', url: `http://127.0.0.1:${reference}/` },
+  ],
   projects: [
     {
       name: 'chromium',

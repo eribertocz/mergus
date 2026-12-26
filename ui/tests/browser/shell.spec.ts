@@ -3,7 +3,7 @@ import { open } from './page';
 
 test('mg_req_1439_the_person_picks_theme_density_and_language', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
-  await page.goto('/');
+  await page.goto('/catalog.html');
   const root = page.locator('html');
   await expect(root).toHaveAttribute('data-theme', 'dark');
   await page.emulateMedia({ colorScheme: 'light' });
@@ -46,7 +46,7 @@ test('mg_req_1438_the_page_works_under_the_policy_of_the_host', async ({ page })
     await page.keyboard.press('Escape');
   }
   await page.locator('#open-toast').click();
-  await page.locator('mg-menu mg-button').click();
+  await page.locator('#menu mg-button').click();
   expect(told).toEqual([]);
 });
 
@@ -54,7 +54,7 @@ test('mg_req_1438_an_old_browser_is_told_so', async ({ page }) => {
   await page.addInitScript(() => {
     CSS.supports = () => false;
   });
-  await page.goto('/');
+  await page.goto('/catalog.html');
   await expect(page.getByRole('heading', { name: 'This browser is too old' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'demasiado antiguo' })).toBeVisible();
 });

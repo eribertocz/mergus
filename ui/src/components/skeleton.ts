@@ -1,9 +1,12 @@
 import { css, html } from 'lit';
-import { customElement, property } from 'lit/decorators.js';
+import { customElement, property, state } from 'lit/decorators.js';
 import { text } from '../text/messages';
 import { base, MgElement } from './base';
 
-/** The place of data that has not arrived, of the size the data has, so that nothing moves. */
+/**
+ * The place of data that has not arrived, of the size the data has, so that nothing moves. It is
+ * drawn after 200 ms: what comes before never blinks (MG-REQ-1442.4).
+ */
 @customElement('mg-skeleton')
 export class Skeleton extends MgElement {
   static override styles = [
@@ -21,6 +24,9 @@ export class Skeleton extends MgElement {
         border-radius: var(--radius-mark);
         background: var(--color-skeleton);
       }
+      .early span::before {
+        background: transparent;
+      }
       span:nth-of-type(3n + 2)::before {
         inline-size: 80%;
       }
@@ -31,9 +37,28 @@ export class Skeleton extends MgElement {
   ];
 
   @property({ type: Number }) lines = 3;
+  @state() private early = true;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    const token = getComputedStyle(this).getPropertyValue('--delay-feedback');
+    this.#timer = setTimeout(
+      () => {
+        this.early = false;
+      },
+      parseFloat(token) || 0,
+    );
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    clearTimeout(this.#timer);
+    this.early = true;
+  }
 
   override render() {
-    return html`<div role="status">
+    return html`<div role="status" class=${this.early ? 'early' : ''}>
       <b class="hidden">${text('loading')}</b>
       ${Array.from({ length: this.lines }, () => html`<span></span>`)}
     </div>`;

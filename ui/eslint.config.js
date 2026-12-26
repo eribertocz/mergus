@@ -26,7 +26,7 @@ const sections = {
 };
 
 export default typescript.config(
-  { ignores: ['dist', 'reports', 'test-results', 'src/api', 'contracts'] },
+  { ignores: ['dist', 'dist-samples', 'reports', 'test-results', 'src/api', 'contracts'] },
   ...typescript.configs.strictTypeChecked,
   lit['flat/recommended'],
   {

@@ -7,7 +7,8 @@ import './icon';
 
 /**
  * A button. `primary` is the one main action of a screen; `danger` confirms what cannot be
- * undone. With `icon` and `only`, the slot is its name and not drawn.
+ * undone; `marked` is for what a person must not take for another. With `icon` and `only`, the
+ * slot is its name and not drawn.
  */
 @customElement('mg-button')
 export class Button extends MgElement {
@@ -74,6 +75,12 @@ export class Button extends MgElement {
       :host([kind='plain'][show='hover']) button {
         background: var(--color-skeleton);
       }
+      /* What a person must not take for another: the environment that everyone uses. */
+      :host([kind='marked']) button {
+        border-color: currentColor;
+        background: var(--color-warning-surface);
+        color: var(--color-warning);
+      }
       :host([only]) button {
         inline-size: var(--mg-control);
         padding: 0;
@@ -91,7 +98,7 @@ export class Button extends MgElement {
     `,
   ];
 
-  @property({ reflect: true }) kind: 'primary' | 'quiet' | 'danger' | 'plain' = 'quiet';
+  @property({ reflect: true }) kind: 'primary' | 'quiet' | 'danger' | 'plain' | 'marked' = 'quiet';
   @property() icon: IconName | undefined;
   @property({ type: Boolean, reflect: true }) only = false;
   @property({ type: Boolean, reflect: true }) disabled = false;
