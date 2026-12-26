@@ -6,10 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use arrow::array::{RecordBatch, RecordBatchIterator};
+use arrow::array::RecordBatch;
 use arrow::datatypes::{Schema, SchemaRef};
 use arrow::error::ArrowError;
-use mergus_adapter::{StorageAdapter, VersionRef, WriteMode};
+use mergus_adapter::{StorageAdapter, VersionRef};
 use mergus_ports::{CancelToken, Clock, Random};
 use mergus_project::Source;
 use mergus_security::{PiiKey, Witness};
@@ -159,27 +159,17 @@ pub fn load_table(
         resume_after: last.clone(),
         whole: whole.is_some(),
     };
-    // Asked before the first chunk (MG-REQ-0465.1); its failure is told after those of the
-    // table itself, which say more.
-    let bound = match step.resumed {
-        true => Ok(step.bound.clone()),
-        false => chunk_bound::largest(attached, load.table),
-    };
     let held = step.held.clone();
     let of_raw = (columns.as_ref(), &held);
-    let (mut reader, mut pii, mut detector) = open_reader(attached, load, start, of_raw)
-        .and_then(|opened| {
-            step.bound = bound?;
-            Ok(opened)
-        })
+    let (mut reader, mut pii, mut detector, asked) = open_reader(attached, load, start, of_raw)
         .map_err(|error| record_failed(stores, &step, step.resumed, error))?;
+    step.bound = step.bound.or(asked);
     let skipped = [pii.blocked(), detector.named()].concat();
     step.named = name_columns(&mut reader, &load.table.name, of_raw, &skipped);
     pii.rename(step.named.renamed.clone());
     if done {
         // The last commit was made before the crash (MG-REQ-0418.2).
-        let outcome = record_only(stores, &mut reader, &step)?;
-        return Ok(reported(outcome, detector));
+        return record_only(stores, &mut reader, &step).map(|done| reported(done, detector));
     }
     let already = read_before(&mut reader, last.as_ref())
         .map_err(|error| record_failed(stores, &step, true, error))?;
@@ -190,8 +180,8 @@ pub fn load_table(
         (columns.as_ref(), &changes, &current),
         (last, already),
     )?;
-    finish(stores, &mut reader, &step, progress, (&changes, &current))
-        .map(|outcome| reported(outcome, detector))
+    let outcome = finish(stores, &mut reader, &step, progress, (&changes, &current))?;
+    Ok(reported(outcome, detector))
 }
 
 /// The rows a resumed load read, up to the key `last`, before it was interrupted
@@ -211,16 +201,31 @@ fn reported(mut outcome: LoadOutcome, detector: Detector) -> LoadOutcome {
     outcome
 }
 
+/// The read of a table, with its `[pii]` decisions, its detector and its bound.
+type Opened<'r, 'k> = (
+    IncrementalReader<'r>,
+    TablePii<'k>,
+    Detector,
+    Option<String>,
+);
+
 /// Opens the read of `load` at `start`, with the `[pii]` decisions of its table applied: the
 /// decisions are read, and the key checked, before the source is; a decided column must be
 /// in the source (MG-REQ-1031, MG-REQ-1033.1). The columns raw does not have pass through
-/// the PII detector: one its name flags is not read (MG-REQ-0406.1).
+/// the PII detector: one its name flags is not read (MG-REQ-0406.1). A load that is not resumed
+/// also asks for its bound, given with the read (MG-REQ-0465.1).
 fn open_reader<'r, 'k>(
     attached: &'r mut AttachedSource,
     load: &TableLoad<'k>,
     start: Start,
     (current_rows, held): (Option<&RecordBatch>, &BTreeMap<String, String>),
-) -> Result<(IncrementalReader<'r>, TablePii<'k>, Detector), LoadError> {
+) -> Result<Opened<'r, 'k>, LoadError> {
+    // Asked before the first chunk; its failure is told after those of the table itself,
+    // which say more.
+    let asked = match start.resume_after {
+        Some(_) => Ok(None),
+        None => chunk_bound::largest(attached, load.table),
+    };
     let mut pii = TablePii::of(load.source, &load.table.name, load.pii_key)?;
     let mut reader = IncrementalReader::open(attached, load.source, load.table, start)?;
     pii.check(reader.columns(), current_rows)?;
@@ -246,7 +251,7 @@ fn open_reader<'r, 'k>(
     }
     let skipped = [pii.blocked(), detector.named()].concat();
     reader.project(&skipped, &pii.as_text());
-    Ok((reader, pii, detector))
+    Ok((reader, pii, detector, asked?))
 }
 
 /// The load to run: a new one, or the unfinished one of `changes` to resume, with the key
@@ -286,18 +291,14 @@ fn prepare<'a>(
         [load.source.name.as_str(), &load.table.name],
         &loads.ok,
     )?;
+    let before = loads.last.as_ref();
+    let before = before.and_then(|last| last.watermark_after.clone());
     let step = Step {
         load,
-        bound: match &resume {
-            Some(_) => chunk_bound::recorded(stores.raw, load, &load_id)?,
-            None => None,
-        },
+        bound: chunk_bound::recorded(stores.raw, load, resume.as_ref())?,
         load_id,
         extracted_at,
-        before: loads
-            .last
-            .as_ref()
-            .and_then(|last| last.watermark_after.clone()),
+        before,
         checked: loads.deletes_checked_at,
         resumed: resume.is_some(),
         held,
@@ -340,26 +341,6 @@ pub(crate) fn source_schema(
         .cloned()
         .collect::<Vec<_>>();
     Some(Arc::new(Schema::new(fields)))
-}
-
-/// Appends `rows` to `table` through `raw` and commits. The `first` rows of a load are
-/// committed with its bound, raw being at the version given (MG-REQ-0465.1).
-pub(crate) fn append(
-    raw: &mut dyn StorageAdapter,
-    table: &str,
-    rows: RecordBatch,
-    first: Option<(&Step<'_>, Option<&VersionRef>)>,
-) -> Result<VersionRef, RawError> {
-    let schema = rows.schema();
-    raw.write(
-        table,
-        WriteMode::Append,
-        Box::new(RecordBatchIterator::new([Ok(rows)], schema)),
-    )?;
-    if let Some((step, version)) = first {
-        chunk_bound::write(raw, version, step)?;
-    }
-    Ok(raw.commit()?)
 }
 
 /// An Arrow failure on the rows of `load`.

@@ -14,6 +14,7 @@ use mergus_source::{AttachedSource, DeclaredTable, ExtractError};
 
 use crate::RawError;
 use crate::chunk_load::{TableLoad, rows_error};
+use crate::chunk_rows::Unfinished;
 use crate::chunk_step::Step;
 use crate::raw_reads::{of_table, read, rows_at};
 
@@ -49,15 +50,15 @@ pub(crate) fn largest(
     Ok(text.is_valid(0).then(|| text.value(0).to_owned()))
 }
 
-/// The bound raw holds for the load `load_id` of `load`; `None` when that load has none: an
+/// The bound raw holds for `resumed`, the unfinished load of `load`; `None` when it has none: an
 /// earlier version of Mergus began it, its source had no value, or the incremental column is
 /// another since (MG-REQ-0465.3, MG-REQ-0465.6).
 pub(crate) fn recorded(
     raw: &dyn StorageAdapter,
     load: &TableLoad<'_>,
-    load_id: &str,
+    resumed: Option<&Unfinished>,
 ) -> Result<Option<String>, RawError> {
-    let Some(incremental) = &load.table.incremental else {
+    let (Some(incremental), Some(resumed)) = (&load.table.incremental, resumed) else {
         return Ok(None);
     };
     let failed = |error| rows_error(load, error);
@@ -70,7 +71,7 @@ pub(crate) fn recorded(
         let columns = text(&batch, "column").map_err(failed)?;
         let bounds = text(&batch, "bound").map_err(failed)?;
         let found = (0..batch.num_rows())
-            .find(|row| ids.value(*row) == load_id && columns.value(*row) == incremental);
+            .find(|row| ids.value(*row) == resumed.load_id && columns.value(*row) == incremental);
         if let Some(row) = found {
             return Ok(bounds.is_valid(row).then(|| bounds.value(row).to_owned()));
         }

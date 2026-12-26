@@ -3,17 +3,18 @@
 
 use std::collections::{BTreeSet, VecDeque};
 
-use arrow::array::RecordBatch;
+use arrow::array::{RecordBatch, RecordBatchIterator};
 use arrow::datatypes::SchemaRef;
 use arrow::error::ArrowError;
 use arrow::row::OwnedRow;
-use mergus_adapter::RowFilter;
+use mergus_adapter::{RowFilter, VersionRef, WriteMode};
 use mergus_ports::CancelToken;
 use mergus_source::{Chunk, IncrementalReader};
 
 use crate::RawError;
 use crate::UnclassifiedPii;
-use crate::chunk_load::{Stores, TableLoad, append, rows_error, source_schema};
+use crate::chunk_bound;
+use crate::chunk_load::{Stores, TableLoad, rows_error, source_schema};
 use crate::chunk_rows::{Current, count, stamped};
 use crate::chunk_step::{Progress, Shape, Step, record_failed};
 use crate::held::Detector;
@@ -70,8 +71,7 @@ pub(crate) fn read_chunks(
         let appended = chunk_changes(load, &rows, source, schema, &metadata, &chunk)
             .map_err(|error| rows_error(load, error))?;
         if appended.num_rows() > 0 {
-            let first = (!committed).then_some((step, progress.raw_version.as_ref()));
-            let version = append(stores.raw, changes, appended, first);
+            let version = append(stores, step, (changes, committed), &progress, appended);
             let version =
                 version.map_err(|error| record_failed(stores, step, committed, error.into()))?;
             progress.raw_version = Some(version);
@@ -307,4 +307,22 @@ fn chunk_changes(
     let rows = current.changed(&rows)?;
     let deleted = current.present(&deleted)?;
     arrow::compute::concat_batches(schema, &[rows, deleted])
+}
+
+/// Appends `rows` of the load of `step` to `table` and commits; the first ones, when nothing of
+/// the load is `committed`, with its bound (MG-REQ-0465.1).
+fn append(
+    stores: &mut Stores<'_>,
+    step: &Step<'_>,
+    (table, committed): (&str, bool),
+    progress: &Progress,
+    rows: RecordBatch,
+) -> Result<VersionRef, RawError> {
+    let schema = rows.schema();
+    let rows = Box::new(RecordBatchIterator::new([Ok(rows)], schema));
+    stores.raw.write(table, WriteMode::Append, rows)?;
+    if !committed {
+        chunk_bound::write(stores.raw, progress.raw_version.as_ref(), step)?;
+    }
+    Ok(stores.raw.commit()?)
 }
