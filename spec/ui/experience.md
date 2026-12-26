@@ -111,14 +111,24 @@ offer a table alternative to the graph, and be fully usable by keyboard.
 
 ### MG-REQ-1427 · Visual identity
 
-Standalone mode MUST use the Mergus identity (logo with the merging crest; the palette of the bird,
+Standalone mode MUST use the Mergus identity (the logo below; the palette of the bird,
 Petroleum, Salmon, Ink, Bone and, only in the logo, Coral; Space Grotesk, Inter, JetBrains Mono;
 dark, light, high contrast and system themes) expressed only as design tokens, with the values of
-MG-REQ-1480. The final logo is designed during implementation.
+MG-REQ-1480. The owner approved the logo on 2026-12-26:
+
+1. MG-REQ-1427.1: its drawing is `spec/ui/logo/mergus-mark.svg`: three streams become one head, and a beak
+   leaves it. At 32 pixels or less it is `spec/ui/logo/mergus-mark-small.svg`, with thicker streams and no
+   eye. No other drawing is used, and neither has gradients, shadows or outlines.
+2. MG-REQ-1427.2: the body is Petroleum, `#025F5D` on a light ground and `#76DBD7` on a dark one; the beak is
+   Coral on both; the eye is a hole. In high contrast the whole logo has the color of the text.
+3. MG-REQ-1427.3: it is drawn only on the ground, a panel or the bar, never on Petroleum, where the beak is
+   not seen. The icon of the application is the logo of a dark ground on Ink.
+4. MG-REQ-1427.4: its word is `mergus`, in lower case, in Space Grotesk 600, at the right of the drawing or
+   under it.
 
 - Kind: behavior
 - Verify: review `ui-identity-tokens`
-- Decision: 0177
+- Decision: 0177, 0180
 
 ### MG-REQ-1455 · The bar of every screen
 
