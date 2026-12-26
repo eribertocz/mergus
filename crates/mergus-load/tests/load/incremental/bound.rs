@@ -375,3 +375,18 @@ fn mg_req_0465_2_no_value_keeps_the_watermark() {
     shop.execute("UPDATE erp.sales SET updated_at = NULL");
     assert_eq!(shop.load().watermark, MARKS[2].text(0));
 }
+
+/// The first load of a source with no value in its incremental column writes that there is
+/// none, and leaves no watermark (MG-REQ-0465.2).
+#[test]
+fn mg_req_0465_2_a_load_without_a_bound_says_so() {
+    let mut shop = Shop::new(&MARKS[2]);
+    shop.execute("UPDATE erp.sales SET updated_at = NULL");
+    shop.dies(1);
+    let bounds = shop.world.raw.latest("_load_bounds");
+    assert_eq!(texts(&bounds, "bound"), [None]);
+    let resumed = shop.load();
+    assert!(resumed.resumed);
+    assert_eq!(resumed.watermark, None);
+    assert_eq!(shop.amounts(), [0; 6]);
+}
