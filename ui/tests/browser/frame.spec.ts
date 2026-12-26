@@ -447,3 +447,82 @@ test('mg_req_1442_the_search_opens_only_what_matches_the_words', async ({ page }
   await field.fill('orders_clean_80');
   await expect(options(page).getByText('orders_clean_8000')).toBeVisible({ timeout: 2000 });
 });
+
+/** Notes in `window.seen` each new text and place of what `find` gives, as it was painted. */
+const watch = (find: string): string => `
+  window.seen = [];
+  const note = () => {
+    const at = (${find})();
+    if (at === undefined) return;
+    const last = JSON.stringify(at);
+    if (window.seen.at(-1) !== last) window.seen.push(last);
+  };
+  const next = () => requestAnimationFrame(() => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = note;
+    port2.postMessage(null);
+    next();
+  });
+  next();
+`;
+const seen = async (at: { evaluate: Page['evaluate'] }): Promise<unknown[]> =>
+  (await at.evaluate(() => (window as unknown as { seen: string[] }).seen)).map(
+    (one) => JSON.parse(one) as unknown,
+  );
+
+for (const [width, height] of [
+  [390, 844],
+  [1280, 800],
+] as const) {
+  test(`mg_req_1442_the_search_stays_still ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openApp(page);
+    await section(page, 'home');
+    await page.keyboard.press('Control+k');
+    const field = page.getByRole('combobox', { name: 'Search' });
+    await expect(field).toBeFocused();
+    // Past the motion with which it enters, whatever it finds its top stays.
+    const top = async () => (await field.boundingBox())?.y;
+    await expect.poll(top).toBe(60);
+    await field.fill('orders');
+    await expect(options(page).getByRole('option')).toHaveCount(20);
+    expect(await top()).toBe(60);
+    await field.fill('nothing like it');
+    await expect(page.getByText('Nothing has that name')).toBeVisible();
+    expect(await top()).toBe(60);
+
+    // It leaves with what it had, in the shape it had.
+    await field.fill('orders');
+    await expect(options(page).getByRole('option')).toHaveCount(20);
+    await page.evaluate(
+      watch(`() => {
+        const root = document.querySelector('mg-app').shadowRoot;
+        const over = root.querySelector('mg-search').shadowRoot.querySelector('dialog');
+        const { width, height } = over.getBoundingClientRect();
+        if (width === 0) return undefined;
+        return [width, height, over.querySelector('ul').clientWidth, over.innerText];
+      }`),
+    );
+    await page.waitForTimeout(100);
+    await page.keyboard.press('Escape');
+    await expect(field).toBeHidden();
+    expect(await seen(page)).toHaveLength(1);
+  });
+
+  test(`mg_req_1442_a_part_arrives_without_a_jump ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.addInitScript(
+      watch(`() => {
+        const root = document.querySelector('sample-runs')?.shadowRoot;
+        const part = root?.querySelector('mg-panel')?.shadowRoot?.querySelector('section');
+        if (part == null || getComputedStyle(part).visibility === 'hidden') return undefined;
+        return Math.round(part.getBoundingClientRect().height);
+      }`),
+    );
+    await openApp(page, '#/runs');
+    const runs = await section(page, 'runs');
+    await expect(runs.getByRole('row')).toHaveCount(4);
+    await page.waitForTimeout(300);
+    expect(await seen(runs)).toHaveLength(1);
+  });
+}

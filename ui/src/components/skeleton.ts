@@ -1,5 +1,5 @@
 import { css, html } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
+import { customElement, property } from 'lit/decorators.js';
 import { text } from '../text/messages';
 import { base, MgElement } from './base';
 
@@ -15,7 +15,7 @@ export class Skeleton extends MgElement {
       span {
         display: flex;
         align-items: center;
-        block-size: var(--mg-row);
+        block-size: max(var(--mg-row), var(--mg-control));
       }
       span::before {
         content: '';
@@ -37,7 +37,8 @@ export class Skeleton extends MgElement {
   ];
 
   @property({ type: Number }) lines = 3;
-  @state() private early = true;
+  /** Before it is drawn. */
+  @property({ type: Boolean, reflect: true }) early = true;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   override connectedCallback(): void {

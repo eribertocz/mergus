@@ -25,6 +25,10 @@ export class Panel extends MgElement {
         background: var(--color-surface);
         box-shadow: var(--mg-shadow);
       }
+      /* What comes at once is drawn once, with its own height. */
+      section:has(mg-skeleton[early]) {
+        visibility: hidden;
+      }
       header {
         display: flex;
         align-items: center;

@@ -89,6 +89,10 @@ export class Table<Row = unknown> extends MgElement {
         text-overflow: ellipsis;
         white-space: nowrap;
       }
+      /* What a name opens starts where the title of its column does, with room for its ring. */
+      [role='cell'] > mg-button[kind='plain'] {
+        margin-inline: calc(var(--space-8) * -1);
+      }
       .under {
         display: none;
         overflow: hidden;

@@ -47,6 +47,9 @@ export class Search extends MgElement {
     css`
       dialog {
         inset-block-start: var(--space-48);
+        /* Its top stays where it is: only its height follows what it finds. */
+        margin-block: 0 auto;
+        flex-direction: column;
         inline-size: min(var(--size-class-large-width), calc(100vw - var(--space-32)));
         max-block-size: calc(100dvh - var(--space-48) * 2);
         padding: 0;
@@ -54,7 +57,6 @@ export class Search extends MgElement {
       }
       dialog[open] {
         display: flex;
-        flex-direction: column;
       }
       dialog::backdrop {
         background: var(--color-scrim);
@@ -235,7 +237,7 @@ export class Search extends MgElement {
   }
 
   #pick(found: Found | undefined): void {
-    if (found === undefined) return;
+    if (found === undefined || !this.open) return;
     this.#close();
     this.dispatchEvent(new CustomEvent('mg-pick', { detail: found }));
   }
@@ -276,7 +278,8 @@ export class Search extends MgElement {
   }
 
   override render() {
-    const found = this.open ? this.#found() : [];
+    // While it leaves it still shows what it had.
+    const found = this.#found();
     const none = this.words.trim() !== '' && found.length === 0 && !this.waits;
     return html`<dialog
       class="over"

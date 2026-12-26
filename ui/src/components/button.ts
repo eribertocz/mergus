@@ -32,6 +32,7 @@ export class Button extends MgElement {
         background: var(--color-surface);
         color: var(--color-text);
         font-weight: 500;
+        text-align: start;
         cursor: pointer;
         transition: transform var(--duration-touch) var(--easing-move);
       }

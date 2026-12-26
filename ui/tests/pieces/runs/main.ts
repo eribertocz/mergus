@@ -116,7 +116,7 @@ class SampleRuns extends Section {
         ></mg-checkbox>
         ${panel(this.runs, {
           heading: text('sample-runs'),
-          lines: 5,
+          lines: 4,
           empty: (runs) =>
             runs.length > 0
               ? undefined
