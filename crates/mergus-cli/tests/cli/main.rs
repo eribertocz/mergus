@@ -16,6 +16,7 @@ mod limits_run;
 mod load_report_run;
 mod macros_run;
 mod managed_python;
+mod moved_store;
 mod new_rows_kinds;
 mod new_rows_run;
 mod numbered_run;

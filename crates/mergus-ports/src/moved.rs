@@ -79,9 +79,10 @@ pub fn name_new_place(
     files: &dyn FileSystem,
     catalog: &DuckLakeCatalog,
 ) -> Result<(), PortError> {
-    if !moved_whole(connection, files, catalog)? {
+    if place_of(connection, catalog)? != Place::Elsewhere {
         return Ok(());
     }
+    check_files(connection, files, catalog)?;
     let metadata = metadata(catalog);
     let update = sql!(
         "UPDATE {metadata}.ducklake_metadata SET value = ? WHERE key = 'data_path'",
@@ -114,20 +115,32 @@ pub fn check_place(
     connection
         .execute(&attach, &params)
         .map_err(|error| placed_elsewhere(catalog, error))?;
-    let checked = moved_whole(connection, files, catalog).map(|_| ());
+    let checked = place_of(connection, catalog).and_then(|place| match place {
+        Place::Here => Ok(()),
+        Place::Elsewhere | Place::Relative => check_files(connection, files, catalog),
+    });
     connection.execute(&sql!("DETACH {alias}", alias), &[])?;
     checked
 }
 
-/// Whether `catalog`, attached to `connection`, remembers another place than the one its data has
-/// today, where every data file of its current version is.
-fn moved_whole(
+/// The place a catalog remembers for its data, beside the one the data has today.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// The same one, or one that cannot move.
+    Here,
+    /// Another one: the store was moved.
+    Elsewhere,
+    /// The same one, from the folder of the project: whether both moved cannot be told.
+    Relative,
+}
+
+/// The place `catalog`, attached to `connection`, remembers for its data.
+fn place_of(
     connection: &mut dyn DatabaseConnection,
-    files: &dyn FileSystem,
     catalog: &DuckLakeCatalog,
-) -> Result<bool, PortError> {
+) -> Result<Place, PortError> {
     if !catalog.moves_with_its_data() {
-        return Ok(false);
+        return Ok(Place::Here);
     }
     let metadata = metadata(catalog);
     let remembered = sql!(
@@ -136,9 +149,24 @@ fn moved_whole(
     );
     let remembered = texts(connection, &remembered, &[])?;
     let here = Path::new(&catalog.data_path);
-    if remembered.iter().all(|path| Path::new(path) == here) {
-        return Ok(false);
-    }
+    Ok(if remembered.iter().any(|path| Path::new(path) != here) {
+        Place::Elsewhere
+    } else if here.is_relative() {
+        Place::Relative
+    } else {
+        Place::Here
+    })
+}
+
+/// Checks that every data file of the current version of `catalog`, attached to `connection`, is
+/// in the place its data has today (MG-REQ-0530.3).
+fn check_files(
+    connection: &mut dyn DatabaseConnection,
+    files: &dyn FileSystem,
+    catalog: &DuckLakeCatalog,
+) -> Result<(), PortError> {
+    let metadata = metadata(catalog);
+    let here = Path::new(&catalog.data_path);
     let place = SqlValue::Text(with_slash(&catalog.data_path));
     for file in texts(connection, &current_files(&metadata), &[place])? {
         let path = Path::new(&file);
@@ -149,7 +177,7 @@ fn moved_whole(
             });
         }
     }
-    Ok(true)
+    Ok(())
 }
 
 /// The path of each data file and delete file of the current version of the catalog whose

@@ -70,8 +70,11 @@ pub fn placed_today(mut manifest: MergusManifest, catalog: &DuckLakeCatalog) -> 
         table.location.clone_from(&location);
     }
     for stored in &mut manifest.catalogs {
-        stored.location.clone_from(&location);
-        stored.data_path = Some(catalog.data_path.clone());
+        // A manifest of an old release names no `data_path`, and needs none in its own place.
+        if stored.location != location || stored.data_path.is_some() {
+            stored.location.clone_from(&location);
+            stored.data_path = Some(catalog.data_path.clone());
+        }
     }
     manifest
 }

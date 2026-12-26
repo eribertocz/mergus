@@ -9,7 +9,7 @@ use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_cycle::{PromoteError, PromotePorts, PromoteProject, Promotion, promote, read_source};
 use mergus_ports::real::{RealClock, RealFileSystem, RealRandom};
 use mergus_project::{PROD, read_configuration};
-use mergus_publish::Previous;
+use mergus_publish::{Previous, gold_lake, prod_gold};
 
 use crate::diff::{PROD_MANIFEST, project, publish_both};
 
@@ -32,7 +32,9 @@ fn mg_req_1222_an_environment_of_the_prod_store_is_promoted_into_it() {
     let never = source("staging").unwrap_err();
     assert!(matches!(never, PromoteError::NeverPublished { .. }));
 
-    publish_both(&root, "ducklake:unread", "1");
+    // The place gold has today: one that moved needs a DuckDB (MG-REQ-0530.3).
+    let lake = gold_lake(&root, &prod_gold(&configuration).unwrap()).unwrap();
+    publish_both(&root, &format!("ducklake:{}", lake.metadata), "1");
     let staging = source("staging").unwrap();
     assert_eq!(staging.prod_id(), Some(PROD_MANIFEST));
     assert!(staging.instant());

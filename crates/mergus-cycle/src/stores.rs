@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use mergus_adapter_ducklake::{Catalog, Zone, ZoneStorage, resolve_location, zone_storage};
-use mergus_catalog::CatalogStore;
+use mergus_catalog::{CatalogStore, ManifestId};
 use mergus_contracts::Diagnostic;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, PinKind};
 use mergus_load::raw_catalog;
@@ -113,7 +113,7 @@ pub fn named_elsewhere(
         .filter_map(|gold| Some(manifest_location(&gold_lake(root, gold).ok()?)))
         .collect();
     let store = CatalogStore::local(files, &resolve_location(root, &own.location));
-    let bytes = store.read_manifest(&id.parse().ok()?).ok()?;
+    let bytes = store.read_manifest(&ManifestId::parse(id)?).ok()?;
     let manifest: MergusManifest = serde_json::from_slice(&bytes).ok()?;
     let mut tables = manifest.tables.into_iter();
     tables
