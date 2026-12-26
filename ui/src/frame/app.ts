@@ -13,7 +13,7 @@ import { language, text } from '../text/messages';
 import { choose, languageOf, lookOf, type Preferences } from '../tokens/preferences';
 import { type Address, exists, follow, formatAddress, parseAddress, sections } from './address';
 import { inLanguage, type Piece } from './manifest';
-import { Narrow } from './narrow';
+import { Narrow } from '../components/narrow';
 import type { Place } from './navigation';
 import type { Asked, PieceFrame } from './piece';
 import type { Found } from './search';

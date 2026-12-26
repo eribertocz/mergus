@@ -8,6 +8,7 @@ import { css, html, nothing, type PropertyValues, type TemplateResult } from 'li
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { text } from '../text/messages';
 import { base, MgElement } from './base';
+import { Narrow } from './narrow';
 import { place } from './place';
 import './empty';
 import './icon';
@@ -179,7 +180,8 @@ export class Table<Row = unknown> extends MgElement {
   });
   #leave: (() => void) | undefined;
   /** On a phone each row has its own height. */
-  readonly #phone = matchMedia('(width < 640px)');
+  readonly #phone = new Narrow(this);
+  #grew = false;
   #size = 0;
   #head: HTMLElement | null = null;
   /** The density, the width of the page and the finger change the height of a row. */
@@ -188,11 +190,6 @@ export class Table<Row = unknown> extends MgElement {
     this.#size = 0;
     this.#virtual.measure();
   });
-
-  readonly #turned = (): void => {
-    this.#size = 0;
-    this.#virtual.measure();
-  };
 
   #rowSize(): number {
     if (this.#size === 0) {
@@ -203,13 +200,11 @@ export class Table<Row = unknown> extends MgElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    this.#phone.addEventListener('change', this.#turned);
     this.requestUpdate();
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    this.#phone.removeEventListener('change', this.#turned);
     this.#leave?.();
     this.#leave = undefined;
     this.#watch(null);
@@ -225,14 +220,19 @@ export class Table<Row = unknown> extends MgElement {
   protected override updated(changes: PropertyValues<this>): void {
     this.#watch(this.renderRoot.querySelector<HTMLElement>('.head'));
     const count = this.view === null ? 0 : this.rows.length;
-    if (changes.has('rows') || this.#virtual.options.count !== count) {
+    if (
+      changes.has('rows') ||
+      this.#virtual.options.count !== count ||
+      this.#grew !== this.#phone.is
+    ) {
+      this.#grew = this.#phone.is;
       this.#size = 0;
       this.#virtual.setOptions({ ...this.#virtual.options, count });
       this.#virtual.measure();
     }
     this.#leave ??= this.#virtual._didMount();
     this.#virtual._willUpdate();
-    if (!this.#phone.matches) return;
+    if (!this.#phone.is) return;
     for (const row of this.renderRoot.querySelectorAll<HTMLElement>('.rows [role="row"]')) {
       this.#virtual.measureElement(row);
     }

@@ -3,7 +3,7 @@ import { customElement, property, query } from 'lit/decorators.js';
 import { base, MgElement } from '../components/base';
 import type { IconName } from '../components/icons';
 import { overlay } from '../components/overlay';
-import { Narrow } from './narrow';
+import { Narrow } from '../components/narrow';
 import '../components/icon';
 import './logo';
 
