@@ -2192,6 +2192,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "mergus-http"
+version = "0.9.1"
+
+[[package]]
 name = "mergus-load"
 version = "0.9.1"
 dependencies = [

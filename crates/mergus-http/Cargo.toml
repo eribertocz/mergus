@@ -1,0 +1,11 @@
+[package]
+name = "mergus-http"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The Mergus HTTP API and UI files; maps requests onto the command API (phase 0.10)."
+
+[lints]
+workspace = true

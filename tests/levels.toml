@@ -84,7 +84,7 @@ until_crate = "mcp"
 [[input]]
 name = "json-http"
 absent = "Mergus has no HTTP server"
-until_crate = "http"
+until_code = "axum::"
 
 # The parsers and serializers of project files, contract documents and canonical forms, each
 # with its `proptest` round-trip test.
