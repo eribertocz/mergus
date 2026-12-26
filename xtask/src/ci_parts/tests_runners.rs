@@ -193,7 +193,7 @@ fn mg_req_0136_menura_is_restored_from_cache() {
     // MG-REQ-0221.3: the archive is checked before it is opened.
     let checked = steps[1].find("sha256sum --check").unwrap();
     assert!(checked < steps[1].find("tar -xzf").unwrap());
-    assert!(checked < steps[1].find("unzip ").unwrap());
+    assert!(checked < steps[1].find("tar.exe\" -xf").unwrap());
     assert!(steps[2].starts_with("    - name: Save Menura\n"));
     assert!(steps[2].contains(
         "      if: steps.menura-cache.outputs.cache-hit != 'true' && github.ref == \

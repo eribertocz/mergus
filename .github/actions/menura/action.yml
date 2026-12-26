@@ -52,7 +52,8 @@ runs:
           echo "$sha256  $file" | shasum -a 256 --check
         fi
         case "$file" in
-          *.zip) unzip -q "$file" ;;
+          # Git's bash on Windows has no `unzip`, and its `tar` reads no zip: the one of Windows does.
+          *.zip) "$SYSTEMROOT/System32/tar.exe" -xf "$file" ;;
           *) tar -xzf "$file" ;;
         esac
         rm "$file"
