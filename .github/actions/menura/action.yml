@@ -46,10 +46,11 @@ runs:
         cd "$RUNNER_TEMP/menura/bin"
         curl --fail --silent --show-error --location --proto '=https' --retry 3 --output "$file" \
           "https://github.com/eribertocz/menura/releases/download/v$VERSION/$file"
-        if command -v sha256sum > /dev/null; then
-          echo "$sha256  $file" | sha256sum --check
-        else
-          echo "$sha256  $file" | shasum -a 256 --check
+        # The `sha256sum` of macOS has no `--check`.
+        found="$(sha256sum "$file" | cut -c1-64)"
+        if [ "$found" != "$sha256" ]; then
+          echo "::error::The SHA-256 of $file is $found, not $sha256."
+          exit 1
         fi
         case "$file" in
           # Git's bash on Windows has no `unzip`, and its `tar` reads no zip: the one of Windows does.

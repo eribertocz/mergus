@@ -195,7 +195,7 @@ fn mg_req_0299_ci_installs_the_pin() {
     }
     let action = read(".github/actions/menura/action.yml");
     assert!(action.contains("crates/mergus-contracts/src/names.rs"));
-    assert!(action.contains("sha256sum --check"));
+    assert!(action.contains(r#"if [ "$found" != "$sha256" ]"#));
     // Only a release Mergus holds no archive of is built (MG-REQ-0217.2).
     let (before, _) = action.split_once("cargo install").unwrap();
     assert!(before.trim_end().ends_with("if [ -z \"$sha256\" ]; then"));

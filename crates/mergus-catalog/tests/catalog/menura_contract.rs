@@ -223,5 +223,5 @@ fn mg_req_0217_ci_matrix_of_menura_releases() {
     assert!(action.contains(r#"--tag "v$VERSION" menura-cli"#));
     assert!(!ci.contains("releases/download"));
     let download = action.find("releases/download").unwrap();
-    assert!(download < action.find("sha256sum --check").unwrap());
+    assert!(download < action.find(r#"if [ "$found" != "$sha256" ]"#).unwrap());
 }
