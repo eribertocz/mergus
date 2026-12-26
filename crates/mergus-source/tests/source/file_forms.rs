@@ -104,5 +104,70 @@ fn mg_req_0461_4_a_value_that_does_not_fit_fails_with_its_cell() {
     assert_eq!(error.code(), Some("MG-0423"));
     let cell = "ventas.csv, record 12, column `fecha`: \"31/02/2026\"";
     assert!(error.to_string().contains(cell), "{error}");
-    assert!(in_forms(&csv.forms, "VARCHAR"));
+}
+
+#[test]
+fn mg_req_0461_4_a_record_is_counted_over_the_whole_file() {
+    let folder = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-forms-long");
+    let path = folder.join("ventas.csv");
+    let text = format!("n\n{}x\n", "1,5\n".repeat(5_000));
+    RealFileSystem.write(&path, text.as_bytes()).unwrap();
+    let mut connection = RealDatabase::new(&folder.join("cache"))
+        .connect(&DatabaseLocation::InMemory)
+        .unwrap();
+    let csv = options();
+    let columns = [FileColumn {
+        name: "n".to_owned(),
+        data_type: "VARCHAR".to_owned(),
+        has_values: true,
+    }];
+    let scan = scan(&path, &csv);
+    let read = (&columns[..], &columns[..]);
+    let stats = form_stats(connection.as_mut(), scan, None, read, &|_| false).unwrap();
+    let odd = stats[0].odd().unwrap().1.to_string();
+    assert_eq!(odd, "ventas.csv, record 5001, column `n`: \"x\"");
+}
+
+/// Without `dates`, a text is no date, not even one of ISO 8601.
+#[test]
+fn mg_req_0461_4_a_date_is_read_only_with_its_key() {
+    let mut csv = options();
+    csv.forms.dates = None;
+    let dates: ArrayRef = std::sync::Arc::new(StringArray::from(vec!["2026-02-04"]));
+    let batch = RecordBatch::try_from_iter([("fecha", dates)]).unwrap();
+    let columns = [FormedColumn {
+        raw: "fecha".to_owned(),
+        data_type: DataType::Date32,
+        shown: true,
+    }];
+    let scan = scan(Path::new("ventas.csv"), &csv);
+    assert!(formed_batch(scan, 0, &batch, &columns, &|_| false).is_err());
+}
+
+#[test]
+fn mg_req_0461_4_a_key_is_for_the_types_it_writes() {
+    let forms = |dates: bool, decimal: bool| TextForms {
+        dates: dates.then(|| "%d/%m/%Y".to_owned()),
+        decimal: decimal.then(|| ",".to_owned()),
+    };
+    let read = |forms: TextForms| {
+        [
+            "BIGINT",
+            "DOUBLE",
+            "DATE",
+            "TIMESTAMP",
+            "VARCHAR",
+            "BOOLEAN",
+        ]
+        .map(|data_type| in_forms(&forms, data_type))
+    };
+    assert_eq!(read(forms(false, false)), [false; 6]);
+    let dates = [false, false, true, true, true, false];
+    assert_eq!(read(forms(true, false)), dates);
+    let numbers = [true, true, false, false, true, false];
+    assert_eq!(read(forms(false, true)), numbers);
+    assert_eq!(
+        read(forms(true, true)),
+        [true, true, true, true, true, false]
+    );
 }

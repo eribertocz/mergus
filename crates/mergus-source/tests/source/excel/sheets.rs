@@ -40,6 +40,12 @@ fn mg_req_0462_3_a_sheet_that_is_missing_hidden_or_no_table() {
     );
     let hidden = read("openpyxl/meses.xlsx", &sheets(&["Oculta"])).unwrap();
     assert_eq!(hidden.lines(), ["9|90|Oculta|2"]);
+    // Named, an empty sheet gives nothing and one without a table fails.
+    let empty = read("openpyxl/meses.xlsx", &sheets(&["Vacia"])).unwrap();
+    assert_eq!((empty.rows.num_rows(), empty.file.notices.len()), (0, 0));
+    let (code, message) = failure("openpyxl/meses.xlsx", &sheets(&["Notas"]));
+    assert_eq!(code, "MG-0426");
+    assert!(message.contains("sheet `Notas`"), "{message}");
     let all = read("openpyxl/meses.xlsx", &sheets(&["*"])).unwrap();
     assert_eq!(all.rows.num_rows(), 3);
     assert_eq!(
@@ -67,4 +73,12 @@ fn mg_req_0462_5_a_sheet_left_out_is_told() {
     let read = read("openpyxl/meses.xlsx", &sheets(&["Enero"])).unwrap();
     assert_eq!(read.file.unread, ["Febrero"]);
     assert_eq!(read.rows.num_rows(), 2);
+    assert_eq!(read.file.rows, 2);
+    // With headers of two rows, `Febrero` has a number in its header.
+    let two = ExcelOptions {
+        header_rows: 2,
+        ..sheets(&["Vacia"])
+    };
+    let read = super::read("openpyxl/meses.xlsx", &two).unwrap();
+    assert_eq!(read.file.unread, Vec::<String>::new());
 }

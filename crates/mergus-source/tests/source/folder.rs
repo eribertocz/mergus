@@ -68,15 +68,20 @@ fn mg_req_0464_1_files_join_by_half_of_their_names() {
         // The same columns in another format: `format` is one for each table.
         file("ventas_abr.csv", &SALES),
         file("vacio.xlsx", &[]),
+        file("vacio_2.xlsx", &[]),
+        // One of the three names that both have together.
+        file("zonas.xlsx", &["Zona VARCHAR", "Telefono VARCHAR"]),
     ];
     let expected = [
         table("proveedores", &["proveedores.xlsx"]),
         table("vacio", &["vacio.xlsx"]),
+        table("vacio_2", &["vacio_2.xlsx"]),
         table("ventas_abr", &["ventas_abr.csv"]),
         table(
             "ventas",
             &["ventas_ene.xlsx", "ventas_feb.xlsx", "ventas_mar.xlsx"],
         ),
+        table("zonas", &["zonas.xlsx"]),
     ];
     assert_eq!(
         tables(&propose_tables("Datos 2026", files.clone())),
@@ -103,6 +108,17 @@ fn mg_req_0464_2_the_names_of_the_tables() {
     // `ene` and `feb` share one letter, which names nothing.
     let names: Vec<String> = tables(&two).into_iter().map(|(name, _)| name).collect();
     assert_eq!(names, ["ene", "ene_2"]);
+    // A name taken is cut to make room for its number.
+    let long = format!("{}.csv", "a".repeat(80));
+    let two = propose_tables(
+        "Datos",
+        vec![
+            file(&long, &SALES),
+            file(&format!("x/{long}"), &["Zona VARCHAR"]),
+        ],
+    );
+    let names: Vec<String> = tables(&two).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["a".repeat(63), format!("{}_2", "a".repeat(61))]);
 }
 
 #[test]
@@ -120,12 +136,20 @@ fn mg_req_0464_3_the_matrix_and_its_changes() {
     use Presence::{Absent, Present, Unfit};
     let matrix = proposal.columns(0);
     let cells = |name: &str| matrix.iter().find(|column| column.name == name).unwrap();
+    let names: Vec<&str> = matrix.iter().map(|column| column.name.as_str()).collect();
+    assert_eq!(names, ["id", "Monto", "Nota"]);
     assert_eq!(cells("id").files, [Present, Present, Unfit]);
     assert_eq!(cells("id").data_type.as_deref(), Some("BIGINT"));
     assert_eq!(cells("Monto").files, [Present, Present, Present]);
     assert_eq!(cells("Monto").data_type.as_deref(), Some("DOUBLE"));
     assert_eq!(cells("Nota").files, [Present, Absent, Present]);
     assert_eq!(proposal.columns(9), []);
+    // The type is that of most files, not of the first.
+    let types = ["n VARCHAR", "n BIGINT", "n BIGINT"];
+    let files = ["a.xlsx", "b.xlsx", "c.xlsx"].iter().zip(types);
+    let files = files.map(|(path, column)| file(path, &[column])).collect();
+    let most = propose_tables("most", files).columns(0);
+    assert_eq!(most[0].data_type.as_deref(), Some("BIGINT"));
 
     assert_eq!(proposal.split(0, &[2]), Ok(3));
     assert_eq!(tables(&proposal)[3], table("c", &["c.xlsx"]));
@@ -185,4 +209,31 @@ path = "csv/y.csv"
 format = "csv"
 "#;
     assert_eq!(proposal.source_file("datos"), expected);
+}
+
+#[test]
+fn mg_req_0464_4_a_source_file_loses_no_column_and_no_sheet() {
+    // `N` is a column of its own in one file: renamed, it would be lost.
+    let twice = propose_tables(
+        "libros",
+        vec![
+            file("a.csv", &["n BIGINT", "N BIGINT"]),
+            file("b.csv", &["N BIGINT"]),
+        ],
+    );
+    assert_eq!(twice.tables().len(), 1);
+    let text = twice.source_file("datos");
+    assert!(!text.contains("rename"), "{text}");
+
+    // A sheet whose name is a glob matches itself alone.
+    let globbed = propose_tables(
+        "libros",
+        vec![
+            file("a.xlsx#Enero", &SALES),
+            file("a.xlsx#Feb*", &SALES),
+            file("b.xlsx#Enero", &SALES),
+        ],
+    );
+    let text = globbed.source_file("datos");
+    assert!(text.contains("sheet = [\"Enero\", \"Feb[*]\"]\n"), "{text}");
 }

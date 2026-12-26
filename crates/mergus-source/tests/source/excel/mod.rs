@@ -4,6 +4,8 @@
 
 #![cfg(test)]
 
+mod content;
+mod declared;
 mod header;
 #[cfg(target_os = "linux")]
 mod memory;
@@ -15,12 +17,11 @@ use std::path::{Path, PathBuf};
 use arrow::array::{Array, AsArray, RecordBatch};
 use arrow::compute::{cast, concat_batches};
 use arrow::datatypes::{DataType, TimeUnit};
-use mergus_ports::FileSystem;
 use mergus_ports::real::RealFileSystem;
 use mergus_project::{ConfigFile, Source};
 use mergus_source::{
-    ExcelField, ExcelFile, ExcelOptions, ExcelRead, ExcelScan, FileReadError, KnownNames,
-    TextForms, describe_workbook, file_options, read_workbook,
+    ExcelField, ExcelFile, ExcelOptions, ExcelRead, ExcelScan, FileOptions, FileReadError,
+    KnownNames, TextForms, describe_workbook, file_options, read_workbook,
 };
 use serde_json::json;
 
@@ -152,7 +153,11 @@ fn sheets(sheets: &[&str]) -> ExcelOptions {
 
 /// Options whose table is `range`.
 fn range(range: &str) -> ExcelOptions {
-    let table = json!({ "path": "*", "format": "excel", "range": range });
+    declared(json!({ "path": "*", "format": "excel", "range": range })).excel
+}
+
+/// The options of the table `table`, as a source file declares it.
+fn declared(table: serde_json::Value) -> FileOptions {
     let value = json!({ "kind": "files", "location": "data", "tables": { "t": table } });
     let source = Source {
         name: "books".to_owned(),
@@ -162,69 +167,7 @@ fn range(range: &str) -> ExcelOptions {
             value,
         },
     };
-    file_options(&source, "t").unwrap().excel
-}
-
-#[test]
-fn mg_req_0461_1_a_workbook_is_told_by_its_content() {
-    // Saved by Excel in each format: `Cell_A1` and `Cell_B1` above `Cell_A2` and `Cell_B2`.
-    let macros = read("excel/simple_range.xlsm", &ExcelOptions::default()).unwrap();
-    assert_eq!(macros.types(), ["Cell_A1 VARCHAR", "Cell_B1 VARCHAR"]);
-    assert_eq!(macros.lines(), ["Cell_A2|Cell_B2|Sheet1|2"]);
-    // `.xlsb`, its first row a date and 15 (range, as it has no header).
-    let binary = read("excel/date.xlsb", &range("A1:B2")).unwrap();
-    assert_eq!(binary.types(), ["2021-01-01 DATE", "15 BIGINT"]);
-    assert_eq!(binary.lines(), ["2021-01-02|16|Sheet1|2"]);
-    let (code, message) = failure("excel/password_protected.xlsx", &ExcelOptions::default());
-    assert_eq!(code, "MG-0421");
-    assert!(
-        message.contains("has a password; open it in Excel"),
-        "{message}"
-    );
-    not_workbooks();
-}
-
-/// Files that are no workbook, whatever their name, say what they are.
-fn not_workbooks() {
-    let folder = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-not-workbooks");
-    let cases: [(&str, &[u8], &str); 5] = [
-        ("a.xlsx", b"id;amount\n1;2\n", "it holds text, such as CSV"),
-        (
-            "b.xls",
-            b"<html><table></table></html>",
-            "it holds a web page",
-        ),
-        (
-            "c.xls",
-            b"<?xml version=\"1.0\"?><Workbook/>",
-            "it holds XML",
-        ),
-        (
-            "d.xlsx",
-            b"\x89PNG\r\n\x1a\n\0\0",
-            "it holds data of another kind",
-        ),
-        (
-            "e.xlsx",
-            b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0",
-            "it holds a zip of other",
-        ),
-    ];
-    for (name, bytes, says) in cases {
-        let path = folder.join(name);
-        RealFileSystem.write(&path, bytes).unwrap();
-        let error = read_at(&path, &ExcelOptions::default(), None)
-            .err()
-            .unwrap();
-        assert_eq!(error.code(), Some("MG-0421"), "{name}: {error}");
-        assert!(error.to_string().contains(says), "{name}: {error}");
-    }
-    // A workbook under another name is still read.
-    let path = folder.join("export.dat");
-    let bytes = RealFileSystem.read(&workbook("openpyxl/ene.xlsx")).unwrap();
-    RealFileSystem.write(&path, &bytes).unwrap();
-    let read = read_at(&path, &ExcelOptions::default(), None).unwrap();
-    assert_eq!(read.rows.num_rows(), 2);
+    file_options(&source, "t").unwrap()
 }
 
 #[test]

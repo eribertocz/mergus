@@ -146,6 +146,8 @@ mod tests {
             ("-3", -3.0),
             (" 0,5 ", 0.5),
             ("1.234.567", 1_234_567.0),
+            ("123456789012345", 123_456_789_012_345.0),
+            ("123.456,5", 123_456.5),
         ] {
             assert_eq!(comma.number(text), Some(number), "{text}");
         }
@@ -162,6 +164,7 @@ mod tests {
             "NaN",
             "12 €",
             "1234567890123456",
+            "1234567890123,456",
             "1,234.5",
         ];
         for text in wrong {
@@ -169,6 +172,12 @@ mod tests {
         }
         assert_eq!(forms("", ".").number("1,234.5"), Some(1234.5));
         assert_eq!(TextForms::default().number("1"), None);
+        assert!(TextForms::default().is_empty());
+        let dates = TextForms {
+            decimal: None,
+            ..forms("%d", "")
+        };
+        assert!(!dates.is_empty());
         assert_eq!(
             comma.whole("1.234.567.890.123.456"),
             Some(1_234_567_890_123_456)
@@ -201,7 +210,17 @@ mod tests {
             shown("%d-%m-%Y %H:%M", "03-12-2026 10:30"),
             Some("2026-12-03 10:30:00".to_owned())
         );
-        assert_eq!(shown("%d-%m-%Y %H:%M", "03-12-2026 25:30"), None);
+        let clock = |text: &str| shown("%d-%m-%Y %H:%M:%S", &format!("03-12-2026 {text}"));
+        assert_eq!(clock("10:30:45").as_deref(), Some("2026-12-03 10:30:45"));
+        assert_eq!(clock("23:59:59").as_deref(), Some("2026-12-03 23:59:59"));
+        for wrong in ["24:00:00", "10:60:00", "10:30:60"] {
+            assert_eq!(clock(wrong), None, "{wrong}");
+        }
+        assert_eq!(shown("%y%m%d", "680102"), Some("2068-01-02".to_owned()));
+        assert_eq!(shown("%y%m%d", "690102"), Some("1969-01-02".to_owned()));
+        // Two digits of `%y`, never one.
+        assert_eq!(shown("%y/%m/%d", "26/1/2"), Some("2026-01-02".to_owned()));
+        assert_eq!(shown("%y/%m/%d", "6/1/2"), None);
         assert_eq!(TextForms::default().date("03/12/2026"), None);
     }
 }

@@ -221,3 +221,14 @@ fn mg_req_0455_4_raw_names_held() {
     let mut own = table(&[("Nombre", "Nombre"), ("nombre_1", "nombre_1")]);
     assert_eq!(load(&mut own, "d.csv", &["nombre_1"], &[]), ["nombre_1"]);
 }
+
+/// MG-REQ-0463.1: the header of a later file is found by the names the table holds.
+#[test]
+fn mg_req_0455_the_columns_of_a_table_are_those_it_held_and_those_kept() {
+    let mut names = table(&[("id", "id")]);
+    load(&mut names, "a.csv", &["id", "amount"], &[]);
+    assert_eq!(
+        names.columns(),
+        [column("id", "id"), column("amount", "amount")]
+    );
+}

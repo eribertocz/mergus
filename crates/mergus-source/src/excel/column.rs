@@ -248,6 +248,9 @@ mod tests {
             (vec![Value::Day(1), text("03/12/2026")], "DATE"),
             (vec![text("12345678901234567")], "BIGINT"),
             (vec![text("12345678901234567"), text("0,5")], "VARCHAR"),
+            // 2^53, the last whole number that a `DOUBLE` holds as every one before it.
+            (vec![text("9007199254740992"), text("0,5")], "DOUBLE"),
+            (vec![text("9007199254740993"), text("0,5")], "VARCHAR"),
             (vec![text("a")], "VARCHAR"),
             (vec![], "VARCHAR"),
         ];
@@ -280,8 +283,50 @@ mod tests {
         let texts = vec![text("x"); 25];
         let named = odd(&[many, texts].concat()).unwrap();
         assert!(named.ends_with("; and 5 more"), "{named}");
-        let mut joined = stats(&[Value::Number(1.0)]);
-        joined.join(&stats(&[Value::Number(0.5)]));
-        assert_eq!(joined.data_type(), "DOUBLE");
+        let rounded = stats(&vec![Value::Number(1e15); 25]).rounded;
+        assert_eq!((rounded.count, rounded.first.len()), (25, 20));
+        let mut joined = stats(&vec![Value::Number(1e15); 15]);
+        joined.join(&stats(&vec![Value::Number(1e15); 15]));
+        let rounded = joined.rounded;
+        assert_eq!((rounded.count, rounded.first.len()), (30, 20));
+        let joined = |first: Value, second: Value| {
+            let mut joined = stats(&[first]);
+            joined.join(&stats(&[second]));
+            joined.data_type()
+        };
+        assert_eq!(joined(Value::Number(1.0), Value::Number(0.5)), "DOUBLE");
+        assert_eq!(joined(Value::Number(1.0), Value::Number(1e19)), "DOUBLE");
+        assert_eq!(joined(Value::Day(1), Value::Instant(5)), "TIMESTAMP");
+    }
+
+    #[test]
+    fn mg_req_0461_3_a_text_with_a_time_of_day_is_a_timestamp() {
+        let forms = TextForms {
+            dates: Some("%d/%m/%Y %H:%M".to_owned()),
+            decimal: None,
+        };
+        let mut stats = ColumnStats::default();
+        let named = || CellRef {
+            file: "a.xlsx".to_owned(),
+            sheet: "S".to_owned(),
+            cell: "A1".to_owned(),
+            shown: None,
+        };
+        stats.add(&text("03/12/2026 10:30"), &forms, named);
+        assert_eq!(stats.data_type(), "TIMESTAMP");
+    }
+
+    #[test]
+    fn mg_req_1031_a_decision_hides_what_the_cells_hold() {
+        assert!(stats(&[Value::Empty]).is_empty());
+        let mixed = stats(&[Value::Number(1e15), Value::Number(1.0), text("a@b.co")]);
+        assert!(!mixed.is_empty());
+        let hidden = mixed.hidden();
+        assert_eq!(hidden.rounded.to_string(), "a.xlsx, S, A1");
+        let (kind, cells) = hidden.odd().unwrap();
+        assert_eq!(
+            (kind, cells.to_string().as_str()),
+            ("numbers", "a.xlsx, S, A3")
+        );
     }
 }

@@ -273,6 +273,11 @@ mod tests {
         assert_eq!(shown(44_562.0, true), "2026-01-02");
         assert_eq!(shown(46_024.5, false), "2026-01-02 12:00:00");
         assert_eq!(shown(0.25, false), "06:00:00");
+        // The last day of each system, and the serial after it.
+        assert_eq!(shown(2_958_465.0, false), "9999-12-31");
+        assert_eq!(shown(2_958_466.0, false), "2958466");
+        assert_eq!(shown(2_957_003.0, true), "9999-12-31");
+        assert_eq!(shown(2_957_004.0, true), "2957004");
         assert_eq!(shown(-1.0, false), "-1");
         assert_eq!(shown(3e9, false), "3000000000");
         // The day of the last half millisecond is the next one.
@@ -304,6 +309,7 @@ mod tests {
             assert_eq!(position(name), Some((Some(row), column)));
         }
         assert_eq!(address(1_048_575, 16_383), "XFD1048576");
+        assert_eq!(position("XFD1"), Some((Some(0), 16_383)));
         assert_eq!(position("H"), Some((None, 7)));
         for wrong in ["", "4", "B0", "AAAA1", "B-1", "é1"] {
             assert_eq!(position(wrong), None, "{wrong}");

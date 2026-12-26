@@ -146,5 +146,6 @@ mod tests {
         };
         assert_eq!(shared(&["ventas ene", "ventas feb"]), "ventas ");
         assert_eq!(shared(&["ene ventas", "ventas feb"]), "ventas");
+        assert_eq!(shared(&["ab cd", "cd-ab"]), "ab");
     }
 }

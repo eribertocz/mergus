@@ -10,7 +10,7 @@ use mergus_ports::FileSystem;
 use mergus_security::detect_sample;
 use mergus_source::{
     Assigned, ExcelField, ExcelFile, ExcelRead, ExcelScan, FileColumn, FileOptions, KnownNames,
-    RawNames, SOURCE_SHEET, describe_workbook, read_workbook,
+    RawNames, describe_workbook, read_workbook,
 };
 
 use crate::file_error::FileLoadError;
@@ -33,7 +33,7 @@ fn scan<'a>(fs: &'a dyn FileSystem, path: &'a Path, relative: &'a str) -> ExcelS
 }
 
 /// The names that the raw columns of the table hold and that a file gives: without those of
-/// `hive` and that of the sheet; none before the first load.
+/// `hive`; none before the first load.
 pub(crate) fn held_names(names: &RawNames, pii: &FilePii<'_>, hive: &[String]) -> Vec<String> {
     let Some(existing) = pii.existing() else {
         return Vec::new();
@@ -41,7 +41,7 @@ pub(crate) fn held_names(names: &RawNames, pii: &FilePii<'_>, hive: &[String]) -
     names
         .columns()
         .iter()
-        .filter(|column| existing.contains(&column.raw) && column.raw != SOURCE_SHEET)
+        .filter(|column| existing.contains(&column.raw))
         .filter(|column| !hive.contains(&column.name))
         .map(|column| column.name.clone())
         .collect()

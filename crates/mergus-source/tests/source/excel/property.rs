@@ -78,6 +78,11 @@ fn xlsx(above: usize, rows: &[Vec<Cell>]) -> Vec<u8> {
 
 /// The bytes of a workbook whose one sheet has the rows `sheet`, as XML.
 pub(super) fn package(sheet: &str) -> Vec<u8> {
+    package_with(sheet, "")
+}
+
+/// The same, with the attributes `more` in the tag that names the sheet.
+pub(super) fn package_with(sheet: &str, more: &str) -> Vec<u8> {
     let main = "xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"";
     let office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     let package = "http://schemas.openxmlformats.org/package/2006/relationships";
@@ -92,7 +97,7 @@ pub(super) fn package(sheet: &str) -> Vec<u8> {
         (
             "xl/workbook.xml",
             format!(
-                "<workbook {main} xmlns:r=\"{office}\"><sheets><sheet name=\"S\" sheetId=\"1\" \
+                "<workbook {main} xmlns:r=\"{office}\"><sheets><sheet name=\"S\"{more} sheetId=\"1\" \
                  r:id=\"r1\"/></sheets></workbook>"
             ),
         ),

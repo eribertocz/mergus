@@ -2,6 +2,8 @@
 
 #![cfg(test)]
 
+use mergus_ports::FileSystem;
+use mergus_ports::real::RealFileSystem;
 use mergus_source::{ExcelOptions, KnownNames};
 
 use super::{Read, failure, range, read, read_at, sheets, workbook};
@@ -75,6 +77,86 @@ fn mg_req_0463_1_a_later_file_is_read_by_the_names_raw_holds() {
     );
 }
 
+/// The rows `rows` of a sheet as XML, each cell a text, or a number when it is one.
+fn sheet(rows: &[&[&str]]) -> String {
+    let cell = |text: &&str| match text.parse::<f64>() {
+        Ok(_) => format!("<c><v>{text}</v></c>"),
+        Err(_) => format!("<c t=\"inlineStr\"><is><t>{text}</t></is></c>"),
+    };
+    let row = |cells: &&[&str]| {
+        let cells: String = cells.iter().map(cell).collect();
+        format!("<row>{cells}</row>")
+    };
+    rows.iter().map(row).collect()
+}
+
+/// Reads the workbook of one sheet with `rows` as the test `name`.
+fn read_rows(name: &str, rows: &[&[&str]], options: &ExcelOptions) -> Read {
+    let folder = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), name);
+    let path = folder.join("a.xlsx");
+    let bytes = super::property::package(&sheet(rows));
+    RealFileSystem.write(&path, &bytes).unwrap();
+    read_at(&path, options, None).unwrap()
+}
+
+#[test]
+fn mg_req_0463_a_header_below_many_rows() {
+    let title: &[&str] = &["title"];
+    let mut rows = vec![title; 20];
+    rows.push(&["id", "name"]);
+    rows.push(&["1", "Ana"]);
+    // Found by itself, and said by `header_row`.
+    for first in [None, Some(21)] {
+        let read = read_rows("mergus-deep", &rows, &header(first, 1));
+        assert_eq!(read.types(), ["id BIGINT", "name VARCHAR"]);
+        assert_eq!(read.lines(), ["1|Ana|S|22"]);
+        assert_eq!(read.file.notices, ["a.xlsx, S: 20 rows above the header"]);
+    }
+    // A header is searched in the first 50 rows.
+    let mut rows = vec![title; 50];
+    rows.push(&["id", "name"]);
+    let folder = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-too-deep");
+    let path = folder.join("a.xlsx");
+    let bytes = super::property::package(&sheet(&rows));
+    RealFileSystem.write(&path, &bytes).unwrap();
+    let error = read_at(&path, &ExcelOptions::default(), None)
+        .err()
+        .unwrap();
+    assert_eq!(error.code(), Some("MG-0426"));
+    // Cells further down are no table, and are never passed over in silence.
+    let far = "<row r=\"60\"><c r=\"A60\"><v>1</v></c><c r=\"B60\"><v>2</v></c></row>";
+    RealFileSystem
+        .write(&path, &super::property::package(far))
+        .unwrap();
+    let error = read_at(&path, &ExcelOptions::default(), None)
+        .err()
+        .unwrap();
+    assert!(error.to_string().ends_with("\n  60: 1 | 2"), "{error}");
+}
+
+#[test]
+fn mg_req_0463_3_a_header_of_two_rows_covers_the_columns_below_it() {
+    // Rows 4 and 5 do not name the third column, which row 6 uses; rows 5 and 6 do.
+    let rows: [&[&str]; 7] = [
+        &["a title"],
+        &["a title"],
+        &["a title"],
+        &["p", "q"],
+        &["a", "b"],
+        &["x", "y", "z"],
+        &["1", "2"],
+    ];
+    let read = read_rows("mergus-two-rows", &rows, &header(None, 2));
+    assert_eq!(read.file.names, ["a x", "b y", "z"]);
+    assert_eq!(read.lines(), ["1|2||S|7"]);
+}
+
+#[test]
+fn mg_req_0463_1_a_table_without_names_finds_the_header_by_itself() {
+    let read = read_into("openpyxl/titulo.xlsx", &[]).unwrap();
+    assert_eq!(read.file.names, ["id", "Producto", "Monto"]);
+}
+
 #[test]
 fn mg_req_0463_2_without_a_header_the_first_rows_are_shown() {
     let (code, message) = failure("openpyxl/sin_cabecera.xlsx", &ExcelOptions::default());
@@ -103,6 +185,11 @@ fn mg_req_0463_2_without_a_header_the_first_rows_are_shown() {
     );
     let closed = read("openpyxl/titulo.xlsx", &range("A3:C6")).unwrap();
     assert_eq!(closed.lines(), ["1|Pan|1.5|Hoja1|4", "2|Leche|2.5|Hoja1|6"]);
+    // The title and the total, with its amount.
+    assert_eq!(
+        closed.file.notices,
+        ["titulo.xlsx, Hoja1: 3 cells outside `range`"]
+    );
 }
 
 #[test]

@@ -94,3 +94,78 @@ fn plain(path: &Path) -> PathBuf {
     }
     plain
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use mergus_adapter::VersionRef;
+    use mergus_project::{ConfigFile, Source};
+    use mergus_source::declared_tables;
+    use serde_json::{Value, json};
+
+    use super::lines;
+    use crate::{FileOutcome, LoadMode};
+
+    /// The source `name` at `location` with the table `t` of Excel files.
+    fn source(name: &str, location: &str, sheet: &str) -> Source {
+        let table = json!({ "path": "**/*.xlsx", "format": "excel", "sheet": sheet });
+        let value: Value =
+            json!({ "kind": "files", "location": location, "tables": { "t": table } });
+        Source {
+            name: name.to_owned(),
+            file: ConfigFile {
+                path: format!("sources/{name}.toml"),
+                canonical: value.to_string(),
+                value,
+            },
+        }
+    }
+
+    /// What a load that read one workbook tells.
+    fn outcome() -> FileOutcome {
+        FileOutcome {
+            load_id: "load".to_owned(),
+            resumed: false,
+            mode: LoadMode::Full,
+            raw_version: None,
+            ops_version: VersionRef::new("1"),
+            rows: 1,
+            files: Vec::new(),
+            duplicates: Vec::new(),
+            missing_columns: vec![("a.xlsx".to_owned(), vec!["b".to_owned(), "c".to_owned()])],
+            no_match: Some("no files match `x`".to_owned()),
+            renumbered: Vec::new(),
+            held: Vec::new(),
+            passed: Vec::new(),
+            notices: vec!["a notice".to_owned()],
+            unread_sheets: vec![("2026/a.xlsx".to_owned(), "Feb".to_owned())],
+        }
+    }
+
+    #[test]
+    fn mg_req_0462_5_a_sheet_that_nothing_reads_is_told() {
+        let told = |others: &[Source]| {
+            let own = source("books", "data/./books", "Ene");
+            let table = declared_tables(&own).remove(0);
+            let sources = [std::slice::from_ref(&own), others].concat();
+            lines((Path::new("/p"), &sources), (&own, &table), &outcome())
+        };
+        let others = [
+            "no files match `x`",
+            "a notice",
+            "a.xlsx: has no column `b`, `c`; its rows hold NULL there",
+        ];
+        let unread = "2026/a.xlsx: sheet `Feb` holds a table that nothing reads; to add it to \
+                      `t`, set `sheet = [\"Ene\",\"Feb\"]`";
+        let every = [&others[..], &[unread]].concat();
+        assert_eq!(told(&[]), every);
+        // Another location, or another sheet, reads it no more.
+        assert_eq!(told(&[source("other", "data/other", "Feb")]), every);
+        assert_eq!(told(&[source("other", "data", "Mar")]), every);
+        assert_eq!(
+            told(&[source("other", "data/x/../books/2026", "F*")]),
+            others
+        );
+    }
+}

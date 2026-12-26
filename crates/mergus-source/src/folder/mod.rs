@@ -304,7 +304,6 @@ fn common(format: FileFormat, left: &str, right: &str) -> String {
     let both = |one, other| (left, right) == (one, other) || (left, right) == (other, one);
     match format {
         FileFormat::Excel if both("BIGINT", "DOUBLE") => "DOUBLE".to_owned(),
-        FileFormat::Excel if both("DATE", "TIMESTAMP") => "TIMESTAMP".to_owned(),
         _ => common_type(left, right),
     }
 }

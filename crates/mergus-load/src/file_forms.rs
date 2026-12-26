@@ -4,9 +4,7 @@
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
 use mergus_ports::DatabaseConnection;
-use mergus_source::{
-    FileColumn, FileFormat, FileOptions, FormedColumn, form_stats, formed_batch, in_forms,
-};
+use mergus_source::{FileColumn, FileOptions, FormedColumn, form_stats, formed_batch, in_forms};
 
 use crate::file_error::FileLoadError;
 use crate::file_excel::personal;
@@ -20,9 +18,6 @@ pub(crate) fn describe(
     (options, pii): (&FileOptions, &FilePii<'_>),
     file: &mut Prepared,
 ) -> Result<(), FileLoadError> {
-    if options.format != FileFormat::Csv || options.csv.forms.is_empty() {
-        return Ok(());
-    }
     let formed: Vec<usize> = file
         .columns
         .iter()

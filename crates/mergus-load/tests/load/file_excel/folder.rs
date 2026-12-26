@@ -76,6 +76,8 @@ fn mg_req_0464_folder_grouped_by_columns() {
             .starts_with("`ventas/mar.xlsx` shares no column"),
         "{error}"
     );
+    // The table has the columns of its files, without those Mergus adds.
+    assert!(!error.to_string().contains("_source"), "{error}");
 }
 
 #[test]

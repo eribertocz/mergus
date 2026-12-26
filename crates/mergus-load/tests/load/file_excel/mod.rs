@@ -5,6 +5,7 @@
 #![cfg(test)]
 
 mod cells;
+mod decided;
 mod folder;
 mod header;
 mod sheets;

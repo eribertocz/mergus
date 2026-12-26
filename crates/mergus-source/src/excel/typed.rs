@@ -192,4 +192,21 @@ mod tests {
         assert!(array.is_null(2));
         assert_eq!(unfit, [1]);
     }
+
+    #[test]
+    fn mg_req_0461_4_a_text_in_the_forms_of_the_table_is_its_value() {
+        let forms = TextForms {
+            dates: Some("%d/%m/%Y".to_owned()),
+            decimal: Some(",".to_owned()),
+        };
+        let text = |text: &str| Value::Text(text.to_owned());
+        let mut whole = Column::new(&DataType::Int64);
+        assert!(whole.push(&text("1.234"), &forms));
+        assert!(!whole.push(&text("1,5"), &forms));
+        let mut decimal = Column::new(&DataType::Decimal128(10, 2));
+        decimal.push(&text("1.234,5"), &forms);
+        let (array, unfit) = decimal.finish().unwrap();
+        assert_eq!(array.as_primitive::<Decimal128Type>().value(0), 123_450);
+        assert_eq!(unfit, Vec::<usize>::new());
+    }
 }
