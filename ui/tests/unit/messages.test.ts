@@ -2,11 +2,14 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { moved } from '../../src/components/base';
 import { language, onLanguage, setLanguage, text } from '../../src/text/messages';
 import { read, systemLanguage } from '../../src/tokens/preferences';
-import { code, drawn, text as file } from './sources';
+import { definitions } from '../../scripts/pieces.ts';
+import { code, drawn, samples, text as file } from './sources';
 
 const keys = (name: string): string[] =>
-  [...file(`../locales/${name}/ui/components.ftl`).matchAll(/^([a-z][\w-]*) =/gm)].map(
-    (match) => match[1] ?? '',
+  ['components', 'frame'].flatMap((one) =>
+    [...file(`../locales/${name}/ui/${one}.ftl`).matchAll(/^([a-z][\w-]*) =/gm)].map(
+      (match) => match[1] ?? '',
+    ),
   );
 
 describe('texts', () => {
@@ -14,12 +17,24 @@ describe('texts', () => {
     setLanguage('en');
   });
 
-  test('every key is in both languages, and every key used exists', () => {
+  test('every key is in both languages, and every key used exists', async () => {
     expect(keys('es')).toEqual(keys('en'));
     const known = new Set(keys('en'));
-    const used = drawn().flatMap((path) =>
-      [...code(path).matchAll(/\btext\(\s*'([^']+)'/g)].map((match) => match[1] ?? ''),
+    const asked = [...drawn(), ...samples()].flatMap((path) =>
+      [...code(path).matchAll(/\btext\(\s*(?:[\w.]+ \? '([^']+)' : )?'([^']+)'/g)].flatMap(
+        (match) => [match[1] ?? '', match[2] ?? ''],
+      ),
     );
+    // The build reads these for the manifest.
+    const titles = (await definitions('tests/pieces')).flatMap(({ title, actions = [] }) => [
+      title,
+      ...actions.map((action) => action.title),
+    ]);
+    const permissions = ['view', 'operate', 'change', 'promote'].flatMap((name) => [
+      `permission-${name}`,
+      `permission-${name}-more`,
+    ]);
+    const used = [...asked, ...titles, ...permissions].filter((key) => key !== '');
     expect(used.filter((key) => !known.has(key))).toEqual([]);
     const page = ['unsupported-title', 'unsupported-text'];
     expect([...known].filter((key) => !used.includes(key) && !page.includes(key))).toEqual([]);

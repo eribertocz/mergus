@@ -1,22 +1,26 @@
 /** Every text of the UI, from the message files of `locales/` (MG-REQ-1318). */
 import { FluentBundle, FluentResource, type FluentVariable } from '@fluent/bundle';
 import english from '../../../locales/en/ui/components.ftl?raw';
+import frameEnglish from '../../../locales/en/ui/frame.ftl?raw';
 import spanish from '../../../locales/es/ui/components.ftl?raw';
+import frameSpanish from '../../../locales/es/ui/frame.ftl?raw';
 
 export type Language = 'en' | 'es';
 export const LANGUAGES: readonly Language[] = ['en', 'es'];
 
-function bundle(name: Language, source: string): FluentBundle {
-  // Without the marks that isolate a variable: the pages put no right-to-left text in a message.
-  const made = new FluentBundle(name, { useIsolating: false });
-  made.addResource(new FluentResource(source));
-  return made;
+// Without the marks that isolate a variable: the pages put no right-to-left text in a message.
+const bundles: Readonly<Record<Language, FluentBundle>> = {
+  en: new FluentBundle('en', { useIsolating: false }),
+  es: new FluentBundle('es', { useIsolating: false }),
+};
+
+/** Adds the messages of a section, from its file of each language. */
+export function addTexts(sources: Readonly<Record<Language, string>>): void {
+  for (const name of LANGUAGES) bundles[name].addResource(new FluentResource(sources[name]));
 }
 
-const bundles: Readonly<Record<Language, FluentBundle>> = {
-  en: bundle('en', english),
-  es: bundle('es', spanish),
-};
+addTexts({ en: english, es: spanish });
+addTexts({ en: frameEnglish, es: frameSpanish });
 
 let current: Language = 'en';
 const changes = new EventTarget();

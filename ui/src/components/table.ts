@@ -8,6 +8,7 @@ import { css, html, nothing, type PropertyValues, type TemplateResult } from 'li
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { text } from '../text/messages';
 import { base, MgElement } from './base';
+import { Narrow } from './narrow';
 import { place } from './place';
 import './empty';
 import './icon';
@@ -89,12 +90,19 @@ export class Table<Row = unknown> extends MgElement {
         text-overflow: ellipsis;
         white-space: nowrap;
       }
+      /* What a name opens starts where the title of its column does, with room for its ring. */
+      [role='cell'] > mg-button[kind='plain'] {
+        margin-inline: calc(var(--space-8) * -1);
+      }
       .under {
         display: none;
         overflow: hidden;
         color: var(--color-text-dimmed);
         font: var(--font-size-label);
         text-overflow: ellipsis;
+      }
+      .under > * {
+        font: inherit;
       }
       @media (width < 640px) {
         [role='table'] {
@@ -109,6 +117,16 @@ export class Table<Row = unknown> extends MgElement {
         }
         .under {
           display: block;
+        }
+        /* A row is as high as its lines: nothing of it is cut. */
+        .rows [role='row'] {
+          block-size: auto;
+          min-block-size: var(--row-comfortable);
+          padding-block: var(--space-8);
+        }
+        [role='cell'] {
+          overflow-wrap: anywhere;
+          white-space: normal;
         }
       }
       .number {
@@ -161,6 +179,9 @@ export class Table<Row = unknown> extends MgElement {
     },
   });
   #leave: (() => void) | undefined;
+  /** On a phone each row has its own height. */
+  readonly #phone = new Narrow(this);
+  #grew = false;
   #size = 0;
   #head: HTMLElement | null = null;
   /** The density, the width of the page and the finger change the height of a row. */
@@ -199,13 +220,22 @@ export class Table<Row = unknown> extends MgElement {
   protected override updated(changes: PropertyValues<this>): void {
     this.#watch(this.renderRoot.querySelector<HTMLElement>('.head'));
     const count = this.view === null ? 0 : this.rows.length;
-    if (changes.has('rows') || this.#virtual.options.count !== count) {
+    if (
+      changes.has('rows') ||
+      this.#virtual.options.count !== count ||
+      this.#grew !== this.#phone.is
+    ) {
+      this.#grew = this.#phone.is;
       this.#size = 0;
       this.#virtual.setOptions({ ...this.#virtual.options, count });
       this.#virtual.measure();
     }
     this.#leave ??= this.#virtual._didMount();
     this.#virtual._willUpdate();
+    if (!this.#phone.is) return;
+    for (const row of this.renderRoot.querySelectorAll<HTMLElement>('.rows [role="row"]')) {
+      this.#virtual.measureElement(row);
+    }
   }
 
   #sort(column: Column<Row>): void {
@@ -259,6 +289,7 @@ export class Table<Row = unknown> extends MgElement {
     if (row === undefined) return nothing;
     return html`<div
       role="row"
+      data-index=${index}
       aria-rowindex=${index + 2}
       aria-selected=${index === this.selected ? 'true' : nothing}
       ${place({ transform: `translateY(${start}px)` })}

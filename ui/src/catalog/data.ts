@@ -126,6 +126,53 @@ function panels(): Entry {
           ><span slot="fix">${text('sample-failed-fix')}</span>${retry('retry')}</mg-panel
         >`,
       ],
+      [
+        text('catalog-empty'),
+        html`<mg-panel heading=${text('sample-orders')} empty=${text('table-empty')}
+          ><span slot="why">${text('table-empty-more')}</span
+          ><mg-button slot="first" icon="plus">${text('sample-add')}</mg-button></mg-panel
+        >`,
+      ],
+      [
+        text('catalog-stale'),
+        html`<mg-panel heading=${text('sample-orders')} .since=${new Date(PAST)}
+          >${text('sample-side-text')}</mg-panel
+        >`,
+      ],
+    ],
+  };
+}
+
+const PAST = '2026-12-01T14:05:00Z';
+
+function times(): Entry {
+  return {
+    name: 'time',
+    title: text('catalog-times'),
+    states: [
+      [text('catalog-rest'), html`<mg-time value=${PAST}></mg-time>`],
+      [text('catalog-hover'), html`<mg-time value=${PAST} show="hover"></mg-time>`],
+      [text('state-unknown'), html`<mg-time reason=${text('state-running')}></mg-time>`],
+    ],
+  };
+}
+
+function scopes(): Entry {
+  const environments = [
+    { name: 'prod', published_at: PAST },
+    { name: 'staging', published_at: null },
+  ];
+  const scope = (environment: string, at = ''): TemplateResult =>
+    html`<mg-scope .environments=${environments} environment=${environment} at=${at}></mg-scope>`;
+  return {
+    name: 'scope',
+    title: text('catalog-scopes'),
+    states: [
+      [
+        text('kind-environment'),
+        html`<div class="stack">${scope('prod')}${scope('staging')}</div>`,
+      ],
+      [text('catalog-past'), scope('prod', PAST)],
     ],
   };
 }
@@ -230,6 +277,8 @@ export const data = (): Entry[] => [
   waits(),
   panels(),
   tables(),
+  times(),
+  scopes(),
   trees(),
   {
     name: 'code',

@@ -58,7 +58,7 @@ export class Select extends MgElement {
             (choice) =>
               html`<option
                 value=${choice.value}
-                ?selected=${choice.value === this.value}
+                .selected=${choice.value === this.value}
                 ?disabled=${choice.disabled ?? false}
               >
                 ${choice.label}

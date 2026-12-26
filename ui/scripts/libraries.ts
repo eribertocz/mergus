@@ -32,6 +32,7 @@ const BUILDS = [
   '@axe-core/playwright',
   '@playwright/test',
   '@types/node',
+  'ajv',
   'eslint',
   'eslint-plugin-lit',
   'prettier',
