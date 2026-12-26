@@ -23,6 +23,8 @@ use super::world::{World, texts, versions};
 /// The rows of a chunk: `sales` holds 6, so a load has 3 chunks of rows.
 const CHUNK: Option<u32> = Some(2);
 
+mod compare;
+
 /// Statements the source runs before its chunk read of a number, from 0.
 type Meanwhile = Arc<Mutex<Option<(usize, String)>>>;
 
@@ -76,6 +78,10 @@ impl DatabaseConnection for Changing {
 
     fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
         self.inner.attach_ducklake(catalog)
+    }
+
+    fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        self.inner.connect_again()
     }
 
     fn load_extension(&mut self, extension: Extension) -> Result<(), PortError> {
@@ -173,6 +179,14 @@ impl Shop {
             table: declared(&source),
             source,
         }
+    }
+
+    /// The same, with a `compare` in every load.
+    fn comparing(marks: &Marks) -> Self {
+        let mut shop = Self::new(marks);
+        shop.source = source(json!({ "deletes": "compare", "delete_check": "every_run" }));
+        shop.table = declared(&shop.source);
+        shop
     }
 
     fn execute(&mut self, statement: &str) {
