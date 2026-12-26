@@ -12,6 +12,7 @@ mod freshness;
 mod gold;
 #[cfg(test)]
 mod gold_tests;
+mod integrity;
 #[cfg(test)]
 mod options_tests;
 mod outputs;
@@ -174,8 +175,31 @@ pub fn publish_run(
     let labels = pii::labels(ports.files, ports.parser, read, plan)?;
     let gold = gold::open(ports, &location, lake, (target, &tables, of_prod.as_ref()))?;
     let mut adapter = DuckLakeAdapter::on(gold.session.clone(), Arc::clone(&ports.adapter_clock));
-    let stage = Stage6 {
-        catalog: &catalog,
+    let place = (&catalog, location.as_str(), previous.as_ref());
+    let stage = stage(ports, read, place, (&tables, &gold));
+    let (model, at) = (
+        target.model.as_deref(),
+        gold::manifest_location(&gold.catalog),
+    );
+    let mut checks = ProjectChecks::new(ports, read, &tables, &gold, model, &catalog, manifest);
+    checks.labels = Some(&labels);
+    checks.menura = &target.menura;
+    let fresh = freshness::members(read, ports.extracted, ports.clock.now())?;
+    let mut gold_tables = tables.gold(&at, target.encrypted, &fresh);
+    pii::label_tables(&labels, &mut gold_tables, &tables.columns());
+    publish(&stage, &mut adapter, gold_tables, &mut checks)
+}
+
+/// The publication of the run of `read` that `ports` describes, of `tables` into `gold`, whose
+/// catalog, location and current manifest are given.
+fn stage<'a>(
+    ports: &'a RunPublication<'a>,
+    read: &ReadProject,
+    (catalog, location, previous): (&'a CatalogStore<'a>, &'a str, Option<&'a Previous>),
+    (tables, gold): (&'a tables::Tables, &gold::GoldLake),
+) -> Stage6<'a> {
+    Stage6 {
+        catalog,
         environment: ports.environment,
         levels: &tables.levels,
         run_id: ports.run_id,
@@ -185,8 +209,8 @@ pub fn publish_run(
         random: ports.random,
         strict_integrity: read.configuration.strict_integrity(),
         lineage: &tables.lineage,
-        location: &location,
-        previous: previous.as_ref(),
+        location,
+        previous,
         cancel: ports.cancel,
         witness: ports.witness,
         copied: tables.copied(),
@@ -196,17 +220,7 @@ pub fn publish_run(
         source_commit: ports.source_commit,
         lease: ports.lease,
         breaches: ports.breaches,
-    };
-    let (model, at) = (
-        target.model.as_deref(),
-        gold::manifest_location(&gold.catalog),
-    );
-    let mut checks = ProjectChecks::new(ports, read, &tables, &gold, model, &catalog, manifest);
-    checks.labels = Some(&labels);
-    let fresh = freshness::members(read, ports.extracted, ports.clock.now())?;
-    let mut gold_tables = tables.gold(&at, target.encrypted, &fresh);
-    pii::label_tables(&labels, &mut gold_tables, &tables.columns());
-    publish(&stage, &mut adapter, gold_tables, &mut checks)
+    }
 }
 
 /// The fingerprint of each skipped step of `plan` whose result the publication of the run of

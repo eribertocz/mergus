@@ -104,7 +104,7 @@ impl Origin {
     pub(super) fn of(ports: &Ports<'_>, every: &Configuration, root: &Path) -> Self {
         Self {
             shares_prod: shares_prod_gold(every, ports.env),
-            source_commit: source_commit(ports.process, root),
+            source_commit: source_commit(ports.git(), root),
         }
     }
 }

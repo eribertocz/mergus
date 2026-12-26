@@ -26,6 +26,14 @@ impl Environment for RealEnvironment {
         std::env::var(name).ok()
     }
 
+    fn names(&self) -> Vec<String> {
+        let mut names: Vec<String> = std::env::vars_os()
+            .filter_map(|(name, value)| value.to_str().and(name.into_string().ok()))
+            .collect();
+        names.sort();
+        names
+    }
+
     /// `XDG_CONFIG_HOME` when it is an absolute path, otherwise `.config` under `HOME`; on
     /// Windows, `APPDATA`.
     fn config_dir(&self) -> Option<PathBuf> {

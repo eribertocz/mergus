@@ -288,7 +288,7 @@ fn mg_req_0530_a_store_without_its_data_is_refused() {
     }
     let home = home("moved-missing");
     for (store, zone) in [("shop-raw", "raw"), ("shop/gold", "gold")] {
-        let moved = home.with_file_name(format!("without-{zone}"));
+        let moved = home.with_file_name(format!("lost-{zone}"));
         copy(&home, &moved);
         let data = files(&moved.join(store));
         let mut data = data.keys().filter(|name| {

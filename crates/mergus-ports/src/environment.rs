@@ -24,6 +24,10 @@ pub trait Environment: Send + Sync {
     /// is not valid Unicode.
     fn var(&self, name: &str) -> Option<String>;
 
+    /// Returns the name of every environment variable that [`Self::var`] gives a value of, in the
+    /// order of the names.
+    fn names(&self) -> Vec<String>;
+
     /// Returns the user configuration directory, or `None` when there is none.
     fn config_dir(&self) -> Option<PathBuf>;
 

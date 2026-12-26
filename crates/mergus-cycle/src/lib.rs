@@ -62,8 +62,8 @@ pub use preview::{
 };
 pub use problem::StorageProblem;
 pub use promote::{
-    PromoteError, PromotePorts, PromoteProject, Promoted, Promotion, Source, check_commit, promote,
-    read_source, source_commit,
+    Git, PromoteError, PromotePorts, PromoteProject, Promoted, Promotion, Source, check_commit,
+    promote, read_source, source_commit,
 };
 pub use reuse::{MIXED_RUN, MixedRun, Reuse, ReuseError, masked_models, reused, shares_prod_gold};
 pub use run::{

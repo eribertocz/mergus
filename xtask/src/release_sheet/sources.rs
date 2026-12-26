@@ -41,12 +41,10 @@ fn missing(path: &Path, what: &str) -> Failure {
 ///
 /// # Errors
 ///
-/// Fails when the pin, the next release or the version of a vendored schema cannot be read.
+/// Fails when the pin or the version of a vendored schema cannot be read.
 pub(super) fn accepts(root: &Path) -> Result<Json, Failure> {
     let pin = constant(root, "MENURA_VERSION")?;
-    let ci = root.join(".github/workflows/ci.yml");
-    let next =
-        next_version(&workspace::read(&ci)?).ok_or_else(|| missing(&ci, "MENURA_NEXT_VERSION"))?;
+    let version = Semver::parse(&pin).ok_or_else(|| missing(root, "MENURA_VERSION"))?;
     let mut contracts = Vec::new();
     for (name, file) in READ {
         let vendor = root.join("vendor/menura").join(&pin);
@@ -65,25 +63,15 @@ pub(super) fn accepts(root: &Path) -> Result<Json, Failure> {
     }
     Ok(Json::Array(vec![object([
         ("module", text("menura")),
-        ("versions", text(menura_range(&pin, &next))),
+        ("versions", text(menura_range(version.major, &pin))),
         ("contracts", Json::Array(contracts)),
     ])]))
 }
 
-/// The value of `MENURA_NEXT_VERSION` in the workflow `ci.yml`; empty when there is none.
-pub(super) fn next_version(ci: &str) -> Option<String> {
-    ci.lines()
-        .find_map(|line| line.trim().strip_prefix("MENURA_NEXT_VERSION:"))
-        .map(|value| value.trim().trim_matches('"').to_owned())
-}
-
-/// The range of the pin alone, or from the pin to the next release (MG-REQ-1629.7).
-pub(super) fn menura_range(pin: &str, next: &str) -> String {
-    if next.is_empty() {
-        format!("={pin}")
-    } else {
-        format!(">={pin}, <={next}")
-    }
+/// The range the program accepts: the pin, of the major version `major`, and every later release
+/// of it (MG-REQ-1629.7, MG-REQ-0221.4).
+pub(super) fn menura_range(major: u64, pin: &str) -> String {
+    format!(">={pin}, <{}.0.0", major + 1)
 }
 
 /// The range of every version of the major version `major`.
@@ -91,8 +79,8 @@ fn major_range(major: u64) -> String {
     format!(">={major}.0.0, <{}.0.0", major + 1)
 }
 
-/// `provides`: every contract under `schemas/`, in its newest major version, and the
-/// documents Mergus emits for Menura, sorted by name.
+/// `provides`: every contract under `schemas/`, in each major version, all of which this release
+/// writes (a manifest is of version 1 with metrics and 2 without, MG-REQ-0220), and the documents Mergus emits for Menura, sorted by name.
 ///
 /// # Errors
 ///
@@ -106,19 +94,18 @@ pub(super) fn provides(root: &Path) -> Result<Json, Failure> {
         if !contract.is_dir() {
             continue;
         }
-        let mut newest: Option<Semver> = None;
+        let name = contract.file_name().unwrap_or_default().to_string_lossy();
+        let majors = provided.len();
         for major in workspace::sorted_entries(&contract)? {
             let path = major.join("VERSION");
             let version = Semver::parse(&workspace::read(&path)?)
                 .ok_or_else(|| missing(&path, "MAJOR.MINOR.PATCH"))?;
-            if newest.is_none_or(|newest| version.major > newest.major) {
-                newest = Some(version);
-            }
+            let version = format!("{}.{}.{}", version.major, version.minor, version.patch);
+            provided.push((name.clone().into_owned(), version));
         }
-        let newest = newest.ok_or_else(|| missing(&contract, "v1/VERSION"))?;
-        let name = contract.file_name().unwrap_or_default().to_string_lossy();
-        let version = format!("{}.{}.{}", newest.major, newest.minor, newest.patch);
-        provided.push((name.into_owned(), version));
+        if provided.len() == majors {
+            return Err(missing(&contract, "v1/VERSION"));
+        }
     }
     provided.sort();
     let entry = |(name, version)| object([("name", text(name)), ("version", text(version))]);

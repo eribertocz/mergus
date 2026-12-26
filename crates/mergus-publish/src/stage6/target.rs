@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use mergus_adapter_ducklake::{Profile, Zone, ZoneStorage, zone_storage};
+use mergus_contracts::names::MENURA_PROGRAM;
 use mergus_ports::{FileSystem, PortError};
 use mergus_project::ReadProject;
 
@@ -29,6 +30,9 @@ pub struct PublishTarget {
     /// The Ossie model file that `ossie/latest` names; `None` for a project without metrics,
     /// which publishes without Menura (MG-REQ-0751).
     pub model: Option<PathBuf>,
+    /// The Menura that checks the model: `menura` on `PATH`, until the command that publishes
+    /// found the one to use (MG-REQ-0221).
+    pub menura: String,
     /// Whether `[gold]` sets `encrypted = true`, so that the gold catalog is attached
     /// encrypted (MG-REQ-1053.1).
     pub encrypted: bool,
@@ -100,6 +104,7 @@ pub fn publication_target(
     Ok(Some(PublishTarget {
         gold,
         model,
+        menura: MENURA_PROGRAM.to_owned(),
         encrypted: read.configuration.gold_encrypted(),
     }))
 }

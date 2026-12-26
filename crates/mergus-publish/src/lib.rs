@@ -65,6 +65,9 @@ pub use manifest_chain::{
     BrokenManifest, ManifestChain, ManifestChainError, current_manifest, manifest_chain,
     stale_tables,
 };
+pub use mergus_menura::{
+    Archive as MenuraArchive, Finder, Found, MenuraError, Origin as MenuraOrigin,
+};
 pub use pii_labels::{PiiModel, ProjectPii};
 pub use prod_gold::{PROD_UNREADABLE, ProdUnreadable, prod_gold};
 pub use publish::{

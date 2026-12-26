@@ -260,7 +260,7 @@ fn temporal_orphans() -> Kind {
     }
 }
 
-/// A project for each kind of check of Menura 1.3.0 but `summary`, which reads a table that no
+/// A project for each kind of check of Menura 1.7.0 but `summary`, which reads a table that no
 /// model writes (MG-REQ-0237).
 pub(super) fn kinds() -> Vec<Kind> {
     vec![

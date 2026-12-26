@@ -114,6 +114,10 @@ impl Environment for SimEnvironment {
         self.vars.get(name).cloned()
     }
 
+    fn names(&self) -> Vec<String> {
+        self.vars.keys().cloned().collect()
+    }
+
     fn config_dir(&self) -> Option<PathBuf> {
         self.config_dir.clone()
     }

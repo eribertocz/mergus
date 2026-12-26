@@ -6,10 +6,10 @@ use std::sync::Mutex;
 
 use mergus_contracts::hash::sha256_hex;
 use mergus_contracts::names::{
-    MENURA_INTEGRITY_CHECKS, MENURA_MIGRATION_REPORT, MENURA_PROGRAM, MENURA_VALIDATION_REPORT,
-    MENURA_VERSION,
+    MENURA_ARCHIVES, MENURA_INTEGRITY_CHECKS, MENURA_MIGRATION_REPORT, MENURA_PROGRAM,
+    MENURA_REPOSITORY, MENURA_VALIDATION_REPORT, MENURA_VERSION,
 };
-use mergus_menura::{Document, Menura, MenuraError, install_command, read_output};
+use mergus_menura::{Document, Menura, MenuraError, read_output};
 use mergus_ports::real::RealFileSystem;
 use mergus_ports::{
     FileSystem, Place, PortError, PortName, Process, ProcessCommand, ProcessOutput,
@@ -83,7 +83,7 @@ fn file_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn migration_report(version: &str) -> serde_json::Value {
+pub fn migration_report(version: &str) -> serde_json::Value {
     json!({
         "contract": MENURA_MIGRATION_REPORT,
         "contract_version": "1.0.0",
@@ -116,7 +116,7 @@ fn probe(menura: &FakeMenura) -> Result<String, MenuraError> {
 #[test]
 fn mg_req_0299_menura_pinned_and_checked() {
     let fs = RealFileSystem;
-    assert_eq!(MENURA_VERSION, "1.3.0");
+    assert_eq!(MENURA_VERSION, "1.7.0");
     let vendor = root().join("vendor/menura");
     assert_eq!(names_in(&vendor), [MENURA_VERSION]);
     let dir = vendor.join(MENURA_VERSION);
@@ -163,39 +163,50 @@ fn mg_req_0299_menura_pinned_and_checked() {
 /// MG-REQ-0299.1, MG-REQ-0217.1: the pin, the program and the names Mergus reads.
 #[test]
 fn mg_req_0299_names_are_the_pinned_ones() {
-    assert_eq!(MENURA_VERSION, "1.3.0");
+    assert_eq!(MENURA_VERSION, "1.7.0");
     assert_eq!(MENURA_PROGRAM, "menura");
     assert_eq!(MENURA_MIGRATION_REPORT, "menura.migration_report");
     assert_eq!(MENURA_VALIDATION_REPORT, "menura.validation_report");
     assert_eq!(MENURA_INTEGRITY_CHECKS, "menura.integrity_checks");
-    assert_eq!(
-        install_command(),
-        "cargo install --locked --git https://github.com/eribertocz/menura --tag v1.3.0 menura-cli"
-    );
+    assert_eq!(MENURA_REPOSITORY, "https://github.com/eribertocz/menura");
+    // The archives are those of the pin, one per platform, each with its own SHA-256.
+    let mut sums: Vec<&str> = MENURA_ARCHIVES.iter().map(|archive| archive.3).collect();
+    sums.sort_unstable();
+    sums.dedup();
+    assert_eq!(sums.len(), MENURA_ARCHIVES.len());
+    for (_, _, file, sha256) in MENURA_ARCHIVES {
+        assert!(
+            file.starts_with(&format!("menura-{MENURA_VERSION}-")),
+            "{file}"
+        );
+        assert!(sha256.len() == 64 && sha256.bytes().all(|c| c.is_ascii_hexdigit()));
+    }
 }
 
-/// MG-REQ-0299.3: CI installs the pin from its tag and downloads nothing by URL. The action
-/// `.github/actions/menura` installs the version `ci.yml` gives it, restored from the cache
-/// when it can be (MG-REQ-0136.9).
+/// MG-REQ-0221.3: CI installs the pin by its archive, with the SHA-256 recorded in Mergus, which
+/// the action `.github/actions/menura` reads from `names.rs`, and builds none of it.
 #[test]
 fn mg_req_0299_ci_installs_the_pin() {
     let read =
         |path: &str| String::from_utf8(RealFileSystem.read(&root().join(path)).unwrap()).unwrap();
-    let ci = read(".github/workflows/ci.yml");
+    let pin = format!("\n  MENURA_VERSION: {MENURA_VERSION}\n");
+    for workflow in ["ci.yml", "nightly.yml"] {
+        assert!(read(&format!(".github/workflows/{workflow}")).contains(&pin));
+    }
     let action = read(".github/actions/menura/action.yml");
-    assert!(ci.contains(&format!("\n  MENURA_VERSION: {MENURA_VERSION}\n")));
-    let command = install_command().replace(&format!("v{MENURA_VERSION}"), "\"v$VERSION\"");
-    assert!(action.contains(&command));
-    assert!(!ci.contains("releases/download"));
-    assert!(!action.contains("releases/download"));
+    assert!(action.contains("crates/mergus-contracts/src/names.rs"));
+    assert!(action.contains("sha256sum --check"));
+    // Only a release Mergus holds no archive of is built (MG-REQ-0217.2).
+    let (before, _) = action.split_once("cargo install").unwrap();
+    assert!(before.trim_end().ends_with("if [ -z \"$sha256\" ]; then"));
 }
 
 /// MG-REQ-0299.3, .4: `menura migrate --model <path>` on `PATH`; the version of its report
 /// is accepted with the pin's major version and not older than the pin.
 #[test]
 fn mg_req_0299_version_probe() {
-    let menura = FakeMenura::answering(0, &migration_report("1.3.0"), "");
-    assert_eq!(probe(&menura).unwrap(), "1.3.0");
+    let menura = FakeMenura::answering(0, &migration_report("1.7.0"), "");
+    assert_eq!(probe(&menura).unwrap(), "1.7.0");
     let runs = menura.runs.lock().unwrap().clone();
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].program, "menura");
@@ -209,20 +220,20 @@ fn mg_req_0299_version_probe() {
     let newer = FakeMenura::answering(0, &migration_report("1.10.3"), "");
     assert_eq!(probe(&newer).unwrap(), "1.10.3");
 
-    for found in ["1.2.9", "1.1.9", "2.0.0", "0.9.0"] {
+    for found in ["1.6.9", "1.3.0", "2.0.0", "0.9.0"] {
         let error = probe(&FakeMenura::answering(0, &migration_report(found), "")).unwrap_err();
         assert_eq!(error.code(), "MG-0206", "{found}");
         let message = error.to_string();
         assert!(
-            message.contains(found) && message.contains("1.3.0"),
+            message.contains(found) && message.contains("1.7.0"),
             "{message}"
         );
     }
 
     let error = probe(&FakeMenura::missing()).unwrap_err();
     assert_eq!(error.code(), "MG-0206");
-    assert!(error.to_string().contains(&install_command()), "{error}");
-    assert!(error.to_string().contains("1.3.0"), "{error}");
+    assert!(!error.to_string().contains("cargo"), "{error}");
+    assert!(error.to_string().contains("1.7.0"), "{error}");
 }
 
 /// MG-REQ-0299.5, .6: a compile error, status 2, a document that fails its schema or has
@@ -243,7 +254,7 @@ fn mg_req_0299_failed_commands() {
     assert_eq!(error.code(), "MG-0207");
     assert!(error.to_string().contains("cannot read model"), "{error}");
 
-    let mut invalid = migration_report("1.3.0");
+    let mut invalid = migration_report("1.7.0");
     invalid["producer"]
         .as_object_mut()
         .unwrap()

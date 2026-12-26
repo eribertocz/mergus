@@ -4,6 +4,13 @@
 use mergus_ports::{Place, PortError, PortName, Process, ProcessCommand, ProcessOutput};
 use serde_json::json;
 
+/// The Menura of a machine, an absolute path on each system (MG-REQ-0221.1).
+pub(super) const MENURA: (&str, &str) = if cfg!(windows) {
+    ("MERGUS_MENURA", "C:\\bin\\menura.exe")
+} else {
+    ("MERGUS_MENURA", "/usr/bin/menura")
+};
+
 /// What the programs of a machine answer.
 pub(super) struct Git {
     /// The commit of `HEAD`; `None` outside a repository.
@@ -36,11 +43,28 @@ impl Git {
     }
 }
 
+/// What the pinned Menura prints of a model that needs no change.
+fn migration_report() -> serde_json::Value {
+    json!({
+        "contract": "menura.migration_report",
+        "contract_version": "1.0.0",
+        "producer": {
+            "compiler_version": mergus_contracts::names::MENURA_VERSION,
+            "ossie_normative": "0.1",
+            "ossie_tracked_commit": "abcdef0",
+            "tzdata_version": "2026a",
+        },
+        "changes": [],
+        "model": {},
+    })
+}
+
 impl Process for Git {
     fn run(&self, command: &ProcessCommand) -> Result<ProcessOutput, PortError> {
         let args: Vec<&str> = command.args.iter().map(String::as_str).collect();
         let (code, stdout) = match (command.program.as_str(), args.first()) {
             ("git", _) => self.git(&args),
+            (_, Some(&"migrate")) => (0, migration_report().to_string()),
             (_, Some(&"integrity-checks")) => {
                 let document = json!({
                     "contract": "menura.integrity_checks",

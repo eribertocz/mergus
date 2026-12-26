@@ -13,11 +13,11 @@ use mergus_catalog::{
     readable_until, rfc3339, seal,
 };
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ports::{Clock, Database, FileSystem, Process, Random, Timestamp};
+use mergus_ports::{Clock, Database, FileSystem, Random, Timestamp};
 use mergus_project::{Configuration, PROD};
 use mergus_publish::{Previous, gold_lake, placed_today, prod_gold};
 
-pub use git::{on_branch, source_commit};
+pub use git::{Git, on_branch, source_commit};
 
 use crate::{CycleError, shares_prod_gold};
 
@@ -209,13 +209,13 @@ pub fn read_source(
 /// Fails with [`PromoteError::NotOnBranch`] when there is no commit, it is not reachable, the
 /// project is outside a Git work tree, or there is no `git` program.
 pub fn check_commit(
-    process: &dyn Process,
+    git: Git<'_>,
     root: &Path,
     commit: Option<&str>,
     branch: &str,
 ) -> Result<(), PromoteError> {
     match commit {
-        Some(commit) if on_branch(process, root, commit, branch) => Ok(()),
+        Some(commit) if on_branch(git, root, commit, branch) => Ok(()),
         _ => Err(PromoteError::NotOnBranch {
             commit: commit.unwrap_or("none").to_owned(),
             branch: branch.to_owned(),

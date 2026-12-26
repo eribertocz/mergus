@@ -1,6 +1,8 @@
 //! MG-REQ-0220: a manifest of version 1 has the member `model_hash` and one of version 2 has not;
 //! nothing else differs, and both are read as one type.
 
+#![cfg(test)]
+
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::validate_manifest;
 use serde_json::{Value, json};

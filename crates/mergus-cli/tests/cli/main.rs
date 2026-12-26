@@ -2,6 +2,7 @@
 //! one program for the crate (MG-REQ-0136.9). Each module was a test binary of its own.
 
 mod check_tables;
+mod child_programs;
 mod containers;
 mod corpus;
 mod demo_run;

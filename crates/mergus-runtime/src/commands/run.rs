@@ -4,6 +4,7 @@
 //! skipped (MG-REQ-0710.3, MG-REQ-0719).
 
 use crate::commands::cycle::Ending;
+use mergus_contracts::Diagnostic;
 use mergus_cycle::{
     Asked, ProjectView, Ran, Reuse, Run, RunError, Stage, Stop, WorkContext, check_stores, reused,
     run_parameters, run_stages, sharing, warning_diagnostic, with_share,
@@ -56,20 +57,20 @@ pub(crate) fn command(
         stage1 => stage1,
     };
     stage1
-        .and_then(|stage1| {
-            ready(ports, invocation, &stage1, output)?;
+        .and_then(|mut stage1| {
+            ready(ports, invocation, &mut stage1, output)?;
             begun(ports, invocation, &stage1, output)
         })
         .or_else(Halt::ending)
 }
 
 /// Checks what the run of `stage1` needs before it writes anything: that each of its stores is
-/// where it is given (MG-REQ-0530), and that it may publish
-/// without metrics when it has none (MG-REQ-0751).
+/// where it is given (MG-REQ-0530), and, when it publishes, the Menura that checks its metrics,
+/// found or downloaded (MG-REQ-0221), or that it may publish without any (MG-REQ-0751).
 fn ready(
     ports: &Ports<'_>,
     invocation: &Invocation,
-    stage1: &Stage1<'_>,
+    stage1: &mut Stage1<'_>,
     output: &mut Output<'_>,
 ) -> Result<(), Halt> {
     // MG-REQ-0530.3: a store that moved is whole, or the run stops before it writes anything.
@@ -77,12 +78,19 @@ fn ready(
     if !misplaced.is_empty() {
         return Err(misplaced.into());
     }
-    match &stage1.target {
-        Some(target) if target.model.is_none() => {
-            without_metrics(ports, invocation, &stage1.view.read, output)
-        }
-        _ => Ok(()),
+    let Some(target) = &mut stage1.target else {
+        return Ok(());
+    };
+    let Some(model) = &target.model else {
+        return without_metrics(ports, invocation, &stage1.view.read, output);
+    };
+    let found = metrics::menura(ports, &stage1.view.read.root, model, true)
+        .map_err(|error| Diagnostic::of_code(error.code(), error.to_string()))?;
+    for notice in &found.notices {
+        output.progress(notice)?;
     }
+    target.menura = found.program;
+    Ok(())
 }
 
 /// The run of `stage1`, once its run lock and its lease are taken, with the warnings of its

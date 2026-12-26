@@ -1,12 +1,15 @@
 //! What a command says and checks of a project without a semantic model, which publishes
-//! without Menura (MG-REQ-0751).
+//! without Menura (MG-REQ-0751), and the Menura of a project with one (MG-REQ-0221).
 
 use std::path::Path;
 
 use mergus_contracts::Diagnostic;
 use mergus_ports::FileSystem;
-use mergus_project::Configuration;
-use mergus_publish::{current_manifest, semantic_model};
+use mergus_project::{Configuration, PROD};
+use mergus_publish::{Finder, Found, MenuraArchive, MenuraError, current_manifest, semantic_model};
+
+use crate::commands::ports::Ports;
+use crate::commands::project::cache_of;
 
 /// The code of a project that lost the semantic model its environment was published with
 /// (MG-REQ-0751.4).
@@ -44,4 +47,41 @@ pub(crate) fn lost(
         manifest.manifest_id
     );
     Some(Diagnostic::of_code(LOST, message))
+}
+
+/// [`lost`] of the environment `prod` of the project at `root`, which a promotion publishes to.
+pub(crate) fn lost_by_prod(
+    files: &dyn FileSystem,
+    root: &Path,
+    configuration: &Configuration,
+) -> Option<Diagnostic> {
+    let prod = configuration.for_environment(PROD).ok()?;
+    lost(files, root, &prod, PROD)
+}
+
+/// Finds the Menura that checks the semantic model `model` of the project at `root`, downloading
+/// it when `may_download` and none is on the machine (MG-REQ-0221).
+///
+/// # Errors
+///
+/// Fails as [`Finder::find`] does.
+pub(crate) fn menura(
+    ports: &Ports<'_>,
+    root: &Path,
+    model: &Path,
+    may_download: bool,
+) -> Result<Found, MenuraError> {
+    let cache =
+        cache_of(ports.files, root).or_else(|| Some(ports.environment.cache_dir()?.join("mergus")));
+    Finder {
+        process: ports.process,
+        environment: ports.environment,
+        files: ports.files,
+        network: ports.network,
+        project: root,
+        cache: cache.as_deref(),
+        archive: MenuraArchive::of_this_platform(),
+        may_download,
+    }
+    .find(model)
 }

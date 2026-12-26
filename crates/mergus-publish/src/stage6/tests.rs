@@ -243,6 +243,7 @@ fn target(read: &ReadProject, environment: &str) -> PublishTarget {
     PublishTarget {
         gold: zones.find(|storage| storage.zone == Zone::Gold).unwrap(),
         model: Some(Path::new("/p/ossie/sales.yaml").to_path_buf()),
+        menura: "menura".to_owned(),
         encrypted: false,
     }
 }

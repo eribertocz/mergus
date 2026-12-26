@@ -29,6 +29,7 @@ fn target(encrypted: bool) -> PublishTarget {
             clients: Clients::OneProcess,
         },
         model: Some(PathBuf::from("/p/ossie/model.yaml")),
+        menura: "menura".to_owned(),
         encrypted,
     }
 }

@@ -3,7 +3,7 @@
 
 use mergus_ports::real::{RealEnvironment, RealProcess};
 use mergus_ports::{Environment, PortError, Process, ProcessCommand, ProcessOutput};
-use mergus_security::python_command;
+use mergus_security::{inherited_environment, python_command};
 use mergus_sim::{SimEnvironment, SimProcess};
 
 /// The cloud SDK credential variables of MG-REQ-1003, as the specifier listed them on #241:
@@ -211,4 +211,24 @@ fn run_real_python() -> (Vec<(String, String)>, Result<ProcessOutput, PortError>
     let work_dir = env!("CARGO_TARGET_TMPDIR");
     let command = python_command("python3", &args, work_dir, &with_secrets(passed));
     (command.env.clone(), RealProcess.run(&command))
+}
+
+/// MG-REQ-1067: a program that needs the person's own configuration gets all of it but the
+/// secrets, whatever the case of their names.
+#[test]
+fn mg_req_1067_the_inherited_environment_has_no_secret() {
+    let secrets = LISTED.iter().map(|name| (*name).to_owned());
+    let secrets = secrets
+        .chain(["MERGUS_SECRET_SHOP", "Mergus_Secret_Till", "PgPassword"].map(str::to_owned));
+    let own = [
+        ("GIT_AUTHOR_NAME", "Ana"),
+        ("HOME", "/home/ana"),
+        ("PATH", "/usr/bin"),
+    ];
+    let own = own.map(|(name, value)| (name.to_owned(), value.to_owned()));
+    let all = secrets
+        .map(|name| (name, "hunter2".to_owned()))
+        .chain(own.clone());
+    let environment = SimEnvironment::new(all, None);
+    assert_eq!(inherited_environment(&environment), own);
 }

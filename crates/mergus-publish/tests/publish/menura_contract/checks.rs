@@ -1,6 +1,6 @@
 //! Every integrity check that Menura writes runs on the tables that the manifest pins
 //! (MG-REQ-0234.3), and finds the rows that break it. The documents of the fixtures are those
-//! that Menura 1.3.0 printed for the same projects, so that a machine without it runs them too.
+//! that Menura 1.7.0 printed for the same projects, so that a machine without it runs them too.
 
 use std::path::{Path, PathBuf};
 

@@ -4,12 +4,13 @@
 //! documents.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use mergus_adapter::VersionRef;
 use mergus_catalog::{CatalogStore, DocumentId, SchemaRelation, copy_hash};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
-use mergus_menura::{Check, IntegrityChecks, IntegrityInputs, Menura};
+use mergus_contracts::names::MENURA_PROGRAM;
+use mergus_menura::Check;
 use mergus_plan::{GateError, StepFailure};
 use mergus_ports::{DatabaseConnection, PortError};
 use mergus_project::ReadProject;
@@ -19,6 +20,7 @@ use serde_json::Value;
 use super::candidate::Rows;
 use super::documents::{self, Schema};
 use super::gold::{GOLD_ALIAS, GoldLake};
+use super::integrity::unverified;
 use super::outputs::Outputs;
 use super::place::{PROD_ALIAS, Place};
 use super::quality;
@@ -26,14 +28,9 @@ use super::record::QualityRecord;
 use super::tables::Tables;
 use super::{INTERNAL, JudgedResults, MENURA, RunPublication, failure};
 use crate::{
-    CheckEvent, CheckSession, Documents, GOLD_STORAGE, Integrity, OmitCause, ProjectPii,
-    PublicationChecks, Summaries, SummaryPlan, SummaryRows, Verified, pin_sources, prod_catalog,
-    run_checks,
+    CheckEvent, CheckSession, Documents, GOLD_STORAGE, OmitCause, ProjectPii, PublicationChecks,
+    Summaries, SummaryPlan, SummaryRows, Verified, pin_sources, prod_catalog, run_checks,
 };
-
-/// The file the `catalog_schema` of the committed version is written to for Menura, in the
-/// scratch directory.
-const SCHEMA_FILE: &str = "catalog_schema.json";
 
 /// One gold table as the `catalog_schema` describes it.
 pub(super) struct Relation<'t> {
@@ -65,6 +62,8 @@ pub(super) struct ProjectChecks<'a> {
     /// (MG-REQ-0815.4) and which keep the bounds of a labelled column out of its profile
     /// (MG-REQ-0818.3).
     pub(super) labels: Option<&'a ProjectPii>,
+    /// The program Menura is (MG-REQ-0221).
+    pub(super) menura: &'a str,
 }
 
 impl<'a> ProjectChecks<'a> {
@@ -88,6 +87,7 @@ impl<'a> ProjectChecks<'a> {
             catalog,
             previous,
             labels: None,
+            menura: MENURA_PROGRAM,
         }
     }
 
@@ -203,50 +203,6 @@ impl<'a> ProjectChecks<'a> {
         .map_err(|message| self.storage("catalog_schema", "be described", &message))
     }
 
-    /// Writes `document` to the file `name` of the scratch directory and returns its path.
-    pub(super) fn scratch_file(
-        &self,
-        name: &str,
-        document: &Value,
-    ) -> Result<PathBuf, StepFailure> {
-        let path = self.ports.scratch.join(name);
-        let bytes = mergus_contracts::canonical_json(document).into_bytes();
-        self.ports
-            .files
-            .create_dir_all(self.ports.scratch)
-            .and_then(|()| self.ports.files.write(&path, &bytes))
-            .map_err(|error| {
-                let operation = format!("write the scratch file `{}`", path.display());
-                self.storage(name, &operation, &error.to_string())
-            })?;
-        Ok(path)
-    }
-
-    /// The Menura of this publication.
-    pub(super) fn menura(&self) -> Menura<'_> {
-        let ports = self.ports;
-        Menura::new(ports.process, ports.environment_variables)
-    }
-
-    /// Runs `menura integrity-checks` on `model` and `schema`.
-    fn generate(&self, model: &Path, schema: &Schema) -> Result<IntegrityChecks, StepFailure> {
-        let path = self.scratch_file(SCHEMA_FILE, &schema.document)?;
-        let schema_id = format!("{}@{}", schema.id.origin, schema.id.snapshot);
-        let inputs = IntegrityInputs {
-            model,
-            catalog_schema: &path,
-            model_hash: "",
-            schema_document_id: &schema_id,
-        };
-        self.menura()
-            .integrity_checks(None, &inputs)
-            .map_err(|error| StepFailure {
-                name: "integrity_checks".to_owned(),
-                code: Some(error.code()),
-                message: error.to_string(),
-            })
-    }
-
     /// Makes every gold table, and the summary `extra`, readable on `connection` by its logical
     /// name at the version the manifest pins it at when it publishes `version`
     /// (MG-REQ-0234.3).
@@ -286,19 +242,6 @@ impl ProjectChecks<'_> {
             failed: failed.iter().map(|table| &table.fingerprint).collect(),
         };
         (self.ports.judge)(&judged).map_err(|message| failure("tests", INTERNAL, message))
-    }
-}
-
-/// What step 3 gives for a project without metrics, whose `catalog_schema` is `schema`: nothing
-/// was checked (MG-REQ-0751.1).
-fn unverified(schema: Schema) -> Verified {
-    Verified {
-        integrity: Integrity::default(),
-        schema_document_id: schema.id,
-        schema: schema.bytes,
-        model_hash: None,
-        summary_checks: Vec::new(),
-        summaries: Summaries::default(),
     }
 }
 

@@ -1,19 +1,6 @@
 //! The environment of the Python process (MG-REQ-0006, MG-REQ-1003).
 
-use mergus_ports::{Environment, ProcessCommand};
-
-/// The variables of the current environment that reach the Python process, when set and
-/// valid Unicode. No other variable does.
-const PASSED: [&str; 8] = [
-    "PATH",
-    "LANG",
-    "LC_ALL",
-    "TZ",
-    "SYSTEMROOT",
-    "PROCESSOR_ARCHITECTURE",
-    "PROCESSOR_ARCHITEW6432",
-    "VIRTUAL_ENV",
-];
+use mergus_ports::{Environment, ProcessCommand, passed_variables};
 
 /// The variables Mergus sets itself, whatever the current environment holds.
 const SET: [(&str, &str); 2] = [("PYTHONHASHSEED", "0"), ("PYTHONNOUSERSITE", "1")];
@@ -49,9 +36,7 @@ pub fn python_command(
 
 /// Returns the allowlisted environment of [`python_command`], sorted by name.
 fn python_environment(environment: &dyn Environment, work_dir: &str) -> Vec<(String, String)> {
-    let passed = PASSED
-        .iter()
-        .filter_map(|name| Some(((*name).to_owned(), environment.var(name)?)));
+    let passed = passed_variables(environment).into_iter();
     let set = SET
         .iter()
         .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()));

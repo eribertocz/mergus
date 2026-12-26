@@ -66,7 +66,7 @@ fn refusal(storage: &ZoneStorage, error: &PortError) -> Option<Diagnostic> {
     let (code, hint) = match error {
         PortError::MovedWithoutData { folder, .. } => (
             error.code()?,
-            format!("Copy the whole folder of the {zone} store to `{folder}` again."),
+            format!("Bring the whole folder of the {zone} store to `{folder}` again."),
         ),
         PortError::OtherDataPath { remembered, .. } => (
             if storage.zone == Zone::Gold {
