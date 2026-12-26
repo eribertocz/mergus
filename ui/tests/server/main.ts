@@ -172,9 +172,18 @@ async function api(request: IncomingMessage, response: ServerResponse, url: URL)
     json(response, 500, problem('MG-1402', message, hint, '.mergus/ops.duckdb'));
     return;
   }
-  const answer = answers(path, query);
+  const found = answers(path, query);
+  // A list comes in pages (MG-REQ-1433.1), except the entries of the search.
+  const answer = Array.isArray(found) && path !== '/search' ? paged(found, query) : found;
   if (answer === undefined) json(response, 404, problem('MG-1404', 'It is not here', '', path));
   else json(response, path.startsWith('/actions/') ? 202 : 200, answer);
+}
+
+/** A page of a list: `cursor` says where the next one starts, and the last page has none. */
+function paged(all: readonly unknown[], query: URLSearchParams) {
+  const from = Number(query.get('cursor') ?? 0);
+  const next = from + Number(query.get('limit') ?? all.length);
+  return { items: all.slice(from, next), ...(next < all.length ? { cursor: String(next) } : {}) };
 }
 
 function answers(path: string, query: URLSearchParams): unknown {

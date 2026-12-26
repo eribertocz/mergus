@@ -559,6 +559,11 @@ for (const width of [390, 1280]) {
     await expect(incidents).toHaveAccessibleName('Incidents 2 open');
     await expect(number).toHaveText(['2']);
     await expect(number).toBeVisible();
+    // More than one page of them is counted whole.
+    await server(page, { incidents: 1200, event: 'incident' });
+    await expect(number).toHaveText(['1200']);
+    await server(page, { incidents: 2, event: 'incident' });
+    await expect(number).toHaveText(['2']);
     // A number that is not known is not shown, and comes back when it is.
     await server(page, { fails: '/incidents', event: 'incident' });
     await expect(number).toHaveCount(0);

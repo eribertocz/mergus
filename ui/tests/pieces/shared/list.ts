@@ -19,7 +19,9 @@ export interface Row {
 export class SampleList extends Section {
   path = '';
   heading = '';
-  readonly rows = this.reads((signal) => this.read<readonly Row[]>(this.path, {}, signal));
+  readonly rows = this.reads((signal) =>
+    this.read<{ readonly items: readonly Row[] }>(this.path, {}, signal).then(({ items }) => items),
+  );
 
   override render() {
     const columns: readonly Column<Row>[] = [

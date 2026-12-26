@@ -14,6 +14,12 @@ export interface Project {
   readonly environments: readonly Environment[];
 }
 
+/** A page of a list (MG-REQ-1433.1): the last one has no `cursor`. */
+interface List {
+  readonly items?: unknown;
+  readonly cursor?: string;
+}
+
 /** `out` asks for a new address: the server does not know this browser (MG-REQ-1431.2). */
 export type State = 'opening' | 'ready' | 'out' | 'unreached';
 
@@ -93,8 +99,14 @@ export class Session {
   async incidents(environment: string, signal: AbortSignal): Promise<number | undefined> {
     // The most that one answer has (MG-REQ-1433.1).
     const query = new URLSearchParams({ state: 'open', env: environment, limit: '1000' });
-    const found = await this.#read(`incidents?${query.toString()}`, signal);
-    return Array.isArray(found) ? found.length : undefined;
+    let count = 0;
+    for (;;) {
+      const page = await this.#read<List>(`incidents?${query.toString()}`, signal);
+      if (!Array.isArray(page.items)) return undefined;
+      count += page.items.length;
+      if (page.cursor === undefined) return count;
+      query.set('cursor', page.cursor);
+    }
   }
 
   async #exchange(token: string): Promise<void> {

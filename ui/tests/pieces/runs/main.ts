@@ -29,7 +29,10 @@ class SampleRuns extends Section {
   readonly runs = this.reads((signal) => {
     const { path, filters } = this.host.route;
     if (path !== '/') return this.read<Run>(`/runs${path}`, {}, signal).then((run) => [run]);
-    return this.read<readonly Run[]>('/runs', { state: filters['state'] ?? '' }, signal);
+    const query = { state: filters['state'] ?? '' };
+    return this.read<{ readonly items: readonly Run[] }>('/runs', query, signal).then(
+      ({ items }) => items,
+    );
   });
   /** The events that came, by their identifiers. */
   @state() heard: readonly string[] = [];
