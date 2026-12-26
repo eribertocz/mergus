@@ -15,7 +15,9 @@ program receives a secret, and a personal value does not end in a log by acciden
 ### MG-REQ-1067 · No program receives a secret
 
 Every program that Mergus starts MUST start without the `MERGUS_SECRET_*` variables and without the
-credential variables of MG-REQ-1003.2. Menura and `uv` get only the allowlist of MG-REQ-1003.1;
+credential variables of MG-REQ-1003.2. Menura and `uv` get only the allowlist of MG-REQ-1003.1,
+and `uv` also the variables of the proxy, the certificates and the temporary folder, without which it
+cannot download;
 `git`, which needs the person's own configuration, gets the rest of the environment.
 
 - Kind: behavior
