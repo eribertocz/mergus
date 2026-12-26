@@ -118,17 +118,21 @@ MG-REQ-1480. The owner approved the logo on 2026-12-26:
 
 1. MG-REQ-1427.1: its drawing is `spec/ui/logo/mergus-mark.svg`: three streams become one head, and a beak
    leaves it. At 32 pixels or less it is `spec/ui/logo/mergus-mark-small.svg`, with thicker streams and no
-   eye. No other drawing is used, and neither has gradients, shadows or outlines.
+   eye. No other drawing is used but that of MG-REQ-1427.5, and neither has gradients, shadows or outlines.
 2. MG-REQ-1427.2: the body is Petroleum, `#025F5D` on a light ground and `#76DBD7` on a dark one; the beak is
    Coral on both; the eye is a hole. In high contrast the whole logo has the color of the text.
 3. MG-REQ-1427.3: it is drawn only on the ground, a panel or the bar, never on Petroleum, where the beak is
    not seen. The icon of the application is the logo of a dark ground on Ink.
 4. MG-REQ-1427.4: its word is `mergus`, in lower case, in Space Grotesk 600, at the right of the drawing or
    under it.
+5. MG-REQ-1427.5: it moves, as `spec/ui/logo/mergus-mark-moving.svg` does and in the colors of its ground, only
+   where there is nothing to show yet: while `mergus ui` opens, when that takes more than 500 ms, and in Home
+   while the first load of a new project runs, with one sentence. It stops when there is something to show, and it is still when the person asked for
+   less motion. Data that loads shows the form of what comes, never the logo.
 
 - Kind: behavior
 - Verify: review `ui-identity-tokens`
-- Decision: 0177, 0180
+- Decision: 0177, 0180, 0181
 
 ### MG-REQ-1455 · The bar of every screen
 
@@ -167,7 +171,8 @@ The UI MUST feel smooth and calm, as the approved prototype does (owner, 2026-12
    answers a pointer or a key and 200 ms for what enters, leaves or changes place. They are tokens; no
    component writes its own.
 2. MG-REQ-1481.2: only opacity and position or scale are animated, never a size that moves the text around it.
-   What enters moves 8 pixels at most. Nothing bounces, blinks or loops, but the sign of what is running.
+   What enters moves 8 pixels at most. Nothing bounces, blinks or loops, but the sign of what is
+   running and the logo of MG-REQ-1427.5, which has its own time of 2 s.
 3. MG-REQ-1481.3: a motion can be interrupted: a second action starts from where the first one is, and
    nobody waits for a motion to end. Going back restores the place and the scroll.
 4. MG-REQ-1481.4: on the reference machine of the CI, opening a panel, changing section, scrolling rows and

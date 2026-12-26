@@ -210,3 +210,12 @@ hand-off is rewritten, this file grows, and nothing is left running.
 - A workflow that runs only on the tag is not tested by anything before it: 0.8.0 failed to link, and 0.9.0 lost its files between Windows and Linux. The campaign rehearses it since #919. Every step that no rehearsal reaches is read against the source of the program that receives it: that reading found that `ornis-delivery` would have refused our signatures.
 - Explain one point at a time to the owner and do not open the next before they close it. Before 1.0 they prefer one form over compatibility with the old one.
 - A check that passes on a copy does not prove that the copy works: `backup verify` passed and `run` failed in another folder, because only the check overrode the path of the data. Try what the person will do with it, and do it before you tell the owner that it works.
+
+## Learned in phase 0.10
+
+- "Files" of an issue takes exact paths and folders that end in `/`: a `*` makes `scope` fail.
+- The title and the commits of a specification pull request start with `docs(spec):`; those of an issue end with `(#<n>)`. A pushed subject needs a force-push, which only the owner allows: check the subjects before the first push.
+- An event of a pull request goes to one session only: the implementer subscribes to its own, and the specifier does not.
+- A body changed at the moment of a push starts the guards twice, and the cancelled run leaves the page without its green: change the body first. To clean a cancelled run, run its failed jobs again.
+- Put the changes that wait for one another in one push, and tell the implementer when to push.
+- A picture is shown to the owner with only the colors of the palette, and each contrast is computed before it is shown.
