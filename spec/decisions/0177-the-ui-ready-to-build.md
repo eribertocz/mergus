@@ -1,6 +1,6 @@
 # 0177 · The UI, ready to build
 
-- Status: accepted
+- Status: accepted; superseded in part by 0183 (the palette)
 - Date: 2026-12-26
 - Amends: 0111, 0138, 0144, 0171
 - Rules: MG-REQ-0117, MG-REQ-0124, MG-REQ-0126, MG-REQ-0167, MG-REQ-1319, MG-REQ-1427, MG-REQ-1447, MG-REQ-1448, MG-REQ-1478, MG-REQ-1479, MG-REQ-1480, MG-REQ-1481, MG-REQ-1630

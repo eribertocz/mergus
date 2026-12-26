@@ -1,6 +1,6 @@
 # 0180 · The logo of Mergus
 
-- Status: accepted
+- Status: superseded by 0183
 - Date: 2026-12-26
 - Amends: 0177
 - Rules: MG-REQ-1427
