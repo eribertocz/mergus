@@ -21,6 +21,11 @@ export class Checkbox extends MgElement {
         min-block-size: var(--space-24);
         cursor: pointer;
       }
+      @media (pointer: coarse) {
+        label {
+          min-block-size: var(--mg-control);
+        }
+      }
       .mark {
         position: relative;
         display: inline-grid;
@@ -101,7 +106,7 @@ export class Checkbox extends MgElement {
       }
       p {
         display: flex;
-        align-items: center;
+        align-items: flex-start;
         gap: var(--space-4);
         margin: var(--space-4) 0 0;
         font: var(--font-size-label);

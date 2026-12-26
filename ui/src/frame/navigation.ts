@@ -39,7 +39,7 @@ export class Navigation extends MgElement {
         display: flex;
         align-items: center;
         gap: var(--space-12);
-        min-block-size: var(--mg-row);
+        min-block-size: max(var(--mg-row), var(--mg-control));
         padding-inline: var(--space-12);
         border-radius: var(--radius-control);
         color: inherit;

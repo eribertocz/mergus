@@ -67,15 +67,16 @@ export class Dialog extends MgElement {
         gap: var(--space-16);
         margin-block-end: var(--space-12);
       }
+      /* Its first line is in the middle of the cross. */
       h2 {
-        margin: 0;
+        margin: calc((var(--mg-control) - 1lh) / 2) 0 0;
         font: var(--font-size-panel-title);
       }
       footer {
         display: flex;
         flex-wrap: wrap;
         justify-content: flex-end;
-        gap: var(--space-8);
+        gap: var(--space-12);
         margin-block-start: var(--space-24);
       }
     `,

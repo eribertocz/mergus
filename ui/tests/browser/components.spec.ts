@@ -22,6 +22,13 @@ const COMPONENTS = [
   'over',
   'navigation',
 ];
+/** What opens over the page, by the button that opens it: each has a picture of the window. */
+const OVER = {
+  dialog: '#open-dialog',
+  side: '#open-side',
+  toast: '#open-toast',
+  menu: '#menu mg-button',
+};
 const WIDTHS = [1440, 390];
 
 test('the catalog has the pictures of every component', async ({ page }) => {
@@ -47,6 +54,12 @@ for (const theme of ['light', 'dark'] as const) {
         await expect
           .soft(page.locator(`[data-picture="${name}"]`))
           .toHaveScreenshot(`${name}-${theme}-${width}.png`);
+      }
+      for (const [name, opener] of Object.entries(OVER)) {
+        await page.locator(opener).click();
+        await expect.soft(page).toHaveScreenshot(`open-${name}-${theme}-${width}.png`);
+        if (name === 'toast') await page.locator('#toast mg-button').click();
+        else await page.keyboard.press('Escape');
       }
     });
   }

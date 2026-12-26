@@ -24,7 +24,7 @@ export class Button extends MgElement {
         align-items: center;
         justify-content: center;
         gap: var(--space-8);
-        min-block-size: var(--space-32);
+        min-block-size: var(--mg-control);
         padding: var(--space-4) var(--space-12);
         border: var(--stroke-1) solid var(--color-border-control);
         border-radius: var(--radius-control);
@@ -75,7 +75,7 @@ export class Button extends MgElement {
         background: var(--color-skeleton);
       }
       :host([only]) button {
-        inline-size: var(--space-32);
+        inline-size: var(--mg-control);
         padding: 0;
       }
       :host([disabled]) button:disabled {

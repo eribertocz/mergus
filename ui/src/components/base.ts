@@ -13,6 +13,13 @@ export const base = css`
     display: block;
     font: var(--font-size-text);
     color: var(--color-text);
+    /* The least height of what a person presses: more for a finger than for a pointer. */
+    --mg-control: var(--space-32);
+  }
+  @media (pointer: coarse) {
+    :host {
+      --mg-control: var(--row-comfortable);
+    }
   }
   :host([hidden]) {
     display: none;

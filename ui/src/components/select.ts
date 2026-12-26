@@ -21,7 +21,7 @@ export class Select extends MgElement {
       mg-icon {
         position: absolute;
         inset-inline-end: var(--space-8);
-        inset-block-start: var(--space-8);
+        inset-block-start: calc((var(--mg-control) - var(--icon-16)) / 2);
         pointer-events: none;
       }
       p mg-icon {

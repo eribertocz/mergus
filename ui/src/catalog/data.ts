@@ -41,6 +41,7 @@ const columns = (): readonly Column<Sale>[] => [
   {
     key: 'state',
     label: text('sample-state'),
+    stays: true,
     cell: (sale) => html`<mg-status state=${sale.state}></mg-status>`,
   },
 ];

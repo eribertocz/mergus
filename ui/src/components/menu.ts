@@ -25,7 +25,7 @@ export class Menu extends MgElement {
       .over button {
         display: block;
         inline-size: 100%;
-        min-block-size: var(--space-32);
+        min-block-size: var(--mg-control);
         padding: var(--space-4) var(--space-12);
         border: 0;
         border-radius: var(--radius-control);

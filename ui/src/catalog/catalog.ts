@@ -47,6 +47,17 @@ export class Catalog extends MgElement {
       .states.wide {
         grid-template-columns: minmax(0, 1fr);
       }
+      /* Between neighbors there is room for the rings of the focus of both. */
+      .row,
+      .stack {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-12);
+      }
+      .stack {
+        flex-direction: column;
+        flex-wrap: nowrap;
+      }
       h3 {
         margin: 0 0 var(--space-8);
         font: var(--font-size-label);

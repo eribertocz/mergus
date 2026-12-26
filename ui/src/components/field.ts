@@ -13,7 +13,7 @@ export const fieldStyle = css`
   }
   .control {
     inline-size: 100%;
-    min-block-size: var(--space-32);
+    min-block-size: var(--mg-control);
     padding: var(--space-4) var(--space-12);
     border: var(--stroke-1) solid var(--color-border-control);
     border-radius: var(--radius-control);
@@ -39,7 +39,7 @@ export const fieldStyle = css`
   }
   p {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--space-4);
     margin: var(--space-4) 0 0;
     font: var(--font-size-label);

@@ -28,7 +28,19 @@ export class Toast extends MgElement {
         display: flex;
         align-items: center;
         gap: var(--space-12);
-        min-block-size: var(--space-32);
+        min-block-size: var(--mg-control);
+      }
+      /* The width of the page, over the bar at its foot. */
+      @media (width < 640px) {
+        .over {
+          inset: auto var(--space-16) calc(var(--frame-bar-collapsed) + var(--space-16));
+          inline-size: auto;
+          max-inline-size: none;
+          translate: none;
+        }
+        [role='status'] {
+          flex: 1;
+        }
       }
     `,
   ];

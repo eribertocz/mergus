@@ -19,16 +19,26 @@ function pointed(
 
 function buttons(): Entry {
   const row = (show: Show, disabled = false, busy = false): TemplateResult => html`
-    <mg-button kind="primary" show=${show} ?disabled=${disabled} ?busy=${busy}
-      >${text('sample-save')}</mg-button
-    >
-    <mg-button show=${show} ?disabled=${disabled} ?busy=${busy}>${text('sample-cancel')}</mg-button>
-    <mg-button kind="danger" show=${show} ?disabled=${disabled} ?busy=${busy}
-      >${text('sample-delete')}</mg-button
-    >
-    <mg-button kind="plain" icon="refresh-cw" only show=${show} ?disabled=${disabled} ?busy=${busy}
-      >${text('sample-refresh')}</mg-button
-    >
+    <div class="row">
+      <mg-button kind="primary" show=${show} ?disabled=${disabled} ?busy=${busy}
+        >${text('sample-save')}</mg-button
+      >
+      <mg-button show=${show} ?disabled=${disabled} ?busy=${busy}
+        >${text('sample-cancel')}</mg-button
+      >
+      <mg-button kind="danger" show=${show} ?disabled=${disabled} ?busy=${busy}
+        >${text('sample-delete')}</mg-button
+      >
+      <mg-button
+        kind="plain"
+        icon="refresh-cw"
+        only
+        show=${show}
+        ?disabled=${disabled}
+        ?busy=${busy}
+        >${text('sample-refresh')}</mg-button
+      >
+    </div>
   `;
   return {
     name: 'button',
@@ -89,19 +99,21 @@ function selects(): Entry {
 
 function boxes(): Entry {
   const both = (show: Show, checked = false, disabled = false): TemplateResult => html`
-    <mg-checkbox
-      show=${show}
-      label=${text('sample-personal')}
-      ?checked=${checked}
-      ?disabled=${disabled}
-    ></mg-checkbox>
-    <mg-checkbox
-      now
-      show=${show}
-      label=${text('sample-paused')}
-      ?checked=${checked}
-      ?disabled=${disabled}
-    ></mg-checkbox>
+    <div class="stack">
+      <mg-checkbox
+        show=${show}
+        label=${text('sample-personal')}
+        ?checked=${checked}
+        ?disabled=${disabled}
+      ></mg-checkbox>
+      <mg-checkbox
+        now
+        show=${show}
+        label=${text('sample-paused')}
+        ?checked=${checked}
+        ?disabled=${disabled}
+      ></mg-checkbox>
+    </div>
   `;
   return {
     name: 'checkbox',
@@ -128,20 +140,21 @@ function tabs(): Entry {
     { value: 'versions', label: text('sample-versions'), disabled },
   ];
   const both = (show: Show, disabled = false): TemplateResult => html`
-    <mg-tabs
-      show=${show}
-      label=${text('sample-orders')}
-      value="rows"
-      .choices=${choices(disabled)}
-    ></mg-tabs>
-    <br />
-    <mg-tabs
-      compact
-      show=${show}
-      label=${text('sample-orders')}
-      value="quality"
-      .choices=${choices(disabled)}
-    ></mg-tabs>
+    <div class="stack">
+      <mg-tabs
+        show=${show}
+        label=${text('sample-orders')}
+        value="rows"
+        .choices=${choices(disabled)}
+      ></mg-tabs>
+      <mg-tabs
+        compact
+        show=${show}
+        label=${text('sample-orders')}
+        value="quality"
+        .choices=${choices(disabled)}
+      ></mg-tabs>
+    </div>
   `;
   return {
     name: 'tabs',

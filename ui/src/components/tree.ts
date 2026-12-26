@@ -29,7 +29,7 @@ export class Tree extends MgElement {
         display: flex;
         align-items: center;
         gap: var(--space-8);
-        min-block-size: var(--mg-row);
+        min-block-size: max(var(--mg-row), var(--mg-control));
         padding-inline: var(--space-8);
         border-radius: var(--radius-control);
         cursor: pointer;

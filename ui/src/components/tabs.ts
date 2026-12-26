@@ -21,7 +21,7 @@ export class Tabs extends MgElement {
       button {
         position: relative;
         flex: none;
-        min-block-size: var(--space-32);
+        min-block-size: var(--mg-control);
         padding: var(--space-4) var(--space-12);
         border: 0;
         border-radius: var(--radius-control);
@@ -60,8 +60,9 @@ export class Tabs extends MgElement {
         opacity: 1;
       }
       button:disabled {
+        background: var(--color-surface-dimmed);
+        box-shadow: inset 0 0 0 var(--stroke-1) var(--color-border);
         color: var(--color-text-dimmed);
-        text-decoration: line-through;
         cursor: not-allowed;
       }
       :host([compact]) {
@@ -76,6 +77,14 @@ export class Tabs extends MgElement {
         min-block-size: var(--space-24);
         padding-block: var(--space-2);
         color: var(--color-text);
+      }
+      @media (pointer: coarse) {
+        :host([compact]) button {
+          min-block-size: var(--mg-control);
+        }
+      }
+      :host([compact]) button:disabled {
+        color: var(--color-text-dimmed);
       }
       :host([compact]) button::after {
         content: none;

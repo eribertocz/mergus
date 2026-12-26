@@ -6,8 +6,10 @@ import { bytes, CEYX, code, document, drawn, files, MERGUS, pieces } from './sou
 
 /** What `apply` sets from the tokens, and the hover the frame gives. */
 const DERIVED = ['--mg-row', '--mg-shadow', '--mg-font-code', '--mg-action-hover'];
+/** What the style of every component sets: the least height of what a person presses. */
+const BASE = ['--mg-control'];
 /** What a page gives a component. */
-const OWN = ['--mg-table-height'];
+const OWN = ['--mg-table-height', '--columns', '--columns-phone'];
 
 const used = (path: string): string[] =>
   [...code(path).matchAll(/var\(\s*(--[\w-]+)/g)].map((match) => match[1] ?? '');
@@ -26,7 +28,7 @@ describe('mg_req_1439', () => {
   test('mg_req_1439_pieces_use_shared_token_names', () => {
     for (const tokens of [MERGUS, CEYX]) {
       const names = new Set(THEMES.flatMap((theme) => Object.keys(flatten(tokens, theme))));
-      const known = new Set([...[...names].map(property), ...DERIVED, ...OWN]);
+      const known = new Set([...[...names].map(property), ...DERIVED, ...BASE, ...OWN]);
       const missing = pieces().flatMap((path) =>
         used(path)
           .filter((name) => !known.has(name))
