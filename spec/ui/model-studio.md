@@ -55,13 +55,13 @@ or Polars, with no list of steps, no form and no text that is locked:
    One click looks: it chooses a table and opens its columns with their types. A double click, Enter,
    a drag, or the "+" that appears beside the name on hover and focus writes the table or the column at the cursor,
    once, ready to run in the language of the model: in DuckDB SQL its name, quoted when it needs it; in
-   Polars the table as an input of the function and the column as `pl.col("…")`. One undo takes it back.
+   Polars the name of the table and the column as `pl.col("…")`. One undo takes it back.
    Its menu has four options: add to the code, see its rows, copy its name, and open it in Data.
    "Publish" on this page is always the open model; no other table is published, loaded or changed from here. The open
    model is listed and cannot be inserted. Ctrl+B hides the panel.
 3. MG-REQ-1408.3: "Run" and Ctrl+Enter compute the model over all rows (MG-REQ-0680) without
-   publishing. A faint play mark in the margin of each named part of the query (`WITH`) and of
-   each function of a `.py` model shows the rows of that part, in the same place, with its name.
+   publishing. A faint play mark in the margin of each part (MG-REQ-0625) shows the rows of that part, in
+   the same place, with its name.
 4. MG-REQ-1408.4: a change makes the result say that it is from before the change and the state say
    "changes not run". An error is shown in its line and under the code, with its fix; the last good
    result stays.
@@ -80,6 +80,26 @@ or Polars, with no list of steps, no form and no text that is locked:
 - Phase: 0.11
 - Depends: MG-REQ-0377, MG-REQ-0680, MG-REQ-1434, MG-REQ-1465
 - Decision: 0106, 0128, 0171
+
+### MG-REQ-1477 · The output of a Polars model is seen in the editor
+
+In a `.py` model the editor MUST show which line is the output, and leave the code to who writes it:
+
+1. MG-REQ-1477.1: a grey "→ output" stands after the last line, outside the text, and follows it while the
+   person writes. On hover and focus it says: "This is the output of the model. Mergus computes it when it
+   runs, you do not need `.collect()`. If you write it, it is respected."
+2. MG-REQ-1477.2: when the last line is no table (MG-REQ-0622.3), the place of the rows says what it is and its
+   line, and shows no row, not even the earlier ones. One button, "Use <variable> as output", writes that
+   name on a new last line; it is offered only when there is such a variable, and nothing is written without it.
+3. MG-REQ-1477.3: after a run, one line gives the rows, the time and the memory, for models of both languages,
+   and no advice.
+4. MG-REQ-1477.4: what `print` wrote is under the rows, closed, as "Messages (n)" (MG-REQ-0625.3).
+
+- Kind: behavior
+- Verify: test `mg_req_1477_output_of_a_polars_model_is_seen`
+- Phase: 0.11
+- Depends: MG-REQ-1408, MG-REQ-0622, MG-REQ-0623, MG-REQ-0625
+- Decision: 0176
 
 ### MG-REQ-1428 · Quick actions write one DuckDB step
 
@@ -156,8 +176,8 @@ copies cells, and never writes code by itself:
    publishes one group or several. Its number counts the changed models.
 6. MG-REQ-1467.6: the state of a model tells apart what is published ("published, today 06:00") from
    what is not yet ("changes to publish", "changes not run"), and the last run from both.
-7. MG-REQ-1467.7: "History" shows the published versions of the model with who and when, and brings the
-   code of one back as a draft.
+7. MG-REQ-1467.7: publishing tells the history of the model who edited the draft and who published it
+   (MG-REQ-1475).
 
 - Kind: behavior
 - Verify: test `mg_req_1467_what_ran_is_what_is_published`
@@ -183,3 +203,36 @@ The map and the section Models MUST let a person make a model and arrange the la
 - Phase: 0.11
 - Depends: MG-REQ-0332, MG-REQ-0656, MG-REQ-1448
 - Decision: 0171
+
+### MG-REQ-1475 · Who made a model and who changed it
+
+Mergus MUST know, for every model, when it was made, each change of its code and who made it, and never
+name a person it does not know:
+
+1. MG-REQ-1475.1: when a `run` or a publication reads a model whose text is not the last one known, it
+   keeps the text and appends one entry of action `model_change` to the audit log (MG-REQ-1054.1): the
+   model, whether it was made, changed, moved or removed, the SHA-256 of the text before and after, and the
+   `actor` of the command. Nothing is written for each save or each key.
+2. MG-REQ-1475.2: a change published from the page of the model also names who edited its draft. Any other
+   change is "changed outside Mergus": the entry says who ran it, and that nobody knows who wrote it.
+   Neither Git nor the owner of a file is taken as an answer. The commit is shown when it is known
+   (MG-REQ-1209.3).
+3. MG-REQ-1475.3: a model that is there the first time Mergus looks says "known since" and the date, and
+   claims no maker. Line endings alone are no change. A moved model keeps its history (MG-REQ-0303).
+4. MG-REQ-1475.4: each text is kept once in the ops directory, named by its SHA-256, private to the user
+   as the audit log is, for as long as the log. `mergus audit verify` also checks that each text is there
+   and matches its entry; a finding is `MG-1015`.
+5. MG-REQ-1475.5: a record that cannot be written warns and never stops the run (MG-REQ-1102.5). The
+   history changes no fingerprint, so that it computes nothing again.
+6. MG-REQ-1475.6: the page of the model shows one line, "Made by … · last change by …, when", and under
+   "⋯", "History": the versions with who edited, who published and when, the lines that changed between
+   two of them, and a way to bring one back as a draft. `mergus audit model <name> [--json]` gives the
+   same.
+7. MG-REQ-1475.7: the person is the one the host signed in (MG-REQ-1409), or else the account of the
+   computer (MG-REQ-1108). "History" says once which of the two it is, because an account can be shared.
+
+- Kind: behavior
+- Verify: test `mg_req_1475_model_history_names_who_is_known`
+- Phase: 0.11
+- Depends: MG-REQ-1054, MG-REQ-1108, MG-REQ-1409, MG-REQ-1467
+- Decision: 0175

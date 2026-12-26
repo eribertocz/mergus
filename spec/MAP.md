@@ -57,7 +57,8 @@ Implementers never use this map: they use `just spec-context`.
 | File layout of published tables: partitions and order | model | [layout](model/layout.md) |
 | Model steps, one language per model, the `.sql` form, the Polars child and its streams, preview | model | [steps](model/steps.md) |
 | Managed Python environment for Polars steps, `mergus python` | model | [python-environment](model/python-environment.md) |
-| Polars models written as Python functions, `lib`, row functions | model | [python](model/python.md) |
+| Polars models as free code: tables by name, the last line, collect, comments (phase 0.11) | model | [polars](model/polars.md) |
+| `lib`, imports, row functions; Polars models as functions until 0.11 | model | [python](model/python.md) |
 | Run and project parameters, typed, in SQL and Polars, `--param`, `ls --parameters` | model | [parameters](model/parameters.md) |
 | Preset functions in DuckDB and Polars, `mergus preset` | model | [presets](model/presets.md) |
 | Segments, boundaries, the confined Python child, non-determinism | model | [engines](model/engines.md) |
@@ -105,6 +106,7 @@ Implementers never use this map: they use `just spec-context`.
 | The whole journey: first project, schedule and alerts, download (phase 0.10) | ui | [journey](ui/journey.md) |
 | Resource governor | ops | [resources](ops/resources.md) |
 | Backups and recovery | ops | [recovery](ops/recovery.md) |
+| A copy in one file, and a project brought to another installation (phase 0.12) | ops | [moving](ops/moving.md) |
 | Migrations and upgrades | ops | [upgrades](ops/upgrades.md) |
 | Platforms and channels | distribution | [channels](distribution/channels.md) |
 | Installer, version manager, adapters, offline | distribution | [install](distribution/install.md) |

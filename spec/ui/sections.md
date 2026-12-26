@@ -248,3 +248,23 @@ decided, what others will see. Nobody chooses an environment to begin to work:
 - Verify: test `mg_req_1474_publishing_says_who_will_see_it`
 - Depends: MG-REQ-1442, MG-REQ-1206, MG-REQ-1451
 - Decision: 0174
+
+### MG-REQ-1476 · A copy is saved and opened from Settings
+
+Standalone, Settings MUST offer "Save a copy" and "Open a copy", which do what `mergus backup --file` and
+`mergus import` do (MG-REQ-1557, MG-REQ-1558), with no other option than theirs:
+
+1. MG-REQ-1476.1: "Save a copy" asks what to take, "Everything" or "Only the models", and where, shows the
+   size before it starts, and then the key once, with a way to copy it and the words "without this key the
+   copy cannot be opened".
+2. MG-REQ-1476.2: "Open a copy" is offered where the project is empty, and on the first page of a new
+   installation (MG-REQ-1461). It shows what the copy brings and what is missing before anything changes.
+3. MG-REQ-1476.3: a project that waits to be activated says so on Home, with what is missing and the
+   button "Activate", which reminds to pause the Mergus it came from.
+4. MG-REQ-1476.4: inside a host none of the two is shown, because the installation makes the copies.
+
+- Kind: behavior
+- Verify: test `mg_req_1476_copy_saved_and_opened_from_settings`
+- Phase: 0.12
+- Depends: MG-REQ-1447, MG-REQ-1557, MG-REQ-1558
+- Decision: 0175

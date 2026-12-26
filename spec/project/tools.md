@@ -112,7 +112,8 @@ and are deleted with their code and tests (decision 0171):
 6. MG-REQ-0377.6: each operation returns the new list of steps and the validation result of
    the model, with the CLI's errors.
 7. MG-REQ-0377.7: the operation that saves a `.py` model takes the whole text of the file,
-   writes it unchanged and returns its steps (MG-REQ-0612) and the validation result. The
+   writes it unchanged and returns its steps (MG-REQ-0612; from phase 0.11 its parts, MG-REQ-0625) and
+   the validation result. The
    step operations above refuse a `.py` model with a typed error that names this operation.
 8. MG-REQ-0377.8: an operation that cannot be done writes nothing and is an error with the next
    free `MG-06xx` code and exit code 1 that says why: a `.py` model, a step or a place that does

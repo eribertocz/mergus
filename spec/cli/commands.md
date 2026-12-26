@@ -17,7 +17,7 @@ depends_on: [contracts-events]
 | Environments | `diff`, `promote`, `rollback` | `environments/` |
 | Interface | `ui` | `ui/api.md` |
 | Operate | `status`, `why`, `lineage`, `audit`, `schedule`, `source test`, `source record` | `observability/`, `run/` |
-| Recover | `backup`, `restore`, `restore-table`, `migrate`, `upgrade` | `ops/` |
+| Recover | `backup`, `restore`, `restore-table`, `import`, `migrate`, `upgrade` | `ops/` |
 | Security | `secret`, `doctor`, `audit verify`, `forget` | `security/` |
 | Help | `explain <code>`, `schema`, `completions`, `docs`, `self update`, `bug-report` | here, `distribution/` |
 

@@ -153,7 +153,7 @@ name order, with the file and line of each reference that closes it:
    from phase 0.9).
 2. MG-REQ-0375.2: the line of a `.sql` reference is the line of the referenced name in the
    parsed SQL, never a word in a comment or a string literal. The line of a `.py` reference is
-   the line of the parameter that names the model.
+   the line of the parameter that names the model, and from phase 0.11 the line of the name (MG-REQ-0621).
 
 - Kind: behavior
 - Verify: test `mg_req_0375_model_cycle_rejected`

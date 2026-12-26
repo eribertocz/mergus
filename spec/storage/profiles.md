@@ -139,3 +139,32 @@ reads what was published.
 - Verify: test `mg_req_0529_published_data_survives_power_cut`
 - Depends: MG-REQ-0140
 - Decision: 0173
+
+### MG-REQ-0530 · A store that moved is read where it is
+
+A `local` or `shared` store whose directory was moved or copied, to another folder or another machine,
+MUST work from its new `location` as it did before, with no command to repair it:
+
+1. MG-REQ-0530.1: when the catalog and its data are both inside `location`, the place of the data is the
+   one `location` gives today, never the one the catalog remembers. It holds for raw and gold, for every
+   environment, and for every command, those that write included.
+2. MG-REQ-0530.2: the first command that writes to a moved store makes its catalog name the new place, so
+   that a reader outside Mergus that opens the catalog as the manifest gives it (MG-REQ-0254.8) finds the
+   data there. The next publication writes the new place for every table, computed or not. No published
+   manifest is rewritten (MG-REQ-0245).
+3. MG-REQ-0530.3: before it writes anything, Mergus checks that the data files the current version needs
+   are in the new place. When one is missing, it stops, names the file and the folder, and changes nothing.
+4. MG-REQ-0530.4: a copy never reads or writes the store it was copied from, also when that one is still
+   in its place and reachable.
+5. MG-REQ-0530.5: `rollback` to a manifest that names another place than the one of today is refused with
+   the next free `MG-12xx` code, whose fix is `mergus run`: its readers would be sent to a place that is
+   gone, or to the store of somebody else.
+6. MG-REQ-0530.6: a `cloud` profile, and a `catalog` or `data_path` that the project sets, keep the check
+   of today: a place that differs from the one the catalog remembers is an error, whose message names both
+   places and never says that another process holds the catalog.
+
+- Kind: behavior
+- Verify: test `mg_req_0530_moved_store_works_in_its_new_place`
+- Phase: 0.10
+- Depends: MG-REQ-0521, MG-REQ-0245, MG-REQ-0254, MG-REQ-1226
+- Decision: 0175

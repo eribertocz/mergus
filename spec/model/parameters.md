@@ -118,6 +118,9 @@ MG-REQ-0614:
 3. MG-REQ-0695.3: `period_start` and `period_end` are rejected outside an incremental model
    with `partition_by`, as MG-REQ-0694.1 says.
 
+From phase 0.11 a `.py` model reads a parameter by writing its name (MG-REQ-0621), and a variable of the same
+name is the author's. The value and .1 and .3 do not change; .2 no longer applies.
+
 - Kind: behavior
 - Verify: test `mg_req_0695_polars_parameters_as_arguments`
 - Decision: 0129, 0158

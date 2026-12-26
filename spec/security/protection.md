@@ -115,7 +115,9 @@ identity:
 2. MG-REQ-1055.2: in this phase the audited actions are `run` and `backfill`; each other
    action listed is audited by the issue that adds it, and changes of PII decisions and of labels from
    phase 0.12: the first command that reads a changed decision writes the entry. A command whose ops directory cannot be
-   written warns as MG-REQ-1102.5 and appends nothing.
+   written warns as MG-REQ-1102.5 and appends nothing;
+3. MG-REQ-1055.3: later versions add `model_change` (phase 0.11, MG-REQ-1475), and `import` with its
+   activation (phase 0.12, MG-REQ-1558, MG-REQ-1559), whose entries carry members of their own.
 
 - Kind: behavior
 - Verify: test `mg_req_1055_sensitive_actions_journaled`

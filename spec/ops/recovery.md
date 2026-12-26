@@ -14,6 +14,7 @@ depends_on: [contracts-manifest, environments-promotion]
 | Something bad was published | `mergus rollback` | Seconds |
 | One table went wrong days ago | `mergus restore-table <table> --at <time>` | Minutes |
 | Catalog or storage lost or corrupted | `mergus restore --to <backup>` | By size |
+| The project goes to another installation | `mergus import <file>` (`ops/moving.md`) | By size |
 
 ### MG-REQ-1521 · Consistent backup
 

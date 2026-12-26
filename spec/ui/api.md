@@ -27,8 +27,8 @@ browser ──HTTP, token──▶ mergus-http ──typed request──▶ comm
 | `GET /tables/{ref}`, `/tables/{ref}/rows` | One table: contract, quality, versions; its rows as typed JSON |
 | `GET /search` | Models, tables, columns, sources, runs and incidents by name, as `ceyx.search_entry` |
 | `POST /uploads` | A file the person chose, streamed to disk (MG-REQ-1451.1); only for the mini-host |
-| `GET /models/{name}`, `PUT`, `POST`, `DELETE` | The code of a model and its steps; from phase 0.11 its draft, saved whole (MG-REQ-0377.7), and its publication (MG-REQ-1467) |
-| `POST /models/{name}/steps/{step}/result` | The result of a step (MG-REQ-0680), from phase 0.11 |
+| `GET /models/{name}`, `PUT`, `POST`, `DELETE` | The code of a model and its parts; from phase 0.11 its draft, saved whole (MG-REQ-0377.7), and its publication (MG-REQ-1467) |
+| `POST /models/{name}/parts/{part}/result` | The rows of a part (MG-REQ-0625), from phase 0.11 |
 | `POST /actions/{command}` | One command that changes something (MG-REQ-1433) |
 | `GET /events` | The live event stream (MG-REQ-1432) |
 

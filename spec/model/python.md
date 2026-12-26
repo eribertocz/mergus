@@ -9,6 +9,9 @@ depends_on: [project-layout, model-sql]
 
 # Python models
 
+From phase 0.11 a `.py` model is free code (`model/polars.md`). The form with functions below is the one of
+0.9 and 0.10; `lib/`, the imports and the reading without running stay.
+
 A `.py` model is a Polars model written as Python functions. Every public function is a
 step; its parameters name what it reads; the function named like the file is the model. The
 user may write helper functions, variables and classes, and share code in `lib/`. A `.py`
@@ -56,6 +59,7 @@ starting with `_` are private helpers:
    and methods are not steps. Steps keep their order in the file. A public `async def` is a
    validation error with the next free `MG-06xx` code and exit code 1.
 
+- Until: 0.11 (replaced by MG-REQ-0620, decision 0176)
 - Kind: behavior
 - Verify: test `mg_req_0612_public_functions_are_steps`
 
@@ -82,6 +86,7 @@ seed, in that order of precedence. Raw tables and seeds are named without the sc
    parameter never resolves to the step itself. A default value is allowed and never used,
    because Mergus passes every parameter.
 
+- Until: 0.11 (replaced by MG-REQ-0621, decision 0176)
 - Kind: behavior
 - Verify: test `mg_req_0614_parameters_resolve_inputs`
 
@@ -93,6 +98,7 @@ in the file. A file without it MUST be an error stating the missing function nam
 1. MG-REQ-0615.1: the error has the next free `MG-06xx` code and exit code 1. Its message names
    the file and the expected definition, `def <stem>(...)`.
 
+- Until: 0.11 (replaced by MG-REQ-0622, decision 0176)
 - Kind: behavior
 - Verify: test `mg_req_0615_result_function_required`
 
@@ -107,6 +113,7 @@ reject it with the fix ("return the LazyFrame"):
    validation error with the next free `MG-06xx` code and exit code 1, naming the line and
    giving the fix.
 
+- Until: 0.11 (replaced by MG-REQ-0623, decision 0176)
 - Kind: behavior
 - Verify: test `mg_req_0616_collect_rejected`
 
@@ -143,6 +150,7 @@ Mergus running. `mergus preview <model> --step <step>` shows the output of any s
    package. Imported from a test and called with LazyFrames built by hand, the step returns
    the same LazyFrame as when Mergus runs it on the same data.
 
+- Until: 0.11 (replaced by MG-REQ-0620, decision 0176)
 - Kind: behavior
 - Verify: test `mg_req_0619_step_callable_in_pytest`
 
@@ -170,6 +178,8 @@ functions:
      returns a LazyFrame), or of a bare variable name;
    - a return of a `.format(...)` call on a string literal;
    - a return of `None`, or a step with no `return`.
+
+From phase 0.11 the first sentence, .1 and .4 no longer apply (MG-REQ-0620, MG-REQ-0622); .2 and .3 do.
 
 - Kind: behavior
 - Verify: test `mg_req_0687_py_model_is_polars_only`
