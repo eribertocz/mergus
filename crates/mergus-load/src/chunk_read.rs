@@ -3,17 +3,18 @@
 
 use std::collections::{BTreeSet, VecDeque};
 
-use arrow::array::RecordBatch;
+use arrow::array::{RecordBatch, RecordBatchIterator};
 use arrow::datatypes::SchemaRef;
 use arrow::error::ArrowError;
 use arrow::row::OwnedRow;
-use mergus_adapter::RowFilter;
+use mergus_adapter::{RowFilter, VersionRef, WriteMode};
 use mergus_ports::CancelToken;
 use mergus_source::{Chunk, IncrementalReader};
 
 use crate::RawError;
 use crate::UnclassifiedPii;
-use crate::chunk_load::{Stores, TableLoad, append, rows_error, source_schema};
+use crate::chunk_bound;
+use crate::chunk_load::{Stores, TableLoad, rows_error, source_schema};
 use crate::chunk_rows::{Current, count, stamped};
 use crate::chunk_step::{Progress, Shape, Step, record_failed};
 use crate::held::Detector;
@@ -52,7 +53,7 @@ pub(crate) fn read_chunks(
             .map_err(|error| record_failed(stores, step, committed, error.into()))?;
         progress.read += rows_in(&chunk);
         if progress.shape.is_none() {
-            progress.shape = shape_of(&chunk, columns);
+            progress.shape = shape_of(&chunk, last.as_ref(), columns);
             progress.held = is_held(progress.shape.as_ref(), columns);
             progress.seen = keys_of(load, progress.shape.as_ref(), last.as_ref())
                 .map_err(|error| rows_error(load, error))?;
@@ -70,7 +71,7 @@ pub(crate) fn read_chunks(
         let appended = chunk_changes(load, &rows, source, schema, &metadata, &chunk)
             .map_err(|error| rows_error(load, error))?;
         if appended.num_rows() > 0 {
-            let version = append(stores.raw, changes, appended);
+            let version = append(stores, step, (changes, committed), &progress, appended);
             let version =
                 version.map_err(|error| record_failed(stores, step, committed, error.into()))?;
             progress.raw_version = Some(version);
@@ -220,10 +221,15 @@ fn repeated_key(
     }))
 }
 
-/// The shape of the rows of `chunk`, or of the current table, whose columns are `current`,
-/// when it has none.
-fn shape_of(chunk: &Chunk, current: Option<&RecordBatch>) -> Option<Shape> {
-    let source = source_schema(&chunk.rows, &chunk.deleted, current)?;
+/// The shape of the rows of `chunk`; when it has none, that of the rows a resumed load
+/// committed, of which `last` is one, so that its last commit still writes them
+/// (MG-REQ-0418.1), else of the current table, whose columns are `current`.
+fn shape_of(
+    chunk: &Chunk,
+    last: Option<&RecordBatch>,
+    current: Option<&RecordBatch>,
+) -> Option<Shape> {
+    let source = source_schema(&chunk.rows, &chunk.deleted, last.or(current))?;
     let source = added_nullable(source, current);
     let schema = raw_schema(&source);
     Some((source, schema))
@@ -301,4 +307,22 @@ fn chunk_changes(
     let rows = current.changed(&rows)?;
     let deleted = current.present(&deleted)?;
     arrow::compute::concat_batches(schema, &[rows, deleted])
+}
+
+/// Appends `rows` of the load of `step` to `table` and commits; the first ones, when nothing of
+/// the load is `committed`, with its bound (MG-REQ-0465.1).
+fn append(
+    stores: &mut Stores<'_>,
+    step: &Step<'_>,
+    (table, committed): (&str, bool),
+    progress: &Progress,
+    rows: RecordBatch,
+) -> Result<VersionRef, RawError> {
+    let schema = rows.schema();
+    let rows = Box::new(RecordBatchIterator::new([Ok(rows)], schema));
+    stores.raw.write(table, WriteMode::Append, rows)?;
+    if !committed {
+        chunk_bound::write(stores.raw, progress.raw_version.as_ref(), step)?;
+    }
+    Ok(stores.raw.commit()?)
 }

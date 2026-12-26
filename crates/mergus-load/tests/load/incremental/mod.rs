@@ -5,6 +5,7 @@
 use crate::raw::memory;
 
 mod added_column;
+mod bound;
 mod bounded;
 mod case_names;
 mod comparing;

@@ -13,6 +13,7 @@ use mergus_ports::ResultColumn;
 use mergus_source::{Comparison, Found, IncrementalReader, LateRows};
 
 use crate::RawError;
+use crate::chunk_bound;
 use crate::chunk_load::{Stores, rows_error};
 use crate::chunk_rows::{deleted_flags, load_ids, stamped};
 use crate::chunk_step::Step;
@@ -76,6 +77,10 @@ pub(crate) fn last_commit(
         }
         if let Some(found) = &mut found {
             append_deletes(stores, step, target, found)?;
+            // The deletes are the first rows of a load whose chunks changed none.
+            if deleted > 0 && target.version == step.load.raw_version {
+                chunk_bound::write(stores.raw, target.version.as_ref(), step)?;
+            }
         }
         let again = |found: &mut Option<Found>| found.as_mut().map(Found::again).transpose();
         let replaced = touched(stores, step, target, again(&mut found)?)?;

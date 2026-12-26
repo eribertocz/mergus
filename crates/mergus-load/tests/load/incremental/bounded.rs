@@ -145,7 +145,7 @@ fn load(world: &mut World, raw: &mut Counting, rows: &[Row], before: Option<i64>
 }
 
 /// MG-REQ-0460.2: 50 incremental loads of one chunk each; every load changes a row of the one
-/// before it and reads as many rows as the first.
+/// before it and reads back as many rows as the second.
 #[test]
 fn mg_req_0460_loads_filter_in_sql() {
     let mut world = World::new();
@@ -159,12 +159,11 @@ fn mg_req_0460_loads_filter_in_sql() {
         let before = (at > 0).then(|| (at - 1) * 2);
         read.push(load(&mut world, &mut raw, &rows, before));
     }
-    let (first, last) = (read[0], read[49]);
+    // The first load finds no current table to change; each one after it does the same work.
+    let (first, second) = (read[0], read[1]);
     assert!(first > 0, "a load reads back the rows it wrote");
-    assert!(
-        last <= 2 * first,
-        "the first load read {first} rows, the last {last}: {read:?}"
-    );
+    assert!(second <= 30, "{read:?}");
+    assert!(read[1..].iter().all(|read| *read == second), "{read:?}");
     // Every row is current, those read twice with their last amount.
     let current = raw.inner.latest("erp__sales");
     assert_eq!(current.num_rows(), 451);

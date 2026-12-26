@@ -10,6 +10,8 @@ mod first_steps_run;
 mod freshness_run;
 mod held_run;
 mod installer;
+#[cfg(target_os = "linux")]
+mod interrupted_load;
 mod limits_run;
 mod load_report_run;
 mod macros_run;
