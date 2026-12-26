@@ -89,7 +89,7 @@ default.
    Spanish when it is `es` or starts with `es_`, `es-`,
    `es.` or `es@`; any other system value, or none, gives English.
 2. MG-REQ-1319.2: in the UI the language is the one the host passes to the pieces it shows,
-   `en` or `es`. Standalone (`mergus ui`), it is a control in Settings that starts from the
+   `en` or `es`. Standalone (`mergus ui`), it is a control of the frame (MG-REQ-1439.4) that starts from the
    browser's language and is kept in the browser.
 3. MG-REQ-1319.3: the language is a person's choice: no project file holds it, and two people
    of one project may use different languages.

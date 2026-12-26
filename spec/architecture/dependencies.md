@@ -22,8 +22,10 @@ depends_on: [architecture-boundaries]
 | Tests | insta, proptest (watched), nextest | SQL tests | sqllogictest-rs |
 | Embedded UI assets | rust-embed (watched) | Permissions (server mode) | Cedar |
 | HTTP client (alerts, then REST sources) | reqwest 0.12 | HMAC | hmac (RustCrypto) |
-| Excel files (phase 0.10) | calamine (watched) | Libraries of the UI | `ui/build.md` |
+| Texts for people (phase 0.10) | fluent-bundle | Zip of the `.xlsx` that Mergus writes | zip |
+| Excel files read (phase 0.10) | calamine (watched) | Libraries of the UI | `ui/build.md` |
 
+An `.xlsx` file is written by Mergus itself, a few XML parts in a zip, as rows arrive (MG-REQ-1463.4).
 Rejected: miette (low maintenance), ureq (one main maintainer), any YAML crate (configuration is
 TOML), utoipa (contract first instead), third-party RFC 8785 crates (own certified
 implementation). reqwest is used with `default-features = false` and the features `blocking` and

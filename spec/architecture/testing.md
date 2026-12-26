@@ -206,10 +206,10 @@ that leaves a behavior rule of its issue without a passing test.
 
 ### MG-REQ-0167 · Scope of the traceability report
 
-For MG-REQ-0165, a rule "needs a test" when it is a behavior rule whose `Verify` is `test`;
-rules verified by a check or a review are not listed as missing a test. The current phase is
-read from the line `Current phase: <major>.<minor>` of `spec/roadmap.md`, which the specifier
-advances when it files the issues of the next phase; rules of a later phase are not listed as missing a test.
+For MG-REQ-0165, a rule "needs a test" when it is a behavior rule whose `Verify` is `test`; one verified by
+a check or a review is not listed as missing a test, nor is a rule of a later phase. The current phase is
+read from the line `Current phase: <major>.<minor>` of `spec/roadmap.md`, which the specifier advances when it
+files the issues of the next phase. A test is a Rust function, or one of the check `ui` whose title is `mg_req_<id>_…`.
 
 - Kind: process
 - Verify: check `traceability`

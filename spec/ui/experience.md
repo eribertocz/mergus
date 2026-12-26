@@ -111,13 +111,14 @@ offer a table alternative to the graph, and be fully usable by keyboard.
 
 ### MG-REQ-1427 · Visual identity
 
-Standalone mode MUST use the Mergus identity (logo with the merging crest, palette Merganser
-Teal, Serrator Red, Rust, Bone, Ink; Space Grotesk, Inter, JetBrains Mono; dark, light, high
-contrast and system themes) expressed only as design tokens. The final logo and mockups are
-designed during implementation.
+Standalone mode MUST use the Mergus identity (logo with the merging crest; the palette of the bird,
+Petroleum, Salmon, Ink, Bone and, only in the logo, Coral; Space Grotesk, Inter, JetBrains Mono;
+dark, light, high contrast and system themes) expressed only as design tokens, with the values of
+MG-REQ-1480. The final logo is designed during implementation.
 
 - Kind: behavior
 - Verify: review `ui-identity-tokens`
+- Decision: 0177
 
 ### MG-REQ-1455 · The bar of every screen
 

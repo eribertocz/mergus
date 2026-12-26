@@ -52,6 +52,9 @@ mergus/
 | `mergus-fetch` | 3 | no | Download, verify and cache versions and adapters |
 | `mergus-load` | 4 | no | Load extracted rows into raw: chunks, files, resume and PII at load |
 | `mergus-publish` | 4 | no | Stage 6: judge the candidates and publish gold, catalog and manifest |
+| `mergus-command` | 5 | no | The table of every command: its options, its help and how a request is read |
+| `mergus-explore` | 5 | no | Read what a project stores for a page: tree, rows, lineage and downloads |
+| `mergus-intake` | 5 | no | Propose the source and the table of a file or a database |
 | `mergus-cycle` | 5 | no | Run one cycle: plan, compute and preview the models |
 | `mergus-schedule` | 5 | no | Decide when the models run, and keep the state of the schedule |
 | `mergus-upkeep` | 5 | no | Back up, verify, roll back and migrate the state of a project |
@@ -61,6 +64,7 @@ mergus/
 | `mergus-mcp` | 7 | no | MCP server: maps MCP tools onto `mergus` commands (MG-REQ-0290) |
 | `mergus-http` | 7 | no | The Mergus HTTP API and UI files; maps requests onto the command API (phase 0.10) |
 | `mergus-certify` | 3 | no | Conformance kit every storage adapter must pass |
+| `mergus-repo` | test | no | Read this repository, its files, crates and tests, for the checks of `xtask` |
 | `mergus-sim` | test | no | Deterministic simulator |
 | `mergus-testkit` | test | no | Fixtures, generators, golden datasets |
 
