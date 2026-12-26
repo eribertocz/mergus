@@ -1,6 +1,6 @@
 # 0181 · The logo moves only where nothing is yet
 
-- Status: accepted
+- Status: superseded by 0183
 - Date: 2026-12-26
 - Amends: 0180
 - Rules: MG-REQ-1427, MG-REQ-1481
