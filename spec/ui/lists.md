@@ -25,12 +25,14 @@ The section Connections MUST show each source of the project and whether it work
    "whole each time", or "only what is new, by `updated_at`".
 3. MG-REQ-1478.3: "Edit" opens the panel of MG-REQ-1473.6, the same one as in Data. The address is shown
    without its password, which is never shown.
-4. MG-REQ-1478.4: a double click on a connection of the map opens this page (MG-REQ-1448.9).
+4. MG-REQ-1478.4: a source of files says there which sheets nothing reads (MG-REQ-0462.5), with "Add it", which opens
+   "Add data" on that sheet, and "Leave it", which says it no more.
+5. MG-REQ-1478.5: a double click on a connection of the map opens this page (MG-REQ-1448.9).
 
 - Kind: behavior
 - Verify: test `mg_req_1478_connections_listed_checked_and_edited`
-- Depends: MG-REQ-1421, MG-REQ-1459, MG-REQ-1473
-- Decision: 0177
+- Depends: MG-REQ-0462, MG-REQ-1421, MG-REQ-1459, MG-REQ-1473
+- Decision: 0177, 0179
 
 ### MG-REQ-1479 · Models: which ones there are
 

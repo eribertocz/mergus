@@ -39,6 +39,7 @@ decimal = ","                             # how a number written as text is read
 | One sheet per month | One table, with the sheet in `_source_sheet` (MG-REQ-0462) |
 | A title above the table, a total below | The header is found; the total is left out only when the person says so (MG-REQ-0463) |
 | A date or number written as text | Read with `dates` or `decimal`; the exact cell is shown when it does not fit (MG-REQ-0461) |
+| A new sheet that nothing reads | The load says so and how to read it (MG-REQ-0462.5) |
 | A file corrected and saved again | Its rows replace those it gave (MG-REQ-0457.3) |
 | A new file next month | Only that file is read (MG-REQ-0453) |
 
@@ -93,11 +94,15 @@ besides:
    it has. A hidden sheet is read only when its exact name is given. A sheet with no table that a
    glob matches is skipped and reported.
 4. MG-REQ-0462.4: the file stays the unit of change: a workbook saved again is read again whole.
+5. MG-REQ-0462.5: a visible sheet that holds a table and that `sheet` leaves out is said once, by the load that
+   first reads a file with it: the report names the file and the sheet, and gives the line of `sheet` that would
+   read it. It is a notice: the load goes on and its exit code does not change. A sheet that another table of
+   the project reads is not said.
 
 - Kind: behavior
 - Verify: test `mg_req_0462_sheets_of_a_workbook`
 - Depends: MG-REQ-0461, MG-REQ-0457
-- Decision: 0144
+- Decision: 0144, 0179
 
 ### MG-REQ-0463 · Where the table starts and ends
 
