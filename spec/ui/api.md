@@ -22,13 +22,22 @@ browser ──HTTP, token──▶ mergus-http ──typed request──▶ comm
 | Path under `/api/v1` | Gives |
 |---|---|
 | `GET /project` | Name, version, environments, language, capabilities of this server |
+| `GET /start`, `POST /projects` | The first page, and a project created or opened from it (MG-REQ-1461) |
 | `GET /graph` | The nodes and edges of the map (MG-REQ-1448) |
+| `GET /lineage/{ref}` | The path of a table or a column, as `mergus_lineage` (MG-REQ-1450) |
 | `GET /status`, `/incidents`, `/runs`, `/runs/{run_id}` | The documents of the commands `status`, `run status` and of the ops tables |
+| `GET /tables` | The tree of Data, by parts (MG-REQ-1466) |
 | `GET /tables/{ref}`, `/tables/{ref}/rows` | One table: contract, quality, versions; its rows as typed JSON |
+| `GET /tables/{ref}/download` | A published table as a file (MG-REQ-1463) |
+| `GET /connections`, `/connections/{name}`, `/connections/{name}/tables`; `POST /connections/check` | The sources, the tables that one offers, and whether one answers (MG-REQ-1478, MG-REQ-1459) |
+| `GET /models` | The list of models (MG-REQ-1479) |
+| `GET /settings` | Secrets by origin, personal columns, findings, schedule and alerts, with no value (MG-REQ-1447, MG-REQ-1462) |
 | `GET /search` | Models, tables, columns, sources, runs and incidents by name, as `ceyx.search_entry` |
 | `POST /uploads` | A file the person chose, streamed to disk (MG-REQ-1451.1); only for the mini-host |
 | `GET /models/{name}`, `PUT`, `POST`, `DELETE` | The code of a model and its parts; from phase 0.11 its draft, saved whole (MG-REQ-0377.7), and its publication (MG-REQ-1467) |
 | `POST /models/{name}/parts/{part}/result` | The rows of a part (MG-REQ-0625), from phase 0.11 |
+| `POST /proposals` | What Mergus proposes for a file or a table: columns, types, key, the lines it would write (MG-REQ-1451) |
+| `PUT /sources/{name}`, `/schedule`, `/alerts` | The declaration of a source, of when it runs, of who is told (MG-REQ-1434) |
 | `POST /actions/{command}` | One command that changes something (MG-REQ-1433) |
 | `GET /events` | The live event stream (MG-REQ-1432) |
 

@@ -98,6 +98,7 @@ Implementers never use this map: they use `just spec-context`.
 | Model Studio: the one page of a model, its editor, its publication, layers (phases 0.10 and 0.11) | ui | [model-studio](ui/model-studio.md) |
 | `mergus ui`, local server, HTTP API, live events, saves (phase 0.10) | ui | [api](ui/api.md) |
 | Frame, Home, Data, Runs, Environments, Incidents, Settings (phases 0.10 and 0.11) | ui | [sections](ui/sections.md) |
+| Connections and Models, the two lists (phase 0.10) | ui | [lists](ui/lists.md) |
 | Map, side panel, column lineage (phase 0.10) | ui | [map](ui/map.md) |
 | Design tokens, manifest and messages of the pieces (phase 0.10) | ui | [host](ui/host.md) |
 | Code, build, libraries and tests of the UI (phase 0.10) | ui | [build](ui/build.md) |

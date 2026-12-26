@@ -17,7 +17,7 @@ Layers come from `architecture/crates.md`. A crate depends only on crates of a l
 2  plan
 3  engines, sources, adapters, catalog, quality, ops, security, menura, fetch
 4  load, publish
-5  cycle, upkeep
+5  cycle, schedule, upkeep, command, explore, intake
 6  runtime
 7  cli, py, mcp, http
 ```
@@ -67,7 +67,8 @@ connection handles, never secret values.
 
 ### MG-REQ-0124 · Test crates stay in tests
 
-No crate MUST depend on `mergus-sim` or `mergus-testkit` except under `[dev-dependencies]`.
+No crate MUST depend on `mergus-sim` or `mergus-testkit` except under `[dev-dependencies]`, and no
+crate but `xtask` MUST depend on `mergus-repo`.
 
 - Kind: process
 - Verify: check `boundaries`
@@ -106,7 +107,7 @@ following holds. Workspace members are the crates of the crate table in
    depends on one of them outside its feature `real` (MG-REQ-0123, MG-REQ-0133, MG-REQ-0194,
    MG-REQ-0197).
 8. MG-REQ-0126.8: a member depends on `mergus-sim` or `mergus-testkit` outside
-   `[dev-dependencies]` (MG-REQ-0124).
+   `[dev-dependencies]`, or a member other than `xtask` depends on `mergus-repo` (MG-REQ-0124).
 9. MG-REQ-0126.9: from phase 0.9, a layer-7 member has a normal or build dependency on a member
    other than `mergus-runtime`, `mergus-contracts` and `mergus-ports` (MG-REQ-0116).
 

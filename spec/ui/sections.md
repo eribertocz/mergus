@@ -18,6 +18,8 @@ and so has the page of a model (`ui/model-studio.md`).
 | Home | "Everything is OK" or what is not, worst first | Open the incident, run |
 | Runs | The run in progress, then the past ones | Run, backfill, stop, retry |
 | Data | The tables stored, as a tree | Look, download |
+| Connections (`ui/lists.md`) | Which source does not answer | Add data, check, edit |
+| Models (`ui/lists.md`) | Which model needs something | Open |
 | Environments (from the frame) | Which one is ahead, and by what | Compare, promote, roll back |
 | Incidents | What broke, since when, what to do | Open the cause, retry |
 | Settings | What has access to what | Store a secret, check a connection |
@@ -142,7 +144,8 @@ names:
    field that stores a secret (MG-REQ-1009). Each secret has its origin and whether it
    resolves, never its value.
 2. MG-REQ-1447.2: PII: every labelled column with its action and the columns that wait for a
-   decision, decided as MG-REQ-1473 says.
+   decision, each a link to that column in Data, where it is
+   decided (MG-REQ-1473).
 3. MG-REQ-1447.3: the findings of `mergus doctor`, each with its fix, and the destinations of
    the network.
 4. MG-REQ-1447.4: schedules with their next run, pause and resume; the alert channel, whether it

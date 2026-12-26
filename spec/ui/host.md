@@ -25,10 +25,11 @@ nothing of its own, so the pieces the mini-host shows are, byte for byte, those 
 | Piece | Kind | Shows |
 |---|---|---|
 | `home` (`heart-pulse`), `runs` (`play`), `incidents` (`triangle-exclamation-point`), `settings` (`settings`) | `section` | One section each |
-| `map` (`map`) | `section` | The map and, in phase 0.11, a second route: one model, step by step |
+| `map` (`map`) | `section` | The map and, as a second route, the page of a model, which only looks in 0.10 and edits from 0.11 |
+| `data` (`table-2`), `connections` (`plug`), `models` (`boxes`) | `section` | The stored tables as a tree; the sources; the list of models |
 | `add_data` (`file-up`) | `section` | From a file to a table (MG-REQ-1451) |
 | `table_detail` | `side_panel` | One table: rows, contract, quality, versions |
-| `environments` (`layers`), `trust` (`badge-check`) (phase 0.11) | `section` | Environments; the trust page |
+| `changes` (`git-pull-request`), `environments` (`layers`), `trust` (`badge-check`) (phase 0.11) | `section` | What waits to be published; environments; the trust page |
 
 The name in brackets is the Lucide icon of the section. Ceyx keeps `house` for its own Home.
 
@@ -59,6 +60,41 @@ messages `start` and `theme` and the piece sets as CSS custom properties:
 - Verify: test `mg_req_1439_pieces_use_shared_token_names`
 - Depends: MG-REQ-1402, MG-REQ-1427
 - Decision: 0144, 0147
+
+### MG-REQ-1480 · The values of the palette
+
+`mergus.design_tokens.json` MUST give these values, approved by the owner on 2026-12-26. They are the
+identity of Mergus on its own (`mergus ui`). Inside a host, as in the Ornis platform, every piece takes all
+its colors from the host (MG-REQ-1439), and none of these values, nor the logo, is shown:
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `action`, `focus` | `#025F5D` | `#76DBD7` | Petroleum: main button, links, focus |
+| `text-on-action` | `#FFFFFF` | `#06201F` | Text on it |
+| `surface-dimmed`, `surface-sunken` | `#F8F5F1` | `#0B1214` | Bone: the ground of the page |
+| `surface`, `surface-raised-1` | `#FFFFFF` | `#121C1F` | Panels |
+| `text` | `#0E1A1C` | `#F5F1EC` | Ink |
+| `text-dimmed`, `text-muted` | `#55666B` | `#9AABB0` | Second text |
+| `border`, `grid-line` | `#E4DED6` | `#24343A` | Lines that only divide |
+| `border-control` | `#7D898C` | `#6B7D82` | Edge of a field or a quiet button |
+| `bar-surface` | `#0E1A1C` | `#121C1F` | The navigation |
+| `bar-text` | `#9AABB0` | `#9AABB0` | Its text |
+| `bar-selected-surface` | `#24343A` | `#24343A` | The section chosen |
+| `bar-selected-text` | `#FFFFFF` | `#FFFFFF` | Its text |
+
+1. MG-REQ-1480.1: two values belong to the frame of the mini-host alone, and no piece asks for them: the
+   main button under the pointer (`#004D4B` light, `#97E9E5` dark) and Salmon (`#F2B8A2`), the mark of
+   the section chosen. Coral (`#E63946`) is only in the logo.
+2. MG-REQ-1480.2: neither Petroleum nor Salmon ever means a state. A state keeps the colors of
+   MG-REQ-1439.1, with its icon and its word.
+3. MG-REQ-1480.3: every other token of the document is derived from these, and so are the two themes of
+   high contrast. A check computes the contrast of WCAG 2.2 for each pair that is drawn together: at least 4.5
+   for text and 3 for the edge of a control and the focus; in high contrast, 7 and 4.5.
+
+- Kind: behavior
+- Verify: test `mg_req_1480_palette_values_and_contrast`
+- Depends: MG-REQ-1427, MG-REQ-1439
+- Decision: 0177
 
 ### MG-REQ-1440 · The manifest of the pieces
 

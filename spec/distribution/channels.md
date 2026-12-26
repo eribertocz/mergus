@@ -197,7 +197,7 @@ The release workflow MUST run the delivery check of the Ornis delivery contract,
    the name and SHA-256 of the `ornis-delivery` archive for `linux-x86-64`. Exactly one
    `<version>` directory exists. It is the latest Ornis release that knows the C6 version the
    sheet declares, and it changes only by a specification change that names it. The pinned
-   version is `0.1.1`, tag `v0.1.1`, commit `53f215e3dd5d7d094581763c4ea37539cc3382fc`;
+   version is `0.2.2`, tag `v0.2.2`, commit `a5c73f3e670c38a64d998d97e56a09874b61be44`;
 2. MG-REQ-1630.2: the workflow downloads `ornis-<version>-linux-x86-64.tar.gz`, its
    `.sigstore.json` bundle and `ornis-<version>-sha256sums.txt` from the Ornis release. It runs
    the program only when the archive's SHA-256 equals the pinned one and the one in the sums

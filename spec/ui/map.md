@@ -45,9 +45,8 @@ edges that Mergus knows from the plan or the manifest:
 7. MG-REQ-1448.7: during a run, the nodes change as their steps do (MG-REQ-1432).
 8. MG-REQ-1448.8: each layer is a column with its name and its number of nodes: Connections, Raw, one
    for each folder directly under `models/` in the order of the flow, and Gold. Models in no
-   such folder stand in "No layer", after the others and before Gold, only when there are any. A thin line divides
-   the columns; the owner chooses between lines and bands when the real map is shown
-   (MG-REQ-1464.4), and one of them is built.
+   such folder stand in "No layer", after the others and before Gold, only when there are any. Each column is a
+   soft band of color with its title, and no line divides them.
 9. MG-REQ-1448.9: one click chooses and opens the panel. A double click opens the thing itself: a
    model its page (MG-REQ-1465), a raw table its rows in Data (MG-REQ-1466), a connection its page,
    and a group its nodes, in place.
@@ -55,7 +54,7 @@ edges that Mergus knows from the plan or the manifest:
 - Kind: behavior
 - Verify: test `mg_req_1448_map_draws_the_project_graph`
 - Depends: MG-REQ-1432, MG-REQ-1121
-- Decision: 0144
+- Decision: 0144, 0177
 
 ### MG-REQ-1449 · The side panel of a node
 

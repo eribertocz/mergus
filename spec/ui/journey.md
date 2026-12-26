@@ -69,7 +69,6 @@ runs and who hears of a failure:
    `mergus`, the default, `slack` or `teams`, with the cause, what it affects and the way out in
    words. "Send a test" shows the answer of the channel. Only a failure, a late table and their
    solution are told, never each good run.
-
 6. MG-REQ-1462.6: with "when a source has new data", the page says how often Mergus looks, and names the
    sources it looks at and those it cannot look at, with the reason (MG-REQ-0733.4). For the latter it
    offers a time.
