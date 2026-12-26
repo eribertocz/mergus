@@ -11,7 +11,15 @@ import type { Key, Level, Question } from '../messages/messages';
 import { formatRoute, parseRoute, type Route } from '../messages/route';
 import { language, text } from '../text/messages';
 import { choose, languageOf, lookOf, type Preferences } from '../tokens/preferences';
-import { type Address, exists, follow, formatAddress, parseAddress, sections } from './address';
+import {
+  type Address,
+  exists,
+  follow,
+  formatAddress,
+  parseAddress,
+  sections,
+  tokenOf,
+} from './address';
 import { Incidents } from './incidents';
 import { inLanguage, type Piece } from './manifest';
 import { Narrow } from '../components/narrow';
@@ -298,6 +306,14 @@ export class App extends MgElement {
   readonly #arrived = (event: PopStateEvent): void => {
     if (this.#undoes) {
       this.#undoes = false;
+      return;
+    }
+    if (tokenOf(location.hash) !== undefined) {
+      // A new address in the same tab: it opens the session, and the screen stays the same.
+      void this.#session.open();
+      this.#index += 1;
+      const to = this.address === undefined ? location.pathname : formatAddress(this.address);
+      history.replaceState({ index: this.#index }, '', to);
       return;
     }
     const known = (event.state as { index?: number } | null)?.index;

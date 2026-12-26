@@ -18,6 +18,15 @@ export interface Listener {
   readonly heard: (event: LiveEvent) => void;
 }
 
+/** Calls a listener: its failure is of the page, not of the stream nor of the others. */
+function alone(call: () => void): void {
+  try {
+    call();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
 export class Events {
   readonly #api: string;
   readonly #reached: (reached: boolean, status?: number) => void;
@@ -52,6 +61,11 @@ export class Events {
     };
   }
 
+  /** Opens the stream that ended because there was no session, now that there is one. */
+  resume(): void {
+    if (this.#listeners.size > 0 && this.#running === undefined) void this.#open();
+  }
+
   /** Closes the stream, until someone listens again. */
   stop(): void {
     clearTimeout(this.#timer);
@@ -83,7 +97,7 @@ export class Events {
       this.#reached(true, answer.status);
       known = answer.status !== 401;
       if (answer.ok) {
-        for (const { opened } of this.#listeners) opened?.();
+        for (const { opened } of this.#listeners) alone(() => opened?.());
         await this.#read(answer, heard);
       }
     } catch {
@@ -91,7 +105,11 @@ export class Events {
     }
     clearTimeout(silence);
     // Without a session there is nothing to wait for: the page asks for a new address.
-    if (own.signal.aborted || !known) return;
+    if (own.signal.aborted) return;
+    if (!known) {
+      this.#running = undefined;
+      return;
+    }
     this.#timer = setTimeout(() => void this.#open(), this.#backoff.next());
   }
 
@@ -112,6 +130,10 @@ export class Events {
       this.#last = event.id;
       this.#kept = [...this.#kept, event].slice(-KEPT);
     }
-    for (const { heard } of this.#listeners) heard(event);
+    for (const { heard } of this.#listeners) {
+      alone(() => {
+        heard(event);
+      });
+    }
   }
 }

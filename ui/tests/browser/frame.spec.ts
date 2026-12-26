@@ -576,3 +576,39 @@ for (const width of [390, 1280]) {
       .toContain('GET /incidents?state=open&env=staging&limit=1000');
   });
 }
+
+test('mg_req_1431_a_new_address_opens_the_session_in_the_same_tab', async ({ page }) => {
+  await openApp(page, '#/runs', {}, { session: true });
+  await expect(page.getByText('This page needs a new address')).toBeVisible();
+  // The browser does not load the page again when only what follows `#` changes.
+  await page.evaluate(() => {
+    Object.assign(window, { same: true });
+  });
+  const address = '/#example-token-of-the-first-address';
+  await page.goto(address);
+  await section(page, 'home');
+  expect(await page.evaluate(() => 'same' in window)).toBe(true);
+  expect(page.url()).not.toContain('token');
+  await expect(page.locator('mg-navigation b')).toHaveText(['1']);
+
+  // The session ends while it is used, as when the server starts again: the same screen and
+  // its events come back with the next address.
+  await link(page, 'Runs').click();
+  await section(page, 'runs');
+  const screen = hash(page);
+  await page.context().clearCookies();
+  await server(page, { end: true });
+  await expect(page.getByText('This page needs a new address')).toBeVisible();
+  await server(page, { used: false });
+  await page.goto(address);
+  await section(page, 'runs');
+  expect(hash(page)).toBe(screen);
+  await expect.poll(async () => (await server(page)).streams).toBe(1);
+  await server(page, { incidents: 3, event: 'incident' });
+  await expect(page.locator('mg-navigation b')).toHaveText(['3']);
+
+  // An address that was used changes nothing for who already has a session.
+  await page.goto(address);
+  await expect.poll(() => hash(page)).toBe(screen);
+  await expect((await section(page, 'runs')).getByRole('row')).toHaveCount(4);
+});

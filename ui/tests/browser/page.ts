@@ -37,6 +37,7 @@ export interface Change {
   readonly reset?: boolean;
   readonly silent?: boolean;
   readonly session?: boolean;
+  readonly used?: boolean;
   readonly many?: boolean;
   readonly now?: string;
   readonly slow?: number;

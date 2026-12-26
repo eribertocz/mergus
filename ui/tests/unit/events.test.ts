@@ -70,4 +70,53 @@ describe('mg_req_1457', () => {
     );
     events.stop();
   });
+
+  test('mg_req_1457_pieces_work_inside_the_sandbox: a listener that fails is alone', async () => {
+    const streams = server();
+    const report = vi.fn();
+    vi.stubGlobal('reportError', report);
+    const reached: boolean[] = [];
+    const events = new Events('api', (answered) => reached.push(answered));
+    const heard: string[] = [];
+    const fails = (): never => {
+      throw new Error('it is of the page');
+    };
+    events.listen({ opened: fails, heard: fails });
+    events.listen({ heard: ({ id }) => heard.push(id) });
+    await vi.waitFor(() => {
+      expect(streams).toHaveLength(1);
+    });
+    streams[0]?.write(event(1));
+    streams[0]?.write(event(2));
+    await vi.waitFor(() => {
+      expect(heard).toEqual(['1', '2']);
+    });
+    // The server answered, and nothing says otherwise.
+    expect(reached).toEqual([true]);
+    expect(report).toHaveBeenCalledTimes(3);
+    events.stop();
+  });
+
+  test('mg_req_1457_pieces_work_inside_the_sandbox: it waits for a session', async () => {
+    const answers = [401, 200];
+    const asked = vi.fn(() =>
+      Promise.resolve(new Response(new ReadableStream(), { status: answers.shift() ?? 200 })),
+    );
+    vi.stubGlobal('fetch', asked);
+    const events = new Events('api', () => undefined);
+    const opened = vi.fn();
+    events.listen({ opened, heard: () => undefined });
+    await vi.waitFor(() => {
+      expect(asked).toHaveBeenCalledTimes(1);
+    });
+    await new Promise((go) => setTimeout(go, 50));
+    events.resume();
+    await vi.waitFor(() => {
+      expect(opened).toHaveBeenCalledTimes(1);
+    });
+    // One that is open is not opened again.
+    events.resume();
+    expect(asked).toHaveBeenCalledTimes(2);
+    events.stop();
+  });
 });

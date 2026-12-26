@@ -55,6 +55,7 @@ export class Session {
 
   /** Exchanges the token of the address, when it has one, and reads the project. */
   async open(): Promise<void> {
+    clearTimeout(this.#timer);
     const token = tokenOf(location.hash);
     // The token leaves the address, and the history of the browser, before anything else.
     if (token !== undefined) {
@@ -73,6 +74,7 @@ export class Session {
         this.relay ??= new Relay(API, manifest.backend.paths, this.events, this.#reached);
       }
       this.state = 'ready';
+      this.events.resume();
       this.#back();
     } catch (error) {
       if (error instanceof Out) this.#out();
@@ -116,8 +118,8 @@ export class Session {
       body: JSON.stringify({ token }),
     });
     this.#token = undefined;
-    if (answer.status === 401) throw new Out();
-    if (!answer.ok) throw new Error('the session did not open');
+    // One that was used opens nothing, but this browser may have a session: the project says it.
+    if (!answer.ok && answer.status !== 401) throw new Error('the session did not open');
   }
 
   async #read<T>(path: string, signal?: AbortSignal): Promise<T> {

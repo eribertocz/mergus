@@ -31,6 +31,8 @@ interface Test {
   silent: boolean;
   /** Only a browser that exchanged the token gets an answer. */
   session: boolean;
+  /** The token of the first address was used. */
+  used: boolean;
   /** More than one environment. */
   many: boolean;
   /** The waits of an answer, in milliseconds. */
@@ -47,6 +49,7 @@ interface Test {
 const START: Test = {
   silent: false,
   session: false,
+  used: false,
   many: true,
   slow: 0,
   fails: '',
@@ -57,7 +60,6 @@ const START: Test = {
 let test = { ...START };
 /** What the page asked, for the tests to read. */
 let asked: string[] = [];
-let used = false;
 let events: string[] = [];
 const streams = new Set<ServerResponse>();
 
@@ -148,11 +150,11 @@ async function api(request: IncomingMessage, response: ServerResponse, url: URL)
   asked.push(`${request.method ?? ''} ${path}${url.search}${body === '' ? '' : ` ${body}`}`);
   if (path === '/session') {
     const { token } = JSON.parse(body) as { token?: string };
-    if (token !== TOKEN || used) {
+    if (token !== TOKEN || test.used) {
       json(response, 401, undefined);
       return;
     }
-    used = true;
+    test.used = true;
     response.setHeader('Set-Cookie', `${COOKIE}; HttpOnly; SameSite=Strict; Path=/`);
     json(response, 204, undefined);
     return;
@@ -217,7 +219,6 @@ async function control(request: IncomingMessage, response: ServerResponse): Prom
   if (reset === true) {
     test = { ...START };
     asked = [];
-    used = false;
     events = [];
   }
   test = { ...test, ...rest };
