@@ -140,12 +140,28 @@ pub fn header<'a>(answer: &'a HttpResponse, name: &str) -> Option<&'a str> {
     Some(&found.1)
 }
 
-/// The entry of `run_id` in the audit log of the project at `root`, once it ended.
+/// The entry of `run_id` in the audit log of the project at `root`, once the run wrote
+/// everything: the lock of its journal goes last (MG-REQ-1102.6).
 pub fn audited(root: &Path, run_id: &str) -> Value {
-    let log = root.join(".mergus").join("ops").join("audit.jsonl");
-    until("audit entry", || {
-        lines(&log)
+    let ops = root.join(".mergus").join("ops");
+    let entry = until("audit entry", || {
+        lines(&ops.join("audit.jsonl"))
             .into_iter()
             .find(|entry| entry["run_id"] == run_id)
-    })
+    });
+    let lock = ops.join("journal").join(format!("{run_id}.lock"));
+    until("end of the run", || {
+        (!RealFileSystem.exists(&lock).unwrap()).then_some(())
+    });
+    entry
+}
+
+/// Waits until no process is in the project at `root`, which is removed when the test ends.
+/// Windows neither moves nor removes the folder that a process is in.
+pub fn left(root: &Path) {
+    let moved = root.with_file_name("left");
+    until("free folder", || {
+        RealFileSystem.rename_dir(root, &moved).ok()
+    });
+    RealFileSystem.rename_dir(&moved, root).unwrap();
 }

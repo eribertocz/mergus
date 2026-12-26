@@ -13,7 +13,7 @@ use mergus_ports::{
 };
 use serde_json::Value;
 
-use browser::{Ui, audited, header, lines, project, until};
+use browser::{Ui, audited, header, left, lines, project, until};
 
 use crate::support::{mergus, write};
 
@@ -70,6 +70,7 @@ fn mg_req_1430_4_a_run_goes_on_when_the_server_ends() {
     let run = ui.run(&[]);
     ui.interrupt();
     assert_eq!(audited(&root, &run)["exit_code"], 0);
+    left(&root);
 }
 
 /// It stops as every command does.
@@ -101,6 +102,7 @@ fn mg_req_1409_ui_action_records_signed_in_user() {
     assert_eq!(from_page["actor"]["kind"], "person");
     assert_eq!(from_page["actor"], in_terminal["actor"]);
     ui.interrupt();
+    left(&root);
 }
 
 #[test]
@@ -141,6 +143,7 @@ fn mg_req_1410_no_users_or_roles_in_mergus() {
     let run = first.run(&[]);
     audited(&root, &run);
     first.interrupt();
+    left(&root);
 }
 
 #[test]
@@ -156,6 +159,7 @@ fn mg_req_1458_a_request_is_followed_by_its_trace() {
     audited(&root, &plain);
     let output = ui.output.clone();
     ui.interrupt();
+    left(&root);
 
     // The log record of each request, with nothing else of its header.
     let traces: Vec<Value> = lines(&output)
