@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use mergus_contracts::names;
 use serde_json::{Value, json};
 
-use super::sources::{exit_codes, menura_range, next_version, sheet_toml};
+use super::sources::{exit_codes, menura_range, sheet_toml};
 use super::{PLATFORMS, Release, canonical, check_keys, keys, sha256, sheet, upgrade};
 use crate::json::Json;
 use crate::support::scratch;
@@ -229,7 +229,7 @@ fn mg_req_1629_accepts_and_provides_follow_the_contract_names() {
         sheet["accepts"],
         json!([{
             "module": "menura",
-            "versions": format!("={}", names::MENURA_VERSION),
+            "versions": format!(">={}, <2.0.0", names::MENURA_VERSION),
             "contracts": [
                 range(names::MENURA_INTEGRITY_CHECKS),
                 range(names::MENURA_VALIDATION_REPORT),
@@ -240,7 +240,18 @@ fn mg_req_1629_accepts_and_provides_follow_the_contract_names() {
     let provides = sheet["provides"].as_array().unwrap();
     let schemas = workspace::root().unwrap().join("schemas");
     let contracts = workspace::sorted_entries(&schemas).unwrap();
-    let contracts = contracts.iter().filter(|path| path.is_dir()).count();
+    let majors = contracts.iter().filter(|path| path.is_dir());
+    let contracts: usize = majors
+        .map(|path| workspace::sorted_entries(path).unwrap().len())
+        .sum();
+    for version in ["v1", "v2"] {
+        let version = schemas
+            .join("mergus_manifest")
+            .join(version)
+            .join("VERSION");
+        let version = workspace::read(&version).unwrap();
+        assert!(provides.contains(&json!({"name": "mergus_manifest", "version": version.trim()})));
+    }
     assert_eq!(provides.len(), contracts + 2);
     for (name, version) in [
         (
@@ -259,19 +270,9 @@ fn mg_req_1629_accepts_and_provides_follow_the_contract_names() {
 }
 
 #[test]
-fn mg_req_1629_the_next_menura_release_widens_the_range() {
-    assert_eq!(menura_range("1.3.0", ""), "=1.3.0");
-    assert_eq!(menura_range("1.3.0", "1.4.0"), ">=1.3.0, <=1.4.0");
-    let next = |ci: &str| next_version(ci);
-    assert_eq!(
-        next("env:\n  MENURA_NEXT_VERSION: \"\"\n").as_deref(),
-        Some("")
-    );
-    assert_eq!(
-        next("  MENURA_NEXT_VERSION: 1.4.0\n").as_deref(),
-        Some("1.4.0")
-    );
-    assert_eq!(next("env:\n"), None);
+fn mg_req_1629_the_range_of_menura_is_the_one_the_program_accepts() {
+    assert_eq!(menura_range(1, "1.7.0"), ">=1.7.0, <2.0.0");
+    assert_eq!(menura_range(2, "2.0.1"), ">=2.0.1, <3.0.0");
 }
 
 #[test]

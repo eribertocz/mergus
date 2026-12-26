@@ -1,14 +1,15 @@
 //! Bridge to Menura contracts.
 //!
 //! Mergus is pinned to one Menura release, [`MENURA_VERSION`] (MG-REQ-0299). It never links
-//! Menura code: it runs the program `menura` found on `PATH` through the `Process` port
-//! (MG-REQ-0230) and reads the documents it prints. Every document is checked against the
+//! Menura code: it runs the program `menura` through the `Process` port (MG-REQ-0230), with no
+//! secret in its environment (MG-REQ-1067), and reads the documents it prints. [`Finder`] finds
+//! that program, or downloads it verified (MG-REQ-0221). Every document is checked against the
 //! schema of the pinned release, vendored under `vendor/menura/<version>/`, and must carry the
 //! contract its command prints ([`read_output`], MG-REQ-0299.5).
 //!
 //! [`Menura::probe_version`] reads the program's version from the migration report of
 //! `menura migrate` and accepts only the pin's major version, not older than the pin
-//! (MG-REQ-0299.4).
+//! (MG-REQ-0299.4, MG-REQ-0221.4).
 //!
 //! [`Menura::validate`] runs `menura validate` with the model and a candidate `catalog_schema`;
 //! [`ValidationReport::blocking`] gives what blocks the schema gate: every error and every new
@@ -27,6 +28,7 @@ mod check;
 mod command;
 mod document;
 mod error;
+mod find;
 mod integrity;
 mod period;
 mod report;
@@ -34,15 +36,16 @@ mod version;
 
 use std::path::Path;
 
+use mergus_contracts::names::MENURA_PROGRAM;
 use mergus_ports::{Environment, Process};
 
 pub use check::{
     Argument, BOUND_TIME_ZONE, BindError, Binding, Build, Check, CheckKind, MissingMember,
     Parameter, Summary, bind, bind_summary,
 };
-pub use command::install_command;
 pub use document::{Document, read_output};
 pub use error::MenuraError;
+pub use find::{Archive, Finder, Found, Origin};
 pub use integrity::{IntegrityChecks, IntegrityInputs};
 pub use period::{Grain, RangeError, SummaryRange, summary_range};
 pub use report::{Finding, ValidationReport};
@@ -51,6 +54,7 @@ pub use report::{Finding, ValidationReport};
 pub struct Menura<'a> {
     process: &'a dyn Process,
     environment: &'a dyn Environment,
+    program: String,
 }
 
 impl<'a> Menura<'a> {
@@ -58,10 +62,23 @@ impl<'a> Menura<'a> {
     /// through `environment`.
     #[must_use]
     pub fn new(process: &'a dyn Process, environment: &'a dyn Environment) -> Self {
+        Self::at(process, environment, MENURA_PROGRAM)
+    }
+
+    /// Returns the bridge that runs the Menura of the file `program`, which [`Finder::find`]
+    /// found.
+    #[must_use]
+    pub fn at(process: &'a dyn Process, environment: &'a dyn Environment, program: &str) -> Self {
         Self {
             process,
             environment,
+            program: program.to_owned(),
         }
+    }
+
+    /// Runs `command` and reads the document it prints.
+    fn run(&self, command: command::Command<'_>) -> Result<serde_json::Value, MenuraError> {
+        command::run(self.process, (self.environment, &self.program), command)
     }
 
     /// Runs `menura migrate --model <model>` and returns the program's version, the
@@ -70,16 +87,12 @@ impl<'a> Menura<'a> {
     ///
     /// # Errors
     ///
-    /// Fails with [`MenuraError::Missing`] when the program is not on `PATH`, with
+    /// Fails with [`MenuraError::Missing`] when the program is not there, with
     /// [`MenuraError::Version`] when its version has another major version than the pin or
     /// is older than the pin, and with [`MenuraError::Command`] when `migrate` prints no valid
     /// migration report (MG-REQ-0299.5).
     pub fn probe_version(&self, model: &Path) -> Result<String, MenuraError> {
-        let report = command::run(
-            self.process,
-            self.environment,
-            command::Command::Migrate { model },
-        )?;
+        let report = self.run(command::Command::Migrate { model })?;
         let found = report
             .pointer("/producer/compiler_version")
             .and_then(serde_json::Value::as_str)
@@ -88,7 +101,10 @@ impl<'a> Menura<'a> {
         if version::accepted(&found) {
             Ok(found)
         } else {
-            Err(MenuraError::Version { found })
+            Err(MenuraError::Version {
+                program: self.program.clone(),
+                found,
+            })
         }
     }
 
@@ -97,7 +113,7 @@ impl<'a> Menura<'a> {
     ///
     /// # Errors
     ///
-    /// Fails with [`MenuraError::Missing`] when the program is not on `PATH`, and with
+    /// Fails with [`MenuraError::Missing`] when the program is not there, and with
     /// [`MenuraError::Command`] when `validate` prints no valid validation report
     /// (MG-REQ-0299.5).
     pub fn validate(
@@ -105,14 +121,10 @@ impl<'a> Menura<'a> {
         model: &Path,
         catalog_schema: &Path,
     ) -> Result<ValidationReport, MenuraError> {
-        let report = command::run(
-            self.process,
-            self.environment,
-            command::Command::Validate {
-                model,
-                catalog_schema,
-            },
-        )?;
+        let report = self.run(command::Command::Validate {
+            model,
+            catalog_schema,
+        })?;
         Ok(ValidationReport::read(&report))
     }
 
@@ -123,7 +135,7 @@ impl<'a> Menura<'a> {
     ///
     /// # Errors
     ///
-    /// Fails with [`MenuraError::Missing`] when the program is not on `PATH`, and with
+    /// Fails with [`MenuraError::Missing`] when the program is not there, and with
     /// [`MenuraError::Command`] when the command prints no valid `integrity_checks`
     /// (MG-REQ-0299.5).
     pub fn integrity_checks(
@@ -134,14 +146,10 @@ impl<'a> Menura<'a> {
         if let Some(cached) = cached.filter(|cached| cached.is_current(inputs)) {
             return Ok(cached);
         }
-        let document = command::run(
-            self.process,
-            self.environment,
-            command::Command::IntegrityChecks {
-                model: inputs.model,
-                catalog_schema: inputs.catalog_schema,
-            },
-        )?;
+        let document = self.run(command::Command::IntegrityChecks {
+            model: inputs.model,
+            catalog_schema: inputs.catalog_schema,
+        })?;
         Ok(IntegrityChecks {
             model_hash: inputs.model_hash.to_owned(),
             schema_document_id: inputs.schema_document_id.to_owned(),

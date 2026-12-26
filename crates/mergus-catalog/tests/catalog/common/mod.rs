@@ -184,7 +184,7 @@ pub fn manifest(id: &ManifestId, previous: Option<&ManifestId>) -> MergusManifes
             snapshot_id: "7".to_owned(),
         }],
         tables: vec![table()],
-        model_hash: "sha256:00".to_owned(),
+        model_hash: Some("sha256:00".to_owned()),
         run_id: "0af7651916cd43dd8448eb211c80319c".to_owned(),
         mergus_version: "0.5.0".to_owned(),
         source_commit: None,

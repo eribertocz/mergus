@@ -13,6 +13,7 @@ mod events;
 #[path = "../fixtures/generated/mod.rs"]
 mod generated;
 mod interval;
+mod manifest_versions;
 mod plan;
 mod properties;
 mod read;

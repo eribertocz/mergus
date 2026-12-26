@@ -16,6 +16,7 @@ use crate::commands::confirm::{confirm, current_line};
 use crate::commands::error::CommandError;
 use crate::commands::exit;
 use crate::commands::halt::Halt;
+use crate::commands::metrics;
 use crate::commands::name::VERSION;
 use crate::commands::output::Output;
 use crate::commands::plan::{self, make};
@@ -59,6 +60,10 @@ pub(crate) fn command(
         root: &root,
         configuration: &configuration,
     };
+    // MG-REQ-0751.4: `prod` never loses the metrics it was published with.
+    if let Some(lost) = metrics::lost_by_prod(ports.files, &root, &configuration) {
+        return Ok((exit::SUCCESS, vec![lost]));
+    }
     let source = match invocation.value(TARGET_ENV) {
         Some(PROD) => read_source(ports.files, project, environment),
         _ => Err(not_prod_store(environment)),
@@ -74,8 +79,8 @@ pub(crate) fn command(
     }
     output.progress(&replan_notice(&source))?;
     // MG-REQ-1225.2: the run is checked from the working tree before it starts.
-    let working = source_commit(ports.process, &root);
-    if let Err(error) = check_commit(ports.process, &root, working.as_deref(), branch) {
+    let working = source_commit(ports.git(), &root);
+    if let Err(error) = check_commit(ports.git(), &root, working.as_deref(), branch) {
         return stopped(&error);
     }
     if !dry_run && let Some(refused) = ask_replan(ports, invocation, output, &source)? {
@@ -95,7 +100,7 @@ fn checked_instant(
 ) -> Result<Ended, CommandError> {
     let commit = source.manifest().source_commit.as_deref();
     let branch = project.configuration.promotion_branch();
-    if let Err(error) = check_commit(ports.process, project.root, commit, branch) {
+    if let Err(error) = check_commit(ports.git(), project.root, commit, branch) {
         return stopped(&error);
     }
     let dry_run = invocation.flag(DRY_RUN);
@@ -199,6 +204,7 @@ fn instant(
         files: ports.files,
         clock: ports.clock,
         random: ports.random,
+        database: ports.database,
     };
     let run_id = output.run_id().to_owned();
     let promotion = Promotion {

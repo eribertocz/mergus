@@ -6,6 +6,7 @@ mod authoring;
 mod git;
 mod keyed;
 mod loaded;
+mod metrics;
 mod reading;
 mod running;
 mod scheduling;
@@ -185,7 +186,7 @@ impl Machine {
             clock: SimClock::new(7, Timestamp::from_unix_nanos(START), ClockFaults::default()),
             random: SimRandom::new(7),
             keychain: SimKeychain::new(),
-            environment: SimEnvironment::new([("PATH", "/usr/bin")], None)
+            environment: SimEnvironment::new([("PATH", "/usr/bin"), git::MENURA], None)
                 .with_current_dir(ROOT)
                 .with_cache_dir("/home/ana/.cache"),
             ops: Ops {

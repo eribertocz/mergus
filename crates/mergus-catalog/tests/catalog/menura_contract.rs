@@ -120,7 +120,7 @@ fn mg_req_0210_catalog_valid_against_pinned_menura() {
     let (schema, state) = (schema(), state());
     check_document(&schema).unwrap();
     check_document(&state).unwrap();
-    // Menura 1.3.0 gives `catalog_schema` contract version 1.1.0 and `catalog_state` 1.2.0
+    // Menura 1.7.0 gives `catalog_schema` contract version 1.1.0 and `catalog_state` 1.2.0
     // (its CAT-2.1).
     assert_eq!(schema["contract_version"], MENURA_CATALOG_SCHEMA_VERSION);
     assert_eq!(state["contract_version"], MENURA_CATALOG_STATE_VERSION);
@@ -212,7 +212,7 @@ fn mg_req_0217_ci_matrix_of_menura_releases() {
         .collect();
     assert_eq!(definitions, [r#"MENURA_NEXT_VERSION: """#]);
     // MG-REQ-0136.9: the action `.github/actions/menura` installs the release it is given
-    // from its tag, and the next release is given to it as the pin is.
+    // from its archive when Mergus holds its SHA-256 (MG-REQ-0221.3), or else from its tag, and the next release is given to it as the pin is.
     let action = RealFileSystem
         .read(&root().join(".github/actions/menura/action.yml"))
         .unwrap();
@@ -222,5 +222,6 @@ fn mg_req_0217_ci_matrix_of_menura_releases() {
     ));
     assert!(action.contains(r#"--tag "v$VERSION" menura-cli"#));
     assert!(!ci.contains("releases/download"));
-    assert!(!action.contains("releases/download"));
+    let download = action.find("releases/download").unwrap();
+    assert!(download < action.find(r#"if [ "$found" != "$sha256" ]"#).unwrap());
 }

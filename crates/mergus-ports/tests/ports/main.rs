@@ -4,6 +4,7 @@
 mod account;
 mod defaults;
 mod failures;
+mod moved;
 mod once;
 mod python;
 mod python_child;

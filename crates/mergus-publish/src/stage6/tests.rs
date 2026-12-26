@@ -242,7 +242,8 @@ fn target(read: &ReadProject, environment: &str) -> PublishTarget {
     let mut zones = zone_storage(&selected).into_iter();
     PublishTarget {
         gold: zones.find(|storage| storage.zone == Zone::Gold).unwrap(),
-        model: Path::new("/p/ossie/sales.yaml").to_path_buf(),
+        model: Some(Path::new("/p/ossie/sales.yaml").to_path_buf()),
+        menura: "menura".to_owned(),
         encrypted: false,
     }
 }

@@ -22,14 +22,17 @@ fn mg_req_1224_model_and_data_promoted_together() {
     };
     world.git.hashes.push(("sales_v2.yaml", NEW_MODEL_HASH));
     world.ran(7, &["run", "--json"]);
-    assert_eq!(world.manifest("prod").model_hash, MODEL_HASH);
+    assert_eq!(
+        world.manifest("prod").model_hash.as_deref(),
+        Some(MODEL_HASH)
+    );
 
     // The change brings a new Ossie model: `staging` validates its catalog against it.
     write(&world.files, "ossie/sales_v2.yaml", "model: sales\n");
     write(&world.files, "ossie/latest", "sales_v2.yaml\n");
     world.changed("staging", 2, 8);
     let staging = world.manifest("staging");
-    assert_eq!(staging.model_hash, NEW_MODEL_HASH);
+    assert_eq!(staging.model_hash.as_deref(), Some(NEW_MODEL_HASH));
     let commands = world.git.menura_commands();
     let checked = |model: &str| {
         commands
@@ -42,7 +45,7 @@ fn mg_req_1224_model_and_data_promoted_together() {
     world.ran(9, &PROMOTE);
     assert_eq!(world.git.menura_commands(), commands);
     let promoted = world.manifest("prod");
-    assert_eq!(promoted.model_hash, NEW_MODEL_HASH);
+    assert_eq!(promoted.model_hash.as_deref(), Some(NEW_MODEL_HASH));
     assert_eq!(promoted.schema_document_id, staging.schema_document_id);
     assert_eq!(promoted.state_document_id, staging.state_document_id);
     assert_eq!(promoted.tables, staging.tables);

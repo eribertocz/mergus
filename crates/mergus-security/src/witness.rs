@@ -16,7 +16,7 @@ use secrecy::{ExposeSecret, SecretString};
 use crate::KEYCHAIN_SERVICE;
 
 /// The prefix of the environment variables that hold a secret (MG-REQ-1001.1).
-const SECRET_VARIABLE: &str = "MERGUS_SECRET_";
+pub(crate) const SECRET_VARIABLE: &str = "MERGUS_SECRET_";
 
 /// The invariant the witness asserts, as its errors name it.
 pub const INV_06: &str = "INV-06";
@@ -132,6 +132,10 @@ impl Environment for WitnessedEnvironment<'_> {
             self.witness.remember(&value);
         }
         Some(value)
+    }
+
+    fn names(&self) -> Vec<String> {
+        self.inner.names()
     }
 
     fn config_dir(&self) -> Option<PathBuf> {

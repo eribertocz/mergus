@@ -8,7 +8,8 @@
 //! model: a [`SqlWork`] for DuckDB, a [`PolarsWork`] for the Polars steps of a `.py` model;
 //! the extractions come from `mergus-load`, and `mergus-publish` publishes the candidates.
 //! [`check_storage`] returns a [`StorageProblem`] when raw and gold would sit behind the same
-//! credentials (MG-REQ-0501).
+//! credentials (MG-REQ-0501). [`check_stores`] refuses a store that is not where the project gives
+//! it (MG-REQ-0530).
 //!
 //! [`edit_model_steps`] adds, edits, renames, moves or deletes a step of a `.sql` model and
 //! [`save_python_model`] saves the text of a `.py` one (MG-REQ-0377); each writes the file of
@@ -48,6 +49,7 @@ mod separate;
 mod stages;
 mod steps;
 mod stop;
+mod stores;
 mod view;
 
 pub use change::{ChangeClass, ManifestSchema, change_classes, model_code};
@@ -60,8 +62,8 @@ pub use preview::{
 };
 pub use problem::StorageProblem;
 pub use promote::{
-    PromoteError, PromotePorts, PromoteProject, Promoted, Promotion, Source, check_commit, promote,
-    read_source, source_commit,
+    Git, PromoteError, PromotePorts, PromoteProject, Promoted, Promotion, Source, check_commit,
+    promote, read_source, source_commit,
 };
 pub use reuse::{MIXED_RUN, MixedRun, Reuse, ReuseError, masked_models, reused, shares_prod_gold};
 pub use run::{
@@ -80,6 +82,7 @@ pub use stop::{
     CycleError, Stop, project_diagnostic, publication_diagnostics, secret_diagnostic,
     warning_diagnostic,
 };
+pub use stores::{MANIFEST_ELSEWHERE, check_stores, named_elsewhere};
 pub use view::{CyclePorts, ProjectView, named_model, readers, seen};
 
 use run::{plan_models, stored_schema};

@@ -88,19 +88,11 @@ impl FileSystem for RealFileSystem {
     /// not exist; that check holds only against writers that take the same lock. On Unix it
     /// then flushes the directory of `path`.
     fn write_new(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
-        let temporary = temporary(path)?;
-        let created = write_synced(&temporary, contents)
-            .map_err(at("write", path))
-            .and_then(|()| link_new(&temporary, path));
-        // Whatever happened, the temporary name goes: a failure to remove it leaves a hidden
-        // file next to `path`, never a part of `path`, and the next write of the same
-        // temporary name overwrites it.
-        let _ = fs::remove_file(&temporary);
-        created?;
-        // The file exists from here on, so a failed flush of its directory is not reported:
-        // a retry would find the file and fail with a conflict.
-        let _ = sync_directory(path);
-        Ok(())
+        create_new(path, contents, |_| Ok(()))
+    }
+
+    fn write_new_program(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
+        create_new(path, contents, executable)
     }
 
     fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
@@ -221,6 +213,42 @@ fn rename_new(temporary: &Path, path: &Path) -> Result<(), PortError> {
         return Err(PortError::Conflict(shown(path)));
     }
     fs::rename(temporary, path).map_err(failed)
+}
+
+/// Creates `path` with `contents`, whole and only once: see [`RealFileSystem::write_new`]. `ready`
+/// changes the temporary file before it takes its name.
+fn create_new(
+    path: &Path,
+    contents: &[u8],
+    ready: fn(&Path) -> io::Result<()>,
+) -> Result<(), PortError> {
+    let temporary = temporary(path)?;
+    let created = write_synced(&temporary, contents)
+        .and_then(|()| ready(&temporary))
+        .map_err(at("write", path))
+        .and_then(|()| link_new(&temporary, path));
+    // Whatever happened, the temporary name goes: a failure to remove it leaves a hidden
+    // file next to `path`, never a part of `path`, and the next write of the same
+    // temporary name overwrites it.
+    let _ = fs::remove_file(&temporary);
+    created?;
+    // The file exists from here on, so a failed flush of its directory is not reported:
+    // a retry would find the file and fail with a conflict.
+    let _ = sync_directory(path);
+    Ok(())
+}
+
+/// Lets the file at `path` be run.
+#[cfg(unix)]
+pub(super) fn executable(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755))
+}
+
+/// A file ending in `.exe` can be run.
+#[cfg(not(unix))]
+pub(super) fn executable(_: &Path) -> io::Result<()> {
+    Ok(())
 }
 
 /// Creates or truncates the file `path`, writes `contents` and flushes it to the disk.

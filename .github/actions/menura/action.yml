@@ -1,8 +1,8 @@
 # Puts the Menura CLI of one version on `PATH` for the jobs of `ci.yml` (MG-REQ-0136.9). The
 # program is restored from a cache keyed by the system and the version; only on a miss is it
-# built, from the version's tag, and only runs on `main` save it (#778).
+# downloaded, from the version's release, and only runs on `main` save it (#778).
 name: menura
-description: Restores the Menura CLI of a version from the cache, or builds it on a miss.
+description: Restores the Menura CLI of a version from the cache, or its verified archive on a miss.
 
 inputs:
   version:
@@ -18,16 +18,46 @@ runs:
       with:
         path: ${{ runner.temp }}/menura
         key: menura-${{ runner.os }}-${{ inputs.version }}
-    - name: Build Menura
-      # MG-REQ-0299.3: Menura has no prebuilt binaries; the version is installed from its tag.
-      # Nothing is downloaded by URL.
+    - name: Install Menura
+      # MG-REQ-0221.3: the archive of the pin, with the SHA-256 that Mergus holds for it in
+      # `names.rs`, checked before it is opened. A version Mergus holds no archive of, the next
+      # release of MG-REQ-0217.2, is built from its tag.
       if: steps.menura-cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
       run: |
-        cargo install --locked --git https://github.com/eribertocz/menura --tag "v$VERSION" menura-cli \
-          --root "$RUNNER_TEMP/menura"
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) file="menura-$VERSION-linux-x86-64.tar.gz" ;;
+          Linux-ARM64) file="menura-$VERSION-linux-arm64.tar.gz" ;;
+          macOS-X64) file="menura-$VERSION-macos-x86-64.tar.gz" ;;
+          macOS-ARM64) file="menura-$VERSION-macos-arm64.tar.gz" ;;
+          Windows-X64) file="menura-$VERSION-windows-x86-64.zip" ;;
+          *) echo "::error::Menura has no archive for $RUNNER_OS on $RUNNER_ARCH"; exit 1 ;;
+        esac
+        names=crates/mergus-contracts/src/names.rs
+        sha256="$(grep -A 1 -F "\"$file\"," "$names" | sed -n 's/^ *"\([0-9a-f]\{64\}\)",$/\1/p')"
+        if [ -z "$sha256" ]; then
+          cargo install --locked --git https://github.com/eribertocz/menura \
+            --tag "v$VERSION" menura-cli --root "$RUNNER_TEMP/menura"
+          exit 0
+        fi
+        mkdir -p "$RUNNER_TEMP/menura/bin"
+        cd "$RUNNER_TEMP/menura/bin"
+        curl --fail --silent --show-error --location --proto '=https' --retry 3 --output "$file" \
+          "https://github.com/eribertocz/menura/releases/download/v$VERSION/$file"
+        # The `sha256sum` of macOS has no `--check`.
+        found="$(sha256sum "$file" | cut -c1-64)"
+        if [ "$found" != "$sha256" ]; then
+          echo "::error::The SHA-256 of $file is $found, not $sha256."
+          exit 1
+        fi
+        case "$file" in
+          # Git's bash on Windows has no `unzip`, and its `tar` reads no zip: the one of Windows does.
+          *.zip) "$SYSTEMROOT/System32/tar.exe" -xf "$file" ;;
+          *) tar -xzf "$file" ;;
+        esac
+        rm "$file"
     - name: Save Menura
       if: steps.menura-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

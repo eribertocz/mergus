@@ -65,6 +65,9 @@ pub use manifest_chain::{
     BrokenManifest, ManifestChain, ManifestChainError, current_manifest, manifest_chain,
     stale_tables,
 };
+pub use mergus_menura::{
+    Archive as MenuraArchive, Finder, Found, MenuraError, Origin as MenuraOrigin,
+};
 pub use pii_labels::{PiiModel, ProjectPii};
 pub use prod_gold::{PROD_UNREADABLE, ProdUnreadable, prod_gold};
 pub use publish::{
@@ -82,7 +85,8 @@ pub use schema_gate::{
 pub use stage6::{
     ColumnProfile, JudgedResults, MonitorHistory, NoRecorder, PublishTarget, QualityRecord,
     QualityRecorder, ResultPorts, RunPublication, StageTests, TargetError, TestPlan, gold_lake,
-    publication_target, publish_run, published_results,
+    manifest_location, placed_today, publication_target, publish_run, published_results,
+    semantic_model,
 };
 pub use work_zone::{CANDIDATES, RESULT, RUNS, scratch_dir, work_path};
 

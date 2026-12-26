@@ -13,6 +13,7 @@ use mergus_publish::current_manifest;
 use crate::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
+use crate::commands::metrics;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -139,6 +140,12 @@ pub(crate) fn report(
     // MG-REQ-0731.5: beside the document, the warning is said for a person.
     for warning in &warnings {
         output.aside(warning)?;
+    }
+    if invocation.command == Command::Status && document.is_ok() {
+        let root = project::find(ports.environment, ports.files)?;
+        if metrics::none(ports.files, &root) {
+            output.progress(metrics::NONE)?;
+        }
     }
     match document {
         Ok(document) => output

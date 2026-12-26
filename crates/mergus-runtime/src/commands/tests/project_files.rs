@@ -2,13 +2,13 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::ParseOnce;
 use mergus_ports::real::RealSqlParser;
-use mergus_sim::SimFileSystem;
+use mergus_ports::{Environment, ParseOnce};
+use mergus_sim::{SimEnvironment, SimFileSystem};
 
 use super::{environment, on_a_project};
 use crate::commands::ports::Ports;
-use crate::commands::project::{is_project_file, of_command};
+use crate::commands::project::{ProjectEnvironment, is_project_file, of_command};
 
 /// Only the texts of the project are read once: not its data, nor what Mergus writes.
 #[test]
@@ -45,4 +45,17 @@ fn mg_req_1551_7_the_project_of_a_copy_is_in_the_copy() {
     let started = environment().with_args(["backup", "verify", "/copy"]);
     let found = of_command(&started, &SimFileSystem::new());
     assert_eq!(found, Some(PathBuf::from("/copy/project")));
+}
+
+/// MG-REQ-1354.2: the environment of `--project-file` differs in its current directory alone.
+#[test]
+fn mg_req_1354_2_the_variables_are_those_of_the_machine() {
+    let inner = SimEnvironment::new([("HOME", "/home/ana"), ("PATH", "/bin")], None);
+    let environment = ProjectEnvironment {
+        inner: &inner,
+        root: Some(PathBuf::from("/shop")),
+    };
+    assert_eq!(environment.names(), ["HOME", "PATH"]);
+    assert_eq!(environment.var("PATH").as_deref(), Some("/bin"));
+    assert_eq!(environment.current_dir().unwrap(), Path::new("/shop"));
 }

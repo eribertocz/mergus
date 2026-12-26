@@ -22,7 +22,6 @@ mod scratch;
 mod scratch_tests;
 mod spawn;
 mod sql_parser;
-mod uv_archive;
 
 pub use clock::RealClock;
 pub use database::RealDatabase;

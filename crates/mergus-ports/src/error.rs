@@ -87,6 +87,30 @@ pub enum PortError {
         /// The metadata database of the catalog, as attached.
         catalog: String,
     },
+    /// The folder of a DuckLake store was moved or copied without a data file its current version
+    /// needs (MG-REQ-0530.3). Nothing was changed.
+    #[error(
+        "the store was moved without all its data: `{file}` is not in the folder `{folder}`, and \
+         nothing was changed; copy the whole folder of the store again"
+    )]
+    MovedWithoutData {
+        /// The path the file must have.
+        file: String,
+        /// The folder of the data today.
+        folder: String,
+    },
+    /// The catalog of a store whose place does not follow its `location` remembers that its data
+    /// is in another folder or prefix than the one given (MG-REQ-0530.6).
+    #[error(
+        "the DuckLake catalog remembers its data in `{remembered}`, and the project gives \
+         `{given}`; set `catalog` and `data_path` of the zone to the store that holds the data"
+    )]
+    OtherDataPath {
+        /// The place the catalog remembers.
+        remembered: String,
+        /// The place the project gives.
+        given: String,
+    },
     /// The connection value of a PostgreSQL source already sets a libpq parameter that
     /// Mergus sets for a protected session (MG-REQ-0429.3). The value is never shown.
     #[error(
@@ -171,7 +195,9 @@ impl PortError {
             Self::TimedOut { .. } => Some("MG-0105"),
             Self::StorageFull(_) => Some("MG-0106"),
             Self::AccessDenied(_) => Some("MG-0107"),
-            Self::NotFound(_) | Self::PythonNotFound { .. } => Some("MG-0108"),
+            Self::NotFound(_) | Self::PythonNotFound { .. } | Self::MovedWithoutData { .. } => {
+                Some("MG-0108")
+            }
             Self::Undecodable(_) => Some("MG-0109"),
             Self::SessionParameterSet { .. }
             | Self::UnverifiedTls { .. }
@@ -183,6 +209,7 @@ impl PortError {
             | Self::Refused(_)
             | Self::UnsupportedType(_)
             | Self::UnencryptedCatalog { .. }
+            | Self::OtherDataPath { .. }
             | Self::PythonSyntax { .. }
             | Self::Cancelled => None,
         }

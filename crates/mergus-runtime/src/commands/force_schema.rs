@@ -34,9 +34,32 @@ pub(crate) fn report(
         let warning = Diagnostic::warning_of_code(finding.code, finding.to_string());
         output.diagnostic(&warning)?;
     }
+    recorded(output, findings.len(), reason)
+}
+
+/// Reports on `output` that the run goes on without the semantic model its environment was
+/// published with, `lost`, as a warning, then `reason` (MG-REQ-0751.4).
+///
+/// # Errors
+///
+/// Fails as [`report`] does.
+pub(crate) fn report_lost(
+    output: &mut Output<'_>,
+    lost: &Diagnostic,
+    reason: &str,
+) -> Result<(), CommandError> {
+    output.diagnostic(&Diagnostic::warning_of_code(
+        lost.code,
+        lost.message.clone(),
+    ))?;
+    recorded(output, 1, reason)
+}
+
+/// The warning that holds the `reason` that `findings` of the schema gate did not block for.
+fn recorded(output: &mut Output<'_>, findings: usize, reason: &str) -> Result<(), CommandError> {
     let message = format!(
-        "the schema gate was forced with `{FORCE_SCHEMA}`; {} finding(s) did not block; reason: {reason}",
-        findings.len()
+        "the schema gate was forced with `{FORCE_SCHEMA}`; {findings} finding(s) did not block; \
+         reason: {reason}"
     );
     output.diagnostic(&Diagnostic::warning_of_code(SCHEMA_GATE_FORCED, message))?;
     Ok(())

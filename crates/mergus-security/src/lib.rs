@@ -49,6 +49,7 @@ mod audit;
 mod decision;
 mod detect;
 mod error;
+mod inherited;
 mod labels;
 mod model_pii;
 mod pseudonym;
@@ -66,6 +67,7 @@ pub use audit::{
 pub use decision::{PiiDecision, PiiDecisions, PiiLabel, run_pii_key};
 pub use detect::{PiiKind, detect, detect_name, detect_sample};
 pub use error::SecretError;
+pub use inherited::inherited_environment;
 pub use labels::{GOLD_PII, LabelModel, TableLabels, gold_gate, project_labels};
 pub use model_pii::{ModelPii, PiiEntry, PiiOptionError};
 pub use pseudonym::{

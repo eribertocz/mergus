@@ -2,14 +2,15 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
+use super::file_system::executable;
 use super::python_pins::{self, Pin};
-use super::{RealNetwork, RealPython, confinement, uv_archive};
+use super::{RealNetwork, RealPython, confinement};
 use crate::{
-    HttpRequest, Network, PortError, Python, PythonInstallError, PythonInstaller, PythonVersions,
+    PortError, Python, PythonInstallError, PythonInstaller, PythonVersions, Undownloaded, download,
+    host_of, program_in,
 };
 
 /// Where the releases of `uv` are.
@@ -17,12 +18,6 @@ const UV_RELEASES: &str = "https://github.com/astral-sh/uv/releases/download";
 
 /// The index `polars` is installed from.
 const INDEX: &str = "https://pypi.org/simple";
-
-/// How long one request of the download of `uv` may take.
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
-
-/// How many redirects the download of `uv` follows: a release file is served by another host.
-const REDIRECTS: usize = 5;
 
 /// The variables of this process that `uv` gets: for the network, and what Windows needs.
 const PASSED: [&str; 15] = [
@@ -165,17 +160,20 @@ fn uv_program(uv: &Path, pin: &Pin) -> Result<PathBuf, PythonInstallError> {
         return Ok(program);
     }
     let url = format!("{UV_RELEASES}/{version}/{}", pin.uv_archive);
-    let archive = download(&RealNetwork::new(), &url)?;
+    let archive = download(&RealNetwork::new(), &url).map_err(|error| {
+        let Undownloaded { host, detail } = error;
+        PythonInstallError::Unreachable { host, detail }
+    })?;
     let found = format!("{:x}", Sha256::digest(&archive));
     if found != pin.uv_sha256 {
         return Err(PythonInstallError::Failed(format!(
             "`{}` of `{}` has the SHA-256 {found}, not the recorded {}",
             pin.uv_archive,
-            host(&url),
+            host_of(&url),
             pin.uv_sha256
         )));
     }
-    let contents = uv_archive::program(pin.uv_archive, &archive, &format!("uv{suffix}"))
+    let contents = program_in(pin.uv_archive, &archive, &format!("uv{suffix}"))
         .map_err(|error| PythonInstallError::Failed(format!("`{}`: {error}", pin.uv_archive)))?;
     create_dir(uv)?;
     // Renamed once it is whole, so an interrupted download leaves no `uv` that looks complete.
@@ -184,40 +182,6 @@ fn uv_program(uv: &Path, pin: &Pin) -> Result<PathBuf, PythonInstallError> {
     executable(&partial).map_err(|error| unwritable(&partial, &error))?;
     std::fs::rename(&partial, &program).map_err(|error| unwritable(&program, &error))?;
     Ok(program)
-}
-
-/// The body of `url`, following up to [`REDIRECTS`] redirects, over HTTPS only.
-fn download(network: &dyn Network, url: &str) -> Result<Vec<u8>, PythonInstallError> {
-    let mut url = url.to_owned();
-    for _ in 0..=REDIRECTS {
-        let request = HttpRequest {
-            method: "GET".to_owned(),
-            url: url.clone(),
-            headers: vec![("User-Agent".to_owned(), "mergus".to_owned())],
-            body: Vec::new(),
-        };
-        let unreachable = |detail: String| PythonInstallError::Unreachable {
-            host: host(&url),
-            detail,
-        };
-        let response = network
-            .http_within(&request, DOWNLOAD_TIMEOUT)
-            .map_err(|error| unreachable(error.to_string()))?;
-        let location = response
-            .headers
-            .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case("location"))
-            .map(|(_, value)| value.clone());
-        match (response.status, location) {
-            (200, _) => return Ok(response.body),
-            (300..=399, Some(next)) if next.starts_with("https://") => url = next,
-            (status, _) => return Err(unreachable(format!("it answered {status}"))),
-        }
-    }
-    Err(PythonInstallError::Unreachable {
-        host: host(&url),
-        detail: "too many redirects".to_owned(),
-    })
 }
 
 /// Runs `uv` with `args`. It reads no configuration of the user or of a project, uses only
@@ -272,19 +236,11 @@ fn uv_failure(stderr: &str, directory: &Path) -> PythonInstallError {
     }
     match stderr.find("https://").and_then(|at| stderr.get(at..)) {
         Some(url) => PythonInstallError::Unreachable {
-            host: host(url),
+            host: host_of(url),
             detail,
         },
         None => PythonInstallError::Failed(format!("`uv` failed: {detail}")),
     }
-}
-
-/// The host of `url`, an address that starts with `https://`.
-fn host(url: &str) -> String {
-    let rest = url.strip_prefix("https://").unwrap_or(url);
-    rest.chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
-        .collect()
 }
 
 fn create_dir(path: &Path) -> Result<(), PythonInstallError> {
@@ -300,19 +256,6 @@ fn unwritable(path: &Path, error: &std::io::Error) -> PythonInstallError {
         path: path.to_path_buf(),
         detail: error.to_string(),
     }
-}
-
-/// Lets the file at `path` be run.
-#[cfg(unix)]
-fn executable(path: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
-}
-
-/// A file ending in `.exe` can be run.
-#[cfg(not(unix))]
-fn executable(_: &Path) -> std::io::Result<()> {
-    Ok(())
 }
 
 #[cfg(test)]

@@ -172,6 +172,16 @@ pub trait FileSystem: Send + Sync {
         )))
     }
 
+    /// Creates, as [`FileSystem::write_new`] does, the program at `path` that every user can run.
+    /// The default writes a plain file, for a file system whose programs never run.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`FileSystem::write_new`] does.
+    fn write_new_program(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
+        self.write_new(path, contents)
+    }
+
     /// Takes the exclusive lock of the file at `path`, creating the file if it does not
     /// exist, without waiting. Returns `None` when another holder has it. The lock is released
     /// when the returned [`FileLock`] is dropped, and by the operating system when the process

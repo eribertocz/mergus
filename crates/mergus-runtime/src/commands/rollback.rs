@@ -3,9 +3,12 @@
 //! withdrawn and the user confirmed (MG-REQ-1307); with `--json`, one `mergus_rollback`
 //! document is printed alone (MG-REQ-0261.1).
 
+use std::path::Path;
+
 use mergus_contracts::generated::mergus_rollback_v1::MergusRollback;
 use mergus_contracts::{Contract, validate};
-use mergus_project::read_configuration;
+use mergus_cycle::{MANIFEST_ELSEWHERE, named_elsewhere};
+use mergus_project::{Configuration, read_configuration};
 use mergus_upkeep::{RollbackError, RollbackPlan, find_rollback, roll_back};
 
 use crate::Outcome;
@@ -38,16 +41,15 @@ pub(crate) fn command(
 ) -> Result<Stopped, CommandError> {
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();
-    let Some(configuration) = collect(read_configuration(ports.files, &root), &mut diagnostics)?
-    else {
+    let Some(every) = collect(read_configuration(ports.files, &root), &mut diagnostics)? else {
         return Ok((exit::SUCCESS, diagnostics));
     };
     let environment = invocation.value(SOURCE_ENV).unwrap_or_default();
-    let configuration = match configuration.for_environment(environment) {
+    let configuration = match every.for_environment(environment) {
         Ok(configuration) => configuration,
         Err(error) => {
-            let diagnostic = Diagnostic::of_code(UNDECLARED, error.to_string());
-            return Ok((exit::SUCCESS, vec![diagnostic]));
+            let undeclared = Diagnostic::of_code(UNDECLARED, error.to_string());
+            return Ok((exit::SUCCESS, vec![undeclared]));
         }
     };
     output.set_environment(environment);
@@ -56,6 +58,9 @@ pub(crate) fn command(
         Ok(plan) => plan,
         Err(error) => return stopped(&error),
     };
+    if let Some(misplaced) = elsewhere(ports, &root, [&configuration, &every], &plan) {
+        return Ok((exit::SUCCESS, vec![misplaced]));
+    }
     let dry_run = invocation.flag(DRY_RUN);
     if !dry_run {
         // MG-REQ-1226.5: the question point, after the checks of MG-REQ-1226.1 and .2.
@@ -77,6 +82,25 @@ pub(crate) fn command(
     }
     output.outcome(Outcome::Document(document(&plan, dry_run)?))?;
     Ok((exit::SUCCESS, Vec::new()))
+}
+
+/// The refusal of the rollback `plan` of the project at `root` when its manifest names its tables
+/// where the store was before it moved: readers would look for them there (MG-REQ-0530.5).
+/// `configurations` are those of its environment and of the whole project.
+fn elsewhere(
+    ports: &Ports<'_>,
+    root: &Path,
+    configurations: [&Configuration; 2],
+    plan: &RollbackPlan,
+) -> Option<Diagnostic> {
+    let place = named_elsewhere(ports.files, root, configurations, plan.manifest_id())?;
+    let message = format!(
+        "the manifest `{}` of `{}` names its tables in `{place}`, where the store was before it \
+         was moved; nothing was changed",
+        plan.manifest_id(),
+        plan.environment()
+    );
+    Some(Diagnostic::of_code(MANIFEST_ELSEWHERE, message))
 }
 
 /// What a rollback shows before it asks (MG-REQ-1307.2): the environment, its current

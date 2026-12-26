@@ -55,6 +55,10 @@ The `contract-compatibility` guard fails a pull request whose `VERSION` does not
 change, or whose `VERSION` is missing or malformed (MG-REQ-0205). The generator refuses a
 contract version without a well-formed `VERSION` file.
 
+When a new major version only drops members of the root object, the Rust type of the version
+before it has them as `Option`: that one type reads the documents of both versions, as the
+manifests of one environment are (MG-REQ-0220.3). Its schema still requires them.
+
 ## Generating the types
 
 After changing a schema, run `cargo xtask contracts-generate`. `cargo xtask

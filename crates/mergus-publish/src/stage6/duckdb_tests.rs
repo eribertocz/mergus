@@ -272,7 +272,13 @@ pub(super) fn with_checks<T>(
     let catalog = CatalogStore::local(&RealFileSystem, Path::new(&lake.location));
     with_ports((&RealFileSystem, &database), judge, |ports| {
         check(&ProjectChecks::new(
-            ports, &read, tables, lake, model, &catalog, None,
+            ports,
+            &read,
+            tables,
+            lake,
+            Some(model),
+            &catalog,
+            None,
         ))
     })
 }

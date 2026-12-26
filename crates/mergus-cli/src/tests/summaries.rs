@@ -1,6 +1,6 @@
 //! MG-REQ-0237: a run builds the summaries of the model, pins and checks them, with a Menura that
 //! accepts a summary the `catalog_schema` does not list yet (MG-REQ-0237.7). The fixture is what
-//! Menura 1.3.0 printed for `gold.sales.a` and its summary by day `gold.sales.a_daily`, from a
+//! Menura 1.7.0 printed for `gold.sales.a` and its summary by day `gold.sales.a_daily`, from a
 //! schema that listed both, as it refuses the model without the summary's relation.
 
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ use mergus_runtime::Call;
 use mergus_sim::{SimEnvironment, SimFileSystem, SimKeychain, SimPythonInstaller, SimRandom};
 use serde_json::{Value, json};
 
-use super::publish::{FakeMenura, lake, published};
+use super::publish::{FakeMenura, MENURA, lake, published};
 use super::{
     CACHE_DIR, NoNetwork, OPS_DATABASE, Outcome, Ports, ROOT, SPAWNER, SQL_PARSER, project, run,
 };
@@ -84,7 +84,7 @@ fn run_real_time(
     process: &dyn Process,
     seed: u64,
 ) -> Outcome {
-    let environment = SimEnvironment::new([("PATH", "/usr/bin")], None)
+    let environment = SimEnvironment::new([("PATH", "/usr/bin"), ("MERGUS_MENURA", MENURA)], None)
         .with_args(["run", "--json"])
         .with_current_dir(ROOT)
         .with_cache_dir(CACHE_DIR);

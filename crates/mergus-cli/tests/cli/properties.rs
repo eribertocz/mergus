@@ -271,7 +271,7 @@ fn manifest(texts: &[String], optional: &[Option<String>]) -> MergusManifest {
         readable_until: "2026-12-06T12:00:00.000Z".to_owned(),
         catalogs: Vec::new(),
         tables: Vec::new(),
-        model_hash: text(5),
+        model_hash: Some(text(5)),
         run_id: text(6),
         mergus_version: "0.5.0".to_owned(),
         source_commit: optional[2].clone(),

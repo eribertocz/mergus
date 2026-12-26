@@ -188,9 +188,12 @@ fn mg_req_0136_menura_is_restored_from_cache() {
     assert!(steps[0].starts_with("    - name: Restore Menura\n"));
     assert!(steps[0].contains("      uses: actions/cache/restore@"));
     assert!(steps[0].contains("        key: menura-${{ runner.os }}-${{ inputs.version }}\n"));
-    assert!(steps[1].starts_with("    - name: Build Menura\n"));
+    assert!(steps[1].starts_with("    - name: Install Menura\n"));
     assert!(steps[1].contains("      if: steps.menura-cache.outputs.cache-hit != 'true'\n"));
-    assert!(steps[1].contains("--tag \"v$VERSION\" menura-cli"));
+    // MG-REQ-0221.3: the archive is checked before it is opened.
+    let checked = steps[1].find(r#"if [ "$found" != "$sha256" ]"#).unwrap();
+    assert!(checked < steps[1].find("tar -xzf").unwrap());
+    assert!(checked < steps[1].find("tar.exe\" -xf").unwrap());
     assert!(steps[2].starts_with("    - name: Save Menura\n"));
     assert!(steps[2].contains(
         "      if: steps.menura-cache.outputs.cache-hit != 'true' && github.ref == \
