@@ -29,7 +29,8 @@ chain) or one chained LazyFrame:
    `{index: 0, engine: duckdb, steps: [<model name>]}`. Every model in a plan has at least one
    segment. From phase 0.9 the steps of every model, with their names, are the ones of
    MG-REQ-0671 and MG-REQ-0672, and every model is exactly one segment, since a model has
-   one engine.
+   one engine. From phase 0.11 the first sentence of .2 holds again, for a model of either language
+   (MG-REQ-0671.6).
 
 - Kind: behavior
 - Verify: test `mg_req_0631_consecutive_steps_fused`
@@ -47,7 +48,7 @@ At each boundary Mergus MUST transfer only the columns the next segment uses.
 - Reason: replaced by MG-REQ-0679; every boundary crosses as an Arrow stream, so there is no transport to choose.
 - Kind: behavior
 - Verify: test `mg_req_0633_transport_falls_back_to_parquet`
-- Decision: 0128
+- Decision: 0128, 0189
 
 ### MG-REQ-0634 · Type passport
 

@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-12-26
 - Amends: 0106
-- Rules: MG-REQ-0602, MG-REQ-0630, MG-REQ-0671, MG-REQ-0672, MG-REQ-0676
+- Rules: MG-REQ-0602, MG-REQ-0630, MG-REQ-0631, MG-REQ-0671, MG-REQ-0672, MG-REQ-0676
 
 ## Context
 0187 freed Python. On 2026-12-26 the owner asked the same of SQL: what runs is what the person wrote. Three forms of the time when a
@@ -11,7 +11,8 @@ model was a list of steps edited one by one were still there: names `_step1` tha
 of `WITH RECURSIVE` at the top, and a refusal of an expression named as a model.
 
 ## Decision
-All three go. The parts of a query are still read, to look at the rows of each, but they ask for nothing. The query runs inside what
+All three go, and with them the list of steps inside Mergus: a model of either language is one code that runs whole. The parts of
+a query are read only when somebody asks to see the rows of one. The query runs inside what
 stores its result, because a result has to be stored somewhere, and nothing of that is inside the query.
 
 ## Alternatives
