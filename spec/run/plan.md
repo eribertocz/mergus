@@ -14,7 +14,7 @@ depends_on: [run-stages]
 A model's fingerprint MUST be the SHA-256 of the canonical JSON of: its code and effective
 configuration; the versions of all its inputs (raw tokens, fingerprints of upstream models,
 versions of connected sources, seed hashes, used macros and `lib` modules); the run
-parameters it uses; the versions of DuckDB, Polars and pinned Python packages; and the
+parameters it uses; the versions of DuckDB, Polars and pinned Python packages (from phase 0.11 of DuckDB alone, MG-REQ-0627.5); and the
 version of its output contract:
 
 1. MG-REQ-0711.1: the raw token of a table is the `load_id` of its last `ok` load that added,
@@ -32,7 +32,7 @@ version of its output contract:
 - Kind: behavior
 - Verify: test `mg_req_0711_fingerprint_changes_with_each_input`
 - Verify: test `mg_req_0711_new_source_rows_reach_gold`
-- Decision: 0148
+- Decision: 0148, 0189
 
 ### MG-REQ-0712 · Skip unchanged work
 
@@ -184,7 +184,7 @@ again (MG-REQ-0704), as minor version 1.1.0 of the contract (MG-REQ-0205):
 
 1. MG-REQ-0747.1: per model, its `segments` (MG-REQ-0631) and their `boundaries`, each with
    its `transport` (`arrow` or `parquet`, MG-REQ-0679) and its `polars_level` with the reason
-   (MG-REQ-0635);
+   (MG-REQ-0635; from phase 0.11 always `subprocess` and `not_available`);
 2. MG-REQ-0747.2: per incremental model, the `periods` it recomputes (MG-REQ-0652);
 3. MG-REQ-0747.3: the `gates` of stage 4 with their status (`pass`, `block` or
    `not_applicable` with the phase it is due in) and their errors (MG-REQ-0720, MG-REQ-0722);

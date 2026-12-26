@@ -21,12 +21,13 @@ documentation. Synonyms in the right column are forbidden in user-facing text.
 | **raw** | The encrypted, append-only layer holding extracted data as received | bronze, landing |
 | **changes table** | `raw.<source>__<table>__changes`: the row-level changes captured for a table | delta table, CDC log |
 | **model** | One `.sql` or `.py` file that defines one table | transformation, job |
-| **step** | One transformation inside a model: a top-level common table expression of a `.sql` model, or, until phase 0.11, a public function of a `.py` model. People read "part" (MG-REQ-0625) | node, task |
+| **step** | Until phase 0.11, one transformation inside a model: a top-level common table expression of a `.sql` model or a public function of a `.py` model. From then on a model is one code (MG-REQ-0671.6), and the word stays only in published contracts |
+| **part** | A named piece of the code of a model, whose rows a person can look at (MG-REQ-0625) | node, task |
 | **intermediate table** | Any model table not under `models/gold/` | silver, staging |
 | **gold table** | A model under `models/gold/<schema>/<table>`, published as `gold.<schema>.<table>` | mart, published model |
 | **macro** | A DuckDB `CREATE MACRO` in `macros/*.sql` | function, UDF |
 | **preset function** | A function Mergus ships in DuckDB and Polars, copied into `macros/mergus.sql` or `lib/mergus.py` when used | built-in |
-| **parameter** | A typed value a model reads as `$name` in SQL or as an argument in Python: a run parameter given by Mergus, or a project parameter of `[parameters]` | variable, var |
+| **parameter** | A typed value a model reads as `$name` in SQL or, from phase 0.11, `getvariable('name')` in Python: a run parameter given by Mergus, or a project parameter of `[parameters]` | variable, var |
 | **seed** | A CSV file in `seeds/` loaded as a raw table | fixture, reference file |
 | **history table** | A model with `refresh = "history"` keeping every version of each key (SCD type 2) | snapshot, SCD table |
 | **watermark** | The highest value of the incremental column already extracted | cursor, bookmark |

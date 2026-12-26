@@ -12,7 +12,7 @@ depends_on: [kernel]
 ## 1. Purpose
 
 Mergus moves data from operational sources to analytical tables that people and the
-semantic compiler (Menura) can trust. The user writes SQL (DuckDB dialect), Python (Polars)
+semantic compiler (Menura) can trust. The user writes SQL (DuckDB dialect), Python
 and TOML; never Rust.
 
 ## 2. Flow
@@ -28,7 +28,7 @@ sources ──extract──▶ raw ──models──▶ intermediate ──mode
 |---|---|---|---|
 | Extract | Source declarations, secrets by reference | `raw.<source>__<table>` and `raw.<source>__<table>__changes` | `extract/` |
 | Model | `.sql`, `.py`, folder `mergus.toml` | Intermediate and gold tables | `model/` |
-| Run | Project, selection | Plan, then execution in DuckDB and Polars | `run/` |
+| Run | Project, selection | Plan, then execution in DuckDB and Python | `run/` |
 | Quality | Tests and contracts | Gate decision: publish or stop | `quality/` |
 | Publish | Gold tables that passed the gates | Manifest, pointer move, catalog for Menura | `publish/` |
 
@@ -44,7 +44,7 @@ sources ──extract──▶ raw ──models──▶ intermediate ──mode
 ### MG-REQ-0101 · Users never write Rust
 
 Every user-facing extension point MUST be expressible in SQL (DuckDB dialect), Python
-(Polars) or TOML. No feature MAY require the user to write, compile or load Rust code,
+or TOML. No feature MAY require the user to write, compile or load Rust code,
 except authors of third-party adapters (`contracts/adapter.md`).
 
 - Kind: behavior

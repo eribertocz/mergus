@@ -17,7 +17,7 @@ model, the step and the fix.
 |---|---|---|
 | Type passport | A boundary loses information | MG-REQ-0634 |
 | SQL safety | A step reads something undeclared, writes, attaches or uses the network | MG-REQ-0308 |
-| Determinism | A published model uses undeclared non-deterministic operations | MG-REQ-0637 |
+| Determinism | Until phase 0.11, a published model uses undeclared non-deterministic operations | MG-REQ-0637 |
 | Output contract | The computed schema differs from `contracts/<model>.json` | MG-REQ-0802 |
 | Schema gate | Menura `validate` reports errors or new `W0*` warnings | MG-REQ-0232 |
 | Storage rules | A guarantee rule of `storage/profiles.md` is violated | MG-REQ-0523 |
