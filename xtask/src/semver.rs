@@ -78,8 +78,8 @@ mod tests {
 
     use super::{CRATES, current_version, release_type, run};
     use crate::failure::Failure;
-    use crate::revision::tests::repository;
     use crate::revision::{Program, Ran, execute};
+    use crate::support::repository;
     use crate::workspace;
 
     /// Runs `git <args>` in `root`.

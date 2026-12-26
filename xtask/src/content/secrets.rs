@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use super::lexer;
 use super::{File, Finding, extension};
+use mergus_repo::lexer;
 
 /// Extensions of secret files (MG-REQ-0179.2).
 const SECRET_EXTENSIONS: [&str; 4] = ["pem", "key", "p12", "pfx"];

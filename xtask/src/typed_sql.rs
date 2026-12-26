@@ -7,8 +7,8 @@
 //! file tracked by git outside the directories named `fixtures`, tests included; only the use of
 //! `SqlText::external` is free in tests.
 
-use crate::content::lexer::{self, Kind, Token};
 use crate::content::{Check, File, Finding};
+use mergus_repo::lexer::{self, Kind, Token};
 
 /// The name of the check.
 const NAME: &str = "typed-sql";

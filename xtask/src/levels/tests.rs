@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use super::{document, fuzz_targets, nightly, property_tests, scan, test_levels};
 use crate::failure::Failure;
+use crate::support::scratch;
 use crate::workspace;
-use crate::workspace::tests::scratch;
 
 const LEVELS: &str = r#"
 [slt]

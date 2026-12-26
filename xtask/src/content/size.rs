@@ -1,7 +1,7 @@
 //! The `size` check: Rust files over 400 lines and functions over 50 lines (MG-REQ-0178).
 
-use super::lexer::{self, Kind, Token};
 use super::{File, Finding, extension};
+use mergus_repo::lexer::{self, Kind, Token};
 
 /// The most lines a file may have (MG-REQ-0178.1).
 const MAX_FILE_LINES: usize = 400;

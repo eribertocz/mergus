@@ -351,8 +351,8 @@ mod tests {
     };
     use crate::failure::Failure;
     use crate::revision::Ran;
-    use crate::revision::tests::repository;
-    use crate::workspace::tests::scratch;
+    use crate::support::repository;
+    use crate::support::scratch;
 
     const MUTANT: &str = "crates/mergus-plan/src/order.rs:12:5: replace rank -> usize with 0";
     const WHY: &str = "the caller adds the same rank to every model";

@@ -11,6 +11,8 @@ description = "Repository automation for Mergus, run as `cargo xtask <command>`.
 workspace = true
 
 [dependencies]
+# Reads the repository for every check (MG-REQ-0126.8).
+mergus-repo = { path = "../crates/mergus-repo" }
 # SHA-256 of the release files (MG-REQ-1629.2).
 sha2 = { version = "0.11.1", default-features = false }
 # Reads `release/sheet.toml` (MG-REQ-1629.8).

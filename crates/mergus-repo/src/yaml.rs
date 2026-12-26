@@ -6,7 +6,7 @@
 
 /// A YAML node. Every scalar is kept as text.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Node {
+pub enum Node {
     /// A scalar, unquoted; empty for a null value or a block scalar.
     Scalar(String),
     /// A sequence.
@@ -17,7 +17,7 @@ pub(crate) enum Node {
 
 impl Node {
     /// The value of `key` when the node is a mapping that has it.
-    pub(crate) fn get(&self, key: &str) -> Option<&Self> {
+    pub fn get(&self, key: &str) -> Option<&Self> {
         match self {
             Self::Map(entries) => entries.iter().find(|(name, _)| name == key).map(|(_, v)| v),
             _ => None,
@@ -25,7 +25,7 @@ impl Node {
     }
 
     /// The text of a scalar.
-    pub(crate) fn as_str(&self) -> Option<&str> {
+    pub fn as_str(&self) -> Option<&str> {
         match self {
             Self::Scalar(text) => Some(text),
             _ => None,
@@ -38,7 +38,7 @@ impl Node {
 /// # Errors
 ///
 /// Fails with a message naming the line when the text is outside the subset.
-pub(crate) fn parse(text: &str) -> Result<Node, String> {
+pub fn parse(text: &str) -> Result<Node, String> {
     let mut lines = Vec::new();
     for (number, raw) in text.lines().enumerate() {
         let indent = raw.len() - raw.trim_start_matches(' ').len();

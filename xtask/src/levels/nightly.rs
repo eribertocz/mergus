@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::release_trigger::yaml::{self, Node};
+use mergus_repo::yaml::{self, Node};
 
 /// The seconds each fuzz target runs (MG-REQ-0158).
 const FUZZ_SECONDS: u64 = 600;

@@ -11,20 +11,20 @@ use crate::workspace;
 /// `main` returns it, so the standard library prints it on standard error through its
 /// `Debug` implementation and the process exits with a non-zero status. `Debug` therefore
 /// prints the plain message.
-pub(crate) struct Failure {
+pub struct Failure {
     message: String,
 }
 
 impl Failure {
     /// Creates a failure with a message for the developer.
-    pub(crate) fn new(message: impl Into<String>) -> Self {
+    pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
         }
     }
 
     /// Creates a failure for an I/O error on `path`, shown as [`workspace::shown`] does.
-    pub(crate) fn io(path: &Path, error: &io::Error) -> Self {
+    pub fn io(path: &Path, error: &io::Error) -> Self {
         Self::new(format!("{}: {error}", workspace::shown(path)))
     }
 
@@ -33,7 +33,7 @@ impl Failure {
     /// # Errors
     ///
     /// Returns a failure that names the check and lists every problem, one per line.
-    pub(crate) fn from_problems(check: &str, problems: &[String]) -> Result<(), Self> {
+    pub fn from_problems(check: &str, problems: &[String]) -> Result<(), Self> {
         if problems.is_empty() {
             return Ok(());
         }

@@ -10,22 +10,22 @@ use crate::failure::Failure;
 use crate::workspace;
 
 /// What a program left when it ended.
-pub(crate) struct Ran {
+pub struct Ran {
     /// Its exit code, or `None` when a signal ended it.
-    pub(crate) code: Option<i32>,
+    pub code: Option<i32>,
     /// Its standard output, empty when the command inherits it.
-    pub(crate) stdout: String,
+    pub stdout: String,
 }
 
 /// Runs a command: [`execute`], or what a test puts in its place.
-pub(crate) type Program<'a> = &'a dyn Fn(&mut Command) -> Result<Ran, Failure>;
+pub type Program<'a> = &'a dyn Fn(&mut Command) -> Result<Ran, Failure>;
 
 /// Runs a command to its end. Standard error is inherited, so the developer sees it at once.
 ///
 /// # Errors
 ///
 /// Fails if the program cannot start or prints non-UTF-8 output.
-pub(crate) fn execute(command: &mut Command) -> Result<Ran, Failure> {
+pub fn execute(command: &mut Command) -> Result<Ran, Failure> {
     let name = command.get_program().to_string_lossy().into_owned();
     let output = command
         .stderr(Stdio::inherit())
@@ -44,7 +44,7 @@ pub(crate) fn execute(command: &mut Command) -> Result<Ran, Failure> {
 /// # Errors
 ///
 /// Fails if what it holds cannot be removed, or it cannot be created.
-pub(crate) fn empty_dir(dir: &Path) -> Result<(), Failure> {
+pub fn empty_dir(dir: &Path) -> Result<(), Failure> {
     if dir.exists() {
         fs::remove_dir_all(dir).map_err(|error| Failure::io(dir, &error))?;
     }
@@ -56,7 +56,7 @@ pub(crate) fn empty_dir(dir: &Path) -> Result<(), Failure> {
 /// # Errors
 ///
 /// Fails if `git` cannot run, the revision does not exist or the file is not UTF-8.
-pub(crate) fn file_at(root: &Path, revision: &str, file: &str) -> Result<Option<String>, Failure> {
+pub fn file_at(root: &Path, revision: &str, file: &str) -> Result<Option<String>, Failure> {
     let listed = text(root, &["ls-tree", "--name-only", revision, "--", file])?;
     if listed.trim().is_empty() {
         return Ok(None);
@@ -69,7 +69,7 @@ pub(crate) fn file_at(root: &Path, revision: &str, file: &str) -> Result<Option<
 /// # Errors
 ///
 /// Fails if `git` cannot run or the revision does not exist.
-pub(crate) fn diff(root: &Path, revision: &str) -> Result<String, Failure> {
+pub fn diff(root: &Path, revision: &str) -> Result<String, Failure> {
     // The defaults a developer may have changed are those `cargo mutants --in-diff` reads.
     let args = [
         "diff",
@@ -87,7 +87,7 @@ pub(crate) fn diff(root: &Path, revision: &str) -> Result<String, Failure> {
 /// # Errors
 ///
 /// Fails if `git` cannot run or the revision does not exist.
-pub(crate) fn changed_files(root: &Path, revision: &str) -> Result<Vec<String>, Failure> {
+pub fn changed_files(root: &Path, revision: &str) -> Result<Vec<String>, Failure> {
     let args = ["diff", "--name-only", "--no-renames", revision];
     Ok(text(root, &args)?.lines().map(str::to_owned).collect())
 }
@@ -99,7 +99,7 @@ pub(crate) fn changed_files(root: &Path, revision: &str) -> Result<Vec<String>, 
 /// # Errors
 ///
 /// Fails if `git` or `tar` cannot run, or the revision does not exist.
-pub(crate) fn export(root: &Path, revision: &str, target: &Path) -> Result<(), Failure> {
+pub fn export(root: &Path, revision: &str, target: &Path) -> Result<(), Failure> {
     empty_dir(target)?;
     let archive = target.with_extension("tar");
     let output = format!("--output={}", archive.display());
@@ -130,7 +130,7 @@ pub(crate) fn export(root: &Path, revision: &str, target: &Path) -> Result<(), F
 /// # Errors
 ///
 /// Fails if `git` cannot run, `origin` cannot be read or it has no release tag.
-pub(crate) fn last_release(root: &Path) -> Result<([u64; 3], String), Failure> {
+pub fn last_release(root: &Path) -> Result<([u64; 3], String), Failure> {
     let tags = text(root, &["ls-remote", "--tags", "--refs", "origin"])?;
     let (version, object) =
         newest(&tags).ok_or_else(|| Failure::new("`origin` has no release tag"))?;
@@ -162,7 +162,7 @@ fn newest(tags: &str) -> Option<([u64; 3], &str)> {
 }
 
 /// Reads `<major>.<minor>.<patch>`, and nothing else.
-pub(crate) fn parse_version(text: &str) -> Option<[u64; 3]> {
+pub fn parse_version(text: &str) -> Option<[u64; 3]> {
     let numbers: Vec<u64> = text
         .split('.')
         .map(|part| part.parse().ok())
@@ -171,7 +171,11 @@ pub(crate) fn parse_version(text: &str) -> Option<[u64; 3]> {
 }
 
 /// Runs `git <args>` in `root` and returns its standard output.
-fn text(root: &Path, args: &[&str]) -> Result<String, Failure> {
+///
+/// # Errors
+///
+/// Fails if Git cannot start, fails or prints non-UTF-8 output.
+pub fn text(root: &Path, args: &[&str]) -> Result<String, Failure> {
     let Output {
         status,
         stdout,
@@ -193,41 +197,14 @@ fn text(root: &Path, args: &[&str]) -> Result<String, Failure> {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use std::fs;
-    use std::path::{Path, PathBuf};
     use std::process::Command;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::{
         changed_files, diff, execute, export, file_at, last_release, newest, parse_version, text,
     };
-    use crate::workspace::tests::scratch;
-
-    /// A new repository with one commit that holds `files`, each a path and its text.
-    pub(crate) fn repository(name: &str, files: &[(&str, &str)]) -> PathBuf {
-        // Two tests that run at once may use one helper, and so one name.
-        static COUNT: AtomicUsize = AtomicUsize::new(0);
-        let count = COUNT.fetch_add(1, Ordering::Relaxed);
-        let root = scratch(&format!("{name}-{count}"));
-        text(&root, &["init", "--quiet"]).unwrap();
-        commit(&root, files);
-        root
-    }
-
-    /// Writes `files` in the repository `root` and commits everything.
-    pub(crate) fn commit(root: &Path, files: &[(&str, &str)]) {
-        for (path, contents) in files {
-            let path = root.join(path);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, contents).unwrap();
-        }
-        text(root, &["add", "--all"]).unwrap();
-        let identity = ["-c", "user.name=test", "-c", "user.email=test@localhost"];
-        let mut args = identity.to_vec();
-        args.extend(["-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "x"]);
-        text(root, &args).unwrap();
-    }
+    use crate::support::{commit, repository};
 
     #[test]
     fn mg_req_1549_the_last_release_is_the_newest_version() {

@@ -80,7 +80,6 @@
 
 mod benchmarks;
 mod boundaries;
-mod cargo;
 mod ci;
 mod ci_parts;
 mod content;
@@ -90,20 +89,16 @@ mod crate_docs;
 mod crate_size;
 mod doctests;
 mod error_catalog;
-mod failure;
 mod governance_files;
 mod guards;
-mod json;
 mod levels;
 mod license;
 mod lints;
-mod metadata;
 mod mutation;
 mod release_notices;
 mod release_sheet;
 mod release_trigger;
 mod reproducible;
-mod revision;
 mod schema_documented;
 #[cfg(test)]
 mod secrets_door;
@@ -111,14 +106,18 @@ mod semver;
 mod simulation;
 #[cfg(test)]
 mod single_writers;
+#[cfg(test)]
+#[path = "../../crates/mergus-repo/tests/support/mod.rs"]
+mod support;
 mod traceability;
 mod typed_sql;
 mod unsafe_code;
-mod workspace;
 
 use std::ffi::OsString;
 use std::path::Path;
 use std::process::ExitCode;
+
+use mergus_repo::{cargo, failure, json, metadata, revision, workspace};
 
 use failure::Failure;
 

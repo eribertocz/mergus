@@ -8,8 +8,6 @@
 //! and optionally `paths` or `paths-ignore`, and whose every tag pattern that is not a
 //! negation (`!`) starts with `v`, so that it matches only tags that `v*` matches.
 
-pub(crate) mod yaml;
-
 #[cfg(test)]
 mod tests;
 
@@ -17,7 +15,7 @@ use std::path::Path;
 
 use crate::failure::Failure;
 use crate::workspace;
-use yaml::Node;
+use mergus_repo::yaml::{self, Node};
 
 /// The permissions that only the release workflow may grant.
 const WRITES: [&str; 3] = ["contents", "packages", "id-token"];

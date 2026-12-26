@@ -190,6 +190,7 @@ fn mg_req_0124_test_crates_outside_dev_dependencies_fail() {
         [
             "MG-REQ-0126.8: `mergus-cli` depends on `mergus-sim` outside `[dev-dependencies]`",
             "MG-REQ-0126.8: `mergus-runtime` depends on `mergus-testkit` outside `[dev-dependencies]`",
+            "MG-REQ-0126.8: `mergus-runtime` depends on `mergus-repo`; only `xtask` depends on it",
         ]
     );
 }

@@ -12,7 +12,10 @@ use std::path::Path;
 
 use crate::failure::Failure;
 use crate::metadata::{self, Dependency, Kind, Package, Workspace};
-use crates::{EDGE_LAYER, LINKED_BY_EDGES, Layer, REAL_PORTS_USERS, SHARED_LAYER_3, TEST_CRATES};
+use crates::{
+    EDGE_LAYER, LINKED_BY_EDGES, Layer, REAL_PORTS_USERS, REPOSITORY_READER, SHARED_LAYER_3,
+    TEST_CRATES,
+};
 
 /// Checks the boundaries of the workspace that contains `dir`.
 ///
@@ -247,14 +250,20 @@ fn enables_dependency(value: &str, key: &str) -> bool {
     name.split('/').next() == Some(key)
 }
 
-/// MG-REQ-0126.8: the test crates are only dev-dependencies.
+/// MG-REQ-0126.8: the test crates are only dev-dependencies, but `mergus-repo`, on which
+/// `xtask` alone depends.
 fn test_crates(workspace: &Workspace, problems: &mut Vec<String>) {
     let wrong = |dependency: &Dependency| {
         linked(dependency) && TEST_CRATES.contains(&dependency.name.as_str())
     };
     let why = " outside `[dev-dependencies]`";
+    let reader = |dependency: &Dependency| dependency.name == REPOSITORY_READER;
+    let only = "; only `xtask` depends on it";
     for member in &workspace.members {
         refuse(("MG-REQ-0126.8", why), member, wrong, problems);
+        if member.name != "xtask" {
+            refuse(("MG-REQ-0126.8", only), member, reader, problems);
+        }
     }
 }
 

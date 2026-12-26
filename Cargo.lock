@@ -2322,6 +2322,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "mergus-repo"
+version = "0.9.1"
+
+[[package]]
 name = "mergus-runtime"
 version = "0.9.1"
 dependencies = [
@@ -4437,6 +4441,7 @@ version = "0.9.1"
 dependencies = [
  "jsonschema",
  "mergus-contracts",
+ "mergus-repo",
  "serde_json",
  "sha2 0.11.1",
  "toml",

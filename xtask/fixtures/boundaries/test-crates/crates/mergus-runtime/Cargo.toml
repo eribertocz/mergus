@@ -6,3 +6,6 @@ publish = false
 
 [dependencies]
 mergus-testkit = { path = "../mergus-testkit" }
+
+[dev-dependencies]
+mergus-repo = { path = "../mergus-repo" }

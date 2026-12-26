@@ -5,8 +5,8 @@
 //! `.join(..)`. An array that a variable holds is out of its sight: there the type of the
 //! statement stops the text (MG-REQ-0151).
 
-use super::lexer::{self, Kind, Token};
 use super::{File, Finding, extension};
+use mergus_repo::lexer::{self, Kind, Token};
 
 /// The formatting macros whose literals are checked.
 const MACROS: [&str; 4] = ["format", "write", "writeln", "concat"];

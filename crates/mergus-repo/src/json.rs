@@ -7,7 +7,7 @@ use crate::failure::Failure;
 
 /// A JSON value.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Json {
+pub enum Json {
     /// `null`.
     Null,
     /// `true` or `false`.
@@ -28,7 +28,7 @@ impl Json {
     /// # Errors
     ///
     /// Fails if `text` is not a single valid JSON value.
-    pub(crate) fn parse(text: &str) -> Result<Self, Failure> {
+    pub fn parse(text: &str) -> Result<Self, Failure> {
         let mut parser = Parser {
             bytes: text.as_bytes(),
             at: 0,
@@ -43,7 +43,7 @@ impl Json {
     }
 
     /// Returns the member `key` of an object, or `None`.
-    pub(crate) fn get(&self, key: &str) -> Option<&Self> {
+    pub fn get(&self, key: &str) -> Option<&Self> {
         self.members()
             .iter()
             .find(|(name, _)| name == key)
@@ -51,7 +51,7 @@ impl Json {
     }
 
     /// Returns the string, or `None` for any other value.
-    pub(crate) fn as_str(&self) -> Option<&str> {
+    pub fn as_str(&self) -> Option<&str> {
         match self {
             Self::String(text) => Some(text),
             _ => None,
@@ -59,7 +59,7 @@ impl Json {
     }
 
     /// Returns the number as an unsigned integer, or `None` for any other value.
-    pub(crate) fn as_u64(&self) -> Option<u64> {
+    pub fn as_u64(&self) -> Option<u64> {
         match self {
             Self::Number(text) => text.parse().ok(),
             _ => None,
@@ -67,7 +67,7 @@ impl Json {
     }
 
     /// Returns the items of an array, or nothing for any other value.
-    pub(crate) fn items(&self) -> &[Self] {
+    pub fn items(&self) -> &[Self] {
         match self {
             Self::Array(items) => items,
             _ => &[],
@@ -75,7 +75,7 @@ impl Json {
     }
 
     /// Takes the items of an array, or returns `None` for any other value.
-    pub(crate) fn into_items(self) -> Option<Vec<Self>> {
+    pub fn into_items(self) -> Option<Vec<Self>> {
         match self {
             Self::Array(items) => Some(items),
             _ => None,
@@ -83,7 +83,7 @@ impl Json {
     }
 
     /// Returns the members of an object, or nothing for any other value.
-    pub(crate) fn members(&self) -> &[(String, Self)] {
+    pub fn members(&self) -> &[(String, Self)] {
         match self {
             Self::Object(members) => members,
             _ => &[],

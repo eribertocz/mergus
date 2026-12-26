@@ -2,7 +2,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use super::findings;
-use crate::workspace::{self, tests::scratch};
+use crate::support::scratch;
+use crate::workspace;
 
 /// The rules of the test specification.
 const RULES: &str = "# Rules\n\n| Rule | Title | Kind | Phase | File |\n|---|---|---|---|---|\n\

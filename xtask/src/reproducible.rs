@@ -121,7 +121,7 @@ mod tests {
     use super::{alters_the_build, run};
     use crate::failure::Failure;
     use crate::revision::Ran;
-    use crate::revision::tests::repository;
+    use crate::support::repository;
 
     #[test]
     fn mg_req_0108_the_changes_that_alter_the_build() {

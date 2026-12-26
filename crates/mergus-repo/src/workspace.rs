@@ -6,23 +6,24 @@ use std::path::{Component, Path, PathBuf};
 use crate::failure::Failure;
 
 /// One member of the workspace: a directory with a `Cargo.toml`.
-pub(crate) struct Member {
+pub struct Member {
     /// The directory name, which is also the crate name (MG-REQ-0110).
-    pub(crate) name: String,
+    pub name: String,
     /// The directory that holds the member's `Cargo.toml`.
-    pub(crate) dir: PathBuf,
+    pub dir: PathBuf,
 }
 
-/// Returns the root of the workspace: the parent of the `xtask` directory.
+/// Returns the root of the workspace: the directory that holds `crates/`, where this crate is.
 ///
 /// # Errors
 ///
-/// Fails if the `xtask` directory has no parent.
-pub(crate) fn root() -> Result<PathBuf, Failure> {
+/// Fails if this crate is not two directories below a root.
+pub fn root() -> Result<PathBuf, Failure> {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
+        .ancestors()
+        .nth(2)
         .map(Path::to_path_buf)
-        .ok_or_else(|| Failure::new("the xtask directory has no parent"))
+        .ok_or_else(|| Failure::new("the directory of `mergus-repo` has no workspace above it"))
 }
 
 /// Lists the members of the workspace, `members = ["crates/*", "xtask"]`, sorted by name.
@@ -30,7 +31,7 @@ pub(crate) fn root() -> Result<PathBuf, Failure> {
 /// # Errors
 ///
 /// Fails if `crates/` exists but cannot be read.
-pub(crate) fn members(root: &Path) -> Result<Vec<Member>, Failure> {
+pub fn members(root: &Path) -> Result<Vec<Member>, Failure> {
     let mut members = Vec::new();
     let crates = root.join("crates");
     if crates.is_dir() {
@@ -49,7 +50,7 @@ pub(crate) fn members(root: &Path) -> Result<Vec<Member>, Failure> {
 /// # Errors
 ///
 /// Fails if a directory cannot be read.
-pub(crate) fn rust_files(dir: &Path) -> Result<Vec<PathBuf>, Failure> {
+pub fn rust_files(dir: &Path) -> Result<Vec<PathBuf>, Failure> {
     let mut files = Vec::new();
     for path in sorted_entries(dir)? {
         if path.is_dir() {
@@ -68,7 +69,7 @@ pub(crate) fn rust_files(dir: &Path) -> Result<Vec<PathBuf>, Failure> {
 /// # Errors
 ///
 /// Fails if the file cannot be read or is not UTF-8.
-pub(crate) fn read(path: &Path) -> Result<String, Failure> {
+pub fn read(path: &Path) -> Result<String, Failure> {
     fs::read_to_string(path).map_err(|error| Failure::io(path, &error))
 }
 
@@ -77,7 +78,7 @@ pub(crate) fn read(path: &Path) -> Result<String, Failure> {
 /// # Errors
 ///
 /// Fails if the directory cannot be read.
-pub(crate) fn sorted_entries(dir: &Path) -> Result<Vec<PathBuf>, Failure> {
+pub fn sorted_entries(dir: &Path) -> Result<Vec<PathBuf>, Failure> {
     let entries = fs::read_dir(dir).map_err(|error| Failure::io(dir, &error))?;
     let mut paths = entries
         .map(|entry| entry.map(|entry| entry.path()))
@@ -89,7 +90,7 @@ pub(crate) fn sorted_entries(dir: &Path) -> Result<Vec<PathBuf>, Failure> {
 
 /// Shows `path` relative to `root` when it is inside it, with `/` between its parts on
 /// every system, so that findings read the same on Linux, macOS and Windows.
-pub(crate) fn show(root: &Path, path: &Path) -> String {
+pub fn show(root: &Path, path: &Path) -> String {
     let relative = path.strip_prefix(root).unwrap_or(path);
     let mut text = String::new();
     for component in relative.components() {
@@ -108,7 +109,7 @@ pub(crate) fn show(root: &Path, path: &Path) -> String {
 }
 
 /// Shows `path` as [`show`] does, relative to the root of this workspace.
-pub(crate) fn shown(path: &Path) -> String {
+pub fn shown(path: &Path) -> String {
     match root() {
         Ok(root) => show(&root, path),
         Err(_) => show(Path::new(""), path),
@@ -124,31 +125,17 @@ fn member(dir: PathBuf) -> Member {
 }
 
 #[cfg(test)]
-#[path = "../../crates/mergus-ports/tests/scratch/folders.rs"]
-mod folders;
-
-#[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use std::fs;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
-    use super::{members, rust_files, show};
+    use super::{members, root, rust_files, show};
+    use crate::support::scratch;
 
-    /// Creates an empty temporary directory unique to `name`, removed when the test that asks
-    /// for it ends, also when it fails.
-    pub(crate) fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("mergus-xtask-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        super::folders::remove_at_the_end(dir.clone(), remove);
-        dir
-    }
-
-    fn remove(dir: &Path) -> Result<(), String> {
-        match fs::remove_dir_all(dir) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
-            _ => Ok(()),
-        }
+    #[test]
+    fn the_root_holds_this_crate() {
+        let manifest = root().unwrap().join("crates/mergus-repo/Cargo.toml");
+        assert!(manifest.is_file(), "{}", manifest.display());
     }
 
     #[test]

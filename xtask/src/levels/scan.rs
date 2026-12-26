@@ -11,8 +11,9 @@ use crate::workspace;
 /// reads the text of the lines, does not take this file for one that ignores a test.
 pub(super) const IGNORE: &str = concat!("#", "[ignore");
 
-/// The crates whose public functions no user reaches: the simulator is a test tool.
-const NOT_PRODUCT: [&str; 2] = ["mergus-sim", "xtask"];
+/// The crates whose public functions no user reaches: the simulator and the reader of this
+/// repository are test tools.
+const NOT_PRODUCT: [&str; 3] = ["mergus-repo", "mergus-sim", "xtask"];
 
 /// The public parsing functions of the product, `<crate>::[<Type>::]<function>`.
 ///

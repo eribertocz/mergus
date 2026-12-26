@@ -170,7 +170,7 @@ mod tests {
     use super::{FILE, Figures, TOOLCHAIN, parse, problems, run, totals};
     use crate::failure::Failure;
     use crate::revision::Ran;
-    use crate::revision::tests::repository;
+    use crate::support::repository;
     use crate::workspace;
 
     fn figures(lines: f64, branches: f64) -> Figures {

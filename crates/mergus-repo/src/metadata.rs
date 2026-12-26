@@ -9,28 +9,28 @@ use crate::json::Json;
 use crate::workspace;
 
 /// A workspace as `cargo metadata --no-deps` describes it.
-pub(crate) struct Workspace {
+pub struct Workspace {
     /// The directory of the root `Cargo.toml`.
-    pub(crate) root: PathBuf,
+    pub root: PathBuf,
     /// The members, sorted by name.
-    pub(crate) members: Vec<Package>,
+    pub members: Vec<Package>,
 }
 
 /// One workspace member.
-pub(crate) struct Package {
+pub struct Package {
     /// The package name.
-    pub(crate) name: String,
+    pub name: String,
     /// The directory that holds the member's `Cargo.toml`.
-    pub(crate) dir: PathBuf,
+    pub dir: PathBuf,
     /// The dependencies, in the order `cargo metadata` lists them.
-    pub(crate) dependencies: Vec<Dependency>,
+    pub dependencies: Vec<Dependency>,
     /// The `[features]` table: each feature and what it enables.
-    pub(crate) features: BTreeMap<String, Vec<String>>,
+    pub features: BTreeMap<String, Vec<String>>,
 }
 
 /// The table a dependency is declared in.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Kind {
+pub enum Kind {
     /// `[dependencies]`.
     Normal,
     /// `[build-dependencies]`.
@@ -40,26 +40,26 @@ pub(crate) enum Kind {
 }
 
 /// One declared dependency of a member.
-pub(crate) struct Dependency {
+pub struct Dependency {
     /// The name of the package depended on.
-    pub(crate) name: String,
+    pub name: String,
     /// The name the member uses for it: the rename, or the package name.
-    pub(crate) key: String,
+    pub key: String,
     /// The table it is declared in.
-    pub(crate) kind: Kind,
+    pub kind: Kind,
     /// The registry or git source, or `None` for a path dependency.
-    pub(crate) source: Option<String>,
+    pub source: Option<String>,
     /// The directory of a path dependency.
-    pub(crate) path: Option<PathBuf>,
+    pub path: Option<PathBuf>,
     /// The features the member enables on it.
-    pub(crate) features: Vec<String>,
+    pub features: Vec<String>,
     /// Whether it is optional: linked only when a feature enables it.
-    pub(crate) optional: bool,
+    pub optional: bool,
 }
 
 impl Workspace {
     /// Returns the member a dependency resolves to, or `None` if it is not a member.
-    pub(crate) fn resolve(&self, dependency: &Dependency) -> Option<&Package> {
+    pub fn resolve(&self, dependency: &Dependency) -> Option<&Package> {
         if dependency.source.is_some() {
             return None;
         }
@@ -68,12 +68,12 @@ impl Workspace {
     }
 
     /// Returns the member named `name`, or `None`.
-    pub(crate) fn member(&self, name: &str) -> Option<&Package> {
+    pub fn member(&self, name: &str) -> Option<&Package> {
         self.members.iter().find(|member| member.name == name)
     }
 
     /// Shows `path` relative to the workspace root when it is inside it.
-    pub(crate) fn show(&self, path: &Path) -> String {
+    pub fn show(&self, path: &Path) -> String {
         workspace::show(&self.root, path)
     }
 }
@@ -83,7 +83,7 @@ impl Workspace {
 /// # Errors
 ///
 /// Fails if Cargo fails or its output is not the expected JSON.
-pub(crate) fn read(dir: &Path) -> Result<Workspace, Failure> {
+pub fn read(dir: &Path) -> Result<Workspace, Failure> {
     let args = [
         "metadata",
         "--format-version",
@@ -99,7 +99,7 @@ pub(crate) fn read(dir: &Path) -> Result<Workspace, Failure> {
 /// # Errors
 ///
 /// Fails if the text is not JSON or lacks a field the checks need.
-pub(crate) fn parse(text: &str) -> Result<Workspace, Failure> {
+pub fn parse(text: &str) -> Result<Workspace, Failure> {
     let json = Json::parse(text)?;
     let root = PathBuf::from(string(&json, "workspace_root")?);
     let mut members = field(&json, "packages")?

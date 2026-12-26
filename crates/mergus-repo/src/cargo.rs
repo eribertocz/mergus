@@ -13,7 +13,7 @@ use crate::workspace;
 /// # Errors
 ///
 /// Fails if Cargo cannot start or exits with a non-zero status.
-pub(crate) fn run(root: &Path, args: &[&str], envs: &[(&str, &OsString)]) -> Result<(), Failure> {
+pub fn run(root: &Path, args: &[&str], envs: &[(&str, &OsString)]) -> Result<(), Failure> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
     let status = Command::new(&cargo)
         .args(args)
@@ -37,7 +37,7 @@ pub(crate) fn run(root: &Path, args: &[&str], envs: &[(&str, &OsString)]) -> Res
 /// # Errors
 ///
 /// Fails if Cargo cannot start, exits with a non-zero status or prints non-UTF-8 output.
-pub(crate) fn output(dir: &Path, args: &[&str]) -> Result<String, Failure> {
+pub fn output(dir: &Path, args: &[&str]) -> Result<String, Failure> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
     let output = Command::new(&cargo)
         .args(args)

@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 /// The kind of a token.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
+pub enum Kind {
     /// An identifier, keyword or number.
     Word(String),
     /// One punctuation character.
@@ -16,29 +16,29 @@ pub(crate) enum Kind {
 
 /// A token and the line it starts on, starting at 1.
 #[derive(Debug)]
-pub(crate) struct Token {
+pub struct Token {
     /// What the token is.
-    pub(crate) kind: Kind,
+    pub kind: Kind,
     /// The line it starts on.
-    pub(crate) line: usize,
+    pub line: usize,
 }
 
 /// The string prefixes of Rust: `b"..."`, `r"..."`, `br#"..."#`, `c"..."`, `cr"..."`.
 const STRING_PREFIXES: [&str; 5] = ["b", "r", "br", "c", "cr"];
 
 /// Splits Rust source into tokens.
-pub(crate) fn tokens(source: &str) -> Vec<Token> {
+pub fn tokens(source: &str) -> Vec<Token> {
     lex(source).tokens
 }
 
 /// Returns the lines, starting at 1, where a `//` comment starts, outside string literals.
-pub(super) fn line_comments(source: &str) -> Vec<usize> {
+pub fn line_comments(source: &str) -> Vec<usize> {
     lex(source).line_comments
 }
 
 /// Returns the lines, starting at 1, that hold code: neither blank nor only a comment. A
 /// string literal over several lines is code on each of them that is not blank.
-pub(crate) fn code_lines(source: &str) -> BTreeSet<usize> {
+pub fn code_lines(source: &str) -> BTreeSet<usize> {
     let mut code = lex(source).code_lines;
     for (line, number) in source.lines().zip(1..) {
         if line.trim().is_empty() {
