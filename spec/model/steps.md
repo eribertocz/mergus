@@ -30,7 +30,8 @@ FROM _step2
 GROUP BY ALL
 ```
 
-A `.sql` model file is a notation that Mergus reads; it can be pasted into DuckDB as is.
+A `.sql` model file is a notation that Mergus reads; it can be pasted into DuckDB as is. From phase 0.11 there are no steps:
+a model is the code of the person, whole (MG-REQ-0671.6, MG-REQ-0620, MG-REQ-0630).
 
 ### MG-REQ-0671 · A model is an ordered list of steps
 
@@ -47,16 +48,20 @@ The output of the last step is the model:
    is one step, its whole code (MG-REQ-0620), and what follows on names is for `.sql` models.
 3. MG-REQ-0671.3: a top-level `WITH RECURSIVE` is a validation error with the next free
    `MG-06xx` code and exit code 1, with the fix "write the recursive expression inside a
-   step".
+   step". From phase 0.11 it is accepted (MG-REQ-0630.2).
 4. MG-REQ-0671.4: a file with no step is a validation error with the next free `MG-06xx` code
    and exit code 1. Its message says that a model needs at least one step.
 5. MG-REQ-0671.5: the title of a step is the block of comment lines written directly before
    it, without the comment marker (`--` or `#`). Comments inside a step's text belong to the
    text.
+6. MG-REQ-0671.6: from phase 0.11 no model is a list of steps, in the screens or inside Mergus. A model of either
+   language is its whole code, planned, run and stored as one: where a published contract has steps, there is one, named
+   as the model. .1, .2 and .5 only find the parts that a person asks to look at (MG-REQ-0625); a run does not
+   read them, and none of them can stop it.
 
 - Kind: behavior
 - Verify: test `mg_req_0671_model_is_ordered_steps`
-- Decision: 0106, 0128
+- Decision: 0106, 0128, 0189
 
 ### MG-REQ-0672 · Step names
 
@@ -75,6 +80,7 @@ of a `.py` model are named by their functions (MG-REQ-0612):
 
 - Kind: behavior
 - Verify: test `mg_req_0672_step_names_checked`
+- Until: 0.11 (replaced by MG-REQ-0630, decision 0189)
 - Decision: 0106, 0128
 
 ### MG-REQ-0673 · The Python form
@@ -127,8 +133,8 @@ of MG-REQ-0621:
    itself or a later step, are each a validation
    error with its own next free `MG-06xx` code and exit code 1. Each names the file, the
    step, the line and the name the step is expected to read. From phase 0.11 a step that does not
-   read the step before it is accepted, and one that no later step reads is a warning that
-   names it.
+   read the step before it is accepted, a recursive one names itself, and one that nothing reads is a
+   warning that names it.
 4. MG-REQ-0676.4: an unresolved name is the error of MG-REQ-0307. The closest match is the
    known name with the smallest edit distance (Levenshtein), ties broken by name order. A
    name farther than 3 edits from every known name gets no suggestion.
@@ -137,7 +143,7 @@ of MG-REQ-0621:
 
 - Kind: behavior
 - Verify: test `mg_req_0676_steps_chain_and_resolve`
-- Decision: 0106, 0128, 0143, 0171, 0187
+- Decision: 0106, 0128, 0143, 0171, 0187, 0189
 
 ### MG-REQ-0677 · One canonical form of a `.sql` model
 
@@ -237,7 +243,7 @@ Arrow record batches over pipes between the two processes:
    step or while its result is computed, and a result that is not a LazyFrame, are
    the error `MG-0627`, with exit code 1, that names
    the model, the step, and the exception's type and message. From phase 0.11 the child runs the copy
-   with the tables of MG-REQ-0621 as its names, calls no function, and takes the output of
+   from the top down, calls no function, and takes the output of
    MG-REQ-0622; the errors name the line in place of the step.
 6. MG-REQ-0679.6: a segment of a `.py` model has the transport `arrow` and the level
    `subprocess` in the plan (MG-REQ-0747).
@@ -248,7 +254,7 @@ MG-REQ-0622.2. An input may be read many times.
 
 - Kind: behavior
 - Verify: test `mg_req_0679_polars_model_streamed_through_child`
-- Decision: 0106, 0128, 0187
+- Decision: 0106, 0128, 0187, 0189
 - Depends: MG-REQ-0006, MG-REQ-0688
 
 ### MG-REQ-0680 · Preview of any step on all rows

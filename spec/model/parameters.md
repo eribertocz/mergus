@@ -71,7 +71,8 @@ MG-REQ-0305 and each value a literal of the type table, which gives the paramete
 3. MG-REQ-0693.3: a model, a raw table, a seed, a step of a `.py` model or a macro named like
    a parameter is a validation error with the next free `MG-06xx` code and exit code 1 that
    names both. The run parameters count as parameters. The name of a raw table or a seed is the
-   one a step gives it, such as `erp__orders`.
+   one a step gives it, such as `erp__orders`. From phase 0.11 only a macro is refused: `$name` and
+   `getvariable('name')` cannot be taken for a table or for a variable of Python.
 4. MG-REQ-0693.4: the value a run uses is the environment's, else the one of `[parameters]`.
    No command that writes a table can change it (MG-REQ-0697).
 5. MG-REQ-0693.5: a parameter is a setting, never a secret: a value MUST NOT be a secret
@@ -79,7 +80,7 @@ MG-REQ-0305 and each value a literal of the type table, which gives the paramete
 
 - Kind: behavior
 - Verify: test `mg_req_0693_project_parameters_typed`
-- Decision: 0129
+- Decision: 0129, 0189
 
 ### MG-REQ-0694 · A SQL step names a parameter with $
 

@@ -9,8 +9,8 @@ depends_on: [model-sql]
 
 # Reuse: macros and seeds
 
-Shared SQL is a DuckDB macro in `macros/`, in as many files as the user likes. Shared Polars
-code is a Python function in `lib/` (MG-REQ-0618). Mergus ships preset functions in both
+Shared SQL is a DuckDB macro in `macros/`, in as many files as the user likes. Shared Python
+code is in `lib/` (MG-REQ-0618). Mergus ships preset functions in both
 languages, copied into the project when used (`model/presets.md`).
 
 ```sql

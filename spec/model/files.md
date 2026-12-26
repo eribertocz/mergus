@@ -9,7 +9,7 @@ depends_on: [model-free-python]
 
 # Files of a project
 
-Some things are not tables: a trained model, a report, a list of holidays. They live in `files/`, in the folders the
+Some things are not tables: a trained model, a report, an export. They live in `files/`, in the folders the
 person wants, and Python models read and write them there with the functions of their own libraries.
 
 ```python
@@ -22,16 +22,22 @@ features = customers.select("purchases", "days_without_buying").to_numpy()
 customers.with_columns(risk=model.predict_proba(features)[:, 1])
 ```
 
-Data that another model or another program reads is a table, never a file: a table has history, tests and a place in
-Flow.
+`files/` is no door for data. An Excel or a CSV that a person has comes in by a connection, as any other source, and is read as a
+table, with its history, its tests, its personal data protected and its place in Flow. What another model needs is best a
+table too: a prediction is the last line of its model, published in gold as any other.
 
-### MG-REQ-0628 · A Python model reads and writes in files
+### MG-REQ-0628 · A Python model writes in files, and reads there what is no data of a person
 
-A `.py` model MUST be able to read and write any kind of file under `files/` of the project, in any subfolder, and nowhere
-else:
+A `.py` model MUST be able to write any kind of file under `files/` of the project, in any subfolder, and to read there those that
+models of the project wrote and the trained models that a person put, and nothing else anywhere:
 
 1. MG-REQ-0628.1: the model receives the files, or the folders, whose path its text names, starting with `files/`. Another one
    is not there, and the error says to write its path in the text. A subfolder it writes in is made for it.
+   A file of data that no model wrote, or that was changed since, is never given, whatever reads it, DuckDB, Polars or
+   another library: the error says that data come in by a connection, and the page of the model offers "Add data" with that
+   file (MG-REQ-1451). Files of data are, by their ending, CSV, TSV, Parquet, Excel, Arrow, Feather, DuckDB and SQLite, compressed or not. Any other that a
+   person put is given, such as a model trained in a notebook (`.joblib`, `.pkl`, `.onnx`, `.json`, `.txt`): it runs under the same
+   confinement as the code (MG-REQ-0688).
 2. MG-REQ-0628.2: what it writes is kept apart until the model ends well, and then takes its place at once, together with
    its table. A model that fails, or that is not published, leaves `files/` as it was.
 3. MG-REQ-0628.3: a draft (MG-REQ-1483) and an environment other than `prod` write in a copy of their own, which only they read
@@ -45,14 +51,19 @@ else:
    [--json]` lists the files with who wrote them and when, and `mergus files restore <path> [--version <n>]` brings one back;
    the page of the model does both, and downloads a file.
 7. MG-REQ-0628.7: Mergus lists what models wrote in `files/.gitignore`, and touches no other line of it. What a person put
-   there is theirs.
+   there is theirs and is left as it is, unless a model writes that same path: then `plan` says it first, and the file of the
+   person is kept as a version.
 8. MG-REQ-0628.8: a model that reads a column labelled `pii` not masked and writes a file gives a warning that names both: a
    file is not encrypted.
+9. MG-REQ-0628.9: a connection to files may read one of `files/`, in its place and with no copy, such as the CSV of predictions that a model
+   exported. Raw loads before the models run, so it brings the file as the run before left it, and "Add data" says so and
+   offers the shorter way, which is to publish that result as a table. A model that reads, itself or through others, the table that brings
+   the file it writes is a cycle (MG-REQ-0375).
 
 - Kind: behavior
 - Verify: test `mg_req_0628_files_read_and_written_by_models`
 - Depends: MG-REQ-0516, MG-REQ-0621, MG-REQ-0688, MG-REQ-1035
-- Decision: 0187
+- Decision: 0187, 0189
 
 ### MG-REQ-0629 · A model computed at most every so often
 

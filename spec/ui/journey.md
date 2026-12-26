@@ -22,7 +22,7 @@ true, refreshes itself and is in use, without a terminal and without a file edit
 | Check | Sees the tests, their history and the rows that fail (MG-REQ-1449) | Writes tests: 0.11 |
 | Publish | Sees the plan, then all or nothing (MG-REQ-1444) | Compares, promotes, goes back: 0.11 (MG-REQ-1445) |
 | Keep alive | Says when it runs and who is told of a failure (MG-REQ-1462) | |
-| Repair | Follows an incident to its cause and its way out (MG-REQ-1446) | Repairs a step on the screen: 0.11 |
+| Repair | Follows an incident to its cause and its way out (MG-REQ-1446) | Repairs a model on the screen: 0.11 |
 | Trust | Flow, lineage of a column, what breaks (MG-REQ-1448, MG-REQ-1450) | Time machine, trust page: 0.11 |
 | Use | Opens the table in another tool or downloads it (MG-REQ-1463) | Inside Ceyx: 1.1 |
 

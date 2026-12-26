@@ -98,7 +98,7 @@ the file system. Such statements are rejected at validation.
 - Kind: behavior
 - Verify: test `mg_req_0308_side_effect_sql_rejected`
 
-For Python models, MG-REQ-0307 is met by MG-REQ-0614 (MG-REQ-0676 from phase 0.9); for macro
+For Python models, MG-REQ-0307 is met by MG-REQ-0614 (MG-REQ-0676 from phase 0.9, MG-REQ-0621 from phase 0.11); for macro
 calls, by MG-REQ-0642. Both arrive in phase 0.4. The two rules below apply to `.sql` model files, on the tree of
 MG-REQ-0193.
 
@@ -137,10 +137,14 @@ rejected construct, with exit code 1, when:
    'file.csv'` and URLs);
 4. MG-REQ-0374.4: it calls `getenv`, `nextval`, `currval` or `setseed`.
 
+From phase 0.11 whatever DuckDB has to transform the tables of the project is accepted (MG-REQ-0630.5): .2 also lets `json_each`,
+`json_tree`, `repeat` and `repeat_row`, and .1 lets `PIVOT` with no list of values, at the top or inside the query, whose columns are known when it
+runs (as in MG-REQ-0623.2).
+
 - Kind: behavior
 - Verify: test `mg_req_0374_side_effects_rejected`
 - Depends: MG-REQ-0308, MG-REQ-0193
-- Decision: 0023, 0158, 0187
+- Decision: 0023, 0158, 0187, 0189
 
 
 ### MG-REQ-0375 · Models form no cycle
@@ -152,7 +156,7 @@ name order, with the file and line of each reference that closes it:
 1. MG-REQ-0375.1: `.sql` and `.py` models are checked together, in one pass when the project
    is read, so a cycle through a `.py` model (`a.sql` → `b.py` → `a.sql`) is found there too.
    A `.py` model's references are the parameters of its steps (MG-REQ-0614; MG-REQ-0676.5
-   from phase 0.9).
+   from phase 0.9, the tables of MG-REQ-0621.2 from phase 0.11).
 2. MG-REQ-0375.2: the line of a `.sql` reference is the line of the referenced name in the
    parsed SQL, never a word in a comment or a string literal. The line of a `.py` reference is
    the line of the parameter that names the model, and from phase 0.11 the line of the name (MG-REQ-0621).

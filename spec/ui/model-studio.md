@@ -109,7 +109,7 @@ In a `.py` model the editor MUST show which line is the output, and leave the co
 ### MG-REQ-1428 · Quick actions write one DuckDB step
 
 - Status: retired
-- Reason: whoever writes a model knows SQL or Polars, and the forms stood in the way: the editor
+- Reason: whoever writes a model knows SQL or Python, and the forms stood in the way: the editor
   holds the whole code (MG-REQ-1408). Retired before any release had it. Decision 0171.
 - Kind: behavior
 - Verify: test `mg_req_1428_quick_actions_write_one_duckdb_step`

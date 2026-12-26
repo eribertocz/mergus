@@ -28,10 +28,13 @@ that their sum never exceeds the budget.
 ### MG-REQ-1502 · Heavy operations go where they spill
 
 When a Polars step joins or aggregates an input estimated larger than its memory share, the
-plan MUST warn and suggest writing that step in SQL.
+plan MUST warn and suggest writing that step in SQL. From phase 0.11 no plan can tell what a `.py` model does with an input, so it
+warns when the columns read are larger than the memory share, and suggests joining and grouping them in the query that reads them,
+which can use the disk.
 
 - Kind: behavior
 - Verify: test `mg_req_1502_large_polars_join_warned`
+- Decision: 0189
 
 ### MG-REQ-1503 · Forecast
 
