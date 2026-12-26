@@ -11,9 +11,11 @@
 #[cfg(all(test, feature = "real"))]
 extern crate self as mergus_ports;
 
+mod archive;
 mod clock;
 mod column;
 mod database;
+mod download;
 mod ducklake;
 mod environment;
 mod error;
@@ -22,6 +24,7 @@ mod file_system;
 mod keychain;
 mod lock;
 mod macros;
+mod moved;
 mod network;
 mod object_store;
 mod once;
@@ -48,9 +51,11 @@ pub mod types;
 )]
 pub mod real;
 
+pub use archive::program_in;
 pub use clock::{Clock, MonotonicTime, Timestamp};
 pub use column::{ResultColumn, is_column_type};
 pub use database::{Database, DatabaseConnection, DatabaseLocation, SqlValue};
+pub use download::{Undownloaded, download, host_of};
 pub use ducklake::{DuckLakeAccess, DuckLakeCatalog};
 pub use environment::Environment;
 pub use error::PortError;
@@ -59,11 +64,12 @@ pub use file_system::{Entry, EntryKind, FileLock, FileSystem, SeekRead};
 pub use keychain::Keychain;
 pub use lock::{RefusedAccess, SessionLock};
 pub use macros::{CatalogMacro, MacroRun};
+pub use moved::{check_place, name_new_place, placed_elsewhere};
 pub use network::{Connection, HttpRequest, HttpResponse, Network};
 pub use object_store::ObjectStore;
 pub use once::{ParseOnce, ReadOnce};
 pub use place::{Cause, Place, PortName};
-pub use process::{Process, ProcessCommand, ProcessOutput};
+pub use process::{Process, ProcessCommand, ProcessOutput, passed_variables};
 pub use python::{
     Conversation, PYTHON_TREE_VERSION, Python, PythonCall, PythonFunction, PythonImport,
     PythonParameter, PythonParameterKind, PythonReturn, PythonReturned, PythonSegment, PythonTree,

@@ -25,17 +25,56 @@ pub const MENURA_VALIDATION_REPORT: &str = "menura.validation_report";
 pub const MENURA_MIGRATION_REPORT: &str = "menura.migration_report";
 
 /// The one Menura release Mergus is pinned to (MG-REQ-0299.1).
-pub const MENURA_VERSION: &str = "1.3.0";
+pub const MENURA_VERSION: &str = "1.7.0";
 
-/// The name of the Menura program, found on `PATH` (MG-REQ-0299.1, MG-REQ-0299.3).
+/// Where the releases of Menura are, with the archives of [`MENURA_ARCHIVES`] (MG-REQ-0221.3).
+pub const MENURA_REPOSITORY: &str = "https://github.com/eribertocz/menura";
+
+/// The archive of the release [`MENURA_VERSION`] of each platform: the system and the processor,
+/// as `std::env::consts` names them, the name of the file and its SHA-256, taken from
+/// `menura-1.7.0-sha256sums.txt`, whose signature was verified (MG-REQ-0221.3).
+pub const MENURA_ARCHIVES: [(&str, &str, &str, &str); 5] = [
+    (
+        "linux",
+        "x86_64",
+        "menura-1.7.0-linux-x86-64.tar.gz",
+        "5a7f23c82025eee03772ac951e2ebb9886efbef5dfd5a71cbbaf6b1f406c8c29",
+    ),
+    (
+        "linux",
+        "aarch64",
+        "menura-1.7.0-linux-arm64.tar.gz",
+        "68afd66b35ce07e95f3ed051d9924bccff70d61a62827fb64c0fb59698b7337a",
+    ),
+    (
+        "macos",
+        "x86_64",
+        "menura-1.7.0-macos-x86-64.tar.gz",
+        "dcfc7152617085a24733482d12742c03b0ba5b50f5d614e25cdb9007172e62f2",
+    ),
+    (
+        "macos",
+        "aarch64",
+        "menura-1.7.0-macos-arm64.tar.gz",
+        "d6a522f7c6f33f702dcce430fe67e1111646143bceccab2351f6808ef0089069",
+    ),
+    (
+        "windows",
+        "x86_64",
+        "menura-1.7.0-windows-x86-64.zip",
+        "89e280aabb49258c0782d8f7260288f08179a88e48134db041cd5b764cb8b51b",
+    ),
+];
+
+/// The name of the Menura program, found as MG-REQ-0221 says (MG-REQ-0299.1).
 pub const MENURA_PROGRAM: &str = "menura";
 
 /// The contract version of the `catalog_schema` documents Mergus produces for the pinned
-/// release, as Menura's specification gives it (CAT-2.1 of Menura 1.3.0).
+/// release, as Menura's specification gives it (CAT-2.1 of Menura 1.7.0).
 pub const MENURA_CATALOG_SCHEMA_VERSION: &str = "1.1.0";
 
 /// The contract version of the `catalog_state` documents Mergus produces for the pinned
-/// release, as Menura's specification gives it (CAT-2.1 of Menura 1.3.0).
+/// release, as Menura's specification gives it (CAT-2.1 of Menura 1.7.0).
 pub const MENURA_CATALOG_STATE_VERSION: &str = "1.2.0";
 
 /// The field and value names of Menura's `catalog_schema` and `catalog_state` documents, and

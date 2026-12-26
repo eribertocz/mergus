@@ -10,11 +10,11 @@ macro_rules! files {
 }
 
 /// The text of every catalog file, by code.
-const FILES: [(&str, &str); 222] = files![
+const FILES: [(&str, &str); 227] = files![
     "MG-0101" "MG-0103" "MG-0104" "MG-0105" "MG-0106"
     "MG-0107" "MG-0108" "MG-0109" "MG-0201" "MG-0202" "MG-0203"
     "MG-0204" "MG-0205" "MG-0206" "MG-0207" "MG-0208" "MG-0209"
-    "MG-0210" "MG-0211" "MG-0212" "MG-0213" "MG-0214" "MG-0301"
+    "MG-0210" "MG-0211" "MG-0212" "MG-0213" "MG-0214" "MG-0215" "MG-0216" "MG-0217" "MG-0301"
     "MG-0302" "MG-0303" "MG-0304" "MG-0305" "MG-0306" "MG-0307"
     "MG-0308" "MG-0309" "MG-0310" "MG-0311" "MG-0312" "MG-0313"
     "MG-0314" "MG-0315" "MG-0316" "MG-0401" "MG-0402" "MG-0403"
@@ -35,7 +35,7 @@ const FILES: [(&str, &str); 222] = files![
     "MG-0701" "MG-0702" "MG-0703" "MG-0704" "MG-0705" "MG-0706"
     "MG-0707" "MG-0708" "MG-0709" "MG-0710" "MG-0711" "MG-0712"
     "MG-0713" "MG-0714" "MG-0715" "MG-0716" "MG-0717" "MG-0718"
-    "MG-0719" "MG-0720" "MG-0801" "MG-0802" "MG-0803" "MG-0804"
+    "MG-0719" "MG-0720" "MG-0721" "MG-0801" "MG-0802" "MG-0803" "MG-0804"
     "MG-0805" "MG-0806" "MG-0807" "MG-0808" "MG-0901" "MG-0902"
     "MG-0903" "MG-1001" "MG-1002" "MG-1003" "MG-1004" "MG-1005"
     "MG-1006" "MG-1007" "MG-1008" "MG-1009" "MG-1010" "MG-1011"
@@ -43,7 +43,7 @@ const FILES: [(&str, &str); 222] = files![
     "MG-1018" "MG-1101" "MG-1102" "MG-1103" "MG-1104" "MG-1105"
     "MG-1106" "MG-1107" "MG-1108" "MG-1201" "MG-1202" "MG-1203"
     "MG-1204" "MG-1205" "MG-1206" "MG-1207" "MG-1208" "MG-1209"
-    "MG-1210" "MG-1211" "MG-1212" "MG-1213" "MG-1301" "MG-1302"
+    "MG-1210" "MG-1211" "MG-1212" "MG-1213" "MG-1214" "MG-1301" "MG-1302"
     "MG-1303" "MG-1304" "MG-1305" "MG-1306" "MG-1307" "MG-1308"
     "MG-1309" "MG-1310" "MG-1311" "MG-1312" "MG-1313" "MG-1314"
     "MG-1315" "MG-1316" "MG-1317" "MG-1318" "MG-1319" "MG-1320"
@@ -153,8 +153,12 @@ mod tests {
     #[test]
     fn mg_req_0359_the_fix_of_an_error_is_the_one_of_its_message() {
         let menura = file("MG-0206").unwrap();
-        let pinned = format!("--tag v{} ", mergus_contracts::names::MENURA_VERSION);
+        let pinned = format!("Menura {}", mergus_contracts::names::MENURA_VERSION);
         assert!(menura.contains(&pinned), "{menura}");
+        for code in ["MG-0206", "MG-0215", "MG-0216", "MG-0217"] {
+            let text = file(code).unwrap();
+            assert!(!text.contains("cargo") && !text.contains("Rust"), "{text}");
+        }
         let reused = file("MG-1205").unwrap();
         assert!(reused.contains("phase 0.13"), "{reused}");
         let unpublished = entry("MG-1206").unwrap().hint;

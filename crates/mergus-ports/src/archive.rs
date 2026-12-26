@@ -1,5 +1,6 @@
-//! Takes the one program out of the archive of a `uv` release: a `.tar.gz`, or a `.zip` on
-//! Windows. The archive has the recorded SHA-256 before it is read (MG-REQ-0681.2).
+//! Takes one program out of the archive of a release: a `.tar.gz`, or a `.zip` on Windows. The
+//! caller checks that the archive has the recorded SHA-256 before it is read (MG-REQ-0681.2,
+//! MG-REQ-0221.3).
 
 use std::io::{Error, ErrorKind, Read, Result};
 
@@ -20,7 +21,7 @@ const ZIP_HEADER_SIZE: usize = 30;
 /// # Errors
 ///
 /// Fails when the archive cannot be read or has no such file.
-pub(super) fn program(name: &str, archive: &[u8], program: &str) -> Result<Vec<u8>> {
+pub fn program_in(name: &str, archive: &[u8], program: &str) -> Result<Vec<u8>> {
     if name.ends_with(".zip") {
         from_zip(archive, program)
     } else {
@@ -113,7 +114,7 @@ mod tests {
     use flate2::Compression;
     use flate2::write::{DeflateEncoder, GzEncoder};
 
-    use super::program;
+    use super::program_in as program;
 
     /// A zip archive of `files`: each path, its compression method and its contents.
     fn zip(files: &[(&str, u8, &[u8])]) -> Vec<u8> {

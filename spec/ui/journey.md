@@ -23,7 +23,7 @@ true, refreshes itself and is in use, without a terminal and without a file edit
 | Publish | Sees the plan, then all or nothing (MG-REQ-1444) | Compares, promotes, goes back: 0.11 (MG-REQ-1445) |
 | Keep alive | Says when it runs and who is told of a failure (MG-REQ-1462) | |
 | Repair | Follows an incident to its cause and its way out (MG-REQ-1446) | Repairs a step on the screen: 0.11 |
-| Trust | Map, lineage of a column, what breaks (MG-REQ-1448, MG-REQ-1450) | Time machine, trust page: 0.11 |
+| Trust | Flow, lineage of a column, what breaks (MG-REQ-1448, MG-REQ-1450) | Time machine, trust page: 0.11 |
 | Use | Opens the table in another tool or downloads it (MG-REQ-1463) | Inside Ceyx: 1.1 |
 
 ### MG-REQ-1461 · A project begins on the screen
@@ -49,8 +49,8 @@ Outside a project, `mergus ui` MUST open a first page in place of stopping, with
 
 ### MG-REQ-1462 · When it runs, and who is told
 
-After the first publication, and later in Settings, the UI MUST let a person say when the project
-runs and who hears of a failure:
+After the first publication, the UI MUST let a person say when the project runs, later in Runs
+(MG-REQ-1444.7), and who hears of a failure, later in Settings (MG-REQ-1447.4):
 
 1. MG-REQ-1462.1: the choices are: only by hand (the default); every day, chosen weekdays or every
    hour, at a time; when a source has new data; and a `cron` expression behind "Advanced". Before
@@ -76,7 +76,7 @@ runs and who hears of a failure:
 - Kind: behavior
 - Verify: test `mg_req_1462_schedule_and_alerts_set_from_the_ui`
 - Depends: MG-REQ-0733, MG-REQ-0748, MG-REQ-0750, MG-REQ-1009, MG-REQ-1124, MG-REQ-1434
-- Decision: 0170
+- Decision: 0170, 0185
 
 ### MG-REQ-1463 · A table is taken to where it is used
 

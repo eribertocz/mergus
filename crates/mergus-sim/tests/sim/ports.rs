@@ -263,3 +263,10 @@ fn mg_req_0716_a_crashing_database_has_the_limits_of_its_own() {
     let limited = database.limited_to(limit).unwrap();
     assert_eq!(limited.session_limit(), Some(limit));
 }
+
+/// MG-REQ-1067: the names of the variables of an environment, sorted.
+#[test]
+fn mg_req_1067_an_environment_names_its_variables() {
+    let environment = SimEnvironment::new([("PATH", "/bin"), ("HOME", "/home/ana")], None);
+    assert_eq!(environment.names(), ["HOME", "PATH"]);
+}

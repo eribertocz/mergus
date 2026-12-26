@@ -245,7 +245,7 @@ impl PublicationChecks for Recorded {
             integrity: Integrity::default(),
             schema_document_id: document_id("ducklake", ENVIRONMENT, version.as_str()).unwrap(),
             schema: None,
-            model_hash: "sha256:00".to_owned(),
+            model_hash: Some("sha256:00".to_owned()),
             summary_checks: Vec::new(),
             summaries: mergus_publish::Summaries::default(),
         })
@@ -282,7 +282,7 @@ impl PublicationChecks for Recorded {
             schema: Some(self.schema.clone()),
             state_document_id: id,
             state: self.state.clone(),
-            model_hash: "sha256:00".to_owned(),
+            model_hash: Some("sha256:00".to_owned()),
         })
     }
 }

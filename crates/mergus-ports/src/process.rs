@@ -2,7 +2,30 @@
 
 use std::path::PathBuf;
 
-use crate::PortError;
+use crate::{Environment, PortError};
+
+/// The variables a program that needs nothing of the person's own configuration gets, when they
+/// are set: Menura, as the Python of a model (MG-REQ-1003.1, MG-REQ-1067).
+const PASSED: [&str; 8] = [
+    "PATH",
+    "LANG",
+    "LC_ALL",
+    "TZ",
+    "SYSTEMROOT",
+    "PROCESSOR_ARCHITECTURE",
+    "PROCESSOR_ARCHITEW6432",
+    "VIRTUAL_ENV",
+];
+
+/// The variables of `environment` that a program with no need of the person's own configuration
+/// gets, and no other (MG-REQ-1067): the `env` of a [`ProcessCommand`] with `clear_env`.
+#[must_use]
+pub fn passed_variables(environment: &dyn Environment) -> Vec<(String, String)> {
+    let passed = PASSED.iter();
+    passed
+        .filter_map(|name| Some(((*name).to_owned(), environment.var(name)?)))
+        .collect()
+}
 
 /// A child process to run.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -18,7 +41,8 @@ pub struct ProcessCommand {
     /// it, they are set over the variables the child inherits from this process.
     pub env: Vec<(String, String)>,
     /// When `true`, the child inherits no variable from this process and starts with only
-    /// `env`; when `false`, it inherits them all, then `env` is set over them.
+    /// `env`; when `false`, it inherits them all, those with a secret among them, then `env` is
+    /// set over them: no program but Mergus itself is started so (MG-REQ-1067).
     pub clear_env: bool,
 }
 

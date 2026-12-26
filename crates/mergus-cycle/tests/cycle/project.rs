@@ -4,6 +4,7 @@
 
 mod computed;
 mod in_place;
+mod moved;
 mod planned;
 mod polars;
 mod shared;

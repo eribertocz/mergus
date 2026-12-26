@@ -1,5 +1,6 @@
 //! The machine of one command and who called it, on the environment the command works on.
 
+use mergus_cycle::Git;
 use std::ops::Deref;
 use std::path::Path;
 use std::sync::Arc;
@@ -45,6 +46,14 @@ impl<'a> Ports<'a> {
             cancel_again: call.cancel_again.clone(),
             person: call.person,
             env: mergus_project::PROD,
+        }
+    }
+
+    /// The `git` of the machine, which gets no secret (MG-REQ-1067).
+    pub(crate) fn git(&self) -> Git<'a> {
+        Git {
+            process: self.machine.process,
+            environment: self.machine.environment,
         }
     }
 

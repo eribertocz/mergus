@@ -96,6 +96,7 @@ fn lost_swap(world: &World) {
         files: &world.files,
         clock: &clock,
         random: &SimRandom::new(30),
+        database: None,
     };
     let promotion = Promotion {
         run_id: "0af7651916cd43dd8448eb211c80319c",

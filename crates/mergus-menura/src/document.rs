@@ -5,20 +5,20 @@ use mergus_contracts::names::{
     MENURA_INTEGRITY_CHECKS, MENURA_MIGRATION_REPORT, MENURA_VALIDATION_REPORT,
 };
 use mergus_ports::ProcessOutput;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::MenuraError;
 
 /// The schema of the migration report of the pinned release.
 const MIGRATION_REPORT: &str =
-    include_str!("../../../vendor/menura/1.3.0/migration-report.schema.json");
+    include_str!("../../../vendor/menura/1.7.0/migration-report.schema.json");
 
 /// The schema of the validation report and the compile error of the pinned release.
-const COMPILE_ERROR: &str = include_str!("../../../vendor/menura/1.3.0/compile-error.schema.json");
+const COMPILE_ERROR: &str = include_str!("../../../vendor/menura/1.7.0/compile-error.schema.json");
 
 /// The schema of the integrity checks of the pinned release.
 const INTEGRITY_CHECKS: &str =
-    include_str!("../../../vendor/menura/1.3.0/integrity-checks.schema.json");
+    include_str!("../../../vendor/menura/1.7.0/integrity-checks.schema.json");
 
 /// A document a Menura command prints on success.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,8 +61,8 @@ impl Document {
 ///
 /// # Errors
 ///
-/// Fails with [`MenuraError::Command`] when the command printed a compile error (its messages),
-/// exited with another status (its standard error), or printed no valid `expected` document.
+/// Fails with [`MenuraError::Compile`] when the command printed a compile error (its messages), and
+/// with [`MenuraError::Command`] when it exited with another status (its standard error), or printed no valid `expected` document.
 pub fn read_output(
     expected: Document,
     command: &str,
@@ -84,7 +84,10 @@ pub fn read_output(
         return Ok(document);
     }
     if output.code == Some(1) && check(COMPILE_ERROR, &document).is_ok() {
-        return Err(failed(messages(&document)));
+        return Err(MenuraError::Compile {
+            command: command.to_owned(),
+            message: messages(&document),
+        });
     }
     Err(failed(format!(
         "it printed no valid `{}` document",
@@ -97,10 +100,34 @@ fn carries(document: &Value, name: &str) -> bool {
     document.get("contract").and_then(Value::as_str) == Some(name)
 }
 
-/// Validates `document` against `schema`, giving the first violation.
+/// Makes `schema`, and every schema in it, accept an object with a member it does not know: a
+/// newer release of Menura may add one (MG-REQ-0222). What it says of the known members stays.
+fn accept_newer(schema: &mut Value) {
+    match schema {
+        Value::Object(members) => {
+            members.remove("additionalProperties");
+            // A constant object refuses every other member: each of its own is a constant instead.
+            if let Some(Value::Object(constant)) = members.get("const").cloned() {
+                members.remove("const");
+                let names: Vec<&String> = constant.keys().collect();
+                members.insert("required".to_owned(), json!(names));
+                let each = constant.iter();
+                let each = each.map(|(name, value)| (name.clone(), json!({ "const": value })));
+                members.insert("properties".to_owned(), Value::Object(each.collect()));
+            }
+            members.values_mut().for_each(accept_newer);
+        }
+        Value::Array(items) => items.iter_mut().for_each(accept_newer),
+        _ => {}
+    }
+}
+
+/// Validates `document` against `schema`, which accepts the members it does not know
+/// (MG-REQ-0222), giving the first violation.
 fn check(schema: &str, document: &Value) -> Result<(), String> {
-    let schema: Value = serde_json::from_str(schema)
+    let mut schema: Value = serde_json::from_str(schema)
         .map_err(|error| format!("the vendored schema is not JSON: {error}"))?;
+    accept_newer(&mut schema);
     let validator = jsonschema::draft202012::new(&schema)
         .map_err(|error| format!("the vendored schema does not compile: {error}"))?;
     match validator.iter_errors(document).next() {

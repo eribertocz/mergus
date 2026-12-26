@@ -4,8 +4,10 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 #[cfg(unix)]
-use super::{RealPythonInstaller, executable, run_uv};
-use super::{download, host, uv_failure};
+use super::super::file_system::executable;
+#[cfg(unix)]
+use super::{RealPythonInstaller, run_uv};
+use super::{download, host_of, uv_failure};
 #[cfg(unix)]
 use crate::PythonInstaller;
 use crate::{Connection, HttpRequest, HttpResponse, Network, PortError, PythonInstallError};
@@ -47,7 +49,7 @@ fn mg_req_0681_5_a_failed_download_names_the_host() {
         ("https://a.test/gone", "c.test"),
     ] {
         match download(&network, url) {
-            Err(PythonInstallError::Unreachable { host, .. }) => assert_eq!(host, expected),
+            Err(error) => assert_eq!(error.host, expected),
             other => panic!("{url}: {other:?}"),
         }
     }
@@ -79,9 +81,9 @@ fn mg_req_0681_5_a_failure_of_uv_names_the_host_or_the_file() {
 
 #[test]
 fn the_host_of_an_address_ends_before_its_port_and_path() {
-    assert_eq!(host("https://pypi.org/simple"), "pypi.org");
-    assert_eq!(host("https://127.0.0.1:8080/x"), "127.0.0.1");
-    assert_eq!(host("https://pypi.org`: x"), "pypi.org");
+    assert_eq!(host_of("https://pypi.org/simple"), "pypi.org");
+    assert_eq!(host_of("https://127.0.0.1:8080/x"), "127.0.0.1");
+    assert_eq!(host_of("https://pypi.org`: x"), "pypi.org");
 }
 
 /// `uv` runs in the directory of the environment, reads no configuration of the user, and

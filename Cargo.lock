@@ -2311,11 +2311,13 @@ dependencies = [
 name = "mergus-menura"
 version = "0.9.1"
 dependencies = [
+ "flate2",
  "jsonschema",
  "mergus-contracts",
  "mergus-ports",
  "mergus-sim",
  "serde_json",
+ "tar",
  "thiserror",
 ]
 

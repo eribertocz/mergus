@@ -13,17 +13,24 @@
 | `bind` | Binds parameters by position: a value unchanged, `time_zone` to `UTC` (MG-REQ-0234.1); a period binding is refused (MG-REQ-0237.3) |
 | `Document` | A document Menura prints: migration report, validation report, integrity checks |
 | `read_output` | Reads a command's output: status, vendored schema, contract (MG-REQ-0299.5, .6) |
-| `MenuraError` | `Missing` and `Version` (`MG-0206`), `Command` (`MG-0207`) |
-| `install_command` | The `cargo install` command of the pinned release (MG-REQ-0299.3) |
+| `Finder::find` | Finds the Menura of a project, or downloads and verifies it (MG-REQ-0221) |
+| `Found` | The program, its version, its `Origin` and what to tell the person |
+| `Archive` | The archive of the pinned release for this platform, with its SHA-256 |
+| `MenuraError` | `Missing` and `Version` (`MG-0206`), `Command` (`MG-0207`), `NotFound` (`MG-0215`), `Differs` (`MG-0216`), `NotKept` (`MG-0217`) |
 
 ## Data flow
 
-1. A caller builds `Menura` with its ports and calls `probe_version` with the model path.
+1. A command calls `Finder::find` before the run writes anything. It tries `MERGUS_MENURA`, then
+   `PATH`, then `menura/<version>/` of the cache, which it fills with the verified archive of the
+   pin, and asks each program its version with `Menura::probe_version`. The program it gives is
+   the one `Menura::at` runs from then on.
 2. `command.rs`, the one module that spells Menura's commands, runs
-   `menura migrate --model <path>` with the `PATH` of the `Environment` port. A program that
+   `menura migrate --model <path>` with the variables of `passed_variables` alone
+   (MG-REQ-1067). A program that
    is not found is `MenuraError::Missing`.
 3. `read_output` accepts standard output for status 0, and for status 1 only a validation
-   report. The document must match the vendored schema and carry the command's contract. A
+   report. The document must match the vendored schema, but for the members the schema does not
+   know, which are ignored (MG-REQ-0222), and carry the command's contract. A
    compile error at status 1 gives its messages, any other status its standard error, both as
    `MenuraError::Command`.
 4. `validate` reads the report into `Finding`s; `integrity_checks` keeps the document with the
@@ -35,7 +42,8 @@
 ## Dependencies
 
 - `mergus-contracts`: the pin, the program name and the contract names (MG-REQ-0207).
-- `mergus-ports`: the `Process` and `Environment` ports.
+- `mergus-ports`: the `Process`, `Environment`, `FileSystem` and `Network` ports, the download and
+  the archives.
 - `jsonschema`, `serde_json`: validation of the printed documents against the schemas
-  embedded from `vendor/menura/1.3.0/`.
+  embedded from `vendor/menura/1.7.0/`.
 - `thiserror`: `MenuraError`.

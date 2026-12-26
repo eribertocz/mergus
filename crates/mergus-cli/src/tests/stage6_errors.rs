@@ -13,7 +13,10 @@ use super::{Outcome, ROOT, Setup};
 struct GarbledMenura;
 
 impl Process for GarbledMenura {
-    fn run(&self, _command: &ProcessCommand) -> Result<ProcessOutput, PortError> {
+    fn run(&self, command: &ProcessCommand) -> Result<ProcessOutput, PortError> {
+        if command.args[0] == "migrate" {
+            return FakeMenura.run(command);
+        }
         Ok(ProcessOutput {
             code: Some(0),
             stdout: b"not a document".to_vec(),
@@ -27,7 +30,9 @@ struct CtrlCMenura(CancelToken);
 
 impl Process for CtrlCMenura {
     fn run(&self, command: &ProcessCommand) -> Result<ProcessOutput, PortError> {
-        self.0.cancel();
+        if command.args[0] != "migrate" {
+            self.0.cancel();
+        }
         FakeMenura.run(command)
     }
 }

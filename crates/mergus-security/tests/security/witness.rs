@@ -75,6 +75,7 @@ fn mg_req_0145_empty_secret_is_not_looked_for() {
     let witness = Witness::new();
     let environment = SimEnvironment::new([("MERGUS_SECRET_TOKEN", "")], None);
     let seen = witness.environment(&environment);
+    assert_eq!(seen.names(), ["MERGUS_SECRET_TOKEN"]);
     assert_eq!(seen.var("MERGUS_SECRET_TOKEN").as_deref(), Some(""));
     assert!(witness.check("standard output", b"any text").is_ok());
 }

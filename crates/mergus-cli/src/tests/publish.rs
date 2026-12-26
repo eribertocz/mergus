@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_contracts::names::MENURA_VERSION;
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
     Database, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem, Place, PortError,
@@ -23,12 +24,21 @@ use super::{NoInput, Outcome, ROOT, Setup, project};
 pub(crate) const MODEL_HASH: &str =
     "0000000000000000000000000000000000000000000000000000000000000000";
 
-/// A Menura on the `PATH` that prints `integrity_checks` with no check for any model, and a
+/// The file `MERGUS_MENURA` names in every simulated run: an absolute path on each system.
+pub(crate) const MENURA: &str = if cfg!(windows) {
+    "C:\\bin\\menura.exe"
+} else {
+    "/usr/bin/menura"
+};
+
+/// A Menura of the pinned version that prints `integrity_checks` with no check for any model, and a
 /// validation report chosen by the name of the Ossie model (see [`validation`]).
 pub(crate) struct FakeMenura;
 
 impl Process for FakeMenura {
     fn run(&self, command: &ProcessCommand) -> Result<ProcessOutput, PortError> {
+        // Every command but those of `git` goes to the program found (MG-REQ-0221.1).
+        assert!([MENURA, "git"].contains(&command.program.as_str()));
         let document = match command.args.first().map(String::as_str) {
             Some("integrity-checks") => json!({
                 "contract": "menura.integrity_checks",
@@ -38,6 +48,18 @@ impl Process for FakeMenura {
                 "checks": [],
             }),
             Some("validate") => validation(&command.args),
+            Some("migrate") => json!({
+                "contract": "menura.migration_report",
+                "contract_version": "1.0.0",
+                "producer": {
+                    "compiler_version": MENURA_VERSION,
+                    "ossie_normative": "0.1",
+                    "ossie_tracked_commit": "abcdef0",
+                    "tzdata_version": "2026a",
+                },
+                "changes": [],
+                "model": {},
+            }),
             _ => {
                 let place = Place::new(PortName::Process, "run", &command.program);
                 return Err(PortError::NotFound(place));
@@ -236,7 +258,7 @@ fn mg_req_0719_run_publishes_gold() {
     );
     let tables: BTreeSet<String> = manifest.tables.iter().map(|t| t.name.clone()).collect();
     assert_eq!(tables, gold_names());
-    assert_eq!(manifest.model_hash, MODEL_HASH);
+    assert_eq!(manifest.model_hash.as_deref(), Some(MODEL_HASH));
     let orders = manifest
         .tables
         .iter()

@@ -18,7 +18,9 @@ use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Plan, Storage, physical_name};
 use mergus_ports::{Clock, Database, FileSystem};
 use mergus_project::{Configuration, Layout, PROD, Source};
-use mergus_publish::{PROD_UNREADABLE, Previous, ProdUnreadable, gold_lake, prod_gold};
+use mergus_publish::{
+    PROD_UNREADABLE, Previous, ProdUnreadable, gold_lake, placed_today, prod_gold,
+};
 use mergus_security::PiiDecisions;
 use mergus_source::declared_tables;
 
@@ -149,7 +151,12 @@ pub fn prod_manifest(
         location: gold.location.clone(),
         reason: error.to_string(),
     })?;
-    Ok(previous.map(|previous| previous.manifest().clone()))
+    let manifest = previous.map(|previous| previous.manifest().clone());
+    // MG-REQ-0530.2: its folder may have moved since it was published.
+    Ok(manifest.map(|manifest| match gold_lake(root, &gold) {
+        Ok(lake) => placed_today(manifest, &lake),
+        Err(_) => manifest,
+    }))
 }
 
 /// The published name of each gold model of `layout`, by model name.

@@ -240,13 +240,25 @@ fn list(violations: &[Violation]) -> String {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn validate<T: Contract>(document: &T) -> Result<ValidDocument, EmitError> {
+    validate_with(document, T::SCHEMA)
+}
+
+/// Serializes `document` and validates it against `schema`, that of one version of its contract.
+///
+/// # Errors
+///
+/// Fails as [`validate`] does.
+pub(crate) fn validate_with<T: Contract>(
+    document: &T,
+    schema: &str,
+) -> Result<ValidDocument, EmitError> {
     let contract = T::NAME;
     let value = serde_json::to_value(document).map_err(|error| EmitError::Serialize {
         contract,
         message: error.to_string(),
     })?;
-    let violations = check_against(T::SCHEMA, &value)
-        .map_err(|source| EmitError::Schema { contract, source })?;
+    let violations =
+        check_against(schema, &value).map_err(|source| EmitError::Schema { contract, source })?;
     if violations.is_empty() {
         Ok(ValidDocument { contract, value })
     } else {

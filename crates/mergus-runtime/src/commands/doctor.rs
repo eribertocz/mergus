@@ -14,6 +14,7 @@ use mergus_adapter_ducklake::{Profile, ZoneStorage, zone_storage};
 use mergus_contracts::generated::mergus_events_v1::{CommandResult, SecretReference};
 use mergus_cycle::{CycleError, attach_source, secret_diagnostic};
 use mergus_project::{Configuration, Layout, ModelLanguage, read_configuration, read_layout};
+use mergus_publish::{MenuraError, semantic_model};
 use mergus_security::{
     KEYCHAIN_SERVICE, PiiDecisions, Reference, SecretOrigin, SecretRef, pii_key_name,
 };
@@ -22,6 +23,7 @@ use serde_json::Value;
 
 use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
+use crate::commands::metrics;
 use crate::commands::output::{Output, no_result};
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -58,7 +60,8 @@ pub(crate) fn doctor(
     else {
         return Ok(diagnostics);
     };
-    let settings = settings(ports, invocation, &root, &configuration)?;
+    let mut settings = settings(ports, invocation, &root, &configuration)?;
+    settings.extend(menura(ports, &root, &mut diagnostics));
     let mut secrets = Vec::new();
     let places = ports.secrets(&root);
     for (name, (reference, key)) in references(ports.env, &configuration) {
@@ -112,6 +115,26 @@ fn settings(
         settings.extend(of_zone(ports.env, (configuration, &seen), &storage));
     }
     Ok(settings)
+}
+
+/// The Menura of the project at `root`: its version and its file, and where it comes from
+/// (MG-REQ-0221.6); `None` for a project without metrics, which needs none. A machine without it
+/// is told so: `doctor` downloads nothing. One that cannot be used is added to `diagnostics`.
+fn menura(ports: &Ports<'_>, root: &Path, diagnostics: &mut Vec<Diagnostic>) -> Option<Setting> {
+    let model = semantic_model(ports.files, root).ok()??;
+    match metrics::menura(ports, root, &model, false) {
+        Ok(found) => {
+            let value = format!("{} ({})", found.version, found.program);
+            Some(setting("menura", &value, found.origin.describe()))
+        }
+        Err(MenuraError::NotFound { .. }) => {
+            Some(setting("menura", "none", "the next run downloads it"))
+        }
+        Err(error) => {
+            diagnostics.push(Diagnostic::of_code(error.code(), error.to_string()));
+            None
+        }
+    }
 }
 
 /// The profile, the location and the catalog of the zone `storage` of the environment `name`,

@@ -3,6 +3,7 @@
 //! The generator accepts the keywords that `mergus-contracts` validates and nothing else, so
 //! every generated type has a schema the validator can check.
 
+use super::render::Module;
 use crate::json::Json;
 
 /// The keywords any schema node may carry.
@@ -271,6 +272,39 @@ fn object(name: &str, node: &Json, pointer: &str, items: &mut Vec<Item>) -> Resu
     };
     items.insert(index, item);
     Ok(Type::Named(name.to_owned()))
+}
+
+/// Makes optional, in the type of the root of each of `modules`, sorted by contract and version,
+/// the members the next major version of its contract dropped: the type of the first version then
+/// reads the documents of both in one chain (MG-REQ-0220.3), and its schema still requires them.
+pub(crate) fn relax(modules: &mut [Module]) {
+    let root = |module: &Module| match module.items.first() {
+        Some(Item::Struct { fields, .. }) => {
+            let names = fields.iter().map(|field| field.name.clone());
+            Some((module.contract.clone(), module.version, names.collect()))
+        }
+        _ => None,
+    };
+    let roots: Vec<(String, u32, Vec<String>)> = modules.iter().filter_map(root).collect();
+    for module in modules {
+        let next = roots.iter().find(|(contract, version, _)| {
+            *contract == module.contract && *version == module.version + 1
+        });
+        let (Some((_, version, kept)), Some(Item::Struct { fields, .. })) =
+            (next, module.items.first_mut())
+        else {
+            continue;
+        };
+        let dropped = fields
+            .iter_mut()
+            .filter(|field| !kept.contains(&field.name));
+        for field in dropped.filter(|field| field.required) {
+            field.required = false;
+            field.doc.push_str(&format!(
+                " Absent from a document of version {version}, and only from one."
+            ));
+        }
+    }
 }
 
 fn strings(list: &Json) -> Option<Vec<String>> {

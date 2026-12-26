@@ -23,6 +23,7 @@ mod json_stderr;
 mod kept_results;
 mod layout;
 mod lease;
+mod lost_metrics;
 mod once;
 mod ops;
 mod ops_failures;
@@ -253,11 +254,13 @@ impl Setup<'_> {
         (process, python): (&dyn mergus_ports::Process, &dyn PythonInstaller),
         ops: &dyn Database,
     ) -> Outcome {
-        let environment =
-            SimEnvironment::new(self.vars.iter().copied(), config_dir.map(Into::into))
-                .with_args(self.args.iter().copied())
-                .with_current_dir(self.cwd)
-                .with_cache_dir(CACHE_DIR);
+        // MG-REQ-0221.1: the Menura of `process`, which runs no file; a test may name another.
+        let menura = std::iter::once(("MERGUS_MENURA", publish::MENURA));
+        let vars = self.vars.iter().copied();
+        let environment = SimEnvironment::new(menura.chain(vars), config_dir.map(Into::into))
+            .with_args(self.args.iter().copied())
+            .with_current_dir(self.cwd)
+            .with_cache_dir(CACHE_DIR);
         let clock = SimClock::new(
             self.seed,
             Timestamp::from_unix_nanos(START),

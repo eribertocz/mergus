@@ -2,7 +2,6 @@
 //! would produce, before anything is committed (MG-REQ-0720.2).
 
 use mergus_catalog::SchemaRelation;
-use mergus_menura::Menura;
 use mergus_plan::{GateCheck, GateError, StepFailure};
 use mergus_ports::DatabaseLocation;
 
@@ -89,8 +88,12 @@ impl ProjectChecks<'_> {
         }
     }
 
-    /// Every error of the schema gate on the candidates.
+    /// Every error of the schema gate on the candidates; none for a project without metrics, whose
+    /// gate has nothing to check (MG-REQ-0751.1).
     fn schema_errors(&self) -> Result<Vec<GateError>, StepFailure> {
+        let Some(model) = self.model else {
+            return Ok(Vec::new());
+        };
         let candidate = self.candidate_schema()?;
         let candidate_path = self.scratch_file(CANDIDATE_FILE, &candidate.document)?;
         let previous = documents::previous_schema(self.catalog, self.previous);
@@ -104,12 +107,12 @@ impl ProjectChecks<'_> {
             (Some(_), Some(path)) => PublishedSchema::Different(path),
         };
         let change = SchemaChange {
-            model: self.model,
+            model,
             candidate: &candidate_path,
             candidate_document: &candidate.document,
             published,
         };
-        let menura = Menura::new(self.ports.process, self.ports.environment_variables);
+        let menura = self.menura();
         match schema_gate(&menura, &change) {
             Ok(GateCheck::Checked(errors)) => Ok(errors),
             Ok(GateCheck::NotApplicable { .. } | GateCheck::InStage6) => Err(failure(

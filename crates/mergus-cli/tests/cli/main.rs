@@ -2,6 +2,7 @@
 //! one program for the crate (MG-REQ-0136.9). Each module was a test binary of its own.
 
 mod check_tables;
+mod child_programs;
 mod containers;
 mod corpus;
 mod demo_run;
@@ -16,8 +17,10 @@ mod limits_run;
 mod load_report_run;
 mod macros_run;
 mod managed_python;
+mod moved_store;
 mod new_rows_kinds;
 mod new_rows_run;
+mod no_metrics;
 mod numbered_run;
 mod parameters_run;
 mod pii_gate_run;

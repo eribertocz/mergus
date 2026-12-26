@@ -88,6 +88,11 @@ impl FileSystem for ReadOnce<'_> {
         self.files.write_new(path, contents)
     }
 
+    fn write_new_program(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
+        self.change(path);
+        self.files.write_new_program(path, contents)
+    }
+
     fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
         self.files.lock(path)
     }

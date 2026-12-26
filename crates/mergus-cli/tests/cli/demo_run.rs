@@ -60,11 +60,20 @@ fn folder() -> PathBuf {
 
 /// Runs the real binary with `args` in `root`: its exit code, standard output and error.
 fn mergus(root: &Path, args: &[&str]) -> (Option<i32>, String, String) {
+    mergus_with(root, args, Vec::new())
+}
+
+/// Runs the real binary as [`mergus`], with the variables `env` over its own.
+fn mergus_with(
+    root: &Path,
+    args: &[&str],
+    env: Vec<(String, String)>,
+) -> (Option<i32>, String, String) {
     let command = ProcessCommand {
         program: env!("CARGO_BIN_EXE_mergus").to_owned(),
         args: args.iter().map(|arg| (*arg).to_owned()).collect(),
         current_dir: Some(root.to_path_buf()),
-        env: Vec::new(),
+        env,
         clear_env: false,
     };
     let output = RealProcess.run(&command).unwrap();
@@ -151,4 +160,36 @@ fn mg_req_1302_demo_runs_end_to_end() {
     assert!(report.blocking(None).is_empty(), "{report:?}");
 
     assert!(elapsed < LIMIT, "the demo took {elapsed:?}");
+}
+
+/// MG-REQ-0221: with no Menura and no Rust on `PATH`, `mergus run` downloads the pinned release,
+/// verifies it and publishes the demo, on each system CI runs. It needs the host of the release,
+/// so it runs in CI, and skips where `MERGUS_NO_DOWNLOAD` forbids it.
+#[test]
+fn mg_req_0221_the_demo_publishes_with_the_menura_it_downloads() {
+    let has = |name: &str| RealEnvironment.var(name).is_some();
+    if !has("CI") || has("MERGUS_NO_DOWNLOAD") || !ready() {
+        return;
+    }
+    let root = folder();
+    let nothing = root.join("..").join("nothing");
+    RealFileSystem.create_dir_all(&nothing).unwrap();
+    let env = || vec![("PATH".to_owned(), nothing.display().to_string())];
+    let toml = root.join("project.toml");
+    let (code, _, stderr) = mergus_with(&root, &["init", "--demo", "--yes"], env());
+    assert_eq!(code, Some(0), "{stderr}");
+    // A cache of its own, so that nothing was downloaded before; its extensions are fetched too.
+    let mut text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
+    text.push_str("\n[cache]\nlocation = \"../cache\"\n");
+    RealFileSystem.write(&toml, text.as_bytes()).unwrap();
+
+    let (code, stdout, stderr) = mergus_with(&root, &["run"], env());
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    assert_eq!(published(&root).0.contract_version, 1);
+    let (code, stdout, stderr) = mergus_with(&root, &["doctor"], env());
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    let pin = mergus_contracts::names::MENURA_VERSION;
+    assert!(
+        stdout.contains(&format!("menura/{pin}")) || stdout.contains(&format!("menura\\{pin}"))
+    );
 }

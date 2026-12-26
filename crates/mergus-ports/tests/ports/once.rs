@@ -8,6 +8,8 @@ use std::time::Duration;
 
 use mergus_ports::real::{RealClock, RealFileSystem};
 use mergus_ports::{Clock, FileSystem, ParseOnce, PortError, ReadOnce, SeekRead, SqlParser};
+#[cfg(unix)]
+use mergus_ports::{Process, ProcessCommand, real::RealProcess};
 
 /// The real file system, which records the files read.
 #[derive(Default)]
@@ -157,6 +159,23 @@ fn mg_req_1355_the_rest_is_asked_of_the_file_system() {
         files.canonicalize(&back).unwrap(),
         RealFileSystem.canonicalize(&inner).unwrap()
     );
+    let program = dir.join("program");
+    files.write_new_program(&program, b"run").unwrap();
+    assert_eq!(RealFileSystem.read(&program).unwrap(), b"run");
+    #[cfg(unix)]
+    {
+        let test = ProcessCommand {
+            program: "test".to_owned(),
+            args: vec!["-x".to_owned(), program.display().to_string()],
+            ..ProcessCommand::default()
+        };
+        assert_eq!(RealProcess.run(&test).unwrap().code, Some(0));
+    }
+    // A file system without programs of its own writes one as any new file.
+    let plain = dir.join("plain");
+    let recorded = Recorded::default();
+    recorded.write_new_program(&plain, b"run").unwrap();
+    assert_eq!(RealFileSystem.read(&plain).unwrap(), b"run");
     let lock = dir.join("lock");
     let held = files.lock(&lock).unwrap();
     assert!(held.is_some());

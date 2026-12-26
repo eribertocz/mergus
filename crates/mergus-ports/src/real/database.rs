@@ -12,11 +12,12 @@ use std::time::Duration;
 use arrow::record_batch::RecordBatch;
 use duckdb::Connection;
 
+use super::RealFileSystem;
 use crate::quote::quote_identifier;
 use crate::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
     Extension, LoadedExtension, MacroRun, PortError, Resources, ResultColumn, SessionLimit,
-    SessionLock, SqlText, SqlValue, sql, verified_catalog,
+    SessionLock, SqlText, SqlValue, name_new_place, placed_elsewhere, sql, verified_catalog,
 };
 use locked::checked;
 use protection::not_loaded;
@@ -206,6 +207,16 @@ impl RealConnection {
             })
             .map_err(failed)
     }
+
+    /// Makes `catalog`, just attached read-write, name the place its data has today
+    /// (MG-REQ-0530.2). A store without all its data is not left attached (MG-REQ-0530.3).
+    fn settle(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
+        name_new_place(self, &RealFileSystem, catalog).inspect_err(|_| {
+            let alias = quote_identifier(&catalog.alias);
+            // The store is unusable either way: the first failure is the one to tell.
+            let _ = self.execute(&sql!("DETACH {alias}", alias), &[]);
+        })
+    }
 }
 
 impl DatabaseConnection for RealConnection {
@@ -347,14 +358,15 @@ impl DatabaseConnection for RealConnection {
         let metadata = format!("ducklake:{}", verified_catalog(&catalog.metadata)?);
         self.load_extension(Extension::DuckLake)?;
         let alias = quote_identifier(&catalog.alias);
-        let attach = sql!("ATTACH ? AS {alias} (DATA_PATH ?)", alias);
+        let placed = catalog.placed();
+        let attach = sql!("ATTACH ? AS {alias} ({placed})", alias, placed);
         self.connection
             .execute(
                 attach.as_str(),
                 [metadata.as_str(), catalog.data_path.as_str()],
             )
-            .map(|_| ())
-            .map_err(failed)
+            .map_err(|error| placed_elsewhere(catalog, failed(error)))?;
+        self.settle(catalog)
     }
 
     fn attach_ducklake_encrypted(
@@ -372,7 +384,8 @@ impl DatabaseConnection for RealConnection {
         ];
         // Data inlining stays off, so that no row is kept in the catalog instead of in an
         // encrypted data file.
-        let mut options = sql!("DATA_PATH ?, ENCRYPTED, DATA_INLINING_ROW_LIMIT 0");
+        let mut options = catalog.placed();
+        options.push(&sql!(", ENCRYPTED, DATA_INLINING_ROW_LIMIT 0"));
         if access.read_only {
             options.push(&sql!(", READ_ONLY"));
         }
@@ -383,16 +396,20 @@ impl DatabaseConnection for RealConnection {
         let attach = sql!("ATTACH ? AS {alias} ({options})", alias, options);
         self.connection
             .execute(attach.as_str(), duckdb::params_from_iter(params))
-            .map(|_| ())
             .map_err(|error| {
                 if error.to_string().contains(NOT_ENCRYPTED) {
                     PortError::UnencryptedCatalog {
                         catalog: catalog.metadata.clone(),
                     }
                 } else {
-                    failed(error)
+                    placed_elsewhere(catalog, failed(error))
                 }
-            })
+            })?;
+        if access.read_only {
+            Ok(())
+        } else {
+            self.settle(catalog)
+        }
     }
 }
 

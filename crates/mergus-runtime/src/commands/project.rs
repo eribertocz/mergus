@@ -97,6 +97,10 @@ impl Environment for ProjectEnvironment<'_> {
         self.inner.var(name)
     }
 
+    fn names(&self) -> Vec<String> {
+        self.inner.names()
+    }
+
     fn config_dir(&self) -> Option<PathBuf> {
         self.inner.config_dir()
     }
