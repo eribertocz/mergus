@@ -1,0 +1,11 @@
+{
+  "contract": "ceyx.ui_message",
+  "contract_version": "1.0.0",
+  "id": "p11",
+  "kind": "notice",
+  "body": {
+    "level": "success",
+    "text": "Ejecución detenida."
+  },
+  "reply_to": "h1"
+}

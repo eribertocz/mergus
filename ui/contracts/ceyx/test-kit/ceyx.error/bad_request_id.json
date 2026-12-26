@@ -1,0 +1,9 @@
+{
+  "contract": "ceyx.error",
+  "contract_version": "1.0.0",
+  "code": "CYX_INTERNAL",
+  "class": "internal",
+  "source": "ceyx",
+  "message": "Something failed.",
+  "request_id": "not-a-uuid"
+}

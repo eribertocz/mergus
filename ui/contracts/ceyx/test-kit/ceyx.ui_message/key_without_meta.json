@@ -1,0 +1,12 @@
+{
+  "contract": "ceyx.ui_message",
+  "contract_version": "1.0.0",
+  "id": "p12",
+  "kind": "key",
+  "body": {
+    "key": "k",
+    "ctrl": true,
+    "alt": false,
+    "shift": false
+  }
+}

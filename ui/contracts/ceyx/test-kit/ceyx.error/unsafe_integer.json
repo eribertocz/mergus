@@ -1,0 +1,10 @@
+{
+  "contract": "ceyx.error",
+  "contract_version": "1.0.0",
+  "code": "CYX_STO_UNAVAILABLE",
+  "class": "unavailable",
+  "source": "ceyx",
+  "message": "Storage is not available now.",
+  "request_id": "01938f2a-5b6c-7d8e-9f01-23456789abcd",
+  "retry_after_seconds": 9007199254740992
+}

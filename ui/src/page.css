@@ -1,0 +1,17 @@
+/* The document around the components. Without `supported`, which `support.js` sets, the page
+   says that the browser is too old (MG-REQ-1438.5). */
+body {
+  margin: 0;
+  background: var(--color-surface-sunken, canvas);
+}
+
+#unsupported {
+  margin: 4rem auto;
+  max-width: 40rem;
+  padding: 0 1rem;
+  font-family: system-ui, sans-serif;
+}
+
+.supported #unsupported {
+  display: none;
+}

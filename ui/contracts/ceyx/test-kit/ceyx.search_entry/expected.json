@@ -1,0 +1,14 @@
+{
+  "title_201.json": {
+    "code": "CYX_CON_LIMIT",
+    "pointer": "/title"
+  },
+  "with_a_value.json": {
+    "code": "CYX_CON_UNKNOWN_FIELD",
+    "pointer": "/value"
+  },
+  "without_module.json": {
+    "code": "CYX_CON_FIELD_MISSING",
+    "pointer": "/module"
+  }
+}

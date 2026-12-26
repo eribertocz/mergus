@@ -1,0 +1,10 @@
+{
+  "contract": "ceyx.error",
+  "contract_version": "1.0.0",
+  "code": "CYX_NOT_YET_AVAILABLE",
+  "class": "not_yet_available",
+  "source": "ceyx",
+  "message": "This function is not available in this version.",
+  "request_id": "01938f2a-5b6c-7d8e-9f01-23456789abcd",
+  "available_in": "0.3.0"
+}

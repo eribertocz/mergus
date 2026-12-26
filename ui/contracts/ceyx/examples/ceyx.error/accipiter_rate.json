@@ -1,0 +1,16 @@
+{
+  "contract": "ceyx.error",
+  "contract_version": "1.0.0",
+  "code": "ACC_LIM_RATE",
+  "class": "too_many_requests",
+  "source": "accipiter",
+  "message": "Too many requests per minute.",
+  "request_id": "01938f2c-6d7e-7f80-9a1b-2c3d4e5f6071",
+  "upstream": {
+    "code": "ACC_LIM_RATE",
+    "class": "rate_limited",
+    "request_id": "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b"
+  },
+  "retry_after_seconds": 12,
+  "retried": true
+}

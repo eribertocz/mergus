@@ -1,0 +1,1003 @@
+{
+  "contract": "ceyx.ui_manifest",
+  "contract_version": "1.0.0",
+  "module": "sample_module",
+  "version": "0.4.0",
+  "host": 1,
+  "backend": {
+    "base": "https://sample.example.invalid/api",
+    "paths": [
+      {
+        "template": "/runs",
+        "methods": [
+          "GET"
+        ],
+        "query": [
+          "status",
+          "cursor"
+        ]
+      },
+      {
+        "template": "/runs/{run}",
+        "methods": [
+          "GET",
+          "DELETE"
+        ]
+      },
+      {
+        "template": "/runs/{run}/events",
+        "methods": [
+          "GET"
+        ],
+        "stream": true
+      },
+      {
+        "template": "/search",
+        "methods": [
+          "GET"
+        ],
+        "query": [
+          "text"
+        ]
+      }
+    ]
+  },
+  "permissions": [
+    {
+      "name": "runs_view",
+      "title": [
+        {
+          "language": "es",
+          "text": "Ver ejecuciones"
+        },
+        {
+          "language": "en",
+          "text": "View runs"
+        }
+      ],
+      "description": [
+        {
+          "language": "es",
+          "text": "Ver las ejecuciones y su estado."
+        },
+        {
+          "language": "en",
+          "text": "See the runs and their state."
+        }
+      ]
+    },
+    {
+      "name": "runs_manage",
+      "title": [
+        {
+          "language": "es",
+          "text": "Gestionar ejecuciones"
+        },
+        {
+          "language": "en",
+          "text": "Manage runs"
+        }
+      ],
+      "description": [
+        {
+          "language": "es",
+          "text": "Detener y borrar ejecuciones."
+        },
+        {
+          "language": "en",
+          "text": "Stop and delete runs."
+        }
+      ]
+    }
+  ],
+  "pieces": [
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    },
+    {
+      "id": "run_detail",
+      "kind": "side_panel",
+      "title": [
+        {
+          "language": "es",
+          "text": "Detalle"
+        },
+        {
+          "language": "en",
+          "text": "Detail"
+        }
+      ],
+      "document": "detail/index.html",
+      "files": [
+        {
+          "path": "detail/index.html",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "type": "text/html"
+        }
+      ],
+      "permission": "runs_view",
+      "budgets": {
+        "bytes": 40000,
+        "first_draw_ms": 400
+      }
+    }
+  ],
+  "references": [
+    {
+      "kind": "run",
+      "piece": "runs",
+      "route": "/{id}"
+    }
+  ],
+  "search": {
+    "path": "/search",
+    "kinds": [
+      "run"
+    ]
+  },
+  "languages": [
+    "es",
+    "en"
+  ]
+}
