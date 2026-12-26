@@ -17,7 +17,7 @@ The clock is one more input, as a table is. Mergus finds that a model reads it, 
 writes `current_date` or `datetime.now()` as anywhere else and learns nothing. Chance, which no input explains, gives a notice with its fix.
 
 ## Alternatives
-- A notice that asks for `run_date`: it teaches the person a rule that Mergus can follow alone. The parameter stays, for a run of a past day.
+- A notice that asks for `run_date`: it teaches the person a rule that Mergus can follow alone. The parameter stays, for who prefers it.
 - Compute everything each time: it loses what makes a run short.
 
 ## Consequences
