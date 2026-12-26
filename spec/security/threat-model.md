@@ -23,6 +23,7 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
 | Raw encryption keys | The raw catalog (MG-REQ-0515.1) |
 | Pseudonym keys | The secret chain (MG-REQ-1033) |
 | Candidates | `.mergus/work/` until published (MG-REQ-0705) |
+| The first address of `mergus ui`, with its token | A file under `.mergus/work/` for 60 seconds at most, usable once (MG-REQ-1431.7) |
 | Failing-row samples, journals | The ops database and the ops directory (MG-REQ-0278) |
 | The audit log | `audit.jsonl` in the ops directory (MG-REQ-1054) |
 | Gold and its manifests | Gold storage (MG-REQ-0250) |

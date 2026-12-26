@@ -26,7 +26,7 @@ browser ──HTTP, token──▶ mergus-http ──typed request──▶ comm
 | `GET /start`, `POST /projects` | The first page, and a project created or opened from it (MG-REQ-1461) |
 | `GET /graph` | The nodes and edges of the map (MG-REQ-1448) |
 | `GET /lineage/{ref}` | The path of a table or a column, as `mergus_lineage` (MG-REQ-1450) |
-| `GET /status`, `/incidents`, `/runs`, `/runs/{run_id}` | The documents of the commands `status`, `run status` and of the ops tables |
+| `GET /status`, `/incidents`, `/runs`, `/runs/{run_id}` | The documents of the commands `status`, `run status` and of the ops tables. `/incidents` takes `state` (`open` or `resolved`) and `env` |
 | `GET /tables` | The tree of Stored data, by parts (MG-REQ-1466) |
 | `GET /tables/{ref}`, `/tables/{ref}/rows` | One table: contract, quality, versions; its rows as typed JSON |
 | `GET /tables/{ref}/download` | A published table as a file (MG-REQ-1463) |
@@ -50,7 +50,7 @@ project in the current directory until it is stopped:
 
 1. MG-REQ-1430.1: it listens on `127.0.0.1` only, on the given port or on a free one that the
    system chooses, writes the address with its token (MG-REQ-1431.1) on standard output and
-   opens it in the user's browser, unless `--no-open` is given or there is no browser. A port in
+   opens it in the user's browser as MG-REQ-1431.7 says, unless `--no-open` is given or there is no browser. A port in
    use stops it with its own next free `MG-14xx` code and exit code 1.
 2. MG-REQ-1430.2: it starts even when the project has errors, and the UI shows them where they
    are. Outside a project it does what MG-REQ-1461 says.
@@ -58,15 +58,16 @@ project in the current directory until it is stopped:
    time, and two servers may serve one project.
 4. MG-REQ-1430.4: Ctrl+C stops accepting requests, waits up to 10 seconds for the requests that
    write, and exits 0. A run started from the UI is a process of its own that goes on: stopping
-   the server never stops or damages a run.
+   the server never stops or damages a run. Its output goes to a private file under `.mergus/work/`, removed
+   when it ends without an internal error, and never to the server.
 5. MG-REQ-1430.5: `--env` picks the environment shown first, by default the one MG-REQ-1206.3
-   gives. With `--json` it emits its address in one `ui_started` event, whose schema version
-   follows MG-REQ-0205.
+   gives. With `--json` it writes one document `mergus_ui` 1.0.0, as soon as it listens: `contract`,
+   `contract_version` and `address`, all required.
 
 - Kind: behavior
 - Verify: test `mg_req_1430_ui_command_serves_the_project`
 - Depends: MG-REQ-0116, MG-REQ-1206
-- Decision: 0144
+- Decision: 0144, 0186
 
 ### MG-REQ-1431 · Only the person who started the server reaches it
 
@@ -91,11 +92,15 @@ the person who started it or, from phase 0.11, from a program that person let in
    Every response has `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and,
    under `/api`, `Cache-Control: no-store`.
 6. MG-REQ-1431.6: the token, the cookie and the values of a request body are never logged.
+7. MG-REQ-1431.7: the token is never an argument of a program, which other accounts of the computer can list. The
+   browser opens a file under `.mergus/work/` that only the person can read and that leads to the address; it is
+   removed when the token is used, and after 60 seconds at most. The address on standard output serves a browser
+   that cannot read the file.
 
 - Kind: behavior
 - Verify: test `mg_req_1431_server_refuses_foreign_requests`
 - Depends: MG-REQ-1406
-- Decision: 0144
+- Decision: 0144, 0186
 
 ### MG-REQ-1432 · Live events
 
@@ -105,7 +110,7 @@ whoever changed it: the UI, a terminal, the scheduler or an editor:
 1. MG-REQ-1432.1: its events are those of `contracts/events.md` of every run in progress, read
    from the journals, and four of the server: `project_changed` with the paths of the files
    changed, `published` with the environment and the new manifest, `incident` with its
-   identifier and state, and `resync`.
+   identifier and state, and `resync`. A page opens one stream, which all its parts share.
 2. MG-REQ-1432.2: an event reaches the page within one second of being written.
 3. MG-REQ-1432.3: each event has an `id`. A page that reconnects with `Last-Event-ID` gets what
    it missed, up to the last 10,000 events; when that is not enough it gets `resync` and reads
@@ -120,7 +125,7 @@ whoever changed it: the UI, a terminal, the scheduler or an editor:
 - Kind: behavior
 - Verify: test `mg_req_1432_live_events_from_any_origin`
 - Depends: MG-REQ-0260, MG-REQ-1102
-- Decision: 0144
+- Decision: 0144, 0186
 
 ### MG-REQ-1433 · Requests, results and errors of the API
 
@@ -171,7 +176,8 @@ and a rename). Undo in the editor (MG-REQ-1408.5, phase 0.11) is a new save and 
 
 1. MG-REQ-1458.1: the HTTP API accepts the header `traceparent` of W3C Trace Context. Every log
    record of that request, and the run it starts, carry its trace identifier as `trace_id`, an
-   optional member of their contracts.
+   optional member of their contracts. A command also takes it from the variable `TRACEPARENT`, which is how the
+   run started by the server gets it, and one started by a CI job.
 2. MG-REQ-1458.2: a missing or malformed header is ignored: the request goes on, without
    `trace_id`, and answers the same.
 3. MG-REQ-1458.3: the header is data from outside: it never decides a permission, a result or a
@@ -180,4 +186,4 @@ and a rename). Undo in the editor (MG-REQ-1408.5, phase 0.11) is a new save and 
 - Kind: behavior
 - Verify: test `mg_req_1458_a_request_is_followed_by_its_trace`
 - Depends: MG-REQ-1433, MG-REQ-0260
-- Decision: 0168
+- Decision: 0168, 0186

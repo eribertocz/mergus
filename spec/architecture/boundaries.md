@@ -109,10 +109,11 @@ following holds. Workspace members are the crates of the crate table in
 8. MG-REQ-0126.8: a member depends on `mergus-sim` or `mergus-testkit` outside
    `[dev-dependencies]`, or a member other than `xtask` depends on `mergus-repo` (MG-REQ-0124).
 9. MG-REQ-0126.9: from phase 0.9, a layer-7 member has a normal or build dependency on a member
-   other than `mergus-runtime`, `mergus-contracts` and `mergus-ports` (MG-REQ-0116).
+   other than `mergus-runtime`, `mergus-contracts` and `mergus-ports`, except `mergus-cli` on `mergus-http`
+   (MG-REQ-0116.3).
 
 A rule that names a crate that does not exist yet is skipped for that crate.
 
 - Kind: process
 - Verify: check `boundaries`
-- Decision: 0001, 0032, 0033
+- Decision: 0001, 0032, 0033, 0186

@@ -144,7 +144,8 @@ public command API, and every edge MUST reach Mergus only through it:
    UI (MG-REQ-1405). Confirmation, idempotency keys and audit are done inside the API, never
    by an edge.
 3. MG-REQ-0116.3: an edge MAY depend on `mergus-runtime`, `mergus-contracts` and
-   `mergus-ports` only; it MUST NOT depend on any other member. The boundary check enforces
+   `mergus-ports` only; it MUST NOT depend on any other member. The one exception is `mergus-cli`, which holds the
+   binary and MAY depend on `mergus-http`, only to start the server of `mergus ui`. The boundary check enforces
    it (MG-REQ-0126.9).
 4. MG-REQ-0116.4: moving existing code behind the API changes no output, exit code, event or
    file of any command; the existing tests pass unchanged.
@@ -153,7 +154,7 @@ public command API, and every edge MUST reach Mergus only through it:
 - Verify: check `boundaries`
 - Phase: 0.9
 - Depends: MG-REQ-0114, MG-REQ-0126, MG-REQ-1405
-- Decision: 0111, 0162
+- Decision: 0111, 0162, 0186
 
 ### MG-REQ-0117 · A crate stays small enough to own
 
