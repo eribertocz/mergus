@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-12-26
 - Amends: 0111, 0138, 0144, 0171
-- Rules: MG-REQ-0117, MG-REQ-0124, MG-REQ-0126, MG-REQ-0167, MG-REQ-1319, MG-REQ-1427, MG-REQ-1447, MG-REQ-1448, MG-REQ-1478, MG-REQ-1479, MG-REQ-1480, MG-REQ-1630
+- Rules: MG-REQ-0117, MG-REQ-0124, MG-REQ-0126, MG-REQ-0167, MG-REQ-1319, MG-REQ-1427, MG-REQ-1447, MG-REQ-1448, MG-REQ-1478, MG-REQ-1479, MG-REQ-1480, MG-REQ-1481, MG-REQ-1630
 
 ## Context
 The review of phase 0.10 before its first line of code found: a palette with names and no values; two
@@ -16,6 +16,8 @@ to come; and tests of the UI, in TypeScript, that the traceability report does n
   green shine, a pale salmon breast, a red bill. One hue of petroleum serves both themes. Red, amber and green
   are left to the states, which are Ceyx's. Coral stays in the logo, because on a screen it reads as a failure.
   It is Mergus on its own: inside the Ornis platform the host gives the colors (owner, 2026-12-26).
+- **Motion.** The owner asked for a premium feel, smooth and subtle. It is a rule with one curve, two times and
+  a measure of frames, so that it is checked and not only wished.
 - **Connections and Models** are two lists, written in `ui/lists.md` from the approved prototype.
 - **Four crates.** `mergus-command` takes out of `mergus-runtime` the table of commands, the arguments and their help.
   The new work of the UI goes in `mergus-explore` and `mergus-intake`, below the command API, which keeps

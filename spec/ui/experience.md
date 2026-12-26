@@ -149,6 +149,27 @@ it with pictures of the screen in light and dark, at 1440 and at 390 pixels wide
 - Depends: MG-REQ-1438, MG-REQ-1439
 - Decision: 0144
 
+### MG-REQ-1481 · Motion that is felt, not seen
+
+The UI MUST feel smooth and calm, as the approved prototype does (owner, 2026-12-26):
+
+1. MG-REQ-1481.1: all motion uses one curve, `cubic-bezier(.2, .8, .2, 1)`, and two times, 120 ms for what
+   answers a pointer or a key and 200 ms for what enters, leaves or changes place. They are tokens; no
+   component writes its own.
+2. MG-REQ-1481.2: only opacity and position or scale are animated, never a size that moves the text around it.
+   What enters moves 8 pixels at most. Nothing bounces, blinks or loops, but the sign of what is running.
+3. MG-REQ-1481.3: a motion can be interrupted: a second action starts from where the first one is, and
+   nobody waits for a motion to end. Going back restores the place and the scroll.
+4. MG-REQ-1481.4: on the reference machine of the CI, opening a panel, changing section, scrolling rows and
+   moving the map drop no more than 1 % of their frames at 60 per second.
+5. MG-REQ-1481.5: depth comes from the ground, one soft shadow and space. No gradient decorates and no
+   line stands where space is enough.
+
+- Kind: behavior
+- Verify: test `mg_req_1481_motion_uses_tokens_and_drops_no_frames`
+- Depends: MG-REQ-1438, MG-REQ-1455
+- Decision: 0177
+
 ### MG-REQ-1464 · Clean first, and the owner sees each screen
 
 No screen MUST ever overwhelm the person who opens it, and a new screen is part of Mergus only after the owner saw it
