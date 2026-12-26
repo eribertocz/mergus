@@ -90,9 +90,7 @@ Extract from databases (ADBC) and files.
   `TIMESTAMP` (read as UTC) or `TIMESTAMPTZ` column, the overlap counted in whole days rounded
   up for a `DATE`, and at the watermark for any other (MG-REQ-0412.2); the overlap is the
   table's, else the source's, else `1h`. A resumed read
-  starts after the key the caller gives (MG-REQ-0418.2). `IncrementalReader::watermark`
-  gives the largest non-NULL incremental value of committed rows in the text DuckDB itself
-  gives for `CAST(value AS VARCHAR)`, asked through the port (MG-REQ-0412.1, MG-REQ-0413).
+  starts after the key the caller gives (MG-REQ-0418.2).
 - Detects deletes as declared (MG-REQ-0415): `column:<name>` splits each chunk into kept and
   deleted rows, `true` or any non-NULL value of a non-boolean column being a delete, and a
   source without the column is `MG-0411`, before any row is read; `compare` reads the key and

@@ -29,7 +29,7 @@
 | `extract_source_timed`, `SourceExtraction`, `TableRead` | A source read with its changes checked and each table's read times and spread (MG-REQ-0419) |
 | `load_options`, `LoadOptions`, `DeletePolicy`, `DeleteCheck` | A table's `overlap`, `deletes`, `delete_check` and `delete_window` |
 | `IncrementalReader`, `Start`, `Chunk` | An incremental read whose position moves on commit (MG-REQ-0412, MG-REQ-0413, MG-REQ-0418) |
-| `IncrementalReader::watermark`, `Temporal` | The watermark of committed rows in DuckDB's text (MG-REQ-0412.1, MG-REQ-0413) |
+| `Temporal` | The dates and times of an incremental column, in DuckDB's text (MG-REQ-0413) |
 | `Comparison` | The deletes and very late rows a `compare` found (MG-REQ-0415.3, MG-REQ-0420) |
 | `ExtractError`, `LateRows` | `MG-0411`, a missing delete column, `MG-0413`, and the `MG-0412` warning |
 | `list_files`, `FileTable`, `Listing`, `ListedFile`, `ListingError`, `hive_partitions` | The files of a file table through the `FileSystem` port's `entry` and `list_dir`, and its hive columns (MG-REQ-0452, `MG-0414`); the walk and the globs are documented in `listing.rs` and `glob.rs` |
@@ -131,10 +131,7 @@
    `>= ?`. Other types are bound as the watermark itself.
 3. `next_chunk` reads from the committed position; `committed` moves it. A chunk shorter
    than the chunk size is the last.
-4. `watermark` takes the largest value in Arrow's row format, skipping NULL, and asks DuckDB
-   `SELECT CAST(COALESCE((SELECT <col> FROM <table> WHERE false), ?) AS VARCHAR)`: the bound
-   text is cast to the column's type with no type name in the SQL.
-5. `compare` sends `SELECT <key>, <incremental>`, with `>= now − delete_window` for a
+4. `compare` sends `SELECT <key>, <incremental>`, with `>= now − delete_window` for a
    temporal column, and compares keys in Arrow's row format: raw rows the source lacks are
    deletes; source rows raw lacks, older than the start of the reads, are very late rows.
 

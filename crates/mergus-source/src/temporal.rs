@@ -4,11 +4,7 @@
 
 use std::time::Duration;
 
-use arrow::array::{Array, AsArray};
-use arrow::compute::cast;
-use arrow::datatypes::{DataType, Date32Type, Date64Type, TimeUnit, TimestampMicrosecondType};
 use mergus_contracts::time::{clock_text, date_text, days_of_date};
-use mergus_ports::PortError;
 
 /// Microseconds in a day.
 const DAY: i64 = 86_400_000_000;
@@ -91,52 +87,6 @@ impl Temporal {
         }
         Some(self.format(self.parse(watermark)?.checked_sub(overlap)?))
     }
-}
-
-/// The value at `row` of `column` as a text DuckDB casts back to the column's type: dates
-/// and timestamps in DuckDB's form, any other type as Arrow writes it. It is bound to the
-/// query that gives DuckDB's own text of the value (MG-REQ-0413).
-pub(crate) fn bound_text(column: &dyn Array, row: usize) -> Result<String, PortError> {
-    let failed = |error: arrow::error::ArrowError| {
-        PortError::Failed(format!(
-            "cannot write an incremental value as text: {error}"
-        ))
-    };
-    let micros = |column: &dyn Array| -> Result<i64, PortError> {
-        let utc = DataType::Timestamp(TimeUnit::Microsecond, None);
-        let cast = cast(&column.slice(row, 1), &utc).map_err(failed)?;
-        Ok(cast.as_primitive::<TimestampMicrosecondType>().value(0))
-    };
-    let text = match column.data_type() {
-        DataType::Date32 => {
-            let day = i64::from(column.as_primitive::<Date32Type>().value(row));
-            Temporal::Date.format(day * DAY)
-        }
-        DataType::Date64 => {
-            let millis = column.as_primitive::<Date64Type>().value(row);
-            Temporal::Date.format(millis.saturating_mul(1_000))
-        }
-        DataType::Timestamp(_, None) => Temporal::Timestamp.format(micros(column)?),
-        DataType::Timestamp(_, Some(_)) => {
-            let naive = strip_zone(column).map_err(failed)?;
-            Temporal::TimestampTz.format(micros(naive.as_ref())?)
-        }
-        _ => {
-            let text = cast(&column.slice(row, 1), &DataType::Utf8).map_err(failed)?;
-            text.as_string::<i32>().value(0).to_owned()
-        }
-    };
-    Ok(text)
-}
-
-/// `column`, a timestamp with a time zone, as the same instants without one.
-fn strip_zone(column: &dyn Array) -> Result<arrow::array::ArrayRef, arrow::error::ArrowError> {
-    let micros = cast(
-        column,
-        &DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
-    )?;
-    let raw = cast(&micros, &DataType::Int64)?;
-    cast(&raw, &DataType::Timestamp(TimeUnit::Microsecond, None))
 }
 
 /// The days since the epoch of `YYYY-MM-DD`; `None` when there is no such date.
