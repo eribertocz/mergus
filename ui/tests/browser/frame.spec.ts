@@ -653,3 +653,24 @@ for (const motion of ['no-preference', 'reduce'] as const) {
     else expect(images.size).toBeGreaterThan(1);
   });
 }
+
+test('mg_req_1441_a_late_route_of_a_piece_keeps_the_address_of_the_person', async ({ page }) => {
+  await openApp(page);
+  await section(page, 'home');
+  // The piece that is left tells its route when the person already went to another address.
+  const after = await page.evaluate(async () => {
+    const app = document.querySelector('mg-app');
+    const home = app?.shadowRoot?.querySelector('mg-piece');
+    if (home == null) throw new Error('home is not on the page');
+    const gone = new Promise((go) => {
+      window.addEventListener('popstate', go, { once: true });
+    });
+    location.hash = '#/runs';
+    await gone;
+    home.dispatchEvent(new CustomEvent('piece-route', { detail: '/?env=prod&kind=late' }));
+    return location.hash;
+  });
+  expect(after).toBe('#/runs');
+  await section(page, 'runs');
+  expect(hash(page)).toMatch(/^#\/runs/);
+});

@@ -230,6 +230,8 @@ export class App extends MgElement {
   #from = '';
   /** The place in the history of the browser of what is shown. */
   #index = 0;
+  /** How many addresses of the browser wait for the section that is left. */
+  #arriving = 0;
   /** Whether the next change of address only undoes one. */
   #undoes = false;
   #lost = false;
@@ -329,7 +331,9 @@ export class App extends MgElement {
     }
     const known = (event.state as { index?: number } | null)?.index;
     const index = known ?? this.#index + 1;
+    this.#arriving += 1;
     void this.#show(this.#here(), true).then((shown) => {
+      this.#arriving -= 1;
       if (shown) {
         this.#index = index;
         history.replaceState({ index }, '');
@@ -403,6 +407,8 @@ export class App extends MgElement {
     if (from?.piece !== id) return;
     const next = parseRoute(route);
     this.address = { ...from, route: next };
+    // The browser already has the address that the person goes to: it is not this piece's.
+    if (this.#arriving > 0) return;
     const { path, environment, at } = from.route;
     const step =
       path !== next.path ||

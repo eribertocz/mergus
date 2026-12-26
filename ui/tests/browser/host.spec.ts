@@ -151,6 +151,7 @@ test('mg_req_1403_piece_isolation_and_budgets: a piece loads when it is opened',
 
 test('mg_req_1440_pieces_described_by_manifest', async ({ page }) => {
   await openApp(page);
+  await section(page, 'home');
   const manifest = (await (await page.request.get('/ceyx.ui_manifest.json')).json()) as Manifest;
   expect(check('ceyx.ui_manifest', manifest)).toEqual([]);
   expect(manifest.module).toBe('mergus');
@@ -190,6 +191,8 @@ test('mg_req_1440_pieces_described_by_manifest', async ({ page }) => {
     }
   });
   await page.goto('/#/runs');
+  // A page that writes its own address can end `goto` before the browser is at the new one.
+  await page.waitForURL(/#\/runs/);
   await page.reload();
   await section(page, 'runs');
   expect(asked.length).toBeGreaterThan(3);
