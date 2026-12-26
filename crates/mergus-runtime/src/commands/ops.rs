@@ -11,29 +11,30 @@ use std::time::Duration;
 use mergus_contracts::generated::mergus_events_v1::Actor;
 use mergus_ops::{
     AuditEntry, Field, Journal, JournalLines, JournalLock, LOAD_FAILED, Level, LineKind, Log,
-    MonitorHistory, Name, OpsError, OpsSettings, Planned, append_audit, clean, load_incident,
-    monitor_history, prepare, rfc3339, run_report, write_report,
+    MonitorHistory, Name, OpsError, OpsSettings, Planned, Waiting, append_audit, clean,
+    load_incident, monitor_history, prepare, rfc3339, run_report, write_report,
 };
-use mergus_ports::{Clock, Database, FileSystem};
+use mergus_ports::{Clock, FileSystem};
 use mergus_security::Witness;
 use serde_json::{Map, Value, json};
 
 mod log_lines;
 mod recovery;
 
-use recovery::recovered;
-pub(crate) use recovery::settings;
+use recovery::{not_created, recovered, take_lock};
+pub(crate) use recovery::{settings, settings_of};
 
 use crate::commands::error::CommandError;
 use crate::commands::ports::Ports;
-use crate::commands::project;
+use crate::commands::{project, trace};
 use alerts::Alerts;
 use mergus_contracts::Diagnostic;
 
 /// The journal and the log of one command.
 pub(crate) struct Ops<'a> {
     files: &'a dyn FileSystem,
-    database: Option<&'a dyn Database>,
+    /// What opens the ops database, waiting while another process holds it (MG-REQ-1430.3).
+    database: Option<Waiting<'a>>,
     clock: &'a dyn Clock,
     settings: OpsSettings,
     run_id: String,
@@ -78,7 +79,8 @@ impl<'a> Ops<'a> {
         let settings = settings(ports, &root);
         let mut warnings = Vec::new();
         let lock = take_lock(ports.files, &settings, run_id, &mut warnings);
-        if let Some(database) = ports.ops_database {
+        let database = ports.ops_waiting();
+        if let Some(database) = &database {
             let now = ports.clock.now();
             warnings.extend(recovered(database, ports.files, &settings, run_id, now));
         }
@@ -95,9 +97,10 @@ impl<'a> Ops<'a> {
         };
         Some(Self {
             files: ports.files,
-            database: ports.ops_database,
+            database,
             clock: ports.clock,
-            log: Log::new(ports.files, ports.clock, &settings, run_id),
+            log: Log::new(ports.files, ports.clock, &settings, run_id)
+                .traced(trace::of(ports.environment)),
             settings,
             run_id: run_id.to_owned(),
             lock,
@@ -110,7 +113,7 @@ impl<'a> Ops<'a> {
             host: ports.environment.host_name(),
             witness: ports.witness,
             planned: Planned::default(),
-            alerts: Alerts::of_project(ports, recovery::project_toml(ports, &root).as_ref()),
+            alerts: Alerts::of_project(ports, recovery::project_toml(ports.files, &root).as_ref()),
         })
     }
 
@@ -210,7 +213,8 @@ impl<'a> Ops<'a> {
     /// The monitor history of `model` in the ops tables, for this run (MG-REQ-0817); empty
     /// when the ops database cannot be read, which never blocks a run (MG-REQ-0277).
     pub(crate) fn history(&self, model: &str) -> MonitorHistory {
-        let (Some(database), Some(started_at)) = (self.database, self.started_at.as_deref()) else {
+        let (Some(database), Some(started_at)) = (&self.database, self.started_at.as_deref())
+        else {
             return MonitorHistory::default();
         };
         monitor_history(database, self.files, &self.settings, model, started_at).unwrap_or_default()
@@ -246,7 +250,7 @@ impl<'a> Ops<'a> {
         let Some(journal) = self.journal.as_ref() else {
             return Ok(Vec::new());
         };
-        let Some(database) = self.database else {
+        let Some(database) = &self.database else {
             return Err("no database can open the ops database".to_owned());
         };
         let pending = [(LineKind::Event, finished.clone())];
@@ -356,35 +360,6 @@ impl<'a> Ops<'a> {
         let row = load_incident(&self.run_id, cause, &affected, &opened_at);
         self.append(LineKind::Incident, &row)
     }
-}
-
-/// Takes the lock of the journal of `run_id` (MG-REQ-1102.6); `None`, with the warning of a
-/// journal that cannot be created, when it cannot be taken (MG-REQ-1102.5).
-fn take_lock(
-    files: &dyn FileSystem,
-    settings: &OpsSettings,
-    run_id: &str,
-    warnings: &mut Vec<Diagnostic>,
-) -> Option<JournalLock> {
-    let error = match JournalLock::take(files, settings, run_id) {
-        Ok(Some(lock)) => return Some(lock),
-        Ok(None) => OpsError::File {
-            path: shown(&settings.journal_lock(run_id)),
-            source: mergus_ports::PortError::Conflict("held by another command".into()),
-        },
-        Err(error) => error,
-    };
-    warnings.push(not_created(settings, &error));
-    None
-}
-
-/// The warning `MG-1101` of a journal the ops directory cannot hold (MG-REQ-1102.5).
-fn not_created(settings: &OpsSettings, error: &OpsError) -> Diagnostic {
-    warning(format!(
-        "the ops directory `{}` cannot hold the journal of this run, which goes on without \
-         one: {error}",
-        shown(&settings.dir)
-    ))
 }
 
 /// A warning `MG-1101` saying `message`.

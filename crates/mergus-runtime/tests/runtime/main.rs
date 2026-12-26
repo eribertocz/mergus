@@ -4,3 +4,5 @@
 mod command;
 #[cfg(test)]
 mod session;
+#[cfg(test)]
+mod ui;

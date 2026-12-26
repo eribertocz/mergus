@@ -93,6 +93,9 @@ pub struct MergusEvents {
     /// What the command made, as data: on `run_finished` only, with exactly the member of the command.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result: Option<CommandResult>,
+    /// The W3C trace the command belongs to, of the request or the caller that started it: 32 lowercase hexadecimal characters, not all zero; absent when it was given none (MG-REQ-1458).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_id: Option<String>,
 }
 
 /// What happened.
@@ -439,6 +442,6 @@ pub struct DeclaredParameter {
 impl crate::Contract for MergusEvents {
     const NAME: &'static str = "mergus_events";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.1.0";
+    const SEMANTIC_VERSION: &'static str = "1.2.0";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_events/v1/schema.json");
 }

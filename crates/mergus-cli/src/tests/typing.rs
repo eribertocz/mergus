@@ -38,7 +38,7 @@ impl Person for Console<'_> {
     fn can_answer(&self, asked: Asked) -> bool {
         match asked {
             Asked::Choice => self.typed.is_some(),
-            Asked::Confirmation => self.typed.is_some() && self.terminal,
+            Asked::Confirmation | Asked::Address => self.typed.is_some() && self.terminal,
             Asked::Secret => self.stdin.can_answer(asked),
         }
     }

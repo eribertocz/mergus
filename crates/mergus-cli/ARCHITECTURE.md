@@ -35,6 +35,8 @@ name: Cargo cannot read a Rust constant. A unit test checks that it equals
 ## Dependencies
 
 - `mergus-runtime`: every command (MG-REQ-0116).
+- `mergus-http`: the server of `mergus ui`, which `main` gives to the command API and nothing else
+  calls (MG-REQ-0116.3).
 - `mergus-contracts`: the documents and the types of the results it shows, and the product name.
 - `mergus-ports`: the variables that choose the output mode.
 - `rpassword`: reads the line typed on a terminal without echo.

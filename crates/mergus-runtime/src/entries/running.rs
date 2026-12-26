@@ -196,4 +196,24 @@ commands! {
     /// # }) }
     /// ```
     pub fn dev(DevRequest) is Dev;
+
+    /// Serves the interface of the project to the browser of the person who starts it, until it
+    /// is cancelled (MG-REQ-1430).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let request = UiRequest::new([Argument::Flag("--no-open")]).unwrap();
+    /// let stopped = ui(ports, call, &request, listener).unwrap_err();
+    /// // This call has no interface to serve.
+    /// assert_eq!(stopped.error().unwrap().code, "MG-1304");
+    /// # }) }
+    /// ```
+    pub fn ui(UiRequest) is Ui;
 }

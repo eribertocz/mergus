@@ -7,6 +7,7 @@ mod audit_at;
 mod audit_growth;
 #[cfg(test)]
 mod common;
+mod follow;
 mod freshness;
 mod journal;
 mod journal_durable;

@@ -122,6 +122,12 @@ pub fn menura_documents(bytes: &[u8]) {
     }
 }
 
+/// Reads `bytes` as the body of each request that the server of `mergus ui` reads.
+pub fn http_json(bytes: &[u8]) {
+    let _ = mergus_http::read_session(bytes);
+    let _ = mergus_http::read_run(bytes);
+}
+
 /// Writes a file and the directories above it.
 fn write(files: &dyn FileSystem, path: &Path, bytes: &[u8]) {
     if let Some(parent) = path.parent() {

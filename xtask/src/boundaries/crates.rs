@@ -121,6 +121,10 @@ pub(crate) const EDGE_LAYER: Layer = Number(7);
 pub(crate) const LINKED_BY_EDGES: [&str; 3] =
     ["mergus-runtime", "mergus-contracts", "mergus-ports"];
 
+/// The one edge that links another: `mergus-cli` links `mergus-http` to start the server of
+/// `mergus ui` (MG-REQ-0116.3).
+pub(crate) const STARTS_THE_SERVER: (&str, &str) = ("mergus-cli", "mergus-http");
+
 /// Returns the row of the crate table for `name`, or `None`.
 pub(crate) fn find(name: &str) -> Option<&'static Crate> {
     CRATES.iter().find(|row| row.name == name)

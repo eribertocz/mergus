@@ -100,6 +100,8 @@ fn mg_req_0120_the_edges_are_the_top_layer() {
         assert!(!allows("mergus-runtime", edge), "{edge}");
         assert!(!allows(edge, "mergus-cli"), "{edge}");
         assert!(!allows("mergus-testkit", edge), "{edge}");
+        // MG-REQ-0116.3: only the binary starts the server.
+        assert_eq!(allows(edge, "mergus-http"), edge == "mergus-cli", "{edge}");
     }
     assert!(allows("mergus-sim", "mergus-runtime"));
 }
@@ -212,5 +214,30 @@ fn mg_req_0116_edges_depend_only_on_the_command_api() {
             behind("mergus-py", "mergus-cli"),
             behind("mergus-py", "mergus-plan"),
         ]
+    );
+}
+
+/// The problems of a workspace where `edge` links `mergus-http`.
+fn linking_the_server(edge: &str) -> Vec<String> {
+    let package = |name: &str, dependencies: &str| {
+        format!(
+            r#"{{"name": "{name}", "manifest_path": "/w/crates/{name}/Cargo.toml",
+                "features": {{}}, "dependencies": [{dependencies}]}}"#
+        )
+    };
+    let link = r#"{"name": "mergus-http", "rename": null, "kind": null, "source": null,
+        "path": "/w/crates/mergus-http", "features": [], "optional": false}"#;
+    let packages = [package(edge, link), package("mergus-http", "")].join(", ");
+    let text = format!(r#"{{"workspace_root": "/w", "packages": [{packages}]}}"#);
+    problems(&metadata::parse(&text).unwrap())
+}
+
+#[test]
+fn mg_req_0116_3_only_the_binary_links_the_server() {
+    assert_eq!(linking_the_server("mergus-cli"), Vec::<String>::new());
+    let found = linking_the_server("mergus-py");
+    assert!(
+        found.contains(&behind("mergus-py", "mergus-http")),
+        "{found:?}"
     );
 }

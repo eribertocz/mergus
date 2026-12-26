@@ -146,10 +146,10 @@ impl ScheduleWorld for World<'_, '_> {
         }
         let database = self
             .ports
-            .ops_database
+            .ops_waiting()
             .ok_or_else(|| "no database opens `ops.duckdb`".to_owned())?;
         let facts = freshness_facts(
-            database,
+            &database,
             self.ports.files,
             &self.settings(every),
             self.ports.env,

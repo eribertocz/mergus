@@ -98,7 +98,8 @@ pub fn mergus(root: &Path, args: &[&str]) -> (Vec<Value>, Option<i32>, String) {
         program: env!("CARGO_BIN_EXE_mergus").to_owned(),
         args: args.iter().map(|arg| (*arg).to_owned()).collect(),
         current_dir: Some(root.to_path_buf()),
-        env: Vec::new(),
+        // A trace of who runs the tests is not theirs (MG-REQ-1458.1).
+        env: vec![("TRACEPARENT".to_owned(), String::new())],
         clear_env: false,
     };
     let output = RealProcess.run(&command).unwrap();

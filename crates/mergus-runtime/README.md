@@ -17,6 +17,11 @@ The command API: one typed function for every command.
   the actor is (MG-REQ-1108), the journal and the audit chain (MG-REQ-1102).
 - Asks a person through one trait, whatever it asks: a choice, a confirmation or a secret. A
   call without a person never waits for an answer.
+- Runs `mergus ui` (MG-REQ-1430): it starts the server that the edge gives, prints its address,
+  opens the browser through a private page, tells the pages what happens in the project and starts
+  the runs they ask for, each a process of its own. Whoever opens that address can see and do
+  everything there, as the person who started it: Mergus has no users and no roles
+  (MG-REQ-1410).
 - `on_this_machine` gives the ports of the machine the process runs on, and `Ports::guarded`
   a writer that refuses a secret value the command read (MG-REQ-0145).
 

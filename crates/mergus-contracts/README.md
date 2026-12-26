@@ -15,6 +15,8 @@ Rust types generated from `schemas/`.
   `ValidDocument` gives the bytes to hash or sign with `hash_input` (MG-REQ-0208).
 - Gives SHA-256, the one hash Mergus uses, in `hash`: `sha256` and `sha256_hex`
   (MG-REQ-0186).
+- Reads the trace of a `traceparent` header, and writes one, with `TraceId`: only its identifier
+  is kept (MG-REQ-1458).
 - Defines, in `names`, every name Mergus uses from another module (MG-REQ-0207).
 
 ## What it does not

@@ -96,6 +96,15 @@ pub enum CommandError {
         /// The key given.
         key: String,
     },
+    /// Another program listens on the port given to `ui` (MG-REQ-1430.1).
+    #[error("another program uses the port {port}")]
+    PortInUse {
+        /// The port.
+        port: u16,
+    },
+    /// The program was built without the pieces that `ui --manifest` prints (MG-REQ-1440).
+    #[error("this program holds no pieces of the interface, so `ui --manifest` has none to print")]
+    NoPieces,
     /// `--from` or `--to` of `backfill` is not a date (MG-REQ-0710, MG-REQ-0657).
     #[error("`{option}` is `{given}`, which is not a date `YYYY-MM-DD`")]
     InvalidDate {
@@ -161,6 +170,9 @@ impl CommandError {
             Self::IdempotencyConflict { .. } => "MG-1314",
             Self::IdempotencyClaimed { .. } => "MG-1315",
             Self::NotAProjectFile { .. } => "MG-1320",
+            Self::PortInUse { .. } => "MG-1401",
+            // The words are not ones this program takes.
+            Self::NoPieces => "MG-1301",
             Self::InvalidDate { .. } | Self::InvertedBackfill { .. } => "MG-0706",
             Self::Cycle(error) => error.code(),
             Self::Upkeep(error) => error.code(),
@@ -175,6 +187,9 @@ impl CommandError {
             Self::Usage(error) => Some(error.hint()),
             Self::InvalidName { suggestion, .. } => Some(format!("Use `{suggestion}`.")),
             Self::Cycle(error) => error.hint(),
+            Self::NoPieces => {
+                Some("Use a released program, or build it after `just ui`.".to_owned())
+            }
             Self::UnknownCode {
                 closest: Some(closest),
                 ..
@@ -192,6 +207,7 @@ impl CommandError {
             | Self::InvalidUserConfig { .. }
             | Self::IdempotencyConflict { .. }
             | Self::IdempotencyClaimed { .. }
+            | Self::PortInUse { .. }
             | Self::InvalidDate { .. }
             | Self::InvertedBackfill { .. }
             | Self::Upkeep(_)

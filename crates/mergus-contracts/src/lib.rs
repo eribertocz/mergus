@@ -25,6 +25,8 @@
 //!
 //! [`hash`] holds SHA-256, the only hash Mergus uses (MG-REQ-0186).
 //!
+//! [`TraceId`] is the W3C trace a request or a command belongs to (MG-REQ-1458).
+//!
 //! [`Diagnostic`] is one error or warning a command found (MG-REQ-1324).
 //!
 //! The crate is pure: it performs no I/O (MG-REQ-0004).
@@ -42,6 +44,7 @@ pub mod names;
 mod read;
 mod schema;
 pub mod time;
+mod trace;
 mod validate;
 
 pub use canonical::canonical_json;
@@ -50,6 +53,7 @@ pub use emit::{Contract, ContractSchema, EmitError, ValidDocument, validate};
 pub use events::{required_fields, validate_event};
 pub use read::{ReadError, read};
 pub use schema::{KEYWORDS, Schema, SchemaError};
+pub use trace::TraceId;
 pub use validate::{Violation, check_against, validate_manifest};
 
 /// The JSON Schema of the pointer `envs/<environment>/latest`, a document

@@ -15,7 +15,9 @@ use crate::commands::exit;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
-use crate::commands::table::{Command, DRY_RUN, ENV, FILES, RESTORE, SOURCE_ENV, TARGET_ENV};
+use crate::commands::table::{
+    Command, DRY_RUN, ENV, FILES, MANIFEST, RESTORE, SOURCE_ENV, TARGET_ENV,
+};
 use crate::commands::validate::source_line;
 use mergus_contracts::Diagnostic;
 
@@ -69,7 +71,8 @@ pub(crate) fn command(
 /// hold no state yet (MG-REQ-1541.1).
 pub(crate) fn refused(ports: &Ports<'_>, arguments: &[String]) -> Option<CommandError> {
     let invocation = args::parse(arguments).ok()?;
-    if !invocation.command.needs_state() {
+    // `ui --manifest` reads nothing of the project.
+    if !invocation.command.needs_state() || invocation.flag(MANIFEST) {
         return None;
     }
     let root = project::find(ports.environment, ports.files).ok()?;

@@ -1,6 +1,6 @@
 //! Why a command line is refused, always with the code `MG-1301` (MG-REQ-0297).
 
-use crate::table::{AT, LIMIT, LIMITS, OFFSET, RETRIES_LEFT};
+use crate::table::{AT, BASE, LIMIT, LIMITS, OFFSET, PORT, RETRIES_LEFT};
 
 /// What to do instead of giving a secret value as an argument.
 const SECRET_HINT: &str = "Give only the name, and write the value on standard input.";
@@ -149,6 +149,10 @@ fn limit_hint(option: &str) -> &'static str {
         "Give a positive integer and `s`, `m` or `h`, such as `30m`."
     } else if option == AT {
         "Give an RFC 3339 time with an offset, such as `2026-11-22T10:00:00Z`."
+    } else if option == PORT {
+        "Give a port from 1 to 65535, such as `4173`."
+    } else if option == BASE {
+        "Give an `https` address, such as `https://mergus.example.com`."
     } else {
         "Give a positive integer, such as `1000`."
     }

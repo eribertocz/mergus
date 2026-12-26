@@ -64,8 +64,8 @@ pub(crate) fn facts(
 ) -> FreshnessFacts {
     let settings = OpsSettings::of_project(root, Some(&every.project.value));
     let known = ports
-        .ops_database
-        .and_then(|database| freshness_facts(database, ports.files, &settings, ports.env).ok())
+        .ops_waiting()
+        .and_then(|database| freshness_facts(&database, ports.files, &settings, ports.env).ok())
         .unwrap_or_default();
     with_loads(known, rows)
 }

@@ -13,6 +13,8 @@
 | `recover`, `Recovery` | Loads the journals other runs left (MG-REQ-1102.4) |
 | `clean` | Deletes a loaded journal and the log files of expired runs |
 | `Log`, `log_line`, `Name`, `Code`, `Field`, `Level` | The typed logging API (MG-REQ-1103, MG-REQ-1128) |
+| `Waiting` | The database that waits up to 10 seconds while another process holds `ops.duckdb` (MG-REQ-1430.3) |
+| `Follower`, `Followed`, `incident_states` | What the runs write while they run, and the state of the incidents, for a process that watches (MG-REQ-1432) |
 | `run_report`, `write_report`, `Planned` | The run report and what it takes from the plan (MG-REQ-1106) |
 | `load_incident` | The `ops.incidents` row of a journal not loaded (MG-REQ-0277.2) |
 | `lineage`, `Traced`, `Direction` | The lineage of a model or a column with the version of each node (MG-REQ-1122) |
@@ -55,6 +57,12 @@
    gets `recipients` `["webhook"]`. The first step is tried again for 10 seconds while the ops
    database fails. Loading a journal replaces only the `ops.alerts` and `ops.incidents` rows
    of its own lines.
+
+8. `mergus ui` follows the runs of a project without a lock. A `Follower` opens each journal it
+   sees and reads its new lines at each look; a journal stays open after its finalizer deletes it,
+   so its last lines are read. A run that started and ended between two looks left only its entry
+   in the audit log: `Followed::missed` says so. `incident_states` opens `ops.duckdb` read-only
+   and closes it at once; a run that ends meanwhile waits for it through `Waiting`.
 
 Rows are inserted with bound parameters, each cast to its column type (`ColumnKind`);
 each statement is a `SqlText` whose identifiers `quote_identifier` quoted (MG-REQ-0151).

@@ -4,6 +4,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use mergus_contracts::TraceId;
 use mergus_ports::{Clock, FileSystem, PortError};
 use serde_json::{Map, Value, json};
 
@@ -119,10 +120,11 @@ impl Field {
 }
 
 /// One log line of the run `run_id` at `timestamp`, an RFC 3339 time, without its line feed:
-/// the `message` is the name of the event, never free text (MG-REQ-1103.1).
+/// the `message` is the name of the event, never free text (MG-REQ-1103.1). It carries
+/// `trace`, the trace its command or its request belongs to, when it has one (MG-REQ-1458.1).
 #[must_use]
 pub fn log_line(
-    run_id: &str,
+    (run_id, trace): (&str, Option<&TraceId>),
     timestamp: &str,
     level: Level,
     event: &Name,
@@ -132,15 +134,18 @@ pub fn log_line(
         .iter()
         .map(|(name, field)| (name.0.clone(), field.value()))
         .collect();
-    json!({
+    let mut line = json!({
         "run_id": run_id,
         "timestamp": timestamp,
         "level": level.name(),
         "event": event.0,
         "message": event.0,
         "fields": fields,
-    })
-    .to_string()
+    });
+    if let Some(trace) = trace {
+        line["trace_id"] = json!(trace.as_str());
+    }
+    line.to_string()
 }
 
 /// The log of one run: `logs/<run_id>.jsonl` in the ops directory (MG-REQ-1103.1).
@@ -148,6 +153,8 @@ pub struct Log<'a> {
     files: &'a dyn FileSystem,
     clock: &'a dyn Clock,
     run_id: String,
+    /// The trace the run belongs to (MG-REQ-1458.1).
+    trace: Option<TraceId>,
     path: PathBuf,
     writer: Option<Box<dyn Write + Send>>,
     /// The lines written and not taken yet.
@@ -168,10 +175,17 @@ impl<'a> Log<'a> {
             files,
             clock,
             run_id: run_id.to_owned(),
+            trace: None,
             path: settings.log(run_id),
             writer: None,
             written: Vec::new(),
         }
+    }
+
+    /// This log, whose every line carries `trace` (MG-REQ-1458.1).
+    #[must_use]
+    pub fn traced(self, trace: Option<TraceId>) -> Self {
+        Self { trace, ..self }
     }
 
     /// The lines written to the file since the last call, without their line feeds: with
@@ -192,7 +206,13 @@ impl<'a> Log<'a> {
         fields: &[(Name, Field)],
     ) -> Result<(), OpsError> {
         let timestamp = rfc3339(self.clock.now());
-        let line = log_line(&self.run_id, &timestamp, level, event, fields);
+        let line = log_line(
+            (&self.run_id, self.trace.as_ref()),
+            &timestamp,
+            level,
+            event,
+            fields,
+        );
         let failed = |source: PortError, path: &PathBuf| OpsError::File {
             path: path.display().to_string(),
             source,

@@ -6,12 +6,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use mergus_cycle::CyclePorts;
+use mergus_ops::Waiting;
 use mergus_ports::real::RealClock;
 use mergus_ports::{CancelToken, Environment, FileSystem, SqlParser};
 use mergus_security::SecretPlaces;
 use mergus_upkeep::UpkeepPorts;
 
-use crate::{Asked, Call, Person};
+use crate::{Asked, Call, Interface, Person};
 
 /// The machine of one command, read through it, and who called the command.
 #[derive(Clone)]
@@ -24,6 +25,8 @@ pub(crate) struct Ports<'a> {
     pub(crate) cancel_again: CancelToken,
     /// Who answers what the command asks.
     pub(crate) person: Option<&'a dyn Person>,
+    /// What serves the interface of a project to a browser.
+    pub(crate) interface: Option<&'a dyn Interface>,
     /// The environment the command works on: `prod` until `--env` selects another
     /// (MG-REQ-1206.3).
     pub(crate) env: &'a str,
@@ -45,6 +48,7 @@ impl<'a> Ports<'a> {
             cancel: call.cancel.clone(),
             cancel_again: call.cancel_again.clone(),
             person: call.person,
+            interface: call.interface,
             env: mergus_project::PROD,
         }
     }
@@ -55,6 +59,18 @@ impl<'a> Ports<'a> {
             process: self.machine.process,
             environment: self.machine.environment,
         }
+    }
+
+    /// The machine, which other threads may use too.
+    pub(crate) fn machine(&self) -> crate::Ports<'a> {
+        self.machine
+    }
+
+    /// What opens the ops database, waiting up to 10 seconds while another process holds it for
+    /// a moment: the finalizer of a run, or `mergus ui`, which reads it (MG-REQ-1430.3).
+    pub(crate) fn ops_waiting(&self) -> Option<Waiting<'a>> {
+        let database = self.machine.ops_database?;
+        Some(Waiting::new(database, self.machine.clock))
     }
 
     /// The person who reads and answers the question `asked`, when there is one.

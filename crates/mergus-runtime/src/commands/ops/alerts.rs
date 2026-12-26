@@ -97,7 +97,8 @@ impl Ops<'_> {
             return Vec::new();
         };
         let place = Place {
-            database,
+            // The check tries again for 10 seconds by itself (MG-REQ-1124.6).
+            database: database.at_once(),
             files: self.files,
             clock: self.clock,
             settings: &self.settings,

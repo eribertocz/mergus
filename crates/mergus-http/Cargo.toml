@@ -9,3 +9,21 @@ description = "The Mergus HTTP API and UI files; maps requests onto the command 
 
 [lints]
 workspace = true
+
+[dependencies]
+# MG-REQ-1430: the HTTP server of `mergus ui`, HTTP/1 only, as it serves one computer.
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+# MG-REQ-1432: the live events are a stream of parts of a body.
+futures-util = { version = "0.3.34", default-features = false }
+mergus-contracts = { path = "../mergus-contracts" }
+mergus-runtime = { path = "../mergus-runtime" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+# MG-REQ-1431: a secret is compared in a time that says nothing of it.
+subtle = { version = "2.6.1", default-features = false }
+tokio = { version = "1.54.2", default-features = false, features = ["net", "rt", "sync", "time"] }
+
+[dev-dependencies]
+mergus-ports = { path = "../mergus-ports", features = ["real"] }
+# MG-REQ-0157: the round trips of what is read from outside.
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }

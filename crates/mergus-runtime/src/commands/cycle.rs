@@ -27,7 +27,7 @@ use super::table::{Command, DRY_RUN, ENV, IDEMPOTENCY_KEY, PROJECT_FILE};
 use super::validate::validate_command;
 use super::{
     backup, cli_schema, dev, diff, exit, explain, ls, plan, preview, promote, python, rollback,
-    run, run_id, run_status, schedule, status, why,
+    run, run_id, run_status, schedule, status, trace, ui, why,
 };
 use mergus_contracts::Diagnostic;
 
@@ -110,6 +110,7 @@ fn in_project(
     (words, parsed): (&[String], Option<Invocation>),
     listener: &mut dyn Listener,
 ) -> Done {
+    let trace = trace::of(ports.environment);
     let keyed = parsed.filter(|invocation| invocation.value(IDEMPOTENCY_KEY).is_some());
     let Some(invocation) = keyed else {
         return once(ports, words, None, listener).release(ports.files);
@@ -122,7 +123,9 @@ fn in_project(
                 done.exit_code = kept.exit_code;
                 return done;
             }
-            if let Ok(line) = internal_line(ports.clock, &run_id::draw(ports.random)) {
+            if let Ok(line) =
+                internal_line(ports.clock, (&run_id::draw(ports.random), trace.as_ref()))
+            {
                 // Nothing is left to report a failure to say it to.
                 let _ = listener.hear(Message::Log(&line));
             }
@@ -158,7 +161,8 @@ fn finish(
 ) -> Done {
     if let Err(error) = settled {
         let run_id = ended.done.run_id.as_deref().unwrap_or_default();
-        let line = diagnostic_line(ports.clock, run_id, (error.code(), false));
+        let trace = trace::of(ports.environment);
+        let line = diagnostic_line(ports.clock, (run_id, trace.as_ref()), (error.code(), false));
         let text = format!("error[{}]: {error}\n", error.code());
         let said = line
             .and_then(|line| listener.hear(Message::Log(&line)))
@@ -199,7 +203,8 @@ fn reported(
         Presentation::of(words).json,
         (ports.clock, ports.files),
         ports.random,
-    );
+    )
+    .traced(trace::of(ports.environment));
     output.hide(words);
     // MG-REQ-1541.2, MG-REQ-1541.3: state of another version stops a command that needs it.
     let failure = failure.or_else(|| super::migrate::refused(ports, words));
@@ -364,6 +369,7 @@ fn execute(
             return status::report(ports, invocation, output);
         }
         Command::Diff => return diff::command(ports, invocation, output),
+        Command::Ui => return ui::command(ports, invocation, output),
         Command::Init => init(ports, invocation, output)?,
         Command::NewModel => new_model(ports, invocation)?,
         Command::AddSource => add_source(ports, invocation)?,

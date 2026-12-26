@@ -6,7 +6,9 @@ use mergus_project::{parse_positive as positive, parse_wall_time as wall_time};
 
 use crate::UsageError;
 use crate::args::Invocation;
-use crate::table::{Command, FORCE_SCHEMA, LIMIT, LIMITS, OFFSET, REASON, RETRIES_LEFT};
+use crate::table::{
+    BASE, Command, FORCE_SCHEMA, LIMIT, LIMITS, OFFSET, PORT, REASON, RETRIES_LEFT,
+};
 
 /// Fails when `value`, given to the limit option `name`, is not in its format.
 ///
@@ -20,6 +22,10 @@ pub fn limit(name: &'static str, value: &str) -> Result<(), UsageError> {
         wall_time(value).is_some()
     } else if LIMITS.contains(&name) {
         positive(value).is_some()
+    } else if name == PORT {
+        port(value).is_some()
+    } else if name == BASE {
+        is_base(value)
     } else {
         true
     };
@@ -41,6 +47,22 @@ pub fn count(value: &str) -> Option<u64> {
         return None;
     }
     value.parse().ok()
+}
+
+/// The value of `--port`: 1 to 65535, in decimal digits (MG-REQ-1430.1).
+#[must_use]
+pub fn port(value: &str) -> Option<u16> {
+    let port = u16::try_from(count(value)?).ok()?;
+    (port > 0).then_some(port)
+}
+
+/// Whether `value` is an address `https://<host>[:<port>][/<path>]`, which holds no account, no
+/// query and no fragment (MG-REQ-1440).
+fn is_base(value: &str) -> bool {
+    let rest = value.strip_prefix("https://").unwrap_or_default();
+    let host = rest.split('/').next().unwrap_or_default();
+    let allowed = |byte: u8| byte.is_ascii_alphanumeric() || b"-._~:/%[]".contains(&byte);
+    !host.is_empty() && !host.starts_with(':') && rest.bytes().all(allowed)
 }
 
 /// The most characters a reason may have (MG-REQ-0233.1).

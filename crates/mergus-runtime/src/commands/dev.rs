@@ -2,7 +2,7 @@
 //! after each save, and refreshes the preview of each saved model. It publishes nothing, and
 //! never loads raw.
 
-mod watch;
+pub(crate) mod watch;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;

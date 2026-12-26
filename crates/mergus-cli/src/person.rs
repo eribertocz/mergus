@@ -26,7 +26,7 @@ impl Person for Stdin {
     fn answer(&self, asked: Asked, cancel: &CancelToken) -> Answer {
         match asked {
             Asked::Choice => line(),
-            Asked::Confirmation => line_unless(cancel),
+            Asked::Confirmation | Asked::Address => line_unless(cancel),
             // Typed on a terminal, it is read with echo turned off.
             Asked::Secret if self.can_answer(asked) => {
                 rpassword::read_password().map_or(Answer::Nothing, Answer::Text)
@@ -85,7 +85,12 @@ mod tests {
 
     #[test]
     fn mg_req_1307_1_a_confirmation_needs_both_terminals() {
-        for asked in [Asked::Choice, Asked::Confirmation, Asked::Secret] {
+        for asked in [
+            Asked::Choice,
+            Asked::Confirmation,
+            Asked::Secret,
+            Asked::Address,
+        ] {
             assert!(answers(asked, (true, true)), "{asked:?}");
             assert!(!answers(asked, (false, true)), "{asked:?}");
             let shown = asked != Asked::Confirmation;

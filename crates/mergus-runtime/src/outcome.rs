@@ -7,6 +7,7 @@ use mergus_contracts::generated::mergus_events_v1::{
     CommandResult, Planned, SecretReference, Step,
 };
 use mergus_contracts::generated::mergus_plan_v1::Stale;
+use serde_json::Value;
 
 /// A value the project works with, and where it comes from (MG-REQ-1309).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,7 +26,7 @@ pub struct Setting {
 pub enum Outcome {
     /// The contract document of the command: `mergus_status`, `mergus_lineage`,
     /// `mergus_audit_at`, `mergus_diff`, `mergus_rollback`, `mergus_run_status`,
-    /// `mergus_schedule` or `mergus_cli`.
+    /// `mergus_schedule`, `mergus_ui` or `mergus_cli`.
     Document(ValidDocument),
     /// The version of Mergus, which `--version` alone asks for (MG-REQ-1354.1).
     Version(&'static str),
@@ -123,6 +124,9 @@ pub enum Outcome {
         /// The directory of the copy.
         directory: PathBuf,
     },
+    /// The `ceyx.ui_manifest` document of the pieces of the interface, whose API is where
+    /// `ui --manifest` was told (MG-REQ-1440).
+    Pieces(Value),
     /// The schedule `schedule pause` or `schedule resume` changed (MG-REQ-0750.2).
     ScheduleChanged {
         /// The environment scheduled.

@@ -121,6 +121,22 @@ pub const TIMEOUT: &str = "--timeout";
 /// The flag of `migrate` that restores the newest backup of the state (MG-REQ-1553.3).
 pub const RESTORE: &str = "--rollback";
 
+/// The port `ui` listens on (MG-REQ-1430.1).
+pub const PORT: &str = "--port";
+/// The flag of `ui` that opens no browser (MG-REQ-1430.1).
+pub const NO_OPEN: &str = "--no-open";
+/// The language `ui` shows first.
+pub const LANG: &str = "--lang";
+/// The flag of `ui` that prints the manifest of the pieces of the interface (MG-REQ-1440).
+pub const MANIFEST: &str = "--manifest";
+/// The address where a host reaches the API, in that manifest (MG-REQ-1440).
+pub const BASE: &str = "--base";
+/// The languages of the interface: the folders of `locales/`.
+pub const LANGUAGES: [&str; 2] = ["en", "es"];
+/// What `--manifest`, which starts no server, excludes.
+pub const PRINTED_ALONE: [(&str, &str); 3] =
+    [(MANIFEST, PORT), (MANIFEST, NO_OPEN), (MANIFEST, LANG)];
+
 /// The positional words of a selection (MG-REQ-1305).
 pub const SELECTION: &str = "selection";
 
@@ -215,6 +231,8 @@ pub enum Command {
     SecretSet,
     /// `mergus status` (MG-REQ-1121).
     Status,
+    /// `mergus ui` (MG-REQ-1430).
+    Ui,
     /// `mergus validate` (MG-REQ-1345).
     Validate,
     /// `mergus why` (MG-REQ-0740).
@@ -222,7 +240,7 @@ pub enum Command {
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub const ALL: [Command; 33] = [
+pub const ALL: [Command; 34] = [
     Command::AddSource,
     Command::Audit,
     Command::AuditVerify,
@@ -254,12 +272,13 @@ pub const ALL: [Command; 33] = [
     Command::Schema,
     Command::SecretSet,
     Command::Status,
+    Command::Ui,
     Command::Validate,
     Command::Why,
 ];
 
 /// The names of every command, sorted.
-pub const NAMES: [&str; 33] = [
+pub const NAMES: [&str; 34] = [
     "add source",
     "audit",
     "audit verify",
@@ -291,6 +310,7 @@ pub const NAMES: [&str; 33] = [
     "schema",
     "secret set",
     "status",
+    "ui",
     "validate",
     "why",
 ];
@@ -703,6 +723,23 @@ const LINEAGE: [Argument; 8] = [
     GLOBAL[2],
 ];
 
+/// The server, or with `--manifest` the pieces of the interface (MG-REQ-1430, MG-REQ-1440).
+const UI: [Argument; 10] = [
+    integer(option(PORT, None)),
+    flag(NO_OPEN),
+    Argument {
+        values: &LANGUAGES,
+        ..option(LANG, None)
+    },
+    flag(MANIFEST),
+    option(BASE, None),
+    ENVIRONMENT,
+    PROJECT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+];
+
 /// The value is read from standard input, never taken as an argument (MG-REQ-1007).
 const SECRET_SET: [Argument; 6] = [
     positional("name", true),
@@ -816,6 +853,9 @@ impl Command {
             Self::Status => {
                 "Show each table of the current manifest as healthy, warning or failing, with why."
             }
+            Self::Ui => {
+                "Serve the interface of the project in a browser until Ctrl-C; whoever opens its address can see and do everything, as you."
+            }
             Self::Validate => "Check the layout and the configuration of the project.",
             Self::Why => {
                 "Explain the last decision about a model: ran, skipped, failed or waiting, and why."
@@ -843,6 +883,13 @@ impl Command {
             }
             (Self::Migrate, RESTORE) => "Restore the newest backup of the state.",
             (Self::Preview, LIMIT) => "The most rows to show.",
+            (Self::Ui, ENV) => "The environment to show first.",
+            (Self::Ui, JSON) => "Print the address in JSON.",
+            (_, PORT) => "The port to listen on, on this computer only; a free one by default.",
+            (_, NO_OPEN) => "Open no browser.",
+            (_, LANG) => "The language to show first.",
+            (_, MANIFEST) => "Print the pieces of the interface, for a host; needs `--base`.",
+            (_, BASE) => "The `https` address where the host reaches the API.",
             (_, "--all") => "Print every command.",
             (_, "--gold") => "The gold schema to publish the model in.",
             (_, "--location") => "The folder or the prefix of gold.",
@@ -923,6 +970,7 @@ impl Command {
             Self::Schema => &SCHEMA,
             Self::SecretSet => &SECRET_SET,
             Self::Status => &STATUS,
+            Self::Ui => &UI,
             Self::Validate => &VALIDATE,
             Self::Why => &WHY,
         }
@@ -982,6 +1030,7 @@ impl Command {
                 | Self::Run
                 | Self::RunStatus
                 | Self::Status
+                | Self::Ui
                 | Self::Why
         ) || self.schedules()
     }
@@ -991,7 +1040,13 @@ impl Command {
     pub fn writes_catalog(self) -> bool {
         matches!(
             self,
-            Self::Backfill | Self::Dev | Self::Preview | Self::Promote | Self::Rollback | Self::Run
+            Self::Backfill
+                | Self::Dev
+                | Self::Preview
+                | Self::Promote
+                | Self::Rollback
+                | Self::Run
+                | Self::Ui
         ) || self.schedules()
     }
 

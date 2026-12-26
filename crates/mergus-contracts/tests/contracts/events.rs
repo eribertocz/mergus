@@ -44,6 +44,7 @@ mod tests {
             exit_code: None,
             retryable: None,
             result: None,
+            trace_id: None,
         }
     }
 
@@ -67,7 +68,7 @@ mod tests {
     fn schema_is_one_closed_object() {
         assert_eq!(MergusEvents::NAME, "mergus_events");
         assert_eq!(MergusEvents::VERSION, 1);
-        assert_eq!(MergusEvents::SEMANTIC_VERSION, "1.1.0");
+        assert_eq!(MergusEvents::SEMANTIC_VERSION, "1.2.0");
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../schemas/mergus_events/v1/schema.json");
         let text = String::from_utf8(RealFileSystem.read(&path).unwrap()).unwrap();

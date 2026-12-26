@@ -18,11 +18,19 @@ arrow = { version = "60.2.0", default-features = false }
 libfuzzer-sys = "0.4.13"
 mergus-cycle = { path = "../crates/mergus-cycle" }
 mergus-engine-polars = { path = "../crates/mergus-engine-polars" }
+mergus-http = { path = "../crates/mergus-http" }
 mergus-menura = { path = "../crates/mergus-menura" }
 mergus-ports = { path = "../crates/mergus-ports", features = ["real"] }
 mergus-project = { path = "../crates/mergus-project" }
 mergus-runtime = { path = "../crates/mergus-runtime" }
 mergus-sim = { path = "../crates/mergus-sim" }
+
+[[bin]]
+name = "http_json"
+path = "fuzz_targets/http_json.rs"
+test = false
+doc = false
+bench = false
 
 [[bin]]
 name = "menura_documents"

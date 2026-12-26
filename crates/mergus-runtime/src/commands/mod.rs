@@ -48,6 +48,8 @@ pub(crate) mod schedule;
 pub(crate) mod secret;
 pub(crate) mod settings;
 pub(crate) mod status;
+pub(crate) mod trace;
+pub(crate) mod ui;
 pub(crate) mod validate;
 pub(crate) mod why;
 

@@ -25,6 +25,10 @@
 //! MG-REQ-1102.6), and `mergus run status` reads how a run goes from that lock, its report,
 //! its journal or its `ops.runs` row ([`run_state`], MG-REQ-1316).
 //!
+//! A process that watches a project follows the journals of its runs without a lock, and reads the
+//! state of its incidents ([`Follower`], [`incident_states`], MG-REQ-1432.1). A command that finds
+//! the ops database held for a moment waits for it ([`Waiting`]).
+//!
 //! The ops database carries its `mergus_ops` version in `ops.contract`: opening one of an
 //! older version copies it, then applies the missing [`migrations`] in order in one
 //! transaction, and one of a newer version is refused untouched (MG-REQ-1547);
@@ -41,6 +45,7 @@ mod audit;
 mod audit_at;
 mod error;
 mod finalize;
+mod follow;
 mod freshness;
 mod health;
 mod history;
@@ -58,12 +63,14 @@ mod status;
 mod store;
 pub mod tables;
 mod time;
+mod waiting;
 mod why;
 
 pub use audit::{AuditEntry, append_audit};
 pub use audit_at::{Audited, audit_at};
 pub use error::OpsError;
 pub use finalize::{Prepared, Recovery, clean, prepare, recover};
+pub use follow::{Followed, Follower, incident_states};
 pub use freshness::{FreshnessFacts, RawTable, freshness_facts};
 pub use health::{breach_reason, publication_health};
 pub use history::{MonitorHistory, monitor_history};
@@ -81,4 +88,5 @@ pub use settings::{
 pub use status::{Checked, status};
 pub use store::{OpsStore, ops_version};
 pub use time::{day, rfc3339};
+pub use waiting::Waiting;
 pub use why::{EarlierRun, NewestRun, RunStep, newest_run};

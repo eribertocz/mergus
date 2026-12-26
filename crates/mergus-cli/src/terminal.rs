@@ -5,8 +5,9 @@
 
 use std::io::Write;
 
-use mergus_contracts::ValidDocument;
+use mergus_contracts::generated::mergus_ui_v1::MergusUi;
 use mergus_contracts::names::BINARY;
+use mergus_contracts::{Contract, ValidDocument};
 use mergus_ports::Environment;
 use mergus_runtime::{
     Command, CommandError, Listener, Message, Outcome, Presentation, Transcript, Verbosity,
@@ -141,6 +142,11 @@ impl<'a> Terminal<'a> {
         match message {
             Message::Event(event) => self.event(event.value()),
             Message::Log(line) => write(&mut self.stderr, &format!("{line}\n")),
+            // Its command goes on until Ctrl-C (MG-REQ-1430.5).
+            Message::Outcome(Outcome::Document(document)) if names_an_address(document) => {
+                self.silence();
+                write(&mut self.stdout, &format!("{}\n", document.value()))
+            }
             Message::Outcome(Outcome::Document(document)) => self.document(document.value()),
             Message::Outcome(outcome) => match object(outcome) {
                 // It is alone, whatever the exit code (MG-REQ-0699.3).
@@ -168,6 +174,15 @@ impl<'a> Terminal<'a> {
                 write(&mut self.stderr, &render(resolved, self.style.color))
             }
             Message::Unexpected(text) | Message::Question(text) => write(&mut self.stderr, text),
+            // Without it `ui` serves nobody.
+            Message::Outcome(outcome @ Outcome::Document(document))
+                if quiet && names_an_address(document) =>
+            {
+                write(
+                    &mut self.stdout,
+                    &crate::text::of_outcome(self.command, outcome),
+                )
+            }
             Message::Outcome(Outcome::Document(document)) if quiet && for_programs(document) => {
                 self.document(document.value())
             }
@@ -238,6 +253,7 @@ fn prints_one_document(command: Command) -> bool {
             | Command::Schedule
             | Command::ScheduleStatus
             | Command::Status
+            | Command::Ui
             | Command::Why
     )
 }
@@ -265,8 +281,14 @@ fn object(outcome: &Outcome) -> Option<Value> {
             }
             Some(object)
         }
+        Outcome::Pieces(manifest) => Some(manifest.clone()),
         _ => None,
     }
+}
+
+/// Whether `document` is the address of the interface, which is said as soon as it listens.
+fn names_an_address(document: &ValidDocument) -> bool {
+    document.value()["contract"] == MergusUi::NAME
 }
 
 /// Whether `document` describes Mergus to programs and has no text for a person

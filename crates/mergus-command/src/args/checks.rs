@@ -43,6 +43,7 @@ pub(super) fn exclusive(invocation: &Invocation) -> Result<(), UsageError> {
         Command::Schema => &[("--all", "command")],
         // MG-REQ-1554.3: version control restores the project's files.
         Command::Migrate => &[(table::FILES, table::RESTORE)],
+        Command::Ui => &table::PRINTED_ALONE,
         _ => &[],
     };
     for (first, second) in pairs {
@@ -50,33 +51,26 @@ pub(super) fn exclusive(invocation: &Invocation) -> Result<(), UsageError> {
             return Err(UsageError::ConflictingOptions { first, second });
         }
     }
-    if invocation.command == Command::Lineage
-        && !invocation.flag(crate::table::UPSTREAM)
-        && !invocation.flag(crate::table::DOWNSTREAM)
-    {
-        return Err(UsageError::MissingArgument {
-            argument: crate::table::UPSTREAM,
-            command: invocation.command.name(),
-        });
-    }
-    // MG-REQ-1316.6: `--timeout` is a duration to wait, so it needs `--wait`.
-    if invocation.command == Command::RunStatus
-        && invocation.flag(TIMEOUT)
-        && !invocation.flag(WAIT)
-    {
-        return Err(UsageError::MissingArgument {
-            argument: WAIT,
-            command: invocation.command.name(),
-        });
-    }
-    if invocation.command == Command::Schema
-        && !invocation.flag("--all")
-        && !invocation.flag("command")
-    {
-        return Err(UsageError::MissingArgument {
-            argument: "command",
-            command: invocation.command.name(),
-        });
-    }
-    Ok(())
+    needed(invocation)
+}
+
+/// Fails when an argument that the ones given need is missing.
+fn needed(invocation: &Invocation) -> Result<(), UsageError> {
+    let given = |name| invocation.flag(name);
+    let missing = match invocation.command {
+        Command::Lineage if !given(crate::table::UPSTREAM) && !given(crate::table::DOWNSTREAM) => {
+            crate::table::UPSTREAM
+        }
+        // MG-REQ-1316.6: `--timeout` is a duration to wait, so it needs `--wait`.
+        Command::RunStatus if given(TIMEOUT) && !given(WAIT) => WAIT,
+        // MG-REQ-1440: the pieces name the address of their API, which only a host knows.
+        Command::Ui if given(table::MANIFEST) && !given(table::BASE) => table::BASE,
+        Command::Ui if given(table::BASE) && !given(table::MANIFEST) => table::MANIFEST,
+        Command::Schema if !given("--all") && !given("command") => "command",
+        _ => return Ok(()),
+    };
+    Err(UsageError::MissingArgument {
+        argument: missing,
+        command: invocation.command.name(),
+    })
 }
