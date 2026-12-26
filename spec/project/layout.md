@@ -19,6 +19,7 @@ my_project/
     gold/<schema>/<table>.sql|.py    published models
   macros/*.sql            DuckDB CREATE MACRO statements only
   lib/*.py                reusable Python functions
+  files/                  files that Python models read and write (model/files.md, phase 0.11)
   seeds/*.csv             small fixed reference tables
   contracts/<model>.json  locked output contracts (generated)
   ossie/                  semantic model files, opaque to Mergus
@@ -112,12 +113,13 @@ the error of MG-REQ-0307 with the file, line and column of the reference.
    `sources/<source>.toml`, or `seed__<name>` for a `[seeds.<name>]` of `project.toml`. From
    phase 0.9 the same names resolve without schema too, after the models (MG-REQ-0676.1).
 
-A reference with a catalog, or with a schema other than `raw`, never resolves.
+A reference with a catalog, or with a schema other than `raw`, never resolves. From phase 0.11 the schema may be a
+connection, and the names are those of MG-REQ-0388.
 
 - Kind: behavior
 - Verify: test `mg_req_0373_references_resolved`
 - Depends: MG-REQ-0307, MG-REQ-0193
-- Decision: 0023
+- Decision: 0023, 0187
 
 ### MG-REQ-0374 · What read-only SQL rejects
 
@@ -131,14 +133,14 @@ rejected construct, with exit code 1, when:
    `unnest` (this rejects `read_csv`, `read_parquet`, `glob`, `query` and the like). A table
    macro of the project (MG-REQ-0641) may be called; the body of every macro is held to the
    points of this rule, so no macro reads what a model cannot;
-3. MG-REQ-0374.3: a base-table name is not a name of MG-REQ-0305 (this rejects `FROM
+3. MG-REQ-0374.3: a base-table name is not a name of MG-REQ-0305 or, from phase 0.11, of MG-REQ-0387 (this rejects `FROM
    'file.csv'` and URLs);
 4. MG-REQ-0374.4: it calls `getenv`, `nextval`, `currval` or `setseed`.
 
 - Kind: behavior
 - Verify: test `mg_req_0374_side_effects_rejected`
 - Depends: MG-REQ-0308, MG-REQ-0193
-- Decision: 0023, 0158
+- Decision: 0023, 0158, 0187
 
 
 ### MG-REQ-0375 · Models form no cycle

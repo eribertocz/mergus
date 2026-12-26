@@ -134,7 +134,8 @@ types of the server and of the UI are generated (MG-REQ-0188):
 
 1. MG-REQ-1433.1: where a command has a contract document (`mergus_status`, `mergus_lineage`,
    `mergus_diff`), the response is that document, unchanged. Lists are paged with `limit` (100
-   by default, 1,000 at most) and an opaque `cursor`.
+   by default, 1,000 at most) and an opaque `cursor`: `{"items": […], "cursor": "…"}`, with no `cursor` on
+   the last page.
 2. MG-REQ-1433.2: rows are JSON: the columns with name and DuckDB type, and the rows as lists of
    values, each the text DuckDB gives for it, or `null`, so that no number loses a digit. A
    request gives at most 1,000 rows, with `offset` and `limit`, and says when more follow. A value
@@ -157,7 +158,7 @@ types of the server and of the UI are generated (MG-REQ-0188):
 - Kind: behavior
 - Verify: test `mg_req_1433_api_follows_its_openapi_document`
 - Depends: MG-REQ-0188, MG-REQ-1313, MG-REQ-1307
-- Decision: 0144, 0147
+- Decision: 0144, 0147, 0187
 
 ### MG-REQ-1434 · A save never loses another change
 

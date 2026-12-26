@@ -116,7 +116,8 @@ of MG-REQ-0621:
 
 1. MG-REQ-0676.1: a name in a step resolves to an earlier step of the same model, a model, a
    raw table or a seed, in that order. Raw tables and seeds are named without the schema:
-   `erp__sales` for `raw.erp__sales`, `seed__countries` for `raw.seed__countries`.
+   `erp__sales` for `raw.erp__sales`, `seed__countries` for `raw.seed__countries`. From phase 0.11 the form
+   that Mergus writes and shows is that of MG-REQ-0388.
    The name with its schema, `raw.erp__sales`, stays valid too (MG-REQ-0373.2) and always
    names the raw table or the seed. Neither form is deprecated, and Mergus never rewrites one
    into the other;
@@ -136,7 +137,7 @@ of MG-REQ-0621:
 
 - Kind: behavior
 - Verify: test `mg_req_0676_steps_chain_and_resolve`
-- Decision: 0106, 0128, 0143, 0171
+- Decision: 0106, 0128, 0143, 0171, 0187
 
 ### MG-REQ-0677 · One canonical form of a `.sql` model
 
@@ -241,9 +242,13 @@ Arrow record batches over pipes between the two processes:
 6. MG-REQ-0679.6: a segment of a `.py` model has the transport `arrow` and the level
    `subprocess` in the plan (MG-REQ-0747).
 
+From phase 0.11 the child runs in the Python of MG-REQ-0627, its inputs are the tables of its default DuckDB
+connection (MG-REQ-0621), `files/` in its working directory holds the files of MG-REQ-0628.1, and its result is any output of
+MG-REQ-0622.2. An input may be read many times.
+
 - Kind: behavior
 - Verify: test `mg_req_0679_polars_model_streamed_through_child`
-- Decision: 0106, 0128
+- Decision: 0106, 0128, 0187
 - Depends: MG-REQ-0006, MG-REQ-0688
 
 ### MG-REQ-0680 · Preview of any step on all rows

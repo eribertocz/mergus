@@ -10,7 +10,7 @@ depends_on: [ui-integration, ui-map, model-steps, model-reuse]
 # Model Studio
 
 A model has one page, reached from everywhere. It opens to look: the result, whole. The code is one
-click away. Whoever writes models knows SQL or Polars, so there is one editor with the whole code of
+click away. Whoever writes models knows SQL or Python, so there is one editor with the whole code of
 the model and no form in between.
 
 ```
@@ -44,8 +44,8 @@ and no other page shows a model:
 
 ### MG-REQ-1408 · One editor with the whole code
 
-From the page of MG-REQ-1465, "Edit" MUST open one editor that holds the whole code of the model, DuckDB SQL
-or Polars, with no list of steps, no form and no text that is locked:
+From the page of MG-REQ-1465, "Edit" MUST open one editor that holds the whole code of the model, SQL
+or Python, with no list of steps, no form and no text that is locked:
 
 1. MG-REQ-1408.1: the code stands above, the result below, and between them a bar with "Run", "Close
    editor" and the rows. A model never run, a new one, or one whose code has an error opens here
@@ -54,8 +54,8 @@ or Polars, with no list of steps, no form and no text that is locked:
    default, with the tables the model reads first. It is there to write this model and for nothing else.
    One click looks: it chooses a table and opens its columns with their types. A double click, Enter,
    a drag, or the "+" that appears beside the name on hover and focus writes the table or the column at the cursor,
-   once, ready to run in the language of the model: in DuckDB SQL its name, quoted when it needs it; in
-   Polars the name of the table and the column as `pl.col("…")`. One undo takes it back.
+   once, ready to run in the language of the model: its name, quoted when it
+   needs it (MG-REQ-0388), in SQL and inside a query of Python; elsewhere in Python a table is the line that reads it. One undo takes it back.
    Its menu has four options: add to the code, see its rows, copy its name, and open it in Stored data.
    "Publish" on this page is always the open model; no other table is published, loaded or changed from here. The open
    model is listed and cannot be inserted. Ctrl+B hides the panel.
@@ -79,9 +79,9 @@ or Polars, with no list of steps, no form and no text that is locked:
 - Verify: test `mg_req_1408_model_code_edited_whole`
 - Phase: 0.11
 - Depends: MG-REQ-0377, MG-REQ-0680, MG-REQ-1434, MG-REQ-1465
-- Decision: 0106, 0128, 0171
+- Decision: 0106, 0128, 0171, 0187
 
-### MG-REQ-1477 · The output of a Polars model is seen in the editor
+### MG-REQ-1477 · The output of a Python model is seen in the editor
 
 In a `.py` model the editor MUST show which line is the output, and leave the code to who writes it:
 
@@ -94,12 +94,17 @@ In a `.py` model the editor MUST show which line is the output, and leave the co
 3. MG-REQ-1477.3: after a run, one line gives the rows, the time and the memory, for models of both languages,
    and no advice.
 4. MG-REQ-1477.4: what `print` wrote is under the rows, closed, as "Messages (n)" (MG-REQ-0625.3).
+5. MG-REQ-1477.5: a "?" beside "Run" opens a short help, the only one: how a table is read; that the last line is any object that
+   becomes Arrow, at once or in batches, such as a table of DuckDB, Polars, PyArrow or pandas; the connections there
+   are (MG-REQ-0621.5); what to do from lazy Polars back to SQL (MG-REQ-0621.7); `files/`; and
+   what this Python needs at least, `duckdb` and `pyarrow`, each with whether it is there, and that any other library is the
+   choice of the person, who installs them all. Nobody needs the help to begin.
 
 - Kind: behavior
-- Verify: test `mg_req_1477_output_of_a_polars_model_is_seen`
+- Verify: test `mg_req_1477_output_of_a_python_model_is_seen`
 - Phase: 0.11
 - Depends: MG-REQ-1408, MG-REQ-0622, MG-REQ-0623, MG-REQ-0625
-- Decision: 0176
+- Decision: 0176, 0187
 
 ### MG-REQ-1428 · Quick actions write one DuckDB step
 
@@ -185,12 +190,39 @@ copies cells, and never writes code by itself:
 - Depends: MG-REQ-1408, MG-REQ-1423, MG-REQ-1450
 - Decision: 0171
 
+### MG-REQ-1483 · A draft brings nothing into raw
+
+While a model is a draft, nothing it reads MUST enter raw, be it from a database, a file or an API:
+
+1. MG-REQ-1483.1: a table that raw holds already is read from raw. Any other table of a connection that the code names is brought into
+   a store of the draft: a DuckLake of its own with encrypted Parquet files, as raw, under the cache folder of the user
+   (MG-REQ-1205.1) and never in the project. The code is the same before and after publishing.
+2. MG-REQ-1483.2: before the first time, "Run" says how many rows each table has, by the estimate of its source, and how
+   large it is. For more than one million rows it offers a part, the last ones when a column gives the order; the result then says
+   that it is of a part. An API gives what its answer gives, and a file is read whole.
+3. MG-REQ-1483.3: later runs read the same copy and ask the source for nothing. "Fetch again" renews it, with its date in sight.
+4. MG-REQ-1483.4: columns of personal data are held as raw would hold them (MG-REQ-1031): one that waits for a decision
+   stops the draft no more than it stops raw, and is masked wherever rows are shown.
+5. MG-REQ-1483.5: publishing loads those tables into raw from their source, never from the copy, whole and with the
+   configuration of any load, computes the model on them, and shows the rows and totals before and after
+   (MG-REQ-1467.3), because they may move. Then the copy is deleted.
+6. MG-REQ-1483.6: discarding the draft deletes its copy at once. Settings says the size of the copies, and
+   one of a draft not opened for 30 days is deleted, after which the draft fetches again.
+
+- Kind: behavior
+- Verify: test `mg_req_1483_draft_brings_nothing_into_raw`
+- Phase: 0.11
+- Depends: MG-REQ-0388, MG-REQ-1205, MG-REQ-1408, MG-REQ-1467
+- Decision: 0187
+
 ### MG-REQ-1468 · Models are made and arranged from the map
 
 The map and the section Models MUST let a person make a model and arrange the layers:
 
-1. MG-REQ-1468.1: "New model" asks for its engine and its layer, any but Gold, which only publishing fills,
-   and opens the editor. Made from a table, its code begins by reading that table.
+1. MG-REQ-1468.1: "New model" asks for its name (MG-REQ-0387), its layer, one that exists or a new one, any but Gold, which only
+   publishing fills, its engine, SQL or Python, and, if the person wants, the table it begins with, and opens the
+   editor with code that runs. The arrows of the map come from the code alone: none is drawn by hand.
+   A model that others read is not deleted, and they are named.
 2. MG-REQ-1468.2: a layer is a folder directly under `models/`. It is created, renamed, ordered and hidden
    from the map; one that holds models is not deleted.
 3. MG-REQ-1468.3: moving a model to another layer shows first which options it would gain or lose from the
@@ -202,7 +234,7 @@ The map and the section Models MUST let a person make a model and arrange the la
 - Verify: test `mg_req_1468_models_and_layers_arranged_from_the_map`
 - Phase: 0.11
 - Depends: MG-REQ-0332, MG-REQ-0656, MG-REQ-1448
-- Decision: 0171
+- Decision: 0171, 0187
 
 ### MG-REQ-1475 · Who made a model and who changed it
 
