@@ -11,7 +11,7 @@ use mergus_load::LoadOutcome;
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension, LoadedExtension,
-    PortError, ResultColumn, SqlText, SqlValue,
+    PortError, ResultColumn, SqlText, SqlValue, sql,
 };
 use mergus_project::Source;
 use mergus_source::{AttachedSource, DatabaseEngine, DeclaredTable, EngineIdentity};
@@ -140,17 +140,17 @@ impl Shop {
         let database = RealDatabase::new(std::path::Path::new(env!("CARGO_TARGET_TMPDIR")));
         let mut inner = database.connect(&DatabaseLocation::InMemory).unwrap();
         for statement in [
-            "CREATE SCHEMA erp".to_owned(),
-            format!(
-                "CREATE TABLE erp.sales (sale_id BIGINT, amount BIGINT, updated_at {})",
-                marks.kind
+            sql!("CREATE SCHEMA erp"),
+            sql!(
+                "CREATE TABLE erp.sales (sale_id BIGINT, amount BIGINT, updated_at {kind})",
+                kind = SqlText::external(marks.kind)
             ),
-            format!(
-                "INSERT INTO erp.sales SELECT range, 0, {} FROM range(1, 7)",
-                marks.values[0]
+            sql!(
+                "INSERT INTO erp.sales SELECT range, 0, {mark} FROM range(1, 7)",
+                mark = SqlText::external(marks.values[0])
             ),
         ] {
-            inner.execute(&SqlText::external(statement), &[]).unwrap();
+            inner.execute(&statement, &[]).unwrap();
         }
         let meanwhile = Meanwhile::default();
         let connection = Changing {
@@ -205,7 +205,13 @@ impl Shop {
 
 /// Sets the amount of the rows `ids` of `sales` to `amount`, marked with `mark`.
 fn change(ids: &str, amount: i64, mark: &str) -> String {
-    format!("UPDATE erp.sales SET amount = {amount}, updated_at = {mark} WHERE sale_id IN ({ids})")
+    sql!(
+        "UPDATE erp.sales SET amount = {amount}, updated_at = {mark} WHERE sale_id IN ({ids})",
+        amount = SqlText::external(amount.to_string()),
+        mark = SqlText::external(mark),
+        ids = SqlText::external(ids)
+    )
+    .into()
 }
 
 /// Changes the first row, then the last one: a load that ends with the mark of the last one
