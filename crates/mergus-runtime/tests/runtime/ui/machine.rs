@@ -1,15 +1,13 @@
 //! A machine with a small project, whose clock is simulated, whose programs write what the test
 //! says, and whose server only remembers.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use mergus_ports::real::RealSqlParser;
-use mergus_ports::{
-    Child, Clock as _, FileSystem as _, PortError, ProcessCommand, Random, Spawner, Timestamp,
-};
+use mergus_ports::real::{RealClock, RealSqlParser};
+use mergus_ports::{Clock, FileSystem as _, MonotonicTime, PortError, Random, Timestamp};
 use mergus_runtime::{
     ActionRequest, Answer, Asked, Call, CancelToken, CommandError, Done, Interface, ListenError,
     Listener, Listening, LiveEvent, Message, Offer, Outcome, Person, Ports, Served, Transcript,
@@ -20,6 +18,8 @@ use mergus_sim::{
     SimProcess, SimPythonInstaller,
 };
 use serde_json::Value;
+
+use super::programs::Programs;
 
 /// The root of the project.
 pub const ROOT: &str = "/work/shop";
@@ -35,7 +35,7 @@ pub struct Machine {
     pub site: Site,
     pub spawner: Programs,
     environment: SimEnvironment,
-    clock: SimClock,
+    clock: Still,
 }
 
 impl Machine {
@@ -45,17 +45,13 @@ impl Machine {
         let files = Arc::new(SimFileSystem::new());
         let start = Timestamp::from_unix_nanos(START);
         let machine = Self {
-            spawner: Programs {
-                files: Arc::clone(&files),
-                started: Mutex::default(),
-                next: Mutex::default(),
-            },
+            spawner: Programs::new(Arc::clone(&files)),
             files,
             site: Site::default(),
             environment: SimEnvironment::new(variables.iter().copied(), None)
                 .with_current_dir(ROOT)
                 .with_cache_dir("/home/ana/.cache"),
-            clock: SimClock::new(7, start, ClockFaults::default()),
+            clock: Still(SimClock::new(7, start, ClockFaults::default())),
         };
         machine.write(
             "project.toml",
@@ -85,14 +81,17 @@ impl Machine {
         named.collect()
     }
 
-    /// The seconds since the machine started.
-    pub fn seconds(&self) -> u64 {
-        self.clock.monotonic().elapsed().as_secs()
+    /// Lets `seconds` pass, and waits until the server saw it.
+    pub fn pass(&self, seconds: u64) {
+        self.clock.0.advance(Duration::from_secs(seconds));
+        // The first look may have started before.
+        let looks = self.site.looks();
+        self.until(|| self.site.looks() >= looks + 2);
     }
 
     /// Waits for `happened`, on the clock of this computer, as other threads make it happen.
     pub fn until(&self, happened: impl Fn() -> bool) {
-        let clock = mergus_ports::real::RealClock::new();
+        let clock = RealClock::new();
         let start = clock.monotonic().elapsed();
         while !happened() {
             let waited = clock.monotonic().elapsed().saturating_sub(start);
@@ -136,6 +135,24 @@ impl Machine {
         let words: Vec<String> = words.split(' ').map(str::to_owned).collect();
         let done = perform(&ports, &call, &words, &mut Hearing(&self.site));
         done.unwrap_or_else(|stopped| *stopped.0)
+    }
+}
+
+/// A clock whose time passes only when the test says: a thread that waits looks again at once, and
+/// how often it does changes nothing.
+struct Still(SimClock);
+
+impl Clock for Still {
+    fn now(&self) -> Timestamp {
+        self.0.now()
+    }
+
+    fn monotonic(&self) -> MonotonicTime {
+        self.0.monotonic()
+    }
+
+    fn sleep(&self, _: Duration) {
+        RealClock::new().sleep(Duration::from_millis(1));
     }
 }
 
@@ -212,6 +229,8 @@ struct Known {
     offers: Vec<(String, String)>,
     told: Vec<LiveEvent>,
     asked: Vec<ActionRequest>,
+    /// How often the command asked for the next request.
+    looks: u32,
     withdrawn: bool,
     taken: bool,
 }
@@ -223,6 +242,10 @@ impl Site {
 
     pub fn offers(&self) -> Vec<(String, String)> {
         self.0.lock().unwrap().offers.clone()
+    }
+
+    fn looks(&self) -> u32 {
+        self.0.lock().unwrap().looks
     }
 
     pub fn withdrawn(&self) -> bool {
@@ -295,7 +318,11 @@ impl Listening for Site {
     }
 
     fn asked(&self, _: Duration) -> Option<ActionRequest> {
-        self.0.lock().unwrap().asked.pop()
+        // Another thread gets its turn.
+        RealClock::new().sleep(Duration::from_millis(1));
+        let mut known = self.0.lock().unwrap();
+        known.looks += 1;
+        known.asked.pop()
     }
 
     fn served(&self) -> Vec<Served> {
@@ -303,80 +330,4 @@ impl Listening for Site {
     }
 
     fn stop(&self, _: Duration) {}
-}
-
-/// A program started, and the file it writes to.
-type Started = (ProcessCommand, Option<PathBuf>);
-
-/// Programs that end at once, each after it wrote what the test says.
-pub struct Programs {
-    files: Arc<SimFileSystem>,
-    started: Mutex<Vec<Started>>,
-    next: Mutex<(String, Option<i32>)>,
-}
-
-impl Programs {
-    pub fn started(&self) -> Vec<Started> {
-        self.started.lock().unwrap().clone()
-    }
-
-    /// The next program writes `output` and ends with `code`.
-    pub fn next(&self, output: &str, code: Option<i32>) {
-        *self.next.lock().unwrap() = (output.to_owned(), code);
-    }
-}
-
-impl Spawner for Programs {
-    fn spawn(&self, _: &ProcessCommand) -> Result<Box<dyn Child>, PortError> {
-        panic!("the program would end with the server")
-    }
-
-    fn detach(
-        &self,
-        command: &ProcessCommand,
-        output: Option<&Path>,
-    ) -> Result<Box<dyn Child>, PortError> {
-        let started = (command.clone(), output.map(Path::to_path_buf));
-        self.started.lock().unwrap().push(started);
-        let (text, code) = self.next.lock().unwrap().clone();
-        if let Some(output) = output {
-            self.files.write_new(output, text.as_bytes())?;
-        }
-        Ok(Box::new(Ended(code)))
-    }
-
-    fn own_id(&self) -> u32 {
-        1
-    }
-
-    fn current_exe(&self) -> Result<PathBuf, PortError> {
-        Ok(PathBuf::from("/usr/bin/mergus"))
-    }
-
-    fn on_termination(&self, _: CancelToken) {}
-}
-
-/// A program that ended.
-struct Ended(Option<i32>);
-
-impl Child for Ended {
-    fn id(&self) -> u32 {
-        2
-    }
-
-    fn take_stdout(&mut self) -> Option<Box<dyn std::io::Read + Send>> {
-        None
-    }
-
-    fn try_wait(&mut self) -> Result<Option<Option<i32>>, PortError> {
-        Ok(Some(self.0))
-    }
-
-    fn interrupt(&mut self) -> Result<(), PortError> {
-        Ok(())
-    }
-
-    fn kill(&mut self) -> Result<(), PortError> {
-        Ok(())
-    }
 }

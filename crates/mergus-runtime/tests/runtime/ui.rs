@@ -2,6 +2,7 @@
 //! happens in the project, and the runs that a page asks for.
 
 mod machine;
+mod programs;
 
 use std::path::Path;
 use std::time::Duration;
@@ -80,11 +81,12 @@ fn mg_req_1431_7_the_browser_opens_a_private_page() {
 fn mg_req_1431_1_a_token_is_worth_a_minute() {
     let machine = Machine::new(&[("DISPLAY", ":0")]);
     machine.ui("ui", |site| {
-        machine.until(|| site.withdrawn());
-        // Its address was given as soon as the clock started.
-        let waited = machine.seconds();
-        assert!(waited >= 59, "{waited}");
-        machine.until(|| machine.private("open-").is_empty());
+        machine.pass(59);
+        assert!(!site.withdrawn());
+        assert_eq!(machine.private("open-").len(), 1);
+        machine.pass(1);
+        assert!(site.withdrawn());
+        assert!(machine.private("open-").is_empty());
         false
     });
 }
