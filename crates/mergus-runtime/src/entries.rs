@@ -43,7 +43,6 @@ macro_rules! commands {
     ($($(#[$documentation:meta])* pub fn $function:ident($request:ident) is $command:ident;)*) => {
         use $crate::{
             Argument, Call, Command, CommandError, Done, Listener, Ports, Request, Stopped, perform,
-            request,
         };
 
         $(
@@ -57,7 +56,10 @@ macro_rules! commands {
                 fn new<'a>(
                     arguments: impl IntoIterator<Item = Argument<'a>>,
                 ) -> Result<Self, CommandError> {
-                    request::checked(Self::COMMAND, arguments).map(Self)
+                    Ok(Self(mergus_command::request::checked(
+                        Self::COMMAND,
+                        arguments,
+                    )?))
                 }
 
                 fn words(&self) -> &[String] {

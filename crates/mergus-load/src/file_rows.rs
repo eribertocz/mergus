@@ -93,10 +93,24 @@ pub(crate) fn file_rows(
         });
     }
     columns.push(Arc::new(StringArray::from(vec![path; rows])));
-    let positions = (1..=i64::try_from(rows).unwrap_or(i64::MAX)).collect::<Vec<_>>();
-    columns.push(Arc::new(Int64Array::from(positions)));
+    columns.push(positions(batches, rows)?);
     let batch = RecordBatch::try_new(Arc::clone(source), columns)?;
     with_metadata(&batch, source.fields().len(), &schema, metadata, false)
+}
+
+/// The position of each of the `rows` of a file: that of the record, from 1, or the number that
+/// Excel shows for the row, which the batches of a workbook hold (MG-REQ-0462.2).
+fn positions(batches: &[RecordBatch], rows: usize) -> Result<ArrayRef, ArrowError> {
+    let numbers: Option<Vec<&dyn arrow::array::Array>> = batches
+        .iter()
+        .map(|batch| batch.column_by_name(FILE_COLUMNS[1]).map(AsRef::as_ref))
+        .collect();
+    match numbers.filter(|numbers| !numbers.is_empty()) {
+        Some(numbers) => arrow::compute::concat(&numbers),
+        None => Ok(Arc::new(Int64Array::from_iter_values(
+            1..=i64::try_from(rows).unwrap_or(i64::MAX),
+        ))),
+    }
 }
 
 /// The raw columns held by the rows `history` of `__changes`: their names and DuckDB types,

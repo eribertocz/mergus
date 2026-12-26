@@ -12,7 +12,7 @@ use mergus_ports::{Clock, FileSystem, MonotonicTime, Timestamp};
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem};
 
 use super::{ROOT, START, environment, on_a_project, project};
-use crate::commands::args::parse;
+use crate::commands::args;
 use crate::commands::dev::dev;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
@@ -164,7 +164,7 @@ fn dev_showing(
             ..Call::default()
         };
         let ports = Ports::new(&machine, &call);
-        let invocation = parse(&["dev".to_owned()]).unwrap();
+        let invocation = args::parse(&["dev".to_owned()]).unwrap();
         let of_output = (ports.clock, ports.files);
         let mut output = Output::new(Box::new(&mut lines), false, of_output, ports.random);
         dev(&ports, &invocation, preview, &mut output).unwrap();
@@ -361,7 +361,7 @@ fn mg_req_1308_a_blocking_gate_is_shown() {
 /// The last step of each saved model is shown, or why it cannot be.
 #[test]
 fn mg_req_1308_the_last_step_of_a_saved_model_is_shown() {
-    let invocation = parse(&["dev".to_owned()]).unwrap();
+    let invocation = args::parse(&["dev".to_owned()]).unwrap();
     let steps = [
         Step::Save("models/orders.sql", "SELECT 10 AS id"),
         Step::Save("models/orders.sql", "SELECT error('no orders') AS id"),

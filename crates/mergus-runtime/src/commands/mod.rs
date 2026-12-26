@@ -1,6 +1,5 @@
 //! What each command does, behind [`crate::perform`].
 
-pub(crate) mod args;
 pub(crate) mod asked;
 pub(crate) mod audit;
 pub(crate) mod audit_at;
@@ -48,9 +47,10 @@ pub(crate) mod schedule;
 pub(crate) mod secret;
 pub(crate) mod settings;
 pub(crate) mod status;
-pub(crate) mod table;
 pub(crate) mod validate;
 pub(crate) mod why;
+
+pub(crate) use mergus_command::{args, table};
 
 #[cfg(test)]
 mod tests;

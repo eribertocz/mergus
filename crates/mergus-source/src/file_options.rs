@@ -6,6 +6,9 @@ use std::collections::BTreeMap;
 use mergus_project::Source;
 use serde_json::{Map, Value};
 
+use crate::excel::{ExcelOptions, TextForms};
+use crate::glob::matches;
+
 /// The format of the files of a table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileFormat {
@@ -15,6 +18,8 @@ pub enum FileFormat {
     Json,
     /// `parquet`.
     Parquet,
+    /// `excel`: `.xlsx`, `.xlsm`, `.xlsb` and `.xls` (MG-REQ-0461).
+    Excel,
 }
 
 /// What happens to the rows of a file that no longer matches (MG-REQ-0457.4).
@@ -43,6 +48,8 @@ pub struct CsvOptions {
     pub null: Option<String>,
     /// `encoding`, `utf-8` by default.
     pub encoding: String,
+    /// `dates` and `decimal` (MG-REQ-0461.4).
+    pub forms: TextForms,
 }
 
 /// The options of one table of a `files` source.
@@ -62,6 +69,19 @@ pub struct FileOptions {
     pub vanished: Vanished,
     /// The CSV keys.
     pub csv: CsvOptions,
+    /// The Excel keys.
+    pub excel: ExcelOptions,
+}
+
+impl FileOptions {
+    /// Whether the table reads the visible sheet `sheet` of the file at `path`, relative to its
+    /// location (MG-REQ-0462.5).
+    #[must_use]
+    pub fn reads_sheet(&self, path: &str, sheet: &str) -> bool {
+        self.format == FileFormat::Excel
+            && self.globs.iter().any(|glob| matches(glob, path))
+            && self.excel.reads(sheet)
+    }
 }
 
 /// The options of table `table` of the `files` source `source`, from a configuration that
@@ -79,6 +99,7 @@ pub fn file_options(source: &Source, table: &str) -> Option<FileOptions> {
         "csv" => FileFormat::Csv,
         "json" => FileFormat::Json,
         "parquet" => FileFormat::Parquet,
+        "excel" => FileFormat::Excel,
         _ => return None,
     };
     let globs = match options.get("path")? {
@@ -101,6 +122,7 @@ pub fn file_options(source: &Source, table: &str) -> Option<FileOptions> {
             .unwrap_or(false),
         vanished,
         csv: csv_options(options),
+        excel: ExcelOptions::of(options),
     })
 }
 
@@ -118,6 +140,7 @@ fn csv_options(options: &Map<String, Value>) -> CsvOptions {
             .map(|names| texts(names)),
         null: text("null"),
         encoding: text("encoding").unwrap_or_else(|| "utf-8".to_owned()),
+        forms: TextForms::of(options),
     }
 }
 

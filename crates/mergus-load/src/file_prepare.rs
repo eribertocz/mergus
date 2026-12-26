@@ -6,11 +6,14 @@ use std::path::{Path, PathBuf};
 
 use mergus_ports::{DatabaseConnection, FileSystem};
 use mergus_source::{
-    Assigned, Dialect, FileColumn, FileFormat, FileOptions, FileScan, RawNames, ReadColumn,
-    file_columns, hive_partitions, json_layout, refuse_encrypted, sniff_dialect,
+    Assigned, ColumnStats, Dialect, ExcelError, ExcelFile, FileColumn, FileFormat, FileOptions,
+    FileReadError, FileScan, RawNames, ReadColumn, SOURCE_SHEET, file_columns, hive_partitions,
+    json_layout, refuse_encrypted, sniff_dialect,
 };
 
 use crate::file_error::FileLoadError;
+use crate::file_excel::{held_names, workbook};
+use crate::file_forms::describe;
 use crate::file_pii::{FilePii, Pseudonymized};
 use crate::file_plan::Planned;
 use crate::file_rows::RawTypes;
@@ -43,6 +46,11 @@ pub(crate) struct Prepared {
     pub(crate) hive: Vec<(String, String)>,
     /// A JSON file holding one top-level array (MG-REQ-0454.2).
     pub(crate) json_array: bool,
+    /// What each raw column read from a workbook, or in the forms of `decimal` and `dates`,
+    /// holds (MG-REQ-0461.3, MG-REQ-0461.4).
+    pub(crate) stats: BTreeMap<String, ColumnStats>,
+    /// An Excel file as it was described, with the raw name of each of its columns.
+    pub(crate) workbook: Option<(ExcelFile, Vec<String>)>,
 }
 
 impl Prepared {
@@ -83,8 +91,14 @@ impl Prepared {
             .filter_map(|(column, raw)| {
                 let (_, data_type) = types.iter().find(|(name, _)| name == raw)?;
                 // A masked integer of any size is read whole, and masked into a `BIGINT`.
+                let text = self.stats.contains_key(raw);
                 let wide = self.masked.contains(raw) && Mask::of(data_type) == Mask::Integer;
-                let data_type = if wide { HUGEINT } else { data_type };
+                let data_type = match (text, wide) {
+                    // Read as the file writes it: the forms of the table give it its type.
+                    (true, _) => VARCHAR,
+                    (false, true) => HUGEINT,
+                    (false, false) => data_type,
+                };
                 Some(ReadColumn {
                     name: column.name.clone(),
                     file_type: column.data_type.clone(),
@@ -105,11 +119,29 @@ impl Prepared {
             .iter()
             .map(|(name, _)| name)
             .filter(|name| {
-                !self.columns.iter().any(|(_, raw)| raw == *name)
+                *name != SOURCE_SHEET
+                    && !self.columns.iter().any(|(_, raw)| raw == *name)
                     && !self.hive.iter().any(|(raw, _)| raw == *name)
             })
             .cloned()
             .collect()
+    }
+
+    /// The file `planned` under `directory`, of which nothing is known yet.
+    fn new(directory: &Path, planned: Planned) -> Self {
+        Self {
+            path: directory.join(&planned.file.path),
+            planned,
+            dialect: None,
+            columns: Vec::new(),
+            fields: Vec::new(),
+            pseudonymized: Vec::new(),
+            masked: BTreeSet::new(),
+            hive: Vec::new(),
+            json_array: false,
+            stats: BTreeMap::new(),
+            workbook: None,
+        }
     }
 }
 
@@ -125,17 +157,7 @@ pub(crate) fn prepare(
     wanted: Option<&BTreeSet<String>>,
     names: &mut RawNames,
 ) -> Result<Prepared, FileLoadError> {
-    let mut prepared = Prepared {
-        path: directory.join(&planned.file.path),
-        planned,
-        dialect: None,
-        columns: Vec::new(),
-        fields: Vec::new(),
-        pseudonymized: Vec::new(),
-        masked: BTreeSet::new(),
-        hive: Vec::new(),
-        json_array: false,
-    };
+    let mut prepared = Prepared::new(directory, planned);
     let hive = if options.hive_partitioning {
         hive_partitions(&prepared.planned.file.path)
     } else {
@@ -146,6 +168,12 @@ pub(crate) fn prepare(
     if prepared.planned.file.size == 0 {
         // An empty file gives zero rows and no column (MG-REQ-0454.5).
         let assigned = names.assign(&file, &hive_names, &options.rename);
+        prepared.hive = kept_hive(names, assigned, hive);
+        prepared.mask(pii);
+        return Ok(prepared);
+    }
+    if options.format == FileFormat::Excel {
+        let assigned = workbook(fs, (options, pii), &mut prepared, &hive_names, names)?;
         prepared.hive = kept_hive(names, assigned, hive);
         prepared.mask(pii);
         return Ok(prepared);
@@ -163,6 +191,7 @@ pub(crate) fn prepare(
     prepared.pseudonymized = named.pseudonymized;
     prepared.hive = kept_hive(names, hive_assigned, hive);
     prepared.dialect = dialect;
+    describe(connection, (options, pii), &mut prepared)?;
     prepared.mask(pii);
     Ok(prepared)
 }
@@ -206,12 +235,9 @@ fn named_columns(
         flags.clone()
     };
     let columns = file_columns(connection, scan, dialect, &mut keep)?;
-    let raw: Vec<String> = assigned
-        .iter()
-        .map(|field| field.column.raw.clone())
-        .collect();
-    pii.check(scan.relative, &raw)?;
+    pii.check(scan.relative, &raws(&assigned))?;
     let hive_assigned = assigned.split_off(flags.len());
+    unrelated(scan.relative, &assigned, held_names(names, pii, hive), pii)?;
     let kept: Vec<Assigned> = assigned
         .into_iter()
         .zip(&flags)
@@ -234,6 +260,33 @@ fn named_columns(
     Ok((named, hive_assigned))
 }
 
+/// The raw names of `assigned`.
+pub(crate) fn raws(assigned: &[Assigned]) -> Vec<String> {
+    let raws = assigned.iter().map(|name| name.column.raw.clone());
+    raws.collect()
+}
+
+/// Fails when the columns `assigned` of `file` share none with those raw `held`, or with those a
+/// decision of `pii` names: it would add empty rows (MG-REQ-0464.5).
+fn unrelated(
+    file: &str,
+    assigned: &[Assigned],
+    held: Vec<String>,
+    pii: &FilePii<'_>,
+) -> Result<(), FileLoadError> {
+    let shares = |name: &Assigned| !name.new || pii.decisions().contains_key(&name.column.raw);
+    if held.is_empty() || assigned.is_empty() || assigned.iter().any(shares) {
+        return Ok(());
+    }
+    let columns = assigned.iter().map(|name| name.column.name.clone());
+    let error = ExcelError::NothingShared {
+        file: file.to_owned(),
+        columns: columns.collect(),
+        table: held,
+    };
+    Err(FileReadError::from(error).into())
+}
+
 /// Whether the column of raw name `raw` of a file of `format` is described: a CSV file keeps
 /// every field, whose types are given in order; another file leaves out a column `pii`
 /// blocks, and a Parquet file the columns not `wanted`, when given (MG-REQ-0454.3,
@@ -245,7 +298,7 @@ fn described(
 ) -> bool {
     match format {
         FileFormat::Csv => true,
-        FileFormat::Json => !pii.blocked(raw),
+        FileFormat::Json | FileFormat::Excel => !pii.blocked(raw),
         FileFormat::Parquet => {
             !pii.blocked(raw) && wanted.is_none_or(|wanted| wanted.contains(raw))
         }
@@ -288,5 +341,6 @@ fn layout(
             refuse_encrypted(fs, scan)?;
             None
         }
+        FileFormat::Excel => None,
     })
 }

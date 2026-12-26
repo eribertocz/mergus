@@ -240,7 +240,7 @@ fn drive<'a>(
 ) -> Result<u8, CommandError> {
     let mut code = exit::SUCCESS;
     let diagnostics = match args::parse(arguments) {
-        Err(error) => vec![Diagnostic::from(&error)],
+        Err(error) => vec![Diagnostic::from(&CommandError::from(error))],
         Ok(invocation) if invocation.command == Command::Schema => {
             output.outcome(Outcome::Document(cli_schema::document(&invocation)?))?;
             return Ok(exit::SUCCESS);

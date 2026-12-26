@@ -50,6 +50,8 @@ fn mg_req_0451_file_table_keys() {
     common_keys();
     csv_keys();
     header_and_names();
+    text_forms();
+    excel_keys();
     no_incremental_keys();
     local_location_only();
 }
@@ -158,6 +160,57 @@ fn header_and_names() {
     let json = "path = \"o/*\"\nformat = \"json\"\nheader = false\nnames = [\"id\"]\n";
     let problems = table(json);
     assert_eq!(problems, [unknown("header"), unknown("names")].concat());
+}
+
+/// MG-REQ-0461.4: `dates` and `decimal`, with `csv` and `excel` only.
+fn text_forms() {
+    let forms = "dates = \"%d/%m/%Y\"\ndecimal = \",\"\n";
+    for format in ["csv", "excel"] {
+        let base = format!("path = \"o/*\"\nformat = \"{format}\"\n");
+        assert_eq!(table(&format!("{base}{forms}")), [], "{format}");
+        for (line, key) in [
+            ("dates = \"%d/%m\"\n", "dates"),
+            ("dates = \"%d/%m/%Y %Z\"\n", "dates"),
+            ("dates = \"dd/mm/yyyy\"\n", "dates"),
+            ("decimal = \";\"\n", "decimal"),
+        ] {
+            assert_eq!(table(&format!("{base}{line}")), invalid(key), "{line}");
+        }
+    }
+    let json = format!("path = \"o/*\"\nformat = \"json\"\n{forms}");
+    assert_eq!(
+        table(&json),
+        [unknown("dates"), unknown("decimal")].concat()
+    );
+}
+
+/// MG-REQ-0461 to MG-REQ-0463: the keys of an Excel table, refused with another format.
+fn excel_keys() {
+    let base = "path = \"ventas/*.xlsx\"\nformat = \"excel\"\n";
+    let keys = "sheet = [\"Enero\", \"Feb*\"]\nheader_rows = 2\nrequired = \"Id Venta\"\n\
+                errors = \"null\"\nkey = \"Id Venta\"\n";
+    assert_eq!(table(base), []);
+    assert_eq!(table(&format!("{base}{keys}header_row = 4\n")), []);
+    assert_eq!(table(&format!("{base}{keys}range = \"$B$4:H\"\n")), []);
+    let both = format!("{base}range = \"B4:H\"\nheader_row = 4\n");
+    assert_eq!(table(&both), unknown("header_row"));
+    for (line, key) in [
+        ("sheet = []\n", "sheet"),
+        ("header_row = 0\n", "header_row"),
+        ("header_rows = 4\n", "header_rows"),
+        ("range = \"4:9\"\n", "range"),
+        ("range = \"B4\"\n", "range"),
+        ("required = []\n", "required"),
+        ("errors = \"zero\"\n", "errors"),
+    ] {
+        assert_eq!(table(&format!("{base}{line}")), invalid(key), "{line}");
+    }
+    assert_eq!(
+        table(&format!("{base}delimiter = \";\"\n")),
+        unknown("delimiter")
+    );
+    let csv = "path = \"o/*\"\nformat = \"csv\"\nsheet = \"Hoja1\"\n";
+    assert_eq!(table(csv), unknown("sheet"));
 }
 
 /// MG-REQ-0451.4: the incremental keys are refused, and `deletes` is `none` or

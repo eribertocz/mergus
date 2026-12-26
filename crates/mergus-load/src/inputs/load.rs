@@ -12,12 +12,13 @@ use arrow::datatypes::Schema;
 use mergus_adapter::{AdapterError, Deferred, StorageAdapter, VersionRef};
 use mergus_plan::StepFailure;
 use mergus_ports::CancelToken;
-use mergus_project::{Seed, Source};
+use mergus_project::{ReadProject, Seed, Source};
 use mergus_security::{PiiKey, Witness};
 use mergus_source::{AttachedSource, DeclaredTable, SourceCare};
 
 use super::planned::{Item, SEED, file_location, seed_table};
 use super::recording::{Committed, keep};
+use super::sheets::lines;
 use super::{InputPorts, LoadReport, seed};
 use crate::raw_load::{Outcome, load_raw_recorded, raw_off, record};
 use crate::registry::{LOADS, checked_record_load};
@@ -50,6 +51,8 @@ pub(crate) struct RunStores<'a> {
 pub(crate) struct Loader<'a> {
     ports: InputPorts<'a>,
     root: &'a Path,
+    /// Every source of the project.
+    sources: &'a [Source],
     stores: RunStores<'a>,
     attached: BTreeMap<String, AttachedSource>,
     /// What the PII detector reported, shared with the inputs (MG-REQ-0406).
@@ -61,13 +64,14 @@ pub(crate) struct Loader<'a> {
 impl<'a> Loader<'a> {
     pub(crate) fn new(
         ports: InputPorts<'a>,
-        root: &'a Path,
+        project: &'a ReadProject,
         stores: RunStores<'a>,
         attached: BTreeMap<String, AttachedSource>,
     ) -> Self {
         Self {
             ports,
-            root,
+            root: &project.root,
+            sources: &project.configuration.sources,
             stores,
             attached,
             detected: Rc::default(),
@@ -212,14 +216,12 @@ impl<'a> Loader<'a> {
         };
         let outcome = load_files(&mut stores, ports, &load)
             .map_err(|error| failure(error.code(), error.to_string()))?;
+        let project = (self.root, self.sources);
+        let lines = lines(project, (source, table), &outcome);
+        self.report.borrow_mut().lines.extend(lines);
         let mut detected = self.detected.borrow_mut();
         detected.held.extend(outcome.held);
         detected.passed.extend(outcome.passed);
-        let mut report = self.report.borrow_mut();
-        report.lines.extend(outcome.no_match);
-        report
-            .lines
-            .extend(outcome.renumbered.iter().map(ToString::to_string));
         self.stores.raw_version = outcome.raw_version;
         self.stores.resumed = outcome.resumed;
         Ok(())

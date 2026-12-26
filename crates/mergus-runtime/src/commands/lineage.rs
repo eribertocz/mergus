@@ -21,17 +21,9 @@ use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
 use crate::commands::ports::Ports;
 use crate::commands::project;
+use crate::commands::table::{TARGET, UPSTREAM};
 use crate::commands::validate::collect;
 use mergus_contracts::Diagnostic;
-
-/// The positional argument: a model, with `.<column>` for one column (MG-REQ-1122.1).
-pub(crate) const TARGET: &str = "target";
-
-/// The flag that walks to the inputs.
-pub(crate) const UPSTREAM: &str = "--upstream";
-
-/// The flag that walks to the outputs.
-pub(crate) const DOWNSTREAM: &str = "--downstream";
 
 /// The code of an unknown model or column (MG-REQ-1122.1).
 const UNKNOWN: &str = "MG-1102";

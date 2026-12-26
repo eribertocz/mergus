@@ -52,7 +52,7 @@ pub(crate) fn file_columns(
         .map(held_types)
         .transpose()
         .map_err(|error| rows_error(load, error))?;
-    let mut names = raw_names(held.as_ref(), &recorded);
+    let mut names = raw_names(&options, held.as_ref(), &recorded);
     names.check_rename(&options.rename)?;
     let mut connection = ports.database.connect_files(load.directory)?;
     let mut files = Vec::new();

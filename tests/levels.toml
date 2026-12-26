@@ -140,6 +140,11 @@ file = "crates/mergus-catalog/tests/catalog/properties.rs"
 test = "mg_req_0157_withdrawals_and_pointers_round_trip"
 
 [[parser]]
+function = "mergus_command::parse"
+file = "crates/mergus-command/tests/command/properties.rs"
+test = "mg_req_0157_requests_round_trip"
+
+[[parser]]
 function = "mergus_contracts::read"
 file = "crates/mergus-contracts/tests/contracts/properties.rs"
 test = "mg_req_0157_every_contract_document_round_trips"

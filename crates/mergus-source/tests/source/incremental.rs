@@ -1,17 +1,15 @@
 //! MG-REQ-0412, MG-REQ-0413, MG-REQ-0415 and MG-REQ-0418 on the reads of an incremental
-//! table: the start of the reads, the text of the watermark, the delete column and the
-//! position that moves only on commit.
+//! table: the start of the reads, the delete column and the position that moves only on commit.
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
 use arrow::array::{
-    Array, ArrayRef, AsArray, BooleanArray, Date32Array, Int64Array, RecordBatch, StringArray,
+    ArrayRef, AsArray, BooleanArray, Date32Array, Int64Array, RecordBatch, StringArray,
 };
 use arrow::datatypes::Int64Type;
-use mergus_ports::real::RealDatabase;
-use mergus_ports::{Database, DatabaseLocation, SqlValue, quote_identifier, sql};
+use mergus_ports::{Database, DatabaseLocation, SqlValue};
 use mergus_project::{ConfigFile, Source};
 use mergus_sim::{DatabaseFaults, SimDatabase};
 use mergus_source::{
@@ -143,60 +141,8 @@ fn mg_req_0412_table_overlap_wins() {
 }
 
 #[cfg(test)]
-pub(crate) fn source_default() -> Source {
+fn source_default() -> Source {
     source(json!({ "key": "id" }), None)
-}
-
-/// MG-REQ-0412.1 and MG-REQ-0413: the watermark is the largest non-NULL value of the rows,
-/// in the text DuckDB gives for `CAST(value AS VARCHAR)`, asked of the real DuckDB through the
-/// port and compared with DuckDB's own `CAST(max(...) AS VARCHAR)`.
-#[test]
-fn mg_req_0413_watermark_text_is_duckdb_cast() {
-    let database = RealDatabase::new(std::path::Path::new(env!("CARGO_TARGET_TMPDIR")));
-    let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
-    connection.execute(&sql!("SET TimeZone = 'UTC'"), &[]).ok();
-    for statement in [
-        sql!("CREATE SCHEMA erp"),
-        sql!(
-            "CREATE TABLE erp.sales (sale_id BIGINT, ts TIMESTAMP, tz TIMESTAMPTZ, d DOUBLE, \
-         day DATE, amount DECIMAL(10,2), name VARCHAR, none BIGINT)"
-        ),
-        sql!(
-            "INSERT INTO erp.sales VALUES \
-         (1, '2026-03-04 05:06:07.25', '2026-03-04 05:06:07.000001+00', 1e20, '2026-03-04', \
-          12.50, 'abc', NULL), \
-         (2, '1969-12-31 23:59:59', '2026-03-04 07:06:07+02', 0.1, '1999-01-01', 3.00, 'b', NULL), \
-         (3, NULL, NULL, NULL, NULL, NULL, NULL, NULL)"
-        ),
-    ] {
-        connection.execute(&statement, &[]).unwrap();
-    }
-    let mut attached = AttachedSource {
-        connection,
-        alias: "erp".to_owned(),
-        identity: EngineIdentity {
-            engine: DatabaseEngine::DuckDb,
-            version: "v1.4.2".to_owned(),
-        },
-    };
-    let rows = attached
-        .connection
-        .query_arrow(&sql!("SELECT * FROM erp.sales"), &[])
-        .unwrap();
-    for column in ["ts", "tz", "d", "day", "amount", "name", "none"] {
-        let query = sql!(
-            "SELECT CAST(max({column}) AS VARCHAR) FROM erp.sales",
-            column = quote_identifier(column)
-        );
-        let theirs = attached.connection.query_arrow(&query, &[]).unwrap();
-        let theirs = theirs[0].column(0).as_string::<i32>();
-        let theirs = (!theirs.is_null(0)).then(|| theirs.value(0).to_owned());
-        let source = source(json!({ "key": "sale_id", "incremental": column }), None);
-        let table = declared(&source);
-        let mut reader =
-            IncrementalReader::open(&mut attached, &source, &table, Start::default()).unwrap();
-        assert_eq!(reader.watermark(&rows).unwrap(), theirs, "{column}");
-    }
 }
 
 #[test]

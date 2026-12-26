@@ -7,6 +7,7 @@ use arrow::compute::cast;
 use arrow::datatypes::DataType;
 use mergus_ports::{DatabaseConnection, PortError, SqlText, SqlValue, quote_identifier, sql};
 
+use crate::excel::ExcelError;
 use crate::file_names::names_in_file;
 use crate::file_options::{CsvOptions, FileFormat};
 use crate::file_sql::{csv_options, csv_types, selection, source};
@@ -118,6 +119,10 @@ pub enum FileReadError {
         /// The file, relative to the location.
         file: String,
     },
+    /// An Excel file, or a table of files, that cannot be read as declared (`MG-0421` to
+    /// `MG-0428`, MG-REQ-0461 to MG-REQ-0464).
+    #[error(transparent)]
+    Excel(#[from] ExcelError),
     /// The database failed otherwise, or the read was cancelled.
     #[error(transparent)]
     Port(PortError),
@@ -131,6 +136,7 @@ impl FileReadError {
         match self {
             Self::Malformed { .. } => Some("MG-0417"),
             Self::Encrypted { .. } => Some("MG-0418"),
+            Self::Excel(error) => Some(error.code()),
             Self::Port(error) => error.code(),
         }
     }

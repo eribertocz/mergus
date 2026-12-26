@@ -29,11 +29,14 @@
 | `extract_source_timed`, `SourceExtraction`, `TableRead` | A source read with its changes checked and each table's read times and spread (MG-REQ-0419) |
 | `load_options`, `LoadOptions`, `DeletePolicy`, `DeleteCheck` | A table's `overlap`, `deletes`, `delete_check` and `delete_window` |
 | `IncrementalReader`, `Start`, `Chunk` | An incremental read whose position moves on commit (MG-REQ-0412, MG-REQ-0413, MG-REQ-0418) |
-| `IncrementalReader::watermark`, `Temporal` | The watermark of committed rows in DuckDB's text (MG-REQ-0412.1, MG-REQ-0413) |
+| `Temporal` | The dates and times of an incremental column, in DuckDB's text (MG-REQ-0413) |
 | `Comparison` | The deletes and very late rows a `compare` found (MG-REQ-0415.3, MG-REQ-0420) |
 | `ExtractError`, `LateRows` | `MG-0411`, a missing delete column, `MG-0413`, and the `MG-0412` warning |
 | `list_files`, `FileTable`, `Listing`, `ListedFile`, `ListingError`, `hive_partitions` | The files of a file table through the `FileSystem` port's `entry` and `list_dir`, and its hive columns (MG-REQ-0452, `MG-0414`); the walk and the globs are documented in `listing.rs` and `glob.rs` |
 | `RawNames`, `RawColumn`, `Assigned`, `Renumbered`, `RenameCase` | The raw names of the columns of a file: kept as the file gives them, held once given, numbered when taken (MG-REQ-0455, `MG-0419`) |
+| `describe_workbook`, `read_workbook`, `ExcelScan`, `ExcelOptions`, `ExcelFile`, `ExcelField`, `ExcelRead`, `KnownNames`, `Area`, `ExcelError` | An Excel file, first described, then read in the types of raw (MG-REQ-0461 to MG-REQ-0463). Only `excel/workbook.rs` knows `calamine`, and `excel/hidden.rs` reads the hidden rows and columns it does not give |
+| `ColumnStats`, `Cells`, `CellRef`, `TextForms`, `in_forms`, `form_stats`, `formed_batch`, `FormedColumn` | What the cells of a column hold: its type, and up to 20 of the cells that do not fit it; the forms `dates` and `decimal`, also for CSV files |
+| `propose_tables`, `FoundTable`, `FolderProposal`, `ProposedTable`, `ProposedColumn`, `Presence`, `ChangeRefused` | A folder grouped into tables by its columns (MG-REQ-0464) |
 | `file_options`, `FileOptions`, `FileFormat`, `Vanished`, `CsvOptions` | The options of a file table |
 | `sniff_dialect`, `file_columns`, `read_file`, `FileScan`, `Dialect`, `FileColumn`, `ReadColumn`, `FileReadError`, `json_layout`, `refuse_encrypted`, `common_type`, `lossless`, `witness`, `sql_type` | One file read by DuckDB, strictly, its dialect sniffed over the whole file, each value `TRY_CAST` with a flag column naming the first that does not cast or loses what a cast back to its `witness` type keeps (`MG-0417`), an encrypted Parquet footer (`PARE`) refused (`MG-0418`, MG-REQ-0454); `common_type` joins types only by the widenings of MG-REQ-0456.3, else `VARCHAR`; `sql_type` lets only a quote-aware, balanced type text into SQL |
 
@@ -88,9 +91,8 @@
    the `Database` port with the budget's connections and `query_timeout`, which the port
    sets as `pg_pool_max_connections` and `pg_statement_timeout_millis` (MG-REQ-0196.3).
 3. `read_with_brake` reads the chunks of `read_table` with the `Brake`'s chunk rows, the
-   budget's, sleeping on the `Clock` port for the
-   `Brake`'s pause before each chunk but the first, and measuring each chunk on the
-   monotonic clock. The running median is the lower middle of the sorted latencies of the
+   budget's, sleeping on the `Clock` port for the `Brake`'s pause before each chunk but the
+   first, and measuring each chunk on the monotonic clock. The running median is the lower middle of the sorted latencies of the
    chunks before; an extra pause below 1 ms is dropped so that halving ends. A failed chunk
    is sent again by `TableReader::retry`, from the same key.
 4. `wait_for_window` reads the wall clock and sleeps until the window's start, in UTC, so
@@ -105,7 +107,8 @@
 
 1. `copied_tables` is `declared_tables` for a `copy` source, the default, and empty for a
    `connect` or `live` source; `extract_source` and `extract_source_timed` read only these,
-   so such a source returns no table and sends no statement (MG-REQ-0405).
+   so such a source returns no table and sends no statement (MG-REQ-0405). `extract_source`
+   does without the check and the times below.
 2. For each copied table, `extract_source_timed` first runs
    `SELECT column_name, column_type FROM (DESCRIBE "<alias>"."<table>")`, which resolves the
    table as the read does, and compares the columns with those of the last load the caller
@@ -118,7 +121,6 @@
    earliest start, zero if the wall clock went backwards (MG-REQ-0419.2). No official DuckDB
    page documents a snapshot shared by several attached PostgreSQL tables, so every source
    records times (MG-REQ-0419.3).
-4. `extract_source` reads the same tables without the check and the times.
 
 ## Incremental reads
 
@@ -129,21 +131,16 @@
    `>= ?`. Other types are bound as the watermark itself.
 3. `next_chunk` reads from the committed position; `committed` moves it. A chunk shorter
    than the chunk size is the last.
-4. `watermark` takes the largest value in Arrow's row format, skipping NULL, and asks DuckDB
-   `SELECT CAST(COALESCE((SELECT <col> FROM <table> WHERE false), ?) AS VARCHAR)`: the bound
-   text is cast to the column's type with no type name in the SQL.
-5. `compare` sends `SELECT <key>, <incremental>`, with `>= now − delete_window` for a
+4. `compare` sends `SELECT <key>, <incremental>`, with `>= now − delete_window` for a
    temporal column, and compares keys in Arrow's row format: raw rows the source lacks are
    deletes; source rows raw lacks, older than the start of the reads, are very late rows.
 
 ## Dependencies
 
-- `mergus-ports`: the `FileSystem`, `Database` and `Clock` ports and `PortError`.
-- `arrow`: reads the text answer of a version query, and the key of the last row of a chunk.
+- `mergus-ports`: the ports and `PortError`; `arrow`: the rows and the keys of chunks.
 - `mergus-project`: `Configuration` and `Source`, the validated source files, and
   `key_line`, the line of a key, so that this crate parses no TOML (MG-REQ-0186).
 - `serde_json`: the JSON values of those files; `thiserror`: derives the errors.
-- `unicode-normalization`: the NFKD decomposition and combining marks of raw names.
-- `mergus-sim`, as a dev-dependency only: the in-memory file system and the simulated
-  `Database` of the tests. `mergus-ports` with `real`, as a dev-dependency only: the real
-  DuckDB the text of watermarks is checked against.
+- `calamine`, `zip`, `cfb`: Excel files; `icu_normalizer`: names without accents.
+- Dev-dependencies only: `mergus-sim`, the simulated ports of the tests; `mergus-ports` with
+  `real`, the real DuckDB; `proptest`.

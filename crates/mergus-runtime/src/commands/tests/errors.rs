@@ -1,5 +1,6 @@
 //! Every error of the commands has a code of the catalog.
 
+use mergus_command::UsageError;
 use mergus_project::ProjectError;
 
 use crate::CommandError;
@@ -14,21 +15,21 @@ fn mg_req_0008_every_error_has_code() {
 
 fn cli_errors_have_codes() {
     let errors = [
-        CommandError::UnknownCommand {
+        CommandError::Usage(UsageError::UnknownCommand {
             given: "valdate".to_owned(),
             closest: "validate",
-        },
-        CommandError::UnknownOption {
+        }),
+        CommandError::Usage(UsageError::UnknownOption {
             given: "--jsn".to_owned(),
             closest: "--json",
-        },
-        CommandError::UnexpectedArgument {
+        }),
+        CommandError::Usage(UsageError::UnexpectedArgument {
             given: "x".to_owned(),
             command: "validate",
-        },
-        CommandError::MissingCommand {
+        }),
+        CommandError::Usage(UsageError::MissingCommand {
             closest: "validate",
-        },
+        }),
         CommandError::ProjectNotFound {
             start: "/tmp".to_owned(),
         },

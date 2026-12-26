@@ -45,7 +45,7 @@ const fn row(name: &'static str, layer: Layer, core: bool, responsibility: &'sta
 
 /// Every crate of `architecture/crates.md`, in the order of the table, one row on each line.
 #[rustfmt::skip]
-const CRATES: [Crate; 30] = [
+const CRATES: [Crate; 33] = [
     row("mergus-contracts", Number(0), true, "Rust types generated from `schemas/`"),
     row("mergus-ports", Number(0), false, "I/O traits and their real implementations"),
     row("mergus-confinement", Number(0), false, "Start a child process confined by the operating system"),
@@ -65,6 +65,9 @@ const CRATES: [Crate; 30] = [
     row("mergus-fetch", Number(3), false, "Download, verify and cache versions and adapters"),
     row("mergus-load", Number(4), false, "Load extracted rows into raw: chunks, files, resume and PII at load"),
     row("mergus-publish", Number(4), false, "Stage 6: judge the candidates and publish gold, catalog and manifest"),
+    row("mergus-command", Number(5), false, "The table of every command: its options, its help and how a request is read"),
+    row("mergus-explore", Number(5), false, "Read what a project stores for a page: tree, rows, lineage and downloads"),
+    row("mergus-intake", Number(5), false, "Propose the source and the table of a file or a database"),
     row("mergus-cycle", Number(5), false, "Run one cycle: plan, compute and preview the models"),
     row("mergus-schedule", Number(5), false, "Decide when the models run, and keep the state of the schedule"),
     row("mergus-upkeep", Number(5), false, "Back up, verify, roll back and migrate the state of a project"),

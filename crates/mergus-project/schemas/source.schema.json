@@ -179,6 +179,8 @@
             "header": { "description": "The files have no header.", "examples": [false], "const": false },
             "null": { "description": "The text of NULL in every file (MG-REQ-0451.3).", "examples": ["NULL", ""], "type": "string" },
             "encoding": { "description": "The encoding of every file (MG-REQ-0451.3).", "examples": ["latin-1"], "$ref": "#/$defs/encoding" },
+            "dates": { "description": "The form of a date written as text, in the letters of strftime: %Y, %y, %m, %d, %H, %M and %S (MG-REQ-0461.4).", "examples": ["%d/%m/%Y"], "$ref": "#/$defs/date_form" },
+            "decimal": { "description": "The character before the decimals of a number written as text, a comma or a point; the other one groups thousands (MG-REQ-0461.4).", "examples": [","], "$ref": "#/$defs/decimal" },
             "names": { "description": "The raw names of the fields, in field order (MG-REQ-0451.3).", "examples": [["order_id", "total"]], "$ref": "#/$defs/raw_names" }
           }
         },
@@ -201,7 +203,55 @@
             "escape": { "description": "The escape of every file (MG-REQ-0451.3).", "examples": ["\\"], "$ref": "#/$defs/character" },
             "header": { "description": "Whether every file has a header; detected per file when not set.", "examples": [true], "enum": [true] },
             "null": { "description": "The text of NULL in every file (MG-REQ-0451.3).", "examples": ["NULL", ""], "type": "string" },
-            "encoding": { "description": "The encoding of every file (MG-REQ-0451.3).", "examples": ["latin-1"], "$ref": "#/$defs/encoding" }
+            "encoding": { "description": "The encoding of every file (MG-REQ-0451.3).", "examples": ["latin-1"], "$ref": "#/$defs/encoding" },
+            "dates": { "description": "The form of a date written as text, in the letters of strftime: %Y, %y, %m, %d, %H, %M and %S (MG-REQ-0461.4).", "examples": ["%d/%m/%Y"], "$ref": "#/$defs/date_form" },
+            "decimal": { "description": "The character before the decimals of a number written as text, a comma or a point; the other one groups thousands (MG-REQ-0461.4).", "examples": [","], "$ref": "#/$defs/decimal" }
+          }
+        },
+        {
+          "description": "An Excel table inside a range of each sheet, whose first row is the header (MG-REQ-0463.2).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "format", "range"],
+          "properties": {
+            "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "examples": ["order_id", ["Order ID", "Line"]], "$ref": "#/$defs/raw_key" },
+            "deletes": { "description": "How deleted rows are found, a logical-delete column or none: the file is the unit of change (MG-REQ-0451.4).", "default": "none", "examples": [{"column": "is_deleted"}], "$ref": "#/$defs/file_deletes" },
+            "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "examples": ["orders/*.parquet", ["2025/*.parquet", "2026/*.parquet"]], "$ref": "#/$defs/globs" },
+            "format": { "description": "excel: .xlsx, .xlsm, .xlsb or .xls, told apart by their content (MG-REQ-0461.1).", "examples": ["excel"], "const": "excel" },
+            "sheet": { "description": "The sheets to read, a name, a glob or a list; without it, the only visible sheet that holds a table (MG-REQ-0462.1).", "examples": ["Ventas", ["Enero", "Feb*"]], "$ref": "#/$defs/globs" },
+            "range": { "description": "The cells of the table in A1 notation, its header first; the last row may be left open (MG-REQ-0463.2).", "examples": ["B4:H"], "$ref": "#/$defs/cells" },
+            "header_rows": { "description": "The rows of the header, joined with one space, 1 by default and up to 3 (MG-REQ-0463.3).", "default": 1, "examples": [2], "type": "integer", "minimum": 1, "maximum": 3 },
+            "required": { "description": "The columns, in raw names, without which a row such as a total is left out and counted (MG-REQ-0463.5).", "examples": ["id", ["id", "Fecha"]], "$ref": "#/$defs/raw_key" },
+            "errors": { "description": "null reads a cell with an error, or a formula without a stored value, as NULL and counts it; without it, the table fails (MG-REQ-0461.5).", "examples": ["null"], "type": "string", "enum": ["null"] },
+            "dates": { "description": "The form of a date written as text, in the letters of strftime: %Y, %y, %m, %d, %H, %M and %S (MG-REQ-0461.4).", "examples": ["%d/%m/%Y"], "$ref": "#/$defs/date_form" },
+            "decimal": { "description": "The character before the decimals of a number written as text, a comma or a point; the other one groups thousands (MG-REQ-0461.4).", "examples": [","], "$ref": "#/$defs/decimal" },
+            "vanished": { "description": "keep, the default, or delete (MG-REQ-0451.2).", "default": "keep", "examples": ["delete"], "$ref": "#/$defs/vanished" },
+            "columns": { "description": "A raw name to a DuckDB type name (MG-REQ-0451.2).", "examples": [{"order_id": "BIGINT", "total": "DECIMAL(18,2)"}], "$ref": "#/$defs/column_types" },
+            "rename": { "description": "A name in the file to a raw name (MG-REQ-0451.2, MG-REQ-0455.1).", "examples": [{"Order ID": "order_id"}], "$ref": "#/$defs/renames" },
+            "hive_partitioning": { "description": "Whether each name=value directory is a column, false by default (MG-REQ-0451.2).", "default": false, "examples": [true], "type": "boolean" }
+          }
+        },
+        {
+          "description": "An Excel table whose header is found, or is the row of header_row (MG-REQ-0461, MG-REQ-0463).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "format"],
+          "properties": {
+            "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "examples": ["order_id", ["Order ID", "Line"]], "$ref": "#/$defs/raw_key" },
+            "deletes": { "description": "How deleted rows are found, a logical-delete column or none: the file is the unit of change (MG-REQ-0451.4).", "default": "none", "examples": [{"column": "is_deleted"}], "$ref": "#/$defs/file_deletes" },
+            "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "examples": ["orders/*.parquet", ["2025/*.parquet", "2026/*.parquet"]], "$ref": "#/$defs/globs" },
+            "format": { "description": "excel: .xlsx, .xlsm, .xlsb or .xls, told apart by their content (MG-REQ-0461.1).", "examples": ["excel"], "const": "excel" },
+            "sheet": { "description": "The sheets to read, a name, a glob or a list; without it, the only visible sheet that holds a table (MG-REQ-0462.1).", "examples": ["Ventas", ["Enero", "Feb*"]], "$ref": "#/$defs/globs" },
+            "header_row": { "description": "The first row of the header, as Excel numbers it; found by a fixed rule when not set (MG-REQ-0463.2).", "examples": [4], "type": "integer", "minimum": 1, "maximum": 1048576 },
+            "header_rows": { "description": "The rows of the header, joined with one space, 1 by default and up to 3 (MG-REQ-0463.3).", "default": 1, "examples": [2], "type": "integer", "minimum": 1, "maximum": 3 },
+            "required": { "description": "The columns, in raw names, without which a row such as a total is left out and counted (MG-REQ-0463.5).", "examples": ["id", ["id", "Fecha"]], "$ref": "#/$defs/raw_key" },
+            "errors": { "description": "null reads a cell with an error, or a formula without a stored value, as NULL and counts it; without it, the table fails (MG-REQ-0461.5).", "examples": ["null"], "type": "string", "enum": ["null"] },
+            "dates": { "description": "The form of a date written as text, in the letters of strftime: %Y, %y, %m, %d, %H, %M and %S (MG-REQ-0461.4).", "examples": ["%d/%m/%Y"], "$ref": "#/$defs/date_form" },
+            "decimal": { "description": "The character before the decimals of a number written as text, a comma or a point; the other one groups thousands (MG-REQ-0461.4).", "examples": [","], "$ref": "#/$defs/decimal" },
+            "vanished": { "description": "keep, the default, or delete (MG-REQ-0451.2).", "default": "keep", "examples": ["delete"], "$ref": "#/$defs/vanished" },
+            "columns": { "description": "A raw name to a DuckDB type name (MG-REQ-0451.2).", "examples": [{"order_id": "BIGINT", "total": "DECIMAL(18,2)"}], "$ref": "#/$defs/column_types" },
+            "rename": { "description": "A name in the file to a raw name (MG-REQ-0451.2, MG-REQ-0455.1).", "examples": [{"Order ID": "order_id"}], "$ref": "#/$defs/renames" },
+            "hive_partitioning": { "description": "Whether each name=value directory is a column, false by default (MG-REQ-0451.2).", "default": false, "examples": [true], "type": "boolean" }
           }
         }
       ]
@@ -337,6 +387,21 @@
       "description": "Exactly one character.",
       "type": "string",
       "pattern": "^[\\s\\S]$"
+    },
+    "date_form": {
+      "description": "The form of a date, with its year, its month and its day (MG-REQ-0461.4).",
+      "type": "string",
+      "pattern": "^(?=.*%[Yy])(?=.*%m)(?=.*%d)([^%]|%[YymdHMS])*$"
+    },
+    "decimal": {
+      "description": "A comma or a point.",
+      "type": "string",
+      "enum": [",", "."]
+    },
+    "cells": {
+      "description": "A range of cells in A1 notation, such as B4:H (MG-REQ-0463.2).",
+      "type": "string",
+      "pattern": "^\\$?[A-Za-z]{1,3}(\\$?[1-9][0-9]{0,6})?:\\$?[A-Za-z]{1,3}(\\$?[1-9][0-9]{0,6})?$"
     },
     "encoding": {
       "description": "utf-8, utf-16 or latin-1 (MG-REQ-0451.3).",

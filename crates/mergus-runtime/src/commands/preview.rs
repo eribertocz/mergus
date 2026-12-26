@@ -11,12 +11,12 @@ use crate::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
 use crate::commands::halt::Halt;
-use crate::commands::limits::count;
 use crate::commands::models::{self, Opened};
 use crate::commands::output::{Output, no_result};
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{LIMIT, MODEL, OFFSET, PARAM, STEP};
+use mergus_command::values::count;
 
 /// Shows the step `invocation` names, the last one of its model by default, and returns the
 /// warnings.
