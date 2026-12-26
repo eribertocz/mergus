@@ -106,7 +106,7 @@ These belong to the frame of the mini-host alone, and no piece asks for them:
 
 ### MG-REQ-1440 · The manifest of the pieces
 
-The build of `ui/` MUST write one `ceyx.ui_manifest` document of module `mergus`, and
+From its first piece on, the build of `ui/` MUST write one `ceyx.ui_manifest` document of module `mergus`, and
 `mergus ui --manifest --base <https address>` prints it with that address as `backend.base`:
 
 1. MG-REQ-1440.1: it names, for each piece, its files with their SHA-256, its routes, its

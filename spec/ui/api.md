@@ -21,7 +21,8 @@ browser ──HTTP, token──▶ mergus-http ──typed request──▶ comm
 
 | Path under `/api/v1` | Gives |
 |---|---|
-| `GET /project` | Name, version, environments, language, capabilities of this server |
+| `POST /session` | The exchange of the token for the session (MG-REQ-1431.1) |
+| `GET /project` | Name, version, language, `time_zone` (an IANA name), `environments` with the `published_at` of each (`null` when it never published), capabilities of this server |
 | `GET /start`, `POST /projects` | The first page, and a project created or opened from it (MG-REQ-1461) |
 | `GET /graph` | The nodes and edges of the map (MG-REQ-1448) |
 | `GET /lineage/{ref}` | The path of a table or a column, as `mergus_lineage` (MG-REQ-1450) |
@@ -32,7 +33,7 @@ browser ──HTTP, token──▶ mergus-http ──typed request──▶ comm
 | `GET /connections`, `/connections/{name}`, `/connections/{name}/tables`; `POST /connections/check` | The sources, the tables that one offers, and whether one answers (MG-REQ-1478, MG-REQ-1459) |
 | `GET /models` | The list of models (MG-REQ-1479) |
 | `GET /settings` | Secrets by origin, personal columns, findings, schedule and alerts, with no value (MG-REQ-1447, MG-REQ-1462) |
-| `GET /search` | Models, tables, columns, sources, runs and incidents by name, as `ceyx.search_entry` |
+| `GET /search` | Models, tables, columns, sources, runs and incidents that match `text`, by the rule of MG-REQ-1442.3, 20 at most, as `ceyx.search_entry` |
 | `POST /uploads` | A file the person chose, streamed to disk (MG-REQ-1451.1); only for the mini-host |
 | `GET /models/{name}`, `PUT`, `POST`, `DELETE` | The code of a model and its parts; from phase 0.11 its draft, saved whole (MG-REQ-0377.7), and its publication (MG-REQ-1467) |
 | `POST /models/{name}/parts/{part}/result` | The rows of a part (MG-REQ-0625), from phase 0.11 |
@@ -72,8 +73,8 @@ The server MUST refuse every request that does not prove it comes from the brows
 the person who started it or, from phase 0.11, from a program that person let in (MG-REQ-1469):
 
 1. MG-REQ-1431.1: each start creates a random token of 256 bits. The first address carries it
-   after `#`, so it is in no request line and no log; the page exchanges it once, within 60
-   seconds, for a session cookie `HttpOnly`, `SameSite=Strict`, with path `/` and no expiry
+   after `#`, so it is in no request line and no log; the page takes it out of the address and exchanges it once, within 60
+   seconds, with `POST /session` and the body `{"token": "…"}`, which answers 204 with a session cookie `HttpOnly`, `SameSite=Strict`, with path `/` and no expiry
    date. The token is used once; a new address is printed when the user presses Enter in the
    terminal.
 2. MG-REQ-1431.2: a request without a valid session gets 401 with no detail. The UI files
