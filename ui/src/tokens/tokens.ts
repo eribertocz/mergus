@@ -80,9 +80,7 @@ export function flatten(document: Group, theme: Theme): Tokens {
 /** What only the frame of the mini-host uses, by name; no piece may ask for it. */
 export function frameTokens(document: Group, theme: Theme): Tokens {
   const tokens: Record<string, string> = {};
-  const extensions = ['$extensions', 'mergus'];
-  collect(document, at(document, [theme, ...extensions, 'frame']) as Group, '', tokens);
-  collect(document, at(document, [...extensions, 'brand']) as Group, 'brand', tokens);
+  collect(document, at(document, [theme, '$extensions', 'mergus', 'frame']) as Group, '', tokens);
   return tokens;
 }
 

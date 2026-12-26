@@ -3,44 +3,84 @@ import { expect, test } from '@playwright/test';
 import { THEMES } from '../../src/tokens/tokens';
 import { open } from './page';
 
-const PETROLEUM = { light: 'rgb(2, 95, 93)', dark: 'rgb(118, 219, 215)' };
-const CORAL = 'rgb(230, 57, 70)';
-
-/** The shapes of an approved drawing. */
-const shapes = (name: string): string[] => {
-  const path = new URL(`../../../spec/ui/logo/${name}.svg`, import.meta.url);
-  return [...readFileSync(path, 'utf8').matchAll(/ d="([^"]+)"/g)].map((match) => match[1] ?? '');
-};
+/** An approved file: its shapes, and the color of each. */
+interface Drawing {
+  readonly shapes: readonly string[];
+  readonly colors: readonly string[];
+}
 
 for (const theme of THEMES) {
   test(`mg_req_1427_the_logo_is_the_approved_one ${theme}`, async ({ page }) => {
     await open(page, { theme });
+    /** What the browser draws for a file of `spec/ui/logo/`, in the color of the text of `ink`. */
+    const approved = (name: string, ink: string): Promise<Drawing> => {
+      const path = new URL(`../../../spec/ui/logo/${name}.svg`, import.meta.url);
+      return page.evaluate(
+        ({ source, color }) => {
+          const svg = new DOMParser().parseFromString(source, 'image/svg+xml').documentElement;
+          document.body.append(svg);
+          svg.style.color = color;
+          const drawn = [...svg.querySelectorAll('circle, rect, path')];
+          const found = {
+            shapes: drawn.map((one) =>
+              [...one.attributes]
+                .filter(({ name }) => name !== 'fill')
+                .map(({ name, value }) => `${name}=${value}`)
+                .join(' '),
+            ),
+            colors: drawn.map((one) => getComputedStyle(one).fill),
+          };
+          svg.remove();
+          return found;
+        },
+        { source: readFileSync(path, 'utf8'), color: ink },
+      );
+    };
     const logos = await page.locator('mg-logo').evaluateAll((all) =>
       all.map((logo) => {
-        const paths = [...(logo.shadowRoot?.querySelectorAll('path') ?? [])];
-        const word = logo.shadowRoot?.querySelector('span:last-child');
-        const style = word ? getComputedStyle(word) : undefined;
+        const drawn = [...(logo.shadowRoot?.querySelectorAll('circle, rect, path') ?? [])];
         return {
           bar: logo.hasAttribute('bar'),
+          named: logo.hasAttribute('named'),
           height: logo.getBoundingClientRect().height,
-          shapes: paths.map((path) => path.getAttribute('d')),
-          colors: paths.map((path) => getComputedStyle(path).fill),
-          word: word?.textContent,
-          color: style?.color ?? '',
-          font: `${style?.fontWeight ?? ''} ${style?.fontFamily.split(',')[0] ?? ''}`,
+          text: getComputedStyle(document.documentElement).getPropertyValue('--color-text'),
+          shapes: drawn.map((one) =>
+            [...one.attributes]
+              .filter(({ name }) => name !== 'fill')
+              .map(({ name, value }) => `${name}=${value}`)
+              .join(' '),
+          ),
+          colors: drawn.map((one) => getComputedStyle(one).fill),
         };
       }),
     );
-    expect(logos.length).toBeGreaterThan(3);
-    for (const logo of logos) {
-      const drawing = logo.height <= 32 ? 'mergus-mark-small' : 'mergus-mark';
-      expect(logo.shapes).toEqual(shapes(drawing));
-      expect([logo.word, logo.font]).toEqual(['mergus', '600 "Space Grotesk"']);
-      const ground = logo.bar || theme === 'dark' ? 'dark' : 'light';
-      const colors = theme.startsWith('high')
-        ? [logo.color, logo.color]
-        : [PETROLEUM[ground], CORAL];
-      expect(logo.colors).toEqual(colors);
+    expect(logos.length).toBeGreaterThan(4);
+    for (const { bar, named, height, text, shapes, colors } of logos) {
+      const small = height <= 32 ? 'mergus-mark-small' : 'mergus-mark';
+      const file = named ? 'mergus-horizontal' : small;
+      const dark = bar || theme.endsWith('dark');
+      const drawing = await approved(dark ? `${file}-dark` : file, text);
+      expect(shapes).toEqual(drawing.shapes);
+      if (theme.startsWith('high')) {
+        const ink = await approved('mergus-mark-mono', bar ? 'white' : text);
+        expect(new Set(colors)).toEqual(new Set(ink.colors));
+      } else {
+        expect(colors).toEqual(drawing.colors);
+      }
     }
   });
 }
+
+test('mg_req_1427_the_tab_and_the_icon_have_their_files', async ({ page, request }) => {
+  await open(page);
+  for (const [rel, name] of [
+    ['icon', 'mergus-favicon'],
+    ['apple-touch-icon', 'mergus-icon'],
+  ] as const) {
+    const href = await page.locator(`link[rel="${rel}"]`).getAttribute('href');
+    const answer = await request.get(new URL(href ?? '', page.url()).href);
+    expect(answer.headers()['content-type']).toContain('image/svg+xml');
+    const path = new URL(`../../../spec/ui/logo/${name}.svg`, import.meta.url);
+    expect(await answer.body()).toEqual(readFileSync(path));
+  }
+});
