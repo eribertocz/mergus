@@ -15,6 +15,7 @@ use crate::chunk_rows::load_ids;
 use crate::file_current::{Leaving, final_rows, texts};
 use crate::file_error::FileLoadError;
 use crate::file_load::{FileLoad, FileOutcome, FilePorts, rows_error};
+use crate::file_notices::{notices, unread_sheets};
 use crate::file_pii::FilePii;
 use crate::file_plan::{Action, Plan, Planned, sha256};
 use crate::file_prepare::Prepared;
@@ -28,7 +29,7 @@ use crate::file_write::{commit_file, replace, stage_changes};
 use crate::held::Detected;
 use crate::raw_reads::{columns_at, of_load, read as read_back, rows_at};
 use crate::raw_rows::holds;
-use crate::{RawError, Stores};
+use crate::{RawError, Stores, file_excel, file_forms};
 
 /// What a file load reads and writes, and how far it went.
 pub(crate) struct Ctx<'a> {
@@ -52,6 +53,15 @@ pub(crate) struct Ctx<'a> {
     pub(crate) names: RawNames,
 }
 
+impl Ctx<'_> {
+    /// How many rows of `file` the unfinished load it resumes committed.
+    fn committed_rows(&self, file: &str) -> i64 {
+        let committed = self.step.resumed.as_ref();
+        let rows = committed.and_then(|files| files.get(file));
+        rows.copied().unwrap_or_default()
+    }
+}
+
 /// The files a load read.
 #[derive(Default)]
 pub(crate) struct Read {
@@ -71,6 +81,10 @@ pub(crate) struct Read {
     pub(crate) missing: Vec<(String, Vec<String>)>,
     /// What the PII detector reported (MG-REQ-0406).
     pub(crate) detected: Detected,
+    /// What the report says of the files.
+    pub(crate) notices: Vec<String>,
+    /// Each file with a sheet that the table leaves out (MG-REQ-0462.5).
+    pub(crate) unread: Vec<(String, String)>,
 }
 
 impl Read {
@@ -104,6 +118,8 @@ pub(crate) fn read_files(
     let sampled = sampled(stores, (connection, ports.fs), ctx, &files, types)?;
     let (types, source, mut ahead) = (sampled.types, sampled.source, sampled.ahead);
     let mut read = begin(ctx, &files, held.as_ref(), (&types, &source));
+    read.notices = notices(ctx.options, &files, held.as_ref(), &types);
+    read.unread = unread_sheets(&files);
     read.detected = sampled.detected;
     for (index, file) in files.iter().enumerate() {
         if stores
@@ -125,11 +141,7 @@ pub(crate) fn read_files(
         read.add(&file.planned, rows, dialect);
     }
     for planned in kept {
-        let committed = ctx.step.resumed.as_ref();
-        let rows = committed
-            .and_then(|files| files.get(&planned.file.path))
-            .copied()
-            .unwrap_or_default();
+        let rows = ctx.committed_rows(&planned.file.path);
         let dialect = kept_dialect(connection, ctx, &planned)?;
         read.add(&planned, rows, dialect);
     }
@@ -145,22 +157,7 @@ pub(crate) fn read_one(
     file: &Prepared,
     (types, source): (&RawTypes, &SchemaRef),
 ) -> Result<RecordBatch, FileLoadError> {
-    let mut batches = Vec::new();
-    if !file.columns.is_empty() {
-        let mut keep = |batch: RecordBatch| {
-            batches.push(batch);
-            Ok(())
-        };
-        let reads = file.reads(types);
-        let fields = file.fields();
-        read_file(
-            connection,
-            file.scan(ctx.options),
-            file.dialect.as_ref(),
-            (&fields, &reads),
-            &mut keep,
-        )?;
-    }
+    let batches = file_batches((connection, fs), ctx, file, (types, source))?;
     let listed = &file.planned.file;
     if !unchanged(fs, file)? {
         return Err(FileLoadError::Changed {
@@ -184,6 +181,36 @@ pub(crate) fn read_one(
             ctx.pii.masked(&rows, hive, types)
         })
         .map_err(|error| rows_error(ctx.load, error).into())
+}
+
+/// The rows of `file` as it gives them, its columns in the types of `source`.
+fn file_batches(
+    (connection, fs): (&mut dyn DatabaseConnection, &dyn FileSystem),
+    ctx: &Ctx<'_>,
+    file: &Prepared,
+    (types, source): (&RawTypes, &SchemaRef),
+) -> Result<Vec<RecordBatch>, FileLoadError> {
+    let how = (ctx.options, ctx.pii);
+    let mut batches = Vec::new();
+    if file.columns.is_empty() {
+        return Ok(batches);
+    }
+    if file.workbook.is_some() {
+        return file_excel::rows(fs, how, file, source);
+    }
+    let mut keep = |batch: RecordBatch| {
+        batches.push(batch);
+        Ok(())
+    };
+    let (reads, fields) = (file.reads(types), file.fields());
+    read_file(
+        connection,
+        file.scan(ctx.options),
+        file.dialect.as_ref(),
+        (&fields, &reads),
+        &mut keep,
+    )?;
+    file_forms::typed(how, file, batches, source)
 }
 
 /// Whether `file` is still the one that was listed and hashed.
@@ -234,6 +261,8 @@ pub(crate) fn finish(
         renumbered: ctx.names.renumbered().to_vec(),
         held: Vec::new(),
         passed: Vec::new(),
+        notices: read.notices,
+        unread_sheets: read.unread,
     })
 }
 

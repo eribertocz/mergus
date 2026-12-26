@@ -87,7 +87,8 @@ pub struct FileTable<'a> {
 
 /// Lists the regular files under the table's directory whose relative path matches one of
 /// `globs` (MG-REQ-0452). A file or directory whose name starts with `.` or `_` is skipped
-/// with everything under it, and symbolic links are neither listed nor followed, the
+/// with everything under it, as is the `~$` file Excel leaves beside an open workbook
+/// (MG-REQ-0461.2), and symbolic links are neither listed nor followed, the
 /// directory itself included.
 ///
 /// # Errors
@@ -131,7 +132,8 @@ fn walk(
         let Some(name) = child.file_name().map(|name| name.to_string_lossy()) else {
             continue;
         };
-        if name.starts_with('.') || name.starts_with('_') {
+        // Excel leaves `~$<name>` beside an open workbook (MG-REQ-0461.2).
+        if name.starts_with(['.', '_']) || name.starts_with("~$") {
             continue;
         }
         let relative = if prefix.is_empty() {

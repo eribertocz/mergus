@@ -9,12 +9,21 @@ description = "Extract from databases (ADBC) and files."
 
 [dependencies]
 arrow = { version = "60.2.0", default-features = false }
+# MG-REQ-0461: the cells of Excel files, known only to `excel/workbook.rs` (MG-REQ-0186).
+calamine = "0.40.0"
+# The hidden rows and columns of those files, which `calamine` does not give.
+cfb = "0.17.0"
+# MG-REQ-0464: the accents that the names of columns are compared without.
+icu_normalizer = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 # MG-REQ-0154: the one module that computes civil time.
 mergus-contracts = { path = "../mergus-contracts" }
 mergus-ports = { path = "../mergus-ports" }
 mergus-project = { path = "../mergus-project" }
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 thiserror = "2.0.21"
+# At most 9.4.1. Later ones need `constant_time_eq`, under a license that the notices of
+# MG-REQ-1631 do not know.
+zip = { version = ">=9.1.0, <=9.4.1", default-features = false, features = ["deflate"] }
 
 [lints]
 workspace = true
@@ -23,3 +32,4 @@ workspace = true
 [dev-dependencies]
 mergus-ports = { path = "../mergus-ports", features = ["real"] }
 mergus-sim = { path = "../mergus-sim" }
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }

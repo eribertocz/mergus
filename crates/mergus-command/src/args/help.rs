@@ -1,11 +1,11 @@
 //! `--help`: what the binary, or one of its commands, accepts, as the table of
-//! [`crate::commands::table`] says (MG-REQ-1356).
+//! [`crate::table`] says (MG-REQ-1356).
 
 use std::fmt::Write as _;
 
 use super::{find_command, global};
-use crate::commands::name::PRODUCT;
-use crate::commands::table::{ALL, Argument, Command, Kind, Type};
+use crate::table::{ALL, Argument, Command, Kind, Type};
+use mergus_contracts::names::BINARY as PRODUCT;
 
 /// The flags that ask for the help.
 const HELP: [&str; 2] = ["--help", "-h"];
@@ -13,7 +13,7 @@ const HELP: [&str; 2] = ["--help", "-h"];
 /// The help `args` ask for: that of their command, or the list of the commands when they name
 /// none or only the first word of some; `None` when they ask for no help, or name an unknown
 /// command, which is an error.
-pub(crate) fn help(args: &[String]) -> Option<String> {
+pub fn help(args: &[String]) -> Option<String> {
     let is_help = |argument: &String| HELP.contains(&argument.as_str());
     if !args.iter().any(is_help) {
         return None;

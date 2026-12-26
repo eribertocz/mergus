@@ -15,6 +15,7 @@
 | `Presentation`, `Verbosity` | How the words of a command line ask an edge to show the command |
 | `Outcome` | What a command made: a contract document, or a typed value |
 | `Done`, `Stopped` | How a command ended: its run, exit code, outcome and diagnostics |
+| `UsageError` | Why a command line is refused, always `MG-1301` |
 | `commands` | The commands themselves, and what they share; private |
 
 ## Data flow
@@ -40,6 +41,7 @@ locks, the lease and the scratch directory are freed. What was published stays p
 ## Dependencies
 
 - `mergus-contracts`: the events and documents, and their validation.
+- `mergus-command`: the table of the commands, and the reading of their arguments.
 - `mergus-ports`: every effect of a command; `real` for the machine it runs on.
 - `mergus-cycle`, `mergus-schedule`, `mergus-publish`, `mergus-load`, `mergus-upkeep`: the work
   of the commands.

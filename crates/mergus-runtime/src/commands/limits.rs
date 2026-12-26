@@ -6,33 +6,8 @@ use mergus_cycle::Limits;
 use mergus_project::{Configuration, parse_positive as positive, parse_wall_time as wall_time};
 
 use crate::commands::args::Invocation;
-use crate::commands::error::CommandError;
-use crate::commands::table::{LIMIT, LIMITS, OFFSET, RETRIES_LEFT};
-
-/// Fails when `value`, given to the limit option `name`, is not in its format.
-///
-/// # Errors
-///
-/// Fails with [`CommandError::InvalidLimit`], an invalid command line (MG-REQ-0297).
-pub(crate) fn check(name: &'static str, value: &str) -> Result<(), CommandError> {
-    let valid = if [RETRIES_LEFT, LIMIT, OFFSET].contains(&name) {
-        count(value).is_some()
-    } else if name == LIMITS[0] {
-        wall_time(value).is_some()
-    } else if LIMITS.contains(&name) {
-        positive(value).is_some()
-    } else {
-        true
-    };
-    if valid {
-        Ok(())
-    } else {
-        Err(CommandError::InvalidLimit {
-            option: name,
-            given: value.to_owned(),
-        })
-    }
-}
+use crate::commands::table::{LIMITS, RETRIES_LEFT};
+use mergus_command::values::count;
 
 /// The limits the flags of `invocation` set, each the smaller of the flag and of `file`,
 /// the `[limits]` of `project.toml`, when both are set (MG-REQ-0718.1).
@@ -63,15 +38,6 @@ pub(crate) fn of_project(configuration: &Configuration) -> Limits {
     }
 }
 
-/// The value of `--retries-left` (MG-REQ-0736.2), `--limit` or `--offset` (MG-REQ-0680.1): an
-/// integer from 0, in decimal digits.
-pub(crate) fn count(value: &str) -> Option<u64> {
-    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    value.parse().ok()
-}
-
 /// The retries that follow the run of `invocation`: `--retries-left`, 0 when not given
 /// (MG-REQ-0736.2).
 pub(crate) fn retries_of(invocation: &Invocation) -> u64 {
@@ -93,9 +59,6 @@ mod tests {
     use std::time::Duration;
 
     use mergus_project::{parse_positive as positive, parse_wall_time as wall_time};
-
-    use crate::commands::error::CommandError;
-    use crate::commands::table::{LIMIT, LIMITS, OFFSET, RETRIES_LEFT};
 
     #[test]
     fn mg_req_0718_limit_formats() {
@@ -119,26 +82,5 @@ mod tests {
         };
         assert_eq!(retries(&["run", "--retries-left", "2"]), 2);
         assert_eq!(retries(&["run"]), 0);
-    }
-
-    #[test]
-    fn mg_req_0718_1_the_hint_of_a_limit_says_what_it_takes() {
-        let options = [
-            (LIMITS[0], "`30m`"),
-            (LIMITS[1], "`1000`"),
-            (LIMITS[2], "`1000`"),
-            (RETRIES_LEFT, "from 0"),
-            (LIMIT, "from 0"),
-            (OFFSET, "from 0"),
-            (crate::commands::audit_at::AT, "RFC 3339"),
-        ];
-        for (option, part) in options {
-            let error = CommandError::InvalidLimit {
-                option,
-                given: "x".to_owned(),
-            };
-            let hint = error.hint().unwrap();
-            assert!(hint.contains(part), "{option}: {hint}");
-        }
     }
 }

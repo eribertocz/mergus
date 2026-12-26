@@ -32,7 +32,7 @@
 //! [`IncrementalReader`] reads an incremental table from `watermark − overlap`
 //! (MG-REQ-0412), chunk by chunk, and moves past a chunk only once the caller committed it
 //! (MG-REQ-0413, MG-REQ-0418), and stops before the first chunk when rows of a keyed table
-//! have a NULL in a key column (MG-REQ-0417.1); [`IncrementalReader::watermark`] is the watermark of committed rows. [`IncrementalReader::project`]
+//! have a NULL in a key column (MG-REQ-0417.1). [`IncrementalReader::project`]
 //! leaves out the columns a `[pii]` decision blocks and reads those it pseudonymizes as
 //! `VARCHAR` (MG-REQ-1031, MG-REQ-1033.2). It detects
 //! deletes as [`load_options`] declare them (MG-REQ-0415) and reports very late rows,
@@ -59,7 +59,12 @@
 //! [`file_options`] reads the options of a file table. [`sniff_dialect`], [`file_columns`]
 //! and [`read_file`] read one file with DuckDB, strictly, through a connection whose
 //! external access is limited to the location (MG-REQ-0454); [`common_type`] and
-//! [`lossless`] decide and hold the raw type of each column (MG-REQ-0456).
+//! [`lossless`] decide and hold the raw type of each column (MG-REQ-0456). [`form_stats`] and
+//! [`formed_batch`] read the numbers and dates of a CSV file in the forms of `decimal` and `dates`.
+//!
+//! [`describe_workbook`] and [`read_workbook`] read an Excel file, cell by cell: its sheets, its
+//! header, what each column holds and everything a person must be told (MG-REQ-0461 to
+//! MG-REQ-0463).
 
 #![forbid(unsafe_code)]
 
@@ -70,12 +75,15 @@ mod compare;
 mod compare_keys;
 mod copied;
 mod engine;
+mod excel;
+mod file_forms;
 mod file_layout;
 mod file_names;
 mod file_options;
 mod file_read;
 mod file_sql;
 mod file_types;
+mod folder;
 mod glob;
 mod impact;
 mod incremental;
@@ -107,6 +115,11 @@ pub use engine::{
     AttachedSource, ConnectError, DatabaseEngine, EngineIdentity, attach_duckdb_file,
     attach_postgres,
 };
+pub use excel::{
+    Area, CellRef, Cells, ColumnStats, ExcelError, ExcelField, ExcelFile, ExcelOptions, ExcelRead,
+    ExcelScan, KnownNames, SOURCE_SHEET, TextForms, describe_workbook, read_workbook,
+};
+pub use file_forms::{FormedColumn, form_stats, formed_batch, in_forms};
 pub use file_layout::{json_layout, refuse_encrypted};
 pub use file_options::{CsvOptions, FileFormat, FileOptions, Vanished, file_options};
 pub use file_read::{
@@ -114,6 +127,10 @@ pub use file_read::{
     sniff_dialect,
 };
 pub use file_types::{common_type, lossless, sql_type, witness};
+pub use folder::{
+    ChangeRefused, FolderProposal, FoundTable, Presence, ProposedColumn, ProposedTable,
+    propose_tables,
+};
 pub use impact::{PG_ESTIMATES, SCHEMA_ESTIMATES, TableImpact, source_impact};
 pub use incremental::{Chunk, IncrementalReader, Start};
 pub use incremental_error::{ExtractError, LateRows};

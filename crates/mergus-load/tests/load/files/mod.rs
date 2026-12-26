@@ -15,7 +15,7 @@ mod rows;
 mod trigger;
 mod types;
 mod untouched;
-mod world;
+pub(crate) mod world;
 
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};

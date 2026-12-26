@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use mergus_adapter_ducklake::{Profile, Zone, zone_storage};
-use mergus_catalog::{CatalogStore, ManifestAt, parse_rfc3339};
+use mergus_catalog::{CatalogStore, ManifestAt};
+use mergus_command::values::instant;
 use mergus_contracts::ValidDocument;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ops::{Audited, OpsSettings};
@@ -17,47 +18,13 @@ use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
 use crate::commands::ports::Ports;
 use crate::commands::project;
+use crate::commands::table::{AT, TABLE};
 use crate::commands::validate::collect;
 use mergus_contracts::Diagnostic;
-
-/// The positional argument: the table audited.
-pub(crate) const TABLE: &str = "table";
-
-/// The option that gives the time, RFC 3339 with an offset (MG-REQ-1123.1).
-pub(crate) const AT: &str = "--at";
 
 /// The code of a time at which the pointer named no manifest that names the table
 /// (MG-REQ-1123.2).
 const NO_MANIFEST: &str = "MG-1103";
-
-/// The instant `text` names when it is RFC 3339 with an offset, `Z` or `±HH:MM`, such as
-/// `2026-11-22T10:00:00+01:00`; `None` otherwise (MG-REQ-1123.1).
-pub(crate) fn instant(text: &str) -> Option<Timestamp> {
-    let (local, offset_nanos) = if let Some(local) = text.strip_suffix(['Z', 'z']) {
-        (local, 0)
-    } else {
-        let split = text.len().checked_sub(6)?;
-        let (local, offset) = (text.get(..split)?, text.get(split..)?);
-        let sign = match offset.as_bytes().first() {
-            Some(b'+') => 1,
-            Some(b'-') => -1,
-            _ => return None,
-        };
-        let (hours, minutes) = offset.get(1..)?.split_once(':')?;
-        let number = |part: &str, max: i128| {
-            let digits = part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_digit());
-            digits
-                .then(|| part.parse::<i128>().ok())
-                .flatten()
-                .filter(|value| *value <= max)
-        };
-        let seconds = number(hours, 23)? * 3_600 + number(minutes, 59)? * 60;
-        (local, sign * seconds * 1_000_000_000)
-    };
-    let local = local.replacen('t', "T", 1);
-    let utc = parse_rfc3339(&format!("{local}Z"))?;
-    Some(Timestamp::from_unix_nanos(utc.unix_nanos() - offset_nanos))
-}
 
 /// The `mergus_audit_at` document of the table and the time of `invocation` in the
 /// environment `ports.env` (MG-REQ-1123.5), or the diagnostics that stop the command: the
@@ -78,6 +45,7 @@ pub(crate) fn document(
     let table = invocation.value(TABLE).unwrap_or_default();
     let given = invocation.value(AT).unwrap_or_default();
     let at = instant(given)
+        .map(Timestamp::from_unix_nanos)
         .ok_or_else(|| CommandError::Internal(format!("`{given}` is not a time of `{AT}`")))?;
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();

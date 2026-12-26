@@ -1,5 +1,5 @@
 ---
-source: crates/mergus-runtime/src/commands/args/help.rs
+source: crates/mergus-command/src/args/help.rs
 expression: whole
 ---
 Usage: mergus <command> [<arguments>]

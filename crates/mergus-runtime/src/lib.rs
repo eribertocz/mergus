@@ -39,11 +39,10 @@ pub use entries::*;
 pub use listener::{Listener, Message, Transcript};
 pub use machine::on_this_machine;
 pub use outcome::{Outcome, Setting};
-pub use request::{Argument, Request};
+pub use request::Request;
 
-pub use commands::args::{Presentation, Verbosity};
 pub use commands::diagnostic::Resolved;
 pub use commands::error::CommandError;
-pub use commands::table::Command;
+pub use mergus_command::{Argument, Command, Presentation, UsageError, Verbosity};
 pub use mergus_contracts::{Diagnostic, Location};
 pub use mergus_ports::CancelToken;

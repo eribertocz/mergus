@@ -90,9 +90,7 @@ Extract from databases (ADBC) and files.
   `TIMESTAMP` (read as UTC) or `TIMESTAMPTZ` column, the overlap counted in whole days rounded
   up for a `DATE`, and at the watermark for any other (MG-REQ-0412.2); the overlap is the
   table's, else the source's, else `1h`. A resumed read
-  starts after the key the caller gives (MG-REQ-0418.2). `IncrementalReader::watermark`
-  gives the largest non-NULL incremental value of committed rows in the text DuckDB itself
-  gives for `CAST(value AS VARCHAR)`, asked through the port (MG-REQ-0412.1, MG-REQ-0413).
+  starts after the key the caller gives (MG-REQ-0418.2).
 - Detects deletes as declared (MG-REQ-0415): `column:<name>` splits each chunk into kept and
   deleted rows, `true` or any non-NULL value of a non-boolean column being a delete, and a
   source without the column is `MG-0411`, before any row is read; `compare` reads the key and
@@ -124,6 +122,15 @@ Extract from databases (ADBC) and files.
   (`read_file`, MG-REQ-0454): a malformed record or a value that does not cast is `MG-0417`,
   an encrypted Parquet file `MG-0418`; no row is skipped. `common_type` and `lossless` decide
   and hold the raw types (MG-REQ-0456).
+- Reads one Excel file cell by cell (`describe_workbook`, `read_workbook`, MG-REQ-0461 to
+  MG-REQ-0463): `.xlsx`, `.xlsm`, `.xlsb` and `.xls`, told by their content. It finds the sheets
+  and the header by fixed rules, and says what the rows do not show, such as hidden rows and
+  what is above the header. What would be lost in silence fails, naming its cells: `MG-0421` to
+  `MG-0428`.
+- Reads the numbers and dates written as text in the forms of `decimal` and `dates`, in Excel
+  and CSV files (`TextForms`, `form_stats`, `formed_batch`, MG-REQ-0461.4).
+- Proposes the tables of a folder from the columns of its files (`propose_tables`,
+  MG-REQ-0464), and writes the source file that a person confirms.
 
 ## What it does not
 
@@ -137,5 +144,4 @@ Extract from databases (ADBC) and files.
 - It does not commit chunks, drop re-read rows that did not change, or store the watermark:
   `mergus-load` does, through the storage adapters.
 - It runs no `mergus backfill`: the command comes with backfill of raw in a later phase.
-- It does not read files: the extraction of a file table lists them with `list_files` and
-  reads them through the `Database` port.
+- It computes no formula and runs no macro: it reads the values an Excel file stores.

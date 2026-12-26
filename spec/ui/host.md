@@ -69,32 +69,40 @@ its colors from the host (MG-REQ-1439), and none of these values, nor the logo, 
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `action`, `focus` | `#025F5D` | `#76DBD7` | Petroleum: main button, links, focus |
-| `text-on-action` | `#FFFFFF` | `#06201F` | Text on it |
-| `surface-dimmed`, `surface-sunken` | `#F8F5F1` | `#0B1214` | Bone: the ground of the page |
-| `surface`, `surface-raised-1` | `#FFFFFF` | `#121C1F` | Panels |
-| `text` | `#0E1A1C` | `#F5F1EC` | Ink |
-| `text-dimmed`, `text-muted` | `#55666B` | `#9AABB0` | Second text |
-| `border`, `grid-line` | `#E4DED6` | `#24343A` | Lines that only divide |
-| `border-control` | `#7D898C` | `#6B7D82` | Edge of a field or a quiet button |
-| `bar-surface` | `#0E1A1C` | `#121C1F` | The navigation |
-| `bar-text` | `#9AABB0` | `#9AABB0` | Its text |
-| `bar-selected-surface` | `#24343A` | `#24343A` | The section chosen |
+| `action`, `focus` | `#007199` | `#10BFFF` | Cyan: main button, links, focus |
+| `text-on-action` | `#FFFFFF` | `#04181F` | Text on it |
+| `surface-dimmed`, `surface-sunken` | `#F7FBFC` | `#061015` | The ground of the page |
+| `surface`, `surface-raised-1` | `#FFFFFF` | `#111E24` | Panels |
+| `text` | `#111E24` | `#EFF4F7` | Main text |
+| `text-dimmed`, `text-muted` | `#506169` | `#99A7AF` | Second text |
+| `border`, `grid-line` | `#DCE4E9` | `#2A3B43` | Lines that only divide |
+| `border-control` | `#72838C` | `#72838C` | Edge of a field or a quiet button |
+| `bar-surface` | `#111E24` | `#111E24` | The navigation |
+| `bar-text` | `#99A7AF` | `#99A7AF` | Its text |
+| `bar-selected-surface` | `#2A3B43` | `#2A3B43` | The section chosen |
 | `bar-selected-text` | `#FFFFFF` | `#FFFFFF` | Its text |
 
-1. MG-REQ-1480.1: two values belong to the frame of the mini-host alone, and no piece asks for them: the
-   main button under the pointer (`#004D4B` light, `#97E9E5` dark) and Salmon (`#F2B8A2`), the mark of
-   the section chosen. Coral (`#E63946`) is only in the logo.
-2. MG-REQ-1480.2: neither Petroleum nor Salmon ever means a state. A state keeps the colors of
-   MG-REQ-1439.1, with its icon and its word.
+These belong to the frame of the mini-host alone, and no piece asks for them:
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `action-hover` | `#025A7B` | `#75D1FF` | The main button under the pointer |
+| `bar-selected-mark` | `#10BFFF` | `#10BFFF` | The mark of the section chosen |
+| `logo-dots` | `#111E24` | `#EFF4F7` | The dots of the logo and its word |
+| `logo-bar` | `#028CBC` | `#10BFFF` | The bar of the logo |
+
+1. MG-REQ-1480.1: `#10BFFF` is only for dark grounds, since on white its contrast is 2.1, and `#028CBC` only for the
+   logo. A value the tables do not give comes from the two scales of the decision 0183, never from another hue.
+2. MG-REQ-1480.2: cyan is for the brand and for what a person does; it never means a state, and a chart does not
+   take it from here. A state keeps the colors of MG-REQ-1439.1, with its icon and its word.
 3. MG-REQ-1480.3: every other token of the document is derived from these, and so are the two themes of
-   high contrast. A check computes the contrast of WCAG 2.2 for each pair that is drawn together: at least 4.5
+   high contrast, where `action` and `focus` are `#025A7B` on a light ground and `#75D1FF` on a dark one. A check computes the contrast of WCAG 2.2 for each pair that is drawn together: at least 4.5
    for text and 3 for the edge of a control and the focus; in high contrast, 7 and 4.5.
 
 - Kind: behavior
 - Verify: test `mg_req_1480_palette_values_and_contrast`
 - Depends: MG-REQ-1427, MG-REQ-1439
-- Decision: 0177
+- Decision: 0177, 0183
 
 ### MG-REQ-1440 · The manifest of the pieces
 

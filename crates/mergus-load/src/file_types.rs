@@ -2,9 +2,12 @@
 
 use std::collections::BTreeMap;
 
-use mergus_source::{FileFormat, FileOptions, FileReadError, common_type, lossless, sql_type};
+use mergus_source::{
+    FileFormat, FileOptions, FileReadError, SOURCE_SHEET, common_type, lossless, sql_type,
+};
 
 use crate::file_error::FileLoadError;
+use crate::file_notices::joined;
 use crate::file_prepare::{Prepared, VARCHAR};
 use crate::file_rows::RawTypes;
 use crate::mask::Mask;
@@ -48,6 +51,9 @@ pub(crate) fn raw_types(
             *data_type = Mask::raw_type(data_type);
         }
     }
+    if options.format == FileFormat::Excel && !types.iter().any(|(raw, _)| raw == SOURCE_SHEET) {
+        types.push((SOURCE_SHEET.to_owned(), VARCHAR.to_owned()));
+    }
     declared_types(options, files)?;
     Ok(types)
 }
@@ -72,7 +78,9 @@ fn inferred(files: &[Prepared], known: &RawTypes) -> (Vec<String>, Found) {
                 order.push(raw.clone());
                 found.insert(raw.clone(), None);
             }
-            let Some(column) = column.filter(|column| column.has_values) else {
+            // The type of a column whose cells were told apart is that of them all.
+            let counted = file.stats.contains_key(raw);
+            let Some(column) = column.filter(|column| column.has_values && !counted) else {
                 continue;
             };
             let next = match found.get(raw).cloned().flatten() {
@@ -80,6 +88,17 @@ fn inferred(files: &[Prepared], known: &RawTypes) -> (Vec<String>, Found) {
                 None => column.data_type.clone(),
             };
             found.insert(raw.clone(), Some(next));
+        }
+    }
+    for (raw, stats) in joined(files) {
+        if stats.is_empty() {
+            continue;
+        }
+        if let Some(found) = found.get_mut(&raw) {
+            *found = Some(match found.as_deref() {
+                Some(known) => common_type(known, stats.data_type()),
+                None => stats.data_type().to_owned(),
+            });
         }
     }
     (order, found)

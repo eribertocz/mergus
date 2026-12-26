@@ -12,10 +12,8 @@ use crate::commands::files::{Entry, Plan, toml_string};
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::scaffold::valid;
-use crate::commands::table::PROFILES;
-
-/// The flag that adds the demo's sample project (MG-REQ-1302).
-pub(crate) const DEMO: &str = "--demo";
+use crate::commands::table::{DEMO, PROFILES};
+use mergus_command::UsageError;
 
 /// The default gold location (MG-REQ-1349.1).
 const LOCATION: &str = "gold";
@@ -66,11 +64,12 @@ pub(crate) fn init(
     let location = answer("--location", "Gold location", LOCATION)?;
     valid("project", &name)?;
     if !PROFILES.contains(&profile.as_str()) {
-        return Err(CommandError::InvalidValue {
+        return Err(UsageError::InvalidValue {
             argument: "--profile",
             given: profile,
             closest: PROFILES[0],
-        });
+        }
+        .into());
     }
     let demo = invocation.flag(DEMO);
     let plan = Plan {
