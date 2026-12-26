@@ -11,7 +11,7 @@ depends_on: [contracts-events]
 
 | Family | Commands | Defined in |
 |---|---|---|
-| Create | `init`, `new model`, `add source` | here, `extract/rest.md` |
+| Create | `init`, `new model`, `add source`, `remove source` | here, `extract/rest.md`, `ui/lists.md` |
 | Build | `validate`, `plan`, `explain`, `preview`, `dev`, `run`, `backfill` | `run/`, here |
 | Project | `config`, `suggest`, `mv`, `fmt`, `contract lock`, `ls`, `extension`, `python`, `preset` | `project/tools.md`, `project/extensions.md`, `model/python-environment.md`, `model/presets.md`, here |
 | Environments | `diff`, `promote`, `rollback` | `environments/` |

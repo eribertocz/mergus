@@ -40,6 +40,7 @@ Implementers never use this map: they use `just spec-context`.
 | Storage adapter trait, conformance kit | contracts | [adapter](contracts/adapter.md) |
 | Project folders, model files, naming, publication by folder | project | [layout](project/layout.md) |
 | `project.toml`, config validation, version pin, literal secrets | project | [project-toml](project/project-toml.md) |
+| Names as people write them, how code names a table (phase 0.11) | project | [names](project/names.md) |
 | Folder `mergus.toml`, model options, precedence | project | [folder-config](project/folder-config.md) |
 | Declared DuckDB extensions, geometry columns, spatial files | project | [extensions](project/extensions.md) |
 | Identifiers of models, sources, columns; `ids.toml` | project | [identifiers](project/identifiers.md) |
@@ -56,8 +57,9 @@ Implementers never use this map: they use `just spec-context`.
 | SQL models | model | [sql](model/sql.md) |
 | File layout of published tables: partitions and order | model | [layout](model/layout.md) |
 | Model steps, one language per model, the `.sql` form, the Polars child and its streams, preview | model | [steps](model/steps.md) |
-| Managed Python environment for Polars steps, `mergus python` | model | [python-environment](model/python-environment.md) |
-| Polars models as free code: tables by name, the last line, collect, comments (phase 0.11) | model | [polars](model/polars.md) |
+| The Python that runs the models: managed until 0.11, then the person's own; `mergus python` | model | [python-environment](model/python-environment.md) |
+| Python models as free code: tables read with DuckDB, the last line, comments (phase 0.11) | model | [free-python](model/free-python.md) |
+| `files/`: trained models, reports; a model computed every so often (phase 0.11) | model | [files](model/files.md) |
 | `lib`, imports, row functions; Polars models as functions until 0.11 | model | [python](model/python.md) |
 | Run and project parameters, typed, in SQL and Polars, `--param`, `ls --parameters` | model | [parameters](model/parameters.md) |
 | Preset functions in DuckDB and Polars, `mergus preset` | model | [presets](model/presets.md) |

@@ -39,10 +39,12 @@ No command MUST run a program because a project file names it:
 3. MG-REQ-1068.3: whatever interpreter is used, asking it for its versions runs under the
    confinement of MG-REQ-0688, as a model does.
 
+From phase 0.11 no file of the project names an interpreter (MG-REQ-0627.2), and .1 goes with that key.
+
 - Kind: behavior
 - Verify: test `mg_req_1068_project_cannot_choose_a_program`
 - Depends: MG-REQ-0682, MG-REQ-0688
-- Decision: 0173
+- Decision: 0173, 0187
 
 ### MG-REQ-1069 · Personal values are hidden on screen
 

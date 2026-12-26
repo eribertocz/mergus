@@ -107,7 +107,7 @@ operating system, in every mode, before it loads any user code:
 
 1. MG-REQ-0688.1: it can open no network connection of any kind.
 2. MG-REQ-0688.2: it can write only inside its working directory (MG-REQ-0679.4), and read
-   only that directory, the Python environment it runs in (MG-REQ-0681, MG-REQ-0682) and what
+   only that directory, the Python environment it runs in (MG-REQ-0681, MG-REQ-0682, MG-REQ-0627) and what
    the operating system gives every program to start: its own libraries and data. It cannot
    read the project, the rest of `.mergus/`, the stores, the keychain or any other file of
    the user's home. On Windows it also writes in the folder the system creates for its
