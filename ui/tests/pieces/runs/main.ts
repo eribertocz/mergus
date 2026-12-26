@@ -101,7 +101,8 @@ class SampleRuns extends Section {
     return this.screen(
       text('sample-runs'),
       html`${
-          this.host.may('operate')
+          // A part with nothing has this button as its first step.
+          this.host.may('operate') && this.runs.data?.length !== 0
             ? html`<div>
                 <mg-button kind="primary" icon="play" @click=${() => void this.#run()}
                   >${text('sample-run-now')}</mg-button
@@ -125,7 +126,7 @@ class SampleRuns extends Section {
               ? undefined
               : {
                   heading: text('table-empty'),
-                  why: text('table-empty-more'),
+                  why: text('sample-runs-more'),
                   first: {
                     label: text('sample-run-now'),
                     icon: 'play',

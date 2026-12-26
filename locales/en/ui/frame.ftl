@@ -91,5 +91,6 @@ sample-incidents = Incidents
 sample-connections = Connections
 sample-models = Models
 sample-settings = Settings
+sample-runs-more = Your runs show up here.
 sample-run-now = Run now
 sample-run-question = Run every table now?

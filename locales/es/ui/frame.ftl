@@ -91,5 +91,6 @@ sample-incidents = Incidentes
 sample-connections = Conexiones
 sample-models = Modelos
 sample-settings = Ajustes
+sample-runs-more = Tus ejecuciones aparecen aquí.
 sample-run-now = Ejecutar ahora
 sample-run-question = ¿Ejecutar todas las tablas ahora?

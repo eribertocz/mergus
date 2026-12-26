@@ -14,8 +14,10 @@ interface Screen {
 
 const SCREENS: Readonly<Record<string, Screen>> = {
   home: { show: (page) => section(page, 'home') },
+  // The one with a choice of environment: a project with one does not show it.
   runs: {
     hash: '#/runs',
+    change: { many: true },
     show: async (page) => (await section(page, 'runs')).getByRole('row').nth(3).waitFor(),
   },
   error: {
@@ -102,7 +104,7 @@ for (const theme of ['light', 'dark'] as const) {
           page,
           hash,
           { theme, ...(language && { language }) },
-          { now: NOW, ...change },
+          { now: NOW, many: false, ...change },
         );
         await show(page);
         await expect.soft(page).toHaveScreenshot(`frame-${name}-${theme}-${width}.png`);

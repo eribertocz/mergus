@@ -269,8 +269,8 @@ test('mg_req_1442_frame_links_search_and_states: loading, empty, error and stale
   await server(page, { empty: '/runs' });
   await page.reload();
   const empty = await section(page, 'runs');
-  await expect(empty.getByText('What you add shows up in this table.')).toBeVisible();
-  await expect(empty.getByRole('button', { name: 'Run now' })).toHaveCount(2);
+  await expect(empty.getByText('Your runs show up here.')).toBeVisible();
+  await expect(empty.getByRole('button', { name: 'Run now' })).toHaveCount(1);
 });
 
 test('mg_req_1442_frame_links_search_and_states: times are of the project', async ({ page }) => {
