@@ -6,11 +6,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mergus_contracts::hash::sha256_hex;
-use mergus_contracts::names::MENURA_VERSION;
+use mergus_contracts::names::{MENURA_ARCHIVES, MENURA_VERSION};
 use mergus_menura::{Archive, Finder, Found, MenuraError, Origin};
-use mergus_ports::{FileSystem, HttpResponse, ProcessOutput, Timestamp, passed_variables};
+use mergus_ports::{
+    EntryKind, FileSystem, HttpResponse, ProcessOutput, Timestamp, passed_variables,
+};
 use mergus_sim::{
-    ClockFaults, NetworkFaults, SimClock, SimEnvironment, SimFileSystem, SimNetwork, SimProcess,
+    ClockFaults, FileSystemFaults, NetworkFaults, Rate, SimClock, SimEnvironment, SimFileSystem,
+    SimNetwork, SimProcess,
 };
 
 use super::pinned::migration_report;
@@ -164,7 +167,15 @@ fn mg_req_0221_menura_found_or_fetched_verified() {
     assert_eq!(found.version, MENURA_VERSION);
     assert_eq!(machine.files.read(&own(&name())).unwrap(), PROGRAM);
     machine.network.route(SERVED, gone());
+    // The copy is left as it is while it is the program of the archive: a running one cannot be
+    // replaced on Windows. A link to the same bytes stays a link.
+    let same = at(&["same"]);
+    machine.files.write(&same, PROGRAM).unwrap();
+    machine.files.remove_file(&own(&name())).unwrap();
+    machine.files.symlink(&same, &own(&name())).unwrap();
     assert_eq!(machine.find().unwrap(), found);
+    let entry = machine.files.entry(&own(&name())).unwrap();
+    assert_eq!(entry.kind, EntryKind::SymbolicLink);
     // What is beside the archive is always the program in it: a project cannot plant another.
     machine.files.write(&own(&name()), b"planted").unwrap();
     assert_eq!(machine.find().unwrap(), found);
@@ -293,6 +304,7 @@ fn mg_req_0221_5_no_program_says_how_to_go_on() {
         let error = machine.find().unwrap_err();
         assert_eq!(error.code(), "MG-0215", "{error}");
         let text = error.to_string();
+        assert!(!text.contains(": ;"), "{text}");
         for said in [
             cause,
             "the project has metrics",
@@ -306,6 +318,15 @@ fn mg_req_0221_5_no_program_says_how_to_go_on() {
         }
         assert!(!machine.files.exists(&at(&["cache"])).unwrap());
     }
+    // The programs on `PATH` that were not used are named, before the cause.
+    let old = at(&["old"]);
+    let refused = Machine::new()
+        .var("MERGUS_NO_DOWNLOAD", "1")
+        .path(std::slice::from_ref(&old));
+    refused.holds(&old, "1.3.0");
+    let text = refused.find().unwrap_err().to_string();
+    let (program, cause) = (text.find("1.3.0"), text.find("none is on this machine"));
+    assert!(program.is_some() && program < cause, "{text}");
     // A copy that is there needs no network.
     let found = Machine::new();
     found.find().unwrap();
@@ -327,4 +348,38 @@ fn mg_req_0221_3_commands_at_once_leave_one_copy() {
     assert_eq!(machine.files.read(&own(FILE)).unwrap(), archive());
     let folder = at(&["cache", "menura", MENURA_VERSION]);
     assert_eq!(machine.files.list_dir(&folder).unwrap().len(), 2);
+}
+
+/// MG-REQ-0221.6: `mergus doctor` says where the program comes from.
+#[test]
+fn mg_req_0221_6_each_origin_is_told() {
+    let told = [Origin::Variable, Origin::Path, Origin::Own].map(Origin::describe);
+    for (told, said) in told.iter().zip(["MERGUS_MENURA", "PATH", "downloaded"]) {
+        assert!(told.contains(said), "{told}");
+    }
+}
+
+/// MG-REQ-0221.3: the archive is the one of this system and this processor.
+#[test]
+fn mg_req_0221_3_the_archive_is_the_one_of_this_platform() {
+    let (system, processor) = (std::env::consts::OS, std::env::consts::ARCH);
+    let mut archives = MENURA_ARCHIVES.iter();
+    let expected = archives.find(|it| it.0 == system && it.1 == processor);
+    let found = Archive::of_this_platform();
+    assert_eq!(found.map(|it| it.file), expected.map(|it| it.2));
+    assert_eq!(found.map(|it| it.sha256), expected.map(|it| it.3));
+}
+
+/// MG-REQ-0221.3: a cache that cannot hold the copy is named, and no program is run.
+#[test]
+fn mg_req_0221_3_a_cache_that_cannot_hold_the_copy_is_named() {
+    let mut machine = Machine::new();
+    let full = FileSystemFaults {
+        full_disk: Rate::ALWAYS,
+    };
+    machine.files = SimFileSystem::with_faults(1, full);
+    let error = machine.find().unwrap_err();
+    assert_eq!(error.code(), "MG-0217", "{error}");
+    assert!(error.to_string().contains(MENURA_VERSION), "{error}");
+    assert!(machine.process.runs().is_empty());
 }

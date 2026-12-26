@@ -6,6 +6,7 @@ mod authoring;
 mod git;
 mod keyed;
 mod loaded;
+mod metrics;
 mod reading;
 mod running;
 mod scheduling;

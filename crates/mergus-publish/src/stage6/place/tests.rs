@@ -10,7 +10,10 @@ use mergus_ports::{
     Database, DatabaseLocation, DuckLakeCatalog, Environment, Extension, FileSystem, PortError, sql,
 };
 
-use super::{GOLD_ALIAS, PROD_ALIAS, Place, ProdGold, Table, crossed};
+use super::{
+    GOLD_ALIAS, MergusManifest, PROD_ALIAS, Place, ProdGold, Table, crossed, manifest_location,
+    placed_today,
+};
 use crate::stage6::tables::{PlanTable, Tables};
 
 /// The entry of `name`, whose table is `physical` at the snapshot 7 of the gold at
@@ -157,4 +160,81 @@ fn mg_req_1202_1_the_gold_of_prod_is_attached_read_only() {
     assert!(error.contains("the `prod` gold location `gold`"), "{error}");
     assert_eq!(place(Some("0")).at(&VersionRef::new("5")).as_str(), "0");
     assert_eq!(Place::own("t").at(&VersionRef::new("5")).as_str(), "5");
+}
+
+/// A manifest whose tables are at `places`.
+fn manifest(places: &[&str]) -> MergusManifest {
+    let tables: Vec<Table> = places.iter().map(|at| entry("t", "t", at)).collect();
+    let mut manifest: MergusManifest = serde_json::from_value(serde_json::json!({
+        "contract": "mergus_manifest", "contract_version": 1,
+        "manifest_id": "00f067aa0ba902b7a3ce929d0e0e4736", "environment": "dev",
+        "schema_document_id": {"origin": "ducklake:sales", "snapshot": "1"},
+        "state_document_id": {"origin": "ducklake:sales", "snapshot": "1"},
+        "published_at": "2026-11-22T20:00:00.000Z",
+        "readable_until": "2026-11-29T20:00:00.000Z", "catalogs": [], "tables": [],
+        "model_hash": null, "run_id": "0af7651916cd43dd8448eb211c80319c",
+        "mergus_version": "0.8.0", "hash": "",
+    }))
+    .unwrap();
+    manifest.tables = tables;
+    manifest
+}
+
+/// MG-REQ-0530.2: each table of the current manifest is in the gold it was in, wherever both are
+/// today: in that of `prod` when it is there, when `prod` names its place, or when the folders it
+/// is in are more like those of `prod`; and in the one published to otherwise.
+#[test]
+fn mg_req_0530_2_each_table_is_placed_in_its_gold() {
+    let lake = |folder: &str| DuckLakeCatalog {
+        alias: PROD_ALIAS.to_owned(),
+        metadata: ["/now/", folder, "/catalog.ducklake"].concat(),
+        data_path: ["/now/", folder, "/data/"].concat(),
+    };
+    let own = lake("dev");
+    let gold = ProdGold {
+        location: "gold".to_owned(),
+        catalog: lake("gold"),
+    };
+    let (at_prod, at_own) = (gold.at(), manifest_location(&own));
+    let old = |folder: &str| at_prod.replace("/now/gold", &["/old/", folder].concat());
+    let named = old("named");
+    let prod = manifest(&[&named]);
+    let mut previous = manifest(&[&at_prod, &named, &old("gold"), &old("dev"), &at_own]);
+    gold.place_both(&mut previous, Some(&prod), &own);
+    let placed: Vec<&str> = previous
+        .tables
+        .iter()
+        .map(|it| it.location.as_str())
+        .collect();
+    let (prod, own) = (at_prod.as_str(), at_own.as_str());
+    assert_eq!(placed, [prod, prod, prod, own, own]);
+}
+
+/// MG-REQ-0530.2, MG-REQ-0254.8: a catalog of a manifest gets the place its gold has today; the
+/// entry of an old release, which names no `data_path`, is left as it is in its own place.
+#[test]
+fn mg_req_0530_2_the_catalogs_of_a_manifest_are_placed() {
+    let lake = DuckLakeCatalog {
+        alias: GOLD_ALIAS.to_owned(),
+        metadata: "/now/catalog.ducklake".to_owned(),
+        data_path: "/now/data/".to_owned(),
+    };
+    let (here, old) = (manifest_location(&lake), "ducklake:/old/catalog.ducklake");
+    let data = |location: &str, data_path: Option<&str>| {
+        let mut manifest = manifest(&[old]);
+        manifest.catalogs = serde_json::from_value(serde_json::json!([{
+            "engine": "ducklake", "location": location, "snapshot_id": "1",
+        }]))
+        .unwrap();
+        manifest.catalogs[0].data_path = data_path.map(str::to_owned);
+        let placed = placed_today(manifest, &lake);
+        assert_eq!(placed.tables[0].location, here);
+        assert_eq!(placed.catalogs[0].location, here);
+        placed.catalogs[0].data_path.clone()
+    };
+    let today = Some("/now/data/".to_owned());
+    assert_eq!(data(old, None), today);
+    assert_eq!(data(old, Some("/old/data/")), today);
+    assert_eq!(data(&here, Some("/old/data/")), today);
+    assert_eq!(data(&here, None), None);
 }

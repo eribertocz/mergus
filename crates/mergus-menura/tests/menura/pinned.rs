@@ -250,6 +250,15 @@ fn mg_req_0299_failed_commands() {
         "{message}"
     );
 
+    // Only status 1 is a compile error, and only one with its document (MG-REQ-0299.5).
+    let not_compiled = |error: &MenuraError| matches!(error, MenuraError::Compile { .. });
+    assert!(not_compiled(&error), "{error:?}");
+    let other = json!({"contract": "menura.other"});
+    for (code, document) in [(0, &compile), (1, &other)] {
+        let error = probe(&FakeMenura::answering(code, document, "")).unwrap_err();
+        assert!(!not_compiled(&error), "{error:?}");
+    }
+
     let error = probe(&FakeMenura::answering(2, &json!(null), "cannot read model")).unwrap_err();
     assert_eq!(error.code(), "MG-0207");
     assert!(error.to_string().contains("cannot read model"), "{error}");
@@ -281,6 +290,14 @@ fn mg_req_0299_validation_report_is_a_result() {
     assert_eq!(read, report);
     let clean = compile_error(MENURA_VALIDATION_REPORT, &[]);
     assert!(read_output(Document::ValidationReport, "validate", &output(0, &clean)).is_ok());
+
+    let menura = FakeMenura::answering(1, &report, "");
+    let environment = SimEnvironment::new([("PATH", "/fake/bin")], None);
+    let schema = Path::new("schema.json");
+    let found = Menura::at(&menura, &environment, "menura")
+        .validate(Path::new("model.yaml"), schema)
+        .unwrap();
+    assert_eq!(found.errors.len(), 1, "{found:?}");
 
     let compile = compile_error("menura.compile_error", &["broken"]);
     let error =

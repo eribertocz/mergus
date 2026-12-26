@@ -5,6 +5,8 @@
 #[cfg(test)]
 mod current;
 #[cfg(test)]
+mod metrics;
+#[cfg(test)]
 mod prod;
 #[cfg(test)]
 mod results;
@@ -46,12 +48,15 @@ const OWN: &str = "dev-own";
 /// An environment that publishes to the gold of `prod`.
 const SHARED: &str = "dev-shared";
 
-/// The Menura of the tests: it prints these integrity checks, and finds nothing in a schema.
-struct Menura(Vec<Value>);
+/// The Menura of the tests: it prints these integrity checks, and finds these errors in a
+/// schema.
+struct Menura(Vec<Value>, Vec<Value>);
 
 #[cfg(test)]
 impl Process for Menura {
     fn run(&self, command: &ProcessCommand) -> Result<ProcessOutput, PortError> {
+        // Each file it is given has a path.
+        assert!(command.args.iter().all(|it| !it.is_empty()), "{command:?}");
         let document = if command.args[0] == "integrity-checks" {
             json!({
                 "contract": "menura.integrity_checks", "contract_version": "1.5.0",
@@ -60,7 +65,7 @@ impl Process for Menura {
         } else {
             json!({
                 "contract": "menura.validation_report", "contract_version": "1.2.0",
-                "errors": [], "warnings": [],
+                "errors": self.1, "warnings": [],
             })
         };
         Ok(ProcessOutput {
@@ -160,7 +165,7 @@ impl Lake {
             own,
             database,
             files: system,
-            menura: Menura(Vec::new()),
+            menura: Menura(Vec::new(), Vec::new()),
         };
         lake.write("project.toml", &toml);
         lake.write("ossie/latest", "shop.yaml");

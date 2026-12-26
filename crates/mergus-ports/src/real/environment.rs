@@ -124,6 +124,9 @@ mod tests {
         let environment = RealEnvironment;
         assert!(environment.current_dir().unwrap().is_absolute());
         assert!(environment.var("PATH").is_some());
+        // The case of a name is the one of the system: `Path` on Windows.
+        let names = environment.names();
+        assert!(names.iter().any(|name| name.eq_ignore_ascii_case("PATH")));
         assert_eq!(environment.var("MERGUS_PORTS_TEST_UNSET_VARIABLE"), None);
         if let Some(cache_dir) = environment.cache_dir() {
             assert!(cache_dir.is_absolute());
