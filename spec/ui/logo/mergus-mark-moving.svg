@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="mergus">
+<style>
+.wave{animation:wave 2s cubic-bezier(.4,0,.4,1) infinite}
+.beak{animation:beak 2s ease-in-out infinite}
+@keyframes wave{0%{transform:translateX(0)}78%,100%{transform:translateX(300px)}}
+@keyframes beak{0%,42%{transform:none;opacity:.3}66%{transform:translateX(4px);opacity:1}100%{transform:none;opacity:.3}}
+@media(prefers-reduced-motion:reduce){.wave,.beak{animation:none}.base{opacity:1}}
+</style>
+<defs>
+<clipPath id="body"><path clip-rule="evenodd" d="M14 40.5C71.51 40.5 67.61 77.5 119 77.5A22.5 22.5 0 0 1 119 122.5C67.61 122.5 71.51 159.5 14 159.5A7.5 7.5 0 0 1 14 144.5C52.99 144.5 58.9 124.05 85.76 113.28A3 3 0 0 0 84.64 107.5H14A7.5 7.5 0 0 1 14 92.5H84.64A3 3 0 0 0 85.76 86.72C58.9 75.95 52.99 55.5 14 55.5A7.5 7.5 0 0 1 14 40.5ZM111.5 100a7.5 7.5 0 1 0 15 0a7.5 7.5 0 1 0 -15 0Z"/></clipPath>
+<linearGradient id="light"><stop offset="0" stop-color="#025F5D" stop-opacity="0"/><stop offset=".35" stop-color="#025F5D" stop-opacity=".75"/><stop offset=".6" stop-color="#025F5D"/><stop offset=".78" stop-color="#025F5D" stop-opacity=".75"/><stop offset="1" stop-color="#025F5D" stop-opacity="0"/></linearGradient>
+</defs>
+
+<path class="base" fill="#025F5D" opacity=".24" d="M14 40.5C71.51 40.5 67.61 77.5 119 77.5A22.5 22.5 0 0 1 119 122.5C67.61 122.5 71.51 159.5 14 159.5A7.5 7.5 0 0 1 14 144.5C52.99 144.5 58.9 124.05 85.76 113.28A3 3 0 0 0 84.64 107.5H14A7.5 7.5 0 0 1 14 92.5H84.64A3 3 0 0 0 85.76 86.72C58.9 75.95 52.99 55.5 14 55.5A7.5 7.5 0 0 1 14 40.5ZM111.5 100a7.5 7.5 0 1 0 15 0a7.5 7.5 0 1 0 -15 0Z"/>
+<g clip-path="url(#body)"><rect class="wave" x="-150" y="30" width="150" height="140" fill="url(#light)"/></g>
+<path class="beak" fill="#E63946" d="M147.18 89.7A3.5 3.5 0 0 1 151.42 85.13L190.1 96.15A4 4 0 0 1 190.1 103.85L151.42 114.87A3.5 3.5 0 0 1 147.18 110.3A30 30 0 0 0 147.18 89.7Z"/>
+</svg>

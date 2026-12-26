@@ -65,7 +65,8 @@ messages `start` and `theme` and the piece sets as CSS custom properties:
 
 `mergus.design_tokens.json` MUST give these values, approved by the owner on 2026-12-26. They are the
 identity of Mergus on its own (`mergus ui`). Inside a host, as in the Ornis platform, every piece takes all
-its colors from the host (MG-REQ-1439), and none of these values, nor the logo, is shown:
+its colors from the host (MG-REQ-1439), and none of these values is shown
+(for the logo, MG-REQ-1427.6):
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
