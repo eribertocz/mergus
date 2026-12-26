@@ -7,38 +7,8 @@ use mergus_publish::SCHEMA_GATE_FORCED;
 use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
 use crate::commands::output::Output;
-use crate::commands::table::{Command, FORCE_SCHEMA, REASON};
+use crate::commands::table::{FORCE_SCHEMA, REASON};
 use mergus_contracts::Diagnostic;
-
-/// The most characters a reason may have (MG-REQ-0233.1).
-const MAX_REASON: usize = 500;
-
-/// Fails when `invocation` gives one of `--force-schema` and `--reason` without the other,
-/// or a reason that is empty, only white space or longer than [`MAX_REASON`] characters
-/// (MG-REQ-0233.1). Only `run` takes them, which the table of commands enforces.
-///
-/// # Errors
-///
-/// Fails with [`CommandError::MissingArgument`] or [`CommandError::InvalidReason`], an invalid
-/// command line (MG-REQ-0297).
-pub(crate) fn check(invocation: &Invocation) -> Result<(), CommandError> {
-    let missing = |argument| CommandError::MissingArgument {
-        argument,
-        command: Command::Run.name(),
-    };
-    match (invocation.flag(FORCE_SCHEMA), invocation.value(REASON)) {
-        (false, None) => Ok(()),
-        (true, None) => Err(missing(REASON)),
-        (false, Some(_)) => Err(missing(FORCE_SCHEMA)),
-        (true, Some(reason)) => {
-            if reason.trim().is_empty() || reason.chars().count() > MAX_REASON {
-                Err(CommandError::InvalidReason { limit: MAX_REASON })
-            } else {
-                Ok(())
-            }
-        }
-    }
-}
 
 /// The reason `invocation` forces the schema gate with; `None` when it does not force it.
 pub(crate) fn reason(invocation: &Invocation) -> Option<&str> {

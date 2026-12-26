@@ -1,14 +1,14 @@
 //! What the arguments ask for before a command is found among them.
 
-use super::{GLOBAL, Verbosity, parse};
-use crate::commands::table::{IDEMPOTENCY_KEY, JSON};
+use super::{GLOBAL, Verbosity, invocation};
+use crate::table::{IDEMPOTENCY_KEY, JSON};
 
 /// The flag that prints the version (MG-REQ-1354.1).
 pub(super) const VERSION: &str = "--version";
 
 /// Returns whether `args` ask for the version: `--version` without a command
 /// (MG-REQ-1354.1).
-pub(crate) fn wants_version(args: &[String]) -> bool {
+pub fn wants_version(args: &[String]) -> bool {
     args.iter().any(|argument| argument == VERSION)
         && args
             .iter()
@@ -27,13 +27,13 @@ pub struct Presentation {
 }
 
 impl Presentation {
-    /// What `words` ask for, those [`perform`](crate::perform) takes. Words that are no command
+    /// What `words` ask for, those [`perform`](crate::args::invocation) takes. Words that are no command
     /// ask for the defaults.
     ///
     /// # Examples
     ///
     /// ```
-    /// use mergus_runtime::{Presentation, Verbosity};
+    /// use mergus_command::{Presentation, Verbosity};
     ///
     /// let presentation = Presentation::of(&["ls", "--json", "--quiet"].map(str::to_owned));
     /// assert!(presentation.json && !presentation.recorded);
@@ -41,7 +41,7 @@ impl Presentation {
     /// ```
     #[must_use]
     pub fn of(words: &[String]) -> Self {
-        let parsed = parse(words).ok();
+        let parsed = invocation(words).ok();
         Self {
             json: words.iter().any(|word| word == JSON),
             verbosity: parsed.as_ref().map(|it| it.verbosity).unwrap_or_default(),

@@ -10,6 +10,7 @@ description = "The command API: one typed function for every command."
 [dependencies]
 mergus-adapter-ducklake = { path = "../mergus-adapter-ducklake" }
 mergus-catalog = { path = "../mergus-catalog" }
+mergus-command = { path = "../mergus-command" }
 mergus-contracts = { path = "../mergus-contracts" }
 mergus-cycle = { path = "../mergus-cycle" }
 mergus-engine-polars = { path = "../mergus-engine-polars" }

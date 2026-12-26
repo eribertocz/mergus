@@ -1,4 +1,4 @@
-//! The command line (MG-REQ-0297), read against the table of [`crate::commands::table`].
+//! The command line (MG-REQ-0297), read against the table of [`crate::table`].
 
 mod checks;
 mod global;
@@ -6,12 +6,12 @@ mod help;
 
 use mergus_project::closest_name;
 
-use crate::commands::error::CommandError;
-use crate::commands::table::{Argument, Command, JSON, Kind, NAMES, QUIET, VERBOSE};
+use crate::error::UsageError;
+use crate::table::{Argument, Command, JSON, Kind, NAMES, QUIET, VERBOSE};
 use checks::{check_value, exclusive};
 pub use global::Presentation;
-pub(crate) use global::wants_version;
-pub(crate) use help::help;
+pub use global::wants_version;
+pub use help::help;
 
 /// The commands in the order they are suggested when nothing is closer.
 const SUGGESTED: [&str; 13] = [
@@ -47,11 +47,11 @@ pub enum Verbosity {
 
 /// A parsed command line.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Invocation {
+pub struct Invocation {
     /// The command to run.
-    pub(crate) command: Command,
+    pub command: Command,
     /// How much human output to show (MG-REQ-1347.3).
-    pub(crate) verbosity: Verbosity,
+    pub verbosity: Verbosity,
     /// The arguments given, by name; a flag has an empty value.
     given: Vec<(&'static str, String)>,
     /// The words of the command line it was read from.
@@ -60,17 +60,17 @@ pub(crate) struct Invocation {
 
 impl Invocation {
     /// The words of the command line it was read from, without the name of the binary.
-    pub(crate) fn words(&self) -> &[String] {
+    pub fn words(&self) -> &[String] {
         &self.words
     }
 
     /// Returns whether the flag `name` is given.
-    pub(crate) fn flag(&self, name: &str) -> bool {
+    pub fn flag(&self, name: &str) -> bool {
         self.value(name).is_some()
     }
 
     /// Returns every value given to the argument `name`, in order.
-    pub(crate) fn values(&self, name: &str) -> Vec<&str> {
+    pub fn values(&self, name: &str) -> Vec<&str> {
         self.given
             .iter()
             .filter(|(given, _)| *given == name)
@@ -79,12 +79,12 @@ impl Invocation {
     }
 
     /// Returns every argument given, by name, in the order given.
-    pub(crate) fn given(&self) -> &[(&'static str, String)] {
+    pub fn given(&self) -> &[(&'static str, String)] {
         &self.given
     }
 
     /// Returns the value given to the option or positional argument `name`.
-    pub(crate) fn value(&self, name: &str) -> Option<&str> {
+    pub fn value(&self, name: &str) -> Option<&str> {
         self.given
             .iter()
             .find(|(given, _)| *given == name)
@@ -96,33 +96,29 @@ impl Invocation {
 ///
 /// # Errors
 ///
-/// Fails with [`CommandError`] code `MG-1301` when no command or an unknown one is given, for the
+/// Fails with [`UsageError`] code `MG-1301` when no command or an unknown one is given, for the
 /// first argument the command does not accept, for a missing or disallowed value, for a
 /// missing required argument, and for options that exclude each other (MG-REQ-1347.4).
-pub(crate) fn parse(args: &[String]) -> Result<Invocation, CommandError> {
+pub fn invocation(args: &[String]) -> Result<Invocation, UsageError> {
     let (command, words) = find_command(args)?;
     arguments(command, args, &words).map_err(|error| hide_value(command, error))
 }
 
 /// Replaces an error that would show a word `secret set` does not take, which may be the
 /// value, by one that shows no word (MG-REQ-1007.5).
-pub(crate) fn hide_value(command: Command, error: CommandError) -> CommandError {
+pub fn hide_value(command: Command, error: UsageError) -> UsageError {
     match error {
-        CommandError::UnknownOption { .. } | CommandError::UnexpectedArgument { .. }
+        UsageError::UnknownOption { .. } | UsageError::UnexpectedArgument { .. }
             if command == Command::SecretSet =>
         {
-            CommandError::SecretArgument
+            UsageError::SecretArgument
         }
         error => error,
     }
 }
 
 /// Reads the arguments of `command`: every word of `args` but the `words` of its name.
-fn arguments(
-    command: Command,
-    args: &[String],
-    words: &[usize],
-) -> Result<Invocation, CommandError> {
+fn arguments(command: Command, args: &[String], words: &[usize]) -> Result<Invocation, UsageError> {
     let mut given: Vec<(&'static str, String)> = Vec::new();
     let mut rest = args
         .iter()
@@ -137,7 +133,7 @@ fn arguments(
                 if spec.kind == Kind::Flag {
                     continue;
                 }
-                return Err(CommandError::RepeatedOption { option: spec.name });
+                return Err(UsageError::RepeatedOption { option: spec.name });
             }
             given.push((spec.name, value));
         } else {
@@ -158,7 +154,7 @@ fn arguments(
         words: args.to_vec(),
     };
     exclusive(&invocation)?;
-    crate::commands::force_schema::check(&invocation)?;
+    crate::values::forced(&invocation)?;
     Ok(Invocation {
         verbosity: verbosity(invocation.flag(QUIET), invocation.flag(VERBOSE))?,
         ..invocation
@@ -166,13 +162,13 @@ fn arguments(
 }
 
 /// Checks that `given` has every argument `command` needs.
-fn complete(command: Command, given: &[(&'static str, String)]) -> Result<(), CommandError> {
+fn complete(command: Command, given: &[(&'static str, String)]) -> Result<(), UsageError> {
     let missing = command
         .arguments()
         .iter()
         .find(|spec| spec.required && !given.iter().any(|(name, _)| *name == spec.name));
     match missing {
-        Some(missing) => Err(CommandError::MissingArgument {
+        Some(missing) => Err(UsageError::MissingArgument {
             argument: missing.name,
             command: command.name(),
         }),
@@ -182,18 +178,18 @@ fn complete(command: Command, given: &[(&'static str, String)]) -> Result<(), Co
 
 /// Finds the command: the first word, or the first two for `new model` and `add source`.
 /// Returns it with the positions of its words.
-fn find_command(args: &[String]) -> Result<(Command, Vec<usize>), CommandError> {
+fn find_command(args: &[String]) -> Result<(Command, Vec<usize>), UsageError> {
     let Some(first) = args.iter().position(|argument| !argument.starts_with('-')) else {
         if let Some(unknown) = args
             .iter()
             .find(|argument| !GLOBAL.contains(&argument.as_str()))
         {
-            return Err(CommandError::UnknownOption {
+            return Err(UsageError::UnknownOption {
                 given: unknown.clone(),
                 closest: closest(unknown, &GLOBAL),
             });
         }
-        return Err(CommandError::MissingCommand {
+        return Err(UsageError::MissingCommand {
             closest: SUGGESTED[0],
         });
     };
@@ -209,8 +205,7 @@ fn find_command(args: &[String]) -> Result<(Command, Vec<usize>), CommandError> 
     // `audit verify` stays a command; with `--at` it audits a table named `verify`
     // (MG-REQ-1123.1). A second word after `schedule` names its subcommand (MG-REQ-0750).
     let at = args.iter().any(|argument| {
-        argument == crate::commands::audit_at::AT
-            || argument.starts_with(&format!("{}=", crate::commands::audit_at::AT))
+        argument == crate::table::AT || argument.starts_with(&format!("{}=", crate::table::AT))
     });
     match (one, two) {
         (Some(one @ (Command::Audit | Command::Schedule)), Some(command))
@@ -227,7 +222,7 @@ fn find_command(args: &[String]) -> Result<(Command, Vec<usize>), CommandError> 
         .find(|name| name.split(' ').next() == Some(word))
         .copied()
         .unwrap_or_else(|| closest(word, &SUGGESTED));
-    Err(CommandError::UnknownCommand {
+    Err(UsageError::UnknownCommand {
         given: word.to_owned(),
         closest,
     })
@@ -266,11 +261,11 @@ fn run_status(args: &[String], first: usize) -> Option<usize> {
 }
 
 /// The error of `given`, which `command` does not take as an option, naming the closest one.
-pub(crate) fn unknown_option(command: Command, given: &str) -> CommandError {
+pub fn unknown_option(command: Command, given: &str) -> UsageError {
     let arguments = command.arguments().iter();
     let options = arguments.filter(|spec| spec.kind != Kind::Positional);
     let names: Vec<&'static str> = options.map(|spec| spec.name).collect();
-    CommandError::UnknownOption {
+    UsageError::UnknownOption {
         given: given.to_owned(),
         closest: closest(given, &names),
     }
@@ -282,7 +277,7 @@ fn dashed<'a>(
     command: Command,
     argument: &str,
     rest: &mut impl Iterator<Item = &'a String>,
-) -> Result<(&'static Argument, String), CommandError> {
+) -> Result<(&'static Argument, String), UsageError> {
     let (name, inline) = match argument.split_once('=') {
         Some((name, value)) => (name, Some(value)),
         None => (argument, None),
@@ -300,7 +295,7 @@ fn dashed<'a>(
         (_, None) => rest
             .next()
             .map(|value| (spec, value.clone()))
-            .ok_or(CommandError::MissingValue { option: spec.name }),
+            .ok_or(UsageError::MissingValue { option: spec.name }),
     }
 }
 
@@ -309,7 +304,7 @@ fn dashed<'a>(
 fn assign(
     command: Command,
     mut words: Vec<String>,
-) -> Result<Vec<(&'static Argument, String)>, CommandError> {
+) -> Result<Vec<(&'static Argument, String)>, UsageError> {
     if command == Command::Schema && !words.is_empty() {
         words = vec![words.join(" ")];
     }
@@ -327,7 +322,7 @@ fn assign(
                 }
                 Ok((spec, word))
             }
-            None => Err(CommandError::UnexpectedArgument {
+            None => Err(UsageError::UnexpectedArgument {
                 given: word,
                 command: command.name(),
             }),
@@ -336,9 +331,9 @@ fn assign(
 }
 
 /// The verbosity of `--quiet` and `--verbose`, which exclude each other (MG-REQ-1347.4).
-fn verbosity(quiet: bool, verbose: bool) -> Result<Verbosity, CommandError> {
+fn verbosity(quiet: bool, verbose: bool) -> Result<Verbosity, UsageError> {
     match (quiet, verbose) {
-        (true, true) => Err(CommandError::ConflictingOptions {
+        (true, true) => Err(UsageError::ConflictingOptions {
             first: QUIET,
             second: VERBOSE,
         }),

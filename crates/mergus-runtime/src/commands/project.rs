@@ -117,7 +117,7 @@ impl Environment for ProjectEnvironment<'_> {
 /// The directory of the project of the command, whose relative locations and `[cache]` start
 /// there, before the command runs; `None` when it has none, which the command itself reports.
 pub(crate) fn of_command(environment: &dyn Environment, files: &dyn FileSystem) -> Option<PathBuf> {
-    let invocation = args::parse(&environment.args()).ok()?;
+    let invocation = args::invocation(&environment.args()).ok()?;
     // MG-REQ-1551.7: a copy is read with the cache its own project sets.
     if invocation.command == Command::BackupVerify {
         return backup::project_of(environment, &invocation).ok();

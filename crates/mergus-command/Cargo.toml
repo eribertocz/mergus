@@ -1,0 +1,21 @@
+[package]
+name = "mergus-command"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The table of every command: its options, its help and how a request is read."
+
+[dependencies]
+# The name of the binary, and the time `audit --at` takes.
+mergus-contracts = { path = "../mergus-contracts" }
+# The closest name of a wrong word, and the form of a wall time.
+mergus-project = { path = "../mergus-project" }
+thiserror = "2.0.21"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+insta = { version = "1.49.0", default-features = false }

@@ -19,6 +19,7 @@ use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{CHECK, DRY_RUN};
 use crate::commands::validate::{collect, known_names, source_line};
+use mergus_command::UsageError;
 use mergus_contracts::Diagnostic;
 
 /// The exit code of `--check` when a file is not in its form (MG-REQ-0699.3).
@@ -38,10 +39,11 @@ pub(crate) fn command(
 ) -> Result<(u8, Vec<Diagnostic>), CommandError> {
     let (check, dry_run) = (invocation.flag(CHECK), invocation.flag(DRY_RUN));
     if check && dry_run {
-        return Err(CommandError::ConflictingOptions {
+        return Err(UsageError::ConflictingOptions {
             first: CHECK,
             second: DRY_RUN,
-        });
+        }
+        .into());
     }
     let root = project::find(ports.environment, ports.files)?;
     let layout = match valid(ports, &root)? {

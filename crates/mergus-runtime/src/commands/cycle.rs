@@ -72,7 +72,7 @@ pub(crate) fn perform(ports: &Ports<'_>, words: &[String], listener: &mut dyn Li
     if let Some(asked) = asked {
         return only(asked, listener);
     }
-    let parsed = args::parse(words).ok();
+    let parsed = args::invocation(words).ok();
     let given = parsed.as_ref().and_then(|it| it.value(PROJECT_FILE));
     let Some(given) = given else {
         return in_project(ports, (words, parsed), listener);
@@ -181,7 +181,7 @@ fn once(
     let files = ReadOnce::new(ports.files, project::is_project_file);
     let parser = ParseOnce::new(ports.sql_parser);
     let reading = ports.reading_with(&files, &parser);
-    let reads_once = args::parse(words).is_ok_and(|it| it.command.reads_project_once());
+    let reads_once = args::invocation(words).is_ok_and(|it| it.command.reads_project_once());
     let ports = if reads_once { &reading } else { ports };
     reported(ports, words, failure, listener)
 }
@@ -239,8 +239,8 @@ fn drive<'a>(
     output: &mut Output<'a>,
 ) -> Result<u8, CommandError> {
     let mut code = exit::SUCCESS;
-    let diagnostics = match args::parse(arguments) {
-        Err(error) => vec![Diagnostic::from(&error)],
+    let diagnostics = match args::invocation(arguments) {
+        Err(error) => vec![Diagnostic::from(&CommandError::from(error))],
         Ok(invocation) if invocation.command == Command::Schema => {
             output.outcome(Outcome::Document(cli_schema::document(&invocation)?))?;
             return Ok(exit::SUCCESS);
