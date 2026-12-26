@@ -11,15 +11,15 @@ depends_on: [ui-integration]
 
 | Section | Answers | Phase |
 |---|---|---|
-| Home | Is everything OK? Only what has a problem, with cause and action | 0.10 |
-| Map | Where? Connections → raw → the layers of models → gold, with lenses (health, freshness, duration, cost, PII) | 0.10 |
-| Data | What is stored? Raw, stored intermediate and gold tables as a tree, with their rows | 0.10 |
-| Runs | What is happening now? Live timeline of stages and segments | 0.10 |
+| Home | Is everything OK, what is happening, and what waits for me? | 0.10 |
+| Flow | Where does each table come from and where does it go? Connections → raw → the layers of models → gold, and what a run does | 0.10 |
+| Stored data | What does each stored table hold? Raw, stored intermediate and gold, with their rows | 0.10 |
+| Runs | What runs now, what ran, and what is scheduled? | 0.10 |
 | Incidents | What do I do? One page per problem, closing itself when solved | 0.10 |
 | Changes | What waits to be published? | 0.11 |
 | Connections | Where does it come from? Each source, with the way to add one | 0.10 |
 | Models | Which models are there? By layer, with the way to add one (from phase 0.11) | 0.10 |
-| Settings | Is it safe? Permissions review, secret origins, PII queue | 0.10 |
+| Settings | What is protected, who is told, and is Mergus well installed? | 0.10 |
 
 ### MG-REQ-1421 · One level of navigation
 
@@ -28,12 +28,14 @@ The navigation MUST have exactly the sections of this table, in this order, with
 1. MG-REQ-1421.1: no section is shown before it works, and none is shown as coming later.
 2. MG-REQ-1421.2: the environment is in the frame (MG-REQ-1442.1), not in the navigation. Choosing it
    shows its name and its last publication; from phase 0.11 it opens the page of MG-REQ-1445.
-3. MG-REQ-1421.3: on a narrow screen the bar holds Home, Map, Runs, Incidents and "More", and marks the
+3. MG-REQ-1421.3: on a narrow screen the bar holds Home, Flow, Runs, Incidents and "More", and marks the
    section from which the person came.
+4. MG-REQ-1421.4: the number of open incidents stands beside Incidents, and nothing when there is none. No other
+   section has a number, but Changes (MG-REQ-1467.5).
 
 - Kind: behavior
 - Verify: review `ui-sections`
-- Decision: 0171
+- Decision: 0171, 0185
 
 ### MG-REQ-1422 · Time machine
 

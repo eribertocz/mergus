@@ -56,7 +56,7 @@ or Polars, with no list of steps, no form and no text that is locked:
    a drag, or the "+" that appears beside the name on hover and focus writes the table or the column at the cursor,
    once, ready to run in the language of the model: in DuckDB SQL its name, quoted when it needs it; in
    Polars the name of the table and the column as `pl.col("…")`. One undo takes it back.
-   Its menu has four options: add to the code, see its rows, copy its name, and open it in Data.
+   Its menu has four options: add to the code, see its rows, copy its name, and open it in Stored data.
    "Publish" on this page is always the open model; no other table is published, loaded or changed from here. The open
    model is listed and cannot be inserted. Ctrl+B hides the panel.
 3. MG-REQ-1408.3: "Run" and Ctrl+Enter compute the model over all rows (MG-REQ-0680) without

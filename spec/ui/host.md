@@ -24,8 +24,8 @@ nothing of its own, so the pieces the mini-host shows are, byte for byte, those 
 
 | Piece | Kind | Shows |
 |---|---|---|
-| `home` (`heart-pulse`), `runs` (`play`), `incidents` (`triangle-exclamation-point`), `settings` (`settings`) | `section` | One section each |
-| `map` (`map`) | `section` | The map and, as a second route, the page of a model, which only looks in 0.10 and edits from 0.11 |
+| `home` (`heart-pulse`), `runs` (`chart-gantt`), `incidents` (`triangle-exclamation-point`), `settings` (`settings`) | `section` | One section each |
+| `flow` (`workflow`) | `section` | The map and, as a second route, the page of a model, which only looks in 0.10 and edits from 0.11 |
 | `data` (`table-2`), `connections` (`plug`), `models` (`boxes`) | `section` | The stored tables as a tree; the sources; the list of models |
 | `add_data` (`file-up`) | `section` | From a file to a table (MG-REQ-1451) |
 | `table_detail` | `side_panel` | One table: rows, contract, quality, versions |
@@ -106,7 +106,7 @@ These belong to the frame of the mini-host alone, and no piece asks for them:
 
 ### MG-REQ-1440 · The manifest of the pieces
 
-The build of `ui/` MUST write one `ceyx.ui_manifest` document of module `mergus`, and
+From its first piece on, the build of `ui/` MUST write one `ceyx.ui_manifest` document of module `mergus`, and
 `mergus ui --manifest --base <https address>` prints it with that address as `backend.base`:
 
 1. MG-REQ-1440.1: it names, for each piece, its files with their SHA-256, its routes, its
@@ -118,7 +118,7 @@ The build of `ui/` MUST write one `ceyx.ui_manifest` document of module `mergus`
    description in every language. A piece declares `view`; it shows an action only when `start` names its permission, and the server
    checks it again (MG-REQ-1410.1).
 3. MG-REQ-1440.3: a piece weighs at most 300 KB compressed with all its files and draws first
-   within 1 second, the limits of Ceyx. The editor of a model is a route of `map`, to which the
+   within 1 second, the limits of Ceyx. The editor of a model is a route of `flow`, to which the
    `references` of a model lead. Its size with the map is measured in the build and written in the
    pull request that adds it.
 4. MG-REQ-1440.4: the mini-host mounts its own pieces from this document only, and any other piece

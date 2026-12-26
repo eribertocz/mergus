@@ -104,7 +104,7 @@ seconds. The benchmark fails above it, or when it is 10 % slower than the last r
    may write in the database is accepted, with the statements that make one that only reads.
 4. MG-REQ-1459.4: the tables and views that the user of the database may read are listed by schema,
    with search, their columns, and their number of rows as the database estimates it, and none is
-   chosen. Listing reads the catalog of the database only.
+   chosen. The number of tables chosen and the sum of their rows stand beside "Load". Listing reads the catalog of the database only.
 5. MG-REQ-1459.5: "Save the connection" writes the source file, with the tables chosen or with none, which
    is valid, and asks nothing else. Its tables are then in the tree of MG-REQ-1466, where any of them
    is loaded or published the day it is needed. The key is the primary key, or none; a column that looks
@@ -120,4 +120,4 @@ seconds. The benchmark fails above it, or when it is 10 % slower than the last r
 - Kind: behavior
 - Verify: test `mg_req_1459_database_connected_and_loaded`
 - Depends: MG-REQ-0196, MG-REQ-0402, MG-REQ-0409, MG-REQ-1009, MG-REQ-1032, MG-REQ-1451, MG-REQ-1452
-- Decision: 0169
+- Decision: 0169, 0185

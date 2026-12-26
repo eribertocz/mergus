@@ -10,19 +10,19 @@ depends_on: [ui-experience, ui-api]
 # Frame and sections
 
 The sections of `ui/experience.md` share one frame: the project's name, the environment, the
-time shown, the search and the state of the connection. The Map has its own file (`ui/map.md`),
+time shown, the search and the state of the connection. Flow has its own file (`ui/map.md`),
 and so has the page of a model (`ui/model-studio.md`).
 
 | Section | First thing the user reads | Its actions |
 |---|---|---|
-| Home | "Everything is OK" or what is not, worst first | Open the incident, run |
-| Runs | The run in progress, then the past ones | Run, backfill, stop, retry |
-| Data | The tables stored, as a tree | Look, download |
+| Home | "Everything is OK" or what is not, worst first | Open the incident, add data, run |
+| Runs | The run in progress, then the past ones and what is scheduled | Run, backfill, stop, retry, schedule |
+| Stored data | The tables stored, as a tree | Look, download |
 | Connections (`ui/lists.md`) | Which source does not answer | Add data, check, edit |
 | Models (`ui/lists.md`) | Which model needs something | Open |
 | Environments (from the frame) | Which one is ahead, and by what | Compare, promote, roll back |
 | Incidents | What broke, since when, what to do | Open the cause, retry |
-| Settings | What has access to what | Store a secret, check a connection |
+| Settings | What is protected and what waits for a decision | Decide, set the alerts, save a copy |
 
 ### MG-REQ-1442 · One frame for every section
 
@@ -50,27 +50,33 @@ Every screen MUST have the same frame and the same behavior:
 
 ### MG-REQ-1443 · Home
 
-Home MUST answer "are my data OK?" with one sentence and its evidence:
+Home MUST answer five questions, in this order, each in one line or one short list: is there a problem, what
+is happening now, what ran lately, what waits for me, and where do I begin:
 
 1. MG-REQ-1443.1: the sentence comes from `mergus status` and the open incidents: OK when every
    published table is healthy and no incident is open; otherwise how many tables fail or warn.
 2. MG-REQ-1443.2: under it, one card per problem, failing before warning, then by the number of
    tables downstream, with the cause in words (MG-REQ-1425), since when, its owner, what it
    affects, and one action.
-3. MG-REQ-1443.3: then the last publication and the next scheduled run, or that nothing is
-   scheduled. Healthy tables are one line with their number, not a list.
+3. MG-REQ-1443.3: then the run in progress with how many tables are done, or, with none, the next scheduled run or
+   that nothing is scheduled; and the last three runs with when, how each ended and how long it took. Each leads
+   to Runs. Healthy tables are one line with their number, not a list.
 4. MG-REQ-1443.4: a project that never published shows the way to the first table
    (MG-REQ-1451) in place of all this. One that has saved data and published nothing is
    not a problem: it shows its tables and offers to make a model of them or to publish them. A draft of "Add data" is kept and offered to go on.
+5. MG-REQ-1443.5: "Waits for you" lists what works and needs a decision: columns that look personal, drafts not finished,
+   and sheets that nothing reads (MG-REQ-0462.5). It is never shown as a problem, and is absent when empty.
+6. MG-REQ-1443.6: "Add data" and "Run now" stand at the top, always in sight.
 
 - Kind: behavior
 - Verify: test `mg_req_1443_home_shows_only_problems`
 - Depends: MG-REQ-1121, MG-REQ-1125
-- Decision: 0144
+- Decision: 0144, 0185
 
 ### MG-REQ-1444 · Runs
 
-Runs MUST show every run of the environment, whoever started it:
+Runs MUST show every run of the environment, whoever started it, in three parts of one page: "Now", "History" and
+"Scheduled":
 
 1. MG-REQ-1444.1: a run in progress is a timeline of stages and steps that moves with the live
    events (MG-REQ-1432): waiting, running, reused, done, failed, with rows and time each. The
@@ -85,11 +91,13 @@ Runs MUST show every run of the environment, whoever started it:
 5. MG-REQ-1444.5: "Stop" ends a run as an interruption of the terminal does: nothing half
    published, and the next run goes on from what is done.
 6. MG-REQ-1444.6: two runs can be compared: duration, rows and models that differ.
+7. MG-REQ-1444.7: "Scheduled" lists each trigger (MG-REQ-0733) by its name, with when it runs in words and its next time, and
+   pauses, resumes and changes it as MG-REQ-1462 says. "Schedule a run" adds one.
 
 - Kind: behavior
 - Verify: test `mg_req_1444_runs_followed_and_explained`
 - Depends: MG-REQ-1432, MG-REQ-1316, MG-REQ-1106
-- Decision: 0144
+- Decision: 0144, 0185
 
 ### MG-REQ-1445 · Environments
 
@@ -140,16 +148,14 @@ can act on:
 Settings MUST show what the project may reach and protect, and change only what this rule
 names:
 
-1. MG-REQ-1447.1: sources with their kind, mode and last load, a connection check, and the
-   field that stores a secret (MG-REQ-1009). Each secret has its origin and whether it
-   resolves, never its value.
+1. MG-REQ-1447.1: nothing of a source is here: its state, its check and its secret (MG-REQ-1009) are in Connections
+   (MG-REQ-1478), each secret with its origin and whether it resolves, never its value.
 2. MG-REQ-1447.2: PII: every labelled column with its action and the columns that wait for a
-   decision, each a link to that column in Data, where it is
+   decision, each a link to that column in Stored data, where it is
    decided (MG-REQ-1473).
 3. MG-REQ-1447.3: the findings of `mergus doctor`, each with its fix, and the destinations of
    the network.
-4. MG-REQ-1447.4: schedules with their next run, pause and resume; the alert channel, whether it
-   is set, without its address.
+4. MG-REQ-1447.4: the alert channel, whether it is set, without its address. Schedules are in Runs (MG-REQ-1444.7).
 5. MG-REQ-1447.5: standalone, where the frame changes theme, density and language
    (MG-REQ-1439.4).
 6. MG-REQ-1447.6: standalone, one sentence says that whoever signs in may do everything
@@ -158,15 +164,15 @@ names:
 - Kind: behavior
 - Verify: test `mg_req_1447_settings_show_access_without_values`
 - Depends: MG-REQ-1009, MG-REQ-1004, MG-REQ-1410
-- Decision: 0144
+- Decision: 0144, 0185
 
-### MG-REQ-1466 · Data: what is stored, as a tree
+### MG-REQ-1466 · Stored data: what is stored, as a tree
 
-The section Data MUST show every table that Mergus stores in the environment, as an explorer of a
+The section Stored data MUST show every table that Mergus stores in the environment, as an explorer of a
 database does:
 
 1. MG-REQ-1466.1: at its left a tree with one search over all of it: Raw by connection, each with the icon
-   of its kind, Intermediate with the models stored (`materialize`, MG-REQ-0526), and Gold by schema;
+   of its kind, the models stored (`materialize`, MG-REQ-0526) under the layers of MG-REQ-1448.8, and Gold by schema;
    under each table, its columns with their types. Under a connection to a database, also its tables that
    are not loaded, dimmed, read from the catalog of the database when the connection is opened, never a
    row. Above the connections, one filter for each kind the project has (Databases, Files, APIs), with
@@ -183,7 +189,7 @@ database does:
 - Kind: behavior
 - Verify: test `mg_req_1466_stored_tables_explored_as_a_tree`
 - Depends: MG-REQ-0526, MG-REQ-1460
-- Decision: 0171
+- Decision: 0171, 0185
 
 ### MG-REQ-1473 · One click looks, the menu holds the rest
 
@@ -192,14 +198,14 @@ panel of point 6, on a table its rows, on a column that column in them. A double
 one. The rest is in a menu that opens with the secondary click, with a "⋯" that appears on hover and
 focus, and with the keyboard, the most used first, and only what serves that table where it is:
 
-| In Data, the menu of | offers |
+| In Stored data, the menu of | offers |
 |---|---|
-| any table | its rows, copy its name, create a model from it, its history, its node of the map |
-| a raw table | also load or load again, and "Publish as it is", which writes the model that copies it (MG-REQ-1451.4) |
+| any table | its rows, copy its name, create a model from it, its history, its node in Flow |
+| a raw table | also load or load again, "Publish as it is", which writes the model that copies it (MG-REQ-1451.4), and "Remove" (MG-REQ-1482) |
 | a table of a model, intermediate or gold | also open its model, where it is edited and published; gold, also download |
-| a column of raw | copy its name, personal data (point 1), its type and the key (point 3) |
-| any other column | copy its name: its type and its content come from the model |
-| a connection | edit, check, add tables |
+| a column of raw | copy its name, where it comes from (MG-REQ-1450), personal data (point 1), its type and the key (point 3) |
+| any other column | copy its name, where it comes from: its type and its content come from the model |
+| a connection | edit, check, add tables, remove (MG-REQ-1482) |
 
 The tree of the editor has its own, shorter menu (MG-REQ-1408.2).
 
@@ -227,7 +233,7 @@ The tree of the editor has its own, shorter menu (MG-REQ-1408.2).
 - Kind: behavior
 - Verify: test `mg_req_1473_column_decided_from_its_menu`
 - Depends: MG-REQ-1466, MG-REQ-1031, MG-REQ-0406, MG-REQ-1434
-- Decision: 0173
+- Decision: 0173, 0185
 
 ### MG-REQ-1474 · What others will see is said, the rest is not
 
