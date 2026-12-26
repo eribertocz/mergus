@@ -7,7 +7,7 @@ use std::time::Duration;
 use arrow::array::{Array, AsArray};
 use arrow::compute::cast;
 use arrow::datatypes::{DataType, Date32Type, Date64Type, TimeUnit, TimestampMicrosecondType};
-use mergus_contracts::time::{clock_text, date_text, days_from_civil};
+use mergus_contracts::time::{clock_text, date_text, days_of_date};
 use mergus_ports::PortError;
 
 /// Microseconds in a day.
@@ -139,7 +139,7 @@ fn strip_zone(column: &dyn Array) -> Result<arrow::array::ArrayRef, arrow::error
     cast(&raw, &DataType::Timestamp(TimeUnit::Microsecond, None))
 }
 
-/// The days since the epoch of `YYYY-MM-DD`.
+/// The days since the epoch of `YYYY-MM-DD`; `None` when there is no such date.
 fn parse_date(text: &str) -> Option<i64> {
     let bytes = text.as_bytes();
     if bytes.get(4) != Some(&b'-') || bytes.get(7) != Some(&b'-') {
@@ -148,8 +148,7 @@ fn parse_date(text: &str) -> Option<i64> {
     let year: i64 = text.get(..4)?.parse().ok()?;
     let month: i64 = text.get(5..7)?.parse().ok()?;
     let day: i64 = text.get(8..10)?.parse().ok()?;
-    ((1..=12).contains(&month) && (1..=31).contains(&day))
-        .then(|| days_from_civil(year, month, day))
+    days_of_date(year, month, day)
 }
 
 /// The microseconds of `HH:MM:SS[.ffffff]`.

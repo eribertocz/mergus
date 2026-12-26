@@ -23,6 +23,7 @@ mod recording;
 mod registries;
 mod seed;
 mod seed_csv;
+mod sheets;
 mod tokens;
 
 use std::cell::RefCell;
@@ -188,7 +189,7 @@ impl<'a> RunInputs<'a> {
             };
             columns.extend(item.names().into_iter().map(|name| (name, found.clone())));
         }
-        let loader = Loader::new(*ports, &project.root, stores, attached);
+        let loader = Loader::new(*ports, project, stores, attached);
         Ok(Self {
             items,
             columns,

@@ -39,7 +39,8 @@ pub(crate) fn source(
                 vec![path, SqlValue::Text(format.to_owned())],
             )
         }
-        FileFormat::Parquet => (
+        // An Excel file never comes here: `excel` reads it. DuckDB would refuse it by its content.
+        FileFormat::Parquet | FileFormat::Excel => (
             sql!("read_parquet(?, hive_partitioning = false)"),
             vec![path],
         ),

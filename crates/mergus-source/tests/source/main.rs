@@ -8,9 +8,12 @@ mod changes;
 mod checks;
 mod compare;
 mod engine;
+mod excel;
 mod extract;
+mod file_forms;
 mod file_read;
 mod files;
+mod folder;
 mod incremental;
 mod marks_and_deletes;
 mod newer;
@@ -18,5 +21,8 @@ mod null_keys;
 mod pii_checks;
 mod raw_names;
 mod raw_options;
+#[cfg(test)]
+#[path = "../../../mergus-ports/tests/scratch/mod.rs"]
+mod scratch;
 #[cfg(test)]
 mod scripted;

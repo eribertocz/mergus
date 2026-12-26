@@ -8,7 +8,7 @@ use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
 use mergus_ports::{DatabaseConnection, FileSystem};
 
-use mergus_source::DeletePolicy;
+use mergus_source::{DeletePolicy, FileFormat, SOURCE_SHEET};
 
 use crate::Stores;
 use crate::file_error::FileLoadError;
@@ -25,7 +25,9 @@ fn detector(ctx: &Ctx<'_>, types: &RawTypes) -> Detector {
         .pii
         .named()
         .into_iter()
-        .chain(types.iter().map(|(raw, _)| raw.clone()));
+        .chain(types.iter().map(|(raw, _)| raw.clone()))
+        // The name of a sheet is not a value of the source.
+        .filter(|raw| ctx.options.format != FileFormat::Excel || raw != SOURCE_SHEET);
     Detector::new(
         (&ctx.load.source.name, &ctx.load.table.name),
         columns,

@@ -32,7 +32,7 @@ pub(crate) fn names_in_file(
     let read = match (scan.format, dialect) {
         (FileFormat::Csv, Some(dialect)) if dialect.header => header(connection, scan, dialect)?,
         (FileFormat::Csv, _) => scan.csv.names.clone().unwrap_or_default(),
-        (FileFormat::Parquet, _) => footer(connection, scan)?,
+        (FileFormat::Parquet | FileFormat::Excel, _) => footer(connection, scan)?,
         (FileFormat::Json, _) => keys(connection, scan)?,
     };
     if read.len() != described.len() {

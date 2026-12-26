@@ -199,6 +199,12 @@ impl RawNames {
         self.renumbered.extend(assigned.renumbered);
     }
 
+    /// Every raw column of the table and of the load, in order, each with the name it holds.
+    #[must_use]
+    pub fn columns(&self) -> &[RawColumn] {
+        &self.columns
+    }
+
     /// The raw columns the load added, in order, each with the name it holds: the rows of
     /// `ops.raw_columns` (MG-REQ-0455.4).
     #[must_use]

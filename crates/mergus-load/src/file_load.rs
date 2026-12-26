@@ -11,7 +11,8 @@ use mergus_ports::{Database, FileSystem};
 use mergus_project::Source;
 use mergus_security::PiiKey;
 use mergus_source::{
-    DeclaredTable, FileTable, RawColumn, RawNames, Renumbered, file_options, list_files,
+    DeclaredTable, FileFormat, FileOptions, FileTable, RawColumn, RawNames, Renumbered,
+    SOURCE_SHEET, file_options, list_files,
 };
 
 use crate::file_error::FileLoadError;
@@ -93,6 +94,12 @@ pub struct FileOutcome {
     pub held: Vec<HeldColumn>,
     /// The new columns that passed the PII detector, each a report line (MG-REQ-0406.3).
     pub passed: Vec<PassedColumn>,
+    /// What the report says of the files read: the rows above a header, those left out, hidden
+    /// rows, the cells that made a column `VARCHAR` (MG-REQ-0461 to MG-REQ-0463).
+    pub notices: Vec<String>,
+    /// Each file read that has a visible sheet with a table that `sheet` leaves out, with the
+    /// sheet (MG-REQ-0462.5).
+    pub unread_sheets: Vec<(String, String)>,
 }
 
 /// Loads the file table `load.table` into raw and records it in `ops.loads` and
@@ -242,7 +249,7 @@ fn run(
         .map(held_types)
         .transpose()
         .map_err(|error| rows_error(load, error))?;
-    ctx.names = raw_names(held.as_ref(), recorded);
+    ctx.names = raw_names(ctx.options, held.as_ref(), recorded);
     ctx.names.check_rename(&ctx.options.rename)?;
     let mut read = read_files(stores, ports, ctx, &plan, history.as_ref(), held)?;
     let detected = std::mem::take(&mut read.detected);
@@ -263,16 +270,25 @@ fn run(
 
 /// The raw columns `held` of the table, each with the name `recorded` in `ops.raw_columns`,
 /// else its own name, and the columns Mergus adds (MG-REQ-0455.3, MG-REQ-0455.4).
-pub(crate) fn raw_names(held: Option<&RawTypes>, recorded: &BTreeMap<String, String>) -> RawNames {
+pub(crate) fn raw_names(
+    options: &FileOptions,
+    held: Option<&RawTypes>,
+    recorded: &BTreeMap<String, String>,
+) -> RawNames {
+    let excel = options.format == FileFormat::Excel;
     let existing = held
         .into_iter()
         .flatten()
+        .filter(|(raw, _)| !excel || raw != SOURCE_SHEET)
         .map(|(raw, _)| RawColumn {
             name: recorded.get(raw).cloned().unwrap_or_else(|| raw.clone()),
             raw: raw.clone(),
         })
         .collect();
-    let reserved: Vec<&str> = METADATA.iter().chain(&FILE_COLUMNS).copied().collect();
+    let mut reserved: Vec<&str> = METADATA.iter().chain(&FILE_COLUMNS).copied().collect();
+    if excel {
+        reserved.push(SOURCE_SHEET);
+    }
     RawNames::new(existing, &reserved)
 }
 

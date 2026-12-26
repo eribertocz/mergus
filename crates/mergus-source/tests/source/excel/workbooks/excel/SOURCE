@@ -1,0 +1,41 @@
+Workbooks saved by Microsoft Excel, for the tests of MG-REQ-0461 to MG-REQ-0463.
+
+Repository: https://github.com/tafia/calamine
+Commit: 9022e357094bf006bb6f66ea040ba362c52c95ce
+Folder: tests/
+License: MIT, below
+
+SHA-256:
+efb61c9a60b826b18b251cd74bb80819fcf8eb566e74ef6130709dcd2f7e0590  any_sheets.xls
+ad645571475f1e30875610fc51ad7726d8b7af296850135bc593e15ead0e28c6  any_sheets.xlsb
+68d36adf4d4de3890209e786eeb89a98778d25158628f83e96587e652fbb4eca  date.xlsb
+afc2478a94822c624c44291c8455c172d6d45cc7828849f0168950b9230cb7d8  date_1904.xlsb
+765661fcb979adf76d610bb9c1875e3c187755d20740b78ea049393a0692b71b  merged_range.xls
+13553289594edda304fdd66e0176e8cb5dce365eff8f589b6d1290090f1bc575  merged_range.xlsx
+4268040e1bb56bef6689a0e03032b8f0e8dc9e8d057a64e172fa6d08445bbe85  new_error_values.xlsx
+caae96225a5fbe2f33b0224d638de88ba37700e1af5f14e3b95a7e92aa96453f  password_protected.xlsx
+4757c73be0ad3e0cb789dcf6c170df7ddf10160618986af41614278dc8ce6498  simple_range.xlsm
+
+The MIT License (MIT)
+
+Copyright (c) 2016 Johann Tuffe
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
