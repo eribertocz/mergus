@@ -57,7 +57,7 @@ test('mg_req_1426_ui_performance_and_accessibility: what a person does shows wit
 test('mg_req_1426_ui_performance_and_accessibility: the frame is used with the keyboard alone', async ({
   page,
 }) => {
-  await openApp(page);
+  await openApp(page, '', {}, { incidents: 0 });
   await section(page, 'home');
   const focused = (): Promise<string> =>
     page.evaluate(() => {

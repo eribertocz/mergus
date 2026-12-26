@@ -513,14 +513,26 @@ for (const [width, height] of [
 
   test(`mg_req_1442_a_part_arrives_without_a_jump ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    await page.addInitScript(
-      watch(`() => {
+    // The height with which the part is painted in each frame. The observer gets it once the
+    // layout of the frame has ended; any other task may read one that nobody sees.
+    await page.addInitScript(() => {
+      const seen: string[] = [];
+      Object.assign(window, { seen });
+      const next = (): void => {
         const root = document.querySelector('sample-runs')?.shadowRoot;
         const part = root?.querySelector('mg-panel')?.shadowRoot?.querySelector('section');
-        if (part == null || getComputedStyle(part).visibility === 'hidden') return undefined;
-        return Math.round(part.getBoundingClientRect().height);
-      }`),
-    );
+        if (part != null && getComputedStyle(part).visibility !== 'hidden') {
+          const observer = new IntersectionObserver(([entry]) => {
+            observer.disconnect();
+            const height = String(Math.round(entry?.boundingClientRect.height ?? 0));
+            if (seen.at(-1) !== height) seen.push(height);
+          });
+          observer.observe(part);
+        }
+        requestAnimationFrame(next);
+      };
+      requestAnimationFrame(next);
+    });
     await openApp(page, '#/runs');
     const runs = await section(page, 'runs');
     await expect(runs.getByRole('row')).toHaveCount(4);
