@@ -83,7 +83,7 @@ pub struct LoadRecord {
     pub rows: i64,
     /// The incremental column's value the load started from, in text; `None` without one.
     pub watermark_before: Option<String>,
-    /// The incremental column's value the load reached, in text; equal to
+    /// The bound of the load (MG-REQ-0465), in text, where the next one starts; equal to
     /// `watermark_before` when the load failed.
     pub watermark_after: Option<String>,
     /// The load's `_extracted_at`.

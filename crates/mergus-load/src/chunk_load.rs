@@ -17,6 +17,7 @@ use mergus_source::{
     AttachedSource, DeclaredTable, IncrementalReader, LateRows, Renumbered, Start,
 };
 
+use crate::chunk_bound;
 use crate::chunk_names::{Named, name_columns};
 use crate::chunk_rows::{Unfinished, finalized, finished, read_or_none, unfinished};
 use crate::chunk_step::{Step, finish, record_failed, record_only};
@@ -100,9 +101,12 @@ pub struct LoadOutcome {
 ///   load's `_load_id` and `_extracted_at`, in a commit of its own; the read moves past a
 ///   chunk only once it is committed (MG-REQ-0418.1).
 /// - The last commit appends the deletes a due `compare` found (MG-REQ-0415.3) and rewrites
-///   the current table from the load's rows. Only then is the `ops.loads` row written, with
-///   the largest incremental value of the load's committed rows as `watermark_after`
-///   (MG-REQ-0412.1, MG-REQ-0413).
+///   the current table from the load's rows. Only then is the `ops.loads` row written
+///   (MG-REQ-0413).
+/// - Its `watermark_after` is the load's bound: the largest incremental value the source held
+///   before the first chunk, kept in raw from the commit of the load's first rows, so that a
+///   change made while the load reads, or is interrupted, is above it and the next load reads
+///   it (MG-REQ-0465).
 /// - A load id of `__changes` with no `ops.loads` row is resumed with the same id, after its
 ///   largest key, when the table has a `key`; without one it is ignored and the table read
 ///   again whole (MG-REQ-0418.2, MG-REQ-0418.3).
@@ -155,16 +159,26 @@ pub fn load_table(
         resume_after: last.clone(),
         whole: whole.is_some(),
     };
+    // Asked before the first chunk (MG-REQ-0465.1); its failure is told after those of the
+    // table itself, which say more.
+    let bound = match step.resumed {
+        true => Ok(step.bound.clone()),
+        false => chunk_bound::largest(attached, load.table),
+    };
     let held = step.held.clone();
     let of_raw = (columns.as_ref(), &held);
     let (mut reader, mut pii, mut detector) = open_reader(attached, load, start, of_raw)
+        .and_then(|opened| {
+            step.bound = bound?;
+            Ok(opened)
+        })
         .map_err(|error| record_failed(stores, &step, step.resumed, error))?;
     let skipped = [pii.blocked(), detector.named()].concat();
     step.named = name_columns(&mut reader, &load.table.name, of_raw, &skipped);
     pii.rename(step.named.renamed.clone());
     if done {
         // The last commit was made before the crash (MG-REQ-0418.2).
-        let outcome = record_only(stores, &mut reader, &step, &changes)?;
+        let outcome = record_only(stores, &mut reader, &step)?;
         return Ok(reported(outcome, detector));
     }
     let already = read_before(&mut reader, last.as_ref())
@@ -274,6 +288,10 @@ fn prepare<'a>(
     )?;
     let step = Step {
         load,
+        bound: match &resume {
+            Some(_) => chunk_bound::recorded(stores.raw, load, &load_id)?,
+            None => None,
+        },
         load_id,
         extracted_at,
         before: loads
@@ -324,11 +342,13 @@ pub(crate) fn source_schema(
     Some(Arc::new(Schema::new(fields)))
 }
 
-/// Appends `rows` to `table` through `raw` and commits.
+/// Appends `rows` to `table` through `raw` and commits. The `first` rows of a load are
+/// committed with its bound, raw being at the version given (MG-REQ-0465.1).
 pub(crate) fn append(
     raw: &mut dyn StorageAdapter,
     table: &str,
     rows: RecordBatch,
+    first: Option<(&Step<'_>, Option<&VersionRef>)>,
 ) -> Result<VersionRef, RawError> {
     let schema = rows.schema();
     raw.write(
@@ -336,6 +356,9 @@ pub(crate) fn append(
         WriteMode::Append,
         Box::new(RecordBatchIterator::new([Ok(rows)], schema)),
     )?;
+    if let Some((step, version)) = first {
+        chunk_bound::write(raw, version, step)?;
+    }
     Ok(raw.commit()?)
 }
 

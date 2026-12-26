@@ -231,6 +231,9 @@ fn mg_req_0465_change_during_a_load_is_not_lost() {
             let resumed = shop.load();
             assert!(resumed.resumed);
             assert_eq!(resumed.watermark, marks.text(0), "crash after {crash}");
+            // Every row is current, also when the source had none left to read.
+            let last = if crash < 3 { 7 } else { 0 };
+            assert_eq!(shop.amounts(), [0, 0, 0, 0, 0, last], "crash after {crash}");
             let next = shop.load();
             assert_eq!(next.watermark, marks.text(2));
             assert_eq!(shop.amounts(), [7, 0, 0, 0, 0, 7], "crash after {crash}");
