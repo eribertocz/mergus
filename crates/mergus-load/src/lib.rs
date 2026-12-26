@@ -42,6 +42,7 @@
 
 #![forbid(unsafe_code)]
 
+mod chunk_bound;
 mod chunk_finish;
 mod chunk_load;
 mod chunk_names;
