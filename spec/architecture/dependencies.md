@@ -12,9 +12,9 @@ depends_on: [architecture-boundaries]
 | Purpose | Library | Purpose | Library |
 |---|---|---|---|
 | Data | arrow-rs, duckdb-rs, adbc | Configuration | toml |
-| Polars | polars (pinned per release) | Contract validation | jsonschema |
+| Polars | polars (pinned per release, until phase 0.11) | Contract validation | jsonschema |
 | Python bridge | PyO3, maturin | Contract types | typify |
-| Python environments | uv | Hashes | sha2 + own RFC 8785 |
+| Python environments | uv, until phase 0.11 | Hashes | sha2 + own RFC 8785 |
 | CLI | clap, clap_complete | Errors in terminal | annotate-snippets |
 | Progress | indicatif | Logs and telemetry | tracing, opentelemetry |
 | HTTP server (`mergus ui`) | axum | TLS | rustls |

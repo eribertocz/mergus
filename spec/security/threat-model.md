@@ -48,7 +48,9 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
    of the machine can reach its port; only the session of the person who started it is served
    (MG-REQ-1431). A dropped file is data, never code (MG-REQ-1451), and cannot exhaust the machine (MG-REQ-0461.10).
 7. Programs Mergus fetches or finds (Menura, `uv`, extensions): fetched over verified TLS and run
-   only with the hash or signature recorded for them (MG-REQ-0221, MG-REQ-0681, MG-REQ-0194).
+   only with the hash or signature recorded for them (MG-REQ-0221, MG-REQ-0681, MG-REQ-0194). From phase 0.11 the Python
+   that the person chose is not fetched by Mergus: the person answers for it, and what runs in it is confined (MG-REQ-0627,
+   MG-REQ-0688).
 8. A program the person lets in (phase 0.11): it has the permissions given and never what is kept for
    the person (MG-REQ-1469, MG-REQ-1471).
 
@@ -56,7 +58,7 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
 
 | Attacker | Can | Cannot |
 |---|---|---|
-| A project author, also of a project somebody else opens | Write models, checks and Python; name an interpreter | Run a program nobody allowed (MG-REQ-1068); read files or the network from a check (MG-REQ-0807) or from a Polars model (MG-REQ-0688) |
+| A project author, also of a project somebody else opens | Write models, checks and Python; name an interpreter, until phase 0.11 | Run a program nobody allowed (MG-REQ-1068); read files or the network from a check (MG-REQ-0807) or from a Python model (MG-REQ-0688) |
 | Another local user | Read files left readable to all | Read files of mode `0600` |
 | A holder of the disk or a backup | Read every file Mergus wrote | Read encrypted raw without its catalog credentials |
 | A compromised source | Send any value | Run code or change a query (bound parameters) |

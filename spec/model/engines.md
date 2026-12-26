@@ -11,7 +11,8 @@ depends_on: [model-python]
 
 Cost lives at the boundaries between engines. From phase 0.9 a model has one engine
 (decision 0128), so a boundary exists only where a model of one engine reads a model of the
-other, and where a Polars model reads or writes a store, which DuckDB alone does.
+other, and where a Polars model reads or writes a store, which DuckDB alone does. From phase 0.11 every "Polars
+model" and "Polars step" of this file is a model in Python, with any library (MG-REQ-0620).
 
 | Polars level | When | How |
 |---|---|---|
@@ -34,6 +35,7 @@ chain) or one chained LazyFrame:
 
 - Kind: behavior
 - Verify: test `mg_req_0631_consecutive_steps_fused`
+- Decision: 0189
 
 ### MG-REQ-0632 · Column pruning across boundaries
 
@@ -48,7 +50,7 @@ At each boundary Mergus MUST transfer only the columns the next segment uses.
 - Reason: replaced by MG-REQ-0679; every boundary crosses as an Arrow stream, so there is no transport to choose.
 - Kind: behavior
 - Verify: test `mg_req_0633_transport_falls_back_to_parquet`
-- Decision: 0128, 0189
+- Decision: 0128
 
 ### MG-REQ-0634 · Type passport
 
@@ -86,6 +88,7 @@ an optimization, never a requirement:
 
 - Kind: behavior
 - Verify: test `mg_req_0635_polars_level_fallback`
+- Until: 0.11 (replaced by MG-REQ-0627, decision 0189)
 
 ### MG-REQ-0636 · Isolation in server mode
 
@@ -127,7 +130,7 @@ operating system, in every mode, before it loads any user code:
    error on the sender, as Windows does, gives none: what counts is that it never arrives.
 7. MG-REQ-0688.7: Mergus changes the permissions only of directories it creates itself, in its
    cache and in the run's work directory. When the operating system would need them changed on
-   an interpreter the user configured (MG-REQ-0682), the model does not run: the error of
+   an interpreter the user configured (MG-REQ-0682, MG-REQ-0627), the model does not run: the error of
    MG-REQ-0688.5 names the directory and gives the command that lets the child read it.
 8. MG-REQ-0688.8: what confining one child leaves in the operating system is removed when the
    child ends, and what a crash left is removed by the next run.
@@ -161,9 +164,12 @@ model declares them in `nondeterministic = [...]`:
 4. MG-REQ-0637.4: an operation that a published model does not declare is an error of the
    `Determinism` gate (MG-REQ-0720). It names the model, the step, the name and the location.
    Its code is the next free `MG-07xx`, with exit code 1.
+5. MG-REQ-0637.5: from phase 0.11 it is a warning in a `.py` model and stops nothing: a call named `unique` or `first`
+   may be of any library, and a training that depends on chance is normal. Models in SQL do not change.
 
 - Kind: behavior
 - Verify: test `mg_req_0637_nondeterminism_flagged`
+- Decision: 0189
 
 ### MG-REQ-0638 · Row order never matters
 

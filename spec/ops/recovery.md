@@ -92,7 +92,8 @@ From phase 0.9, Mergus MUST write only in these places, each set by one key of
 2. MG-REQ-1550.2: `project.toml` takes the table `[cache]` with one key, `location`, a local
    directory. When it is set, it replaces `mergus/` under the user cache directory in
    MG-REQ-0194.2, MG-REQ-0195 and MG-REQ-0681.1 and .2; when it is absent, nothing changes.
-   Emptying it while Mergus is stopped loses nothing: what is missing is fetched again;
+   Emptying it while Mergus is stopped loses nothing: what is missing is fetched again.
+   From phase 0.11 it holds no Python, and holds the copies of the drafts (MG-REQ-1483), which are fetched again too;
 3. MG-REQ-1550.3: a `cloud` profile (MG-REQ-0521), and a `catalog` or `data_path` that names a
    path outside the `location` of its zone (MG-REQ-0521.2), are outside these places. They stay
    valid, and `backup verify` reports them (MG-REQ-1551.6). The sheet declares only
@@ -107,7 +108,7 @@ From phase 0.9, Mergus MUST write only in these places, each set by one key of
 - Verify: test `mg_req_1550_writes_only_in_declared_places`
 - Phase: 0.9
 - Depends: MG-REQ-0194, MG-REQ-0278, MG-REQ-0681
-- Decision: 0138
+- Decision: 0138, 0189
 
 ### MG-REQ-1551 · Verify a stopped copy
 

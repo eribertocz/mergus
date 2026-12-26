@@ -137,7 +137,7 @@ It holds what the command prints for a person, as data:
 | `explain <model>` | `model` | `name`, `identifier`, `file`, `inputs`, `read_by` and `options` (MG-REQ-1352.2) |
 | `doctor` | `secrets` | list of `name` and `origin`: `environment`, `keychain`, `file` or `missing`; and `key`, the variable, the keychain entry or the path as written, absent when `missing` (MG-REQ-1004.1, MG-REQ-1008.4) |
 | `plan` | `plan` | `plan_id`, `file`, `impacts`, `numbered`, `raw_off` and optional `raw_retention` |
-| `python status`, `install`, `remove` | `python` | `exists`, `path`, `polars_models`, and, when the environment exists, `python_version`, `polars_version` and `bytes` (MG-REQ-0683) |
+| `python status`, `install`, `remove` | `python` | `exists`, `path`, `polars_models`, and, when the environment exists, `python_version`, `polars_version` and `bytes` (MG-REQ-0683). From phase 0.11 `python status`, `list` and `use` give a list `pythons` with `path`, `version`, `chosen`, `serves` and `missing`, and `models` (MG-REQ-0627.6) |
 | `preview` | `preview` | `model`, `step`, `columns`, `row_count`, `offset`, `untrusted_rows` and `parameters` (MG-REQ-0680, MG-REQ-0697.3) |
 | `ls --parameters` | `parameters` | list of `name`, `type`, `origin`, `read_by` and optional `value` and `description` (MG-REQ-0698) |
 

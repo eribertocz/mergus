@@ -243,7 +243,7 @@ Arrow record batches over pipes between the two processes:
    step or while its result is computed, and a result that is not a LazyFrame, are
    the error `MG-0627`, with exit code 1, that names
    the model, the step, and the exception's type and message. From phase 0.11 the child runs the copy
-   with the tables of MG-REQ-0621 as its names, calls no function, and takes the output of
+   from the top down, calls no function, and takes the output of
    MG-REQ-0622; the errors name the line in place of the step.
 6. MG-REQ-0679.6: a segment of a `.py` model has the transport `arrow` and the level
    `subprocess` in the plan (MG-REQ-0747).
@@ -254,7 +254,7 @@ MG-REQ-0622.2. An input may be read many times.
 
 - Kind: behavior
 - Verify: test `mg_req_0679_polars_model_streamed_through_child`
-- Decision: 0106, 0128, 0187
+- Decision: 0106, 0128, 0187, 0189
 - Depends: MG-REQ-0006, MG-REQ-0688
 
 ### MG-REQ-0680 · Preview of any step on all rows

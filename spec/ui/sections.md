@@ -84,7 +84,7 @@ Runs MUST show every run of the environment, whoever started it, in three parts 
 2. MG-REQ-1444.2: a past run gives its actor, plan, exit code, durations against the median of
    the last ten, tests, rows per table and its publication; for each model, why it ran or was
    reused (`mergus why`).
-3. MG-REQ-1444.3: a failed run opens at its first error: message, cause, fix, the step's text
+3. MG-REQ-1444.3: a failed run opens at its first error: message, cause, fix, the model's text
    with the line marked, and the failing rows that MG-REQ-1106 keeps.
 4. MG-REQ-1444.4: "Run" shows the plan first: what runs, what is reused and why. "Backfill" asks
    for the period and shows what it recomputes.
@@ -128,7 +128,7 @@ can act on:
 
 1. MG-REQ-1446.1: what happened, since when, the cause and the root (MG-REQ-1125.1), what it
    affects downstream, its owner, and the steps to solve it, from the error's fix.
-2. MG-REQ-1446.2: the page links to the run, the step and the rows of the failure, and shows
+2. MG-REQ-1446.2: the page links to the run, the model and the rows of the failure, and shows
    what changed since the last good run: the project's files, the schema of the sources and the
    volumes.
 3. MG-REQ-1446.3: it closes itself when Mergus resolves the incident, and says what solved it.

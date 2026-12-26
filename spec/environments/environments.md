@@ -164,7 +164,7 @@ pseudonyms computed with the dev key and `allow` PII masked. In every rule `dev-
 name `dev`. The common case needs no key in `project.toml`:
 
 1. MG-REQ-1205.1: raw and ops of a `dev-*` environment are its own, always local, in `raw/` and
-   `ops/` of `mergus/dev/<h>/<environment>/` under the user cache directory (MG-REQ-0683.5),
+   `ops/` of `mergus/dev/<h>/<environment>/` under the user cache directory (MG-REQ-0683.5, MG-REQ-1550.2),
    where `<h>` is the first 16 characters of the SHA-256 of the project root's absolute path.
    Only the running user can read them. The project's `[raw]` and `[ops]` storage is neither
    opened nor written, and its credentials are not resolved. When either of the two is missing,

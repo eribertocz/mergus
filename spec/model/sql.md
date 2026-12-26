@@ -9,8 +9,9 @@ depends_on: [project-layout]
 
 # SQL models
 
-A `.sql` model is one DuckDB `SELECT` that can be pasted into DuckDB as is. From phase 0.9 its
-top-level common table expressions are the steps of the model (`model/steps.md`).
+A `.sql` model is one DuckDB `SELECT` that can be pasted into DuckDB as is. In 0.9 and 0.10 its
+top-level common table expressions are the steps of the model (`model/steps.md`); from phase 0.11 it is plain SQL, whole
+(MG-REQ-0630).
 
 ```sql
 -- models/gold/sales/fact_sales.sql

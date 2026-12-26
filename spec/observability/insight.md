@@ -62,7 +62,7 @@ MVP; Polars steps have table lineage in the MVP and column lineage later.
    row with status `succeeded` that the reading run itself wrote or that finished before it started.
 4. MG-REQ-1122.4: a column of a model built by a Polars step is followed at table level: its
    node says `column lineage not available for Polars steps`, and the walk goes on through the
-   step's input tables.
+   step's input tables. From phase 0.11 the text is `column lineage not available for Python models`.
 5. MG-REQ-1122.5: the human output is an indented tree. With `--json` it prints one
    `mergus_lineage` 1.0.0 document (`schemas/mergus_lineage/v1/`): `contract`,
    `contract_version`, `environment`, `manifest_id`, `direction`, `root`, `nodes` (each
@@ -74,7 +74,7 @@ MVP; Polars steps have table lineage in the MVP and column lineage later.
    columns per input table when it gives none.
 
 - Kind: behavior
-- Decision: 0105, 0163, 0164
+- Decision: 0105, 0163, 0164, 0189
 - Verify: test `mg_req_1122_lineage_with_versions`
 
 ### MG-REQ-1123 · Audit in time

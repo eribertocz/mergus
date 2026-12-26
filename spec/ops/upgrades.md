@@ -65,11 +65,12 @@ is then compared and promoted like any change; prod never stops.
 Each Mergus version MUST pin exact DuckDB and Polars versions; changing them is a new Mergus
 version with behavior-change notes. From phase 0.9 it also pins the Python and `uv` versions
 of MG-REQ-0681, and each minor version pins the latest stable release of each on its freeze
-date (MG-REQ-1793).
+date (MG-REQ-1793). From phase 0.11 it pins DuckDB alone: Python and its libraries belong to the person, and the release
+declares the range of versions of Python that it was tested with (MG-REQ-0627.3).
 
 - Kind: process
 - Verify: check `pinned-engines`
-- Decision: 0106
+- Decision: 0106, 0189
 
 ### MG-REQ-1546 · Deprecation policy
 
