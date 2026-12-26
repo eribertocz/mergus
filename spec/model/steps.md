@@ -47,7 +47,7 @@ The output of the last step is the model:
    is one step, its whole code (MG-REQ-0620), and what follows on names is for `.sql` models.
 3. MG-REQ-0671.3: a top-level `WITH RECURSIVE` is a validation error with the next free
    `MG-06xx` code and exit code 1, with the fix "write the recursive expression inside a
-   step".
+   step". From phase 0.11 it is accepted (MG-REQ-0630.2).
 4. MG-REQ-0671.4: a file with no step is a validation error with the next free `MG-06xx` code
    and exit code 1. Its message says that a model needs at least one step.
 5. MG-REQ-0671.5: the title of a step is the block of comment lines written directly before
@@ -56,7 +56,7 @@ The output of the last step is the model:
 
 - Kind: behavior
 - Verify: test `mg_req_0671_model_is_ordered_steps`
-- Decision: 0106, 0128
+- Decision: 0106, 0128, 0189
 
 ### MG-REQ-0672 · Step names
 
@@ -75,6 +75,7 @@ of a `.py` model are named by their functions (MG-REQ-0612):
 
 - Kind: behavior
 - Verify: test `mg_req_0672_step_names_checked`
+- Until: 0.11 (replaced by MG-REQ-0630, decision 0189)
 - Decision: 0106, 0128
 
 ### MG-REQ-0673 · The Python form
@@ -127,7 +128,7 @@ of MG-REQ-0621:
    itself or a later step, are each a validation
    error with its own next free `MG-06xx` code and exit code 1. Each names the file, the
    step, the line and the name the step is expected to read. From phase 0.11 a step that does not
-   read the step before it is accepted, and one that no later step reads is a warning that
+   read the step before it is accepted, a recursive one names itself, and one that no later step reads is a warning that
    names it.
 4. MG-REQ-0676.4: an unresolved name is the error of MG-REQ-0307. The closest match is the
    known name with the smallest edit distance (Levenshtein), ties broken by name order. A
@@ -137,7 +138,7 @@ of MG-REQ-0621:
 
 - Kind: behavior
 - Verify: test `mg_req_0676_steps_chain_and_resolve`
-- Decision: 0106, 0128, 0143, 0171, 0187
+- Decision: 0106, 0128, 0143, 0171, 0187, 0189
 
 ### MG-REQ-0677 · One canonical form of a `.sql` model
 
