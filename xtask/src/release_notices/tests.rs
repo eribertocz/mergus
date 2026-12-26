@@ -95,6 +95,7 @@ fn mg_req_1631_a_license_without_a_text_fails() {
     for (license, problem) in [
         ("", "names no license"),
         ("Unicode-3.0", "has no text of `Unicode-3.0`"),
+        ("CC0-1.0", "has no text of `CC0-1.0`"),
         ("Unheard-1.0", "`Unheard-1.0` is not a known license"),
     ] {
         let failure = notices_of(license, "bare").unwrap_err();
@@ -164,6 +165,8 @@ fn mg_req_1631_1_the_notices_of_every_target_can_be_written() {
         assert_eq!(result, Ok(()), "{target}");
         let text = workspace::read(&output).unwrap();
         assert!(text.contains("\nadler2 "), "{target}");
+        assert!(text.contains("\nconstant_time_eq "), "{target}");
+        assert!(text.contains("CC0 1.0 Universal"), "{target}");
         assert!(text.contains("\nlit 3.3.3\n"), "{target}");
         std::fs::remove_file(&output).unwrap();
     }
