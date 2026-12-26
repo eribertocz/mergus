@@ -612,3 +612,22 @@ test('mg_req_1431_a_new_address_opens_the_session_in_the_same_tab', async ({ pag
   await expect.poll(() => hash(page)).toBe(screen);
   await expect((await section(page, 'runs')).getByRole('row')).toHaveCount(4);
 });
+
+test('mg_req_1427_a_phone_says_mergus_before_the_project', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page);
+  await section(page, 'home');
+  const mark = page.getByRole('img', { name: 'Mergus', exact: true });
+  await expect(mark).toHaveCount(1);
+  const at = await mark.boundingBox();
+  const name = await page.getByText('Corner shop').boundingBox();
+  if (at === null || name === null) throw new Error('it is not drawn');
+  expect([at.width, at.height]).toEqual([20, 20]);
+  expect(at.x + at.width).toBeLessThan(name.x);
+  // Both are on one line.
+  expect(at.y + at.height / 2).toBeCloseTo(name.y + name.height / 2, 0);
+  // On a computer the bar has the logo with its word, and only that one.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.locator('mg-logo')).toHaveCount(1);
+  await expect(page.locator('mg-logo[named]')).toBeVisible();
+});

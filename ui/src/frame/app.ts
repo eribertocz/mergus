@@ -170,7 +170,15 @@ export class App extends MgElement {
         padding-inline: var(--space-8);
         background: var(--mg-bar-surface);
       }
+      /* As high as the text beside it. */
+      header mg-logo {
+        flex: none;
+        block-size: calc(var(--space-16) + var(--space-4));
+        margin-inline-start: var(--space-8);
+      }
       header .project {
+        flex: 1;
+        min-inline-size: 0;
         margin-block: 0;
       }
       header .on-bar {
@@ -637,7 +645,7 @@ export class App extends MgElement {
           <mg-icon size="20" name="sun-moon"></mg-icon>${text('frame-look')}
         </button>
       </mg-navigation>
-      ${this.#narrow.is ? html`<header>${name}${this.#search(true)}</header>` : nothing}`;
+      ${this.#narrow.is ? html`<header><mg-logo bar></mg-logo>${name}${this.#search(true)}</header>` : nothing}`;
   }
 
   #title(): string {
