@@ -1,8 +1,7 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 import { THEMES } from '../../src/tokens/tokens';
-import { open } from './page';
+import { NOW, open, violations } from './page';
 
 const COMPONENTS = [
   'button',
@@ -16,6 +15,8 @@ const COMPONENTS = [
   'progress',
   'panel',
   'table',
+  'time',
+  'scope',
   'tree',
   'code',
   'page-header',
@@ -29,6 +30,7 @@ const OVER = {
   side: '#open-side',
   toast: '#open-toast',
   menu: '#menu mg-button',
+  scope: 'mg-scope mg-button >> nth=0',
 };
 const WIDTHS = [1440, 390];
 
@@ -50,6 +52,7 @@ for (const theme of ['light', 'dark'] as const) {
       test.skip(browserName !== 'chromium', 'the pictures are those of Chromium');
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.clock.setFixedTime(NOW);
       await open(page, { theme });
       for (const name of COMPONENTS) {
         await expect
@@ -71,6 +74,7 @@ for (const theme of ['high-contrast-light', 'high-contrast-dark'] as const) {
     test.skip(browserName !== 'chromium', 'the pictures are those of Chromium');
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.clock.setFixedTime(NOW);
     await open(page, { theme });
     await expect(page).toHaveScreenshot(`catalog-${theme}-1440.png`, { fullPage: true });
   });
@@ -80,13 +84,7 @@ for (const theme of THEMES) {
   for (const language of ['en', 'es'] as const) {
     test(`mg_req_1455_components_meet_aa ${theme} ${language}`, async ({ page }) => {
       await open(page, { theme, language });
-      const found = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-        .analyze();
-      const told = found.violations.map(
-        ({ id, nodes }) => `${id}: ${nodes.map((node) => node.html).join(' ')}`,
-      );
-      expect(told).toEqual([]);
+      expect(await violations(page)).toEqual([]);
     });
   }
 }

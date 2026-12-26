@@ -1,11 +1,12 @@
 import { css, html, nothing, type TemplateResult } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
-import { base, type Choice, MgElement } from '../components/base';
+import { base, MgElement } from '../components/base';
 import { text } from '../text/messages';
 import { choose, type Preferences } from '../tokens/preferences';
 import { controls } from './controls';
 import { data } from './data';
 import { overs } from './overs';
+import '../frame/look';
 
 /** A component of the catalog: its name for the pictures, its title and its states. */
 export interface Entry {
@@ -29,11 +30,6 @@ export class Catalog extends MgElement {
         max-inline-size: var(--breakpoint-computer);
         margin-inline: auto;
         padding: var(--space-32) var(--space-16) var(--space-48);
-      }
-      .preferences {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(var(--logo-width), 1fr));
-        gap: var(--space-16);
       }
       .states {
         display: grid;
@@ -72,52 +68,18 @@ export class Catalog extends MgElement {
 
   @property({ attribute: false }) preferences: Preferences | undefined;
 
-  #pick(change: Partial<Preferences>): void {
+  readonly #pick = (event: CustomEvent<Partial<Preferences>>): void => {
     if (this.preferences === undefined) return;
-    this.preferences = { ...this.preferences, ...change };
+    this.preferences = { ...this.preferences, ...event.detail };
     choose(this.preferences);
-  }
-
-  #select(label: string, name: keyof Preferences, choices: readonly Choice[]): TemplateResult {
-    return html`<mg-select
-      data-preference=${name}
-      label=${label}
-      .choices=${choices}
-      .value=${this.preferences?.[name] ?? ''}
-      @mg-change=${(event: CustomEvent<string>) => {
-        this.#pick({ [name]: event.detail });
-      }}
-    ></mg-select>`;
-  }
-
-  #preferences(): TemplateResult {
-    const system = { value: 'system', label: text('catalog-system') };
-    return html`<div class="preferences">
-      ${this.#select(text('catalog-theme'), 'theme', [
-        system,
-        { value: 'light', label: text('catalog-light') },
-        { value: 'dark', label: text('catalog-dark') },
-        { value: 'high-contrast-light', label: text('catalog-high-contrast-light') },
-        { value: 'high-contrast-dark', label: text('catalog-high-contrast-dark') },
-      ])}
-      ${this.#select(text('catalog-density'), 'density', [
-        { value: 'comfortable', label: text('catalog-comfortable') },
-        { value: 'compact', label: text('catalog-compact') },
-      ])}
-      ${this.#select(text('catalog-language'), 'language', [
-        system,
-        { value: 'en', label: text('catalog-english') },
-        { value: 'es', label: text('catalog-spanish') },
-      ])}
-    </div>`;
-  }
+  };
 
   override render() {
     if (this.preferences === undefined) return nothing;
     const wide = new Set(['notice', 'table', 'code', 'page-header', 'navigation']);
     return html`<main>
       <mg-page-header heading=${text('catalog-title')}>${text('catalog-text')}</mg-page-header>
-      ${this.#preferences()}
+      <mg-look .preferences=${this.preferences} @mg-change=${this.#pick}></mg-look>
       ${[...controls(), ...data(), ...overs()].map(
         (entry) =>
           html`<mg-panel heading=${entry.title} data-picture=${entry.name}>

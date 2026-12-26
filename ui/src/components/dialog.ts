@@ -7,7 +7,8 @@ import './button';
 
 /**
  * A question over the page, which waits until it is answered. With `side`, a panel at the edge
- * that shows more about one thing. Escape and the cross close it, and the focus goes back.
+ * that shows more about one thing. Escape and the cross close it, and the focus goes back. The
+ * focus starts in the action that has `first`.
  */
 @customElement('mg-dialog')
 export class Dialog extends MgElement {
@@ -79,6 +80,9 @@ export class Dialog extends MgElement {
         gap: var(--space-12);
         margin-block-start: var(--space-24);
       }
+      .none {
+        margin: 0;
+      }
     `,
   ];
 
@@ -89,9 +93,21 @@ export class Dialog extends MgElement {
 
   protected override updated(changes: PropertyValues<this>): void {
     if (!changes.has('open') || this.open === this.dialog.open) return;
-    if (this.open) this.dialog.showModal();
-    else this.dialog.close();
+    if (!this.open) {
+      this.dialog.close();
+      return;
+    }
+    this.dialog.showModal();
+    const first = this.querySelector<MgElement>('[first]');
+    // One that was just added has nothing to focus yet.
+    void first?.updateComplete.then(() => {
+      if (this.open) first.focus();
+    });
   }
+
+  readonly #acts = (): void => {
+    this.requestUpdate();
+  };
 
   readonly #closed = (): void => {
     this.open = false;
@@ -109,7 +125,9 @@ export class Dialog extends MgElement {
         <mg-button kind="plain" icon="x" only @click=${this.#close}>${text('close')}</mg-button>
       </header>
       <slot></slot>
-      <footer><slot name="actions"></slot></footer>
+      <footer class=${this.querySelector('[slot="actions"]') === null ? 'none' : ''}>
+        <slot name="actions" @slotchange=${this.#acts}></slot>
+      </footer>
     </dialog>`;
   }
 }

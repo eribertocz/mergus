@@ -21,6 +21,7 @@
     "schemas/ceyx.search_entry.schema.json": "735a06639ac9ab175c01c4e80242aeeeb7ed891aa871b8efb04e001e2a7f23c1",
     "schemas/ceyx.ui_manifest.schema.json": "8dacd0ff784343db0e819c17032288992b8c6e2f3edd4f7f8e8503b4dbc20331",
     "schemas/ceyx.ui_message.schema.json": "2856c7c80f263c73e2574a05e93ec3368fd3c6ca8e2daa1e1b14e3cbd7793413",
+    "schemas/common.schema.json": "b4c6817570d3635a326e36072e99abd776ff1257646cea89118ec1a1ba0e6c99",
     "test-kit/ceyx.error/available_in_with_other_code.json": "53de99d24cd5c9533482a1d8271a34409bcc0d038d80f9161f0f70bf94bd6307",
     "test-kit/ceyx.error/bad_request_id.json": "cbc00e7e2628a29d8bcb9f10d7e1ae089a4241c99169a02642c5d8daf4ffc17e",
     "test-kit/ceyx.error/class_outside_list.json": "8b5049644427ecbb71ad090bbebf347bf233bfcd9b55f81d9ae78d9be0d15f08",

@@ -88,6 +88,8 @@ export class MgElement extends LitElement {
 export interface Choice {
   readonly value: string;
   readonly label: string;
+  /** A second line, in a menu. */
+  readonly note?: string;
   readonly disabled?: boolean;
 }
 

@@ -7,16 +7,16 @@
     "node": "24.24.0"
   },
   "scripts": {
-    "build": "vite build",
+    "build": "node scripts/build.ts",
     "libraries": "node scripts/libraries.ts",
     "dist": "node scripts/dist.ts",
     "types": "tsc --noEmit",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "unit": "vitest run",
-    "browser": "playwright test --trace off",
-    "pictures": "playwright test --trace off --project chromium --update-snapshots=changed --grep states_and_pictures",
-    "preview": "vite preview"
+    "browser": "node scripts/build.ts --samples && playwright test --trace off",
+    "pictures": "node scripts/build.ts --samples && playwright test --trace off --project chromium --update-snapshots=changed --grep states_and_pictures",
+    "samples": "node scripts/build.ts --samples && node tests/server/main.ts"
   },
   "dependencies": {
     "@fluent/bundle": "0.19.1",
@@ -31,6 +31,7 @@
     "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.63.0",
     "@types/node": "24.19.5",
+    "ajv": "8.20.0",
     "eslint": "10.17.0",
     "eslint-plugin-lit": "2.4.0",
     "prettier": "3.10.3",
