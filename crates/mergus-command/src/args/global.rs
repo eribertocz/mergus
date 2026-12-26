@@ -1,6 +1,6 @@
 //! What the arguments ask for before a command is found among them.
 
-use super::{GLOBAL, Verbosity, invocation};
+use super::{GLOBAL, Verbosity, parse};
 use crate::table::{IDEMPOTENCY_KEY, JSON};
 
 /// The flag that prints the version (MG-REQ-1354.1).
@@ -27,7 +27,7 @@ pub struct Presentation {
 }
 
 impl Presentation {
-    /// What `words` ask for, those [`invocation`](crate::args::invocation) takes. Words that are
+    /// What `words` ask for, those [`parse`](crate::args::parse) takes. Words that are
     /// no command ask for the defaults.
     ///
     /// # Examples
@@ -41,7 +41,7 @@ impl Presentation {
     /// ```
     #[must_use]
     pub fn of(words: &[String]) -> Self {
-        let parsed = invocation(words).ok();
+        let parsed = parse(words).ok();
         Self {
             json: words.iter().any(|word| word == JSON),
             verbosity: parsed.as_ref().map(|it| it.verbosity).unwrap_or_default(),

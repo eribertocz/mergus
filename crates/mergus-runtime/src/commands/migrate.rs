@@ -68,7 +68,7 @@ pub(crate) fn command(
 /// goes on. When it goes on, the roots it may write are marked with the state version if they
 /// hold no state yet (MG-REQ-1541.1).
 pub(crate) fn refused(ports: &Ports<'_>, arguments: &[String]) -> Option<CommandError> {
-    let invocation = args::invocation(arguments).ok()?;
+    let invocation = args::parse(arguments).ok()?;
     if !invocation.command.needs_state() {
         return None;
     }

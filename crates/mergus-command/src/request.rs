@@ -44,7 +44,7 @@ pub fn checked<'a>(
     for argument in arguments {
         words.push(written(command, argument).map_err(|error| hide_value(command, error))?);
     }
-    let found = args::invocation(&words)?.command;
+    let found = args::parse(&words)?.command;
     if found == command {
         return Ok(words);
     }
@@ -74,7 +74,7 @@ fn written(command: Command, argument: Argument<'_>) -> Result<String, UsageErro
 #[cfg(test)]
 mod tests {
     use super::{Argument, checked};
-    use crate::args::invocation;
+    use crate::args::parse;
     use crate::error::UsageError;
     use crate::table::{ALL, Command, Kind};
 
@@ -125,7 +125,7 @@ mod tests {
                             continue;
                         }
                     };
-                    let read = invocation(&words).unwrap();
+                    let read = parse(&words).unwrap();
                     assert_eq!(read.command, command, "{words:?}");
                     assert_eq!(read.given().len(), given.len(), "{words:?}");
                     let is_kept = match argument {

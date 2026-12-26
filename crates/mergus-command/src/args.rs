@@ -99,7 +99,7 @@ impl Invocation {
 /// Fails with [`UsageError`] code `MG-1301` when no command or an unknown one is given, for the
 /// first argument the command does not accept, for a missing or disallowed value, for a
 /// missing required argument, and for options that exclude each other (MG-REQ-1347.4).
-pub fn invocation(args: &[String]) -> Result<Invocation, UsageError> {
+pub fn parse(args: &[String]) -> Result<Invocation, UsageError> {
     let (command, words) = find_command(args)?;
     arguments(command, args, &words).map_err(|error| hide_value(command, error))
 }

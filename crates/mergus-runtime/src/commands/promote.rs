@@ -159,7 +159,7 @@ fn ask(
 /// Halts with what stops planning it, before any change.
 fn replanned(ports: &Ports<'_>, environment: &str, run_id: &str) -> Result<usize, Halt> {
     let words = ["plan", "--env", environment].map(str::to_owned);
-    let invocation = args::invocation(&words).map_err(CommandError::from)?;
+    let invocation = args::parse(&words).map_err(CommandError::from)?;
     let on_source = ports.on_environment(environment);
     let made = make(&on_source, &invocation, run_id)?;
     let steps = made.planned.plan.document().steps.iter();
@@ -265,7 +265,7 @@ fn replan(
 ) -> Result<Ended, CommandError> {
     let command = if dry_run { "plan" } else { "run" };
     let words = [command, "--env", environment].map(str::to_owned);
-    let invocation = args::invocation(&words)?;
+    let invocation = args::parse(&words)?;
     let on_source = ports.on_environment(environment);
     output.set_environment(environment);
     let ran = if dry_run {

@@ -78,7 +78,7 @@ mod tests {
     fn mg_req_0736_2_the_retries_left_are_those_given() {
         let retries = |args: &[&str]| {
             let args: Vec<String> = args.iter().map(|&arg| arg.to_owned()).collect();
-            super::retries_of(&crate::commands::args::invocation(&args).unwrap())
+            super::retries_of(&crate::commands::args::parse(&args).unwrap())
         };
         assert_eq!(retries(&["run", "--retries-left", "2"]), 2);
         assert_eq!(retries(&["run"]), 0);

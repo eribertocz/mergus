@@ -8,7 +8,7 @@
 //! use mergus_command::{Command, args};
 //!
 //! let words = ["run", "status", "--env", "dev", "0190"].map(str::to_owned);
-//! let read = args::invocation(&words).unwrap();
+//! let read = args::parse(&words).unwrap();
 //! assert_eq!(read.command, Command::RunStatus);
 //! assert_eq!(read.value("--env"), Some("dev"));
 //! ```

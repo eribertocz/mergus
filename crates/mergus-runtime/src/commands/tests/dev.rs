@@ -164,7 +164,7 @@ fn dev_showing(
             ..Call::default()
         };
         let ports = Ports::new(&machine, &call);
-        let invocation = args::invocation(&["dev".to_owned()]).unwrap();
+        let invocation = args::parse(&["dev".to_owned()]).unwrap();
         let of_output = (ports.clock, ports.files);
         let mut output = Output::new(Box::new(&mut lines), false, of_output, ports.random);
         dev(&ports, &invocation, preview, &mut output).unwrap();
@@ -361,7 +361,7 @@ fn mg_req_1308_a_blocking_gate_is_shown() {
 /// The last step of each saved model is shown, or why it cannot be.
 #[test]
 fn mg_req_1308_the_last_step_of_a_saved_model_is_shown() {
-    let invocation = args::invocation(&["dev".to_owned()]).unwrap();
+    let invocation = args::parse(&["dev".to_owned()]).unwrap();
     let steps = [
         Step::Save("models/orders.sql", "SELECT 10 AS id"),
         Step::Save("models/orders.sql", "SELECT error('no orders') AS id"),
