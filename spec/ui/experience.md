@@ -129,10 +129,14 @@ MG-REQ-1480. The owner approved the logo on 2026-12-26:
    where there is nothing to show yet: while `mergus ui` opens, when that takes more than 500 ms, and in Home
    while the first load of a new project runs, with one sentence. It stops when there is something to show, and it is still when the person asked for
    less motion. Data that loads shows the form of what comes, never the logo.
+6. MG-REQ-1427.6: inside Ceyx the frame shows the logo of Ceyx, and that of Mergus is never in it. Where Ceyx says
+   which module something comes from, Mergus is the same drawing, small and beside its word, in the colors of
+   the logo of Ceyx: the body `#4652DA` on a light ground and `#889DFC` on a dark one, the beak `#FFBF2E` and
+   `#FFCB52`. No piece draws it by itself: the host does, from phase 1.1.
 
 - Kind: behavior
 - Verify: review `ui-identity-tokens`
-- Decision: 0177, 0180, 0181
+- Decision: 0177, 0180, 0181, 0182
 
 ### MG-REQ-1455 · The bar of every screen
 
