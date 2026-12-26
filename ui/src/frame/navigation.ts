@@ -112,7 +112,7 @@ export class Navigation extends MgElement {
 
   override render() {
     return html`<nav aria-label=${this.label}>
-      <mg-logo named></mg-logo>
+      <mg-logo named bar></mg-logo>
       ${this.places.map(
         (place) =>
           html`<a href=${place.href} aria-current=${place.value === this.value ? 'page' : nothing}

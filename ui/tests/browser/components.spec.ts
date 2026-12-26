@@ -21,6 +21,7 @@ const COMPONENTS = [
   'page-header',
   'over',
   'navigation',
+  'logo',
 ];
 /** What opens over the page, by the button that opens it: each has a picture of the window. */
 const OVER = {
@@ -63,6 +64,16 @@ for (const theme of ['light', 'dark'] as const) {
       }
     });
   }
+}
+
+for (const theme of ['high-contrast-light', 'high-contrast-dark'] as const) {
+  test(`mg_req_1455_components_states_and_pictures ${theme}`, async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'the pictures are those of Chromium');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await open(page, { theme });
+    await expect(page).toHaveScreenshot(`catalog-${theme}-1440.png`, { fullPage: true });
+  });
 }
 
 for (const theme of THEMES) {

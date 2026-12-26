@@ -88,6 +88,18 @@ function navigation(): Entry {
   };
 }
 
+function logos(): Entry {
+  return {
+    name: 'logo',
+    title: text('catalog-logos'),
+    states: [
+      [text('catalog-large'), html`<mg-logo named large></mg-logo>`],
+      [text('catalog-small'), html`<mg-logo named></mg-logo>`],
+      [text('catalog-on-bar'), html`<div class="bar"><mg-logo named bar large></mg-logo></div>`],
+    ],
+  };
+}
+
 export const overs = (): Entry[] => [
   {
     name: 'page-header',
@@ -105,4 +117,5 @@ export const overs = (): Entry[] => [
   },
   overPage(),
   navigation(),
+  logos(),
 ];
