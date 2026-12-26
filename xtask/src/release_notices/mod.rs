@@ -56,25 +56,29 @@ struct Crate {
 /// Fails on wrong arguments, when Cargo fails, when a linked crate names no license or a
 /// license whose text is not known, or when a file cannot be read or written.
 pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
-    let [target_flag, target, output_flag, output] = args else {
+    let [target_flag, target, ui_flag, ui, output_flag, output] = args else {
         return Err(usage());
     };
-    if target_flag != "--target" || output_flag != "--output" {
+    if target_flag != "--target" || ui_flag != "--ui" || output_flag != "--output" {
         return Err(usage());
     }
+    let ui = libraries(&Json::parse(&workspace::read(Path::new(ui))?)?)?;
     let root = workspace::root()?;
     let linked = linked(&cargo::output(&root, &tree_arguments(target))?)?;
     let metadata = ["metadata", "--format-version", "1", "--locked"];
     let crates = crates(&Json::parse(&cargo::output(&root, &metadata)?)?);
     let own = workspace::read(&root.join("NOTICE"))?;
     let apache = workspace::read(&root.join("LICENSE"))?;
-    let text = notices(&own, &linked, &crates, &apache)?;
+    let text = notices(&own, &linked, &crates, &apache)? + &ui;
     let output = Path::new(output);
     fs::write(output, text).map_err(|error| Failure::io(output, &error))
 }
 
 fn usage() -> Failure {
-    Failure::new("usage: cargo xtask release-notices --target <triple> --output <file>")
+    Failure::new(
+        "usage: cargo xtask release-notices --target <triple> --ui <libraries.json> \
+         --output <file>",
+    )
 }
 
 /// The arguments of `cargo tree` that list what is linked into the binary for `target`.
@@ -177,22 +181,71 @@ fn notices(
     Ok(text)
 }
 
+/// The entries of the libraries inside the files of the interface, which `ui/scripts/libraries.ts`
+/// lists, sorted by name, with their licenses.
+///
+/// # Errors
+///
+/// Fails when there is none, or one lacks its name, version, license or the text of it.
+fn libraries(list: &Json) -> Result<String, Failure> {
+    let mut text =
+        "\nThe interface inside the binary holds the third-party libraries below.\n".to_owned();
+    for library in list.items() {
+        let part = |key: &str| {
+            let value = library.get(key).and_then(Json::as_str).unwrap_or_default();
+            if value.is_empty() {
+                return Err(Failure::new(format!("a library of the UI has no `{key}`")));
+            }
+            Ok(value)
+        };
+        let texts = [part("text")?.to_owned()];
+        text += &written(
+            part("name")?,
+            part("version")?,
+            part("license")?,
+            &[],
+            &texts,
+        );
+    }
+    if list.items().is_empty() {
+        return Err(Failure::new("the list of the libraries of the UI is empty"));
+    }
+    Ok(text)
+}
+
 /// The entry of one crate: name, version, license, copyright lines and license texts.
 fn entry(name: &str, version: &str, found: &Crate, apache: &str) -> Result<String, String> {
     let texts = licenses::texts(&found.license, &found.dir, apache)?;
-    let mut entry = format!("\n{RULE}\n{name} {version}\nLicense: {}\n", found.license);
-    let copyright = licenses::copyright_lines(&texts);
+    Ok(written(
+        name,
+        version,
+        &found.license,
+        &found.authors,
+        &texts,
+    ))
+}
+
+/// Writes the entry of a package with the `texts` of its `license`.
+fn written(
+    name: &str,
+    version: &str,
+    license: &str,
+    authors: &[String],
+    texts: &[String],
+) -> String {
+    let mut entry = format!("\n{RULE}\n{name} {version}\nLicense: {license}\n");
+    let copyright = licenses::copyright_lines(texts);
     for line in &copyright {
         let _ = writeln!(entry, "{line}");
     }
     if copyright.is_empty() {
         entry.push_str("The package states no copyright line.\n");
-        if !found.authors.is_empty() {
-            let _ = writeln!(entry, "Authors: {}", found.authors.join(", "));
+        if !authors.is_empty() {
+            let _ = writeln!(entry, "Authors: {}", authors.join(", "));
         }
     }
-    for text in &texts {
+    for text in texts {
         let _ = write!(entry, "{TEXT_RULE}\n{}\n", text.trim_end());
     }
-    Ok(entry)
+    entry
 }

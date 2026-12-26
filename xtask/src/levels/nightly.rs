@@ -14,7 +14,7 @@ const PROPERTY_CASES: u64 = 10_000;
 const SEEDS: u64 = 100_000;
 
 /// The command of each part, as one line of a `run` holds it.
-const COMMANDS: [(&str, &str); 6] = [
+const COMMANDS: [(&str, &str); 8] = [
     ("the full mutation set", "cargo mutants --workspace"),
     // MG-REQ-0108.
     ("the reproducible build", "cargo xtask reproducible-build"),
@@ -31,6 +31,12 @@ const COMMANDS: [(&str, &str); 6] = [
     (
         "every property test",
         "cargo test --locked --workspace --tests -- mg_req_0157",
+    ),
+    // MG-REQ-1438.2.
+    ("the check of the interface", "cargo xtask ui"),
+    (
+        "the three browsers of that check",
+        "MERGUS_UI_BROWSERS: all",
     ),
 ];
 

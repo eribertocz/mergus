@@ -260,3 +260,36 @@ jobs:
         run: cargo xtask simulation --seeds 5000 --first "$FIRST"
         env:
           FIRST: ${{ format('{0}{1}000000', github.run_id, matrix.part) }}
+
+  ui:
+    # MG-REQ-1438.2: the tests of the interface in the three engines of the browsers.
+    name: ui
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MERGUS_UI_BROWSERS: all
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - name: Install Node
+        run: ui/scripts/install-node.sh
+      - name: Install the browsers
+        working-directory: ui
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium firefox webkit
+      - name: Check the interface
+        run: cargo xtask ui
+      - name: Keep the reports
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ui
+          path: |
+            ui/reports
+            ui/test-results
+          if-no-files-found: ignore
