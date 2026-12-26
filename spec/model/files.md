@@ -9,7 +9,7 @@ depends_on: [model-free-python]
 
 # Files of a project
 
-Some things are not tables: a trained model, a report, a list of holidays. They live in `files/`, in the folders the
+Some things are not tables: a trained model, a report, an export. They live in `files/`, in the folders the
 person wants, and Python models read and write them there with the functions of their own libraries.
 
 ```python
@@ -22,16 +22,19 @@ features = customers.select("purchases", "days_without_buying").to_numpy()
 customers.with_columns(risk=model.predict_proba(features)[:, 1])
 ```
 
-Data that another model or another program reads is a table, never a file: a table has history, tests and a place in
-Flow.
+`files/` is a place of exit, not a door for data. An Excel or a CSV that a person has comes in by a connection, as any other source, and is read as a
+table, with its history, its tests, its personal data protected and its place in Flow. What another model needs is a table too.
 
-### MG-REQ-0628 · A Python model reads and writes in files
+### MG-REQ-0628 · A Python model writes in files, and reads only what a model wrote
 
-A `.py` model MUST be able to read and write any kind of file under `files/` of the project, in any subfolder, and nowhere
-else:
+A `.py` model MUST be able to write any kind of file under `files/` of the project, in any subfolder, and to read there those that
+models of the project wrote, and nothing else anywhere:
 
 1. MG-REQ-0628.1: the model receives the files, or the folders, whose path its text names, starting with `files/`. Another one
    is not there, and the error says to write its path in the text. A subfolder it writes in is made for it.
+   A file that no model wrote, or that was changed since, is never given, whatever reads it, DuckDB, Polars or another
+   library: the error says that data come in by a connection, and the page of the model offers "Add data" with that
+   file (MG-REQ-1451).
 2. MG-REQ-0628.2: what it writes is kept apart until the model ends well, and then takes its place at once, together with
    its table. A model that fails, or that is not published, leaves `files/` as it was.
 3. MG-REQ-0628.3: a draft (MG-REQ-1483) and an environment other than `prod` write in a copy of their own, which only they read
@@ -45,14 +48,14 @@ else:
    [--json]` lists the files with who wrote them and when, and `mergus files restore <path> [--version <n>]` brings one back;
    the page of the model does both, and downloads a file.
 7. MG-REQ-0628.7: Mergus lists what models wrote in `files/.gitignore`, and touches no other line of it. What a person put
-   there is theirs.
+   there is theirs, is left as it is, and no model reads it.
 8. MG-REQ-0628.8: a model that reads a column labelled `pii` not masked and writes a file gives a warning that names both: a
    file is not encrypted.
 
 - Kind: behavior
 - Verify: test `mg_req_0628_files_read_and_written_by_models`
 - Depends: MG-REQ-0516, MG-REQ-0621, MG-REQ-0688, MG-REQ-1035
-- Decision: 0187
+- Decision: 0187, 0189
 
 ### MG-REQ-0629 · A model computed at most every so often
 

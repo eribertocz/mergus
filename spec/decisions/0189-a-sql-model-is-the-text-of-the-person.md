@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-12-26
 - Amends: 0106, 0128, 0187
-- Rules: MG-REQ-0374, MG-REQ-0602, MG-REQ-0630, MG-REQ-0631, MG-REQ-0635, MG-REQ-0637, MG-REQ-0671, MG-REQ-0672,
+- Rules: MG-REQ-0374, MG-REQ-0602, MG-REQ-0628, MG-REQ-0630, MG-REQ-0631, MG-REQ-0635, MG-REQ-0637, MG-REQ-0671, MG-REQ-0672,
   MG-REQ-0676, MG-REQ-0679, MG-REQ-0693, MG-REQ-0711, MG-REQ-1122, MG-REQ-1450, MG-REQ-1460, MG-REQ-1502, MG-REQ-1545,
   MG-REQ-1550
 
@@ -24,6 +24,9 @@ The owner also found it absurd that a `LIMIT` without an order stops a publicati
 data is refused, such as creating tables or installing extensions. The detector of what may change between runs now only says so.
 Tried on 2026-12-26 with DuckDB 2.0.1: of twenty ways to transform, the reader of queries refused only `PIVOT` without a list of values
 (`json_serialize_sql` takes `SELECT` alone), and it reads the same `PIVOT` with `IN` and an enumerated type.
+
+`files/` is only a place of exit: a model reads there what models wrote, such as a trained model, and never a file that a person
+put. An Excel read from there would go around raw, its history, the protection of personal data and Flow.
 
 ## Alternatives
 - Keep the names for the editor of steps: that editor went with 0171.
