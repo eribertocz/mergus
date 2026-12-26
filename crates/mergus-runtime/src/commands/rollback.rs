@@ -5,6 +5,7 @@
 
 use mergus_contracts::generated::mergus_rollback_v1::MergusRollback;
 use mergus_contracts::{Contract, validate};
+use mergus_cycle::{MANIFEST_ELSEWHERE, named_elsewhere};
 use mergus_project::read_configuration;
 use mergus_upkeep::{RollbackError, RollbackPlan, find_rollback, roll_back};
 
@@ -43,7 +44,8 @@ pub(crate) fn command(
         return Ok((exit::SUCCESS, diagnostics));
     };
     let environment = invocation.value(SOURCE_ENV).unwrap_or_default();
-    let configuration = match configuration.for_environment(environment) {
+    let every = configuration;
+    let configuration = match every.for_environment(environment) {
         Ok(configuration) => configuration,
         Err(error) => {
             let diagnostic = Diagnostic::of_code(UNDECLARED, error.to_string());
@@ -56,6 +58,11 @@ pub(crate) fn command(
         Ok(plan) => plan,
         Err(error) => return stopped(&error),
     };
+    // MG-REQ-0530.5: readers would look for its tables where the store was before it moved.
+    let seen = [&configuration, &every];
+    if let Some(place) = named_elsewhere(ports.files, &root, seen, plan.manifest_id()) {
+        return Ok((exit::SUCCESS, vec![elsewhere(&plan, &place)]));
+    }
     let dry_run = invocation.flag(DRY_RUN);
     if !dry_run {
         // MG-REQ-1226.5: the question point, after the checks of MG-REQ-1226.1 and .2.
@@ -77,6 +84,18 @@ pub(crate) fn command(
     }
     output.outcome(Outcome::Document(document(&plan, dry_run)?))?;
     Ok((exit::SUCCESS, Vec::new()))
+}
+
+/// The refusal of the rollback `plan`, whose manifest names its tables in `place`
+/// (MG-REQ-0530.5).
+fn elsewhere(plan: &RollbackPlan, place: &str) -> Diagnostic {
+    let message = format!(
+        "the manifest `{}` of `{}` names its tables in `{place}`, where the store was before it \
+         was moved; nothing was changed",
+        plan.manifest_id(),
+        plan.environment()
+    );
+    Diagnostic::of_code(MANIFEST_ELSEWHERE, message)
 }
 
 /// What a rollback shows before it asks (MG-REQ-1307.2): the environment, its current

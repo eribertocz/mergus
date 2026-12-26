@@ -41,6 +41,7 @@ fn mg_req_1222_an_environment_of_the_prod_store_is_promoted_into_it() {
         files: &RealFileSystem,
         clock: &clock,
         random: &RealRandom::new(),
+        database: None,
     };
     let promotion = Promotion {
         run_id: "2cf7651916cd43dd8448eb211c80319c",

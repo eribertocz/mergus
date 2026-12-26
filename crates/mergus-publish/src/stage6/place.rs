@@ -9,12 +9,14 @@ use mergus_adapter::VersionRef;
 use mergus_adapter_ducklake::DuckLakeSession;
 use mergus_catalog::PinnedTable;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
-use mergus_ports::{DuckLakeCatalog, SqlText, SqlValue, quote_identifier, quote_qualified, sql};
+use mergus_ports::{
+    DuckLakeCatalog, SqlText, SqlValue, placed_elsewhere, quote_identifier, quote_qualified, sql,
+};
 use mergus_project::{Configuration, ReadProject};
 
 use super::documents::gold_columns;
 use super::failed;
-use super::gold::{self, GOLD_ALIAS, manifest_location};
+use super::gold::{self, GOLD_ALIAS, manifest_location, placed_today};
 use super::tables::{PlanTable, Start, published_names};
 use crate::{PROD_UNREADABLE, ProdUnreadable, PublicationStep, PublishError, prod_gold};
 
@@ -108,6 +110,35 @@ impl ProdGold {
         manifest_location(&self.catalog)
     }
 
+    /// The manifest `prod`, whose tables are all in this gold, with the place it has today
+    /// (MG-REQ-0530.2).
+    pub(super) fn placed(&self, prod: &MergusManifest) -> MergusManifest {
+        placed_today(prod.clone(), &self.catalog)
+    }
+
+    /// `previous`, the current manifest of the environment that publishes to `own`, with the
+    /// place each gold has today: its tables are in `own` or, copied from the manifest `prod` or
+    /// an earlier one, in this gold (MG-REQ-0530.2).
+    pub(super) fn place_both(
+        &self,
+        previous: &mut MergusManifest,
+        prod: Option<&MergusManifest>,
+        own: &DuckLakeCatalog,
+    ) {
+        let (here, own) = (self.at(), manifest_location(own));
+        let named = |location: &str| {
+            let mut tables = prod.into_iter().flat_map(|prod| &prod.tables);
+            location == here || tables.any(|table| table.location == location)
+        };
+        for table in &mut previous.tables {
+            let at = table.location.as_str();
+            // Both moved together, and `prod` published since: the folders they are in tell which
+            // one an old place was.
+            let copied = at != own && (named(at) || shared_end(at, &here) > shared_end(at, &own));
+            table.location.clone_from(if copied { &here } else { &own });
+        }
+    }
+
     /// Whether the table of `entry` is in this gold.
     pub(super) fn holds(&self, entry: &Table) -> bool {
         entry.location == self.at()
@@ -125,8 +156,9 @@ impl ProdGold {
         places: impl Iterator<Item = Place<'t>>,
     ) -> Result<(), PublishError> {
         let attach = sql!(
-            "ATTACH ? AS {alias} (DATA_PATH ?, READ_ONLY)",
-            alias = quote_identifier(PROD_ALIAS)
+            "ATTACH ? AS {alias} ({placed}, READ_ONLY)",
+            alias = quote_identifier(PROD_ALIAS),
+            placed = self.catalog.placed()
         );
         let params = [
             SqlValue::Text(self.at()),
@@ -140,12 +172,22 @@ impl ProdGold {
         let mut connection = session.connection();
         connection
             .execute(&attach, &params)
-            .map_err(|error| unreadable(error.to_string()))?;
+            .map_err(|error| unreadable(placed_elsewhere(&self.catalog, error).to_string()))?;
         for place in places.filter(|place| place.alias == PROD_ALIAS) {
             gold_columns(connection.as_mut(), place, None).map_err(unreadable)?;
         }
         Ok(())
     }
+}
+
+/// How many of the last parts of the paths `one` and `other` are the same.
+fn shared_end(one: &str, other: &str) -> usize {
+    let parts = |path: &str| {
+        let parts = path.rsplit(['/', '\\']).map(str::to_owned);
+        parts.collect::<Vec<_>>()
+    };
+    let (one, other) = (parts(one), parts(other));
+    one.iter().zip(&other).take_while(|(a, b)| a == b).count()
 }
 
 /// The tables of the current manifest that `planned`, the models of the plan, leaves out and

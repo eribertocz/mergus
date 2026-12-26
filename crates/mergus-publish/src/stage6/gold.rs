@@ -6,6 +6,7 @@ use std::path::Path;
 use mergus_adapter_ducklake::{
     Catalog, DuckLakeSession, Encrypted, ZoneStorage, is_unencrypted, resolve_location,
 };
+use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, PinKind};
 use mergus_ports::DuckLakeCatalog;
 
 use super::place::ProdGold;
@@ -54,8 +55,25 @@ pub fn catalog(root: &Path, storage: &ZoneStorage) -> Result<DuckLakeCatalog, St
 
 /// The `location` of the DuckLake catalog `catalog` in a manifest: its metadata catalog
 /// attach string, `ducklake:<file>` or `ducklake:sqlite:<file>` (MG-REQ-0254.8).
-pub(crate) fn manifest_location(catalog: &DuckLakeCatalog) -> String {
+#[must_use]
+pub fn manifest_location(catalog: &DuckLakeCatalog) -> String {
     ["ducklake:", catalog.metadata.as_str()].concat()
+}
+
+/// `manifest`, whose DuckLake tables are all in the gold `catalog`, with the place that gold has
+/// today: its folder may have been moved since the manifest was published (MG-REQ-0530.2).
+#[must_use]
+pub fn placed_today(mut manifest: MergusManifest, catalog: &DuckLakeCatalog) -> MergusManifest {
+    let location = manifest_location(catalog);
+    let tables = manifest.tables.iter_mut();
+    for table in tables.filter(|table| table.pin.kind == PinKind::DucklakeSnapshot) {
+        table.location.clone_from(&location);
+    }
+    for stored in &mut manifest.catalogs {
+        stored.location.clone_from(&location);
+        stored.data_path = Some(catalog.data_path.clone());
+    }
+    manifest
 }
 
 /// The data path of each of `catalogs`, by its manifest `location`: the `data_path` of its

@@ -83,6 +83,13 @@ impl Previous {
             .any(|table| table.physical == physical)
     }
 
+    /// It, once `place` gave its tables the place their gold has today (MG-REQ-0530.2). Its hash
+    /// stays that of the published document.
+    pub(crate) fn with_places(mut self, place: impl FnOnce(&mut MergusManifest)) -> Self {
+        place(&mut self.manifest);
+        self
+    }
+
     /// It, for a publication into a gold other than the one of `prod` at `location`: a table it
     /// copied from there is none of the gold published to.
     pub(crate) fn beside(mut self, location: Option<String>) -> Self {

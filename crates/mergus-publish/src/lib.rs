@@ -82,7 +82,7 @@ pub use schema_gate::{
 pub use stage6::{
     ColumnProfile, JudgedResults, MonitorHistory, NoRecorder, PublishTarget, QualityRecord,
     QualityRecorder, ResultPorts, RunPublication, StageTests, TargetError, TestPlan, gold_lake,
-    publication_target, publish_run, published_results,
+    manifest_location, placed_today, publication_target, publish_run, published_results,
 };
 pub use work_zone::{CANDIDATES, RESULT, RUNS, scratch_dir, work_path};
 

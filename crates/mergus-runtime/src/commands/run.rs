@@ -5,7 +5,7 @@
 
 use crate::commands::cycle::Ending;
 use mergus_cycle::{
-    Asked, ProjectView, Ran, Reuse, Run, RunError, Stage, Stop, WorkContext, reused,
+    Asked, ProjectView, Ran, Reuse, Run, RunError, Stage, Stop, WorkContext, check_stores, reused,
     run_parameters, run_stages, sharing, warning_diagnostic, with_share,
 };
 use mergus_ports::{Database, Python};
@@ -67,6 +67,11 @@ fn begun(
     output: &mut Output<'_>,
 ) -> Result<Ending, Halt> {
     let ProjectView { read, every } = &stage1.view;
+    // MG-REQ-0530.3: a store that moved is whole, or the run stops before it writes anything.
+    let misplaced = check_stores(ports.files, stage1.database, &stage1.view);
+    if !misplaced.is_empty() {
+        return Err(misplaced.into());
+    }
     let reuse = reused(&ports.cycle(), &stage1.view)?;
     let mut cycle = begin(ports, invocation, read, output.run_id()).map_err(Stop::from)?;
     // MG-REQ-1102.6: the finalizer removes the scratch directory and the run lock after the

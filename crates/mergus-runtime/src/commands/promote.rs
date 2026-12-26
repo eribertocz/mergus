@@ -199,6 +199,7 @@ fn instant(
         files: ports.files,
         clock: ports.clock,
         random: ports.random,
+        database: ports.database,
     };
     let run_id = output.run_id().to_owned();
     let promotion = Promotion {

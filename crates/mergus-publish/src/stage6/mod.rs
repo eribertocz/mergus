@@ -42,7 +42,8 @@ use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Plan, StepFailure};
 use mergus_ports::{
-    CancelToken, Clock, Database, Environment, FileSystem, Process, Random, SqlParser,
+    CancelToken, Clock, Database, DuckLakeCatalog, Environment, FileSystem, Process, Random,
+    SqlParser,
 };
 use mergus_project::{Configuration, ReadProject};
 
@@ -50,7 +51,7 @@ pub use record::{ColumnProfile, MonitorHistory, NoRecorder, QualityRecord, Quali
 pub use results::{ResultPorts, StageTests, TestPlan};
 pub use target::{PublishTarget, TargetError, publication_target};
 
-pub use gold::catalog as gold_lake;
+pub use gold::{catalog as gold_lake, manifest_location, placed_today};
 
 use crate::{Previous, PublicationStep, PublishError, Published, SchemaForce, Stage6, publish};
 use checks::ProjectChecks;
@@ -159,9 +160,15 @@ pub fn publish_run(
     let lake = gold::catalog(&read.root, &target.gold)
         .map_err(|message| failed(PublicationStep::Commit, "gold", INTERNAL, message))?;
     let of_prod = ProdGold::of((ports.every, ports.prod), &read.root, &lake);
-    let previous = previous_of(ports, &catalog, of_prod.as_ref())?;
+    let previous = Previous::read(&catalog, ports.environment)?
+        .map(|previous| placed(previous, ports.prod, (of_prod.as_ref(), &lake)));
     let manifest = previous.as_ref().map(Previous::manifest);
-    let manifests = ((manifest, ports.prod), ports.shares_prod, of_prod.as_ref());
+    let prod = prod_placed(ports.prod, of_prod.as_ref());
+    let manifests = (
+        (manifest, prod.as_ref()),
+        ports.shares_prod,
+        of_prod.as_ref(),
+    );
     let tables = tables::tables(ports.files, read, plan, manifests).map_err(unusable)?;
     definitions::check_definitions(&catalog, ports.environment, &tables)?;
     let labels = pii::labels(ports.files, ports.parser, read, plan)?;
@@ -214,10 +221,16 @@ pub fn published_results(
 ) -> BTreeSet<String> {
     let (directory, _) = gold_place(&read.root, target);
     let lake = gold::catalog(&read.root, &target.gold).ok();
-    let of_prod = lake.and_then(|lake| ProdGold::of((every, prod), &read.root, &lake));
+    let of_prod = lake
+        .as_ref()
+        .and_then(|lake| ProdGold::of((every, prod), &read.root, lake));
     let previous = Previous::read(&CatalogStore::local(files, &directory), environment);
-    let previous = previous.ok().flatten();
-    let manifests = (previous.as_ref().map(Previous::manifest), prod);
+    let mut previous = previous.ok().flatten();
+    if let Some(lake) = &lake {
+        previous = previous.map(|previous| placed(previous, prod, (of_prod.as_ref(), lake)));
+    }
+    let prod = prod_placed(prod, of_prod.as_ref());
+    let manifests = (previous.as_ref().map(Previous::manifest), prod.as_ref());
     written_results(read, plan, (manifests, shares_prod, of_prod.as_ref()))
 }
 
@@ -243,14 +256,26 @@ fn gold_place(root: &Path, target: &PublishTarget) -> (PathBuf, String) {
     (directory, location)
 }
 
-/// The current manifest of the environment in `catalog`, whose copies are in the gold `prod`.
-fn previous_of(
-    ports: &RunPublication<'_>,
-    catalog: &CatalogStore<'_>,
-    prod: Option<&ProdGold>,
-) -> Result<Option<Previous>, PublishError> {
-    let previous = Previous::read(catalog, ports.environment)?;
-    Ok(previous.map(|previous| previous.beside(prod.map(ProdGold::at))))
+/// `previous`, the current manifest of the environment that publishes to `own`, whose copies of
+/// the manifest `prod` are in the gold `beside`, with the place each gold has today
+/// (MG-REQ-0530.2).
+fn placed(
+    previous: Previous,
+    prod: Option<&MergusManifest>,
+    (beside, own): (Option<&ProdGold>, &DuckLakeCatalog),
+) -> Previous {
+    let Some(beside) = beside else {
+        return previous;
+    };
+    previous
+        .with_places(|manifest| beside.place_both(manifest, prod, own))
+        .beside(Some(beside.at()))
+}
+
+/// The manifest `prod` with the place that `gold`, when it is another gold than the one
+/// published to, has today (MG-REQ-0530.2).
+fn prod_placed(prod: Option<&MergusManifest>, gold: Option<&ProdGold>) -> Option<MergusManifest> {
+    prod.map(|prod| gold.map_or_else(|| prod.clone(), |gold| gold.placed(prod)))
 }
 
 /// The rollback window of the environment (MG-REQ-0904).

@@ -7,19 +7,19 @@ mod git;
 
 use std::path::Path;
 
-use mergus_adapter_ducklake::{Zone, resolve_location, zone_storage};
+use mergus_adapter_ducklake::{DuckLakeSession, Encrypted, Zone, resolve_location, zone_storage};
 use mergus_catalog::{
     CatalogError, CatalogStore, DEFAULT_ROLLBACK_WINDOW, DocumentKind, ManifestId, Publication,
     readable_until, rfc3339, seal,
 };
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ports::{Clock, FileSystem, Process, Random, Timestamp};
+use mergus_ports::{Clock, Database, FileSystem, Process, Random, Timestamp};
 use mergus_project::{Configuration, PROD};
-use mergus_publish::Previous;
+use mergus_publish::{Previous, gold_lake, placed_today, prod_gold};
 
 pub use git::{on_branch, source_commit};
 
-use crate::shares_prod_gold;
+use crate::{CycleError, shares_prod_gold};
 
 /// The code of a promotion from an environment that does not write to the `prod` store
 /// (MG-REQ-1222.1).
@@ -232,6 +232,8 @@ pub struct PromotePorts<'a> {
     pub clock: &'a dyn Clock,
     /// The source of the new manifest identifier.
     pub random: &'a dyn Random,
+    /// The DuckDB that makes the catalog of a gold that moved name its new place.
+    pub database: Option<&'a dyn Database>,
 }
 
 /// The new `prod` manifest and who made it.
@@ -267,6 +269,36 @@ fn promoted_manifest(
     }
 }
 
+/// `source` with the place the gold of `prod` has today, once the catalog of that gold names it
+/// too when it moved since `source` was published (MG-REQ-0530.2, MG-REQ-0530.3).
+fn placed(
+    ports: PromotePorts<'_>,
+    project: PromoteProject<'_>,
+    source: &Source,
+) -> Result<Source, PromoteError> {
+    let mut placed = source.clone();
+    let prod = project.configuration.for_environment(PROD).ok();
+    let gold = prod.as_ref().and_then(|_| prod_gold(project.configuration));
+    let Some(lake) = gold.and_then(|gold| gold_lake(project.root, &gold).ok()) else {
+        return Ok(placed);
+    };
+    placed.manifest = placed_today(placed.manifest, &lake);
+    if placed.manifest == source.manifest {
+        return Ok(placed);
+    }
+    let unusable = |error: &dyn std::fmt::Display| PromoteError::Unreadable(error.to_string());
+    let database = ports
+        .database
+        .ok_or_else(|| unusable(&CycleError::NoDatabase))?;
+    if prod.is_some_and(|prod| prod.gold_encrypted()) {
+        DuckLakeSession::open(&Encrypted(database), &lake)
+    } else {
+        DuckLakeSession::open(database, &lake)
+    }
+    .map_err(|error| unusable(&error))?;
+    Ok(placed)
+}
+
 /// Promotes `source` instantly (MG-REQ-1223.1): the new `prod` manifest copies the source
 /// manifest's catalogs, tables, documents, `model_hash` and `source_commit`, chains to the
 /// current `prod` manifest, and the `prod` pointer moves to it by compare-and-swap against
@@ -293,6 +325,7 @@ pub fn promote(
     if !source.instant() {
         return Err(moved());
     }
+    let source = &placed(ports, project, source)?;
     let unusable = |error: &dyn std::fmt::Display| PromoteError::Unreadable(error.to_string());
     let store = prod_store(ports.files, project).ok_or_else(|| unusable(&"`prod` has no gold"))?;
     let now = ports.clock.now();
