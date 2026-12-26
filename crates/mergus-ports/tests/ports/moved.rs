@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Environment, Extension,
-    FileSystem, PortError, check_place, sql,
+    FileSystem, PortError, SqlValue, check_place, sql,
 };
 
 use crate::scratch;
@@ -117,13 +117,9 @@ fn mg_req_0530_a_store_is_used_where_it_is() {
     };
     assert_eq!(rows(&named).unwrap(), 900);
     let mut alone = connection().unwrap();
-    let attach = [
-        "ATTACH 'ducklake:",
-        after.metadata.as_str(),
-        "' AS lake (READ_ONLY)",
-    ];
+    let place = SqlValue::Text(["ducklake:", after.metadata.as_str()].concat());
     alone
-        .execute(&mergus_ports::SqlText::external(attach.concat()), &[])
+        .execute(&sql!("ATTACH ? AS lake (READ_ONLY)"), &[place])
         .unwrap();
     alone
         .query_arrow(&sql!("SELECT id FROM lake.kept"), &[])

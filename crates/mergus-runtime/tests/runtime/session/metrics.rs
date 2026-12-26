@@ -121,9 +121,11 @@ fn mg_req_0530_5_a_rollback_past_a_move_is_refused() {
     if !machine.has_lake() {
         return;
     }
-    for one in ["1", "2"] {
-        let totals = ["SELECT count(*) AS n, ", one, " AS one FROM sales\n"].concat();
-        machine.write("models/gold/trade/totals.sql", &totals);
+    for totals in [
+        "SELECT count(*) AS n, 1 AS one FROM sales\n",
+        "SELECT count(*) AS n, 2 AS one FROM sales\n",
+    ] {
+        machine.write("models/gold/trade/totals.sql", totals);
         assert_eq!(ask!(machine, run, RunRequest).exit_code, 0);
     }
     let (old, new) = (machine.gold(), [machine.gold().as_str(), "-new"].concat());
