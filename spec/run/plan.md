@@ -28,11 +28,16 @@ version of its output contract:
    compute it.
 3. MG-REQ-0711.3: a table read without a token is an internal error, never a `null` accepted in
    silence.
+4. MG-REQ-0711.4: from phase 0.11 the clock is an input. A model that reads the day (`current_date`, `today()`, `date.today()` of Python) takes the
+   date into its fingerprint, and is computed again on another day; one that reads the moment (`now()`, `current_timestamp`, `datetime.now()`,
+   `time.time()` and their like) takes the start of the run, and is computed in every run that reaches it. They are found in the query, in
+   the queries of a `.py` model, in the macros and `lib` modules it uses and, in Python, in the calls whose module the imports tell. `every`
+   (MG-REQ-0629) computes it less often. `plan` and `why` give the reason: "it reads the clock".
 
 - Kind: behavior
 - Verify: test `mg_req_0711_fingerprint_changes_with_each_input`
 - Verify: test `mg_req_0711_new_source_rows_reach_gold`
-- Decision: 0148, 0189
+- Decision: 0148, 0189, 0190
 
 ### MG-REQ-0712 · Skip unchanged work
 

@@ -167,12 +167,9 @@ model declares them in `nondeterministic = [...]`:
 5. MG-REQ-0637.5: from phase 0.11 nothing of this rule stops a model, in SQL or in Python: `LIMIT`, `random()` and the rest are what
    the person wrote. What may give other rows with the same data is a notice, with its line and its fix, in `validate`, in `plan`, in the line of the
    editor (MG-REQ-1408.4), and so in `review` (MG-REQ-1317). A name in `nondeterministic` silences it.
-6. MG-REQ-0637.6: from phase 0.11 a `.py` model is looked at in its queries, as SQL, and in the calls whose module its imports tell without a doubt:
-   - the clock (`now`): `now`, `today` and `utcnow` of `datetime`, `time.time`. The fix is the parameter `run_date` or `run_time`
-     (MG-REQ-0695), and the notice says why: a model whose data did not change is not computed again, so "the last 24 hours" would stay in the past, while one
-     that reads `run_date` is computed each day;
-   - chance (`random`): functions of `random` and `numpy.random` with no seed given before, and a call `.sample(` with neither `seed` nor
-     `random_state`. The fix is to give one.
+6. MG-REQ-0637.6: from phase 0.11 the clock is no problem of the person and gives no notice: a model that reads it is computed again when
+   the clock moves (MG-REQ-0711.4). Chance gives the notice of .5: `random()` and `SAMPLE` with no seed in a query, and in Python the functions of `random` and
+   `numpy.random` with no seed given before, and a call `.sample(` with neither `seed` nor `random_state`. Its fix is to give a seed.
    .3 no longer applies, because a call named `unique` or `first` may be of any library. The order of the rows of a result is never
    a notice: a table has none (MG-REQ-0638).
 
