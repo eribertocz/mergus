@@ -74,11 +74,14 @@ besides:
    date gives it to the first cell only, since repeating it would change a sum, and is reported.
 9. MG-REQ-0461.9: a sheet with the 1,048,576 rows Excel allows is read with less than 1 GB of memory:
    cells are streamed, and the workbook is never held whole.
+10. MG-REQ-0461.10: a workbook cannot exhaust the machine. One whose parts expand to more than 1 GB and to more than 200
+   times their size in the file is refused while it is read, whatever sizes it declares, with a message that says so.
+   A merged range gives its value only to the cells inside the rows and columns that hold data.
 
 - Kind: behavior
 - Verify: test `mg_req_0461_excel_cells_read_without_silent_loss`
 - Depends: MG-REQ-0451, MG-REQ-0456, MG-REQ-0185
-- Decision: 0144
+- Decision: 0144, 0185
 
 ### MG-REQ-0462 · Sheets
 

@@ -7,9 +7,9 @@ status: draft
 depends_on: [ui-sections, observability-insight]
 ---
 
-# Map
+# Flow
 
-The map draws the project as a graph that flows from left to right: connections, raw tables, the
+The section Flow shows the map of the project. The map draws the project as a graph that flows from left to right: connections, raw tables, the
 layers of models, gold tables and, when the pinned Menura gives them, the metrics that read them.
 
 | Lens | Colors each node by | From |
@@ -26,8 +26,9 @@ The map MUST draw every source table, raw table, model and gold table of the pro
 edges that Mergus knows from the plan or the manifest:
 
 1. MG-REQ-1448.1: a node is one line: the icon of its engine and its name. A second line appears only
-   when there is something to do or to know: it failed, warns, is late, runs, or has changes to
-   publish, with icon and word. An edge shows the rows and the time of the last run when it is
+   when there is something to do or to know: it failed, warns, is late, waits, runs, was
+   omitted in the run shown, is affected, or has changes to publish, with icon and word. A node is affected when
+   one it reads, directly or not, failed. A node that is well has no word. An edge shows the rows and the time of the last run when it is
    selected. Everything else is in the panel (MG-REQ-1449).
 2. MG-REQ-1448.2: the place of every node is computed from the graph and its layers alone, so that
    the same project gives the same map on any machine, and adding a model moves only its neighbors.
@@ -42,19 +43,23 @@ edges that Mergus knows from the plan or the manifest:
 6. MG-REQ-1448.6: "as table" shows the same nodes, filters and lens as a table, with the same
    actions, and is what a screen reader meets first. With the keyboard, the arrows go along
    the edges, and Enter does what a double click does.
-7. MG-REQ-1448.7: during a run, the nodes change as their steps do (MG-REQ-1432).
+7. MG-REQ-1448.7: "Run" shows its plan on the map before anything runs (MG-REQ-1444.4): each node that will run has its place
+   in the order, those reused fade, and what stops the run is said. It runs when the person confirms. During a run,
+   the nodes change as their steps do (MG-REQ-1432), and choosing one gives its time, its error and its rows.
 8. MG-REQ-1448.8: each layer is a column with its name and its number of nodes: Connections, Raw, one
    for each folder directly under `models/` in the order of the flow, and Gold. Models in no
-   such folder stand in "No layer", after the others and before Gold, only when there are any. Each column is a
+   such folder stand in "Intermediate", with those of a folder of that name, after the others and before Gold. Each column is a
    soft band of color with its title, and no line divides them.
 9. MG-REQ-1448.9: one click chooses and opens the panel. A double click opens the thing itself: a
-   model its page (MG-REQ-1465), a raw table its rows in Data (MG-REQ-1466), a connection its page,
+   model its page (MG-REQ-1465), a raw table its rows in Stored data (MG-REQ-1466), a connection its page,
    and a group its nodes, in place.
+10. MG-REQ-1448.10: on a narrow screen the map is a list by layers with the same states. Choosing a table shows its
+   way: what it comes from above it, and what uses it below.
 
 - Kind: behavior
 - Verify: test `mg_req_1448_map_draws_the_project_graph`
 - Depends: MG-REQ-1432, MG-REQ-1121
-- Decision: 0144, 0177
+- Decision: 0144, 0177, 0185
 
 ### MG-REQ-1449 · The side panel of a node
 
@@ -83,16 +88,16 @@ answers "is it OK, and what is it?" at a glance:
 
 ### MG-REQ-1450 · Lineage of a column
 
-Choosing a column MUST draw, on the map, the path of that column from its raw columns to the last
-gold columns that use it:
+"Where does it come from?" on a column of a table MUST list, in words and in order, the path of that column to its raw
+columns, and beside it the gold columns that use it. The map draws tables and models, never columns:
 
 1. MG-REQ-1450.1: the path is that of `mergus lineage <table.column>`, both ways, with the
    version or the load of each node (MG-REQ-1122.3).
 2. MG-REQ-1450.2: for each hop, the text of the step that computes it is shown with the
    expression marked, and whether the column is copied, computed or only used to join, filter or
    group.
-3. MG-REQ-1450.3: where the lineage is known only by table, as in a Polars model, the edge is
-   dashed and says so. A path is never drawn as complete when it is not.
+3. MG-REQ-1450.3: where the lineage is known only by table, as in a Polars model, the hop
+   says so. A path is never shown as complete when it is not.
 4. MG-REQ-1450.4: "what breaks if I change it" lists the models, tests and gold columns that use
    it, and is the same list shown before publishing a change (MG-REQ-1467.3).
 5. MG-REQ-1450.5: the lineage is copied as a link, and saved as the `mergus_lineage` document or
@@ -101,7 +106,7 @@ gold columns that use it:
 - Kind: behavior
 - Verify: test `mg_req_1450_column_lineage_drawn_and_explained`
 - Depends: MG-REQ-1122, MG-REQ-1448
-- Decision: 0144
+- Decision: 0144, 0185
 
 ### MG-REQ-1460 · Every table, model and step is explored, and raw is never changed
 

@@ -43,7 +43,7 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
    names (MG-REQ-0116).
 6. The local server of `mergus ui` (phase 0.10): any page of the user's browser and any process
    of the machine can reach its port; only the session of the person who started it is served
-   (MG-REQ-1431). A dropped file is data, never code (MG-REQ-1451).
+   (MG-REQ-1431). A dropped file is data, never code (MG-REQ-1451), and cannot exhaust the machine (MG-REQ-0461.10).
 7. Programs Mergus fetches or finds (Menura, `uv`, extensions): fetched over verified TLS and run
    only with the hash or signature recorded for them (MG-REQ-0221, MG-REQ-0681, MG-REQ-0194).
 8. A program the person lets in (phase 0.11): it has the permissions given and never what is kept for
