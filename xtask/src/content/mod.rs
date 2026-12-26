@@ -2,7 +2,6 @@
 //! files tracked by git, not the build (MG-REQ-0176).
 
 mod language;
-pub(crate) mod lexer;
 mod secrets;
 mod size;
 mod sql;

@@ -1,8 +1,8 @@
 //! Tests of the `release-trigger` check on workflows written inline (MG-REQ-1715).
 
-use super::yaml::{self, Node};
 use super::{check, judge};
 use crate::workspace;
+use mergus_repo::yaml::{self, Node};
 
 /// The workflow that builds the files of a release, which others call.
 const RELEASE_BUILD: &str = "./.github/workflows/release-build.yml";

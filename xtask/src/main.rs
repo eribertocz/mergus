@@ -67,6 +67,8 @@
 //!   than at the base (MG-REQ-0109).
 //! - `semver-checks`: the public API of the adapter contract does not break that of the last
 //!   release (MG-REQ-1549).
+//! - `ui`: the code, the tests and the budgets of the interface (MG-REQ-1437, MG-REQ-1438);
+//!   `ui-embedded`: its build is reproducible and the binary holds it (MG-REQ-1436).
 //! - `ci`: runs, in order, every blocking check that needs no GitHub API; with
 //!   `--part <part>`, one of the parts that CI runs as parallel jobs (MG-REQ-0166).
 
@@ -80,7 +82,6 @@
 
 mod benchmarks;
 mod boundaries;
-mod cargo;
 mod ci;
 mod ci_parts;
 mod content;
@@ -90,20 +91,16 @@ mod crate_docs;
 mod crate_size;
 mod doctests;
 mod error_catalog;
-mod failure;
 mod governance_files;
 mod guards;
-mod json;
 mod levels;
 mod license;
 mod lints;
-mod metadata;
 mod mutation;
 mod release_notices;
 mod release_sheet;
 mod release_trigger;
 mod reproducible;
-mod revision;
 mod schema_documented;
 #[cfg(test)]
 mod secrets_door;
@@ -111,14 +108,19 @@ mod semver;
 mod simulation;
 #[cfg(test)]
 mod single_writers;
+#[cfg(test)]
+#[path = "../../crates/mergus-repo/tests/support/mod.rs"]
+mod support;
 mod traceability;
 mod typed_sql;
+mod ui;
 mod unsafe_code;
-mod workspace;
 
 use std::ffi::OsString;
 use std::path::Path;
 use std::process::ExitCode;
+
+use mergus_repo::{cargo, failure, json, metadata, revision, workspace};
 
 use failure::Failure;
 
@@ -128,7 +130,8 @@ const USAGE: &str = "usage: cargo xtask <clippy|unsafe|missing-docs|reproducible
      property-tests|fuzz-targets|nightly|release-notices|release-licenses|release-sheet|contracts-generate|\
      contracts-generated|schema-documented|scope|commit-format|contract-compatibility|\
      session-identity|independent-review|issue-format|pr-format|deny-rules|repository-settings|\
-     traceability|owner-queue|simulation|mutation|coverage|benchmarks|semver-checks|ci>";
+     traceability|owner-queue|simulation|mutation|coverage|benchmarks|semver-checks|\
+     ui|ui-embedded|ci>";
 
 fn main() -> Result<ExitCode, Failure> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -151,12 +154,14 @@ type SlowCheck = fn(&Path, &[String], revision::Program<'_>) -> Result<String, F
 
 /// The slow check named `command`.
 fn slow_check(command: &str) -> Option<SlowCheck> {
-    let checks: [(&str, SlowCheck); 5] = [
+    let checks: [(&str, SlowCheck); 7] = [
         ("reproducible-build", reproducible::run),
         ("mutation", mutation::run),
         ("coverage", coverage::run),
         ("benchmarks", benchmarks::run),
         ("semver-checks", semver::run),
+        ("ui", ui::run),
+        ("ui-embedded", ui::embedded),
     ];
     checks
         .into_iter()
@@ -314,6 +319,8 @@ mod tests {
             "coverage",
             "benchmarks",
             "semver-checks",
+            "ui",
+            "ui-embedded",
         ] {
             let failure = slow_check(name).unwrap()(&root, &args, &|_| -> Result<Ran, Failure> {
                 panic!("nothing runs")

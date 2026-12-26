@@ -4,7 +4,7 @@
 //! `xtask` has no YAML library, so this finds what its own reader of the subset the workflows
 //! use refuses, and the values without quotes that a full reader refuses.
 
-use crate::release_trigger::yaml;
+use mergus_repo::yaml;
 
 /// What makes the workflow `name`, whose text is `text`, no valid YAML.
 pub(crate) fn problems(name: &str, text: &str) -> Vec<String> {

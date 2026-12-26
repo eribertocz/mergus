@@ -1,0 +1,38 @@
+{
+  "contract": "ceyx.error",
+  "contract_version": "1.0.0",
+  "code": "CYX_CON_UNKNOWN_FIELD",
+  "class": "invalid_document",
+  "source": "ceyx",
+  "message": "The document has a field the contract does not have.",
+  "request_id": "01938f2d-1e2f-7a3b-bc4d-5e6f7a8b9c0d",
+  "location": {
+    "pointer": "/tabs/0/foo"
+  },
+  "findings": [
+    {
+      "contract": "ceyx.error",
+      "contract_version": "1.0.0",
+      "code": "CYX_CON_UNKNOWN_FIELD",
+      "class": "invalid_document",
+      "source": "ceyx",
+      "message": "The document has a field the contract does not have.",
+      "request_id": "01938f2d-1e2f-7a3b-bc4d-5e6f7a8b9c0d",
+      "location": {
+        "pointer": "/tabs/0/foo"
+      }
+    },
+    {
+      "contract": "ceyx.error",
+      "contract_version": "1.0.0",
+      "code": "CYX_CON_TEXT_NOT_NORMALIZED",
+      "class": "invalid_document",
+      "source": "ceyx",
+      "message": "A text of the document is not in the NFC form.",
+      "request_id": "01938f2d-1e2f-7a3b-bc4d-5e6f7a8b9c0d",
+      "location": {
+        "pointer": "/tabs/1/title"
+      }
+    }
+  ]
+}

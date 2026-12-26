@@ -4,9 +4,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use super::{Crate, check_sboms, crates, linked, notices, run, sbom};
+use super::{Crate, check_sboms, crates, libraries, linked, notices, run, sbom};
 use crate::json::Json;
 use crate::workspace;
+
+/// A list that `ui/scripts/libraries.ts` writes.
+const LIBRARIES: &str = r#"[{"name": "lit", "version": "3.3.3", "license": "BSD-3-Clause",
+    "text": "BSD 3-Clause License\n\nCopyright (c) 2017 Google LLC."}]"#;
 
 const APACHE: &str = "The Apache text of the repository.\n";
 
@@ -149,14 +153,42 @@ fn mg_req_1631_1_the_notices_of_every_target_can_be_written() {
     assert_eq!(targets.len(), 5, "{targets:?}");
     let written = root.join("target/tmp");
     std::fs::create_dir_all(&written).unwrap();
+    let ui = written.join("notices-ui.json");
+    std::fs::write(&ui, LIBRARIES).unwrap();
+    let ui = ui.display().to_string();
     for target in targets {
         let output = written.join(format!("notices-{target}"));
         let shown = output.display().to_string();
-        let args = ["--target", target, "--output", &shown].map(str::to_owned);
+        let args = ["--target", target, "--ui", &ui, "--output", &shown].map(str::to_owned);
         let result = run(&args).map_err(|failure| format!("{failure:?}"));
         assert_eq!(result, Ok(()), "{target}");
         let text = workspace::read(&output).unwrap();
         assert!(text.contains("\nadler2 "), "{target}");
+        assert!(text.contains("\nlit 3.3.3\n"), "{target}");
         std::fs::remove_file(&output).unwrap();
+    }
+}
+
+#[test]
+fn mg_req_1631_1_the_libraries_of_the_interface_have_their_entries() {
+    let text = libraries(&Json::parse(LIBRARIES).unwrap()).unwrap();
+    assert!(text.starts_with("\nThe interface inside the binary holds"));
+    assert!(
+        text.contains("\nlit 3.3.3\nLicense: BSD-3-Clause\nCopyright (c) 2017 Google LLC.\n---")
+    );
+    let without = LIBRARIES.replace("BSD-3-Clause", "");
+    for wrong in ["[]", without.as_str()] {
+        assert!(libraries(&Json::parse(wrong).unwrap()).is_err(), "{wrong}");
+    }
+}
+
+#[test]
+fn mg_req_1631_1_every_argument_of_the_notices_is_named() {
+    let good = ["--target", "t", "--ui", "u", "--output", "o"];
+    for flag in [0, 2, 4] {
+        let mut args = good.map(str::to_owned);
+        args[flag] = "--other".to_owned();
+        let failure = format!("{:?}", run(&args).unwrap_err());
+        assert!(failure.starts_with("usage: "), "{failure}");
     }
 }

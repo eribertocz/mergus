@@ -1,0 +1,20 @@
+/** Every component of the UI. A screen is built only from these (MG-REQ-1455.2). */
+import './button';
+import './checkbox';
+import './code';
+import './dialog';
+import './empty';
+import './field';
+import './icon';
+import './menu';
+import './notice';
+import './page-header';
+import './panel';
+import './progress';
+import './select';
+import './skeleton';
+import './status';
+import './table';
+import './tabs';
+import './toast';
+import './tree';

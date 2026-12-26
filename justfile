@@ -50,6 +50,23 @@ benchmarks *args:
 semver-checks:
     cargo xtask semver-checks
 
+# The interface needs Node, the version of `ui/.node-version`. `ui` writes `ui/dist/`, which the
+# next build of `mergus` embeds (MG-REQ-1436).
+ui:
+    cd ui && npm ci && npm run build
+
+# The checks `ui` (MG-REQ-1438), whose tests need Chromium (`npx playwright install chromium`),
+# and `ui-embedded`.
+ui-check *args:
+    cargo xtask ui {{args}}
+
+ui-embedded *args:
+    cargo xtask ui-embedded {{args}}
+
+# Draws the pictures of the components again, to approve them in a pull request.
+ui-pictures:
+    cd ui && npm run build && npm run pictures
+
 boundaries:
     cargo xtask check-boundaries
 

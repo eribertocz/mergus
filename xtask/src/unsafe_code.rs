@@ -111,8 +111,8 @@ mod tests {
     use std::fs;
 
     use super::{check, forbids_unsafe, unjustified_unsafe_blocks};
+    use crate::support::scratch;
     use crate::workspace::Member;
-    use crate::workspace::tests::scratch;
 
     #[test]
     fn mg_req_0170_crate_root_must_forbid_unsafe() {

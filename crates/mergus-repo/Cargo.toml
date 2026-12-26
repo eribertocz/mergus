@@ -1,0 +1,11 @@
+[package]
+name = "mergus-repo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Read this repository, its files, crates and tests, for the checks of `xtask`."
+
+[lints]
+workspace = true

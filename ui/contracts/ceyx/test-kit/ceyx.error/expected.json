@@ -1,0 +1,42 @@
+{
+  "available_in_with_other_code.json": {
+    "code": "CYX_CON_VALUE_INVALID",
+    "pointer": "/available_in"
+  },
+  "bad_request_id.json": {
+    "code": "CYX_CON_VALUE_INVALID",
+    "pointer": "/request_id"
+  },
+  "class_outside_list.json": {
+    "code": "CYX_CON_VALUE_INVALID",
+    "pointer": "/class"
+  },
+  "float_number.json": {
+    "code": "CYX_CON_NUMBER_INVALID",
+    "pointer": "/retry_after_seconds"
+  },
+  "limit_with_other_code.json": {
+    "code": "CYX_CON_VALUE_INVALID",
+    "pointer": "/limit"
+  },
+  "not_yet_available_without_version.json": {
+    "code": "CYX_CON_FIELD_MISSING",
+    "pointer": "/available_in"
+  },
+  "null_value.json": {
+    "code": "CYX_CON_VALUE_INVALID",
+    "pointer": "/location"
+  },
+  "omitted_without_findings.json": {
+    "code": "CYX_CON_FIELD_MISSING",
+    "pointer": "/findings"
+  },
+  "unknown_field.json": {
+    "code": "CYX_CON_UNKNOWN_FIELD",
+    "pointer": "/detail"
+  },
+  "unsafe_integer.json": {
+    "code": "CYX_CON_NUMBER_INVALID",
+    "pointer": "/retry_after_seconds"
+  }
+}

@@ -251,10 +251,10 @@ fn mg_req_0166_the_linux_check_passes_only_when_its_parts_pass() {
     let lines = job(&workflow, &format!("ci-{SYSTEM}"));
     assert!(lines.contains(&format!("    name: ci ({SYSTEM}-latest)")));
     assert!(lines.contains(&"    if: always()".to_owned()));
-    // MG-REQ-1727: the four slow checks block through this job too.
+    // MG-REQ-1727: the slow checks block through this job too.
     assert!(lines.contains(&format!(
         "    needs: [{SYSTEM}-checks, {SYSTEM}-tests, {SYSTEM}-simulation, coverage, mutation, \
-         reproducible-build, semver-checks]"
+         reproducible-build, semver-checks, ui, ui-embedded, musl, fuzz-build]"
     )));
     // A job that `if` skips is not a success, so what has nothing to check skips its steps.
     for id in [
@@ -263,6 +263,10 @@ fn mg_req_0166_the_linux_check_passes_only_when_its_parts_pass() {
         "reproducible-build",
         "semver-checks",
         "benchmarks",
+        "ui",
+        "ui-embedded",
+        "musl",
+        "fuzz-build",
     ] {
         let lines = job(&workflow, id);
         assert!(!lines.is_empty(), "no job `{id}`");

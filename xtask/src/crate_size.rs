@@ -12,9 +12,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use crate::content::lexer::{self, Kind, Token};
 use crate::failure::Failure;
 use crate::workspace;
+use mergus_repo::lexer::{self, Kind, Token};
 
 /// The most lines of code a crate may hold (MG-REQ-0117).
 const MAX_CRATE_LINES: usize = 10_000;
@@ -228,8 +228,8 @@ mod tests {
     use std::path::Path;
 
     use super::{MAX_CRATE_LINES, Source, check, problems};
+    use crate::support::scratch;
     use crate::workspace;
-    use crate::workspace::tests::scratch;
 
     /// Writes the files of a workspace into an empty directory unique to `name`.
     fn workspace_of(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {

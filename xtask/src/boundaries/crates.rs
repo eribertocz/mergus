@@ -9,7 +9,7 @@ use Layer::{Number, Test};
 pub(crate) enum Layer {
     /// A product layer, 0 to 7.
     Number(u8),
-    /// `mergus-sim` and `mergus-testkit`.
+    /// `mergus-repo`, `mergus-sim` and `mergus-testkit`.
     Test,
 }
 
@@ -45,7 +45,7 @@ const fn row(name: &'static str, layer: Layer, core: bool, responsibility: &'sta
 
 /// Every crate of `architecture/crates.md`, in the order of the table, one row on each line.
 #[rustfmt::skip]
-const CRATES: [Crate; 33] = [
+const CRATES: [Crate; 34] = [
     row("mergus-contracts", Number(0), true, "Rust types generated from `schemas/`"),
     row("mergus-ports", Number(0), false, "I/O traits and their real implementations"),
     row("mergus-confinement", Number(0), false, "Start a child process confined by the operating system"),
@@ -77,11 +77,15 @@ const CRATES: [Crate; 33] = [
     row("mergus-mcp", Number(7), false, "MCP server: maps MCP tools onto `mergus` commands (MG-REQ-0290)"),
     row("mergus-http", Number(7), false, "The Mergus HTTP API and UI files; maps requests onto the command API (phase 0.10)"),
     row("mergus-certify", Number(3), false, "Conformance kit every storage adapter must pass"),
+    row("mergus-repo", Test, false, "Read this repository, its files, crates and tests, for the checks of `xtask`"),
     row("mergus-sim", Test, false, "Deterministic simulator"),
     row("mergus-testkit", Test, false, "Fixtures, generators, golden datasets"),
 ];
 
-/// The test crates (MG-REQ-0124).
+/// The test crate that reads the repository for `xtask` (MG-REQ-0126.8).
+pub(crate) const REPOSITORY_READER: &str = "mergus-repo";
+
+/// The test crates that are only dev-dependencies (MG-REQ-0124).
 pub(crate) const TEST_CRATES: [&str; 2] = ["mergus-sim", "mergus-testkit"];
 
 /// Layer-3 crates every other layer-3 crate may depend on (MG-REQ-0120).

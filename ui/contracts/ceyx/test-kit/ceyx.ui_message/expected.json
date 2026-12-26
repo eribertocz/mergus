@@ -1,0 +1,34 @@
+{
+  "unknown_kind.json": {
+    "code": "CYX_CON_VALUE_INVALID",
+    "pointer": "/kind"
+  },
+  "notice_201.json": {
+    "code": "CYX_CON_LIMIT",
+    "pointer": "/body/text"
+  },
+  "answer_without_reply_to.json": {
+    "code": "CYX_CON_FIELD_MISSING",
+    "pointer": "/reply_to"
+  },
+  "ready_with_a_field.json": {
+    "code": "CYX_CON_UNKNOWN_FIELD",
+    "pointer": "/body/drawn"
+  },
+  "open_without_reference.json": {
+    "code": "CYX_CON_FIELD_MISSING",
+    "pointer": "/body/reference"
+  },
+  "key_without_meta.json": {
+    "code": "CYX_CON_FIELD_MISSING",
+    "pointer": "/body/meta"
+  },
+  "request_method_trace.json": {
+    "code": "CYX_CON_VALUE_INVALID",
+    "pointer": "/body/method"
+  },
+  "notice_with_reply_to.json": {
+    "code": "CYX_CON_UNKNOWN_FIELD",
+    "pointer": "/reply_to"
+  }
+}

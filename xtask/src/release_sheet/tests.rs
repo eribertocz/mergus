@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 use super::sources::{exit_codes, menura_range, next_version, sheet_toml};
 use super::{PLATFORMS, Release, canonical, check_keys, keys, sha256, sheet, upgrade};
 use crate::json::Json;
+use crate::support::scratch;
 use crate::workspace;
-use crate::workspace::tests::scratch;
 
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 

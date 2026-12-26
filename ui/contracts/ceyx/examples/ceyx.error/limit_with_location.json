@@ -1,0 +1,15 @@
+{
+  "contract": "ceyx.error",
+  "contract_version": "1.0.0",
+  "code": "CYX_CON_LIMIT",
+  "class": "limit",
+  "source": "ceyx",
+  "message": "The document is over a limit of the contract.",
+  "request_id": "01938f2b-0a1b-7c2d-8e3f-405162738495",
+  "location": {
+    "pointer": "/panels/3/title"
+  },
+  "accepted": [
+    200
+  ]
+}

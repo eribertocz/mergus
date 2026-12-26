@@ -2,7 +2,8 @@
 //! (MG-REQ-0165, MG-REQ-0167).
 //!
 //! It reads the rules from `spec/` and the `mg_req_<id>_` test functions from the Rust
-//! sources, runs those tests with `cargo test`, and prints one line per item as
+//! sources, with the tests of the interface, whose outcomes the check `ui` leaves; runs the
+//! first with `cargo test`, and prints one line per item as
 //! `traceability: <message>`:
 //!
 //! - each behavior rule that needs a test and has none, up to the current phase;
@@ -17,6 +18,7 @@ mod sources;
 mod spec;
 #[cfg(test)]
 mod tests;
+mod ui;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::ExitCode;

@@ -285,7 +285,7 @@ mod tests {
     };
     use crate::failure::Failure;
     use crate::revision::Ran;
-    use crate::revision::tests::repository;
+    use crate::support::repository;
 
     /// What `divan` 0.1.21 prints, with the wide columns cut.
     const TABLE: &str = "\

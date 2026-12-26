@@ -1,15 +1,17 @@
-//! Find the `mg_req_<id>_` test functions in the Rust sources and run them (MG-REQ-0165).
+//! Find the `mg_req_<id>_` test functions in the Rust sources and run them (MG-REQ-0165). The
+//! tests of the interface are those of [`ui`], which another check runs.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use super::ui;
 use crate::failure::Failure;
 use crate::workspace;
 
 /// The prefix of every test named after a rule (MG-REQ-0011).
-const PREFIX: &str = "mg_req_";
+pub(super) const PREFIX: &str = "mg_req_";
 
 /// What `cargo test` reported for a test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,8 +32,8 @@ pub(crate) struct Test {
     pub(crate) number: u16,
 }
 
-/// Lists the test functions of every workspace member, skipping `fixtures` directories,
-/// sorted by name.
+/// Lists the test functions of every workspace member, skipping `fixtures` directories, and the
+/// tests of the interface, sorted by name.
 ///
 /// # Errors
 ///
@@ -50,6 +52,7 @@ pub(crate) fn find(root: &Path) -> Result<Vec<Test>, Failure> {
             tests.extend(tests_in(&workspace::read(&file)?));
         }
     }
+    tests.extend(ui::find(root)?);
     tests.sort_by(|left, right| left.name.cmp(&right.name));
     tests.dedup_by(|left, right| left.name == right.name);
     Ok(tests)
@@ -76,7 +79,7 @@ pub(crate) fn tests_in(source: &str) -> Vec<Test> {
 }
 
 /// The rule number of a test name `mg_req_<4 digits>_<what>`.
-fn rule_number(name: &str) -> Option<u16> {
+pub(super) fn rule_number(name: &str) -> Option<u16> {
     let rest = name.strip_prefix(PREFIX)?;
     let digits = rest.get(..4)?;
     let what = rest.get(4..)?.strip_prefix('_')?;
@@ -105,15 +108,21 @@ pub(crate) fn outcomes(output: &str) -> BTreeMap<String, Outcome> {
             continue;
         };
         let name = path.rsplit("::").next().unwrap_or(path).to_owned();
-        let entry = outcomes.entry(name).or_insert(outcome);
-        if outcome == Outcome::Failed || *entry == Outcome::Ignored {
-            *entry = outcome;
-        }
+        note(&mut outcomes, name, outcome);
     }
     outcomes
 }
 
-/// Runs the tests named after a rule with `cargo test` and returns their outcomes.
+/// Adds the outcome of a test that may run more than once: one that failed stays failed.
+pub(super) fn note(outcomes: &mut BTreeMap<String, Outcome>, name: String, outcome: Outcome) {
+    let entry = outcomes.entry(name).or_insert(outcome);
+    if outcome == Outcome::Failed || *entry == Outcome::Ignored {
+        *entry = outcome;
+    }
+}
+
+/// Runs the tests named after a rule with `cargo test` and returns their outcomes, with those the
+/// check `ui` left.
 ///
 /// # Errors
 ///
@@ -138,7 +147,7 @@ pub(crate) fn run(root: &Path) -> Result<BTreeMap<String, Outcome>, Failure> {
         .map_err(|error| Failure::new(format!("cannot run cargo: {error}")))?;
     let text = String::from_utf8(output.stdout)
         .map_err(|_| Failure::new("`cargo test` printed non-UTF-8"))?;
-    let outcomes = outcomes(&text);
+    let mut outcomes = outcomes(&text);
     if !output.status.success() && !outcomes.values().any(|o| *o == Outcome::Failed) {
         return Err(Failure::new(format!(
             "`cargo {}` failed: {}",
@@ -146,5 +155,6 @@ pub(crate) fn run(root: &Path) -> Result<BTreeMap<String, Outcome>, Failure> {
             output.status
         )));
     }
+    ui::outcomes(root, &mut outcomes)?;
     Ok(outcomes)
 }

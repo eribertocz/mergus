@@ -1,0 +1,308 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ceyx.invalid/contracts/ceyx.error.schema.json",
+  "title": "ceyx.error (CON-13.9)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "contract_version",
+    "code",
+    "class",
+    "source",
+    "message",
+    "request_id"
+  ],
+  "properties": {
+    "contract": {
+      "const": "ceyx.error"
+    },
+    "contract_version": {
+      "type": "string",
+      "maxLength": 10000,
+      "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+    },
+    "code": {
+      "type": "string",
+      "maxLength": 10000
+    },
+    "class": {
+      "enum": [
+        "invalid_document",
+        "not_signed_in",
+        "not_allowed",
+        "not_found",
+        "conflict",
+        "model_changed",
+        "limit",
+        "too_many_requests",
+        "timeout",
+        "cancelled",
+        "unavailable",
+        "receipt_invalid",
+        "not_yet_available",
+        "internal"
+      ]
+    },
+    "source": {
+      "enum": [
+        "ceyx",
+        "accipiter",
+        "menura"
+      ]
+    },
+    "message": {
+      "type": "string",
+      "maxLength": 10000
+    },
+    "request_id": {
+      "$ref": "common.schema.json#/$defs/uuid"
+    },
+    "location": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pointer"
+      ],
+      "properties": {
+        "pointer": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "operation": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "limit": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "available_in": {
+      "type": "string",
+      "maxLength": 32,
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+    "accepted": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "oneOf": [
+          {
+            "type": "string",
+            "maxLength": 10000
+          },
+          {
+            "$ref": "common.schema.json#/$defs/safe_integer"
+          },
+          {
+            "type": "boolean"
+          }
+        ]
+      }
+    },
+    "findings": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "$ref": "#"
+      }
+    },
+    "findings_omitted": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "upstream": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "class",
+        "request_id"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "class": {
+          "enum": [
+            "invalid_request",
+            "unauthenticated",
+            "forbidden",
+            "not_found",
+            "conflict",
+            "gone",
+            "too_large",
+            "invalid_query",
+            "result_limit",
+            "rate_limited",
+            "cancelled",
+            "timeout",
+            "unavailable",
+            "not_implemented",
+            "internal"
+          ]
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "location": {
+          "type": "string"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "location": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "retry_after_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "retried": {
+      "type": "boolean"
+    }
+  },
+  "dependentRequired": {
+    "findings_omitted": [
+      "findings"
+    ]
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "const": "ceyx"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "code": {
+            "pattern": "^CYX_[A-Z0-9_]*[A-Z0-9]$"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "const": "ceyx"
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "upstream"
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "upstream"
+        ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "class"
+        ],
+        "properties": {
+          "class": {
+            "enum": [
+              "too_many_requests",
+              "unavailable"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "retry_after_seconds"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "retry_after_seconds"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "const": "CYX_CON_LIMIT"
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "limit"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "const": "CYX_NOT_YET_AVAILABLE"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "available_in"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "available_in"
+          ]
+        }
+      }
+    }
+  ]
+}

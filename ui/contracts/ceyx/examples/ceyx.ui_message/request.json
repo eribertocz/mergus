@@ -1,0 +1,16 @@
+{
+  "contract": "ceyx.ui_message",
+  "contract_version": "1.0.0",
+  "id": "p7",
+  "kind": "request",
+  "body": {
+    "method": "GET",
+    "path": "/runs",
+    "query": [
+      {
+        "name": "status",
+        "value": "failed"
+      }
+    ]
+  }
+}

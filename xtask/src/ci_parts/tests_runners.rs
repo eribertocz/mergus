@@ -275,13 +275,16 @@ fn mg_req_0136_every_build_cache_is_shared() {
             // Builds no other job has: with coverage, and of the release profile.
             "ci-coverage",
             "ci-benchmarks",
+            // Of the static builds in Alpine, and of the fuzz targets with their sanitizer.
+            "ci-musl-${{ matrix.target }}",
+            "ci-fuzz",
             "${{ steps.mode.outputs.cache }}",
         ]
         .iter()
         .any(|key| step.contains(&format!("shared-key: {key}-{PROFILE_HASH}\n")));
         assert!(shared, "a cache is not shared: {step}");
     }
-    assert_eq!(caches.len(), 6);
+    assert_eq!(caches.len(), 8);
 }
 
 /// The hash of the build profiles: those of the root `Cargo.toml` and the Cargo configuration.

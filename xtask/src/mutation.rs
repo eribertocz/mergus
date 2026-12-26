@@ -7,6 +7,8 @@
 //! - `--score <directory> --shards <count>` reads the results of the shards of the full set
 //!   and fails when the score of the scored crates is under the floor.
 
+mod diff;
+
 use std::fs;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
@@ -102,7 +104,8 @@ fn changed(
     let output = root.join("target").join("mutation");
     revision::empty_dir(&output)?;
     let diff = output.join("changes.diff");
-    fs::write(&diff, revision::diff(root, base)?).map_err(|error| Failure::io(&diff, &error))?;
+    let changes = diff::readable(&revision::diff(root, base)?);
+    fs::write(&diff, changes).map_err(|error| Failure::io(&diff, &error))?;
     let mut command = Command::new("cargo");
     command
         .args(["mutants", "--workspace", "--in-place", "--in-diff"])
@@ -351,8 +354,8 @@ mod tests {
     };
     use crate::failure::Failure;
     use crate::revision::Ran;
-    use crate::revision::tests::repository;
-    use crate::workspace::tests::scratch;
+    use crate::support::repository;
+    use crate::support::scratch;
 
     const MUTANT: &str = "crates/mergus-plan/src/order.rs:12:5: replace rank -> usize with 0";
     const WHY: &str = "the caller adds the same rank to every model";

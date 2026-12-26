@@ -36,8 +36,9 @@ jobs:
   # runs the same steps as the parts of `cargo xtask ci --part`, in parallel jobs, so that the
   # slowest job, not the sum of the steps, sets the time: the checks and traceability, the
   # tests, and the simulation, which starts only once every test part has passed (MG-REQ-0198).
-  # `ci (ubuntu-latest)` passes only when every part and each of the slow checks (coverage,
-  # mutation, reproducible build, API) passed: branch protection requires it.
+  # `ci (ubuntu-latest)` passes only when every part, each of the slow checks (coverage,
+  # mutation, reproducible build, API, interface) and the builds for musl and for fuzzing
+  # passed: branch protection requires it.
   # macOS and Windows run `cargo xtask ci` in one job each, `ci (<system>)`. Every job that
   # builds checks out the repository and runs the action `.github/actions/ci-part`.
   # Timeouts, decisions 0029, 0030, 0069 and 0085: on a warm cache under ten minutes on Linux
@@ -271,11 +272,177 @@ jobs:
         if: env.BUILD == 'true'
         run: cargo xtask semver-checks
 
+  ui:
+    # MG-REQ-1438: the code, the tests and the budgets of the interface, in Chromium. The check
+    # decides from the files that changed whether it has anything to do, never a `paths` filter.
+    name: ui
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # MG-REQ-0136: on a `spec/` branch the job reports success without building.
+      BUILD: ${{ !startsWith(github.head_ref, 'spec/') }}
+    outputs:
+      reports: ${{ steps.reports.outputs.found }}
+    steps:
+      - name: Check out
+        # With its parent: `HEAD^1` is the base, that of the pull request's merge commit too.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Install the toolchain
+        if: env.BUILD == 'true'
+        run: rustup toolchain install
+      - name: Install Node
+        if: env.BUILD == 'true'
+        run: ui/scripts/install-node.sh
+      - name: Install the browser
+        if: env.BUILD == 'true'
+        working-directory: ui
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Check the interface
+        if: env.BUILD == 'true'
+        run: cargo xtask ui --base HEAD^1
+      - name: Look for the reports of its tests
+        id: reports
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f ui/reports/unit.json ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Keep the reports
+        # MG-REQ-0167: the job `traceability` counts these tests too.
+        if: ${{ !cancelled() && steps.reports.outputs.found == 'true' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ui-reports
+          path: ui/reports
+          if-no-files-found: error
+          overwrite: true
+      - name: Keep the pictures that changed
+        # A picture is approved in a pull request: these are the new one, the old one and what
+        # differs.
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ui-pictures
+          path: ui/test-results
+          if-no-files-found: ignore
+          overwrite: true
+
+  ui-embedded:
+    # MG-REQ-1436: two builds of the interface give the same files, within their size, and the
+    # crate `mergus-http` holds them.
+    name: ui-embedded
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # MG-REQ-0136: on a `spec/` branch the job reports success without building.
+      BUILD: ${{ !startsWith(github.head_ref, 'spec/') }}
+    steps:
+      - name: Check out
+        # With its parent: `HEAD^1` is the base, that of the pull request's merge commit too.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Install the toolchain
+        if: env.BUILD == 'true'
+        run: rustup toolchain install
+      - name: Install Node
+        if: env.BUILD == 'true'
+        run: ui/scripts/install-node.sh
+      - name: Build the interface twice and embed it
+        if: env.BUILD == 'true'
+        run: cargo xtask ui-embedded --base HEAD^1
+
+  musl:
+    # MG-REQ-1601: the static builds of the release, without its optimizations, so that what
+    # breaks them is seen before the release.
+    name: musl (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      # MG-REQ-0136: on a `spec/` branch the job reports success without building.
+      BUILD: ${{ !startsWith(github.head_ref, 'spec/') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-24.04
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain
+        if: env.BUILD == 'true'
+        run: rustup toolchain install
+      - name: Cache the build
+        if: env.BUILD == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-musl-${{ matrix.target }}-${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build in Alpine
+        if: env.BUILD == 'true'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src -e CARGO_TERM_COLOR -e CARGO_INCREMENTAL \
+            -e CARGO_PROFILE_DEV_DEBUG alpine:3.22 sh release/build-musl.sh "$TARGET"
+          # Root owns what the container writes, and the cache is saved as the runner.
+          sudo chown -R "$(id -u):$(id -g)" target
+
+  fuzz-build:
+    # MG-REQ-0158: every fuzz target compiles; the nightly workflow runs them.
+    name: fuzz-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # MG-REQ-0136: on a `spec/` branch the job reports success without building.
+      BUILD: ${{ !startsWith(github.head_ref, 'spec/') }}
+      # The compiler of `nightly.yml`.
+      FUZZ_TOOLCHAIN: nightly-2026-12-21
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain
+        if: env.BUILD == 'true'
+        run: rustup toolchain install
+      - name: Install the nightly toolchain
+        if: env.BUILD == 'true'
+        run: rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal
+      - name: Cache the build
+        if: env.BUILD == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-fuzz-${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+          workspaces: fuzz
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install cargo-fuzz
+        if: env.BUILD == 'true'
+        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-fuzz
+      - name: Build every target
+        # For glibc, as in `nightly.yml`: the sanitizer does not work with a static libc.
+        if: env.BUILD == 'true'
+        run: cargo "+$FUZZ_TOOLCHAIN" fuzz build --target x86_64-unknown-linux-gnu
+
   ci-ubuntu:
     name: ci (ubuntu-latest)
     if: always()
-    # MG-REQ-1727: the four slow checks block through this job too.
-    needs: [ubuntu-checks, ubuntu-tests, ubuntu-simulation, coverage, mutation, reproducible-build, semver-checks]
+    # MG-REQ-1727: the slow checks, those of the interface and the builds that only the release
+    # and the nightly workflow use block through this job too.
+    needs: [ubuntu-checks, ubuntu-tests, ubuntu-simulation, coverage, mutation, reproducible-build, semver-checks, ui, ui-embedded, musl, fuzz-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -391,11 +558,16 @@ jobs:
   traceability:
     # Fails when a behavior rule of the pull request's issue has no passing test.
     name: traceability
-    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'issue-')
+    # MG-REQ-0167: it counts the tests of the interface, which the job `ui` runs. It reports
+    # whatever became of that job.
+    needs: ui
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && startsWith(github.head_ref, 'issue-') }}
     runs-on: ubuntu-latest
     # MG-REQ-0166, decision 0029: thirty minutes covers a build on a cold cache.
     timeout-minutes: 30
     permissions:
+      # Reads the reports of the job `ui`, an artifact of this run.
+      actions: read
       contents: read
       issues: read
     steps:
@@ -454,6 +626,13 @@ jobs:
         uses: ./.github/actions/menura
         with:
           version: ${{ env.MENURA_VERSION }}
+      - name: Take the reports of the interface
+        if: steps.rules.outputs.rules != '' && needs.ui.outputs.reports == 'true'
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name ui-reports \
+            --dir ui/reports
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Check the rules of the issue
         if: steps.rules.outputs.rules != ''
         run: cargo xtask traceability --issue-rules "$RULES"

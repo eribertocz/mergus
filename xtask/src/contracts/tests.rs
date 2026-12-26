@@ -3,7 +3,8 @@ use std::path::Path;
 
 use super::{check, differences, expected, model, relative};
 use crate::json::Json;
-use crate::workspace::{self, tests::scratch};
+use crate::support::scratch;
+use crate::workspace;
 
 /// Copies the fixture schemas of `mergus-contracts` into a scratch directory and generates
 /// their types next to them. Returns the schema and generated directories.

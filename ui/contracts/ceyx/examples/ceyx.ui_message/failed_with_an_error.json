@@ -1,0 +1,18 @@
+{
+  "contract": "ceyx.ui_message",
+  "contract_version": "1.0.0",
+  "id": "h10",
+  "kind": "failed",
+  "body": {
+    "error": {
+      "contract": "ceyx.error",
+      "contract_version": "1.0.0",
+      "code": "CYX_INTERNAL",
+      "class": "internal",
+      "source": "ceyx",
+      "message": "Something failed.",
+      "request_id": "01938f2a-5b6c-7d8e-9f01-23456789abcd"
+    }
+  },
+  "reply_to": "p8"
+}

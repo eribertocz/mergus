@@ -1,0 +1,1296 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ceyx.invalid/contracts/ceyx.ui_message.schema.json",
+  "title": "`ceyx.ui_message` (CON-22)",
+  "type": "object",
+  "required": [
+    "contract",
+    "contract_version",
+    "kind"
+  ],
+  "$defs": {
+    "message_start": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "contract_version",
+        "id",
+        "kind",
+        "body"
+      ],
+      "properties": {
+        "contract": {
+          "const": "ceyx.ui_message"
+        },
+        "contract_version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "const": "start"
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "language",
+            "formats",
+            "theme",
+            "density",
+            "tokens",
+            "fonts",
+            "route",
+            "permissions",
+            "host"
+          ],
+          "properties": {
+            "language": {
+              "$ref": "common.schema.json#/$defs/language"
+            },
+            "formats": {
+              "$ref": "common.schema.json#/$defs/language"
+            },
+            "theme": {
+              "type": "string",
+              "enum": [
+                "light",
+                "dark",
+                "high-contrast-light",
+                "high-contrast-dark"
+              ]
+            },
+            "density": {
+              "type": "string",
+              "enum": [
+                "comfortable",
+                "compact"
+              ]
+            },
+            "tokens": {
+              "type": "object"
+            },
+            "fonts": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "route": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "permissions": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "$ref": "common.schema.json#/$defs/id"
+              }
+            },
+            "host": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 999
+            }
+          }
+        }
+      }
+    },
+    "message_route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "contract_version",
+        "id",
+        "kind",
+        "body"
+      ],
+      "properties": {
+        "contract": {
+          "const": "ceyx.ui_message"
+        },
+        "contract_version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "const": "route"
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "route"
+          ],
+          "properties": {
+            "route": {
+              "type": "string",
+              "maxLength": 512
+            }
+          }
+        }
+      }
+    },
+    "message_theme": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "contract_version",
+        "id",
+        "kind",
+        "body"
+      ],
+      "properties": {
+        "contract": {
+          "const": "ceyx.ui_message"
+        },
+        "contract_version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "const": "theme"
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "theme",
+            "density",
+            "tokens"
+          ],
+          "properties": {
+            "theme": {
+              "type": "string",
+              "enum": [
+                "light",
+                "dark",
+                "high-contrast-light",
+                "high-contrast-dark"
+              ]
+            },
+            "density": {
+              "type": "string",
+              "enum": [
+                "comfortable",
+                "compact"
+              ]
+            },
+            "tokens": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    },
+    "message_shown": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "contract_version",
+        "id",
+        "kind",
+        "body"
+      ],
+      "properties": {
+        "contract": {
+          "const": "ceyx.ui_message"
+        },
+        "contract_version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "const": "shown"
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {}
+        }
+      }
+    },
+    "message_hidden": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "contract_version",
+        "id",
+        "kind",
+        "body"
+      ],
+      "properties": {
+        "contract": {
+          "const": "ceyx.ui_message"
+        },
+        "contract_version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "const": "hidden"
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {}
+        }
+      }
+    },
+    "message_leaving": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "contract_version",
+        "id",
+        "kind",
+        "body"
+      ],
+      "properties": {
+        "contract": {
+          "const": "ceyx.ui_message"
+        },
+        "contract_version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "const": "leaving"
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {
+            "unsaved": {
+              "type": "boolean"
+            }
+          }
+        },
+        "reply_to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "message_answer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "contract_version",
+        "id",
+        "kind",
+        "body",
+        "reply_to"
+      ],
+      "properties": {
+        "contract": {
+          "const": "ceyx.ui_message"
+        },
+        "contract_version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "const": "answer"
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {
+            "status": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 599
+            },
+            "content_type": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "body": {
+              "type": "string",
+              "maxLength": 1048576
+            },
+            "confirmed": {
+              "type": "boolean"
+            }
+          }
+        },
+        "reply_to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "message_part": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "contract_version",
+        "id",
+        "kind",
+        "body",
+        "reply_to"
+      ],
+      "properties": {
+        "contract": {
+          "const": "ceyx.ui_message"
+        },
+        "contract_version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "const": "part"
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "body"
+          ],
+          "properties": {
+            "body": {
+              "type": "string",
+              "maxLength": 262144
+            }
+          }
+        },
+        "reply_to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "message_end": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "contract_version",
+        "id",
+        "kind",
+        "body",
+        "reply_to"
+      ],
+      "properties": {
+        "contract": {
+          "const": "ceyx.ui_message"
+        },
+        "contract_version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "const": "end"
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {}
+        },
+        "reply_to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "message_failed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "contract_version",
+        "id",
+        "kind",
+        "body",
+        "reply_to"
+      ],
+      "properties": {
+        "contract": {
+          "const": "ceyx.ui_message"
+        },
+        "contract_version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "const": "failed"
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "error"
+          ],
+          "properties": {
+            "error": {
+              "$ref": "ceyx.error.schema.json"
+            }
+          }
+        },
+        "reply_to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "message_ready": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "contract_version",
+        "id",
+        "kind",
+        "body"
+      ],
+      "properties": {
+        "contract": {
+          "const": "ceyx.ui_message"
+        },
+        "contract_version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "const": "ready"
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {}
+        }
+      }
+    },
+    "message_title": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "contract_version",
+        "id",
+        "kind",
+        "body"
+      ],
+      "properties": {
+        "contract": {
+          "const": "ceyx.ui_message"
+        },
+        "contract_version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "const": "title"
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "title"
+          ],
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          }
+        }
+      }
+    },
+    "message_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "contract_version",
+        "id",
+        "kind",
+        "body"
+      ],
+      "properties": {
+        "contract": {
+          "const": "ceyx.ui_message"
+        },
+        "contract_version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "const": "request"
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "method",
+            "path"
+          ],
+          "properties": {
+            "method": {
+              "type": "string",
+              "enum": [
+                "GET",
+                "POST",
+                "PUT",
+                "PATCH",
+                "DELETE"
+              ]
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "query": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "value"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "value": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                }
+              }
+            },
+            "content_type": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "body": {
+              "type": "string",
+              "maxLength": 1048576
+            }
+          }
+        }
+      }
+    },
+    "message_cancel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "contract_version",
+        "id",
+        "kind",
+        "body",
+        "reply_to"
+      ],
+      "properties": {
+        "contract": {
+          "const": "ceyx.ui_message"
+        },
+        "contract_version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "const": "cancel"
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {}
+        },
+        "reply_to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "message_open": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "contract_version",
+        "id",
+        "kind",
+        "body"
+      ],
+      "properties": {
+        "contract": {
+          "const": "ceyx.ui_message"
+        },
+        "contract_version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "const": "open"
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "reference"
+          ],
+          "properties": {
+            "reference": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 320
+            }
+          }
+        }
+      }
+    },
+    "message_notice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "contract_version",
+        "id",
+        "kind",
+        "body"
+      ],
+      "properties": {
+        "contract": {
+          "const": "ceyx.ui_message"
+        },
+        "contract_version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "const": "notice"
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "level",
+            "text"
+          ],
+          "properties": {
+            "level": {
+              "type": "string",
+              "enum": [
+                "info",
+                "success",
+                "warning",
+                "error"
+              ]
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        }
+      }
+    },
+    "message_confirm": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "contract_version",
+        "id",
+        "kind",
+        "body"
+      ],
+      "properties": {
+        "contract": {
+          "const": "ceyx.ui_message"
+        },
+        "contract_version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "const": "confirm"
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "text",
+            "confirm_label",
+            "destructive"
+          ],
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "confirm_label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "destructive": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "message_size": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "contract_version",
+        "id",
+        "kind",
+        "body"
+      ],
+      "properties": {
+        "contract": {
+          "const": "ceyx.ui_message"
+        },
+        "contract_version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "const": "size"
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "height"
+          ],
+          "properties": {
+            "height": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          }
+        }
+      }
+    },
+    "message_key": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "contract_version",
+        "id",
+        "kind",
+        "body"
+      ],
+      "properties": {
+        "contract": {
+          "const": "ceyx.ui_message"
+        },
+        "contract_version": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "const": "key"
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "key",
+            "ctrl",
+            "alt",
+            "shift",
+            "meta"
+          ],
+          "properties": {
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            },
+            "ctrl": {
+              "type": "boolean"
+            },
+            "alt": {
+              "type": "boolean"
+            },
+            "shift": {
+              "type": "boolean"
+            },
+            "meta": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  },
+  "properties": {
+    "contract": {
+      "const": "ceyx.ui_message"
+    },
+    "contract_version": {
+      "type": "string",
+      "maxLength": 32,
+      "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "start",
+        "route",
+        "theme",
+        "shown",
+        "hidden",
+        "leaving",
+        "answer",
+        "part",
+        "end",
+        "failed",
+        "ready",
+        "title",
+        "request",
+        "cancel",
+        "open",
+        "notice",
+        "confirm",
+        "size",
+        "key"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "start"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/message_start"
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "route"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/message_route"
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "theme"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/message_theme"
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "shown"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/message_shown"
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "hidden"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/message_hidden"
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "leaving"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/message_leaving"
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "answer"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/message_answer"
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "part"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/message_part"
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "end"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/message_end"
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "failed"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/message_failed"
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "ready"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/message_ready"
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "title"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/message_title"
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "request"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/message_request"
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "cancel"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/message_cancel"
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "open"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/message_open"
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "notice"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/message_notice"
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "confirm"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/message_confirm"
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "size"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/message_size"
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "key"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/message_key"
+      }
+    }
+  ]
+}

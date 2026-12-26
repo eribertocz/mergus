@@ -1,0 +1,9 @@
+{
+  "contract": "ceyx.ui_message",
+  "contract_version": "1.0.0",
+  "id": "p1",
+  "kind": "ready",
+  "body": {
+    "drawn": true
+  }
+}

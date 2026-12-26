@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use super::sources::{self, Outcome, Test};
 use super::spec::{self, Phase, Rule};
 use super::{Report, evaluate};
+use crate::support::repository;
 use crate::workspace;
 
 /// The directory of the traceability fixture.
@@ -70,7 +71,7 @@ fn mg_req_0165_rules_are_read_like_the_specification_tool() {
 
 #[test]
 fn mg_req_0165_only_rules_md_and_crates_md_are_generated() {
-    let spec = workspace::tests::scratch("traceability-generated");
+    let spec = crate::support::scratch("traceability-generated");
     for (number, name) in [(9101, "RULES.md"), (9102, "crates.md"), (9103, "status.md")] {
         let text = format!(
             "---\nphase: \"0.1\"\n---\n\n### MG-REQ-{number} · Rule in {name}\n\n- Kind: process\n"
@@ -217,4 +218,46 @@ fn mg_req_0167_this_repository_has_a_current_phase() {
     let root = workspace::root().unwrap();
     assert!(spec::current_phase(&root.join("spec")).is_ok());
     assert!(!spec::rules(&root.join("spec")).unwrap().is_empty());
+}
+
+/// A workspace whose tests run: one crate, and the interface with what its check left.
+#[test]
+fn mg_req_0167_the_tests_of_the_crates_and_of_the_interface_are_found_and_run() {
+    let source = "#[test]\nfn mg_req_0001_passes() {}\n\
+                  #[test]\nfn mg_req_0002_fails() { assert!(false); }\n";
+    let root = repository(
+        "traceability-run",
+        &[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"xtask\"]\nresolver = \"3\"\n",
+            ),
+            (
+                "Cargo.lock",
+                "version = 4\n\n[[package]]\nname = \"a\"\nversion = \"0.0.0\"\n",
+            ),
+            (
+                "xtask/Cargo.toml",
+                "[package]\nname = \"a\"\nedition = \"2024\"\n",
+            ),
+            ("xtask/src/lib.rs", source),
+            ("ui/tests/a.test.ts", "test('mg_req_1439_names', f)"),
+            (
+                "ui/reports/unit.json",
+                r#"{"testResults": [{"assertionResults": [
+                    {"title": "mg_req_1439_names", "status": "passed"}]}]}"#,
+            ),
+        ],
+    );
+    let found: Vec<_> = sources::find(&root).unwrap();
+    let names: Vec<_> = found.iter().map(|test| test.name.as_str()).collect();
+    let expected = [
+        ("mg_req_0001_passes", Outcome::Passed),
+        ("mg_req_0002_fails", Outcome::Failed),
+        ("mg_req_1439_names", Outcome::Passed),
+    ];
+    assert_eq!(names, expected.map(|(name, _)| name));
+    let outcomes = sources::run(&root).unwrap();
+    let expected = expected.map(|(name, outcome)| (name.to_owned(), outcome));
+    assert_eq!(outcomes.into_iter().collect::<Vec<_>>(), expected);
 }

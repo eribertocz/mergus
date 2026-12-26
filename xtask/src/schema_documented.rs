@@ -204,7 +204,7 @@ mod tests {
     /// A key of a file that lacks its documentation fails the check, with the name of the file.
     #[test]
     fn mg_req_0385_a_key_without_documentation_fails() {
-        let dir = crate::workspace::tests::scratch("schemas");
+        let dir = crate::support::scratch("schemas");
         for path in SCHEMAS {
             let path = dir.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
