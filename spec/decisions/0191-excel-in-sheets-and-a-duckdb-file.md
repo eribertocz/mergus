@@ -10,7 +10,8 @@ The owner asked on 2026-12-26 for the published tables to be taken out as CSV, P
 Excel sheet to be spread over several instead of being refused.
 
 ## Decision
-A `.duckdb` file holds the tables the person ticks, with their types. Excel splits a long table into sheets and says it before. What Excel cannot
+The person ticks one table, several or all, in every format: a sheet each in Excel, all in one `.duckdb` file,
+and a file each in CSV and Parquet, in a `.zip`. CSV offers its separator, comma by default, as the owner asked the same day. Excel splits a long table into sheets and says it before. What Excel cannot
 hold in another sheet, its columns and the length of a cell, offers the other formats.
 
 ## Alternatives

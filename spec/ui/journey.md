@@ -82,10 +82,12 @@ After the first publication, the UI MUST let a person say when the project runs,
 
 The page of a published table MUST give it to the person and to their tools:
 
-1. MG-REQ-1463.1: "Download" gives CSV (UTF-8, RFC 4180), Excel (`.xlsx`), Parquet or a DuckDB database (`.duckdb`), of all the rows or of
-   those the view filters, and says how many before it starts. A `.duckdb` file holds one or several published tables that the person ticks,
-   each whole and with its types, and the page says that it is a copy of this moment and is not encrypted. The rows and values are those of
-   the manifest shown: what the table publishes protected is protected in the file.
+1. MG-REQ-1463.1: "Download" gives CSV (UTF-8, RFC 4180), Excel (`.xlsx`), Parquet or a DuckDB database (`.duckdb`). The person ticks which
+   published tables: one, several or all, the one of the page ticked first. Excel writes one file with a sheet per table and DuckDB one
+   file with them all; CSV and Parquet write one file per table, together in a `.zip` when there are several. Of one table it gives all
+   the rows or those the view filters, and it says how many rows of each before it starts. CSV offers its separator: comma by
+   default, semicolon, tab or `|`. A `.duckdb` file keeps the types, and the page says that it is a copy of this moment and is not
+   encrypted. The rows and values are those of the manifest shown: what a table publishes protected is protected in the file.
 2. MG-REQ-1463.2: an Excel sheet holds at most 1,048,576 rows with its header, 16,384 columns and 32,767
    characters in a cell. A table with more than 1,048,575 rows is written in several sheets of one file, each with the header, and the page
    says before how many sheets and that a total over them is the person's to add. A table over one of the other two limits is not cut: the
@@ -99,9 +101,9 @@ The page of a published table MUST give it to the person and to their tools:
    an entry of the audit log with the table, the number of rows and the actor.
 6. MG-REQ-1463.6: "Open in another tool" gives the text to copy that reads the table with DuckDB, Python and
    Ceyx, with no secret in it.
-7. MG-REQ-1463.7: `mergus export <table>... --to <file> [--env <name>]` writes the same file, its format from
-   the extension; several tables only with `.duckdb`. It replaces an existing file only with `--force`.
-
+7. MG-REQ-1463.7: `mergus export <table>... --to <file> [--env <name>]`, or `--all` instead of the names, writes the same file, its format
+   from the extension; `.zip` needs `--format csv` or `--format parquet`, and `--separator` belongs to CSV. It replaces an existing file
+   only with `--force`.
 - Kind: behavior
 - Verify: test `mg_req_1463_published_table_downloaded_whole`
 - Depends: MG-REQ-1405, MG-REQ-1433, MG-REQ-1460
