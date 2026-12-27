@@ -416,10 +416,7 @@ fn check_format(object: &Value, at: &str, member: &str, format: Format, out: &mu
         Format::Version => (is_digits(text), text!("contracts-form-digits")),
         Format::Duration => (is_duration(text), text!("contracts-form-duration")),
         Format::NonEmpty => (!text.is_empty(), text!("contracts-form-non-empty")),
-        Format::Count => (
-            value.as_i64().is_some_and(|count| count >= 0) || value.is_u64(),
-            text!("contracts-form-integer"),
-        ),
+        Format::Count => (value.is_u64(), text!("contracts-form-integer")),
     };
     if !valid {
         out.push(violation(

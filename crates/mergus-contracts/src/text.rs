@@ -354,42 +354,4 @@ impl PartialEq<String> for Text {
 impl std::error::Error for Text {}
 
 #[cfg(test)]
-mod tests {
-    use super::{Language, Text, Value};
-
-    #[test]
-    fn mg_req_1318_2_a_message_holds_its_variables_in_each_language() {
-        let text = text!("command-hint-use", closest = "run");
-        assert_eq!(text.to_string(), "Use `run`.");
-        assert_eq!(text.render(Language::Spanish), "Usa `run`.");
-        let given: Text = ("command-hint-use", vec![("closest", Value::from("run"))]).into();
-        assert_eq!(given, text);
-    }
-
-    #[test]
-    fn mg_req_1318_2_a_message_inside_another_is_in_its_language() {
-        let inner = text!("command-hint-use", closest = "run");
-        let outer = text!("schedule-start", detail = &inner);
-        assert!(outer.render(Language::Spanish).ends_with(": Usa `run`."));
-        let lines = Value::from(vec![inner.clone(), Text::verbatim("as it is")]);
-        let outer = text!("schedule-start", detail = lines);
-        assert!(outer.to_string().ends_with(": Use `run`.\nas it is"));
-    }
-
-    #[test]
-    fn mg_req_1318_1_the_longest_part_that_a_key_names_has_its_message() {
-        let said = |text: Text| text.to_string();
-        assert_eq!(said(text!("adapter-versioning")), "data versioning");
-        let port = text!("adapter-ducklake-port", error = "no file");
-        assert_eq!(said(port), "DuckLake storage failed: no file");
-        // A key has a part and a name with `-` between them.
-        assert_eq!(said(Text::new("adapterversioning")), "adapterversioning");
-    }
-
-    #[test]
-    fn mg_req_1319_4_a_key_that_no_language_holds_is_shown() {
-        assert_eq!(Text::new("none").render(Language::Spanish), "none");
-        let said = Text::verbatim("said").with("name", 1_usize);
-        assert_eq!(said, Text::verbatim("said"));
-    }
-}
+mod tests;

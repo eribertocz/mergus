@@ -4,7 +4,7 @@
 #![cfg(test)]
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_contracts::validate_manifest;
+use mergus_contracts::{EmitError, validate_manifest};
 use serde_json::{Value, json};
 
 /// The manifest of the valid fixture `first_manifest` of version 1, read again each time.
@@ -43,4 +43,50 @@ fn mg_req_0220_manifest_without_metrics() {
     let mut later = without;
     later["contract_version"] = json!(3);
     assert!(!is_valid(&later));
+}
+
+/// What is wrong with the valid manifest `document` once `change` changed its first table.
+fn refused(document: &str, change: impl FnOnce(&mut Value)) -> Vec<String> {
+    let mut document: Value = serde_json::from_str(document).unwrap();
+    change(&mut document["tables"][0]);
+    let read: MergusManifest = serde_json::from_value(document).unwrap();
+    match validate_manifest(&read) {
+        Ok(_) => Vec::new(),
+        Err(EmitError::Invalid { violations, .. }) => {
+            violations.iter().map(ToString::to_string).collect()
+        }
+        Err(error) => vec![error.to_string()],
+    }
+}
+
+#[test]
+fn mg_req_0253_7_each_member_of_a_table_has_its_form() {
+    let first = include_str!("../../../../schemas/mergus_manifest/v1/valid/first_manifest.json");
+    let refused = |change: fn(&mut Value)| refused(first, change);
+    assert!(refused(|_| ()).is_empty());
+    assert_eq!(
+        refused(|table| table["row_count"] = json!(-1)),
+        ["/tables/0/row_count: the value is not an integer from 0"]
+    );
+    let not_pinned = "/tables/0/data_version: the value is not the version its `pin` reads";
+    assert_eq!(
+        refused(|table| table["data_version"] = json!("41")),
+        [not_pinned]
+    );
+}
+
+#[test]
+fn mg_req_1037_1_the_personal_columns_are_sorted_each_once() {
+    let personal = include_str!("../../../../schemas/mergus_manifest/v1/valid/with_pii.json");
+    let refused = |pii: Value| refused(personal, |table| table["pii"] = pii);
+    let column = |name: &str| json!({"column": name, "labels": ["pii"]});
+    assert!(refused(json!([column("email"), column("tax_id")])).is_empty());
+    let unsorted = "/tables/0/pii: the columns are sorted by name, each once";
+    for columns in [["tax_id", "email"], ["email", "email"]] {
+        assert_eq!(refused(json!(columns.map(column))), [unsorted]);
+    }
+    assert_eq!(
+        refused(json!([])),
+        ["/tables/0/pii: `pii` is absent, never empty"]
+    );
 }

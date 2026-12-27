@@ -83,6 +83,8 @@ fn mg_req_0203_unsupported_schemas_are_refused() {
     assert_eq!(error.message, "`$ref` names no definition `missing`");
     let error = refusal(r#"{"additionalProperties": true}"#);
     assert_eq!(error.message, "`additionalProperties` must be `false`");
+    let error = refusal(r#"{"enum": []}"#);
+    assert_eq!(error.message, "`enum` must be a non-empty array");
     let error = refusal(r#"{"properties": {"a": {"$defs": {}}}}"#);
     assert_eq!(error.message, "unsupported keyword `$defs`");
     let error = refusal(r#"{"type": ["string", "null"]}"#);
