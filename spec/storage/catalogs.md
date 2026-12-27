@@ -111,16 +111,15 @@ The ops tables (MG-REQ-0278) MUST be called operations, and be kept by the keepe
 - Depends: MG-REQ-0278, MG-REQ-0532
 - Decision: 0197
 
-### MG-REQ-0537 · A project of 0.11 comes over by itself
+### MG-REQ-0537 · The former catalogs are removed
 
-`mergus migrate` MUST bring the catalogs of a project of 0.11 to these rules without losing a row:
+Phase 0.12 MUST remove the catalogs of 0.11, and nothing brings them over (MG-REQ-1546):
 
-1. MG-REQ-0537.1: a DuckDB catalog that is not encrypted, and a SQLite one, become encrypted DuckDB files; the `sqlite` extension is no longer used for
-   catalogs. The profiles `local` and `shared` are one, `local`.
-2. MG-REQ-0537.2: `ops` becomes operations (MG-REQ-0536), in the file and in `project.toml`.
-3. MG-REQ-0537.3: the former files are kept until the new ones were read whole and found equal, and are then deleted, because they say names.
+1. MG-REQ-0537.1: Mergus uses no catalog that is not encrypted and no SQLite one. The profile `shared` and the `sqlite` extension for
+   catalogs go with their code.
+2. MG-REQ-0537.2: the state version changes, so a project of 0.11 is refused as MG-REQ-1546.2 says, with its files as they were.
 
 - Kind: behavior
-- Verify: test `mg_req_0537_former_catalogs_brought_over`
+- Verify: test `mg_req_0537_former_catalogs_refused`
 - Depends: MG-REQ-0534, MG-REQ-0536
 - Decision: 0197

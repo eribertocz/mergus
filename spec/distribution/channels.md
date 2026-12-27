@@ -150,7 +150,7 @@ files and from data in the repository, never by hand:
    `["validate", "--project-file", "{configuration}", "--json"]`, `verify_backup`
    `["backup", "verify", "{source}", "--json"]` and `migrate`
    `["migrate", "--project-file", "{configuration}", "--json"]` (MG-REQ-1354, MG-REQ-1551,
-   MG-REQ-1552). It declares no `serve`, so C6 asks for no image file (its DLV-2.5): the image
+   MG-REQ-1552). From phase 0.11 there is no `migrate` command, and `upgrade.migration` is `"none"` (MG-REQ-1546). It declares no `serve`, so C6 asks for no image file (its DLV-2.5): the image
    of MG-REQ-1608 is not a release file and is not listed. The version that declares `serve`
    adds the image file by a rule of its own;
 4. MG-REQ-1629.4: `configuration` has `format` `"toml"`, `reference` the URL of
