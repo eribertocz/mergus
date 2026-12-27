@@ -2,6 +2,7 @@
 
 #![cfg(test)]
 
+use mergus_contracts::Text;
 use std::collections::BTreeMap;
 
 use mergus_plan::{
@@ -45,8 +46,8 @@ fn found(gate: Gate, code: &'static str, model: &str) -> GateError {
         code,
         model: Some(model.to_owned()),
         step: Some(format!("compute {model}")),
-        message: format!("{model} breaks the gate"),
-        fix: "change the model".to_owned(),
+        message: Text::verbatim(format!("{model} breaks the gate")),
+        fix: Text::verbatim("change the model"),
     }
 }
 

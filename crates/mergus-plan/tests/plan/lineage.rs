@@ -91,7 +91,11 @@ fn mg_req_1036_2_the_part_that_is_not_followed() {
     let parser = RealSqlParser::new();
     for (query, part) in PARTS {
         let lineage = column_lineage(&tree(&parser, query));
-        assert_eq!(lineage, ColumnLineage::Opaque { part: *part }, "{query}");
+        let ColumnLineage::Opaque { part: found } = lineage else {
+            panic!("{query}: {lineage:?}");
+        };
+        let found = found.map(|found| found.to_string());
+        assert_eq!(found.as_deref(), *part, "{query}");
     }
 }
 
