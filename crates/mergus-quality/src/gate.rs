@@ -1,7 +1,7 @@
 //! The decision of step 1 of stage 6 on the results of every test (MG-REQ-0803), and the
 //! message of a blocking failure (MG-REQ-0816).
 
-use std::fmt::Write as _;
+use mergus_contracts::{Text, text};
 
 use crate::Action;
 
@@ -71,6 +71,25 @@ impl TestResult {
             (true, Action::Block) => Outcome::Failed,
         }
     }
+
+    /// What a failed test tells: its model, its rows and what names the failing ones.
+    fn failure(&self) -> Text {
+        let failed = match &self.examples {
+            Examples::WholeTable => text!("quality-failed-table"),
+            Examples::NoKey => text!("quality-failed-no-key"),
+            Examples::Keys(keys) if !keys.is_empty() => {
+                text!("quality-failed-keys", keys = keys.join(", "))
+            }
+            Examples::Keys(_) => text!("quality-failed"),
+        };
+        let failed = failed.with("test", &self.test).with("model", &self.model);
+        if self.examples == Examples::WholeTable {
+            return failed;
+        }
+        failed
+            .with("failing", self.failing_rows)
+            .with("total", self.total_rows)
+    }
 }
 
 /// The number of tests of one model that passed, warned and failed.
@@ -136,45 +155,15 @@ impl Gate {
     /// model has no key, or that the test judges the whole table; then the manifest that
     /// stays visible, `visible`, or that none does. `None` when nothing blocks.
     #[must_use]
-    pub fn message(&self, visible: Option<&str>) -> Option<String> {
-        let mut message = String::new();
-        for result in self.failures() {
-            let _ = write!(
-                message,
-                "test `{}` of `{}` failed",
-                result.test, result.model
-            );
-            match &result.examples {
-                Examples::WholeTable => message.push_str(": the test judges the whole table"),
-                examples => {
-                    let _ = write!(
-                        message,
-                        " on {} of {} rows",
-                        result.failing_rows, result.total_rows
-                    );
-                    match examples {
-                        Examples::Keys(keys) if !keys.is_empty() => {
-                            let _ = write!(message, "; example keys: {}", keys.join(", "));
-                        }
-                        Examples::NoKey => message.push_str("; the model has no key"),
-                        _ => {}
-                    }
-                }
-            }
-            message.push('\n');
-        }
-        if message.is_empty() {
+    pub fn message(&self, visible: Option<&str>) -> Option<Text> {
+        let failures: Vec<Text> = self.failures().map(TestResult::failure).collect();
+        if failures.is_empty() {
             return None;
         }
-        match visible {
-            Some(manifest) => {
-                let _ = write!(
-                    message,
-                    "nothing was published: manifest `{manifest}` stays visible"
-                );
-            }
-            None => message.push_str("nothing was published: no version was published before"),
-        }
-        Some(message)
+        let outcome = visible.map_or_else(
+            || text!("quality-nothing-before"),
+            |manifest| text!("quality-manifest-stays", manifest),
+        );
+        Some(text!("quality-blocked", failures, outcome))
     }
 }

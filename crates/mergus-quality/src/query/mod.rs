@@ -6,6 +6,7 @@ mod measure;
 mod profile;
 mod sample;
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::collections::BTreeMap;
 
 use mergus_ports::{SqlText, SqlValue, quote_identifier, quote_qualified, sql};
@@ -104,12 +105,21 @@ pub enum CompileError {
     /// A `relationship` names a model that [`Relation::references`] does not hold. The
     /// project's validation refuses a model that does not exist (MG-REQ-0801.6), so this is
     /// a fault of the caller.
-    #[error("no relation was given for the model `{model}` of a relationship")]
     MissingReference {
         /// The model.
         model: String,
     },
 }
+
+impl Told for CompileError {
+    fn text(&self) -> Text {
+        match self {
+            Self::MissingReference { model } => text!("quality-missing-reference", model),
+        }
+    }
+}
+
+displayed!(CompileError);
 
 /// Compiles `tests` on `relation` into one query that reads it once, or returns `None`
 /// when there is no test.

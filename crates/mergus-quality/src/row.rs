@@ -1,6 +1,7 @@
 //! The constructs that make the SQL of an `expr` read outside the row it tests
 //! (MG-REQ-0807), found on the nodes of its `SqlParser` tree.
 
+use mergus_contracts::{Text, text};
 use serde_json::{Map, Value};
 
 /// The functions that read state outside the row, without case (MG-REQ-0807.2). The clock
@@ -31,15 +32,15 @@ const TABLES: [&str; 9] = [
 /// The construct of `node` that reads outside the row, as the error names it: a subquery, a
 /// table function, a table reference (MG-REQ-0807.1) or a call of [`STATEFUL`]
 /// (MG-REQ-0807.2).
-pub(crate) fn outside(node: &Map<String, Value>) -> Option<String> {
-    let text = |key: &str| node.get(key).and_then(Value::as_str).unwrap_or_default();
-    match (text("class"), text("type")) {
-        ("SUBQUERY", _) => Some("a subquery".to_owned()),
-        ("FUNCTION", _) => Some(text("function_name"))
+pub(crate) fn outside(node: &Map<String, Value>) -> Option<Text> {
+    let member = |key: &str| node.get(key).and_then(Value::as_str).unwrap_or_default();
+    match (member("class"), member("type")) {
+        ("SUBQUERY", _) => Some(text!("quality-a-subquery")),
+        ("FUNCTION", _) => Some(member("function_name"))
             .filter(|name| STATEFUL.contains(&name.to_ascii_lowercase().as_str()))
-            .map(|name| format!("the function `{name}`")),
-        ("", "TABLE_FUNCTION") => Some("a table function".to_owned()),
-        ("", kind) if TABLES.contains(&kind) => Some(format!("a table reference ({kind})")),
+            .map(|name| text!("quality-the-function", name)),
+        ("", "TABLE_FUNCTION") => Some(text!("quality-a-table-function")),
+        ("", kind) if TABLES.contains(&kind) => Some(text!("quality-a-table-reference", kind)),
         _ => None,
     }
 }
