@@ -69,9 +69,7 @@ fn version() -> Result<libc::c_long, ConfinementError> {
             1_u32,
         )
     };
-    if version < 1 {
-        return Err(missing("Landlock", Reason::of(&io::Error::last_os_error())));
-    }
+    result(version).map_err(|error| missing("Landlock", Reason::of(&error)))?;
     filter::check().map_err(|error| missing("seccomp", Reason::new("confinement-said", error)))?;
     Ok(version)
 }
