@@ -1,5 +1,6 @@
 //! Why the scheduler cannot go on, and the environments it runs.
 
+use mergus_contracts::{Text, Told, displayed, text};
 /// The code of an environment other than `prod` and `staging` (MG-REQ-0748.1).
 pub const NOT_SCHEDULED: &str = "MG-0716";
 /// The code of a second scheduler of an environment (MG-REQ-0748.2).
@@ -37,29 +38,18 @@ impl ScheduleError {
     }
 }
 
-impl ScheduleError {
-    /// What happened, for a person.
-    #[must_use]
-    pub fn text(&self) -> mergus_contracts::Text {
-        use mergus_contracts::Text;
+impl Told for ScheduleError {
+    fn text(&self) -> Text {
         match self {
             Self::Running {
                 environment,
                 host,
                 pid,
-            } => Text::new("schedule-running")
-                .with("environment", environment)
-                .with("host", host)
-                .with("pid", pid),
-            Self::State(detail) => Text::new("schedule-state").with("detail", detail),
-            Self::Start(detail) => Text::new("schedule-start").with("detail", detail),
+            } => text!("schedule-running", environment, host, pid),
+            Self::State(detail) => text!("schedule-state", detail),
+            Self::Start(detail) => text!("schedule-start", detail),
         }
     }
 }
 
-/// English, for logs and records (MG-REQ-1320.2).
-impl std::fmt::Display for ScheduleError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.text().render(mergus_contracts::Language::English))
-    }
-}
+displayed!(ScheduleError);

@@ -1,5 +1,6 @@
 //! MG-REQ-0735 and MG-REQ-0748.3: what one tick decides.
 
+use mergus_contracts::Text;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -219,7 +220,7 @@ fn mg_req_0748_cron_times_since_the_previous_tick_fire_once() {
             leased: false,
             gold: &[],
         },
-        &SourceCheck::Failed("refused".to_owned()),
+        &SourceCheck::Failed(Text::verbatim("refused")),
     );
     assert_eq!(decision.start, None);
     assert_eq!(decision.lines.len(), 1);

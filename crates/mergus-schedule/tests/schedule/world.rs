@@ -1,6 +1,7 @@
 //! A world of the scheduler that the tests set up: a schedule, fresh tables, source checks, a
 //! lease and live runs, each changed between ticks.
 
+use mergus_contracts::Text;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::sync::Mutex;
@@ -57,7 +58,7 @@ pub fn source(name: &str, source: &str, minutes: u64) -> Trigger {
 
 #[cfg(test)]
 impl ScheduleWorld for World {
-    fn schedule(&self) -> Result<Schedule, String> {
+    fn schedule(&self) -> Result<Schedule, Text> {
         let tick = {
             let mut ticks = self.ticks.borrow_mut();
             *ticks += 1;
@@ -74,15 +75,11 @@ impl ScheduleWorld for World {
         })
     }
 
-    fn freshness(&self, _now: Timestamp) -> Result<Vec<(FreshTable, Judged)>, String> {
+    fn freshness(&self, _now: Timestamp) -> Result<Vec<(FreshTable, Judged)>, Text> {
         Ok(self.fresh.clone())
     }
 
-    fn record_breaches(
-        &self,
-        breached: &[&FreshTable],
-        fresh: &[&FreshTable],
-    ) -> Result<(), String> {
+    fn record_breaches(&self, breached: &[&FreshTable], fresh: &[&FreshTable]) -> Result<(), Text> {
         let names =
             |tables: &[&FreshTable]| tables.iter().map(|table| table.table.clone()).collect();
         self.breaches
@@ -91,7 +88,7 @@ impl ScheduleWorld for World {
         Ok(())
     }
 
-    fn record_brake(&self, run_id: Option<&str>) -> Result<(), String> {
+    fn record_brake(&self, run_id: Option<&str>) -> Result<(), Text> {
         self.brakes.borrow_mut().push(run_id.map(str::to_owned));
         Ok(())
     }
@@ -112,7 +109,7 @@ impl ScheduleWorld for World {
         self.lease.clone()
     }
 
-    fn gold_tables(&self) -> Result<Vec<ScheduledTable>, String> {
+    fn gold_tables(&self) -> Result<Vec<ScheduledTable>, Text> {
         Ok(self.gold.clone())
     }
 

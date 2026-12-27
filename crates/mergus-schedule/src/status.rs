@@ -6,7 +6,7 @@ use mergus_contracts::generated::mergus_schedule_v1::{
     Lease as LeaseMember, MergusSchedule, Pending, Retry, RunInProgress, Table, Trigger,
     TriggerKind as Kind,
 };
-use mergus_contracts::{Contract, ValidDocument, validate};
+use mergus_contracts::{Contract, Text, Told, ValidDocument, validate};
 use mergus_ports::Timestamp;
 use mergus_project::{Schedule, TriggerKind};
 use mergus_publish::{FreshTable, Judged, add};
@@ -85,7 +85,7 @@ pub(super) fn next_time(
 /// # Errors
 ///
 /// Fails with what is wrong when the document does not match its contract.
-pub fn schedule_status(facts: &StatusFacts<'_>) -> Result<ValidDocument, String> {
+pub fn schedule_status(facts: &StatusFacts<'_>) -> Result<ValidDocument, Text> {
     let state = facts.state;
     let mut triggers: Vec<Trigger> = facts
         .schedule
@@ -133,5 +133,5 @@ pub fn schedule_status(facts: &StatusFacts<'_>) -> Result<ValidDocument, String>
         triggers,
         tables,
     };
-    validate(&document).map_err(|error| error.to_string())
+    validate(&document).map_err(|error| error.text())
 }
