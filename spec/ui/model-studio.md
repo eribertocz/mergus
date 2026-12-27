@@ -166,11 +166,12 @@ copies cells, and never writes code by itself:
 
 "Publish" MUST put in gold, in the environment its button names (MG-REQ-1474), exactly what the person ran and saw, and appear only where it means something:
 
-1. MG-REQ-1467.1: it is offered on a model that no other model reads, once its draft ran well over
-   all rows with the code that is in the editor. On a model in the middle it is under "⋯", and its
-   changes go out with those of the tables that read it.
-2. MG-REQ-1467.2: the first time it asks for the area (a gold schema, existing or new) and the name, and writes the model
-   under `models/gold/<schema>/`. Later it asks neither.
+1. MG-REQ-1467.1: it is one button for the whole project: it takes every change that ran well over all rows, computes only what
+   changed in its code, its data or a table it reads, and says before how many tables it computes and how many it does not. A comment changes nothing (MG-REQ-0678).
+   A draft that did not run well is named and stays a draft; when a table that goes out reads it, nothing goes out.
+   The page of a model has also "Publish only this one": it takes the changes that the model reads, and computes the tables that
+   read it, so that no two tables disagree; it names them before.
+2. MG-REQ-1467.2: it asks for no place: each model goes to its catalog (MG-REQ-0389). What is not in gold is seen by no report.
 3. MG-REQ-1467.3: before it acts it shows, for each table that goes out, the rows and the totals of its number columns
    before and after, the models and gold columns that use what changed (MG-REQ-1450.4), and
    MG-REQ-1423 when it applies.
@@ -178,7 +179,7 @@ copies cells, and never writes code by itself:
    it is published or nothing is: with a failure `models/` and gold stay as they were, and
    the drafts are kept.
 5. MG-REQ-1467.5: the section Changes lists every model with changes, groups those that share one, and
-   publishes one group or several. Its number counts the changed models.
+   lets a person leave a group for later. Its number counts the changed models.
 6. MG-REQ-1467.6: the state of a model tells apart what is published ("published, today 06:00") from
    what is not yet ("changes to publish", "changes not run"), and the last run from both.
 7. MG-REQ-1467.7: publishing tells the history of the model who edited the draft and who published it
@@ -188,7 +189,7 @@ copies cells, and never writes code by itself:
 - Verify: test `mg_req_1467_what_ran_is_what_is_published`
 - Phase: 0.11
 - Depends: MG-REQ-1408, MG-REQ-1423, MG-REQ-1450
-- Decision: 0171
+- Decision: 0171, 0196
 
 ### MG-REQ-1483 · A draft brings nothing into raw
 
@@ -217,15 +218,14 @@ While a model is a draft, nothing it reads MUST enter raw, be it from a database
 
 ### MG-REQ-1468 · Models are made and arranged from the map
 
-The map and the section Models MUST let a person make a model and arrange the layers:
+The map and the section Models MUST let a person make a model, and Models lets them be arranged:
 
-1. MG-REQ-1468.1: "New model" asks for its name (MG-REQ-0387), its layer, one that exists or a new one, any but Gold, which only
-   publishing fills, its engine, SQL or Python, and, if the person wants, the table it begins with, and opens the
+1. MG-REQ-1468.1: "New model" asks for its catalog, schema and name (MG-REQ-1485), its engine, SQL or Python, and, if the person wants, the table it begins with, and opens the
    editor with code that runs. The arrows of the map come from the code alone: none is drawn by hand.
    A model that others read is not deleted, and they are named.
-2. MG-REQ-1468.2: a layer is a folder directly under `models/`. It is created, renamed, ordered and hidden
-   from the map; one that holds models is not deleted.
-3. MG-REQ-1468.3: moving a model to another layer shows first which options it would gain or lose from the
+2. MG-REQ-1468.2: Models groups them in the folders of the person (MG-REQ-0387.6), which are created, renamed and ordered there; one
+   that holds models is not deleted. The map shows no folder (MG-REQ-1448.8).
+3. MG-REQ-1468.3: moving a model to another folder shows first which options it would gain or lose from the
    `mergus.toml` of each folder (MG-REQ-0332), and whether its table is computed again.
 4. MG-REQ-1468.4: a model that many read and that takes long says once that storing its result
    (`materialize`, MG-REQ-0656) would save time, with how much. The person decides.
@@ -234,7 +234,7 @@ The map and the section Models MUST let a person make a model and arrange the la
 - Verify: test `mg_req_1468_models_and_layers_arranged_from_the_map`
 - Phase: 0.11
 - Depends: MG-REQ-0332, MG-REQ-0656, MG-REQ-1448
-- Decision: 0171, 0187
+- Decision: 0171, 0187, 0196
 
 ### MG-REQ-1475 · Who made a model and who changed it
 

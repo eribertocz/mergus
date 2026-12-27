@@ -63,12 +63,13 @@ mixture. Publication becomes visible only by moving the environment pointer (INV
 ### MG-REQ-0103 · Gold is the only published layer
 
 Only tables under `models/gold/<schema>/<table>` MUST be published, as
-`gold.<schema>.<table>`. Raw and intermediate tables MUST NOT appear in the catalog given to
-Menura.
+`gold.<schema>.<table>`; from phase 0.11, only the models whose catalog is `gold` (MG-REQ-0389). Raw and intermediate
+tables MUST NOT appear in the catalog given to Menura.
 
 - Kind: behavior
 - Verify: test `mg_req_0103_only_gold_in_catalog`
 - Phase: 0.5
+- Decision: 0196
 
 ### MG-REQ-0104 · One binary
 

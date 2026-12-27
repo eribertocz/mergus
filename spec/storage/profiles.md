@@ -41,9 +41,11 @@ DuckLake attach strings:
 3. MG-REQ-0521.3: the `sqlite` extension is installed only for a `shared` catalog, and the
    `postgres` extension for a `cloud` catalog (MG-REQ-0194).
 
+From phase 0.12 the catalogs of `local` and `shared` are those of MG-REQ-0532, and `shared` is read as `local` (MG-REQ-0537).
+
 - Kind: behavior
 - Verify: test `mg_req_0521_profile_needs_no_more_keys`
-- Decision: 0042
+- Decision: 0042, 0197
 
 ### MG-REQ-0522 · Guarantee per table
 
@@ -84,13 +86,13 @@ rejected with the rule and the fix.
 ### MG-REQ-0524 · Concurrency needs a multi-client catalog
 
 When Mergus and the executor run concurrently, the DuckLake catalog MUST support several
-clients (SQLite on one machine, PostgreSQL remote). A single-client catalog in that setup
+clients: the one that Mergus keeps (MG-REQ-0532) or PostgreSQL. A single-client catalog in that setup
 MUST be a validation error.
 
 - Kind: behavior
 - Verify: test `mg_req_0524_single_client_catalog_rejected_when_concurrent`
 - Phase: 0.12
-- Decision: 0042, 0057
+- Decision: 0042, 0057, 0197
 
 ### MG-REQ-0525 · Never a wrong number
 

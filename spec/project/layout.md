@@ -45,19 +45,21 @@ after the file stem, producing exactly one table.
 ### MG-REQ-0303 · Model names are unique
 
 Model names MUST be unique in the project regardless of folder. A duplicate MUST be reported
-with both paths (exit code 1).
+with both paths (exit code 1). From phase 0.11 they are unique in their catalog and schema (MG-REQ-0387.4).
 
 - Kind: behavior
 - Verify: test `mg_req_0303_duplicate_model_names_rejected`
+- Decision: 0196
 
 ### MG-REQ-0304 · The folder decides publication
 
 A model at `models/gold/<schema>/<table>.(sql|py)` MUST be published as
 `gold.<schema>.<table>` unless its configuration says otherwise (`publish`). Every other
-model is intermediate.
+model is intermediate. From phase 0.11 its options `catalog` and `schema` decide it (MG-REQ-0389), and folders only group.
 
 - Kind: behavior
 - Verify: test `mg_req_0304_gold_path_defines_published_name`
+- Decision: 0196
 
 ### MG-REQ-0305 · Names are lowercase identifiers
 
@@ -113,13 +115,13 @@ the error of MG-REQ-0307 with the file, line and column of the reference.
    `sources/<source>.toml`, or `seed__<name>` for a `[seeds.<name>]` of `project.toml`. From
    phase 0.9 the same names resolve without schema too, after the models (MG-REQ-0676.1).
 
-A reference with a catalog, or with a schema other than `raw`, never resolves. From phase 0.11 the schema may be a
-connection, and the names are those of MG-REQ-0388.
+A reference with a catalog, or with a schema other than `raw`, never resolves. From phase 0.11 the names are those of MG-REQ-0388
+and no other.
 
 - Kind: behavior
 - Verify: test `mg_req_0373_references_resolved`
 - Depends: MG-REQ-0307, MG-REQ-0193
-- Decision: 0023, 0187
+- Decision: 0023, 0187, 0196
 
 ### MG-REQ-0374 · What read-only SQL rejects
 
