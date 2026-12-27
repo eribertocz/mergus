@@ -2,6 +2,7 @@
 //! (MG-REQ-1035.7, MG-REQ-1036.2), and the `pii` member of each manifest table
 //! (MG-REQ-1037.1).
 
+use mergus_contracts::Text;
 use std::collections::BTreeMap;
 
 use mergus_plan::{Plan, StepFailure, Storage};
@@ -26,13 +27,13 @@ pub(super) fn labels(
     read: &ReadProject,
     plan: &Plan,
 ) -> Result<ProjectPii, PublishError> {
-    let columns = columns(files, read, plan).map_err(super::unusable)?;
+    let columns = columns(files, read, plan).map_err(|error| super::unusable(error.text()))?;
     let pii = ProjectPii::of_read(read, parser, &columns).map_err(|error| {
         super::failed(
             PublicationStep::Tests,
             "pii",
             super::INTERNAL,
-            error.to_string(),
+            Text::verbatim(error.to_string()),
         )
     })?;
     let pii = match pii {
@@ -41,7 +42,7 @@ pub(super) fn labels(
             return Err(PublishError::Pii(
                 errors
                     .iter()
-                    .map(|error| failure(error.code(), error.to_string()))
+                    .map(|error| failure(error.code(), Text::verbatim(error.to_string())))
                     .collect(),
             ));
         }
@@ -49,10 +50,10 @@ pub(super) fn labels(
     let (unknown, gate) = pii.stage6_errors(&columns);
     let failures: Vec<StepFailure> = unknown
         .iter()
-        .map(|error| failure(error.code(), error.to_string()))
+        .map(|error| failure(error.code(), Text::verbatim(error.to_string())))
         .chain(
             gate.iter()
-                .map(|error| failure(error.code, error.to_string())),
+                .map(|error| failure(error.code, Text::verbatim(error.to_string()))),
         )
         .collect();
     if failures.is_empty() {
@@ -89,7 +90,7 @@ fn columns(
 }
 
 /// A failure of the PII checks of step 1.
-fn failure(code: &'static str, message: String) -> StepFailure {
+fn failure(code: &'static str, message: Text) -> StepFailure {
     StepFailure {
         name: "pii".to_owned(),
         code: Some(code),

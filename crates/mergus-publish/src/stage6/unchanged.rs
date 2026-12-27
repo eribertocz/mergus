@@ -4,6 +4,7 @@
 use arrow::array::AsArray;
 use arrow::datatypes::Int64Type;
 use mergus_adapter::VersionRef;
+use mergus_contracts::{Text, text};
 use mergus_ports::{DatabaseConnection, SqlText, SqlValue, sql};
 
 use super::gold::GOLD_ALIAS;
@@ -28,12 +29,12 @@ pub(super) fn unchanged(
     physical: &str,
     since: &VersionRef,
     version: &VersionRef,
-) -> Result<bool, String> {
+) -> Result<bool, Text> {
     let snapshot = |version: &VersionRef| {
         version
             .as_str()
             .parse::<i64>()
-            .map_err(|_| format!("the version `{}` is not a snapshot", version.as_str()))
+            .map_err(|_| text!("publish-not-a-snapshot", version = version.as_str()))
     };
     let (since, at) = (snapshot(since)?, snapshot(version)?);
     if at <= since {
@@ -46,14 +47,18 @@ pub(super) fn unchanged(
         SqlValue::Integer(since + 1),
         SqlValue::Integer(at),
     ];
-    let batches = connection
-        .query_arrow(&CHANGES, &params)
-        .map_err(|error| format!("the changes of `{physical}` cannot be read: {error}"))?;
+    let batches = connection.query_arrow(&CHANGES, &params).map_err(|error| {
+        text!(
+            "publish-changes-unreadable",
+            physical,
+            error = error.text::<Text, _>()
+        )
+    })?;
     let changes = batches
         .first()
         .and_then(|batch| batch.column(0).as_primitive_opt::<Int64Type>())
         .map(|column| column.value(0))
-        .ok_or_else(|| format!("the changes of `{physical}` cannot be read"))?;
+        .ok_or_else(|| text!("publish-no-changes", physical))?;
     Ok(changes == 0)
 }
 

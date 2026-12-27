@@ -2,6 +2,7 @@
 //! journal before anything else is done with it (MG-REQ-0813, MG-REQ-0815, MG-REQ-0817,
 //! MG-REQ-0818).
 
+use mergus_contracts::Text;
 use mergus_quality::{MonitorResult, TestResult};
 use serde_json::{Map, Value};
 
@@ -81,7 +82,7 @@ pub trait QualityRecorder {
     /// # Errors
     ///
     /// Fails, with the reason, when it cannot be recorded; stage 6 then fails.
-    fn record(&self, record: QualityRecord<'_>) -> Result<(), String>;
+    fn record(&self, record: QualityRecord<'_>) -> Result<(), Text>;
 
     /// The run history of the monitors of `model`; empty when there is none to read.
     fn history(&self, model: &str) -> MonitorHistory;
@@ -92,7 +93,7 @@ pub trait QualityRecorder {
 pub struct NoRecorder;
 
 impl QualityRecorder for NoRecorder {
-    fn record(&self, _: QualityRecord<'_>) -> Result<(), String> {
+    fn record(&self, _: QualityRecord<'_>) -> Result<(), Text> {
         Ok(())
     }
 

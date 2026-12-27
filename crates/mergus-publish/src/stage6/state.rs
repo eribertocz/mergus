@@ -2,6 +2,7 @@
 //! partitioned gold relation (MG-REQ-0218.3) and the `aggregate_build` of each summary
 //! (MG-REQ-0237.8); a withdrawn summary is left out of the state (MG-REQ-0237.10).
 
+use mergus_contracts::text;
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_adapter::VersionRef;
@@ -95,8 +96,9 @@ impl ProjectChecks<'_> {
                 written: self.previous_token(&table.name) != Some(token),
                 previous: self.previous_periods(previous, &table.name),
             };
-            let partitions = partitioning(connection, &table, version)
-                .map_err(|message| self.storage(&planned.name, "be read", &message))?;
+            let partitions = partitioning(connection, &table, version).map_err(|message| {
+                self.storage(&planned.name, text!("publish-to-be-read"), message)
+            })?;
             partitioned.insert(planned.name.clone(), partitions);
         }
         Ok(partitioned)

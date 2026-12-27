@@ -2,6 +2,7 @@
 //! `catalog_schema` checked against Menura's vendored schema (MG-REQ-0210.1), then Menura
 //! `validate` on it, compared with the report of the published one (MG-REQ-0210.2).
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::path::Path;
 
 use mergus_catalog::check_document;
@@ -25,7 +26,7 @@ pub trait SchemaForce {
     /// # Errors
     ///
     /// Fails, with the reason, when they cannot be recorded; stage 6 then fails.
-    fn forced(&self, findings: &[GateError]) -> Result<(), String>;
+    fn forced(&self, findings: &[GateError]) -> Result<(), Text>;
 }
 
 /// The code of an internal error: a candidate Mergus built that does not match Menura's
@@ -36,11 +37,9 @@ const INTERNAL: &str = "MG-1304";
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum SchemaGateError {
     /// Menura is missing or printed no valid validation report.
-    #[error(transparent)]
     Menura(#[from] MenuraError),
     /// The candidate does not match the vendored JSON Schema of the pinned Menura release
     /// (MG-REQ-0210.1), so Menura was not run and nothing is published.
-    #[error("internal error: {reason}; nothing was published")]
     InvalidCandidate {
         /// Why the candidate does not match.
         reason: String,
@@ -58,6 +57,17 @@ impl SchemaGateError {
         }
     }
 }
+
+impl Told for SchemaGateError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Menura(error) => error.text(),
+            Self::InvalidCandidate { reason } => text!("publish-invalid-candidate", reason),
+        }
+    }
+}
+
+displayed!(SchemaGateError);
 
 /// The published `catalog_schema`, as the candidate compares with it.
 #[derive(Clone, Copy, Debug)]
@@ -131,12 +141,12 @@ fn blocked(finding: &Finding) -> GateError {
         code: SCHEMA_GATE_BLOCKED,
         model: None,
         step: None,
-        message: format!(
-            "Menura `validate` reports `{}` at `{}`: {}",
-            finding.code,
-            finding.place(),
-            finding.message
+        message: text!(
+            "publish-menura-reports",
+            code = &finding.code,
+            place = finding.place(),
+            message = &finding.message
         ),
-        fix: "change the model or the tables so that Menura accepts the new schema".to_owned(),
+        fix: text!("publish-fix-schema"),
     }
 }

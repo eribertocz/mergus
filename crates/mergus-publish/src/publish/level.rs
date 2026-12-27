@@ -1,6 +1,7 @@
 //! The level of each gold table (`publish/levels.md`, MG-REQ-0911) and its guarantee
 //! (`storage/profiles.md`, MG-REQ-0522).
 
+use mergus_contracts::{Text, text};
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -80,13 +81,11 @@ impl Guarantee {
     /// Why the guarantee is not Verified, in the words of `storage/profiles.md`; `None` for
     /// Verified.
     #[must_use]
-    pub fn reason(self) -> Option<&'static str> {
+    pub fn reason(self) -> Option<Text> {
         match self {
             Self::Verified => None,
-            Self::Correct => {
-                Some("copy over an unversioned store: no rollback or per-version audit")
-            }
-            Self::Live => Some("live mode: no summaries"),
+            Self::Correct => Some(text!("publish-correct")),
+            Self::Live => Some(text!("publish-live")),
         }
     }
 }

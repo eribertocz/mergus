@@ -1,6 +1,6 @@
 //! Why stage 6 published nothing.
 
-use std::fmt;
+use mergus_contracts::{Text, Told, displayed, text};
 
 use mergus_adapter::AdapterError;
 use mergus_catalog::{CatalogError, ChainError, DocumentError, PinError, TokenError};
@@ -43,20 +43,22 @@ pub enum PublicationStep {
     Pointer,
 }
 
-impl fmt::Display for PublicationStep {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::Tests => "tests",
-            Self::Commit => "commit",
-            Self::Integrity => "integrity checks",
-            Self::Summaries => "summaries",
-            Self::Tokens => "tokens",
-            Self::Documents => "catalog documents",
-            Self::Manifest => "manifest",
-            Self::Pointer => "pointer",
-        })
+impl Told for PublicationStep {
+    fn text(&self) -> Text {
+        match self {
+            Self::Tests => text!("publish-step-tests"),
+            Self::Commit => text!("publish-step-commit"),
+            Self::Integrity => text!("publish-step-integrity"),
+            Self::Summaries => text!("publish-step-summaries"),
+            Self::Tokens => text!("publish-step-tokens"),
+            Self::Documents => text!("publish-step-documents"),
+            Self::Manifest => text!("publish-step-manifest"),
+            Self::Pointer => text!("publish-step-pointer"),
+        }
     }
 }
+
+displayed!(PublicationStep);
 
 /// Why stage 6 stopped. The pointer did not move: the run published nothing (MG-REQ-0902).
 #[derive(Debug, thiserror::Error)]
@@ -64,7 +66,6 @@ impl fmt::Display for PublicationStep {
 pub enum PublishError {
     /// A step given by the caller failed: the tests, the integrity checks or the catalog
     /// documents.
-    #[error("publication stopped at the {step}: {failure}")]
     Check {
         /// The step.
         step: PublicationStep,
@@ -73,56 +74,37 @@ pub enum PublishError {
     },
     /// The schema gate blocks in step 1 (MG-REQ-0232, MG-REQ-0720.2): every `MG-0209`
     /// error; nothing was committed.
-    #[error(
-        "publication stopped at the tests: the schema gate blocks{}",
-        .0.iter().map(|error| format!("\n{error}")).collect::<String>()
-    )]
     SchemaGate(Vec<GateError>),
     /// The run lost its publisher lease before the pointer moved (MG-REQ-0734.6).
-    #[error("publication stopped at the pointer: {0}")]
     Lease(Box<crate::LeaseError>),
     /// The PII checks of the models that are not resolved block in step 1 (MG-REQ-1035.7,
     /// MG-REQ-1036.2): every `MG-1012` and `MG-1010` error; nothing was committed.
-    #[error(
-        "publication stopped at the tests: the PII checks block{}",
-        .0.iter().map(|failure| format!("\n{}: {}", failure.name, failure.message)).collect::<String>()
-    )]
     Pii(Vec<StepFailure>),
     /// The gold adapter failed (MG-REQ-0905.1).
-    #[error(
-        "publication stopped at the {step}: the gold `{location}` cannot {operation}: {source}"
-    )]
     Gold {
         /// The step.
         step: PublicationStep,
         /// The gold location.
         location: String,
         /// What stage 6 asked of it.
-        operation: String,
+        operation: Text,
         /// What the adapter reported.
         source: Box<AdapterError>,
     },
     /// A file or a DuckDB session of stage 6 outside the adapter failed: the data directory
     /// of the gold, or a scratch file (MG-REQ-0905.1, MG-REQ-0905.2).
-    #[error(
-        "publication stopped at the {step}: the gold `{location}` cannot {operation}: {source}"
-    )]
     Storage {
         /// The step.
         step: PublicationStep,
         /// The gold location.
         location: String,
         /// What stage 6 asked of it.
-        operation: String,
+        operation: Text,
         /// What the port reported.
         source: Box<PortError>,
     },
     /// A candidate has a column whose type the gold adapter does not store exactly; nothing
     /// was tested or committed (MG-REQ-0905.3).
-    #[error(
-        "the column `{column}` of the model `{model}` has the type `{data_type}`, which the gold \
-         storage does not store exactly; nothing was tested or committed"
-    )]
     UnstorableType {
         /// The model.
         model: String,
@@ -133,30 +115,20 @@ pub enum PublishError {
     },
     /// `[gold]` sets `encrypted = true` and the gold catalog exists unencrypted: it is
     /// refused as raw is (MG-REQ-1053.1).
-    #[error(
-        "publication stopped at the commit: the gold catalog `{catalog}` is not encrypted; \
-         Mergus never writes gold unencrypted"
-    )]
     Unencrypted {
         /// The catalog: its file, or the secret reference of its connection.
         catalog: String,
     },
     /// A pin recipe or the catalogs of the tables were refused.
-    #[error("publication stopped at the tokens: {0}")]
     Pin(#[from] PinError),
     /// A data token cannot be given.
-    #[error("publication stopped at the tokens: {0}")]
     Token(#[from] TokenError),
     /// A table this run did not write has no data token in the previous manifest.
-    #[error(
-        "publication stopped at the tokens: `{table}` was not written and has no previous token"
-    )]
     NoToken {
         /// The logical name of the table.
         table: String,
     },
     /// The manifest cannot be sealed, or the previous one cannot be read.
-    #[error("publication stopped at the {step}: {source}")]
     Chain {
         /// The step.
         step: PublicationStep,
@@ -164,7 +136,6 @@ pub enum PublishError {
         source: ChainError,
     },
     /// The catalog store failed or another publication moved the pointer first.
-    #[error("publication stopped at the {step}: {source}")]
     Catalog {
         /// The step.
         step: PublicationStep,
@@ -173,26 +144,22 @@ pub enum PublishError {
     },
     /// A runtime invariant does not hold (`architecture/invariants.md`): the manifest is not
     /// complete, so the publication stopped before it was written (MG-REQ-0140).
-    #[error("internal error: {invariant} does not hold: {reason}; nothing was published")]
     Invariant {
         /// The invariant, such as `INV-01`.
         invariant: &'static str,
         /// What breaks it.
-        reason: String,
+        reason: Text,
     },
     /// A catalog document of the publication does not match the vendored JSON Schema of the
     /// pinned Menura release (MG-REQ-0210.1), so it was not written.
-    #[error("internal error: {reason}; nothing was published")]
     InvalidDocument {
         /// Why the document does not match.
-        reason: String,
+        reason: Text,
     },
     /// The `catalog_state` breaks a CAT-8 rule Mergus checks itself (MG-REQ-0210.3), a defect
     /// of Mergus; nothing was written.
-    #[error("internal error: {0}; nothing was published")]
     StateRule(DocumentError),
     /// Stage 2 gave the model no level (MG-REQ-0911); nothing was done.
-    #[error("internal error: the gold model `{model}` has no level")]
     NoLevel {
         /// The model.
         model: String,
@@ -204,12 +171,12 @@ impl PublishError {
     pub(crate) fn gold(
         location: &str,
         step: PublicationStep,
-        operation: &str,
+        operation: Text,
     ) -> impl FnOnce(AdapterError) -> Self {
         move |source| Self::Gold {
             step,
             location: location.to_owned(),
-            operation: operation.to_owned(),
+            operation,
             source: Box::new(source),
         }
     }
@@ -218,12 +185,12 @@ impl PublishError {
     pub(crate) fn storage(
         location: &str,
         step: PublicationStep,
-        operation: &str,
+        operation: Text,
     ) -> impl FnOnce(PortError) -> Self {
         move |source| Self::Storage {
             step,
             location: location.to_owned(),
-            operation: operation.to_owned(),
+            operation,
             source: Box::new(source),
         }
     }
@@ -290,6 +257,70 @@ impl PublishError {
         }
     }
 }
+
+impl Told for PublishError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Check { step, failure } => text!(
+                "publish-check",
+                step = step.to_string(),
+                failure = failure.to_string()
+            ),
+            Self::SchemaGate(error) => text!(
+                "publish-schema-gate",
+                errors = error.iter().map(Told::text).collect::<Vec<_>>()
+            ),
+            Self::Lease(error) => text!("publish-lease", error),
+            Self::Pii(detail) => text!(
+                "publish-pii",
+                failures = detail.iter().map(Told::text).collect::<Vec<_>>()
+            ),
+            Self::Gold {
+                step,
+                location,
+                operation,
+                source,
+            } => text!(
+                "publish-gold",
+                step = step.to_string(),
+                location,
+                operation,
+                source
+            ),
+            Self::Storage {
+                step,
+                location,
+                operation,
+                source,
+            } => text!(
+                "publish-storage",
+                step = step.to_string(),
+                location,
+                operation,
+                source = source.text::<Text, _>()
+            ),
+            Self::UnstorableType {
+                model,
+                column,
+                data_type,
+            } => text!("publish-unstorable-type", column, model, data_type),
+            Self::Unencrypted { catalog } => text!("publish-unencrypted", catalog),
+            Self::Pin(error) => text!("publish-pin", error),
+            Self::Token(error) => text!("publish-token", error),
+            Self::NoToken { table } => text!("publish-no-token", table),
+            Self::Chain { step, source } => text!("publish-chain", step = step.to_string(), source),
+            Self::Catalog { step, source } => {
+                text!("publish-catalog", step = step.to_string(), source)
+            }
+            Self::Invariant { invariant, reason } => text!("publish-invariant", invariant, reason),
+            Self::InvalidDocument { reason } => text!("publish-invalid-document", reason),
+            Self::StateRule(error) => text!("publish-state-rule", error),
+            Self::NoLevel { model } => text!("publish-no-level", model),
+        }
+    }
+}
+
+displayed!(PublishError);
 
 /// The code of a failure of the catalog store: its own, else [`GOLD_STORAGE`] for a file of
 /// the catalog that cannot be read or written, else a defect of Mergus.

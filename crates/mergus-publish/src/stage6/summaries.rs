@@ -1,6 +1,7 @@
 //! Step 4 of stage 6 for a run: the summaries planned from the checks of kind `summary`,
 //! each built by its check's `build` and verified by its check (MG-REQ-0237).
 
+use mergus_contracts::{Text, Told, text};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -105,9 +106,9 @@ impl ProjectChecks<'_> {
         connection.interrupt_on(self.ports.cancel);
         let mut plans = Vec::new();
         for check in checks {
-            let summary = check.summary().map_err(|error| {
-                failure(&check.target, SUMMARY_MEMBER_MISSING, error.to_string())
-            })?;
+            let summary = check
+                .summary()
+                .map_err(|error| failure(&check.target, SUMMARY_MEMBER_MISSING, error.text()))?;
             let (column, grain) = self.base_grain(check, summary.base, summary.coverage_grain)?;
             let built = previous.builds.get(summary.name).and_then(build_definition);
             let base_written = written.contains(summary.base);
@@ -131,7 +132,7 @@ impl ProjectChecks<'_> {
                     .iter()
                     .map(|version| version.period.as_str()),
             )
-            .map_err(|error| failure(summary.name, INTERNAL, error.to_string()))?;
+            .map_err(|error| failure(summary.name, INTERNAL, Text::verbatim(error.to_string())))?;
             plans.push(SummaryPlan {
                 check: check.clone(),
                 name: summary.name.to_owned(),
@@ -158,7 +159,7 @@ impl ProjectChecks<'_> {
             self.previous_token(base.name)
         };
         let Some(token) = token else {
-            let message = format!("internal error: `{}` has no data token", base.name);
+            let message = text!("publish-base-no-token", table = base.name);
             return Err(failure(base.name, INTERNAL, message));
         };
         let table = Partitioned {
@@ -170,7 +171,7 @@ impl ProjectChecks<'_> {
             previous: self.previous_periods(previous, base.name),
         };
         partitioning(connection, &table, version)
-            .map_err(|message| self.storage(base.name, "be read", &message))
+            .map_err(|message| self.storage(base.name, text!("publish-to-be-read"), message))
     }
 
     /// The `partition_by` of the summary's base, whose grain must group exactly into the
@@ -188,26 +189,28 @@ impl ProjectChecks<'_> {
             .find(|table| table.name == base)
             .map(|table| table.model.as_str());
         let partitioned = model.and_then(|model| partition_by(self.read, model));
-        let fail = |reason: String| {
-            let message = format!(
-                "the summary `{}` (check `{}`) cannot be built: {reason}",
-                check.target, check.check_id
+        let fail = |reason: Text| {
+            let message = text!(
+                "publish-summary-not-built",
+                summary = &check.target,
+                check = &check.check_id,
+                reason
             );
             failure(&check.target, SUMMARY_GRAIN, message)
         };
         let Some((column, grain)) = partitioned else {
-            return Err(fail(format!(
-                "its base `{base}` has no partitions; give its model `partition_by`, at a grain \
-                 that groups exactly into the coverage grain `{}`",
-                coverage.name()
+            return Err(fail(text!(
+                "publish-base-no-partitions",
+                base,
+                coverage = coverage.name()
             )));
         };
         if !grain.groups_into(coverage) {
-            return Err(fail(format!(
-                "the grain `{}` of its base `{base}` does not group exactly into its coverage \
-                 grain `{}`",
-                grain.name(),
-                coverage.name()
+            return Err(fail(text!(
+                "publish-grain-mismatch",
+                grain = grain.name(),
+                base,
+                coverage = coverage.name()
             )));
         }
         Ok((column, grain))
@@ -224,9 +227,15 @@ impl ProjectChecks<'_> {
         let summary = plan
             .check
             .summary()
-            .map_err(|error| failure(&plan.name, SUMMARY_MEMBER_MISSING, error.to_string()))?;
-        let params = bind_summary(&summary.build.parameters, plan.range.as_ref())
-            .map_err(|error| failure(&plan.name, INTERNAL, format!("internal error: {error}")))?;
+            .map_err(|error| failure(&plan.name, SUMMARY_MEMBER_MISSING, error.text()))?;
+        let params =
+            bind_summary(&summary.build.parameters, plan.range.as_ref()).map_err(|error| {
+                failure(
+                    &plan.name,
+                    INTERNAL,
+                    text!("publish-internal", error = &error),
+                )
+            })?;
         let sql = padded(
             &summary.build.sql,
             &summary.build.columns,
@@ -246,8 +255,14 @@ impl ProjectChecks<'_> {
         version: &VersionRef,
         plan: &SummaryPlan,
     ) -> Result<Result<i64, OmitCause>, StepFailure> {
-        let params = bind_summary(&plan.check.parameters, plan.range.as_ref())
-            .map_err(|error| failure(&plan.name, INTERNAL, format!("internal error: {error}")))?;
+        let params =
+            bind_summary(&plan.check.parameters, plan.range.as_ref()).map_err(|error| {
+                failure(
+                    &plan.name,
+                    INTERNAL,
+                    text!("publish-internal", error = &error),
+                )
+            })?;
         self.timed_on(&plan.name, |connection| {
             self.pin(connection, version, Some(&plan.name))?;
             count_rows(connection, &SqlText::external(&plan.check.sql), &params)
@@ -270,7 +285,7 @@ impl ProjectChecks<'_> {
         match timed(&mut session, query) {
             Ok(value) => Ok(Ok(value)),
             Err(Ended::Omitted(cause)) => Ok(Err(cause)),
-            Err(Ended::Cancelled) => Err(failure(name, INTERNAL, PortError::Cancelled.to_string())),
+            Err(Ended::Cancelled) => Err(failure(name, INTERNAL, PortError::Cancelled.text())),
         }
     }
 }
@@ -297,24 +312,29 @@ fn padded(sql: &str, columns: &[String], empty: bool) -> SqlText {
 }
 
 /// The rows of `batches` whose last column is true, without that column.
-fn unpadded(batches: &[RecordBatch]) -> Result<SummaryRows, String> {
-    let first = batches.first().ok_or("the build returned no schema")?;
+fn unpadded(batches: &[RecordBatch]) -> Result<SummaryRows, Text> {
+    let first = batches
+        .first()
+        .ok_or_else(|| text!("publish-build-no-schema"))?;
     let width = first.num_columns().saturating_sub(1);
     let indices: Vec<usize> = (0..width).collect();
     let schema = Arc::new(
         first
             .schema()
             .project(&indices)
-            .map_err(|e| e.to_string())?,
+            .map_err(|error| Text::verbatim(error.to_string()))?,
     );
     let mut rows = Vec::new();
     for batch in batches {
         let present = batch
             .column(width)
             .as_boolean_opt()
-            .ok_or("the build's marker is not a boolean")?;
-        let kept = filter_record_batch(batch, present).map_err(|e| e.to_string())?;
-        let kept = kept.project(&indices).map_err(|e| e.to_string())?;
+            .ok_or_else(|| text!("publish-marker-not-boolean"))?;
+        let kept = filter_record_batch(batch, present)
+            .map_err(|error| Text::verbatim(error.to_string()))?;
+        let kept = kept
+            .project(&indices)
+            .map_err(|error| Text::verbatim(error.to_string()))?;
         if kept.num_rows() > 0 {
             rows.push(kept);
         }

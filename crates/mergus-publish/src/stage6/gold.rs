@@ -1,5 +1,6 @@
 //! The DuckLake catalog of a `local` or `shared` gold, attached as `gold`.
 
+use mergus_contracts::{Text, text};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -25,7 +26,7 @@ pub(super) const GOLD_ALIAS: &str = "mergus_gold";
 ///
 /// Fails, with a message, for a `cloud` catalog, which a publishing run refuses before
 /// executing (MG-REQ-0719.6).
-pub fn catalog(root: &Path, storage: &ZoneStorage) -> Result<DuckLakeCatalog, String> {
+pub fn catalog(root: &Path, storage: &ZoneStorage) -> Result<DuckLakeCatalog, Text> {
     let resolved = |file: &str| resolve_location(root, file).display().to_string();
     let catalog = match &storage.catalog {
         Catalog::DuckDb { file } => Catalog::DuckDb {
@@ -35,13 +36,13 @@ pub fn catalog(root: &Path, storage: &ZoneStorage) -> Result<DuckLakeCatalog, St
             file: resolved(file),
         },
         Catalog::Postgres { .. } => {
-            return Err("a `cloud` gold cannot be published in this phase".to_owned());
+            return Err(text!("publish-no-cloud-gold"));
         }
     };
     let metadata = catalog
         .attach(None)
         .and_then(|attach| attach.strip_prefix("ducklake:").map(str::to_owned))
-        .ok_or_else(|| "the gold catalog has no attach string".to_owned())?;
+        .ok_or_else(|| text!("publish-no-attach"))?;
     let mut data_path = resolved(&storage.data_path);
     if !data_path.ends_with('/') {
         data_path.push('/');
@@ -127,7 +128,7 @@ pub(super) fn open(
         .map_err(PublishError::storage(
             location,
             step,
-            &["create `", data, "`"].concat(),
+            text!("publish-to-create", path = data),
         ))?;
     let session = if target.encrypted {
         DuckLakeSession::open(&Encrypted(ports.database), &catalog)
@@ -140,7 +141,7 @@ pub(super) fn open(
                 catalog: target.gold.catalog.name().to_owned(),
             }
         } else {
-            PublishError::gold(location, step, "be attached")(error)
+            PublishError::gold(location, step, text!("publish-to-be-attached"))(error)
         }
     })?;
     session.connection().interrupt_on(ports.cancel);

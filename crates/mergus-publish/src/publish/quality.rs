@@ -2,6 +2,7 @@
 //! version is never visible (MG-REQ-0811).
 
 use arrow::array::{Array, Int64Array, RecordBatch, StringArray};
+use mergus_contracts::{Text, Told, displayed, text};
 use mergus_plan::StepFailure;
 use mergus_ports::{DatabaseConnection, PortError};
 use mergus_quality::{
@@ -51,7 +52,7 @@ pub fn test_candidates(
         let failed = |error: QueryError| StepFailure {
             name: table.model.to_owned(),
             code: Some(error.code()),
-            message: error.message(table.model),
+            message: error.told(table.model),
         };
         let tests: Vec<Test> = table
             .checks
@@ -90,28 +91,30 @@ pub fn test_candidates(
 /// Why a test query failed.
 #[derive(Debug, thiserror::Error)]
 enum QueryError {
-    #[error("the tests cannot be compiled: {0}")]
     Compile(#[from] mergus_quality::CompileError),
-    #[error("the tests cannot run: {0}")]
     Port(#[from] PortError),
-    #[error("internal error: the tests gave {0}")]
-    Shape(&'static str),
+    Shape(Text),
 }
 
 impl QueryError {
     /// Its message for the tests of `model`: for a query the locked session refused, the
     /// model and the kind of access, never DuckDB's text (MG-REQ-0134.1); for one DuckDB
     /// cannot compute, the model and DuckDB's message (MG-REQ-0806.9).
-    fn message(&self, model: &str) -> String {
+    fn told(&self, model: &str) -> Text {
         match self {
-            Self::Port(PortError::LockRefused { access }) => format!(
-                "the tests of model `{model}`: a project text was refused by the locked run \
-                 session: {access}"
+            Self::Port(PortError::LockRefused { access }) => text!(
+                "publish-tests-locked",
+                model,
+                access = access.message().text::<Text, _>()
             ),
-            Self::Port(PortError::Failed(text) | PortError::Refused(text)) => {
-                format!("the tests of model `{model}` cannot be computed: {text}")
+            Self::Port(error @ (PortError::Failed(_) | PortError::Refused(_))) => {
+                text!(
+                    "publish-tests-not-computed",
+                    model,
+                    error = error.text::<Text, _>()
+                )
             }
-            _ => self.to_string(),
+            _ => self.text(),
         }
     }
 
@@ -128,6 +131,18 @@ impl QueryError {
         }
     }
 }
+
+impl Told for QueryError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Compile(error) => text!("publish-compile", error),
+            Self::Port(error) => text!("publish-port", error = error.text::<Text, _>()),
+            Self::Shape(detail) => text!("publish-shape", detail),
+        }
+    }
+}
+
+displayed!(QueryError);
 
 /// The code of a project text the locked run session refused (MG-REQ-0134.1).
 const LOCK_REFUSED: &str = "MG-0103";
@@ -154,7 +169,7 @@ fn counts(batches: &[RecordBatch]) -> Result<Vec<i64>, QueryError> {
         .iter()
         .find(|batch| batch.num_rows() > 0)
         .filter(|_| rows == 1)
-        .ok_or(QueryError::Shape("not exactly one row of counts"))?;
+        .ok_or_else(|| QueryError::Shape(text!("publish-not-one-row")))?;
     batch
         .columns()
         .iter()
@@ -164,7 +179,7 @@ fn counts(batches: &[RecordBatch]) -> Result<Vec<i64>, QueryError> {
                 .downcast_ref::<Int64Array>()
                 .filter(|column| !column.is_null(0))
                 .map(|column| column.value(0))
-                .ok_or(QueryError::Shape("a count that is not a BIGINT"))
+                .ok_or_else(|| QueryError::Shape(text!("publish-count-not-bigint")))
         })
         .collect()
 }
@@ -207,7 +222,7 @@ fn examples(
             .columns()
             .first()
             .and_then(|column| column.as_any().downcast_ref::<StringArray>())
-            .ok_or(QueryError::Shape("a key that is not a VARCHAR"))?;
+            .ok_or_else(|| QueryError::Shape(text!("publish-key-not-text")))?;
         keys.extend((0..column.len()).map(|row| column.value(row).to_owned()));
     }
     Ok(keys)

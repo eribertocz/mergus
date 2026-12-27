@@ -2,6 +2,7 @@
 //! `integrity_checks` (MG-REQ-0237), written with `replace` and committed in one more
 //! snapshot (MG-REQ-0258.2), then verified by their checks on that snapshot (MG-REQ-0237.6).
 
+use mergus_contracts::text;
 use std::collections::BTreeSet;
 
 use arrow::array::{RecordBatch, RecordBatchIterator};
@@ -140,13 +141,15 @@ pub(super) fn step4(
     let names = rows.iter().map(|(plan, _)| plan.name.clone());
     extend_record(stage, restored, names)?;
     for (plan, built) in &rows {
-        let writing = format!("write `{}`", plan.name);
+        let writing = text!("publish-to-write", table = &plan.name);
         gold.write(&plan.name, WriteMode::Replace, built.stream())
-            .map_err(PublishError::gold(stage.location, STEP, &writing))?;
+            .map_err(PublishError::gold(stage.location, STEP, writing))?;
     }
-    let snapshot = gold
-        .commit()
-        .map_err(PublishError::gold(stage.location, STEP, "commit"))?;
+    let snapshot = gold.commit().map_err(PublishError::gold(
+        stage.location,
+        STEP,
+        text!("publish-to-commit"),
+    ))?;
     for (plan, built) in rows {
         entries.add(&plan, built.count(), &snapshot)?;
         verify(stage, checks, &snapshot, plan, &mut summaries)?;
@@ -344,10 +347,7 @@ fn no_base(plan: &SummaryPlan) -> PublishError {
         failure: StepFailure {
             name: plan.name.clone(),
             code: Some("MG-1304"),
-            message: format!(
-                "internal error: the base `{}` of the summary `{}` is not a gold table",
-                plan.base, plan.name
-            ),
+            message: text!("publish-no-base", base = &plan.base, summary = &plan.name),
         },
     }
 }

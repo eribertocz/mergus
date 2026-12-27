@@ -2,6 +2,7 @@
 //! would produce, before anything is committed (MG-REQ-0720.2).
 
 use mergus_catalog::SchemaRelation;
+use mergus_contracts::{Text, Told, text};
 use mergus_plan::{GateCheck, GateError, StepFailure};
 use mergus_ports::DatabaseLocation;
 
@@ -24,18 +25,18 @@ impl ProjectChecks<'_> {
     /// latest version of gold, except the summaries, which the schema gate does not see
     /// (MG-REQ-0237.7). Its snapshot is the run, as no version exists yet.
     fn candidate_schema(&self) -> Result<Schema, StepFailure> {
-        let storage = |name: &str, message: String| {
+        let storage = |name: &str, message: Text| {
             failure(
                 name,
                 GOLD_STORAGE,
-                format!("the candidates cannot be described: {message}"),
+                text!("publish-candidates-not-described", message),
             )
         };
         let mut candidates = self
             .ports
             .database
             .connect(&DatabaseLocation::InMemory)
-            .map_err(|error| storage("catalog_schema", error.to_string()))?;
+            .map_err(|error| storage("catalog_schema", error.text()))?;
         candidates.interrupt_on(self.ports.cancel);
         let summaries = self.previous_state().builds;
         let mut described = Vec::new();
@@ -51,13 +52,14 @@ impl ProjectChecks<'_> {
             } = relation;
             let columns = if let Some(rows) = rows {
                 candidate::load(candidates.as_mut(), name, rows)
-                    .map_err(|error| storage(name, error.to_string()))?;
+                    .map_err(|error| storage(name, error.text()))?;
                 documents::local_columns(candidates.as_mut(), name)
                     .map_err(|message| storage(name, message))?
             } else {
                 let mut gold = self.gold.session.connection();
-                documents::gold_columns(gold.as_mut(), place, None)
-                    .map_err(|message| self.storage(name, "be described", &message))?
+                documents::gold_columns(gold.as_mut(), place, None).map_err(|message| {
+                    self.storage(name, text!("publish-to-be-described"), message)
+                })?
             };
             described.push(SchemaRelation {
                 source: name.to_owned(),
@@ -79,7 +81,7 @@ impl ProjectChecks<'_> {
                     failure(
                         "schema_gate",
                         INTERNAL,
-                        format!("the forced schema gate cannot be recorded: {message}"),
+                        text!("publish-forced-not-recorded", message),
                     )
                 })?;
                 Ok(Vec::new())
@@ -118,9 +120,9 @@ impl ProjectChecks<'_> {
             Ok(GateCheck::NotApplicable { .. } | GateCheck::InStage6) => Err(failure(
                 "schema_gate",
                 INTERNAL,
-                "internal error: the schema gate was not checked".to_owned(),
+                text!("publish-gate-not-checked"),
             )),
-            Err(error) => Err(failure("schema_gate", error.code(), error.to_string())),
+            Err(error) => Err(failure("schema_gate", error.code(), error.text())),
         }
     }
 }

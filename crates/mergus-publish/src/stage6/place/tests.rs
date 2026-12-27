@@ -93,7 +93,7 @@ fn mg_req_0234_3_a_table_is_read_where_its_entry_is() {
     };
     assert_eq!(place("new"), (GOLD_ALIAS, "new__new", None));
     assert_eq!(place("own"), (GOLD_ALIAS, "own__old", None));
-    assert_eq!(place("copy"), (PROD_ALIAS, "copy__old", Some("7")));
+    assert_eq!(place(Operation::Copy), (PROD_ALIAS, "copy__old", Some("7")));
     assert_eq!(place("summary"), (GOLD_ALIAS, "summary", None));
 }
 

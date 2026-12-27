@@ -1,0 +1,35 @@
+# The texts of `mergus-publish` (MG-REQ-1318).
+
+publish-held = `{ $command }` run { $run_id } on `{ $host }` holds the publisher lease of `{ $environment }` until { $expires_at }; nothing was changed, try again once it ends
+publish-lost = run { $run_id } lost the publisher lease of `{ $environment }`; nothing was published, run it again
+publish-contended = another command is taking the publisher lease of `{ $environment }`; nothing was changed, try again once it ends
+publish-cloud-gold = the manifests of a `cloud` gold cannot be read by this release
+publish-unreadable = the manifests of the environment `{ $environment }` cannot be read: { $reason }
+publish-prod-unreadable = the `prod` gold location `{ $location }` cannot be read: { $reason }
+publish-check = publication stopped at the { $step }: { $failure }
+publish-schema-gate = publication stopped at the tests: the schema gate blocks{ $string }
+publish-lease = publication stopped at the pointer: { $error }
+publish-pii = publication stopped at the tests: the PII checks block{ $string }
+publish-gold = publication stopped at the { $step }: the gold `{ $location }` cannot { $operation }: { $source }
+publish-storage = publication stopped at the { $step }: the gold `{ $location }` cannot { $operation }: { $source }
+publish-unstorable-type = the column `{ $column }` of the model `{ $model }` has the type `{ $data_type }`, which the gold storage does not store exactly; nothing was tested or committed
+publish-unencrypted = publication stopped at the commit: the gold catalog `{ $catalog }` is not encrypted; Mergus never writes gold unencrypted
+publish-pin = publication stopped at the tokens: { $error }
+publish-token = publication stopped at the tokens: { $error }
+publish-no-token = publication stopped at the tokens: `{ $table }` was not written and has no previous token
+publish-chain = publication stopped at the { $step }: { $source }
+publish-catalog = publication stopped at the { $step }: { $source }
+publish-invariant = internal error: { $invariant } does not hold: { $reason }; nothing was published
+publish-invalid-document = internal error: { $reason }; nothing was published
+publish-state-rule = internal error: { $error }; nothing was published
+publish-no-level = internal error: the gold model `{ $model }` has no level
+publish-expire-catalog = gold was not expired: { $error }
+publish-expire-chain = gold was not expired: { $error }
+publish-expire-gold = gold was not expired: { $detail }
+publish-compile = the tests cannot be compiled: { $error }
+publish-port = the tests cannot run: { $error }
+publish-shape = internal error: the tests gave { $detail }
+publish-invalid-candidate = internal error: { $reason }; nothing was published
+publish-no-ossie-model = the run would publish and the semantic model of the project is half set up: { $reason }; nothing was executed
+publish-target-cloud-gold = the run would publish to a `cloud` gold, and this release does not publish to it; nothing was executed
+publish-target-port = the Ossie model cannot be read: { $error }

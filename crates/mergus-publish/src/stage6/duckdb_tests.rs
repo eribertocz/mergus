@@ -158,7 +158,7 @@ fn mg_req_0719_2_the_schema_describes_candidates_and_gold() {
 struct Profiles(RefCell<Vec<String>>);
 
 impl QualityRecorder for Profiles {
-    fn record(&self, record: QualityRecord<'_>) -> Result<(), String> {
+    fn record(&self, record: QualityRecord<'_>) -> Result<(), Text> {
         if let QualityRecord::Profile(profile) = record {
             self.0.borrow_mut().push(format!(
                 "{} {} {} {} {:?} {:?}",
@@ -224,7 +224,7 @@ pub(super) fn project() -> ReadProject {
 /// given to `run`.
 pub(super) fn with_ports<T>(
     (files, database): (&dyn FileSystem, &dyn Database),
-    judge: &dyn Fn(&JudgedResults<'_>) -> Result<(), String>,
+    judge: &dyn Fn(&JudgedResults<'_>) -> Result<(), Text>,
     run: impl FnOnce(&RunPublication<'_>) -> T,
 ) -> T {
     let (cancel, clock) = (CancelToken::new(), RealClock::new());
@@ -264,7 +264,7 @@ pub(super) fn with_ports<T>(
 pub(super) fn with_checks<T>(
     lake: &GoldLake,
     tables: &Tables,
-    judge: &dyn Fn(&JudgedResults<'_>) -> Result<(), String>,
+    judge: &dyn Fn(&JudgedResults<'_>) -> Result<(), Text>,
     check: impl FnOnce(&ProjectChecks<'_>) -> T,
 ) -> T {
     let database = RealDatabase::new(Path::new("unused"));

@@ -1,5 +1,6 @@
 //! Where the gold of `prod` is, whatever environment is selected (MG-REQ-1206.2).
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::path::Path;
 
 use mergus_adapter_ducklake::{Zone, ZoneStorage, resolve_location, zone_storage};
@@ -13,13 +14,24 @@ pub const PROD_UNREADABLE: &str = "MG-1203";
 /// The `prod` gold location, its pointer, its manifest or a pinned table cannot be read
 /// (MG-REQ-1203.3): the code [`PROD_UNREADABLE`].
 #[derive(Debug, thiserror::Error)]
-#[error("the `prod` gold location `{location}` cannot be read: {reason}")]
 pub struct ProdUnreadable {
     /// The `prod` gold location.
     pub location: String,
     /// Why.
-    pub reason: String,
+    pub reason: Text,
 }
+
+impl Told for ProdUnreadable {
+    fn text(&self) -> Text {
+        text!(
+            "publish-prod-unreadable",
+            location = &self.location,
+            reason = &self.reason
+        )
+    }
+}
+
+displayed!(ProdUnreadable);
 
 /// The gold of `prod` of `configuration`: `[environments.prod].gold`, else `[gold]`
 /// (MG-REQ-1206.2); `None` when it has none.

@@ -4,6 +4,7 @@
 //! in its finalizer while it still holds the version it wrote last. The pointer's
 //! compare-and-swap stays the guarantee; the lease avoids wasted work.
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::mpsc;
@@ -36,10 +37,6 @@ pub const GRACE: Duration = Duration::from_secs(90);
 #[derive(Debug, thiserror::Error)]
 pub enum LeaseError {
     /// Another command holds a live lease (MG-REQ-0734.5).
-    #[error(
-        "`{command}` run {run_id} on `{host}` holds the publisher lease of `{environment}` \
-         until {expires_at}; nothing was changed, try again once it ends"
-    )]
     Held {
         /// The environment.
         environment: String,
@@ -53,10 +50,6 @@ pub enum LeaseError {
         expires_at: String,
     },
     /// The run lost its lease; nothing was published (MG-REQ-0734.6).
-    #[error(
-        "run {run_id} lost the publisher lease of `{environment}`; nothing was published, \
-         run it again"
-    )]
     Lost {
         /// The environment.
         environment: String,
@@ -65,16 +58,11 @@ pub enum LeaseError {
     },
     /// Another command wrote the lease between its read and this write, and it was gone
     /// again when read back (MG-REQ-0734.5).
-    #[error(
-        "another command is taking the publisher lease of `{environment}`; nothing was \
-         changed, try again once it ends"
-    )]
     Contended {
         /// The environment.
         environment: String,
     },
     /// The lease could not be read or written.
-    #[error(transparent)]
     Catalog(#[from] CatalogError),
 }
 
@@ -89,6 +77,35 @@ impl LeaseError {
         }
     }
 }
+
+impl Told for LeaseError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Held {
+                environment,
+                run_id,
+                command,
+                host,
+                expires_at,
+            } => text!(
+                "publish-held",
+                command,
+                run_id,
+                host,
+                environment,
+                expires_at
+            ),
+            Self::Lost {
+                environment,
+                run_id,
+            } => text!("publish-lost", run_id, environment),
+            Self::Contended { environment } => text!("publish-contended", environment),
+            Self::Catalog(error) => error.text(),
+        }
+    }
+}
+
+displayed!(LeaseError);
 
 /// Who takes a lease.
 #[derive(Clone, Debug, PartialEq, Eq)]

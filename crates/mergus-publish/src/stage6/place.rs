@@ -2,6 +2,7 @@
 //! publishes, or, for an entry copied from the `prod` manifest of another gold, in the gold of
 //! `prod` at the pin of the entry (MG-REQ-1202.1, MG-REQ-0234.3).
 
+use mergus_contracts::{Text, Told};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -164,15 +165,15 @@ impl ProdGold {
             SqlValue::Text(self.at()),
             SqlValue::Text(self.catalog.data_path.clone()),
         ];
-        let unreadable = |reason: String| {
+        let unreadable = |reason: Text| {
             let location = self.location.clone();
-            let message = ProdUnreadable { location, reason }.to_string();
+            let message = ProdUnreadable { location, reason }.text();
             failed(PublicationStep::Tests, "gold", PROD_UNREADABLE, message)
         };
         let mut connection = session.connection();
         connection
             .execute(&attach, &params)
-            .map_err(|error| unreadable(placed_elsewhere(&self.catalog, error).to_string()))?;
+            .map_err(|error| unreadable(placed_elsewhere(&self.catalog, error).text()))?;
         for place in places.filter(|place| place.alias == PROD_ALIAS) {
             gold_columns(connection.as_mut(), place, None).map_err(unreadable)?;
         }

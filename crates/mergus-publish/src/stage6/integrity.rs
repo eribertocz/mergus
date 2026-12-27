@@ -1,6 +1,7 @@
 //! The Menura of a publication: the checks it generates from the model and the schema of the
 //! candidate (MG-REQ-0234), and what a project without a model has in their place.
 
+use mergus_contracts::{Text, text};
 use std::path::{Path, PathBuf};
 
 use mergus_menura::{IntegrityChecks, IntegrityInputs, Menura};
@@ -29,8 +30,8 @@ impl ProjectChecks<'_> {
             .create_dir_all(self.ports.scratch)
             .and_then(|()| self.ports.files.write(&path, &bytes))
             .map_err(|error| {
-                let operation = format!("write the scratch file `{}`", path.display());
-                self.storage(name, &operation, &error.to_string())
+                let operation = text!("publish-to-write-scratch", path = path.display());
+                self.storage(name, operation, error.text())
             })?;
         Ok(path)
     }
@@ -60,7 +61,7 @@ impl ProjectChecks<'_> {
             .map_err(|error| StepFailure {
                 name: "integrity_checks".to_owned(),
                 code: Some(error.code()),
-                message: error.to_string(),
+                message: Text::verbatim(error.to_string()),
             })
     }
 }

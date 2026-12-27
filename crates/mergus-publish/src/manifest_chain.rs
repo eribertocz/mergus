@@ -9,8 +9,8 @@ use std::collections::BTreeSet;
 
 use mergus_adapter_ducklake::{Profile, Zone, resolve_location, zone_storage};
 use mergus_catalog::{CatalogError, CatalogStore, ChainError, ManifestId, manifest_hash, stale_at};
-use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_contracts::{Text, Told, canonical_json, displayed, text};
 use mergus_ports::{FileSystem, Timestamp};
 use mergus_project::Configuration;
 use serde_json::Value;
@@ -41,10 +41,8 @@ pub struct BrokenManifest {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ManifestChainError {
     /// The gold is of profile `cloud`, whose catalog this release does not read.
-    #[error("the manifests of a `cloud` gold cannot be read by this release")]
     CloudGold,
     /// The pointer or a manifest cannot be read.
-    #[error("the manifests of the environment `{environment}` cannot be read: {reason}")]
     Unreadable {
         /// The environment.
         environment: String,
@@ -52,6 +50,20 @@ pub enum ManifestChainError {
         reason: String,
     },
 }
+
+impl Told for ManifestChainError {
+    fn text(&self) -> Text {
+        match self {
+            Self::CloudGold => text!("publish-cloud-gold"),
+            Self::Unreadable {
+                environment,
+                reason,
+            } => text!("publish-unreadable", environment, reason),
+        }
+    }
+}
+
+displayed!(ManifestChainError);
 
 /// Walks the manifest chain of `environment` in the gold that `configuration` declares, its
 /// relative location resolved against `root`.
@@ -195,7 +207,7 @@ impl ManifestChain {
         };
         self.length += 1;
         let Ok(manifest) = serde_json::from_slice::<Value>(&bytes) else {
-            let reason = "it is not JSON".to_owned();
+            let reason = text!("publish-not-json");
             self.broken(&ChainError::Malformed {
                 manifest_id,
                 reason,

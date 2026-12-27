@@ -2,6 +2,7 @@
 //! published from their candidates through [`crate::publish`], with the tests, integrity
 //! checks and catalog documents Mergus builds from the project and its Ossie model.
 
+use mergus_contracts::Text;
 mod candidate;
 mod checks;
 mod definitions;
@@ -126,7 +127,7 @@ pub struct RunPublication<'a> {
     pub named: &'a std::collections::BTreeMap<String, PathBuf>,
     /// Records what the blocking tests said of the results in work (MG-REQ-0803.3), or says why
     /// it cannot.
-    pub judge: &'a dyn Fn(&JudgedResults<'_>) -> Result<(), String>,
+    pub judge: &'a dyn Fn(&JudgedResults<'_>) -> Result<(), Text>,
 }
 
 /// The results in work of a run, by what the blocking tests of its stage 6 said of them
@@ -170,7 +171,8 @@ pub fn publish_run(
         ports.shares_prod,
         of_prod.as_ref(),
     );
-    let tables = tables::tables(ports.files, read, plan, manifests).map_err(unusable)?;
+    let tables = tables::tables(ports.files, read, plan, manifests)
+        .map_err(|error| unusable(error.text()))?;
     definitions::check_definitions(&catalog, ports.environment, &tables)?;
     let labels = pii::labels(ports.files, ports.parser, read, plan)?;
     let gold = gold::open(ports, &location, lake, (target, &tables, of_prod.as_ref()))?;
@@ -311,17 +313,12 @@ const CANDIDATE: &str = "MG-0704";
 const MENURA: &str = "MG-0207";
 
 /// The failure of a candidate that cannot be used (MG-0704).
-fn unusable(error: impl std::fmt::Display) -> PublishError {
-    failed(
-        PublicationStep::Tests,
-        "candidates",
-        CANDIDATE,
-        error.to_string(),
-    )
+fn unusable(error: Text) -> PublishError {
+    failed(PublicationStep::Tests, "candidates", CANDIDATE, error)
 }
 
 /// The failure of `step` of stage 6, naming `name`, with `code`.
-fn failed(step: PublicationStep, name: &str, code: &'static str, message: String) -> PublishError {
+fn failed(step: PublicationStep, name: &str, code: &'static str, message: Text) -> PublishError {
     PublishError::Check {
         step,
         failure: failure(name, code, message),
@@ -329,7 +326,7 @@ fn failed(step: PublicationStep, name: &str, code: &'static str, message: String
 }
 
 /// A failure of a step of stage 6, naming `name`, with `code`.
-fn failure(name: &str, code: &'static str, message: String) -> StepFailure {
+fn failure(name: &str, code: &'static str, message: Text) -> StepFailure {
     StepFailure {
         name: name.to_owned(),
         code: Some(code),

@@ -1,6 +1,7 @@
 //! The `partitions` of a gold relation whose model has `partition_by` (MG-REQ-0218.3): its
 //! column, its grain, and every period with rows with its token (MG-REQ-0213).
 
+use mergus_contracts::{Text, Told, text};
 use std::collections::BTreeSet;
 
 use arrow::array::{Array, AsArray};
@@ -59,7 +60,7 @@ pub(super) fn partitioning(
     connection: &mut dyn DatabaseConnection,
     table: &Partitioned<'_>,
     version: &VersionRef,
-) -> Result<Partitioning, String> {
+) -> Result<Partitioning, Text> {
     let current = period_counts(connection, table, version)?;
     let present: BTreeSet<&str> = current.iter().map(|(period, _)| period.as_str()).collect();
     let mut previous = table.previous.to_vec();
@@ -93,7 +94,7 @@ pub(super) fn partitioning(
         }
     }
     let mut versions =
-        period_tokens(&previous, &rows, table.token).map_err(|error| error.to_string())?;
+        period_tokens(&previous, &rows, table.token).map_err(|error| error.text())?;
     versions.retain(|version| present.contains(version.period.as_str()));
     Ok(Partitioning {
         column: table.column.to_owned(),
@@ -108,13 +109,13 @@ fn period_counts(
     connection: &mut dyn DatabaseConnection,
     table: &Partitioned<'_>,
     version: &VersionRef,
-) -> Result<Vec<(String, u64)>, String> {
+) -> Result<Vec<(String, u64)>, Text> {
     let period = period_expression(table);
     let (source, version) = (table.place.relation(), table.place.at(version));
     let snapshot: i64 = version
         .as_str()
         .parse()
-        .map_err(|_| format!("the version `{}` is not a snapshot", version.as_str()))?;
+        .map_err(|_| text!("publish-not-a-snapshot", version = version.as_str()))?;
     let sql = sql!(
         "SELECT period, count(*) AS rows FROM (SELECT {period} AS period FROM {source} \
          AT (VERSION => ?)) WHERE period IS NOT NULL GROUP BY period ORDER BY period",
@@ -124,9 +125,10 @@ fn period_counts(
     let batches = connection
         .query_arrow(&sql, &[SqlValue::Integer(snapshot)])
         .map_err(|error| {
-            format!(
-                "the periods of `{}` cannot be read: {error}",
-                table.place.physical
+            text!(
+                "publish-periods-unreadable",
+                table = table.place.physical,
+                error = error.text::<Text, _>()
             )
         })?;
     read_counts(&batches)
@@ -152,17 +154,17 @@ fn period_expression(table: &Partitioned<'_>) -> SqlText {
 
 /// The periods and their row counts of `batches`, the result of the query of
 /// [`period_counts`].
-fn read_counts(batches: &[arrow::array::RecordBatch]) -> Result<Vec<(String, u64)>, String> {
+fn read_counts(batches: &[arrow::array::RecordBatch]) -> Result<Vec<(String, u64)>, Text> {
     let mut counts = Vec::new();
     for batch in batches {
         let periods = batch
             .column(0)
             .as_string_opt::<i32>()
-            .ok_or("the periods are not text")?;
+            .ok_or_else(|| text!("publish-periods-not-text"))?;
         let rows = batch
             .column(1)
             .as_primitive_opt::<Int64Type>()
-            .ok_or("the counts are not integers")?;
+            .ok_or_else(|| text!("publish-counts-not-integers"))?;
         for index in 0..batch.num_rows() {
             if periods.is_valid(index) {
                 let count = u64::try_from(rows.value(index)).unwrap_or_default();
