@@ -1,0 +1,27 @@
+# The texts of `mergus-ops` (MG-REQ-1318).
+
+ops-file = `{ $path }` cannot be used: { $source }
+ops-database = the ops database `{ $path }` cannot be written: { $source }
+ops-newer-database = the ops database `{ $path }` is of mergus_ops { $found }, newer than mergus_ops { $binary } of this binary
+ops-unknown-version = the ops database `{ $path }` is of mergus_ops { $found }, which no migration reads
+ops-shape = the table `ops.{ $table }` of the ops database `{ $path }` does not have the shape of mergus_ops { $version }
+ops-journal = line { $line } of the journal `{ $path }` is invalid: { $reason }
+ops-secret-leak = { $detail }
+ops-log-value = the log { $what } `{ $value }` does not match its form
+
+ops-the-audit-log = the audit log `{ $path }`
+ops-too-large = it is too large
+ops-entry-not-an-object = a manifest entry is not an object
+ops-the-journal = the journal `{ $path }`
+ops-unknown-kind = its `kind` is not a known kind
+ops-data-not-an-object = its `data` is not an object
+ops-no-run-id = its `data` has no `run_id`
+ops-other-run = its `run_id` is not the run of the journal
+ops-no-run = the journal names no run
+ops-no-run-started = the journal has no `run_started` event
+ops-row-of-other-run = a row of `ops.{ $table }` names another run
+ops-row-not-valid = a row of `ops.{ $table }` has no valid `{ $column }`
+ops-no-run-finished = the journal has no `run_finished` event
+ops-no-actor = its `run_started` names no actor (MG-REQ-1108)
+ops-no-cause = the run published nothing and names no cause
+ops-no-current-database = no current database

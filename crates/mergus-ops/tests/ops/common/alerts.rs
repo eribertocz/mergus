@@ -11,8 +11,8 @@ use mergus_ops::alerts::{
 };
 use mergus_ops::{JournalLines, LineKind, OpsStore};
 use mergus_ports::{
-    Connection, HttpRequest, HttpResponse, Network, Place, PortError, PortName, SqlText, SqlValue,
-    sql,
+    Connection, HttpRequest, HttpResponse, Network, Operation, Place, PortError, PortName, SqlText,
+    SqlValue, sql,
 };
 use mergus_security::SecretString;
 use mergus_sim::{SimClock, SimRandom};
@@ -64,7 +64,7 @@ impl Network for Receiver {
     }
 
     fn tcp_connect(&self, host: &str, _: u16) -> Result<Box<dyn Connection>, PortError> {
-        let place = Place::new(PortName::Network, "connect to", host);
+        let place = Place::new(PortName::Network, Operation::ConnectTo, host);
         Err(PortError::Unreachable(place.because("no network")))
     }
 }

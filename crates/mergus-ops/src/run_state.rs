@@ -4,8 +4,8 @@
 
 use arrow::array::{Array, Int64Array, StringArray};
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlText, SqlValue,
-    quote_qualified, sql,
+    Database, DatabaseConnection, DatabaseLocation, FileSystem, Message, PortError, SqlText,
+    SqlValue, message, quote_qualified, sql,
 };
 use serde_json::Value;
 
@@ -70,7 +70,7 @@ pub fn run_state(
     if let Some(bytes) = read_optional(files, &settings.report(run_id))? {
         let report: Value = serde_json::from_slice(&bytes).map_err(|error| OpsError::File {
             path: settings.report(run_id).display().to_string(),
-            source: PortError::Failed(error.to_string()),
+            source: PortError::Failed(Message::said(error)),
         })?;
         let text = |key: &str| report.get(key).and_then(Value::as_str).map(str::to_owned);
         return Ok(Some(RunState {
@@ -177,7 +177,7 @@ pub(crate) fn table_of(
             let column = batch.column(0).as_any().downcast_ref::<StringArray>()?;
             (!column.is_empty() && column.is_valid(0)).then(|| column.value(0).to_owned())
         })
-        .ok_or_else(|| PortError::Failed("no current database".to_owned()))?;
+        .ok_or_else(|| PortError::Failed(message!("ops-no-current-database")))?;
     Ok(quote_qualified(&[catalog.as_str(), SCHEMA, table.name]))
 }
 

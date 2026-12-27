@@ -4,7 +4,7 @@
 use arrow::array::{Array, StringArray};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlText, SqlValue,
-    quote_identifier, sql,
+    message, quote_identifier, sql,
 };
 
 use crate::error::OpsError;
@@ -296,7 +296,7 @@ impl OpsStore {
             .and_then(|batch| batch.column(0).as_any().downcast_ref::<StringArray>())
             .filter(|column| !column.is_empty() && column.is_valid(0))
             .map(|column| quote_identifier(column.value(0)))
-            .ok_or_else(|| self.failed(PortError::Failed("no current database".to_owned())))
+            .ok_or_else(|| self.failed(PortError::Failed(message!("ops-no-current-database"))))
     }
 
     /// The connection, for the loader, retention and tests.

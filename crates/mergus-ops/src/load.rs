@@ -1,5 +1,6 @@
 //! Loading a journal into the ops tables (MG-REQ-1102.3, MG-REQ-1102.4).
 
+use mergus_contracts::{Text, text};
 use mergus_ports::{SqlText, SqlValue, quote_identifier, sql};
 use serde_json::{Map, Value, json};
 
@@ -31,10 +32,10 @@ impl JournalLines {
     /// `{"kind": <kind>, "data": <object>}` of a known kind, when its run is not that of the
     /// first line, or when no line names a run.
     pub fn parse(path: &str, text: &str) -> Result<Self, OpsError> {
-        let invalid = |line: usize, reason: &str| OpsError::Journal {
+        let invalid = |line: usize, reason: Text| OpsError::Journal {
             path: path.to_owned(),
             line,
-            reason: reason.to_owned(),
+            reason: reason,
         };
         let mut lines = Vec::new();
         let mut run_id: Option<String> = None;
@@ -46,34 +47,31 @@ impl JournalLines {
             let value: Value = match serde_json::from_str(line) {
                 Ok(value) => value,
                 Err(_) if torn == Some(number) => break,
-                Err(error) => return Err(invalid(number, &error.to_string())),
+                Err(error) => return Err(invalid(number, Text::verbatim(error.to_string()))),
             };
             let kind = value
                 .get("kind")
                 .and_then(Value::as_str)
                 .and_then(LineKind::parse)
-                .ok_or_else(|| invalid(number, "its `kind` is not a known kind"))?;
+                .ok_or_else(|| invalid(number, text!("ops-unknown-kind")))?;
             let data = value
                 .get("data")
                 .filter(|data| data.is_object())
-                .ok_or_else(|| invalid(number, "its `data` is not an object"))?;
+                .ok_or_else(|| invalid(number, text!("ops-data-not-an-object")))?;
             let run = data
                 .get("run_id")
                 .and_then(Value::as_str)
-                .ok_or_else(|| invalid(number, "its `data` has no `run_id`"))?;
+                .ok_or_else(|| invalid(number, text!("ops-no-run-id")))?;
             match &run_id {
                 Some(first) if first != run => {
-                    return Err(invalid(
-                        number,
-                        "its `run_id` is not the run of the journal",
-                    ));
+                    return Err(invalid(number, text!("ops-other-run")));
                 }
                 Some(_) => {}
                 None => run_id = Some(run.to_owned()),
             }
             lines.push((kind, data.clone()));
         }
-        let run_id = run_id.ok_or_else(|| invalid(1, "the journal names no run"))?;
+        let run_id = run_id.ok_or_else(|| invalid(1, text!("ops-no-run")))?;
         Ok(Self {
             path: path.to_owned(),
             run_id,
@@ -103,7 +101,7 @@ impl JournalLines {
             .ok_or_else(|| OpsError::Journal {
                 path: self.path.clone(),
                 line: 1,
-                reason: "the journal has no `run_started` event".to_owned(),
+                reason: text!("ops-no-run-started"),
             })?;
         let finished = self.events("run_finished").last();
         let manifest = self
@@ -219,7 +217,7 @@ fn insert_row(
     table: &Table,
     data: &Value,
 ) -> Result<(), OpsError> {
-    let invalid = |reason: String| OpsError::Journal {
+    let invalid = |reason: Text| OpsError::Journal {
         path: journal.path.clone(),
         line: 0,
         reason,
@@ -228,18 +226,16 @@ fn insert_row(
         .get("run_id")
         .is_some_and(|run| run != journal.run_id.as_str())
     {
-        return Err(invalid(format!(
-            "a row of `ops.{}` names another run",
-            table.name
-        )));
+        return Err(invalid(text!("ops-row-of-other-run", table = &table.name)));
     }
     let mut params = Vec::with_capacity(table.columns.len());
     for column in table.columns {
         let value = data.get(column.name).unwrap_or(&Value::Null);
         let bound = bind(value, column).ok_or_else(|| {
-            invalid(format!(
-                "a row of `ops.{}` has no valid `{}`",
-                table.name, column.name
+            invalid(text!(
+                "ops-row-not-valid",
+                table = &table.name,
+                column = &column.name
             ))
         })?;
         params.push(bound);

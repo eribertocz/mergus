@@ -3,7 +3,7 @@
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
-use mergus_ports::{FileSystem, Place, PortError, PortName, SeekRead};
+use mergus_ports::{FileSystem, Operation, Place, PortError, PortName, SeekRead, message};
 use mergus_security::{is_whole_line, last_link, next_link};
 
 /// How many bytes the end of the log is read by: about the size of a few entries.
@@ -39,7 +39,12 @@ pub(super) fn end(files: &dyn FileSystem, path: &Path) -> Result<End, PortError>
         Err(error) => return Err(error),
     };
     let read = |error: io::Error| {
-        Place::new(PortName::FileSystem, "read", path.display().to_string()).io(&error)
+        Place::new(
+            PortName::FileSystem,
+            Operation::Read,
+            path.display().to_string(),
+        )
+        .io(&error)
     };
     let mut start = log.seek(SeekFrom::End(0)).map_err(read)?;
     let mut tail = Vec::new();
@@ -53,8 +58,12 @@ pub(super) fn end(files: &dyn FileSystem, path: &Path) -> Result<End, PortError>
             return Ok(end);
         }
         if start == 0 {
-            let place = Place::new(PortName::FileSystem, "read", path.display().to_string());
-            return Err(place.failed("it is too large"));
+            let place = Place::new(
+                PortName::FileSystem,
+                Operation::Read,
+                path.display().to_string(),
+            );
+            return Err(place.failed(message!("ops-too-large")));
         }
     }
 }

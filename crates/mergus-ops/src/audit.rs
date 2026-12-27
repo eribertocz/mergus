@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use mergus_contracts::canonical_json;
+use mergus_contracts::{canonical_json, text};
 use mergus_ports::{Clock, FileSystem, Timestamp};
 use mergus_security::{PREVIOUS, SEQUENCE, Witness};
 use serde_json::{Map, Value, json};
@@ -96,7 +96,7 @@ pub fn append_audit(
     members.insert(PREVIOUS.to_owned(), json!(previous));
     let line = canonical_json(&Value::Object(members));
     if let Some(witness) = witness {
-        let output = format!("the audit log `{}`", path.display());
+        let output = text!("ops-the-audit-log", path = path.display());
         witness
             .check(&output, line.as_bytes())
             .map_err(|leak| OpsError::SecretLeak(leak.to_string()))?;
