@@ -1,6 +1,7 @@
 //! The rows of a sheet, one at a time, with the text of each merged range in each of its cells
 //! (MG-REQ-0461.8).
 
+use mergus_contracts::text;
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 
@@ -129,7 +130,7 @@ pub(super) fn rows(
     let mut stopped = false;
     book.cells(sheet, &mut |row, column, value| {
         if row < rows.next {
-            let message = format!("the rows of sheet `{sheet}` are not in order");
+            let message = text!("source-rows-unordered", sheet);
             return Err(malformed(relative, message));
         }
         if rows.reach(row, each)?.is_break() {

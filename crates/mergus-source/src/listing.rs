@@ -1,5 +1,6 @@
 //! The files of a file table (MG-REQ-0452).
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::path::Path;
 
 use mergus_ports::{EntryKind, FileSystem, PortError};
@@ -30,10 +31,10 @@ impl Listing {
     /// The line of the report when no file matches: `no files match <globs>`, the globs
     /// joined by `, ` (MG-REQ-0452.5); `None` when some file matches.
     #[must_use]
-    pub fn report(&self) -> Option<String> {
+    pub fn report(&self) -> Option<Text> {
         self.files
             .is_empty()
-            .then(|| format!("no files match {}", self.globs.join(", ")))
+            .then(|| text!("source-no-files", globs = self.globs.join(", ")))
     }
 }
 
@@ -42,10 +43,6 @@ impl Listing {
 #[non_exhaustive]
 pub enum ListingError {
     /// The `location` does not exist or is not a directory (`MG-0414`, MG-REQ-0452.5).
-    #[error(
-        "the location `{location}` of table `{table}` of source `{source_name}` does not \
-         exist or is not a directory"
-    )]
     NotADirectory {
         /// The source.
         source_name: String,
@@ -55,7 +52,6 @@ pub enum ListingError {
         location: String,
     },
     /// The file system failed.
-    #[error(transparent)]
     Port(#[from] PortError),
 }
 
@@ -70,6 +66,21 @@ impl ListingError {
         }
     }
 }
+
+impl Told for ListingError {
+    fn text(&self) -> Text {
+        match self {
+            Self::NotADirectory {
+                source_name,
+                table,
+                location,
+            } => text!("source-not-a-directory", location, table, source_name),
+            Self::Port(error) => error.text(),
+        }
+    }
+}
+
+displayed!(ListingError);
 
 /// The table whose files are listed: its source, its name, its location as written and
 /// the directory it names.

@@ -1,5 +1,6 @@
 //! The rows of a workbook, in the types raw takes.
 
+use mergus_contracts::Text;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
@@ -143,7 +144,7 @@ impl Batch<'_> {
         self.unfit.add(|| CellRef {
             file: self.scan.relative.to_owned(),
             sheet: sheet.name.clone(),
-            cell: address(row, column.unwrap_or_default()),
+            cell: Text::verbatim(address(row, column.unwrap_or_default())),
             shown: value.filter(|_| shown),
         });
     }
@@ -155,7 +156,8 @@ impl Batch<'_> {
         places: &[Option<u32>],
         each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
     ) -> Result<(), FileReadError> {
-        let failed = |error: ArrowError| malformed(self.scan.relative, error.to_string());
+        let failed =
+            |error: ArrowError| malformed(self.scan.relative, Text::verbatim(error.to_string()));
         let numbers = std::mem::take(&mut self.numbers);
         let (mut fields, mut arrays) = (Vec::new(), Vec::<ArrayRef>::new());
         let mut uncast = Vec::new();
@@ -183,7 +185,7 @@ impl Batch<'_> {
         let numbers = numbers.into_iter().map(|row| i64::from(row) + 1);
         arrays.push(Arc::new(Int64Array::from_iter_values(numbers)));
         let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), arrays)
-            .map_err(|error| malformed(self.scan.relative, error.to_string()))?;
+            .map_err(|error| malformed(self.scan.relative, Text::verbatim(error.to_string())))?;
         each(batch).map_err(FileReadError::Port)
     }
 }

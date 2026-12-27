@@ -1,11 +1,14 @@
 //! Reading one file of a file table with DuckDB, strictly (MG-REQ-0454).
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::path::Path;
 
 use arrow::array::{Array, AsArray, RecordBatch};
 use arrow::compute::cast;
 use arrow::datatypes::DataType;
-use mergus_ports::{DatabaseConnection, PortError, SqlText, SqlValue, quote_identifier, sql};
+use mergus_ports::{
+    DatabaseConnection, Message, PortError, SqlText, SqlValue, message, quote_identifier, sql,
+};
 
 use crate::excel::ExcelError;
 use crate::file_names::names_in_file;
@@ -106,25 +109,21 @@ pub struct ReadColumn {
 pub enum FileReadError {
     /// A malformed record, a record with too many or too few fields, or a value that does not
     /// cast to its column's type (`MG-0417`, MG-REQ-0454).
-    #[error("file `{file}` cannot be read: {message}; no row of it was loaded")]
     Malformed {
         /// The file, relative to the location.
         file: String,
         /// What is wrong, with the line or the record.
-        message: String,
+        message: Text,
     },
     /// An encrypted Parquet file (`MG-0418`, MG-REQ-0454.3).
-    #[error("the Parquet file `{file}` is encrypted; Mergus does not read encrypted Parquet")]
     Encrypted {
         /// The file, relative to the location.
         file: String,
     },
     /// An Excel file, or a table of files, that cannot be read as declared (`MG-0421` to
     /// `MG-0428`, MG-REQ-0461 to MG-REQ-0464).
-    #[error(transparent)]
     Excel(#[from] ExcelError),
     /// The database failed otherwise, or the read was cancelled.
-    #[error(transparent)]
     Port(PortError),
 }
 
@@ -141,6 +140,19 @@ impl FileReadError {
         }
     }
 }
+
+impl Told for FileReadError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Malformed { file, message } => text!("source-malformed", file, message),
+            Self::Encrypted { file } => text!("source-encrypted", file),
+            Self::Excel(error) => error.text(),
+            Self::Port(error) => error.text(),
+        }
+    }
+}
+
+displayed!(FileReadError);
 
 /// The dialect of the CSV file of `scan`: each CSV key that is set, and DuckDB's sniffer over
 /// the whole file for the others (MG-REQ-0454.1).
@@ -164,10 +176,10 @@ pub fn sniff_dialect(
     let batch = batches
         .iter()
         .find(|batch| batch.num_rows() > 0)
-        .ok_or_else(|| malformed(scan, "DuckDB found no CSV dialect".to_owned()))?;
+        .ok_or_else(|| malformed(scan, text!("source-no-dialect")))?;
     let text = |index: usize| -> Result<String, FileReadError> {
         let column = cast(batch.column(index), &DataType::Utf8)
-            .map_err(|error| malformed(scan, error.to_string()))?;
+            .map_err(|error| malformed(scan, Text::verbatim(error.to_string())))?;
         let column = column.as_string::<i32>();
         Ok(if column.is_null(0) {
             String::new()
@@ -267,11 +279,11 @@ pub fn read_file(
 ) -> Result<(), FileReadError> {
     let (columns, types) = csv_types(scan.format, fields, columns);
     if columns.is_empty() {
-        return Err(malformed(scan, "the file has no column".to_owned()));
+        return Err(malformed(scan, text!("source-no-columns")));
     }
     let (from, params) = source(scan, dialect, types.as_deref());
     let (selected, bad) = selection(&columns)
-        .map_err(|data_type| malformed(scan, format!("`{data_type}` is not a DuckDB type")))?;
+        .map_err(|data_type| malformed(scan, text!("source-not-a-type", data_type)))?;
     let sql = sql!(
         "SELECT {selected}, {bad} AS {flag} FROM {from}",
         selected,
@@ -284,18 +296,20 @@ pub fn read_file(
     let mut checked = |batch: RecordBatch| -> Result<(), PortError> {
         let index = batch.num_columns() - 1;
         let flags = cast(batch.column(index), &DataType::Utf8)
-            .map_err(|error| PortError::Failed(error.to_string()))?;
+            .map_err(|error| PortError::Failed(Message::said(error)))?;
         let flags = flags.as_string::<i32>();
         if let Some(row) = (0..flags.len()).find(|row| !flags.is_null(*row)) {
             let (column, target) = unfit(&columns, flags.value(row));
             failure = Some(malformed(
                 scan,
-                format!(
-                    "record {} has a value of column `{column}` that does not fit {target}",
-                    record + row + 1
+                text!(
+                    "source-value-unfit",
+                    record = record + row + 1,
+                    column,
+                    target
                 ),
             ));
-            return Err(PortError::Failed("a value does not cast".to_owned()));
+            return Err(PortError::Failed(message!("source-no-cast")));
         }
         record += batch.num_rows();
         let mut batch = batch;
@@ -318,10 +332,7 @@ fn fields(
     match (scan.csv.names.as_ref(), dialect) {
         (Some(names), Some(dialect)) if !dialect.header && names.len() != count => Err(malformed(
             scan,
-            format!(
-                "its records have {count} fields and `names` gives {}",
-                names.len()
-            ),
+            text!("source-field-count", count, count2 = names.len()),
         )),
         _ => Ok(()),
     }
@@ -347,15 +358,14 @@ fn counted(batches: &[RecordBatch]) -> Vec<i64> {
 
 /// The error of a failed statement on the file of `scan`.
 pub(crate) fn read_error(scan: FileScan<'_>, error: PortError) -> FileReadError {
-    let message = match &error {
-        PortError::Failed(message) | PortError::Refused(message) => message.clone(),
-        _ => return FileReadError::Port(error),
-    };
-    malformed(scan, message)
+    match &error {
+        PortError::Failed(_) | PortError::Refused(_) => malformed(scan, error.text()),
+        _ => FileReadError::Port(error),
+    }
 }
 
 /// A malformed file.
-pub(crate) fn malformed(scan: FileScan<'_>, message: String) -> FileReadError {
+pub(crate) fn malformed(scan: FileScan<'_>, message: Text) -> FileReadError {
     FileReadError::Malformed {
         file: scan.relative.to_owned(),
         message,

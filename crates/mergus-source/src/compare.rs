@@ -12,7 +12,8 @@ use arrow::array::{ArrayRef, AsArray, BooleanArray, Int64Array, RecordBatch};
 use arrow::compute::{cast, filter_record_batch};
 use arrow::datatypes::{DataType, Int64Type};
 use mergus_ports::{
-    PortError, ResultColumn, SqlText, SqlValue, Timestamp, quote_identifier, quote_qualified, sql,
+    PortError, ResultColumn, SqlText, SqlValue, Timestamp, message, quote_identifier,
+    quote_qualified, sql,
 };
 
 use crate::compare_keys::{
@@ -89,9 +90,7 @@ impl IncrementalReader<'_> {
             .iter()
             .map(|name| {
                 let found = raw.iter().find(|column| &column.name == name).cloned();
-                found.ok_or_else(|| {
-                    PortError::Failed(format!("the raw table has no column `{name}`"))
-                })
+                found.ok_or_else(|| PortError::Failed(message!("source-no-raw-column", name)))
             })
             .collect::<Result<Vec<_>, _>>()?;
         let flags = [LOADED, GONE].map(|name| ResultColumn {

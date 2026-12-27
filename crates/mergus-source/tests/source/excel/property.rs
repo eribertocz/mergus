@@ -3,6 +3,7 @@
 
 #![cfg(test)]
 
+use mergus_contracts::Text;
 use std::fmt::Write as _;
 use std::io::{Cursor, Write as _};
 use std::path::PathBuf;
@@ -122,8 +123,9 @@ pub(super) fn package_with(sheet: &str, more: &str) -> Vec<u8> {
 }
 
 /// The number that `line` gives before `what`, 0 without such a line.
-fn told(notices: &[String], what: &str) -> usize {
-    let line = notices.iter().find(|line| line.contains(what));
+fn told(notices: &[Text], what: &str) -> usize {
+    let mut lines = notices.iter().map(Text::to_string);
+    let line = lines.find(|line| line.contains(what));
     line.map_or(0, |line| {
         let before = line.split(what).next().unwrap();
         let count = before.trim_end().rsplit(' ').nth(1).unwrap();

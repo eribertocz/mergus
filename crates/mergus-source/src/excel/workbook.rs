@@ -1,6 +1,7 @@
 //! The one place that knows `calamine` (MG-REQ-0186): a workbook opened by its content, its
 //! sheets and merged ranges, and its cells as they are stored.
 
+use mergus_contracts::{Text, text};
 use std::io::{BufReader, Read};
 use std::ops::ControlFlow;
 use std::path::Path;
@@ -9,7 +10,7 @@ use calamine::{
     Data, DataRef, Dimensions, Reader, Sheet, SheetType, SheetVisible, Xls, XlsError, Xlsb,
     XlsbError, Xlsx, XlsxError,
 };
-use mergus_ports::{FileSystem, Place, PortName, SeekRead};
+use mergus_ports::{FileSystem, Operation, Place, PortName, SeekRead};
 
 use super::cell::Value;
 use super::error::ExcelError;
@@ -107,7 +108,7 @@ impl<'a> Workbook<'a> {
                     return Err(password(relative));
                 }
                 Ok(parts) if !parts.exists("Workbook") && !parts.exists("Book") => {
-                    return Err(not_one("another kind of document"));
+                    return Err(not_one(text!("source-holds-other-document")));
                 }
                 _ => {}
             }
@@ -235,7 +236,7 @@ fn zipped(
     relative: &str,
 ) -> Result<Book, FileReadError> {
     let parts = zip::ZipArchive::new(open(fs, path)?)
-        .map_err(|error| malformed(relative, error.to_string()))?;
+        .map_err(|error| malformed(relative, Text::verbatim(error.to_string())))?;
     let has = |part: &str| {
         parts
             .file_names()
@@ -252,9 +253,9 @@ fn zipped(
         .any(|name| name.ends_with("workbook.xml"))
     {
         let holds = if has("content.xml") {
-            "an OpenDocument file"
+            text!("source-holds-opendocument")
         } else {
-            "a zip of other files"
+            text!("source-holds-zip")
         };
         return Err(not_a_workbook(relative, holds));
     }
@@ -263,19 +264,19 @@ fn zipped(
 }
 
 /// What the content of a file that starts with `start` is, when it is no workbook.
-fn kind(start: &[u8]) -> &'static str {
+fn kind(start: &[u8]) -> Text {
     let text = String::from_utf8_lossy(start);
     let text = text.trim_start_matches(['\u{feff}', ' ', '\t', '\r', '\n']);
     let lower = text.to_ascii_lowercase();
     if lower.starts_with("<!doctype html") || lower.starts_with("<html") || lower.contains("<table")
     {
-        "a web page"
+        text!("source-holds-web-page")
     } else if lower.starts_with('<') {
-        "XML"
+        Text::verbatim("XML")
     } else if start.contains(&0) || text.contains('\u{fffd}') {
-        "data of another kind"
+        text!("source-holds-other-data")
     } else {
-        "text, such as CSV"
+        text!("source-holds-text")
     }
 }
 
@@ -319,12 +320,12 @@ fn password(relative: &str) -> FileReadError {
     ExcelError::Password { file }.into()
 }
 
-fn not_a_workbook(relative: &str, holds: &'static str) -> FileReadError {
+fn not_a_workbook(relative: &str, holds: Text) -> FileReadError {
     let file = relative.to_owned();
     ExcelError::NotAWorkbook { file, holds }.into()
 }
 
-pub(super) fn malformed(relative: &str, message: String) -> FileReadError {
+pub(super) fn malformed(relative: &str, message: Text) -> FileReadError {
     FileReadError::Malformed {
         file: relative.to_owned(),
         message,
@@ -334,26 +335,26 @@ pub(super) fn malformed(relative: &str, message: String) -> FileReadError {
 /// A failure to read the file at `path`, with its kind (MG-REQ-0153).
 fn unreadable(path: &Path, error: &std::io::Error) -> FileReadError {
     let shown = path.display().to_string();
-    FileReadError::Port(Place::new(PortName::FileSystem, "read", shown).io(error))
+    FileReadError::Port(Place::new(PortName::FileSystem, Operation::Read, shown).io(error))
 }
 
 fn xlsx_error(relative: &str, error: XlsxError) -> FileReadError {
     match error {
         XlsxError::Password => password(relative),
-        error => malformed(relative, error.to_string()),
+        error => malformed(relative, Text::verbatim(error.to_string())),
     }
 }
 
 fn xlsb_error(relative: &str, error: XlsbError) -> FileReadError {
     match error {
         XlsbError::Password => password(relative),
-        error => malformed(relative, error.to_string()),
+        error => malformed(relative, Text::verbatim(error.to_string())),
     }
 }
 
 fn xls_error(relative: &str, error: XlsError) -> FileReadError {
     match error {
         XlsError::Password => password(relative),
-        error => malformed(relative, error.to_string()),
+        error => malformed(relative, Text::verbatim(error.to_string())),
     }
 }

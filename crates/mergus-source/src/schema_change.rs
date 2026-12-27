@@ -1,11 +1,11 @@
 //! Breaking changes of a source table since its last load (MG-REQ-0407).
 
-use std::fmt;
+use mergus_contracts::{Text, Told, Value, displayed, text};
 
 use arrow::array::{Array, AsArray};
 use arrow::datatypes::DataType;
 use arrow::record_batch::RecordBatch;
-use mergus_ports::{PortError, quote_qualified, sql};
+use mergus_ports::{PortError, message, quote_qualified, sql};
 
 use crate::engine::AttachedSource;
 use crate::table::DeclaredTable;
@@ -33,10 +33,6 @@ pub struct ColumnChange {
 /// A source table changed in a breaking way since its last load; its extraction stops
 /// (MG-REQ-0407).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error(
-    "table `{table}` of source `{source_name}` changed since its last load: {}",
-    describe_changes(changes)
-)]
 pub struct SchemaChange {
     /// The source name.
     pub source_name: String,
@@ -54,31 +50,30 @@ impl SchemaChange {
     }
 }
 
-impl fmt::Display for ColumnChange {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Told for SchemaChange {
+    fn text(&self) -> Text {
+        text!(
+            "source-schema-change",
+            table = &self.table,
+            source_name = &self.source_name,
+            changes = Value::Listed(self.changes.iter().map(Told::text).collect(), "; ")
+        )
+    }
+}
+
+displayed!(SchemaChange);
+
+impl Told for ColumnChange {
+    fn text(&self) -> Text {
+        let (column, old_type) = (&self.column, &self.old_type);
         match &self.new_type {
-            Some(new_type) => write!(
-                formatter,
-                "column `{}` changed type from `{}` to `{new_type}`",
-                self.column, self.old_type
-            ),
-            None => write!(
-                formatter,
-                "column `{}` (`{}`) was dropped or renamed",
-                self.column, self.old_type
-            ),
+            Some(new_type) => text!("source-column-type", column, old_type, new_type),
+            None => text!("source-column-gone", column, old_type),
         }
     }
 }
 
-/// The changes of a [`SchemaChange`], joined.
-fn describe_changes(changes: &[ColumnChange]) -> String {
-    changes
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("; ")
-}
+displayed!(ColumnChange);
 
 /// Returns the breaking changes from the columns `last` of the last load to the columns
 /// `current` of the source, in the order of `last`: a column whose type changed, every change
@@ -135,7 +130,7 @@ pub fn source_columns(
 
 /// The values of the text column `name` of `batch`.
 fn text_column(batch: &RecordBatch, name: &str) -> Result<Vec<String>, PortError> {
-    let missing = || PortError::Failed(format!("`DESCRIBE` returned no text column `{name}`"));
+    let missing = || PortError::Failed(message!("source-describe-no-text", name));
     let column = batch.column_by_name(name).ok_or_else(missing)?;
     let values = match column.data_type() {
         DataType::Utf8 => column.as_string::<i32>().iter().collect::<Vec<_>>(),

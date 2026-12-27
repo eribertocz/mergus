@@ -8,7 +8,7 @@ use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use mergus_ports::{Database, DatabaseLocation, PortError, SqlValue};
+use mergus_ports::{Database, DatabaseLocation, Message, PortError, SqlValue};
 use mergus_sim::SimClock;
 use mergus_source::{
     AttachedSource, Brake, Budget, DatabaseEngine, EngineIdentity, Load, read_with_brake,
@@ -20,14 +20,14 @@ fn timed(clock: Arc<SimClock>, latencies: Vec<Option<u64>>) -> Scripted {
     let sent = Arc::new(Mutex::new(0_usize));
     Scripted::new(move |_sql, params| {
         let Ok(mut count) = sent.lock() else {
-            return Err(PortError::Failed("the script is poisoned".to_owned()));
+            return Err(PortError::Failed(Message::said("the script is poisoned")));
         };
         let latency = latencies.get(*count).copied().flatten();
         *count += 1;
         let Some(millis) = latency else {
-            return Err(PortError::Failed(
-                "canceling statement due to statement timeout".to_owned(),
-            ));
+            return Err(PortError::Failed(Message::said(
+                "canceling statement due to statement timeout",
+            )));
         };
         clock.advance(Duration::from_millis(millis));
         let after = match params.first() {

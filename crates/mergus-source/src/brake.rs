@@ -2,6 +2,7 @@
 //! exceeds twice the running median and restored when it recovers, and the extraction of the
 //! source stopped after three consecutive failures (MG-REQ-0428).
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::num::NonZeroU32;
 use std::time::Duration;
 
@@ -115,10 +116,6 @@ impl Brake {
 /// The extraction of a source stopped after three consecutive failures (MG-REQ-0428.4). It
 /// is not retried until the next trigger.
 #[derive(Debug, thiserror::Error)]
-#[error(
-    "the extraction of source `{source_name}` stopped after {failures} consecutive failures \
-     reading table `{table}`; it is not retried until the next trigger. Last failure: {last}"
-)]
 pub struct SourceIncident {
     /// The source name.
     pub source_name: String,
@@ -137,6 +134,20 @@ impl SourceIncident {
         "MG-0406"
     }
 }
+
+impl Told for SourceIncident {
+    fn text(&self) -> Text {
+        text!(
+            "source-source-incident",
+            source_name = &self.source_name,
+            failures = &self.failures,
+            table = &self.table,
+            last = &self.last
+        )
+    }
+}
+
+displayed!(SourceIncident);
 
 /// Reads the columns `projection` of `table` of the source `source_name` from `attached`,
 /// from the incremental mark `since` when there is one, in keyset chunks of the brake's

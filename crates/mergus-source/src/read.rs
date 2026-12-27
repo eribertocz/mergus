@@ -11,7 +11,7 @@ use arrow::datatypes::{
     UInt16Type, UInt32Type, UInt64Type,
 };
 use arrow::record_batch::RecordBatch;
-use mergus_ports::{PortError, SqlText, SqlValue, quote_identifier, quote_qualified, sql};
+use mergus_ports::{PortError, SqlText, SqlValue, message, quote_identifier, quote_qualified, sql};
 use mergus_project::Source;
 
 use crate::copied::copied_tables;
@@ -272,14 +272,14 @@ pub(crate) fn last_key(
     key: &[String],
 ) -> Result<Vec<SqlValue>, PortError> {
     let Some(batch) = batches.iter().rev().find(|batch| batch.num_rows() > 0) else {
-        return Err(PortError::Failed("a full chunk holds no row".to_owned()));
+        return Err(PortError::Failed(message!("source-chunk-empty")));
     };
     let row = batch.num_rows() - 1;
     key.iter()
         .map(|name| {
-            let column = batch.column_by_name(name).ok_or_else(|| {
-                PortError::Failed(format!("the chunk has no key column `{name}`"))
-            })?;
+            let column = batch
+                .column_by_name(name)
+                .ok_or_else(|| PortError::Failed(message!("source-chunk-no-key", name)))?;
             value_at(column.as_ref(), row)
         })
         .collect()
@@ -320,7 +320,7 @@ pub(crate) fn value_at(column: &dyn Array, row: usize) -> Result<SqlValue, PortE
 /// The value at `row` of `column` cast to text. The time zone `UTC` of a `TIMESTAMPTZ`, as
 /// DuckDB names it, is written as the offset it is: arrow reads no zone name.
 fn as_text(column: &dyn Array, row: usize) -> Result<SqlValue, PortError> {
-    let failed = |error| PortError::Failed(format!("cannot bind a key value: {error}"));
+    let failed = |error| PortError::Failed(message!("source-key-not-bound", error));
     let value = column.slice(row, 1);
     let value = match column.data_type() {
         DataType::Timestamp(unit, Some(zone)) if zone.as_ref() == "UTC" => {

@@ -1,6 +1,7 @@
 //! What a workbook gives to its table, before it is read: its columns with what they hold, and
 //! everything the report must say.
 
+use mergus_contracts::{Text, text};
 use std::ops::ControlFlow;
 
 use super::ExcelOptions;
@@ -81,7 +82,7 @@ pub struct ExcelFile {
     /// What each column holds; nothing for one that is not read.
     pub stats: Vec<ColumnStats>,
     /// What the report says of the file.
-    pub notices: Vec<String>,
+    pub notices: Vec<Text>,
     /// The visible sheets with a table that `sheet` leaves out (MG-REQ-0462.5).
     pub unread: Vec<String>,
     /// How many rows it gives.
@@ -224,7 +225,7 @@ fn sheet_cells(
             let named = move || CellRef {
                 file: file.clone(),
                 sheet: sheet.name.clone(),
-                cell: address(row, cell.column),
+                cell: Text::verbatim(address(row, cell.column)),
                 shown: shown(),
             };
             Some((place, field, cell, named))
@@ -290,15 +291,9 @@ impl SheetCells {
             return Ok(());
         }
         let (cells, fix) = if self.uncomputed.count > 0 {
-            (
-                &self.uncomputed,
-                "a formula has no stored value: open the file in Excel and save it",
-            )
+            (&self.uncomputed, text!("source-fix-formula"))
         } else if self.errors.count > 0 {
-            (
-                &self.errors,
-                "correct them, or set `errors = \"null\"` to read them as NULL",
-            )
+            (&self.errors, text!("source-fix-errors"))
         } else {
             return Ok(());
         };
@@ -307,57 +302,31 @@ impl SheetCells {
     }
 
     /// The report lines of the sheet.
-    fn lines(&self, table: &Table, options: &ExcelOptions) -> Vec<String> {
-        let above = table.above as u64;
-        let row = |count, what: &str| (count, format!("{} {what}", counted(count, "row")));
-        let cells = |cells: &Cells, what: &str| {
-            let count = cells.count;
-            (count, format!("{} {what}: {cells}", counted(count, "cell")))
-        };
+    fn lines(&self, table: &Table, options: &ExcelOptions) -> Vec<Text> {
+        let (above, outside, rows) = (table.above as u64, table.outside, self.hidden_rows);
         let left = &self.left_out;
-        let without = format!(
-            "left out, without `{}`: {left}",
-            options.required.join("`, `")
-        );
-        let outside = counted(table.outside, "cell");
-        let alone = "of a merged range read in its first cell only, as it is not text";
+        let required = options.required.join("`, `");
         let hidden = match self.hidden_columns {
-            Some(columns) => (
-                columns as u64,
-                format!("{} read", counted(columns as u64, "hidden column")),
-            ),
-            None => (
-                1,
-                "the file does not tell which rows are hidden; all are read".to_owned(),
-            ),
+            Some(columns) => (columns as u64, text!("source-hidden-columns")),
+            None => (1, text!("source-hidden-untold")),
         };
+        let cells = |cells: &Cells, said: Text| (cells.count, said.with("cells", cells));
         [
-            row(above, "above the header"),
-            (table.outside, format!("{outside} outside `range`")),
-            row(left.count, &without),
-            cells(&self.errors, "with an error read as NULL"),
-            cells(
-                &self.uncomputed,
-                "with a formula without value read as NULL",
-            ),
-            cells(&self.merged, alone),
-            (
-                self.hidden_rows,
-                format!("{} read", counted(self.hidden_rows, "hidden row")),
-            ),
+            (above, text!("source-above")),
+            (outside, text!("source-outside")),
+            (left.count, text!("source-left-out", required, left)),
+            cells(&self.errors, text!("source-errors-null")),
+            cells(&self.uncomputed, text!("source-uncomputed-null")),
+            cells(&self.merged, text!("source-merged-first")),
+            (rows, text!("source-hidden-rows")),
             hidden,
         ]
         .into_iter()
         .filter(|(count, _)| *count > 0)
-        .map(|(_, line)| format!("{}: {line}", self.place))
+        .map(|(count, line)| {
+            let place = self.place.as_str();
+            line.with("place", place).with("count", count)
+        })
         .collect()
-    }
-}
-
-/// `count` of `what`, in its number.
-fn counted(count: u64, what: &str) -> String {
-    match count {
-        1 => format!("1 {what}"),
-        count => format!("{count} {what}s"),
     }
 }

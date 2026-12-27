@@ -3,7 +3,9 @@
 
 use std::io::{Read, Seek, SeekFrom};
 
-use mergus_ports::{DatabaseConnection, FileSystem, Place, PortError, PortName, sql};
+use mergus_ports::{
+    DatabaseConnection, FileSystem, Operation, Place, PortError, PortName, message, sql,
+};
 
 use crate::file_read::{FileReadError, FileScan, read_error};
 use crate::file_sql::source;
@@ -31,7 +33,7 @@ pub fn json_layout(
             }
         }
     }
-    let error = first.unwrap_or_else(|| PortError::Failed("no JSON layout".to_owned()));
+    let error = first.unwrap_or_else(|| PortError::Failed(message!("source-no-json-layout")));
     Err(read_error(scan, error))
 }
 
@@ -46,7 +48,7 @@ pub fn refuse_encrypted(fs: &dyn FileSystem, scan: FileScan<'_>) -> Result<(), F
     let mut reader = fs.open(scan.path).map_err(FileReadError::Port)?;
     let failed = |error: std::io::Error| {
         let shown = scan.path.display().to_string();
-        FileReadError::Port(Place::new(PortName::FileSystem, "read", shown).io(&error))
+        FileReadError::Port(Place::new(PortName::FileSystem, Operation::Read, shown).io(&error))
     };
     let size = reader.seek(SeekFrom::End(0)).map_err(failed)?;
     if size < 4 {

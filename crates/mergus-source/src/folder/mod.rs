@@ -4,6 +4,7 @@
 mod names;
 mod write;
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::file_options::FileFormat;
@@ -72,15 +73,24 @@ pub struct FolderProposal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ChangeRefused {
     /// The proposal has no such file or table, or the table does not hold the file.
-    #[error("the proposal has no such file or table")]
     Unknown,
     /// The files of a table have one format (MG-REQ-0451).
-    #[error("a table holds files of one format")]
     Formats,
     /// A split that leaves a table without files.
-    #[error("a table needs at least one file")]
     Empty,
 }
+
+impl Told for ChangeRefused {
+    fn text(&self) -> Text {
+        match self {
+            Self::Unknown => text!("source-unknown"),
+            Self::Formats => text!("source-formats"),
+            Self::Empty => text!("source-empty"),
+        }
+    }
+}
+
+displayed!(ChangeRefused);
 
 /// Proposes the tables of `files`, found in the folder named `folder` (MG-REQ-0464.1,
 /// MG-REQ-0464.2). The proposal is the same in whatever order `files` come.

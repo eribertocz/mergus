@@ -3,6 +3,7 @@
 
 use super::cell::{CellRef, Cells, ROUNDED, Value};
 use super::forms::TextForms;
+use mergus_contracts::{Text, text};
 
 /// The whole numbers a `BIGINT` and a `DOUBLE` both hold end here: 2^53.
 const EXACT: i64 = 1 << 53;
@@ -174,21 +175,21 @@ impl ColumnStats {
     /// The cells that made the column `VARCHAR`: those that are not of its commonest kind;
     /// `None` for a column of one kind (MG-REQ-0461.4).
     #[must_use]
-    pub fn odd(&self) -> Option<(&'static str, Cells)> {
+    pub fn odd(&self) -> Option<(Text, Cells)> {
         let size =
             |kind: Kind| -> u64 { self.family(kind).iter().map(|kind| self.count(*kind)).sum() };
         let text = self.count(Kind::Text);
         let (common, name) = [
-            (Kind::Number, "numbers"),
-            (Kind::Day, "dates"),
-            (Kind::Time, "times"),
-            (Kind::Bool, "booleans"),
+            (Kind::Number, text!("source-common-numbers")),
+            (Kind::Day, text!("source-common-dates")),
+            (Kind::Time, text!("source-common-times")),
+            (Kind::Bool, text!("source-common-booleans")),
         ]
         .into_iter()
         .rev()
         .max_by_key(|(kind, _)| size(*kind))
         .filter(|(kind, _)| size(*kind) >= text)
-        .unwrap_or((Kind::Text, "text"));
+        .unwrap_or_else(|| (Kind::Text, text!("source-common-text")));
         let mut odd = Cells::default();
         for kind in KINDS {
             if !self.family(common).contains(&kind) {
@@ -221,7 +222,7 @@ mod tests {
             stats.add(value, &forms, || CellRef {
                 file: "a.xlsx".to_owned(),
                 sheet: "S".to_owned(),
-                cell: format!("A{}", row + 1),
+                cell: mergus_contracts::Text::verbatim(format!("A{}", row + 1)),
                 shown: value.shown(),
             });
         }
@@ -309,7 +310,7 @@ mod tests {
         let named = || CellRef {
             file: "a.xlsx".to_owned(),
             sheet: "S".to_owned(),
-            cell: "A1".to_owned(),
+            cell: mergus_contracts::Text::verbatim("A1"),
             shown: None,
         };
         stats.add(&text("03/12/2026 10:30"), &forms, named);
@@ -325,8 +326,8 @@ mod tests {
         assert_eq!(hidden.rounded.to_string(), "a.xlsx, S, A1");
         let (kind, cells) = hidden.odd().unwrap();
         assert_eq!(
-            (kind, cells.to_string().as_str()),
-            ("numbers", "a.xlsx, S, A3")
+            (kind.to_string(), cells.to_string()),
+            ("numbers".to_owned(), "a.xlsx, S, A3".to_owned())
         );
     }
 }

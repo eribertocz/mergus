@@ -4,7 +4,7 @@ use arrow::array::AsArray;
 use arrow::compute::cast;
 use arrow::datatypes::{DataType, Int64Type};
 use arrow::record_batch::RecordBatch;
-use mergus_ports::{PortError, SqlText, quote_identifier, quote_qualified, sql};
+use mergus_ports::{PortError, SqlText, message, quote_identifier, quote_qualified, sql};
 
 use crate::incremental::IncrementalReader;
 use crate::incremental_error::ExtractError;
@@ -50,6 +50,6 @@ impl IncrementalReader<'_> {
             .and_then(|batch| batch.columns().first())
             .and_then(|column| cast(column, &DataType::Int64).ok())
             .map(|column| column.as_primitive::<Int64Type>().value(0));
-        Ok(count.ok_or_else(|| PortError::Failed("the source returned no count".to_owned()))?)
+        Ok(count.ok_or_else(|| PortError::Failed(message!("source-no-count")))?)
     }
 }

@@ -5,6 +5,7 @@
 use arrow::array::{Array, AsArray, RecordBatch};
 use arrow::compute::cast;
 use arrow::datatypes::{DataType, Int64Type};
+use mergus_contracts::{Text, text};
 use mergus_ports::{DatabaseConnection, SqlValue, sql};
 
 use crate::file_options::FileFormat;
@@ -38,11 +39,10 @@ pub(crate) fn names_in_file(
     if read.len() != described.len() {
         return Err(malformed(
             scan,
-            format!(
-                "DuckDB reads {} columns and the file names {}, so the names of its columns \
-                 cannot be told",
-                described.len(),
-                read.len()
+            text!(
+                "source-name-count",
+                described = described.len(),
+                named = read.len()
             ),
         ));
     }
@@ -174,5 +174,5 @@ fn schema_rows(batch: &RecordBatch) -> Result<Vec<(String, i64)>, arrow::error::
 
 /// An Arrow failure on the names of the file of `scan`.
 fn arrow_error(scan: FileScan<'_>, error: &arrow::error::ArrowError) -> FileReadError {
-    malformed(scan, error.to_string())
+    malformed(scan, Text::verbatim(error.to_string()))
 }

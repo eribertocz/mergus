@@ -1,6 +1,7 @@
 //! The checks of the `[pii]` table of a source file (MG-REQ-1031.1, MG-REQ-1031.4,
 //! MG-REQ-1031.5), made before any source is read.
 
+use mergus_contracts::{Text, text};
 use mergus_project::Source;
 use serde_json::{Map, Value};
 
@@ -78,7 +79,7 @@ impl Key {
     }
 
     /// MG-REQ-1031.4: it removes a column Mergus needs.
-    fn structural(self, table: &str, column: &str, role: &'static str) -> SourceProblem {
+    fn structural(self, table: &str, column: &str, role: Text) -> SourceProblem {
         SourceProblem::PiiOnStructuralColumn {
             path: self.path,
             line: self.line,
@@ -113,17 +114,18 @@ fn not_copied(object: &Map<String, Value>) -> Option<&'static str> {
 
 /// What Mergus uses `column` of a table with `options` for: its `key`, its `incremental`
 /// column or its delete column; `None` for any other column (MG-REQ-1031.4).
-fn role(options: &Value, column: &str) -> Option<&'static str> {
+fn role(options: &Value, column: &str) -> Option<Text> {
     let named = |value: Option<&Value>| match value {
         Some(Value::String(name)) => name == column,
         Some(Value::Array(names)) => names.iter().any(|name| name.as_str() == Some(column)),
         _ => false,
     };
     if named(options.get("key")) {
-        return Some("key");
+        return Some(text!("source-role-key"));
     }
     if named(options.get("incremental")) {
-        return Some("incremental column");
+        return Some(text!("source-role-incremental"));
     }
-    (options.get("deletes").and_then(delete_column) == Some(column)).then_some("delete column")
+    (options.get("deletes").and_then(delete_column) == Some(column))
+        .then(|| text!("source-role-delete"))
 }

@@ -93,7 +93,7 @@ fn rows(
     );
     match read {
         Ok(()) => Ok(rows),
-        Err(FileReadError::Malformed { message, .. }) => Err(message),
+        Err(FileReadError::Malformed { message, .. }) => Err(message.to_string()),
         Err(error) => panic!("{error}"),
     }
 }
