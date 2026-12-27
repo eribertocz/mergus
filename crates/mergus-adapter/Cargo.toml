@@ -11,6 +11,8 @@ description = "Storage adapter contract (public API for third parties)."
 # Data crosses the contract as Arrow record batches (`architecture/dependencies.md`). Only the
 # array and schema types are needed, so default features stay off.
 arrow = { version = "60.2.0", default-features = false }
+# MG-REQ-1318: the errors tell themselves as the keys of messages.
+mergus-contracts = { path = "../mergus-contracts" }
 thiserror = "2.0.21"
 
 [lints]
