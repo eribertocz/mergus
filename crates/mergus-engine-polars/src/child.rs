@@ -1,12 +1,13 @@
 //! One Python child per model: its plan and its execution (MG-REQ-0679).
 
+use mergus_contracts::text;
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
 use mergus_ports::{
-    CancelToken, Conversation, Environment, FileSystem, PortError, ProcessOutput, Python,
+    CancelToken, Conversation, Environment, FileSystem, PortError, ProcessOutput, Python, message,
 };
 
 use crate::exchange::{Exchange, Report, Stop, misspoken};
@@ -106,7 +107,7 @@ pub fn plan_model(
     let columns = call(&place, model, "plan", inputs, &BTreeMap::new(), &mut schema)?;
     match schema.0 {
         Some(schema) => Ok(Planned { schema, columns }),
-        None => Err(misspoken(model, "it gave no schema")),
+        None => Err(misspoken(model, text!("engine-polars-no-schema"))),
     }
 }
 
@@ -223,7 +224,9 @@ fn speak(
             Stop::Failed(error) => {
                 said = Some(Err(error));
                 // The port kills the child; `said` has the error to report.
-                Err(PortError::Failed("the exchange stopped".to_owned()))
+                Err(PortError::Failed(message!(
+                    "engine-polars-exchange-stopped"
+                )))
             }
         }
     });
@@ -283,9 +286,13 @@ fn outcome(
 
 /// The error of a child that stopped without a report.
 fn stopped(model: &Model, ended: &ProcessOutput) -> PolarsError {
-    let code = ended
-        .code
-        .map_or_else(|| "a signal".to_owned(), |code| format!("exit code {code}"));
+    let code = ended.code.map_or_else(
+        || text!("engine-polars-a-signal"),
+        |code| text!("engine-polars-exit-code", code),
+    );
     let stderr = String::from_utf8_lossy(&ended.stderr);
-    misspoken(model, &format!("it stopped with {code}: {}", stderr.trim()))
+    misspoken(
+        model,
+        text!("engine-polars-stopped", code, code2 = stderr.trim()),
+    )
 }

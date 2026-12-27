@@ -12,7 +12,7 @@ use mergus_engine_polars::{
     model_dir, plan_model,
 };
 use mergus_ports::real::RealFileSystem;
-use mergus_ports::{CancelToken, FileSystem, PortError};
+use mergus_ports::{CancelToken, FileSystem, Message, PortError};
 
 use super::{
     Collected, Kept, Table, batch, column, execute, floats, model, plan, python, reads, scratch,
@@ -213,10 +213,10 @@ impl Input for Endless {
         let schema = self
             .0
             .project(columns)
-            .map_err(|error| PortError::Failed(error.to_string()))?;
+            .map_err(|error| PortError::Failed(Message::said(error)))?;
         let values = Arc::new(Float64Array::from(vec![1.0; 200_000])) as Arc<dyn Array>;
         let batch = RecordBatch::try_new(Arc::new(schema), vec![values; columns.len()])
-            .map_err(|error| PortError::Failed(error.to_string()))?;
+            .map_err(|error| PortError::Failed(Message::said(error)))?;
         Ok(Box::new(std::iter::repeat_with(move || Ok(batch.clone()))))
     }
 }

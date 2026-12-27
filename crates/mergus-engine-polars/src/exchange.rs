@@ -1,12 +1,13 @@
 //! What Mergus and the child of a model say to each other, frame by frame: `child.py` has the
 //! other side (MG-REQ-0679).
 
+use mergus_contracts::{Text, text};
 use std::collections::BTreeMap;
 use std::io::{self, ErrorKind, Read, Write};
 
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
-use mergus_ports::{PortError, SqlValue};
+use mergus_ports::{PortError, SqlValue, message};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -105,18 +106,16 @@ impl From<io::Error> for Stop {
             ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::UnexpectedEof => {
                 Self::Ended
             }
-            _ => Self::Failed(
-                PortError::Failed(format!("the pipe of the Python child: {error}")).into(),
-            ),
+            _ => Self::Failed(PortError::Failed(message!("engine-polars-pipe", error)).into()),
         }
     }
 }
 
 /// The error of a child that did not do its part, for `reason`.
-pub(crate) fn misspoken(model: &Model, reason: &str) -> PolarsError {
+pub(crate) fn misspoken(model: &Model, reason: Text) -> PolarsError {
     PolarsError::Child {
         model: model.name.clone(),
-        reason: reason.to_owned(),
+        reason: reason,
     }
 }
 
@@ -157,10 +156,11 @@ impl<'a> Exchange<'a> {
         to: &mut dyn Write,
     ) -> Result<Report, Stop> {
         let job = serde_json::to_vec(&job(self.model, mode, schemas))
-            .map_err(|error| self.wrong(&error))?;
+            .map_err(|error| self.wrong(Text::verbatim(error.to_string())))?;
         send(to, b'J', &job)?;
         for schema in schemas.values() {
-            let body = encode(schema, None).map_err(|error| self.wrong(&error))?;
+            let body = encode(schema, None)
+                .map_err(|error| self.wrong(Text::verbatim(error.to_string())))?;
             send(to, b'I', &body)?;
         }
         to.flush()?;
@@ -172,7 +172,7 @@ impl<'a> Exchange<'a> {
                     match self.next(question)? {
                         Some(batch) => {
                             let body = encode(batch.schema_ref(), Some(&batch))
-                                .map_err(|error| self.wrong(&error))?;
+                                .map_err(|error| self.wrong(Text::verbatim(error.to_string())))?;
                             send(to, b'B', &body)?;
                         }
                         None => send(to, b'E', &[])?,
@@ -185,7 +185,7 @@ impl<'a> Exchange<'a> {
                 }
                 b'R' => self.take(body)?,
                 b'S' => return self.json(&body),
-                _ => return Err(self.wrong(&"it sent an unknown frame")),
+                _ => return Err(self.wrong(text!("engine-polars-unknown-frame"))),
             }
         }
     }
@@ -226,26 +226,27 @@ impl<'a> Exchange<'a> {
         let inputs = self.inputs;
         let input = inputs
             .get(name)
-            .ok_or_else(|| self.wrong(&format!("no input `{name}`")))?;
+            .ok_or_else(|| self.wrong(text!("engine-polars-no-input", name)))?;
         let schema = input.schema();
         let columns = names
             .iter()
             .map(|column| schema.index_of(column))
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| self.wrong(&error))?;
+            .map_err(|error| self.wrong(Text::verbatim(error.to_string())))?;
         Ok(input.read(&columns)?)
     }
 
     /// Takes a part of the result: its schema first, then its rows.
     fn take(&mut self, body: Vec<u8>) -> Result<(), Stop> {
-        let (schema, batches) = decode(body).map_err(|error| self.wrong(&error))?;
+        let (schema, batches) =
+            decode(body).map_err(|error| self.wrong(Text::verbatim(error.to_string())))?;
         match &self.result {
             None => {
                 self.output.start(&schema)?;
                 self.result = Some(schema);
             }
             Some(first) if *first == schema => {}
-            Some(_) => return Err(self.wrong(&"its result changed its schema")),
+            Some(_) => return Err(self.wrong(text!("engine-polars-schema-changed"))),
         }
         for batch in &batches {
             self.output.write(batch)?;
@@ -255,14 +256,14 @@ impl<'a> Exchange<'a> {
 
     /// The document `body` of a frame.
     fn json<T: for<'de> Deserialize<'de>>(&self, body: &[u8]) -> Result<T, Stop> {
-        serde_json::from_slice(body).map_err(|error| self.wrong(&error))
+        serde_json::from_slice(body).map_err(|error| self.wrong(Text::verbatim(error.to_string())))
     }
 
     /// The end of an exchange with a child that said something wrong.
-    fn wrong(&self, reason: &dyn std::fmt::Display) -> Stop {
+    fn wrong(&self, reason: Text) -> Stop {
         Stop::Failed(misspoken(
             self.model,
-            &format!("its exchange failed: {reason}"),
+            text!("engine-polars-exchange-failed", reason),
         ))
     }
 }
