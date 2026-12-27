@@ -70,7 +70,7 @@ impl<'a> Resolved<'a> {
 impl From<&CommandError> for Diagnostic {
     fn from(error: &CommandError) -> Self {
         Self {
-            hint: error.hint().to_string(),
+            hint: error.hint(),
             next: error.next(),
             ..Self::of_code(error.code(), error.to_string())
         }

@@ -1,7 +1,6 @@
 //! What Mergus shows to a person: a message key and named variables, turned into a sentence by
 //! the message files of `locales/` (MG-REQ-1318).
 
-use std::borrow::Cow;
 use std::fmt;
 use std::sync::LazyLock;
 
@@ -132,7 +131,7 @@ impl From<Text> for Value {
 /// One text for a person, not yet in any language.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Text {
-    key: Cow<'static, str>,
+    key: &'static str,
     variables: Vec<(&'static str, Value)>,
 }
 
@@ -150,7 +149,7 @@ impl Text {
     #[must_use]
     pub fn new(key: &'static str) -> Self {
         Self {
-            key: Cow::Borrowed(key),
+            key,
             variables: Vec::new(),
         }
     }
@@ -168,16 +167,16 @@ impl Text {
     pub fn render(&self, language: Language) -> String {
         let chosen = bundle(language);
         let found = chosen
-            .get_message(&self.key)
+            .get_message(self.key)
             .and_then(|message| message.value())
             .map(|pattern| (chosen, pattern));
         let found = found.or_else(|| {
             let english = bundle(Language::English);
-            let pattern = english.get_message(&self.key)?.value()?;
+            let pattern = english.get_message(self.key)?.value()?;
             Some((english, pattern))
         });
         let Some((bundle, pattern)) = found else {
-            return self.key.to_string();
+            return self.key.to_owned();
         };
         let mut arguments = FluentArgs::new();
         for (name, value) in &self.variables {
