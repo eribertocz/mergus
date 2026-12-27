@@ -142,10 +142,10 @@ fn mg_req_0708_cancel_kills_the_running_python_child() {
     let cancel = CancelToken::new();
     let setter = cancel.clone();
     let pid_file = step.join("pid");
+    // The watcher reads a copy of this clock: another one would count from its own start.
     let clock = RealClock::new();
     let started = clock.monotonic();
     let watcher = std::thread::spawn(move || {
-        let clock = RealClock::new();
         while !RealFileSystem.exists(&pid_file).unwrap()
             && clock.monotonic().elapsed() - started.elapsed() < Duration::from_secs(30)
         {
