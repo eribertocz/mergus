@@ -11,8 +11,8 @@ depends_on: [model-sql, model-python, project-project-toml]
 
 A parameter is a value a model reads without writing it in its code. Mergus gives the values
 of a run; the user declares the values of the project. Each language receives them its own
-way, with no syntax of Mergus: a named parameter of DuckDB (`$country`) in SQL, an argument
-of the function in Python. A parameter is always a value, never the name of a table or a
+way, with no syntax of Mergus: a named parameter of DuckDB (`$country`) in SQL and, from phase 0.11, a
+variable of DuckDB (`getvariable('country')`) in Python; until then it is an argument of the function. A parameter is always a value, never the name of a table or a
 column.
 
 ```toml
@@ -33,8 +33,16 @@ WHERE country = $country AND amount > $threshold AND sale_date <= month_end($run
 ```
 
 ```python
+# Until phase 0.11
 def sales_closed(sales: pl.LazyFrame, country: str, run_date: date) -> pl.LazyFrame:
     return sales.filter((pl.col("country") == country) & (pl.col("sale_date") <= run_date))
+```
+
+```python
+# From phase 0.11
+import duckdb
+
+duckdb.sql("FROM sales WHERE country = getvariable('country') AND sale_date <= getvariable('run_date')")
 ```
 
 | Run parameter | Value | DuckDB type | Python type |

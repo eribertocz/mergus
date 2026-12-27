@@ -38,6 +38,14 @@ prints every rule with its phase and state. The specifier files the issues of a 
 | 0.15 | Premium | Written from the audits of the version (decision 0142) | The same for the UI and the visual lineage, speed and scale with large data, error messages, documentation, and the whole product tried as a new user | — | 2027-01-24, tentative (freeze on 2027-01-24; decision 0142) |
 | **1.0** | **MVP** | No new rules | Release candidate becomes 1.0.0 | The pinned Menura 1.x release (`menura.*` names); no Ceyx version, as for 0.10 | 2027-01-29, tentative (freeze on 2027-01-29; decision 0142) |
 
+The owner approved on 2026-12-26 and 27 these features, each with its rules written before its phase starts (decision 0192):
+
+| Phase | Feature |
+|---|---|
+| 0.11 | A renamed column is asked about; checks offered in plain words; a few cleaning actions by click; a summary of all columns |
+| 0.12 | A notification on the computer when a run fails or is missed; backups that run by themselves |
+| 0.13 | Rows that fail a check set aside to publish the rest; why a total changed |
+
 ## 2. Gates of every phase
 
 A phase is released only when every gate passes in CI on `main`.
@@ -69,7 +77,7 @@ A phase is released only when every gate passes in CI on `main`.
 | Phase | Content |
 |---|---|
 | 1.1 | Mergus inside Ceyx (owner, 2026-12-22): the API of its pieces reached over `https` from the server of Ceyx alone, which proves each request with its signed statement (CON-22.3, CON-22.11), before Ceyx 0.17.0 (2027-03-04, an estimate); server-mode sandbox (MG-REQ-1051), `forget` (MG-REQ-1056); Mergus read from another machine by a program for a person, with the permissions of each person (REQ-1.1, REQ-1.2 of #906, decision 0168); the scheduler and that door as one service that Ornis starts, watches and stops, declared as `serve` in the release sheet with its image (decision 0173) |
-| 1.2 | Iceberg and Delta adapters; levels B, C, C+; quarantine action; quality score; Nucifraga as a guest of the mini-host when there is no Ceyx (owner, 2026-12-23), on top of MG-REQ-1407: its pieces take the theme, the language and the size of Mergus, their requests go from the server of Mergus to that of Nucifraga alone, and signing a delicate change always opens at the address of Nucifraga, outside any frame. The screens and their code stay in Nucifraga; no AI inside Mergus (MG-REQ-0190); the proof of which installation asks, run and promote from the door, changes as a branch on a server, signals and opening of an address (REQ-1.9, REQ-1.11, REQ-1.12, REQ-1.13 of #906, decision 0168) |
+| 1.2 | Iceberg and Delta adapters; levels B, C, C+; quality score; Nucifraga as a guest of the mini-host when there is no Ceyx (owner, 2026-12-23), on top of MG-REQ-1407: its pieces take the theme, the language and the size of Mergus, their requests go from the server of Mergus to that of Nucifraga alone, and signing a delicate change always opens at the address of Nucifraga, outside any frame. The screens and their code stay in Nucifraga; no AI inside Mergus (MG-REQ-0190); the proof of which installation asks, run and promote from the door, changes as a branch on a server, signals and opening of an address (REQ-1.9, REQ-1.11, REQ-1.12, REQ-1.13 of #906, decision 0168) |
 | 1.3 | CDC sources; cloud secret managers; Airbyte declarative manifests; Python escape for REST |
 | 1.4 | Editor extension; the rest of server mode: the UI and the HTTP API reached by people from other machines, with OIDC; administration from the door, and permissions by table and column (REQ-1.6, REQ-1.17 of #906, decision 0168) |
 | 1.5 | ClickHouse adapter; triggers on other projects' publications; shared packages; languages other than English and Spanish |
