@@ -331,8 +331,8 @@ pub(crate) fn path_value(boundary: &Boundary) -> Result<SqlValue, EngineError> {
 
 #[cfg(test)]
 mod tests {
-    use mergus_contracts::Text;
-    use mergus_ports::{Operation, Place, PortError, PortName};
+    use mergus_contracts::{Text, text};
+    use mergus_ports::{Message, Operation, Place, PortError, PortName};
 
     #[test]
     fn mg_req_0153_a_catalog_that_refuses_access_says_so() {
@@ -343,5 +343,29 @@ mod tests {
         );
         assert!(error.to_string().contains("access to it was denied"));
         assert_eq!(error.code(), Some("MG-0107"));
+    }
+
+    #[test]
+    fn mg_req_0153_a_source_that_is_not_attached_says_why_without_its_connection() {
+        let place = Place::new(PortName::Database, Operation::Open, "host=erp password=x");
+        let unavailable = PortError::ExtensionUnavailable {
+            extension: "ducklake".to_owned(),
+            host: "extensions.duckdb.org".to_owned(),
+            cache_dir: "/cache".into(),
+        };
+        let unencrypted = PortError::UnencryptedCatalog {
+            catalog: "host=erp password=x".to_owned(),
+        };
+        for (error, expected) in [
+            (PortError::NotFound(place), text!("engine-duckdb-not-found")),
+            (unavailable, text!("engine-duckdb-no-extension")),
+            (unencrypted, text!("engine-duckdb-not-encrypted")),
+            (
+                PortError::Failed(Message::said("host=erp password=x")),
+                text!("engine-duckdb-connection-failed"),
+            ),
+        ] {
+            assert_eq!(super::reason(&error), expected);
+        }
     }
 }
