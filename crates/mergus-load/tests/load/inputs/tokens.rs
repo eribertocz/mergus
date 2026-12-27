@@ -6,8 +6,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use mergus_adapter_ducklake::zone_storage;
+use mergus_contracts::{Text, text};
 use mergus_load::{
-    CatalogSecrets, RawError, TriggerCheck, Watermarks, load_raw, open_ops, open_raw,
+    CatalogSecrets, RawError, SourceCheck, TriggerCheck, Watermarks, check_source, load_raw,
+    open_ops, open_raw,
 };
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{Environment, FileSystem};
@@ -126,4 +128,31 @@ fn mg_req_0711_1_a_token_is_the_last_load_that_changed_a_row() {
     // A load without a changed row keeps the token.
     load(&database, place, "l3", &[]).unwrap();
     assert_eq!(token().as_deref(), Some("l2"));
+}
+
+/// The check asks the source for its newest rows only when the registry of ops, and of no other
+/// zone, says that it was loaded.
+#[test]
+fn mg_req_0733_4_a_trigger_reads_the_registry_of_its_own_source() {
+    let Some((database, project, root)) = first_load() else {
+        return;
+    };
+    let checked = |name: &str| {
+        let mut asked = Vec::new();
+        let mut attach = |source: &mergus_project::Source| {
+            asked.push(source.name.clone());
+            Err(Text::verbatim("asked"))
+        };
+        let found = with_check(&database, &project, &root, |check| {
+            check_source(check, name, &[], &mut attach)
+        });
+        (found, asked)
+    };
+    let asked = SourceCheck::Failed(Text::verbatim("asked"));
+    assert_eq!(checked("app"), (asked, vec!["app".to_owned()]));
+    let (undeclared, _) = checked("erp");
+    let SourceCheck::Failed(message) = undeclared else {
+        panic!("{undeclared:?}");
+    };
+    assert_eq!(message, text!("load-source-undeclared", name = "erp"));
 }

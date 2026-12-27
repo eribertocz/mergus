@@ -1,13 +1,15 @@
 //! Files read by DuckDB, strictly and with the names they write (MG-REQ-0454, MG-REQ-0455,
 //! MG-REQ-0456).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use arrow::array::AsArray;
+use arrow::array::{AsArray, RecordBatch};
 use arrow::compute::cast;
-use arrow::datatypes::DataType;
+use arrow::datatypes::{DataType, Schema};
 use mergus_ports::real::{RealDatabase, RealFileSystem};
 use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, FileSystem, SqlValue, sql};
+use mergus_sim::{DatabaseFaults, SimDatabase};
 use mergus_source::{
     CsvOptions, Dialect, FileColumn, FileFormat, FileReadError, FileScan, ReadColumn, file_columns,
     json_layout, read_file, sniff_dialect,
@@ -192,4 +194,77 @@ fn mg_req_0454_mg_req_0455_a_parquet_file_is_read_with_the_names_of_its_footer()
         &["BIGINT", "VARCHAR"],
     );
     assert_eq!(read, Ok(vec!["1|z".to_owned()]));
+}
+
+#[test]
+fn mg_req_0454_the_record_of_a_later_batch_is_named() {
+    let mut contents = "n\n".to_owned();
+    for record in 1..=5_000 {
+        let value = if record == 4_500 { "x" } else { "1" };
+        contents.push_str(value);
+        contents.push('\n');
+    }
+    let path = written("later.csv", &contents);
+    let csv = CsvOptions {
+        header: Some(true),
+        encoding: "utf-8".to_owned(),
+        ..CsvOptions::default()
+    };
+    let scan = csv_scan(&path, &csv);
+    let dialect = sniff_dialect(connection().as_mut(), scan).unwrap();
+    let (_, fields) = found(scan, Some(&dialect));
+    let refused = rows(scan, Some(&dialect), &fields, &["BIGINT"]).unwrap_err();
+    assert!(refused.contains("record 4500"), "{refused}");
+}
+
+#[test]
+fn mg_req_0454_a_file_without_header_has_as_many_fields_as_names() {
+    let path = written("no_header.csv", "1,2\n3,4\n");
+    let refused = |names: &[&str]| {
+        let csv = CsvOptions {
+            header: Some(false),
+            names: Some(names.iter().map(ToString::to_string).collect()),
+            encoding: "utf-8".to_owned(),
+            ..CsvOptions::default()
+        };
+        let scan = csv_scan(&path, &csv);
+        let mut connection = connection();
+        let dialect = sniff_dialect(connection.as_mut(), scan).unwrap();
+        let mut keep = |given: &[String]| vec![true; given.len()];
+        file_columns(connection.as_mut(), scan, Some(&dialect), &mut keep)
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default()
+    };
+    assert_eq!(refused(&["a", "b"]), "");
+    let said = "its records have 2 fields and `names` gives 1";
+    let refused = refused(&["a"]);
+    assert!(refused.contains(said), "{refused}");
+}
+
+#[test]
+fn mg_req_0454_1_a_file_of_no_dialect_is_refused() {
+    let database = SimDatabase::new(1, DatabaseFaults::default());
+    let path = Path::new("none.csv");
+    let options = CsvOptions::default();
+    let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
+    // The first read tells the statement, which the second answers with no row.
+    assert!(sniff_dialect(connection.as_mut(), csv_scan(path, &options)).is_err());
+    let (asked, params) = database.queried().remove(0);
+    let empty = RecordBatch::new_empty(Arc::new(Schema::empty()));
+    database.record_query(asked, params, vec![empty]);
+    let refused = sniff_dialect(connection.as_mut(), csv_scan(path, &options)).unwrap_err();
+    assert!(refused.to_string().contains("no CSV dialect"), "{refused}");
+}
+
+/// The scan of the CSV file at `path`.
+#[cfg(test)]
+fn csv_scan<'a>(path: &'a Path, csv: &'a CsvOptions) -> FileScan<'a> {
+    FileScan {
+        path,
+        relative: "any.csv",
+        format: FileFormat::Csv,
+        csv,
+        json_array: false,
+    }
 }

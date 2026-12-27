@@ -261,3 +261,33 @@ fn normalize(path: &Path) -> PathBuf {
     }
     normal
 }
+
+#[cfg(test)]
+mod tests {
+    use mergus_contracts::{Text, text};
+    use mergus_ports::{Message, Operation, Place, PortError, PortName};
+
+    use super::attach_kind;
+
+    #[test]
+    fn mg_req_0515_2_the_kind_of_a_failed_attach_never_holds_its_connection() {
+        let place = Place::new(PortName::Database, Operation::Open, "host=erp password=x");
+        let unavailable = PortError::ExtensionUnavailable {
+            extension: "ducklake".to_owned(),
+            host: "extensions.duckdb.org".to_owned(),
+            cache_dir: "/cache".into(),
+        };
+        let unencrypted = PortError::UnencryptedCatalog {
+            catalog: "host=erp password=x".to_owned(),
+        };
+        let other = PortError::Failed(Message::said("host=erp password=x"));
+        for (error, kind) in [
+            (PortError::NotFound(place), text!("load-attach-not-found")),
+            (unavailable, text!("load-attach-no-extension")),
+            (unencrypted, text!("load-attach-not-encrypted")),
+            (other, text!("load-attach-no-connection")),
+        ] {
+            assert_eq!(attach_kind(&error).text::<Text, _>(), kind);
+        }
+    }
+}

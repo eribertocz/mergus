@@ -331,3 +331,28 @@ fn as_text(column: &dyn Array, row: usize) -> Result<SqlValue, PortError> {
     let text = cast(&value, &DataType::Utf8).map_err(failed)?;
     Ok(SqlValue::Text(text.as_string::<i32>().value(0).to_owned()))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use arrow::array::{ArrayRef, Int64Array};
+    use arrow::record_batch::RecordBatch;
+    use mergus_ports::SqlValue;
+
+    use super::last_key;
+
+    #[test]
+    fn mg_req_0417_the_last_key_is_that_of_the_last_row() {
+        let batch = |ids: Vec<i64>| {
+            let ids: ArrayRef = Arc::new(Int64Array::from(ids));
+            RecordBatch::try_from_iter([("id", ids)]).unwrap()
+        };
+        let key = ["id".to_owned()];
+        // A batch without rows may end what the database gives.
+        let read = [batch(vec![1]), batch(vec![2, 3]), batch(Vec::new())];
+        assert_eq!(last_key(&read, &key), Ok(vec![SqlValue::Integer(3)]));
+        assert!(last_key(&[batch(Vec::new())], &key).is_err());
+        assert!(last_key(&read, &["other".to_owned()]).is_err());
+    }
+}

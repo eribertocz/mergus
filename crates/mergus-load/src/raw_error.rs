@@ -137,3 +137,23 @@ displayed!(RawError);
 fn port_code(error: &AdapterError) -> Option<&'static str> {
     error.cause::<PortError>()?.code()
 }
+
+#[cfg(test)]
+mod tests {
+    use mergus_adapter::AdapterError;
+    use mergus_contracts::Text;
+    use mergus_ports::{Message, Operation, Place, PortError, PortName};
+
+    use super::RawError;
+
+    #[test]
+    fn mg_req_0153_a_registry_failure_has_the_code_of_its_port_error() {
+        let code = |cause: PortError| {
+            let cause = AdapterError::storage(Text::verbatim("ops.loads"), cause);
+            RawError::Registry(cause).code()
+        };
+        let place = Place::new(PortName::FileSystem, Operation::Open, "ops.duckdb");
+        assert_eq!(code(PortError::NotFound(place)), Some("MG-0108"));
+        assert_eq!(code(PortError::Failed(Message::said("closed"))), None);
+    }
+}
