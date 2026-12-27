@@ -116,7 +116,7 @@ pub(crate) fn file(code: &str) -> Option<&'static str> {
 ///
 /// let text = catalog_file("MG-1302", Language::Spanish).unwrap();
 /// assert!(text.contains("no encontr\u{f3}"));
-/// assert_eq!(catalog_file("MG-9999", Language::English), None);
+/// assert_eq!(catalog_file("none", Language::English), None);
 /// ```
 #[must_use]
 pub fn file_in(code: &str, language: Language) -> Option<&'static str> {

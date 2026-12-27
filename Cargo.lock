@@ -4783,6 +4783,7 @@ dependencies = [
 name = "xtask"
 version = "0.9.1"
 dependencies = [
+ "fluent-syntax",
  "jsonschema",
  "mergus-contracts",
  "mergus-repo",

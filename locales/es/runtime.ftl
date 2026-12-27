@@ -64,7 +64,10 @@ runtime-the-variable = la variable `{ $name }`
 runtime-the-default = el valor predeterminado
 runtime-hint-released = Usa un programa publicado, o compílalo después de `just ui`.
 runtime-not-the-same-model = la forma canónica de `{ $path }` no es el mismo modelo; no se escribió nada
-runtime-schema-forced = la barrera de esquema se forzó con `{ $option }`; { $findings } hallazgo(s) no bloquearon; motivo: { $reason }
+runtime-schema-forced = la barrera de esquema se forzó con `{ $option }`; { $findings ->
+    [one] { $findings } hallazgo no bloqueó
+   *[other] { $findings } hallazgos no bloquearon
+  }; motivo: { $reason }
 runtime-no-python = ningún Python puede leer los modelos `.py` ({ $error }): no se conocen las entradas de esos modelos, y no se juzga la frescura de las tablas cuyo linaje pasa por uno
 runtime-choice = { $question } [{ $default }]:{" "}
 runtime-project-name = Nombre del proyecto

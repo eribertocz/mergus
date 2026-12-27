@@ -48,7 +48,10 @@ project-seed-without-file = `{ $path }` línea { $line }: la semilla `{ $name }`
 project-unknown-seed-key = `{ $path }` línea { $line }: clave de semilla desconocida `{ $key }`{ terms-did-you-mean }
 project-unknown-seed-type = `{ $path }` línea { $line }: clave `{ $key }`: `{ $type_name }` no es un tipo de columna de DuckDB como lo escribe DESCRIBE, por ejemplo `BIGINT` o `VARCHAR`
 project-schema = el esquema de configuración `{ $detail }` no es válido
-project-layout-invalid = el proyecto tiene { $count } problema(s)
+project-layout-invalid = el proyecto tiene { $count } { $count ->
+    [one] problema
+   *[other] problemas
+  }
 project-parameter-invalid = `{ $path }` línea { $line }: la clave `{ $key }` { $reason }
 project-undeclared = `{ $path }` línea { $line }: clave `{ $key }`: el entorno `{ $environment }` da a `{ $name }` el tipo `{ $given }`, pero `[parameters]` no declara `{ $name }`, así que allí no tiene tipo{ terms-did-you-mean }
 project-parameter-other-type = `{ $path }` línea { $line }: clave `{ $key }`: el entorno `{ $environment }` da un `{ $given }`, pero `[parameters]` declara `{ $name }` como `{ $declared }`

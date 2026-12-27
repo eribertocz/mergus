@@ -63,7 +63,7 @@ impl Diagnostic {
     /// use mergus_contracts::{Diagnostic, text};
     ///
     /// let unknown = text!("command-unknown-command", given = "rnu", closest = "run");
-    /// let missing = Diagnostic::of_code("MG-0002", unknown);
+    /// let missing = Diagnostic::of_code("MG-1302", unknown);
     /// assert!(!missing.warning);
     /// ```
     #[must_use]

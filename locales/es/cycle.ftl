@@ -18,7 +18,10 @@ cycle-no-work = error interno: el plan calcula `{ $detail }`, pero no se le dio 
 cycle-panicked = error interno: el paso de `{ $detail }` se interrumpió
 cycle-run-id = error interno: el identificador de ejecución `{ $detail }` no es un solo componente simple de una ruta
 cycle-unordered = error interno: el paso de `{ $detail }` lee un paso que nunca terminó
-cycle-invalid = el proyecto tiene errores en { $value } archivo(s)
+cycle-invalid = el proyecto tiene errores en { $value } { $value ->
+    [one] archivo
+   *[other] archivos
+  }
 cycle-invalid-selector = `{ $given }` no es un selector: { $reason }
 cycle-unknown-name = { $kind ->
         [source] el origen

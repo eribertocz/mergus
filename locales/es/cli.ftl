@@ -108,7 +108,10 @@ cli-plan-extracted-first = { $model }: una ejecución extrae antes sus orígenes
 cli-plan-stale = aguas arriba desactualizado: { $model }; inclúyelo con `{ $include }`
 cli-plan-raw-off = origen { $source }: raw = false
 cli-plan-raw-retention = retención de raw: { $retention }
-cli-preview = modelo `{ $model }`, paso `{ $step }`: { $rows } fila(s)
+cli-preview = modelo `{ $model }`, paso `{ $step }`: { $rows } { $rows ->
+    [one] fila
+   *[other] filas
+  }
 cli-preview-no-row = no se muestra ninguna fila después de { $offset }
 cli-preview-rows = filas { $first } a { $last }
 cli-schedule-trigger = disparador { $name } ({ $kind }): próximo { $next }, última activación { $last }
