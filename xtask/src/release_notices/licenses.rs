@@ -18,7 +18,7 @@ const FILE_NAMES: [&str; 6] = [
 
 /// The words that only the full text of a license holds, in lower case and with single
 /// spaces, by SPDX identifier.
-const MARKERS: [(&str, &str); 14] = [
+const MARKERS: [(&str, &str); 15] = [
     (
         "Apache-2.0",
         "terms and conditions for use, reproduction, and distribution",
@@ -43,6 +43,12 @@ const MARKERS: [(&str, &str); 14] = [
         "this is free and unencumbered software released into the public domain",
     ),
     ("CC0-1.0", "cc0 1.0 universal"),
+    // Only ever a choice beside an allowed license, as of `self_cell`: `cargo deny` refuses
+    // a crate that needs it (MG-REQ-1746.1), and the notices give each license a crate names.
+    (
+        "GPL-2.0-only",
+        "gnu general public license version 2, june 1991",
+    ),
 ];
 
 /// The license expression of a manifest in SPDX form: Cargo still accepts the old `/`
