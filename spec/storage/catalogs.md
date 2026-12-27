@@ -78,7 +78,7 @@ The files of the catalogs and of operations MUST be encrypted whole, so that who
 
 ### MG-REQ-0535 · Moving to PostgreSQL and back
 
-Creating a project MUST ask nothing about catalogs. Settings, Catalog, shows the state of the one in use and lets the person move it:
+Creating a project MUST ask nothing about catalogs. Settings, Storage (MG-REQ-0538.3), shows the state of the one in use and lets the person move it:
 
 1. MG-REQ-0535.1: it says who keeps it ("Mergus keeps it"), whether it is well, how many tables it has, how many people use it and when the
    last copy was made. It names neither DuckDB nor Quack.

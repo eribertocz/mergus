@@ -32,7 +32,7 @@ Outside a project, `mergus ui` MUST open a first page in place of stopping, with
 
 1. MG-REQ-1461.1: "Create a project" asks only for a name. The folder proposed is
    `<current directory>/<name>`, shown whole and open to change. It does what `mergus init` does,
-   with the same refusals, and goes on to "Add data".
+   with the same refusals, and goes on to "Add data". From phase 0.11 one line says where the data is kept (MG-REQ-0538).
 2. MG-REQ-1461.2: "Try the example" does what `mergus init --demo` does in a folder of its own, which the
    page names, so that a person sees a finished project before bringing data.
 3. MG-REQ-1461.3: "Open a project" lists the last ten opened by this user, newest first, with their

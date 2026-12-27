@@ -160,6 +160,7 @@ names:
    (MG-REQ-1439.4).
 6. MG-REQ-1447.6: standalone, one sentence says that whoever signs in may do everything
    (MG-REQ-1410.3).
+7. MG-REQ-1447.7: from phase 0.11, Storage: where each store is kept, and its move (MG-REQ-0538, MG-REQ-0539).
 
 - Kind: behavior
 - Verify: test `mg_req_1447_settings_show_access_without_values`

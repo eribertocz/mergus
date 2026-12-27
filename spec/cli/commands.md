@@ -24,7 +24,8 @@ depends_on: [contracts-events]
 ### MG-REQ-1301 · init
 
 `mergus init` MUST ask at most three questions (name, profile, gold location) with defaults,
-create a valid project, and end by printing the next three suggested commands.
+create a valid project, and end by printing the next three suggested commands. From phase 0.11 it asks the name and the folder of the data
+(MG-REQ-0538.6).
 
 - Kind: behavior
 - Verify: test `mg_req_1301_init_three_questions_three_next_steps`
@@ -217,7 +218,8 @@ alone on standard output, with or without `--json`.
 1. MG-REQ-1349.1: The questions and defaults are: name (the current folder's name, lowercased,
    with every character outside `[a-z0-9_]` turned into `_`), profile (only `local` in 0.2) and
    gold location (`gold`). `--name`, `--profile` and `--location` answer them; without a
-   terminal, or with `--yes`, the defaults answer the rest.
+   terminal, or with `--yes`, the defaults answer the rest. From phase 0.11 the folder of the data replaces the gold location, and `--data` replaces
+   `--location` (MG-REQ-0538.6).
 2. MG-REQ-1349.2: It writes `project.toml` (`name` and `[gold]`), the folders `models/` and
    `sources/`, and a `.gitignore` holding `.mergus/`; it refuses, with exit code 1, a folder
    that already has `project.toml`.

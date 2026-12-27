@@ -55,6 +55,7 @@ Implementers never use this map: they use `just spec-context`.
 | Raw layer | storage | [raw](storage/raw.md) |
 | Storage profiles and guarantee levels | storage | [profiles](storage/profiles.md) |
 | The catalogs Mergus keeps, their keeper, PostgreSQL, operations (phase 0.12) | storage | [catalogs](storage/catalogs.md) |
+| Where the data is kept: folders chosen, changed and moved (phase 0.11) | storage | [places](storage/places.md) |
 | SQL models | model | [sql](model/sql.md) |
 | File layout of published tables: partitions and order | model | [layout](model/layout.md) |
 | Model steps, one language per model, the `.sql` form, the Polars child and its streams, preview | model | [steps](model/steps.md) |

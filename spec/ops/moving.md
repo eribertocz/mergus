@@ -30,7 +30,7 @@ MG-REQ-1521 takes it:
 3. MG-REQ-1557.3: it holds no secret value. It names the secrets the project uses, and carries a check
    value that tells whether another `pii_key` is the same one without revealing it.
 4. MG-REQ-1557.4: what the project uses outside its durable places, such as a `cloud` store or a `catalog`
-   elsewhere (MG-REQ-1550.3), is not in the file: the command stops and names it. With `--models` it is
+   elsewhere (MG-REQ-1550.3), is not in the file: the command stops and names it. From phase 0.11 what is in a local folder is in the file (MG-REQ-0539.6). With `--models` it is
    named and the command goes on.
 5. MG-REQ-1557.5: the file is verified as MG-REQ-1523 says before it takes its name. A full disk or an
    interruption leaves no file with that name, and an existing file is never replaced.
