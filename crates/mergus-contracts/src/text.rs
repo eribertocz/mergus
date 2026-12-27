@@ -10,7 +10,7 @@ use std::fmt;
 use fluent_bundle::FluentArgs;
 
 pub use language::Language;
-use language::bundle;
+use language::message;
 pub use value::Value;
 
 /// What tells itself to a person, such as an error.
@@ -272,22 +272,16 @@ impl Text {
             Said::Message { key, variables } => (*key, variables),
             Said::Verbatim(text) => return text.clone(),
         };
-        let found = [language, Language::English].into_iter().find_map(|each| {
-            let bundle = bundle(each, key)?;
-            Some((bundle, bundle.get_message(key)?.value()?))
-        });
-        let Some((bundle, pattern)) = found else {
-            return key.to_owned();
+        let arguments = || {
+            let mut arguments = FluentArgs::new();
+            for (name, value) in variables {
+                arguments.set(*name, value.render(language));
+            }
+            arguments
         };
-        let mut arguments = FluentArgs::new();
-        for (name, value) in variables {
-            arguments.set(*name, value.render(language));
-        }
-        // A missing variable is left as `{$name}` in the sentence; `messages` prevents it.
-        let mut problems = Vec::new();
-        bundle
-            .format_pattern(pattern, Some(&arguments), &mut problems)
-            .into_owned()
+        message(language, key, arguments)
+            .or_else(|| message(Language::English, key, arguments))
+            .unwrap_or_else(|| key.to_owned())
     }
 }
 
