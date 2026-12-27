@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use mergus_ports::real::RealDatabase;
+use mergus_ports::real::{RealDatabase, RealFileSystem};
 use mergus_ports::{FileSystem, quote_identifier, sql};
 use mergus_runtime::{Language, language};
 use mergus_sim::{SimEnvironment, SimFileSystem, SimRandom};
@@ -41,16 +41,23 @@ fn spoken(outcome: &Outcome) -> Language {
     }
 }
 
+/// The words of a command, the variables it is run with and the language it speaks.
+type Case = (
+    &'static [&'static str],
+    &'static [(&'static str, &'static str)],
+    Language,
+);
+
 #[test]
 fn mg_req_1319_language_chosen_by_option_variable_and_system() {
     use Language::{English, Spanish};
     // MG-REQ-1319.1: the option, then `MERGUS_LANG`, then the first variable of the system that
     // is set and not empty.
-    let all_english = [("MERGUS_LANG", "en"), ("LC_ALL", "en_US.UTF-8")];
-    let cases: [(&[&str], &[(&str, &str)], Language); 14] = [
+    const ALL_ENGLISH: &[(&str, &str)] = &[("MERGUS_LANG", "en"), ("LC_ALL", "en_US.UTF-8")];
+    let cases: [Case; 14] = [
         (&["validate"], &[], English),
-        (&["validate", "--lang", "es"], &all_english, Spanish),
-        (&["validate", "--lang=es"], &all_english, Spanish),
+        (&["validate", "--lang", "es"], ALL_ENGLISH, Spanish),
+        (&["validate", "--lang=es"], ALL_ENGLISH, Spanish),
         (&["validate", "--lang", "en"], &[("LANG", "es")], English),
         // The option wins over a variable that names no language too.
         (
@@ -138,7 +145,7 @@ impl Left {
         let mut found = BTreeMap::new();
         read(&files, Path::new(ROOT), &mut found);
         let mut rows = Vec::new();
-        if ops.file.is_file() {
+        if RealFileSystem.exists(&ops.file).unwrap() {
             let tables = sql!("SELECT table_name FROM information_schema.tables ORDER BY 1");
             for table in ops.strings(&tables) {
                 let table = quote_identifier(&table);
