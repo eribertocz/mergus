@@ -50,7 +50,7 @@ fn heading(shown: &Preview) -> Vec<Text> {
         "cli-preview",
         model = &shown.model,
         step = &shown.step,
-        rows = shown.row_count.to_string()
+        rows = shown.row_count
     );
     let parameters = shown.parameters.iter().map(|used| {
         let UsedParameter {

@@ -26,3 +26,9 @@ ops-no-cause = la ejecución no publicó nada y no nombra ninguna causa
 ops-no-current-database = no hay una base de datos actual
 ops-alert-not-sent-to = no se pudo enviar un aviso a `{ $host }`: { $reason }
 ops-alert-not-sent = no se pudo enviar un aviso: { $reason }
+
+ops-inputs-last-checked = entradas comprobadas por última vez { $checked_at }, hace más de { $fresh }
+ops-tests-warned = pruebas con advertencia: { $warned }
+ops-last-run-failed = la última ejecución, { $run_id }, falló
+ops-last-run-failed-with = la última ejecución, { $run_id }, falló: { $code }
+ops-no-polars-columns = no hay linaje de columnas para los pasos de Polars

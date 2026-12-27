@@ -26,3 +26,9 @@ ops-no-cause = the run published nothing and names no cause
 ops-no-current-database = no current database
 ops-alert-not-sent-to = an alert could not be sent to `{ $host }`: { $reason }
 ops-alert-not-sent = an alert could not be sent: { $reason }
+
+ops-inputs-last-checked = inputs last checked { $checked_at }, older than { $fresh }
+ops-tests-warned = { $warned } tests warned
+ops-last-run-failed = last run { $run_id } failed
+ops-last-run-failed-with = last run { $run_id } failed: { $code }
+ops-no-polars-columns = column lineage not available for Polars steps

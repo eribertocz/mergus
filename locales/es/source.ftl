@@ -130,7 +130,10 @@ source-column-gone = la columna `{ $column }` (`{ $old_type }`) se quitó o camb
 source-impact-unknown-value = desconocido
 source-impact-rows = hasta { $rows }
 source-impact-no-window = ninguna
-source-impact = origen { $source_name }.{ $table }: filas estimadas { $rows }, índice { $index }, ventana { $window }, carga { $load } ({ $connections } conexiones, { $chunk_rows } filas por bloque, pausa de { $pause } ms)
+source-impact = origen { $source_name }.{ $table }: filas estimadas { $rows }, índice { $index }, ventana { $window ->
+    [none] ninguna
+   *[other] { $window }
+  }, carga { $load } ({ $connections } conexiones, { $chunk_rows } filas por bloque, pausa de { $pause } ms)
 source-key-without-index = la clave ({ $columns }) de la tabla `{ $table }` del origen `{ $source_name }` no tiene un índice en el origen; índice sugerido: { $suggestion }
 source-incremental-without-index = la columna incremental ({ $columns }) de la tabla `{ $table }` del origen `{ $source_name }` no tiene un índice en el origen; índice sugerido: { $suggestion }
 source-engine-unidentified = el origen `{ $source_name }` declara el motor `{ $declared }`, pero no se puede identificar el motor que responde: { $detail }

@@ -7,6 +7,7 @@ mod lineage;
 mod listing;
 mod plan;
 mod preview;
+mod recorded;
 mod schedule;
 mod status;
 mod why;
@@ -19,8 +20,10 @@ use mergus_contracts::generated::mergus_events_v1::{
 use serde_json::Value;
 
 use mergus_contracts::names::BINARY;
-use mergus_contracts::{Language, Recorded, Text, Value as Variable, text};
+use mergus_contracts::{Language, Text, Value as Variable, text};
 use mergus_runtime::{Command, Outcome, Setting, catalog_file};
+
+use recorded::recorded;
 
 /// What a person who reads `language` reads of `outcome`, made by `command`.
 pub(crate) fn of_outcome(
@@ -60,15 +63,6 @@ fn list<S: AsRef<str>>(items: &[S]) -> Text {
     }
     let items: Vec<&str> = items.iter().map(AsRef::as_ref).collect();
     Text::verbatim(items.join(", "))
-}
-
-/// The messages that the documents of the commands hold in English (MG-REQ-1320.1), read here
-/// in the language of the person.
-const RECORDED: [Recorded; 0] = [];
-
-/// The text `english` of a document, as the person reads it.
-fn recorded(english: &str) -> Text {
-    Text::recorded(english, &RECORDED)
 }
 
 /// The lines of `outcome`, made by `command`.

@@ -224,7 +224,7 @@ fn column_name(name: &str) -> Result<String, Wrong> {
 fn column(value: &Value) -> Result<String, Wrong> {
     match value {
         Value::Word(word) => column_name(word),
-        Value::Number(text) => Err(text!("quality-not-a-column", text)),
+        Value::Number(name) => Err(text!("quality-not-a-column", name)),
         _ => Err(text!("quality-column-not-bare")),
     }
 }

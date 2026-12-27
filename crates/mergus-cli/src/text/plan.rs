@@ -1,6 +1,6 @@
 //! What `plan` made, as text for a person (MG-REQ-0746).
 
-use mergus_contracts::generated::mergus_events_v1::{Planned, Step};
+use mergus_contracts::generated::mergus_events_v1::{Planned, SourceImpact, Step};
 use mergus_contracts::generated::mergus_plan_v1::Stale;
 use mergus_contracts::{Text, text};
 
@@ -36,6 +36,18 @@ pub(super) fn sources(plan: &Planned) -> Vec<Text> {
     let off = off.map(|source| text!("cli-plan-raw-off", source));
     let retention = plan.raw_retention.iter();
     let retention = retention.map(|retention| text!("cli-plan-raw-retention", retention));
-    let impacts = plan.impacts.iter().map(|impact| recorded(&impact.text));
+    let impacts = plan.impacts.iter().map(impact);
     off.chain(retention).chain(impacts).collect()
+}
+
+/// The line of `impact`, whose parts are messages too.
+fn impact(impact: &SourceImpact) -> Text {
+    let unknown = || text!("source-impact-unknown-value");
+    let rows = impact.estimated_rows;
+    let rows = rows.map_or_else(unknown, |rows| text!("source-impact-rows", rows));
+    let index = impact.index.as_deref();
+    let index = index.map_or_else(unknown, Text::verbatim);
+    recorded(&impact.text)
+        .with("rows", rows)
+        .with("index", index)
 }

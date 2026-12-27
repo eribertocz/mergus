@@ -561,7 +561,7 @@ impl Told for LayoutError {
         match self {
             Self::Port(error) => error.text(),
             Self::Schema(detail) => text!("project-schema", detail),
-            Self::Invalid(error) => text!("project-layout-invalid", value = error.len()),
+            Self::Invalid(error) => text!("project-layout-invalid", count = error.len()),
         }
     }
 }

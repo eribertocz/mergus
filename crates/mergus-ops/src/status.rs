@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use arrow::array::{Array, StringArray};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::generated::mergus_status_v1::{MergusStatus, Table, TableState};
-use mergus_contracts::{Contract, Told, ValidDocument, validate};
+use mergus_contracts::{Contract, Told, ValidDocument, text, validate};
 use mergus_ports::{Database, FileSystem, PortError, SqlText, SqlValue, Timestamp, sql};
 use serde_json::Value;
 
@@ -167,8 +167,9 @@ fn failure(
             });
         }
     };
-    Ok(match code {
-        Some(code) => format!("last run {run_id} failed: {code}"),
-        None => format!("last run {run_id} failed"),
-    })
+    let reason = match code {
+        Some(code) => text!("ops-last-run-failed-with", run_id, code),
+        None => text!("ops-last-run-failed", run_id),
+    };
+    Ok(reason.to_string())
 }

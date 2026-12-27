@@ -108,6 +108,7 @@ fn mg_req_0604_3_every_other_type_is_refused_with_a_change() {
     }
     assert!(
         change("_tags_2", "BIT")
+            .text::<mergus_contracts::Text, mergus_contracts::Value>()
             .to_string()
             .contains("CAST(_tags_2 AS")
     );
