@@ -28,6 +28,7 @@ const FILES: [&[&str]; 2] = files![
     "cycle",
     "engine-duckdb",
     "engine-polars",
+    "http",
     "load",
     "menura",
     "ops",

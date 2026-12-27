@@ -40,7 +40,7 @@ search-found = { $count ->
    *[other] { $count } resultados
   }
 kind-source = Origen
-kind-raw = Tabla cruda
+kind-raw = Tabla raw
 kind-model = Modelo
 kind-gold = Tabla gold
 kind-column = Columna

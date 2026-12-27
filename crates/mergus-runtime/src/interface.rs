@@ -9,6 +9,8 @@ use std::time::Duration;
 
 use mergus_contracts::{Text, Told, TraceId, displayed, text};
 
+use crate::commands::catalog;
+
 /// The interface of Mergus, as an edge holds it.
 ///
 /// # Examples
@@ -199,6 +201,32 @@ pub struct Problem {
     pub location: Option<String>,
     /// Whether Mergus itself failed: nothing the person asks another way would help.
     pub internal: bool,
+}
+
+impl Problem {
+    /// The problem `code` of a request that is not what the action takes: what happened and
+    /// what to do, in English, as `--json` says it (MG-REQ-1320.1).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mergus_runtime::{Problem, Text};
+    ///
+    /// let told = Problem::of_request("MG-1301", &Text::verbatim("no"), &Text::verbatim("ask"));
+    /// assert_eq!(told.title, "Invalid command line");
+    /// assert!(!told.internal);
+    /// ```
+    #[must_use]
+    pub fn of_request(code: &str, message: &Text, hint: &Text) -> Self {
+        Self {
+            code: code.to_owned(),
+            title: catalog::title(code).unwrap_or_default(),
+            message: message.to_string(),
+            hint: hint.to_string(),
+            location: None,
+            internal: false,
+        }
+    }
 }
 
 /// A request answered, with no value of it (MG-REQ-1431.6).

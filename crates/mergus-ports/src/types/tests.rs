@@ -5,6 +5,13 @@ use arrow::datatypes::{DataType, TimeUnit};
 use super::{Carried, carried, change, duckdb_type, held, is_scalar, is_type, members};
 use crate::{SqlText, is_column_type};
 
+/// What a person reads of the change that a column `name` of the type `declared` needs.
+fn said(name: &str, declared: &str) -> String {
+    let change = change(name, declared);
+    let text = change.text::<mergus_contracts::Text, mergus_contracts::Value>();
+    text.to_string()
+}
+
 #[test]
 fn mg_req_0604_1_a_type_carried_as_it_is_is_the_type_of_its_arrow_type() {
     for name in [
@@ -90,9 +97,7 @@ fn mg_req_0604_3_every_other_type_is_refused_with_a_change() {
     ] {
         assert_eq!(held(name), None, "{name}");
         assert_eq!(
-            change("tags", name)
-                .text::<mergus_contracts::Text, mergus_contracts::Value>()
-                .to_string(),
+            said("tags", name),
             expected,
             "{name}"
         );
@@ -100,16 +105,12 @@ fn mg_req_0604_3_every_other_type_is_refused_with_a_change() {
     for name in ["Tags", "2tags", "my tags", "", "año"] {
         let quoted = format!("`CAST(\"{name}\" AS VARCHAR) AS \"{name}\"` to keep it as text");
         assert_eq!(
-            change(name, "BIT")
-                .text::<mergus_contracts::Text, mergus_contracts::Value>()
-                .to_string(),
+            said(name, "BIT"),
             quoted
         );
     }
     assert!(
-        change("_tags_2", "BIT")
-            .text::<mergus_contracts::Text, mergus_contracts::Value>()
-            .to_string()
+        said("_tags_2", "BIT")
             .contains("CAST(_tags_2 AS")
     );
 }
