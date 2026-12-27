@@ -42,7 +42,7 @@ The owner approved on 2026-12-26 and 27 these features, each with its rules writ
 
 | Phase | Feature |
 |---|---|
-| 0.11 | A renamed column is asked about; checks offered in plain words; a few cleaning actions by click; a summary of all columns |
+| 0.11 | A renamed column is asked about; checks offered in plain words; a few cleaning actions by click; a summary of all columns; predictions written as ordinary models (0193); a draft that reads an earlier version (0194) |
 | 0.12 | A notification on the computer when a run fails or is missed; backups that run by themselves |
 | 0.13 | Rows that fail a check set aside to publish the rest; why a total changed |
 
@@ -81,7 +81,7 @@ A phase is released only when every gate passes in CI on `main`.
 | 1.3 | CDC sources; cloud secret managers; Airbyte declarative manifests; Python escape for REST |
 | 1.4 | Editor extension; the rest of server mode: the UI and the HTTP API reached by people from other machines, with OIDC; administration from the door, and permissions by table and column (REQ-1.6, REQ-1.17 of #906, decision 0168) |
 | 1.5 | ClickHouse adapter; triggers on other projects' publications; shared packages; languages other than English and Spanish |
-| 1.6 | Machine learning support (owner, 2026-12-20): on top of 0.11, where a model already trains, keeps and applies what it learned (MG-REQ-0628) for regression, classification and forecasts (owner, 2026-12-26): the new trained model measured against the one in use before it replaces it, a warning when it ages, going back with one click, and its own screens. Experiments and serving stay outside Mergus; no AI inside (MG-REQ-0190) |
+| 1.6 | Predictions with screens of their own (owner, 2026-12-20), on top of 0.11, where the models of a prediction are written, trained, measured and reviewed (model/predictions, decision 0193): their error over time as a chart, going back to an earlier trained model with one click, and models written for groups, unusual rows and recommendations. Experiments and serving stay outside Mergus; no AI inside (MG-REQ-0190) |
 | later | LTS channel; WinGet, Scoop, apt/rpm, conda-forge, Nix, Helm; browser playground |
 
 Post-MVP items become rules with `Phase: 1.x` when the specifier details them.

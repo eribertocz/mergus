@@ -268,3 +268,25 @@ name a person it does not know:
 - Phase: 0.11
 - Depends: MG-REQ-1054, MG-REQ-1108, MG-REQ-1409, MG-REQ-1467
 - Decision: 0175
+
+### MG-REQ-1484 · A draft may look at an earlier version of the data
+
+"Run" in the editor MUST read the last load of raw and the last publication of gold, and MAY read an earlier version, which is
+never published:
+
+1. MG-REQ-1484.1: "Data from", above the editor, offers the versions that are still kept, each by its date, and the
+   latest is chosen. The code may ask for one table with DuckDB's own `AT (TIMESTAMP => …)` or `AT (VERSION => …)`.
+2. MG-REQ-1484.2: with "Data from", every table is read as it was at that time, and the result says the date. A version that is
+   gone is an error that gives the oldest one kept.
+3. MG-REQ-1484.3: while an earlier version is in use, "Publish" is off, with the line "You are using data of <date>" and, beside
+   it, "Use the latest version", which turns it on. An `AT` in the code is shown by its line, for the person to remove.
+4. MG-REQ-1484.4: `validate`, `run` and `promote` refuse a model with `AT`, with the next free `MG-14xx` code, exit code 1
+   and the line: its version would be deleted one day, and until then its table would stay still without a word.
+5. MG-REQ-1484.5: the explorer shows each table once. Its versions are in its page, each with its date, its rows and who
+   or what published it, and open as MG-REQ-1422 says.
+
+- Kind: behavior
+- Verify: test `mg_req_1484_draft_reads_an_earlier_version`
+- Phase: 0.11
+- Depends: MG-REQ-1408, MG-REQ-1422, MG-REQ-1467, MG-REQ-1483
+- Decision: 0194
