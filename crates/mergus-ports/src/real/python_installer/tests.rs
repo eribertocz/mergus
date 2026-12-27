@@ -9,9 +9,9 @@ use super::super::file_system::executable;
 use super::{RealPythonInstaller, run_uv};
 use super::{download, host_of, uv_failure};
 #[cfg(unix)]
+use crate::PythonInstaller;
 use crate::{
     Connection, HttpRequest, HttpResponse, Message, Network, PortError, PythonInstallError,
-    PythonInstaller,
 };
 
 /// A network that answers each address with a status, a `Location` and a body.

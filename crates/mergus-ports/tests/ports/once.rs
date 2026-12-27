@@ -7,11 +7,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use mergus_ports::real::{RealClock, RealFileSystem};
-#[cfg(unix)]
 use mergus_ports::{
-    Clock, FileSystem, Message, ParseOnce, PortError, Process, ProcessCommand, ReadOnce, SeekRead,
-    SqlParser, real::RealProcess,
+    Clock, FileSystem, Message, ParseOnce, PortError, ReadOnce, SeekRead, SqlParser,
 };
+#[cfg(unix)]
+use mergus_ports::{Process, ProcessCommand, real::RealProcess};
 
 /// The real file system, which records the files read.
 #[derive(Default)]

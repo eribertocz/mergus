@@ -3,8 +3,9 @@
 use mergus_ports::real::RealEnvironment;
 #[cfg(unix)]
 use mergus_ports::real::RealProcess;
+use mergus_ports::{Environment, passed_variables};
 #[cfg(unix)]
-use mergus_ports::{Environment, Process, ProcessCommand, passed_variables};
+use mergus_ports::{Process, ProcessCommand};
 
 #[cfg(unix)]
 #[test]
