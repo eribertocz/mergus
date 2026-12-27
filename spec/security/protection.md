@@ -45,7 +45,7 @@ verified TLS MUST be accepted only when it is local:
 
 ### MG-REQ-1053 · Encryption at rest
 
-Raw MUST be encrypted (MG-REQ-0515). Gold MAY be encrypted with `encrypted = true`. Spill
+Raw MUST be encrypted (MG-REQ-0515), and from phase 0.12 unless the company decides otherwise (MG-REQ-0541.3). Gold MAY be encrypted with `encrypted = true`. Spill
 files MUST be readable only by the running user and deleted at the end of the run.
 
 1. MG-REQ-1053.1: `encrypted` is a boolean of `[gold]` in `project.toml`, default false; when

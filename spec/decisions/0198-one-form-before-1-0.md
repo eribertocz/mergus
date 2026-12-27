@@ -19,6 +19,7 @@ Compatibility starts after 1.0, with what 1.0 wrote. The rules of upgrading with
 - A command that converts a project, or that migrates its data alone: the former code would go on living inside it. The owner refused both.
 
 ## Consequences
+Decision 0200 keeps the tables of the store out of this one: they are of the company.
 When a version changes the state version, the data are loaded again, and what the source no longer has is lost for the new version: the owner was
 told so. Mergus deletes nothing: the version that wrote the data still opens them. Files are corrected by hand with the errors and the release notes.
 Contracts that other projects read change together with them. `mergus migrate` goes, and the release sheet for Ornis says `none`.

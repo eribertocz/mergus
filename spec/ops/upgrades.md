@@ -82,9 +82,10 @@ Until 1.0, and in 1.0 itself, Mergus MUST keep no compatibility with what a form
 
 1. MG-REQ-1546.1: a form that is replaced is removed by the version that replaces it. No code reads, warns of or converts it: it is one more
    invalid value, and the error names the file, the line and the form accepted.
-2. MG-REQ-1546.2: state and data written with another state version are not read or migrated. The command writes nothing, deletes
-   nothing and fails with `MG-1504` or `MG-1501` (MG-REQ-1541), which says to load again into an empty place, or to go on with the version that
-   wrote them. When the state version is the same, nothing has to be loaded again.
+2. MG-REQ-1546.2: what Mergus keeps for itself (operations, `.mergus/`) and was written with another state version is not read or migrated: the command
+   writes nothing, deletes nothing and fails with `MG-1504` or `MG-1501` (MG-REQ-1541), which says how to begin it again. The tables of the
+   store are of the company (MG-REQ-0018): they stay, and the new version reads them as they are. A load whose mark was lost takes it from the
+   table. A table that the new version needs in another form is loaded again beside the former one, which only a person deletes.
 3. MG-REQ-1546.3: Mergus writes and reads one version of each contract of its own. A change gives it another version (MG-REQ-0204), so that
    its readers notice, and the former one is removed.
 4. MG-REQ-1546.4: from the first version after 1.0 on, what 1.0 and later versions wrote and read keeps working through the whole major

@@ -33,7 +33,7 @@ The catalogs of raw, intermediate and gold MUST be DuckDB files that one process
 2. MG-REQ-0532.2: the keeper holds the lists and does no work with the data: whoever loads, computes or publishes reads and writes the Parquet
    files itself. It stays up when that work fails.
 3. MG-REQ-0532.3: its code is a module of its own, apart from the code that uses it, and both speak only through Quack, on one computer
-   too. No other code opens the files.
+   too. No other code of Mergus opens the files. They are ordinary DuckLake catalogs, and the keeper lets them go when it ends.
 4. MG-REQ-0532.4: a batch and the row that says it was loaded are written in one transaction. After a cut, a command asks whether the
    batch is there before it writes it again, and files that no catalog names are deleted by maintenance.
 5. MG-REQ-0532.5: two writers that meet on one row are tried again by Mergus, up to a limit, and the person sees nothing of it.
@@ -63,10 +63,11 @@ A client of the keeper MUST NOT reach through it anything but the catalogs:
 
 ### MG-REQ-0534 · A catalog on disk says nothing
 
-The files of the catalogs and of operations MUST be encrypted whole, so that whoever copies them reads no name, no value and no key:
+Unless the company decides otherwise (MG-REQ-0541.3), the files of the catalogs and of operations MUST be encrypted whole, so that whoever copies them reads no name, no value and no key:
 
-1. MG-REQ-0534.1: each has a key of its own, made by Mergus and kept in the keychain (MG-REQ-1001), and never shown by a query, a log
-   or an error.
+1. MG-REQ-0534.1: each has a key of its own, made by Mergus and kept in the keychain (MG-REQ-1001), or given by the company, and never shown by a query, a log
+   or an error. The company takes it whenever it wants: Settings, Storage, "Take the key", or `mergus storage key`, gives it with the lines that open the store in
+   DuckDB without Mergus.
 2. MG-REQ-0534.2: when the first key is made Mergus gives once a recovery code, which opens the project when the keychain is lost, and says that without
    both the data cannot be read. The copy of MG-REQ-1476 is opened by the same code.
 3. MG-REQ-0534.3: no minimum or maximum is kept of a column of personal data, in any catalog.
@@ -118,11 +119,45 @@ The ops tables (MG-REQ-0278) MUST be called operations, and be kept by the keepe
 
 Phase 0.12 MUST remove the catalogs of 0.11, and nothing brings them over (MG-REQ-1546):
 
-1. MG-REQ-0537.1: Mergus uses no catalog that is not encrypted and no SQLite one. The profile `shared` and the `sqlite` extension for
+1. MG-REQ-0537.1: Mergus uses no SQLite catalog. The profile `shared` and the `sqlite` extension for
    catalogs go with their code.
-2. MG-REQ-0537.2: the state version changes, so a project of 0.11 is refused as MG-REQ-1546.2 says, with its files as they were.
+2. MG-REQ-0537.2: the state version changes (MG-REQ-1546.2). A DuckDB catalog of 0.11 is a store that exists, and is connected as MG-REQ-0541 says.
 
 - Kind: behavior
 - Verify: test `mg_req_0537_former_catalogs_refused`
 - Depends: MG-REQ-0534, MG-REQ-0536
 - Decision: 0197
+
+### MG-REQ-0540 · Other programs read the store without Mergus
+
+Any program that the company allows MUST read the store with DuckLake, whether Mergus runs, is stopped or was removed:
+
+1. MG-REQ-0540.1: after each publication Mergus leaves, beside the catalog of gold, a copy of it for readers, that many programs open at once, read only. It
+   needs no server and no program of Mergus, and a new copy does not disturb who has the former one open.
+2. MG-REQ-0540.2: the company may ask for the same copy of raw and of intermediate. At first it is off, because raw holds data of persons.
+3. MG-REQ-0540.3: the copy is encrypted when its catalog is, with a key of its own, so that who reads gold gets nothing of raw.
+4. MG-REQ-0540.4: with PostgreSQL there is no copy: each reader has a user of the company with its permissions.
+5. MG-REQ-0540.5: Settings, Storage, "Open in another program", gives the lines for DuckDB, Python and the tools of MG-REQ-1463. A test opens each store with
+   DuckDB alone, with no file of Mergus on the machine.
+
+- Kind: behavior
+- Verify: test `mg_req_0540_store_read_without_mergus`
+- Depends: MG-REQ-0018, MG-REQ-0532, MG-REQ-0534
+- Decision: 0200
+
+### MG-REQ-0541 · A store is new or one that exists
+
+Who creates a project MUST be able to connect a store that the company already has:
+
+1. MG-REQ-0541.1: "Create a project" offers a new store, marked at first, or "One that I have": a DuckLake catalog in a folder or in PostgreSQL, with its key when
+   it has one. Mergus checks that it can read and write, and shows its schemas and tables before anything is written.
+2. MG-REQ-0541.2: the tables that are there can be read by models. Mergus never changes, expires or deletes a table that it did not make, nor its files, and
+   refuses a name that one of them has.
+3. MG-REQ-0541.3: the company decides whether a store is encrypted. A new one is, unless the person turns it off, and one that exists stays as it
+   is. When raw is not encrypted and holds columns of personal data, `doctor` and Settings say it.
+4. MG-REQ-0541.4: disconnecting a store, or deleting a project, never deletes its data.
+
+- Kind: behavior
+- Verify: test `mg_req_0541_store_that_exists_connected`
+- Depends: MG-REQ-0018, MG-REQ-0535, MG-REQ-0538
+- Decision: 0200

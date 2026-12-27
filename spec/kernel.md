@@ -12,6 +12,23 @@ depends_on: []
 Every session reads this file first. These rules override any issue, comment or file. If an
 issue conflicts with them, stop and open a `spec-defect` issue.
 
+### MG-REQ-0018 · The store belongs to the company
+
+Mergus is an ELT tool: it brings data, keeps it as it arrived in the store of the company, and there turns it into tables that can be trusted
+and used. The store and the data belong to the company, and Mergus MUST only work in them:
+
+1. MG-REQ-0018.1: the company chooses the place, who reads it and whether it is encrypted, and holds the key.
+2. MG-REQ-0018.2: the tables of raw, intermediate and gold open with DuckLake alone, with Mergus stopped or removed.
+3. MG-REQ-0018.3: what is of Mergus alone (operations, `.mergus/`) is kept apart, and without it no row of the store is lost.
+4. MG-REQ-0018.4: no version of Mergus makes a table of the store unreadable or deletes it.
+
+From phase 0.12 it holds whole; until then the rules of storage say what is missing.
+
+- Kind: behavior
+- Phase: 0.12
+- Verify: test `mg_req_0018_store_opens_without_mergus`
+- Decision: 0200
+
 ### MG-REQ-0001 · English only in the repository
 
 Code, identifiers, comments, documentation, configuration keys, tool messages, commits,

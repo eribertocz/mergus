@@ -85,7 +85,7 @@ mode for the MVP:
    with a typed error (`MG-05xx`) naming the path and suggesting a directory outside the
    project;
 3. MG-REQ-0515.3: attaching an existing raw catalog that is not encrypted fails with a typed
-   error (`MG-05xx`) naming the catalog; Mergus never writes raw unencrypted.
+   error (`MG-05xx`) naming the catalog; Mergus never writes raw unencrypted. From phase 0.12 the company decides it (MG-REQ-0541.3).
 
 - Kind: behavior
 - Verify: test `mg_req_0515_raw_encrypted_at_rest`
