@@ -83,15 +83,16 @@ fn mg_req_1319_1_a_project_file_does_not_change_the_language_of_the_system() {
     }
 }
 
-/// Keeps the messages of the events that have one.
+/// Keeps the message and the hint of the events that have them.
 #[derive(Default)]
-struct Messages(Vec<String>);
+struct Messages(Vec<[String; 2]>);
 
 impl Listener for Messages {
     fn hear(&mut self, message: Message<'_>) -> Result<(), CommandError> {
         if let Message::Event(event) = message {
-            let said = event.value()["message"].as_str().map(str::to_owned);
-            self.0.extend(said);
+            let said = |member: &str| Some(event.value()[member].as_str()?.to_owned());
+            let said = said("message").zip(said("hint"));
+            self.0.extend(said.map(|(message, hint)| [message, hint]));
         }
         Ok(())
     }
@@ -126,6 +127,9 @@ fn mg_req_1320_1_the_events_are_in_the_language_of_the_command_line() {
         };
         let english = said("validate --json");
         assert_eq!(said("validate --json --lang en"), english);
-        assert_ne!(said("validate --json --lang es"), english);
+        for (spanish, english) in said("validate --json --lang es").iter().zip(&english) {
+            assert_ne!(spanish[0], english[0]);
+            assert_ne!(spanish[1], english[1]);
+        }
     });
 }

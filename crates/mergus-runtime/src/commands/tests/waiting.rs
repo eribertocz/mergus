@@ -10,7 +10,7 @@ use mergus_ports::{
     Clock, Database, DatabaseConnection, DatabaseLocation, FileLock, FileSystem as _,
     MonotonicTime, PortError, Timestamp,
 };
-use mergus_sim::SimPythonInstaller;
+use mergus_sim::{SimEnvironment, SimPythonInstaller};
 
 use super::{FileOps, ROOT, environment, on_a_project, project};
 use crate::commands::ports::Ports;
@@ -136,4 +136,41 @@ fn mg_req_1316_3_a_busy_ops_database_is_read_once_more() {
     assert_eq!(status_while_held(usize::MAX), ("MG-1319", 3));
     // The other process let it go: the run is unknown.
     assert_eq!(status_while_held(2), ("MG-1316", 3));
+}
+
+/// The journal of a run whose ops cannot be opened is kept, with the incident that says why
+/// (MG-REQ-0277.2).
+#[test]
+fn mg_req_0277_2_a_journal_that_is_not_loaded_keeps_its_incident() {
+    let database = Held {
+        ops: FileOps::new(),
+        refusals: usize::MAX,
+        asked: AtomicUsize::new(0),
+    };
+    on_a_project(|machine, call, listener| {
+        let ports = crate::Ports {
+            environment: &SimEnvironment::new([("MERGUS_ENV", "prod")], None)
+                .with_current_dir("/work/shop")
+                .with_cache_dir("/home/ana/.cache"),
+            ops_database: Some(&database),
+            ..*machine
+        };
+        let _ = crate::perform(&ports, call, &["run".to_owned()], listener);
+        let settings = mergus_ops::OpsSettings::of_project(Path::new("/work/shop"), None);
+        let kept: Vec<String> = machine
+            .files
+            .list_dir(&settings.journals())
+            .unwrap()
+            .iter()
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "jsonl")
+            })
+            .map(|path| String::from_utf8(machine.files.read(path).unwrap()).unwrap())
+            .collect();
+        assert_eq!(kept.len(), 1);
+        let incident = "\"kind\":\"incident\"}";
+        let incidents = kept[0].lines().filter(|line| line.ends_with(incident));
+        assert_eq!(incidents.count(), 1, "{}", kept[0]);
+    });
 }
