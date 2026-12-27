@@ -57,6 +57,14 @@ fn cell() -> impl Strategy<Value = Cell> {
     ]
 }
 
+/// Rows of four cells; one time in twenty, all of them empty.
+fn rows() -> impl Strategy<Value = Vec<Vec<Cell>>> {
+    prop_oneof![
+        19 => prop::collection::vec(prop::collection::vec(cell(), 4), 1..30),
+        1 => (1..30_usize).prop_map(|height| vec![vec![Cell::Empty; 4]; height]),
+    ]
+}
+
 /// The bytes of a workbook with one sheet: `above` titles, a header of four columns and `rows`.
 fn xlsx(above: usize, rows: &[Vec<Cell>]) -> Vec<u8> {
     let mut sheet = String::new();
@@ -139,7 +147,7 @@ proptest! {
     #[test]
     fn mg_req_0461_no_cell_is_lost(
         above in 0..3_usize,
-        rows in prop::collection::vec(prop::collection::vec(cell(), 4), 1..30),
+        rows in rows(),
         required in any::<bool>(),
     ) {
         let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("mergus-excel-property");
@@ -152,6 +160,8 @@ proptest! {
         }
         let empty = |cell: &Cell| matches!(cell, Cell::Empty);
         let filled: Vec<&Vec<Cell>> = rows.iter().filter(|row| !row.iter().all(empty)).collect();
+        // A header with nothing below it is no table, and the report says only that.
+        let no_table = filled.is_empty();
         let (kept, left): (Vec<_>, Vec<_>) =
             filled.into_iter().partition(|row| !required || !empty(&row[1]));
         let count = |rows: &[&Vec<Cell>], is: fn(&Cell) -> bool| {
@@ -160,6 +170,11 @@ proptest! {
 
         let read = read_at(&path, &options, None).unwrap();
         prop_assert_eq!(read.rows.num_rows(), kept.len());
+        if no_table {
+            let said: Vec<String> = read.file.notices.iter().map(Text::to_string).collect();
+            prop_assert_eq!(said, ["any.xlsx: sheet `S` holds no table and is not read"]);
+            return Ok(());
+        }
         prop_assert_eq!(told(&read.file.notices, "left out, without `Two`"), left.len());
         prop_assert_eq!(told(&read.file.notices, "above the header"), above);
         let errors = count(&kept, |cell| matches!(cell, Cell::Error));
