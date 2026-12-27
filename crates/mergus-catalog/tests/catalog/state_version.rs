@@ -13,7 +13,7 @@ use mergus_catalog::{
     CatalogError, CatalogStore, Pending, STATE_VERSION, StateFound, create_marker, marker,
     parse_marker, read_marker, write_marker,
 };
-use mergus_ports::{FileSystem, ObjectStore, PortError};
+use mergus_ports::{FileSystem, Message, ObjectStore, PortError};
 use mergus_sim::SimFileSystem;
 
 const RUN: &str = "0af7651916cd43dd8448eb211c80319c";
@@ -256,7 +256,7 @@ impl FileSystem for NoWrites {
     }
 
     fn write(&self, _: &Path, _: &[u8]) -> Result<(), PortError> {
-        Err(PortError::Failed("no write".to_owned()))
+        Err(PortError::Failed(Message::said("no write")))
     }
 
     fn remove_file(&self, file: &Path) -> Result<(), PortError> {

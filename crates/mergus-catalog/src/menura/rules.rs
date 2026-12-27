@@ -2,6 +2,7 @@
 //! Mergus against the `catalog_schema` the state names (MG-REQ-0210.3): CAT-8.1, CAT-8.4 and
 //! CAT-8.6.
 
+use mergus_contracts::{Text, text};
 use std::collections::BTreeSet;
 
 use mergus_contracts::names::catalog::{GRAIN, PARTITIONS, PERIOD, RELATIONS, SOURCE, VERSIONS};
@@ -31,18 +32,10 @@ pub fn check_state_rules(state: &Value, schema: &Value) -> Result<(), DocumentEr
     for relation in list(state, RELATIONS) {
         let name = source(relation).unwrap_or_default();
         if !seen.insert(name) {
-            return Err(broken(
-                name,
-                "CAT-8.1",
-                "its `source` appears more than once",
-            ));
+            return Err(broken(name, "CAT-8.1", text!("catalog-source-repeated")));
         }
         if !known.contains(name) {
-            return Err(broken(
-                name,
-                "CAT-8.4",
-                "it is not a relation of the schema",
-            ));
+            return Err(broken(name, "CAT-8.4", text!("catalog-not-a-relation")));
         }
         partitions(name, relation)?;
     }
@@ -55,11 +48,7 @@ pub fn check_state_rules(state: &Value, schema: &Value) -> Result<(), DocumentEr
                 canonical(name, period, Grain::of_shape(period))?;
             }
             if !pairs.insert((name, period)) {
-                return Err(broken(
-                    name,
-                    "CAT-8.6",
-                    "a check verifies the same source and period twice",
-                ));
+                return Err(broken(name, "CAT-8.6", text!("catalog-check-repeated")));
             }
         }
     }
@@ -87,7 +76,7 @@ fn partitions(name: &str, relation: &Value) -> Result<(), DocumentError> {
             return Err(broken(
                 name,
                 "CAT-8.6",
-                &format!("the period `{period}` is listed twice"),
+                text!("catalog-period-repeated", period),
             ));
         }
     }
@@ -102,9 +91,7 @@ fn canonical(name: &str, period: &str, expected: Option<Grain>) -> Result<(), Do
         Err(broken(
             name,
             "CAT-8.6",
-            &format!(
-                "the period `{period}` is not a real period in the canonical form of its grain"
-            ),
+            text!("catalog-period-not-canonical", period),
         ))
     }
 }
@@ -121,10 +108,10 @@ fn source(value: &Value) -> Option<&str> {
     value.get(SOURCE).and_then(Value::as_str)
 }
 
-fn broken(relation: &str, rule: &'static str, reason: &str) -> DocumentError {
+fn broken(relation: &str, rule: &'static str, reason: Text) -> DocumentError {
     DocumentError::StateRule {
         relation: relation.to_owned(),
         rule,
-        reason: reason.to_owned(),
+        reason: reason,
     }
 }

@@ -4,10 +4,10 @@
 use std::collections::BTreeMap;
 
 use mergus_adapter::{PinRecipe, VersionRef};
-use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_manifest_v1::{
     Catalog, MergusManifest, Pin, PinKind, Table, TableLevel,
 };
+use mergus_contracts::{Text, Told, canonical_json, displayed, text};
 use serde_json::{Map, Value, json};
 
 /// The storage format and the `engine` of a DuckLake table and catalog.
@@ -20,32 +20,41 @@ const RECIPE_KEYS: [&str; 3] = ["format", "table", "version"];
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PinError {
     /// The adapter's recipe is not the object of MG-REQ-0298 for a known format.
-    #[error("the pin recipe `{recipe}` is refused: {reason}")]
     Recipe {
         /// The recipe.
         recipe: String,
         /// What is wrong with it.
-        reason: String,
+        reason: Text,
     },
     /// The table's pin has a kind that Mergus cannot read yet.
-    #[error("the table `{table}` has a pin that Mergus cannot read: {reason}")]
     Unreadable {
         /// The logical name of the table.
         table: String,
         /// Why.
-        reason: String,
+        reason: Text,
     },
     /// The tables of one DuckLake catalog are not all pinned at its one snapshot, or the
     /// manifest's `catalogs[]` does not hold exactly one entry per DuckLake location
     /// (MG-REQ-0258.1, MG-REQ-0258.4).
-    #[error("the DuckLake catalog `{location}` has no single snapshot: {reason}")]
     Catalog {
         /// The location of the catalog.
         location: String,
         /// What breaks it.
-        reason: String,
+        reason: Text,
     },
 }
+
+impl Told for PinError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Recipe { recipe, reason } => text!("catalog-recipe", recipe, reason),
+            Self::Unreadable { table, reason } => text!("catalog-unreadable", table, reason),
+            Self::Catalog { location, reason } => text!("catalog-catalog", location, reason),
+        }
+    }
+}
+
+displayed!(PinError);
 
 /// The pin of a table entry from the recipe its adapter returned (MG-REQ-0249,
 /// MG-REQ-0253.2): a DuckLake recipe {`format`, `table`, `version`} becomes
@@ -58,10 +67,7 @@ pub enum PinError {
 pub fn pin(recipe: &PinRecipe) -> Result<Pin, PinError> {
     let (format, _, version) = parse_recipe(recipe)?;
     if format != DUCKLAKE {
-        return Err(refused(
-            recipe,
-            &format!("the format `{format}` is unknown"),
-        ));
+        return Err(refused(recipe, text!("catalog-format-unknown", format)));
     }
     Ok(Pin {
         kind: PinKind::DucklakeSnapshot,
@@ -112,18 +118,18 @@ pub fn pinned_tables(manifest: &MergusManifest) -> Result<Vec<PinnedTable>, PinE
         .tables
         .iter()
         .map(|table| {
-            let unreadable = |reason: &str| PinError::Unreadable {
+            let unreadable = |reason: Text| PinError::Unreadable {
                 table: table.name.clone(),
-                reason: reason.to_owned(),
+                reason: reason,
             };
             if !in_ducklake(table) {
-                return Err(unreadable("only a DuckLake snapshot is read"));
+                return Err(unreadable(text!("catalog-only-ducklake")));
             }
             let version = table
                 .pin
                 .snapshot_id
                 .as_ref()
-                .ok_or_else(|| unreadable("it has no `snapshot_id`"))?;
+                .ok_or_else(|| unreadable(text!("catalog-no-snapshot")))?;
             Ok(PinnedTable {
                 name: table.name.clone(),
                 location: table.location.clone(),
@@ -177,24 +183,24 @@ pub fn check_catalogs(manifest: &MergusManifest) -> Result<(), PinError> {
     for catalog in &manifest.catalogs {
         let location = catalog.location.as_str();
         if catalog.engine != DUCKLAKE {
-            return Err(catalog_error(location, "its engine is not `ducklake`"));
+            return Err(catalog_error(location, text!("catalog-other-engine")));
         }
         if catalogs.insert(location, &catalog.snapshot_id).is_some() {
-            return Err(catalog_error(location, "`catalogs[]` lists it twice"));
+            return Err(catalog_error(location, text!("catalog-listed-twice")));
         }
     }
     let ducklake = manifest.tables.iter().filter(|table| in_ducklake(table));
     for table in ducklake.clone() {
         let snapshot = catalogs
             .get(table.location.as_str())
-            .ok_or_else(|| catalog_error(&table.location, "`catalogs[]` has no entry for it"))?;
+            .ok_or_else(|| catalog_error(&table.location, text!("catalog-not-listed")))?;
         check_table(table, snapshot)?;
     }
     if let Some(location) = catalogs
         .keys()
         .find(|location| !ducklake.clone().any(|table| table.location == **location))
     {
-        return Err(catalog_error(location, "no DuckLake table is stored in it"));
+        return Err(catalog_error(location, text!("catalog-no-table")));
     }
     Ok(())
 }
@@ -203,11 +209,13 @@ pub fn check_catalogs(manifest: &MergusManifest) -> Result<(), PinError> {
 fn check_table(table: &Table, snapshot: &str) -> Result<(), PinError> {
     let version = pinned_version(table)?;
     if version != snapshot {
-        let reason = format!(
-            "the table `{}` is pinned at snapshot `{version}`, not at `{snapshot}`",
-            table.name
+        let reason = text!(
+            "catalog-pinned-elsewhere",
+            table = &table.name,
+            version,
+            snapshot
         );
-        return Err(catalog_error(&table.location, &reason));
+        return Err(catalog_error(&table.location, reason));
     }
     let versioned = matches!(
         table.level,
@@ -216,11 +224,8 @@ fn check_table(table: &Table, snapshot: &str) -> Result<(), PinError> {
     if let (true, Some(token)) = (versioned, table.data_token.as_deref())
         && !not_newer(token, snapshot)
     {
-        let reason = format!(
-            "the `data_token` `{token}` of the table `{}` is newer than snapshot `{snapshot}`",
-            table.name
-        );
-        return Err(catalog_error(&table.location, &reason));
+        let reason = text!("catalog-token-newer", token, token2 = &table.name, snapshot);
+        return Err(catalog_error(&table.location, reason));
     }
     Ok(())
 }
@@ -234,8 +239,8 @@ fn in_ducklake(table: &Table) -> bool {
 /// The snapshot a DuckLake table's pin reads.
 fn pinned_version(table: &Table) -> Result<&str, PinError> {
     table.pin.snapshot_id.as_deref().ok_or_else(|| {
-        let reason = format!("the table `{}` has no pinned snapshot", table.name);
-        catalog_error(&table.location, &reason)
+        let reason = text!("catalog-not-pinned", table = &table.name);
+        catalog_error(&table.location, reason)
     })
 }
 
@@ -250,43 +255,40 @@ fn not_newer(token: &str, snapshot: &str) -> bool {
 fn parse_recipe(recipe: &PinRecipe) -> Result<(String, String, String), PinError> {
     let text = recipe.as_str();
     let value: Value = serde_json::from_str(text)
-        .map_err(|error| refused(recipe, &format!("it is not JSON: {error}")))?;
+        .map_err(|error| refused(recipe, text!("catalog-pin-not-json", error)))?;
     if canonical_json(&value) != text {
-        return Err(refused(recipe, "it is not canonical JSON"));
+        return Err(refused(recipe, text!("catalog-pin-not-canonical")));
     }
     let members: &Map<String, Value> = value
         .as_object()
-        .ok_or_else(|| refused(recipe, "it is not a JSON object"))?;
+        .ok_or_else(|| refused(recipe, text!("catalog-pin-not-an-object")))?;
     if !members.keys().map(String::as_str).eq(RECIPE_KEYS) {
-        return Err(refused(
-            recipe,
-            "its keys are not `format`, `table`, `version`",
-        ));
+        return Err(refused(recipe, text!("catalog-pin-keys")));
     }
     let string = |key: &str| {
         members
             .get(key)
             .and_then(Value::as_str)
             .map(str::to_owned)
-            .ok_or_else(|| refused(recipe, &format!("its `{key}` is not a string")))
+            .ok_or_else(|| refused(recipe, text!("catalog-pin-not-a-string", key)))
     };
     let version = string("version")?;
     if version.is_empty() || !version.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(refused(recipe, "its `version` is not decimal digits"));
+        return Err(refused(recipe, text!("catalog-pin-version")));
     }
     Ok((string("format")?, string("table")?, version))
 }
 
-fn refused(recipe: &PinRecipe, reason: &str) -> PinError {
+fn refused(recipe: &PinRecipe, reason: Text) -> PinError {
     PinError::Recipe {
         recipe: recipe.as_str().to_owned(),
-        reason: reason.to_owned(),
+        reason: reason,
     }
 }
 
-fn catalog_error(location: &str, reason: &str) -> PinError {
+fn catalog_error(location: &str, reason: Text) -> PinError {
     PinError::Catalog {
         location: location.to_owned(),
-        reason: reason.to_owned(),
+        reason: reason,
     }
 }

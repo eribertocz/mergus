@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::hash::sha256_hex;
-use mergus_contracts::{canonical_json, validate_manifest};
+use mergus_contracts::{Text, Told, canonical_json, displayed, text, validate_manifest};
 use serde_json::{Map, Value};
 
 use crate::error::CatalogError;
@@ -33,49 +33,40 @@ const REFUSED_LOCATION: &str = "MG-0202";
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ChainError {
     /// The manifest is not a JSON object with the members of the chain.
-    #[error("the manifest `{manifest_id}` is malformed: {reason}")]
     Malformed {
         /// The manifest.
         manifest_id: String,
         /// What is wrong with it.
-        reason: String,
+        reason: Text,
     },
     /// A manifest of the chain is not stored.
-    #[error("the manifest `{manifest_id}` of the chain is missing")]
     Missing {
         /// The missing manifest.
         manifest_id: String,
     },
     /// The hash of the manifest is not the hash of its content: it was changed.
-    #[error("the manifest `{manifest_id}` was changed: its hash does not match its content")]
     Changed {
         /// The changed manifest.
         manifest_id: String,
     },
     /// The file of the manifest is not exactly its canonical JSON (MG-REQ-0250.3).
-    #[error("the file of the manifest `{manifest_id}` is not its canonical JSON")]
     NotCanonical {
         /// The manifest.
         manifest_id: String,
     },
     /// The `previous_hash` of the manifest is not the `hash` of its predecessor
     /// (MG-REQ-0250.2).
-    #[error(
-        "the `previous_hash` of the manifest `{manifest_id}` is not the hash of its predecessor"
-    )]
     BrokenLink {
         /// The manifest whose link is broken.
         manifest_id: String,
     },
     /// The chain comes back to a manifest it already passed.
-    #[error("the chain of manifests loops at `{manifest_id}`")]
     Loop {
         /// The manifest met twice.
         manifest_id: String,
     },
     /// A table or catalog location carries a credential (MG-REQ-0254). The error names the
     /// member, never the value.
-    #[error("the manifest `{manifest_id}` has a location at `{pointer}` that is refused: {error}")]
     Location {
         /// The manifest.
         manifest_id: String,
@@ -85,7 +76,6 @@ pub enum ChainError {
         error: LocationError,
     },
     /// The store failed.
-    #[error(transparent)]
     Store(CatalogError),
 }
 
@@ -107,6 +97,30 @@ impl ChainError {
         }
     }
 }
+
+impl Told for ChainError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Malformed {
+                manifest_id,
+                reason,
+            } => text!("catalog-malformed", manifest_id, reason),
+            Self::Missing { manifest_id } => text!("catalog-missing", manifest_id),
+            Self::Changed { manifest_id } => text!("catalog-changed", manifest_id),
+            Self::NotCanonical { manifest_id } => text!("catalog-not-canonical", manifest_id),
+            Self::BrokenLink { manifest_id } => text!("catalog-broken-link", manifest_id),
+            Self::Loop { manifest_id } => text!("catalog-loop", manifest_id),
+            Self::Location {
+                manifest_id,
+                pointer,
+                error,
+            } => text!("catalog-location", manifest_id, pointer, error),
+            Self::Store(error) => error.text(),
+        }
+    }
+}
+
+displayed!(ChainError);
 
 /// A manifest with its hash: its file bytes and its `hash`, and the members a publication
 /// writes it with.
@@ -202,20 +216,20 @@ pub fn seal(
     check_locations(&manifest)?;
     check_catalogs(&manifest).map_err(|error| ChainError::Malformed {
         manifest_id: id.clone(),
-        reason: error.to_string(),
+        reason: error.text(),
     })?;
     manifest.previous_hash = previous_hash.map(str::to_owned);
     manifest.hash = String::new();
-    let invalid = |reason: String| ChainError::Malformed {
+    let invalid = |reason: Text| ChainError::Malformed {
         manifest_id: id.clone(),
         reason,
     };
-    let value = serde_json::to_value(&manifest).map_err(|error| invalid(error.to_string()))?;
+    let value = serde_json::to_value(&manifest)
+        .map_err(|error| invalid(Text::verbatim(error.to_string())))?;
     manifest.hash = manifest_hash(&value)?;
-    let valid = validate_manifest(&manifest).map_err(|error| invalid(error.to_string()))?;
+    let valid = validate_manifest(&manifest).map_err(|error| invalid(error.text()))?;
     let identifier = |text: &str, member: &str| {
-        ManifestId::parse(text)
-            .ok_or_else(|| invalid(format!("its `{member}` is not a manifest identifier")))
+        ManifestId::parse(text).ok_or_else(|| invalid(text!("catalog-not-an-identifier", member)))
     };
     let manifest_id = identifier(&manifest.manifest_id, ID)?;
     let previous_manifest_id = manifest
@@ -315,14 +329,14 @@ fn read(store: &CatalogStore<'_>, id: &ManifestId) -> Result<Value, ChainError> 
         error => ChainError::Store(error),
     })?;
     let manifest: Value = serde_json::from_slice(&bytes)
-        .map_err(|error| malformed(id, &format!("not JSON: {error}")))?;
+        .map_err(|error| malformed(id, text!("catalog-not-json", error = error.to_string())))?;
     if canonical_json(&manifest).as_bytes() != bytes.as_slice() {
         return Err(ChainError::NotCanonical {
             manifest_id: id.to_string(),
         });
     }
     if string(&manifest, ID, id)? != id.as_str() {
-        return Err(malformed(id, "its `manifest_id` is not its file name"));
+        return Err(malformed(id, text!("catalog-not-its-file-name")));
     }
     if string(&manifest, HASH, id)? != manifest_hash(&manifest)? {
         return Err(ChainError::Changed {
@@ -336,13 +350,10 @@ fn read(store: &CatalogStore<'_>, id: &ManifestId) -> Result<Value, ChainError> 
 fn previous_id(manifest: &Value, id: &ManifestId) -> Result<Option<ManifestId>, ChainError> {
     match manifest.get(PREVIOUS_ID) {
         None => Ok(None),
-        Some(Value::String(text)) => ManifestId::parse(text).map(Some).ok_or_else(|| {
-            malformed(
-                id,
-                "its `previous_manifest_id` is not a manifest identifier",
-            )
-        }),
-        Some(_) => Err(malformed(id, "its `previous_manifest_id` is not a string")),
+        Some(Value::String(text)) => ManifestId::parse(text)
+            .map(Some)
+            .ok_or_else(|| malformed(id, text!("catalog-previous-not-an-identifier"))),
+        Some(_) => Err(malformed(id, text!("catalog-previous-not-a-string"))),
     }
 }
 
@@ -351,19 +362,19 @@ fn string(manifest: &Value, member: &str, id: &ManifestId) -> Result<String, Cha
         .get(member)
         .and_then(Value::as_str)
         .map(str::to_owned)
-        .ok_or_else(|| malformed(id, &format!("its `{member}` is not a string")))
+        .ok_or_else(|| malformed(id, text!("catalog-not-a-string", member)))
 }
 
 fn members(manifest: &Value) -> Result<&Map<String, Value>, ChainError> {
     manifest.as_object().ok_or_else(|| ChainError::Malformed {
         manifest_id: String::new(),
-        reason: "a manifest is a JSON object".to_owned(),
+        reason: text!("catalog-not-an-object"),
     })
 }
 
-fn malformed(id: &ManifestId, reason: &str) -> ChainError {
+fn malformed(id: &ManifestId, reason: Text) -> ChainError {
     ChainError::Malformed {
         manifest_id: id.to_string(),
-        reason: reason.to_owned(),
+        reason: reason,
     }
 }
