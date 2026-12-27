@@ -19,4 +19,6 @@ client does the work and the keeper holds the lists. `ops` is called operations 
 - To ask "only me" or "a team" when a project is made: both are the same inside.
 
 ## Consequences
-Quack is in beta: before 0.12 is released its version is tried again with the tests of these rules, and the catalogs stay plain DuckDB files that open without it.
+Quack is no beta: DuckDB planned its "first production release" for 2.0, which shipped it, and DuckLake documents it as a way to serve a catalog to several
+clients (decision 0036). Before 0.12 is released its version is tried again with the tests of these rules, as any dependency that holds the catalogs, and
+the catalogs stay DuckDB files that open without it.
