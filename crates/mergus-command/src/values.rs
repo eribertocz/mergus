@@ -145,7 +145,7 @@ mod tests {
                 option,
                 given: "x".to_owned(),
             };
-            let hint = error.hint();
+            let hint = error.hint().to_string();
             assert!(hint.contains(part), "{option}: {hint}");
         }
     }

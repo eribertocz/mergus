@@ -29,6 +29,8 @@
 //!
 //! [`Diagnostic`] is one error or warning a command found (MG-REQ-1324).
 //!
+//! [`Text`] is what a person reads, a key of the message files of `locales/` (MG-REQ-1318).
+//!
 //! The crate is pure: it performs no I/O (MG-REQ-0004).
 
 #![forbid(unsafe_code)]
@@ -43,6 +45,7 @@ mod manifest_pii;
 pub mod names;
 mod read;
 mod schema;
+mod text;
 pub mod time;
 mod trace;
 mod validate;
@@ -53,6 +56,7 @@ pub use emit::{Contract, ContractSchema, EmitError, ValidDocument, validate};
 pub use events::{required_fields, validate_event};
 pub use read::{ReadError, read};
 pub use schema::{KEYWORDS, Schema, SchemaError};
+pub use text::{Language, Text, Value};
 pub use trace::TraceId;
 pub use validate::{Violation, check_against, validate_manifest};
 

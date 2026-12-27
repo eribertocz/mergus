@@ -184,7 +184,7 @@ impl CommandError {
     /// invalid command line, the valid word to use (MG-REQ-0297).
     pub(crate) fn hint(&self) -> Option<String> {
         match self {
-            Self::Usage(error) => Some(error.hint()),
+            Self::Usage(error) => Some(error.hint().to_string()),
             Self::InvalidName { suggestion, .. } => Some(format!("Use `{suggestion}`.")),
             Self::Cycle(error) => error.hint(),
             Self::NoPieces => {
