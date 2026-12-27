@@ -23,8 +23,8 @@ pub struct Printed {
 
 #[cfg(test)]
 impl ScheduleOutput for Printed {
-    fn decision(&mut self, line: &str) {
-        self.decisions.push(line.to_owned());
+    fn decision(&mut self, line: &mergus_contracts::Text) {
+        self.decisions.push(line.to_string());
     }
 
     fn event(&mut self, line: &str) {
@@ -192,7 +192,7 @@ fn mg_req_0748_one_scheduler_per_environment() {
         .unwrap_err();
     assert_eq!(error.code(), Some(SCHEDULER_RUNNING));
     assert!(
-        matches!(&error, ScheduleError::Running { host, pid, .. } if host == "beta" && pid == "99")
+        matches!(&error, ScheduleError::Running { host, pid, .. } if host.as_deref() == Some("beta") && pid.as_deref() == Some("99"))
     );
     drop(held);
     // Its lock taken, it writes its host and process id there.

@@ -6,7 +6,6 @@ ops-newer-database = the ops database `{ $path }` is of mergus_ops { $found }, n
 ops-unknown-version = the ops database `{ $path }` is of mergus_ops { $found }, which no migration reads
 ops-shape = the table `ops.{ $table }` of the ops database `{ $path }` does not have the shape of mergus_ops { $version }
 ops-journal = line { $line } of the journal `{ $path }` is invalid: { $reason }
-ops-secret-leak = { $detail }
 ops-log-value = the log { $what } `{ $value }` does not match its form
 
 ops-the-audit-log = the audit log `{ $path }`
@@ -25,3 +24,5 @@ ops-no-run-finished = the journal has no `run_finished` event
 ops-no-actor = its `run_started` names no actor (MG-REQ-1108)
 ops-no-cause = the run published nothing and names no cause
 ops-no-current-database = no current database
+ops-alert-not-sent-to = an alert could not be sent to `{ $host }`: { $reason }
+ops-alert-not-sent = an alert could not be sent: { $reason }

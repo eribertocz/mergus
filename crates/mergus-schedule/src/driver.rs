@@ -2,6 +2,7 @@
 //! directory, a tick at second 0 of every minute, at most one child run at a time, and the
 //! signals that stop it.
 
+use mergus_contracts::{Text, text};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -17,7 +18,7 @@ use super::child::{next_minute, start_error, stream};
 use super::decision::{TableDecision, ran};
 use super::outcome;
 use super::state::{InProgress, ScheduleFiles, ScheduleState};
-use super::tick::{Tick, due_checks, tick};
+use super::tick::{Tick, due_checks, recorded, tick};
 use super::{ScheduleError, ScheduleWorld};
 
 /// How often the loop looks at its child and its signals.
@@ -52,7 +53,7 @@ pub struct Signals {
 /// Where the scheduler prints.
 pub trait ScheduleOutput {
     /// One line of a decision, without `--json` (MG-REQ-0748.5).
-    fn decision(&mut self, line: &str);
+    fn decision(&mut self, line: &Text);
     /// One line of the event stream of a run it started, with `--json`.
     fn event(&mut self, line: &str);
 }
@@ -142,7 +143,7 @@ impl Scheduler<'_> {
     fn lock(&self) -> Result<FileLock, ScheduleError> {
         let files = self.ports.files;
         let path = self.files.scheduler_lock();
-        let failed = |error: mergus_ports::PortError| ScheduleError::State(error.to_string());
+        let failed = |error: mergus_ports::PortError| ScheduleError::State(error.text());
         files.create_dir_all(&self.files.dir).map_err(failed)?;
         let Some(held) = files.lock(&path).map_err(failed)? else {
             let written = files
@@ -150,8 +151,8 @@ impl Scheduler<'_> {
                 .ok()
                 .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
             let mut words = written.as_deref().unwrap_or_default().split_whitespace();
-            let host = words.next().unwrap_or("an unknown host").to_owned();
-            let pid = words.next().unwrap_or("unknown").to_owned();
+            let host = words.next().map(str::to_owned);
+            let pid = words.next().map(str::to_owned);
             return Err(ScheduleError::Running {
                 environment: self.files.environment.clone(),
                 host,
@@ -196,7 +197,7 @@ impl Scheduler<'_> {
     pub(super) fn update<R>(
         &self,
         change: impl FnOnce(&mut ScheduleState) -> R,
-    ) -> Result<(R, Option<String>), ScheduleError> {
+    ) -> Result<(R, Option<Text>), ScheduleError> {
         self.files
             .update(self.ports.files, self.ports.clock, change)
     }
@@ -212,7 +213,7 @@ impl Scheduler<'_> {
         let schedule = match self.world.schedule() {
             Ok(schedule) => schedule,
             Err(message) => {
-                out.decision(&format!("the project cannot be read: {message}"));
+                out.decision(&text!("schedule-no-project", message));
                 return Ok(None);
             }
         };
@@ -302,7 +303,7 @@ impl Scheduler<'_> {
         let command = self.command(&selection, retries_left)?;
         let mut child = self.ports.spawner.spawn(&command).map_err(start_error)?;
         let pid = child.id();
-        let shown = reasons.join("; ");
+        let shown = reasons.iter().map(|reason| recorded(reason)).collect();
         self.update(|state| {
             ran(state, reached, now, &reasons);
             state.run_in_progress = Some(InProgress {
@@ -315,12 +316,16 @@ impl Scheduler<'_> {
             });
         })?;
         let lines = stream(child.as_mut());
-        let selected = if selection.is_empty() {
-            "the whole environment".to_owned()
+        let reasons = mergus_contracts::Value::Listed(shown, "; ");
+        out.decision(&if selection.is_empty() {
+            text!("schedule-started", reasons)
         } else {
-            selection.join(" ")
-        };
-        out.decision(&format!("run started ({selected}): {shown}"));
+            text!(
+                "schedule-started-selection",
+                selection = selection.join(" "),
+                reasons
+            )
+        });
         Ok(Running {
             child,
             lines,

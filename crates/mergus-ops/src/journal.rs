@@ -1,7 +1,7 @@
 //! The journal of a run: one JSON Lines file, appended and flushed line by line, and flushed
 //! to the disk at the boundaries of the run's stages (MG-REQ-1102.1, MG-REQ-1102.2).
 
-use mergus_contracts::text;
+use mergus_contracts::{Told, text};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -152,7 +152,7 @@ impl<'a> Journal<'a> {
             let output = text!("ops-the-journal", path = self.path.display());
             witness
                 .check(&output, line.as_bytes())
-                .map_err(|leak| OpsError::SecretLeak(leak.to_string()))?;
+                .map_err(|leak| OpsError::SecretLeak(leak.text()))?;
         }
         let failed = |source| OpsError::File {
             path: self.path.display().to_string(),

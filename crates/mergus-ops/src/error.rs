@@ -59,7 +59,7 @@ pub enum OpsError {
         reason: Text,
     },
     /// A line about to be written holds a secret value the process read (MG-REQ-0145).
-    SecretLeak(String),
+    SecretLeak(Text),
     /// A log name or code does not match its form (MG-REQ-1103.2).
     LogValue {
         /// `name` or `code`.
@@ -100,7 +100,7 @@ impl Told for OpsError {
                 version,
             } => text!("ops-shape", table, path, version),
             Self::Journal { path, line, reason } => text!("ops-journal", line, path, reason),
-            Self::SecretLeak(detail) => text!("ops-secret-leak", detail),
+            Self::SecretLeak(detail) => detail.clone(),
             Self::LogValue { what, value } => text!("ops-log-value", what, value),
         }
     }

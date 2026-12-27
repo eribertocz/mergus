@@ -259,6 +259,12 @@ macro_rules! text {
     };
 }
 
+/// A message that a record holds in English: its key and the names of its variables.
+pub type Recorded = (&'static str, &'static [&'static str]);
+
+/// What surrounds the name of a variable in a message where [`Text::recorded`] looks for it.
+const MARK: char = '\u{1}';
+
 /// One text for a person, not yet in any language.
 #[derive(Clone, Debug)]
 pub struct Text(Said);
@@ -364,6 +370,47 @@ impl Text {
     pub fn suggesting(self, closest: Option<&str>) -> Self {
         self.with("suggested", if closest.is_some() { "yes" } else { "no" })
             .with("suggestion", closest.unwrap_or_default())
+    }
+
+    /// The message of `messages`, each a key and the names of its variables, whose English is
+    /// `english`, the text a record holds (MG-REQ-1320.2), so that a person reads it in their
+    /// language; `english` as it is when it is none of them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mergus_contracts::{Language, Recorded, Text};
+    ///
+    /// let messages: [Recorded; 1] = [("command-hint-use", &["closest"])];
+    /// let read = Text::recorded("Use `run`.", &messages);
+    /// assert_eq!(read.render(Language::Spanish), "Usa `run`.");
+    /// let other = Text::recorded("Go on.", &messages);
+    /// assert_eq!(other.render(Language::Spanish), "Go on.");
+    /// ```
+    #[must_use]
+    pub fn recorded(english: &str, messages: &[Recorded]) -> Self {
+        let read = |(key, names): &Recorded| {
+            let marked = names.iter().fold(Self::new(key), |text, name| {
+                text.with(name, format!("{MARK}{name}{MARK}"))
+            });
+            let marked = marked.to_string();
+            let mut parts = marked.split(MARK);
+            let mut rest = english.strip_prefix(parts.next()?)?;
+            let mut text = Self::new(key);
+            while let (Some(name), Some(after)) = (parts.next(), parts.next()) {
+                let end = if after.is_empty() {
+                    rest.len()
+                } else {
+                    rest.find(after)?
+                };
+                let name = names.iter().find(|known| **known == name)?;
+                text = text.with(name, rest.get(..end)?);
+                rest = rest.get(end + after.len()..)?;
+            }
+            rest.is_empty().then_some(text)
+        };
+        let found = messages.iter().find_map(read);
+        found.unwrap_or_else(|| Self::verbatim(english))
     }
 
     /// The sentence in `language`; a message that language lacks is shown in English

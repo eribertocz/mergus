@@ -225,7 +225,7 @@ fn mg_req_0748_cron_times_since_the_previous_tick_fire_once() {
     assert_eq!(decision.start, None);
     assert_eq!(decision.lines.len(), 1);
     assert!(
-        decision.lines[0].contains("refused"),
+        decision.lines[0].to_string().contains("refused"),
         "{:?}",
         decision.lines
     );
