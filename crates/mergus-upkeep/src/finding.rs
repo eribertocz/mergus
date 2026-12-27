@@ -1,7 +1,7 @@
 //! What the upkeep finds in a project.
 
 use mergus_contracts::names::BINARY;
-use mergus_contracts::{Diagnostic, Location};
+use mergus_contracts::{Diagnostic, Location, Text, Told, text};
 
 use crate::UpkeepError;
 
@@ -9,8 +9,8 @@ use crate::UpkeepError;
 pub(crate) fn deprecated_form(
     code: &'static str,
     (file, line): (&str, usize),
-    message: String,
-    hint: String,
+    message: Text,
+    hint: Text,
 ) -> Diagnostic {
     Diagnostic {
         location: Some(Location::at(file, Some(line))),
@@ -21,13 +21,13 @@ pub(crate) fn deprecated_form(
 
 impl From<&UpkeepError> for Diagnostic {
     fn from(error: &UpkeepError) -> Self {
-        Self::of_code(error.code(), error.to_string())
+        Self::of_code(error.code(), error.text())
     }
 }
 
 /// The hint that writes `form`, by hand or with the command that does it.
-pub(crate) fn write_or_migrate(form: &str) -> String {
-    format!("Write `{form}`, or run `{}`.", migrate_command())
+pub(crate) fn write_or_migrate(form: &str) -> Text {
+    text!("upkeep-write-or-migrate", form, command = migrate_command())
 }
 
 /// The command that rewrites every deprecated form (MG-REQ-1554).

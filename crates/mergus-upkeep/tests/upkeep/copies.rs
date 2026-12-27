@@ -70,7 +70,7 @@ fn problems(files: &SimFileSystem) -> Vec<(String, String)> {
 
 /// The code and the message of `problem`.
 fn said(problem: &Diagnostic) -> (String, String) {
-    (problem.code.to_string(), problem.message.clone())
+    (problem.code.to_string(), problem.message.to_string())
 }
 
 #[test]
@@ -154,7 +154,9 @@ fn mg_req_1054_a_changed_manifest_and_a_changed_audit_log_break_their_chains() {
     assert_eq!(broken[0].code, "MG-1015");
     let message = &broken[0].message;
     assert!(
-        message.starts_with("line 1 of the audit log `.mergus/audit.jsonl` breaks"),
+        message
+            .to_string()
+            .starts_with("line 1 of the audit log `.mergus/audit.jsonl` breaks"),
         "{message}"
     );
 

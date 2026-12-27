@@ -3,6 +3,7 @@
 //! manifest is marked withdrawn. Data is not touched: the next incremental run fills what
 //! arrived in between.
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::path::Path;
 
 use mergus_adapter_ducklake::{Profile, Zone, resolve_location, zone_storage};
@@ -32,16 +33,11 @@ const REASON: &str = "rollback";
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RollbackError {
     /// The environment has no current manifest (MG-REQ-1229).
-    #[error("the environment `{environment}` never published: it has no current manifest")]
     NeverPublished {
         /// The environment.
         environment: String,
     },
     /// No manifest before the current one is free of a withdrawn marker (MG-REQ-1226.1).
-    #[error(
-        "the environment `{environment}` has no previous manifest to roll back to: every \
-         manifest before `{current}` was withdrawn, or there is none"
-    )]
     NoPrevious {
         /// The environment.
         environment: String,
@@ -49,10 +45,6 @@ pub enum RollbackError {
         current: String,
     },
     /// The previous manifest is outside the rollback window (MG-REQ-1226.2).
-    #[error(
-        "the previous manifest `{manifest_id}` was readable until {readable_until}: its data \
-         may have expired, so the pointer cannot move back to it"
-    )]
     Expired {
         /// The previous manifest.
         manifest_id: String,
@@ -60,10 +52,6 @@ pub enum RollbackError {
         readable_until: String,
     },
     /// The pointer moved before it could be swapped (MG-REQ-1226.3).
-    #[error(
-        "the pointer of `{environment}` moved during the rollback: it no longer names \
-         `{expected}`"
-    )]
     Moved {
         /// The environment.
         environment: String,
@@ -71,12 +59,11 @@ pub enum RollbackError {
         expected: String,
     },
     /// The gold, a pointer, a manifest or a marker cannot be read or written.
-    #[error("the manifests of the environment `{environment}` cannot be used: {reason}")]
     Unreadable {
         /// The environment.
         environment: String,
         /// Why.
-        reason: String,
+        reason: Text,
     },
 }
 
@@ -94,6 +81,32 @@ impl RollbackError {
         }
     }
 }
+
+impl Told for RollbackError {
+    fn text(&self) -> Text {
+        match self {
+            Self::NeverPublished { environment } => text!("upkeep-never-published", environment),
+            Self::NoPrevious {
+                environment,
+                current,
+            } => text!("upkeep-no-previous", environment, current),
+            Self::Expired {
+                manifest_id,
+                readable_until,
+            } => text!("upkeep-expired", manifest_id, readable_until),
+            Self::Moved {
+                environment,
+                expected,
+            } => text!("upkeep-moved", environment, expected),
+            Self::Unreadable {
+                environment,
+                reason,
+            } => text!("upkeep-chain-unreadable", environment, reason),
+        }
+    }
+}
+
+displayed!(RollbackError);
 
 /// What a rollback withdraws and where it moves the pointer.
 #[derive(Clone, Debug, PartialEq)]
@@ -153,10 +166,7 @@ fn gold_store<'f>(
         .find(|storage| storage.zone == Zone::Gold)
         .ok_or_else(never)?;
     if gold.profile == Profile::Cloud {
-        return Err(unreadable(
-            environment,
-            &"the manifests of a `cloud` gold cannot be read by this release",
-        ));
+        return Err(unreadable(environment, text!("upkeep-cloud-gold")));
     }
     Ok(CatalogStore::local(
         files,
@@ -165,10 +175,10 @@ fn gold_store<'f>(
 }
 
 /// A store that cannot be used.
-fn unreadable(environment: &str, error: &dyn std::fmt::Display) -> RollbackError {
+fn unreadable(environment: &str, reason: Text) -> RollbackError {
     RollbackError::Unreadable {
         environment: environment.to_owned(),
-        reason: error.to_string(),
+        reason,
     }
 }
 
@@ -189,9 +199,9 @@ pub fn find_rollback(
     now: Timestamp,
 ) -> Result<RollbackPlan, RollbackError> {
     let store = gold_store(files, root, configuration, environment)?;
-    let failed = |error: &dyn std::fmt::Display| unreadable(environment, error);
+    let failed = |error: Text| unreadable(environment, error);
     let current = Previous::read(&store, environment)
-        .map_err(|error| failed(&error))?
+        .map_err(|error| failed(error.text()))?
         .ok_or_else(|| RollbackError::NeverPublished {
             environment: environment.to_owned(),
         })?;
@@ -226,21 +236,23 @@ fn previous(
     environment: &str,
     current: &MergusManifest,
 ) -> Result<Option<(ManifestId, MergusManifest)>, RollbackError> {
-    let failed = |error: &dyn std::fmt::Display| unreadable(environment, error);
+    let failed = |error: Text| unreadable(environment, error);
     let mut seen = std::collections::BTreeSet::new();
     let mut next = current.previous_manifest_id.clone();
     while let Some(text) = next.take() {
-        let id = ManifestId::parse(&text)
-            .ok_or_else(|| failed(&format!("`{text}` is not a manifest identifier")))?;
+        let id =
+            ManifestId::parse(&text).ok_or_else(|| failed(text!("upkeep-not-a-manifest", text)))?;
         if !seen.insert(id.clone()) {
             return Ok(None);
         }
-        let bytes = store.read_manifest(&id).map_err(|error| failed(&error))?;
-        let manifest: MergusManifest =
-            serde_json::from_slice(&bytes).map_err(|error| failed(&error))?;
+        let bytes = store
+            .read_manifest(&id)
+            .map_err(|error| failed(error.text()))?;
+        let manifest: MergusManifest = serde_json::from_slice(&bytes)
+            .map_err(|error| failed(Text::verbatim(error.to_string())))?;
         let withdrawal = store
             .withdrawal(environment, &id)
-            .map_err(|error| failed(&error))?;
+            .map_err(|error| failed(error.text()))?;
         if withdrawal.is_none() {
             return Ok(Some((id, manifest)));
         }
@@ -282,6 +294,6 @@ pub fn roll_back(
             environment: environment.to_owned(),
             expected: plan.current.as_str().to_owned(),
         }),
-        Err(error) => Err(unreadable(environment, &error)),
+        Err(error) => Err(unreadable(environment, Text::verbatim(error.to_string()))),
     }
 }

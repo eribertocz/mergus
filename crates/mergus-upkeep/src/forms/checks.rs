@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 use std::path::Path;
 
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Text, text};
 use mergus_ports::{FileSystem, PortError, SqlParser};
 use mergus_project::{CheckList, ConfigKind, Section, check_lists, read_layout};
 use mergus_quality::{CheckContext, Rewritten, TestTables, rewrite_checks};
@@ -17,15 +17,12 @@ use crate::finding::{deprecated_form, migrate_command};
 /// The code of the warning of a list of `checks` (MG-REQ-0806.6).
 const DEPRECATED: &str = "MG-0807";
 
-/// The tables of a list this command cannot show, since an entry of it is not valid.
-const EXAMPLE: &str = "`[<model>.checks]` with keys such as `not_null = [\"<column>\"]`";
-
 /// What the rewriting of a list comes to.
 enum Outcome {
     /// It can be written as these tables.
     Tables(TestTables),
     /// It stays as it is, for this reason.
-    Left(String),
+    Left(Text),
 }
 
 /// The names of the models of the project at `root`; none when its layout is not valid, which
@@ -58,11 +55,11 @@ pub(super) fn warnings(
         .map(|list| match outcome(list, parser, models) {
             Ok(Outcome::Tables(tables)) => {
                 let shown = shown(list, &tables);
-                let hint = format!("Run `{}`, which writes them.", migrate_command());
-                warning(list, &format!("write {shown}"), hint)
+                let hint = text!("upkeep-run-migrate", command = migrate_command());
+                warning(list, shown, hint)
             }
-            Ok(Outcome::Left(reason)) => left(list, &reason),
-            Err(_) => left(list, "it could not be read"),
+            Ok(Outcome::Left(reason)) => left(list, reason),
+            Err(_) => left(list, text!("upkeep-list-unread")),
         })
         .collect()
 }
@@ -82,14 +79,14 @@ pub(super) fn rewritten(
     let mut kept = Vec::new();
     // From the last one, so that the bytes of the others stay where they are.
     for list in lists(file).iter().rev() {
-        let outcome = outcome(list, parser, models)
-            .map_err(|error| UpkeepError::Unreadable(error.to_string()))?;
+        let outcome =
+            outcome(list, parser, models).map_err(|error| UpkeepError::Unreadable(error.text()))?;
         match outcome {
             Outcome::Tables(tables) => {
                 write(&mut file.text, list, &tables);
                 changed = true;
             }
-            Outcome::Left(reason) => kept.push(left(list, &reason)),
+            Outcome::Left(reason) => kept.push(left(list, reason)),
         }
     }
     kept.reverse();
@@ -106,37 +103,27 @@ fn outcome(
     let found = rewrite_checks(&entries, &CheckContext { parser, models })?;
     Ok(match found {
         Rewritten::Tables(tables) if list.has_warnings && !tables.warnings.is_empty() => {
-            Outcome::Left(format!(
-                "`{}.warnings` is a table already: move the `warn` entries of the list to it",
-                list.model
-            ))
+            Outcome::Left(text!("upkeep-warnings-taken", model = &list.model))
         }
         Rewritten::Tables(tables) => Outcome::Tables(tables),
-        Rewritten::Refused(entries) => Outcome::Left(format!(
-            "a table cannot hold these entries together: `{}`",
-            entries.join("`, `")
+        Rewritten::Refused(entries) => Outcome::Left(text!(
+            "upkeep-entries-apart",
+            entries = entries.join("`, `")
         )),
-        Rewritten::Invalid => {
-            Outcome::Left(format!("an entry of it is not valid; write {EXAMPLE}"))
-        }
+        Rewritten::Invalid => Outcome::Left(text!("upkeep-entry-not-valid")),
     })
 }
 
 /// The tables of `list`, on one line, as the warning shows them.
-fn shown(list: &CheckList, tables: &TestTables) -> String {
-    let shown: Vec<String> = named(tables)
-        .map(|(name, lines)| {
-            let keys = joined(lines, "; ");
-            format!("`[{}.{name}]` with `{keys}`", list.model)
-        })
-        .collect();
-    if shown.is_empty() {
-        return format!(
-            "`[{}.checks]`, or nothing, since the list is empty",
-            list.model
-        );
+fn shown(list: &CheckList, tables: &TestTables) -> Text {
+    let model = &list.model;
+    let mut shown = named(tables)
+        .map(|(name, lines)| text!("upkeep-table-with", model, name, keys = joined(lines, "; ")));
+    match (shown.next(), shown.next()) {
+        (None, _) => text!("upkeep-write-nothing", model),
+        (Some(table), None) => text!("upkeep-write-table", table),
+        (Some(first), Some(second)) => text!("upkeep-write-tables", first, second),
     }
-    shown.join(" and ")
 }
 
 /// `lines`, the lines of a table, on one line with `separator` between two keys: the items a
@@ -166,20 +153,15 @@ fn named(tables: &TestTables) -> impl Iterator<Item = (&'static str, &Vec<String
 }
 
 /// The warning of `list`, which ends with `form`, with `hint`.
-fn warning(list: &CheckList, form: &str, hint: String) -> Diagnostic {
-    let message = format!(
-        "`{}` line {}: key `{}.checks` is a list of texts, a deprecated form; {form}",
-        list.path, list.line, list.model
-    );
+fn warning(list: &CheckList, form: Text, hint: Text) -> Diagnostic {
+    let (path, line, model) = (&list.path, list.line, &list.model);
+    let message = text!("upkeep-old-checks", path, line, model, form);
     deprecated_form(DEPRECATED, (&list.path, list.line), message, hint)
 }
 
 /// The warning of `list`, which stays as it is for `reason`.
-fn left(list: &CheckList, reason: &str) -> Diagnostic {
-    let hint = format!(
-        "`{}` leaves this list as it is; change it by hand.",
-        migrate_command()
-    );
+fn left(list: &CheckList, reason: Text) -> Diagnostic {
+    let hint = text!("upkeep-left", command = migrate_command());
     warning(list, reason, hint)
 }
 

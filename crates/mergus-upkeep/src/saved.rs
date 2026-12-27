@@ -7,6 +7,7 @@
 //! copy, or `null` for a file the migration creates. A migration run again after an
 //! interruption adds to the backup the files not yet in it, and keeps the copies it holds.
 
+use mergus_contracts::text;
 use std::path::{Path, PathBuf};
 
 use mergus_catalog::STATE_VERSION;
@@ -73,7 +74,7 @@ pub(crate) fn save(
     if !ops
         && files
             .exists(&database)
-            .map_err(|e| UpkeepError::unreadable(&database, &e))?
+            .map_err(|e| UpkeepError::unreadable(&database, e.text()))?
     {
         copy_ops(files, &database, &dir.join(OPS))?;
         ops = true;
@@ -127,7 +128,7 @@ impl State<'_> {
         }
         files
             .remove_dir_all(&dir)
-            .map_err(|error| UpkeepError::unwritable(&dir, &error))?;
+            .map_err(|error| UpkeepError::unwritable(&dir, error.text()))?;
         restored.backup = Some(dir);
         Ok(restored)
     }
@@ -139,16 +140,16 @@ impl State<'_> {
 fn copy_ops(files: &dyn FileSystem, from: &Path, to: &Path) -> Result<(), UpkeepError> {
     let bytes = files
         .read(from)
-        .map_err(|e| UpkeepError::unreadable(from, &e))?;
+        .map_err(|e| UpkeepError::unreadable(from, e.text()))?;
     put(files, to, &bytes)?;
     let (log, copy) = (with_wal(from), with_wal(to));
     match files.read(&log) {
         Ok(bytes) => put(files, &copy, &bytes),
         Err(PortError::NotFound(_)) => match files.remove_file(&copy) {
             Ok(()) | Err(PortError::NotFound(_)) => Ok(()),
-            Err(error) => Err(UpkeepError::unwritable(&copy, &error)),
+            Err(error) => Err(UpkeepError::unwritable(&copy, error.text())),
         },
-        Err(error) => Err(UpkeepError::unreadable(&log, &error)),
+        Err(error) => Err(UpkeepError::unreadable(&log, error.text())),
     }
 }
 
@@ -169,12 +170,12 @@ fn put_back(files: &dyn FileSystem, dir: &Path, entries: &[Entry]) -> Result<(),
                 let source = dir.join(copy);
                 let bytes = files
                     .read(&source)
-                    .map_err(|e| UpkeepError::unreadable(&source, &e))?;
+                    .map_err(|e| UpkeepError::unreadable(&source, e.text()))?;
                 put(files, path, &bytes)?;
             }
             None => match files.remove_file(path) {
                 Ok(()) | Err(PortError::NotFound(_)) => {}
-                Err(error) => return Err(UpkeepError::unwritable(path, &error)),
+                Err(error) => return Err(UpkeepError::unwritable(path, error.text())),
             },
         }
     }
@@ -186,7 +187,7 @@ fn newest(files: &dyn FileSystem, backups: &Path) -> Result<Option<(u32, PathBuf
     let paths = match files.list_dir(backups) {
         Ok(paths) => paths,
         Err(PortError::NotFound(_)) => return Ok(None),
-        Err(error) => return Err(UpkeepError::unreadable(backups, &error)),
+        Err(error) => return Err(UpkeepError::unreadable(backups, error.text())),
     };
     let mut found = None;
     for path in paths {
@@ -197,7 +198,7 @@ fn newest(files: &dyn FileSystem, backups: &Path) -> Result<Option<(u32, PathBuf
             .and_then(|version| version.parse::<u32>().ok());
         let indexed = files
             .exists(&path.join(INDEX))
-            .map_err(|error| UpkeepError::unreadable(&path, &error))?;
+            .map_err(|error| UpkeepError::unreadable(&path, error.text()))?;
         if let Some(version) = version.filter(|_| indexed)
             && found.as_ref().is_none_or(|(newest, _)| version > *newest)
         {
@@ -217,9 +218,9 @@ fn read_index(
     let bytes = match files.read(&path) {
         Ok(bytes) => bytes,
         Err(PortError::NotFound(_)) => return Ok(None),
-        Err(error) => return Err(UpkeepError::unreadable(&path, &error)),
+        Err(error) => return Err(UpkeepError::unreadable(&path, error.text())),
     };
-    let malformed = || UpkeepError::unreadable(&path, &"the backup index is malformed");
+    let malformed = || UpkeepError::unreadable(&path, text!("upkeep-index-malformed"));
     let index: Value = serde_json::from_slice(&bytes).map_err(|_| malformed())?;
     let entries = index["files"]
         .as_array()
@@ -237,7 +238,7 @@ fn read_index(
 fn create(files: &dyn FileSystem, path: &Path) -> Result<(), UpkeepError> {
     files
         .create_dir_all(path)
-        .map_err(|error| UpkeepError::unwritable(path, &error))
+        .map_err(|error| UpkeepError::unwritable(path, error.text()))
 }
 
 /// Writes `bytes` at `path` with a temporary file of its own renamed onto it.
@@ -252,5 +253,5 @@ fn put(files: &dyn FileSystem, path: &Path, bytes: &[u8]) -> Result<(), UpkeepEr
     files
         .write(&temporary, bytes)
         .and_then(|()| files.rename(&temporary, path))
-        .map_err(|error| UpkeepError::unwritable(path, &error))
+        .map_err(|error| UpkeepError::unwritable(path, error.text()))
 }

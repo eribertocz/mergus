@@ -2,7 +2,7 @@
 //! and the rewriting of `mergus migrate --project`, which keeps every other byte
 //! (MG-REQ-0384.4).
 
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, text};
 use mergus_project::{DeprecatedValue, deprecated_values};
 
 use super::TextFile;
@@ -21,10 +21,8 @@ pub(super) fn warnings(file: &TextFile) -> Vec<Diagnostic> {
     values(file)
         .iter()
         .map(|found| {
-            let message = format!(
-                "`{}` line {}: key `{}` holds a value in a deprecated form; write `{}`",
-                found.path, found.line, found.key, found.form
-            );
+            let (path, line, key) = (&found.path, found.line, &found.key);
+            let message = text!("upkeep-old-value", path, line, key, form = &found.form);
             let at = (found.path.as_str(), found.line);
             deprecated_form(DEPRECATED, at, message, write_or_migrate(&found.form))
         })
