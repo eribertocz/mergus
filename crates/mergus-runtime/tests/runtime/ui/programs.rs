@@ -1,6 +1,7 @@
 //! The programs that the server starts, which only write what the test says.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use mergus_ports::{Child, FileSystem as _, PortError, ProcessCommand, Spawner};
@@ -15,6 +16,8 @@ pub struct Programs {
     files: Arc<SimFileSystem>,
     started: Mutex<Vec<Started>>,
     next: Mutex<(String, Option<i32>)>,
+    /// Whether they go on.
+    going: AtomicBool,
 }
 
 impl Programs {
@@ -24,11 +27,17 @@ impl Programs {
             files,
             started: Mutex::default(),
             next: Mutex::default(),
+            going: AtomicBool::new(false),
         }
     }
 
     pub fn started(&self) -> Vec<Started> {
         self.started.lock().unwrap().clone()
+    }
+
+    /// The next programs do not end.
+    pub fn go_on(&self) {
+        self.going.store(true, Ordering::SeqCst);
     }
 
     /// The next program writes `output` and ends with `code`.
@@ -53,7 +62,8 @@ impl Spawner for Programs {
         if let Some(output) = output {
             self.files.write_new(output, text.as_bytes())?;
         }
-        Ok(Box::new(Ended(code)))
+        let going = self.going.load(Ordering::SeqCst);
+        Ok(Box::new(Program((!going).then_some(code))))
     }
 
     fn own_id(&self) -> u32 {
@@ -67,10 +77,10 @@ impl Spawner for Programs {
     fn on_termination(&self, _: CancelToken) {}
 }
 
-/// A program that ended.
-struct Ended(Option<i32>);
+/// A program: how it ended, once it did.
+struct Program(Option<Option<i32>>);
 
-impl Child for Ended {
+impl Child for Program {
     fn id(&self) -> u32 {
         2
     }
@@ -80,7 +90,7 @@ impl Child for Ended {
     }
 
     fn try_wait(&mut self) -> Result<Option<Option<i32>>, PortError> {
-        Ok(Some(self.0))
+        Ok(self.0)
     }
 
     fn interrupt(&mut self) -> Result<(), PortError> {

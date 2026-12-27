@@ -1,6 +1,8 @@
 //! `mergus ui` with a server that only remembers what it was told (MG-REQ-1430): the way in, what
 //! happens in the project, and the runs that a page asks for.
 
+mod door;
+mod incidents;
 mod machine;
 mod programs;
 
@@ -9,7 +11,7 @@ use std::time::Duration;
 
 use mergus_contracts::TraceId;
 use mergus_ports::FileSystem as _;
-use mergus_runtime::{Action, ActionRequest, Outcome, Problem};
+use mergus_runtime::{Action, ActionRequest, Offer, Outcome, Problem, Served};
 use serde_json::{Value, json};
 
 use machine::{Machine, PLACE, ROOT};
@@ -35,6 +37,17 @@ fn mg_req_1430_5_the_address_is_said_as_soon_as_it_listens() {
     assert_eq!(offered, token);
     assert!(session.len() == 64 && session != token);
     assert!(machine.spawner.started().is_empty(), "a browser was opened");
+    // The person is told what the address is worth, and how to stop.
+    let noted = machine.site.noted();
+    assert_eq!(noted.len(), 1, "{noted:?}");
+    assert!(noted[0].contains("as you") && noted[0].contains("Ctrl-C"));
+}
+
+/// Neither secret goes to a log by mistake.
+#[test]
+fn mg_req_1431_6_an_offer_shows_no_secret() {
+    let (token, session) = ("the-token".to_owned(), "the-session".to_owned());
+    assert_eq!(format!("{:?}", Offer { token, session }), "Offer { .. }");
 }
 
 #[test]
@@ -51,54 +64,6 @@ fn mg_req_1431_1_enter_gives_another_address() {
     let offers = machine.site.offers();
     let last = said[2]["address"].as_str().unwrap();
     assert!(last.ends_with(&offers[2].0));
-}
-
-#[test]
-fn mg_req_1431_7_the_browser_opens_a_private_page() {
-    // A system that needs a screen has one.
-    let machine = Machine::new(&[("DISPLAY", ":0")]);
-    machine.ui("ui", |site| {
-        let started = machine.spawner.started();
-        assert_eq!(started.len(), 1);
-        let (command, output) = &started[0];
-        assert_eq!(*output, None);
-        let token = &site.offers()[0].0;
-        let shown = format!("{command:?}");
-        assert!(!shown.contains(token.as_str()), "{shown}");
-        let pages = machine.private("open-");
-        assert_eq!(pages.len(), 1);
-        assert!(command.args.last().unwrap().ends_with(&pages[0].0));
-        let address = format!("url=http://127.0.0.1:4173/#{token}\"");
-        assert!(pages[0].1.contains(&address), "{}", pages[0].1);
-        // Once its token is used nothing leads there any more.
-        site.take();
-        machine.until(|| machine.private("open-").is_empty());
-        false
-    });
-}
-
-#[test]
-fn mg_req_1431_1_a_token_is_worth_a_minute() {
-    let machine = Machine::new(&[("DISPLAY", ":0")]);
-    machine.ui("ui", |site| {
-        machine.pass(59);
-        assert!(!site.withdrawn());
-        assert_eq!(machine.private("open-").len(), 1);
-        machine.pass(1);
-        assert!(site.withdrawn());
-        assert!(machine.private("open-").is_empty());
-        false
-    });
-}
-
-/// Without a screen there is no browser to open.
-#[cfg(target_os = "linux")]
-#[test]
-fn mg_req_1430_1_without_a_browser_the_address_is_enough() {
-    let machine = Machine::new(&[]);
-    machine.ui("ui", |_| false);
-    assert!(machine.spawner.started().is_empty());
-    assert_eq!(machine.site.said().len(), 1);
 }
 
 #[test]
@@ -129,6 +94,28 @@ fn mg_req_1432_1_the_files_that_change_are_told() {
     let paths = |path: &str| json!({ "paths": [path] });
     let expected = ["models/daily.sql", "models/daily.sql", "models/orders.sql"].map(paths);
     assert_eq!(machine.site.told("project_changed"), expected);
+}
+
+/// The ops directory of the project is that of its `project.toml`, whenever it changes.
+#[test]
+fn mg_req_1432_1_the_runs_are_followed_where_the_project_says() {
+    let machine = Machine::new(&[]);
+    let path = Path::new(ROOT).join("project.toml");
+    let before = String::from_utf8(machine.files.read(&path).unwrap()).unwrap();
+    machine.ui("ui --no-open", |site| {
+        // Another setting moves nothing.
+        machine.write("project.toml", &format!("{before}\n"));
+        machine.until(|| site.told("project_changed").len() == 1);
+        assert!(site.told("resync").is_empty());
+        let ops = "[ops]\nprofile = \"local\"\nlocation = \"there\"\n";
+        machine.write("project.toml", &format!("{before}\n{ops}"));
+        machine.until(|| site.told("project_changed").len() == 2);
+        assert_eq!(site.told("resync"), [json!({})]);
+        let event = json!({ "kind": "event", "data": { "type": "run_started" } });
+        machine.write("there/journal/a.jsonl", &format!("{event}\n"));
+        machine.until(|| !site.told("mergus_events").is_empty());
+        false
+    });
 }
 
 /// The events of a run are told as they were journaled, and the pointer it moved.
@@ -212,6 +199,52 @@ fn mg_req_1430_4_a_run_is_a_process_with_a_private_output() {
     assert!(kept);
 }
 
+/// The page waits for the first event of the run, for a minute.
+#[test]
+fn mg_req_1409_a_page_waits_for_its_run_to_start() {
+    let machine = Machine::new(&[]);
+    let warning = json!({ "type": "diagnostic", "severity": "warning", "code": "MG-0101" });
+    let started = json!({ "type": "run_started", "run_id": "the-run" });
+    machine.ui("ui --no-open", |site| {
+        machine.spawner.go_on();
+        let ask = || {
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let answer = Box::new(move |answer| sender.send(answer).unwrap());
+            let (action, trace) = (Action::Run, None);
+            site.ask(ActionRequest {
+                action,
+                trace,
+                answer,
+            });
+            // It starts before any time passes.
+            machine.pass(0);
+            machine.pass(59);
+            assert!(
+                receiver.try_recv().is_err(),
+                "it answered before the run started"
+            );
+            receiver
+        };
+        let answered = ask();
+        let output = machine.private("run-").remove(0).0;
+        machine.write(
+            &format!("{PLACE}/{output}"),
+            &format!("{warning}\n{started}\n"),
+        );
+        let answer = answered.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert_eq!(answer.unwrap(), "the-run");
+        let answered = ask();
+        machine.pass(1);
+        assert!(
+            answered
+                .recv_timeout(Duration::from_secs(20))
+                .unwrap()
+                .is_err()
+        );
+        false
+    });
+}
+
 #[test]
 fn mg_req_1409_a_run_that_does_not_start_says_why() {
     let diagnostic = json!({
@@ -281,4 +314,51 @@ fn mg_req_1440_the_manifest_has_the_address_of_its_host() {
     let done = machine.ui(words, |_| panic!("it serves"));
     assert_eq!(done.exit_code, 1);
     assert!(done.diagnostics[0].message.contains("no pieces"));
+}
+
+/// The trace of who starts Mergus is in what the command says, as a CI job reads it.
+#[test]
+fn mg_req_1458_1_a_command_says_the_trace_of_its_caller() {
+    let header = format!("00-{TRACE}-b7ad6b7169203331-01");
+    let machine = Machine::new(&[("TRACEPARENT", &header)]);
+    machine.write("models/broken.sql", "SELEC 1\n");
+    let done = machine.ui("validate", |_| panic!("it serves"));
+    assert_eq!(done.exit_code, 1);
+    let events = machine.site.events();
+    assert!(!events.is_empty());
+    assert!(
+        events.iter().all(|event| event["trace_id"] == TRACE),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn mg_req_1458_1_each_request_is_one_log_line() {
+    let machine = Machine::new(&[]);
+    let trace = TraceId::parse(&format!("00-{TRACE}-b7ad6b7169203331-01"));
+    machine.ui("ui --no-open", |site| {
+        for trace in [trace.clone(), None] {
+            site.serve(Served {
+                method: "GET",
+                route: "unknown",
+                status: 404,
+                took: Duration::from_millis(3),
+                trace,
+            });
+        }
+        false
+    });
+    let logged = machine.site.logged();
+    assert_eq!(logged.len(), 2, "{logged:?}");
+    for (line, trace) in logged.iter().zip([json!(TRACE), Value::Null]) {
+        assert_eq!(
+            (&line["level"], &line["event"]),
+            (&json!("info"), &json!("request"))
+        );
+        assert_eq!(line["trace_id"], trace);
+        let fields = json!({
+            "method": "GET", "route": "unknown", "status": 404, "duration_ms": 3,
+        });
+        assert_eq!(line["fields"], fields);
+    }
 }

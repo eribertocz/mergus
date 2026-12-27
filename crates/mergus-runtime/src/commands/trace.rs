@@ -12,3 +12,24 @@ pub(crate) const TRACEPARENT: &str = "TRACEPARENT";
 pub(crate) fn of(environment: &dyn Environment) -> Option<TraceId> {
     TraceId::parse(&environment.var(TRACEPARENT)?)
 }
+
+#[cfg(test)]
+mod tests {
+    use mergus_sim::SimEnvironment;
+
+    use super::{TRACEPARENT, of};
+
+    #[test]
+    fn mg_req_1458_1_the_trace_of_the_caller_is_that_of_the_command() {
+        let trace = "0af7651916cd43dd8448eb211c80319c";
+        let header = format!("00-{trace}-b7ad6b7169203331-01");
+        for (variables, given) in [
+            (vec![(TRACEPARENT, header.as_str())], Some(trace)),
+            (vec![(TRACEPARENT, trace)], None),
+            (vec![], None),
+        ] {
+            let found = of(&SimEnvironment::new(variables, None));
+            assert_eq!(found.as_ref().map(|found| found.as_str()), given);
+        }
+    }
+}

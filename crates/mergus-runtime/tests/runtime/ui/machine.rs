@@ -19,6 +19,7 @@ use mergus_sim::{
 };
 use serde_json::Value;
 
+use super::incidents::Incidents;
 use super::programs::Programs;
 
 /// The root of the project.
@@ -28,12 +29,14 @@ pub const ROOT: &str = "/work/shop";
 pub const PLACE: &str = ".mergus/work/ui";
 
 /// 2026-11-22T23:15:14Z, when the machine starts.
-const START: i128 = 1_795_389_314_000_000_000;
+pub const START: i128 = 1_795_389_314_000_000_000;
 
 pub struct Machine {
     pub files: Arc<SimFileSystem>,
     pub site: Site,
     pub spawner: Programs,
+    /// The ops database, when there is one.
+    pub incidents: Option<Incidents>,
     environment: SimEnvironment,
     clock: Still,
 }
@@ -48,6 +51,7 @@ impl Machine {
             spawner: Programs::new(Arc::clone(&files)),
             files,
             site: Site::default(),
+            incidents: None,
             environment: SimEnvironment::new(variables.iter().copied(), None)
                 .with_current_dir(ROOT)
                 .with_cache_dir("/home/ana/.cache"),
@@ -125,7 +129,7 @@ impl Machine {
             sql_parser: &RealSqlParser::new(),
             keychain: &SimKeychain::new(),
             database: None,
-            ops_database: None,
+            ops_database: self.incidents.as_ref().map(|database| database as _),
             spawner: &self.spawner,
             python: &SimPythonInstaller::new(&*self.files),
             process: &SimProcess::new(),
@@ -202,8 +206,15 @@ struct Hearing<'a>(&'a Site);
 
 impl Listener for Hearing<'_> {
     fn hear(&mut self, message: Message<'_>) -> Result<(), CommandError> {
-        if let Message::Outcome(Outcome::Document(document)) = message {
-            self.0.0.lock().unwrap().said.push(document.value().clone());
+        let mut known = self.0.0.lock().unwrap();
+        match message {
+            Message::Outcome(Outcome::Document(document)) => {
+                known.said.push(document.value().clone());
+            }
+            Message::Event(event) => known.events.push(event.value().clone()),
+            Message::Note(line) => known.noted.push(line.to_owned()),
+            Message::Log(line) => known.logged.push(serde_json::from_str(line).unwrap()),
+            _ => {}
         }
         Ok(())
     }
@@ -226,6 +237,10 @@ struct Known {
     manifest: Option<&'static [u8]>,
     port_taken: bool,
     said: Vec<Value>,
+    events: Vec<Value>,
+    logged: Vec<Value>,
+    noted: Vec<String>,
+    served: Vec<Served>,
     offers: Vec<(String, String)>,
     told: Vec<LiveEvent>,
     asked: Vec<ActionRequest>,
@@ -238,6 +253,26 @@ struct Known {
 impl Site {
     pub fn said(&self) -> Vec<Value> {
         self.0.lock().unwrap().said.clone()
+    }
+
+    /// What the command said beside its documents.
+    pub fn noted(&self) -> Vec<String> {
+        self.0.lock().unwrap().noted.clone()
+    }
+
+    /// The events of the command.
+    pub fn events(&self) -> Vec<Value> {
+        self.0.lock().unwrap().events.clone()
+    }
+
+    /// The log lines of the command.
+    pub fn logged(&self) -> Vec<Value> {
+        self.0.lock().unwrap().logged.clone()
+    }
+
+    /// A request was answered.
+    pub fn serve(&self, served: Served) {
+        self.0.lock().unwrap().served.push(served);
     }
 
     pub fn offers(&self) -> Vec<(String, String)> {
@@ -326,7 +361,7 @@ impl Listening for Site {
     }
 
     fn served(&self) -> Vec<Served> {
-        Vec::new()
+        std::mem::take(&mut self.0.lock().unwrap().served)
     }
 
     fn stop(&self, _: Duration) {}

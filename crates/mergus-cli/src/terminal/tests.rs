@@ -1,9 +1,12 @@
 //! What each style shows of what a command says (MG-REQ-0261, MG-REQ-1347.3).
 
+use mergus_contracts::generated::mergus_rollback_v1::MergusRollback;
+use mergus_contracts::generated::mergus_ui_v1::MergusUi;
+use mergus_contracts::{Contract as _, validate};
 use mergus_runtime::{
     Call, Command, Listener, Message, Outcome, Verbosity, on_this_machine, perform,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{Style, Terminal};
 use crate::mode::Mode;
@@ -54,6 +57,20 @@ fn mg_req_1347_3_quiet_shows_no_answer_but_a_document_for_programs() {
     };
     let quiet = shown((Mode::Plain, Verbosity::Quiet), says);
     assert_eq!(quiet, (String::new(), String::new()));
+    let rolled_back = MergusRollback {
+        contract: MergusRollback::NAME.to_owned(),
+        contract_version: i64::from(MergusRollback::VERSION),
+        environment: "prod".to_owned(),
+        withdrawn_manifest_id: "a".repeat(64),
+        manifest_id: "b".repeat(64),
+        published_at: "2026-11-22T23:15:14.000Z".to_owned(),
+        dry_run: false,
+    };
+    let rolled_back = Outcome::Document(validate(&rolled_back).unwrap());
+    let quiet = shown((Mode::Plain, Verbosity::Quiet), |terminal| {
+        terminal.hear(Message::Outcome(&rolled_back)).unwrap();
+    });
+    assert_eq!(quiet, (String::new(), String::new()));
     let normal = shown((Mode::Plain, Verbosity::Normal), says);
     let stdout = "models/a.sql\ndecision\n".to_owned();
     assert_eq!(normal, (stdout, "note\n".to_owned()));
@@ -65,6 +82,62 @@ fn mg_req_1347_3_quiet_shows_no_answer_but_a_document_for_programs() {
     let normal = shown((Mode::Plain, Verbosity::Normal), says);
     assert!(quiet.0.contains("\"mergus_cli\""), "{}", quiet.0);
     assert_eq!(quiet, normal);
+}
+
+/// The address of the interface is said by every style: without it nobody gets in.
+#[test]
+fn mg_req_1430_5_every_style_says_the_address() {
+    let address = "http://127.0.0.1:4173/#0a";
+    let document = MergusUi {
+        contract: MergusUi::NAME.to_owned(),
+        contract_version: i64::from(MergusUi::VERSION),
+        address: address.to_owned(),
+    };
+    let document = Outcome::Document(validate(&document).unwrap());
+    let only = |text: &str| (format!("{text}\n"), String::new());
+    for verbosity in [Verbosity::Normal, Verbosity::Quiet] {
+        let said = shown((Mode::Plain, verbosity), |terminal| {
+            terminal.hear(Message::Outcome(&document)).unwrap();
+        });
+        assert_eq!(said, only(address));
+    }
+    // A program gets it before the command ends, and nothing after it.
+    let whole = json!({"contract": "mergus_ui", "contract_version": 1, "address": address});
+    let events = shown((Mode::Events, Verbosity::Normal), |terminal| {
+        terminal.command = Some(Command::Ui);
+        terminal.event(&json!({"type": "run_started"})).unwrap();
+        terminal.hear(Message::Outcome(&document)).unwrap();
+        terminal.event(&json!({"type": "run_finished"})).unwrap();
+    });
+    assert_eq!(serde_json::from_str::<Value>(&events.0).unwrap(), whole);
+    assert_eq!((events.0.lines().count(), events.1.as_str()), (1, ""));
+}
+
+/// The document of any other command waits for its end, which may be an error.
+#[test]
+fn mg_req_0261_1_a_document_waits_for_the_end_of_its_command() {
+    let (stdout, _) = shown((Mode::Events, Verbosity::Normal), |terminal| {
+        terminal.command = Some(Command::Status);
+        terminal.event(&json!({"type": "run_started"})).unwrap();
+        terminal.hear(Message::Outcome(&schema())).unwrap();
+        let finished = json!({"type": "run_finished", "exit_code": 1});
+        terminal.event(&finished).unwrap();
+    });
+    assert!(!stdout.contains("mergus_cli"), "{stdout}");
+    assert_eq!(stdout.lines().count(), 2);
+}
+
+/// The manifest of the pieces is the one object that a host reads, in every style.
+#[test]
+fn mg_req_1440_every_style_says_the_pieces() {
+    let manifest = json!({"module": "mergus", "pieces": []});
+    let pieces = Outcome::Pieces(manifest.clone());
+    for mode in [Mode::Plain, Mode::Events] {
+        let (stdout, stderr) = shown((mode, Verbosity::Normal), |terminal| {
+            terminal.hear(Message::Outcome(&pieces)).unwrap();
+        });
+        assert_eq!((stdout, stderr.as_str()), (format!("{manifest}\n"), ""));
+    }
 }
 
 #[test]

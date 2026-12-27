@@ -6,6 +6,7 @@ use crate::common;
 use std::time::Duration;
 
 use common::{FILES, RUN, clock, settings, temp_root};
+use mergus_contracts::TraceId;
 use mergus_ops::{Code, Field, Level, Log, Name, OpsError};
 use mergus_ports::FileSystem;
 use serde_json::{Value, json};
@@ -74,6 +75,13 @@ fn mg_req_1103_log_line_holds_metadata() {
     // MG-REQ-1128.1: the caller gets the same line, to write it to standard error too.
     assert_eq!(log.take_written(), [text.trim_end()]);
     assert!(log.take_written().is_empty());
+    // MG-REQ-1458.1: with a trace, every line has it.
+    let trace = "0af7651916cd43dd8448eb211c80319c";
+    let given = TraceId::parse(&format!("00-{trace}-b7ad6b7169203331-01"));
+    let mut log = log.traced(given);
+    log.write(Level::Info, &name("traced"), &[]).unwrap();
+    let line: Value = serde_json::from_str(&log.take_written()[0]).unwrap();
+    assert_eq!(line["trace_id"], trace);
     let path = root.join(".mergus/ops/logs").join(format!("{RUN}.jsonl"));
     assert_eq!(settings.log(RUN), path);
 }

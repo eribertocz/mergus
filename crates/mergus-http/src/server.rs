@@ -294,3 +294,44 @@ async fn count(State(shared): State<Arc<Shared>>, request: Request, next: Next) 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::{Arc, LOGGED, Pages, Served, Shared, lock, mpsc};
+
+    /// What the requests to a server on `port` share.
+    fn shared(port: u16) -> Shared {
+        Shared::new(
+            port,
+            "s",
+            Arc::new(Pages::new([].into())),
+            mpsc::channel().0,
+        )
+    }
+
+    #[test]
+    fn mg_req_1431_3_a_browser_leaves_out_the_usual_port() {
+        for (port, host) in [(80, "127.0.0.1"), (4173, "127.0.0.1:4173")] {
+            let shared = shared(port);
+            assert_eq!(shared.host(), host);
+            assert_eq!(shared.origin(), format!("http://{host}"));
+        }
+    }
+
+    #[test]
+    fn mg_req_1458_1_a_log_that_nobody_takes_has_an_end() {
+        let shared = shared(4173);
+        for status in [404].into_iter().cycle().take(LOGGED + 1) {
+            shared.served(Served {
+                method: "GET",
+                route: "unknown",
+                status,
+                took: Duration::ZERO,
+                trace: None,
+            });
+        }
+        assert_eq!(lock(&shared.log).len(), LOGGED);
+    }
+}

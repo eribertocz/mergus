@@ -4,6 +4,8 @@
 use std::thread;
 use std::time::Duration;
 
+use mergus_ports::Clock as _;
+use mergus_ports::real::RealClock;
 use mergus_runtime::{Action, Interface as _, ListenError, Problem};
 use serde_json::{Value, json};
 
@@ -113,9 +115,15 @@ fn mg_req_1430_4_the_stop_waits_for_what_writes() {
         while listens_on(site.port) {
             thread::yield_now();
         }
+        // Longer than the last answers have to leave.
+        RealClock::new().sleep(Duration::from_millis(1_500));
         assert!(!stopped.is_finished());
         (request.answer)(Ok("the-run".to_owned()));
+        let clock = RealClock::new();
+        let start = clock.monotonic().elapsed();
         stopped.join().unwrap();
+        // It does not take the rest of its time, whatever the half request does.
+        assert!(clock.monotonic().elapsed() - start < SOON / 2);
         asked.join().unwrap()
     });
     assert_eq!(answer.status, 202);
@@ -156,4 +164,8 @@ fn mg_req_1430_1_a_port_has_one_server() {
     site.listening.stop(Duration::ZERO);
     let server = mergus_http::Server::with([]);
     assert!(server.listen(Some(site.port), "other").is_ok());
+    // One that is dropped stops too.
+    let Site { listening, port } = Site::new();
+    drop(listening);
+    assert!(!listens_on(port));
 }

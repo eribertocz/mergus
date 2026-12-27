@@ -185,3 +185,53 @@ pub(crate) fn stream(
         Some((Ok(part), (shared, told, reader, None)))
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use mergus_runtime::LiveEvent;
+
+    use super::{Bytes, Events, Next, Reader, WAITING};
+
+    /// Half of what is given at once.
+    const HALF: usize = 32_768;
+
+    /// `count` events, each of `size` bytes in the stream.
+    fn told(count: u64, size: usize) -> Events {
+        let events = Events::new("s");
+        for _ in 0..count {
+            let (name, data) = ("incident", String::new());
+            events.tell(&LiveEvent { name, data });
+            let mut last = events.last();
+            *last.events.back_mut().unwrap() = Bytes::from(vec![b'x'; size]);
+        }
+        events
+    }
+
+    /// How many events a page has after each part of `events`, and whether it is closed.
+    fn read(events: &Events) -> (Vec<u64>, bool) {
+        let mut reader = Reader { read: 0, there: 0 };
+        let mut counts = Vec::new();
+        loop {
+            match reader.next(events) {
+                Next::Give(_) => counts.push(reader.read),
+                Next::Wait => return (counts, false),
+                Next::Close => return (counts, true),
+            }
+        }
+    }
+
+    #[test]
+    fn mg_req_1432_4_events_are_given_together_up_to_a_size() {
+        assert_eq!(read(&told(0, 1)), (vec![], false));
+        assert_eq!(read(&told(5, HALF)), (vec![2, 4, 5], false));
+        assert_eq!(read(&told(3, HALF + 1)), (vec![1, 2, 3], false));
+        // One that is longer goes alone.
+        assert_eq!(read(&told(2, 2 * HALF + 1)), (vec![1, 2], false));
+    }
+
+    #[test]
+    fn mg_req_1432_4_a_page_may_be_a_thousand_events_behind() {
+        assert_eq!(read(&told(WAITING, 1)), (vec![WAITING], false));
+        assert_eq!(read(&told(WAITING + 1, 1)), (vec![], true));
+    }
+}

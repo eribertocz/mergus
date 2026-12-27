@@ -164,3 +164,24 @@ fn media(path: &str) -> &'static str {
         _ => "application/octet-stream",
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::media;
+
+    #[test]
+    fn mg_req_1456_1_each_file_has_its_media_type() {
+        for (path, kind) in [
+            ("a/index.html", "text/html; charset=utf-8"),
+            ("a.b.js", "text/javascript"),
+            ("a.css", "text/css"),
+            ("a.svg", "image/svg+xml"),
+            ("a.json", "application/json"),
+            ("a.woff2", "font/woff2"),
+            ("a.other", "application/octet-stream"),
+            ("svg", "application/octet-stream"),
+        ] {
+            assert_eq!(media(path), kind, "{path}");
+        }
+    }
+}

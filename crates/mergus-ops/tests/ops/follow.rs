@@ -94,6 +94,19 @@ fn mg_req_1432_1_the_events_of_every_run_are_followed() {
     assert!(!follower.look().missed);
 }
 
+/// One whose journal was deleted while the follower looked: its entry comes at the next look.
+#[test]
+fn mg_req_1432_1_a_run_that_ended_was_seen() {
+    let root = temp_root("follow-ended");
+    let settings = settings(&root);
+    let journal = Journal::create(&FILES, &settings, RUN, None).unwrap();
+    let mut follower = Follower::new(&FILES, settings.clone());
+    clean(&FILES, &settings, &journal.close(), &[]);
+    assert!(!follower.look().missed);
+    audited(&root, RUN);
+    assert!(!follower.look().missed);
+}
+
 /// A line that is not whole yet is told when it is.
 #[test]
 fn mg_req_1432_1_half_a_line_is_not_an_event() {
@@ -170,14 +183,20 @@ impl Database for Held<'_> {
 fn mg_req_1430_3_a_busy_ops_database_is_waited_for() {
     let root = temp_root("waiting");
     let database = database(&root);
-    let cases: [(u64, Failing, bool); 4] = [
-        (3, |place| PortError::Conflict(place.to_string()), true),
-        (3, |place| place.failed("Could not set lock"), true),
-        (30, |place| PortError::Conflict(place.to_string()), false),
+    // The seconds it is held, and those it is waited for: ten at most.
+    let cases: [(u64, Failing, u64, bool); 4] = [
+        (3, |place| PortError::Conflict(place.to_string()), 3, true),
+        (3, |place| place.failed("Could not set lock"), 3, true),
+        (
+            30,
+            |place| PortError::Conflict(place.to_string()),
+            10,
+            false,
+        ),
         // Waiting would not make a file.
-        (3, PortError::NotFound, false),
+        (3, PortError::NotFound, 0, false),
     ];
-    for (seconds, error, opens) in cases {
+    for (seconds, error, waits, opens) in cases {
         let clock = clock();
         let start = clock.now();
         let until = start.unix_nanos() + i128::from(seconds) * 1_000_000_000;
@@ -194,7 +213,7 @@ fn mg_req_1430_3_a_busy_ops_database_is_waited_for() {
             opens
         );
         let waited = clock.now().unix_nanos() - start.unix_nanos();
-        assert!(waited < 11_000_000_000, "{waited}");
+        assert_eq!(waited, i128::from(waits) * 1_000_000_000);
         assert_eq!(*held.asked.lock().unwrap() > 1, waited > 0);
     }
 }

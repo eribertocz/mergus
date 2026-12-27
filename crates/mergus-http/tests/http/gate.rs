@@ -131,6 +131,8 @@ fn mg_req_1431_1_a_token_opens_one_session() {
     for wrong in ["", "0123456789abcdee", "0123456789abcdef0"] {
         assert_eq!(site.exchange(wrong).status, 401, "{wrong}");
     }
+    // The longest body that is read: 64 KiB.
+    assert_eq!(site.exchange(&"x".repeat(65_536 - 12)).status, 401);
     let answer = site.exchange(TOKEN);
     assert_eq!((answer.status, answer.body.as_str()), (204, ""));
     let cookie = answer.header("set-cookie").unwrap();
@@ -195,6 +197,15 @@ fn mg_req_1431_6_the_log_holds_nothing_of_a_request() {
         told,
         [("POST", "/api/v1/session", 204), ("other", "unknown", 403)]
     );
+    let known = ["GET", "HEAD", "PUT", "DELETE", "OPTIONS", "PATCH"];
+    for method in known {
+        site.ask(method, "/api", "", "");
+    }
+    // A file of the UI is no request of the log.
+    site.ask("GET", "/", "", "");
+    let told = site.listening.served();
+    let methods: Vec<_> = told.iter().map(|served| served.method).collect();
+    assert_eq!(methods, known);
     let text = format!("{served:?}");
     assert!(!text.contains(TOKEN) && !text.contains(SESSION), "{text}");
     assert!(site.listening.served().is_empty());

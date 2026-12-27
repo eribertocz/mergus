@@ -94,6 +94,7 @@ fn refused_files(site: &Site, frame: &str) {
         ),
         // Only what the manifest names.
         ("/pieces/mergus/home/secret-1a2b3c4d.js", frame),
+        ("/pieces/mergus/home/page-1a2b3c4d.css", frame),
         ("/pieces/mergus/home/_host/../index.html", frame),
         ("/pieces/mergus/home/_host/%2e%2e/index.html", frame),
         ("/pieces/mergus/other/home-1a2b3c4d.js", frame),
@@ -119,4 +120,7 @@ fn mg_req_1436_the_embedded_ui_is_served() {
     let server = mergus_http::Server::embedded();
     let manifest = mergus_http::file("ceyx.ui_manifest.json").map(|file| file.bytes);
     assert_eq!(server.manifest(), manifest);
+    let server = mergus_http::Server::with(FILES.map(|(path, bytes)| (path.to_owned(), bytes)));
+    let (_, manifest) = FILES[2];
+    assert_eq!(server.manifest(), Some(manifest));
 }

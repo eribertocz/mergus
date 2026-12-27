@@ -127,6 +127,7 @@ mod tests {
     #[test]
     fn mg_req_1458_1_a_later_version_names_its_trace() {
         let header = format!("cc-{TRACE}-b7ad6b7169203331-01-what-the-future-will-be-like");
-        assert_eq!(TraceId::parse(&header).unwrap().as_str(), TRACE);
+        let trace = TraceId::parse(&header).unwrap();
+        assert_eq!((trace.as_str(), trace.to_string().as_str()), (TRACE, TRACE));
     }
 }
