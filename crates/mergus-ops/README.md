@@ -37,6 +37,8 @@ Journal, ops tables, logs, OpenTelemetry, OpenLineage.
   free text or row value can be passed (MG-REQ-1103). `log_line` builds one without a file, and
   `Log::take_written` gives the lines written, for standard error with `--json`
   (MG-REQ-1128).
+- Follows the runs of a project from another process, for `mergus ui` (MG-REQ-1432): the events of
+  their journals as they are written, and the state of each incident.
 
 ## What it does not
 

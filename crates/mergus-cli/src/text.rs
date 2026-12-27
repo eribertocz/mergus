@@ -26,6 +26,8 @@ use mergus_runtime::{Command, Outcome, Setting};
 pub(crate) fn of_outcome(command: Option<Command>, outcome: &Outcome) -> String {
     match outcome {
         Outcome::Document(document) => of_document(document.value()),
+        // For a host, which reads the same with `--json`.
+        Outcome::Pieces(manifest) => format!("{manifest}\n"),
         Outcome::Result(result) => of_result(command, result),
         Outcome::Examined { settings, secrets } => settings
             .iter()
@@ -163,6 +165,7 @@ fn of_document(document: &Value) -> String {
         "mergus_run_status" => run_status(document),
         "mergus_why" => why::lines(document),
         "mergus_schedule" => schedule::lines(document),
+        "mergus_ui" => format!("{}\n", document["address"].as_str().unwrap_or_default()),
         _ => format!("{document}\n"),
     }
 }

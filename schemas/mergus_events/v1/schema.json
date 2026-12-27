@@ -161,6 +161,10 @@
     "result": {
       "description": "What the command made, as data: on `run_finished` only, with exactly the member of the command.",
       "$ref": "#/$defs/command_result"
+    },
+    "trace_id": {
+      "description": "The W3C trace the command belongs to, of the request or the caller that started it: 32 lowercase hexadecimal characters, not all zero; absent when it was given none (MG-REQ-1458).",
+      "type": "string"
     }
   },
   "$defs": {

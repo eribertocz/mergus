@@ -75,9 +75,9 @@ pub(crate) fn document(
     };
     let settings = OpsSettings::of_project(&root, Some(&configuration.project.value));
     let database = ports
-        .ops_database
+        .ops_waiting()
         .ok_or_else(|| CommandError::Internal("no database opens `ops.duckdb`".to_owned()))?;
-    mergus_ops::audit_at(database, ports.files, &settings, &audited)
+    mergus_ops::audit_at(&database, ports.files, &settings, &audited)
         .map(Ok)
         .map_err(|error| CommandError::Unreadable(error.to_string()))
 }

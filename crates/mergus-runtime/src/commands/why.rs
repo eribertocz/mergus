@@ -81,8 +81,8 @@ impl Facts<'_> {
         let state = files
             .read(ports.files)
             .map_err(|error| unreadable(error.to_string()))?;
-        let run = match ports.ops_database {
-            Some(database) => newest_run(database, ports.files, self.settings, ports.env, model)
+        let run = match ports.ops_waiting() {
+            Some(database) => newest_run(&database, ports.files, self.settings, ports.env, model)
                 .map_err(|error| unreadable(error.to_string()))?,
             None => None,
         };
@@ -113,8 +113,8 @@ impl Facts<'_> {
     /// The freshness facts of the environment, and the table of `model` with how fresh it
     /// is when it has `fresh` (MG-REQ-0740.2).
     fn fresh(&self, ports: &Ports<'_>, model: &str) -> Result<Freshness, CommandError> {
-        let facts = match ports.ops_database {
-            Some(database) => freshness_facts(database, ports.files, self.settings, ports.env)
+        let facts = match ports.ops_waiting() {
+            Some(database) => freshness_facts(&database, ports.files, self.settings, ports.env)
                 .map_err(|error| CommandError::Unreadable(error.to_string()))?,
             None => FreshnessFacts::default(),
         };

@@ -108,7 +108,10 @@ fn mergus(root: &Path, args: &[&str]) -> (i32, String, String) {
         program: env!("CARGO_BIN_EXE_mergus").to_owned(),
         args: args.iter().map(|arg| (*arg).to_owned()).collect(),
         current_dir: Some(root.to_path_buf()),
-        env: vec![("NO_COLOR".to_owned(), "1".to_owned())],
+        // A trace of who runs the tests is not theirs (MG-REQ-1458.1).
+        env: [("NO_COLOR", "1"), ("TRACEPARENT", "")]
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .to_vec(),
         clear_env: false,
     };
     let output = RealProcess.run(&command).unwrap();

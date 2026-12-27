@@ -59,7 +59,8 @@ fn refuses_or_accepts(root: &Path, home: &Path, args: &[&str], input: &Path) {
 
 #[test]
 fn mg_req_0158_corpora_replay() {
-    let targets: [(&str, Target); 3] = [
+    let targets: [(&str, Target); 4] = [
+        ("http_json", inputs::http_json),
         ("menura_documents", inputs::menura_documents),
         ("polars_arrow", inputs::polars_arrow),
         ("project_toml", inputs::project_toml),

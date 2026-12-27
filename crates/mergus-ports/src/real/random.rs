@@ -4,10 +4,11 @@ use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::Random;
+use crate::{Place, PortError, PortName, Random};
 
 /// Random numbers: SipHash, keyed by the operating system's randomness when the value is
-/// created, of a counter. Fit for identifiers, not for secrets.
+/// created, of a counter. Fit for identifiers, not for secrets, which
+/// [`Random::fill_secret`] asks the operating system for.
 #[derive(Debug)]
 pub struct RealRandom {
     keys: RandomState,
@@ -44,6 +45,11 @@ impl Random for RealRandom {
             chunk.copy_from_slice(&draw[..chunk.len()]);
         }
     }
+
+    fn fill_secret(&self, bytes: &mut [u8]) -> Result<(), PortError> {
+        getrandom::fill(bytes)
+            .map_err(|error| Place::new(PortName::Random, "draw", "a secret").failed(error))
+    }
 }
 
 #[cfg(test)]
@@ -61,5 +67,15 @@ mod tests {
         let mut again = [0_u8; 13];
         random.fill(&mut again);
         assert_ne!(bytes, again);
+    }
+
+    #[test]
+    fn mg_req_1431_1_a_secret_comes_from_the_operating_system() {
+        let mut drawn = [[0_u8; 32]; 2];
+        for secret in &mut drawn {
+            RealRandom::new().fill_secret(secret).unwrap();
+        }
+        assert_ne!(drawn[0], drawn[1]);
+        assert_ne!(drawn[0], [0; 32]);
     }
 }

@@ -53,7 +53,8 @@ I/O traits and their real implementations.
   `mergus-testkit` may enable it (MG-REQ-0133, MG-REQ-0126.5).
 - It has no real `ObjectStore` or `SourceConnector` yet; they come with the crates
   that need them.
-- `RealRandom` is fit for identifiers, not for secrets.
+- `Random::fill` and `next_u64` are fit for identifiers, not for secrets: a secret comes from
+  `Random::fill_secret`, which reads the randomness of the operating system (MG-REQ-1431.1).
 - It never embeds Python, and does not build the environment variables of a Python child: the
   caller builds them with `mergus_security::python_command`. It only points the three variables of temporary
   files of a confined child at its own directory. Most of its port errors carry no `MG-####` code; the

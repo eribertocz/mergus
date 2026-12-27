@@ -8,7 +8,7 @@ use crate::commands::diagnostic::Resolved;
 use mergus_contracts::generated::mergus_events_v1::{
     Actor, CommandResult, Location, MergusEvents, MergusEventsSeverity, MergusEventsType, Step,
 };
-use mergus_contracts::{Contract, validate_event};
+use mergus_contracts::{Contract, TraceId, validate_event};
 use mergus_cycle::StepEnd;
 use mergus_ops::{Planned, rfc3339};
 use mergus_ports::{Clock, FileSystem, MonotonicTime, Random};
@@ -40,6 +40,8 @@ pub(crate) struct Output<'a> {
     clock: &'a dyn Clock,
     environment: String,
     run_id: String,
+    /// The trace the command belongs to (MG-REQ-1458.1).
+    trace: Option<TraceId>,
     sequence: i64,
     started: MonotonicTime,
     /// The lines a person reads after the diagnostics.
@@ -81,6 +83,7 @@ impl<'a> Output<'a> {
             clock,
             environment: mergus_project::PROD.to_owned(),
             run_id: run_id::draw(random),
+            trace: None,
             sequence: 0,
             started: clock.monotonic(),
             after: Vec::new(),
@@ -95,6 +98,11 @@ impl<'a> Output<'a> {
             outcome: None,
             diagnostics: Vec::new(),
         }
+    }
+
+    /// This output, whose every event and log line carries `trace` (MG-REQ-1458.1).
+    pub(crate) fn traced(self, trace: Option<TraceId>) -> Self {
+        Self { trace, ..self }
     }
 
     /// Journals every later event in `ops` (MG-REQ-1102.1), each naming `actor`, who started
@@ -126,6 +134,11 @@ impl<'a> Output<'a> {
     /// of a gold table (MG-REQ-0522.2).
     pub(crate) fn after_diagnostics(&mut self, line: String) {
         self.after.push(line);
+    }
+
+    /// Says `line`, a note for a person beside what the command made.
+    pub(crate) fn note(&mut self, line: &str) -> Result<(), CommandError> {
+        self.listener.hear(Message::Note(line))
     }
 
     /// Says the lines kept by [`Output::after_diagnostics`].
@@ -363,6 +376,7 @@ impl<'a> Output<'a> {
             exit_code: None,
             retryable: None,
             result: None,
+            trace_id: self.trace.as_ref().map(ToString::to_string),
         }
     }
 

@@ -17,6 +17,8 @@ path = "src/main.rs"
 # MG-REQ-0710.4: Ctrl-C sets the run's cancel token instead of ending the process.
 ctrlc = "3.5.3"
 mergus-contracts = { path = "../mergus-contracts" }
+# The server of `mergus ui`, which the program starts and nothing else (MG-REQ-0116.3).
+mergus-http = { path = "../mergus-http" }
 mergus-ports = { path = "../mergus-ports" }
 mergus-runtime = { path = "../mergus-runtime" }
 # MG-REQ-1007: `secret set` reads the value typed on a terminal with echo turned off.

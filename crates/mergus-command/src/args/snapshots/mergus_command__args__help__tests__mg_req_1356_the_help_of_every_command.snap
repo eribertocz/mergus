@@ -36,6 +36,7 @@ Commands:
   schema           Print the description of a command, or of every command, in JSON.
   secret set       Store a secret read from standard input in the keychain.
   status           Show each table of the current manifest as healthy, warning or failing, with why.
+  ui               Serve the interface of the project in a browser until Ctrl-C; whoever opens its address can see and do everything, as you.
   validate         Check the layout and the configuration of the project.
   why              Explain the last decision about a model: ran, skipped, failed or waiting, and why.
 
@@ -511,6 +512,23 @@ Options:
   --env <value>           The environment to work on. Default: `prod`.
   --project-file <value>  The `project.toml` to use instead of the one found from here.
   --json                  Print events in JSON.
+  --quiet                 Show only errors.
+  --verbose               Add a line per stage.
+
+----
+Usage: mergus ui [<options>]
+
+Serve the interface of the project in a browser until Ctrl-C; whoever opens its address can see and do everything, as you.
+
+Options:
+  --port <number>         The port to listen on, on this computer only; a free one by default.
+  --no-open               Open no browser.
+  --lang <en|es>          The language to show first.
+  --manifest              Print the pieces of the interface, for a host; needs `--base`.
+  --base <value>          The `https` address where the host reaches the API.
+  --env <value>           The environment to show first. Default: `prod`.
+  --project-file <value>  The `project.toml` to use instead of the one found from here.
+  --json                  Print the address in JSON.
   --quiet                 Show only errors.
   --verbose               Add a line per stage.
 

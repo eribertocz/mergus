@@ -1,7 +1,7 @@
 //! Child processes of the operating system that run beside this one.
 
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::{CancelToken, Child, Place, PortError, PortName, ProcessCommand, Spawner};
@@ -22,22 +22,25 @@ struct RealChild {
 
 impl Spawner for RealSpawner {
     fn spawn(&self, command: &ProcessCommand) -> Result<Box<dyn Child>, PortError> {
-        let mut child = Command::new(&command.program);
-        child
-            .args(&command.args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit());
-        if command.clear_env {
-            child.env_clear();
-        }
-        child.envs(command.env.iter().map(|(name, value)| (name, value)));
-        if let Some(dir) = &command.current_dir {
-            child.current_dir(dir);
-        }
-        own_group(&mut child);
-        let child = child.spawn().map_err(at("start", &command.program))?;
-        Ok(Box::new(RealChild { child }))
+        start(command, (Stdio::piped(), Stdio::inherit()), Tie::Terminal)
+    }
+
+    fn detach(
+        &self,
+        command: &ProcessCommand,
+        output: Option<&Path>,
+    ) -> Result<Box<dyn Child>, PortError> {
+        let Some(path) = output else {
+            return start(command, (Stdio::null(), Stdio::null()), Tie::None);
+        };
+        let shown = path.display().to_string();
+        let failed = at("create", &shown);
+        // Both ends append, so that a line of one never writes over a line of the other.
+        let mut new = std::fs::OpenOptions::new();
+        let file = new.append(true).create_new(true).open(path);
+        let file = file.map_err(&failed)?;
+        let errors = file.try_clone().map_err(&failed)?;
+        start(command, (file.into(), errors.into()), Tie::None)
     }
 
     fn own_id(&self) -> u32 {
@@ -81,22 +84,60 @@ impl Child for RealChild {
     }
 }
 
-/// Puts the child in a process group of its own, so that the Ctrl-C of a terminal reaches
-/// this process only.
-#[cfg(unix)]
-fn own_group(command: &mut Command) {
-    use std::os::unix::process::CommandExt;
-    command.process_group(0);
+/// What a child keeps of the terminal of this process.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tie {
+    /// It ends with the terminal, but not with its Ctrl-C.
+    Terminal,
+    /// Nothing: it goes on after this process and its terminal.
+    None,
 }
 
-/// Starts the child in a new console process group, so that the Ctrl-C of a console reaches
-/// this process only.
-#[cfg(windows)]
-fn own_group(command: &mut Command) {
-    use std::os::windows::process::CommandExt;
-    /// `CREATE_NEW_PROCESS_GROUP` of the Windows API.
-    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-    command.creation_flags(CREATE_NEW_PROCESS_GROUP);
+/// Starts `command` in a process group of its own, with nothing to read.
+fn start(
+    command: &ProcessCommand,
+    (stdout, stderr): (Stdio, Stdio),
+    tie: Tie,
+) -> Result<Box<dyn Child>, PortError> {
+    let mut child = Command::new(&command.program);
+    child
+        .args(&command.args)
+        .stdin(Stdio::null())
+        .stdout(stdout)
+        .stderr(stderr);
+    if command.clear_env {
+        child.env_clear();
+    }
+    child.envs(command.env.iter().map(|(name, value)| (name, value)));
+    if let Some(dir) = &command.current_dir {
+        child.current_dir(dir);
+    }
+    own_group(&mut child, tie);
+    let child = child.spawn().map_err(at("start", &command.program))?;
+    Ok(Box::new(RealChild { child }))
+}
+
+/// Puts the child in a process group of its own, so that the Ctrl-C of a terminal reaches
+/// this process only. The end of a terminal reaches only the group in its foreground, which is
+/// never this one. A console of Windows that closes ends every process it has: there, a child
+/// with no tie gets a console of its own, without a window.
+fn own_group(command: &mut Command, tie: Tie) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let _ = tie;
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(match tie {
+            // `CREATE_NEW_PROCESS_GROUP` of the Windows API.
+            Tie::Terminal => 0x0000_0200,
+            // The same, with `CREATE_NO_WINDOW`.
+            Tie::None => 0x0800_0200,
+        });
+    }
 }
 
 /// Sends SIGINT to the process group of the child, which is its own.
@@ -171,6 +212,23 @@ mod tests {
             .unwrap();
         assert_eq!(text, "one\ntwo\n");
         assert!(child.take_stdout().is_none());
+        assert_eq!(wait(child.as_mut()), Some(3));
+    }
+
+    #[test]
+    fn mg_req_1430_4_a_detached_child_writes_to_its_file_and_not_here() {
+        let name = format!("mergus-detached-{}", std::process::id());
+        let output = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_file(&output);
+        let command = shell("echo one; echo two >&2; exit 3");
+        let mut child = RealSpawner.detach(&command, Some(&output)).unwrap();
+        assert!(child.take_stdout().is_none());
+        assert_eq!(wait(child.as_mut()), Some(3));
+        assert_eq!(std::fs::read_to_string(&output).unwrap(), "one\ntwo\n");
+        // A file that is there is never written over.
+        assert!(RealSpawner.detach(&command, Some(&output)).is_err());
+        std::fs::remove_file(&output).unwrap();
+        let mut child = RealSpawner.detach(&command, None).unwrap();
         assert_eq!(wait(child.as_mut()), Some(3));
     }
 

@@ -55,12 +55,13 @@ pub(crate) fn document(
     }
     let models = published_models(ports, &root);
     let missing = |what: &str| CommandError::Internal(format!("no database {what}"));
+    let ops_database = ports
+        .ops_waiting()
+        .ok_or_else(|| missing("opens `ops.duckdb`"))?;
     let diff_ports = DiffPorts {
         files: ports.files,
         database: ports.database.ok_or_else(|| missing("attaches the gold"))?,
-        ops_database: ports
-            .ops_database
-            .ok_or_else(|| missing("opens `ops.duckdb`"))?,
+        ops_database: &ops_database,
     };
     let ops = OpsSettings::of_project(&root, Some(&configuration.project.value));
     let project = DiffProject {

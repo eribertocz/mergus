@@ -50,6 +50,7 @@ mod support;
 mod terminal_run;
 mod true_runs;
 mod types_run;
+mod ui_run;
 mod upstream_run;
 mod value_run;
 mod zones_run;

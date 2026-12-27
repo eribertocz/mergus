@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use arrow::datatypes::Schema;
 use arrow::record_batch::RecordBatch;
+use mergus_ports::Random;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
     LoadedExtension, ObjectStore, PortError, PostgresSource, SessionLimit, SqlText, SqlValue, sql,
@@ -235,4 +236,24 @@ fn mg_req_0279_a_connection_that_does_not_stream_gives_each_batch_too() {
         })
     });
     assert!(!done);
+}
+
+/// Numbers that anyone can guess: whoever has no randomness of the system gives no secret.
+struct Guessed;
+
+impl Random for Guessed {
+    fn next_u64(&self) -> u64 {
+        4
+    }
+
+    fn fill(&self, bytes: &mut [u8]) {
+        bytes.fill(4);
+    }
+}
+
+#[test]
+fn mg_req_1431_1_a_secret_is_never_guessed() {
+    let mut bytes = [0; 4];
+    assert!(Guessed.fill_secret(&mut bytes).is_err());
+    assert_eq!(bytes, [0; 4]);
 }

@@ -69,7 +69,7 @@ pub(crate) fn document(
         .unwrap_or_default();
     let settings = OpsSettings::of_project(&root, Some(&configuration.project.value));
     let database = ports
-        .ops_database
+        .ops_waiting()
         .ok_or_else(|| CommandError::Internal("no database opens `ops.duckdb`".to_owned()))?;
     let now = ports.clock.now();
     let breaches = breaches(ports, (&root, run_id), (&seen, &configuration), warnings);
@@ -79,7 +79,7 @@ pub(crate) fn document(
         breaches: &breaches,
         now,
     };
-    mergus_ops::status(database, ports.files, &settings, &checked)
+    mergus_ops::status(&database, ports.files, &settings, &checked)
         .map(Ok)
         .map_err(|error| CommandError::Unreadable(error.to_string()))
 }

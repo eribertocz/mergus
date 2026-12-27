@@ -133,7 +133,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [menura_documents, polars_arrow, project_toml, selectors, user_toml]
+        target: [http_json, menura_documents, polars_arrow, project_toml, selectors, user_toml]
     env:
       # `cargo fuzz` needs a nightly compiler. The date fixes it, as `rust-toolchain.toml`
       # fixes the compiler of everything else.

@@ -14,7 +14,7 @@ use crate::failure::Failure;
 use crate::metadata::{self, Dependency, Kind, Package, Workspace};
 use crates::{
     EDGE_LAYER, LINKED_BY_EDGES, Layer, REAL_PORTS_USERS, REPOSITORY_READER, SHARED_LAYER_3,
-    TEST_CRATES,
+    STARTS_THE_SERVER, TEST_CRATES,
 };
 
 /// Checks the boundaries of the workspace that contains `dir`.
@@ -135,6 +135,7 @@ fn layer_allows(from: &crates::Crate, to: &crates::Crate) -> bool {
         Layer::Test => to_layer <= 6,
         Layer::Number(from_layer) => {
             to_layer < from_layer
+                || (from.name, to.name) == STARTS_THE_SERVER
                 || (from_layer == 3
                     && to_layer == 3
                     && from.name != to.name
@@ -268,17 +269,19 @@ fn test_crates(workspace: &Workspace, problems: &mut Vec<String>) {
 }
 
 /// MG-REQ-0126.9: an edge links only `mergus-runtime`, whose command API is its one way to
-/// reach Mergus, `mergus-contracts` and `mergus-ports`.
+/// reach Mergus, `mergus-contracts` and `mergus-ports`. `mergus-cli` also links `mergus-http`,
+/// only to start the server (MG-REQ-0116.3).
 fn edges(workspace: &Workspace, problems: &mut Vec<String>) {
     let edge =
         |member: &&Package| crates::find(&member.name).is_some_and(|row| row.layer == EDGE_LAYER);
-    let wrong = |dependency: &Dependency| {
-        linked(dependency)
-            && workspace.resolve(dependency).is_some()
-            && !LINKED_BY_EDGES.contains(&dependency.name.as_str())
-    };
     let why = "; an edge depends only on `mergus-runtime`, `mergus-contracts` and `mergus-ports`";
     for member in workspace.members.iter().filter(edge) {
+        let wrong = |dependency: &Dependency| {
+            linked(dependency)
+                && workspace.resolve(dependency).is_some()
+                && !LINKED_BY_EDGES.contains(&dependency.name.as_str())
+                && (member.name.as_str(), dependency.name.as_str()) != STARTS_THE_SERVER
+        };
         refuse(("MG-REQ-0126.9", why), member, wrong, problems);
     }
 }

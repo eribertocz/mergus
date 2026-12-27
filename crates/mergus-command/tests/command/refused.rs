@@ -202,3 +202,51 @@ fn mg_req_0116_1_each_kind_of_argument_is_written() {
     let written = checked(Command::Run, given).unwrap();
     assert_eq!(written, ["run", "orders", "--env=dev", "--quiet"]);
 }
+
+#[test]
+fn mg_req_1430_1_a_port_is_one_that_a_program_can_have() {
+    for port in ["0", "65536", "-1", "http", ""] {
+        let refused = refused(&format!("ui --port={port}"));
+        assert!(
+            refused.contains("Give a port from 1 to 65535"),
+            "{port}: {refused}"
+        );
+    }
+    for line in [
+        "ui",
+        "ui --port 4173 --no-open --lang es --env dev",
+        "ui --port 65535",
+    ] {
+        assert_eq!(refused(line), "", "{line}");
+    }
+    assert!(refused("ui --lang fr").contains("--lang"));
+}
+
+#[test]
+fn mg_req_1440_the_manifest_needs_the_address_of_its_host() {
+    let base = "ui --manifest --base https://mergus.example.com";
+    for line in [
+        base.to_owned(),
+        format!("{base}:8443/api"),
+        format!("{base} --json"),
+    ] {
+        assert_eq!(refused(&line), "", "{line}");
+    }
+    assert!(refused("ui --manifest").contains("--base"));
+    assert!(refused("ui --base https://a.example").contains("--manifest"));
+    assert!(refused(&format!("{base} --port 1")).contains("cannot be used together"));
+    for address in [
+        "http://a.example",
+        "https://",
+        "https://:80",
+        "https://a@b",
+        "https://a?b",
+        "https://a#b",
+    ] {
+        let refused = refused(&format!("ui --manifest --base {address}"));
+        assert!(
+            refused.contains("Give an `https` address"),
+            "{address}: {refused}"
+        );
+    }
+}

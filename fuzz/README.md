@@ -9,6 +9,7 @@ input to its target, and the check `cargo xtask fuzz-targets` fails when one is 
 | `user_toml` | the user configuration file |
 | `selectors` | the words of a selection and the value of `--exclude` |
 | `polars_arrow` | the Arrow files and the report of the Python child |
+| `http_json` | the bodies of the requests to `mergus ui` |
 | `menura_documents` | what the commands of Menura print |
 
 Run one from the root of the repository, with `cargo-fuzz` and a nightly compiler:

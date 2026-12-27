@@ -43,10 +43,12 @@ fn interrupts() -> (CancelToken, CancelToken) {
 
 fn main() -> ExitCode {
     let (cancel, cancel_again) = interrupts();
+    let interface = mergus_http::Server::embedded();
     let call = Call {
         cancel,
         cancel_again,
         person: Some(&person::Stdin),
+        interface: Some(&interface),
     };
     let code = on_this_machine(|ports| {
         let mut stdout = ports.guarded("standard output", std::io::stdout());

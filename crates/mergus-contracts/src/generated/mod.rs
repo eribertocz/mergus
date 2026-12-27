@@ -15,6 +15,7 @@ pub mod mergus_run_report_v1;
 pub mod mergus_run_status_v1;
 pub mod mergus_schedule_v1;
 pub mod mergus_status_v1;
+pub mod mergus_ui_v1;
 pub mod mergus_why_v1;
 
 /// Every contract that has a schema, sorted by name and version.
@@ -33,5 +34,6 @@ pub const CONTRACTS: &[crate::ContractSchema] = &[
     crate::ContractSchema::of::<mergus_run_status_v1::MergusRunStatus>(),
     crate::ContractSchema::of::<mergus_schedule_v1::MergusSchedule>(),
     crate::ContractSchema::of::<mergus_status_v1::MergusStatus>(),
+    crate::ContractSchema::of::<mergus_ui_v1::MergusUi>(),
     crate::ContractSchema::of::<mergus_why_v1::MergusWhy>(),
 ];

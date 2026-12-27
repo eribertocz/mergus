@@ -11,10 +11,12 @@ use mergus_contracts::generated::{
     mergus_manifest_v2::MergusManifest as ManifestWithoutMetrics, mergus_plan_v1::MergusPlan,
     mergus_rollback_v1::MergusRollback, mergus_run_report_v1::MergusRunReport,
     mergus_run_status_v1::MergusRunStatus, mergus_schedule_v1::MergusSchedule,
-    mergus_status_v1::MergusStatus, mergus_why_v1::MergusWhy,
+    mergus_status_v1::MergusStatus, mergus_ui_v1::MergusUi, mergus_why_v1::MergusWhy,
 };
 use mergus_contracts::time::{Grain, days_of_date, parse_rfc3339, rfc3339};
-use mergus_contracts::{Contract, Schema, canonical_json, generated::CONTRACTS, read, validate};
+use mergus_contracts::{
+    Contract, Schema, TraceId, canonical_json, generated::CONTRACTS, read, validate,
+};
 use proptest::prelude::*;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -169,6 +171,7 @@ contracts!(
     MergusRunStatus,
     MergusSchedule,
     MergusStatus,
+    MergusUi,
     MergusWhy,
 );
 
@@ -278,5 +281,16 @@ proptest! {
         let known = Schema::parse(&again.to_string()).unwrap();
         prop_assert_eq!(format!("{back:?}"), format!("{known:?}"));
         prop_assert_eq!(given.validate(&schema["const"]).len(), back.validate(&again["const"]).len());
+    }
+}
+
+proptest! {
+    /// The trace a program is given is that of who started it (MG-REQ-1458.1).
+    #[test]
+    fn mg_req_0157_traces_round_trip(trace in 1_u128.., parent in 1_u64.., span in any::<u64>()) {
+        let header = format!("00-{trace:032x}-{parent:016x}-01");
+        let read = TraceId::parse(&header).unwrap();
+        prop_assert_eq!(read.as_str(), format!("{trace:032x}"));
+        prop_assert_eq!(TraceId::parse(&read.traceparent(span)), Some(read));
     }
 }

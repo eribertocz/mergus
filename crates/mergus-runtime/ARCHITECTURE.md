@@ -11,6 +11,8 @@
 | `Ports`, `on_this_machine` | The ports a command uses, and those of this machine |
 | `Call` | What one call has of its own: its two cancel tokens and the person who answers |
 | `Person`, `Asked`, `Answer` | Who answers a question, what is asked, and the answer |
+| `Interface`, `Listening` | The server of `ui`, given by the edge, and that server once it listens |
+| `Offer`, `LiveEvent`, `ActionRequest`, `Served` | What `ui` and its server tell each other: a way in, an event, a thing to do, a request answered |
 | `Listener`, `Message`, `Transcript` | Who hears the command, what it hears, and what an idempotency key keeps |
 | `Presentation`, `Verbosity` | How the words of a command line ask an edge to show the command |
 | `Outcome` | What a command made: a contract document, or a typed value |
@@ -37,6 +39,12 @@
 A listener that fails stops the work of the command with an internal error, `MG-1304`, not its
 finalizer: the journal gets every event until `run_finished`, the audit log its entry, and the
 locks, the lease and the scratch directory are freed. What was published stays published.
+
+`mergus ui` is a command that lasts. The thread of the command says the address, waits for Enter
+or Ctrl-C and writes the log lines of the requests. Another looks ten times a second at the
+journals and at `ops.duckdb`, and twice a second at the files of the project, and tells the pages.
+A third starts the runs that pages ask for, answers with their `run_id` and closes the way in once
+its token is used or a minute old. The private files of all this are in `.mergus/work/ui/`.
 
 ## Dependencies
 

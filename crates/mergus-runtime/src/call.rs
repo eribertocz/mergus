@@ -8,6 +8,8 @@ use mergus_ports::{
 };
 use mergus_security::Witness;
 
+use crate::Interface;
+
 /// The machine a command works on.
 #[derive(Clone, Copy)]
 pub struct Ports<'a> {
@@ -77,6 +79,8 @@ pub struct Call<'a> {
     /// Who answers what a command asks. With none, a command takes its defaults, and one that
     /// cannot be undone needs `--yes` (MG-REQ-1307.4).
     pub person: Option<&'a dyn Person>,
+    /// What serves the interface of a project to a browser, for `ui` (MG-REQ-1430).
+    pub interface: Option<&'a dyn Interface>,
 }
 
 /// What a command asks a person for.
@@ -88,6 +92,9 @@ pub enum Asked {
     Confirmation,
     /// The value of a secret, which is never shown (MG-REQ-1007).
     Secret,
+    /// Another address for a browser, which an empty line asks for while `ui` serves
+    /// (MG-REQ-1431.1).
+    Address,
 }
 
 /// What a person answered.

@@ -12,6 +12,7 @@ use serde_json::Value;
 use crate::error::OpsError;
 use crate::lock::journal_locked;
 use crate::settings::OpsSettings;
+use crate::tables::{RUNS, SCHEMA, Table};
 
 /// A step started and not finished yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -163,9 +164,12 @@ fn current_steps(events: &[Value]) -> Vec<CurrentStep> {
     steps
 }
 
-/// The quoted name of `ops.runs` in the database `connection` opened: its catalog, the schema
-/// `ops` and the table.
-fn runs_table(connection: &mut dyn DatabaseConnection) -> Result<SqlText, PortError> {
+/// The quoted name of the ops table `table` in the database `connection` opened: its catalog,
+/// the schema `ops` and the table.
+pub(crate) fn table_of(
+    connection: &mut dyn DatabaseConnection,
+    table: &Table,
+) -> Result<SqlText, PortError> {
     let catalog = connection
         .query_arrow(&sql!("SELECT current_database()"), &[])?
         .first()
@@ -174,11 +178,7 @@ fn runs_table(connection: &mut dyn DatabaseConnection) -> Result<SqlText, PortEr
             (!column.is_empty() && column.is_valid(0)).then(|| column.value(0).to_owned())
         })
         .ok_or_else(|| PortError::Failed("no current database".to_owned()))?;
-    Ok(quote_qualified(&[
-        catalog.as_str(),
-        crate::tables::SCHEMA,
-        crate::tables::RUNS.name,
-    ]))
+    Ok(quote_qualified(&[catalog.as_str(), SCHEMA, table.name]))
 }
 
 /// The status, exit code, command and environment of `run_id` in `ops.runs`, `ops.duckdb`
@@ -203,7 +203,7 @@ fn runs_row(
         Err(PortError::NotFound(_)) => return Ok(None),
         Err(source) => return Err(failed(source)),
     };
-    let table = runs_table(connection.as_mut()).map_err(failed)?;
+    let table = table_of(connection.as_mut(), &RUNS).map_err(failed)?;
     let sql = sql!(
         "SELECT status, CAST(exit_code AS BIGINT), command, environment FROM {table} \
          WHERE run_id = ?",

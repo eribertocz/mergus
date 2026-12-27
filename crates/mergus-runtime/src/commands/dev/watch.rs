@@ -23,16 +23,17 @@ const READ: [&str; 6] = [
     "lib",
 ];
 
-/// The files that changed since the last look, relative to the project root. A deleted file is
-/// not named, as it has nothing to show, but its deletion is a change.
+/// The files that changed since the last look, relative to the project root.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct Saved {
+pub(crate) struct Saved {
     /// The new and the changed files.
-    pub(super) files: BTreeSet<String>,
+    pub(crate) files: BTreeSet<String>,
+    /// The deleted files, which have nothing to show.
+    pub(crate) deleted: BTreeSet<String>,
 }
 
 /// The files of a project as they were at the last look.
-pub(super) struct Watched<'a> {
+pub(crate) struct Watched<'a> {
     files: &'a dyn FileSystem,
     root: &'a Path,
     last: BTreeMap<PathBuf, Entry>,
@@ -40,7 +41,7 @@ pub(super) struct Watched<'a> {
 
 impl<'a> Watched<'a> {
     /// The files of the project at `root`, as they are now.
-    pub(super) fn new(files: &'a dyn FileSystem, root: &'a Path) -> Self {
+    pub(crate) fn new(files: &'a dyn FileSystem, root: &'a Path) -> Self {
         Self {
             files,
             root,
@@ -49,7 +50,7 @@ impl<'a> Watched<'a> {
     }
 
     /// What was saved since the last look, which this one replaces; `None` for nothing.
-    pub(super) fn saved(&mut self) -> Option<Saved> {
+    pub(crate) fn saved(&mut self) -> Option<Saved> {
         let now = look(self.files, self.root);
         if now == self.last {
             return None;
@@ -59,8 +60,14 @@ impl<'a> Watched<'a> {
             .filter(|(path, entry)| self.last.get(*path) != Some(*entry))
             .map(|(path, _)| relative(self.root, path))
             .collect();
+        let deleted = self
+            .last
+            .keys()
+            .filter(|path| !now.contains_key(*path))
+            .map(|path| relative(self.root, path))
+            .collect();
         self.last = now;
-        Some(Saved { files })
+        Some(Saved { files, deleted })
     }
 
     /// Whether something was saved since the last look, which stays the last one.

@@ -3,9 +3,9 @@
 //! knows about itself (MG-REQ-0748.2, MG-REQ-0734.1).
 
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use crate::{CancelToken, PortError, ProcessCommand};
+use crate::{CancelToken, Place, PortError, PortName, ProcessCommand};
 
 /// A child process started by [`Spawner::spawn`].
 pub trait Child: Send {
@@ -49,6 +49,24 @@ pub trait Spawner: Send + Sync {
     /// Fails with [`PortError::NotFound`] when the program does not exist, and with
     /// a [`PortError`] of its kind when it cannot be started.
     fn spawn(&self, command: &ProcessCommand) -> Result<Box<dyn Child>, PortError>;
+
+    /// Starts `command` in a process group of its own, to go on after this process ends
+    /// (MG-REQ-1430.4): its standard output and its standard error go to the new file `output`,
+    /// or nowhere, and never to this process. The default starts nothing and fails.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`PortError::NotFound`] when the program does not exist, and with
+    /// a [`PortError`] of its kind when `output` exists or the program cannot be started.
+    fn detach(
+        &self,
+        command: &ProcessCommand,
+        output: Option<&Path>,
+    ) -> Result<Box<dyn Child>, PortError> {
+        let _ = output;
+        let place = Place::new(PortName::Process, "start", command.program.clone());
+        Err(place.failed("these processes cannot outlive this one"))
+    }
 
     /// Returns the process id of this process.
     fn own_id(&self) -> u32;

@@ -18,7 +18,7 @@ const FILE_NAMES: [&str; 6] = [
 
 /// The words that only the full text of a license holds, in lower case and with single
 /// spaces, by SPDX identifier.
-const MARKERS: [(&str, &str); 13] = [
+const MARKERS: [(&str, &str); 14] = [
     (
         "Apache-2.0",
         "terms and conditions for use, reproduction, and distribution",
@@ -42,6 +42,7 @@ const MARKERS: [(&str, &str); 13] = [
         "Unlicense",
         "this is free and unencumbered software released into the public domain",
     ),
+    ("CC0-1.0", "cc0 1.0 universal"),
 ];
 
 /// The license expression of a manifest in SPDX form: Cargo still accepts the old `/`

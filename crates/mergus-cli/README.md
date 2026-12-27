@@ -58,6 +58,11 @@ The `mergus` binary; translates arguments and output only.
   value (`MG-1001`) or a keychain that cannot be written (`MG-1002`) stores nothing. The
   value is never an argument, and no output shows it (MG-REQ-1007). `--dry-run` makes the
   same checks and stores nothing (MG-REQ-0192).
+- Runs `mergus ui`: serves the interface of the project in a browser until Ctrl-C, with the server
+  of `mergus-http`. Whoever opens its address can see and do everything there, as the person who
+  started it; who sees or does what is decided by a host such as Ceyx (MG-REQ-1410, MG-REQ-1430).
+  `mergus ui --manifest --base <https address>` prints the pieces of the interface for that host
+  (MG-REQ-1440).
 - Runs `mergus --version`: `mergus <version>`, reading nothing (MG-REQ-1354.1).
 - Takes `--project-file <path>` on every command that reads a project: the project is the
   directory of that `project.toml`, and a path that is not one is `MG-1320`

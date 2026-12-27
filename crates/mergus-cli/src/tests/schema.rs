@@ -4,10 +4,12 @@ use mergus_contracts::generated::mergus_cli_v1::{ArgumentKind, ArgumentType, Mer
 use mergus_contracts::{Contract, validate};
 use serde_json::Value;
 
+use mergus_ports::FileSystem as _;
+
 use super::{PROJECT, mergus, project};
 
 /// Every command of the binary, sorted by name.
-const COMMANDS: [&str; 33] = [
+const COMMANDS: [&str; 34] = [
     "add source",
     "audit",
     "audit verify",
@@ -39,6 +41,7 @@ const COMMANDS: [&str; 33] = [
     "schema",
     "secret set",
     "status",
+    "ui",
     "validate",
     "why",
 ];
@@ -178,6 +181,25 @@ fn mg_req_0710_schema_describes_run_and_backfill() {
         let command = &all["commands"][keyed];
         assert_eq!(argument(command, "--idempotency-key")["kind"], "option");
     }
+}
+
+#[test]
+fn mg_req_1430_schema_describes_ui() {
+    let all = document(&["schema", "--all"]);
+    let ui = &all["commands"][31];
+    assert_eq!(ui["name"], "ui");
+    assert_eq!(argument(ui, "--port")["type"], "integer");
+    assert_eq!(argument(ui, "--no-open")["type"], "boolean");
+    // The languages of the interface are the folders of `locales/`.
+    let languages = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+    let mut found: Vec<String> = mergus_ports::real::RealFileSystem
+        .list_dir(&languages)
+        .unwrap()
+        .iter()
+        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    found.sort();
+    assert_eq!(argument(ui, "--lang")["values"], serde_json::json!(found));
 }
 
 #[test]

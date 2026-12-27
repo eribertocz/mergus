@@ -83,8 +83,9 @@ until_crate = "mcp"
 
 [[input]]
 name = "json-http"
-absent = "Mergus has no HTTP server"
-until_code = "axum::"
+target = "http_json"
+file = "crates/mergus-cli/tests/cli/corpus.rs"
+test = "mg_req_0158_corpora_replay"
 
 # The parsers and serializers of project files, contract documents and canonical forms, each
 # with its `proptest` round-trip test.
@@ -170,9 +171,24 @@ file = "crates/mergus-contracts/tests/contracts/properties.rs"
 test = "mg_req_0157_periods_round_trip"
 
 [[parser]]
+function = "mergus_contracts::TraceId::parse"
+file = "crates/mergus-contracts/tests/contracts/properties.rs"
+test = "mg_req_0157_traces_round_trip"
+
+[[parser]]
 function = "mergus_contracts::Interval::parse"
 file = "crates/mergus-contracts/tests/contracts/interval.rs"
 test = "mg_req_0157_intervals_round_trip"
+
+[[parser]]
+function = "mergus_http::read_run"
+file = "crates/mergus-http/tests/http/properties.rs"
+test = "mg_req_0157_runs_round_trip"
+
+[[parser]]
+function = "mergus_http::read_session"
+file = "crates/mergus-http/tests/http/properties.rs"
+test = "mg_req_0157_exchanges_round_trip"
 
 [[parser]]
 function = "mergus_menura::read_output"

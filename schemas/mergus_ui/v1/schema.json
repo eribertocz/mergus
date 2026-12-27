@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mergus.dev/schemas/mergus_ui/v1/schema.json",
+  "title": "mergus_ui",
+  "description": "What `mergus ui --json` prints as soon as its server listens: where to open the interface of the project (MG-REQ-1430).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "contract_version",
+    "address"
+  ],
+  "properties": {
+    "contract": {
+      "description": "The name of the contract.",
+      "const": "mergus_ui"
+    },
+    "contract_version": {
+      "description": "The major version of the contract.",
+      "const": 1
+    },
+    "address": {
+      "description": "The address to open, on `127.0.0.1`, with the token of the session after `#`; it opens one session, within 60 seconds.",
+      "type": "string"
+    }
+  }
+}

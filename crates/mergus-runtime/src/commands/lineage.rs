@@ -181,9 +181,9 @@ fn walk(
     let settings = OpsSettings::of_project(read.root, Some(&read.configuration.project.value));
     let database = read
         .ports
-        .ops_database
+        .ops_waiting()
         .ok_or_else(|| CommandError::Internal("no database opens `ops.duckdb`".to_owned()))?;
-    mergus_ops::lineage(database, read.ports.files, &settings, &traced)
+    mergus_ops::lineage(&database, read.ports.files, &settings, &traced)
         .map_err(|error| CommandError::Unreadable(error.to_string()))
 }
 
