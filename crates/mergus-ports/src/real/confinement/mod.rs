@@ -260,3 +260,27 @@ fn said(reason: &Reason) -> Message {
         message.with(name, value)
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mg_req_0153_an_interpreter_that_does_not_start_has_the_kind_of_its_error() {
+        let error_of = |error: std::io::Error| {
+            let program = PathBuf::from("python3");
+            refused(
+                &ConfinementError::Start { program, error },
+                Path::new("python3"),
+            )
+        };
+        let missing = error_of(std::io::ErrorKind::NotFound.into());
+        assert!(matches!(missing, PortError::NotFound(_)), "{missing}");
+        let own = Reason {
+            key: "confinement-no-rules",
+            variables: vec![("subject", "Landlock".to_owned())],
+        };
+        let own = error_of(own.into());
+        assert!(matches!(own, PortError::Failed(_)), "{own}");
+    }
+}

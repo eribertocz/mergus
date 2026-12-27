@@ -12,9 +12,10 @@ use mergus_load::{
     open_ops, open_raw,
 };
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem};
-use mergus_ports::{Environment, FileSystem};
+use mergus_ports::{Database, DatabaseLocation, Environment, FileSystem, SqlValue, sql};
 use mergus_project::Configuration;
 use mergus_sim::SimKeychain;
+use mergus_source::{AttachedSource, DatabaseEngine, EngineIdentity};
 use serde_json::json;
 
 use crate::raw::on_disk::{clock, extension_unavailable, orders, scratch};
@@ -155,4 +156,42 @@ fn mg_req_0733_4_a_trigger_reads_the_registry_of_its_own_source() {
         panic!("{undeclared:?}");
     };
     assert_eq!(message, text!("load-source-undeclared", name = "erp"));
+}
+
+/// A source with an `incremental` has something new only past the last watermark.
+#[test]
+fn mg_req_0733_4_a_source_has_something_new_past_its_last_watermark() {
+    let Some((database, mut project, root)) = first_load() else {
+        return;
+    };
+    let app = &mut project.sources[0].file.value;
+    app["tables"]["orders"]["incremental"] = json!("changed");
+    let checked = |largest: &str| {
+        let mut attach = |_: &mergus_project::Source| {
+            let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
+            for statement in [
+                sql!("ATTACH ':memory:' AS app"),
+                sql!("CREATE TABLE app.orders (changed VARCHAR)"),
+            ] {
+                connection.execute(&statement, &[]).unwrap();
+            }
+            let insert = sql!("INSERT INTO app.orders VALUES (?)");
+            let largest = SqlValue::Text(largest.to_owned());
+            connection.execute(&insert, &[largest]).unwrap();
+            Ok(AttachedSource {
+                connection,
+                alias: "app".to_owned(),
+                identity: EngineIdentity {
+                    engine: DatabaseEngine::DuckDb,
+                    version: String::new(),
+                },
+            })
+        };
+        with_check(&database, &project, &root, |check| {
+            check_source(check, "app", &[], &mut attach)
+        })
+    };
+    // The last load is `l1`, whose watermark `load` gives.
+    assert_eq!(checked("after l1"), SourceCheck::Quiet);
+    assert_eq!(checked("after l2"), SourceCheck::Fired(Vec::new()));
 }

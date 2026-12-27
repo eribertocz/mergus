@@ -113,3 +113,17 @@ fn mg_req_0253_2_a_pin_has_the_members_of_its_kind_and_no_other() {
     let live = json!({"kind": "live", "snapshot_id": "1"});
     has(refused(live), "/tables/0/pin/snapshot_id: ");
 }
+
+#[test]
+fn mg_req_0253_3_a_hash_has_64_lowercase_digits_of_base_16() {
+    let mut document = with_metrics();
+    for hash in [
+        "sha256:abc".to_owned(),
+        format!("sha256:{}", "A".repeat(64)),
+    ] {
+        document["previous_hash"] = json!(hash);
+        let read: MergusManifest = serde_json::from_value(document.clone()).unwrap();
+        let refused = validate_manifest(&read).unwrap_err().to_string();
+        assert!(refused.contains("/previous_hash: "), "{refused}");
+    }
+}

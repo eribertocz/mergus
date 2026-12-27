@@ -238,8 +238,11 @@ fn mg_req_0454_a_file_without_header_has_as_many_fields_as_names() {
     };
     assert_eq!(refused(&["a", "b"]), "");
     let said = "its records have 2 fields and `names` gives 1";
-    let refused = refused(&["a"]);
-    assert!(refused.contains(said), "{refused}");
+    let few = refused(&["a"]);
+    assert!(few.contains(said), "{few}");
+    // What DuckDB says of the file is of the file, which the message names.
+    let many = refused(&["a", "b", "c"]);
+    assert!(many.starts_with("file `any.csv` cannot be read"), "{many}");
 }
 
 #[test]

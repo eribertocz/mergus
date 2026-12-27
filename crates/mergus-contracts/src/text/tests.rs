@@ -56,6 +56,7 @@ fn mg_req_1320_2_a_text_is_compared_and_shown_by_its_english() {
     assert_eq!(format!("{run:?}"), "\"Use `run`.\"");
     let (english, spanish) = ("Use `run`.".to_owned(), run.render(Language::Spanish));
     assert!(run == english && run != spanish);
+    assert!(run == run.clone() && run != ls);
     assert_eq!(ls.partial_cmp(&run), Some(std::cmp::Ordering::Less));
 }
 

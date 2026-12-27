@@ -310,3 +310,74 @@ fn argument(value: &SqlValue) -> Value {
         SqlValue::List(values) => values.iter().map(argument).collect(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    use arrow::datatypes::{DataType, Field, Schema};
+
+    use super::*;
+
+    /// Keeps nothing of a result.
+    struct Nowhere;
+
+    impl Output for Nowhere {
+        fn start(&mut self, _: &SchemaRef) -> Result<(), PortError> {
+            Ok(())
+        }
+
+        fn write(&mut self, _: &RecordBatch) -> Result<(), PortError> {
+            Ok(())
+        }
+    }
+
+    /// What stops the exchange with a child that gives results of the columns `names`.
+    fn stopped(names: &[&str]) -> Option<String> {
+        let model = Model {
+            name: "orders".to_owned(),
+            module: PathBuf::new(),
+            lib: PathBuf::new(),
+            steps: Vec::new(),
+        };
+        let mut said = Vec::new();
+        for name in names {
+            let schema = Schema::new(vec![Field::new(*name, DataType::Int64, true)]);
+            send(&mut said, b'R', &encode(&schema, None).unwrap()).unwrap();
+        }
+        send(&mut said, b'S', br#"{"status": "ok"}"#).unwrap();
+        let (inputs, mut output) = (BTreeMap::new(), Nowhere);
+        let mut exchange = Exchange::new(&model, &inputs, &mut output);
+        let schemas = BTreeMap::<String, Arc<Schema>>::new();
+        let ended = exchange.run("run", &schemas, &mut said.as_slice(), &mut Vec::new());
+        match ended {
+            Ok(_) => None,
+            Err(Stop::Ended) => Some("ended".to_owned()),
+            Err(Stop::Failed(error)) => Some(error.to_string()),
+        }
+    }
+
+    #[test]
+    fn mg_req_0679_a_result_keeps_its_first_schema() {
+        assert_eq!(stopped(&["id", "id"]), None);
+        let changed = stopped(&["id", "total"]).unwrap();
+        assert!(
+            changed.contains("its result changed its schema"),
+            "{changed}"
+        );
+    }
+
+    #[test]
+    fn mg_req_0679_a_pipe_that_breaks_is_a_child_that_ended() {
+        for kind in [
+            ErrorKind::BrokenPipe,
+            ErrorKind::ConnectionReset,
+            ErrorKind::UnexpectedEof,
+        ] {
+            assert!(matches!(Stop::from(io::Error::from(kind)), Stop::Ended));
+        }
+        let other = Stop::from(io::Error::other("no memory"));
+        assert!(matches!(other, Stop::Failed(_)));
+    }
+}

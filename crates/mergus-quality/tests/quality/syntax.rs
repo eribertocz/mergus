@@ -172,11 +172,21 @@ fn unknown_test_names_the_closest() {
 
 /// MG-REQ-0801.6: entries that do not follow the grammar, with their closest test and a
 /// part of what the error says is wrong.
-const MALFORMED: [(&str, Option<&str>, &str); 32] = [
+const MALFORMED: [(&str, Option<&str>, &str); 34] = [
     ("not_null()", Some("not_null"), "missing argument"),
     ("not_null(id", Some("not_null"), "arguments"),
     ("not_null(id) extra", Some("not_null"), "arguments"),
     ("not_null(1id)", Some("not_null"), "`1id`"),
+    (
+        "not_null(a.b)",
+        Some("not_null"),
+        "`a.b` is not a column or pattern",
+    ),
+    (
+        "accepted_values(status)",
+        Some("accepted_values"),
+        "missing argument",
+    ),
     ("unique(1id)", Some("unique"), "`1id` is not a column"),
     (
         "not_null(id, max=1)",
