@@ -44,8 +44,11 @@ fn mg_req_0134_a_value_the_sql_cannot_convert_is_mg_0708() {
             panic!("not a failure of the SQL: {error}");
         };
         assert_eq!(model, "amounts");
-        assert!(message.contains("Conversion Error: "), "{message}");
-        assert!(message.contains("'x'"), "{message}");
+        assert!(
+            message.to_string().contains("Conversion Error: "),
+            "{message}"
+        );
+        assert!(message.to_string().contains("'x'"), "{message}");
         assert!(!RealFileSystem.exists(&path).unwrap());
     }
 }

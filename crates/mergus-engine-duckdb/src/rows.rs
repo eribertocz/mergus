@@ -6,7 +6,7 @@ use std::thread::{Builder, JoinHandle};
 use std::time::Duration;
 
 use arrow::record_batch::RecordBatch;
-use mergus_ports::{CancelToken, Database, FileSystem, PortError};
+use mergus_ports::{CancelToken, Database, FileSystem, PortError, message};
 
 use crate::checks::declared;
 use crate::error::refused;
@@ -70,14 +70,15 @@ pub fn read_segment(
             };
             let read = stream(session.as_mut(), &result, &mut |batch| {
                 let given = sender.send(Ok(batch.clone()));
-                given.map_err(|_| PortError::Failed("the reader stopped".to_owned()).into())
+                given
+                    .map_err(|_| PortError::Failed(message!("engine-duckdb-reader-stopped")).into())
             });
             if let Err(error) = read {
                 // Nobody receives it when the rows were dropped, which stopped the query.
                 let _ = sender.send(Err(refused(&segment.output.name, error)));
             }
         })
-        .map_err(|error| PortError::Failed(format!("no thread to read with: {error}")))?;
+        .map_err(|error| PortError::Failed(message!("engine-duckdb-no-thread", error)))?;
     Ok(SegmentRows {
         batches: Some(batches),
         query: Some(query),
@@ -118,7 +119,7 @@ impl Iterator for SegmentRows {
             // The thread ended. One that panicked did not give every row.
             Err(_) => {
                 let ended = self.close();
-                let lost = || PortError::Failed("the query of a segment stopped".to_owned());
+                let lost = || PortError::Failed(message!("engine-duckdb-query-stopped"));
                 (!ended).then(|| Err(lost().into()))
             }
         }

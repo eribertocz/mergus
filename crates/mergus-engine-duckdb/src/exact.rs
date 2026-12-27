@@ -1,6 +1,7 @@
 //! Exact values: a table reaches DuckDB, and leaves it, in the types its schema declares, or
 //! the step fails (MG-REQ-0180).
 
+use mergus_contracts::{Text, text};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -15,9 +16,13 @@ use crate::EngineError;
 
 /// Returns the type DuckDB describes for the column that holds every value of `data_type`
 /// exactly, or why there is none.
-pub(crate) fn duckdb_type(data_type: &DataType) -> Result<SqlText, String> {
-    types::duckdb_type(data_type)
-        .ok_or_else(|| format!("DuckDB has no exact type for the Arrow type {data_type}"))
+pub(crate) fn duckdb_type(data_type: &DataType) -> Result<SqlText, Text> {
+    types::duckdb_type(data_type).ok_or_else(|| {
+        text!(
+            "engine-duckdb-no-exact-type",
+            data_type = data_type.to_string()
+        )
+    })
 }
 
 /// The digits of a `DECIMAL(38,0)`, the widest type a run holds an integer in.
@@ -49,11 +54,11 @@ pub(crate) fn held(
         columns.push(column);
     }
     RecordBatch::try_new(Arc::new(Schema::new(fields)), columns)
-        .map_err(|error| unrepresentable(table, "", error.to_string()))
+        .map_err(|error| unrepresentable(table, "", Text::verbatim(error.to_string())))
 }
 
 /// The values of `column`, of the DuckDB type `actual`, in the type a run holds them in.
-fn held_values(column: &ArrayRef, actual: &str) -> Result<ArrayRef, String> {
+fn held_values(column: &ArrayRef, actual: &str) -> Result<ArrayRef, Text> {
     if let Some(integers) = column.as_primitive_opt::<Decimal128Type>() {
         let limit = 10_u128.pow(u32::from(DIGITS));
         for value in integers.iter().flatten() {
@@ -64,15 +69,18 @@ fn held_values(column: &ArrayRef, actual: &str) -> Result<ArrayRef, String> {
                 (value.unsigned_abs() < limit, value.to_string())
             };
             if !fits {
-                return Err(format!(
-                    "the {actual} value {shown} has more than {DIGITS} digits, the most a run holds"
+                return Err(text!(
+                    "engine-duckdb-too-many-digits",
+                    actual,
+                    shown,
+                    digits = DIGITS
                 ));
             }
         }
         return Ok(Arc::clone(column));
     }
     if *column.data_type() == DataType::Null {
-        return cast(column, &DataType::Int32).map_err(|error| error.to_string());
+        return cast(column, &DataType::Int32).map_err(|error| Text::verbatim(error.to_string()));
     }
     Ok(Arc::clone(column))
 }
@@ -91,15 +99,15 @@ pub(crate) fn conform(
 ) -> Result<RecordBatch, EngineError> {
     let mut columns = Vec::with_capacity(schema.fields().len());
     for field in schema.fields() {
-        let fail = |reason: String| unrepresentable(table, field.name(), reason);
+        let fail = |reason: Text| unrepresentable(table, field.name(), reason);
         let column = batch
             .column_by_name(field.name())
-            .ok_or_else(|| fail("the rows have no such column".to_owned()))?;
-        duckdb_type(field.data_type()).map_err(&fail)?;
+            .ok_or_else(|| fail(text!("engine-duckdb-rows-lack-column")))?;
+        duckdb_type(field.data_type()).map_err(fail)?;
         columns.push(convert(column, field).map_err(fail)?);
     }
     RecordBatch::try_new(nullable(schema), columns)
-        .map_err(|error| unrepresentable(table, "", error.to_string()))
+        .map_err(|error| unrepresentable(table, "", Text::verbatim(error.to_string())))
 }
 
 /// Returns `schema` with every column nullable, as DuckDB gives its columns back.
@@ -113,7 +121,7 @@ pub(crate) fn nullable(schema: &Schema) -> SchemaRef {
 }
 
 /// Returns the error of a value of `column` of `table` that cannot be represented.
-pub(crate) fn unrepresentable(table: &str, column: &str, reason: String) -> EngineError {
+pub(crate) fn unrepresentable(table: &str, column: &str, reason: Text) -> EngineError {
     EngineError::Unrepresentable {
         table: table.to_owned(),
         column: column.to_owned(),
@@ -122,7 +130,7 @@ pub(crate) fn unrepresentable(table: &str, column: &str, reason: String) -> Engi
 }
 
 /// Converts `column` to the type of `field`, or says which value cannot be.
-fn convert(column: &ArrayRef, field: &Field) -> Result<ArrayRef, String> {
+fn convert(column: &ArrayRef, field: &Field) -> Result<ArrayRef, Text> {
     let source = column.data_type();
     let target = field.data_type();
     if source == target {
@@ -139,11 +147,13 @@ fn convert(column: &ArrayRef, field: &Field) -> Result<ArrayRef, String> {
                     .into_builder()
                     .data_type(target.clone())
                     .build()
-                    .map_err(|error| error.to_string())?;
+                    .map_err(|error| Text::verbatim(error.to_string()))?;
                 Ok(make_array(data))
             }
-            _ => Err(format!(
-                "a {source} value would lose its time zone as {target}"
+            _ => Err(text!(
+                "engine-duckdb-loses-zone",
+                source = source.to_string(),
+                target = target.to_string()
             )),
         };
     }
@@ -152,16 +162,24 @@ fn convert(column: &ArrayRef, field: &Field) -> Result<ArrayRef, String> {
         ..CastOptions::default()
     };
     let cast = |array: &ArrayRef, to: &DataType| {
-        cast_with_options(array, to, &options)
-            .map_err(|_| format!("a {source} value cannot be represented exactly as {target}"))
+        cast_with_options(array, to, &options).map_err(|_| {
+            text!(
+                "engine-duckdb-not-exact",
+                source = source.to_string(),
+                target = target.to_string()
+            )
+        })
     };
     let converted = cast(column, target)?;
     let back = cast(&converted, source)?;
     for row in 0..column.len() {
         let lost = converted.is_null(row) && !column.is_null(row);
         if lost || !same(column, &back, row) {
-            return Err(format!(
-                "the {source} value of row {row} cannot be represented exactly as {target}"
+            return Err(text!(
+                "engine-duckdb-row-not-exact",
+                source = source.to_string(),
+                row,
+                target = target.to_string()
             ));
         }
     }

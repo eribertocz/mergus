@@ -3,6 +3,7 @@
 //! of such a result are taken in output order and stored under the declared names, which
 //! number the later ones.
 
+use mergus_contracts::Text;
 use mergus_ports::SqlText;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -19,7 +20,7 @@ use crate::exact::{duckdb_type, unrepresentable};
 /// # Errors
 ///
 /// Fails with why DuckDB has none.
-pub fn column_type(data_type: &DataType) -> Result<SqlText, String> {
+pub fn column_type(data_type: &DataType) -> Result<SqlText, Text> {
     duckdb_type(data_type)
 }
 
@@ -65,5 +66,5 @@ pub(crate) fn stored_batch(
         .map(|(field, name)| field.as_ref().clone().with_name(name))
         .collect();
     RecordBatch::try_new(Arc::new(Schema::new(fields)), batch.columns().to_vec())
-        .map_err(|error| unrepresentable(table, "", error.to_string()))
+        .map_err(|error| unrepresentable(table, "", Text::verbatim(error.to_string())))
 }

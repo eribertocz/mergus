@@ -8,7 +8,7 @@ use arrow::error::ArrowError;
 use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use arrow::record_batch::RecordBatch;
-use mergus_ports::{FileSystem, Place, PortError, PortName, SeekRead};
+use mergus_ports::{FileSystem, Operation, Place, PortError, PortName, SeekRead};
 
 use crate::EngineError;
 
@@ -87,7 +87,7 @@ impl ArrowSink {
         let mut stream = self.writer.into_inner().map_err(fail)?;
         stream
             .flush()
-            .map_err(|error| failed(&path, place("write", &path).io(&error)))
+            .map_err(|error| failed(&path, place(Operation::Write, &path).io(&error)))
     }
 }
 
@@ -102,18 +102,18 @@ pub(crate) fn open_arrow(
 }
 
 /// The place of `operation` on the boundary file at `path`.
-pub(crate) fn place(operation: &'static str, path: &Path) -> Place {
+pub(crate) fn place(operation: Operation, path: &Path) -> Place {
     Place::new(PortName::FileSystem, operation, path.display().to_string())
 }
 
 /// The error of the boundary file at `path`, which cannot be read.
 pub(crate) fn unreadable(path: &Path, error: &ArrowError) -> EngineError {
-    failed(path, place("read", path).decoding(error))
+    failed(path, place(Operation::Read, path).decoding(error))
 }
 
 /// The error of the boundary file at `path`, which cannot be written.
 fn unwritten(path: &Path, error: &ArrowError) -> EngineError {
-    failed(path, place("write", path).encoding(error))
+    failed(path, place(Operation::Write, path).encoding(error))
 }
 
 /// The error of the boundary file at `path`, whose port error is `source`.

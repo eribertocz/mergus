@@ -1,0 +1,42 @@
+# The texts of `mergus-engine-duckdb` (MG-REQ-1318).
+
+engine-duckdb-unrepresentable = table `{ $table }`, column `{ $column }`: { $reason }
+engine-duckdb-sql = model `{ $model }`: DuckDB rejected its SQL: { $message }
+engine-duckdb-locked = model `{ $model }`: a project text was refused by the locked run session: { $access }
+engine-duckdb-boundary = the boundary `{ $path }` is not a readable Arrow IPC file: { $source }
+engine-duckdb-scratch = the scratch database `{ $path }` cannot be removed: { $source }
+engine-duckdb-hash = a value cannot be displayed for the table hash: { $reason }
+engine-duckdb-history-rebuild = the history table `{ $table }` is not rebuilt without `--rebuild-history` and a confirmation
+engine-duckdb-history-repeated-key = the input of the history table `{ $table }` has { $count } { $values } of the key `{ $column }` more than once
+engine-duckdb-history-by-type = the `by` column `{ $column }` of the history table `{ $table }` is `{ $data_type }`, not DATE, TIMESTAMP or TIMESTAMPTZ
+engine-duckdb-history-null-key = the input of the history table `{ $table }` has a NULL in its key column `{ $key }`
+engine-duckdb-duck-db-file-not-attached = source { $name } cannot be attached read-only: { $reason }
+engine-duckdb-postgres-not-attached = source { $name } cannot be attached read-only: { $reason }
+engine-duckdb-catalog-not-attached = { $name } cannot be attached read-only: the database cannot attach it: { $reason }
+engine-duckdb-rolled-back = { $error }; the rollback failed too: { $rollback }
+engine-duckdb-cancelled = the segment was cancelled
+
+engine-duckdb-declared-twice = the schema declares the column twice
+engine-duckdb-not-described = DuckDB did not describe { $source }
+engine-duckdb-holds-other = { $source } holds { $actual }, the schema declares { $declared }
+engine-duckdb-no-such-column = { $source } has no such column
+engine-duckdb-no-exact-type = DuckDB has no exact type for the Arrow type { $data_type }
+engine-duckdb-too-many-digits = the { $actual } value { $shown } has more than { $digits } digits, the most a run holds
+engine-duckdb-rows-lack-column = the rows have no such column
+engine-duckdb-loses-zone = a { $source } value would lose its time zone as { $target }
+engine-duckdb-not-exact = a { $source } value cannot be represented exactly as { $target }
+engine-duckdb-row-not-exact = the { $source } value of row { $row } cannot be represented exactly as { $target }
+engine-duckdb-the-file = the Parquet file
+engine-duckdb-segment-stopped = the segment stopped
+engine-duckdb-reader-stopped = the reader stopped
+engine-duckdb-no-thread = no thread to read with: { $error }
+engine-duckdb-query-stopped = the query of a segment stopped
+engine-duckdb-the-catalog = catalog `{ $catalog }`
+engine-duckdb-the-result = the step's result
+engine-duckdb-file-not-unicode = the DuckDB file `{ $path }` is not valid Unicode
+engine-duckdb-not-found = it was not found
+engine-duckdb-access-denied = access to it was denied
+engine-duckdb-no-extension = its DuckDB extension is unavailable
+engine-duckdb-not-encrypted = it is not encrypted
+engine-duckdb-connection-failed = the connection failed
+engine-duckdb-path-not-unicode = the path is not valid Unicode

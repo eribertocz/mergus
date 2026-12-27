@@ -8,7 +8,7 @@ use arrow::datatypes::Schema;
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlText,
-    quote_identifier, sql,
+    message, quote_identifier, sql,
 };
 
 use crate::error::rejected;
@@ -51,7 +51,7 @@ pub(crate) fn stream(
             .and_then(|batch| sink(&batch));
         handled.map_err(|error| {
             failure = Some(error);
-            PortError::Failed("the segment stopped".to_owned())
+            PortError::Failed(message!("engine-duckdb-segment-stopped"))
         })
     });
     match (streamed, failure) {
