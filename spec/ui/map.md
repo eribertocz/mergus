@@ -10,7 +10,7 @@ depends_on: [ui-sections, observability-insight]
 # Flow
 
 The section Flow shows the map of the project. The map draws the project as a graph that flows from left to right: connections, raw tables, the
-layers of models, gold tables and, when the pinned Menura gives them, the metrics that read them.
+intermediate models, gold tables and, when the pinned Menura gives them, the metrics that read them.
 
 | Lens | Colors each node by | From |
 |---|---|---|
@@ -46,10 +46,9 @@ edges that Mergus knows from the plan or the manifest:
 7. MG-REQ-1448.7: "Run" shows its plan on the map before anything runs (MG-REQ-1444.4): each node that will run has its place
    in the order, those reused fade, and what stops the run is said. It runs when the person confirms. During a run,
    the nodes change as their steps do (MG-REQ-1432), and choosing one gives its time, its error and its rows.
-8. MG-REQ-1448.8: each layer is a column with its name and its number of nodes: Connections, Raw, one
-   for each folder directly under `models/` in the order of the flow, and Gold. Models in no
-   such folder stand in "Intermediate", with those of a folder of that name, after the others and before Gold. Each column is a
-   soft band of color with its title, and no line divides them.
+8. MG-REQ-1448.8: the columns of the map come from the flow alone, never from the folders of the project: Connections, Raw,
+   Intermediate and Gold, each with its name and its number of nodes. Inside Intermediate a model stands to the right of every
+   model that it reads. Each column is a soft band of color with its title, and no line divides them.
 9. MG-REQ-1448.9: one click chooses and opens the panel. A double click opens the thing itself: a
    model its page (MG-REQ-1465), a raw table its rows in Stored data (MG-REQ-1466), a connection its page,
    and a group its nodes, in place.
@@ -59,7 +58,7 @@ edges that Mergus knows from the plan or the manifest:
 - Kind: behavior
 - Verify: test `mg_req_1448_map_draws_the_project_graph`
 - Depends: MG-REQ-1432, MG-REQ-1121
-- Decision: 0144, 0177, 0185
+- Decision: 0144, 0177, 0185, 0195
 
 ### MG-REQ-1449 · The side panel of a node
 
