@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use super::{generate, problems};
+use super::{check, generate, problems};
 use crate::schema_documented::SCHEMAS;
 use crate::support::scratch;
 
@@ -70,7 +70,44 @@ const ERROR: &str = "# MG-0101 - It failed\n\n- Exit code: 1\n\n## Cause\nWhat h
 
 #[test]
 fn mg_req_1318_this_repository_passes() {
+    // What it generates is what the repository has, so the check after it finds nothing.
+    crate::check("messages-generate").unwrap();
     crate::check("messages").unwrap();
+}
+
+#[test]
+fn mg_req_1318_5_the_check_fails_with_what_is_wrong() {
+    let repository = Repository::new("fails");
+    check(&repository.0).unwrap();
+    repository.add("locales/en/a.ftl", "a-more = more\n");
+    let failure = format!("{:?}", check(&repository.0).unwrap_err());
+    assert!(failure.contains("a-more"), "{failure}");
+}
+
+#[test]
+fn mg_req_1318_5_a_key_of_a_file_of_tests_is_none_of_the_code() {
+    let repository = Repository::new("test-files");
+    let code = "fn t() { text!(\"a-none\") }\n";
+    for file in ["tests.rs", "run_tests.rs", "tests/run.rs"] {
+        repository.write(&format!("crates/mergus-a/src/{file}"), code);
+    }
+    assert_eq!(repository.problems(), Vec::<String>::new());
+    repository.write("crates/mergus-a/src/run.rs", code);
+    assert_eq!(repository.problems().len(), 1);
+}
+
+#[test]
+fn mg_req_1318_3_the_prose_and_the_lists_of_a_section_are_translated() {
+    let repository = Repository::new("sections");
+    let errors = "crates/mergus-cli/errors";
+    let text = |prose: &str, item: &str| {
+        let sections = format!("{prose}\n\n## Cause\n{prose}\n- {item}\n\n## Fix\n- {item}\n");
+        format!("# MG-0101 - It failed\n\n- Exit code: 1\n\n{sections}")
+    };
+    repository.write(&format!("{errors}/MG-0101.md"), &text("Why.", "Try."));
+    let translated = text("Porque.", "Prueba.");
+    repository.write(&format!("{errors}/es/MG-0101.md"), &translated);
+    assert_eq!(repository.problems(), Vec::<String>::new());
 }
 
 #[test]
