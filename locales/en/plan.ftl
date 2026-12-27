@@ -59,7 +59,6 @@ plan-blocked = stage 4 blocked: { $count ->
    *[other] { $gates } gates
   }
     { $errors }
-plan-gate-result = { $gate }: { $result }
 plan-numbered = { $model }, step { $step }: { $name } is stored as { $stored }, because { $first } exists
 plan-part-columns = `COLUMNS`
 plan-part-values = a `VALUES` list

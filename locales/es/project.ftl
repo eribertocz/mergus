@@ -1,197 +1,199 @@
 # The texts of `mergus-project` (MG-REQ-1318).
 
-project-undeclared-environment = the environment `{ $name }` is not declared; the closest declared one is `{ $closest }`
-project-unknown = `--param`: `[parameters]` of `project.toml` declares no `{ $name }`{ terms-did-you-mean }
-project-invalid = `--param`: the value of `{ $name }`, a `{ $declared }`, { $reason }
-project-other-type = `--param`: `{ $name }` is a `{ $declared }`, but the value is a `{ $given }`
-project-step-edit-error = `{ $path }`: { $reason }; nothing was written
-project-python = the steps of a `.py` model are edited in its text; save it with `save_python_model`
-project-sql = a `.sql` model is edited step by step, not saved as a text
-project-no-model = the project has no model `{ $detail }`
-project-no-step = the model has no step `{ $detail }`
-project-after-itself = step `{ $detail }` cannot be placed after itself
-project-empty-name = the name of a step cannot be empty
-project-last-step = the last step is always `{ $detail }`; rename the model to rename its result
-project-columns-last = step `{ $detail }` has a column list, so it cannot be the last step
-project-hidden = step `{ $step }` would read another table: a table or an alias inside it hides `{ $name }`; give one of the two another name
-project-unreadable = the steps of the file cannot be read: { $detail }
-project-duplicate-model = model `{ $name }` is defined twice: `{ $first }` and `{ $second }`
-project-two-languages = model `{ $name }` has two files, `{ $first }` and `{ $second }`; keep one of them
-project-invalid-name = { $kind } name `{ $name }` of `{ $path }` is not a lowercase identifier; use `{ $suggestion }`
-project-invalid-toml = `{ $path }` line { $line } is not TOML 1.0: { $message }
-project-unknown-key = `{ $path }` line { $line }: unknown key `{ $key }`{ terms-did-you-mean }
-project-invalid-value = `{ $path }` line { $line }: key `{ $key }`: { $message }{ terms-did-you-mean }
-project-invalid-test = `{ $path }` line { $line }: { $message }
-project-invalid-partition = `{ $path }` line { $line }: key `{ $key }` is not a period; write `date_trunc('<grain>', <column>)`, the grain `day`, `week`, `month`, `quarter` or `year`
-project-expression = `{ $path }` line { $line }: key `{ $key }` holds an expression; configuration values are literals
-project-literal-secret = `{ $path }` line { $line }: key `{ $key }` holds a literal secret; write a reference `{ "{" } secret = "<name>" { "}" }` instead
-project-malformed-reference = `{ $path }` line { $line }: key `{ $key }` is not a secret reference; write exactly `{ "{" } secret = "<name>" { "}" }` or `{ "{" } file = "<path>" { "}" }`
-project-invalid-schedule = `{ $path }` line { $line }: key `{ $key }`: { $message }
-project-non-finite-float = `{ $path }` line { $line }: key `{ $key }` is NaN or infinite
-project-unknown-section = `{ $path }` line { $line }: section `{ $section }` names no model of this folder{ terms-did-you-mean }
-project-invalid-ids = `{ $path }` line { $line }: { $keyed ->
-    [yes] key `{ $key }`{ " " }
+project-undeclared-environment = el entorno `{ $name }` no está declarado; el declarado más parecido es `{ $closest }`
+project-unknown = `--param`: `[parameters]` de `project.toml` no declara `{ $name }`{ terms-did-you-mean }
+project-invalid = `--param`: el valor de `{ $name }`, un `{ $declared }`, { $reason }
+project-other-type = `--param`: `{ $name }` es un `{ $declared }`, pero el valor es un `{ $given }`
+project-step-edit-error = `{ $path }`: { $reason }; no se escribió nada
+project-python = los pasos de un modelo `.py` se editan en su texto; guárdalo con `save_python_model`
+project-sql = un modelo `.sql` se edita paso a paso, no se guarda como un texto
+project-no-model = el proyecto no tiene un modelo `{ $detail }`
+project-no-step = el modelo no tiene un paso `{ $detail }`
+project-after-itself = el paso `{ $detail }` no se puede poner después de sí mismo
+project-empty-name = el nombre de un paso no puede estar vacío
+project-last-step = el último paso siempre es `{ $detail }`; cambia el nombre del modelo para cambiar el de su resultado
+project-columns-last = el paso `{ $detail }` tiene una lista de columnas, así que no puede ser el último paso
+project-hidden = el paso `{ $step }` leería otra tabla: una tabla o un alias dentro de él oculta `{ $name }`; pon otro nombre a uno de los dos
+project-unreadable = no se pueden leer los pasos del archivo: { $detail }
+project-duplicate-model = el modelo `{ $name }` está definido dos veces: `{ $first }` y `{ $second }`
+project-two-languages = el modelo `{ $name }` tiene dos archivos, `{ $first }` y `{ $second }`; conserva uno de ellos
+project-invalid-name = el nombre `{ $name }` de `{ $path }` ({ $kind }) no es un identificador en minúsculas; usa `{ $suggestion }`
+project-invalid-toml = `{ $path }` línea { $line } no es TOML 1.0: { $message }
+project-unknown-key = `{ $path }` línea { $line }: clave desconocida `{ $key }`{ terms-did-you-mean }
+project-invalid-value = `{ $path }` línea { $line }: clave `{ $key }`: { $message }{ terms-did-you-mean }
+project-invalid-test = `{ $path }` línea { $line }: { $message }
+project-invalid-partition = `{ $path }` línea { $line }: la clave `{ $key }` no es un período; escribe `date_trunc('<grain>', <column>)`, con el grano `day`, `week`, `month`, `quarter` o `year`
+project-expression = `{ $path }` línea { $line }: la clave `{ $key }` tiene una expresión; los valores de configuración son literales
+project-literal-secret = `{ $path }` línea { $line }: la clave `{ $key }` tiene un secreto literal; escribe en su lugar una referencia `{ "{" } secret = "<name>" { "}" }`
+project-malformed-reference = `{ $path }` línea { $line }: la clave `{ $key }` no es una referencia de secreto; escribe exactamente `{ "{" } secret = "<name>" { "}" }` o `{ "{" } file = "<path>" { "}" }`
+project-invalid-schedule = `{ $path }` línea { $line }: clave `{ $key }`: { $message }
+project-non-finite-float = `{ $path }` línea { $line }: la clave `{ $key }` es NaN o infinita
+project-unknown-section = `{ $path }` línea { $line }: la sección `{ $section }` no nombra ningún modelo de esta carpeta{ terms-did-you-mean }
+project-invalid-ids = `{ $path }` línea { $line }: { $keyed ->
+    [yes] la clave `{ $key }`{ " " }
    *[no] { "" }
   }{ $message }
-project-duplicate-ids-entry = `{ $path }` line { $line }: identifier `{ $identifier }` is given to both `{ $first }` and `{ $second }`
-project-duplicate-identifier = { $first } (`{ $first_path }`) and { $second } (`{ $path }`) have the same identifier `{ $identifier }`
-project-unknown-reference = `{ $path }` line { $line } column { $column }: `{ $name }` is not a model, source table or seed of the project{ terms-did-you-mean }
-project-forbidden-sql = `{ $path }` line { $line } column { $column }: { $construct } is not allowed; a model is exactly one read-only SELECT
-project-model-cycle = models { $models } form a cycle: { $references }
-project-unpreparable-sql = `{ $path }`: DuckDB cannot prepare the model: { $message }
-project-positional-parameter = `{ $path }` line { $line } column { $column }: parameter `{ $written }` is positional; run parameters are named: `$run_date`, `$period_start` or `$period_end`
-project-forbidden-macro-file = `{ $path }`: { $reason }; a macro file holds only CREATE MACRO statements
-project-duplicate-macro = macro `{ $name }` is defined twice: `{ $first }` and `{ $path }`
-project-macro-shadows-builtin = `{ $path }`: macro `{ $name }` shadows the built-in function `{ $builtin }`
-project-undeclared-seed = seed `{ $path }` is not declared; add `[seeds.{ $name }]` with its column types to `project.toml`
-project-seed-without-file = `{ $path }` line { $line }: seed `{ $name }` is declared but `seeds/{ $name }.csv` is missing
-project-unknown-seed-key = `{ $path }` line { $line }: unknown seed key `{ $key }`{ terms-did-you-mean }
-project-unknown-seed-type = `{ $path }` line { $line }: key `{ $key }`: `{ $type_name }` is not a DuckDB column type as DESCRIBE writes it, such as `BIGINT` or `VARCHAR`
-project-schema = configuration schema `{ $detail }` is invalid
-project-layout-invalid = the project has { $count } problem(s)
-project-parameter-invalid = `{ $path }` line { $line }: key `{ $key }` { $reason }
-project-undeclared = `{ $path }` line { $line }: key `{ $key }`: the environment `{ $environment }` gives `{ $name }` the type `{ $given }`, but `[parameters]` declares no `{ $name }`, so it has no type there{ terms-did-you-mean }
-project-parameter-other-type = `{ $path }` line { $line }: key `{ $key }`: the environment `{ $environment }` gives a `{ $given }`, but `[parameters]` declares `{ $name }` as `{ $declared }`
+project-duplicate-ids-entry = `{ $path }` línea { $line }: el identificador `{ $identifier }` se da a la vez a `{ $first }` y a `{ $second }`
+project-duplicate-identifier = { $first } (`{ $first_path }`) y { $second } (`{ $path }`) tienen el mismo identificador `{ $identifier }`
+project-unknown-reference = `{ $path }` línea { $line } columna { $column }: `{ $name }` no es un modelo, una tabla de un origen ni una semilla del proyecto{ terms-did-you-mean }
+project-forbidden-sql = `{ $path }` línea { $line } columna { $column }: { $construct }: no se permite; un modelo es exactamente un SELECT de solo lectura
+project-model-cycle = los modelos { $models } forman un ciclo: { $references }
+project-unpreparable-sql = `{ $path }`: DuckDB no puede preparar el modelo: { $message }
+project-positional-parameter = `{ $path }` línea { $line } columna { $column }: el parámetro `{ $written }` va por posición; los parámetros de ejecución van por nombre: `$run_date`, `$period_start` o `$period_end`
+project-forbidden-macro-file = `{ $path }`: { $reason }; un archivo de macros solo contiene instrucciones CREATE MACRO
+project-duplicate-macro = la macro `{ $name }` está definida dos veces: `{ $first }` y `{ $path }`
+project-macro-shadows-builtin = `{ $path }`: la macro `{ $name }` oculta la función propia de DuckDB `{ $builtin }`
+project-undeclared-seed = la semilla `{ $path }` no está declarada; añade `[seeds.{ $name }]` con los tipos de sus columnas a `project.toml`
+project-seed-without-file = `{ $path }` línea { $line }: la semilla `{ $name }` está declarada, pero falta `seeds/{ $name }.csv`
+project-unknown-seed-key = `{ $path }` línea { $line }: clave de semilla desconocida `{ $key }`{ terms-did-you-mean }
+project-unknown-seed-type = `{ $path }` línea { $line }: clave `{ $key }`: `{ $type_name }` no es un tipo de columna de DuckDB como lo escribe DESCRIBE, por ejemplo `BIGINT` o `VARCHAR`
+project-schema = el esquema de configuración `{ $detail }` no es válido
+project-layout-invalid = el proyecto tiene { $count } problema(s)
+project-parameter-invalid = `{ $path }` línea { $line }: la clave `{ $key }` { $reason }
+project-undeclared = `{ $path }` línea { $line }: clave `{ $key }`: el entorno `{ $environment }` da a `{ $name }` el tipo `{ $given }`, pero `[parameters]` no declara `{ $name }`, así que allí no tiene tipo{ terms-did-you-mean }
+project-parameter-other-type = `{ $path }` línea { $line }: clave `{ $key }`: el entorno `{ $environment }` da un `{ $given }`, pero `[parameters]` declara `{ $name }` como `{ $declared }`
 project-name-taken = `{ $path }`{ $located ->
-    [yes] { " " }line { $line }
+    [yes] { " " }línea { $line }
    *[no] { "" }
   }: { $object ->
-    [model] model
-    [raw-table] raw table
-   *[seed] seed
-  } `{ $name }` is named like the { $like ->
-    [run] run parameter
-   *[project] parameter of `project.toml`
-  } `{ $name }`; rename one of them
-project-parameter-unknown = `{ $path }` line { $line } column { $column }: step `{ $step }` names the parameter `{ $name }`, which { $period ->
-    [yes] only an incremental model with `partition_by` has
-   *[no] neither a run nor `project.toml` gives
-  }{ terms-did-you-mean }; it may use { $usable }
-project-annotation = `{ $path }` line { $line } column { $column }: argument `{ $argument }` of step `{ $step }` is annotated `{ $annotation }`, but it receives a `{ $received }`
-project-async-step = `{ $path }` line { $line }: step `{ $step }` is an `async def`; a step is a plain `def`, or rename it `_{ $step }` to make it a private helper
-project-sql-step = `{ $path }` line { $line }: step `{ $step }` returns SQL, and a `.py` model is Polars only; write that query as a `.sql` model, and read that model here
-project-foreign-import = `{ $path }` line { $line } column { $column }: module `{ $module }` cannot be imported; { $fix }
-project-invalid-return = `{ $path }` line { $line }: step `{ $step }` { $problem }
-project-unresolved-parameter = `{ $path }` line { $line } column { $column }: parameter `{ $parameter }` of step `{ $step }` is not a parameter, a step of this file, a model, a raw table or a seed{ terms-did-you-mean }
-project-variadic-parameter = `{ $path }` line { $line } column { $column }: parameter `{ $parameter }` of step `{ $step }` takes any number of inputs; name each input as its own parameter
-project-positional-only-parameter = `{ $path }` line { $line } column { $column }: parameter `{ $parameter }` of step `{ $step }` is positional-only; Mergus passes every input by keyword, so move it after the `/`
-project-step-cycle = `{ $path }` line { $line }: steps { $steps } form a cycle
-project-missing-result = `{ $path }` has no function `{ $stem }`; define `def { $stem }(...)` for the model's result
+    [model] el modelo
+    [raw-table] la tabla raw
+    [step] el paso
+    [macro] la macro
+   *[seed] la semilla
+  } `{ $name }` se llama como el { $like ->
+    [run] parámetro de ejecución
+   *[project] parámetro de `project.toml`
+  } `{ $name }`; cambia el nombre de uno de los dos
+project-parameter-unknown = `{ $path }` línea { $line } columna { $column }: el paso `{ $step }` nombra el parámetro `{ $name }`, que { $period ->
+    [yes] solo tiene un modelo incremental con `partition_by`
+   *[no] no da ni una ejecución ni `project.toml`
+  }{ terms-did-you-mean }; puede usar { $usable }
+project-annotation = `{ $path }` línea { $line } columna { $column }: el argumento `{ $argument }` del paso `{ $step }` está anotado `{ $annotation }`, pero recibe un `{ $received }`
+project-async-step = `{ $path }` línea { $line }: el paso `{ $step }` es un `async def`; un paso es un `def` simple, o llámalo `_{ $step }` para que sea una función auxiliar privada
+project-sql-step = `{ $path }` línea { $line }: el paso `{ $step }` devuelve SQL, y un modelo `.py` es solo de Polars; escribe esa consulta como un modelo `.sql`, y lee aquí ese modelo
+project-foreign-import = `{ $path }` línea { $line } columna { $column }: el módulo `{ $module }` no se puede importar; { $fix }
+project-invalid-return = `{ $path }` línea { $line }: el paso `{ $step }` { $problem }
+project-unresolved-parameter = `{ $path }` línea { $line } columna { $column }: el parámetro `{ $parameter }` del paso `{ $step }` no es un parámetro, un paso de este archivo, un modelo, una tabla raw ni una semilla{ terms-did-you-mean }
+project-variadic-parameter = `{ $path }` línea { $line } columna { $column }: el parámetro `{ $parameter }` del paso `{ $step }` admite cualquier número de entradas; nombra cada entrada como un parámetro propio
+project-positional-only-parameter = `{ $path }` línea { $line } columna { $column }: el parámetro `{ $parameter }` del paso `{ $step }` es solo por posición; Mergus pasa cada entrada por nombre, así que ponlo después de la `/`
+project-step-cycle = `{ $path }` línea { $line }: los pasos { $steps } forman un ciclo
+project-missing-result = `{ $path }` no tiene una función `{ $stem }`; define `def { $stem }(...)` para el resultado del modelo
 project-python-syntax = `{ $path }`{ $located ->
-    [column] { " " }line { $line } column { $column }
-    [line] { " " }line { $line }
+    [column] { " " }línea { $line } columna { $column }
+    [line] { " " }línea { $line }
    *[no] { "" }
-  }: not valid Python: { $message }
-project-eager-call = `{ $path }` line { $line } column { $column }: `{ $call }` makes the data eager; return the LazyFrame
-project-recursive = `{ $path }` line { $line }: the steps of a model cannot be `WITH RECURSIVE`; write the recursive expression inside a step
-project-none = `{ $path }` has no step; a model needs at least one step
-project-position = `{ $path }` line { $line }: step { $position } is named `{ $name }`, the name of another position; name it `{ $expected }`
-project-name = `{ $path }` line { $line }: step name `{ $name }` { $reason }; name it `{ $expected }`
-project-repeated = `{ $path }` line { $line }: step name `{ $name }` is used twice in the model; name it `{ $expected }`
-project-skips-previous = `{ $path }` line { $line }: step `{ $step }` does not read `{ $expected }`, the step before it
-project-not-before = `{ $path }` line { $line }: step `{ $step }` reads `{ $name }`, which is { $itself ->
-    [yes] the step itself
-   *[no] a later step
-  }; it reads { $first ->
-    [yes] a model, a raw table or a seed
-   *[no] `{ $expected }`, the step before it
+  }: no es Python válido: { $message }
+project-eager-call = `{ $path }` línea { $line } columna { $column }: `{ $call }` calcula los datos de inmediato; devuelve el LazyFrame
+project-recursive = `{ $path }` línea { $line }: los pasos de un modelo no pueden ser `WITH RECURSIVE`; escribe la expresión recursiva dentro de un paso
+project-none = `{ $path }` no tiene ningún paso; un modelo necesita al menos uno
+project-position = `{ $path }` línea { $line }: el paso { $position } se llama `{ $name }`, el nombre de otra posición; llámalo `{ $expected }`
+project-name = `{ $path }` línea { $line }: el nombre de paso `{ $name }` { $reason }; llámalo `{ $expected }`
+project-repeated = `{ $path }` línea { $line }: el nombre de paso `{ $name }` se usa dos veces en el modelo; llámalo `{ $expected }`
+project-skips-previous = `{ $path }` línea { $line }: el paso `{ $step }` no lee `{ $expected }`, el paso anterior
+project-not-before = `{ $path }` línea { $line }: el paso `{ $step }` lee `{ $name }`, que es { $itself ->
+    [yes] el propio paso
+   *[no] un paso posterior
+  }; lee { $first ->
+    [yes] un modelo, una tabla raw o una semilla
+   *[no] `{ $expected }`, el paso anterior
   }
-project-large-seed = seed `{ $path }` has { $bytes } bytes, more than 10,000,000; load data of this size from a source instead
-project-row-function = `{ $path }` line { $line } column { $column }: `.{ $method }()` runs a Python function row by row: it is slow, and its memory cannot spill to disk; use Polars expressions instead
+project-large-seed = la semilla `{ $path }` tiene { $bytes } bytes, más de 10.000.000; carga datos de este tamaño desde un origen
+project-row-function = `{ $path }` línea { $line } columna { $column }: `.{ $method }()` ejecuta una función de Python fila por fila: es lento, y su memoria no puede pasar al disco; usa expresiones de Polars
 
-project-integer-too-large = integer out of the 64-bit range
-project-cron-fields = `{ $text }` is not five fields separated by one space: minute, hour, day of month, month and day of week, such as `0 6 * * 1-5`
-project-cron-field = the { $name ->
-    [minute] minute
-    [hour] hour
-    [day-of-month] day of month
-    [month] month
-   *[day-of-week] day of week
-  } field `{ $part }` { $problem }; write `*`, `*/n`, a number from { $low } to { $high }, `a-b` or `a-b/n`, or a comma list of them
-project-cron-step-alone = has a step after `{ $range }`, which is not a range
-project-cron-range = has the range `{ $range }`, whose start is above its end
-project-cron-step = has the step `{ $text }`, which is not a number from 1
-project-cron-number = has `{ $text }`, which is not a number from { $low } to { $high }
-project-duration-seconds = `{ $value }` is not a duration; write a positive number and a unit, `second`, `minute`, `hour` or `day`, once or more, such as `"30 minutes"` or `"1 hour 30 minutes"`
-project-duration = `{ $value }` is not a duration; write a positive number and a unit, `minute`, `hour` or `day`, once or more, such as `"6 hours"` or `"1 day 12 hours"`
-project-window = `{ $value }` is not a window; write two TOML local times, such as `{"{"} start = 22:00:00, end = 06:00:00 {"}"}`
-project-deletes = `{ $value }` is not a way to find deletes; write `{"{"} column = "<name>" {"}"}`, `"compare"` or `"none"`
-project-deletes-files = `{ $value }` is not a way to find deletes in files; write `{"{"} column = "<name>" {"}"}` or `"none"`
-project-file-not-utf8 = the file is not UTF-8
-project-not-toml-value = is not a TOML value; a string has quotes, as in `country='"PE"'`
-project-not-parameters = is not a table of parameters; write `<name> = <value>` in it
-project-run-parameter-name = is the name of a run parameter; choose another name
-project-not-identifier = is not a lowercase identifier; use `{ $valid }`
-project-secret-parameter = is a secret; a parameter is a setting that everyone reads, never a secret
-project-array-types = is an array of a `{ $first }` and a `{ $other }`; its values have one type
-project-array-empty = is an empty array, which gives its values no type
-project-integer-out-of-range = is an integer out of the 64-bit range
-project-nan = is NaN or infinite
-project-array-nested = holds an array inside an array; a parameter is one list at most
-project-parameter-table = is a table; a parameter is one value, or an array of values of one type
-project-local-time = is a local time, which is no type of a parameter; write a date with it
-project-date-out-of-range = is a date out of range
-project-fix-secret = run `mergus secret set { $name }`
-project-fix-secret-file = write the secret file `{ $path }`
-project-not-a-reference = is not a secret reference; write `{"{"} secret = "<name>" {"}"}` or `{"{"} file = "<path>" {"}"}`
-project-every = `{ $text }` is not a duration from 1 minute, such as `5 minutes` or `1 hour`
-project-trigger-named-twice = another trigger is named `{ $name }`; give each trigger its own name
-project-time-zone = `{ $zone }` is not a name of the IANA time zone database; write one such as `UTC` or `America/Lima`
-project-trigger-both = a trigger has `cron` or `source`, not both; split it into two triggers
-project-trigger-neither = the trigger has neither `cron` nor `source`; add exactly one of them
-project-every-without-source = `every` is only for a `source` trigger; remove it
-project-trigger-source-unknown = `{ $name }` is not a source declared in `sources/`{ terms-did-you-mean }
-project-trigger-rest = is a `rest` source
-project-trigger-mode = is read in `connect` or `live` mode
-project-trigger-raw = has `raw = false`
-project-trigger-incremental = has no table with `incremental`
-project-schedule-key-meant = is not a key of the schedule; did you mean `{ $name }`?
-project-schedule-key = is not a key of the schedule; remove it
-project-not-webhook = is not a table of `webhook` and `signing_key`
-project-not-a-secret-reference = is not a secret reference
-project-the-model = model `{ $name }`
-project-the-source = source `{ $name }`
-project-the-table = table `{ $name }` of { $source }
-project-the-column = column `{ $name }` of { $table }
-project-ids-unknown-table = is an unknown table; the tables are `model` and `source`
-project-not-a-table = is not a table
-project-not-an-identifier = is not a { $table_name } identifier: a string `{ $prefix }_` and 16 lowercase base32 characters
-project-no-return = has no `return`; return a Polars LazyFrame
-project-returns-other = returns { $what }; return a Polars LazyFrame
-project-returns-both = returns both SQL and a Polars expression; return a Polars LazyFrame from every `return`
-project-f-string = an f-string
-project-binary-operation = a binary operation
-project-bare-variable = a bare variable
-project-format-literal = `.format(...)` of a string literal
-project-macro-not-utf8 = its text is not UTF-8
-project-macro-refused = DuckDB refuses a statement ({ $message })
-project-macro-other-objects = it creates objects other than macros, seen in { $functions }
-project-in-the-macro = { $construct } in the macro `{ $name }`
-project-step-reserved = starts with `_step`, which is reserved for Mergus
-project-step-pattern = does not match `^[a-z][a-z0-9_]*$`
-project-step-taken = is the name of a model, a raw table or a seed of the project
-project-starts-recursive = it starts with `WITH RECURSIVE`
-project-has-no-step = it has no step
-project-no-list-of-queries = it is not a list of queries
-project-text-not-utf8 = text that is not UTF-8
-project-table-named = table name `{ $table }`
-project-no-statement = no statement
-project-statements = { $count } statements
-project-no-tree = no tree
-project-not-a-select = a statement DuckDB does not parse as a SELECT ({ $message })
-project-unreadable-steps = steps that cannot be read
-project-table-function = table function `{ $name }`
-project-function = function `{ $name }`
-project-import-instead = a module of `lib/` is imported by name: write `import { $module }`
-project-import-only = import only `polars`, the standard library of Python and the modules of `lib/`, by name
-project-reads = `{ $path }` line { $line } reads `{ $name }`
+project-integer-too-large = entero fuera del rango de 64 bits
+project-cron-fields = `{ $text }` no son cinco campos separados por un espacio: minuto, hora, día del mes, mes y día de la semana, como `0 6 * * 1-5`
+project-cron-field = el campo { $name ->
+    [minute] minuto
+    [hour] hora
+    [day-of-month] día del mes
+    [month] mes
+   *[day-of-week] día de la semana
+  }, `{ $part }`, { $problem }; escribe `*`, `*/n`, un número de { $low } a { $high }, `a-b` o `a-b/n`, o una lista de ellos separados por comas
+project-cron-step-alone = tiene un salto después de `{ $range }`, que no es un rango
+project-cron-range = tiene el rango `{ $range }`, cuyo inicio es mayor que su final
+project-cron-step = tiene el salto `{ $text }`, que no es un número desde 1
+project-cron-number = tiene `{ $text }`, que no es un número de { $low } a { $high }
+project-duration-seconds = `{ $value }` no es una duración; escribe un número positivo y una unidad, `second`, `minute`, `hour` o `day`, una o más veces, como `"30 minutes"` o `"1 hour 30 minutes"`
+project-duration = `{ $value }` no es una duración; escribe un número positivo y una unidad, `minute`, `hour` o `day`, una o más veces, como `"6 hours"` o `"1 day 12 hours"`
+project-window = `{ $value }` no es una ventana; escribe dos horas locales de TOML, como `{"{"} start = 22:00:00, end = 06:00:00 {"}"}`
+project-deletes = `{ $value }` no es una forma de encontrar borrados; escribe `{"{"} column = "<name>" {"}"}`, `"compare"` o `"none"`
+project-deletes-files = `{ $value }` no es una forma de encontrar borrados en archivos; escribe `{"{"} column = "<name>" {"}"}` o `"none"`
+project-file-not-utf8 = el archivo no es UTF-8
+project-not-toml-value = no es un valor de TOML; un texto lleva comillas, como en `country='"PE"'`
+project-not-parameters = no es una tabla de parámetros; escribe `<name> = <value>` en ella
+project-run-parameter-name = es el nombre de un parámetro de ejecución; elige otro nombre
+project-not-identifier = no es un identificador en minúsculas; usa `{ $valid }`
+project-secret-parameter = es un secreto; un parámetro es un ajuste que todos leen, nunca un secreto
+project-array-types = es una lista de un `{ $first }` y un `{ $other }`; sus valores tienen un solo tipo
+project-array-empty = es una lista vacía, que no da ningún tipo a sus valores
+project-integer-out-of-range = es un entero fuera del rango de 64 bits
+project-nan = es NaN o infinito
+project-array-nested = contiene una lista dentro de otra; un parámetro es como mucho una lista
+project-parameter-table = es una tabla; un parámetro es un valor, o una lista de valores de un solo tipo
+project-local-time = es una hora local, que no es un tipo de parámetro; escríbela con una fecha
+project-date-out-of-range = es una fecha fuera de rango
+project-fix-secret = ejecuta `mergus secret set { $name }`
+project-fix-secret-file = escribe el archivo de secreto `{ $path }`
+project-not-a-reference = no es una referencia de secreto; escribe `{"{"} secret = "<name>" {"}"}` o `{"{"} file = "<path>" {"}"}`
+project-every = `{ $text }` no es una duración desde 1 minuto, como `5 minutes` o `1 hour`
+project-trigger-named-twice = otro disparador se llama `{ $name }`; da a cada disparador su propio nombre
+project-time-zone = `{ $zone }` no es un nombre de la base de datos de zonas horarias de la IANA; escribe uno como `UTC` o `America/Lima`
+project-trigger-both = un disparador tiene `cron` o `source`, no ambos; divídelo en dos disparadores
+project-trigger-neither = el disparador no tiene `cron` ni `source`; añade exactamente uno de ellos
+project-every-without-source = `every` es solo para un disparador `source`; quítalo
+project-trigger-source-unknown = `{ $name }` no es un origen declarado en `sources/`{ terms-did-you-mean }
+project-trigger-rest = es un origen `rest`
+project-trigger-mode = se lee en modo `connect` o `live`
+project-trigger-raw = tiene `raw = false`
+project-trigger-incremental = no tiene ninguna tabla con `incremental`
+project-schedule-key-meant = no es una clave de la programación; ¿quisiste decir `{ $name }`?
+project-schedule-key = no es una clave de la programación; quítala
+project-not-webhook = no es una tabla de `webhook` y `signing_key`
+project-not-a-secret-reference = no es una referencia de secreto
+project-the-model = el modelo `{ $name }`
+project-the-source = el origen `{ $name }`
+project-the-table = la tabla `{ $name }` de { $source }
+project-the-column = la columna `{ $name }` de { $table }
+project-ids-unknown-table = es una tabla desconocida; las tablas son `model` y `source`
+project-not-a-table = no es una tabla
+project-not-an-identifier = no es un identificador de { $table_name }: un texto `{ $prefix }_` y 16 caracteres base32 en minúscula
+project-no-return = no tiene `return`; devuelve un LazyFrame de Polars
+project-returns-other = devuelve { $what }; devuelve un LazyFrame de Polars
+project-returns-both = devuelve tanto SQL como una expresión de Polars; devuelve un LazyFrame de Polars en cada `return`
+project-f-string = una f-string
+project-binary-operation = una operación binaria
+project-bare-variable = una variable sola
+project-format-literal = `.format(...)` de un texto literal
+project-macro-not-utf8 = su texto no es UTF-8
+project-macro-refused = DuckDB rechaza una instrucción ({ $message })
+project-macro-other-objects = crea objetos que no son macros, vistos en { $functions }
+project-in-the-macro = { $construct } en la macro `{ $name }`
+project-step-reserved = empieza por `_step`, que está reservado para Mergus
+project-step-pattern = no cumple `^[a-z][a-z0-9_]*$`
+project-step-taken = es el nombre de un modelo, una tabla raw o una semilla del proyecto
+project-starts-recursive = empieza por `WITH RECURSIVE`
+project-has-no-step = no tiene ningún paso
+project-no-list-of-queries = no es una lista de consultas
+project-text-not-utf8 = un texto que no es UTF-8
+project-table-named = el nombre de tabla `{ $table }`
+project-no-statement = ninguna instrucción
+project-statements = { $count } instrucciones
+project-no-tree = ningún árbol
+project-not-a-select = una instrucción que DuckDB no analiza como un SELECT ({ $message })
+project-unreadable-steps = unos pasos que no se pueden leer
+project-table-function = la función de tabla `{ $name }`
+project-function = la función `{ $name }`
+project-import-instead = un módulo de `lib/` se importa por su nombre: escribe `import { $module }`
+project-import-only = importa solo `polars`, la biblioteca estándar de Python y los módulos de `lib/`, por su nombre
+project-reads = `{ $path }` línea { $line } lee `{ $name }`
 project-returns-none = `None`
-project-trigger-source = source `{ $name }` { $why }, so it cannot be a trigger; use a `cron` trigger or another source
-project-ports-tree = the SQL parser returned a tree that is not JSON: { $error }
-project-ports-not-read = the SQL parser does not read `{ $text }`
-project-ports-steps = the steps written for `{ $path }` do not read back as they were given
-project-run-date = The date of the run's start time in UTC
-project-run-time = The run's start time in UTC
-project-period-start = Start of the period recomputed, incremental models only
-project-period-end = End of that period, excluded
+project-trigger-source = el origen `{ $name }` { $why }, así que no puede ser un disparador; usa un disparador `cron` u otro origen
+project-ports-tree = el analizador de SQL devolvió un árbol que no es JSON: { $error }
+project-ports-not-read = el analizador de SQL no lee `{ $text }`
+project-ports-steps = los pasos escritos para `{ $path }` no se leen de vuelta como se dieron
+project-run-date = La fecha UTC en que empezó la ejecución
+project-run-time = La hora UTC en que empezó la ejecución
+project-period-start = Inicio del período que se recalcula, solo en modelos incrementales
+project-period-end = Final de ese período, sin incluirlo
 project-the-identifier = `{ $identifier }`

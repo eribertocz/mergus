@@ -39,7 +39,7 @@ search-found = { $count ->
     [one] 1 resultado
    *[other] { $count } resultados
   }
-kind-source = Fuente
+kind-source = Origen
 kind-raw = Tabla cruda
 kind-model = Modelo
 kind-gold = Tabla gold

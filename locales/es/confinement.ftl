@@ -2,11 +2,11 @@
 
 confinement-said = { $subject }
 confinement-said-of = `{ $path }`: { $subject }
-confinement-no-rules = the kernel gave no rules
-confinement-no-streams = it has no standard streams
-confinement-program-missing = `{ $subject }` does not exist
-confinement-variable = the variable `LOCALAPPDATA`: { $subject }
-confinement-icacls = `{ $path }`: icacls failed: { $subject }
-confinement-path-not-unicode = its path is not Unicode
-confinement-argument-zero = an argument holds a zero
-confinement-variable-invalid = the variable `{ $subject }` is not valid
+confinement-no-rules = el núcleo del sistema no dio reglas
+confinement-no-streams = no tiene flujos estándar
+confinement-program-missing = `{ $subject }` no existe
+confinement-variable = la variable `LOCALAPPDATA`: { $subject }
+confinement-icacls = `{ $path }`: icacls falló: { $subject }
+confinement-path-not-unicode = su ruta no es Unicode
+confinement-argument-zero = un argumento contiene un cero
+confinement-variable-invalid = la variable `{ $subject }` no es válida

@@ -2,123 +2,123 @@
 
 ## The errors
 
-ports-not-found = `{ $target }` was not found: { ports-cannot-it }
-ports-unreachable = `{ $target }` cannot be reached: { ports-cannot-it }{ ports-explained }
-ports-storage-full = the disk or the quota is full: { ports-cannot }{ ports-explained }
-ports-access-denied = access to `{ $target }` was denied: { ports-cannot-it }{ ports-explained }
-ports-undecodable = `{ $target }` cannot be decoded: { ports-cannot-it }{ ports-explained }
+ports-not-found = no se encontró `{ $target }`: { ports-cannot-it }
+ports-unreachable = no se puede llegar a `{ $target }`: { ports-cannot-it }{ ports-explained }
+ports-storage-full = el disco o la cuota están llenos: { ports-cannot }{ ports-explained }
+ports-access-denied = se denegó el acceso a `{ $target }`: { ports-cannot-it }{ ports-explained }
+ports-undecodable = no se puede descodificar `{ $target }`: { ports-cannot-it }{ ports-explained }
 ports-failed = { ports-cannot }: { $detail }
-ports-timed-out = `{ $target }` took too long: { ports-cannot-it }
-ports-stopped = `{ $target }` did not finish within { $after } and was stopped: { ports-cannot-it }
-ports-conflict = `{ $target }` already exists or changed since it was read
+ports-timed-out = `{ $target }` tardó demasiado: { ports-cannot-it }
+ports-stopped = `{ $target }` no terminó en { $after } y se detuvo: { ports-cannot-it }
+ports-conflict = `{ $target }` ya existe o cambió desde que se leyó
 ports-refused = { $detail }
-ports-unsupported-type = `{ $name }` is not a DuckDB column type Mergus can create
-ports-extension-unavailable = the DuckDB extension `{ $extension }` is not in `{ $directory }` and cannot be downloaded from `{ $host }`
-ports-extension-rejected = the DuckDB extension `{ $extension }` in `{ $directory }` failed DuckDB's signature check: { $detail }; delete its cached file so that it is downloaded again
-ports-unverified-tls = the PostgreSQL connection `{ $connection }` sets `sslmode={ $sslmode }`, which does not verify the server's certificate and host name; only a local connection may, so use `sslmode=verify-full`
-ports-unencrypted-catalog = the DuckLake catalog `{ $catalog }` is not encrypted
-ports-moved-without-data = the store was moved without all its data: `{ $file }` is not in the folder `{ $folder }`, and nothing was changed; copy the whole folder of the store again
-ports-other-data-path = the DuckLake catalog remembers its data in `{ $remembered }`, and the project gives `{ $given }`; set `catalog` and `data_path` of the zone to the store that holds the data
-ports-session-parameter-set = the connection value of source `{ $source_name }` already sets `{ $parameter }`, which Mergus sets for every source session
-ports-python-not-found = no Python interpreter was found; tried { $searched }
+ports-unsupported-type = `{ $name }` no es un tipo de columna de DuckDB que Mergus pueda crear
+ports-extension-unavailable = la extensión de DuckDB `{ $extension }` no está en `{ $directory }` y no se puede descargar de `{ $host }`
+ports-extension-rejected = la extensión de DuckDB `{ $extension }` en `{ $directory }` no pasó la comprobación de firma de DuckDB: { $detail }; elimina su archivo de la caché para que se descargue de nuevo
+ports-unverified-tls = la conexión de PostgreSQL `{ $connection }` pone `sslmode={ $sslmode }`, que no verifica el certificado del servidor ni su nombre; solo puede hacerlo una conexión local, así que usa `sslmode=verify-full`
+ports-unencrypted-catalog = el catálogo DuckLake `{ $catalog }` no está cifrado
+ports-moved-without-data = el almacén se movió sin todos sus datos: `{ $file }` no está en la carpeta `{ $folder }`, y no se cambió nada; copia de nuevo la carpeta completa del almacén
+ports-other-data-path = el catálogo DuckLake recuerda sus datos en `{ $remembered }`, y el proyecto da `{ $given }`; pon en `catalog` y `data_path` de la zona el almacén que contiene los datos
+ports-session-parameter-set = el valor de conexión del origen `{ $source_name }` ya define `{ $parameter }`, que Mergus define en cada sesión con un origen
+ports-python-not-found = no se encontró ningún intérprete de Python; se probó { $searched }
 ports-python-syntax = { $detail }
-ports-cancelled = the operation was cancelled
-ports-lock-refused = the locked session refused the statement: { $access }
-ports-asked-file = it asked to read or write a file
-ports-asked-url = it asked to reach a URL
-ports-asked-attach = it asked to attach a database
-ports-asked-install = it asked to install an extension
-ports-asked-load = it asked to load an extension
-ports-asked-setting = it asked to change a setting
-ports-could-not-reach = `{ $host }` could not be reached: { $detail }
-ports-could-not-write = `{ $path }` could not be written: { $detail }
-ports-unconfined-missing = a Polars model runs only in a confined process: this machine cannot confine a process: { $mechanism ->
-    [none] a mechanism for this operating system
+ports-cancelled = se canceló la operación
+ports-lock-refused = la sesión bloqueada rechazó la instrucción: { $access }
+ports-asked-file = pidió leer o escribir un archivo
+ports-asked-url = pidió llegar a una URL
+ports-asked-attach = pidió conectar una base de datos
+ports-asked-install = pidió instalar una extensión
+ports-asked-load = pidió cargar una extensión
+ports-asked-setting = pidió cambiar un ajuste
+ports-could-not-reach = no se pudo llegar a `{ $host }`: { $detail }
+ports-could-not-write = no se pudo escribir `{ $path }`: { $detail }
+ports-unconfined-missing = un modelo de Polars solo se ejecuta en un proceso confinado: este equipo no puede confinar un proceso: { $mechanism ->
+    [none] un mecanismo para este sistema operativo
    *[other] { $mechanism }
-  } is not available ({ $detail })
-ports-unconfined-unreadable = a Polars model runs only in a confined process: a confined process cannot read `{ $path }`; to allow it, run: { $command }
+  } no está disponible ({ $detail })
+ports-unconfined-unreadable = un modelo de Polars solo se ejecuta en un proceso confinado: un proceso confinado no puede leer `{ $path }`; para permitirlo, ejecuta: { $command }
 
 ## What failed: a port and what it was doing
 
 ports-port = { $port ->
-    [file-system] the file system
-    [network] the network
-    [object-store] the object store
-    [source] the source connector
-    [database] the database
-    [sql-parser] the SQL parser
-   *[process] the operating system
-    [python] the Python runner
-    [environment] the environment
-    [keychain] the keychain
-    [random] the random numbers
+    [file-system] el sistema de archivos
+    [network] la red
+    [object-store] el almacén de objetos
+    [source] el conector de orígenes
+    [database] la base de datos
+    [sql-parser] el analizador de SQL
+   *[process] el sistema operativo
+    [python] el ejecutor de Python
+    [environment] el entorno del proceso
+    [keychain] el llavero
+    [random] el generador de números aleatorios
   }
-ports-cannot = { ports-port } cannot { $operation ->
-    [answer-from] answer from
-    [append] append
-    [attach] attach
-    [connect-to] connect to
-    [copy] copy
-    [create] create
-    [delete] delete
-    [describe] describe
-    [draw] draw
-    [enter] enter
-    [find] find
-    [flush] flush
-    [get] get
-    [interrupt] interrupt
-    [list] list
-    [lock] lock
-    [open] open
-    [parse] parse
-    [put] put
-    [read] read
-    [receive-from] receive from
-    [remove] remove
-    [rename] rename
-    [resolve] resolve
-   *[run] run
-    [send-request-to] send a request to
-    [send-to] send to
-    [start] start
-    [stop] stop
-    [wait-for] wait for
-    [write] write
+ports-cannot = { ports-port } no puede { $operation ->
+    [answer-from] responder desde
+    [append] añadir a
+    [attach] conectar
+    [connect-to] conectarse a
+    [copy] copiar
+    [create] crear
+    [delete] borrar
+    [describe] describir
+    [draw] obtener
+    [enter] entrar en
+    [find] encontrar
+    [flush] vaciar
+    [get] obtener
+    [interrupt] interrumpir
+    [list] listar
+    [lock] bloquear
+    [open] abrir
+    [parse] analizar
+    [put] poner
+    [read] leer
+    [receive-from] recibir de
+    [remove] eliminar
+    [rename] cambiar el nombre de
+    [resolve] resolver
+   *[run] ejecutar
+    [send-request-to] enviar una solicitud a
+    [send-to] enviar a
+    [start] iniciar
+    [stop] detener
+    [wait-for] esperar a
+    [write] escribir
   } `{ $target }`
-ports-cannot-it = { ports-port } cannot { $operation ->
-    [answer-from] answer from
-    [append] append
-    [attach] attach
-    [connect-to] connect to
-    [copy] copy
-    [create] create
-    [delete] delete
-    [describe] describe
-    [draw] draw
-    [enter] enter
-    [find] find
-    [flush] flush
-    [get] get
-    [interrupt] interrupt
-    [list] list
-    [lock] lock
-    [open] open
-    [parse] parse
-    [put] put
-    [read] read
-    [receive-from] receive from
-    [remove] remove
-    [rename] rename
-    [resolve] resolve
-   *[run] run
-    [send-request-to] send a request to
-    [send-to] send to
-    [start] start
-    [stop] stop
-    [wait-for] wait for
-    [write] write
-  } it
+ports-cannot-it = { ports-port } no puede { $operation ->
+    [answer-from] responder desde ahí
+    [append] añadirle nada
+    [attach] conectarlo
+    [connect-to] conectarse
+    [copy] copiarlo
+    [create] crearlo
+    [delete] borrarlo
+    [describe] describirlo
+    [draw] obtenerlo
+    [enter] entrar
+    [find] encontrarlo
+    [flush] vaciarlo
+    [get] obtenerlo
+    [interrupt] interrumpirlo
+    [list] listarlo
+    [lock] bloquearlo
+    [open] abrirlo
+    [parse] analizarlo
+    [put] ponerlo
+    [read] leerlo
+    [receive-from] recibir nada de ahí
+    [remove] eliminarlo
+    [rename] cambiarle el nombre
+    [resolve] resolverlo
+   *[run] ejecutarlo
+    [send-request-to] enviarle una solicitud
+    [send-to] enviarle nada
+    [start] iniciarlo
+    [stop] detenerlo
+    [wait-for] esperarlo
+    [write] escribirlo
+  }
 ports-explained = { $explained ->
     [yes] : { $detail }
    *[no] { "" }
@@ -126,73 +126,74 @@ ports-explained = { $explained ->
 
 ## What it was working on
 
-ports-a-child-process = a child process
-ports-this-executable = the executable of this process
-ports-current-directory = the current directory
-ports-a-secret = a secret
-ports-process-sid = the SID of the process token
-ports-python-tree = the tree of a Python file
+ports-a-child-process = un proceso hijo
+ports-this-executable = el ejecutable de este proceso
+ports-current-directory = la carpeta actual
+ports-a-secret = un secreto
+ports-process-sid = el SID del token del proceso
+ports-python-tree = el árbol de un archivo de Python
 
 ## Why it failed
 
-ports-why-shorter = it is shorter than the part to keep
-ports-why-no-file-name = it has no file name
-ports-why-no-directory = it is not a directory
-ports-why-no-duckdb = it is not a DuckDB database
-ports-why-keychain-unreached = the keychain cannot be reached
-ports-why-no-text = the value is not valid text
-ports-why-keychain-refused = the keychain refused the operation
-ports-why-invalid-request = the request is not valid
-ports-why-unsaid = the system does not say it
-ports-why-no-pipes = it has no pipes
-ports-why-unreadable-output = its output cannot be read
-ports-why-none = this port has none
-ports-why-not-detached = these processes cannot outlive this one
-ports-why-archive-lacks = the archive has no `{ $program }`
-ports-change-list = `to_json({ $column }) AS { $column }` to keep it whole, as text, or `unnest({ $column }) AS { $column }` for one row per element
-ports-change-nested = `to_json({ $column }) AS { $column }` to keep it whole, as text
-ports-change-other = `CAST({ $column } AS VARCHAR) AS { $column }` to keep it as text
-ports-no-limit = cannot limit a connection to `{ $shown }`
-ports-no-macro-files = this database cannot run macro files
-ports-no-second-connection = this connection cannot open another to its database
-ports-no-describe-query = this connection cannot describe `{ $sql }`
-ports-no-encrypted-attach = this connection cannot attach the DuckLake catalog `{ $catalog }` encrypted
-ports-duckdb-path-not-unicode = the DuckDB file `{ $path }` is not valid Unicode
-ports-why-answered = it answered { $status }
-ports-why-redirects = too many redirects
-ports-no-create-stream = this file system cannot create `{ $path }` as a stream
-ports-no-create-conditionally = this file system cannot create `{ $path }` conditionally
-ports-no-remove-directory = this file system cannot remove the directory `{ $path }`
-ports-no-rename = this file system cannot rename `{ $from }` to `{ $to }`
-ports-no-rename-directory = this file system cannot rename the directory `{ $from }` to `{ $to }`
-ports-no-describe = this file system cannot describe `{ $path }`
-ports-metadata-not-text = the metadata of the DuckLake catalog is not text
-ports-no-write-conditionally = this object store cannot write `{ $key }` conditionally
-ports-not-confined = these processes cannot be confined
-ports-why-no-tree = not a Python tree: { $error }
-ports-why-tree-version = Python tree version { $found } is not { $expected }
-ports-why-it-failed = it failed: { $error }
-ports-why-no-paths = it does not say where its files are: { $error }
-ports-duckdb-cannot-run = the database cannot run a statement: DuckDB failed: { $error }
-ports-location-not-unicode = the location `{ $path }` is not valid Unicode
-ports-why-duckdb-failed = DuckDB failed: { $error }
-ports-temporary-not-unicode = the temporary directory `{ $path }` is not valid Unicode
-ports-extensions-not-unicode = the extension directory `{ $path }` is not valid Unicode
-ports-memory-limit = DuckDB gave `{ $memory }` as its `memory_limit`
-ports-keychain-entry = the keychain entry of service `{ $service }` and account `{ $account }`
-ports-why-no-http-method = `{ $method }` is not an HTTP method
-ports-the-server = the server
-ports-why-printed = it printed { $error }
-ports-python-not-recorded = no Python environment is recorded for { $system } on { $processor }
-ports-why-stopped = it stopped
-ports-why-no-versions = it does not report its versions: { $error }
-ports-wrong-sha = `{ $archive }` of `{ $host }` has the SHA-256 { $found }, not the recorded { $recorded }
-ports-uv-cannot-run = `uv` cannot be run: { $error }
-ports-uv-failed = `uv` failed: { $detail }
-ports-why-process-id = process id { $pid }
-ports-parser-not-open = the SQL parser cannot read a statement: it is not open
-ports-parser-cannot-read = the SQL parser cannot read a statement: { $error }
-ports-no-select-list = this parser cannot parse a select list
+ports-why-shorter = es más corto que la parte que hay que conservar
+ports-why-no-file-name = no tiene nombre de archivo
+ports-why-no-directory = no es una carpeta
+ports-why-no-duckdb = no es una base de datos de DuckDB
+ports-why-keychain-unreached = no se puede llegar al llavero
+ports-why-no-text = el valor no es un texto válido
+ports-why-keychain-refused = el llavero rechazó la operación
+ports-why-invalid-request = la solicitud no es válida
+ports-why-unsaid = el sistema no lo dice
+ports-why-no-pipes = no tiene tuberías
+ports-why-unreadable-output = no se puede leer su salida
+ports-why-none = este puerto no tiene ninguno
+ports-why-not-detached = estos procesos no pueden durar más que este
+ports-why-archive-lacks = el archivo comprimido no contiene `{ $program }`
+ports-change-list = `to_json({ $column }) AS { $column }` para conservarla entera, como texto, o `unnest({ $column }) AS { $column }` para una fila por elemento
+ports-change-nested = `to_json({ $column }) AS { $column }` para conservarla entera, como texto
+ports-change-other = `CAST({ $column } AS VARCHAR) AS { $column }` para conservarla como texto
+ports-no-limit = no se puede limitar una conexión a `{ $shown }`
+ports-no-macro-files = esta base de datos no puede ejecutar archivos de macros
+ports-no-second-connection = esta conexión no puede abrir otra a su base de datos
+ports-no-describe-query = esta conexión no puede describir `{ $sql }`
+ports-no-encrypted-attach = esta conexión no puede conectar cifrado el catálogo DuckLake `{ $catalog }`
+ports-duckdb-path-not-unicode = el archivo DuckDB `{ $path }` no es Unicode válido
+ports-why-answered = respondió { $status }
+ports-why-redirects = demasiadas redirecciones
+ports-no-create-stream = este sistema de archivos no puede crear `{ $path }` como flujo
+ports-no-create-conditionally = este sistema de archivos no puede crear `{ $path }` con una condición
+ports-no-remove-directory = este sistema de archivos no puede eliminar la carpeta `{ $path }`
+ports-no-rename = este sistema de archivos no puede cambiar el nombre de `{ $from }` a `{ $to }`
+ports-no-rename-directory = este sistema de archivos no puede cambiar el nombre de la carpeta `{ $from }` a `{ $to }`
+ports-no-describe = este sistema de archivos no puede describir `{ $path }`
+ports-metadata-not-text = los metadatos del catálogo DuckLake no son texto
+ports-no-write-conditionally = este almacén de objetos no puede escribir `{ $key }` con una condición
+ports-not-confined = estos procesos no se pueden confinar
+ports-why-no-tree = no es un árbol de Python: { $error }
+ports-why-tree-version = la versión { $found } del árbol de Python no es { $expected }
+ports-why-it-failed = falló: { $error }
+ports-why-no-paths = no dice dónde están sus archivos: { $error }
+ports-duckdb-cannot-run = la base de datos no puede ejecutar una instrucción: DuckDB falló: { $error }
+ports-location-not-unicode = la ubicación `{ $path }` no es Unicode válido
+ports-why-duckdb-failed = DuckDB falló: { $error }
+ports-temporary-not-unicode = la carpeta temporal `{ $path }` no es Unicode válido
+ports-extensions-not-unicode = la carpeta de extensiones `{ $path }` no es Unicode válido
+ports-memory-limit = DuckDB dio `{ $memory }` como su `memory_limit`
+ports-keychain-entry = la entrada del llavero del servicio `{ $service }` y la cuenta `{ $account }`
+ports-why-no-http-method = `{ $method }` no es un método HTTP
+ports-the-server = el servidor
+ports-why-printed = mostró { $error }
+ports-python-not-recorded = no hay un entorno de Python registrado para { $system } en { $processor }
+ports-why-stopped = se detuvo
+ports-why-no-versions = no informa de sus versiones: { $error }
+ports-wrong-sha = `{ $archive }` de `{ $host }` tiene el SHA-256 { $found }, no el registrado { $recorded }
+ports-uv-cannot-run = `uv` no se puede ejecutar: { $error }
+ports-uv-failed = `uv` falló: { $detail }
+ports-why-process-id = identificador de proceso { $pid }
+ports-parser-not-open = el analizador de SQL no puede leer una instrucción: no está abierto
+ports-parser-cannot-read = el analizador de SQL no puede leer una instrucción: { $error }
+ports-no-select-list = este analizador no puede analizar una lista de selección
 
-ports-why-archive-unreadable = the archive is not readable
+ports-why-archive-unreadable = el archivo comprimido no se puede leer
 ports-said = { $said }
+ports-of-archive = `{ $archive }`: { $error }

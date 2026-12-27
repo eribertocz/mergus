@@ -2,6 +2,6 @@
 
 # After a name that does not exist: the closest one that does, when there is one.
 terms-did-you-mean = { $suggested ->
-    [yes] ; did you mean `{ $suggestion }`?
+    [yes] ; ¿quisiste decir `{ $suggestion }`?
    *[no] { "" }
   }

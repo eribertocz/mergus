@@ -1,65 +1,64 @@
 # The texts of `mergus-plan` (MG-REQ-1318).
 
-plan-unknown-selected = internal error: the selected model `{ $detail }` is not a model of the project
-plan-cycle = internal error: the models { $models } read one another in a cycle
-plan-gate-not-given = internal error: stage 4 was given no result for the gate `{ $detail }`
-plan-existence-not-given = internal error: stage 4 was not told whether `{ $detail }` resolves
-plan-gate-mismatch = internal error: an error of the gate `{ $found }` was given under the gate `{ $filed }`
-plan-phase-not-later = internal error: the gate `{ $gate }` waits for the phase `{ $phase }`, which is not a phase after { $current }
-plan-not-in-stage6 = internal error: the gate `{ $detail }` is checked in stage 4, not in stage 6
-plan-no-token = internal error: model `{ $model }` reads `{ $input }`, which has no raw token
-plan-execution-fields = internal error: the step of `{ $model }` breaks MG-REQ-0747.4: { $broken }
+plan-unknown-selected = error interno: el modelo seleccionado `{ $detail }` no es un modelo del proyecto
+plan-cycle = error interno: los modelos { $models } se leen unos a otros en un ciclo
+plan-gate-not-given = error interno: la etapa 4 no recibió un resultado para la barrera `{ $detail }`
+plan-existence-not-given = error interno: no se le dijo a la etapa 4 si `{ $detail }` se resuelve
+plan-gate-mismatch = error interno: un error de la barrera `{ $found }` se dio bajo la barrera `{ $filed }`
+plan-phase-not-later = error interno: la barrera `{ $gate }` espera la fase `{ $phase }`, que no es una fase posterior a { $current }
+plan-not-in-stage6 = error interno: la barrera `{ $detail }` se comprueba en la etapa 4, no en la etapa 6
+plan-no-token = error interno: el modelo `{ $model }` lee `{ $input }`, que no tiene un token de raw
+plan-execution-fields = error interno: el paso de `{ $model }` incumple MG-REQ-0747.4: { $broken }
 plan-refresh = { $errors }
-plan-bad-option = internal error: the option `{ $option }` of `{ $model }` holds a value it cannot hold
-plan-unknown-backfill = internal error: the backfilled model `{ $detail }` is not a selected model
-plan-inverted-backfill = internal error: the backfill of `{ $detail }` ends before it starts
-plan-incremental-without-period-or-key = model `{ $model }` has `refresh = "incremental"` but neither `partition_by` nor `key`; set `partition_by = "date_trunc('<grain>', <column>)"` to recompute periods, or `key` to merge by key
-plan-history-without = history model `{ $model }` does not declare { $missing ->
-    [both] `key` and `by`
+plan-bad-option = error interno: la opción `{ $option }` de `{ $model }` tiene un valor que no puede tener
+plan-unknown-backfill = error interno: el modelo `{ $detail }` que se recalcula hacia atrás no es un modelo seleccionado
+plan-inverted-backfill = error interno: el recálculo hacia atrás de `{ $detail }` termina antes de empezar
+plan-incremental-without-period-or-key = el modelo `{ $model }` tiene `refresh = "incremental"` pero no `partition_by` ni `key`; pon `partition_by = "date_trunc('<grain>', <column>)"` para recalcular períodos, o `key` para combinar por clave
+plan-history-without = el modelo de historial `{ $model }` no declara { $missing ->
+    [both] `key` ni `by`
     [key] `key`
    *[by] `by`
-  }; declare the business key and the column or columns that detect a change
-plan-backfill-without-partition = model `{ $model }` cannot be backfilled: it has no `partition_by`; give it `partition_by = "date_trunc('<grain>', <column>)"`
-plan-backfill-without-rebuild = history model `{ $model }` cannot be backfilled without confirming the rebuild of its history; a backfill rebuilds every version it holds
+  }; declara la clave de negocio y la columna o columnas que detectan un cambio
+plan-backfill-without-partition = el modelo `{ $model }` no se puede recalcular hacia atrás: no tiene `partition_by`; dale `partition_by = "date_trunc('<grain>', <column>)"`
+plan-backfill-without-rebuild = el modelo de historial `{ $model }` no se puede recalcular hacia atrás sin confirmar la reconstrucción de su historial; hacerlo reconstruye cada versión que contiene
 plan-step-failure = { $name }: { $message }
 
-plan-can-differ = `{ $name }` at line { $line }, column { $column } can return different results on the same data
-plan-fix-nondeterministic = make it deterministic, or declare it with `nondeterministic = ["{ $name }"]`
-plan-polars-level = a segment that is not Polars has a Polars level
-plan-boundaries-not-sorted = its boundaries are not sorted by `from`, then `to`
-plan-secret-does-not-resolve = the secret `{ $secret }` does not resolve
-plan-fix-write-secret = write a secret reference
-plan-part-recursive = a recursive common table expression
-plan-part-replace = a `*` with `REPLACE`
-plan-part-unnamed = a column without a name, which `AS` gives
-plan-part-subquery = a subquery in the select list
-plan-part-lambda = a lambda function
-plan-part-position = a position such as `#1`
-plan-part-table-function = a table function in `FROM`
-plan-part-alias = a table alias that names its columns, such as `t(a, b)`
-plan-lossy = the column `{ $column }` of type `{ $data_type }` loses information from DuckDB to Polars at the boundary from segment { $from } to segment { $to }
-plan-fix-cast = cast `{ $column }` in the step `{ $step }` to a type Polars keeps, for example `VARCHAR` or `DECIMAL(38, <scale>)`
-plan-gate-error = { $code }: gate `{ $gate }`{ $about ->
-    [step] , model `{ $model }`, step `{ $step }`
-    [model] , model `{ $model }`
+plan-can-differ = `{ $name }` en la línea { $line }, columna { $column } puede devolver resultados distintos con los mismos datos
+plan-fix-nondeterministic = hazlo determinista, o decláralo con `nondeterministic = ["{ $name }"]`
+plan-polars-level = un segmento que no es de Polars tiene un nivel de Polars
+plan-boundaries-not-sorted = sus fronteras no están ordenadas por `from` y luego `to`
+plan-secret-does-not-resolve = el secreto `{ $secret }` no se resuelve
+plan-fix-write-secret = escribe una referencia de secreto
+plan-part-recursive = una expresión de tabla común recursiva
+plan-part-replace = un `*` con `REPLACE`
+plan-part-unnamed = una columna sin nombre, que `AS` le da
+plan-part-subquery = una subconsulta en la lista de selección
+plan-part-lambda = una función lambda
+plan-part-position = una posición como `#1`
+plan-part-table-function = una función de tabla en `FROM`
+plan-part-alias = un alias de tabla que nombra sus columnas, como `t(a, b)`
+plan-lossy = la columna `{ $column }` de tipo `{ $data_type }` pierde información de DuckDB a Polars en la frontera del segmento { $from } al segmento { $to }
+plan-fix-cast = convierte `{ $column }` en el paso `{ $step }` a un tipo que Polars conserve, por ejemplo `VARCHAR` o `DECIMAL(38, <scale>)`
+plan-gate-error = { $code }: barrera `{ $gate }`{ $about ->
+    [step] , modelo `{ $model }`, paso `{ $step }`
+    [model] , modelo `{ $model }`
    *[project] { "" }
-  }: { $message }; fix: { $fix }
-plan-gate-passes = passes
-plan-gate-blocks = blocks: { $count ->
+  }: { $message }; arreglo: { $fix }
+plan-gate-passes = pasa
+plan-gate-blocks = bloquea: { $count ->
     [one] 1 error
-   *[other] { $count } errors
+   *[other] { $count } errores
   }
-plan-gate-waits = not_applicable until phase { $phase }
-plan-gate-in-stage6 = checked in stage 6
-plan-blocked = stage 4 blocked: { $count ->
+plan-gate-waits = no se aplica hasta la fase { $phase }
+plan-gate-in-stage6 = se comprueba en la etapa 6
+plan-blocked = la etapa 4 bloqueó: { $count ->
     [one] 1 error
-   *[other] { $count } errors
-  } in { $gates ->
-    [one] 1 gate
-   *[other] { $gates } gates
+   *[other] { $count } errores
+  } en { $gates ->
+    [one] 1 barrera
+   *[other] { $gates } barreras
   }
     { $errors }
-plan-gate-result = { $gate }: { $result }
-plan-numbered = { $model }, step { $step }: { $name } is stored as { $stored }, because { $first } exists
+plan-numbered = { $model }, paso { $step }: { $name } se guarda como { $stored }, porque { $first } existe
 plan-part-columns = `COLUMNS`
-plan-part-values = a `VALUES` list
+plan-part-values = una lista `VALUES`
