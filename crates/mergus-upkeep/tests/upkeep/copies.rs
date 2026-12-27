@@ -236,7 +236,9 @@ fn mg_req_1551_3_a_pinned_table_that_cannot_be_read_is_named() {
     let copy = "/scratch/22222222222222222222222222222222/catalog.ducklake";
     assert_eq!(files.read(Path::new(copy)).unwrap(), b"the catalog");
     let (attach, params) = database.executed().pop().unwrap();
-    assert!(format!("{params:?}").contains(copy), "{params:?}");
+    // Windows joins the parts of a path with `\`, which the debug form writes twice.
+    let given = format!("{params:?}").replace("\\\\", "/");
+    assert!(given.contains(copy), "{given}");
     database.record_execute(attach, params, 0);
     assert!(!found().unwrap().1);
     let (read, params) = database.queried().pop().unwrap();
