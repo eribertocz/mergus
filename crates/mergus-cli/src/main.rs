@@ -5,7 +5,7 @@
 //! Every command runs behind the command API of `mergus-runtime` (MG-REQ-0116). `main` takes the
 //! ports of this machine and hands them to [`run::run`] with who answers a question ([`person`]);
 //! it passes on the words of the command line and shows what the command says ([`terminal`]):
-//! events on standard output with `--json`, otherwise text ([`text`]) and errors in the layout
+//! events on standard output with `--json`, otherwise text ([`mod@text`]) and errors in the layout
 //! of [`layout`], with colors only in the interactive mode ([`mode`]).
 
 #![forbid(unsafe_code)]
