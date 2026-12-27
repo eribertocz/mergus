@@ -204,6 +204,7 @@ fn mg_req_0285_the_cause_of_a_told_failure_is_kept() {
     let AdapterError::Storage(told) = &failed else {
         panic!("{failed}");
     };
+    assert_eq!(told.to_string(), "the disk is full");
     let cause = std::error::Error::source(told.as_ref()).unwrap();
     assert_eq!(cause.to_string(), "os error 28");
     assert!(failed.cause::<std::io::Error>().is_some());

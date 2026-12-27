@@ -94,14 +94,18 @@ mod tests {
     fn real_keychain_reports_a_missing_entry_or_an_unreachable_keychain() {
         let keychain = RealKeychain;
         let account = "mergus_ports_test_missing_entry";
+        let deleted = keychain.delete("mergus-ports-test", account).unwrap_err();
         match keychain.get("mergus-ports-test", account) {
-            Ok(value) => assert_eq!(value, None),
+            Ok(value) => {
+                assert_eq!(value, None);
+                // A keychain that is not reached has no entry to miss.
+                assert!(matches!(deleted, PortError::NotFound(_)), "{deleted:?}");
+            }
             Err(error) => {
                 assert!(matches!(error, PortError::Unreachable(_)), "{error:?}");
                 // What is not kept is never said to be.
                 assert!(keychain.set("mergus-ports-test", account, "x").is_err());
             }
         }
-        assert!(keychain.delete("mergus-ports-test", account).is_err());
     }
 }

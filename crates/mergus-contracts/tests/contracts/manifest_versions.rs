@@ -90,3 +90,26 @@ fn mg_req_1037_1_the_personal_columns_are_sorted_each_once() {
         ["/tables/0/pii: `pii` is absent, never empty"]
     );
 }
+
+#[test]
+fn mg_req_0253_2_a_pin_has_the_members_of_its_kind_and_no_other() {
+    let first = include_str!("../../../../schemas/mergus_manifest/v1/valid/first_manifest.json");
+    let refused = |pin: Value| {
+        refused(first, |table| {
+            table["pin"] = pin;
+            table.as_object_mut().unwrap().remove("data_version");
+        })
+    };
+    let has = |violations: Vec<String>, said: &str| {
+        assert!(
+            violations.iter().any(|it| it.contains(said)),
+            "{violations:?}"
+        );
+    };
+    has(
+        refused(json!({"kind": "ducklake_snapshot"})),
+        "/tables/0/pin: ",
+    );
+    let live = json!({"kind": "live", "snapshot_id": "1"});
+    has(refused(live), "/tables/0/pin/snapshot_id: ");
+}
