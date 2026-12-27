@@ -2609,6 +2609,7 @@ name = "mergus-security"
 version = "0.9.1"
 dependencies = [
  "hmac",
+ "mergus-contracts",
  "mergus-plan",
  "mergus-ports",
  "mergus-project",

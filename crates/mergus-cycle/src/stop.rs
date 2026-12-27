@@ -295,7 +295,7 @@ mod tests {
         let file = secret_diagnostic(&SecretError::File {
             key: "gold.catalog".to_owned(),
             path: "key".to_owned(),
-            problem: "is empty".to_owned(),
+            problem: mergus_contracts::Text::new("security-file-empty"),
         });
         assert_eq!((file.code, file.hint), ("MG-1018", None));
     }

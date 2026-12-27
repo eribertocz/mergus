@@ -14,6 +14,8 @@ const FILES: [(&[&str], &str); 2] = [
         &[
             include_str!("../../../locales/en/command.ftl"),
             include_str!("../../../locales/en/schedule.ftl"),
+            include_str!("../../../locales/en/security.ftl"),
+            include_str!("../../../locales/en/upkeep.ftl"),
         ],
         "en",
     ),
@@ -21,6 +23,8 @@ const FILES: [(&[&str], &str); 2] = [
         &[
             include_str!("../../../locales/es/command.ftl"),
             include_str!("../../../locales/es/schedule.ftl"),
+            include_str!("../../../locales/es/security.ftl"),
+            include_str!("../../../locales/es/upkeep.ftl"),
         ],
         "es",
     ),

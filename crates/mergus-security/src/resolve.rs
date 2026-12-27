@@ -4,6 +4,7 @@
 use std::fmt;
 use std::path::Path;
 
+use mergus_contracts::Text;
 use mergus_ports::{Environment, FileSystem, Keychain, PortError};
 use secrecy::SecretString;
 
@@ -157,20 +158,23 @@ impl SecretPlaces<'_> {
 
     /// The value in the file `path`: its whole content, without one trailing line ending.
     fn file(&self, path: &str, key: &str) -> Result<SecretString, SecretError> {
-        let failed = |problem: &str| SecretError::File {
+        let failed = |problem: Text| SecretError::File {
             key: key.to_owned(),
             path: path.to_owned(),
-            problem: problem.to_owned(),
+            problem,
         };
         let bytes = self
             .files
             .read(&self.root.join(path))
             .map_err(|error| match error {
-                PortError::NotFound(_) => failed("does not exist"),
-                error => failed(&format!("cannot be read: {error}")),
+                PortError::NotFound(_) => failed(Text::new("security-file-missing")),
+                error => {
+                    failed(Text::new("security-file-unreadable").with("error", error.to_string()))
+                }
             })?;
         // The error of the conversion holds the bytes, so it is dropped here.
-        let mut text = String::from_utf8(bytes).map_err(|_| failed("is not UTF-8"))?;
+        let mut text =
+            String::from_utf8(bytes).map_err(|_| failed(Text::new("security-file-not-utf8")))?;
         if text.ends_with('\n') {
             text.pop();
             if text.ends_with('\r') {
@@ -178,7 +182,7 @@ impl SecretPlaces<'_> {
             }
         }
         if text.is_empty() {
-            return Err(failed("is empty"));
+            return Err(failed(Text::new("security-file-empty")));
         }
         if let Some(witness) = self.witness {
             witness.remember(&text);
