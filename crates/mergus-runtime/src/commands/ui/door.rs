@@ -202,8 +202,8 @@ impl<'a> Door<'a> {
 
     /// Removes the file at `path`; false when it is still there, as when Windows reads it.
     fn removed(&self, path: &Path) -> bool {
-        self.ports.files.remove_file(path).is_ok()
-            || matches!(self.ports.files.exists(path), Ok(false))
+        let _ = self.ports.files.remove_file(path);
+        matches!(self.ports.files.exists(path), Ok(false))
     }
 }
 
