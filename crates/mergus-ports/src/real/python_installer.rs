@@ -165,16 +165,7 @@ fn uv_program(uv: &Path, pin: &Pin) -> Result<PathBuf, PythonInstallError> {
         let Undownloaded { host, detail } = error;
         PythonInstallError::Unreachable { host, detail }
     })?;
-    let found = format!("{:x}", Sha256::digest(&archive));
-    if found != pin.uv_sha256 {
-        return Err(PythonInstallError::Failed(message!(
-            "ports-wrong-sha",
-            archive = pin.uv_archive,
-            host = host_of(&url),
-            found,
-            recorded = pin.uv_sha256
-        )));
-    }
+    check_archive(&archive, pin, &host_of(&url))?;
     let contents =
         program_in(pin.uv_archive, &archive, &format!("uv{suffix}")).map_err(|error| {
             PythonInstallError::Failed(message!(
@@ -190,6 +181,21 @@ fn uv_program(uv: &Path, pin: &Pin) -> Result<PathBuf, PythonInstallError> {
     executable(&partial).map_err(|error| unwritable(&partial, &error))?;
     std::fs::rename(&partial, &program).map_err(|error| unwritable(&program, &error))?;
     Ok(program)
+}
+
+/// Checks that `archive`, which `host` sent, is the one that `pin` records.
+fn check_archive(archive: &[u8], pin: &Pin, host: &str) -> Result<(), PythonInstallError> {
+    let found = format!("{:x}", Sha256::digest(archive));
+    if found == pin.uv_sha256 {
+        return Ok(());
+    }
+    Err(PythonInstallError::Failed(message!(
+        "ports-wrong-sha",
+        archive = pin.uv_archive,
+        host,
+        found,
+        recorded = pin.uv_sha256
+    )))
 }
 
 /// Runs `uv` with `args`. It reads no configuration of the user or of a project, uses only

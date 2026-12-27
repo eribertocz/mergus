@@ -96,7 +96,11 @@ mod tests {
         let account = "mergus_ports_test_missing_entry";
         match keychain.get("mergus-ports-test", account) {
             Ok(value) => assert_eq!(value, None),
-            Err(error) => assert!(matches!(error, PortError::Unreachable(_)), "{error:?}"),
+            Err(error) => {
+                assert!(matches!(error, PortError::Unreachable(_)), "{error:?}");
+                // What is not kept is never said to be.
+                assert!(keychain.set("mergus-ports-test", account, "x").is_err());
+            }
         }
         assert!(keychain.delete("mergus-ports-test", account).is_err());
     }

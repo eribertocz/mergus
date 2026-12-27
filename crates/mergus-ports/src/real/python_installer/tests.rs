@@ -5,9 +5,9 @@ use std::path::Path;
 
 #[cfg(unix)]
 use super::super::file_system::executable;
+use super::{Pin, check_archive, download, host_of, uv_failure};
 #[cfg(unix)]
 use super::{RealPythonInstaller, run_uv};
-use super::{download, host_of, uv_failure};
 #[cfg(unix)]
 use crate::PythonInstaller;
 use crate::{
@@ -207,4 +207,18 @@ fn mg_req_0681_an_interpreter_says_its_versions() {
         error.to_string(),
         PortError::Failed(mergus_ports::Message::said("two")).to_string()
     );
+}
+
+#[test]
+fn mg_req_0681_an_archive_of_another_hash_is_refused() {
+    let pin = Pin {
+        os: "any",
+        arch: "any",
+        uv_archive: "uv.tar.gz",
+        uv_sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        runtime_sha256: &[],
+    };
+    assert!(check_archive(b"abc", &pin, "a.test").is_ok());
+    let refused = check_archive(b"abd", &pin, "a.test");
+    assert!(matches!(refused, Err(PythonInstallError::Failed(_))));
 }
