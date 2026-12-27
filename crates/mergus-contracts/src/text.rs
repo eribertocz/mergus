@@ -244,3 +244,72 @@ fn load(code: &str, files: &[&str]) -> FluentBundle<FluentResource> {
     }
     bundle
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Language, Text, Value};
+
+    #[test]
+    fn a_language_is_named_by_exactly_its_code() {
+        assert_eq!(Language::of_code("en"), Some(Language::English));
+        assert_eq!(Language::of_code("es"), Some(Language::Spanish));
+        assert_eq!(Language::of_code("ES"), None);
+    }
+
+    #[test]
+    fn a_value_of_the_system_gives_spanish_only_for_es() {
+        for value in ["es", "es_PE", "es-ES", "es.UTF-8", "es@euro"] {
+            assert_eq!(Language::of_system(value), Language::Spanish, "{value}");
+        }
+        for value in ["", "C", "en_US", "est_EE", "ES"] {
+            assert_eq!(Language::of_system(value), Language::English, "{value}");
+        }
+    }
+
+    #[test]
+    fn every_kind_of_value_keeps_what_it_was_given() {
+        let written = Value::Verbatim("till".to_owned());
+        assert_eq!(Value::from("till"), written);
+        assert_eq!(Value::from("till".to_owned()), written);
+        assert_eq!(Value::from(&"till".to_owned()), written);
+        assert_eq!(Value::from(3_usize), Value::Number(3));
+        assert_eq!(Value::from(usize::MAX), Value::Number(i64::MAX));
+        assert_eq!(Value::from(-2_i64), Value::Number(-2));
+        let nested = Text::new("command-secret-argument");
+        assert_eq!(
+            Value::from(nested.clone()),
+            Value::Message(Box::new(nested))
+        );
+    }
+
+    #[test]
+    fn a_text_is_rendered_in_the_language_asked_and_shown_in_english() {
+        let missing = Text::new("command-missing-value").with("option", "--env");
+        let english = "option `--env` needs a value";
+        assert_eq!(missing.render(Language::English), english);
+        assert_eq!(missing.to_string(), english);
+        let spanish = missing.render(Language::Spanish);
+        assert!(
+            spanish.contains("`--env`") && spanish != english,
+            "{spanish}"
+        );
+    }
+
+    #[test]
+    fn numbers_and_messages_are_variables_too() {
+        let reason = Text::new("command-invalid-reason").with("limit", 500_usize);
+        assert!(reason.to_string().contains(" 500 "), "{reason}");
+        let inner = Text::new("command-missing-value").with("option", "--env");
+        let outer = Text::new("command-hint-remove").with("given", inner);
+        let shown = outer.render(Language::English);
+        assert_eq!(shown, "Remove `option `--env` needs a value`.");
+    }
+
+    #[test]
+    fn a_key_that_no_file_holds_is_shown_as_it_is() {
+        assert_eq!(
+            Text::new("no-such-key").render(Language::Spanish),
+            "no-such-key"
+        );
+    }
+}
