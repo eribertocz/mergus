@@ -2,6 +2,7 @@
 //! (MG-REQ-0701, MG-REQ-0702), a cycle between models among them, which `mergus-project`
 //! finds over `.sql` and `.py` models in one pass (MG-REQ-0375, MG-REQ-0703).
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -34,12 +35,21 @@ pub struct ReadPorts<'a> {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ReadError {
     /// The project has errors: every one found, grouped by file (MG-REQ-0702).
-    #[error("the project has errors in {} file(s)", .0.len())]
     Invalid(Vec<FileErrors>),
     /// A port failed, or a bundled schema is broken.
-    #[error(transparent)]
     Unreadable(LayoutError),
 }
+
+impl Told for ReadError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Invalid(detail) => text!("cycle-invalid", value = detail.len()),
+            Self::Unreadable(error) => error.text(),
+        }
+    }
+}
+
+displayed!(ReadError);
 
 /// Collects the errors of each pass of stage 1.
 struct Passes {

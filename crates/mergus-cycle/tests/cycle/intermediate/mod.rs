@@ -165,7 +165,7 @@ fn mg_req_0526_7_a_result_that_cannot_be_stored_fails_its_step() {
     let failure = store.open("prod").unwrap().stored().unwrap_err();
     assert_eq!(failure.name, "raw");
     assert!(
-        failure.message.contains("cannot be attached"),
+        failure.message.to_string().contains("cannot be attached"),
         "{failure:?}"
     );
 }

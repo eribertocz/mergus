@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use mergus_contracts::generated::mergus_manifest_v1::Table;
 use mergus_contracts::names::catalog::{COLUMNS, LOGICAL_TYPE, NAME, NULLABLE, RELATIONS, SOURCE};
 use mergus_plan::{lf_text, sql_code};
-use mergus_ports::{PortError, SqlParser};
+use mergus_ports::{PortError, SqlParser, message};
 use serde_json::Value;
 
 /// The class of a change of a model, from what the consumers of its table see
@@ -43,11 +43,8 @@ pub fn model_code(parser: &dyn SqlParser, path: &str, text: &str) -> Result<Stri
         return Ok(lf_text(text));
     }
     let tree = parser.parse(text)?;
-    let tree: Value = serde_json::from_str(&tree).map_err(|error| {
-        PortError::Failed(format!(
-            "the SQL parser returned a tree that is not JSON: {error}"
-        ))
-    })?;
+    let tree: Value = serde_json::from_str(&tree)
+        .map_err(|error| PortError::Failed(message!("cycle-tree-not-json", error)))?;
     Ok(sql_code(&tree))
 }
 

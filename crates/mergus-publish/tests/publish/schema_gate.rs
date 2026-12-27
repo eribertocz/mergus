@@ -116,7 +116,7 @@ fn blocked(check: &GateCheck) -> Option<Vec<String>> {
             .iter()
             .map(|error| {
                 (error.gate == Gate::SchemaGate && error.code == "MG-0209")
-                    .then(|| error.message.clone())
+                    .then(|| error.message.to_string())
             })
             .collect(),
         GateCheck::NotApplicable { .. } | GateCheck::InStage6 => None,

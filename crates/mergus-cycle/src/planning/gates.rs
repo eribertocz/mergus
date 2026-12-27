@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Text, Told};
 use mergus_plan::{
     Gate, GateCheck, GateError, GateInput, GateReport, determinism, evaluate, type_passport,
 };
@@ -48,7 +48,7 @@ pub(crate) fn gates(parser: &dyn SqlParser, read: &ReadProject) -> Result<GateRe
         checks,
         ..GateInput::default()
     };
-    evaluate(&input).map_err(|error| CycleError::Internal(error.to_string()).into())
+    evaluate(&input).map_err(|error| CycleError::Internal(error.text()).into())
 }
 
 /// The labels of the models of `read` and of the raw tables of its sources.
@@ -70,7 +70,7 @@ fn project_pii(parser: &dyn SqlParser, read: &ReadProject) -> Result<ProjectPii,
         parser,
         &BTreeMap::new(),
     )
-    .map_err(|error| CycleError::Internal(error.to_string()))?;
+    .map_err(|error| CycleError::Internal(error.text()))?;
     let errors = match pii {
         Ok(pii) => {
             let unknown = pii.unknown_columns();
@@ -82,7 +82,8 @@ fn project_pii(parser: &dyn SqlParser, read: &ReadProject) -> Result<ProjectPii,
         Err(errors) => errors,
     };
     let coded = errors.iter();
-    let coded = coded.map(|error| Diagnostic::of_code(error.code(), error.to_string()));
+    let coded =
+        coded.map(|error| Diagnostic::of_code(error.code(), Text::verbatim(error.to_string())));
     Err(coded.collect::<Vec<_>>().into())
 }
 
@@ -90,7 +91,7 @@ fn project_pii(parser: &dyn SqlParser, read: &ReadProject) -> Result<ProjectPii,
 pub(crate) fn blocked(errors: &[GateError]) -> Vec<Diagnostic> {
     let coded = errors.iter();
     coded
-        .map(|error| Diagnostic::of_code(error.code, error.to_string()))
+        .map(|error| Diagnostic::of_code(error.code, Text::verbatim(error.to_string())))
         .collect()
 }
 

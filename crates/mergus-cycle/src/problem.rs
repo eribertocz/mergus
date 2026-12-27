@@ -1,14 +1,12 @@
 //! The problems of the storage of the zones.
 
+use mergus_contracts::{Text, Told, displayed, text};
+
 /// A problem of the storage of the zones of `project.toml`.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum StorageProblem {
     /// raw and gold would sit behind the same credentials: the same or nested locations, or
     /// the same catalog secret (MG-REQ-0501).
-    #[error(
-        "`{path}` line {line}: raw and gold are behind the same {key} `{value}`; raw and gold \
-         must be separate stores, each with its own credentials"
-    )]
     SharedStore {
         /// The path of `project.toml`, relative to the project root.
         path: String,
@@ -55,3 +53,18 @@ impl StorageProblem {
         }
     }
 }
+
+impl Told for StorageProblem {
+    fn text(&self) -> Text {
+        match self {
+            Self::SharedStore {
+                path,
+                line,
+                key,
+                value,
+            } => text!("cycle-shared-store", path, line, key, value),
+        }
+    }
+}
+
+displayed!(StorageProblem);

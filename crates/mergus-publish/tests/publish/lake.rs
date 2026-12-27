@@ -3,6 +3,7 @@
 //! downloaded, except in CI (`CI` set), where that fails them.
 
 #[cfg(test)]
+use mergus_contracts::Told;
 mod current;
 #[cfg(test)]
 mod metrics;
@@ -82,7 +83,7 @@ struct Recorded(Mutex<Vec<String>>);
 
 #[cfg(test)]
 impl QualityRecorder for Recorded {
-    fn record(&self, record: QualityRecord<'_>) -> Result<(), String> {
+    fn record(&self, record: QualityRecord<'_>) -> Result<(), mergus_contracts::Text> {
         let kept = match record {
             QualityRecord::Test(it) => format!("{} {} {}", it.model, it.test, it.failing_rows),
             QualityRecord::Integrity(it) => {
@@ -322,7 +323,7 @@ impl Lake {
             named: &results(&of.run, &of.plan),
             judge: &|judged| {
                 judge_results(&self.files, root(), (id, of.run.scratch()), judged)
-                    .map_err(|error| error.to_string())
+                    .map_err(|error| error.text())
             },
         };
         let published = publish_run(&publication, &of.read, &of.plan, &of.target);

@@ -1,9 +1,10 @@
 //! The operations on the steps of a model, which write its file (MG-REQ-0377): the UI and the
 //! MCP adapter use them, so that no client writes the code around a step.
 
+use mergus_contracts::text;
 use std::path::Path;
 
-use mergus_ports::PortError;
+use mergus_ports::{PortError, message};
 use mergus_project::{
     KnownTables, LayoutError, Model, ModelLanguage, ProjectError, StepEdit, StepEditError,
     StepEditRefusal, WrittenStep, edit_sql_steps, read_configuration, read_layout,
@@ -46,7 +47,7 @@ pub fn edit_model_steps(
     let file = root.join(&found.path);
     let bytes = ports.files.read(&file)?;
     let text = String::from_utf8(bytes).map_err(|_| {
-        let why = "it is not UTF-8".to_owned();
+        let why = text!("cycle-not-utf8");
         refused(&found.path, StepEditRefusal::Unreadable(why))
     })?;
     // Without a valid configuration only the two spellings of one raw table are not known as
@@ -81,9 +82,9 @@ pub fn save_python_model(
     if found.language != ModelLanguage::Python {
         return Err(refused(&found.path, StepEditRefusal::Sql));
     }
-    let python = ports.python.ok_or_else(|| {
-        PortError::Failed(format!("no Python reads the steps of `{}`", found.path))
-    })?;
+    let python = ports
+        .python
+        .ok_or_else(|| PortError::Failed(message!("cycle-no-python-reads", path = &found.path)))?;
     ports
         .files
         .write(&root.join(&found.path), text.as_bytes())?;

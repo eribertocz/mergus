@@ -17,8 +17,8 @@ use mergus_contracts::hash::sha256_hex;
 use mergus_engine_duckdb::column_type;
 use mergus_load::RAW_ALIAS;
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, FileSystem, Place, PortError, PortName,
-    ResultColumn, SqlParser, SqlText, quote_identifier, sql,
+    Database, DatabaseConnection, DatabaseLocation, FileSystem, Operation, Place, PortError,
+    PortName, ResultColumn, SqlParser, SqlText, message, quote_identifier, sql,
 };
 use mergus_project::{ModelOptions, Publication, ReadModel, WrittenStep};
 use serde_json::Value;
@@ -72,8 +72,8 @@ impl<'a> StepModels<'a> {
         for (position, step) in steps.iter().enumerate() {
             let tree: Value =
                 serde_json::from_str(&parser.parse(&step.text)?).map_err(|error| {
-                    Place::new(PortName::SqlParser, "parse", step.name.clone())
-                        .failed(format!("its tree is not JSON: {error}"))
+                    Place::new(PortName::SqlParser, Operation::Parse, step.name.clone())
+                        .failed(message!("cycle-its-tree-not-json", error))
                 })?;
             let mut named = BTreeSet::new();
             tables(&tree, &mut named);
@@ -338,7 +338,11 @@ pub fn read_page(
     result: &Path,
     (offset, limit): (u64, u64),
 ) -> Result<Page, PortError> {
-    let place = Place::new(PortName::FileSystem, "read", result.display().to_string());
+    let place = Place::new(
+        PortName::FileSystem,
+        Operation::Read,
+        result.display().to_string(),
+    );
     let failed = |error: ArrowError| place.clone().decoding(&error);
     let reader = FileReader::try_new(files.open(result)?, None).map_err(failed)?;
     let schema = reader.schema();

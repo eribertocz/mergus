@@ -1,5 +1,6 @@
 //! Stage 5 follows the plan, and leaves its results as candidates only in the work zone.
 
+use mergus_contracts::Text;
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 
@@ -187,7 +188,7 @@ impl ModelWork for Broken {
         Err(StepFailure {
             name: context.model.to_owned(),
             code: Some(code),
-            message: "broken".to_owned(),
+            message: Text::verbatim("broken"),
         })
     }
 }
@@ -244,7 +245,7 @@ fn an_extraction_stopped_by_the_token_cancels_the_run() {
         Err(StepFailure {
             name: "raw.erp__sales".to_owned(),
             code: None,
-            message: "the load was cancelled".to_owned(),
+            message: Text::verbatim("the load was cancelled"),
         })
     }));
     let executed = run.execute(&adopted, &cleared(), &mut work).unwrap();

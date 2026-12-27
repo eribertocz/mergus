@@ -10,7 +10,7 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 
 use mergus_contracts::hash::{sha256, sha256_hex};
-use mergus_ports::{FileSystem, PortError};
+use mergus_ports::{FileSystem, PortError, message};
 
 /// The size of a block.
 const BLOCK: usize = 1 << 20;
@@ -108,7 +108,11 @@ pub(crate) fn of_file(files: &dyn FileSystem, path: &Path) -> Result<String, Por
             Ok(read) => read,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) => {
-                return Err(PortError::Failed(format!("`{}`: {error}", path.display())));
+                return Err(PortError::Failed(message!(
+                    "cycle-of",
+                    name = path.display().to_string(),
+                    error
+                )));
             }
         };
         checksum.update(buffer.get(..read).unwrap_or(&buffer));

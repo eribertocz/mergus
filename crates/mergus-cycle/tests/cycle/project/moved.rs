@@ -43,7 +43,7 @@ impl Machine {
             .map(|it| {
                 (
                     it.code.to_string(),
-                    [it.message, it.hint.unwrap()].join(" ").replace('\\', "/"),
+                    format!("{} {}", it.message, it.hint.unwrap()).replace('\\', "/"),
                 )
             })
             .collect()

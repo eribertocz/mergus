@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use mergus_catalog::CatalogStore;
 use mergus_ports::{
-    FileLock, FileSystem, Message, Place, PortError, PortName, SeekRead, Timestamp,
+    FileLock, FileSystem, Message, Operation, Place, PortError, PortName, SeekRead, Timestamp,
 };
 use mergus_publish::{LEASE_HELD, LeaseError, Taker, acquire};
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem};
@@ -37,7 +37,7 @@ impl FileSystem for Racing<'_> {
             (2, Some(lease)) => Ok(lease.clone()),
             _ => Err(PortError::NotFound(Place::new(
                 PortName::FileSystem,
-                "read",
+                Operation::Read,
                 path.display().to_string(),
             ))),
         }

@@ -94,7 +94,11 @@ fn mg_req_1035_7_unresolved_models_are_checked_in_stage6() {
     let gate = before.gold_gate();
     assert_eq!(codes(&gate, |error| error.code), ["MG-1010"]);
     assert_eq!(gate[0].model.as_deref(), Some("customers"));
-    assert!(gate[0].message.contains("`contact`"), "{}", gate[0].message);
+    assert!(
+        gate[0].message.to_string().contains("`contact`"),
+        "{}",
+        gate[0].message
+    );
 
     // Stage 6: the Python model, on its real columns, gets both.
     let columns = BTreeMap::from([("scored".to_owned(), vec!["id".to_owned()])]);

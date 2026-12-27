@@ -39,9 +39,12 @@ fn mg_req_0645_seed_that_cannot_be_loaded_fails_with_its_line() {
         world.write("seeds/countries.csv", &bytes);
         let failure = world.try_extract().unwrap_err();
         assert_eq!(failure.code, Some("MG-0630"), "{expected}: {failure:?}");
-        assert!(failure.message.contains("seed `countries`"), "{failure:?}");
         assert!(
-            failure.message.contains(expected),
+            failure.message.to_string().contains("seed `countries`"),
+            "{failure:?}"
+        );
+        assert!(
+            failure.message.to_string().contains(expected),
             "{expected}: {failure:?}"
         );
 

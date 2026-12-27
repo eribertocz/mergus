@@ -190,7 +190,10 @@ fn labels(
         names: names.iter().map(|name| name.to_lowercase()).collect(),
         marked,
         labelled,
-        gate: gate.into_iter().map(|error| error.message).collect(),
+        gate: gate
+            .into_iter()
+            .map(|error| error.message.to_string())
+            .collect(),
     }
 }
 

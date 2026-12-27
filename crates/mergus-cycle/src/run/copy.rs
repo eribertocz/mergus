@@ -7,7 +7,7 @@ use std::path::Path;
 
 use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
-use mergus_ports::{CancelToken, FileSystem, PortError};
+use mergus_ports::{CancelToken, FileSystem, PortError, message};
 
 use super::RunError;
 use super::checksum::Checksummed;
@@ -41,7 +41,11 @@ pub(crate) fn copy_result(
     failed: impl Fn(PortError) -> RunError,
 ) -> Result<Option<Copied>, RunError> {
     let arrow = |error: arrow::error::ArrowError| {
-        failed(PortError::Failed(format!("`{}`: {error}", from.display())))
+        failed(PortError::Failed(message!(
+            "cycle-of",
+            name = from.display().to_string(),
+            error
+        )))
     };
     let reader = FileReader::try_new(files.open(from).map_err(&failed)?, None).map_err(arrow)?;
     let target = files.create(to).map_err(&failed)?;
@@ -61,14 +65,19 @@ pub(crate) fn copy_result(
         rows = rows.saturating_add(batch_rows);
     }
     let written = writer.into_inner().map_err(arrow)?;
-    let checksum = written
-        .finish()
-        .map_err(|error| failed(PortError::Failed(format!("`{}`: {error}", to.display()))))?;
+    let checksum = written.finish().map_err(|error| {
+        failed(PortError::Failed(message!(
+            "cycle-of",
+            name = to.display().to_string(),
+            error
+        )))
+    })?;
     let size = files
         .open(to)
         .and_then(|mut file| {
-            file.seek(SeekFrom::End(0))
-                .map_err(|error| PortError::Failed(format!("`{}`: {error}", to.display())))
+            file.seek(SeekFrom::End(0)).map_err(|error| {
+                PortError::Failed(message!("cycle-of", name = to.display().to_string(), error))
+            })
         })
         .map_err(&failed)?;
     Ok(Some(Copied {

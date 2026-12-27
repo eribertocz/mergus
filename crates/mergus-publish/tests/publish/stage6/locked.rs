@@ -55,8 +55,24 @@ fn mg_req_0134_refused_test_query_fails_the_run() {
     assert!(reported.is_empty(), "not a failed test: {reported:?}");
     assert_eq!(failure.code, Some("MG-0103"), "{failure:?}");
     assert_eq!(failure.name, "a");
-    assert!(failure.message.contains("model `a`"), "{}", failure.message);
-    assert!(failure.message.contains("a file"), "{}", failure.message);
-    assert!(!failure.message.contains("hosts"), "{}", failure.message);
-    assert!(!failure.message.contains("Error:"), "{}", failure.message);
+    assert!(
+        failure.message.to_string().contains("model `a`"),
+        "{}",
+        failure.message
+    );
+    assert!(
+        failure.message.to_string().contains("a file"),
+        "{}",
+        failure.message
+    );
+    assert!(
+        !failure.message.to_string().contains("hosts"),
+        "{}",
+        failure.message
+    );
+    assert!(
+        !failure.message.to_string().contains("Error:"),
+        "{}",
+        failure.message
+    );
 }

@@ -25,8 +25,10 @@ fn clock(seed: u64, faults: ClockFaults) -> Arc<SimClock> {
 #[cfg(test)]
 fn is_simulated(result: &Result<impl std::fmt::Debug, PortError>, what: &str) -> bool {
     match result {
-        Err(PortError::Failed(message)) => message.starts_with(what),
-        Err(PortError::Unreachable(cause)) => cause.detail.starts_with(what),
+        Err(PortError::Failed(message)) => message.to_string().starts_with(what),
+        Err(PortError::Unreachable(cause)) => {
+            matches!(&cause.detail, Some(mergus_ports::Said::Verbatim(said)) if said.starts_with(what))
+        }
         _ => false,
     }
 }

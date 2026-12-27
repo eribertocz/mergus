@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use arrow::datatypes::SchemaRef;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Told, text};
 use mergus_load::{RAW_ALIAS, RunInputs, SqlCatalog};
 use mergus_ports::{Python, ResultColumn, SqlValue, quote_qualified, sql};
 use mergus_project::{
@@ -42,11 +42,9 @@ pub(crate) fn polars_work<'a>(
     raw: &mut Option<SqlCatalog>,
 ) -> Result<(PolarsWork<'a>, SchemaRef), Stop> {
     let path = &model.options.path;
-    let python = context.python.ok_or_else(|| {
-        CycleError::Internal(format!(
-            "`{path}` is a Polars step, but no Python was located"
-        ))
-    })?;
+    let python = context
+        .python
+        .ok_or_else(|| CycleError::Internal(text!("cycle-no-python-located", path)))?;
     let read = python_model(context, project, python, model)?;
     let steps = steps_to(context, project, &read, step)?;
     let (schemas, tables) = read_by(&steps, (context, project), found, inputs, raw)?;
@@ -66,7 +64,7 @@ pub(crate) fn polars_work<'a>(
         Ok(schema) => Ok((work, schema)),
         Err(failure) => match failure.code {
             Some(code) => Err(Diagnostic::of_code(code, failure.message).into()),
-            None => Err(CycleError::Internal(failure.to_string()).into()),
+            None => Err(CycleError::Internal(failure.text()).into()),
         },
     }
 }
@@ -119,11 +117,9 @@ fn raw_table<'a>(
     raw: &mut Option<SqlCatalog>,
 ) -> Result<SqlWork<'a>, Stop> {
     // Raw is keyed by the lowercase name.
-    let found = columns.get(&name.to_lowercase()).ok_or_else(|| {
-        CycleError::Internal(format!(
-            "raw has no columns of `{name}`, which a step reads"
-        ))
-    })?;
+    let found = columns
+        .get(&name.to_lowercase())
+        .ok_or_else(|| CycleError::Internal(text!("cycle-no-raw-columns", name)))?;
     let output = raw_schema(name, found)?;
     let read = [name.to_owned()];
     let (in_place, catalogs) = attached(context, project, &read, inputs, raw)?;
@@ -183,7 +179,7 @@ pub(crate) fn steps_to(
     };
     let result = found.ok_or_else(|| {
         let name = name.unwrap_or(&model.name);
-        CycleError::Internal(format!("`{}` has no step `{name}`", model.path))
+        CycleError::Internal(text!("cycle-no-step-in", path = &model.path, name))
     })?;
     let mut ordered = Vec::new();
     let mut seen = BTreeSet::new();
@@ -221,7 +217,7 @@ fn visit(
             InputSource::Step(name) => {
                 let read = model.steps.iter().find(|found| found.name == *name);
                 let read = read.ok_or_else(|| {
-                    CycleError::Internal(format!("`{}` has no step `{name}`", model.path))
+                    CycleError::Internal(text!("cycle-no-step-in", path = &model.path, name))
                 })?;
                 visit((model, value), read, seen, ordered)?;
                 PolarsSource::Step(name.clone())
@@ -230,7 +226,7 @@ fn visit(
             InputSource::Parameter(name) => {
                 let value = value(name).ok_or_else(|| {
                     let path = &model.path;
-                    CycleError::Internal(format!("`{path}`: no value of `{name}`"))
+                    CycleError::Internal(text!("cycle-no-value", path, name))
                 })?;
                 PolarsSource::Value(value)
             }

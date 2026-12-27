@@ -3,6 +3,7 @@
 //! MG-REQ-0902, MG-REQ-0904, MG-REQ-0911, MG-REQ-0522, MG-REQ-0502).
 
 #[cfg(test)]
+use mergus_contracts::Text;
 mod documents;
 #[cfg(test)]
 mod evidence;
@@ -215,8 +216,8 @@ fn mg_req_0720_2_blocked_schema_gate_commits_nothing() {
         code: "MG-0209",
         model: None,
         step: None,
-        message: "Menura `validate` reports `E0A-01` at `/relations/0`: broken".to_owned(),
-        fix: "change the model".to_owned(),
+        message: Text::verbatim("Menura `validate` reports `E0A-01` at `/relations/0`: broken"),
+        fix: Text::verbatim("change the model"),
     };
     world.checks.schema = vec![blocked.clone(), blocked];
     let error = world.publish(vec![written("a"), written("b")]).unwrap_err();

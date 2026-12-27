@@ -91,6 +91,7 @@ fn plain(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use mergus_contracts::Text;
     use std::path::Path;
 
     use mergus_adapter::VersionRef;
@@ -128,11 +129,11 @@ mod tests {
             files: Vec::new(),
             duplicates: Vec::new(),
             missing_columns: vec![("a.xlsx".to_owned(), vec!["b".to_owned(), "c".to_owned()])],
-            no_match: Some("no files match `x`".to_owned()),
+            no_match: Some(Text::verbatim("no files match `x`")),
             renumbered: Vec::new(),
             held: Vec::new(),
             passed: Vec::new(),
-            notices: vec!["a notice".to_owned()],
+            notices: vec![Text::verbatim("a notice")],
             unread_sheets: vec![("2026/a.xlsx".to_owned(), "Feb".to_owned())],
         }
     }

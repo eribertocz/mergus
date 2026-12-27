@@ -37,6 +37,7 @@ impl SqlCatalog {
 
 #[cfg(test)]
 mod tests {
+    use mergus_contracts::Text;
     use mergus_ports::DuckLakeCatalog;
 
     use super::SqlCatalog;
@@ -54,9 +55,9 @@ mod tests {
         let connection = "host=db password=hunter2";
         let raw = catalog(&format!("postgres:{connection}"));
         for shown in [connection.to_owned(), format!("postgres:{connection}")] {
-            let message = raw.redact(&format!("cannot attach `{shown}`: refused"));
+            let message = raw.redact(&Text::verbatim(format!("cannot attach `{shown}`: refused")));
             assert_eq!(message, "cannot attach `secret raw_catalog`: refused");
         }
-        assert_eq!(catalog("").redact("refused"), "refused");
+        assert_eq!(catalog("").redact(&Text::verbatim("refused")), "refused");
     }
 }

@@ -71,7 +71,7 @@ fn mg_req_1031_the_cells_of_a_decided_column_are_not_shown() {
     world.pii_key = Some(PiiKey::new(secret).unwrap());
     let load = world.load(&decided).unwrap();
     assert!(
-        load.notices[0].ends_with("a.xlsx, Hoja1, C4"),
+        load.notices[0].to_string().ends_with("a.xlsx, Hoja1, C4"),
         "{:?}",
         load.notices
     );
@@ -84,7 +84,11 @@ fn mg_req_0461_3_a_number_that_excel_rounded_is_told() {
     let line = "column `Cuenta` holds whole numbers of more than 15 digits, which Excel had \
                 already rounded: a.xlsx, Hoja1, B2";
     assert_eq!(load.notices.len(), 1);
-    assert!(load.notices[0].starts_with(line), "{:?}", load.notices);
+    assert!(
+        load.notices[0].to_string().starts_with(line),
+        "{:?}",
+        load.notices
+    );
 }
 
 #[test]

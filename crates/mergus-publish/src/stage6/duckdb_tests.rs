@@ -1,6 +1,7 @@
 //! What stage 6 asks DuckDB of the candidates, the gold tables and the summaries, on the
 //! real DuckDB.
 
+use mergus_contracts::Text;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

@@ -7,8 +7,8 @@
 use std::path::{Path, PathBuf};
 
 use mergus_ports::{
-    CancelToken, Conversation, Message, Place, PortError, PortName, ProcessOutput, Python,
-    PythonTree,
+    CancelToken, Conversation, Message, Operation, Place, PortError, PortName, ProcessOutput,
+    Python, PythonTree,
 };
 use mergus_sim::SimPython;
 
@@ -35,7 +35,7 @@ fn mg_req_0611_sim_replays_recorded_trees() {
         python.parse("x = 1\n"),
         Err(PortError::NotFound(Place::new(
             PortName::Python,
-            "answer from",
+            Operation::AnswerFrom,
             "a recorded Python tree for the source of 6 bytes whose first line is `x = 1`"
         )))
     );

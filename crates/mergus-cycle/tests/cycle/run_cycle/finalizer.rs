@@ -1,11 +1,12 @@
 //! The finalizer runs once at the end of every run, and a failure of its own is a warning
 //! after the run's error (MG-REQ-0709).
 
+use mergus_contracts::Text;
 use std::path::{Path, PathBuf};
 
 use mergus_cycle::{ModelWork, Run, RunError, StepContext};
 use mergus_plan::StepFailure;
-use mergus_ports::{CancelToken, FileSystem, PortError, SeekRead};
+use mergus_ports::{CancelToken, FileSystem, Message, PortError, SeekRead};
 use mergus_publish::CANDIDATES;
 use mergus_sim::SimFileSystem;
 
@@ -24,7 +25,7 @@ impl ModelWork for Failing {
         Err(StepFailure {
             name: context.model.to_owned(),
             code: Some("MG-0101"),
-            message: "broken".to_owned(),
+            message: Text::verbatim("broken"),
         })
     }
 }
@@ -182,7 +183,7 @@ impl FileSystem for Stubborn<'_> {
 
     fn remove_dir_all(&self, path: &Path) -> Result<(), PortError> {
         if path == self.dir {
-            return Err(PortError::Failed("permission denied".to_owned()));
+            return Err(PortError::Failed(Message::said("permission denied")));
         }
         self.inner.remove_dir_all(path)
     }

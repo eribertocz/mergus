@@ -1,6 +1,7 @@
 //! The results whose blocking tests are left to stage 6 (MG-REQ-0803.3): which plans take them,
 //! and what the next results of the same fingerprint do to them.
 
+use mergus_contracts::Text;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -37,7 +38,7 @@ impl ResultTests for Left {
         let blocked = (self.blocks == Some(tested.model)).then(|| StepFailure {
             name: tested.model.to_owned(),
             code: Some("MG-0804"),
-            message: "blocked".to_owned(),
+            message: Text::verbatim("blocked"),
         });
         Ok(ResultVerdict {
             records: Vec::new(),

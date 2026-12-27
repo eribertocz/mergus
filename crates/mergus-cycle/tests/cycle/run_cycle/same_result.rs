@@ -2,6 +2,7 @@
 //! (MG-REQ-0705.1), which lasts as long as it is the last result of one of them
 //! (MG-REQ-0707.2).
 
+use mergus_contracts::Text;
 use std::collections::BTreeSet;
 use std::sync::{Barrier, Mutex};
 use std::time::Duration;
@@ -67,7 +68,7 @@ impl ResultTests for Ordered<'_> {
                     blocked: Some(StepFailure {
                         name: self.second.to_owned(),
                         code: Some("MG-0804"),
-                        message: "blocked".to_owned(),
+                        message: Text::verbatim("blocked"),
                     }),
                 });
             }

@@ -3,6 +3,7 @@
 //! (MG-REQ-0679, MG-REQ-0704), and only the columns the plan of the step reads leave it, a
 //! batch at a time and in no file (MG-REQ-0679.3).
 
+use mergus_contracts::text;
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -10,7 +11,7 @@ use arrow::datatypes::SchemaRef;
 use mergus_engine_duckdb::{EngineError, Segment, read_segment};
 use mergus_engine_polars::{Input, Rows};
 use mergus_plan::StepFailure;
-use mergus_ports::{Database, PortError, SqlText, quote_identifier, sql};
+use mergus_ports::{Database, Message, PortError, SqlText, quote_identifier, sql};
 
 use super::{SqlWork, StepContext};
 
@@ -27,7 +28,7 @@ impl Failed {
 
     /// Keeps `failure` unless there is one, and gives what stops the exchange.
     fn keep(&self, failure: StepFailure) -> PortError {
-        let stopped = PortError::Failed(failure.message.clone());
+        let stopped = PortError::Failed(Message::said(&failure.message));
         self.0.borrow_mut().get_or_insert(failure);
         stopped
     }
@@ -70,7 +71,7 @@ impl<'c> RawRows<'c> {
     fn projected(&self, columns: &[usize]) -> Result<Segment, PortError> {
         let mut segment = self.segment.clone();
         let schema = segment.output.schema.project(columns);
-        let schema = schema.map_err(|error| PortError::Failed(error.to_string()))?;
+        let schema = schema.map_err(|error| PortError::Failed(Message::said(error)))?;
         let names = schema.fields().iter();
         let names = names.map(|field| quote_identifier(field.name()));
         segment.sql = sql!(
@@ -89,9 +90,11 @@ impl<'c> RawRows<'c> {
             return PortError::Cancelled;
         }
         let mut failure = self.work.failure(self.context, error);
-        failure.message = format!(
-            "model `{}`, input `{}`: {}",
-            self.context.model, self.name, failure.message
+        failure.message = text!(
+            "cycle-model-input",
+            model = self.context.model,
+            input = self.name,
+            message = &failure.message
         );
         self.failed.keep(failure)
     }
@@ -356,8 +359,11 @@ mod tests {
             ("stg", Some("MG-0708"))
         );
         let named = "model `stg`, input `raw.missing`: ";
-        assert!(failure.message.starts_with(named), "{failure:?}");
-        assert!(!failure.message.contains(root.to_str().unwrap()));
+        assert!(
+            failure.message.to_string().starts_with(named),
+            "{failure:?}"
+        );
+        assert!(!failure.message.to_string().contains(root.to_str().unwrap()));
         cancel.cancel();
         assert!(matches!(rows.read(&[0]).err(), Some(PortError::Cancelled)));
         assert!(failed.take().is_none());

@@ -2,6 +2,7 @@
 //! published each manifest (MG-REQ-1221.6), and the duration of each model's steps in the run
 //! that published `to` (MG-REQ-1221.7).
 
+use mergus_contracts::{Text, Told};
 use std::collections::BTreeMap;
 
 use arrow::array::{Array, Int64Array, StringArray};
@@ -45,22 +46,22 @@ impl OpsRuns {
         older: &Compared,
         newer: &Compared,
     ) -> Result<Self, DiffError> {
-        let failed = |reason: String| unreadable(&newer.environment, &reason);
+        let failed = |reason: Text| unreadable(&newer.environment, reason);
         let path = project.ops.database();
         if !ports
             .files
             .exists(&path)
-            .map_err(|error| failed(error.to_string()))?
+            .map_err(|error| failed(error.text()))?
         {
             return Ok(Self::default());
         }
         let mut store = OpsStore::open(ports.ops_database, ports.files, project.ops)
-            .map_err(|error| failed(error.to_string()))?;
+            .map_err(|error| failed(error.text()))?;
         let mut query = |sql: &SqlText, run_id: &str| {
             store
                 .connection()
                 .query_arrow(sql, &[SqlValue::Text(run_id.to_owned())])
-                .map_err(|error| failed(error.to_string()))
+                .map_err(|error| failed(error.text()))
         };
         let from_quality = statuses(&query(&QUALITY, &older.manifest.run_id)?);
         let to_quality = statuses(&query(&QUALITY, &newer.manifest.run_id)?);

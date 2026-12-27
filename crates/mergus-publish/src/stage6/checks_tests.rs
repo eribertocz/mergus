@@ -57,7 +57,8 @@ fn mg_req_0803_3_only_a_blocking_test_fails_a_result_of_the_run() {
     assert_eq!(passed, ["stock sha256:stock", "shops sha256:shops"]);
     assert_eq!(failed, ["sha256:sales"]);
 
-    let busy = |_: &JudgedResults<'_>| Err("the work zone is busy".to_owned());
+    let busy =
+        |_: &JudgedResults<'_>| Err(mergus_contracts::Text::verbatim("the work zone is busy"));
     let failure = with_checks(&lake, &tables, &busy, |checks| checks.judge(&gate));
     assert_eq!(failure.unwrap_err().message, "the work zone is busy");
 }

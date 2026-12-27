@@ -13,7 +13,7 @@ use mergus_adapter_ducklake::{Profile, Zone, ZoneStorage, resolve_location, zone
 use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
 use mergus_contracts::generated::mergus_diff_v1::{MergusDiff, SchemaGate, Side};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_contracts::{Contract, ValidDocument, validate};
+use mergus_contracts::{Contract, Text, Told, ValidDocument, displayed, text, validate};
 use mergus_ops::OpsSettings;
 use mergus_ports::{Database, FileSystem};
 use mergus_project::Configuration;
@@ -48,20 +48,32 @@ pub struct DiffProject<'a> {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum DiffError {
     /// The environment has no current manifest (MG-REQ-1229).
-    #[error("the environment `{environment}` never published: it has no current manifest")]
     NeverPublished {
         /// The environment.
         environment: String,
     },
     /// A manifest, a catalog document, a pinned table or the ops tables cannot be read.
-    #[error("the environment `{environment}` cannot be compared: {reason}")]
     Unreadable {
         /// The environment whose data cannot be read.
         environment: String,
         /// What failed.
-        reason: String,
+        reason: Text,
     },
 }
+
+impl Told for DiffError {
+    fn text(&self) -> Text {
+        match self {
+            Self::NeverPublished { environment } => text!("cycle-never-published", environment),
+            Self::Unreadable {
+                environment,
+                reason,
+            } => text!("cycle-unreadable", environment, reason),
+        }
+    }
+}
+
+displayed!(DiffError);
 
 /// One environment compared: its current manifest and the `catalog_schema` document that
 /// manifest names.
@@ -118,7 +130,7 @@ pub fn diff(
         tests,
         cost,
     };
-    validate(&document).map_err(|error| unreadable(to, &error.to_string()))
+    validate(&document).map_err(|error| unreadable(to, error.text()))
 }
 
 /// The `model_hash` of the manifest of `compared`, empty for a project without metrics
@@ -136,10 +148,10 @@ fn side(compared: &Compared) -> Side {
 }
 
 /// The [`DiffError::Unreadable`] of `environment`.
-pub(crate) fn unreadable(environment: &str, reason: &str) -> DiffError {
+pub(crate) fn unreadable(environment: &str, reason: Text) -> DiffError {
     DiffError::Unreadable {
         environment: environment.to_owned(),
-        reason: reason.to_owned(),
+        reason,
     }
 }
 
@@ -150,11 +162,11 @@ fn compared(
     project: &DiffProject<'_>,
     environment: &str,
 ) -> Result<Compared, DiffError> {
-    let failed = |reason: &str| unreadable(environment, reason);
+    let failed = |reason: Text| unreadable(environment, reason);
     let configuration = project
         .configuration
         .for_environment(environment)
-        .map_err(|error| failed(&error.to_string()))?;
+        .map_err(|error| failed(error.text()))?;
     let never = || DiffError::NeverPublished {
         environment: environment.to_owned(),
     };
@@ -163,13 +175,11 @@ fn compared(
         .find(|storage| storage.zone == Zone::Gold)
         .ok_or_else(never)?;
     if gold.profile == Profile::Cloud {
-        return Err(failed(
-            "the manifests of a `cloud` gold cannot be read by this release",
-        ));
+        return Err(failed(text!("cycle-cloud-gold")));
     }
     let store = CatalogStore::local(files, &resolve_location(project.root, &gold.location));
     let current = mergus_publish::Previous::read(&store, environment)
-        .map_err(|error| failed(&error.to_string()))?
+        .map_err(|error| failed(error.text()))?
         .ok_or_else(never)?;
     let manifest = current.manifest().clone();
     let id = DocumentId {
@@ -178,12 +188,9 @@ fn compared(
     };
     let bytes = store
         .read_document(DocumentKind::Schema, &id)
-        .map_err(|error| failed(&error.to_string()))?;
-    let schema = serde_json::from_slice(&bytes).map_err(|error| {
-        failed(&format!(
-            "its `catalog_schema` document is not JSON: {error}"
-        ))
-    })?;
+        .map_err(|error| failed(error.text()))?;
+    let schema = serde_json::from_slice(&bytes)
+        .map_err(|error| failed(text!("cycle-schema-not-json", error)))?;
     Ok(Compared {
         environment: environment.to_owned(),
         encrypted: configuration.gold_encrypted(),

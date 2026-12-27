@@ -5,6 +5,7 @@
 //! it, or, for raw, a seed or a table read in place, streamed out of a DuckDB session of their
 //! own ([`super::raw_rows`]), and its result is written under its stored names (MG-REQ-0639), a batch at a time.
 
+use mergus_contracts::{Text, Told, text};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -22,7 +23,9 @@ pub use mergus_engine_polars::{
     Model as PolarsModel, Parameter as PolarsParameter, Source as PolarsSource, Step as PolarsStep,
 };
 use mergus_plan::{StepFailure, stored_names};
-use mergus_ports::{CancelToken, FileSystem, Place, PortError, PortName, Python};
+use mergus_ports::{
+    CancelToken, FileSystem, Operation, Place, PortError, PortName, Python, message,
+};
 
 use super::raw_rows::{Failed, RawRows};
 use super::{ModelWork, SqlWork, StepContext};
@@ -75,15 +78,15 @@ impl PolarsWork<'_> {
         StepFailure {
             name: self.model.name.clone(),
             code: error.code(),
-            message: error.to_string(),
+            message: error.text(),
         }
     }
 
-    fn internal(&self, message: &str) -> StepFailure {
+    fn internal(&self, message: Text) -> StepFailure {
         StepFailure {
             name: self.model.name.clone(),
             code: None,
-            message: format!("internal error: {message}"),
+            message: text!("cycle-internal", detail = message),
         }
     }
 
@@ -104,7 +107,7 @@ impl PolarsWork<'_> {
             let path = context
                 .inputs
                 .get(name)
-                .ok_or_else(|| self.internal(&format!("no result for `{name}`")))?;
+                .ok_or_else(|| self.internal(text!("cycle-no-result", name)))?;
             let input =
                 ResultFile::new(self.files, path).map_err(|error| self.failure(&error.into()))?;
             let input = input.planned_as(planned);
@@ -138,7 +141,7 @@ impl ModelWork for PolarsWork<'_> {
 }
 
 /// The place of `operation` on the Arrow IPC file `path`.
-fn at(operation: &'static str, path: &Path) -> Place {
+fn at(operation: Operation, path: &Path) -> Place {
     Place::new(PortName::FileSystem, operation, path.display().to_string())
 }
 
@@ -152,7 +155,7 @@ struct ResultFile<'a> {
 impl<'a> ResultFile<'a> {
     fn new(files: &'a dyn FileSystem, path: &Path) -> Result<Self, PortError> {
         let reader = FileReader::try_new(files.open(path)?, None)
-            .map_err(|error| at("read", path).decoding(&error))?;
+            .map_err(|error| at(Operation::Read, path).decoding(&error))?;
         Ok(Self {
             files,
             path: path.to_path_buf(),
@@ -211,12 +214,12 @@ impl Input for ResultFile<'_> {
     fn read(&self, columns: &[usize]) -> Result<Rows<'_>, PortError> {
         let stream = self.files.open(&self.path)?;
         let reader = FileReader::try_new(stream, Some(columns.to_vec()))
-            .map_err(|error| at("read", &self.path).decoding(&error))?;
+            .map_err(|error| at(Operation::Read, &self.path).decoding(&error))?;
         let columns = columns.to_vec();
         Ok(Box::new(reader.map(move |batch| {
             batch
                 .and_then(|batch| in_zones(&batch, &self.schema, &columns))
-                .map_err(|error| at("read", &self.path).decoding(&error))
+                .map_err(|error| at(Operation::Read, &self.path).decoding(&error))
         })))
     }
 }
@@ -232,10 +235,10 @@ struct StoredResult<'a> {
 impl StoredResult<'_> {
     /// Ends the file.
     fn finish(self) -> Result<(), PortError> {
-        let place = || at("write", self.path);
+        let place = || at(Operation::Write, self.path);
         let mut writer = self
             .writer
-            .ok_or_else(|| place().failed("it was not written"))?;
+            .ok_or_else(|| place().failed(message!("cycle-not-written")))?;
         writer.finish().map_err(|error| place().encoding(&error))?;
         let mut stream = writer
             .into_inner()
@@ -248,7 +251,7 @@ impl Output for StoredResult<'_> {
     fn start(&mut self, schema: &SchemaRef) -> Result<(), PortError> {
         let stream = self.files.create(self.path)?;
         let writer = FileWriter::try_new(stream, &stored_schema(schema))
-            .map_err(|error| at("write", self.path).encoding(&error))?;
+            .map_err(|error| at(Operation::Write, self.path).encoding(&error))?;
         self.writer = Some(writer);
         Ok(())
     }
@@ -258,11 +261,11 @@ impl Output for StoredResult<'_> {
         let writer = self
             .writer
             .as_mut()
-            .ok_or_else(|| at("write", path).failed("it has rows before its schema"))?;
+            .ok_or_else(|| at(Operation::Write, path).failed(message!("cycle-rows-first")))?;
         let schema = writer.schema().clone();
         RecordBatch::try_new(schema, batch.columns().to_vec())
             .and_then(|batch| writer.write(&batch))
-            .map_err(|error| at("write", path).encoding(&error))
+            .map_err(|error| at(Operation::Write, path).encoding(&error))
     }
 }
 

@@ -107,7 +107,10 @@ fn mg_req_0153_an_input_that_is_missing_or_damaged_keeps_its_kind() {
     let inputs = BTreeMap::from([("stg".to_owned(), path.clone())]);
     let missing = failure(&inputs);
     assert_eq!(missing.code, Some("MG-0108"));
-    assert!(missing.message.contains("/stg.arrow"), "{missing:?}");
+    assert!(
+        missing.message.to_string().contains("/stg.arrow"),
+        "{missing:?}"
+    );
     files.write(&path, b"no rows").unwrap();
     assert_eq!(failure(&inputs).code, Some("MG-0109"));
     let opened = ResultFile::new(&files, &path).err();

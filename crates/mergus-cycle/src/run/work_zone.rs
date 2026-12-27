@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
-use mergus_ports::{FileLock, FileSystem, PortError};
+use mergus_ports::{FileLock, FileSystem, PortError, message};
 use mergus_publish::{RUNS, scratch_dir, work_path};
 
 use super::RunError;
@@ -43,12 +43,7 @@ pub(crate) fn open_scratch(
     let held = files
         .lock(&own)
         .map_err(|error| failed(&own, error))?
-        .ok_or_else(|| {
-            failed(
-                &own,
-                PortError::Conflict("the run is already running".into()),
-            )
-        })?;
+        .ok_or_else(|| failed(&own, PortError::Failed(message!("cycle-already-running"))))?;
     for other in run_ids(files, &runs).map_err(|error| failed(&runs, error))? {
         if other != run_id {
             sweep(files, &runs, &other).map_err(|error| failed(&runs.join(&other), error))?;
@@ -182,12 +177,7 @@ impl<'a> RunLock<'a> {
         let held = files
             .lock(&own)
             .map_err(|error| failed(&own, error))?
-            .ok_or_else(|| {
-                failed(
-                    &own,
-                    PortError::Conflict("the run is already running".into()),
-                )
-            })?;
+            .ok_or_else(|| failed(&own, PortError::Failed(message!("cycle-already-running"))))?;
         Ok(Self {
             files,
             root: root.to_path_buf(),

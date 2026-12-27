@@ -1,6 +1,7 @@
 //! The work of a model run by DuckDB in one segment, through `mergus-engine-duckdb`.
 
 use arrow::datatypes::SchemaRef;
+use mergus_contracts::{Text, Told, text};
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
 use mergus_load::SqlCatalog;
 use mergus_plan::StepFailure;
@@ -9,6 +10,9 @@ use std::path::PathBuf;
 use mergus_ports::{Database, FileSystem, PostgresSource, SqlText, SqlValue};
 
 use super::{ModelWork, StepContext};
+
+/// The variable of a message that names a catalog.
+const CATALOG: &str = "catalog";
 
 /// One input of a [`SqlWork`].
 #[derive(Clone, Debug, PartialEq)]
@@ -181,7 +185,7 @@ impl SqlWork<'_> {
         StepFailure {
             name: context.model.to_owned(),
             code: Self::code(error),
-            message: self.redact(error.to_string()),
+            message: self.redact(&error.text()),
         }
     }
 
@@ -204,7 +208,7 @@ impl SqlWork<'_> {
             path.ok_or_else(|| StepFailure {
                 name: context.model.to_owned(),
                 code: None,
-                message: format!("internal error: no result for `{name}`"),
+                message: text!("cycle-internal", detail = text!("cycle-no-result", name)),
             })
         };
         let table = |input: &SqlInput| {
@@ -231,18 +235,28 @@ impl SqlWork<'_> {
     /// source it reads in place is attached as replaced by the source's name, and the alias
     /// each catalog is attached as by `raw`, the name its SQL reads it by (MG-REQ-0517.1).
     /// An alias is replaced only as a whole word, never inside a longer name.
-    fn redact(&self, message: String) -> String {
-        let message = self.catalogs.iter().fold(message, |message, raw| {
-            let alias = format!("catalog `{}`", raw.catalog.alias);
-            raw.redact(&message)
-                .replace(&alias, &format!("catalog `{}`", raw.name))
-        });
+    fn redact(&self, message: &Text) -> Text {
+        let message = self
+            .catalogs
+            .iter()
+            .fold(message.clone(), |message, raw| raw.redact(&message));
+        message.rewritten(&|name, text| {
+            let not_attached = self.catalogs.iter().find(|raw| raw.catalog.alias == text);
+            match not_attached {
+                Some(raw) if name == CATALOG => raw.name.clone(),
+                _ => self.renamed(text),
+            }
+        })
+    }
+
+    /// `message` with the names of [`SqlWork::redact`] for its sources and its aliases.
+    fn renamed(&self, message: &str) -> String {
         let message = self
             .in_place
             .postgres
             .iter()
             .filter(|source| !source.postgres.connection.is_empty())
-            .fold(message, |message, source| {
+            .fold(message.to_owned(), |message, source| {
                 message.replace(source.postgres.connection.as_str(), &source.shown)
             });
         // The longest first, so that an alias that begins another is not replaced inside it.
@@ -286,6 +300,7 @@ fn replace_word(message: &str, word: &str, by: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use mergus_contracts::Text;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -311,7 +326,7 @@ mod tests {
             in_place,
             output: Arc::new(Schema::empty()),
         };
-        work.redact(message.to_owned())
+        work.redact(&Text::verbatim(message)).to_string()
     }
 
     #[test]
