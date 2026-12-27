@@ -219,3 +219,6 @@ hand-off is rewritten, this file grows, and nothing is left running.
 - A body changed at the moment of a push starts the guards twice, and the cancelled run leaves the page without its green: change the body first. To clean a cancelled run, run its failed jobs again.
 - Put the changes that wait for one another in one push, and tell the implementer when to push.
 - A picture is shown to the owner with only the colors of the palette, and each contrast is computed before it is shown.
+- An issue that another session takes over goes on a new branch: `session-identity` refuses a pull request with the commits of two sessions (MG-REQ-1702). When it has already happened, the first session opens its own pull request with its commits and the second one goes on top of it.
+- Give a large mechanical issue to the strongest model from the start: a session that stops halfway costs more than it saves.
+- What an outside program supports is read in its documentation of today before the owner is told: "Quack is in beta" was no longer true.

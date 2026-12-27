@@ -101,13 +101,14 @@ items (MG-REQ-1791, MG-REQ-1792).
 
 ### MG-REQ-1796 · Major versions break contracts
 
-A major version (X.0.0) MUST be the only place for breaking changes, announced in
+After 1.0, a major version (X.0.0) MUST be the only place for breaking changes, announced in
 `roadmap.md` at least one minor version ahead, with the replaced behavior deprecated in the
-meantime.
+meantime. Until 1.0, and in it, each version replaces and removes (MG-REQ-1546), and its notes say what changes, what to write instead and
+whether the data must be loaded again.
 
 - Kind: process
 - Verify: review `release-policy`
-- Decision: 0101
+- Decision: 0101, 0198
 
 ### MG-REQ-1797 · Cross-project needs
 
@@ -121,7 +122,7 @@ minor), not into a release of its own, unless it blocks that project's productio
 ### MG-REQ-1798 · Release notes
 
 Every release MUST publish notes written for its users: what was added, changed, fixed and
-deprecated, with the contract versions it produces and accepts.
+deprecated or removed, with the contract versions it produces and accepts.
 
 - Kind: process
 - Verify: review `release-policy`

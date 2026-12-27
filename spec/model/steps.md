@@ -122,11 +122,9 @@ of MG-REQ-0621:
 
 1. MG-REQ-0676.1: a name in a step resolves to an earlier step of the same model, a model, a
    raw table or a seed, in that order. Raw tables and seeds are named without the schema:
-   `erp__sales` for `raw.erp__sales`, `seed__countries` for `raw.seed__countries`. From phase 0.11 the form
-   that Mergus writes and shows is that of MG-REQ-0388.
+   `erp__sales` for `raw.erp__sales`, `seed__countries` for `raw.seed__countries`.
    The name with its schema, `raw.erp__sales`, stays valid too (MG-REQ-0373.2) and always
-   names the raw table or the seed. Neither form is deprecated, and Mergus never rewrites one
-   into the other;
+   names the raw table or the seed. From phase 0.11 the names of MG-REQ-0388 are the only ones (MG-REQ-1546);
 2. MG-REQ-0676.2: the first step MAY read no project relation, as a constant or the table
    functions of MG-REQ-0374.2 (`range`, `generate_series`, `unnest`) do.
 3. MG-REQ-0676.3: a step that does not read the step before it, and a step that names

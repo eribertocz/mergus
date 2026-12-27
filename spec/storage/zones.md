@@ -122,7 +122,7 @@ From phase 0.11 the stored intermediates (MG-REQ-0526) MUST live in a DuckLake o
 2. MG-REQ-0531.2: its earlier versions are no history for anybody: maintenance expires those older than one day and deletes
    their files, whatever the retention of raw.
 3. MG-REQ-0531.3: a stored table is `<schema>.<model>__<h>`. The rest of MG-REQ-0526 holds as it is.
-4. MG-REQ-0531.4: `mergus migrate` drops the schema `intermediate` of the raw catalog; its tables are computed again when needed.
+4. MG-REQ-0531.4: the schema `intermediate` of the raw catalog is used no more, and nothing brings its tables over (MG-REQ-1546).
 
 - Kind: behavior
 - Verify: test `mg_req_0531_intermediates_in_their_own_catalog`

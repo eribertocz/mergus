@@ -19,4 +19,4 @@ client does the work and the keeper holds the lists. `ops` is called operations 
 - To ask "only me" or "a team" when a project is made: both are the same inside.
 
 ## Consequences
-Quack is in beta: before 0.12 is released its version is tried again with the tests of these rules, and the catalogs stay plain DuckDB files that open without it.
+DuckDB 2.0 ships Quack as stable and DuckLake 1.1 lists it as a catalog, with no warning (read on 2026-12-27). Before 0.12 is released it is tried with the tests of these rules, and the catalogs stay plain DuckDB files that open without it. Two limits that DuckLake names: `set_option` is not undone by `ROLLBACK`, and `PRAGMA database_size` gives 0, so sizes are read from the files.

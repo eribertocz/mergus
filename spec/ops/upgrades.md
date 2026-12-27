@@ -42,6 +42,7 @@ Fingerprints MUST NOT include the Mergus version, only content and calculation r
 that upgrading does not rebuild unchanged models.
 
 - Kind: behavior
+- Phase: 1.1
 - Verify: test `mg_req_1542_upgrade_keeps_fingerprints`
 
 ### MG-REQ-1543 · upgrade --check
@@ -50,6 +51,7 @@ that upgrading does not rebuild unchanged models.
 reporting how many models change.
 
 - Kind: behavior
+- Phase: 1.1
 - Verify: test `mg_req_1543_upgrade_check_compares`
 
 ### MG-REQ-1544 · Blue/green upgrade
@@ -58,6 +60,7 @@ reporting how many models change.
 is then compared and promoted like any change; prod never stops.
 
 - Kind: behavior
+- Phase: 1.1
 - Verify: test `mg_req_1544_blue_green_upgrade`
 
 ### MG-REQ-1545 · Pinned engines
@@ -74,12 +77,28 @@ declares the range of versions of Python that it was tested with (MG-REQ-0627.3)
 
 ### MG-REQ-1546 · Deprecation policy
 
-A deprecated option MUST keep working, with a warning that names its replacement, until the
-next major version, which is the only version that may remove it (MG-REQ-1796); and
-`mergus migrate --project` MUST rewrite it to its replacement.
+Until 1.0, and in 1.0 itself, Mergus MUST keep no compatibility with what a former version wrote or read, without exception (owner,
+2026-12-27):
+
+1. MG-REQ-1546.1: a form that is replaced is removed by the version that replaces it. No code reads, warns of or converts it: it is one more
+   invalid value, and the error names the file, the line and the form accepted.
+2. MG-REQ-1546.2: state and data written with another state version are not read or migrated. The command writes nothing, deletes
+   nothing and fails with `MG-1504` or `MG-1501` (MG-REQ-1541), which says to load again into an empty place, or to go on with the version that
+   wrote them. When the state version is the same, nothing has to be loaded again.
+3. MG-REQ-1546.3: Mergus writes and reads one version of each contract of its own. A change gives it another version (MG-REQ-0204), so that
+   its readers notice, and the former one is removed.
+4. MG-REQ-1546.4: from the first version after 1.0 on, what 1.0 and later versions wrote and read keeps working through the whole major
+   version, with a warning that names the replacement; the release notes and the readers of a contract are told at least one minor version
+   before it goes. The next major version, such as 2.0.0, removes all of it (MG-REQ-1796): one form is left, the former one is the error of
+   MG-REQ-1546.1, each contract is accepted in its new version alone, and the compatibility tests of the former major version are
+   deleted and start again.
+5. MG-REQ-1546.5: phase 0.11 removes from the code what the earlier rules kept: the deprecated forms, `mergus migrate` whole, the migrations of
+   MG-REQ-1547.1 and MG-REQ-1558.4, the fixtures of MG-REQ-1548, and the older contract versions of MG-REQ-0206. Until then those rules
+   describe 0.10.
 
 - Kind: process
 - Verify: review `deprecation-policy`
+- Decision: 0198
 
 ### MG-REQ-1547 · The ops schema has ordered migrations
 

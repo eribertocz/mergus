@@ -192,7 +192,7 @@ expect = ["amount >= 0", "sale_date <= $run_date"]
    `mergus migrate --project` rewrites it (MG-REQ-1546). Both forms block and publish the same
    data. Two entries of one action on one column that the tables cannot hold, two
    `accepted_values`, `freshness` or `row_count_change`, leave the list of that model as it is:
-   `migrate` names them and the warning stays. `mergus fmt`, `mergus suggest` and the UI write only the table form.
+   `migrate` names them and the warning stays. Phase 0.11 removes the list (MG-REQ-1546.1). `mergus fmt`, `mergus suggest` and the UI write only the table form.
 7. MG-REQ-0806.7: the errors of both forms are raised when the project is validated, as
    MG-REQ-0801.7 says: `mergus validate` and every command that reads the project report them
    before any stage runs.
