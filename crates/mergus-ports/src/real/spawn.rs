@@ -119,28 +119,25 @@ fn start(
 
 /// Puts the child in a process group of its own, so that the Ctrl-C of a terminal reaches
 /// this process only. The end of a terminal reaches only the group in its foreground, which is
-/// never this one.
-#[cfg(unix)]
-fn own_group(command: &mut Command, _: Tie) {
-    use std::os::unix::process::CommandExt;
-    command.process_group(0);
-}
-
-/// Starts the child in a new console process group, so that the Ctrl-C of a console reaches
-/// this process only; one with no tie gets a console of its own, without a window, because a
-/// console that closes ends every process it has.
-#[cfg(windows)]
+/// never this one. A console of Windows that closes ends every process it has: there, a child
+/// with no tie gets a console of its own, without a window.
 fn own_group(command: &mut Command, tie: Tie) {
-    use std::os::windows::process::CommandExt;
-    /// `CREATE_NEW_PROCESS_GROUP` of the Windows API.
-    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-    /// `CREATE_NO_WINDOW` of the Windows API.
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let console = match tie {
-        Tie::Terminal => 0,
-        Tie::None => CREATE_NO_WINDOW,
-    };
-    command.creation_flags(CREATE_NEW_PROCESS_GROUP | console);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let _ = tie;
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(match tie {
+            // `CREATE_NEW_PROCESS_GROUP` of the Windows API.
+            Tie::Terminal => 0x0000_0200,
+            // The same, with `CREATE_NO_WINDOW`.
+            Tie::None => 0x0800_0200,
+        });
+    }
 }
 
 /// Sends SIGINT to the process group of the child, which is its own.

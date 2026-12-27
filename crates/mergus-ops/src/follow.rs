@@ -67,13 +67,12 @@ impl Tail {
     fn lines(&mut self) -> Vec<Value> {
         // What was read before a failure is kept, and the rest is read the next time.
         let _ = self.reader.read_to_end(&mut self.rest);
-        let Some(last) = self.rest.iter().rposition(|byte| *byte == b'\n') else {
-            return Vec::new();
-        };
-        let rest = self.rest.split_off(last + 1);
-        let whole = std::mem::replace(&mut self.rest, rest);
+        let read = std::mem::take(&mut self.rest);
+        let mut lines: Vec<&[u8]> = read.split(|byte| *byte == b'\n').collect();
+        // After the last line feed, a line is not whole yet, or there is none.
+        self.rest = lines.pop().unwrap_or_default().to_vec();
+        let whole = lines.into_iter();
         whole
-            .split(|byte| *byte == b'\n')
             .filter_map(|line| serde_json::from_slice(line).ok())
             .collect()
     }
