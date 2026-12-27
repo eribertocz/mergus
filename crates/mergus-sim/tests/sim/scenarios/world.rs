@@ -14,8 +14,7 @@ use mergus_contracts::generated::mergus_manifest_v1::{
 };
 use mergus_contracts::validate_manifest;
 use mergus_plan::StepFailure;
-use mergus_ports::{CancelToken, Clock};
-use mergus_ports::{FileSystem, Random, Timestamp};
+use mergus_ports::{CancelToken, Clock, FileSystem, Random, Timestamp};
 use mergus_publish::{
     Documents, GoldTable, Integrity, Previous, PublicationChecks, PublicationStep, PublishError,
     Published, Stage6, Verified, publish,

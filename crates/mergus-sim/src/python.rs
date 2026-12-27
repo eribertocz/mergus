@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use mergus_ports::{
-    CancelToken, Conversation, Place, PortError, PortName, ProcessOutput, Python, PythonTree, Talk,
+    CancelToken, Conversation, Operation, Place, PortError, PortName, ProcessOutput, Python,
+    PythonTree, Talk,
 };
 
 use crate::rng::lock;
@@ -179,5 +180,5 @@ pub fn allow_confined(python: &dyn Python, dir: &Path) -> Result<(), PortError> 
 
 /// The failure of a call the test did not record.
 fn unrecorded(what: String) -> PortError {
-    PortError::NotFound(Place::new(PortName::Python, "answer from", what))
+    PortError::NotFound(Place::new(PortName::Python, Operation::AnswerFrom, what))
 }

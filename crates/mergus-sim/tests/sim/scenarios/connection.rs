@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use arrow::array::{Array, Int64Array, RecordBatch, StringArray};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, PortError, ResultColumn, SqlText, SqlValue, quote_identifier, quote_qualified,
-    sql,
+    LoadedExtension, Message, PortError, ResultColumn, SqlText, SqlValue, quote_identifier,
+    quote_qualified, sql,
 };
 
 use crate::differential::real::Real;
@@ -105,9 +105,9 @@ impl Database for RunDatabase {
         location: &DatabaseLocation,
     ) -> Result<Box<dyn DatabaseConnection>, PortError> {
         if *location != DatabaseLocation::InMemory {
-            return Err(PortError::Failed(
-                "a run of a scenario connects in memory only".to_owned(),
-            ));
+            return Err(PortError::Failed(Message::said(
+                "a run of a scenario connects in memory only",
+            )));
         }
         Ok(Box::new(RunConnection {
             shared: Arc::clone(&self.shared),

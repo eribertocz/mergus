@@ -7,7 +7,8 @@
 use std::path::{Path, PathBuf};
 
 use mergus_ports::{
-    CancelToken, Conversation, Place, PortError, PortName, ProcessOutput, Python, PythonTree,
+    CancelToken, Conversation, Message, Place, PortError, PortName, ProcessOutput, Python,
+    PythonTree,
 };
 use mergus_sim::SimPython;
 
@@ -118,7 +119,7 @@ fn mg_req_0679_sim_replays_recorded_conversations() {
     let ended = python.converse(&conversation(&cancel), &mut |from, to| {
         from.read_to_string(&mut heard)
             .and_then(|_| to.write_all(b"an answer"))
-            .map_err(|error| PortError::Failed(error.to_string()))
+            .map_err(|error| PortError::Failed(Message::said(error)))
     });
     assert_eq!(heard, "hello");
     let expected = ProcessOutput {
@@ -128,7 +129,7 @@ fn mg_req_0679_sim_replays_recorded_conversations() {
     };
     assert_eq!(ended, Ok(expected));
     // The caller's error ends it.
-    let failed = PortError::Failed("enough".to_owned());
+    let failed = PortError::Failed(Message::said("enough"));
     assert_eq!(
         python.converse(&conversation(&cancel), &mut |_, _| Err(failed.clone())),
         Err(failed)

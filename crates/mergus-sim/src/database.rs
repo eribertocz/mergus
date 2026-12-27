@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, MacroRun, Place, PortError, PortName, ResultColumn, SqlText, SqlValue,
+    LoadedExtension, MacroRun, Message, Operation, Place, PortError, PortName, ResultColumn,
+    SqlText, SqlValue,
 };
 
 use crate::rng::{Rate, SimRng, lock};
@@ -57,9 +58,9 @@ impl Shared {
     /// Draws the error fault of one call on `what`.
     fn enter(&self, what: &str) -> Result<(), PortError> {
         if lock(&self.rng).hits(self.faults.error) {
-            return Err(PortError::Failed(format!(
+            return Err(PortError::Failed(Message::said(format!(
                 "simulated database error on {what}"
-            )));
+            ))));
         }
         Ok(())
     }
@@ -391,5 +392,5 @@ impl DatabaseConnection for SimConnection {
 
 /// The failure of a call the test did not record.
 fn unrecorded(what: String) -> PortError {
-    PortError::NotFound(Place::new(PortName::Database, "answer from", what))
+    PortError::NotFound(Place::new(PortName::Database, Operation::AnswerFrom, what))
 }

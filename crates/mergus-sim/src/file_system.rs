@@ -8,7 +8,9 @@ use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use mergus_ports::{Entry, EntryKind, FileLock, FileSystem, PortError, SeekRead, Timestamp};
+use mergus_ports::{
+    Entry, EntryKind, FileLock, FileSystem, Operation, PortError, SeekRead, Timestamp,
+};
 
 use crate::rng::{Rate, SimRng, lock};
 use disk::{Disk, Name};
@@ -99,7 +101,7 @@ impl SimFileSystem {
         let (directory, name) = state
             .disk
             .parent(link)
-            .ok_or_else(|| missing("link", link))?;
+            .ok_or_else(|| missing(Operation::Create, link))?;
         if state.disk.find(link).is_some() {
             return Err(PortError::Conflict(shown(link)));
         }
@@ -145,8 +147,8 @@ impl FileSystem for SimFileSystem {
                 drop(state);
                 self.read(&target)
             }
-            Some(Name::Directory(_)) => Err(is_a_directory("read", path)),
-            None => Err(missing("read", path)),
+            Some(Name::Directory(_)) => Err(is_a_directory(Operation::Read, path)),
+            None => Err(missing(Operation::Read, path)),
         }
     }
 
@@ -171,8 +173,8 @@ impl FileSystem for SimFileSystem {
             match state.disk.find(&target) {
                 Some(Name::File(id)) => break id,
                 Some(Name::Link(next)) => target = next,
-                Some(Name::Directory(_)) => return Err(is_a_directory("flush", path)),
-                None => return Err(missing("flush", path)),
+                Some(Name::Directory(_)) => return Err(is_a_directory(Operation::Flush, path)),
+                None => return Err(missing(Operation::Flush, path)),
             }
         };
         state.disk.sync_file(id);
@@ -192,7 +194,9 @@ impl FileSystem for SimFileSystem {
         };
         let kept = usize::try_from(length).unwrap_or(usize::MAX);
         if whole.len() < kept {
-            return Err(place("append", path).failed("it is shorter than the part to keep"));
+            return Err(
+                place(Operation::Append, path).failed("it is shorter than the part to keep")
+            );
         }
         whole.truncate(kept);
         whole.extend_from_slice(contents);
@@ -208,9 +212,9 @@ impl FileSystem for SimFileSystem {
             let (directory, name) = state
                 .disk
                 .parent(path)
-                .ok_or_else(|| missing("lock", path))?;
+                .ok_or_else(|| missing(Operation::Lock, path))?;
             match state.disk.find(path) {
-                Some(Name::Directory(_)) => return Err(is_a_directory("lock", path)),
+                Some(Name::Directory(_)) => return Err(is_a_directory(Operation::Lock, path)),
                 Some(Name::File(_) | Name::Link(_)) => {}
                 None => {
                     let id = state.disk.new_file(&[]);
@@ -232,7 +236,7 @@ impl FileSystem for SimFileSystem {
         let (directory, name) = state
             .disk
             .parent(path)
-            .ok_or_else(|| missing("write", path))?;
+            .ok_or_else(|| missing(Operation::Write, path))?;
         if state.disk.find(path).is_some() {
             return Err(PortError::Conflict(shown(path)));
         }
@@ -251,8 +255,8 @@ impl FileSystem for SimFileSystem {
                 state.disk.remove(directory, &name);
                 Ok(())
             }
-            (Some(Name::Directory(_)), _) => Err(is_a_directory("remove", path)),
-            _ => Err(missing("remove", path)),
+            (Some(Name::Directory(_)), _) => Err(is_a_directory(Operation::Remove, path)),
+            _ => Err(missing(Operation::Remove, path)),
         }
     }
 
@@ -264,9 +268,9 @@ impl FileSystem for SimFileSystem {
                 Ok(())
             }
             (Some(Name::File(_) | Name::Link(_)), _) => {
-                Err(place("remove", path).failed("it is a file"))
+                Err(place(Operation::Remove, path).failed("it is a file"))
             }
-            _ => Err(missing("remove", path)),
+            _ => Err(missing(Operation::Remove, path)),
         }
     }
 
@@ -274,13 +278,16 @@ impl FileSystem for SimFileSystem {
         let crash = self.rename_crash(from)?;
         let mut state = lock(&self.state);
         let moved = match (state.disk.find(from), state.disk.parent(from)) {
-            (Some(Name::Directory(_)), _) => return Err(is_a_directory("rename", from)),
+            (Some(Name::Directory(_)), _) => return Err(is_a_directory(Operation::Rename, from)),
             (Some(moved), Some(source)) => (moved, source),
-            _ => return Err(missing("rename", from)),
+            _ => return Err(missing(Operation::Rename, from)),
         };
-        let (directory, name) = state.disk.parent(to).ok_or_else(|| missing("rename", to))?;
+        let (directory, name) = state
+            .disk
+            .parent(to)
+            .ok_or_else(|| missing(Operation::Rename, to))?;
         if matches!(state.disk.find(to), Some(Name::Directory(_))) {
-            return Err(is_a_directory("rename", to));
+            return Err(is_a_directory(Operation::Rename, to));
         }
         let (entry, (source, source_name)) = moved;
         if let Name::File(id) = entry {
@@ -304,11 +311,14 @@ impl FileSystem for SimFileSystem {
         let (moved, source, source_name) = match (state.disk.find(from), state.disk.parent(from)) {
             (Some(moved @ Name::Directory(_)), Some((source, name))) => (moved, source, name),
             (Some(Name::File(_) | Name::Link(_)), _) => {
-                return Err(place("rename", from).failed("it is not a directory"));
+                return Err(place(Operation::Rename, from).failed("it is not a directory"));
             }
-            _ => return Err(missing("rename", from)),
+            _ => return Err(missing(Operation::Rename, from)),
         };
-        let (directory, name) = state.disk.parent(to).ok_or_else(|| missing("rename", to))?;
+        let (directory, name) = state
+            .disk
+            .parent(to)
+            .ok_or_else(|| missing(Operation::Rename, to))?;
         if state.disk.find(to).is_some() || to.starts_with(from) {
             return Err(PortError::Conflict(shown(to)));
         }
@@ -332,7 +342,7 @@ impl FileSystem for SimFileSystem {
             };
             match state.disk.find(&current) {
                 Some(Name::File(_) | Name::Link(_)) => {
-                    return Err(place("create", &current).failed("it is a file"));
+                    return Err(place(Operation::Create, &current).failed("it is a file"));
                 }
                 Some(Name::Directory(_)) => {}
                 None => {
@@ -354,7 +364,7 @@ impl FileSystem for SimFileSystem {
                 .into_iter()
                 .map(|name| path.join(name))
                 .collect()),
-            _ => Err(missing("list", path)),
+            _ => Err(missing(Operation::List, path)),
         }
     }
 
@@ -369,7 +379,7 @@ impl FileSystem for SimFileSystem {
             Some(Name::File(id)) => (EntryKind::File, state.disk.read(id).len()),
             Some(Name::Link(target)) => (EntryKind::SymbolicLink, target.as_os_str().len()),
             Some(Name::Directory(_)) => (EntryKind::Directory, 0),
-            None => return Err(missing("describe", path)),
+            None => return Err(missing(Operation::Describe, path)),
         };
         drop(state);
         let modified = lock(&self.modified)

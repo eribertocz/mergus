@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use mergus_ports::{Environment, Place, PortError, PortName};
+use mergus_ports::{Environment, Operation, Place, PortError, PortName};
 
 /// Environment variables and a configuration directory given at creation; no arguments and
 /// no current directory and no cache directory until [`SimEnvironment::with_args`],
@@ -104,7 +104,7 @@ impl Environment for SimEnvironment {
         self.current_dir.clone().ok_or_else(|| {
             PortError::NotFound(Place::new(
                 PortName::Environment,
-                "read",
+                Operation::Read,
                 "the current directory",
             ))
         })

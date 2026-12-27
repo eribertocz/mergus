@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use mergus_ports::{Place, PortError, PortName, SqlParser};
+use mergus_ports::{Operation, Place, PortError, PortName, SqlParser};
 
 use crate::rng::lock;
 
@@ -52,5 +52,5 @@ impl SqlParser for SimSqlParser {
 
 /// The failure of a text the test did not record.
 fn unrecorded(what: String) -> PortError {
-    PortError::NotFound(Place::new(PortName::SqlParser, "answer from", what))
+    PortError::NotFound(Place::new(PortName::SqlParser, Operation::AnswerFrom, what))
 }

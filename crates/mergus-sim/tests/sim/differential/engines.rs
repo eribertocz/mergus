@@ -10,7 +10,7 @@ use mergus_engine_polars::{
     Input, Model, Output, Parameter, Rows as ReadRows, Source, Step, execute_model,
 };
 use mergus_ports::real::{RealFileSystem, RealPython};
-use mergus_ports::{CancelToken, PortError, SqlText, SqlValue};
+use mergus_ports::{CancelToken, Message, PortError, SqlText, SqlValue};
 
 use crate::differential::draw::{Draw, orders, orders_schema};
 use crate::differential::real::{Real, read_ipc, scratch, write, write_ipc};
@@ -177,7 +177,7 @@ impl Input for Frame {
         Ok(Box::new(self.batches.iter().map(move |batch| {
             batch
                 .project(&columns)
-                .map_err(|error| PortError::Failed(error.to_string()))
+                .map_err(|error| PortError::Failed(Message::said(error)))
         })))
     }
 }

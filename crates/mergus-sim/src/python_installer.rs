@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use mergus_ports::{
-    FileSystem, PortError, Python, PythonInstallError, PythonInstaller, PythonVersions,
+    FileSystem, Message, PortError, Python, PythonInstallError, PythonInstaller, PythonVersions,
 };
 
 use crate::SimPython;
@@ -86,7 +86,7 @@ impl<'a> SimPythonInstaller<'a> {
 fn unwritable(path: &Path, error: &PortError) -> PythonInstallError {
     PythonInstallError::Unwritable {
         path: path.to_path_buf(),
-        detail: error.to_string(),
+        detail: error.to_string().into(),
     }
 }
 
@@ -125,7 +125,7 @@ impl PythonInstaller for SimPythonInstaller<'_> {
         let text = String::from_utf8_lossy(&bytes);
         let (python, polars) = text
             .split_once(' ')
-            .ok_or_else(|| PortError::Failed("No module named 'polars'".to_owned()))?;
+            .ok_or_else(|| PortError::Failed(Message::said("No module named 'polars'")))?;
         Ok(PythonVersions {
             python: python.to_owned(),
             polars: polars.to_owned(),

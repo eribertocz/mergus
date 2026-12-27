@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mergus_ports::{
-    Clock, Connection, HttpRequest, HttpResponse, Network, Place, PortError, PortName,
+    Clock, Connection, HttpRequest, HttpResponse, Network, Operation, Place, PortError, PortName,
 };
 
 use crate::SimClock;
@@ -117,7 +117,11 @@ fn unknown(place: &Place) -> PortError {
 
 impl Network for SimNetwork {
     fn http(&self, request: &HttpRequest) -> Result<HttpResponse, PortError> {
-        let place = Place::new(PortName::Network, "send a request to", host(&request.url));
+        let place = Place::new(
+            PortName::Network,
+            Operation::SendRequestTo,
+            host(&request.url),
+        );
         let partial = self.shared.enter(&place)?;
         let mut response = lock(&self.routes)
             .get(&request.url)
@@ -132,7 +136,7 @@ impl Network for SimNetwork {
 
     fn tcp_connect(&self, host: &str, port: u16) -> Result<Box<dyn Connection>, PortError> {
         let address = format!("{host}:{port}");
-        let place = Place::new(PortName::Network, "connect to", &address);
+        let place = Place::new(PortName::Network, Operation::ConnectTo, &address);
         self.shared.enter(&place)?;
         let handler = lock(&self.peers)
             .get(&(host.to_owned(), port))
@@ -159,20 +163,20 @@ struct SimConnection {
 
 impl SimConnection {
     /// The place of `operation` on this connection.
-    fn place(&self, operation: &'static str) -> Place {
+    fn place(&self, operation: Operation) -> Place {
         Place::new(PortName::Network, operation, &self.address)
     }
 }
 
 impl Connection for SimConnection {
     fn send(&mut self, bytes: &[u8]) -> Result<(), PortError> {
-        self.shared.enter(&self.place("send to"))?;
+        self.shared.enter(&self.place(Operation::SendTo))?;
         self.pending.extend((self.handler)(bytes));
         Ok(())
     }
 
     fn receive(&mut self, max: usize) -> Result<Vec<u8>, PortError> {
-        let partial = self.shared.enter(&self.place("receive from"))?;
+        let partial = self.shared.enter(&self.place(Operation::ReceiveFrom))?;
         let mut chunk: Vec<u8> = self.pending.drain(..max.min(self.pending.len())).collect();
         if partial && chunk.len() > 1 {
             let kept = self.shared.shorter(chunk.len()).max(1);

@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{
-    Clock, Database, Environment, FileSystem, HttpRequest, HttpResponse, Keychain, Network,
-    ObjectStore, PortError, Process, ProcessCommand, ProcessOutput, Random, SessionLimit,
+    Clock, Database, Environment, FileSystem, HttpRequest, HttpResponse, Keychain, Message,
+    Network, ObjectStore, PortError, Process, ProcessCommand, ProcessOutput, Random, SessionLimit,
     SourceConnector, Spawner, SqlParser, Timestamp,
 };
 use mergus_sim::{
@@ -172,7 +172,7 @@ fn spawn_round(spawner: &SimSpawner, round: u32) -> String {
         let mut text = String::new();
         if let Some(mut stdout) = child.take_stdout() {
             std::io::Read::read_to_string(&mut stdout, &mut text)
-                .map_err(|error| PortError::Failed(error.to_string()))?;
+                .map_err(|error| PortError::Failed(Message::said(error)))?;
         }
         Ok((child.id(), text, child.try_wait()?))
     });

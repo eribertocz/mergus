@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use mergus_ports::{Place, PortError, PortName, SourceConnector, SourceReader};
+use mergus_ports::{Operation, Place, PortError, PortName, SourceConnector, SourceReader};
 
 use crate::rng::{Rate, SimRng, lock};
 
@@ -52,10 +52,9 @@ impl SimSourceConnector {
 
 impl SourceConnector for SimSourceConnector {
     fn open(&self, source: &str) -> Result<Box<dyn SourceReader>, PortError> {
-        let versions = lock(&self.sources)
-            .get(source)
-            .cloned()
-            .ok_or_else(|| PortError::NotFound(Place::new(PortName::Source, "open", source)))?;
+        let versions = lock(&self.sources).get(source).cloned().ok_or_else(|| {
+            PortError::NotFound(Place::new(PortName::Source, Operation::Open, source))
+        })?;
         Ok(Box::new(SimSourceReader {
             name: source.to_owned(),
             faults: self.faults,
@@ -90,7 +89,7 @@ impl SourceReader for SimSourceReader {
         };
         if fails {
             return Err(PortError::Unreachable(
-                Place::new(PortName::Source, "read", &self.name)
+                Place::new(PortName::Source, Operation::Read, &self.name)
                     .because("simulated failure of the source"),
             ));
         }
