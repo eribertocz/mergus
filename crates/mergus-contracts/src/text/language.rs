@@ -1,23 +1,26 @@
 //! The languages of the messages, and the message files of each (MG-REQ-1318, MG-REQ-1319).
 
-use std::sync::LazyLock;
+use std::sync::OnceLock;
 
 use fluent_bundle::FluentResource;
 use fluent_bundle::concurrent::FluentBundle;
 
-/// The message files `locales/<language>/<part>.ftl` of each part, in every language
-/// (MG-REQ-1318.1).
+/// Each part with its message files `locales/<language>/<part>.ftl`, in the order of
+/// [`Language`] (MG-REQ-1318.1).
 macro_rules! files {
     ($($part:literal),* $(,)?) => {
-        [
-            &[$(include_str!(concat!("../../../../locales/en/", $part, ".ftl"))),*],
-            &[$(include_str!(concat!("../../../../locales/es/", $part, ".ftl"))),*],
-        ]
+        [$((
+            $part,
+            [
+                include_str!(concat!("../../../../locales/en/", $part, ".ftl")),
+                include_str!(concat!("../../../../locales/es/", $part, ".ftl")),
+            ],
+        )),*]
     };
 }
 
-/// The message files of each language, in the order of [`Language`].
-const FILES: [&[&str]; 2] = files![
+/// The parts, whose names start the keys of their messages.
+const FILES: [(&str, [&str; 2]); 25] = files![
     "adapter",
     "adapter-ducklake",
     "catalog",
@@ -97,26 +100,53 @@ impl Language {
     }
 }
 
-/// The messages of `language`.
-pub(super) fn bundle(language: Language) -> &'static FluentBundle<FluentResource> {
-    static ENGLISH: LazyLock<FluentBundle<FluentResource>> = LazyLock::new(|| load("en", FILES[0]));
-    static SPANISH: LazyLock<FluentBundle<FluentResource>> = LazyLock::new(|| load("es", FILES[1]));
-    match language {
-        Language::English => &ENGLISH,
-        Language::Spanish => &SPANISH,
-    }
+/// The part whose terms and messages every other part may refer to.
+const SHARED: &str = "terms";
+
+/// The messages of a part in a language.
+type Messages = FluentBundle<FluentResource>;
+
+/// The messages in `language` of the part that `key` names, which are read the first time one
+/// of them is shown: a command shows those of few parts. `None` when no part has the key.
+pub(super) fn bundle(language: Language, key: &str) -> Option<&'static Messages> {
+    static READ: [[OnceLock<Messages>; FILES.len()]; 2] =
+        [const { [const { OnceLock::new() }; FILES.len()] }; 2];
+    let named = |(part, _): &(&str, _)| {
+        key.strip_prefix(*part)
+            .is_some_and(|rest| rest.starts_with('-'))
+    };
+    // `adapter-ducklake` is another part than `adapter`.
+    let (index, (part, _)) = FILES
+        .iter()
+        .enumerate()
+        .filter(|(_, file)| named(file))
+        .max_by_key(|(_, (part, _))| part.len())?;
+    let (language, code) = match language {
+        Language::English => (0, "en"),
+        Language::Spanish => (1, "es"),
+    };
+    let read = READ.get(language)?.get(index)?;
+    Some(read.get_or_init(|| {
+        let of_key = FILES
+            .iter()
+            .filter(|(name, _)| name == part || *name == SHARED);
+        load(
+            code,
+            of_key.filter_map(|(_, files)| files.get(language).copied()),
+        )
+    }))
 }
 
 /// The bundle of the language `code` with the messages of `files`. The check `messages` fails
 /// on a file that does not parse, so what does parse of it is what is kept.
-fn load(code: &str, files: &[&str]) -> FluentBundle<FluentResource> {
+fn load(code: &str, files: impl Iterator<Item = &'static str>) -> Messages {
     let language = code.parse().unwrap_or_default();
     let mut bundle = FluentBundle::new_concurrent(vec![language]);
     // The pages and the terminal hold no right-to-left text to isolate a variable from.
     bundle.set_use_isolating(false);
     for file in files {
         let resource =
-            FluentResource::try_new((*file).to_owned()).unwrap_or_else(|(partial, _)| partial);
+            FluentResource::try_new(file.to_owned()).unwrap_or_else(|(partial, _)| partial);
         bundle.add_resource_overriding(resource);
     }
     bundle

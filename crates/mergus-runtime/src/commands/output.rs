@@ -357,22 +357,26 @@ impl<'a> Output<'a> {
     /// Validates `event` (MG-REQ-0295), appends it to the journal (MG-REQ-1102.2), then gives
     /// it to the edge.
     pub(crate) fn emit(&mut self, event: &MergusEvents) -> Result<(), CommandError> {
-        self.keep(event)?;
-        self.say(event)
+        self.emit_as(event, None)
     }
 
-    /// Keeps `event` in the journal, in English.
-    fn keep(&mut self, event: &MergusEvents) -> Result<(), CommandError> {
-        let valid = validate_event(event).map_err(|error| CommandError::Internal(error.text()))?;
+    /// As [`Output::emit`], but gives the edge `shown`, when it is given: the same event with
+    /// its text in the language of who asked. The journal always keeps `event`.
+    fn emit_as(
+        &mut self,
+        event: &MergusEvents,
+        shown: Option<&MergusEvents>,
+    ) -> Result<(), CommandError> {
+        let checked =
+            |event| validate_event(event).map_err(|error| CommandError::Internal(error.text()));
+        let mut valid = checked(event)?;
         if let Some(ops) = self.ops.as_mut() {
             ops.event(valid.value())?;
         }
-        self.echo_log()
-    }
-
-    /// Gives `event` to the listener.
-    fn say(&mut self, event: &MergusEvents) -> Result<(), CommandError> {
-        let valid = validate_event(event).map_err(|error| CommandError::Internal(error.text()))?;
+        self.echo_log()?;
+        if let Some(shown) = shown {
+            valid = checked(shown)?;
+        }
         self.listener.hear(Message::Event(&valid))
     }
 }

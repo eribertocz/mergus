@@ -273,7 +273,7 @@ impl Text {
             Said::Verbatim(text) => return text.clone(),
         };
         let found = [language, Language::English].into_iter().find_map(|each| {
-            let bundle = bundle(each);
+            let bundle = bundle(each, key)?;
             Some((bundle, bundle.get_message(key)?.value()?))
         });
         let Some((bundle, pattern)) = found else {
@@ -374,6 +374,16 @@ mod tests {
         let lines = Value::from(vec![inner.clone(), Text::verbatim("as it is")]);
         let outer = text!("schedule-start", detail = lines);
         assert!(outer.to_string().ends_with(": Use `run`.\nas it is"));
+    }
+
+    #[test]
+    fn mg_req_1318_1_the_longest_part_that_a_key_names_has_its_message() {
+        let said = |text: Text| text.to_string();
+        assert_eq!(said(text!("adapter-versioning")), "data versioning");
+        let port = text!("adapter-ducklake-port", error = "no file");
+        assert_eq!(said(port), "DuckLake storage failed: no file");
+        // A key has a part and a name with `-` between them.
+        assert_eq!(said(Text::new("adapterversioning")), "adapterversioning");
     }
 
     #[test]

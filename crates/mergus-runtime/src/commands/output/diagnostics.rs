@@ -1,7 +1,7 @@
 //! The event of an error or a warning (MG-REQ-1335), in the language of who asked.
 
 use mergus_contracts::generated::mergus_events_v1::{
-    Location, MergusEventsSeverity, MergusEventsType,
+    Location, MergusEvents, MergusEventsSeverity, MergusEventsType,
 };
 use mergus_contracts::{Diagnostic, Language};
 
@@ -36,13 +36,13 @@ impl Output<'_> {
             });
             event.hint = Some(resolved.hint(Language::English));
             event.next = (!diagnostic.next.is_empty()).then(|| diagnostic.next.clone());
-            self.keep(&event)?;
             // MG-REQ-1320.1: only `--lang` changes them, and only for who asked.
-            if let Some(language) = self.language {
-                event.message = Some(diagnostic.message.render(language));
-                event.hint = Some(resolved.hint(language));
-            }
-            self.say(&event)?;
+            let shown = self.language.map(|language| MergusEvents {
+                message: Some(diagnostic.message.render(language)),
+                hint: Some(resolved.hint(language)),
+                ..event.clone()
+            });
+            self.emit_as(&event, shown.as_ref())?;
         }
         self.listener.hear(Message::Diagnostic(&resolved))?;
         self.diagnostics.push(diagnostic.clone());
