@@ -28,7 +28,7 @@ a published table promises its columns and types and the rules its data meets.
 |---|---|
 | none or `block` | The new version is not published (default) |
 | `warn` | Published with a visible warning |
-| `quarantine` | After the MVP |
+| `quarantine` | Phase 0.13 (decision 0192) |
 
 ### MG-REQ-0801 · Test syntax
 
