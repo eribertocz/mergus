@@ -4,7 +4,7 @@
 //! the step's fingerprint, `engine` the engine of its segment, `rows` the rows written to its
 //! candidate and `bytes` the size of the candidate's rows file.
 
-use mergus_contracts::Text;
+use mergus_contracts::{Text, Told};
 use std::collections::BTreeMap;
 
 use mergus_contracts::generated::mergus_plan_v1::Step;
@@ -77,7 +77,7 @@ fn unwritten(error: CommandError) -> CycleError {
     match error {
         CommandError::Cycle(error) => error,
         CommandError::Internal(message) => CycleError::Internal(message),
-        error => CycleError::Internal(Text::verbatim(error.to_string())),
+        error => CycleError::Internal(error.text()),
     }
 }
 

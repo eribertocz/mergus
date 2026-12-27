@@ -34,7 +34,7 @@ pub struct BrokenManifest {
     /// The manifest named.
     pub manifest_id: String,
     /// What is wrong, naming it.
-    pub reason: String,
+    pub reason: Text,
 }
 
 /// Why the manifest chain cannot be read at all.
@@ -47,7 +47,7 @@ pub enum ManifestChainError {
         /// The environment.
         environment: String,
         /// The store error.
-        reason: String,
+        reason: Text,
     },
 }
 
@@ -89,7 +89,7 @@ pub fn manifest_chain(
     }
     let unreadable = |error: CatalogError| ManifestChainError::Unreadable {
         environment: environment.to_owned(),
-        reason: error.to_string(),
+        reason: error.text(),
     };
     let catalog = CatalogStore::local(files, &resolve_location(root, &gold.location));
     let head = catalog.latest(environment).map_err(unreadable)?;
@@ -123,7 +123,7 @@ pub fn current_manifest(
     let current =
         Previous::read(&catalog, environment).map_err(|error| ManifestChainError::Unreadable {
             environment: environment.to_owned(),
-            reason: error.to_string(),
+            reason: error.text(),
         })?;
     Ok(current.map(|current| current.manifest().clone()))
 }
@@ -221,7 +221,7 @@ impl ManifestChain {
     fn broken(&mut self, error: &ChainError) {
         self.broken.push(BrokenManifest {
             manifest_id: named(error).to_owned(),
-            reason: error.to_string(),
+            reason: error.text(),
         });
     }
 

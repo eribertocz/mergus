@@ -85,7 +85,11 @@ impl Chained {
         let log = match files.read(&self.audit()) {
             Ok(bytes) => String::from_utf8(bytes).map_err(|error| broken(error.to_string()))?,
             Err(PortError::NotFound(_)) => String::new(),
-            Err(error) => return Err(broken(error.to_string())),
+            Err(error) => {
+                return Err(broken(
+                    error.text::<mergus_contracts::Text, _>().to_string(),
+                ));
+            }
         };
         let check = verify_audit(&log);
         ensure(check.findings.is_empty(), || {

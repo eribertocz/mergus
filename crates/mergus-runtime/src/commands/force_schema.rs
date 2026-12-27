@@ -8,7 +8,7 @@ use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
 use crate::commands::output::Output;
 use crate::commands::table::{FORCE_SCHEMA, REASON};
-use mergus_contracts::{Diagnostic, Text, text};
+use mergus_contracts::{Diagnostic, Told, text};
 
 /// The reason `invocation` forces the schema gate with; `None` when it does not force it.
 pub(crate) fn reason(invocation: &Invocation) -> Option<&str> {
@@ -31,8 +31,7 @@ pub(crate) fn report(
     reason: &str,
 ) -> Result<(), CommandError> {
     for finding in findings {
-        let warning =
-            Diagnostic::warning_of_code(finding.code, Text::verbatim(finding.to_string()));
+        let warning = Diagnostic::warning_of_code(finding.code, finding.text());
         output.diagnostic(&warning)?;
     }
     recorded(output, findings.len(), reason)

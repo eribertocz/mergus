@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use arrow::array::{Array, StringArray};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::generated::mergus_status_v1::{MergusStatus, Table, TableState};
-use mergus_contracts::{Contract, Text, ValidDocument, validate};
+use mergus_contracts::{Contract, Told, ValidDocument, validate};
 use mergus_ports::{Database, FileSystem, PortError, SqlText, SqlValue, Timestamp, sql};
 use serde_json::Value;
 
@@ -100,7 +100,7 @@ pub fn status(
     validate(&document).map_err(|error| OpsError::Journal {
         path: settings.database().display().to_string(),
         line: 0,
-        reason: Text::verbatim(error.to_string()),
+        reason: error.text(),
     })
 }
 

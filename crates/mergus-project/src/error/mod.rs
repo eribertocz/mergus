@@ -270,7 +270,7 @@ pub enum ProjectError {
         /// The path of the model.
         path: String,
         /// What DuckDB reports.
-        message: String,
+        message: Text,
     },
     /// A `.sql` model has a positional parameter (MG-REQ-0603).
     PositionalParameter {

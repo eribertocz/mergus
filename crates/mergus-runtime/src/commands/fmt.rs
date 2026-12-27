@@ -20,7 +20,7 @@ use crate::commands::project;
 use crate::commands::table::{CHECK, DRY_RUN};
 use crate::commands::validate::{collect, known_names, source_line};
 use mergus_command::UsageError;
-use mergus_contracts::{Diagnostic, Text, Told, text};
+use mergus_contracts::{Diagnostic, Told, text};
 
 /// The exit code of `--check` when a file is not in its form (MG-REQ-0699.3).
 const WOULD_CHANGE: u8 = 1;
@@ -58,7 +58,7 @@ pub(crate) fn command(
             let written = ports.files.write(&file, text.as_bytes());
             written.map_err(|error| CommandError::Unwritable {
                 path: file.display().to_string(),
-                message: Text::verbatim(error.to_string()),
+                message: error.text(),
             })?;
         }
     }

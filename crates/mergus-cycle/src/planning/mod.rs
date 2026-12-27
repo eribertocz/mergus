@@ -191,7 +191,7 @@ pub(crate) fn unplanned(read: &ReadProject, error: PlanError) -> Stop {
     let located = |error: &RefreshError| Diagnostic {
         location: find_model(read, error.model())
             .map(|model| Location::at(&model.options.path, None)),
-        ..Diagnostic::of_code(error.code(), Text::verbatim(error.to_string()))
+        ..Diagnostic::of_code(error.code(), error.text())
     };
     match error {
         PlanError::Refresh(errors) => Stop::Refused(errors.iter().map(located).collect()),

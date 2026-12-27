@@ -150,7 +150,7 @@ fn apply(state: &mut Project, attempt: &Attempt) -> Result<(), Violation> {
     let sql = sql[usize::try_from(attempt.value).unwrap()];
     world
         .save(&at("models/stg_orders.sql"), sql.as_bytes())
-        .map_err(|error| Violation::new(error.to_string()))?;
+        .map_err(|error| Violation::new(error.text::<mergus_contracts::Text, _>().to_string()))?;
     let before = snapshot(world)?;
     let unchanged = |stage: &str, expected: Fault| {
         ensure(fault == expected, || {

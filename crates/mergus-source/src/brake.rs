@@ -124,7 +124,7 @@ pub struct SourceIncident {
     /// The consecutive failures.
     pub failures: u32,
     /// The message of the last failure.
-    pub last: String,
+    pub last: Text,
 }
 
 impl SourceIncident {
@@ -198,7 +198,7 @@ pub fn read_with_brake(
                         source_name: source_name.to_owned(),
                         table: table.name.clone(),
                         failures: FAILURES_TO_STOP,
-                        last: last.to_string(),
+                        last: last.text(),
                     });
                 }
                 reader.retry();

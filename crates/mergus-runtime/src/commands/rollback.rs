@@ -126,10 +126,7 @@ fn question(plan: &RollbackPlan) -> Vec<Text> {
 /// Fails with [`CommandError::Unreadable`] when the store cannot be used.
 fn stopped(error: &RollbackError) -> Result<Stopped, CommandError> {
     match error.code() {
-        Some(code) => Ok((
-            exit::SUCCESS,
-            vec![Diagnostic::of_code(code, Text::verbatim(error.to_string()))],
-        )),
+        Some(code) => Ok((exit::SUCCESS, vec![Diagnostic::of_code(code, error.text())])),
         None => Err(CommandError::Unreadable(error.text())),
     }
 }

@@ -20,7 +20,7 @@ use serde_json::Value;
 
 use mergus_contracts::names::BINARY;
 use mergus_contracts::{Language, Recorded, Text, Value as Variable, text};
-use mergus_runtime::{Command, Outcome, Setting};
+use mergus_runtime::{Command, Outcome, Setting, catalog_file};
 
 /// What a person who reads `language` reads of `outcome`, made by `command`.
 pub(crate) fn of_outcome(
@@ -28,7 +28,18 @@ pub(crate) fn of_outcome(
     outcome: &Outcome,
     language: Language,
 ) -> String {
-    shown(&of(command, outcome), language)
+    match outcome {
+        Outcome::Result(result) if result.catalog.is_some() => explained_code(result, language),
+        _ => shown(&of(command, outcome), language),
+    }
+}
+
+/// What the catalog says about the code of `result`, in `language`: a document holds it in
+/// English (MG-REQ-1320.1).
+fn explained_code(result: &CommandResult, language: Language) -> String {
+    let entry = result.catalog.as_ref();
+    let text = entry.map(|entry| catalog_file(&entry.code, language).unwrap_or(&entry.text));
+    format!("{}\n", text.unwrap_or_default().trim_end_matches('\n'))
 }
 
 /// Each of `lines`, in `language`, with its line ending.
@@ -209,9 +220,6 @@ fn of_result(command: Option<Command>, result: &CommandResult) -> Vec<Text> {
     }
     if let Some(shown) = &result.preview {
         return preview::lines(shown);
-    }
-    if let Some(entry) = &result.catalog {
-        return vec![Text::verbatim(entry.text.trim_end_matches('\n'))];
     }
     if let Some(model) = &result.model {
         return explained::lines(model);

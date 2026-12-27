@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_contracts::{Diagnostic, Text};
+use mergus_contracts::{Diagnostic, Told};
 use mergus_plan::{Plan, PlanRequest};
 use mergus_project::{PROD, is_dev};
 
@@ -122,6 +122,6 @@ impl Reuse<'_> {
 
 impl From<ReuseError> for Stop {
     fn from(error: ReuseError) -> Self {
-        Diagnostic::of_code(error.code(), Text::verbatim(error.to_string())).into()
+        Diagnostic::of_code(error.code(), error.text()).into()
     }
 }

@@ -14,7 +14,7 @@ use std::thread;
 use std::time::Duration;
 
 use mergus_contracts::generated::mergus_ui_v1::MergusUi;
-use mergus_contracts::{Contract, Diagnostic, Text, Told, text, validate};
+use mergus_contracts::{Contract, Diagnostic, Told, text, validate};
 use mergus_ports::CancelToken;
 use serde_json::Value;
 
@@ -200,7 +200,7 @@ fn place(ports: &Ports<'_>, root: &Path) -> Result<PathBuf, CommandError> {
         .create_private_dir(&place)
         .map_err(|error| CommandError::Unwritable {
             path: PLACE.to_owned(),
-            message: Text::verbatim(error.to_string()),
+            message: error.text(),
         })?;
     Ok(place)
 }

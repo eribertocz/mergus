@@ -1,7 +1,6 @@
 //! The files and folders a command creates, checked before any is written, and only listed
 //! with `--dry-run` (MG-REQ-1350.3).
 
-use mergus_contracts::Text;
 use std::path::{Path, PathBuf};
 
 use mergus_cycle::CycleError;
@@ -103,7 +102,7 @@ impl Plan {
             };
             result.map_err(|error| CommandError::Unwritable {
                 path: path.clone(),
-                message: Text::verbatim(error.to_string()),
+                message: error.text(),
             })?;
         }
         Ok(())

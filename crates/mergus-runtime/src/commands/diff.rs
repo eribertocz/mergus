@@ -16,7 +16,7 @@ use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{FROM_ENV, TO_ENV};
 use crate::commands::validate::collect;
-use mergus_contracts::{Diagnostic, Text, Told, ValidDocument, text};
+use mergus_contracts::{Diagnostic, Told, ValidDocument, text};
 
 /// The code of an environment that `project.toml` does not declare (MG-REQ-1206.3).
 const UNDECLARED: &str = "MG-1201";
@@ -75,7 +75,7 @@ pub(crate) fn document(
         Ok(document) => Ok(Ok(document)),
         Err(error @ DiffError::NeverPublished { .. }) => Ok(Err(vec![Diagnostic::of_code(
             NEVER_PUBLISHED,
-            Text::verbatim(error.to_string()),
+            error.text(),
         )])),
         Err(error @ DiffError::Unreadable { .. }) => Err(CommandError::Unreadable(error.text())),
     }

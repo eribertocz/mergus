@@ -75,7 +75,7 @@ impl Told for StepEditError {
         text!(
             "project-step-edit-error",
             path = &self.path,
-            reason = self.reason.to_string()
+            reason = self.reason.text()
         )
     }
 }

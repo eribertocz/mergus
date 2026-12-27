@@ -4,6 +4,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use mergus_contracts::Text;
 use mergus_ports::{
     Database, DatabaseLocation, EntryKind, Environment, Extension, FileSystem, HttpRequest,
     HttpResponse, Keychain, Network, ObjectStore, PortError, Process, ProcessCommand,
@@ -20,7 +21,7 @@ use mergus_sim::{
 #[track_caller]
 fn check(error: &PortError, code: Option<&str>, named: &[&str]) {
     assert_eq!(error.code(), code, "{error:?}");
-    let message = error.to_string();
+    let message = error.text::<Text, _>().to_string();
     for part in named {
         assert!(message.contains(part), "`{part}` is not in: {message}");
     }

@@ -1,10 +1,9 @@
 //! MG-REQ-1346: where each line of an error comes from.
 
 use crate::layout::render;
-use mergus_contracts::{Diagnostic, Location, Text};
 use std::path::Path;
 
-use mergus_contracts::Language;
+use mergus_contracts::{Diagnostic, Language, Location, Text};
 use mergus_ports::FileSystem as _;
 use mergus_ports::real::RealFileSystem;
 use mergus_runtime::Resolved;

@@ -7,7 +7,7 @@ use mergus_contracts::generated::mergus_events_v1::{
     CommandResult, Planned, SourceImpact, Step as EventStep,
 };
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
-use mergus_contracts::{Diagnostic, Text, Told, text};
+use mergus_contracts::{Diagnostic, Told, text};
 use mergus_cycle::{PlannedRun, attach_source, plan_run, warning_diagnostic};
 use mergus_load::{raw_off_sources, raw_retention, show_retention};
 use mergus_plan::Plan;
@@ -199,7 +199,7 @@ fn write(files: &dyn FileSystem, root: &Path, plan: &Plan) -> Result<String, Com
     let path = root.join(&relative);
     let unwritable = |error: PortError| CommandError::Unwritable {
         path: relative.clone(),
-        message: Text::verbatim(error.to_string()),
+        message: error.text(),
     };
     if !files.exists(&path).map_err(unwritable)? {
         files

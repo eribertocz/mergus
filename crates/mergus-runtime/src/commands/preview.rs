@@ -3,7 +3,7 @@
 use mergus_contracts::generated::mergus_events_v1::{
     CommandResult, Preview, PreviewCell, PreviewColumn,
 };
-use mergus_contracts::{Diagnostic, Text, text};
+use mergus_contracts::{Diagnostic, Told, text};
 use mergus_cycle::{CycleError, PreviewedStep, StepRequest, preview_step};
 use mergus_project::{Parameters, read_configuration};
 
@@ -177,9 +177,9 @@ fn parameters_with(mut parameters: Parameters, given: &[&str]) -> Result<Paramet
             let message = text!("runtime-not-a-parameter", option = PARAM, given = *given);
             return Err(Diagnostic::of_code(INVALID_COMMAND, message).into());
         };
-        parameters = parameters.with_value(name, value).map_err(|error| {
-            Diagnostic::of_code(error.code(), Text::verbatim(error.to_string()))
-        })?;
+        parameters = parameters
+            .with_value(name, value)
+            .map_err(|error| Diagnostic::of_code(error.code(), error.text()))?;
     }
     Ok(parameters)
 }

@@ -155,7 +155,7 @@ pub fn prod_manifest(
     let catalog = CatalogStore::local(files, &directory);
     let previous = Previous::read(&catalog, PROD).map_err(|error| ProdUnreadable {
         location: gold.location.clone(),
-        reason: Text::verbatim(error.to_string()),
+        reason: error.text(),
     })?;
     let manifest = previous.map(|previous| previous.manifest().clone());
     // MG-REQ-0530.2: its folder may have moved since it was published.
@@ -362,7 +362,7 @@ fn prod_adapter(
     } else {
         DuckLakeSession::open(ports.database, &catalog)
     }
-    .map_err(|error| Text::verbatim(error.to_string()))?;
+    .map_err(|error| error.text())?;
     Ok(DuckLakeAdapter::on(session, Arc::clone(&ports.clock)))
 }
 

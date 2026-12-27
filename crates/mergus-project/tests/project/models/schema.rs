@@ -1,6 +1,7 @@
 //! MG-REQ-0604: the schema of a SQL step comes from DuckDB, with typed placeholders for the
 //! run parameters, against empty input tables, so no data is read.
 
+use mergus_contracts::Text;
 use std::collections::BTreeMap;
 
 use mergus_ports::{ResultColumn, SqlValue};
@@ -75,7 +76,7 @@ fn mg_req_0604_step_duckdb_refuses_is_mg_0601() {
         problems,
         [ProjectError::UnpreparableSql {
             path: PATH.to_owned(),
-            message: refusal.to_owned(),
+            message: Text::verbatim(refusal),
         }]
     );
     assert_eq!(problems[0].code(), "MG-0601");

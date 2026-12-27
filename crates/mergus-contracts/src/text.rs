@@ -267,7 +267,7 @@ pub type Recorded = (&'static str, &'static [&'static str]);
 const MARK: char = '\u{1}';
 
 /// One text for a person, not yet in any language.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Text(Said);
 
 /// What a [`Text`] says.
@@ -455,6 +455,13 @@ impl From<Untold> for Text {
 impl fmt::Display for Text {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.render(Language::English))
+    }
+}
+
+/// The English text in quotes, as a `String` shows itself.
+impl fmt::Debug for Text {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.render(Language::English), formatter)
     }
 }
 

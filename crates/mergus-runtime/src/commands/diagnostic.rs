@@ -1,6 +1,8 @@
 //! Diagnostics: every error found, with its code, message, location, hint and next steps
 //! (MG-REQ-1324, MG-REQ-1334).
 
+use std::fmt;
+
 use mergus_contracts::{Diagnostic, Language, Location, Text, Told, text};
 use mergus_cycle::StorageProblem;
 use mergus_security::StoreError;
@@ -21,12 +23,25 @@ fn keychain_hint() -> Text {
 }
 
 /// A diagnostic with what the catalog says about its code.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Resolved<'a> {
     /// The diagnostic.
     pub diagnostic: &'a Diagnostic,
     /// The exit code of a command that ends with it.
     pub exit_code: u8,
+}
+
+/// Shows the hint and the cause it gives in English too.
+impl fmt::Debug for Resolved<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Resolved")
+            .field("diagnostic", self.diagnostic)
+            .field("hint", &self.hint(Language::English))
+            .field("why", &self.why(Language::English))
+            .field("exit_code", &self.exit_code)
+            .finish()
+    }
 }
 
 impl<'a> Resolved<'a> {

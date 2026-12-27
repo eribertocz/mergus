@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use arrow::array::{Array, Int64Array, RecordBatch, StringArray};
 use mergus_contracts::generated::mergus_audit_at_v1::{Entry, Load, MergusAuditAt, Test};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
-use mergus_contracts::{Contract, Text, ValidDocument, text, validate};
+use mergus_contracts::{Contract, Text, Told, ValidDocument, text, validate};
 use mergus_ports::{Database, FileSystem, SqlText, SqlValue, sql};
 use serde_json::Value;
 
@@ -103,7 +103,7 @@ pub fn audit_at(
         quality,
         loads,
     };
-    validate(&document).map_err(|error| invalid(Text::verbatim(error.to_string())))
+    validate(&document).map_err(|error| invalid(error.text()))
 }
 
 /// The members of `entry` that MG-REQ-1123.3 names, as the `entry` of `mergus_audit_at`.

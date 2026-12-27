@@ -1,7 +1,7 @@
 //! The Menura of a publication: the checks it generates from the model and the schema of the
 //! candidate (MG-REQ-0234), and what a project without a model has in their place.
 
-use mergus_contracts::{Text, text};
+use mergus_contracts::{Told, text};
 use std::path::{Path, PathBuf};
 
 use mergus_menura::{IntegrityChecks, IntegrityInputs, Menura};
@@ -61,7 +61,7 @@ impl ProjectChecks<'_> {
             .map_err(|error| StepFailure {
                 name: "integrity_checks".to_owned(),
                 code: Some(error.code()),
-                message: Text::verbatim(error.to_string()),
+                message: error.text(),
             })
     }
 }

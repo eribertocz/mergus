@@ -133,10 +133,7 @@ fn menura(ports: &Ports<'_>, root: &Path, diagnostics: &mut Vec<Diagnostic>) -> 
             text!("runtime-next-run-downloads"),
         )),
         Err(error) => {
-            diagnostics.push(Diagnostic::of_code(
-                error.code(),
-                Text::verbatim(error.to_string()),
-            ));
+            diagnostics.push(Diagnostic::of_code(error.code(), error.text()));
             None
         }
     }
@@ -230,10 +227,7 @@ fn confinement(ports: &Ports<'_>, layout: &Layout) -> Result<Option<Diagnostic>,
     match ports.process.confinement() {
         Ok(()) => Ok(None),
         Err(error) => match error.code() {
-            Some(code) => Ok(Some(Diagnostic::of_code(
-                code,
-                Text::verbatim(error.to_string()),
-            ))),
+            Some(code) => Ok(Some(Diagnostic::of_code(code, error.text()))),
             None => Err(CommandError::Unreadable(error.text())),
         },
     }
@@ -272,12 +266,9 @@ fn indexes(
         Err(error) => {
             let error = InspectError::Unreadable {
                 source_name: name.to_owned(),
-                detail: Text::verbatim(error.to_string()),
+                detail: error.text(),
             };
-            Ok(vec![Diagnostic::of_code(
-                error.code(),
-                Text::verbatim(error.to_string()),
-            )])
+            Ok(vec![Diagnostic::of_code(error.code(), error.text())])
         }
     }
 }

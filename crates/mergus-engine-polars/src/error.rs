@@ -116,7 +116,7 @@ impl Told for PolarsError {
                 "engine-polars-step-failed",
                 model,
                 step,
-                failure = failure.to_string()
+                failure = failure.text()
             ),
             Self::LoadFailed {
                 model,

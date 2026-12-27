@@ -168,7 +168,7 @@ impl<'a> Loader<'a> {
             witness: self.stores.witness,
         };
         let outcome = load_table(&mut stores, attached, &load)
-            .map_err(|error| failure(error.code(), Text::verbatim(error.to_string())))?;
+            .map_err(|error| failure(error.code(), error.text()))?;
         let mut detected = self.detected.borrow_mut();
         detected.held.extend(outcome.held);
         detected.passed.extend(outcome.passed);
@@ -216,7 +216,7 @@ impl<'a> Loader<'a> {
             database: self.ports.database,
         };
         let outcome = load_files(&mut stores, ports, &load)
-            .map_err(|error| failure(error.code(), Text::verbatim(error.to_string())))?;
+            .map_err(|error| failure(error.code(), error.text()))?;
         let project = (self.root, self.sources);
         let lines = lines(project, (source, table), &outcome);
         self.report.borrow_mut().lines.extend(lines);
@@ -256,7 +256,7 @@ impl<'a> Loader<'a> {
         found: &Seed,
         failure: &dyn Fn(Option<&'static str>, Text) -> StepFailure,
     ) -> Result<(), StepFailure> {
-        let raw = |error: RawError| failure(error.code(), Text::verbatim(error.to_string()));
+        let raw = |error: RawError| failure(error.code(), error.text());
         let table = seed_table(found);
         let before = self
             .recorded(&table.name)
@@ -270,7 +270,7 @@ impl<'a> Loader<'a> {
             .ports
             .files
             .read(&self.root.join(&found.path))
-            .map_err(|error| failure(error.code(), Text::verbatim(error.to_string())))?;
+            .map_err(|error| failure(error.code(), error.text()))?;
         let mut load = RawLoad {
             source: SEED.to_owned(),
             table,

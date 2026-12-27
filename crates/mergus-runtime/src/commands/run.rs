@@ -4,7 +4,7 @@
 //! skipped (MG-REQ-0710.3, MG-REQ-0719).
 
 use crate::commands::cycle::Ending;
-use mergus_contracts::{Diagnostic, Text, text};
+use mergus_contracts::{Diagnostic, Told, text};
 use mergus_cycle::{
     Asked, ProjectView, Ran, Reuse, Run, RunError, Stage, Stop, WorkContext, check_stores, reused,
     run_parameters, run_stages, sharing, warning_diagnostic, with_share,
@@ -85,7 +85,7 @@ fn ready(
         return without_metrics(ports, invocation, &stage1.view.read, output);
     };
     let found = metrics::menura(ports, &stage1.view.read.root, model, true)
-        .map_err(|error| Diagnostic::of_code(error.code(), Text::verbatim(error.to_string())))?;
+        .map_err(|error| Diagnostic::of_code(error.code(), error.text()))?;
     for notice in &found.notices {
         output.progress(notice)?;
     }

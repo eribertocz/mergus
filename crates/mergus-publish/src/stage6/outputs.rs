@@ -2,7 +2,7 @@
 //! failing test reads (MG-REQ-0815), the profile of every column of every candidate
 //! (MG-REQ-0818) and the monitors of every published table (MG-REQ-0817).
 
-use mergus_contracts::{Text, text};
+use mergus_contracts::{Text, Told, text};
 use std::collections::{BTreeMap, BTreeSet};
 
 use arrow::array::{Array, Int64Array, RecordBatch, StringArray};
@@ -163,7 +163,7 @@ impl Outputs<'_> {
                 table.key,
                 self.sample,
             )
-            .map_err(|error| failure(table.model, INTERNAL, Text::verbatim(error.to_string())))?;
+            .map_err(|error| failure(table.model, INTERNAL, error.text()))?;
             let Some(query) = compiled else {
                 continue;
             };

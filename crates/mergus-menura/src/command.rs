@@ -111,7 +111,7 @@ pub(crate) fn run(
         },
         other => MenuraError::Command {
             command: command.name().to_owned(),
-            message: Text::verbatim(other.to_string()),
+            message: other.text(),
         },
     })?;
     read_output(command.document(), command.name(), &output)

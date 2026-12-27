@@ -294,6 +294,6 @@ pub fn roll_back(
             environment: environment.to_owned(),
             expected: plan.current.as_str().to_owned(),
         }),
-        Err(error) => Err(unreadable(environment, Text::verbatim(error.to_string()))),
+        Err(error) => Err(unreadable(environment, error.text())),
     }
 }

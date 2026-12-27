@@ -3,16 +3,20 @@
 
 use mergus_contracts::Language;
 
-/// The code and the text of each catalog file named. The files stay beside the binary that
-/// ships them (MG-REQ-1335).
+/// The code and the text of each catalog file named, in English and in Spanish
+/// (MG-REQ-1318.4). The files stay beside the binary that ships them (MG-REQ-1335).
 macro_rules! files {
     ($($code:literal)*) => {
-        [$(($code, include_str!(concat!("../../../mergus-cli/errors/", $code, ".md")))),*]
+        [$((
+            $code,
+            include_str!(concat!("../../../mergus-cli/errors/", $code, ".md")),
+            include_str!(concat!("../../../mergus-cli/errors/es/", $code, ".md")),
+        )),*]
     };
 }
 
 /// The text of every catalog file, by code.
-const FILES: [(&str, &str); 228] = files![
+const FILES: [(&str, &str, &str); 228] = files![
     "MG-0101" "MG-0103" "MG-0104" "MG-0105" "MG-0106"
     "MG-0107" "MG-0108" "MG-0109" "MG-0201" "MG-0202" "MG-0203"
     "MG-0204" "MG-0205" "MG-0206" "MG-0207" "MG-0208" "MG-0209"
@@ -71,13 +75,21 @@ pub(crate) struct Entry {
 
 /// Returns the catalog entry of `code`, or `None` when it has no well-formed file.
 pub(crate) fn entry(code: &str) -> Option<Entry> {
-    let (code, text) = FILES.iter().find(|(known, _)| *known == code)?;
-    parse(code, text)
+    in_language(code, Language::English)
 }
 
-/// What the catalog says about `code` in `language`; empty when it has no well-formed file.
-pub(crate) fn entry_in(code: &str, _language: Language) -> Entry {
-    entry(code).unwrap_or_default()
+/// The catalog entry of `code` in `language`, or `None` when it has no well-formed file.
+fn in_language(code: &str, language: Language) -> Option<Entry> {
+    let (known, _, _) = FILES.iter().find(|(known, ..)| *known == code)?;
+    parse(known, file_in(code, language)?)
+}
+
+/// What the catalog says about `code` in `language`, or in English when its file of that language is
+/// not well formed; empty when neither is.
+pub(crate) fn entry_in(code: &str, language: Language) -> Entry {
+    in_language(code, language)
+        .or_else(|| entry(code))
+        .unwrap_or_default()
 }
 
 /// Returns the English title of `code`, the text after ` · ` on the first line of its file,
@@ -91,21 +103,32 @@ pub(crate) fn title(code: &str) -> Option<String> {
 /// Returns the text of the catalog file of `code`, or `None` when the code has none
 /// (MG-REQ-1352.3).
 pub(crate) fn file(code: &str) -> Option<&'static str> {
-    FILES
-        .iter()
-        .find(|(known, _)| *known == code)
-        .map(|(_, text)| *text)
+    file_in(code, Language::English)
+}
+
+/// The text of the catalog file of `code` for a person who reads `language`, or `None` when
+/// the code has none.
+#[must_use]
+pub fn file_in(code: &str, language: Language) -> Option<&'static str> {
+    let (_, english, spanish) = FILES.iter().find(|(known, ..)| *known == code)?;
+    Some(match language {
+        Language::English => english,
+        Language::Spanish => spanish,
+    })
 }
 
 /// Returns every code of the catalog, sorted.
 pub(crate) fn codes() -> impl Iterator<Item = &'static str> {
-    FILES.iter().map(|(code, _)| *code)
+    FILES.iter().map(|(code, ..)| *code)
 }
 
 /// Returns every entry of the catalog, `None` for a file that is not well formed.
 #[cfg(test)]
 pub(crate) fn entries() -> Vec<Option<Entry>> {
-    FILES.iter().map(|(code, text)| parse(code, text)).collect()
+    [Language::English, Language::Spanish]
+        .into_iter()
+        .flat_map(|language| codes().map(move |code| in_language(code, language)))
+        .collect()
 }
 
 fn parse(code: &'static str, text: &str) -> Option<Entry> {
@@ -148,7 +171,9 @@ mod tests {
     use mergus_ports::FileSystem;
     use mergus_ports::real::RealFileSystem;
 
-    use super::{FILES, entries, entry, file, parse};
+    use mergus_contracts::Language;
+
+    use super::{Entry, FILES, entries, entry, entry_in, file, parse};
 
     #[test]
     fn mg_req_0721_missing_secret_is_a_security_failure() {
@@ -185,6 +210,17 @@ mod tests {
         for part in [cause, fix] {
             assert!(parse("MG-0001", &[start, part].concat()).is_none());
         }
+    }
+
+    #[test]
+    fn mg_req_1346_3_the_why_of_an_error_is_in_the_language_of_the_person() {
+        let [english, spanish] =
+            [Language::English, Language::Spanish].map(|language| entry_in("MG-1307", language));
+        assert!(english.hint.starts_with("Choose another name or folder"));
+        assert!(spanish.hint.starts_with("Elige otro nombre u otra carpeta"));
+        assert_ne!(english.cause, spanish.cause);
+        assert_eq!(english.exit_code, spanish.exit_code);
+        assert_eq!(entry_in("MG-9999", Language::Spanish), Entry::default());
     }
 
     #[test]
@@ -237,6 +273,7 @@ mod tests {
             .list_dir(&dir)
             .unwrap()
             .iter()
+            .filter(|path| path.extension().is_some_and(|extension| extension == "md"))
             .filter(|path| {
                 let text = String::from_utf8(RealFileSystem.read(path).unwrap()).unwrap();
                 !text
@@ -245,7 +282,7 @@ mod tests {
             })
             .map(|path| path.file_stem().unwrap().to_string_lossy().into_owned())
             .collect();
-        let compiled: Vec<&str> = FILES.iter().map(|(code, _)| *code).collect();
+        let compiled: Vec<&str> = FILES.iter().map(|(code, ..)| *code).collect();
         assert_eq!(on_disk, compiled);
         for entry in entries() {
             let entry = entry.unwrap();

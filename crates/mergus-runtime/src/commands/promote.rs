@@ -182,10 +182,7 @@ fn replanned(ports: &Ports<'_>, environment: &str, run_id: &str) -> Result<usize
 /// Fails with [`CommandError::Unreadable`] when the `prod` store cannot be used.
 fn stopped(error: &PromoteError) -> Result<Ended, CommandError> {
     match error.code() {
-        Some(code) => Ok((
-            exit::SUCCESS,
-            vec![Diagnostic::of_code(code, Text::verbatim(error.to_string()))],
-        )),
+        Some(code) => Ok((exit::SUCCESS, vec![Diagnostic::of_code(code, error.text())])),
         None => Err(CommandError::Unreadable(error.text())),
     }
 }

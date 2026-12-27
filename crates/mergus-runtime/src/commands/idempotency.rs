@@ -7,8 +7,8 @@
 
 use std::path::{Path, PathBuf};
 
+use mergus_contracts::canonical_json;
 use mergus_contracts::hash::sha256_hex;
-use mergus_contracts::{Text, canonical_json};
 use mergus_ports::{PortError, Random};
 use serde_json::{Value, json};
 
@@ -274,7 +274,7 @@ fn now_seconds(ports: &Ports<'_>) -> i64 {
 fn unwritable(path: &Path, error: &PortError) -> CommandError {
     CommandError::Unwritable {
         path: format!("{FOLDER}/{}", file_name(path)),
-        message: Text::verbatim(error.to_string()),
+        message: error.text(),
     }
 }
 

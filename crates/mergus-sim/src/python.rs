@@ -165,8 +165,9 @@ pub fn allow_confined(python: &dyn Python, dir: &Path) -> Result<(), PortError> 
     while let Err(error) = python.converse(&conversation, &mut |_, _| Ok(())) {
         let text = error.to_string();
         let command = text
-            .split_once("to allow it, run: ")
-            .map(|(_, found)| found);
+            .split_once("ports-unconfined-unreadable ")
+            .and_then(|(_, unreadable)| unreadable.split_once(" command=`"))
+            .and_then(|(_, command)| command.strip_suffix('`'));
         match command {
             Some(command) if last.as_deref() != Some(command) => {
                 python.run(RUN, &[command.to_owned()], dir)?;

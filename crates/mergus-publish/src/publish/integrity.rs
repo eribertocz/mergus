@@ -296,9 +296,7 @@ pub(crate) fn timed<T>(
         Err(_) if timed_out.is_cancelled() => Err(Ended::Omitted(OmitCause::Timeout)),
         Err(PortError::Cancelled) if run.is_cancelled() => Err(Ended::Cancelled),
         Err(PortError::TimedOut { .. }) => Err(Ended::Omitted(OmitCause::Timeout)),
-        Err(error) => Err(Ended::Omitted(OmitCause::Error(Text::verbatim(
-            error.to_string(),
-        )))),
+        Err(error) => Err(Ended::Omitted(OmitCause::Error(error.text()))),
     }
 }
 

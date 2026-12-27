@@ -48,6 +48,7 @@ pub use machine::on_this_machine;
 pub use outcome::{Outcome, Setting};
 pub use request::Request;
 
+pub use commands::catalog::file_in as catalog_file;
 pub use commands::diagnostic::Resolved;
 pub use commands::error::CommandError;
 pub use commands::language::language;

@@ -86,7 +86,7 @@ impl<'a> SimPythonInstaller<'a> {
 fn unwritable(path: &Path, error: &PortError) -> PythonInstallError {
     PythonInstallError::Unwritable {
         path: path.to_path_buf(),
-        detail: error.to_string().into(),
+        detail: error.message().into(),
     }
 }
 

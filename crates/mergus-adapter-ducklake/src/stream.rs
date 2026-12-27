@@ -1,14 +1,13 @@
 //! The stream of `read_at` (MG-REQ-0279): the rows of one query, given batch by batch as
 //! DuckDB produces them.
 
-use mergus_ports::message;
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::thread::{Builder, JoinHandle};
 
 use arrow::array::{RecordBatch, RecordBatchReader};
 use arrow::datatypes::SchemaRef;
 use arrow::error::ArrowError;
-use mergus_ports::{DatabaseConnection, PortError, SqlText, SqlValue};
+use mergus_ports::{DatabaseConnection, PortError, SqlText, SqlValue, message};
 
 use crate::DuckLakeError;
 

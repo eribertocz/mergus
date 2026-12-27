@@ -257,10 +257,7 @@ fn run(
         }
         Err(error @ ScheduleError::Running { .. }) => {
             let code = error.code().unwrap_or_default();
-            Ok((
-                exit::SUCCESS,
-                vec![Diagnostic::of_code(code, Text::verbatim(error.to_string()))],
-            ))
+            Ok((exit::SUCCESS, vec![Diagnostic::of_code(code, error.text())]))
         }
         Err(error) => Err(CommandError::Unreadable(error.text())),
     }

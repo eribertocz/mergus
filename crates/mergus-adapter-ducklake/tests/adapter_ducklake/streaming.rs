@@ -8,11 +8,10 @@ use std::time::Duration;
 use arrow::array::{ArrayRef, Int64Array, RecordBatch};
 use mergus_adapter::{AdapterError, RowFilter, StorageAdapter, VersionRef, WriteMode};
 use mergus_adapter_ducklake::DuckLakeAdapter;
-use mergus_ports::Message;
 use mergus_ports::real::RealClock;
 use mergus_ports::{
     Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension,
-    LoadedExtension, PortError, SqlText, SqlValue, Timestamp,
+    LoadedExtension, Message, PortError, SqlText, SqlValue, Timestamp,
 };
 use mergus_sim::{ClockFaults, DatabaseFaults, SimClock, SimDatabase};
 

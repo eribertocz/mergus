@@ -17,7 +17,7 @@ use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::table::DIRECTORY;
 use crate::commands::validate::{source_line, stage_1};
-use mergus_contracts::{Diagnostic, Text};
+use mergus_contracts::Diagnostic;
 
 /// The configuration file of the copied project.
 const PROJECT_TOML: &str = "project.toml";
@@ -51,14 +51,14 @@ pub(crate) fn verify(
         .create_private_dir(&scratch)
         .map_err(|error| CommandError::Unwritable {
             path: scratch.display().to_string(),
-            message: Text::verbatim(error.to_string()),
+            message: error.text(),
         })?;
     let checked = check(ports, &directory, &root, &scratch);
     let emptied = ports.files.remove_dir_all(&scratch);
     let mut diagnostics = checked?;
     emptied.map_err(|error| CommandError::Unwritable {
         path: scratch.display().to_string(),
-        message: Text::verbatim(error.to_string()),
+        message: error.text(),
     })?;
     for diagnostic in &mut diagnostics {
         diagnostic.source = source_line(ports.files, &root, diagnostic);

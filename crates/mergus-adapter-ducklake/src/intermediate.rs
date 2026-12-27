@@ -7,12 +7,11 @@ use arrow::datatypes::SchemaRef;
 use mergus_adapter::{AdapterError, BatchStream};
 use mergus_ports::{CancelToken, DatabaseConnection, PortError, SqlText, SqlValue, Timestamp};
 
-use crate::DuckLakeError;
 use crate::adapter::described;
 use crate::error::port;
 use crate::session::DuckLakeSession;
 use crate::snapshots::{int_column, single_int};
-use crate::sql;
+use crate::{DuckLakeError, sql};
 
 /// The staging table of the rows of a stored intermediate, in the connection's memory.
 const STAGE: &str = "mergus_stage_intermediate";

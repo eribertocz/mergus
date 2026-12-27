@@ -1,7 +1,7 @@
 //! The state roots of a project and their state version: its check, and the marking of the roots
 //! that hold no state yet (MG-REQ-1541).
 
-use mergus_contracts::{Text, Told};
+use mergus_contracts::Told;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -152,10 +152,7 @@ impl<'a> State<'a> {
             .filter(|(_, environments)| environments.iter().any(|name| name == environment));
         for (catalog, _) in written {
             catalog.mark_state().map_err(|error| {
-                UpkeepError::unwritable(
-                    Path::new(&catalog.root()),
-                    Text::verbatim(error.to_string()),
-                )
+                UpkeepError::unwritable(Path::new(&catalog.root()), error.text())
             })?;
         }
         Ok(())

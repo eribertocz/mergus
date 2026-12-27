@@ -73,10 +73,8 @@ pub enum ConnectError {
         source_name: String,
         /// The declared engine.
         declared: DatabaseEngine,
-        /// The engine that answered, `None` when it cannot be identified.
-        detected: Option<String>,
-        /// Why the engine cannot be identified; empty when it was.
-        detail: String,
+        /// The engine that answered, or why it cannot be identified.
+        detected: Result<String, Text>,
     },
     /// The port failed for another reason, such as a server that cannot be reached.
     Port(#[from] PortError),
@@ -101,14 +99,15 @@ impl Told for ConnectError {
                 source_name,
                 declared,
                 detected,
-                detail,
             } => {
                 let declared = declared.to_string();
                 match detected {
-                    Some(detected) => {
+                    Ok(detected) => {
                         text!("source-engine-mismatch", source_name, declared, detected)
                     }
-                    None => text!("source-engine-unidentified", source_name, declared, detail),
+                    Err(detail) => {
+                        text!("source-engine-unidentified", source_name, declared, detail)
+                    }
                 }
             }
             Self::Port(error) => error.text(),
@@ -195,8 +194,7 @@ pub fn attach_postgres(
         Ok(other) => ConnectError::EngineMismatch {
             source_name: source_name.to_owned(),
             declared,
-            detected: Some(other),
-            detail: String::new(),
+            detected: Ok(other),
         },
         Err(error) => unidentified(source_name, declared, &error),
     };
@@ -210,8 +208,7 @@ fn unidentified(source_name: &str, declared: DatabaseEngine, error: &PortError) 
     ConnectError::EngineMismatch {
         source_name: source_name.to_owned(),
         declared,
-        detected: None,
-        detail: error.to_string(),
+        detected: Err(error.text()),
     }
 }
 

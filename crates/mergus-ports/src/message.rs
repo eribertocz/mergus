@@ -139,13 +139,13 @@ impl From<&Said> for Said {
     }
 }
 
-/// The key and its variables, for a programmer; a person reads [`Message::text`].
 impl From<io::Error> for Message {
     fn from(error: io::Error) -> Self {
         Self::said(error)
     }
 }
 
+/// The key and its variables, for a programmer; a person reads [`Message::text`].
 impl fmt::Display for Message {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.key)?;

@@ -42,7 +42,7 @@ pub enum SchemaGateError {
     /// (MG-REQ-0210.1), so Menura was not run and nothing is published.
     InvalidCandidate {
         /// Why the candidate does not match.
-        reason: String,
+        reason: Text,
     },
 }
 
@@ -118,7 +118,7 @@ pub fn schema_gate(
     };
     check_document(change.candidate_document).map_err(|error| {
         SchemaGateError::InvalidCandidate {
-            reason: error.to_string(),
+            reason: error.text(),
         }
     })?;
     let candidate = menura.validate(change.model, change.candidate)?;

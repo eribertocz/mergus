@@ -25,7 +25,7 @@ use crate::commands::halt::Halt;
 use crate::commands::name::VERSION;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
-use mergus_contracts::{Diagnostic, Text, Told};
+use mergus_contracts::{Diagnostic, Told};
 
 /// How stage 6 ended.
 pub(super) enum Stage6 {
@@ -55,7 +55,7 @@ pub(super) fn target(ports: &Ports<'_>, read: &ReadProject) -> Result<Option<Pub
     publication_target(ports.files, read).map_err(|error| match error {
         TargetError::NoOssieModel { .. } | TargetError::CloudGold => {
             let code = error.code().unwrap_or_default();
-            Diagnostic::of_code(code, Text::verbatim(error.to_string())).into()
+            Diagnostic::of_code(code, error.text()).into()
         }
         error => CommandError::Unreadable(error.text()).into(),
     })

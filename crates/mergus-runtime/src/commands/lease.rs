@@ -12,7 +12,7 @@ use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
-use mergus_contracts::{Diagnostic, Text, Told};
+use mergus_contracts::{Diagnostic, Told};
 
 /// The lease the command `invocation` of the run `run_id` takes on the environment of `ports`,
 /// in the gold at `gold` of the project at `root`; `None` without a `[gold]`
@@ -62,10 +62,7 @@ pub(crate) fn lock_and_take<'a>(
                 let code = error
                     .code()
                     .ok_or_else(|| CommandError::Internal(error.text()))?;
-                return Ok(Err(Box::new(Diagnostic::of_code(
-                    code,
-                    Text::verbatim(error.to_string()),
-                ))));
+                return Ok(Err(Box::new(Diagnostic::of_code(code, error.text()))));
             }
         }
     };
@@ -117,7 +114,7 @@ pub(crate) fn renewing<R>(held: Option<&Held<'_>>, body: impl FnOnce() -> R) -> 
 /// did not lose its lease, and the lease left behind expires (MG-REQ-0734.4).
 pub(crate) fn removal(error: &LeaseError) -> Diagnostic {
     let failed = match error.code() {
-        Some(code) => Diagnostic::of_code(code, Text::verbatim(error.to_string())),
+        Some(code) => Diagnostic::of_code(code, error.text()),
         None => Diagnostic::from(&CommandError::Unreadable(error.text())),
     };
     Diagnostic {
@@ -134,7 +131,7 @@ pub(crate) fn removal(error: &LeaseError) -> Diagnostic {
 pub(crate) fn diagnostic(error: &LeaseError) -> Result<Diagnostic, CommandError> {
     error
         .code()
-        .map(|code| Diagnostic::of_code(code, Text::verbatim(error.to_string())))
+        .map(|code| Diagnostic::of_code(code, error.text()))
         .ok_or_else(|| CommandError::Unreadable(error.text()))
 }
 

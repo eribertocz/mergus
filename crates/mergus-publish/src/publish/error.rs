@@ -263,8 +263,8 @@ impl Told for PublishError {
         match self {
             Self::Check { step, failure } => text!(
                 "publish-check",
-                step = step.to_string(),
-                failure = failure.to_string()
+                step = step.text(),
+                failure = failure.text()
             ),
             Self::SchemaGate(error) => text!(
                 "publish-schema-gate",
@@ -282,7 +282,7 @@ impl Told for PublishError {
                 source,
             } => text!(
                 "publish-gold",
-                step = step.to_string(),
+                step = step.text(),
                 location,
                 operation,
                 source
@@ -294,7 +294,7 @@ impl Told for PublishError {
                 source,
             } => text!(
                 "publish-storage",
-                step = step.to_string(),
+                step = step.text(),
                 location,
                 operation,
                 source = source.text::<Text, _>()
@@ -308,9 +308,9 @@ impl Told for PublishError {
             Self::Pin(error) => text!("publish-pin", error),
             Self::Token(error) => text!("publish-token", error),
             Self::NoToken { table } => text!("publish-no-token", table),
-            Self::Chain { step, source } => text!("publish-chain", step = step.to_string(), source),
+            Self::Chain { step, source } => text!("publish-chain", step = step.text(), source),
             Self::Catalog { step, source } => {
-                text!("publish-catalog", step = step.to_string(), source)
+                text!("publish-catalog", step = step.text(), source)
             }
             Self::Invariant { invariant, reason } => text!("publish-invariant", invariant, reason),
             Self::InvalidDocument { reason } => text!("publish-invalid-document", reason),

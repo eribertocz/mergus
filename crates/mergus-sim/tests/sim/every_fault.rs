@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use mergus_contracts::Text;
 use mergus_ports::{
     Clock, Database, DatabaseLocation, DuckLakeCatalog, FileSystem, ObjectStore, PortError,
     SourceConnector, Timestamp, sql,
@@ -25,7 +26,7 @@ fn clock(seed: u64, faults: ClockFaults) -> Arc<SimClock> {
 #[cfg(test)]
 fn is_simulated(result: &Result<impl std::fmt::Debug, PortError>, what: &str) -> bool {
     match result {
-        Err(PortError::Failed(message)) => message.to_string().starts_with(what),
+        Err(PortError::Failed(message)) => message.text::<Text, _>().to_string().starts_with(what),
         Err(PortError::Unreachable(cause)) => {
             matches!(&cause.detail, Some(mergus_ports::Said::Verbatim(said)) if said.starts_with(what))
         }

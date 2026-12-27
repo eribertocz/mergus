@@ -2,9 +2,8 @@
 
 use mergus_adapter::{VersionRef, Versioning, WriteMode};
 
-use crate::calls;
 use crate::operations::BASE;
-use crate::{Faults, Harness, Status, rows};
+use crate::{Faults, Harness, Status, calls, rows};
 
 /// The rows written when the client crashes: more than one, so a partial commit shows.
 const NEW: [i64; 2] = [3, 4];

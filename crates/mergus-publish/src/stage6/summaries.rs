@@ -132,7 +132,7 @@ impl ProjectChecks<'_> {
                     .iter()
                     .map(|version| version.period.as_str()),
             )
-            .map_err(|error| failure(summary.name, INTERNAL, Text::verbatim(error.to_string())))?;
+            .map_err(|error| failure(summary.name, INTERNAL, error.text()))?;
             plans.push(SummaryPlan {
                 check: check.clone(),
                 name: summary.name.to_owned(),

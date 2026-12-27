@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use mergus_contracts::generated::mergus_run_report_v1::{
     Actor, Gate, MergusRunReport, MergusRunReportStatus, Model, ModelAction, Sample, Test,
 };
-use mergus_contracts::{Contract, Text, ValidDocument, canonical_json, text, validate};
+use mergus_contracts::{Contract, Text, Told, ValidDocument, canonical_json, text, validate};
 use mergus_ports::FileSystem;
 use serde_json::Value;
 
@@ -90,7 +90,7 @@ pub fn run_report(lines: &JournalLines, planned: &Planned) -> Result<ValidDocume
         manifest_id,
         not_published,
     };
-    validate(&report).map_err(|error| invalid(Text::verbatim(error.to_string())))
+    validate(&report).map_err(|error| invalid(error.text()))
 }
 
 /// The events of type `kind` of `lines`, in order.

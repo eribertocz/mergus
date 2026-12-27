@@ -427,7 +427,7 @@ fn remove(ports: &Ports<'_>, place: &Place) -> Result<(), CommandError> {
         let environments = place.environments();
         let unwritable = |path: &Path, error: &PortError| CommandError::Unwritable {
             path: path.display().to_string(),
-            message: Text::verbatim(error.to_string()),
+            message: error.text(),
         };
         ports
             .files
