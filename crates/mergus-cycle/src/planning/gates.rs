@@ -38,7 +38,7 @@ pub(crate) fn gates(parser: &dyn SqlParser, read: &ReadProject) -> Result<GateRe
                 Gate::Pii => GateCheck::Checked(pii.gold_gate()),
                 Gate::SqlSafety => GateCheck::Checked(Vec::new()),
                 Gate::OutputContract => later("0.8"),
-                Gate::StorageRules => later("0.11"),
+                Gate::StorageRules => later("0.12"),
                 _ => GateCheck::InStage6,
             };
             (gate, check)
@@ -107,7 +107,7 @@ mod tests {
     use crate::{ReadPorts, read_project};
 
     /// MG-REQ-0720.1: from phase 0.6, stage 4 of a valid project checks the SQL safety gate;
-    /// the output contract and the storage rules wait for phases 0.8 and 0.11.
+    /// the output contract and the storage rules wait for phases 0.8 and 0.12.
     #[test]
     fn mg_req_0720_sql_safety_checked_from_phase_0_6() {
         let files = SimFileSystem::new();
@@ -145,7 +145,7 @@ mod tests {
         };
         assert_eq!(result(Gate::SqlSafety), GateResult::Passed);
         assert_eq!(result(Gate::OutputContract), later("0.8"));
-        assert_eq!(result(Gate::StorageRules), later("0.11"));
+        assert_eq!(result(Gate::StorageRules), later("0.12"));
         assert!(report.clear().is_ok(), "{report}");
     }
 }
