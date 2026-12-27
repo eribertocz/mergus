@@ -39,9 +39,9 @@ and "New model", "Prediction" in the UI, MUST write these models and their optio
 
 1. MG-REQ-0647.1: `models/training/<name>_training.py` learns and measures (MG-REQ-0648). It writes `files/<name>.joblib` and has
    `every = "30 days"` and `materialize = true`. Its table is one row, and is not published.
-2. MG-REQ-0647.2: `models/gold/<schema>/<name>.py` predicts the rows whose answer is empty: the key, the date and `prediction`, and
+2. MG-REQ-0647.2: `models/training/<name>.py`, with `catalog = "gold"` and its schema, predicts the rows whose answer is empty: the key, the date and `prediction`, and
    `probability` too for `classification`. It is computed when its data or the trained model change.
-3. MG-REQ-0647.3: `models/gold/<schema>/<name>_history.sql` keeps what was predicted, with `refresh = "history"`, the key and the date
+3. MG-REQ-0647.3: `models/training/<name>_history.sql`, in the same schema of gold, keeps what was predicted, with `refresh = "history"`, the key and the date
    as `key`, the prediction as `by` and `deletes = "ignore"`, so that a row stays when its answer arrives.
 4. MG-REQ-0647.4: `models/training/<name>_review.sql` joins the last prediction of each row with the answer that came: for
    each month, how many, the error, and the error that the training measured. A `warnings` item tells when the last whole month,
@@ -51,7 +51,7 @@ and "New model", "Prediction" in the UI, MUST write these models and their optio
    and the dates to come. `--key` may be left out: then there is one series.
 6. MG-REQ-0647.6: the predictions go in the schema of what they speak of, such as `customers` or `sales`, and never in one for
    predictions: who reads them looks for the customer. The UI proposes the schema of the table of examples and lets it be changed.
-   In the UI the models are one draft, published together (MG-REQ-1467); `training` is a layer as any other (MG-REQ-1468.2).
+   In the UI the models are one draft, published together (MG-REQ-1467); `training` is a folder as any other (MG-REQ-1468.2).
 7. MG-REQ-0647.7: columns labelled `pii`, the key and the date are not learned from. The command names the columns it left out.
    A column that is missing, an answer that does not fit the kind, or a name that is taken, is an error with exit code 1 before any
    file is written. The command takes `--dry-run` and `--json`.
@@ -61,7 +61,7 @@ and "New model", "Prediction" in the UI, MUST write these models and their optio
 - Kind: behavior
 - Verify: test `mg_req_0647_prediction_written_as_ordinary_models`
 - Depends: MG-REQ-0628, MG-REQ-0629, MG-REQ-0661, MG-REQ-0688, MG-REQ-1304
-- Decision: 0193
+- Decision: 0193, 0196
 
 ### MG-REQ-0648 · A trained model gives way only to one that is no worse
 

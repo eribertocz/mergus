@@ -32,7 +32,7 @@ chosen, and lead to their saved tables (MG-REQ-0464) and, when the person wants 
    sheet, header or dialect it found, the first 100 rows, each column
    with its inferred type and how many of all the values fit it, and a lock on the
    columns that look personal (MG-REQ-1032). The file is read whole for this, not a sample.
-3. MG-REQ-1451.3: nothing is asked. Mergus proposes the name of the table, its columns, the key and, for
+3. MG-REQ-1451.3: nothing is asked (from phase 0.11 the place is shown, with `main` proposed, MG-REQ-1485). Mergus proposes the name of the table, its columns, the key and, for
    each column, a type that all its values fit; one click saves. Whoever wants changes any of them there,
    or later (MG-REQ-1473); a type that some value does not fit shows those cells and is not accepted.
    A column that looks personal is left out and waits (MG-REQ-0406), and one line says which; it is

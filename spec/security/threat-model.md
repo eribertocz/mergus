@@ -93,12 +93,14 @@ The keys that open encrypted raw and gold MUST NOT be readable from the catalog 
    the secret chain resolves (MG-REQ-1001), by default from the operating system keychain;
 2. MG-REQ-1062.2: attaching the catalog file without the key-encryption key reads no data;
 3. MG-REQ-1062.3: rotating the key-encryption key rewraps the data keys without rewriting
-   the data files.
+   the data files;
+4. MG-REQ-1062.4: for the catalogs that Mergus keeps, the key-encryption key is the one that encrypts the whole file (MG-REQ-0534). In PostgreSQL
+   the points above hold as far as MG-REQ-0535.5 says.
 
 - Kind: behavior
 - Phase: 0.12
 - Verify: test `mg_req_1062_catalog_alone_opens_no_data`
-- Decision: 0120
+- Decision: 0120, 0197
 
 ### MG-REQ-1063 · Local files are private to the running user
 
