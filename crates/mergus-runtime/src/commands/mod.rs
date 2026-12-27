@@ -23,6 +23,7 @@ pub(crate) mod freshness;
 pub(crate) mod halt;
 pub(crate) mod idempotency;
 pub(crate) mod init;
+pub(crate) mod language;
 pub(crate) mod lease;
 pub(crate) mod limits;
 pub(crate) mod lineage;

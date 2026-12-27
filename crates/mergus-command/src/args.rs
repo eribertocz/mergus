@@ -7,11 +7,11 @@ mod help;
 use mergus_project::closest_name;
 
 use crate::error::UsageError;
-use crate::table::{Argument, Command, JSON, Kind, NAMES, QUIET, VERBOSE};
+use crate::table::{Argument, Command, JSON, Kind, LANG, NAMES, QUIET, VERBOSE};
 use checks::{check_value, exclusive};
 pub use global::Presentation;
 pub use global::wants_version;
-pub use help::help;
+pub use help::{Help, help};
 
 /// The commands in the order they are suggested when nothing is closer.
 const SUGGESTED: [&str; 13] = [
@@ -31,7 +31,19 @@ const SUGGESTED: [&str; 13] = [
 ];
 
 /// The options every command accepts.
-const GLOBAL: [&str; 3] = [JSON, QUIET, VERBOSE];
+const GLOBAL: [&str; 4] = [JSON, QUIET, VERBOSE, LANG];
+
+/// The words of `args` that are neither an option nor the value of `--lang`, the one option
+/// with a value that may come before the command, each with its position.
+fn words(args: &[String]) -> impl Iterator<Item = (usize, &String)> {
+    let values = args.iter().scan(false, |value, argument| {
+        Some(std::mem::replace(value, argument == LANG))
+    });
+    let words = args.iter().enumerate().zip(values);
+    words
+        .filter(|((_, argument), value)| !value && !argument.starts_with('-'))
+        .map(|(word, _)| word)
+}
 
 /// How much human output a run shows (MG-REQ-1347.3).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -179,11 +191,8 @@ fn complete(command: Command, given: &[(&'static str, String)]) -> Result<(), Us
 /// Finds the command: the first word, or the first two for `new model` and `add source`.
 /// Returns it with the positions of its words.
 fn find_command(args: &[String]) -> Result<(Command, Vec<usize>), UsageError> {
-    let Some(first) = args.iter().position(|argument| !argument.starts_with('-')) else {
-        if let Some(unknown) = args
-            .iter()
-            .find(|argument| !GLOBAL.contains(&argument.as_str()))
-        {
+    let Some((first, _)) = words(args).next() else {
+        if let Some(unknown) = args.iter().find(|argument| !global::is_global(argument)) {
             return Err(UsageError::UnknownOption {
                 given: unknown.clone(),
                 closest: closest(unknown, &GLOBAL),

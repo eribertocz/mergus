@@ -163,6 +163,10 @@ impl Environment for WitnessedEnvironment<'_> {
     fn host_name(&self) -> Option<String> {
         self.inner.host_name()
     }
+
+    fn display_language(&self) -> Option<String> {
+        self.inner.display_language()
+    }
 }
 
 /// A [`Keychain`] whose secret values a [`Witness`] remembers.

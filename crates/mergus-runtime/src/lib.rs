@@ -50,6 +50,7 @@ pub use request::Request;
 
 pub use commands::diagnostic::Resolved;
 pub use commands::error::CommandError;
-pub use mergus_command::{Argument, Command, Presentation, UsageError, Verbosity};
-pub use mergus_contracts::{Diagnostic, Location};
+pub use commands::language::language;
+pub use mergus_command::{Argument, Command, Help, Presentation, UsageError, Verbosity, help};
+pub use mergus_contracts::{Diagnostic, Language, Location, Text};
 pub use mergus_ports::CancelToken;

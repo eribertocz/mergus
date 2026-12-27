@@ -1,131 +1,188 @@
 //! `--help`: what the binary, or one of its commands, accepts, as the table of
 //! [`crate::table`] says (MG-REQ-1356).
 
-use std::fmt::Write as _;
-
-use super::{find_command, global};
+use super::{find_command, global, words};
 use crate::table::{ALL, Argument, Command, Kind, Type};
 use mergus_contracts::names::BINARY as PRODUCT;
+use mergus_contracts::{Language, Text, Value, text};
 
 /// The flags that ask for the help.
 const HELP: [&str; 2] = ["--help", "-h"];
 
+/// What `--help` shows: the usage of a command, or the list of some commands.
+///
+/// # Examples
+///
+/// ```
+/// use mergus_command::help;
+/// use mergus_contracts::Language;
+///
+/// let asked = help(&["run", "--help"].map(str::to_owned)).unwrap();
+/// assert!(asked.render(Language::English).starts_with("Usage: mergus run"));
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Help(Asked);
+
+/// What a help is of.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Asked {
+    /// One command.
+    One(Command),
+    /// These commands.
+    Some(Vec<Command>),
+}
+
 /// The help `args` ask for: that of their command, or the list of the commands when they name
 /// none or only the first word of some; `None` when they ask for no help, or name an unknown
 /// command, which is an error.
-pub fn help(args: &[String]) -> Option<String> {
+pub fn help(args: &[String]) -> Option<Help> {
     let is_help = |argument: &String| HELP.contains(&argument.as_str());
     if !args.iter().any(is_help) {
         return None;
     }
     let rest: Vec<String> = args.iter().filter(|it| !is_help(it)).cloned().collect();
-    let mut words = rest.iter().filter(|argument| !argument.starts_with('-'));
+    let mut words = words(&rest).map(|(_, word)| word);
     let (word, second) = (words.next(), words.next());
     // `run status` needs the id of a run to be one, which nobody has yet.
     let two = word
         .zip(second)
         .and_then(|(word, second)| Command::named(&format!("{word} {second}")));
     if let Some(command) = two.or_else(|| find_command(&rest).ok().map(|(command, _)| command)) {
-        return Some(of_command(command));
+        return Some(Help(Asked::One(command)));
     }
-    let named = |command: &&Command| {
+    let named = |command: &Command| {
         word.is_none_or(|word| command.name().split(' ').next() == Some(word.as_str()))
     };
-    let commands: Vec<&Command> = ALL.iter().filter(named).collect();
-    (!commands.is_empty()).then(|| of_all(&commands))
+    let commands: Vec<Command> = ALL.into_iter().filter(named).collect();
+    (!commands.is_empty()).then_some(Help(Asked::Some(commands)))
+}
+
+impl Help {
+    /// The help in `language`, with its line ending (MG-REQ-1319).
+    #[must_use]
+    pub fn render(&self, language: Language) -> String {
+        match &self.0 {
+            Asked::One(command) => of_command(*command, language),
+            Asked::Some(commands) => of_all(commands, language),
+        }
+    }
 }
 
 /// One line per command of `commands`, with what it does.
-fn of_all(commands: &[&Command]) -> String {
+fn of_all(commands: &[Command], language: Language) -> String {
     let rows = commands
         .iter()
-        .map(|command| (command.name().to_owned(), command.summary().to_owned()))
+        .map(|command| (Text::verbatim(command.name()), command.summary()))
         .collect();
-    format!(
-        "Usage: {PRODUCT} <command> [<arguments>]\n\nCommands:\n{}\nRun `{PRODUCT} <command> \
-         --help` for the arguments of one, or `{PRODUCT} {}` for the version.\n",
-        table(rows),
-        global::VERSION
-    )
+    let all = text!(
+        "command-help-all",
+        product = PRODUCT,
+        commands = table(rows, language),
+        version = global::VERSION
+    );
+    all.render(language) + "\n"
 }
 
 /// The usage of `command`, what it does, and one line per argument.
-fn of_command(command: Command) -> String {
-    let mut usage = format!("{PRODUCT} {}", command.name());
+fn of_command(command: Command, language: Language) -> String {
+    let mut usage = vec![Text::verbatim(format!("{PRODUCT} {}", command.name()))];
     let (mut words, mut options) = (Vec::new(), Vec::new());
     for argument in command.arguments() {
         let row = (written(argument), meaning(command, argument));
         if argument.kind == Kind::Positional {
-            // Writing to a `String` cannot fail.
-            let _ = match argument.required {
-                true => write!(usage, " {}", row.0),
-                false => write!(usage, " [{}]", row.0),
-            };
+            usage.push(if argument.required {
+                row.0.clone()
+            } else {
+                text!("command-help-optional", argument = &row.0)
+            });
             words.push(row);
         } else {
             if argument.required {
-                let _ = write!(usage, " {}", row.0);
+                usage.push(row.0.clone());
             }
             options.push(row);
         }
     }
-    let mut text = format!("Usage: {usage} [<options>]\n\n{}\n", command.summary());
-    if !words.is_empty() {
-        let _ = write!(text, "\nArguments:\n{}", table(words));
-    }
-    let _ = write!(text, "\nOptions:\n{}", table(options));
-    text
+    let usage = Value::Listed(usage, " ");
+    let (summary, options) = (command.summary(), table(options, language));
+    let help = if words.is_empty() {
+        text!("command-help-one", usage, summary, options)
+    } else {
+        let arguments = table(words, language);
+        text!(
+            "command-help-with-arguments",
+            usage,
+            summary,
+            arguments,
+            options
+        )
+    };
+    help.render(language) + "\n"
 }
 
 /// `argument` as it is typed.
-fn written(argument: &Argument) -> String {
+fn written(argument: &Argument) -> Text {
     let name = argument.name;
     match argument.kind {
-        Kind::Positional if argument.repeatable => format!("<{name}>..."),
-        Kind::Positional => format!("<{name}>"),
-        Kind::Flag => name.to_owned(),
+        Kind::Positional if argument.repeatable => Text::verbatim(format!("<{name}>...")),
+        Kind::Positional => Text::verbatim(format!("<{name}>")),
+        Kind::Flag => Text::verbatim(name),
         Kind::Option if argument.values.is_empty() => {
-            format!("{name} <{}>", value_of(argument.r#type))
+            text!(
+                "command-help-option",
+                name,
+                value = value_of(argument.r#type)
+            )
         }
-        Kind::Option => format!("{name} <{}>", argument.values.join("|")),
+        Kind::Option => Text::verbatim(format!("{name} <{}>", argument.values.join("|"))),
     }
 }
 
 /// What `argument` is for, with its default and whether it is required.
-fn meaning(command: Command, argument: &Argument) -> String {
-    let mut text = command.purpose(argument.name).to_owned();
+fn meaning(command: Command, argument: &Argument) -> Text {
+    let mut meaning = command.purpose(argument.name);
     if argument.required {
-        text.push_str(" Required.");
+        meaning = text!("command-help-required", purpose = meaning);
     }
     if let Some(default) = argument.default {
-        let _ = write!(text, " Default: `{default}`.");
+        meaning = text!("command-help-default", purpose = meaning, default);
     }
-    text
+    meaning
 }
 
-/// `rows` in two columns, one line each.
-fn table(rows: Vec<(String, String)>) -> String {
+/// `rows` in two columns, one line each, without the last line ending.
+fn table(rows: Vec<(Text, Text)>, language: Language) -> String {
+    let rows: Vec<(String, String)> = rows
+        .iter()
+        .map(|(name, meaning)| (name.render(language), meaning.render(language)))
+        .collect();
     let width = rows.iter().map(|(name, _)| name.chars().count()).max();
     let width = width.unwrap_or_default();
-    let mut text = String::new();
-    for (name, meaning) in rows {
-        let _ = writeln!(text, "  {name:<width$}  {meaning}");
-    }
-    text
+    let rows = rows
+        .iter()
+        .map(|(name, meaning)| format!("  {name:<width$}  {meaning}"));
+    rows.collect::<Vec<_>>().join("\n")
 }
 
 /// What the value of an argument of `r#type` is called.
-fn value_of(r#type: Type) -> &'static str {
-    match r#type {
-        Type::Integer => "number",
-        Type::Selection => "selection",
-        Type::String | Type::Boolean => "value",
-    }
+fn value_of(r#type: Type) -> Text {
+    Text::new(match r#type {
+        Type::Integer => "command-value-number",
+        Type::Selection => "command-value-selection",
+        Type::String | Type::Boolean => "command-value-text",
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ALL, help};
+    use mergus_contracts::Language;
+
+    use super::ALL;
+
+    /// The help `args` ask for, in English.
+    fn help(args: &[String]) -> Option<String> {
+        super::help(args).map(|help| help.render(Language::English))
+    }
 
     fn args(words: &[&str]) -> Vec<String> {
         words.iter().map(|word| (*word).to_owned()).collect()
@@ -136,7 +193,7 @@ mod tests {
     fn every_argument_of_every_command_says_what_it_is_for() {
         for command in ALL {
             for argument in command.arguments() {
-                let purpose = command.purpose(argument.name);
+                let purpose = command.purpose(argument.name).to_string();
                 assert!(purpose.ends_with('.'), "{command:?} {}", argument.name);
             }
         }

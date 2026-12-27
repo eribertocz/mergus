@@ -4,6 +4,7 @@ use crate::layout::render;
 use mergus_contracts::{Diagnostic, Location, Text};
 use std::path::Path;
 
+use mergus_contracts::Language;
 use mergus_ports::FileSystem as _;
 use mergus_ports::real::RealFileSystem;
 use mergus_runtime::Resolved;
@@ -30,7 +31,9 @@ fn at(file: &str, line: Option<usize>, column: Option<usize>) -> Option<Location
 
 /// The cause the catalog gives `code`.
 pub(super) fn why(code: &'static str) -> String {
-    Resolved::of(&diagnostic(code, None, None)).unwrap().why
+    Resolved::of(&diagnostic(code, None, None))
+        .unwrap()
+        .why(Language::English)
 }
 
 /// The code of every catalog file, but those of a retired code.
@@ -49,7 +52,7 @@ fn codes() -> Vec<&'static str> {
 }
 
 fn text(diagnostic: &Diagnostic) -> String {
-    render(&Resolved::of(diagnostic).unwrap(), false)
+    render(&Resolved::of(diagnostic).unwrap(), Language::English, false)
 }
 
 #[test]
@@ -144,7 +147,7 @@ fn error_lines_sources_4() {
     precise.hint = Some(Text::verbatim("Use `validate`."));
     assert!(text(&precise).contains("\n   = fix: Use `validate`.\n"));
     let unexplained = diagnostic("MG-1302", None, None);
-    let catalog_hint = Resolved::of(&unexplained).unwrap().hint;
+    let catalog_hint = Resolved::of(&unexplained).unwrap().hint(Language::English);
     let generic = text(&diagnostic("MG-1302", None, None));
     assert!(
         generic.contains(&format!("\n   = fix: {catalog_hint}\n")),

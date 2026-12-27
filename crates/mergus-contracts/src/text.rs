@@ -25,6 +25,7 @@ const FILES: [&[&str]; 2] = files![
     "adapter",
     "adapter-ducklake",
     "catalog",
+    "cli",
     "command",
     "confinement",
     "contracts",

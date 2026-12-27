@@ -1,12 +1,11 @@
 //! What `preview` shows for a person: the columns of a step, its row count and the rows asked for
 //! (MG-REQ-0680.1).
 
-use std::fmt::Write as _;
-
 use mergus_contracts::generated::mergus_events_v1::{Preview, UsedParameter};
+use mergus_contracts::{Text, text};
 
 /// `shown` for a person: the step, its columns with their types, and one line per row.
-pub(super) fn lines(shown: &Preview) -> String {
+pub(super) fn lines(shown: &Preview) -> Vec<Text> {
     let mut table: Vec<Vec<String>> = vec![
         shown.columns.iter().map(|it| printed(&it.name)).collect(),
         shown.columns.iter().map(|it| printed(&it.r#type)).collect(),
@@ -23,45 +22,45 @@ pub(super) fn lines(shown: &Preview) -> String {
             cells.map(|cell| cell.chars().count()).max().unwrap_or(0)
         })
         .collect();
-    let mut text = heading(shown);
+    let mut lines = heading(shown);
     for line in table {
         let cells: Vec<String> = line
             .iter()
             .zip(&widths)
             .map(|(cell, width)| format!("{cell:<width$}"))
             .collect();
-        text.push_str(cells.join(" | ").trim_end());
-        text.push('\n');
+        lines.push(Text::verbatim(cells.join(" | ").trim_end()));
     }
     let rows = i64::try_from(shown.untrusted_rows.len()).unwrap_or(i64::MAX);
     if rows < shown.row_count {
         let offset = shown.offset;
         let (first, last) = (offset.saturating_add(1), offset.saturating_add(rows));
-        // Writing to a `String` cannot fail.
-        let _ = match rows {
-            0 => writeln!(text, "no row shown after {offset}"),
-            _ => writeln!(text, "rows {first} to {last}"),
-        };
+        let (first, last) = (first.to_string(), last.to_string());
+        lines.push(match rows {
+            0 => text!("cli-preview-no-row", offset = offset.to_string()),
+            _ => text!("cli-preview-rows", first, last),
+        });
     }
-    text
+    lines
 }
 
 /// The first lines of `shown`: the step, and each parameter it was computed with.
-fn heading(shown: &Preview) -> String {
-    let mut text = format!(
-        "model `{}`, step `{}`: {} row(s)\n",
-        shown.model, shown.step, shown.row_count
+fn heading(shown: &Preview) -> Vec<Text> {
+    let step = text!(
+        "cli-preview",
+        model = &shown.model,
+        step = &shown.step,
+        rows = shown.row_count.to_string()
     );
-    for UsedParameter {
-        name,
-        value,
-        origin,
-    } in &shown.parameters
-    {
-        // Writing to a `String` cannot fail.
-        let _ = writeln!(text, "`{name}` = {} ({origin})", printed(value));
-    }
-    text
+    let parameters = shown.parameters.iter().map(|used| {
+        let UsedParameter {
+            name,
+            value,
+            origin,
+        } = used;
+        Text::verbatim(format!("`{name}` = {} ({origin})", printed(value)))
+    });
+    std::iter::once(step).chain(parameters).collect()
 }
 
 /// `text` on one line, its control characters escaped: it comes from the sources, and could
@@ -84,7 +83,12 @@ mod tests {
         Preview, PreviewCell, PreviewColumn, UsedParameter,
     };
 
-    use super::lines;
+    use mergus_contracts::Language;
+
+    /// What a person reads of `shown`.
+    fn lines(shown: &Preview) -> String {
+        crate::text::shown(&super::lines(shown), Language::English)
+    }
 
     #[test]
     fn mg_req_0680_1_a_person_reads_the_columns_their_types_and_the_rows() {

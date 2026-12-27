@@ -112,6 +112,16 @@ impl Environment for RealEnvironment {
             .ok()
             .filter(|name| !name.is_empty())
     }
+
+    #[cfg(unix)]
+    fn display_language(&self) -> Option<String> {
+        None
+    }
+
+    #[cfg(windows)]
+    fn display_language(&self) -> Option<String> {
+        sys_locale::get_locale()
+    }
 }
 
 /// Returns `value` as a path when it is set and absolute.

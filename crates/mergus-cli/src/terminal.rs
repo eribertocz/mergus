@@ -7,10 +7,11 @@ use std::io::Write;
 
 use mergus_contracts::generated::mergus_ui_v1::MergusUi;
 use mergus_contracts::names::BINARY;
-use mergus_contracts::{Contract, Text, ValidDocument};
+use mergus_contracts::{Contract, Language, Text, ValidDocument, text};
 use mergus_ports::Environment;
 use mergus_runtime::{
     Command, CommandError, Listener, Message, Outcome, Presentation, Transcript, Verbosity,
+    language,
 };
 use serde_json::{Value, json};
 
@@ -29,6 +30,8 @@ pub(crate) struct Style {
     pub(crate) verbosity: Verbosity,
     /// Whether a transcript is kept, for the record of an idempotency key (MG-REQ-1313).
     pub(crate) recorded: bool,
+    /// The language a person reads (MG-REQ-1319).
+    pub(crate) language: Language,
 }
 
 impl Style {
@@ -42,6 +45,7 @@ impl Style {
             color: colors(mode, environment),
             verbosity: asked.verbosity,
             recorded: asked.recorded,
+            language: language(words, environment),
         }
     }
 }
@@ -169,18 +173,22 @@ impl<'a> Terminal<'a> {
     /// line per stage (MG-REQ-1347.3).
     fn person(&mut self, message: &Message<'_>) -> Result<(), CommandError> {
         let quiet = self.style.verbosity == Verbosity::Quiet;
+        let language = self.style.language;
+        let line = |text: &Text| text.render(language) + "\n";
         match message {
-            Message::Diagnostic(resolved) => {
-                write(&mut self.stderr, &render(resolved, self.style.color))
-            }
-            Message::Unexpected(text) | Message::Question(text) => write(&mut self.stderr, text),
+            Message::Diagnostic(resolved) => write(
+                &mut self.stderr,
+                &render(resolved, language, self.style.color),
+            ),
+            Message::Unexpected(text) => write(&mut self.stderr, &line(text)),
+            Message::Question(text) => write(&mut self.stderr, &text.render(language)),
             // Without it `ui` serves nobody.
             Message::Outcome(outcome @ Outcome::Document(document))
                 if quiet && names_an_address(document) =>
             {
                 write(
                     &mut self.stdout,
-                    &crate::text::of_outcome(self.command, outcome),
+                    &crate::text::of_outcome(self.command, outcome, language),
                 )
             }
             Message::Outcome(Outcome::Document(document)) if quiet && for_programs(document) => {
@@ -188,13 +196,14 @@ impl<'a> Terminal<'a> {
             }
             Message::Outcome(outcome) if !quiet => write(
                 &mut self.stdout,
-                &crate::text::of_outcome(self.command, outcome),
+                &crate::text::of_outcome(self.command, outcome, language),
             ),
-            Message::Progress(line) if !quiet => write(&mut self.stdout, &format!("{line}\n")),
-            Message::Note(line) if !quiet => write(&mut self.stderr, &format!("{line}\n")),
+            Message::Progress(text) if !quiet => write(&mut self.stdout, &line(text)),
+            Message::Note(text) if !quiet => write(&mut self.stderr, &line(text)),
             Message::Stage { number, duration } if self.style.verbosity == Verbosity::Verbose => {
-                let line = format!("stage {number}: {} ms\n", duration.as_millis());
-                write(&mut self.stderr, &line)
+                let milliseconds = duration.as_millis().to_string();
+                let stage = text!("cli-stage", number, milliseconds);
+                write(&mut self.stderr, &line(&stage))
             }
             _ => Ok(()),
         }
@@ -209,12 +218,14 @@ impl Listener for Terminal<'_> {
             let name = event.value()["command"].as_str().unwrap_or_default();
             self.command = Command::named(name);
         }
-        // `--version` and `--help` print the same text in every style (MG-REQ-1354.1).
+        // `--version` and `--help` print text in every style (MG-REQ-1354.1).
         match message {
             Message::Outcome(Outcome::Version(version)) => {
                 return write(&mut self.stdout, &format!("{BINARY} {version}\n"));
             }
-            Message::Outcome(Outcome::Help(text)) => return write(&mut self.stdout, text),
+            Message::Outcome(Outcome::Help(help)) => {
+                return write(&mut self.stdout, &help.render(self.style.language));
+            }
             _ => {}
         }
         if self.style.mode == Mode::Events {
@@ -277,7 +288,7 @@ fn object(outcome: &Outcome) -> Option<Value> {
         Outcome::ProjectMigrated { changed, left, .. } => {
             let mut object = json!({ "changed": changed });
             if !left.is_empty() {
-                object["left"] = json!(left);
+                object["left"] = left.iter().map(ToString::to_string).collect();
             }
             Some(object)
         }
@@ -297,10 +308,12 @@ fn for_programs(document: &ValidDocument) -> bool {
     document.value()["contract"] == "mergus_cli"
 }
 
-fn write(out: &mut dyn Write, text: Text) -> Result<(), CommandError> {
+fn write(out: &mut dyn Write, text: &str) -> Result<(), CommandError> {
     out.write_all(text.as_bytes())
         .and_then(|()| out.flush())
-        .map_err(|error| CommandError::Internal(format!("the output cannot be written: {error}")))
+        .map_err(|error| {
+            CommandError::Internal(text!("cli-output-not-written", error = error.to_string()))
+        })
 }
 
 #[cfg(test)]

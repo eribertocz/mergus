@@ -224,7 +224,7 @@ impl Listener for Hearing<'_> {
                 known.said.push(document.value().clone());
             }
             Message::Event(event) => known.events.push(event.value().clone()),
-            Message::Note(line) => known.noted.push(line.to_owned()),
+            Message::Note(line) => known.noted.push(line.to_string()),
             Message::Log(line) => known.logged.push(serde_json::from_str(line).unwrap()),
             _ => {}
         }

@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use mergus_command::Help;
 use mergus_contracts::generated::mergus_events_v1::{
     CommandResult, Planned, SecretReference, Step,
 };
@@ -32,7 +33,7 @@ pub enum Outcome {
     Version(&'static str),
     /// What the words `--help` or `-h` ask for (MG-REQ-1356): the arguments of a command, or the
     /// list of the commands.
-    Help(String),
+    Help(Help),
     /// What `doctor` found (MG-REQ-1004, MG-REQ-1309); its secrets are also its `result`.
     Examined {
         /// The settings and the storage of the zones, as the environment sees them.

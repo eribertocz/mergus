@@ -25,7 +25,7 @@ use crate::commands::ops::alerts::Alerts;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
-use crate::commands::table::Command;
+use crate::commands::table::{Command, LANG};
 use crate::commands::validate::collect;
 use mergus_contracts::{Diagnostic, Text, Told, text};
 
@@ -78,7 +78,11 @@ pub(crate) fn command(
             change(ports, &files, true, output).map(|()| (exit::SUCCESS, Vec::new()))
         }
         Command::ScheduleResume => resume(ports, &configuration, &settings, &files, output),
-        _ => run(ports, world, files, output),
+        _ => {
+            let options = invocation.value(LANG);
+            let options = options.map(|language| vec![LANG.to_owned(), language.to_owned()]);
+            run(ports, world, (files, options.unwrap_or_default()), output)
+        }
     }
 }
 
@@ -216,11 +220,12 @@ fn signals(ports: &Ports<'_>) -> Signals {
     signals
 }
 
-/// `schedule`: runs the scheduler until it is stopped (MG-REQ-0748).
+/// `schedule`: runs the scheduler until it is stopped, whose runs take `run_options`
+/// (MG-REQ-0748).
 fn run(
     ports: &Ports<'_>,
     world: World<'_, '_>,
-    files: ScheduleFiles,
+    (files, run_options): (ScheduleFiles, Vec<String>),
     output: &mut Output<'_>,
 ) -> Result<Ended, CommandError> {
     let signals = signals(ports);
@@ -236,7 +241,7 @@ fn run(
         root: world.root.clone(),
         host: world.host.clone(),
         json: output.json(),
-        run_options: Vec::new(),
+        run_options,
     };
     let mut printing = Printing {
         output: &mut *output,

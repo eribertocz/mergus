@@ -26,8 +26,8 @@ use super::secret::secret_set;
 use super::table::{Command, DRY_RUN, ENV, IDEMPOTENCY_KEY, PROJECT_FILE};
 use super::validate::validate_command;
 use super::{
-    backup, cli_schema, dev, diff, exit, explain, ls, plan, preview, promote, python, rollback,
-    run, run_id, run_status, schedule, status, trace, ui, why,
+    backup, cli_schema, dev, diff, exit, explain, language, ls, plan, preview, promote, python,
+    rollback, run, run_id, run_status, schedule, status, trace, ui, why,
 };
 use mergus_contracts::{Diagnostic, Text, text};
 
@@ -198,13 +198,15 @@ fn reported(
     failure: Option<CommandError>,
     listener: &mut dyn Listener,
 ) -> Ended {
+    let asked = Presentation::of(words);
     let mut output = Output::new(
         Box::new(listener),
-        Presentation::of(words).json,
+        asked.json,
         (ports.clock, ports.files),
         ports.random,
     )
-    .traced(trace::of(ports.environment));
+    .traced(trace::of(ports.environment))
+    .spoken(asked.language);
     output.hide(words);
     // MG-REQ-1541.2, MG-REQ-1541.3: state of another version stops a command that needs it.
     let failure = failure.or_else(|| super::migrate::refused(ports, words));
@@ -244,7 +246,13 @@ fn drive<'a>(
     output: &mut Output<'a>,
 ) -> Result<u8, CommandError> {
     let mut code = exit::SUCCESS;
+    let language = language::invalid(arguments, ports.environment);
+    // MG-REQ-1319.1: a variable never breaks `--json`.
+    if let Some(warning) = language.as_ref().filter(|found| found.warning) {
+        output.aside(warning)?;
+    }
     let diagnostics = match args::parse(arguments) {
+        Ok(_) if let Some(invalid) = language.filter(|found| !found.warning) => vec![invalid],
         Err(error) => vec![Diagnostic::from(&CommandError::from(error))],
         Ok(invocation) if invocation.command == Command::Schema => {
             output.outcome(Outcome::Document(cli_schema::document(&invocation)?))?;

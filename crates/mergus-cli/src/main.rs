@@ -21,6 +21,7 @@ mod text;
 use std::io::IsTerminal;
 use std::process::ExitCode;
 
+use mergus_contracts::text;
 use mergus_runtime::{Call, CancelToken, on_this_machine};
 
 /// The cancel tokens Ctrl-C sets. MG-REQ-0710.4: Ctrl-C sets the first; a second Ctrl-C
@@ -51,8 +52,8 @@ fn main() -> ExitCode {
         interface: Some(&interface),
     };
     let code = on_this_machine(|ports| {
-        let mut stdout = ports.guarded("standard output", std::io::stdout());
-        let mut stderr = ports.guarded("standard error", std::io::stderr());
+        let mut stdout = ports.guarded(text!("cli-standard-output"), std::io::stdout());
+        let mut stderr = ports.guarded(text!("cli-standard-error"), std::io::stderr());
         let terminal = std::io::stdout().is_terminal();
         run::run(ports, &call, terminal, (&mut stdout, &mut stderr))
     });

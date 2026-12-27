@@ -1,6 +1,9 @@
 //! The six sections of `diff` (MG-REQ-1221.1).
 
+use mergus_contracts::{Text, text};
 use serde_json::Value;
+
+use super::row;
 
 /// What separates the columns of a line.
 const GAP: &str = "  ";
@@ -11,62 +14,55 @@ const NONE: &str = "-";
 /// The human output of `document`: the six sections in order, Models, Schema, Schema gate,
 /// Rows, Tests and Cost, each a title and its lines indented, `none` when it has none
 /// (MG-REQ-1221.1).
-pub(super) fn lines(document: &Value) -> String {
+pub(super) fn lines(document: &Value) -> Vec<Text> {
     let value = document;
     let gate = &value["schema_gate"];
     let cost = &value["cost"];
     let verdict = if gate["differs"].as_bool() == Some(true) {
-        "the model hashes differ"
+        "cli-diff-hashes-differ"
     } else {
-        "the model hashes are equal"
+        "cli-diff-hashes-equal"
     };
+    let of = |member: &str, line: fn(&Value) -> Text| items(value, member).iter().map(line);
     let sections = [
-        ("Models", each(value, "models", &["name", "class"])),
+        ("cli-diff-models", of("models", model).collect()),
+        ("cli-diff-schema", of("schema", column_change).collect()),
         (
-            "Schema",
-            items(value, "schema").iter().map(column_change).collect(),
-        ),
-        (
-            "Schema gate",
+            "cli-diff-schema-gate",
             vec![
-                format!("from{GAP}{}", text(&gate["from_model_hash"])),
-                format!("to{GAP}{}", text(&gate["to_model_hash"])),
-                verdict.to_owned(),
+                text!("cli-diff-from", hash = text(&gate["from_model_hash"])),
+                text!("cli-diff-to", hash = text(&gate["to_model_hash"])),
+                Text::new(verdict),
             ],
         ),
+        ("cli-diff-rows", of("rows", table_rows).collect()),
+        ("cli-diff-tests", of("tests", test).collect()),
         (
-            "Rows",
-            items(value, "rows").iter().map(table_rows).collect(),
-        ),
-        ("Tests", items(value, "tests").iter().map(test).collect()),
-        (
-            "Cost",
-            vec![format!(
-                "shared {}, others {}, recomputing the others took {} ms",
-                cost["shared"], cost["others"], cost["duration_ms"]
+            "cli-diff-cost",
+            vec![text!(
+                "cli-diff-shared",
+                shared = cost["shared"].to_string(),
+                others = cost["others"].to_string(),
+                duration = cost["duration_ms"].to_string()
             )],
         ),
     ];
     sections
         .into_iter()
-        .map(|(title, lines)| section(title, lines))
+        .flat_map(|(title, lines)| section(Text::new(title), lines))
         .collect()
 }
 
 /// A section of the human output: its title, then each line indented, `none` when it has
 /// none.
-fn section(title: &str, lines: Vec<String>) -> String {
-    let mut out = format!("{title}\n");
+fn section(title: Text, mut lines: Vec<Text>) -> Vec<Text> {
     if lines.is_empty() {
-        out.push_str(GAP);
-        out.push_str("none\n");
+        lines.push(text!("cli-none"));
     }
-    for line in lines {
-        out.push_str(GAP);
-        out.push_str(&line);
-        out.push('\n');
-    }
-    out
+    let indented = lines
+        .into_iter()
+        .map(|line| row(vec![Text::verbatim(""), line], GAP));
+    std::iter::once(title).chain(indented).collect()
 }
 
 /// The items of the array `member` of `value`.
@@ -74,18 +70,9 @@ fn items<'a>(value: &'a Value, member: &str) -> &'a [Value] {
     value[member].as_array().map_or(&[], Vec::as_slice)
 }
 
-/// One line per item of the array `member` of `value`: its `fields`, separated by [`GAP`].
-fn each(value: &Value, member: &str, fields: &[&str]) -> Vec<String> {
-    items(value, member)
-        .iter()
-        .map(|item| {
-            fields
-                .iter()
-                .map(|field| text(&item[*field]))
-                .collect::<Vec<_>>()
-                .join(GAP)
-        })
-        .collect()
+/// A line of the models section: the model and its class.
+fn model(model: &Value) -> Text {
+    Text::verbatim([text(&model["name"]), text(&model["class"])].join(GAP))
 }
 
 /// `value` as text, [`NONE`] when it is missing.
@@ -110,49 +97,52 @@ fn column(side: &Value) -> String {
 }
 
 /// A line of the schema section: table, column, change, then each side.
-fn column_change(change: &Value) -> String {
-    [
-        text(&change["table"]),
-        text(&change["column"]),
-        text(&change["change"]),
-        format!("{} -> {}", column(&change["from"]), column(&change["to"])),
-    ]
-    .join(GAP)
+fn column_change(change: &Value) -> Text {
+    Text::verbatim(
+        [
+            text(&change["table"]),
+            text(&change["column"]),
+            text(&change["change"]),
+            format!("{} -> {}", column(&change["from"]), column(&change["to"])),
+        ]
+        .join(GAP),
+    )
 }
 
 /// A side of the rows section: its row count and sums, [`NONE`] when missing.
-fn rows(side: &Value) -> String {
+fn rows(side: &Value) -> Text {
     if side.is_null() {
-        return NONE.to_owned();
+        return Text::verbatim(NONE);
     }
-    let mut parts = vec![format!("{} rows", text(&side["row_count"]))];
-    parts.extend(
-        items(side, "sums")
-            .iter()
-            .map(|sum| format!("sum({}) {}", text(&sum["column"]), text(&sum["sum"]))),
-    );
-    parts.join(", ")
+    let count = text!("cli-diff-row-count", count = text(&side["row_count"]));
+    let sums = items(side, "sums").iter().map(|sum| {
+        Text::verbatim(format!(
+            "sum({}) {}",
+            text(&sum["column"]),
+            text(&sum["sum"])
+        ))
+    });
+    row(std::iter::once(count).chain(sums).collect(), ", ")
 }
 
 /// A line of the rows section: the table, then each side.
-fn table_rows(table: &Value) -> String {
-    [
-        text(&table["table"]),
-        format!("{} -> {}", rows(&table["from"]), rows(&table["to"])),
-    ]
-    .join(GAP)
+fn table_rows(table: &Value) -> Text {
+    let sides = row(vec![rows(&table["from"]), rows(&table["to"])], " -> ");
+    row(vec![Text::verbatim(text(&table["table"])), sides], GAP)
 }
 
 /// A line of the tests section: model, test, then its status on each side.
-pub(super) fn test(test: &Value) -> String {
-    [
-        text(&test["model"]),
-        text(&test["test"]),
-        format!(
-            "{} -> {}",
-            text(&test["from_status"]),
-            text(&test["to_status"])
-        ),
-    ]
-    .join(GAP)
+pub(super) fn test(test: &Value) -> Text {
+    Text::verbatim(
+        [
+            text(&test["model"]),
+            text(&test["test"]),
+            format!(
+                "{} -> {}",
+                text(&test["from_status"]),
+                text(&test["to_status"])
+            ),
+        ]
+        .join(GAP),
+    )
 }

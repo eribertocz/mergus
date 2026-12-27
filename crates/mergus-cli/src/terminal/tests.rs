@@ -2,7 +2,7 @@
 
 use mergus_contracts::generated::mergus_rollback_v1::MergusRollback;
 use mergus_contracts::generated::mergus_ui_v1::MergusUi;
-use mergus_contracts::{Contract as _, validate};
+use mergus_contracts::{Contract as _, Language, Text, validate};
 use mergus_runtime::{
     Call, Command, Listener, Message, Outcome, Verbosity, on_this_machine, perform,
 };
@@ -22,6 +22,7 @@ fn shown(
         color: false,
         verbosity,
         recorded: false,
+        language: Language::English,
     };
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
     says(&mut Terminal::new(style, &mut stdout, &mut stderr));
@@ -38,6 +39,7 @@ fn schema() -> Outcome {
         color: false,
         verbosity: Verbosity::Normal,
         recorded: false,
+        language: Language::English,
     };
     let mut terminal = Terminal::new(style, &mut stdout, &mut stderr);
     let done =
@@ -52,8 +54,12 @@ fn mg_req_1347_3_quiet_shows_no_answer_but_a_document_for_programs() {
     };
     let says = |terminal: &mut Terminal<'_>| {
         terminal.hear(Message::Outcome(&formatted)).unwrap();
-        terminal.hear(Message::Progress("decision")).unwrap();
-        terminal.hear(Message::Note("note")).unwrap();
+        terminal
+            .hear(Message::Progress(&Text::verbatim("decision")))
+            .unwrap();
+        terminal
+            .hear(Message::Note(&Text::verbatim("note")))
+            .unwrap();
     };
     let quiet = shown((Mode::Plain, Verbosity::Quiet), says);
     assert_eq!(quiet, (String::new(), String::new()));
@@ -190,7 +196,7 @@ fn mg_req_1554_a_program_reads_what_migrate_project_changed_and_left() {
     let object = |left: &[&str]| {
         super::object(&Outcome::ProjectMigrated {
             changed: vec!["project.toml".to_owned()],
-            left: left.iter().map(|&text| text.to_owned()).collect(),
+            left: left.iter().map(|&text| Text::verbatim(text)).collect(),
             dry_run: false,
         })
     };
@@ -214,13 +220,15 @@ fn mg_req_1541_a_program_reads_how_the_state_was_migrated() {
 /// Also with `--json`: it is one line of text, not a document.
 #[test]
 fn mg_req_1354_1_every_style_shows_the_version_and_the_help_alone() {
-    let help = Outcome::Help("Usage\n".to_owned());
+    let asked = mergus_runtime::help(&["run", "--help"].map(str::to_owned)).unwrap();
+    let usage = asked.render(Language::English);
+    let help = Outcome::Help(asked);
     for mode in [Mode::Plain, Mode::Events] {
         let (stdout, _) = shown((mode, Verbosity::Quiet), |terminal| {
             let version = Outcome::Version("1.2.3");
             terminal.hear(Message::Outcome(&version)).unwrap();
             terminal.hear(Message::Outcome(&help)).unwrap();
         });
-        assert_eq!(stdout, "mergus 1.2.3\nUsage\n");
+        assert_eq!(stdout, format!("mergus 1.2.3\n{usage}"));
     }
 }

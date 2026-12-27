@@ -34,7 +34,7 @@ pub(crate) fn document(invocation: &Invocation) -> Result<ValidDocument, Command
 fn describe(command: Command) -> Described {
     Described {
         name: command.name().to_owned(),
-        summary: command.summary().to_owned(),
+        summary: command.summary().to_string(),
         arguments: command
             .arguments()
             .iter()

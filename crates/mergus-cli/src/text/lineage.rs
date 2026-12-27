@@ -2,7 +2,10 @@
 
 use std::collections::BTreeMap;
 
+use mergus_contracts::{Text, text};
 use serde_json::Value;
+
+use super::{recorded, row};
 
 /// What indents a node under the node it is an input or an output of.
 const INDENT: &str = "  ";
@@ -10,7 +13,7 @@ const INDENT: &str = "  ";
 /// The human output of `document`: an indented tree from the root, each node under the
 /// node it is an input of (upstream) or an output of (downstream), with its version and its
 /// note (MG-REQ-1122.5).
-pub(super) fn tree(document: &Value) -> String {
+pub(super) fn tree(document: &Value) -> Vec<Text> {
     let value = document;
     let list = |key: &str| value[key].as_array().cloned().unwrap_or_default();
     let nodes: BTreeMap<String, Value> = list("nodes")
@@ -24,7 +27,7 @@ pub(super) fn tree(document: &Value) -> String {
         let (parent, child) = if upstream { (to, from) } else { (from, to) };
         children.entry(parent).or_default().push(child);
     }
-    let mut lines = String::new();
+    let mut lines = Vec::new();
     let mut path = Vec::new();
     branch(
         &text(&value["root"]),
@@ -43,14 +46,11 @@ fn branch(
     nodes: &BTreeMap<String, Value>,
     children: &BTreeMap<String, Vec<String>>,
     path: &mut Vec<String>,
-    lines: &mut String,
+    lines: &mut Vec<Text>,
 ) {
-    lines.push_str(&INDENT.repeat(path.len()));
-    lines.push_str(id);
-    if let Some(node) = nodes.get(id) {
-        lines.push_str(&describe(node));
-    }
-    lines.push('\n');
+    let name = Text::verbatim(format!("{}{id}", INDENT.repeat(path.len())));
+    let words = nodes.get(id).into_iter().flat_map(describe);
+    lines.push(row(std::iter::once(name).chain(words).collect(), INDENT));
     if path.iter().any(|seen| seen == id) {
         return;
     }
@@ -61,27 +61,29 @@ fn branch(
     path.pop();
 }
 
-/// The version and the note of `node`, each after two spaces.
-fn describe(node: &Value) -> String {
+/// The version and the note of `node`.
+fn describe(node: &Value) -> Vec<Text> {
     let version = &node["version"];
     let mut words = Vec::new();
     if let Some(data_version) = version["data_version"].as_str() {
-        words.push(format!("data_version {data_version}"));
+        words.push(Text::verbatim(format!("data_version {data_version}")));
     }
     if let Some(run_id) = version["run_id"].as_str() {
-        let mut load = format!("load {run_id}");
-        if let Some(finished_at) = version["finished_at"].as_str() {
-            load.push_str(&format!(" finished {finished_at}"));
-        }
-        if let Some(rows) = version["rows"].as_i64() {
-            load.push_str(&format!(", {rows} rows"));
-        }
-        words.push(load);
+        let finished_at = version["finished_at"].as_str();
+        let rows = version["rows"].as_i64().map(|rows| rows.to_string());
+        words.push(match (finished_at, rows) {
+            (None, None) => text!("cli-load", run_id),
+            (Some(finished_at), None) => text!("cli-load-finished", run_id, finished_at),
+            (None, Some(rows)) => text!("cli-load-rows", run_id, rows),
+            (Some(finished_at), Some(rows)) => {
+                text!("cli-load-finished-rows", run_id, finished_at, rows)
+            }
+        });
     }
     if let Some(note) = node["note"].as_str() {
-        words.push(format!("({note})"));
+        words.push(text!("cli-note", note = recorded(note)));
     }
-    words.iter().map(|word| format!("  {word}")).collect()
+    words
 }
 
 /// The text of `value`, empty when it is not a string.

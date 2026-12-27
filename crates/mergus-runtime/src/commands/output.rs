@@ -15,7 +15,7 @@ use mergus_ports::{Clock, FileSystem, MonotonicTime, Random};
 use crate::commands::error::{CommandError, unexpected};
 use crate::commands::ops::Ops;
 use crate::commands::run_id;
-use crate::commands::table::Command;
+use crate::commands::table::{Command, LANG};
 use crate::{Done, Listener, Message, Outcome};
 use mergus_contracts::{Contract, Diagnostic, Language, Text, Told, TraceId, validate_event};
 
@@ -218,7 +218,7 @@ impl<'a> Output<'a> {
     ) -> Result<(), CommandError> {
         let mut event = self.event(MergusEventsType::RunStarted);
         event.command = Some(command.name().to_owned());
-        event.arguments = Some(hidden::arguments(args));
+        event.arguments = Some(hidden::arguments(&without_language(args)));
         event.environment = Some(self.environment.clone());
         self.emit(&event)
     }
@@ -412,6 +412,20 @@ impl<'a> Output<'a> {
         let valid = validate_event(event).map_err(|error| CommandError::Internal(error.text()))?;
         self.listener.hear(Message::Event(&valid))
     }
+}
+
+/// `args` without `--lang`, which changes no result and so is in no event (MG-REQ-1320).
+fn without_language(args: &[String]) -> Vec<String> {
+    let mut kept = Vec::with_capacity(args.len());
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        if arg == LANG {
+            args.next();
+        } else if !arg.starts_with(&format!("{LANG}=")) {
+            kept.push(arg.clone());
+        }
+    }
+    kept
 }
 
 /// A line or a column as an event field.

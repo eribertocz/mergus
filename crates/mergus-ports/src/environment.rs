@@ -49,4 +49,8 @@ pub trait Environment: Send + Sync {
     /// an empty one (MG-REQ-1055.1). A name that is not valid Unicode has each invalid
     /// sequence replaced by `U+FFFD`.
     fn host_name(&self) -> Option<String>;
+
+    /// Returns the display language of the user on Windows, such as `es-PE`, or `None` when it
+    /// is not known; a variable names it on the other systems (MG-REQ-1319.1).
+    fn display_language(&self) -> Option<String>;
 }

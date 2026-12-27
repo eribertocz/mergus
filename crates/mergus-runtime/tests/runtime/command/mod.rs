@@ -109,6 +109,7 @@ fn mg_req_1354_1_the_version_is_a_command_of_no_project() {
         let Some(Outcome::Help(help)) = done.outcome else {
             panic!("no help");
         };
+        let help = help.render(Language::English);
         assert!(help.starts_with("Usage: mergus run "), "{help}");
         assert!(perform(ports, call, &words("ls --version"), listener).is_err());
         assert!(listener.0.len() == 2, "{:?}", listener.0);

@@ -20,6 +20,7 @@ pub struct SimEnvironment {
     cache_dir: Option<PathBuf>,
     host_name: Option<String>,
     account: Option<String>,
+    display_language: Option<String>,
 }
 
 impl SimEnvironment {
@@ -48,6 +49,7 @@ impl SimEnvironment {
             cache_dir: None,
             host_name: None,
             account: None,
+            display_language: None,
         }
     }
 
@@ -83,6 +85,13 @@ impl SimEnvironment {
     #[must_use]
     pub fn with_account(mut self, account: impl Into<String>) -> Self {
         self.account = Some(account.into());
+        self
+    }
+
+    /// Returns this environment with the display language `language`, as Windows reports it.
+    #[must_use]
+    pub fn with_display_language(mut self, language: impl Into<String>) -> Self {
+        self.display_language = Some(language.into());
         self
     }
 
@@ -131,6 +140,10 @@ impl Environment for SimEnvironment {
             .account
             .clone()
             .unwrap_or_else(|| Self::DEFAULT_ACCOUNT.to_owned()))
+    }
+
+    fn display_language(&self) -> Option<String> {
+        self.display_language.clone()
     }
 
     fn host_name(&self) -> Option<String> {
