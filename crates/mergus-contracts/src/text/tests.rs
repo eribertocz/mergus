@@ -78,3 +78,18 @@ fn mg_req_1319_4_a_key_that_no_language_holds_is_shown() {
     let said = Text::verbatim("said").with("name", 1_usize);
     assert_eq!(said, Text::verbatim("said"));
 }
+
+#[test]
+fn mg_req_1318_2_a_value_keeps_what_it_was_given() {
+    let written = Value::Verbatim("till".to_owned());
+    assert_eq!(Value::from("till"), written);
+    assert_eq!(Value::from("till".to_owned()), written);
+    assert_eq!(Value::from(&"till".to_owned()), written);
+    assert_eq!(Value::from(3_usize), Value::Number(3));
+    assert_eq!(Value::from(usize::MAX), Value::Number(i64::MAX));
+    assert_eq!(Value::from(-2_i64), Value::Number(-2));
+    let nested = text!("command-secret-argument");
+    assert_eq!(Value::from(nested.clone()), Value::Message(nested));
+    let reason = text!("command-invalid-reason", limit = 500_usize);
+    assert!(reason.to_string().contains(" 500 "), "{reason}");
+}

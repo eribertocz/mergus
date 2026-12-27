@@ -43,8 +43,12 @@ const MARKERS: [(&str, &str); 15] = [
         "this is free and unencumbered software released into the public domain",
     ),
     ("CC0-1.0", "cc0 1.0 universal"),
-    // Only as the other choice of a crate that is under the Apache License 2.0 too.
-    ("GPL-2.0-only", "gnu general public license"),
+    // Only ever a choice beside an allowed license, as of `self_cell`: `cargo deny` refuses
+    // a crate that needs it (MG-REQ-1746.1), and the notices give each license a crate names.
+    (
+        "GPL-2.0-only",
+        "gnu general public license version 2, june 1991",
+    ),
 ];
 
 /// The license expression of a manifest in SPDX form: Cargo still accepts the old `/`
