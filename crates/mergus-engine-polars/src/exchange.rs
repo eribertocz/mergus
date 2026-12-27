@@ -115,7 +115,7 @@ impl From<io::Error> for Stop {
 pub(crate) fn misspoken(model: &Model, reason: Text) -> PolarsError {
     PolarsError::Child {
         model: model.name.clone(),
-        reason: reason,
+        reason,
     }
 }
 

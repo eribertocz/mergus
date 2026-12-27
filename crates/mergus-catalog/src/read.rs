@@ -161,6 +161,6 @@ impl CatalogStore<'_> {
 fn manifest_error(id: &ManifestId, reason: Text) -> ReadError {
     ReadError::Manifest {
         manifest_id: id.to_string(),
-        reason: reason,
+        reason,
     }
 }

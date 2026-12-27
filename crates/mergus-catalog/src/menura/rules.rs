@@ -112,6 +112,6 @@ fn broken(relation: &str, rule: &'static str, reason: Text) -> DocumentError {
     DocumentError::StateRule {
         relation: relation.to_owned(),
         rule,
-        reason: reason,
+        reason,
     }
 }

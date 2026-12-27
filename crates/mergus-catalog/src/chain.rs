@@ -375,6 +375,6 @@ fn members(manifest: &Value) -> Result<&Map<String, Value>, ChainError> {
 fn malformed(id: &ManifestId, reason: Text) -> ChainError {
     ChainError::Malformed {
         manifest_id: id.to_string(),
-        reason: reason,
+        reason,
     }
 }

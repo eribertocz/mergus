@@ -5,7 +5,11 @@ use std::{fmt, io};
 
 /// A message without its text.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Message {
+pub struct Message(Box<Parts>);
+
+/// The parts of a [`Message`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Parts {
     key: &'static str,
     variables: Vec<(&'static str, Said)>,
 }
@@ -23,10 +27,10 @@ impl Message {
     /// The message `key` of a message file.
     #[must_use]
     pub fn new(key: &'static str) -> Self {
-        Self {
+        Self(Box::new(Parts {
             key,
             variables: Vec::new(),
-        }
+        }))
     }
 
     /// What a library or another program says of a failure, shown as it is.
@@ -38,7 +42,7 @@ impl Message {
     /// The same message with the variable `name` set to `value`.
     #[must_use]
     pub fn with(mut self, name: &'static str, value: impl Into<Said>) -> Self {
-        self.variables.push((name, value.into()));
+        self.0.variables.push((name, value.into()));
         self
     }
 
@@ -50,22 +54,25 @@ impl Message {
         T: From<(&'static str, Vec<(&'static str, V)>)>,
         V: From<String> + From<T>,
     {
-        let variables = self.variables.iter().map(|(name, value)| {
+        let variables = self.0.variables.iter().map(|(name, value)| {
             let value = match value {
                 Said::Verbatim(text) => V::from(text.clone()),
                 Said::Message(message) => V::from(message.text::<T, V>()),
             };
             (*name, value)
         });
-        T::from((self.key, variables.collect()))
+        T::from((self.0.key, variables.collect()))
     }
 
     /// The values shown as they are.
     pub(crate) fn verbatim(&self) -> impl Iterator<Item = &str> {
-        self.variables.iter().filter_map(|(_, value)| match value {
-            Said::Verbatim(text) => Some(text.as_str()),
-            Said::Message(_) => None,
-        })
+        self.0
+            .variables
+            .iter()
+            .filter_map(|(_, value)| match value {
+                Said::Verbatim(text) => Some(text.as_str()),
+                Said::Message(_) => None,
+            })
     }
 }
 
@@ -148,8 +155,8 @@ impl From<io::Error> for Message {
 /// The key and its variables, for a programmer; a person reads [`Message::text`].
 impl fmt::Display for Message {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.key)?;
-        for (name, value) in &self.variables {
+        formatter.write_str(self.0.key)?;
+        for (name, value) in &self.0.variables {
             write!(formatter, " {name}=`{value}`")?;
         }
         Ok(())

@@ -89,7 +89,7 @@ const MARK: char = '\u{1}';
 
 /// One text for a person, not yet in any language.
 #[derive(Clone)]
-pub struct Text(Said);
+pub struct Text(Box<Said>);
 
 /// What a [`Text`] says.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -116,10 +116,10 @@ impl Text {
     /// ```
     #[must_use]
     pub fn new(key: &'static str) -> Self {
-        Self(Said::Message {
+        Self(Box::new(Said::Message {
             key,
             variables: Vec::new(),
-        })
+        }))
     }
 
     /// The same text with `rewrite` applied to every value shown as it is, such as to hide a
@@ -137,12 +137,12 @@ impl Text {
     /// ```
     #[must_use]
     pub fn rewritten(&self, rewrite: &dyn Fn(&str, &str) -> String) -> Self {
-        match &self.0 {
+        match &*self.0 {
             Said::Verbatim(text) => Self::verbatim(rewrite("", text)),
             Said::Message { key, variables } => {
                 let value = |name: &str, value: &Value| match value {
                     Value::Verbatim(text) => Value::Verbatim(rewrite(name, text)),
-                    Value::Message(text) => Value::Message(Box::new(text.rewritten(rewrite))),
+                    Value::Message(text) => Value::Message(text.rewritten(rewrite)),
                     Value::Listed(texts, separator) => Value::Listed(
                         texts.iter().map(|text| text.rewritten(rewrite)).collect(),
                         separator,
@@ -150,10 +150,10 @@ impl Text {
                     Value::Number(_) => value.clone(),
                 };
                 let variables = variables.iter().map(|(name, it)| (*name, value(name, it)));
-                Self(Said::Message {
+                Self(Box::new(Said::Message {
                     key,
                     variables: variables.collect(),
-                })
+                }))
             }
         }
     }
@@ -171,7 +171,7 @@ impl Text {
     /// ```
     #[must_use]
     pub fn verbatim(text: impl Into<String>) -> Self {
-        Self(Said::Verbatim(text.into()))
+        Self(Box::new(Said::Verbatim(text.into())))
     }
 
     /// The same message with the variable `name` set to `value`; a verbatim text has none.
@@ -186,7 +186,7 @@ impl Text {
     /// ```
     #[must_use]
     pub fn with(mut self, name: &'static str, value: impl Into<Value>) -> Self {
-        if let Said::Message { variables, .. } = &mut self.0 {
+        if let Said::Message { variables, .. } = &mut *self.0 {
             variables.push((name, value.into()));
         }
         self
@@ -267,7 +267,7 @@ impl Text {
     /// ```
     #[must_use]
     pub fn render(&self, language: Language) -> String {
-        let (key, variables) = match &self.0 {
+        let (key, variables) = match &*self.0 {
             Said::Message { key, variables } => (*key, variables),
             Said::Verbatim(text) => return text.clone(),
         };
@@ -318,7 +318,7 @@ impl fmt::Debug for Text {
 /// their English, so that no result depends on the language.
 impl PartialEq for Text {
     fn eq(&self, other: &Self) -> bool {
-        self.to_string() == other.to_string()
+        self.render(Language::English) == other.render(Language::English)
     }
 }
 

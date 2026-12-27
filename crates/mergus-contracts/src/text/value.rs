@@ -15,7 +15,7 @@ pub enum Value {
     /// A number, which Fluent formats and selects plurals by.
     Number(i64),
     /// A message of its own, rendered in the same language.
-    Message(Box<Text>),
+    Message(Text),
     /// Messages of their own, one after another with a separator, such as a new line, between
     /// them.
     Listed(Vec<Text>, &'static str),
@@ -68,7 +68,7 @@ impl From<String> for Value {
 
 impl From<Text> for Value {
     fn from(value: Text) -> Self {
-        Self::Message(Box::new(value))
+        Self::Message(value)
     }
 }
 

@@ -47,6 +47,6 @@ fn strictly_sorted(items: &[&str]) -> bool {
 fn violation(pointer: &str, message: Text) -> Violation {
     Violation {
         pointer: pointer.to_owned(),
-        message: message,
+        message,
     }
 }

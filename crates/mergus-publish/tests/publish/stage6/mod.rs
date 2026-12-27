@@ -2,8 +2,9 @@
 //! each gold table, the rollback window and the one direction of data (MG-REQ-0901,
 //! MG-REQ-0902, MG-REQ-0904, MG-REQ-0911, MG-REQ-0522, MG-REQ-0502).
 
-#[cfg(test)]
 use mergus_contracts::Text;
+
+#[cfg(test)]
 mod documents;
 #[cfg(test)]
 mod evidence;

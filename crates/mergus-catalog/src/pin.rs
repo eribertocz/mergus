@@ -120,7 +120,7 @@ pub fn pinned_tables(manifest: &MergusManifest) -> Result<Vec<PinnedTable>, PinE
         .map(|table| {
             let unreadable = |reason: Text| PinError::Unreadable {
                 table: table.name.clone(),
-                reason: reason,
+                reason,
             };
             if !in_ducklake(table) {
                 return Err(unreadable(text!("catalog-only-ducklake")));
@@ -282,13 +282,13 @@ fn parse_recipe(recipe: &PinRecipe) -> Result<(String, String, String), PinError
 fn refused(recipe: &PinRecipe, reason: Text) -> PinError {
     PinError::Recipe {
         recipe: recipe.as_str().to_owned(),
-        reason: reason,
+        reason,
     }
 }
 
 fn catalog_error(location: &str, reason: Text) -> PinError {
     PinError::Catalog {
         location: location.to_owned(),
-        reason: reason,
+        reason,
     }
 }

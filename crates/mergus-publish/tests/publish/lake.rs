@@ -2,8 +2,9 @@
 //! its manifest, in a real DuckLake. The tests return at once when the extension cannot be
 //! downloaded, except in CI (`CI` set), where that fails them.
 
-#[cfg(test)]
 use mergus_contracts::Told;
+
+#[cfg(test)]
 mod current;
 #[cfg(test)]
 mod metrics;

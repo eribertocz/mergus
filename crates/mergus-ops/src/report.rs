@@ -53,7 +53,7 @@ pub fn run_report(lines: &JournalLines, planned: &Planned) -> Result<ValidDocume
     let invalid = |reason: Text| OpsError::Journal {
         path: lines.path.clone(),
         line: 1,
-        reason: reason,
+        reason,
     };
     let started = events(lines, "run_started")
         .next()

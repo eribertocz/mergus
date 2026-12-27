@@ -35,7 +35,7 @@ impl JournalLines {
         let invalid = |line: usize, reason: Text| OpsError::Journal {
             path: path.to_owned(),
             line,
-            reason: reason,
+            reason,
         };
         let mut lines = Vec::new();
         let mut run_id: Option<String> = None;
