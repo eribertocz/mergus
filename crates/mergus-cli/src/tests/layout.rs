@@ -39,8 +39,10 @@ pub(super) fn why(code: &'static str) -> String {
 fn codes() -> Vec<&'static str> {
     let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/errors");
     let mut codes = Vec::new();
-    for path in RealFileSystem.list_dir(Path::new(directory)).unwrap() {
-        let text = String::from_utf8(RealFileSystem.read(&path).unwrap()).unwrap();
+    let files = RealFileSystem.list_dir(Path::new(directory)).unwrap();
+    let files = files.iter();
+    for path in files.filter(|path| path.extension().is_some_and(|it| it == "md")) {
+        let text = String::from_utf8(RealFileSystem.read(path).unwrap()).unwrap();
         if !text.contains("\n- Status: retired\n") {
             let code = path.file_stem().unwrap().to_str().unwrap().to_owned();
             codes.push(&*code.leak());

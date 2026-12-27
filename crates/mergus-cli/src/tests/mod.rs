@@ -21,6 +21,7 @@ mod idempotency;
 mod init;
 mod json_stderr;
 mod kept_results;
+mod languages;
 mod layout;
 mod lease;
 mod lost_metrics;
