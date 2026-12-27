@@ -21,6 +21,7 @@ serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 thiserror = "2.0.21"
 
 [dev-dependencies]
+arrow = { version = "60.2.0", default-features = false }
 insta = { version = "1.49.0", default-features = false }
 mergus-ports = { path = "../mergus-ports", features = ["real"] }
 mergus-sim = { path = "../mergus-sim" }

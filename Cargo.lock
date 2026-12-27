@@ -2670,6 +2670,7 @@ dependencies = [
 name = "mergus-upkeep"
 version = "0.9.1"
 dependencies = [
+ "arrow",
  "insta",
  "mergus-adapter-ducklake",
  "mergus-catalog",
