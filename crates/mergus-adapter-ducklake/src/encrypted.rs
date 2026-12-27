@@ -106,11 +106,8 @@ impl DatabaseConnection for EncryptedConnection {
 /// Whether `error` is the port's refusal of an unencrypted catalog.
 #[must_use]
 pub fn is_unencrypted(error: &AdapterError) -> bool {
-    let AdapterError::Storage(inner) = error else {
-        return false;
-    };
     matches!(
-        inner.downcast_ref::<DuckLakeError>(),
+        error.cause::<DuckLakeError>(),
         Some(DuckLakeError::Port(PortError::UnencryptedCatalog { .. }))
     )
 }

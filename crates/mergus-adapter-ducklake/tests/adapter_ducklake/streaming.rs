@@ -8,6 +8,7 @@ use std::time::Duration;
 use arrow::array::{ArrayRef, Int64Array, RecordBatch};
 use mergus_adapter::{AdapterError, RowFilter, StorageAdapter, VersionRef, WriteMode};
 use mergus_adapter_ducklake::DuckLakeAdapter;
+use mergus_ports::Message;
 use mergus_ports::real::RealClock;
 use mergus_ports::{
     Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension,
@@ -101,7 +102,7 @@ impl DatabaseConnection for CountingConnection {
                 if counting.panics.load(Ordering::SeqCst) {
                     std::panic::resume_unwind(Box::new("a defect of the driver"));
                 }
-                return Err(PortError::Failed("the disk is gone".to_owned()));
+                return Err(PortError::Failed(Message::said("the disk is gone")));
             }
             each(batch)
         })

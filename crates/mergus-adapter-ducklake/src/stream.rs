@@ -1,6 +1,7 @@
 //! The stream of `read_at` (MG-REQ-0279): the rows of one query, given batch by batch as
 //! DuckDB produces them.
 
+use mergus_ports::message;
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::thread::{Builder, JoinHandle};
 
@@ -46,7 +47,7 @@ impl Rows {
                 let mut give = |batch| {
                     sender
                         .send(Ok(batch))
-                        .map_err(|_| PortError::Failed("the reader stopped".to_owned()))
+                        .map_err(|_| PortError::Failed(message!("adapter-ducklake-reader-stopped")))
                 };
                 let read = connection.query_arrow_each(&sql, &params, &mut give);
                 // Best effort: what it drops lives in the memory of the session.
@@ -56,7 +57,7 @@ impl Rows {
                     let _ = sender.send(Err(error));
                 }
             })
-            .map_err(|error| PortError::Failed(format!("no thread to read with: {error}")))?;
+            .map_err(|error| PortError::Failed(message!("adapter-ducklake-no-thread", error)))?;
         let mut rows = Self {
             first: None,
             rest: Some(receiver),
@@ -92,7 +93,7 @@ impl Rows {
             // The thread ended. One that panicked did not give every row.
             Err(_) => {
                 let ended = self.close();
-                (!ended).then(|| Err(PortError::Failed("the read of a table stopped".to_owned())))
+                (!ended).then(|| Err(PortError::Failed(message!("adapter-ducklake-read-stopped"))))
             }
         }
     }
