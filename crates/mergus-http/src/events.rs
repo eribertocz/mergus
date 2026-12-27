@@ -211,13 +211,15 @@ mod tests {
     fn read(events: &Events) -> (Vec<u64>, bool) {
         let mut reader = Reader { read: 0, there: 0 };
         let mut counts = Vec::new();
-        loop {
+        // Far more parts than any test has: a reader that stays where it is gives them for ever.
+        for _ in 0..100 {
             match reader.next(events) {
                 Next::Give(_) => counts.push(reader.read),
                 Next::Wait => return (counts, false),
                 Next::Close => return (counts, true),
             }
         }
+        panic!("it never ends: {counts:?}");
     }
 
     #[test]

@@ -112,14 +112,15 @@ fn mg_req_1430_4_the_stop_waits_for_what_writes() {
         let request = site.listening.asked(SOON).unwrap();
         let stopped = scope.spawn(|| site.listening.stop(SOON));
         // Once it refuses another browser, the stop is under way.
+        let clock = RealClock::new();
         while listens_on(site.port) {
+            assert!(clock.monotonic().elapsed() < SOON, "it goes on");
             thread::yield_now();
         }
         // Longer than the last answers have to leave.
-        RealClock::new().sleep(Duration::from_millis(1_500));
+        clock.sleep(Duration::from_millis(1_500));
         assert!(!stopped.is_finished());
         (request.answer)(Ok("the-run".to_owned()));
-        let clock = RealClock::new();
         let start = clock.monotonic().elapsed();
         stopped.join().unwrap();
         // It does not take the rest of its time, whatever the half request does.

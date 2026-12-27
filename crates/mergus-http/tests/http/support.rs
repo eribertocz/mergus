@@ -1,10 +1,12 @@
 //! A server of a small UI, and a browser that sends exactly what a test writes.
 
+use std::sync::mpsc;
+use std::thread;
 use std::time::Duration;
 
 use mergus_http::Server;
-use mergus_ports::real::RealNetwork;
-use mergus_ports::{Connection, Network as _};
+use mergus_ports::real::{RealClock, RealNetwork};
+use mergus_ports::{Clock as _, Connection, Network as _, PortError};
 use mergus_runtime::{Interface as _, Listening, LiveEvent, Offer};
 
 /// The token and the session of a test.
@@ -124,9 +126,8 @@ impl Site {
     }
 
     pub fn connect(&self) -> Box<dyn Connection> {
-        RealNetwork::new()
-            .tcp_connect("127.0.0.1", self.port)
-            .unwrap()
+        let connection = RealNetwork::new().tcp_connect("127.0.0.1", self.port);
+        Box::new(InTime(Some(connection.unwrap())))
     }
 
     /// Opens the stream of events with `query` and `headers`.
@@ -147,6 +148,28 @@ impl Site {
             name,
             data: data.to_owned(),
         });
+    }
+}
+
+/// A connection whose test fails when nothing comes for longer than [`SOON`].
+struct InTime(Option<Box<dyn Connection>>);
+
+impl Connection for InTime {
+    fn send(&mut self, bytes: &[u8]) -> Result<(), PortError> {
+        self.0.as_mut().unwrap().send(bytes)
+    }
+
+    fn receive(&mut self, max: usize) -> Result<Vec<u8>, PortError> {
+        let mut connection = self.0.take().unwrap();
+        let (sender, received) = mpsc::channel();
+        // A read cannot be stopped: one that never ends is left to its thread.
+        thread::spawn(move || {
+            let part = connection.receive(max);
+            let _ = sender.send((connection, part));
+        });
+        let (connection, part) = received.recv_timeout(SOON).expect("nothing came");
+        self.0 = Some(connection);
+        part
     }
 }
 
@@ -175,7 +198,11 @@ pub struct Stream {
 impl Stream {
     /// Reads until `wanted` came.
     pub fn until(&mut self, wanted: &str) -> &str {
+        // What comes may be only the signs that the server is there, or the same again.
+        let clock = RealClock::new();
         while !self.text.contains(wanted) {
+            let waited = clock.monotonic().elapsed();
+            assert!(waited < SOON, "no `{wanted}` came");
             assert!(self.read(), "it ended before `{wanted}`: {}", self.text);
         }
         &self.text
@@ -183,7 +210,10 @@ impl Stream {
 
     /// Reads until the server ends it.
     pub fn read_end(&mut self) -> &str {
-        while self.read() {}
+        let clock = RealClock::new();
+        while self.read() {
+            assert!(clock.monotonic().elapsed() < SOON, "it never ends");
+        }
         &self.text
     }
 

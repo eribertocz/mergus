@@ -31,6 +31,17 @@ pub const PLACE: &str = ".mergus/work/ui";
 /// 2026-11-22T23:15:14Z, when the machine starts.
 pub const START: i128 = 1_795_389_314_000_000_000;
 
+/// How long a test may last, on the clock of this computer: far longer than any of them does.
+const LONGEST: Duration = Duration::from_secs(10);
+
+/// Fails in the thread that calls it when the test that started with `start` lasts too long. What
+/// each thread of the command waits with calls it, so that none waits for ever and the command
+/// ends.
+fn in_time(start: &RealClock) {
+    let lasted = start.monotonic().elapsed();
+    assert!(lasted < LONGEST, "it waits for what does not happen");
+}
+
 pub struct Machine {
     pub files: Arc<SimFileSystem>,
     pub site: Site,
@@ -55,7 +66,10 @@ impl Machine {
             environment: SimEnvironment::new(variables.iter().copied(), None)
                 .with_current_dir(ROOT)
                 .with_cache_dir("/home/ana/.cache"),
-            clock: Still(SimClock::new(7, start, ClockFaults::default())),
+            clock: Still(
+                SimClock::new(7, start, ClockFaults::default()),
+                RealClock::new(),
+            ),
         };
         machine.write(
             "project.toml",
@@ -95,12 +109,8 @@ impl Machine {
 
     /// Waits for `happened`, on the clock of this computer, as other threads make it happen.
     pub fn until(&self, happened: impl Fn() -> bool) {
-        let clock = RealClock::new();
-        let start = clock.monotonic().elapsed();
         while !happened() {
-            let waited = clock.monotonic().elapsed().saturating_sub(start);
-            assert!(waited < Duration::from_secs(20), "it did not happen");
-            clock.sleep(Duration::from_millis(1));
+            self.clock.sleep(Duration::ZERO);
         }
     }
 
@@ -143,8 +153,8 @@ impl Machine {
 }
 
 /// A clock whose time passes only when the test says: a thread that waits looks again at once, and
-/// how often it does changes nothing.
-struct Still(SimClock);
+/// how often it does changes nothing. The clock of this computer has the start of the test.
+struct Still(SimClock, RealClock);
 
 impl Clock for Still {
     fn now(&self) -> Timestamp {
@@ -156,7 +166,8 @@ impl Clock for Still {
     }
 
     fn sleep(&self, _: Duration) {
-        RealClock::new().sleep(Duration::from_millis(1));
+        in_time(&self.1);
+        self.1.sleep(Duration::from_millis(1));
     }
 }
 
@@ -193,6 +204,7 @@ impl<F: FnMut(&Site) -> bool> Person for Presses<'_, F> {
     }
 
     fn answer(&self, _: Asked, cancel: &CancelToken) -> Answer {
+        in_time(&self.site.1);
         if (self.next.borrow_mut())(self.site) {
             return Answer::Text(String::new());
         }
@@ -228,9 +240,9 @@ impl Listener for Hearing<'_> {
     }
 }
 
-/// A server that listens to nobody, and what it was told.
+/// A server that listens to nobody, what it was told, and the start of the test.
 #[derive(Clone, Default)]
-pub struct Site(Arc<Mutex<Known>>);
+pub struct Site(Arc<Mutex<Known>>, RealClock);
 
 #[derive(Default)]
 struct Known {
@@ -354,7 +366,8 @@ impl Listening for Site {
 
     fn asked(&self, _: Duration) -> Option<ActionRequest> {
         // Another thread gets its turn.
-        RealClock::new().sleep(Duration::from_millis(1));
+        in_time(&self.1);
+        self.1.sleep(Duration::from_millis(1));
         let mut known = self.0.lock().unwrap();
         known.looks += 1;
         known.asked.pop()
