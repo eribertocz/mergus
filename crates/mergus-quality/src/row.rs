@@ -44,3 +44,33 @@ pub(crate) fn outside(node: &Map<String, Value>) -> Option<Text> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::outside;
+
+    #[test]
+    fn mg_req_0807_1_each_node_that_reads_outside_the_row_is_named() {
+        let named = |node: serde_json::Value| {
+            let found = node.as_object().and_then(outside);
+            found.map(|construct| construct.to_string())
+        };
+        for (node, construct) in [
+            (
+                json!({"class": "SUBQUERY", "type": "SUBQUERY"}),
+                "a subquery",
+            ),
+            (json!({"type": "TABLE_FUNCTION"}), "a table function"),
+            (
+                json!({"type": "BASE_TABLE"}),
+                "a table reference (BASE_TABLE)",
+            ),
+        ] {
+            assert_eq!(named(node).as_deref(), Some(construct));
+        }
+        assert_eq!(named(json!({"type": "SELECT_NODE"})), None);
+        assert_eq!(named(json!({"class": "CONSTANT"})), None);
+    }
+}

@@ -167,3 +167,42 @@ impl Gate {
         Some(text!("quality-blocked", failures, outcome))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Action, Examples, Gate, TestResult};
+
+    #[test]
+    fn mg_req_0816_a_failed_test_names_its_rows_or_its_table() {
+        let said = |examples: Examples| {
+            let gate = Gate::new(vec![TestResult {
+                model: "orders".to_owned(),
+                test: "unique(id)".to_owned(),
+                action: Action::Block,
+                failing_rows: 2,
+                total_rows: 9,
+                examples,
+            }]);
+            gate.message(None).unwrap().to_string()
+        };
+        let keys = Examples::Keys(vec!["7".to_owned(), "8".to_owned()]);
+        for (examples, expected) in [
+            (keys, "failed on 2 of 9 rows; example keys: 7, 8"),
+            (
+                Examples::NoKey,
+                "failed on 2 of 9 rows; the model has no key",
+            ),
+            (
+                Examples::WholeTable,
+                "failed: the test judges the whole table",
+            ),
+        ] {
+            let said = said(examples);
+            let expected = format!("test `unique(id)` of `orders` {expected}");
+            assert!(said.contains(&expected), "{said}");
+        }
+        let unnamed = said(Examples::Keys(Vec::new()));
+        assert!(unnamed.contains("failed on 2 of 9 rows"), "{unnamed}");
+        assert!(!unnamed.contains("example keys"), "{unnamed}");
+    }
+}

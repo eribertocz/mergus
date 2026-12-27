@@ -10,6 +10,7 @@ use mergus_adapter::{
     AdapterError, BatchStream, Capabilities, CapabilityError, PinRecipe, Requirement, Retention,
     StorageAdapter, VersionRef, Versioning, WriteMode, check_capabilities,
 };
+use mergus_contracts::Text;
 
 /// An in-memory adapter that implements the six operations and counts the data it touches.
 #[derive(Default)]
@@ -194,4 +195,16 @@ fn version_unavailable_names_table_and_version() {
         panic!("not a `VersionUnavailable` error");
     };
     assert_eq!((table.as_str(), version.as_str()), ("orders", "42"));
+}
+
+#[test]
+fn mg_req_0285_the_cause_of_a_told_failure_is_kept() {
+    let full = std::io::Error::other("os error 28");
+    let failed = AdapterError::storage(Text::verbatim("the disk is full"), full);
+    let AdapterError::Storage(told) = &failed else {
+        panic!("{failed}");
+    };
+    let cause = std::error::Error::source(told.as_ref()).unwrap();
+    assert_eq!(cause.to_string(), "os error 28");
+    assert!(failed.cause::<std::io::Error>().is_some());
 }

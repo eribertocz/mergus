@@ -162,3 +162,26 @@ fn stderr(output: &ProcessOutput) -> Text {
         _ => Text::verbatim(text),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use mergus_ports::ProcessOutput;
+
+    use super::stderr;
+
+    #[test]
+    fn mg_req_0299_5_a_command_that_says_nothing_is_told_by_how_it_ended() {
+        let said = |code: Option<i32>, text: &str| {
+            let output = ProcessOutput {
+                code,
+                stdout: Vec::new(),
+                stderr: text.as_bytes().to_vec(),
+            };
+            stderr(&output).to_string()
+        };
+        assert_eq!(said(Some(3), " \n"), "it exited with status 3");
+        assert_eq!(said(None, ""), "a signal ended it");
+        assert_eq!(said(Some(3), " no model\n"), "no model");
+        assert_eq!(said(None, "no model"), "no model");
+    }
+}

@@ -110,3 +110,13 @@ fn mg_req_0145_witnessed_output_refuses_secret() {
     }
     assert_eq!(written, b"a clean line\n");
 }
+
+#[test]
+fn mg_req_1319_1_a_witness_tells_the_display_language_of_the_system() {
+    let witness = Witness::new();
+    let environment = SimEnvironment::new([("HOME", "/home/ana")], None);
+    assert_eq!(witness.environment(&environment).display_language(), None);
+    let environment = environment.with_display_language("es-PE");
+    let seen = witness.environment(&environment).display_language();
+    assert_eq!(seen.as_deref(), Some("es-PE"));
+}
