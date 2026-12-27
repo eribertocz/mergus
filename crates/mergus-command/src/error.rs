@@ -104,11 +104,9 @@ impl UsageError {
             Self::UnknownOption { given, closest } => Text::new("command-unknown-option")
                 .with("given", given)
                 .with("closest", *closest),
-            Self::UnexpectedArgument { given, command } => {
-                Text::new("command-unexpected-argument")
-                    .with("given", given)
-                    .with("command", *command)
-            }
+            Self::UnexpectedArgument { given, command } => Text::new("command-unexpected-argument")
+                .with("given", given)
+                .with("command", *command),
             Self::ConflictingOptions { first, second } => Text::new("command-conflicting-options")
                 .with("first", *first)
                 .with("second", *second),
@@ -156,9 +154,7 @@ impl UsageError {
             Self::RepeatedOption { option } => {
                 Text::new("command-hint-give-once").with("option", *option)
             }
-            Self::InvalidReason { limit } => {
-                Text::new("command-hint-reason").with("limit", *limit)
-            }
+            Self::InvalidReason { limit } => Text::new("command-hint-reason").with("limit", *limit),
             Self::MissingArgument { argument, command } => missing_hint(command, argument),
             Self::UnexpectedArgument { given, .. } => {
                 Text::new("command-hint-remove").with("given", given)

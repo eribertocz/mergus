@@ -12,7 +12,6 @@ pub const SCHEDULED: [&str; 2] = ["prod", "staging"];
 #[derive(Debug, thiserror::Error)]
 pub enum ScheduleError {
     /// Another scheduler of the environment holds its lock (MG-REQ-0748.2).
-    #[error("a scheduler of `{environment}` already runs on `{host}` with process id {pid}")]
     Running {
         /// The environment.
         environment: String,
@@ -22,10 +21,8 @@ pub enum ScheduleError {
         pid: String,
     },
     /// The state file or its lock cannot be used.
-    #[error("the schedule state cannot be used: {0}")]
     State(String),
     /// A run could not be started.
-    #[error("the run could not be started: {0}")]
     Start(String),
 }
 
@@ -37,5 +34,32 @@ impl ScheduleError {
             Self::Running { .. } => Some(SCHEDULER_RUNNING),
             Self::State(_) | Self::Start(_) => None,
         }
+    }
+}
+
+impl ScheduleError {
+    /// What happened, for a person.
+    #[must_use]
+    pub fn text(&self) -> mergus_contracts::Text {
+        use mergus_contracts::Text;
+        match self {
+            Self::Running {
+                environment,
+                host,
+                pid,
+            } => Text::new("schedule-running")
+                .with("environment", environment)
+                .with("host", host)
+                .with("pid", pid),
+            Self::State(detail) => Text::new("schedule-state").with("detail", detail),
+            Self::Start(detail) => Text::new("schedule-start").with("detail", detail),
+        }
+    }
+}
+
+/// English, for logs and records (MG-REQ-1320.2).
+impl std::fmt::Display for ScheduleError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.text().render(mergus_contracts::Language::English))
     }
 }

@@ -10,8 +10,20 @@ use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
 
 /// The message files of each language, English first (MG-REQ-1318.1).
 const FILES: [(&[&str], &str); 2] = [
-    (&[include_str!("../../../locales/en/command.ftl")], "en"),
-    (&[include_str!("../../../locales/es/command.ftl")], "es"),
+    (
+        &[
+            include_str!("../../../locales/en/command.ftl"),
+            include_str!("../../../locales/en/schedule.ftl"),
+        ],
+        "en",
+    ),
+    (
+        &[
+            include_str!("../../../locales/es/command.ftl"),
+            include_str!("../../../locales/es/schedule.ftl"),
+        ],
+        "es",
+    ),
 ];
 
 /// The language a person reads (MG-REQ-1319). Programs read English unless they ask.
@@ -58,7 +70,9 @@ impl Language {
     #[must_use]
     pub fn of_system(value: &str) -> Self {
         match value.strip_prefix("es") {
-            Some(rest) if rest.is_empty() || rest.starts_with(['_', '-', '.', '@']) => Self::Spanish,
+            Some(rest) if rest.is_empty() || rest.starts_with(['_', '-', '.', '@']) => {
+                Self::Spanish
+            }
             _ => Self::English,
         }
     }
