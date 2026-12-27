@@ -2,6 +2,7 @@
 //! canonical form of their [`Grain`].
 
 pub use mergus_contracts::time::Grain;
+use mergus_contracts::{Text, Told, displayed, text};
 
 /// The range a summary is built over (MG-REQ-0237.4).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,7 +21,6 @@ pub struct SummaryRange {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RangeError {
     /// The coverage grain is not made of whole periods of the base's grain (MG-REQ-0237.5).
-    #[error("the grain `{}` does not group exactly into `{}`", .grain.name(), .coverage.name())]
     Grain {
         /// The base's grain.
         grain: Grain,
@@ -28,7 +28,6 @@ pub enum RangeError {
         coverage: Grain,
     },
     /// A period of the base is not in the canonical form of its grain.
-    #[error("the period `{period}` is not a real `{}` period", .grain.name())]
     Period {
         /// The period.
         period: String,
@@ -36,6 +35,23 @@ pub enum RangeError {
         grain: Grain,
     },
 }
+
+impl Told for RangeError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Grain { grain, coverage } => text!(
+                "menura-grain",
+                grain = grain.name(),
+                coverage = coverage.name()
+            ),
+            Self::Period { period, grain } => {
+                text!("menura-range-period", period, grain = grain.name())
+            }
+        }
+    }
+}
+
+displayed!(RangeError);
 
 /// The range of a summary whose base has `periods` at `grain` and whose coverage grain is
 /// `coverage` (MG-REQ-0237.4): from the first period at `grain` of the earliest period at

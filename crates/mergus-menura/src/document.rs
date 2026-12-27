@@ -4,6 +4,7 @@
 use mergus_contracts::names::{
     MENURA_INTEGRITY_CHECKS, MENURA_MIGRATION_REPORT, MENURA_VALIDATION_REPORT,
 };
+use mergus_contracts::{Text, text};
 use mergus_ports::ProcessOutput;
 use serde_json::{Value, json};
 
@@ -68,7 +69,7 @@ pub fn read_output(
     command: &str,
     output: &ProcessOutput,
 ) -> Result<Value, MenuraError> {
-    let failed = |message: String| MenuraError::Command {
+    let failed = |message: Text| MenuraError::Command {
         command: command.to_owned(),
         message,
     };
@@ -77,10 +78,10 @@ pub fn read_output(
         _ => return Err(failed(stderr(output))),
     }
     let document: Value = serde_json::from_slice(&output.stdout)
-        .map_err(|error| failed(format!("its output is not JSON: {error}")))?;
+        .map_err(|error| failed(text!("menura-not-json", error)))?;
     let accepted = output.code == Some(0) || expected == Document::ValidationReport;
     if accepted && carries(&document, expected.contract()) {
-        check(expected.schema(), &document).map_err(&failed)?;
+        check(expected.schema(), &document).map_err(failed)?;
         return Ok(document);
     }
     if output.code == Some(1) && check(COMPILE_ERROR, &document).is_ok() {
@@ -89,9 +90,9 @@ pub fn read_output(
             message: messages(&document),
         });
     }
-    Err(failed(format!(
-        "it printed no valid `{}` document",
-        expected.contract()
+    Err(failed(text!(
+        "menura-no-document",
+        contract = expected.contract()
     )))
 }
 
@@ -124,39 +125,40 @@ fn accept_newer(schema: &mut Value) {
 
 /// Validates `document` against `schema`, which accepts the members it does not know
 /// (MG-REQ-0222), giving the first violation.
-fn check(schema: &str, document: &Value) -> Result<(), String> {
-    let mut schema: Value = serde_json::from_str(schema)
-        .map_err(|error| format!("the vendored schema is not JSON: {error}"))?;
+fn check(schema: &str, document: &Value) -> Result<(), Text> {
+    let mut schema: Value =
+        serde_json::from_str(schema).map_err(|error| text!("menura-schema-not-json", error))?;
     accept_newer(&mut schema);
     let validator = jsonschema::draft202012::new(&schema)
-        .map_err(|error| format!("the vendored schema does not compile: {error}"))?;
+        .map_err(|error| text!("menura-schema-not-valid", error = error.to_string()))?;
     match validator.iter_errors(document).next() {
         None => Ok(()),
-        Some(error) => Err(format!(
-            "its document does not match the vendored schema at `{}`: {error}",
-            error.instance_path()
+        Some(error) => Err(text!(
+            "menura-not-of-schema",
+            at = error.instance_path().to_string(),
+            error = error.to_string()
         )),
     }
 }
 
 /// The `message` of every entry of a compile error's `errors`, joined by `; `.
-fn messages(document: &Value) -> String {
-    document
+fn messages(document: &Value) -> Text {
+    let messages = document
         .get("errors")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(|entry| entry.get("message").and_then(Value::as_str))
-        .collect::<Vec<_>>()
-        .join("; ")
+        .collect::<Vec<_>>();
+    Text::verbatim(messages.join("; "))
 }
 
 /// The standard error of the command, trimmed.
-fn stderr(output: &ProcessOutput) -> String {
+fn stderr(output: &ProcessOutput) -> Text {
     let text = String::from_utf8_lossy(&output.stderr).trim().to_owned();
     match output.code {
-        Some(code) if text.is_empty() => format!("it exited with status {code}"),
-        None if text.is_empty() => "a signal ended it".to_owned(),
-        _ => text,
+        Some(code) if text.is_empty() => text!("menura-exited", code),
+        None if text.is_empty() => text!("menura-signalled"),
+        _ => Text::verbatim(text),
     }
 }

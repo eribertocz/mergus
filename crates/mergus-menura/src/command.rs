@@ -1,6 +1,7 @@
 //! The one place where the Menura commands are spelled (MG-REQ-0230.2), and how they run
 //! through the `Process` port (MG-REQ-0230, MG-REQ-1067).
 
+use mergus_contracts::Text;
 use std::path::Path;
 
 use mergus_ports::{Environment, PortError, Process, ProcessCommand, passed_variables};
@@ -106,11 +107,11 @@ pub(crate) fn run(
     };
     let output = process.run(&child).map_err(|error| match error {
         PortError::NotFound(_) => MenuraError::Missing {
-            program: program.to_owned(),
+            program: Text::verbatim(program),
         },
         other => MenuraError::Command {
             command: command.name().to_owned(),
-            message: other.to_string(),
+            message: Text::verbatim(other.to_string()),
         },
     })?;
     read_output(command.document(), command.name(), &output)
