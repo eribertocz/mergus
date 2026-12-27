@@ -8,11 +8,13 @@ mod freshness;
 mod grouping;
 mod guarantee;
 mod hidden;
+mod language;
 mod listener;
 mod pii_key;
 mod port_failures;
 mod project_files;
 mod schedule_world;
+mod waiting;
 
 include!(concat!(
     env!("CARGO_MANIFEST_DIR"),

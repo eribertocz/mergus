@@ -105,6 +105,40 @@ fn mg_req_1121_2_a_table_that_is_not_fresh_is_in_breach() {
     assert_story!(machine, "breach");
 }
 
+/// A run that loads nothing of what `sales` reads ends with a breach of `sales`.
+#[test]
+fn mg_req_0732_1_a_breach_at_the_end_of_a_run_opens_an_incident() {
+    let Some(mut machine) = till() else {
+        return;
+    };
+    machine.write(
+        "models/gold/trade/mergus.toml",
+        "[sales]\nfresh = \"1 hour\"\n",
+    );
+    machine.write("models/gold/trade/apart.sql", "SELECT 1 AS id\n");
+    ask!(machine, run, RunRequest);
+    show_catalogs(&machine);
+    let opens = |machine: &Machine, expected: &'static str| {
+        let file = DatabaseLocation::File(machine.ops.file.clone());
+        let mut session = machine.ops.connect(&file).unwrap();
+        session.execute(&SqlText::external(expected), &[]).unwrap();
+    };
+    opens(
+        &machine,
+        "SELECT CASE WHEN count(*) <> 0 THEN error('a breach') END FROM ops.ops.alerts \
+         WHERE kind = 'freshness_breach'",
+    );
+    machine
+        .clock
+        .sleep(std::time::Duration::from_secs(3 * 3600));
+    ask!(machine, run, RunRequest, word("apart"));
+    opens(
+        &machine,
+        "SELECT CASE WHEN count(*) <> 1 THEN error('no breach') END FROM ops.ops.alerts \
+         WHERE kind = 'freshness_breach'",
+    );
+}
+
 #[test]
 fn mg_req_1102_2_a_run_writes_down_what_it_loads_and_checks() {
     let Some(mut machine) = till() else {

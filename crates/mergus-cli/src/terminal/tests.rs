@@ -90,6 +90,21 @@ fn mg_req_1347_3_quiet_shows_no_answer_but_a_document_for_programs() {
     assert_eq!(quiet, normal);
 }
 
+/// An error of Mergus itself is one line of the standard error, quiet or not.
+#[test]
+fn mg_req_1347_3_an_unexpected_error_is_always_shown() {
+    let unexpected = Text::verbatim("mergus: the disk is full");
+    for verbosity in [Verbosity::Quiet, Verbosity::Normal] {
+        let said = shown((Mode::Plain, verbosity), |terminal| {
+            terminal.hear(Message::Unexpected(&unexpected)).unwrap();
+        });
+        assert_eq!(
+            said,
+            (String::new(), "mergus: the disk is full\n".to_owned())
+        );
+    }
+}
+
 /// The address of the interface is said by every style: without it nobody gets in.
 #[test]
 fn mg_req_1430_5_every_style_says_the_address() {

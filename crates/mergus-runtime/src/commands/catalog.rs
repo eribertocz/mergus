@@ -194,6 +194,16 @@ mod tests {
     }
 
     #[test]
+    fn mg_req_1319_2_an_entry_is_that_of_its_code_in_each_language() {
+        let english = entry_in("MG-1302", Language::English);
+        assert_eq!(entry("MG-1302"), Some(english.clone()));
+        let spanish = entry_in("MG-1302", Language::Spanish);
+        assert_eq!((english.code, spanish.code), ("MG-1302", "MG-1302"));
+        assert_ne!(english.hint, spanish.hint);
+        assert_eq!(entry_in("none", Language::Spanish), Entry::default());
+    }
+
+    #[test]
     fn mg_req_0359_the_fix_of_an_error_is_the_one_of_its_message() {
         let menura = file("MG-0206").unwrap();
         let pinned = format!("Menura {}", mergus_contracts::names::MENURA_VERSION);
