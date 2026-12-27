@@ -32,7 +32,7 @@ Mergus MUST propose one folder for all the data of a project, and let the person
 5. MG-REQ-0538.5: the answers are written in `project.toml` as `location`, `catalog` and `data_path` (MG-REQ-0521), only those that differ from the default of
    the profile, so that who edits the file and who uses the screen see the same.
 6. MG-REQ-0538.6: `mergus init` asks for the name and the folder of the data, and takes `--data <folder>` and `--catalog <folder>`.
-   A profile `cloud` is written in `project.toml`, and from phase 0.12 the screen offers it too (MG-REQ-0535).
+   A profile `cloud` is written in `project.toml`, and from phase 0.12 the screen lets the person choose PostgreSQL and an object store too (MG-REQ-0535.7).
 7. MG-REQ-0538.7: where an installer sets the places (MG-REQ-1550.4), the screen shows them and says who changes them.
 
 - Kind: behavior

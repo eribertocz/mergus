@@ -78,7 +78,7 @@ The files of the catalogs and of operations MUST be encrypted whole, so that who
 
 ### MG-REQ-0535 · Moving to PostgreSQL and back
 
-Creating a project MUST ask nothing about catalogs. Settings, Storage (MG-REQ-0538.3), shows the state of the one in use and lets the person move it:
+Creating a project MUST let the person choose who keeps the catalog (MG-REQ-0535.7). Settings, Storage (MG-REQ-0538.3), shows the state of the one in use and lets the person move it:
 
 1. MG-REQ-0535.1: it says who keeps it ("Mergus keeps it"), whether it is well, how many tables it has, how many people use it and when the
    last copy was made. It names neither DuckDB nor Quack.
@@ -90,6 +90,9 @@ Creating a project MUST ask nothing about catalogs. Settings, Storage (MG-REQ-05
 5. MG-REQ-0535.5: PostgreSQL is reached without the keeper. The names it holds are protected by its owner, not by
    MG-REQ-0534: the screen and the documentation say so, and what PostgreSQL offers for it is studied and written there when this rule is implemented.
 6. MG-REQ-0535.6: Mergus advises PostgreSQL only over the number of MG-REQ-0532.6.
+7. MG-REQ-0535.7: "Create a project" shows "Catalog" with two choices, "Mergus keeps it", marked at first, and "PostgreSQL", which opens the connection
+   and the checks of .2 there; the project is not created while one fails. `mergus init` takes `--catalog-secret <name>` for it. With either one
+   the data is kept in a folder (MG-REQ-0538) or in an object store: PostgreSQL does not need the cloud.
 
 - Kind: behavior
 - Verify: test `mg_req_0535_catalog_moved_without_moving_data`
