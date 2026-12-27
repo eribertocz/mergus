@@ -150,7 +150,7 @@ files and from data in the repository, never by hand:
    `["validate", "--project-file", "{configuration}", "--json"]`, `verify_backup`
    `["backup", "verify", "{source}", "--json"]` and `migrate`
    `["migrate", "--project-file", "{configuration}", "--json"]` (MG-REQ-1354, MG-REQ-1551,
-   MG-REQ-1552). It declares no `serve`, so C6 asks for no image file (its DLV-2.5): the image
+   MG-REQ-1552). From phase 0.11 there is no `migrate` command, and `upgrade.migration` is `"none"` (MG-REQ-1546). It declares no `serve`, so C6 asks for no image file (its DLV-2.5): the image
    of MG-REQ-1608 is not a release file and is not listed. The version that declares `serve`
    adds the image file by a rule of its own;
 4. MG-REQ-1629.4: `configuration` has `format` `"toml"`, `reference` the URL of
@@ -163,9 +163,9 @@ files and from data in the repository, never by hand:
    MG-REQ-1550 and `backup` is `{"method": "stopped_copy"}`;
 6. MG-REQ-1629.6: `upgrade` has `reads_state_from` `">=<previous minor>.0, <<next minor>.0"`
    (for 0.9.0, `">=0.8.0, <0.10.0"`), `migration` `"command"`, `downgrade` `"restore_only"`
-   (MG-REQ-1541.3) and `configuration_changes` `[]`, because no key is renamed or removed
-   before a major version (MG-REQ-1546); the workflow fails when a key of the previous minor
-   version's `project.toml` schema is missing from the current one;
+   (MG-REQ-1541.3) and `configuration_changes` with each key of the `project.toml` schema that this
+   minor version renames or removes (MG-REQ-1546), in the form of Ornis's schema, `[]` when none;
+   the workflow fails when a key of the previous minor version is missing from the current one and is not in that list;
 7. MG-REQ-1629.7: `accepts` has one entry, `menura`, with the range `=<pin>` of MG-REQ-0299, or
    `>=<pin>, <=<next>` when `MENURA_NEXT_VERSION` is set (MG-REQ-0217.3); from phase 0.10 the
    range is the one the program accepts (MG-REQ-0221.4), `>=<pin>, <<next major>.0.0`. Its

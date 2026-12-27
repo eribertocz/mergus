@@ -106,11 +106,11 @@ In phase 0.2 the folder schema MUST accept exactly these options and values; `pi
 3. MG-REQ-0366.3: `key`: a name of MG-REQ-0305, or a non-empty list of them;
 4. MG-REQ-0366.4: `partition_by`: `<column>:<grain>`, the column a name of MG-REQ-0305 and the
    grain one of `day`, `week`, `month`, `quarter` and `year`; from phase 0.9 also the form of
-   MG-REQ-0658, and this one is deprecated;
+   MG-REQ-0658, and from phase 0.11 that one alone;
 5. MG-REQ-0366.5: `lookback`: an integer from 0; `fresh`: a duration, a positive integer
    followed by `m`, `h` or `d`, such as `6h`; from phase 0.9 the form of MG-REQ-0384, and this
-   one is deprecated; `wall_time`: a duration in the form of MG-REQ-0718.1 (phase 0.8), and from phase 0.9 of
-   MG-REQ-0384.1, the older one deprecated;
+   one is deprecated until phase 0.11 removes it; `wall_time`: a duration in the form of MG-REQ-0718.1 (phase 0.8), and from phase 0.9 of
+   MG-REQ-0384.1, the older one removed in phase 0.11 too;
 6. MG-REQ-0366.6: `checks` (from phase 0.9 also the tables of MG-REQ-0806) and `nondeterministic`: lists of non-empty strings; `tags`: a list
    of names of MG-REQ-0305; `owner`: a non-empty string; `materialize`: a boolean; `output`:
    `"locked"`;

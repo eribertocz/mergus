@@ -22,4 +22,4 @@ the files of a dropped table stay until the versions of its whole catalog expire
 - No current catalog, every name whole: longer, and SQL already has `USE`.
 
 ## Consequences
-`mergus migrate` writes the new names in a project of 0.10. Moving a loaded table copies it, because DuckLake moves none (tried with DuckDB 2.0.1).
+The names of a project of 0.10 are corrected by hand (decision 0198). Moving a loaded table copies it, because DuckLake moves none (tried with DuckDB 2.0.1).

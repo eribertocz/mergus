@@ -41,7 +41,7 @@ DuckLake attach strings:
 3. MG-REQ-0521.3: the `sqlite` extension is installed only for a `shared` catalog, and the
    `postgres` extension for a `cloud` catalog (MG-REQ-0194).
 
-From phase 0.12 the catalogs of `local` and `shared` are those of MG-REQ-0532, and `shared` is read as `local` (MG-REQ-0537).
+From phase 0.12 the catalogs of `local` and `shared` are those of MG-REQ-0532, and the profile `shared` is removed (MG-REQ-0537).
 
 - Kind: behavior
 - Verify: test `mg_req_0521_profile_needs_no_more_keys`
