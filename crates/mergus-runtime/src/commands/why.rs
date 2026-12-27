@@ -8,7 +8,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::Outcome;
 use mergus_catalog::rfc3339;
-use mergus_contracts::ValidDocument;
 use mergus_contracts::generated::mergus_why_v1::Source;
 use mergus_cycle::{ProjectView, named_model};
 use mergus_load::{TriggerCheck, last_watermarks};
@@ -25,7 +24,7 @@ use crate::commands::models::{self, Whole};
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::table::MODEL;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Told, ValidDocument};
 
 /// Runs `why` for `invocation` on the environment of `ports`, which the caller checked is
 /// declared (MG-REQ-1206.3): one `mergus_why` document alone with `--json`
@@ -76,14 +75,13 @@ impl Facts<'_> {
         model: &str,
         inputs: &[String],
     ) -> Result<ValidDocument, CommandError> {
-        let unreadable = |error: String| CommandError::Unreadable(error);
         let files = ScheduleFiles::new(&self.settings.dir, ports.env);
         let state = files
             .read(ports.files)
-            .map_err(|error| unreadable(error.to_string()))?;
+            .map_err(|error| CommandError::Unreadable(error.text()))?;
         let run = match ports.ops_waiting() {
             Some(database) => newest_run(&database, ports.files, self.settings, ports.env, model)
-                .map_err(|error| unreadable(error.to_string()))?,
+                .map_err(|error| CommandError::Unreadable(error.text()))?,
             None => None,
         };
         let report = run.as_ref().and_then(|run| self.report(ports, run));
@@ -115,7 +113,7 @@ impl Facts<'_> {
     fn fresh(&self, ports: &Ports<'_>, model: &str) -> Result<Freshness, CommandError> {
         let facts = match ports.ops_waiting() {
             Some(database) => freshness_facts(&database, ports.files, self.settings, ports.env)
-                .map_err(|error| CommandError::Unreadable(error.to_string()))?,
+                .map_err(|error| CommandError::Unreadable(error.text()))?,
             None => FreshnessFacts::default(),
         };
         let mut tables = fresh_tables(self.read).into_iter();

@@ -1,13 +1,13 @@
 //! MG-REQ-0153: a port failure no rule gives a code ends a command with the code of its kind,
 //! and one of no kind with `MG-1304`.
 
-use mergus_ports::{Place, PortError, PortName};
+use mergus_ports::{Operation, Place, PortError, PortName};
 
 use crate::commands::catalog;
 use crate::commands::python::failed;
 
 fn place() -> Place {
-    Place::new(PortName::FileSystem, "read", "/data/orders.arrow")
+    Place::new(PortName::FileSystem, Operation::Read, "/data/orders.arrow")
 }
 
 #[test]

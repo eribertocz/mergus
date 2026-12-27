@@ -1,6 +1,6 @@
 //! MG-REQ-1323: errors are reported grouped by file.
 
-use mergus_contracts::{Diagnostic, Location};
+use mergus_contracts::{Diagnostic, Location, Text};
 
 use crate::commands::diagnostic::group;
 
@@ -11,7 +11,7 @@ fn mg_req_1323_interleaved_errors_are_grouped() {
     let of = |file: Option<&str>, message: &str| Diagnostic {
         code: "MG-0304",
         warning: false,
-        message: message.to_owned(),
+        message: Text::verbatim(message),
         location: file.map(|file| Location {
             file: file.to_owned(),
             line: Some(1),
@@ -28,6 +28,6 @@ fn mg_req_1323_interleaved_errors_are_grouped() {
         of(Some("b.toml"), "4"),
         of(Some("a.toml"), "5"),
     ]);
-    let order: Vec<&str> = grouped.iter().map(|d| d.message.as_str()).collect();
+    let order: Vec<String> = grouped.iter().map(|d| d.message.to_string()).collect();
     assert_eq!(order, ["1", "4", "3", "5", "2"]);
 }

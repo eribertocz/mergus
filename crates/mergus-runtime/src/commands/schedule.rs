@@ -27,10 +27,7 @@ use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::Command;
 use crate::commands::validate::collect;
-use mergus_contracts::Diagnostic;
-
-/// The reason `schedule pause` gives.
-const PAUSED: &str = "paused by `mergus schedule pause`";
+use mergus_contracts::{Diagnostic, Text, Told, text};
 
 /// The exit code and the diagnostics of a command.
 type Ended = (u8, Vec<Diagnostic>);
@@ -48,10 +45,7 @@ pub(crate) fn command(
 ) -> Result<Ended, CommandError> {
     // MG-REQ-0748.1 and MG-REQ-1227: only `prod` and `staging` are scheduled.
     if !SCHEDULED.contains(&ports.env) {
-        let message = format!(
-            "`{}` is not scheduled: `mergus schedule` runs only `prod` and `staging`",
-            ports.env
-        );
+        let message = text!("runtime-not-scheduled", environment = ports.env);
         return Ok((
             exit::SUCCESS,
             vec![Diagnostic::of_code(NOT_SCHEDULED, message)],
@@ -109,13 +103,12 @@ fn status(
     files: &ScheduleFiles,
     output: &mut Output<'_>,
 ) -> Result<Ended, CommandError> {
-    let unreadable = |error: String| CommandError::Unreadable(error);
     let state = files
         .read(ports.files)
-        .map_err(|error| unreadable(error.to_string()))?;
-    let schedule = world.schedule().map_err(unreadable)?;
+        .map_err(|error| CommandError::Unreadable(error.text()))?;
+    let schedule = world.schedule().map_err(CommandError::Unreadable)?;
     let now = ports.clock.now();
-    let fresh = world.freshness(now).map_err(unreadable)?;
+    let fresh = world.freshness(now).map_err(CommandError::Unreadable)?;
     let lease = world.live_lease(now);
     let scheduler_running = matches!(ports.files.lock_existing(&files.scheduler_lock()), Ok(None));
     let facts = StatusFacts {
@@ -143,18 +136,18 @@ fn change(
     let changed = files.update(ports.files, ports.clock, |state| {
         state.paused = paused;
         if paused {
-            state.paused_reason = Some(PAUSED.to_owned());
+            state.paused_reason = Some(text!("schedule-paused").to_string());
         } else {
             state.paused_reason = None;
             state.failed_runs = 0;
             state.brake_unrecorded = false;
         }
     });
-    let ((), warning) = changed.map_err(|error| CommandError::Unreadable(error.to_string()))?;
+    let ((), warning) = changed.map_err(|error| CommandError::Unreadable(error.text()))?;
     output.outcome(Outcome::ScheduleChanged {
         environment: ports.env.to_owned(),
         paused,
-        warning: warning.map(|warning| warning.to_string()),
+        warning,
     })
 }
 
@@ -184,7 +177,7 @@ fn resume(
             .collect(),
         Err(message) => vec![Diagnostic::warning_of_code(
             mergus_ops::LOAD_FAILED,
-            format!("the `emergency_brake` incident was not resolved: {message}"),
+            text!("runtime-brake-not-resolved", message),
         )],
     };
     Ok((exit::SUCCESS, warnings))
@@ -198,7 +191,7 @@ struct Printing<'o, 'a> {
 }
 
 impl ScheduleOutput for Printing<'_, '_> {
-    fn decision(&mut self, line: &str) {
+    fn decision(&mut self, line: &Text) {
         if let Err(error) = self.output.progress(line) {
             self.failed.get_or_insert(error);
         }
@@ -261,9 +254,9 @@ fn run(
             let code = error.code().unwrap_or_default();
             Ok((
                 exit::SUCCESS,
-                vec![Diagnostic::of_code(code, error.to_string())],
+                vec![Diagnostic::of_code(code, Text::verbatim(error.to_string()))],
             ))
         }
-        Err(error) => Err(CommandError::Unreadable(error.to_string())),
+        Err(error) => Err(CommandError::Unreadable(error.text())),
     }
 }

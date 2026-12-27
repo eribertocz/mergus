@@ -21,7 +21,7 @@ use crate::commands::catalog;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::schedule::breach_findings;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Text, Told, text};
 
 /// The secret references of `[alerts]`: `webhook` and `signing_key`, each `None` when it is
 /// not a reference.
@@ -213,7 +213,7 @@ impl<'a> Alerts<'a> {
                 .collect(),
             Err(error) => vec![warn(
                 LOAD_FAILED,
-                format!("the alerts of this run were not recorded: {error}"),
+                text!("runtime-alerts-not-recorded", error = &error),
             )],
         };
         warnings.extend(self.breaches(place, ports, lines, webhook.as_ref()));
@@ -263,7 +263,7 @@ impl<'a> Alerts<'a> {
                 .collect(),
             Err(error) => vec![warn(
                 LOAD_FAILED,
-                format!("the freshness breaches of this run were not recorded: {error}"),
+                text!("runtime-breaches-not-recorded", error = &error),
             )],
         }
     }
@@ -282,10 +282,10 @@ impl<'a> Alerts<'a> {
         settings: &OpsSettings,
         run_id: &str,
         findings: mergus_ops::alerts::Findings,
-    ) -> Result<Vec<String>, String> {
+    ) -> Result<Vec<Text>, Text> {
         let database = ports
             .ops_database
-            .ok_or_else(|| "no database opens `ops.duckdb`".to_owned())?;
+            .ok_or_else(|| text!("runtime-no-ops-database"))?;
         let webhook = self
             .declared
             .as_ref()
@@ -311,7 +311,7 @@ impl<'a> Alerts<'a> {
                     .map(mergus_ops::alerts::AlertWarning::message)
                     .collect()
             })
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.text())
     }
 
     /// The webhook of `declared`, its secrets resolved (MG-REQ-1001).
@@ -372,7 +372,7 @@ fn judged<'t>(
 }
 
 /// The warning `code` saying `message`.
-fn warn(code: &'static str, message: String) -> Diagnostic {
+fn warn(code: &'static str, message: Text) -> Diagnostic {
     let mut diagnostic = Diagnostic::of_code(code, message);
     diagnostic.warning = true;
     diagnostic

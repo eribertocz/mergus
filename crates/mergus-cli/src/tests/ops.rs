@@ -16,7 +16,7 @@ use arrow::array::Array;
 use arrow::util::display::array_value_to_string;
 use mergus_ports::real::{RealDatabase, RealFileSystem};
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlText, sql,
+    Database, DatabaseConnection, DatabaseLocation, FileSystem, Message, PortError, SqlText, sql,
 };
 use mergus_sim::SimRandom;
 use serde_json::Value;
@@ -67,7 +67,9 @@ pub(super) struct Locked;
 
 impl Database for Locked {
     fn connect(&self, _: &DatabaseLocation) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        Err(PortError::Failed("Could not set lock on file".to_owned()))
+        Err(PortError::Failed(Message::said(
+            "Could not set lock on file",
+        )))
     }
 }
 

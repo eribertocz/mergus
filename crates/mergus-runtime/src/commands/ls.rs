@@ -53,7 +53,7 @@ pub(crate) fn command(
 fn listed(selected: &Selected) -> Vec<SelectedModel> {
     let models = selected.iter().map(|(name, reasons)| SelectedModel {
         name: name.clone(),
-        reasons: reasons.iter().cloned().collect(),
+        reasons: reasons.iter().map(ToString::to_string).collect(),
     });
     models.collect()
 }
@@ -73,7 +73,7 @@ fn declared_parameters(read: &ReadProject) -> Vec<DeclaredParameter> {
         origin: MERGUS.to_owned(),
         read_by: read_by(run.name),
         value: None,
-        description: Some(run.description.to_owned()),
+        description: Some(run.description().to_string()),
     });
     let own = read
         .configuration

@@ -7,9 +7,8 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::FileSystem;
 use mergus_ports::real::{RealFileSystem, RealProcess};
-use mergus_ports::{Process, ProcessCommand};
+use mergus_ports::{FileSystem, Process, ProcessCommand};
 use serde_json::Value;
 
 use crate::polars_run::polars_python;

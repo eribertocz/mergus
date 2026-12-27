@@ -1,0 +1,127 @@
+# The texts of `mergus-runtime` (MG-REQ-1318).
+
+runtime-invalid-name = { $kind } name `{ $name }` is not a lowercase identifier; use `{ $suggestion }`
+runtime-name-taken = model name `{ $name }` is taken by `{ $path }`
+runtime-file-exists = `{ $path }` already exists
+runtime-unwritable = `{ $path }` cannot be written: { $message }
+runtime-project-not-found = no `project.toml` in `{ $start }` or in any directory above it
+runtime-not-a-project-file = `{ $given }` of `--project-file` is not an existing file named `project.toml`
+runtime-unknown-code = error code `{ $given }` does not exist{ terms-did-you-mean }
+runtime-invalid-setting = { $origin } sets `max_parallel` to `{ $given }`, which is not an integer from 1
+runtime-invalid-user-config = `{ $path }` is not valid: { $message }
+runtime-idempotency-conflict = idempotency key `{ $key }` was used with other arguments
+runtime-idempotency-claimed = idempotency key `{ $key }` is claimed by a call still running
+runtime-port-in-use = another program uses the port { $port }
+runtime-no-pieces = this program holds no pieces of the interface, so `ui --manifest` has none to print
+runtime-invalid-date = `{ $option }` is `{ $given }`, which is not a date `YYYY-MM-DD`
+runtime-inverted-backfill = the backfill ends at `{ $to }`, before it starts at `{ $from }`
+runtime-unreadable = the project cannot be read: { $detail }
+runtime-internal = internal error: { $detail }
+runtime-not-created = the Python environment of the Polars steps could not be created in the cache directory `{ $cache }`: { $error }
+runtime-no-cache = the Python environment of the Polars steps could not be created: there is no user cache directory; set `[cache] location` in `project.toml`
+runtime-not-installed = the Python environment at `{ $detail }` is not created yet; run `mergus python install`
+runtime-mismatch = `[python] interpreter` `{ $interpreter }` has polars { $found }, and Mergus { $version } needs polars { $recorded }; install polars { $recorded } in it, or remove `[python] interpreter` to use the environment Mergus manages
+runtime-unusable = `[python] interpreter` `{ $interpreter }` cannot run the Polars steps ({ $detail }); set one with polars { $recorded }, or remove `[python] interpreter` to use the environment Mergus manages
+runtime-in-use = another program uses the port
+runtime-unexpected = error[{ $code }]: { $error }
+runtime-stopped = { $code }: { $message }
+runtime-ended = the command ended with exit code { $code }
+runtime-use = Use `{ $name }`.
+runtime-of = `{ $name }`: { $error }
+runtime-no-ops-database = no database opens `ops.duckdb`
+runtime-no-gold-database = no database attaches the gold
+runtime-not-a-time = `{ $given }` is not a time of `{ $option }`
+runtime-no-pointer-then = its pointer named no manifest then
+runtime-no-table-then = the manifest `{ $manifest }` it named then has no table `{ $table }`
+runtime-environment-at = the environment `{ $environment }` at `{ $given }`: { $why }
+runtime-hint-later = Give a time after the first publication of `{ $environment }`, and a table of the manifest it then had.
+runtime-cloud-gold = a `cloud` gold cannot be read by this release
+runtime-manifests = the manifests of the environment: { $reason }
+runtime-confirm =
+    { $lines }
+    Type { $environment } to continue:{" "}
+runtime-not-confirmed = the answer is not `{ $environment }`: `{ $command }` changed nothing
+runtime-cannot-ask = `{ $command }` cannot be undone and cannot ask for confirmation here: standard input and standard error are not both terminals, or `--json` is given; nothing was changed
+runtime-current-manifest = Current manifest: { $id } (published { $published_at })
+runtime-no-current-manifest = Current manifest: none
+runtime-unknown-actor = who started the run is unknown: { $error }
+runtime-not-run-here = `{ $command }` is not run here
+runtime-no-errors = { $count ->
+        [one] 1 model
+       *[other] { $count } models
+    }: no errors
+runtime-hint-keychain = Unlock the macOS Keychain, then run the command again.
+runtime-hint-credential-manager = Make sure the Windows Credential Manager service is running, then run the command again.
+runtime-hint-secret-service = Start a Secret Service, such as GNOME Keyring or KWallet, then run the command again.
+runtime-hint-index = Add the index `{ $index }` to the source.
+runtime-no-entry = { $code } has no entry in the error catalog
+runtime-next-run-downloads = the next run downloads it
+runtime-the-environment = the environment `{ $name }`
+runtime-environment-section = `[environments.{ $name }]` of `{ $file }`
+runtime-file = `{ $file }`
+runtime-the-flag = the flag `{ $flag }`
+runtime-the-variable = the variable `{ $name }`
+runtime-the-default = the default
+runtime-hint-released = Use a released program, or build it after `just ui`.
+runtime-not-the-same-model = the canonical form of `{ $path }` is not the same model; nothing was written
+runtime-schema-forced = the schema gate was forced with `{ $option }`; { $findings } finding(s) did not block; reason: { $reason }
+runtime-no-python = no Python can read the `.py` models ({ $error }): the inputs of those models are not known, and the tables whose lineage passes through one are not judged for freshness
+runtime-choice = { $question } [{ $default }]:{" "}
+runtime-project-name = Project name
+runtime-storage-profile = Storage profile
+runtime-gold-location = Gold location
+runtime-never-published = the environment `{ $environment }` never published: it has no current manifest
+runtime-no-gold = the project has no gold zone
+runtime-schema-unreadable = the `catalog_schema` of the current manifest: { $reason }
+runtime-unknown = { $kind ->
+        [column] column
+       *[model] model
+    } `{ $given }` does not exist{ terms-did-you-mean }
+runtime-no-metrics = This project has no metrics: it publishes its tables alone, without Menura; to add metrics, put an Ossie model in `ossie/`.
+runtime-model-lost = the current manifest { $manifest } of `{ $environment }` was published with a semantic model, and the project has none: `ossie/latest` does not exist, and its metrics would no longer be checked; nothing was executed
+runtime-cannot-open-ops = no database can open the ops database
+runtime-audit-not-appended = the audit log `{ $path }` was not appended to: { $error }
+runtime-journal-kept = the journal `{ $path }` was kept: { $error }
+runtime-journals-kept = the journals of `{ $path }` were kept: { $error }
+runtime-held = `held by another command` already exists or changed since it was read
+runtime-no-journal = the ops directory `{ $path }` cannot hold the journal of this run, which goes on without one: { $error }
+runtime-alerts-not-recorded = the alerts of this run were not recorded: { $error }
+runtime-breaches-not-recorded = the freshness breaches of this run were not recorded: { $error }
+runtime-no-exit-code = exit code { $code } is not in the table
+runtime-not-a-parameter = `{ $option }`: `{ $given }` is not `<name>=<value>`
+runtime-instant = Instant: prod did not move
+runtime-re-plan = Re-plan: { $runs } models run before publication
+runtime-environment = Environment: { $name }
+runtime-source = Source: { $environment } { $manifest }
+runtime-tables = Tables: { $count }
+runtime-prod-moved = promote: `prod` moved from { $planned } to { $current } since the `{ $environment }` manifest { $manifest } was planned; `{ $environment }` runs again, with every gate, then its new manifest is promoted
+runtime-new-environment = the new environment does not work: { $error }
+runtime-new-versions = the new environment has Python { $python } with polars { $polars }, not the recorded { $recorded_python } and { $recorded_polars }
+runtime-cancelled-waiting = cancelled while another command used the environment
+runtime-elsewhere = the manifest `{ $manifest }` of `{ $environment }` names its tables in `{ $place }`, where the store was before it was moved; nothing was changed
+runtime-back-to = Back to: { $manifest } (published { $published_at })
+runtime-run-cancelled = run cancelled; nothing was published
+runtime-ops-held = the ops database is held by another process: the status of the run `{ $run_id }` cannot be read
+runtime-no-run = no run of this project has the `run_id` `{ $run_id }`
+runtime-unknown-status = the run status `{ $status }` is not known
+runtime-invalid-report = the run report is not valid: { $error }
+runtime-not-scheduled = `{ $environment }` is not scheduled: `mergus schedule` runs only `prod` and `staging`
+runtime-brake-not-resolved = the `emergency_brake` incident was not resolved: { $message }
+runtime-no-duckdb = no DuckDB is available: there is no user cache directory for its extensions
+runtime-source-not-attached = source `{ $source }` cannot be attached
+runtime-not-a-secret-name = `{ $name }` is valid but is not a secret name
+runtime-secret-value = Value of secret { $name }:{" "}
+runtime-not-utf8 = it is not UTF-8
+runtime-not-a-table = it is not a table
+runtime-problems = { $problems }
+runtime-unknown-key = unknown key `{ $key }`; the only key is `{ $only }`
+runtime-ui-how = Whoever opens this address can see and do everything here, as you. Press Enter for a new address, or Ctrl-C to stop.
+runtime-no-interface = this program has no interface
+runtime-cannot-listen = the server cannot listen: { $error }
+runtime-pieces-not-json = the manifest of the pieces is not JSON: { $error }
+runtime-pieces-no-backend = the manifest of the pieces names no `backend`
+runtime-did-not-start = the run did not start
+runtime-fresh-without-raw = model `{ $model }` has `fresh` and reads no raw table, so the target has no effect: it is never due and never in breach
+runtime-guarantee = guarantee { $table }: { $guarantee } (level { $level })
+runtime-guarantee-because = { $guarantee }: { $reason }
+runtime-coded = { $code } { $message }

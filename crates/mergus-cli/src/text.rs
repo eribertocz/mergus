@@ -1,5 +1,6 @@
 //! What a command made, as text for a person.
 
+use mergus_contracts::Text;
 mod audit_at;
 mod diff;
 mod explained;
@@ -107,7 +108,7 @@ fn of_change(command: Option<Command>, outcome: &Outcome) -> String {
 }
 
 /// Each of `items` on a line of its own.
-fn lines(items: &[String]) -> String {
+fn lines(items: &[Text]) -> String {
     items.iter().map(|item| format!("{item}\n")).collect()
 }
 

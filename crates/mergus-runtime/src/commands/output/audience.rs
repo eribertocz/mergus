@@ -63,13 +63,14 @@ impl<'a> Audience<'a> {
 mod tests {
     use super::Audience;
     use crate::{CommandError, Listener, Message, Transcript};
+    use mergus_contracts::Text;
 
     /// Hears nothing: its socket is closed.
     struct Closed;
 
     impl Listener for Closed {
         fn hear(&mut self, _: Message<'_>) -> Result<(), CommandError> {
-            Err(CommandError::Internal("the socket closed".to_owned()))
+            Err(CommandError::Internal(Text::verbatim("the socket closed")))
         }
 
         fn transcript(&mut self) -> Transcript {
@@ -85,9 +86,12 @@ mod tests {
     fn mg_req_0116_a_message_lost_to_the_finalizer_is_told_at_the_end() {
         let mut audience = Audience::new(Box::new(Closed));
         audience.end();
-        assert_eq!(audience.hear(Message::Note("cleaned")), Ok(()));
+        assert_eq!(
+            audience.hear(Message::Note(&Text::verbatim("cleaned"))),
+            Ok(())
+        );
         assert!(!audience.left_early());
-        let closed = CommandError::Internal("the socket closed".to_owned());
+        let closed = CommandError::Internal(Text::verbatim("the socket closed"));
         assert_eq!(audience.unheard(), Err(closed));
         assert_eq!(audience.unheard(), Ok(()));
     }
@@ -95,9 +99,16 @@ mod tests {
     #[test]
     fn mg_req_0116_the_first_message_lost_before_the_finalizer_stops_the_command() {
         let mut audience = Audience::new(Box::new(Closed));
-        assert!(audience.hear(Message::Note("started")).is_err());
+        assert!(
+            audience
+                .hear(Message::Note(&Text::verbatim("started")))
+                .is_err()
+        );
         assert!(audience.left_early());
-        assert_eq!(audience.hear(Message::Note("stopped")), Ok(()));
+        assert_eq!(
+            audience.hear(Message::Note(&Text::verbatim("stopped"))),
+            Ok(())
+        );
         assert_eq!(audience.unheard(), Ok(()));
     }
 }

@@ -1,6 +1,7 @@
 //! MG-REQ-1002: no message of a command shows a value of its arguments that looks like a secret
 //! (MG-REQ-0363).
 
+use mergus_contracts::Text;
 use mergus_ports::Timestamp;
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom};
 use serde_json::Value;
@@ -113,7 +114,10 @@ fn mg_req_1002_a_diagnostic_hides_the_secret_and_nothing_else() {
     for part in ["select", "elect", "lector"] {
         let (done, _, _) = performed(&["ls", &format!("a://u:{part}@h")]);
         let message = &done.diagnostics[0].message;
-        assert!(message.contains("is not a selector:"), "{part}: {message}");
+        assert!(
+            message.to_string().contains("is not a selector:"),
+            "{part}: {message}"
+        );
     }
     let (_, started, _) = performed(&["ls", "--env", url]);
     assert_eq!(started["environment"], PLACEHOLDER);
@@ -128,19 +132,21 @@ fn mg_req_1002_every_part_of_a_diagnostic_is_hidden() {
     let mut heard = Heard::default();
     let mut output = Output::new(Box::new(&mut heard), true, (&clock, &files), &random);
     let warning = Diagnostic {
-        hint: Some("Give a://u:hunter2@h again.".to_owned()),
+        hint: Some(Text::verbatim("Give a://u:hunter2@h again.")),
         next: vec![
             ["mergus", "ls", "a://u:hunter2@h"]
                 .map(str::to_owned)
                 .to_vec(),
         ],
-        ..Diagnostic::warning_of_code("MG-1101", "no `a://u:hunter2@h`, hunter2".to_owned())
+        ..Diagnostic::warning_of_code("MG-1101", Text::verbatim("no `a://u:hunter2@h`, hunter2"))
     };
     output.aside(&warning).unwrap();
     output.hide(&["ls".to_owned(), "a://u:hunter2@h".to_owned()]);
     output.diagnostic(&warning).unwrap();
     output.aside(&warning).unwrap();
-    output.internal(&CommandError::Internal("no a://u:hunter2@h".to_owned()));
+    output.internal(&CommandError::Internal(Text::verbatim(
+        "no a://u:hunter2@h",
+    )));
     let shown = output.done(10).diagnostics;
     drop(output);
     assert_eq!(
@@ -148,7 +154,7 @@ fn mg_req_1002_every_part_of_a_diagnostic_is_hidden() {
         format!("no `{PLACEHOLDER}`, {PLACEHOLDER}")
     );
     let hint = format!("Give {PLACEHOLDER} again.");
-    assert_eq!(shown[0].hint.as_deref(), Some(hint.as_str()));
+    assert_eq!(shown[0].hint, Some(Text::verbatim(hint)));
     assert_eq!(shown[0].next, [["mergus", "ls", PLACEHOLDER]]);
     let internal = format!("internal error: no {PLACEHOLDER}");
     assert_eq!(shown[1].message, internal);

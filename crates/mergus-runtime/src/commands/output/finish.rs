@@ -2,7 +2,7 @@
 //! `run_finished` (MG-REQ-1055.1, MG-REQ-1102.3, MG-REQ-1102.6, MG-REQ-0277.1).
 
 use mergus_contracts::generated::mergus_events_v1::{MergusEvents, MergusEventsType};
-use mergus_contracts::validate_event;
+use mergus_contracts::{Told, text, validate_event};
 use mergus_ops::JournalLock;
 
 use super::{Message, Output};
@@ -74,8 +74,7 @@ impl Output<'_> {
             self.emit(&event)?;
             return self.left_behind(&left);
         };
-        let valid =
-            validate_event(&event).map_err(|error| CommandError::Internal(error.to_string()))?;
+        let valid = validate_event(&event).map_err(|error| CommandError::Internal(error.text()))?;
         let printed = match ops.load(valid.value()) {
             Ok(expired) => {
                 self.journal_lock = ops.close(Some(&expired));
@@ -89,8 +88,8 @@ impl Output<'_> {
                 self.ops = Some(ops);
                 self.diagnostic(&warning)?;
                 let event = self.run_finished(code, duration_ms)?;
-                let valid = validate_event(&event)
-                    .map_err(|error| CommandError::Internal(error.to_string()))?;
+                let valid =
+                    validate_event(&event).map_err(|error| CommandError::Internal(error.text()))?;
                 if let Some(mut ops) = self.ops.take() {
                     ops.event(valid.value())?;
                     self.journal_lock = ops.close(None);
@@ -114,9 +113,7 @@ impl Output<'_> {
         // A run cancelled by Ctrl-C resumes from its candidates when run again (MG-REQ-0707).
         let retryable = exit::retryable(code)
             .or((code == exit::CANCELLED).then_some(true))
-            .ok_or_else(|| {
-                CommandError::Internal(format!("exit code {code} is not in the table"))
-            })?;
+            .ok_or_else(|| CommandError::Internal(text!("runtime-no-exit-code", code)))?;
         let mut event = self.event(MergusEventsType::RunFinished);
         event.status = Some(
             if code == exit::SUCCESS {

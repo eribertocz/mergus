@@ -31,7 +31,7 @@ use crate::commands::settings::{Origin, max_parallel};
 use crate::commands::table::{ENV, SOURCE};
 use crate::commands::validate::collect;
 use crate::{Outcome, Setting};
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Text, Told, text};
 
 /// The keys of a source that hold a secret reference (MG-REQ-1004.1).
 const SECRET_KEYS: [&str; 2] = ["connection", "replica"];
@@ -102,15 +102,15 @@ fn settings(
     let environment = given.unwrap_or(Origin::Default);
     let parallel = max_parallel(None, ports.environment, ports.files)?;
     let mut settings = vec![
-        setting("environment", ports.env, &environment.describe()),
+        setting("environment", ports.env, environment.describe()),
         setting(
             "max_parallel",
             &parallel.value.to_string(),
-            &parallel.origin.describe(),
+            parallel.origin.describe(),
         ),
     ];
     let seen = mergus_cycle::seen(&ports.cycle(), root, configuration)
-        .map_err(|error| CommandError::Internal(error.to_string()))?;
+        .map_err(|error| CommandError::Internal(error.text()))?;
     for storage in zone_storage(&seen) {
         settings.extend(of_zone(ports.env, (configuration, &seen), &storage));
     }
@@ -127,11 +127,16 @@ fn menura(ports: &Ports<'_>, root: &Path, diagnostics: &mut Vec<Diagnostic>) -> 
             let value = format!("{} ({})", found.version, found.program);
             Some(setting("menura", &value, found.origin.describe()))
         }
-        Err(MenuraError::NotFound { .. }) => {
-            Some(setting("menura", "none", "the next run downloads it"))
-        }
+        Err(MenuraError::NotFound { .. }) => Some(setting(
+            "menura",
+            "none",
+            text!("runtime-next-run-downloads"),
+        )),
         Err(error) => {
-            diagnostics.push(Diagnostic::of_code(error.code(), error.to_string()));
+            diagnostics.push(Diagnostic::of_code(
+                error.code(),
+                Text::verbatim(error.to_string()),
+            ));
             None
         }
     }
@@ -148,7 +153,7 @@ fn of_zone(
     let (table, origin) = declared(name, configuration, zone);
     let is_own = seen.project.value.get(zone) != Some(table);
     let origin = if is_own {
-        format!("the environment `{name}`")
+        text!("runtime-the-environment", name)
     } else {
         origin
     };
@@ -158,34 +163,40 @@ fn of_zone(
         Profile::Cloud => "cloud",
     };
     let is_written = !is_own && table.get("catalog").is_some();
-    let default = Origin::Default.describe();
-    let catalog = if is_written { &origin } else { &default };
+    let catalog = if is_written {
+        origin.clone()
+    } else {
+        Origin::Default.describe()
+    };
     [
-        setting(&format!("{zone}.profile"), profile, &origin),
-        setting(&format!("{zone}.location"), &storage.location, &origin),
+        setting(&format!("{zone}.profile"), profile, origin.clone()),
+        setting(&format!("{zone}.location"), &storage.location, origin),
         setting(&format!("{zone}.catalog"), storage.catalog.name(), catalog),
     ]
 }
 
 /// The setting `name`, whose `value` comes from `origin`.
-fn setting(name: &str, value: &str, origin: &str) -> Setting {
+fn setting(name: &str, value: &str, origin: Text) -> Setting {
     Setting {
         name: name.to_owned(),
         value: value.to_owned(),
-        origin: origin.to_owned(),
+        origin,
     }
 }
 
 /// The table of `zone` that `project.toml` gives the environment `name`, and which section of
 /// the file it is: that of the environment before the project's.
-fn declared<'c>(name: &str, configuration: &'c Configuration, zone: &str) -> (&'c Value, String) {
+fn declared<'c>(name: &str, configuration: &'c Configuration, zone: &str) -> (&'c Value, Text) {
     let project = &configuration.project;
-    let file = format!("`{}`", project.path);
+    let file = &project.path;
     let sections = project.value.get("environments");
     let own = sections.and_then(|sections| sections.get(name)?.get(zone));
     match own {
-        Some(table) => (table, format!("`[environments.{name}]` of {file}")),
-        None => (project.value.get(zone).unwrap_or(&Value::Null), file),
+        Some(table) => (table, text!("runtime-environment-section", name, file)),
+        None => (
+            project.value.get(zone).unwrap_or(&Value::Null),
+            text!("runtime-file", file),
+        ),
     }
 }
 
@@ -219,8 +230,11 @@ fn confinement(ports: &Ports<'_>, layout: &Layout) -> Result<Option<Diagnostic>,
     match ports.process.confinement() {
         Ok(()) => Ok(None),
         Err(error) => match error.code() {
-            Some(code) => Ok(Some(Diagnostic::of_code(code, error.to_string()))),
-            None => Err(CommandError::Unreadable(error.to_string())),
+            Some(code) => Ok(Some(Diagnostic::of_code(
+                code,
+                Text::verbatim(error.to_string()),
+            ))),
+            None => Err(CommandError::Unreadable(error.text())),
         },
     }
 }
@@ -258,9 +272,12 @@ fn indexes(
         Err(error) => {
             let error = InspectError::Unreadable {
                 source_name: name.to_owned(),
-                detail: error.to_string(),
+                detail: Text::verbatim(error.to_string()),
             };
-            Ok(vec![Diagnostic::of_code(error.code(), error.to_string())])
+            Ok(vec![Diagnostic::of_code(
+                error.code(),
+                Text::verbatim(error.to_string()),
+            )])
         }
     }
 }

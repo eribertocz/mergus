@@ -14,7 +14,7 @@ use mergus_publish::{breaches as judged, fresh_tables, scratch_dir, with_loads};
 use serde_json::{Map, Value};
 
 use crate::commands::ports::Ports;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, text};
 
 /// The code of a project's Python that cannot be started (MG-REQ-0731.5).
 const NO_PYTHON: &str = "MG-0719";
@@ -41,11 +41,7 @@ pub(crate) fn project_python(
         .map_err(|error| {
             Box::new(Diagnostic::warning_of_code(
                 NO_PYTHON,
-                format!(
-                    "no Python can read the `.py` models ({error}): the inputs of those \
-                     models are not known, and the tables whose lineage passes through one are \
-                     not judged for freshness"
-                ),
+                text!("runtime-no-python", error = &error),
             ))
         })
 }

@@ -12,7 +12,7 @@ use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Text, Told};
 
 /// The lease the command `invocation` of the run `run_id` takes on the environment of `ports`,
 /// in the gold at `gold` of the project at `root`; `None` without a `[gold]`
@@ -61,8 +61,11 @@ pub(crate) fn lock_and_take<'a>(
             Err(error) => {
                 let code = error
                     .code()
-                    .ok_or_else(|| CommandError::Internal(error.to_string()))?;
-                return Ok(Err(Box::new(Diagnostic::of_code(code, error.to_string()))));
+                    .ok_or_else(|| CommandError::Internal(error.text()))?;
+                return Ok(Err(Box::new(Diagnostic::of_code(
+                    code,
+                    Text::verbatim(error.to_string()),
+                ))));
             }
         }
     };
@@ -114,8 +117,8 @@ pub(crate) fn renewing<R>(held: Option<&Held<'_>>, body: impl FnOnce() -> R) -> 
 /// did not lose its lease, and the lease left behind expires (MG-REQ-0734.4).
 pub(crate) fn removal(error: &LeaseError) -> Diagnostic {
     let failed = match error.code() {
-        Some(code) => Diagnostic::of_code(code, error.to_string()),
-        None => Diagnostic::from(&CommandError::Unreadable(error.to_string())),
+        Some(code) => Diagnostic::of_code(code, Text::verbatim(error.to_string())),
+        None => Diagnostic::from(&CommandError::Unreadable(error.text())),
     };
     Diagnostic {
         warning: true,
@@ -131,8 +134,8 @@ pub(crate) fn removal(error: &LeaseError) -> Diagnostic {
 pub(crate) fn diagnostic(error: &LeaseError) -> Result<Diagnostic, CommandError> {
     error
         .code()
-        .map(|code| Diagnostic::of_code(code, error.to_string()))
-        .ok_or_else(|| CommandError::Unreadable(error.to_string()))
+        .map(|code| Diagnostic::of_code(code, Text::verbatim(error.to_string())))
+        .ok_or_else(|| CommandError::Unreadable(error.text()))
 }
 
 /// Runs `action`, which moves the pointer of `environment`, under the run lock and the lease
@@ -174,11 +177,12 @@ pub(crate) fn under_lease<T>(
 
 #[cfg(test)]
 mod tests {
+    use mergus_ports::Message;
     #[test]
     fn mg_req_0734_a_failed_removal_warns_with_its_own_code() {
         let error = mergus_publish::LeaseError::Catalog(mergus_catalog::CatalogError::Port {
             key: "/gold/catalog/envs/prod/.lease".to_owned(),
-            source: mergus_ports::PortError::Failed("disk gone".to_owned()),
+            source: mergus_ports::PortError::Failed(Message::said("disk gone")),
         });
         let warning = super::removal(&error);
         assert!(warning.warning);

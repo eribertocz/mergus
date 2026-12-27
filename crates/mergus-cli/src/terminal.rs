@@ -7,7 +7,7 @@ use std::io::Write;
 
 use mergus_contracts::generated::mergus_ui_v1::MergusUi;
 use mergus_contracts::names::BINARY;
-use mergus_contracts::{Contract, ValidDocument};
+use mergus_contracts::{Contract, Text, ValidDocument};
 use mergus_ports::Environment;
 use mergus_runtime::{
     Command, CommandError, Listener, Message, Outcome, Presentation, Transcript, Verbosity,
@@ -297,7 +297,7 @@ fn for_programs(document: &ValidDocument) -> bool {
     document.value()["contract"] == "mergus_cli"
 }
 
-fn write(out: &mut dyn Write, text: &str) -> Result<(), CommandError> {
+fn write(out: &mut dyn Write, text: Text) -> Result<(), CommandError> {
     out.write_all(text.as_bytes())
         .and_then(|()| out.flush())
         .map_err(|error| CommandError::Internal(format!("the output cannot be written: {error}")))

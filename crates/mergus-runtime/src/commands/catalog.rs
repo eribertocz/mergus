@@ -1,6 +1,8 @@
 //! The error catalog of `errors/`, compiled into the binary: the exit code, whether it is
 //! retryable, the hint and the cause of every code (MG-REQ-0008, MG-REQ-1334, MG-REQ-1346).
 
+use mergus_contracts::Language;
+
 /// The code and the text of each catalog file named. The files stay beside the binary that
 /// ships them (MG-REQ-1335).
 macro_rules! files {
@@ -52,7 +54,7 @@ const FILES: [(&str, &str); 228] = files![
 ];
 
 /// What the catalog says about one code.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Entry {
     /// The `MG-####` code.
     pub(crate) code: &'static str,
@@ -71,6 +73,11 @@ pub(crate) struct Entry {
 pub(crate) fn entry(code: &str) -> Option<Entry> {
     let (code, text) = FILES.iter().find(|(known, _)| *known == code)?;
     parse(code, text)
+}
+
+/// What the catalog says about `code` in `language`; empty when it has no well-formed file.
+pub(crate) fn entry_in(code: &str, _language: Language) -> Entry {
+    entry(code).unwrap_or_default()
 }
 
 /// Returns the English title of `code`, the text after ` · ` on the first line of its file,

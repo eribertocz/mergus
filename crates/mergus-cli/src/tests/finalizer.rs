@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use mergus_ports::{Entry, FileLock, FileSystem, PortError, SeekRead};
+use mergus_ports::{Entry, FileLock, FileSystem, Message, PortError, SeekRead};
 use mergus_sim::SimFileSystem;
 
 use super::publish::{lake, publishing, run_on};
@@ -77,7 +77,9 @@ impl FileSystem for Removals<'_> {
 
     fn remove_file(&self, path: &Path) -> Result<(), PortError> {
         if self.stuck && path.ends_with(".lease") {
-            return Err(PortError::Failed("simulated removal failure".to_owned()));
+            return Err(PortError::Failed(Message::said(
+                "simulated removal failure",
+            )));
         }
         let removed = self.inner.remove_file(path);
         if removed.is_ok() {

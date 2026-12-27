@@ -7,8 +7,8 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_contracts::canonical_json;
 use mergus_contracts::hash::sha256_hex;
+use mergus_contracts::{Text, canonical_json};
 use mergus_ports::{PortError, Random};
 use serde_json::{Value, json};
 
@@ -88,7 +88,7 @@ pub(crate) fn find(ports: &Ports<'_>, invocation: &Invocation) -> Result<Found, 
     let bytes = match ports.files.read(&path) {
         Ok(bytes) => Some(bytes),
         Err(PortError::NotFound(_)) => None,
-        Err(error) => return Err(CommandError::Unreadable(error.to_string())),
+        Err(error) => return Err(CommandError::Unreadable(error.text())),
     };
     if let Some(record) = bytes.as_deref().and_then(|bytes| live(ports, bytes)) {
         return Ok(answer(&record, invocation, key));
@@ -234,7 +234,7 @@ fn folder(ports: &Ports<'_>) -> Result<PathBuf, CommandError> {
         Err(CommandError::ProjectNotFound { .. }) => ports
             .environment
             .current_dir()
-            .map_err(|error| CommandError::Unreadable(error.to_string()))?,
+            .map_err(|error| CommandError::Unreadable(error.text()))?,
         Err(error) => return Err(error),
     };
     Ok(FOLDER.split('/').fold(root, |path, part| path.join(part)))
@@ -268,7 +268,7 @@ fn now_seconds(ports: &Ports<'_>) -> i64 {
 fn unwritable(path: &Path, error: &PortError) -> CommandError {
     CommandError::Unwritable {
         path: format!("{FOLDER}/{}", file_name(path)),
-        message: error.to_string(),
+        message: Text::verbatim(error.to_string()),
     }
 }
 

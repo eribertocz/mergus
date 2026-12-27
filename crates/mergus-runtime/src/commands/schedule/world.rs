@@ -1,6 +1,7 @@
 //! What the scheduler of the binary reads: the project, read again at every tick, its ops
 //! tables, its sources, its gold and the runs of the project (MG-REQ-0731 to MG-REQ-0734).
 
+use mergus_contracts::{Text, Told, text};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -68,11 +69,10 @@ pub(crate) struct World<'p, 'a> {
 
 impl World<'_, '_> {
     /// The configuration of the project and the one its environment sees.
-    fn configuration(&self) -> Result<(Configuration, Configuration), String> {
+    fn configuration(&self) -> Result<(Configuration, Configuration), Text> {
         let every =
-            read_configuration(self.ports.files, &self.root).map_err(|error| error.to_string())?;
-        let seen =
-            seen(&self.ports.cycle(), &self.root, &every).map_err(|error| error.to_string())?;
+            read_configuration(self.ports.files, &self.root).map_err(|error| error.text())?;
+        let seen = seen(&self.ports.cycle(), &self.root, &every).map_err(|error| error.text())?;
         Ok((every, seen))
     }
 
@@ -96,7 +96,7 @@ impl World<'_, '_> {
     }
 
     /// The project as this turn reads it.
-    fn read(&self) -> Result<Rc<Seen>, String> {
+    fn read(&self) -> Result<Rc<Seen>, Text> {
         if let Some(read) = &*self.turn.read.borrow() {
             return Ok(Rc::clone(read));
         }
@@ -106,7 +106,7 @@ impl World<'_, '_> {
             python: self.python.as_deref(),
             database: self.ports.database,
         };
-        let mut read = read_project(&read_ports, &self.root).map_err(|error| error.to_string())?;
+        let mut read = read_project(&read_ports, &self.root).map_err(|error| error.text())?;
         let (every, seen) = self.configuration()?;
         read.configuration = seen;
         let read = Rc::new((read, every));
@@ -131,13 +131,13 @@ fn run_lock(root: &Path, run_id: &str) -> PathBuf {
 }
 
 impl ScheduleWorld for World<'_, '_> {
-    fn schedule(&self) -> Result<Schedule, String> {
+    fn schedule(&self) -> Result<Schedule, Text> {
         // The first thing a turn reads: it takes the project as it is now.
         self.turn.begin();
         self.configuration().map(|(every, _)| every.schedule())
     }
 
-    fn freshness(&self, now: Timestamp) -> Result<Vec<(FreshTable, Judged)>, String> {
+    fn freshness(&self, now: Timestamp) -> Result<Vec<(FreshTable, Judged)>, Text> {
         let project = self.read()?;
         let (read, every) = &*project;
         let tables = fresh_tables(read);
@@ -147,14 +147,14 @@ impl ScheduleWorld for World<'_, '_> {
         let database = self
             .ports
             .ops_waiting()
-            .ok_or_else(|| "no database opens `ops.duckdb`".to_owned())?;
+            .ok_or_else(|| text!("runtime-no-ops-database"))?;
         let facts = freshness_facts(
             &database,
             self.ports.files,
             &self.settings(every),
             self.ports.env,
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.text())?;
         Ok(tables
             .into_iter()
             .map(|table| {
@@ -164,11 +164,7 @@ impl ScheduleWorld for World<'_, '_> {
             .collect())
     }
 
-    fn record_breaches(
-        &self,
-        breached: &[&FreshTable],
-        fresh: &[&FreshTable],
-    ) -> Result<(), String> {
+    fn record_breaches(&self, breached: &[&FreshTable], fresh: &[&FreshTable]) -> Result<(), Text> {
         let (every, seen) = self.configuration()?;
         // MG-REQ-0732.1: an environment that never published has no breach.
         let Some(manifest) = self.manifest(&seen) else {
@@ -189,7 +185,7 @@ impl ScheduleWorld for World<'_, '_> {
             .map(drop)
     }
 
-    fn record_brake(&self, run_id: Option<&str>) -> Result<(), String> {
+    fn record_brake(&self, run_id: Option<&str>) -> Result<(), Text> {
         let (every, _) = self.configuration()?;
         let Some(brake) =
             Incident::coded(AlertKind::EmergencyBrake, self.ports.env, Vec::new(), None)
@@ -224,7 +220,7 @@ impl ScheduleWorld for World<'_, '_> {
         live_for_reader(self.ports.files, &self.reader(), &found, now)
     }
 
-    fn gold_tables(&self) -> Result<Vec<ScheduledTable>, String> {
+    fn gold_tables(&self) -> Result<Vec<ScheduledTable>, Text> {
         let project = self.read()?;
         let (read, _) = &*project;
         let lineage = Lineage::new(read);

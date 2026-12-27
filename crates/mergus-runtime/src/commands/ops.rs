@@ -28,7 +28,7 @@ use crate::commands::error::CommandError;
 use crate::commands::ports::Ports;
 use crate::commands::{project, trace};
 use alerts::Alerts;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Text, Told, text};
 
 /// The journal and the log of one command.
 pub(crate) struct Ops<'a> {
@@ -42,7 +42,7 @@ pub(crate) struct Ops<'a> {
     lock: Option<JournalLock>,
     journal: Option<Journal<'a>>,
     /// Why the journal stopped being written, when it did.
-    broken: Option<String>,
+    broken: Option<Text>,
     log: Log<'a>,
     /// The engine and the start of each step started, by step id.
     steps: BTreeMap<String, (String, String)>,
@@ -229,7 +229,7 @@ impl<'a> Ops<'a> {
             Ok(()) => Ok(()),
             Err(OpsError::SecretLeak(leak)) => Err(CommandError::Internal(leak)),
             Err(error) => {
-                self.broken.get_or_insert(error.to_string());
+                self.broken.get_or_insert(error.text());
                 Ok(())
             }
         }
@@ -243,7 +243,7 @@ impl<'a> Ops<'a> {
     ///
     /// Fails with the cause when the journal cannot be loaded or the load committed; the
     /// journal is kept (MG-REQ-0277.1).
-    pub(crate) fn load(&mut self, finished: &Value) -> Result<Vec<String>, String> {
+    pub(crate) fn load(&mut self, finished: &Value) -> Result<Vec<String>, Text> {
         if let Some(cause) = &self.broken {
             return Err(cause.clone());
         }
@@ -251,7 +251,7 @@ impl<'a> Ops<'a> {
             return Ok(Vec::new());
         };
         let Some(database) = &self.database else {
-            return Err("no database can open the ops database".to_owned());
+            return Err(text!("runtime-cannot-open-ops"));
         };
         let pending = [(LineKind::Event, finished.clone())];
         let now = self.clock.now();
@@ -263,13 +263,13 @@ impl<'a> Ops<'a> {
             &pending,
             now,
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.text())?;
         self.append(LineKind::Event, finished)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| error.text())?;
         if let Some(cause) = &self.broken {
             return Err(cause.clone());
         }
-        prepared.commit().map_err(|error| error.to_string())
+        prepared.commit().map_err(|error| error.text())
     }
 
     /// The end of the finalizer, once `run_finished` is in the journal: writes the run report
@@ -318,9 +318,10 @@ impl<'a> Ops<'a> {
         match append_audit(self.files, &self.settings, &entry, self.witness, self.clock) {
             Ok(()) => Ok(None),
             Err(OpsError::SecretLeak(leak)) => Err(CommandError::Internal(leak)),
-            Err(error) => Ok(Some(warning(format!(
-                "the audit log `{}` was not appended to: {error}",
-                shown(&self.settings.audit())
+            Err(error) => Ok(Some(warning(text!(
+                "runtime-audit-not-appended",
+                path = shown(&self.settings.audit()),
+                error = &error
             )))),
         }
     }
@@ -338,15 +339,16 @@ impl<'a> Ops<'a> {
     }
 
     /// The warning `MG-1101` of a journal kept because of `cause` (MG-REQ-0277.1).
-    pub(crate) fn kept(&self, cause: &str) -> Diagnostic {
-        warning(format!(
-            "the journal `{}` was kept: {cause}",
-            shown(&self.settings.journal(&self.run_id))
+    pub(crate) fn kept(&self, cause: &Text) -> Diagnostic {
+        warning(text!(
+            "runtime-journal-kept",
+            path = shown(&self.settings.journal(&self.run_id)),
+            error = cause
         ))
     }
 
     /// Appends the incident of a journal not loaded (MG-REQ-0277.2), naming `cause`.
-    pub(crate) fn incident(&mut self, cause: &str) -> Result<(), CommandError> {
+    pub(crate) fn incident(&mut self, cause: &Text) -> Result<(), CommandError> {
         let Some(journal) = self.journal.as_ref() else {
             return Ok(());
         };
@@ -357,13 +359,13 @@ impl<'a> Ops<'a> {
             .and_then(|bytes| JournalLines::parse("", &String::from_utf8_lossy(&bytes)).ok())
             .map_or_else(|| vec!["ops.runs".to_owned()], |lines| lines.tables());
         let opened_at = rfc3339(self.clock.now());
-        let row = load_incident(&self.run_id, cause, &affected, &opened_at);
+        let row = load_incident(&self.run_id, &cause.to_string(), &affected, &opened_at);
         self.append(LineKind::Incident, &row)
     }
 }
 
 /// A warning `MG-1101` saying `message`.
-fn warning(message: String) -> Diagnostic {
+fn warning(message: Text) -> Diagnostic {
     let mut diagnostic = Diagnostic::of_code(LOAD_FAILED, message);
     diagnostic.warning = true;
     diagnostic

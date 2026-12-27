@@ -11,7 +11,7 @@ use crate::commands::cycle::Ending;
 use crate::commands::error::CommandError;
 use crate::commands::exit;
 use crate::commands::output::Output;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, text};
 
 /// The exit code and the diagnostics of the run of `plan` that did `outcome`, ended by `stage6`
 /// when it ran, after its human summary, which names the manifest published (MG-REQ-0719.3);
@@ -52,7 +52,7 @@ pub(super) fn ended(
         }
         (Ok(Executed::Cancelled), _) | (Ok(_), Some(Stage6::Cancelled)) => {
             output.planned(|planned| planned.not_published = Some(CANCELLED.to_owned()));
-            output.progress("run cancelled; nothing was published")?;
+            output.progress(&text!("runtime-run-cancelled"))?;
             (exit::CANCELLED, Vec::new())
         }
         (Err(error), _) => (exit::SUCCESS, vec![error.diagnostic()?]),

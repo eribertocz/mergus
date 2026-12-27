@@ -5,9 +5,8 @@
 
 use std::path::Path;
 
-use mergus_ports::ProcessCommand;
 use mergus_ports::real::{RealFileSystem, RealProcess};
-use mergus_ports::{FileSystem, Process};
+use mergus_ports::{FileSystem, Process, ProcessCommand};
 
 use crate::new_rows_run::{
     actions, both, can_publish, gold_model, gold_rows, in_shop, orders_project, shop_source,

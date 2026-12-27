@@ -6,7 +6,6 @@
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_rollback_v1::MergusRollback;
-use mergus_contracts::{Contract, validate};
 use mergus_cycle::{MANIFEST_ELSEWHERE, named_elsewhere};
 use mergus_project::{Configuration, read_configuration};
 use mergus_upkeep::{RollbackError, RollbackPlan, find_rollback, roll_back};
@@ -22,7 +21,7 @@ use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{DRY_RUN, SOURCE_ENV};
 use crate::commands::validate::collect;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Contract, Diagnostic, Text, Told, text, validate};
 
 /// The code of an environment that `project.toml` does not declare (MG-REQ-1206.3).
 const UNDECLARED: &str = "MG-1201";
@@ -48,7 +47,7 @@ pub(crate) fn command(
     let configuration = match every.for_environment(environment) {
         Ok(configuration) => configuration,
         Err(error) => {
-            let undeclared = Diagnostic::of_code(UNDECLARED, error.to_string());
+            let undeclared = Diagnostic::of_code(UNDECLARED, error.text());
             return Ok((exit::SUCCESS, vec![undeclared]));
         }
     };
@@ -64,7 +63,7 @@ pub(crate) fn command(
     let dry_run = invocation.flag(DRY_RUN);
     if !dry_run {
         // MG-REQ-1226.5: the question point, after the checks of MG-REQ-1226.1 and .2.
-        if let Some(refused) = confirm(ports, invocation, output, environment, &question(&plan))? {
+        if let Some(refused) = confirm(ports, invocation, output, environment, question(&plan))? {
             return Ok(refused);
         }
         // MG-REQ-0734.1: the run lock, then the lease, before anything changes.
@@ -94,28 +93,28 @@ fn elsewhere(
     plan: &RollbackPlan,
 ) -> Option<Diagnostic> {
     let place = named_elsewhere(ports.files, root, configurations, plan.manifest_id())?;
-    let message = format!(
-        "the manifest `{}` of `{}` names its tables in `{place}`, where the store was before it \
-         was moved; nothing was changed",
-        plan.manifest_id(),
-        plan.environment()
+    let message = text!(
+        "runtime-elsewhere",
+        manifest = plan.manifest_id(),
+        environment = plan.environment(),
+        place
     );
     Some(Diagnostic::of_code(MANIFEST_ELSEWHERE, message))
 }
 
 /// What a rollback shows before it asks (MG-REQ-1307.2): the environment, its current
 /// manifest and the manifest it moves back to.
-fn question(plan: &RollbackPlan) -> [String; 3] {
-    [
-        format!("Environment: {}", plan.environment()),
+fn question(plan: &RollbackPlan) -> Vec<Text> {
+    vec![
+        text!("runtime-environment", name = plan.environment()),
         current_line(Some((
             plan.withdrawn_manifest_id(),
             plan.withdrawn_published_at(),
         ))),
-        format!(
-            "Back to: {} (published {})",
-            plan.manifest_id(),
-            plan.published_at()
+        text!(
+            "runtime-back-to",
+            manifest = plan.manifest_id(),
+            published_at = plan.published_at()
         ),
     ]
 }
@@ -129,9 +128,9 @@ fn stopped(error: &RollbackError) -> Result<Stopped, CommandError> {
     match error.code() {
         Some(code) => Ok((
             exit::SUCCESS,
-            vec![Diagnostic::of_code(code, error.to_string())],
+            vec![Diagnostic::of_code(code, Text::verbatim(error.to_string()))],
         )),
-        None => Err(CommandError::Unreadable(error.to_string())),
+        None => Err(CommandError::Unreadable(error.text())),
     }
 }
 
@@ -153,5 +152,5 @@ fn document(
         published_at: plan.published_at().to_owned(),
         dry_run,
     };
-    validate(&document).map_err(|error| CommandError::Internal(error.to_string()))
+    validate(&document).map_err(|error| CommandError::Internal(error.text()))
 }

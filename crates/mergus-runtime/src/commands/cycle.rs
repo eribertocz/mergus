@@ -12,7 +12,7 @@ use super::audit::audit_verify;
 use super::diagnostic::group;
 use super::doctor::doctor;
 use super::environment::undeclared;
-use super::error::CommandError;
+use super::error::{CommandError, unexpected};
 use super::halt::Halt;
 use super::idempotency::{self, Found};
 use super::init::init;
@@ -29,7 +29,7 @@ use super::{
     backup, cli_schema, dev, diff, exit, explain, ls, plan, preview, promote, python, rollback,
     run, run_id, run_status, schedule, status, trace, ui, why,
 };
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Text, text};
 
 /// The last exit code of an internal error (MG-REQ-1128.3).
 const INTERNAL_LAST: u8 = 19;
@@ -163,7 +163,7 @@ fn finish(
         let run_id = ended.done.run_id.as_deref().unwrap_or_default();
         let trace = trace::of(ports.environment);
         let line = diagnostic_line(ports.clock, (run_id, trace.as_ref()), (error.code(), false));
-        let text = format!("error[{}]: {error}\n", error.code());
+        let text = unexpected(&error);
         let said = line
             .and_then(|line| listener.hear(Message::Log(&line)))
             .and_then(|()| listener.hear(Message::Unexpected(&text)));
@@ -327,7 +327,10 @@ fn dispatch(
 /// possible.
 fn actor(ports: &Ports<'_>) -> Result<Actor, CommandError> {
     let id = ports.environment.account().map_err(|error| {
-        CommandError::Internal(format!("who started the run is unknown: {error}"))
+        CommandError::Internal(text!(
+            "runtime-unknown-actor",
+            error = error.text::<Text, _>()
+        ))
     })?;
     Ok(Actor {
         id,
@@ -375,9 +378,9 @@ fn execute(
         Command::AddSource => add_source(ports, invocation)?,
         // `schema` and the others are performed by [`drive`] and [`dispatch`].
         command => {
-            return Err(CommandError::Internal(format!(
-                "`{}` is not run here",
-                command.name()
+            return Err(CommandError::Internal(text!(
+                "runtime-not-run-here",
+                command = command.name()
             )));
         }
     };

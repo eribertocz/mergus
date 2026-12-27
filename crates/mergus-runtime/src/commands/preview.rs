@@ -1,9 +1,9 @@
 //! `mergus preview <model> [--step <name>]` (MG-REQ-0680): a step on all the rows of its inputs.
 
-use mergus_contracts::Diagnostic;
 use mergus_contracts::generated::mergus_events_v1::{
     CommandResult, Preview, PreviewCell, PreviewColumn,
 };
+use mergus_contracts::{Diagnostic, Text, text};
 use mergus_cycle::{CycleError, PreviewedStep, StepRequest, preview_step};
 use mergus_project::{Parameters, read_configuration};
 
@@ -174,12 +174,12 @@ const INVALID_COMMAND: &str = "MG-1301";
 fn parameters_with(mut parameters: Parameters, given: &[&str]) -> Result<Parameters, Halt> {
     for given in given {
         let Some((name, value)) = given.split_once('=') else {
-            let message = format!("`{PARAM}`: `{given}` is not `<name>=<value>`");
+            let message = text!("runtime-not-a-parameter", option = PARAM, given = *given);
             return Err(Diagnostic::of_code(INVALID_COMMAND, message).into());
         };
-        parameters = parameters
-            .with_value(name, value)
-            .map_err(|error| Diagnostic::of_code(error.code(), error.to_string()))?;
+        parameters = parameters.with_value(name, value).map_err(|error| {
+            Diagnostic::of_code(error.code(), Text::verbatim(error.to_string()))
+        })?;
     }
     Ok(parameters)
 }

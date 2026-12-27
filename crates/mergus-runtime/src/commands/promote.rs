@@ -25,7 +25,7 @@ use crate::commands::project;
 use crate::commands::table::{DRY_RUN, SOURCE_ENV, TARGET_ENV};
 use crate::commands::validate::collect;
 use crate::commands::{lease, run};
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Text, Told, text};
 
 /// The code of an environment that `project.toml` does not declare (MG-REQ-1206.3).
 const UNDECLARED: &str = "MG-1201";
@@ -53,7 +53,7 @@ pub(crate) fn command(
     if let Err(error) = configuration.for_environment(environment) {
         return Ok((
             exit::SUCCESS,
-            vec![Diagnostic::of_code(UNDECLARED, error.to_string())],
+            vec![Diagnostic::of_code(UNDECLARED, error.text())],
         ));
     }
     let project = PromoteProject {
@@ -104,7 +104,7 @@ fn checked_instant(
         return stopped(&error);
     }
     let dry_run = invocation.flag(DRY_RUN);
-    let shown = "Instant: prod did not move".to_owned();
+    let shown = text!("runtime-instant");
     if !dry_run && let Some(refused) = ask(ports, invocation, output, source, shown)? {
         return Ok(refused);
     }
@@ -130,7 +130,7 @@ fn ask_replan(
         Ok(runs) => runs,
         Err(halt) => return halt.ending().map(Some),
     };
-    let shown = format!("Re-plan: {runs} models run before publication");
+    let shown = text!("runtime-re-plan", runs);
     ask(ports, invocation, output, source, shown)
 }
 
@@ -142,18 +142,22 @@ fn ask(
     invocation: &Invocation,
     output: &mut Output<'_>,
     source: &Source,
-    kind: String,
+    kind: Text,
 ) -> Result<Option<Ended>, CommandError> {
     let current = source.prod_id().zip(source.prod_published_at());
     let manifest = source.manifest();
-    let lines = [
-        format!("Environment: {PROD}"),
+    let lines = vec![
+        text!("runtime-environment", name = PROD),
         current_line(current),
-        format!("Source: {} {}", source.environment(), manifest.manifest_id),
-        format!("Tables: {}", manifest.tables.len()),
+        text!(
+            "runtime-source",
+            environment = source.environment(),
+            manifest = &manifest.manifest_id
+        ),
+        text!("runtime-tables", count = manifest.tables.len()),
         kind,
     ];
-    confirm(ports, invocation, output, PROD, &lines)
+    confirm(ports, invocation, output, PROD, lines)
 }
 
 /// The count of the steps of the re-plan of `environment` that are not `skip`
@@ -180,9 +184,9 @@ fn stopped(error: &PromoteError) -> Result<Ended, CommandError> {
     match error.code() {
         Some(code) => Ok((
             exit::SUCCESS,
-            vec![Diagnostic::of_code(code, error.to_string())],
+            vec![Diagnostic::of_code(code, Text::verbatim(error.to_string()))],
         )),
-        None => Err(CommandError::Unreadable(error.to_string())),
+        None => Err(CommandError::Unreadable(error.text())),
     }
 }
 
@@ -215,7 +219,7 @@ fn instant(
     let prod = project
         .configuration
         .for_environment(PROD)
-        .map_err(|error| CommandError::Internal(error.to_string()))?;
+        .map_err(|error| CommandError::Internal(error.text()))?;
     let holder = ("promote", PROD, run_id.as_str());
     let promoted = lease::under_lease(ports, holder, (project.root, &prod), output, || {
         promote(promote_ports, project, source, promotion)
@@ -244,19 +248,17 @@ fn moved(source: &Source, of_source: String, of_prod: Option<String>, tables: us
 }
 
 /// What `promote` says before it runs `source` again (MG-REQ-1222.3).
-fn replan_notice(source: &Source) -> String {
-    format!(
-        "promote: `prod` moved from {} to {} since the `{}` manifest {} was planned; `{}` runs \
-         again, with every gate, then its new manifest is promoted",
-        source
+fn replan_notice(source: &Source) -> Text {
+    text!(
+        "runtime-prod-moved",
+        planned = source
             .manifest()
             .base_manifest_id
             .as_deref()
             .unwrap_or("none"),
-        source.prod_id().unwrap_or("none"),
-        source.environment(),
-        source.manifest().manifest_id,
-        source.environment()
+        current = source.prod_id().unwrap_or("none"),
+        environment = source.environment(),
+        manifest = &source.manifest().manifest_id
     )
 }
 

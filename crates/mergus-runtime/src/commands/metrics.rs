@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, text};
 use mergus_ports::FileSystem;
 use mergus_project::{Configuration, PROD};
 use mergus_publish::{Finder, Found, MenuraArchive, MenuraError, current_manifest, semantic_model};
@@ -14,10 +14,6 @@ use crate::commands::project::cache_of;
 /// The code of a project that lost the semantic model its environment was published with
 /// (MG-REQ-0751.4).
 const LOST: &str = "MG-0721";
-
-/// What `run`, `plan` and `status` say of a project without a semantic model (MG-REQ-0751.5).
-pub(crate) const NONE: &str = "This project has no metrics: it publishes its tables alone, \
-     without Menura; to add metrics, put an Ossie model in `ossie/`.";
 
 /// Whether the project at `root` has no semantic model. One half set up, or that cannot be read,
 /// is a model: the command that needs it says so.
@@ -40,11 +36,10 @@ pub(crate) fn lost(
     }
     let manifest = current_manifest(files, root, configuration, environment).ok()??;
     manifest.model_hash.as_ref()?;
-    let message = format!(
-        "the current manifest {} of `{environment}` was published with a semantic model, and the \
-         project has none: `ossie/latest` does not exist, and its metrics would no longer be \
-         checked; nothing was executed",
-        manifest.manifest_id
+    let message = text!(
+        "runtime-model-lost",
+        manifest = &manifest.manifest_id,
+        environment
     );
     Some(Diagnostic::of_code(LOST, message))
 }

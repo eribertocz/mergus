@@ -12,7 +12,7 @@ use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::table::YES;
 use crate::{Answer, Asked};
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Text, text};
 
 /// The code of a command that cannot ask and has no `--yes` (MG-REQ-1307.4).
 const REQUIRED: &str = "MG-1317";
@@ -41,7 +41,7 @@ pub(crate) fn confirm(
     invocation: &Invocation,
     output: &mut Output<'_>,
     environment: &str,
-    lines: &[String],
+    lines: Vec<Text>,
 ) -> Result<Option<Stopped>, CommandError> {
     if invocation.flag(YES) {
         return Ok(None);
@@ -52,20 +52,19 @@ pub(crate) fn confirm(
     let Some(person) = asks else {
         return Ok(Some((exit::SUCCESS, vec![required(invocation)])));
     };
-    let mut question: String = lines.iter().map(|line| format!("{line}\n")).collect();
-    question.push_str(&format!("Type {environment} to continue: "));
-    output.ask(&question)?;
+    output.ask(&text!("runtime-confirm", lines, environment))?;
     match person.answer(Asked::Confirmation, &ports.cancel) {
         Answer::Text(text) if text == environment => Ok(None),
         Answer::Cancelled => {
-            output.ask("\n")?;
+            output.ask(&Text::verbatim("\n"))?;
             output.planned(|planned| planned.not_published = Some(CANCELLED.to_owned()));
             Ok(Some((exit::CANCELLED, Vec::new())))
         }
         Answer::Text(_) | Answer::Nothing => {
-            let message = format!(
-                "the answer is not `{environment}`: `{}` changed nothing",
-                invocation.command.name()
+            let message = text!(
+                "runtime-not-confirmed",
+                environment,
+                command = invocation.command.name()
             );
             Ok(Some((
                 exit::SUCCESS,
@@ -83,11 +82,7 @@ fn required(invocation: &Invocation) -> Diagnostic {
     next.push(YES.to_owned());
     let mut diagnostic = Diagnostic::of_code(
         REQUIRED,
-        format!(
-            "`{}` cannot be undone and cannot ask for confirmation here: standard input and \
-             standard error are not both terminals, or `--json` is given; nothing was changed",
-            invocation.command.name()
-        ),
+        text!("runtime-cannot-ask", command = invocation.command.name()),
     );
     diagnostic.next = vec![next];
     diagnostic
@@ -95,9 +90,9 @@ fn required(invocation: &Invocation) -> Diagnostic {
 
 /// The line `Current manifest: <id> (published <published_at>)`, or `Current manifest: none`
 /// when the environment never published (MG-REQ-1307.2).
-pub(crate) fn current_line(current: Option<(&str, &str)>) -> String {
+pub(crate) fn current_line(current: Option<(&str, &str)>) -> Text {
     match current {
-        Some((id, published_at)) => format!("Current manifest: {id} (published {published_at})"),
-        None => "Current manifest: none".to_owned(),
+        Some((id, published_at)) => text!("runtime-current-manifest", id, published_at),
+        None => text!("runtime-no-current-manifest"),
     }
 }

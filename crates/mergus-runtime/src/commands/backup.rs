@@ -17,7 +17,7 @@ use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::table::DIRECTORY;
 use crate::commands::validate::{source_line, stage_1};
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Text};
 
 /// The configuration file of the copied project.
 const PROJECT_TOML: &str = "project.toml";
@@ -40,7 +40,7 @@ pub(crate) fn verify(
     let found = ports
         .files
         .exists(&manifest)
-        .map_err(|error| CommandError::Unreadable(error.to_string()))?;
+        .map_err(|error| CommandError::Unreadable(error.text()))?;
     if !found {
         // Which other places the copy needs is written in that file.
         return Ok(vec![mergus_upkeep::missing_project(&manifest)]);
@@ -51,14 +51,14 @@ pub(crate) fn verify(
         .create_private_dir(&scratch)
         .map_err(|error| CommandError::Unwritable {
             path: scratch.display().to_string(),
-            message: error.to_string(),
+            message: Text::verbatim(error.to_string()),
         })?;
     let checked = check(ports, &directory, &root, &scratch);
     let emptied = ports.files.remove_dir_all(&scratch);
     let mut diagnostics = checked?;
     emptied.map_err(|error| CommandError::Unwritable {
         path: scratch.display().to_string(),
-        message: error.to_string(),
+        message: Text::verbatim(error.to_string()),
     })?;
     for diagnostic in &mut diagnostics {
         diagnostic.source = source_line(ports.files, &root, diagnostic);
@@ -107,7 +107,7 @@ fn directory_of(
     environment
         .current_dir()
         .map(|current| plain(&current.join(given)))
-        .map_err(|error| CommandError::Unreadable(error.to_string()))
+        .map_err(|error| CommandError::Unreadable(error.text()))
 }
 
 /// Every finding of the copy in `directory`, whose project is at `root`; what DuckDB opens is

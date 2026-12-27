@@ -5,7 +5,7 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use mergus_ports::{Environment, FileSystem, Place, PortError, PortName};
+use mergus_ports::{Environment, FileSystem, Operation, Place, PortError, PortName};
 use mergus_upkeep::plain;
 
 use crate::commands::args;
@@ -28,11 +28,11 @@ pub(crate) fn find(
 ) -> Result<PathBuf, CommandError> {
     let start = environment
         .current_dir()
-        .map_err(|error| CommandError::Unreadable(error.to_string()))?;
+        .map_err(|error| CommandError::Unreadable(error.text()))?;
     for directory in start.ancestors() {
         let found = files
             .exists(&directory.join(PROJECT_TOML))
-            .map_err(|error| CommandError::Unreadable(error.to_string()))?;
+            .map_err(|error| CommandError::Unreadable(error.text()))?;
         if found {
             return Ok(directory.to_path_buf());
         }
@@ -54,7 +54,7 @@ pub(crate) fn of_file(
     files: &dyn FileSystem,
     given: &str,
 ) -> Result<PathBuf, CommandError> {
-    let unreadable = |error: PortError| CommandError::Unreadable(error.to_string());
+    let unreadable = |error: PortError| CommandError::Unreadable(error.text());
     let refused = || CommandError::NotAProjectFile {
         given: given.to_owned(),
     };
@@ -89,7 +89,11 @@ impl Environment for ProjectEnvironment<'_> {
 
     fn current_dir(&self) -> Result<PathBuf, PortError> {
         self.root.clone().ok_or_else(|| {
-            PortError::NotFound(Place::new(PortName::Environment, "find", PROJECT_TOML))
+            PortError::NotFound(Place::new(
+                PortName::Environment,
+                Operation::Find,
+                PROJECT_TOML,
+            ))
         })
     }
 

@@ -14,7 +14,7 @@ use std::thread;
 use std::time::Duration;
 
 use mergus_contracts::generated::mergus_ui_v1::MergusUi;
-use mergus_contracts::{Contract, Diagnostic, validate};
+use mergus_contracts::{Contract, Diagnostic, Text, Told, text, validate};
 use mergus_ports::CancelToken;
 use serde_json::Value;
 
@@ -35,10 +35,6 @@ const LAST_REQUESTS: Duration = Duration::from_secs(10);
 /// How often a thread that waits looks again.
 const POLL: Duration = Duration::from_millis(100);
 
-/// What a person can do while it serves.
-const HOW: &str = "Whoever opens this address can see and do everything here, as you. \
-                   Press Enter for a new address, or Ctrl-C to stop.";
-
 /// The private files of the servers of a project: the page that leads to an address, and the
 /// output of the runs they started (MG-REQ-1430.4, MG-REQ-1431.7).
 const PLACE: &str = ".mergus/work/ui";
@@ -56,7 +52,7 @@ pub(crate) fn command(
 ) -> Result<Vec<Diagnostic>, CommandError> {
     let interface = ports
         .interface
-        .ok_or_else(|| CommandError::Internal("this program has no interface".to_owned()))?;
+        .ok_or_else(|| CommandError::Internal(text!("runtime-no-interface")))?;
     if invocation.flag(MANIFEST) {
         let base = invocation.value(BASE).unwrap_or_default();
         output.outcome(Outcome::Pieces(pieces(interface, base)?))?;
@@ -71,7 +67,7 @@ pub(crate) fn command(
         .listen(port, &stream)
         .map_err(|error| match (error, port) {
             (ListenError::InUse, Some(port)) => CommandError::PortInUse { port },
-            (error, _) => CommandError::Internal(format!("the server cannot listen: {error}")),
+            (error, _) => CommandError::Internal(text!("runtime-cannot-listen", error = &error)),
         })?;
     let served = serve(
         ports,
@@ -88,13 +84,13 @@ pub(crate) fn command(
 /// The manifest of the pieces, whose API a host reaches at `base` (MG-REQ-1440).
 fn pieces(interface: &dyn Interface, base: &str) -> Result<Value, CommandError> {
     let text = interface.manifest().ok_or(CommandError::NoPieces)?;
-    let wrong = |what: &str| CommandError::Internal(format!("the manifest of the pieces {what}"));
-    let mut manifest: Value =
-        serde_json::from_slice(text).map_err(|error| wrong(&format!("is not JSON: {error}")))?;
+    let wrong = CommandError::Internal;
+    let mut manifest: Value = serde_json::from_slice(text)
+        .map_err(|error| wrong(text!("runtime-pieces-not-json", error)))?;
     let backend = manifest
         .get_mut("backend")
         .and_then(Value::as_object_mut)
-        .ok_or_else(|| wrong("names no `backend`"))?;
+        .ok_or_else(|| wrong(text!("runtime-pieces-no-backend")))?;
     backend.insert("base".to_owned(), base.into());
     Ok(manifest)
 }
@@ -185,9 +181,9 @@ fn say(address: &str, output: &mut Output<'_>) -> Result<(), CommandError> {
         contract_version: i64::from(MergusUi::VERSION),
         address: address.to_owned(),
     })
-    .map_err(|error| CommandError::Internal(error.to_string()))?;
+    .map_err(|error| CommandError::Internal(error.text()))?;
     output.outcome(Outcome::Document(document))?;
-    output.note(HOW)
+    output.note(&text!("runtime-ui-how"))
 }
 
 /// Writes one log line per request answered since the last call (MG-REQ-1458.1).
@@ -204,7 +200,7 @@ fn place(ports: &Ports<'_>, root: &Path) -> Result<PathBuf, CommandError> {
         .create_private_dir(&place)
         .map_err(|error| CommandError::Unwritable {
             path: PLACE.to_owned(),
-            message: error.to_string(),
+            message: Text::verbatim(error.to_string()),
         })?;
     Ok(place)
 }

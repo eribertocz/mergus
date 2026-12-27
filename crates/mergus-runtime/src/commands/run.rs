@@ -4,7 +4,7 @@
 //! skipped (MG-REQ-0710.3, MG-REQ-0719).
 
 use crate::commands::cycle::Ending;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Text, text};
 use mergus_cycle::{
     Asked, ProjectView, Ran, Reuse, Run, RunError, Stage, Stop, WorkContext, check_stores, reused,
     run_parameters, run_stages, sharing, warning_diagnostic, with_share,
@@ -85,7 +85,7 @@ fn ready(
         return without_metrics(ports, invocation, &stage1.view.read, output);
     };
     let found = metrics::menura(ports, &stage1.view.read.root, model, true)
-        .map_err(|error| Diagnostic::of_code(error.code(), error.to_string()))?;
+        .map_err(|error| Diagnostic::of_code(error.code(), Text::verbatim(error.to_string())))?;
     for notice in &found.notices {
         output.progress(notice)?;
     }
@@ -140,7 +140,7 @@ fn without_metrics(
         };
         force_schema::report_lost(output, &lost, reason)?;
     }
-    Ok(output.progress(metrics::NONE)?)
+    Ok(output.progress(&text!("runtime-no-metrics"))?)
 }
 
 /// What a run has once its run lock and its lease are taken.

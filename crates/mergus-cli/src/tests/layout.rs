@@ -1,7 +1,7 @@
 //! MG-REQ-1346: where each line of an error comes from.
 
 use crate::layout::render;
-use mergus_contracts::{Diagnostic, Location};
+use mergus_contracts::{Diagnostic, Location, Text};
 use std::path::Path;
 
 use mergus_ports::FileSystem as _;
@@ -12,7 +12,7 @@ fn diagnostic(code: &'static str, location: Option<Location>, source: Option<&st
     Diagnostic {
         code,
         warning: false,
-        message: "key `nmae` is not allowed".to_owned(),
+        message: Text::verbatim("key `nmae` is not allowed"),
         location,
         hint: None,
         next: Vec::new(),
@@ -141,7 +141,7 @@ fn error_lines_sources_3() {
 /// MG-REQ-1346.4: `fix` is the diagnostic's hint.
 fn error_lines_sources_4() {
     let mut precise = diagnostic("MG-1301", None, None);
-    precise.hint = Some("Use `validate`.".to_owned());
+    precise.hint = Some(Text::verbatim("Use `validate`."));
     assert!(text(&precise).contains("\n   = fix: Use `validate`.\n"));
     let unexplained = diagnostic("MG-1302", None, None);
     let catalog_hint = Resolved::of(&unexplained).unwrap().hint;

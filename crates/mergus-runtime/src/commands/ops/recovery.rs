@@ -4,12 +4,12 @@
 use std::path::Path;
 
 use mergus_ops::{JournalLock, OpsError, OpsSettings, recover};
-use mergus_ports::{Database, FileSystem, PortError, Timestamp};
+use mergus_ports::{Database, FileSystem, PortError, Timestamp, message};
 use serde_json::Value;
 
 use super::{shown, warning};
 use crate::commands::ports::Ports;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, text};
 
 /// The ops settings of the project at `root`; a project whose configuration is not valid gets
 /// no retention (MG-REQ-1104.1).
@@ -49,13 +49,12 @@ pub(super) fn recovered(
         Ok(recovery) => recovery
             .kept
             .iter()
-            .map(|(path, error)| {
-                warning(format!("the journal `{}` was kept: {error}", shown(path)))
-            })
+            .map(|(path, error)| warning(text!("runtime-journal-kept", path = shown(path), error)))
             .collect(),
-        Err(error) => vec![warning(format!(
-            "the journals of `{}` were kept: {error}",
-            shown(&settings.journals())
+        Err(error) => vec![warning(text!(
+            "runtime-journals-kept",
+            path = shown(&settings.journals()),
+            error = &error
         ))],
     }
 }
@@ -72,7 +71,7 @@ pub(super) fn take_lock(
         Ok(Some(lock)) => return Some(lock),
         Ok(None) => OpsError::File {
             path: shown(&settings.journal_lock(run_id)),
-            source: PortError::Conflict("held by another command".into()),
+            source: PortError::Failed(message!("runtime-held")),
         },
         Err(error) => error,
     };
@@ -82,9 +81,9 @@ pub(super) fn take_lock(
 
 /// The warning `MG-1101` of a journal the ops directory cannot hold (MG-REQ-1102.5).
 pub(super) fn not_created(settings: &OpsSettings, error: &OpsError) -> Diagnostic {
-    warning(format!(
-        "the ops directory `{}` cannot hold the journal of this run, which goes on without \
-         one: {error}",
-        shown(&settings.dir)
+    warning(text!(
+        "runtime-no-journal",
+        path = shown(&settings.dir),
+        error
     ))
 }

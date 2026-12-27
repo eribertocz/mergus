@@ -1,6 +1,7 @@
 //! The server: one thread of its own that listens on 127.0.0.1 until it is stopped
 //! (MG-REQ-1430).
 
+use mergus_contracts::Text;
 use std::collections::BTreeMap;
 use std::io;
 use std::net::Ipv4Addr;
@@ -64,7 +65,7 @@ impl Interface for Server {
     fn listen(&self, port: Option<u16>, stream: &str) -> Result<Box<dyn Listening>, ListenError> {
         let failed = |error: io::Error| match error.kind() {
             io::ErrorKind::AddrInUse => ListenError::InUse,
-            _ => ListenError::Failed(error.to_string()),
+            _ => ListenError::Failed(Text::verbatim(error.to_string())),
         };
         let runtime = Builder::new_current_thread()
             .enable_all()

@@ -1,7 +1,7 @@
 //! The programs of a machine: a Git repository, and a Menura that finds a problem when
 //! it is told to.
 
-use mergus_ports::{Place, PortError, PortName, Process, ProcessCommand, ProcessOutput};
+use mergus_ports::{Operation, Place, PortError, PortName, Process, ProcessCommand, ProcessOutput};
 use serde_json::json;
 
 /// The Menura of a machine, an absolute path on each system (MG-REQ-0221.1).
@@ -92,7 +92,7 @@ impl Process for Git {
                 (0, document.to_string())
             }
             _ => {
-                let place = Place::new(PortName::Process, "run", &command.program);
+                let place = Place::new(PortName::Process, Operation::Run, &command.program);
                 return Err(PortError::NotFound(place));
             }
         };

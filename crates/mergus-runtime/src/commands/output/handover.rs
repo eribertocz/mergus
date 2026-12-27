@@ -8,7 +8,7 @@ use mergus_publish::{Detached, gold_catalog};
 
 use super::Output;
 use crate::commands::error::CommandError;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Told};
 
 /// The lease of a command, in the gold at a location of the project at a root.
 #[derive(Debug)]
@@ -79,7 +79,7 @@ impl Output<'_> {
 fn left_behind(error: &RunError) -> Diagnostic {
     let failed = error
         .diagnostic()
-        .unwrap_or_else(|_| Diagnostic::from(&CommandError::Unreadable(error.to_string())));
+        .unwrap_or_else(|_| Diagnostic::from(&CommandError::Unreadable(error.text())));
     Diagnostic {
         warning: true,
         ..failed

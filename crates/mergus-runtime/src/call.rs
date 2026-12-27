@@ -1,5 +1,6 @@
 //! What a command is called with, beside its request.
 
+use mergus_contracts::Text;
 use std::io::Write;
 
 use mergus_ports::{
@@ -60,7 +61,7 @@ impl<'a> Ports<'a> {
     ///     .unwrap();
     /// assert_eq!(answer, b"done");
     /// ```
-    pub fn guarded<W: Write + 'a>(&self, name: &str, output: W) -> Box<dyn Write + 'a> {
+    pub fn guarded<W: Write + 'a>(&self, name: Text, output: W) -> Box<dyn Write + 'a> {
         match self.witness {
             Some(witness) => Box::new(witness.writer(name, output)),
             None => Box::new(output),

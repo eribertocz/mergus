@@ -12,8 +12,8 @@ use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::names::MENURA_VERSION;
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
-    Database, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem, Place, PortError,
-    PortName, Process, ProcessCommand, ProcessOutput,
+    Database, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem, Operation, Place,
+    PortError, PortName, Process, ProcessCommand, ProcessOutput,
 };
 use mergus_sim::{SimFileSystem, SimKeychain, SimRandom};
 use serde_json::{Value, json};
@@ -61,7 +61,7 @@ impl Process for FakeMenura {
                 "model": {},
             }),
             _ => {
-                let place = Place::new(PortName::Process, "run", &command.program);
+                let place = Place::new(PortName::Process, Operation::Run, &command.program);
                 return Err(PortError::NotFound(place));
             }
         };

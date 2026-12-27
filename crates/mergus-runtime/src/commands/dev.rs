@@ -22,7 +22,7 @@ use crate::commands::ports::Ports;
 use crate::commands::preview::{LastStep, Refresh};
 use crate::commands::project;
 use crate::commands::run::check;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, text};
 
 /// Runs `dev` for `invocation`, showing the last step of each saved model.
 ///
@@ -97,7 +97,7 @@ fn checked(
     }
     let diagnostics = match found {
         Ok(models) => {
-            output.progress(&format!("{}: no errors", counted(models.len())))?;
+            output.progress(&text!("runtime-no-errors", count = models.len()))?;
             return Ok(Some(models));
         }
         Err(Halt::Cancelled) => return Ok(None),
@@ -105,14 +105,6 @@ fn checked(
         Err(Halt::Failed(error)) => vec![Diagnostic::from(&error)],
     };
     shown(diagnostics, output).map(|()| None)
-}
-
-/// `count` models, in words.
-fn counted(count: usize) -> String {
-    match count {
-        1 => "1 model".to_owned(),
-        _ => format!("{count} models"),
-    }
 }
 
 /// Shows `diagnostics`, grouped by file (MG-REQ-1323), without ending the command.

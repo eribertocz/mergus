@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use mergus_adapter_ducklake::{Profile, Zone, zone_storage};
 use mergus_catalog::{CatalogStore, ManifestAt};
 use mergus_command::values::instant;
-use mergus_contracts::ValidDocument;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ops::{Audited, OpsSettings};
 use mergus_ports::Timestamp;
@@ -20,7 +19,7 @@ use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{AT, TABLE};
 use crate::commands::validate::collect;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Text, Told, ValidDocument, text};
 
 /// The code of a time at which the pointer named no manifest that names the table
 /// (MG-REQ-1123.2).
@@ -46,7 +45,7 @@ pub(crate) fn document(
     let given = invocation.value(AT).unwrap_or_default();
     let at = instant(given)
         .map(Timestamp::from_unix_nanos)
-        .ok_or_else(|| CommandError::Internal(format!("`{given}` is not a time of `{AT}`")))?;
+        .ok_or_else(|| CommandError::Internal(text!("runtime-not-a-time", given, option = AT)))?;
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();
     let Some(configuration) = collect(read_configuration(ports.files, &root), &mut diagnostics)?
@@ -58,7 +57,7 @@ pub(crate) fn document(
     };
     let named = manifest_at(ports, &root, &seen, at)?;
     let Some((manifest, withdrawn)) = named else {
-        let why = "its pointer named no manifest then";
+        let why = text!("runtime-no-pointer-then");
         return Ok(Err(vec![no_manifest(environment, given, why)]));
     };
     let Some(entry) = manifest.tables.iter().find(|entry| entry.name == table) else {
@@ -76,10 +75,10 @@ pub(crate) fn document(
     let settings = OpsSettings::of_project(&root, Some(&configuration.project.value));
     let database = ports
         .ops_waiting()
-        .ok_or_else(|| CommandError::Internal("no database opens `ops.duckdb`".to_owned()))?;
+        .ok_or_else(|| CommandError::Internal(text!("runtime-no-ops-database")))?;
     mergus_ops::audit_at(&database, ports.files, &settings, &audited)
         .map(Ok)
-        .map_err(|error| CommandError::Unreadable(error.to_string()))
+        .map_err(|error| CommandError::Unreadable(error.text()))
 }
 
 /// The diagnostic of `table`, which is not one of `manifest`, the one `environment` had at
@@ -89,14 +88,15 @@ fn no_table(
     table: &str,
     (environment, given): (&str, &str),
 ) -> Diagnostic {
-    let reason = format!(
-        "the manifest `{}` it named then has no table `{table}`",
-        manifest.manifest_id
+    let reason = text!(
+        "runtime-no-table-then",
+        manifest = &manifest.manifest_id,
+        table
     );
-    let mut diagnostic = no_manifest(environment, given, &reason);
+    let mut diagnostic = no_manifest(environment, given, reason);
     let names = manifest.tables.iter().map(|entry| entry.name.as_str());
     if let Some(closest) = closest_name(table, names) {
-        diagnostic.hint = Some(format!("Use `{closest}`."));
+        diagnostic.hint = Some(text!("runtime-use", name = closest));
     }
     diagnostic
 }
@@ -116,14 +116,12 @@ fn published_models(ports: &Ports<'_>, root: &Path) -> BTreeMap<String, String> 
 }
 
 /// The `MG-1103` diagnostic of `environment` at the time `given`, saying why.
-fn no_manifest(environment: &str, given: &str, why: &str) -> Diagnostic {
+fn no_manifest(environment: &str, given: &str, why: Text) -> Diagnostic {
     let mut diagnostic = Diagnostic::of_code(
         NO_MANIFEST,
-        format!("the environment `{environment}` at `{given}`: {why}"),
+        text!("runtime-environment-at", environment, given, why),
     );
-    diagnostic.hint = Some(format!(
-        "Give a time after the first publication of `{environment}`, and a table of the manifest it then had."
-    ));
+    diagnostic.hint = Some(text!("runtime-hint-later", environment));
     diagnostic
 }
 
@@ -143,12 +141,12 @@ fn manifest_at(
         return Ok(None);
     };
     if gold.profile == Profile::Cloud {
-        return Err(unreadable("a `cloud` gold cannot be read by this release"));
+        return Err(unreadable(text!("runtime-cloud-gold")));
     }
     let catalog = CatalogStore::local(ports.files, &absolute(root, &gold.location));
     let named = catalog
         .manifest_at(ports.env, at)
-        .map_err(|error| unreadable(&error.to_string()))?;
+        .map_err(|error| unreadable(error.text()))?;
     let Some(ManifestAt {
         id,
         bytes,
@@ -157,8 +155,8 @@ fn manifest_at(
     else {
         return Ok(None);
     };
-    let manifest: MergusManifest =
-        serde_json::from_slice(&bytes).map_err(|error| unreadable(&format!("`{id}`: {error}")))?;
+    let manifest: MergusManifest = serde_json::from_slice(&bytes)
+        .map_err(|error| unreadable(text!("runtime-of", name = id.as_str(), error)))?;
     Ok(Some((manifest, withdrawn_later)))
 }
 
@@ -173,6 +171,6 @@ fn absolute(root: &Path, location: &str) -> PathBuf {
 }
 
 /// The error of manifests that cannot be read.
-fn unreadable(reason: &str) -> CommandError {
-    CommandError::Unreadable(format!("the manifests of the environment: {reason}"))
+fn unreadable(reason: Text) -> CommandError {
+    CommandError::Unreadable(text!("runtime-manifests", reason))
 }

@@ -7,7 +7,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use mergus_contracts::TraceId;
+use mergus_contracts::{Text, Told, TraceId, displayed, text};
 
 /// The interface of Mergus, as an edge holds it.
 ///
@@ -53,12 +53,21 @@ pub trait Interface: Sync {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ListenError {
     /// Another program has the port.
-    #[error("another program uses the port")]
     InUse,
     /// The system refused.
-    #[error("{0}")]
-    Failed(String),
+    Failed(Text),
 }
+
+impl Told for ListenError {
+    fn text(&self) -> Text {
+        match self {
+            Self::InUse => text!("runtime-in-use"),
+            Self::Failed(detail) => detail.clone(),
+        }
+    }
+}
+
+displayed!(ListenError);
 
 /// A server that listens.
 ///

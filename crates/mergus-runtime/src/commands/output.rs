@@ -8,17 +8,16 @@ use crate::commands::diagnostic::Resolved;
 use mergus_contracts::generated::mergus_events_v1::{
     Actor, CommandResult, Location, MergusEvents, MergusEventsSeverity, MergusEventsType, Step,
 };
-use mergus_contracts::{Contract, TraceId, validate_event};
 use mergus_cycle::StepEnd;
 use mergus_ops::{Planned, rfc3339};
 use mergus_ports::{Clock, FileSystem, MonotonicTime, Random};
 
-use crate::commands::error::CommandError;
+use crate::commands::error::{CommandError, unexpected};
 use crate::commands::ops::Ops;
 use crate::commands::run_id;
 use crate::commands::table::Command;
 use crate::{Done, Listener, Message, Outcome};
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Contract, Diagnostic, Language, Text, Told, TraceId, validate_event};
 
 mod audience;
 mod finish;
@@ -37,6 +36,8 @@ pub(crate) struct Output<'a> {
     listener: Audience<'a>,
     /// Whether the edge asked for documents and events, not for text (`--json`).
     json: bool,
+    /// The language `--lang` asks for (MG-REQ-1320.1).
+    language: Option<Language>,
     clock: &'a dyn Clock,
     environment: String,
     run_id: String,
@@ -45,7 +46,7 @@ pub(crate) struct Output<'a> {
     sequence: i64,
     started: MonotonicTime,
     /// The lines a person reads after the diagnostics.
-    after: Vec<String>,
+    after: Vec<Text>,
     /// The journal and the log of a command run in a project (MG-REQ-1102).
     ops: Option<Ops<'a>>,
     /// Who started a command that changes something, set on its every event (MG-REQ-1108).
@@ -80,6 +81,7 @@ impl<'a> Output<'a> {
         Self {
             listener: Audience::new(listener),
             json,
+            language: None,
             clock,
             environment: mergus_project::PROD.to_owned(),
             run_id: run_id::draw(random),
@@ -103,6 +105,12 @@ impl<'a> Output<'a> {
     /// This output, whose every event and log line carries `trace` (MG-REQ-1458.1).
     pub(crate) fn traced(self, trace: Option<TraceId>) -> Self {
         Self { trace, ..self }
+    }
+
+    /// This output, whose events say `message` and `hint` in `language`, the one `--lang` asks
+    /// for (MG-REQ-1320.1).
+    pub(crate) fn spoken(self, language: Option<Language>) -> Self {
+        Self { language, ..self }
     }
 
     /// Journals every later event in `ops` (MG-REQ-1102.1), each naming `actor`, who started
@@ -132,12 +140,12 @@ impl<'a> Output<'a> {
 
     /// Keeps `line` to print on standard error after the diagnostics, such as the guarantee
     /// of a gold table (MG-REQ-0522.2).
-    pub(crate) fn after_diagnostics(&mut self, line: String) {
+    pub(crate) fn after_diagnostics(&mut self, line: Text) {
         self.after.push(line);
     }
 
     /// Says `line`, a note for a person beside what the command made.
-    pub(crate) fn note(&mut self, line: &str) -> Result<(), CommandError> {
+    pub(crate) fn note(&mut self, line: &Text) -> Result<(), CommandError> {
         self.listener.hear(Message::Note(line))
     }
 
@@ -154,7 +162,7 @@ impl<'a> Output<'a> {
     }
 
     /// Shows `question` to the person who answers it.
-    pub(crate) fn ask(&mut self, question: &str) -> Result<(), CommandError> {
+    pub(crate) fn ask(&mut self, question: &Text) -> Result<(), CommandError> {
         self.listener.hear(Message::Question(question))
     }
 
@@ -177,7 +185,7 @@ impl<'a> Output<'a> {
     }
 
     /// Says `line`, what happened while the command goes on.
-    pub(crate) fn progress(&mut self, line: &str) -> Result<(), CommandError> {
+    pub(crate) fn progress(&mut self, line: &Text) -> Result<(), CommandError> {
         self.listener.hear(Message::Progress(line))
     }
 
@@ -296,7 +304,7 @@ impl<'a> Output<'a> {
             } else {
                 MergusEventsSeverity::Error
             });
-            event.message = Some(diagnostic.message.clone());
+            event.message = Some(diagnostic.message.to_string());
             event.location = diagnostic.location.as_ref().and_then(|at| {
                 at.line.map(|line| Location {
                     file: at.file.clone(),
@@ -304,9 +312,15 @@ impl<'a> Output<'a> {
                     column: at.column.map(number),
                 })
             });
-            event.hint = Some(resolved.hint.clone());
+            event.hint = Some(resolved.hint(Language::English));
             event.next = (!diagnostic.next.is_empty()).then(|| diagnostic.next.clone());
-            self.emit(&event)?;
+            self.keep(&event)?;
+            // MG-REQ-1320.1: only `--lang` changes them, and only for who asked.
+            if let Some(language) = self.language {
+                event.message = Some(diagnostic.message.render(language));
+                event.hint = Some(resolved.hint(language));
+            }
+            self.say(&event)?;
         }
         self.listener.hear(Message::Diagnostic(&resolved))?;
         self.diagnostics.push(diagnostic.clone());
@@ -334,10 +348,7 @@ impl<'a> Output<'a> {
         let diagnostic = self.shown(&Diagnostic::from(error));
         let _ = match Resolved::of(&diagnostic) {
             Ok(resolved) => self.listener.hear(Message::Diagnostic(&resolved)),
-            Err(_) => {
-                let text = format!("error[{}]: {}\n", error.code(), diagnostic.message);
-                self.listener.hear(Message::Unexpected(&text))
-            }
+            Err(_) => self.listener.hear(Message::Unexpected(&unexpected(error))),
         };
         self.diagnostics.push(diagnostic);
     }
@@ -383,12 +394,22 @@ impl<'a> Output<'a> {
     /// Validates `event` (MG-REQ-0295), appends it to the journal (MG-REQ-1102.2), then gives
     /// it to the edge.
     pub(crate) fn emit(&mut self, event: &MergusEvents) -> Result<(), CommandError> {
-        let valid =
-            validate_event(event).map_err(|error| CommandError::Internal(error.to_string()))?;
+        self.keep(event)?;
+        self.say(event)
+    }
+
+    /// Keeps `event` in the journal, in English.
+    fn keep(&mut self, event: &MergusEvents) -> Result<(), CommandError> {
+        let valid = validate_event(event).map_err(|error| CommandError::Internal(error.text()))?;
         if let Some(ops) = self.ops.as_mut() {
             ops.event(valid.value())?;
         }
-        self.echo_log()?;
+        self.echo_log()
+    }
+
+    /// Gives `event` to the listener.
+    fn say(&mut self, event: &MergusEvents) -> Result<(), CommandError> {
+        let valid = validate_event(event).map_err(|error| CommandError::Internal(error.text()))?;
         self.listener.hear(Message::Event(&valid))
     }
 }

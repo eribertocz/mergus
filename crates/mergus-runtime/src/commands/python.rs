@@ -10,7 +10,8 @@ use std::time::Duration;
 use mergus_contracts::generated::mergus_events_v1::{CommandResult, PythonEnvironment};
 use mergus_engine_polars::child_environment;
 use mergus_ports::{
-    EntryKind, FileLock, FileSystem, PortError, Python, PythonInstallError, PythonVersions,
+    EntryKind, FileLock, FileSystem, Message, PortError, Python, PythonInstallError,
+    PythonVersions, message,
 };
 use mergus_project::{Layout, ModelLanguage, read_configuration, read_layout};
 
@@ -22,7 +23,7 @@ use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::Command;
 use crate::commands::validate::collect;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Text, Told, displayed, text};
 
 /// The file written last in an environment: without it, its creation was interrupted.
 const COMPLETE: &str = "complete";
@@ -38,10 +39,6 @@ const LOCK_POLL: Duration = Duration::from_millis(200);
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PythonError {
     /// The managed environment could not be created (MG-REQ-0681.5).
-    #[error(
-        "the Python environment of the Polars steps could not be created in the cache directory \
-         `{cache}`: {error}"
-    )]
     NotCreated {
         /// The cache directory.
         cache: String,
@@ -49,20 +46,10 @@ pub enum PythonError {
         error: PythonInstallError,
     },
     /// There is no directory to create the managed environment in.
-    #[error(
-        "the Python environment of the Polars steps could not be created: there is no user cache \
-         directory; set `[cache] location` in `project.toml`"
-    )]
     NoCache,
     /// A command that only reads found no managed environment it can use.
-    #[error("the Python environment at `{0}` is not created yet; run `mergus python install`")]
     NotInstalled(String),
     /// The configured interpreter has another `polars` (MG-REQ-0682).
-    #[error(
-        "`[python] interpreter` `{interpreter}` has polars {found}, and Mergus {VERSION} needs \
-         polars {recorded}; install polars {recorded} in it, or remove `[python] interpreter` to \
-         use the environment Mergus manages"
-    )]
     Mismatch {
         /// The interpreter.
         interpreter: String,
@@ -73,16 +60,11 @@ pub enum PythonError {
     },
     /// The configured interpreter does not exist, cannot run or cannot import `polars`
     /// (MG-REQ-0617.4).
-    #[error(
-        "`[python] interpreter` `{interpreter}` cannot run the Polars steps ({detail}); set one \
-         with polars {recorded}, or remove `[python] interpreter` to use the environment Mergus \
-         manages"
-    )]
     Unusable {
         /// The interpreter.
         interpreter: String,
         /// What it, or the system, said.
-        detail: String,
+        detail: Text,
         /// The version recorded in the binary.
         recorded: String,
     },
@@ -98,6 +80,38 @@ impl PythonError {
         }
     }
 }
+
+impl Told for PythonError {
+    fn text(&self) -> Text {
+        match self {
+            Self::NotCreated { cache, error } => text!(
+                "runtime-not-created",
+                cache,
+                error = error.message().text::<Text, _>()
+            ),
+            Self::NoCache => text!("runtime-no-cache"),
+            Self::NotInstalled(detail) => text!("runtime-not-installed", detail),
+            Self::Mismatch {
+                interpreter,
+                found,
+                recorded,
+            } => text!(
+                "runtime-mismatch",
+                interpreter,
+                found,
+                version = VERSION,
+                recorded
+            ),
+            Self::Unusable {
+                interpreter,
+                detail,
+                recorded,
+            } => text!("runtime-unusable", interpreter, detail, recorded),
+        }
+    }
+}
+
+displayed!(PythonError);
 
 /// Where the managed environment of this version is.
 struct Place {
@@ -139,7 +153,7 @@ impl Place {
     fn unwritable(&self, path: &Path, error: &PortError) -> PythonError {
         self.failed(PythonInstallError::Unwritable {
             path: path.to_path_buf(),
-            detail: error.to_string(),
+            detail: error.message().into(),
         })
     }
 }
@@ -193,7 +207,7 @@ pub(crate) fn existing(
 pub(crate) fn failed(error: PortError) -> CommandError {
     match error.code() {
         Some(_) => CommandError::Port(error),
-        None => CommandError::Internal(error.to_string()),
+        None => CommandError::Internal(error.text()),
     }
 }
 
@@ -213,7 +227,7 @@ fn configured(
     env: &[(String, String)],
 ) -> Result<Option<PathBuf>, CommandError> {
     let configuration = read_configuration(ports.files, root)
-        .map_err(|error| CommandError::Unreadable(error.to_string()))?;
+        .map_err(|error| CommandError::Unreadable(error.text()))?;
     let Some(given) = configuration.python_interpreter() else {
         return Ok(None);
     };
@@ -230,7 +244,7 @@ fn configured(
         .into()),
         Err(error) => Err(PythonError::Unusable {
             interpreter,
-            detail: error.to_string(),
+            detail: error.text(),
             recorded,
         }
         .into()),
@@ -287,16 +301,19 @@ fn create(ports: &Ports<'_>, place: &Place, env: &[(String, String)]) -> Result<
         .install(&place.directory, &place.uv())
         .map_err(|error| place.failed(error))?;
     let interpreter = ports.python.interpreter(&place.directory);
-    let failed = |detail: String| place.failed(PythonInstallError::Failed(detail));
+    let failed = |detail: Message| place.failed(PythonInstallError::Failed(detail));
     let found = ports
         .python
         .versions(&interpreter, env)
-        .map_err(|error| failed(format!("the new environment does not work: {error}")))?;
+        .map_err(|error| failed(message!("runtime-new-environment", error = error.message())))?;
     let recorded = ports.python.recorded();
     if found != recorded {
-        return Err(failed(format!(
-            "the new environment has Python {} with polars {}, not the recorded {} and {}",
-            found.python, found.polars, recorded.python, recorded.polars
+        return Err(failed(message!(
+            "runtime-new-versions",
+            python = &found.python,
+            polars = &found.polars,
+            recorded_python = &recorded.python,
+            recorded_polars = &recorded.polars
         )));
     }
     let complete = place.directory.join(COMPLETE);
@@ -313,7 +330,7 @@ fn lock(ports: &Ports<'_>, place: &Place) -> Result<FileLock, PythonError> {
         match ports.files.lock(&path) {
             Ok(Some(lock)) => return Ok(lock),
             Ok(None) if ports.cancel.is_cancelled() => {
-                let detail = "cancelled while another command used the environment".to_owned();
+                let detail = message!("runtime-cancelled-waiting");
                 return Err(place.failed(PythonInstallError::Failed(detail)));
             }
             Ok(None) => ports.clock.sleep(LOCK_POLL),
@@ -410,7 +427,7 @@ fn remove(ports: &Ports<'_>, place: &Place) -> Result<(), CommandError> {
         let environments = place.environments();
         let unwritable = |path: &Path, error: &PortError| CommandError::Unwritable {
             path: path.display().to_string(),
-            message: error.to_string(),
+            message: Text::verbatim(error.to_string()),
         };
         ports
             .files
