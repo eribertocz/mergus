@@ -4,16 +4,14 @@
 // size: issue #350 lets the manifest format checks of MG-REQ-0253.8 live only in this file
 // of `mergus-contracts`, next to the schema validator; a later issue may move them out.
 
-use std::fmt;
-
 use serde_json::Value;
 
-use crate::Contract;
 use crate::emit::{EmitError, ValidDocument};
 use crate::generated::mergus_manifest_v1::MergusManifest;
 use crate::generated::mergus_manifest_v2::MergusManifest as WithoutMetrics;
 use crate::schema::{Kind, Node, Schema, SchemaError};
 use crate::time::is_rfc3339_millis;
+use crate::{Contract, Text, Told, text};
 
 /// One way a document breaks its schema.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,13 +19,25 @@ pub struct Violation {
     /// The JSON pointer of the offending value, empty for the document itself.
     pub pointer: String,
     /// What is wrong with it.
-    pub message: String,
+    pub message: Text,
 }
 
-impl fmt::Display for Violation {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}: {}", self.pointer, self.message)
+impl Told for Violation {
+    fn text(&self) -> Text {
+        text!(
+            "contracts-violation",
+            pointer = &self.pointer,
+            message = &self.message
+        )
     }
+}
+
+displayed!(Violation);
+
+/// Every one of `violations`, one after another, as a message shows them.
+pub(crate) fn listed(violations: &[Violation]) -> text::Value {
+    let texts = violations.iter().map(Told::text).collect();
+    text::Value::Listed(texts, "; ")
 }
 
 /// Checks `document` against the JSON Schema `schema`, the text of a file of `schemas/`, and
@@ -72,7 +82,7 @@ impl Schema {
     }
 
     fn check(&self, node: &Node, value: &Value, pointer: &str, out: &mut Vec<Violation>) {
-        let mut report = |message: String| {
+        let mut report = |message: Text| {
             out.push(Violation {
                 pointer: pointer.to_owned(),
                 message,
@@ -81,17 +91,20 @@ impl Schema {
         if let Some(kind) = node.kind
             && !has_kind(value, kind)
         {
-            report(format!("the value is not of type `{}`", kind_name(kind)));
+            report(text!("contracts-not-of-type", kind = kind_name(kind)));
         }
         if let Some(constant) = &node.constant
             && !same(value, constant)
         {
-            report(format!("the value is not the constant {constant}"));
+            report(text!(
+                "contracts-not-the-constant",
+                constant = constant.to_string()
+            ));
         }
         if let Some(choices) = &node.choices
             && !choices.iter().any(|choice| same(value, choice))
         {
-            report("the value is not one of the values of `enum`".to_owned());
+            report(text!("contracts-not-in-enum"));
         }
         if let Some(name) = &node.reference
             && let Some(def) = self.defs.get(name)
@@ -119,7 +132,7 @@ impl Schema {
             if !members.contains_key(name) {
                 out.push(Violation {
                     pointer: pointer.to_owned(),
-                    message: format!("the required property `{name}` is missing"),
+                    message: text!("contracts-property-missing", name),
                 });
             }
         }
@@ -129,7 +142,7 @@ impl Schema {
                 Some(schema) => self.check(schema, member, &at, out),
                 None if node.closed => out.push(Violation {
                     pointer: at,
-                    message: "the property is not allowed".to_owned(),
+                    message: text!("contracts-property-not-allowed"),
                 }),
                 None => {}
             }
@@ -343,12 +356,12 @@ fn check_pin(pin: &Value, at: &str, out: &mut Vec<Violation>) {
     };
     for (name, required) in *members {
         if *required && pin.get(*name).is_none() {
-            out.push(violation(at, format!("a `{kind}` pin needs `{name}`")));
+            out.push(violation(at, text!("contracts-pin-needs", kind, name)));
         }
     }
     for name in pin.as_object().into_iter().flat_map(|object| object.keys()) {
         if name != "kind" && !members.iter().any(|(member, _)| member == name) {
-            let message = format!("a `{kind}` pin has no `{name}`");
+            let message = text!("contracts-pin-has-no", kind, name);
             out.push(violation(&format!("{at}/{name}"), message));
         }
     }
@@ -366,14 +379,14 @@ fn check_presence(table: &Value, at: &str, out: &mut Vec<Violation>) {
     }
     for member in absent {
         if table.get(*member).is_some() {
-            let message = format!("a table at level {level} has no `{member}`");
+            let message = text!("contracts-level-has-no", level, member);
             out.push(violation(&format!("{at}/{member}"), message));
         }
     }
     if let Some(version) = table.get("data_version") {
         let pin = &table["pin"];
         if pin.get("snapshot_id") != Some(version) && pin.get("version") != Some(version) {
-            let message = "the value is not the version its `pin` reads".to_owned();
+            let message = text!("contracts-not-the-pinned");
             out.push(violation(&format!("{at}/data_version"), message));
         }
     }
@@ -393,39 +406,30 @@ fn check_format(object: &Value, at: &str, member: &str, format: Format, out: &mu
     };
     let text = value.as_str().unwrap_or_default();
     let (valid, expected) = match format {
-        Format::Id => (
-            is_id(text),
-            "32 lowercase hexadecimal characters, not all zero",
-        ),
-        Format::Time => (
-            is_rfc3339_millis(text),
-            "an RFC 3339 UTC time with milliseconds and `Z`",
-        ),
+        Format::Id => (is_id(text), text!("contracts-form-trace")),
+        Format::Time => (is_rfc3339_millis(text), text!("contracts-form-time")),
         Format::Hash => (
             text.strip_prefix("sha256:")
                 .is_some_and(|hex| hex.len() == 64 && is_lower_hex(hex)),
-            "`sha256:` and 64 lowercase hexadecimal digits",
+            text!("contracts-form-hash"),
         ),
-        Format::Version => (is_digits(text), "a string of decimal digits"),
-        Format::Duration => (
-            is_duration(text),
-            "a positive integer followed by `m`, `h` or `d`",
-        ),
-        Format::NonEmpty => (!text.is_empty(), "a non-empty string"),
+        Format::Version => (is_digits(text), text!("contracts-form-digits")),
+        Format::Duration => (is_duration(text), text!("contracts-form-duration")),
+        Format::NonEmpty => (!text.is_empty(), text!("contracts-form-non-empty")),
         Format::Count => (
             value.as_i64().is_some_and(|count| count >= 0) || value.is_u64(),
-            "an integer from 0",
+            text!("contracts-form-integer"),
         ),
     };
     if !valid {
         out.push(violation(
             &format!("{at}/{member}"),
-            format!("the value is not {expected}"),
+            text!("contracts-not-of-form", expected),
         ));
     }
 }
 
-fn violation(pointer: &str, message: String) -> Violation {
+fn violation(pointer: &str, message: Text) -> Violation {
     Violation {
         pointer: pointer.to_owned(),
         message,

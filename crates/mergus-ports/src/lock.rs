@@ -1,5 +1,7 @@
 //! The lock of a DuckDB session that runs project text (MG-REQ-0134).
 
+use crate::Message;
+
 /// What a locked session may still reach once its external access is off and its
 /// configuration locked (MG-REQ-0134.3), besides the files of the catalogs it attached and its
 /// temporary directory, which DuckDB allows by itself. The default allows nothing more.
@@ -33,20 +35,14 @@ pub enum RefusedAccess {
 impl RefusedAccess {
     /// Returns what the refused statement asked for, in words that quote nothing of it.
     #[must_use]
-    pub const fn description(self) -> &'static str {
-        match self {
-            Self::File => "it asked to read or write a file",
-            Self::Url => "it asked to reach a URL",
-            Self::Attach => "it asked to attach a database",
-            Self::Install => "it asked to install an extension",
-            Self::Load => "it asked to load an extension",
-            Self::Setting => "it asked to change a setting",
-        }
-    }
-}
-
-impl std::fmt::Display for RefusedAccess {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.description())
+    pub fn message(self) -> Message {
+        Message::new(match self {
+            Self::File => "ports-asked-file",
+            Self::Url => "ports-asked-url",
+            Self::Attach => "ports-asked-attach",
+            Self::Install => "ports-asked-install",
+            Self::Load => "ports-asked-load",
+            Self::Setting => "ports-asked-setting",
+        })
     }
 }

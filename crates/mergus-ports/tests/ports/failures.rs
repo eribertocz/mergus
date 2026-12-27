@@ -11,8 +11,8 @@ use mergus_ports::real::{
     RealDatabase, RealEnvironment, RealFileSystem, RealNetwork, RealPython, RealPythonInstaller,
 };
 use mergus_ports::{
-    Cause, Database, DatabaseLocation, Environment, FileSystem, HttpRequest, Network, Place,
-    PortError, PortName, PythonInstaller,
+    Cause, Database, DatabaseLocation, Environment, FileSystem, HttpRequest, Message, Network,
+    Operation, Place, PortError, PortName, PythonInstaller,
 };
 
 /// A new, empty directory for the test `name`, under the target directory of the tests.
@@ -23,7 +23,7 @@ fn scratch(name: &str) -> PathBuf {
 
 #[cfg(test)]
 fn place() -> Place {
-    Place::new(PortName::FileSystem, "read", "/data/orders.arrow")
+    Place::new(PortName::FileSystem, Operation::Read, "/data/orders.arrow")
 }
 
 /// Checks that `error` has `code` and that its message holds each of `named`.
@@ -31,7 +31,7 @@ fn place() -> Place {
 #[track_caller]
 fn check(error: &PortError, code: &str, named: &[&str]) {
     assert_eq!(error.code(), Some(code), "{error:?}");
-    let message = error.to_string();
+    let message = crate::said(error);
     for part in named {
         assert!(message.contains(part), "`{part}` is not in: {message}");
     }
@@ -96,14 +96,17 @@ fn mg_req_0153_1_the_kind_is_never_guessed_from_a_text() {
         let error = place().io(&Error::other(text));
         assert_eq!(error, place().failed(text));
         assert_eq!(error.code(), None);
-        assert_eq!(PortError::Failed(text.to_owned()).code(), None);
+        assert_eq!(PortError::Failed(Message::said(text)).code(), None);
     }
 }
 
 #[test]
 fn mg_req_0153_2_a_failure_with_a_code_of_its_own_is_of_no_kind() {
     let own = [
-        (PortError::Unconfined("no namespaces".to_owned()), "MG-0649"),
+        (
+            PortError::Unconfined(Message::said("no namespaces")),
+            "MG-0649",
+        ),
         (
             PortError::SessionParameterSet {
                 source_name: "erp".to_owned(),
@@ -204,7 +207,7 @@ fn mg_req_0153_real_file_system_creates_directories_or_says_why() {
     let below = file.join("below");
     let error = RealFileSystem.create_dir_all(&below).unwrap_err();
     let shown = below.display().to_string();
-    assert!(error.to_string().contains(&shown), "{error}");
+    assert!(crate::said(&error).contains(&shown), "{error}");
 }
 
 /// A root that does not exist is not entered: the directory of the process stays.
@@ -294,7 +297,7 @@ fn mg_req_0153_real_process_reports_access_denied() {
         "MG-0107",
         &["the operating system cannot run", &shown],
     );
-    assert!(!error.to_string().contains("hunter2"), "{error}");
+    assert!(!crate::said(&error).contains("hunter2"), "{error}");
 }
 
 /// Nothing listens on port 1 of this machine. Neither the path nor the query of the URL,
@@ -360,7 +363,7 @@ fn mg_req_0153_real_database_names_the_file_it_cannot_open() {
 #[test]
 fn mg_req_0153_4_a_timeout_names_the_limit_and_the_program() {
     let error = PortError::TimedOut {
-        place: Place::new(PortName::Python, "run", "/venv/bin/python"),
+        place: Place::new(PortName::Python, Operation::Run, "/venv/bin/python"),
         after: Some(Duration::from_secs(60)),
     };
     check(
@@ -369,11 +372,15 @@ fn mg_req_0153_4_a_timeout_names_the_limit_and_the_program() {
         &["/venv/bin/python", "60s", "the Python runner cannot run"],
     );
     let cause = Cause {
-        place: Place::new(PortName::Network, "send a request to", "hooks.example.com"),
-        detail: String::new(),
+        place: Place::new(
+            PortName::Network,
+            Operation::SendRequestTo,
+            "hooks.example.com",
+        ),
+        detail: None,
     };
     assert_eq!(
-        PortError::Unreachable(cause).to_string(),
+        crate::said(&PortError::Unreachable(cause)),
         "`hooks.example.com` cannot be reached: the network cannot send a request to it"
     );
 }

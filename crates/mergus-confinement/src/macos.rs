@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command as StdCommand;
 
 use crate::child::ConfinedChild;
-use crate::{Command, ConfinementError, unix};
+use crate::{Command, ConfinementError, Reason, unix};
 
 /// The program of the system that applies a profile, then becomes the child.
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
@@ -24,7 +24,7 @@ pub(crate) fn check() -> Result<(), ConfinementError> {
     } else {
         Err(ConfinementError::Missing {
             mechanism: "sandbox-exec",
-            detail: format!("`{SANDBOX_EXEC}` does not exist"),
+            detail: Reason::new("confinement-program-missing", SANDBOX_EXEC),
         })
     }
 }

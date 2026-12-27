@@ -11,7 +11,10 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use super::confinement;
-use crate::{Conversation, Place, PortError, PortName, ProcessOutput, Python, PythonTree, Talk};
+use crate::{
+    Conversation, Operation, Place, PortError, PortName, ProcessOutput, Python, PythonTree, Talk,
+    message,
+};
 
 /// The script that prints the tree of the file read from standard input. It imports only
 /// `ast`, `json` and `sys`.
@@ -107,7 +110,7 @@ impl RealPython {
 
 /// The place of a failure to run `interpreter`.
 pub(super) fn running(interpreter: &str) -> Place {
-    Place::new(PortName::Python, "run", interpreter)
+    Place::new(PortName::Python, Operation::Run, interpreter)
 }
 
 impl Python for RealPython {
@@ -141,10 +144,12 @@ impl Python for RealPython {
         let stderr = joined(stderr, &shown)?;
         if !status.success() {
             let stderr = String::from_utf8_lossy(&stderr);
-            return Err(running(&shown).failed(format!("it failed: {}", stderr.trim())));
+            return Err(
+                running(&shown).failed(message!("ports-why-it-failed", error = stderr.trim()))
+            );
         }
         let json = String::from_utf8(stdout)
-            .map_err(|error| running(&shown).failed(format!("it printed {error}")))?;
+            .map_err(|error| running(&shown).failed(message!("ports-why-printed", error)))?;
         PythonTree::from_json(&json)
     }
 
@@ -159,7 +164,7 @@ impl Python for RealPython {
             let dir = current_dir.display().to_string();
             return Err(PortError::NotFound(Place::new(
                 PortName::Python,
-                "enter",
+                Operation::Enter,
                 dir,
             )));
         }
@@ -235,7 +240,7 @@ fn joined(thread: JoinHandle<std::io::Result<Vec<u8>>>, shown: &str) -> Result<V
     match thread.join() {
         Ok(Ok(bytes)) => Ok(bytes),
         Ok(Err(error)) => Err(running(shown).io(&error)),
-        Err(_) => Err(running(shown).failed("its output cannot be read")),
+        Err(_) => Err(running(shown).failed(message!("ports-why-unreadable-output"))),
     }
 }
 
@@ -325,7 +330,7 @@ mod tests {
     fn parse(python: &RealPython, source: &str) -> Result<PythonTree, PortError> {
         for _ in 0..100 {
             match python.parse(source) {
-                Err(PortError::Failed(message)) if message.contains("os error 26") => {
+                Err(PortError::Failed(message)) if message.to_string().contains("os error 26") => {
                     std::thread::sleep(Duration::from_millis(10));
                 }
                 result => return result,

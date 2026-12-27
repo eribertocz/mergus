@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crate::{Environment, PortError};
+use crate::{Environment, PortError, message};
 
 /// The variables a program that needs nothing of the person's own configuration gets, when they
 /// are set: Menura, as the Python of a model (MG-REQ-1003.1, MG-REQ-1067).
@@ -74,8 +74,6 @@ pub trait Process: Send + Sync {
     ///
     /// Fails with [`PortError::Unconfined`], naming the mechanism the machine lacks.
     fn confinement(&self) -> Result<(), PortError> {
-        Err(PortError::Unconfined(
-            "these processes cannot be confined".to_owned(),
-        ))
+        Err(PortError::Unconfined(message!("ports-not-confined")))
     }
 }

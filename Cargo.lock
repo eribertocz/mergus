@@ -2242,6 +2242,7 @@ name = "mergus-adapter"
 version = "0.9.1"
 dependencies = [
  "arrow",
+ "mergus-contracts",
  "thiserror",
 ]
 
@@ -2338,7 +2339,6 @@ version = "0.9.1"
 dependencies = [
  "landlock",
  "libc",
- "thiserror",
  "windows-sys 0.61.2",
 ]
 
@@ -2399,6 +2399,7 @@ name = "mergus-engine-polars"
 version = "0.9.1"
 dependencies = [
  "arrow",
+ "mergus-contracts",
  "mergus-ports",
  "mergus-security",
  "mergus-sim",
@@ -2494,6 +2495,7 @@ dependencies = [
  "getrandom 0.4.3",
  "keyring",
  "mergus-confinement",
+ "mergus-contracts",
  "mergus-ports",
  "nix 0.31.4",
  "reqwest",

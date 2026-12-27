@@ -16,7 +16,7 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use super::{missing, wide};
-use crate::ConfinementError;
+use crate::{ConfinementError, Reason};
 
 /// The start of the name of every AppContainer of Mergus; the process that created it and a
 /// number follow.
@@ -56,7 +56,7 @@ impl Container {
             )
         };
         if done < 0 || sid.is_null() {
-            return Err(missing(&io::Error::from_raw_os_error(done)));
+            return Err(missing(Reason::of(&io::Error::from_raw_os_error(done))));
         }
         Ok(Self { name, sid })
     }

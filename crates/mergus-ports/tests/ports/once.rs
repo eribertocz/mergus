@@ -7,9 +7,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use mergus_ports::real::{RealClock, RealFileSystem};
-use mergus_ports::{Clock, FileSystem, ParseOnce, PortError, ReadOnce, SeekRead, SqlParser};
 #[cfg(unix)]
-use mergus_ports::{Process, ProcessCommand, real::RealProcess};
+use mergus_ports::{
+    Clock, FileSystem, Message, ParseOnce, PortError, Process, ProcessCommand, ReadOnce, SeekRead,
+    SqlParser, real::RealProcess,
+};
 
 /// The real file system, which records the files read.
 #[derive(Default)]
@@ -289,7 +291,7 @@ impl SqlParser for Counted {
     fn parse(&self, sql: &str) -> Result<String, PortError> {
         self.0.fetch_add(1, Ordering::Relaxed);
         if sql.is_empty() {
-            return Err(PortError::Failed("empty".to_owned()));
+            return Err(PortError::Failed(Message::said("empty")));
         }
         Ok(format!("tree of {sql}"))
     }

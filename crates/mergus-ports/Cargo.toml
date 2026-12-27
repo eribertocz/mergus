@@ -74,4 +74,5 @@ workspace = true
 # The tests of the real implementations need the feature `real`. Dev-dependencies are not
 # linked into other crates, so this does not enable it anywhere else (MG-REQ-0126.5).
 [dev-dependencies]
+mergus-contracts = { path = "../mergus-contracts" }
 mergus-ports = { path = ".", features = ["real"] }

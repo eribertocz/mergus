@@ -8,7 +8,6 @@ publish.workspace = true
 description = "Start a child process confined by the operating system."
 
 [dependencies]
-thiserror = "2.0.21"
 
 # MG-REQ-0688: the rules on files of the child, through Landlock. `libc` gives the calls made
 # between `fork` and `exec`, and the numbers of the system calls the seccomp filter refuses.

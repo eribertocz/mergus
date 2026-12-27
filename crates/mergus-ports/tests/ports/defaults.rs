@@ -8,10 +8,10 @@ use std::time::Duration;
 
 use arrow::datatypes::Schema;
 use arrow::record_batch::RecordBatch;
-use mergus_ports::Random;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, ObjectStore, PortError, PostgresSource, SessionLimit, SqlText, SqlValue, sql,
+    LoadedExtension, Message, ObjectStore, PortError, PostgresSource, Random, SessionLimit,
+    SqlText, SqlValue, sql,
 };
 
 /// Implements only what each port requires.
@@ -19,7 +19,7 @@ struct Bare;
 
 impl ObjectStore for Bare {
     fn get(&self, key: &str) -> Result<Vec<u8>, PortError> {
-        Err(PortError::Failed(key.to_owned()))
+        Err(PortError::Failed(mergus_ports::Message::said(key)))
     }
 
     fn put(&self, _: &str, _: &[u8]) -> Result<(), PortError> {
@@ -37,7 +37,7 @@ impl ObjectStore for Bare {
 
 impl Database for Bare {
     fn connect(&self, _: &DatabaseLocation) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        Err(PortError::Failed("no connection".to_owned()))
+        Err(PortError::Failed(Message::said("no connection")))
     }
 }
 
@@ -53,10 +53,10 @@ impl Recorder {
         let refused = what.contains(self.refused);
         self.asked
             .lock()
-            .map_err(|error| PortError::Failed(error.to_string()))?
+            .map_err(|error| PortError::Failed(Message::said(error)))?
             .push(what);
         if refused {
-            return Err(PortError::Failed("refused".to_owned()));
+            return Err(PortError::Failed(Message::said("refused")));
         }
         Ok(())
     }
@@ -115,7 +115,7 @@ fn asked(
 fn failure<T>(result: Result<T, PortError>) -> String {
     match result {
         Ok(_) => "it was done".to_owned(),
-        Err(error) => error.to_string(),
+        Err(error) => crate::said(&error),
     }
 }
 
@@ -232,7 +232,7 @@ fn mg_req_0279_a_connection_that_does_not_stream_gives_each_batch_too() {
     assert_eq!((given, done), (2, true));
     let (_, done) = asked("nothing", |connection| {
         connection.query_arrow_each(&sql!("SELECT 1"), &[], &mut |_| {
-            Err(PortError::Failed("full".to_owned()))
+            Err(PortError::Failed(Message::said("full")))
         })
     });
     assert!(!done);

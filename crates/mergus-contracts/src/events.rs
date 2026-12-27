@@ -5,10 +5,10 @@
 
 use serde_json::Value;
 
-use crate::Contract;
 use crate::emit::{EmitError, ValidDocument, validate};
 use crate::generated::mergus_events_v1::{MergusEvents, MergusEventsType};
 use crate::validate::Violation;
+use crate::{Contract, text};
 
 /// Returns the fields an event of `kind` requires besides the common ones
 /// (`contracts/events.md` section 1). A diagnostic's `location` is absent when the cause has
@@ -75,7 +75,7 @@ pub fn validate_event(event: &MergusEvents) -> Result<ValidDocument, EmitError> 
         .filter(|field| matches!(valid.value().get(**field), None | Some(Value::Null)))
         .map(|field| Violation {
             pointer: String::new(),
-            message: format!("the property `{field}`, required by the event type, is missing"),
+            message: text!("contracts-event-needs", field),
         })
         .collect();
     violations.extend(result_violation(event.r#type, valid.value().get("result")));
@@ -93,9 +93,9 @@ pub fn validate_event(event: &MergusEvents) -> Result<ValidDocument, EmitError> 
 fn result_violation(kind: MergusEventsType, result: Option<&Value>) -> Option<Violation> {
     let members = result?.as_object()?.len();
     let message = if kind != MergusEventsType::RunFinished {
-        "only `run_finished` has a `result`".to_owned()
+        text!("contracts-only-run-finished")
     } else if members != 1 {
-        format!("`result` has {members} members, not exactly one")
+        text!("contracts-result-members", members)
     } else {
         return None;
     };

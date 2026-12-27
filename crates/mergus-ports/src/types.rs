@@ -4,8 +4,8 @@
 
 use arrow::datatypes::{DataType, TimeUnit};
 
-use crate::SqlText;
 use crate::quote::quote_identifier;
+use crate::{Message, SqlText, message};
 
 /// The widest precision of a `DECIMAL`.
 const MAX_DECIMAL_DIGITS: u8 = 38;
@@ -162,7 +162,7 @@ pub fn duckdb_type(data_type: &DataType) -> Option<SqlText> {
 /// The change that carries the column `column` of `data_type`, a type no run carries
 /// (MG-REQ-0604.3): what the last step of the model writes instead of the column.
 #[must_use]
-pub fn change(column: &str, data_type: &str) -> String {
+pub fn change(column: &str, data_type: &str) -> Message {
     let plain = |text: &str| {
         let mut bytes = text.bytes();
         let first = bytes
@@ -176,16 +176,13 @@ pub fn change(column: &str, data_type: &str) -> String {
     };
     let nested = ["STRUCT(", "TUPLE(", "MAP(", "UNION("];
     if data_type.ends_with(']') {
-        format!(
-            "`to_json({column}) AS {column}` to keep it whole, as text, or \
-             `unnest({column}) AS {column}` for one row per element"
-        )
+        message!("ports-change-list", column)
     } else if data_type.ends_with("VARIANT")
         || nested.iter().any(|head| data_type.starts_with(head))
     {
-        format!("`to_json({column}) AS {column}` to keep it whole, as text")
+        message!("ports-change-nested", column)
     } else {
-        format!("`CAST({column} AS VARCHAR) AS {column}` to keep it as text")
+        message!("ports-change-other", column)
     }
 }
 

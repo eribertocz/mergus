@@ -9,8 +9,10 @@ use super::super::file_system::executable;
 use super::{RealPythonInstaller, run_uv};
 use super::{download, host_of, uv_failure};
 #[cfg(unix)]
-use crate::PythonInstaller;
-use crate::{Connection, HttpRequest, HttpResponse, Network, PortError, PythonInstallError};
+use crate::{
+    Connection, HttpRequest, HttpResponse, Message, Network, PortError, PythonInstallError,
+    PythonInstaller,
+};
 
 /// A network that answers each address with a status, a `Location` and a body.
 struct Answers(BTreeMap<&'static str, (u16, &'static str, &'static str)>);
@@ -20,7 +22,7 @@ impl Network for Answers {
         let (status, location, body) = self
             .0
             .get(request.url.as_str())
-            .ok_or_else(|| PortError::Failed(request.url.clone()))?;
+            .ok_or_else(|| PortError::Failed(Message::said(&request.url)))?;
         Ok(HttpResponse {
             status: *status,
             headers: vec![("location".to_owned(), (*location).to_owned())],
@@ -29,7 +31,7 @@ impl Network for Answers {
     }
 
     fn tcp_connect(&self, host: &str, _: u16) -> Result<Box<dyn Connection>, PortError> {
-        Err(PortError::Failed(host.to_owned()))
+        Err(PortError::Failed(Message::said(host)))
     }
 }
 
@@ -64,7 +66,10 @@ fn mg_req_0681_5_a_failure_of_uv_names_the_host_or_the_file() {
     match uv_failure(offline, &home) {
         PythonInstallError::Unreachable { host, detail } => {
             assert_eq!(host, "pypi.org");
-            assert!(detail.ends_with("Caused by: dns error"), "{detail}");
+            assert!(
+                detail.to_string().ends_with("Caused by: dns error"),
+                "{detail}"
+            );
         }
         other => panic!("{other:?}"),
     }
@@ -111,7 +116,8 @@ fn mg_req_0681_uv_gets_its_own_settings_and_its_failure_is_told() {
              UV_SYSTEM_CERTS=1\nnone\n"
         )
     );
-    let error = run(&["pip"]).unwrap_err().to_string();
+    let error = run(&["pip"]).unwrap_err();
+    let error = format!("{error:?}");
     assert!(error.contains("no solution"), "{error}");
 }
 
@@ -134,10 +140,10 @@ fn mg_req_0681_an_environment_of_mergus_holds_its_own_python() {
 
 /// Runs `work` until no child another test forks holds the program it starts open.
 #[cfg(unix)]
-fn once_free<T, E: std::fmt::Display>(work: impl Fn() -> Result<T, E>) -> Result<T, E> {
+fn once_free<T, E: std::fmt::Debug>(work: impl Fn() -> Result<T, E>) -> Result<T, E> {
     loop {
         match work() {
-            Err(error) if error.to_string().contains("os error 26") => {
+            Err(error) if format!("{error:?}").contains("os error 26") => {
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
             result => return result,
@@ -199,6 +205,6 @@ fn mg_req_0681_an_interpreter_says_its_versions() {
     let error = versions("bad", "printf 'one\\ntwo\\n' >&2; exit 1").unwrap_err();
     assert_eq!(
         error.to_string(),
-        PortError::Failed("two".to_owned()).to_string()
+        PortError::Failed(mergus_ports::Message::said("two")).to_string()
     );
 }

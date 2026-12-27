@@ -16,8 +16,9 @@ use super::RealFileSystem;
 use crate::quote::quote_identifier;
 use crate::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
-    Extension, LoadedExtension, MacroRun, PortError, Resources, ResultColumn, SessionLimit,
-    SessionLock, SqlText, SqlValue, name_new_place, placed_elsewhere, sql, verified_catalog,
+    Extension, LoadedExtension, MacroRun, Message, Operation, PortError, Resources, ResultColumn,
+    SessionLimit, SessionLock, SqlText, SqlValue, message, name_new_place, placed_elsewhere, sql,
+    verified_catalog,
 };
 use locked::checked;
 use protection::not_loaded;
@@ -82,7 +83,8 @@ impl RealDatabase {
     ///
     /// Fails when `root` is not a directory that can be entered.
     pub fn resolve_from(root: &Path) -> Result<(), PortError> {
-        std::env::set_current_dir(root).map_err(|error| files::place("enter", root).io(&error))
+        std::env::set_current_dir(root)
+            .map_err(|error| files::place(Operation::Enter, root).io(&error))
     }
 
     /// Returns a database that caches its extensions under `cache`, the directory `[cache]`
@@ -315,7 +317,9 @@ impl DatabaseConnection for RealConnection {
     }
 
     fn append_arrow(&mut self, table: &str, batch: &RecordBatch) -> Result<(), PortError> {
-        if let Some(naive) = zones::exact(batch).map_err(PortError::Failed)? {
+        if let Some(naive) =
+            zones::exact(batch).map_err(|error| PortError::Failed(Message::said(error)))?
+        {
             return zones::append(&self.connection, table, naive).map_err(failed);
         }
         let mut appender = self.connection.appender(table).map_err(failed)?;
@@ -332,7 +336,7 @@ impl DatabaseConnection for RealConnection {
         if !installed {
             // Made here, so that a cache that cannot be written keeps its kind.
             std::fs::create_dir_all(&self.extension_dir)
-                .map_err(|error| files::place("create", &self.extension_dir).io(&error))?;
+                .map_err(|error| files::place(Operation::Create, &self.extension_dir).io(&error))?;
             self.connection
                 .execute_batch(sql!("INSTALL {quoted}", quoted).as_str())
                 .map_err(|_| PortError::ExtensionUnavailable {
@@ -506,7 +510,5 @@ fn unprepared(error: duckdb::Error) -> PortError {
 
 /// Converts a DuckDB error into a [`PortError`].
 fn failed(error: duckdb::Error) -> PortError {
-    PortError::Failed(format!(
-        "the database cannot run a statement: DuckDB failed: {error}"
-    ))
+    PortError::Failed(message!("ports-duckdb-cannot-run", error))
 }

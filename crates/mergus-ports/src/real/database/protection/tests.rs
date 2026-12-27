@@ -228,7 +228,7 @@ fn mg_req_1058_unverified_extension_refused() {
     assert_eq!(cache_dir, database.extension_dir());
     assert!(!detail.is_empty());
     assert_eq!(error.code(), Some("MG-1014"));
-    let message = error.to_string();
+    let message = crate::said(&error);
     assert!(message.contains("delete"), "{message}");
     assert!(connection.loaded_extensions().is_empty());
     let loaded = text(

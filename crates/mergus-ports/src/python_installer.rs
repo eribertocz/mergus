@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{PortError, Python};
+use crate::{Message, PortError, Python, Said, message};
 
 /// The versions an interpreter reports, or those recorded in the binary.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -21,27 +21,38 @@ pub struct PythonVersions {
 }
 
 /// Why an environment could not be created (MG-REQ-0681.5).
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PythonInstallError {
     /// A host could not be reached, or did not give the file.
-    #[error("`{host}` could not be reached: {detail}")]
     Unreachable {
         /// The host.
         host: String,
         /// What went wrong.
-        detail: String,
+        detail: Said,
     },
     /// A file could not be written.
-    #[error("`{}` could not be written: {detail}", path.display())]
     Unwritable {
         /// The file or directory.
         path: PathBuf,
         /// What went wrong.
-        detail: String,
+        detail: Said,
     },
     /// Anything else, such as a download whose SHA-256 is not the recorded one.
-    #[error("{0}")]
-    Failed(String),
+    Failed(Message),
+}
+
+impl PythonInstallError {
+    /// What a person reads of the error.
+    #[must_use]
+    pub fn message(&self) -> Message {
+        match self {
+            Self::Unreachable { host, detail } => message!("ports-could-not-reach", host, detail),
+            Self::Unwritable { path, detail } => {
+                message!("ports-could-not-write", path = path.display(), detail)
+            }
+            Self::Failed(message) => message.clone(),
+        }
+    }
 }
 
 /// Creates Python environments and opens Python interpreters.

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use arrow::array::make_array;
 use arrow::datatypes::{DataType, Schema, TimeUnit};
+use arrow::error::ArrowError;
 use arrow::record_batch::RecordBatch;
 use duckdb::Connection;
 
@@ -35,7 +36,7 @@ pub(super) fn in_utc(connection: &Connection) -> Result<(), PortError> {
 /// # Errors
 ///
 /// Fails when Arrow refuses a column without its zone, which is an error of Mergus.
-pub(super) fn exact(batch: &RecordBatch) -> Result<Option<Naive>, String> {
+pub(super) fn exact(batch: &RecordBatch) -> Result<Option<Naive>, ArrowError> {
     let naive = DataType::Timestamp(TimeUnit::Nanosecond, None);
     let schema = batch.schema();
     let mut names = Vec::new();
@@ -52,15 +53,14 @@ pub(super) fn exact(batch: &RecordBatch) -> Result<Option<Naive>, String> {
             continue;
         }
         let data = column.to_data().into_builder().data_type(naive.clone());
-        columns.push(make_array(data.build().map_err(|error| error.to_string())?));
+        columns.push(make_array(data.build()?));
         fields.push(field.as_ref().clone().with_data_type(naive.clone()));
         names.push(field.name().clone());
     }
     if names.is_empty() {
         return Ok(None);
     }
-    let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns)
-        .map_err(|error| error.to_string())?;
+    let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns)?;
     Ok(Some(Naive { batch, names }))
 }
 

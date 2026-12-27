@@ -6,7 +6,7 @@ use std::os::fd::OwnedFd;
 use std::process::{Child, Command as StdCommand, Stdio};
 
 use crate::child::{ConfinedChild, Pipes, Process};
-use crate::{Command, ConfinementError};
+use crate::{Command, ConfinementError, Reason};
 
 impl Process for Child {
     fn try_wait(&mut self) -> io::Result<Option<Option<i32>>> {
@@ -44,7 +44,9 @@ pub(crate) fn start(
     let (Some(stdin), Some(stdout), Some(stderr)) =
         (child.stdin.take(), child.stdout.take(), child.stderr.take())
     else {
-        return Err(failed(io::Error::other("it has no standard streams")));
+        return Err(failed(
+            Reason::new("confinement-no-streams", command.program.display()).into(),
+        ));
     };
     let pipes = Pipes {
         stdin: File::from(OwnedFd::from(stdin)),

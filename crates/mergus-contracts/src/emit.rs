@@ -4,6 +4,8 @@
 //! writes or prints a contract document takes a [`ValidDocument`], so a document that fails
 //! validation cannot be emitted.
 
+use crate::validate::listed;
+use crate::{Text, Told, displayed, text};
 use serde::Serialize;
 use serde_json::Value;
 use thiserror::Error;
@@ -176,7 +178,6 @@ impl ValidDocument {
 #[derive(Debug, Error)]
 pub enum EmitError {
     /// The document cannot be serialized to JSON.
-    #[error("internal error: the `{contract}` document cannot be serialized: {message}")]
     Serialize {
         /// The name of the contract.
         contract: &'static str,
@@ -184,7 +185,6 @@ pub enum EmitError {
         message: String,
     },
     /// The schema of the contract cannot be used.
-    #[error("internal error: the schema of `{contract}` cannot be used: {source}")]
     Schema {
         /// The name of the contract.
         contract: &'static str,
@@ -192,7 +192,6 @@ pub enum EmitError {
         source: SchemaError,
     },
     /// The document does not match the schema of its contract.
-    #[error("internal error: the `{contract}` document does not match its schema: {}", list(.violations))]
     Invalid {
         /// The name of the contract.
         contract: &'static str,
@@ -201,13 +200,26 @@ pub enum EmitError {
     },
 }
 
-fn list(violations: &[Violation]) -> String {
-    violations
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("; ")
+impl Told for EmitError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Serialize { contract, message } => {
+                text!("contracts-serialize", contract, message)
+            }
+            Self::Schema { contract, source } => text!("contracts-schema", contract, source),
+            Self::Invalid {
+                contract,
+                violations,
+            } => text!(
+                "contracts-invalid",
+                contract,
+                violations = listed(violations)
+            ),
+        }
+    }
 }
+
+displayed!(EmitError);
 
 /// Serializes `document` and validates it against the schema of its contract.
 ///

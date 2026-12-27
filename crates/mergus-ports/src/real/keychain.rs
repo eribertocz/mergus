@@ -1,8 +1,7 @@
 //! The keychain of the operating system, through `keyring`.
 
+use crate::{Keychain, Operation, Place, PortError, PortName, message};
 use keyring::{Entry, Error};
-
-use crate::{Keychain, Place, PortError, PortName};
 
 /// The keychain of the operating system: Keychain Services on macOS, Credential Manager on
 /// Windows and the Secret Service elsewhere.
@@ -14,48 +13,52 @@ impl Keychain for RealKeychain {
         match entry(service, account)?.get_password() {
             Ok(value) => Ok(Some(value)),
             Err(Error::NoEntry) => Ok(None),
-            Err(error) => Err(failed("read", service, account, &error)),
+            Err(error) => Err(failed(Operation::Read, service, account, &error)),
         }
     }
 
     fn set(&self, service: &str, account: &str, value: &str) -> Result<(), PortError> {
         entry(service, account)?
             .set_password(value)
-            .map_err(|error| failed("write", service, account, &error))
+            .map_err(|error| failed(Operation::Write, service, account, &error))
     }
 
     fn delete(&self, service: &str, account: &str) -> Result<(), PortError> {
         match entry(service, account)?.delete_credential() {
             Ok(()) => Ok(()),
-            Err(Error::NoEntry) => Err(PortError::NotFound(place("delete", service, account))),
-            Err(error) => Err(failed("delete", service, account, &error)),
+            Err(Error::NoEntry) => Err(PortError::NotFound(place(
+                Operation::Delete,
+                service,
+                account,
+            ))),
+            Err(error) => Err(failed(Operation::Delete, service, account, &error)),
         }
     }
 }
 
 /// Returns the entry of `service` and `account`.
 fn entry(service: &str, account: &str) -> Result<Entry, PortError> {
-    Entry::new(service, account).map_err(|error| failed("open", service, account, &error))
+    Entry::new(service, account).map_err(|error| failed(Operation::Open, service, account, &error))
 }
 
 /// The place of `operation` on an entry, shown by its service and account.
-fn place(operation: &'static str, service: &str, account: &str) -> Place {
-    let entry = format!("the keychain entry of service `{service}` and account `{account}`");
+fn place(operation: Operation, service: &str, account: &str) -> Place {
+    let entry = message!("ports-keychain-entry", service, account);
     Place::new(PortName::Keychain, operation, entry)
 }
 
 /// Converts a `keyring` error into a [`PortError`]. Only the kind of the error is kept: a
 /// `keyring` error can carry the bytes of an entry, which must never be shown (MG-REQ-1002).
-fn failed(operation: &'static str, service: &str, account: &str, error: &Error) -> PortError {
+fn failed(operation: Operation, service: &str, account: &str, error: &Error) -> PortError {
     let place = place(operation, service, account);
     match error {
         Error::NoStorageAccess(_) | Error::PlatformFailure(_) => {
-            PortError::Unreachable(place.because("the keychain cannot be reached"))
+            PortError::Unreachable(place.because(message!("ports-why-keychain-unreached")))
         }
         Error::BadEncoding(_) => {
-            PortError::Undecodable(place.because("the value is not valid text"))
+            PortError::Undecodable(place.because(message!("ports-why-no-text")))
         }
-        _ => place.failed("the keychain refused the operation"),
+        _ => place.failed(message!("ports-why-keychain-refused")),
     }
 }
 
@@ -64,11 +67,11 @@ mod tests {
     use keyring::Error;
 
     use super::{RealKeychain, failed};
-    use crate::{Keychain, PortError};
+    use crate::{Keychain, Operation, PortError};
 
     #[test]
     fn mg_req_0153_a_keychain_failure_has_the_kind_of_its_error() {
-        let failure = |error: &Error| failed("read", "mergus", "warehouse", error);
+        let failure = |error: &Error| failed(Operation::Read, "mergus", "warehouse", error);
         for error in [
             Error::NoStorageAccess("locked".into()),
             Error::PlatformFailure("no service".into()),
@@ -82,7 +85,7 @@ mod tests {
         let other = failure(&Error::Invalid("account".into(), "empty".into()));
         assert_eq!(other.code(), None);
         let place = "the keychain entry of service `mergus` and account `warehouse`";
-        assert!(other.to_string().contains(place), "{other}");
+        assert!(crate::said(&other).contains(place), "{other}");
     }
 
     /// A machine without a keychain fails with `Unreachable`; one with a keychain has no entry for

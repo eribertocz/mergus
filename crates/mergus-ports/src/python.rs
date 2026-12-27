@@ -31,7 +31,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CancelToken, Place, PortError, PortName, ProcessOutput};
+use crate::{CancelToken, Operation, Place, PortError, PortName, ProcessOutput, message};
 
 /// The version of the tree document this crate reads.
 pub const PYTHON_TREE_VERSION: u32 = 1;
@@ -130,13 +130,21 @@ impl PythonTree {
     /// with a [`PortError`] of its kind when it is not a tree document of version
     /// [`PYTHON_TREE_VERSION`].
     pub fn from_json(json: &str) -> Result<Self, PortError> {
-        let place = || Place::new(PortName::Python, "read", "the tree of a Python file");
-        let document: Document = serde_json::from_str(json)
-            .map_err(|error| place().failed(format!("not a Python tree: {error}")))?;
+        let place = || {
+            Place::new(
+                PortName::Python,
+                Operation::Read,
+                message!("ports-python-tree"),
+            )
+        };
+        let document: Document = serde_json::from_str(json).map_err(|error| {
+            place().failed(message!("ports-why-no-tree", error = error.to_string()))
+        })?;
         if document.version != PYTHON_TREE_VERSION {
-            return Err(place().failed(format!(
-                "Python tree version {} is not {PYTHON_TREE_VERSION}",
-                document.version
+            return Err(place().failed(message!(
+                "ports-why-tree-version",
+                found = document.version.to_string(),
+                expected = PYTHON_TREE_VERSION.to_string()
             )));
         }
         match document.error {

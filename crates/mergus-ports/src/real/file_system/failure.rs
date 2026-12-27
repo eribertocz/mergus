@@ -3,7 +3,7 @@
 use std::io;
 use std::path::Path;
 
-use crate::{Place, PortError, PortName};
+use crate::{Operation, Place, PortError, PortName};
 
 /// Returns the path as text for an error message.
 pub(super) fn shown(path: &Path) -> String {
@@ -11,11 +11,11 @@ pub(super) fn shown(path: &Path) -> String {
 }
 
 /// The place of `operation` on `path`.
-pub(super) fn place(operation: &'static str, path: &Path) -> Place {
+pub(super) fn place(operation: Operation, path: &Path) -> Place {
     Place::new(PortName::FileSystem, operation, shown(path))
 }
 
 /// Gives the port error of an I/O error of `operation` on `path`.
-pub(super) fn at(operation: &'static str, path: &Path) -> impl Fn(io::Error) -> PortError {
+pub(super) fn at(operation: Operation, path: &Path) -> impl Fn(io::Error) -> PortError {
     move |error| place(operation, path).io(&error)
 }

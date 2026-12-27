@@ -45,6 +45,7 @@ mod manifest_pii;
 pub mod names;
 mod read;
 mod schema;
+#[macro_use]
 mod text;
 pub mod time;
 mod trace;
@@ -56,7 +57,7 @@ pub use emit::{Contract, ContractSchema, EmitError, ValidDocument, validate};
 pub use events::{required_fields, validate_event};
 pub use read::{ReadError, read};
 pub use schema::{KEYWORDS, Schema, SchemaError};
-pub use text::{Language, Text, Value};
+pub use text::{Language, Text, Told, Untold, Value};
 pub use trace::TraceId;
 pub use validate::{Violation, check_against, validate_manifest};
 

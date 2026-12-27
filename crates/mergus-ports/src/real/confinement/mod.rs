@@ -7,12 +7,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 
-use mergus_confinement::{Command, ConfinedChild, ConfinementError, Pipes, ReadPath};
+use mergus_confinement::{Command, ConfinedChild, ConfinementError, Pipes, ReadPath, Reason};
 use serde::Deserialize;
 
 use super::RealPython;
 use super::python::{POLL, running};
-use crate::{CancelToken, Conversation, Place, PortError, PortName, ProcessOutput, Python, Talk};
+use crate::{
+    CancelToken, Conversation, Message, Operation, Place, PortError, PortName, ProcessOutput,
+    Python, Talk, message,
+};
 
 /// The program that prints [`Paths`].
 const PATHS: &str = include_str!("python_paths.py");
@@ -59,7 +62,7 @@ pub(super) fn converse(
         let missing = conversation.current_dir.display().to_string();
         return Err(PortError::NotFound(Place::new(
             PortName::Python,
-            "enter",
+            Operation::Enter,
             missing,
         )));
     }
@@ -71,7 +74,7 @@ pub(super) fn converse(
         .map_err(|error| refused(&error, &python.interpreter))?;
     let shown = python.interpreter.display().to_string();
     let Some(pipes) = child.take_pipes() else {
-        return Err(running(&shown).failed("it has no pipes"));
+        return Err(running(&shown).failed(message!("ports-why-no-pipes")));
     };
     speak(child, pipes, conversation, talk, &shown)
 }
@@ -131,10 +134,10 @@ fn paths(python: &RealPython) -> Result<Paths, PortError> {
     let output = python.run(PATHS, &[], current)?;
     if output.code != Some(0) {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(place.failed(format!("it failed: {}", stderr.trim())));
+        return Err(place.failed(message!("ports-why-it-failed", error = stderr.trim())));
     }
     serde_json::from_slice(&output.stdout)
-        .map_err(|error| place.failed(format!("it does not say where its files are: {error}")))
+        .map_err(|error| place.failed(message!("ports-why-no-paths", error)))
 }
 
 /// Lets `talk` speak with `child`, stops the child when the token of `conversation` is set or
@@ -229,13 +232,31 @@ fn end_of(mut pipe: impl Read) -> Vec<u8> {
 /// The port error of `error`, for the interpreter `interpreter`.
 fn refused(error: &ConfinementError, interpreter: &Path) -> PortError {
     match error {
-        ConfinementError::Missing { .. } | ConfinementError::Unreadable { .. } => {
-            PortError::Unconfined(format!(
-                "a Polars model runs only in a confined process: {error}"
-            ))
-        }
+        ConfinementError::Missing { mechanism, detail } => PortError::Unconfined(message!(
+            "ports-unconfined-missing",
+            mechanism = *mechanism,
+            detail = said(detail)
+        )),
+        ConfinementError::Unreadable { path, command } => PortError::Unconfined(message!(
+            "ports-unconfined-unreadable",
+            path = path.display(),
+            command
+        )),
         ConfinementError::Start { error, .. } => {
-            running(&interpreter.display().to_string()).io(error)
+            let place = running(&interpreter.display().to_string());
+            let reason = Reason::of(error);
+            match reason.key {
+                "confinement-said" => place.io(error),
+                _ => place.failed(said(&reason)),
+            }
         }
     }
+}
+
+/// The message of `reason`.
+fn said(reason: &Reason) -> Message {
+    let variables = reason.variables.iter();
+    variables.fold(Message::new(reason.key), |message, (name, value)| {
+        message.with(name, value)
+    })
 }

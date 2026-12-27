@@ -1,6 +1,6 @@
 //! The `SqlParser` port: DuckDB's SQL parser, without executing anything (MG-REQ-0193).
 
-use crate::PortError;
+use crate::{PortError, message};
 
 /// DuckDB's SQL parser.
 pub trait SqlParser: Send + Sync {
@@ -24,8 +24,6 @@ pub trait SqlParser: Send + Sync {
     /// Fails when the parser itself cannot be reached.
     fn parse_select_list(&self, expression: &str) -> Result<String, PortError> {
         let _ = expression;
-        Err(PortError::Failed(
-            "this parser cannot parse a select list".to_owned(),
-        ))
+        Err(PortError::Failed(message!("ports-no-select-list")))
     }
 }

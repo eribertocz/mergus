@@ -1,49 +1,37 @@
 //! The error every port returns.
 
-use std::path::PathBuf;
+use std::fmt;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::{Cause, Place, RefusedAccess};
+use crate::{Cause, Message, Place, RefusedAccess, message};
 
 /// A failure reported by a port. A failure of a known kind carries it (MG-REQ-0153), and
 /// [`PortError::code`] gives the code of that kind.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PortError {
     /// The file, object, directory or program does not exist.
-    #[error("`{}` was not found: {}", .0.target, .0.cannot())]
     NotFound(Place),
     /// A source or a storage cannot be reached.
-    #[error("`{}` cannot be reached: {}{}", .0.place.target, .0.place.cannot(), .0.shown())]
     Unreachable(Cause),
     /// The disk or the quota is full.
-    #[error("the disk or the quota is full: {}{}", .0.place, .0.shown())]
     StorageFull(Cause),
     /// Access was denied.
-    #[error("access to `{}` was denied: {}{}", .0.place.target, .0.place.cannot(), .0.shown())]
     AccessDenied(Cause),
     /// A file or an object cannot be decoded.
-    #[error("`{}` cannot be decoded: {}{}", .0.place.target, .0.place.cannot(), .0.shown())]
     Undecodable(Cause),
     /// The operation failed, and its cause is of none of the known kinds.
-    #[error("{0}")]
-    Failed(String),
+    Failed(Message),
     /// A conditional write was refused, and nothing was written: the file or object already
     /// exists, or it changed since it was read.
-    #[error("`{0}` already exists or changed since it was read")]
     Conflict(String),
     /// DuckDB refused a statement: a parser, catalog or binder error in its text, which the
     /// user can fix. The message is DuckDB's.
-    #[error("{0}")]
     Refused(String),
     /// A column type that is not a DuckDB scalar type Mergus writes into DDL.
-    #[error("`{0}` is not a DuckDB column type Mergus can create")]
     UnsupportedType(String),
     /// A DuckDB extension is not in its cache directory and cannot be downloaded from its
     /// host (MG-REQ-0194.3).
-    #[error(
-        "the DuckDB extension `{extension}` is not in `{}` and cannot be downloaded from `{host}`",
-        cache_dir.display()
-    )]
     ExtensionUnavailable {
         /// The name of the extension.
         extension: String,
@@ -54,11 +42,6 @@ pub enum PortError {
     },
     /// A cached DuckDB extension whose signature DuckDB rejects (MG-REQ-1058.1). It is never
     /// loaded unsigned.
-    #[error(
-        "the DuckDB extension `{extension}` in `{}` failed DuckDB's signature check: {detail}; \
-         delete its cached file so that it is downloaded again",
-        cache_dir.display()
-    )]
     ExtensionRejected {
         /// The name of the extension.
         extension: String,
@@ -69,11 +52,6 @@ pub enum PortError {
     },
     /// A PostgreSQL connection that is not local sets an `sslmode` that does not verify the
     /// server (MG-REQ-1052.1). It is refused before connecting.
-    #[error(
-        "the PostgreSQL connection `{connection}` sets `sslmode={sslmode}`, which does not \
-         verify the server's certificate and host name; only a local connection may, so use \
-         `sslmode=verify-full`"
-    )]
     UnverifiedTls {
         /// The connection, without its password (MG-REQ-1002).
         connection: String,
@@ -82,17 +60,12 @@ pub enum PortError {
     },
     /// A DuckLake catalog attached with the `ENCRYPTED` option exists and is not encrypted
     /// (MG-REQ-0515.3).
-    #[error("the DuckLake catalog `{catalog}` is not encrypted")]
     UnencryptedCatalog {
         /// The metadata database of the catalog, as attached.
         catalog: String,
     },
     /// The folder of a DuckLake store was moved or copied without a data file its current version
     /// needs (MG-REQ-0530.3). Nothing was changed.
-    #[error(
-        "the store was moved without all its data: `{file}` is not in the folder `{folder}`, and \
-         nothing was changed; copy the whole folder of the store again"
-    )]
     MovedWithoutData {
         /// The path the file must have.
         file: String,
@@ -101,10 +74,6 @@ pub enum PortError {
     },
     /// The catalog of a store whose place does not follow its `location` remembers that its data
     /// is in another folder or prefix than the one given (MG-REQ-0530.6).
-    #[error(
-        "the DuckLake catalog remembers its data in `{remembered}`, and the project gives \
-         `{given}`; set `catalog` and `data_path` of the zone to the store that holds the data"
-    )]
     OtherDataPath {
         /// The place the catalog remembers.
         remembered: String,
@@ -113,10 +82,6 @@ pub enum PortError {
     },
     /// The connection value of a PostgreSQL source already sets a libpq parameter that
     /// Mergus sets for a protected session (MG-REQ-0429.3). The value is never shown.
-    #[error(
-        "the connection value of source `{source_name}` already sets `{parameter}`, which Mergus \
-         sets for every source session"
-    )]
     SessionParameterSet {
         /// The name the source is attached as.
         source_name: String,
@@ -125,13 +90,11 @@ pub enum PortError {
     },
     /// No Python interpreter was found: neither the configured one, nor one in the project's
     /// `.venv`, nor one on the search path. `searched` lists what was tried, in order.
-    #[error("no Python interpreter was found; tried {}", .searched.join(", "))]
     PythonNotFound {
         /// The interpreters tried, in order.
         searched: Vec<String>,
     },
     /// An operation did not finish in time.
-    #[error("{}", timed_out(place, *after))]
     TimedOut {
         /// Where it timed out: the target is the program or the host.
         place: Place,
@@ -141,7 +104,6 @@ pub enum PortError {
     },
     /// A Python file is not valid Python. The message is the interpreter's; lines and columns
     /// start at 1, and a column counts characters.
-    #[error("{message}")]
     PythonSyntax {
         /// The interpreter's message.
         message: String,
@@ -152,16 +114,13 @@ pub enum PortError {
     },
     /// This machine cannot confine the Python child of a Polars model, so none was started
     /// (MG-REQ-0688.5).
-    #[error("{0}")]
-    Unconfined(String),
+    Unconfined(Message),
     /// The run's cancel token was set while the operation ran: DuckDB interrupted the
     /// statement, which wrote nothing more (MG-REQ-0708.1). It is not a failure.
-    #[error("the operation was cancelled")]
     Cancelled,
     /// A session locked for project text refused a statement (MG-REQ-0134.1): DuckDB gave a
     /// Permission Error, or an Invalid Input Error ending with "the configuration has been
     /// locked". DuckDB's text, which can quote a path or a URL, is not kept.
-    #[error("the locked session refused the statement: {access}")]
     LockRefused {
         /// The kind of access refused.
         access: RefusedAccess,
@@ -169,6 +128,83 @@ pub enum PortError {
 }
 
 impl PortError {
+    /// Returns what a person reads of the error, as [`Message::text`] gives it: a
+    /// `mergus_contracts::Text`.
+    #[must_use]
+    pub fn text<T, V>(&self) -> T
+    where
+        T: From<(&'static str, Vec<(&'static str, V)>)>,
+        V: From<String> + From<T>,
+    {
+        self.message().text()
+    }
+
+    /// The key of the error and its variables.
+    #[must_use]
+    pub fn message(&self) -> Message {
+        match self {
+            Self::NotFound(place) => place.message("ports-not-found"),
+            Self::Unreachable(cause) => cause.message("ports-unreachable"),
+            Self::StorageFull(cause) => cause.message("ports-storage-full"),
+            Self::AccessDenied(cause) => cause.message("ports-access-denied"),
+            Self::Undecodable(cause) => cause.message("ports-undecodable"),
+            Self::Failed(message) | Self::Unconfined(message) => message.clone(),
+            Self::Conflict(target) => message!("ports-conflict", target),
+            Self::Refused(detail) => message!("ports-refused", detail),
+            Self::UnsupportedType(name) => {
+                message!("ports-unsupported-type", name)
+            }
+            Self::ExtensionUnavailable {
+                extension,
+                host,
+                cache_dir,
+            } => message!(
+                "ports-extension-unavailable",
+                extension,
+                directory = shown(cache_dir),
+                host
+            ),
+            Self::ExtensionRejected {
+                extension,
+                cache_dir,
+                detail,
+            } => message!(
+                "ports-extension-rejected",
+                extension,
+                directory = shown(cache_dir),
+                detail
+            ),
+            Self::PythonNotFound { searched } => {
+                message!("ports-python-not-found", searched = searched.join(", "))
+            }
+            Self::TimedOut { place, after } => timed_out(place, *after),
+            Self::PythonSyntax { message, .. } => {
+                message!("ports-python-syntax", detail = message)
+            }
+            Self::Cancelled => message!("ports-cancelled"),
+            Self::LockRefused { access } => {
+                message!("ports-lock-refused", access = access.message())
+            }
+            Self::UnverifiedTls {
+                connection,
+                sslmode,
+            } => message!("ports-unverified-tls", connection, sslmode),
+            Self::UnencryptedCatalog { catalog } => {
+                message!("ports-unencrypted-catalog", catalog)
+            }
+            Self::MovedWithoutData { file, folder } => {
+                message!("ports-moved-without-data", file, folder)
+            }
+            Self::OtherDataPath { remembered, given } => {
+                message!("ports-other-data-path", remembered, given)
+            }
+            Self::SessionParameterSet {
+                source_name,
+                parameter,
+            } => message!("ports-session-parameter-set", source_name, parameter),
+        }
+    }
+
     /// Returns the `MG-####` code of an error the user can fix (MG-REQ-0008), that of its kind
     /// for a failure of a known kind (MG-REQ-0153); `None` for the others, which the caller
     /// reports with its own code. A code another rule gives to the failure wins
@@ -216,11 +252,26 @@ impl PortError {
     }
 }
 
+/// The key and the variables, for a programmer; a person reads [`PortError::text`].
+impl fmt::Display for PortError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.message().fmt(formatter)
+    }
+}
+
+impl std::error::Error for PortError {}
+
+/// `path`, as a message shows it.
+fn shown(path: &Path) -> String {
+    path.display().to_string()
+}
+
 /// The message of [`PortError::TimedOut`].
-fn timed_out(place: &Place, after: Option<Duration>) -> String {
-    let limit = after.map_or_else(
-        || "took too long".to_owned(),
-        |after| format!("did not finish within {after:?} and was stopped"),
-    );
-    format!("`{}` {limit}: {}", place.target, place.cannot())
+fn timed_out(place: &Place, after: Option<Duration>) -> Message {
+    match after {
+        None => place.message("ports-timed-out"),
+        Some(after) => place
+            .message("ports-stopped")
+            .with("after", format!("{after:?}")),
+    }
 }

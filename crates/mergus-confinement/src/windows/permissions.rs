@@ -15,7 +15,7 @@ use windows_sys::Win32::Security::{
 use windows_sys::Win32::Storage::FileSystem::{FILE_GENERIC_EXECUTE, FILE_GENERIC_READ};
 
 use super::{container, missing, wide};
-use crate::{ConfinementError, ReadPath};
+use crate::{ConfinementError, ReadPath, Reason};
 
 /// The identifier of every AppContainer, as `icacls` takes it.
 const EVERY_CONTAINER: &str = "*S-1-15-2-1";
@@ -29,7 +29,7 @@ const WRITE: &str = "(OI)(CI)M";
 /// Lets every AppContainer read `read`, or fails with the command that would when Mergus did
 /// not create it.
 pub(super) fn let_read(read: &ReadPath) -> Result<(), ConfinementError> {
-    let failed = |error: io::Error| missing(&format!("`{}`: {error}", read.path.display()));
+    let failed = |error: io::Error| refused(&read.path, &error);
     if is_readable(&read.path).map_err(failed)? {
         return Ok(());
     }
@@ -49,7 +49,7 @@ pub(super) fn let_read(read: &ReadPath) -> Result<(), ConfinementError> {
 pub(super) fn let_write(dir: &Path, sid: PSID) -> Result<(), ConfinementError> {
     container::text(sid)
         .and_then(|sid| grant(dir, &format!("*{sid}:{WRITE}")))
-        .map_err(|error| missing(&format!("`{}`: {error}", dir.display())))
+        .map_err(|error| refused(dir, &error))
 }
 
 /// Adds `permission` to those of `path`; what is under it inherits them.
@@ -65,10 +65,18 @@ fn grant(path: &Path, permission: &str) -> io::Result<()> {
     }
     let mut said = output.stdout;
     said.extend(output.stderr);
-    Err(io::Error::other(format!(
-        "icacls failed: {}",
-        String::from_utf8_lossy(&said).trim()
-    )))
+    let said = String::from_utf8_lossy(&said);
+    Err(Reason::new("confinement-icacls", said.trim()).into())
+}
+
+/// The error of the permissions of `path`, which did not change because of `error`.
+fn refused(path: &Path, error: &io::Error) -> ConfinementError {
+    let mut reason = Reason::of(error);
+    if reason.key == "confinement-said" {
+        reason.key = "confinement-said-of";
+    }
+    reason.variables.push(("path", path.display().to_string()));
+    missing(reason)
 }
 
 /// Whether the permissions of `path` let every AppContainer read and run it.

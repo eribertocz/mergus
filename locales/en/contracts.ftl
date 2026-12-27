@@ -1,0 +1,44 @@
+# The texts of `mergus-contracts` (MG-REQ-1318).
+
+contracts-serialize = internal error: the `{ $contract }` document cannot be serialized: { $message }
+contracts-schema = internal error: the schema of `{ $contract }` cannot be used: { $source }
+contracts-invalid = internal error: the `{ $contract }` document does not match its schema: { $violations }
+contracts-read-schema = the schema of `{ $contract }` cannot be used: { $source }
+contracts-read-invalid = the document does not match the schema of `{ $contract }`: { $violations }
+contracts-deserialize = the document cannot be read as `{ $contract }`: { $message }
+contracts-schema-error = the schema is not supported: { $pointer }: { $message }
+
+contracts-violation = { $pointer }: { $message }
+contracts-event-needs = the property `{ $field }`, required by the event type, is missing
+contracts-only-run-finished = only `run_finished` has a `result`
+contracts-result-members = `result` has { $members } members, not exactly one
+contracts-pii-absent = `pii` is absent, never empty
+contracts-columns-sorted = the columns are sorted by name, each once
+contracts-labels-sorted = the labels are a non-empty array, sorted, each once
+contracts-not-json = not JSON: { $error }
+contracts-no-definition = `$ref` names no definition `{ $name }`
+contracts-expected-object = expected an object
+contracts-expected-string = expected a string
+contracts-unsupported-keyword = unsupported keyword `{ $keyword }`
+contracts-reference-start = `$ref` must start with `{ $defs }`
+contracts-one-type = `type` must be one type name
+contracts-enum-non-empty = `enum` must be a non-empty array
+contracts-required-strings = `required` must be an array of strings
+contracts-additional-false = `additionalProperties` must be `false`
+contracts-not-of-type = the value is not of type `{ $kind }`
+contracts-not-the-constant = the value is not the constant { $constant }
+contracts-not-in-enum = the value is not one of the values of `enum`
+contracts-property-missing = the required property `{ $name }` is missing
+contracts-property-not-allowed = the property is not allowed
+contracts-pin-needs = a `{ $kind }` pin needs `{ $name }`
+contracts-pin-has-no = a `{ $kind }` pin has no `{ $name }`
+contracts-level-has-no = a table at level { $level } has no `{ $member }`
+contracts-not-the-pinned = the value is not the version its `pin` reads
+contracts-form-trace = 32 lowercase hexadecimal characters, not all zero
+contracts-form-time = an RFC 3339 UTC time with milliseconds and `Z`
+contracts-form-hash = `sha256:` and 64 lowercase hexadecimal digits
+contracts-form-digits = a string of decimal digits
+contracts-form-duration = a positive integer followed by `m`, `h` or `d`
+contracts-form-non-empty = a non-empty string
+contracts-form-integer = an integer from 0
+contracts-not-of-form = the value is not { $expected }

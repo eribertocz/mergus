@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use duckdb::Connection;
 
 use super::failed;
-use crate::{PortError, RefusedAccess, SessionLock, SqlText, sql};
+use crate::{PortError, RefusedAccess, SessionLock, SqlText, message, sql};
 
 /// The number of the next locked session of this process, which names its temporary
 /// directory.
@@ -29,9 +29,9 @@ pub(super) fn lock(
         let number = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
         let own = spill.join(format!("session-{}-{number}", std::process::id()));
         let own = own.to_str().ok_or_else(|| {
-            PortError::Failed(format!(
-                "the temporary directory `{}` is not valid Unicode",
-                own.display()
+            PortError::Failed(message!(
+                "ports-temporary-not-unicode",
+                path = own.display()
             ))
         })?;
         connection
