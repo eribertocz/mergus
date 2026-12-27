@@ -61,9 +61,12 @@ data and with `mergus remove source <name> [--table <table>]`. The source itself
 
 The section Models MUST list every model of the project, those that nothing stores too:
 
-1. MG-REQ-1479.1: one group for each layer, with the names and the order of Flow (MG-REQ-1448.8), each with its number. A row has the icon of
+1. MG-REQ-1479.1: one group for each folder directly under `models/` in the order
+   of the flow, then "Intermediate", with the models in no such folder and those of a folder of that name, and then Gold, each
+   with its number. A row has the icon of
    its engine, its name, its state in words when it is not healthy, its rows and until when its data reach. The
-   rows of a model computed when it is read are "computed when read", never 0.
+   rows of a model computed when it is read are "computed when read", never 0. From phase 0.11 the groups are the folders of the
+   person (MG-REQ-1468.2), and a row says the catalog and schema of its model.
 2. MG-REQ-1479.2: those that failed or warn come first; the others go by name. One search, with filters by
    layer and state, covers every group. With 10,000 models it opens under 1 second.
 3. MG-REQ-1479.3: a row opens the page of the model (MG-REQ-1465). In phase 0.10 nothing here creates or
@@ -72,4 +75,4 @@ The section Models MUST list every model of the project, those that nothing stor
 - Kind: behavior
 - Verify: test `mg_req_1479_models_listed_with_their_state`
 - Depends: MG-REQ-1421, MG-REQ-1465
-- Decision: 0177, 0185
+- Decision: 0177, 0185, 0195

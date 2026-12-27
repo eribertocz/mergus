@@ -54,6 +54,7 @@ Implementers never use this map: they use `just spec-context`.
 | Zones raw / work / ops / gold | storage | [zones](storage/zones.md) |
 | Raw layer | storage | [raw](storage/raw.md) |
 | Storage profiles and guarantee levels | storage | [profiles](storage/profiles.md) |
+| The catalogs Mergus keeps, their keeper, PostgreSQL, operations (phase 0.12) | storage | [catalogs](storage/catalogs.md) |
 | SQL models | model | [sql](model/sql.md) |
 | File layout of published tables: partitions and order | model | [layout](model/layout.md) |
 | Model steps, one language per model, the `.sql` form, the Polars child and its streams, preview | model | [steps](model/steps.md) |
@@ -106,6 +107,7 @@ Implementers never use this map: they use `just spec-context`.
 | Design tokens, manifest and messages of the pieces (phase 0.10) | ui | [host](ui/host.md) |
 | Code, build, libraries and tests of the UI (phase 0.10) | ui | [build](ui/build.md) |
 | From a file or a database to a published table (phase 0.10) | ui | [first-table](ui/first-table.md) |
+| Catalog, schema and name on the screen, errors as they were given (phase 0.11) | ui | [table-names](ui/table-names.md) |
 | Another program let in on one computer: credential, permissions, functions (phase 0.11) | ui | [programs](ui/programs.md) |
 | The whole journey: first project, schedule and alerts, download (phase 0.10) | ui | [journey](ui/journey.md) |
 | Resource governor | ops | [resources](ops/resources.md) |

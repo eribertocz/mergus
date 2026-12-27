@@ -1,0 +1,126 @@
+---
+id: storage-catalogs
+title: The catalogs that Mergus keeps, and PostgreSQL
+crate: mergus-runtime
+phase: "0.12"
+status: draft
+depends_on: [storage-profiles, storage-zones]
+---
+
+# The catalogs that Mergus keeps
+
+A catalog is the list of what is stored; the data are Parquet files beside it. Mergus keeps its own, on one computer or on a server:
+
+```
+Mergus ──loads, computes, publishes──▶ encrypted Parquet files
+   │
+   └──Quack, this computer only──▶ the keeper ──▶ raw · intermediate · gold · operations   (encrypted DuckDB files)
+```
+
+| Catalog | For | Kept by |
+|---|---|---|
+| DuckDB files, served with Quack | Everybody, at first | Mergus |
+| PostgreSQL | A company that already has it | The company |
+
+A team uses one Mergus on a server and enters with the browser. Nothing is different inside: the same program, the same keeper.
+
+### MG-REQ-0532 · Mergus keeps the catalogs of its data
+
+The catalogs of raw, intermediate and gold MUST be DuckDB files that one process of Mergus, the keeper, opens and serves with Quack:
+
+1. MG-REQ-0532.1: any command that needs them starts the keeper when none runs, and it ends when nobody has used it for
+   a minute. Nobody starts, configures or sees it. It is the same alone and inside a host (Ornis).
+2. MG-REQ-0532.2: the keeper holds the lists and does no work with the data: whoever loads, computes or publishes reads and writes the Parquet
+   files itself. It stays up when that work fails.
+3. MG-REQ-0532.3: its code is a module of its own, apart from the code that uses it, and both speak only through Quack, on one computer
+   too. No other code opens the files.
+4. MG-REQ-0532.4: a batch and the row that says it was loaded are written in one transaction. After a cut, a command asks whether the
+   batch is there before it writes it again, and files that no catalog names are deleted by maintenance.
+5. MG-REQ-0532.5: two writers that meet on one row are tried again by Mergus, up to a limit, and the person sees nothing of it.
+6. MG-REQ-0532.6: before the release, a test with 1, 10, 50 and 100 clients gives the number up to which Mergus advises these
+   catalogs. The documentation says that number and how it was measured.
+
+- Kind: behavior
+- Verify: test `mg_req_0532_catalogs_kept_and_served`
+- Depends: MG-REQ-0521, MG-REQ-0531
+- Decision: 0197
+
+### MG-REQ-0533 · The keeper serves catalogs and nothing else
+
+A client of the keeper MUST NOT reach through it anything but the catalogs:
+
+1. MG-REQ-0533.1: it listens on this computer alone, with a random token for each start that only the user who runs Mergus can read.
+2. MG-REQ-0533.2: before it listens it has no access to files or network but its own files, no stored secret, and its configuration is locked: a client reads no
+   file, writes none, attaches nothing and changes no setting.
+3. MG-REQ-0533.3: the code of a model never reaches the keeper by itself: MG-REQ-0374 refuses its functions, and the tables of the
+   catalogs themselves (`__ducklake_metadata_*`) are no name of MG-REQ-0388. Attaching raw as read-only is not taken as a protection, because a
+   client with the token writes the catalog all the same.
+
+- Kind: behavior
+- Verify: test `mg_req_0533_keeper_gives_catalogs_only`
+- Depends: MG-REQ-0374, MG-REQ-0532
+- Decision: 0197
+
+### MG-REQ-0534 · A catalog on disk says nothing
+
+The files of the catalogs and of operations MUST be encrypted whole, so that whoever copies them reads no name, no value and no key:
+
+1. MG-REQ-0534.1: each has a key of its own, made by Mergus and kept in the keychain (MG-REQ-1001), and never shown by a query, a log
+   or an error.
+2. MG-REQ-0534.2: when the first key is made Mergus gives once a recovery code, which opens the project when the keychain is lost, and says that without
+   both the data cannot be read. The copy of MG-REQ-1476 is opened by the same code.
+3. MG-REQ-0534.3: no minimum or maximum is kept of a column of personal data, in any catalog.
+
+- Kind: behavior
+- Verify: test `mg_req_0534_catalog_file_says_nothing`
+- Depends: MG-REQ-1001, MG-REQ-1062
+- Decision: 0197
+
+### MG-REQ-0535 · Moving to PostgreSQL and back
+
+Creating a project MUST ask nothing about catalogs. Settings, Catalog, shows the state of the one in use and lets the person move it:
+
+1. MG-REQ-0535.1: it says who keeps it ("Mergus keeps it"), whether it is well, how many tables it has, how many people use it and when the
+   last copy was made. It names neither DuckDB nor Quack.
+2. MG-REQ-0535.2: "Move to PostgreSQL" has three steps: connect, with the password to the keychain (MG-REQ-1009); check that it
+   connects, that the connection is encrypted and that the user may create what is needed; and move. The third is not reached while a check fails.
+3. MG-REQ-0535.3: only the lists are copied: the data files stay. Meanwhile nothing is published, and Mergus says so. The former
+   catalog is in use until the new one was read whole and found equal, and is kept until the next copy.
+4. MG-REQ-0535.4: the way back is the same. `mergus catalog move` does it in the terminal, with `--dry-run` and `--json`.
+5. MG-REQ-0535.5: PostgreSQL is reached without the keeper. The names it holds are protected by its owner, not by
+   MG-REQ-0534: the screen and the documentation say so, and what PostgreSQL offers for it is studied and written there when this rule is implemented.
+6. MG-REQ-0535.6: Mergus advises PostgreSQL only over the number of MG-REQ-0532.6.
+
+- Kind: behavior
+- Verify: test `mg_req_0535_catalog_moved_without_moving_data`
+- Depends: MG-REQ-0532, MG-REQ-1009, MG-REQ-1447
+- Decision: 0197
+
+### MG-REQ-0536 · Operations, with its whole name
+
+The ops tables (MG-REQ-0278) MUST be called operations, and be kept by the keeper:
+
+1. MG-REQ-0536.1: the file is `operations.duckdb`, its schema `operations`, its table in `project.toml` `[operations]` and its contract
+   `mergus_operations`. It is a DuckDB file and no DuckLake: small rows that change often.
+2. MG-REQ-0536.2: several commands write it at once, and `MG-1319` ends. With PostgreSQL for the catalogs it stays a file kept
+   by Mergus.
+3. MG-REQ-0536.3: it holds no secret. The rows of a failed test that it holds may be of persons, so it is encrypted (MG-REQ-0534).
+
+- Kind: behavior
+- Verify: test `mg_req_0536_operations_kept_and_encrypted`
+- Depends: MG-REQ-0278, MG-REQ-0532
+- Decision: 0197
+
+### MG-REQ-0537 · A project of 0.11 comes over by itself
+
+`mergus migrate` MUST bring the catalogs of a project of 0.11 to these rules without losing a row:
+
+1. MG-REQ-0537.1: a DuckDB catalog that is not encrypted, and a SQLite one, become encrypted DuckDB files; the `sqlite` extension is no longer used for
+   catalogs. The profiles `local` and `shared` are one, `local`.
+2. MG-REQ-0537.2: `ops` becomes operations (MG-REQ-0536), in the file and in `project.toml`.
+3. MG-REQ-0537.3: the former files are kept until the new ones were read whole and found equal, and are then deleted, because they say names.
+
+- Kind: behavior
+- Verify: test `mg_req_0537_former_catalogs_brought_over`
+- Depends: MG-REQ-0534, MG-REQ-0536
+- Decision: 0197

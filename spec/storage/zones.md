@@ -112,3 +112,20 @@ sensitive as the raw it is computed from, so it shares raw's credentials and enc
 - Phase: 0.9
 - Decision: 0128
 - Depends: MG-REQ-0656, MG-REQ-1201
+
+### MG-REQ-0531 · Intermediates have a catalog of their own
+
+From phase 0.11 the stored intermediates (MG-REQ-0526) MUST live in a DuckLake of their own, `intermediate`, and not in the raw store:
+
+1. MG-REQ-0531.1: it takes its profile and location from `[raw]`, in the folder `intermediate/`, with its own catalog and data key; in
+   PostgreSQL, a schema of its own. It exists once a model is stored in it, and a project that stores none has no such store.
+2. MG-REQ-0531.2: its earlier versions are no history for anybody: maintenance expires those older than one day and deletes
+   their files, whatever the retention of raw.
+3. MG-REQ-0531.3: a stored table is `<schema>.<model>__<h>`. The rest of MG-REQ-0526 holds as it is.
+4. MG-REQ-0531.4: `mergus migrate` drops the schema `intermediate` of the raw catalog; its tables are computed again when needed.
+
+- Kind: behavior
+- Verify: test `mg_req_0531_intermediates_in_their_own_catalog`
+- Phase: 0.11
+- Depends: MG-REQ-0526, MG-REQ-0389
+- Decision: 0196
