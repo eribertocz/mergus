@@ -1,7 +1,6 @@
 //! The one path every command goes through: its project, its idempotency key, its journal, its
 //! events, its diagnostics and its exit code.
 
-use mergus_contracts::generated::mergus_events_v1::{Actor, ActorKind};
 use mergus_ops::JournalLock;
 use mergus_ports::{FileSystem, ParseOnce, ReadOnce};
 
@@ -17,7 +16,6 @@ use super::halt::Halt;
 use super::idempotency::{self, Found};
 use super::init::init;
 use super::name::VERSION;
-use super::ops::Ops;
 use super::output::{Output, diagnostic_line, internal_line};
 use super::ports::Ports;
 use super::project::{self, ProjectEnvironment};
@@ -29,7 +27,7 @@ use super::{
     backup, cli_schema, dev, diff, exit, explain, language, ls, plan, preview, promote, python,
     rollback, run, run_id, run_status, schedule, status, trace, ui, why,
 };
-use mergus_contracts::{Diagnostic, Text, text};
+use mergus_contracts::{Diagnostic, text};
 
 /// The last exit code of an internal error (MG-REQ-1128.3).
 const INTERNAL_LAST: u8 = 19;
@@ -260,15 +258,7 @@ fn drive<'a>(
         }
         Ok(invocation) => {
             let env = invocation.value(ENV).unwrap_or(mergus_project::PROD);
-            // MG-REQ-1102.1 and MG-REQ-1222.4: only `run`, `backfill` and `promote` journal.
-            // MG-REQ-1102.4: the journals other runs left are loaded before anything else.
-            // MG-REQ-1108.1: who started them is the account of the process.
-            if invocation.command.journals() {
-                let retries_left = super::limits::retries_of(&invocation);
-                let ops = Ops::open(ports, output.run_id())
-                    .map(|ops| ops.with_retries_left(retries_left));
-                output.attach(ops, actor(ports)?);
-            }
+            super::ops::start::journal(ports, &invocation, output)?;
             let ports = &ports.on_environment(env);
             output.set_environment(env);
             output.started(invocation.command, arguments)?;
@@ -324,27 +314,6 @@ fn dispatch(
             found.map_or_else(Halt::ending, |found| Ok((exit::SUCCESS, found)))
         }
     }
-}
-
-/// The person who started the command: the account the operating system reports for the
-/// process, never a variable, an argument or a project file (MG-REQ-1108.1).
-///
-/// # Errors
-///
-/// Fails with [`CommandError::Internal`] when the system cannot say: a run with no actor is not
-/// possible.
-fn actor(ports: &Ports<'_>) -> Result<Actor, CommandError> {
-    let id = ports.environment.account().map_err(|error| {
-        CommandError::Internal(text!(
-            "runtime-unknown-actor",
-            error = error.text::<Text, _>()
-        ))
-    })?;
-    Ok(Actor {
-        id,
-        kind: ActorKind::Person,
-        on_behalf_of: None,
-    })
 }
 
 /// The diagnostic that stops `invocation` before it runs: `failure`, else, for a command

@@ -173,6 +173,7 @@ impl ParameterError {
 }
 
 impl Told for ParameterError {
+    // size: one table: the message of each error
     fn text(&self) -> Text {
         match self {
             Self::Invalid {

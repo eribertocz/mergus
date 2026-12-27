@@ -25,6 +25,7 @@
 #![forbid(unsafe_code)]
 
 mod check;
+mod check_error;
 mod command;
 mod document;
 mod error;
@@ -40,9 +41,10 @@ use mergus_contracts::names::MENURA_PROGRAM;
 use mergus_ports::{Environment, Process};
 
 pub use check::{
-    Argument, BOUND_TIME_ZONE, BindError, Binding, Build, Check, CheckKind, MissingMember,
-    Parameter, Summary, bind, bind_summary,
+    Argument, BOUND_TIME_ZONE, Binding, Build, Check, CheckKind, Parameter, Summary, bind,
+    bind_summary,
 };
+pub use check_error::{BindError, MissingMember};
 pub use document::{Document, read_output};
 pub use error::MenuraError;
 pub use find::{Archive, Finder, Found, Origin};

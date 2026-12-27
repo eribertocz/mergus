@@ -145,11 +145,10 @@ pub(super) fn step4(
         gold.write(&plan.name, WriteMode::Replace, built.stream())
             .map_err(PublishError::gold(stage.location, STEP, writing))?;
     }
-    let snapshot = gold.commit().map_err(PublishError::gold(
-        stage.location,
-        STEP,
-        text!("publish-to-commit"),
-    ))?;
+    let committing = text!("publish-to-commit");
+    let snapshot = gold
+        .commit()
+        .map_err(PublishError::gold(stage.location, STEP, committing))?;
     for (plan, built) in rows {
         entries.add(&plan, built.count(), &snapshot)?;
         verify(stage, checks, &snapshot, plan, &mut summaries)?;

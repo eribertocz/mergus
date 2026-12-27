@@ -137,6 +137,7 @@ impl StepError {
 }
 
 impl Told for StepError {
+    // size: one table: the message of each error
     fn text(&self) -> Text {
         match self {
             Self::Recursive { path, line, .. } => text!("project-recursive", path, line),

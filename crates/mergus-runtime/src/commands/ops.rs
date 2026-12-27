@@ -20,6 +20,7 @@ use serde_json::{Map, Value, json};
 
 mod log_lines;
 mod recovery;
+pub(crate) mod start;
 
 use recovery::{not_created, recovered, take_lock};
 pub(crate) use recovery::{settings, settings_of};

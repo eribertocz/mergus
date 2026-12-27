@@ -361,6 +361,7 @@ pub enum ProjectError {
 }
 
 impl Told for ProjectError {
+    // size: one table: the message of each error
     fn text(&self) -> Text {
         match self {
             Self::DuplicateModel {

@@ -4,14 +4,14 @@
 
 use std::time::Duration;
 
-use crate::commands::diagnostic::Resolved;
 use mergus_contracts::generated::mergus_events_v1::{
-    Actor, CommandResult, Location, MergusEvents, MergusEventsSeverity, MergusEventsType, Step,
+    Actor, CommandResult, MergusEvents, MergusEventsType, Step,
 };
 use mergus_cycle::StepEnd;
 use mergus_ops::{Planned, rfc3339};
 use mergus_ports::{Clock, FileSystem, MonotonicTime, Random};
 
+use crate::commands::diagnostic::Resolved;
 use crate::commands::error::{CommandError, unexpected};
 use crate::commands::ops::Ops;
 use crate::commands::run_id;
@@ -20,6 +20,7 @@ use crate::{Done, Listener, Message, Outcome};
 use mergus_contracts::{Contract, Diagnostic, Language, Text, Told, TraceId, validate_event};
 
 mod audience;
+mod diagnostics;
 mod finish;
 mod handover;
 mod hidden;
@@ -289,44 +290,6 @@ impl<'a> Output<'a> {
         self.clock
     }
 
-    /// Reports `diagnostic` and returns the exit code it calls for.
-    pub(crate) fn diagnostic(&mut self, diagnostic: &Diagnostic) -> Result<u8, CommandError> {
-        let diagnostic = &self.shown(diagnostic);
-        let resolved = Resolved::of(diagnostic)?;
-        if crate::commands::confirm::REFUSALS.contains(&diagnostic.code) {
-            self.refused = true;
-        }
-        {
-            let mut event = self.event(MergusEventsType::Diagnostic);
-            event.code = Some(diagnostic.code.to_owned());
-            event.severity = Some(if diagnostic.warning {
-                MergusEventsSeverity::Warning
-            } else {
-                MergusEventsSeverity::Error
-            });
-            event.message = Some(diagnostic.message.to_string());
-            event.location = diagnostic.location.as_ref().and_then(|at| {
-                at.line.map(|line| Location {
-                    file: at.file.clone(),
-                    line: number(line),
-                    column: at.column.map(number),
-                })
-            });
-            event.hint = Some(resolved.hint(Language::English));
-            event.next = (!diagnostic.next.is_empty()).then(|| diagnostic.next.clone());
-            self.keep(&event)?;
-            // MG-REQ-1320.1: only `--lang` changes them, and only for who asked.
-            if let Some(language) = self.language {
-                event.message = Some(diagnostic.message.render(language));
-                event.hint = Some(resolved.hint(language));
-            }
-            self.say(&event)?;
-        }
-        self.listener.hear(Message::Diagnostic(&resolved))?;
-        self.diagnostics.push(diagnostic.clone());
-        Ok(resolved.exit_code)
-    }
-
     /// Reports the warnings `MG-1101` of opening the ops of the run: journals kept again,
     /// or a journal the ops directory cannot hold (MG-REQ-0277.1, MG-REQ-1102.5).
     pub(crate) fn ops_warnings(&mut self) -> Result<(), CommandError> {
@@ -426,9 +389,4 @@ fn without_language(args: &[String]) -> Vec<String> {
         }
     }
     kept
-}
-
-/// A line or a column as an event field.
-fn number(value: usize) -> i64 {
-    i64::try_from(value).unwrap_or(i64::MAX)
 }

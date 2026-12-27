@@ -107,6 +107,18 @@ impl AdapterError {
     }
 
     /// The first cause of the failure of the storage that is an `E`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mergus_adapter::AdapterError;
+    /// use mergus_contracts::Text;
+    ///
+    /// let full = std::io::Error::other("os error 28");
+    /// let failed = AdapterError::storage(Text::verbatim("the disk is full"), full);
+    /// assert!(failed.cause::<std::io::Error>().is_some());
+    /// assert!(failed.cause::<std::fmt::Error>().is_none());
+    /// ```
     #[must_use]
     pub fn cause<E: Error + 'static>(&self) -> Option<&E> {
         let mut cause: Option<&(dyn Error + 'static)> = match self {

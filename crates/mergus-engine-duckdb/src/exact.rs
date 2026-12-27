@@ -136,6 +136,10 @@ fn convert(column: &ArrayRef, field: &Field) -> Result<ArrayRef, Text> {
     if source == target {
         return Ok(Arc::clone(column));
     }
+    let unlike = |key: &'static str| {
+        let text = Text::new(key).with("source", source.to_string());
+        text.with("target", target.to_string())
+    };
     if let (DataType::Timestamp(from_unit, from), DataType::Timestamp(to_unit, to)) =
         (source, target)
         && from != to
@@ -150,11 +154,7 @@ fn convert(column: &ArrayRef, field: &Field) -> Result<ArrayRef, Text> {
                     .map_err(|error| Text::verbatim(error.to_string()))?;
                 Ok(make_array(data))
             }
-            _ => Err(text!(
-                "engine-duckdb-loses-zone",
-                source = source.to_string(),
-                target = target.to_string()
-            )),
+            _ => Err(unlike("engine-duckdb-loses-zone")),
         };
     }
     let options = CastOptions {
@@ -162,25 +162,14 @@ fn convert(column: &ArrayRef, field: &Field) -> Result<ArrayRef, Text> {
         ..CastOptions::default()
     };
     let cast = |array: &ArrayRef, to: &DataType| {
-        cast_with_options(array, to, &options).map_err(|_| {
-            text!(
-                "engine-duckdb-not-exact",
-                source = source.to_string(),
-                target = target.to_string()
-            )
-        })
+        cast_with_options(array, to, &options).map_err(|_| unlike("engine-duckdb-not-exact"))
     };
     let converted = cast(column, target)?;
     let back = cast(&converted, source)?;
     for row in 0..column.len() {
         let lost = converted.is_null(row) && !column.is_null(row);
         if lost || !same(column, &back, row) {
-            return Err(text!(
-                "engine-duckdb-row-not-exact",
-                source = source.to_string(),
-                row,
-                target = target.to_string()
-            ));
+            return Err(unlike("engine-duckdb-row-not-exact").with("row", row));
         }
     }
     Ok(converted)

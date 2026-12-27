@@ -73,6 +73,16 @@ impl<'a> Resolved<'a> {
     }
 
     /// What to do about it: its own hint, or that of the catalog, in `language`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mergus_runtime::{Diagnostic, Language, Resolved, Text};
+    ///
+    /// let diagnostic = Diagnostic::of_code("MG-1307", Text::verbatim("`a` already exists"));
+    /// let resolved = Resolved::of(&diagnostic).unwrap();
+    /// assert!(resolved.hint(Language::English).starts_with("Choose another name"));
+    /// ```
     #[must_use]
     pub fn hint(&self, language: Language) -> String {
         match &self.diagnostic.hint {
@@ -82,6 +92,16 @@ impl<'a> Resolved<'a> {
     }
 
     /// Why the error matters: the cause of the catalog, in `language` (MG-REQ-1346.3).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mergus_runtime::{Diagnostic, Language, Resolved, Text};
+    ///
+    /// let diagnostic = Diagnostic::of_code("MG-1307", Text::verbatim("`a` already exists"));
+    /// let resolved = Resolved::of(&diagnostic).unwrap();
+    /// assert!(resolved.why(Language::Spanish).starts_with("Un archivo que crea"));
+    /// ```
     #[must_use]
     pub fn why(&self, language: Language) -> String {
         entry_in(self.diagnostic.code, language).cause

@@ -259,6 +259,7 @@ impl PublishError {
 }
 
 impl Told for PublishError {
+    // size: one table: the message of each error
     fn text(&self) -> Text {
         match self {
             Self::Check { step, failure } => text!(

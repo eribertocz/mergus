@@ -76,11 +76,8 @@ pub(crate) fn init(
         }
         .into());
     }
-    let demo = invocation.flag(DEMO);
-    let plan = Plan {
-        root,
-        entries: entries(&name, &profile, &location, demo),
-    };
+    let entries = entries(&name, &profile, &location, invocation.flag(DEMO));
+    let plan = Plan { root, entries };
     plan.check(ports.files)?;
     Ok(plan)
 }

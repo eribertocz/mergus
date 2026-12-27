@@ -1,7 +1,7 @@
 //! The columns the models see of each raw table the plan reads, before anything is loaded:
 //! a database table's from its source, a file table's from its files (MG-REQ-0704).
 
-use mergus_contracts::{Text, Told};
+use mergus_contracts::Told;
 use std::collections::BTreeMap;
 use std::path::Path;
 

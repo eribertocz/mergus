@@ -204,6 +204,7 @@ impl PythonModelError {
 }
 
 impl Told for PythonModelError {
+    // size: one table: the message of each error
     fn text(&self) -> Text {
         match self {
             Self::AsyncStep { path, step, line } => text!("project-async-step", path, line, step),

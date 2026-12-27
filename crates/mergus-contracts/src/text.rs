@@ -1,214 +1,35 @@
 //! What Mergus shows to a person: a message key and named variables, turned into a sentence by
 //! the message files of `locales/` (MG-REQ-1318).
 
+mod language;
+mod value;
+
 use std::cmp::Ordering;
 use std::fmt;
-use std::path::Display;
-use std::sync::LazyLock;
 
-use fluent_bundle::concurrent::FluentBundle;
-use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
+use fluent_bundle::FluentArgs;
 
-/// The message files `locales/<language>/<part>.ftl` of each part, in every language
-/// (MG-REQ-1318.1).
-macro_rules! files {
-    ($($part:literal),* $(,)?) => {
-        [
-            &[$(include_str!(concat!("../../../locales/en/", $part, ".ftl"))),*],
-            &[$(include_str!(concat!("../../../locales/es/", $part, ".ftl"))),*],
-        ]
-    };
-}
-
-/// The message files of each language, in the order of [`Language`].
-const FILES: [&[&str]; 2] = files![
-    "adapter",
-    "adapter-ducklake",
-    "catalog",
-    "cli",
-    "command",
-    "confinement",
-    "contracts",
-    "cycle",
-    "engine-duckdb",
-    "engine-polars",
-    "load",
-    "menura",
-    "ops",
-    "plan",
-    "ports",
-    "project",
-    "publish",
-    "quality",
-    "runtime",
-    "schedule",
-    "security",
-    "source",
-    "terms",
-    "upkeep",
-];
-
-/// The language a person reads (MG-REQ-1319). Programs read English unless they ask.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Language {
-    /// English, the source of every message.
-    #[default]
-    English,
-    /// Spanish.
-    Spanish,
-}
-
-impl Language {
-    /// The language `code` names: exactly `en` or `es` (MG-REQ-1319.1).
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use mergus_contracts::Language;
-    ///
-    /// assert_eq!(Language::of_code("es"), Some(Language::Spanish));
-    /// assert_eq!(Language::of_code("es_PE"), None);
-    /// ```
-    #[must_use]
-    pub fn of_code(code: &str) -> Option<Self> {
-        match code {
-            "en" => Some(Self::English),
-            "es" => Some(Self::Spanish),
-            _ => None,
-        }
-    }
-
-    /// The language of a value of the system, such as `es_PE.UTF-8`: Spanish for `es` alone
-    /// or before `_`, `-`, `.` or `@`, English for any other (MG-REQ-1319.1).
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use mergus_contracts::Language;
-    ///
-    /// assert_eq!(Language::of_system("es-ES"), Language::Spanish);
-    /// assert_eq!(Language::of_system("est_EE"), Language::English);
-    /// ```
-    #[must_use]
-    pub fn of_system(value: &str) -> Self {
-        match value.strip_prefix("es") {
-            Some(rest) if rest.is_empty() || rest.starts_with(['_', '-', '.', '@']) => {
-                Self::Spanish
-            }
-            _ => Self::English,
-        }
-    }
-}
-
-/// The value of one variable of a message.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Value {
-    /// A value the user wrote, a name, or what another program said, shown as it is
-    /// (MG-REQ-1320.3).
-    Verbatim(String),
-    /// A number, which Fluent formats and selects plurals by.
-    Number(i64),
-    /// A message of its own, rendered in the same language.
-    Message(Box<Text>),
-    /// Messages of their own, one after another with a separator, such as a new line, between
-    /// them.
-    Listed(Vec<Text>, &'static str),
-}
-
-/// Values shown as they are.
-macro_rules! verbatim {
-    ($($kind:ty),*) => {
-        $(impl From<$kind> for Value {
-            fn from(value: $kind) -> Self {
-                Self::Verbatim(value.to_string())
-            }
-        })*
-    };
-}
-
-/// Numbers, which Fluent formats.
-macro_rules! numbers {
-    ($($kind:ty),*) => {
-        $(impl From<$kind> for Value {
-            fn from(value: $kind) -> Self {
-                Self::Number(i64::try_from(value).unwrap_or(i64::MAX))
-            }
-        }
-        impl From<&$kind> for Value {
-            fn from(value: &$kind) -> Self {
-                Self::from(*value)
-            }
-        })*
-    };
-}
-
-verbatim!(
-    &str,
-    &&str,
-    &String,
-    &Box<str>,
-    char,
-    &char,
-    Display<'_>,
-    serde_json::Error
-);
-numbers!(u8, i32, u16, u32, u64, usize, i64);
-
-impl From<String> for Value {
-    fn from(value: String) -> Self {
-        Self::Verbatim(value)
-    }
-}
-
-impl From<Text> for Value {
-    fn from(value: Text) -> Self {
-        Self::Message(Box::new(value))
-    }
-}
-
-impl From<&Text> for Value {
-    fn from(value: &Text) -> Self {
-        Self::from(value.clone())
-    }
-}
-
-/// Each text on its line.
-impl From<Vec<Text>> for Value {
-    fn from(value: Vec<Text>) -> Self {
-        Self::Listed(value, "\n")
-    }
-}
-
-/// The message of an error, or of anything else that tells itself.
-impl<T: Told> From<&T> for Value {
-    fn from(value: &T) -> Self {
-        Self::from(value.text())
-    }
-}
-
-/// The message of a crate that knows no [`Text`]: its key, and its variables by their names.
-impl From<Untold> for Value {
-    fn from(value: Untold) -> Self {
-        Self::from(Text::from(value))
-    }
-}
-
-impl Value {
-    /// The value in `language`.
-    fn render(&self, language: Language) -> FluentValue<'_> {
-        match self {
-            Self::Verbatim(text) => FluentValue::from(text.as_str()),
-            Self::Number(number) => FluentValue::from(*number),
-            Self::Message(text) => FluentValue::from(text.render(language)),
-            Self::Listed(texts, between) => {
-                let texts: Vec<String> = texts.iter().map(|text| text.render(language)).collect();
-                FluentValue::from(texts.join(between))
-            }
-        }
-    }
-}
+pub use language::Language;
+use language::bundle;
+pub use value::Value;
 
 /// What tells itself to a person, such as an error.
+///
+/// # Examples
+///
+/// ```
+/// use mergus_contracts::{Text, Told, text};
+///
+/// struct Unknown(&'static str);
+///
+/// impl Told for Unknown {
+///     fn text(&self) -> Text {
+///         text!("command-hint-use", closest = self.0)
+///     }
+/// }
+///
+/// assert_eq!(Unknown("run").text().to_string(), "Use `run`.");
+/// ```
 pub trait Told {
     /// What happened, in no language yet.
     fn text(&self) -> Text;
@@ -304,6 +125,16 @@ impl Text {
     /// The same text with `rewrite` applied to every value shown as it is, such as to hide a
     /// connection another program named. It gets the name of the variable of the value, empty
     /// for a whole text shown as it is.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mergus_contracts::text;
+    ///
+    /// let text = text!("command-hint-use", closest = "hunter2");
+    /// let hidden = text.rewritten(&|_, value| value.replace("hunter2", "***"));
+    /// assert_eq!(hidden.to_string(), "Use `***`.");
+    /// ```
     #[must_use]
     pub fn rewritten(&self, rewrite: &dyn Fn(&str, &str) -> String) -> Self {
         match &self.0 {
@@ -344,6 +175,15 @@ impl Text {
     }
 
     /// The same message with the variable `name` set to `value`; a verbatim text has none.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mergus_contracts::Text;
+    ///
+    /// let text = Text::new("command-hint-use").with("closest", "run");
+    /// assert_eq!(text.to_string(), "Use `run`.");
+    /// ```
     #[must_use]
     pub fn with(mut self, name: &'static str, value: impl Into<Value>) -> Self {
         if let Said::Message { variables, .. } = &mut self.0 {
@@ -416,6 +256,15 @@ impl Text {
 
     /// The sentence in `language`; a message that language lacks is shown in English
     /// (MG-REQ-1319.4).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mergus_contracts::{Language, text};
+    ///
+    /// let text = text!("command-hint-use", closest = "run");
+    /// assert_eq!(text.render(Language::Spanish), "Usa `run`.");
+    /// ```
     #[must_use]
     pub fn render(&self, language: Language) -> String {
         let (key, variables) = match &self.0 {
@@ -502,31 +351,6 @@ impl PartialEq<String> for Text {
 
 /// A message can be the cause of an error of a trait that names none.
 impl std::error::Error for Text {}
-
-/// The messages of `language`.
-fn bundle(language: Language) -> &'static FluentBundle<FluentResource> {
-    static ENGLISH: LazyLock<FluentBundle<FluentResource>> = LazyLock::new(|| load("en", FILES[0]));
-    static SPANISH: LazyLock<FluentBundle<FluentResource>> = LazyLock::new(|| load("es", FILES[1]));
-    match language {
-        Language::English => &ENGLISH,
-        Language::Spanish => &SPANISH,
-    }
-}
-
-/// The bundle of the language `code` with the messages of `files`. The check `messages` fails
-/// on a file that does not parse, so what does parse of it is what is kept.
-fn load(code: &str, files: &[&str]) -> FluentBundle<FluentResource> {
-    let language = code.parse().unwrap_or_default();
-    let mut bundle = FluentBundle::new_concurrent(vec![language]);
-    // The pages and the terminal hold no right-to-left text to isolate a variable from.
-    bundle.set_use_isolating(false);
-    for file in files {
-        let resource =
-            FluentResource::try_new((*file).to_owned()).unwrap_or_else(|(partial, _)| partial);
-        bundle.add_resource_overriding(resource);
-    }
-    bundle
-}
 
 #[cfg(test)]
 mod tests {

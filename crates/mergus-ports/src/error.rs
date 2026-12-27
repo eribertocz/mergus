@@ -139,6 +139,7 @@ impl PortError {
         self.message().text()
     }
 
+    // size: one table: the message of each error
     /// The key of the error and its variables.
     #[must_use]
     pub fn message(&self) -> Message {

@@ -178,6 +178,7 @@ impl EngineError {
 }
 
 impl Told for EngineError {
+    // size: one table: the message of each error
     fn text(&self) -> Text {
         match self {
             Self::Unrepresentable {

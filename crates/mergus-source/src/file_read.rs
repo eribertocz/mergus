@@ -300,15 +300,9 @@ pub fn read_file(
         let flags = flags.as_string::<i32>();
         if let Some(row) = (0..flags.len()).find(|row| !flags.is_null(*row)) {
             let (column, target) = unfit(&columns, flags.value(row));
-            failure = Some(malformed(
-                scan,
-                text!(
-                    "source-value-unfit",
-                    record = record + row + 1,
-                    column,
-                    target
-                ),
-            ));
+            let record = record + row + 1;
+            let unfit = text!("source-value-unfit", record, column, target);
+            failure = Some(malformed(scan, unfit));
             return Err(PortError::Failed(message!("source-no-cast")));
         }
         record += batch.num_rows();

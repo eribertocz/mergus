@@ -108,6 +108,16 @@ pub(crate) fn file(code: &str) -> Option<&'static str> {
 
 /// The text of the catalog file of `code` for a person who reads `language`, or `None` when
 /// the code has none.
+///
+/// # Examples
+///
+/// ```
+/// use mergus_runtime::{Language, catalog_file};
+///
+/// let text = catalog_file("MG-1302", Language::Spanish).unwrap();
+/// assert!(text.contains("no encontr\u{f3}"));
+/// assert_eq!(catalog_file("MG-9999", Language::English), None);
+/// ```
 #[must_use]
 pub fn file_in(code: &str, language: Language) -> Option<&'static str> {
     let (_, english, spanish) = FILES.iter().find(|(known, ..)| *known == code)?;
