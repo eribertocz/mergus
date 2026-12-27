@@ -252,7 +252,11 @@ fn mg_req_1036_gold_gate_blocks_allowed_pii() {
         error.fix,
         "pii = { email = { allow = true, reason = \"<why>\" } }"
     );
-    assert!(error.message.contains("`email`"), "{}", error.message);
+    assert!(
+        error.message.to_string().contains("`email`"),
+        "{}",
+        error.message
+    );
 
     let allowed = json!({ "email": { "allow": true, "reason": "the CRM needs it" } });
     let pii = ModelPii::of(&options("customers", true, allowed)).unwrap();

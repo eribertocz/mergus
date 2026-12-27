@@ -2,6 +2,7 @@
 //! process reads, from the environment or the keychain, and finds it in an output, whose
 //! error never shows it.
 
+use mergus_contracts::Text;
 use mergus_ports::{Environment, Keychain};
 use mergus_security::{ExposeSecret, KEYCHAIN_SERVICE, SecretRef, Witness, resolve};
 use mergus_sim::{SimEnvironment, SimKeychain};
@@ -57,7 +58,7 @@ fn found_and_hidden(witness: &Witness) {
         let line = format!("connecting with {secret}, failed");
         assert!(witness.holds(line.as_bytes()), "{secret}");
         let error = witness
-            .check("standard error", line.as_bytes())
+            .check(&Text::verbatim("standard error"), line.as_bytes())
             .unwrap_err();
         let message = error.to_string();
         assert!(message.contains("INV-06"), "{message}");
@@ -66,7 +67,11 @@ fn found_and_hidden(witness: &Witness) {
     }
     // Values that are not secrets, and a text without any secret, pass.
     for text in ["not-a-secret", "another-service", "a clean log line"] {
-        assert!(witness.check("standard output", text.as_bytes()).is_ok());
+        assert!(
+            witness
+                .check(&Text::verbatim("standard output"), text.as_bytes())
+                .is_ok()
+        );
     }
 }
 
@@ -77,7 +82,11 @@ fn mg_req_0145_empty_secret_is_not_looked_for() {
     let seen = witness.environment(&environment);
     assert_eq!(seen.names(), ["MERGUS_SECRET_TOKEN"]);
     assert_eq!(seen.var("MERGUS_SECRET_TOKEN").as_deref(), Some(""));
-    assert!(witness.check("standard output", b"any text").is_ok());
+    assert!(
+        witness
+            .check(&Text::verbatim("standard output"), b"any text")
+            .is_ok()
+    );
 }
 
 #[test]
@@ -89,7 +98,7 @@ fn mg_req_0145_witnessed_output_refuses_secret() {
     let _ = witness.environment(&environment).var("MERGUS_SECRET_TOKEN");
     let mut written = Vec::new();
     {
-        let mut output = witness.writer("standard error", &mut written);
+        let mut output = witness.writer(Text::verbatim("standard error"), &mut written);
         output.write_all(b"a clean line\n").unwrap();
         let error = output
             .write_all(b"error: cannot connect to postgres://u:s3cr3t-value@h/db\n")

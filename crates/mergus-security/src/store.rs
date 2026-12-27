@@ -1,5 +1,6 @@
 //! Storing a secret value in the keychain (MG-REQ-1007).
 
+use mergus_contracts::{Text, Told, displayed, text};
 use mergus_ports::{Keychain, PortError};
 use secrecy::{ExposeSecret, SecretString};
 
@@ -9,17 +10,11 @@ use crate::{KEYCHAIN_SERVICE, SecretRef};
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum StoreError {
     /// The value is empty; nothing is stored (MG-REQ-1007.3).
-    #[error("secret `{reference}` was not stored: the value is empty")]
     Empty {
         /// The reference whose value was given.
         reference: SecretRef,
     },
     /// The keychain cannot be written; nothing else is stored instead (MG-REQ-1007.4).
-    #[error(
-        "secret `{reference}` cannot be stored in the keychain under service \
-         `{KEYCHAIN_SERVICE}` and account `{}`: {keychain}",
-        reference.name()
-    )]
     Unwritable {
         /// The reference whose value was given.
         reference: SecretRef,
@@ -38,6 +33,26 @@ impl StoreError {
         }
     }
 }
+
+impl Told for StoreError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Empty { reference } => text!("security-empty", reference = reference.to_string()),
+            Self::Unwritable {
+                reference,
+                keychain,
+            } => text!(
+                "security-unwritable",
+                reference = reference.to_string(),
+                keychain_service = KEYCHAIN_SERVICE,
+                reference2 = reference.name(),
+                keychain = keychain.text::<Text, _>()
+            ),
+        }
+    }
+}
+
+displayed!(StoreError);
 
 /// Checks that `value` may be stored for `reference`, as [`store`] does first, without
 /// writing anything: for `mergus secret set --dry-run` (MG-REQ-0192).

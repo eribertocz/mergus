@@ -1,6 +1,7 @@
 //! The labels of every table, following lineage (MG-REQ-1035), and the gold gate
 //! (MG-REQ-1036).
 
+use mergus_contracts::{Text, text};
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_plan::{ColumnLineage, Gate, GateError, InputColumn, LineageEntry};
@@ -30,7 +31,7 @@ pub struct TableLabels {
     resolved: bool,
     /// The part of its code that is not followed, in words, when it is not resolved and the
     /// parse can tell (MG-REQ-1036.2).
-    unfollowed: Option<String>,
+    unfollowed: Option<Text>,
 }
 
 /// What a name that may be repeated gives the columns stored as `<name>_<n>`.
@@ -222,7 +223,7 @@ fn model_labels(model: &LabelModel<'_>, tables: &BTreeMap<String, TableLabels>) 
     let input = |name: &str| tables.get(name).unwrap_or(&empty);
     let found = match model.lineage {
         ColumnLineage::Resolved(entries) => resolved(entries, &input),
-        ColumnLineage::Opaque { part } => Err(part.map(str::to_owned)),
+        ColumnLineage::Opaque { part } => Err(part.clone()),
     };
     let mut labels = found.unwrap_or_else(|unfollowed| TableLabels {
         rest: model
@@ -257,7 +258,7 @@ fn model_labels(model: &LabelModel<'_>, tables: &BTreeMap<String, TableLabels>) 
 fn resolved<'a>(
     entries: &[LineageEntry],
     input: &impl Fn(&str) -> &'a TableLabels,
-) -> Result<TableLabels, Option<String>> {
+) -> Result<TableLabels, Option<Text>> {
     let mut labels = TableLabels {
         resolved: true,
         ..TableLabels::default()
@@ -287,9 +288,7 @@ fn resolved<'a>(
             } => {
                 let passed = input(table);
                 if !passed.resolved && !passed.every().is_empty() {
-                    return Err(Some(format!(
-                        "a `*` over `{table}`, whose own code is not followed"
-                    )));
+                    return Err(Some(text!("security-wildcard", table)));
                 }
                 for (column, found) in passed.labelled() {
                     if !except.contains(&column) {
@@ -366,28 +365,16 @@ pub fn gold_gate<'a>(
 /// The message and the fix of the error of the gold column `column` of `labels`: for a model that
 /// is not resolved, they also say which part is not followed, and what to do about a column
 /// that is not personal (MG-REQ-1036.2).
-fn refusal(labels: &TableLabels, column: &str) -> (String, String) {
-    let message = format!("the gold column `{column}` is labelled `pii` and is not allowed");
-    let entry = |decision: &str| {
-        format!("pii = {{ {column} = {{ {decision} = true, reason = \"<why>\" }} }}")
-    };
+fn refusal(labels: &TableLabels, column: &str) -> (Text, Text) {
+    let entry = |decision: &str| text!("security-entry", column, decision);
     let allow = entry("allow");
     if labels.resolved {
-        return (message, allow);
+        return (text!("security-gold-pii", column), allow);
     }
-    let part = labels
-        .unfollowed
-        .as_deref()
-        .unwrap_or("a part of its query");
+    let part = labels.unfollowed.clone();
+    let part = part.unwrap_or_else(|| text!("security-part-of-query"));
     (
-        format!(
-            "{message}: Mergus does not follow {part}, so every column of the model takes the \
-             labels of all that it reads"
-        ),
-        format!(
-            "{allow}; or, if the column is not personal, {}, or name the column by its table in \
-             a query that Mergus follows",
-            entry("none")
-        ),
+        text!("security-gold-pii-unfollowed", column, part),
+        text!("security-entry-or-name", allow, none = entry("none")),
     )
 }
