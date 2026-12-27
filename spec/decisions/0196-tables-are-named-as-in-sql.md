@@ -12,7 +12,8 @@ unique and nobody saw where a table was. The owner reviewed it on 2026-12-27, af
 ## Decision
 A table is `catalog.schema.table`, as DuckDB reads it after `USE intermediate`, with no rule of Mergus's own. The catalogs are `raw`,
 `intermediate` and `gold`; the schema is `main` unless the person wants another. The catalog of a model is an option, `intermediate` at
-first. Folders only group. There is one "Publish" for the project, which computes what changed. Stored intermediates get a catalog of their own, because
+first. Folders only group. "Publish" takes the whole project and computes what changed;
+the page of a model can publish it alone, with what it needs. Stored intermediates get a catalog of their own, because
 the files of a dropped table stay until the versions of its whole catalog expire, and raw keeps those for 30 days.
 
 ## Alternatives

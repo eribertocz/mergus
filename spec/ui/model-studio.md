@@ -169,6 +169,8 @@ copies cells, and never writes code by itself:
 1. MG-REQ-1467.1: it is one button for the whole project: it takes every change that ran well over all rows, computes only what
    changed in its code, its data or a table it reads, and says before how many tables it computes and how many it does not. A comment changes nothing (MG-REQ-0678).
    A draft that did not run well is named and stays a draft; when a table that goes out reads it, nothing goes out.
+   The page of a model has also "Publish only this one": it takes the changes that the model reads, and computes the tables that
+   read it, so that no two tables disagree; it names them before.
 2. MG-REQ-1467.2: it asks for no place: each model goes to its catalog (MG-REQ-0389). What is not in gold is seen by no report.
 3. MG-REQ-1467.3: before it acts it shows, for each table that goes out, the rows and the totals of its number columns
    before and after, the models and gold columns that use what changed (MG-REQ-1450.4), and
