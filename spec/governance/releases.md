@@ -103,7 +103,7 @@ items (MG-REQ-1791, MG-REQ-1792).
 
 From 1.0 on, a major version (X.0.0) MUST be the only place for breaking changes, announced in
 `roadmap.md` at least one minor version ahead, with the replaced behavior deprecated in the
-meantime. Before 1.0 a minor version replaces and removes (MG-REQ-1546), and its notes say what changes and how to convert a project.
+meantime. Before 1.0 a minor version replaces and removes (MG-REQ-1546), and its notes say what changes and what to write instead.
 
 - Kind: process
 - Verify: review `release-policy`

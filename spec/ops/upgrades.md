@@ -77,10 +77,9 @@ declares the range of versions of Python that it was tested with (MG-REQ-0627.3)
 Before 1.0, a form that is replaced MUST be removed by the version that replaces it: Mergus reads and writes the new one alone (owner,
 2026-12-27).
 
-1. MG-REQ-1546.1: the former form is a validation error that names the file, the line and the new form, and
-   `mergus migrate --project` rewrites it (MG-REQ-1554), so that nobody rewrites a project by hand. The code that reads the former form is
-   only in what migrates.
-2. MG-REQ-1546.2: nothing that a person loaded, published or wrote is lost by it: the state is migrated (MG-REQ-1552).
+1. MG-REQ-1546.1: no code reads, warns of or converts the former form: it is one more invalid value, and the error names the file, the
+   line and the form accepted. There is no command to rewrite a project.
+2. MG-REQ-1546.2: nothing that a person loaded or published is lost by it: the state is migrated (MG-REQ-1552).
 3. MG-REQ-1546.3: it is about the files and commands of Mergus. A contract that another program reads keeps its versions (MG-REQ-0204).
 4. MG-REQ-1546.4: from 1.0 on, a form that is replaced keeps working, with a warning that names its replacement, until the next
    major version, the only one that may remove it (MG-REQ-1796).
@@ -176,7 +175,7 @@ binary's state version:
 
 ### MG-REQ-1554 · migrate --project
 
-`mergus migrate --project [--dry-run] [--json]` MUST rewrite the former forms of the
+`mergus migrate --project [--dry-run] [--json]` MUST rewrite the deprecated forms of the
 project's files to their replacements (MG-REQ-1546), and touch no state:
 
 1. MG-REQ-1554.1: it rewrites every form that a rule names as rewritten by it, in the files
@@ -189,9 +188,7 @@ project's files to their replacements (MG-REQ-1546), and touch no state:
    control restores its files;
 4. MG-REQ-1554.4: with `--json` it prints one object with `changed`, the paths relative to the
    project root, with `/`, sorted; with `--dry-run`, the paths it would change.
-5. MG-REQ-1554.5: from phase 0.11, a project with a former form opens in the UI on one page that shows the lines that change, as they are and as
-   they will be, and one button, "Convert". Before it writes, the command keeps the files it changes under
-   `.mergus/backup/project-<version>/`. What it cannot rewrite it names, with the line and what to write.
+5. MG-REQ-1554.5: phase 0.11 removes `--project` and all its code, with the forms it rewrites (MG-REQ-1546.1).
 
 - Kind: behavior
 - Phase: 0.9

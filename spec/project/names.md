@@ -63,7 +63,7 @@ SQL, in a `.sql` model or inside a `.py` one, MUST name a table with DuckDB's ow
 5. MG-REQ-0388.5: a schema cannot be named `raw`, `intermediate` or `gold`, nor as one of DuckDB (`temp`, `pg_catalog`,
    `information_schema`). `main` is the schema of whoever chooses none.
 6. MG-REQ-0388.6: a seed is `raw.<seed>`, and the changes of a loaded table are its name followed by `__changes`.
-7. MG-REQ-0388.7: the names of 0.10 are not read any more (MG-REQ-1546): `mergus migrate --project` writes the new ones in the code once.
+7. MG-REQ-0388.7: the names of 0.10 are not read any more (MG-REQ-1546).
    `raw.<source>__<table>` (MG-REQ-0373.2) stays the name of a table loaded before, until the person renames it.
 
 - Kind: behavior
@@ -78,9 +78,8 @@ The catalog and the schema of a model MUST be the options `catalog` and `schema`
 1. MG-REQ-0389.1: `catalog` is `"intermediate"`, the default, or `"gold"`. `raw` is refused: only loads write there. `schema` is
    `"main"` unless it is written.
 2. MG-REQ-0389.2: a model of `gold` is published as `gold.<schema>.<name>`. No other model is seen by who reads gold.
-3. MG-REQ-0389.3: the folder says nothing (MG-REQ-1546). `mergus migrate --project` writes both options for the models of `models/gold/`.
-   A model under `models/gold/` without `catalog` is an error that names that command, so that no project of 0.10 stops
-   publishing a table in silence.
+3. MG-REQ-0389.3: the folder says nothing, not even `models/gold/` (MG-REQ-1546). A table that is in gold and whose model no longer says
+   `gold` leaves it only as MG-REQ-0389.4 says, never in silence.
 4. MG-REQ-0389.4: a change of catalog or schema computes the table in its new place and takes it from the old one in the same
    publication. For a table that leaves gold, or moves inside it, Mergus says first that reports outside must change.
 
