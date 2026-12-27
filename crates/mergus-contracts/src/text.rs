@@ -155,6 +155,15 @@ impl Text {
     }
 
     /// The same message with the variable `name` set to `value`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mergus_contracts::Text;
+    ///
+    /// let missing = Text::new("command-missing-value").with("option", "--env");
+    /// assert_eq!(missing.to_string(), "option `--env` needs a value");
+    /// ```
     #[must_use]
     pub fn with(mut self, name: &'static str, value: impl Into<Value>) -> Self {
         self.variables.push((name, value.into()));
@@ -163,6 +172,15 @@ impl Text {
 
     /// The sentence in `language`; a message that language lacks is shown in English
     /// (MG-REQ-1319.4).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mergus_contracts::{Language, Text};
+    ///
+    /// let missing = Text::new("command-missing-value").with("option", "--env");
+    /// assert_ne!(missing.render(Language::Spanish), missing.render(Language::English));
+    /// ```
     #[must_use]
     pub fn render(&self, language: Language) -> String {
         let chosen = bundle(language);
