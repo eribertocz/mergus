@@ -87,3 +87,37 @@ pub(super) fn not_created(settings: &OpsSettings, error: &OpsError) -> Diagnosti
         error
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use mergus_ports::{DatabaseConnection, DatabaseLocation};
+    use mergus_sim::SimFileSystem;
+
+    use super::*;
+
+    /// A database that cannot be opened.
+    struct Closed;
+
+    impl Database for Closed {
+        fn connect(&self, _: &DatabaseLocation) -> Result<Box<dyn DatabaseConnection>, PortError> {
+            Err(PortError::Failed(message!("runtime-held")))
+        }
+    }
+
+    #[test]
+    fn mg_req_0277_1_the_journals_that_cannot_be_loaded_are_told() {
+        let files = SimFileSystem::new();
+        let settings = OpsSettings::of_project(Path::new("/work/sales"), None);
+        let told = |files: &SimFileSystem| {
+            let now = Timestamp::from_unix_nanos(0);
+            recovered(&Closed, files, &settings, "own", now)
+        };
+        // Without a journal nothing is loaded.
+        assert_eq!(told(&files).len(), 0);
+        files.create_dir_all(&settings.journals()).unwrap();
+        files.write(&settings.journal("other"), b"").unwrap();
+        let warnings = told(&files);
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].code, "MG-1101");
+    }
+}
