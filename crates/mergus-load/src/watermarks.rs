@@ -1,6 +1,7 @@
 //! The last `watermark_after` of raw tables in the load registry (MG-REQ-0514), as `mergus
 //! why` prints them (MG-REQ-0740.2).
 
+use mergus_contracts::{Text, Told};
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_adapter_ducklake::{Zone, zone_storage};
@@ -20,7 +21,7 @@ use crate::{TriggerCheck, open_ops};
 pub fn last_watermarks(
     reader: &TriggerCheck<'_>,
     tables: &BTreeSet<RawTable>,
-) -> Result<BTreeMap<RawTable, String>, String> {
+) -> Result<BTreeMap<RawTable, String>, Text> {
     let mut found = BTreeMap::new();
     if tables.is_empty() {
         return Ok(found);
@@ -32,7 +33,7 @@ pub fn last_watermarks(
         return Ok(found);
     };
     let secret = catalog_connection(&zone, reader.secrets, reader.files, reader.root)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.text())?;
     let value = secret
         .as_ref()
         .map(mergus_security::ExposeSecret::expose_secret);
@@ -44,15 +45,15 @@ pub fn last_watermarks(
         value,
         std::sync::Arc::clone(&reader.secrets.clock),
     )
-    .map_err(|error| error.to_string())?;
-    let Some(version) = ops.latest().map_err(|error| error.to_string())? else {
+    .map_err(|error| error.text())?;
+    let Some(version) = ops.latest().map_err(|error| error.text())? else {
         return Ok(found);
     };
     let registries = Registries::of(tables.clone());
     for (source, table) in tables {
         let loads = registries
             .loads((&ops, &version), (source, table))
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| error.text())?;
         if let Some(watermark) = loads.last.and_then(|last| last.watermark_after) {
             found.insert((source.clone(), table.clone()), watermark);
         }

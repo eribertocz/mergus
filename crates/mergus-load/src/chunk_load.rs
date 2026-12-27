@@ -17,7 +17,6 @@ use mergus_source::{
     AttachedSource, DeclaredTable, IncrementalReader, LateRows, Renumbered, Start,
 };
 
-use crate::chunk_bound;
 use crate::chunk_names::{Named, name_columns};
 use crate::chunk_rows::{Unfinished, finalized, finished, read_or_none, unfinished};
 use crate::chunk_step::{Step, finish, record_failed, record_only};
@@ -29,7 +28,7 @@ use crate::pii::TablePii;
 use crate::raw_reads::{after_load, columns_at, rows_at};
 use crate::raw_rows::METADATA;
 use crate::registry_read::{TableLoads, table_loads};
-use crate::{RAW_ALIAS, RawError};
+use crate::{RAW_ALIAS, RawError, chunk_bound};
 
 /// The stores and ports a load writes through.
 pub struct Stores<'a> {

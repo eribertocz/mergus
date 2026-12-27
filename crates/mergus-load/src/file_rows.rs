@@ -7,7 +7,9 @@ use arrow::array::{ArrayRef, Int64Array, RecordBatch, StringArray, new_null_arra
 use arrow::compute::{cast, concat_batches};
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef, TimeUnit};
 use arrow::error::ArrowError;
-use mergus_ports::{DatabaseConnection, PortError, SqlText, quote_identifier, quote_integer, sql};
+use mergus_ports::{
+    DatabaseConnection, PortError, SqlText, message, quote_identifier, quote_integer, sql,
+};
 use mergus_source::sql_type;
 
 use crate::raw_rows::{METADATA, Metadata, raw_schema, with_metadata};
@@ -30,7 +32,7 @@ pub(crate) fn source_schema(
         let mut columns = Vec::new();
         for (name, data_type) in types {
             let data_type = sql_type(data_type)
-                .ok_or_else(|| PortError::Refused(format!("`{data_type}` is not a DuckDB type")))?;
+                .ok_or_else(|| PortError::Failed(message!("load-not-a-type", data_type)))?;
             columns.push(sql!(
                 "CAST(NULL AS {data_type}) AS {name}",
                 data_type,
@@ -44,7 +46,7 @@ pub(crate) fn source_schema(
         let batches = connection.query_arrow(&sql, &[])?;
         let batch = batches
             .first()
-            .ok_or_else(|| PortError::Failed("DuckDB gave no schema".to_owned()))?;
+            .ok_or_else(|| PortError::Failed(message!("load-no-duckdb-schema")))?;
         fields.extend(
             batch
                 .schema()

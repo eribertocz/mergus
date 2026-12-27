@@ -12,8 +12,8 @@ use mergus_adapter_ducklake::{
     Catalog, DuckLakeAdapter, DuckLakeError, Zone, ZoneStorage, zone_storage,
 };
 use mergus_ports::{
-    DatabaseConnection, DatabaseLocation, DuckLakeAccess, FileSystem, PortError, SqlText,
-    quote_identifier, quote_qualified, sql,
+    DatabaseConnection, DatabaseLocation, DuckLakeAccess, FileSystem, Message, PortError, SqlText,
+    message, quote_identifier, quote_qualified, sql,
 };
 use mergus_project::{Configuration, Seed, Source};
 use mergus_security::ExposeSecret;
@@ -357,7 +357,7 @@ fn first_column(
     for batch in session.query_arrow(sql, &[])? {
         let schema = batch.schema();
         let values = texts(&batch, schema.field(0).name())
-            .map_err(|error| PortError::Failed(error.to_string()))?;
+            .map_err(|error| PortError::Failed(Message::said(error)))?;
         found.extend(values.into_iter().flatten());
     }
     Ok(found)
@@ -374,7 +374,7 @@ fn failed(zone: &ZoneStorage, error: &PortError) -> InputError {
         },
         other => {
             let kind = attach_kind(other);
-            let message = format!("the raw catalog `{catalog}` cannot be read: {kind}");
+            let message = message!("load-raw-not-read", catalog = &catalog, kind);
             RawError::Storage(DuckLakeError::Port(PortError::Failed(message)).into())
         }
     })

@@ -1,5 +1,6 @@
 //! The failures of an incremental load of one table.
 
+use mergus_contracts::{Text, Told, displayed, text};
 use mergus_source::{ExtractError, SchemaChange};
 
 use crate::RawError;
@@ -9,28 +10,17 @@ use crate::RawError;
 #[non_exhaustive]
 pub enum LoadError {
     /// The source could not be read.
-    #[error(transparent)]
     Source(#[from] ExtractError),
     /// Raw or the load registry could not be written or read.
-    #[error(transparent)]
     Raw(#[from] RawError),
     /// The run's cancel token was set between two chunks: the chunks committed stay for the
     /// next load to resume (MG-REQ-0708, MG-REQ-0418.2).
-    #[error("the load was cancelled")]
     Cancelled,
     /// A decision of the table pseudonymizes and the run resolved no `pii_key`
     /// (MG-REQ-1033.1). Nothing of the table was read.
-    #[error(
-        "a `[pii]` decision pseudonymizes, and the secret `{{ secret = \"pii_key\" }}` was not resolved; \
-         run `mergus secret set pii_key`"
-    )]
     NoPiiKey,
     /// A key of `[pii]` names a column the source table does not have (MG-REQ-1031.1).
     /// Nothing of the table was read; the other tables load.
-    #[error(
-        "`[pii]` key `{table}.{column}` of source `{source_name}` names column `{column}`, \
-         which table `{table}` does not have in the source"
-    )]
     MissingPiiColumn {
         /// The source.
         source_name: String,
@@ -40,15 +30,12 @@ pub enum LoadError {
         column: String,
     },
     /// A column of the last load is missing from the source (MG-REQ-0407.2).
-    #[error(transparent)]
     SchemaChange(SchemaChange),
     /// A column the table cannot load without looks personal and has no decision
     /// (MG-REQ-0406.6).
-    #[error(transparent)]
     RequiredColumn(#[from] crate::RequiredColumn),
     /// A chunk about to be written to raw holds a column that looks personal and has no
     /// decision: INV-07 does not hold (MG-REQ-0146), an internal error that stops the run.
-    #[error(transparent)]
     Unclassified(#[from] crate::UnclassifiedPii),
 }
 
@@ -69,3 +56,24 @@ impl LoadError {
         }
     }
 }
+
+impl Told for LoadError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Source(error) => error.text(),
+            Self::Raw(error) => error.text(),
+            Self::Cancelled => text!("load-load-cancelled"),
+            Self::NoPiiKey => text!("load-load-no-pii-key"),
+            Self::MissingPiiColumn {
+                source_name,
+                table,
+                column,
+            } => text!("load-load-missing-pii-column", table, column, source_name),
+            Self::SchemaChange(error) => error.text(),
+            Self::RequiredColumn(error) => error.text(),
+            Self::Unclassified(error) => error.text(),
+        }
+    }
+}
+
+displayed!(LoadError);

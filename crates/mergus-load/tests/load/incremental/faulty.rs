@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use arrow::array::{ArrayRef, AsArray, Int64Array, RecordBatch};
 use arrow::datatypes::Int64Type;
-use mergus_ports::{DatabaseConnection, PortError, SqlText, SqlValue};
+use mergus_ports::{DatabaseConnection, Message, PortError, SqlText, SqlValue};
 use mergus_source::AttachedSource;
 
 use crate::incremental::resume::Snapshot;
@@ -85,9 +85,9 @@ impl Faulty {
             return Ok(batches);
         }
         match self.fault {
-            SourceFault::Fails(at) if at == read => Err(PortError::Failed(
-                "simulated failure of the source mid-extraction".to_owned(),
-            )),
+            SourceFault::Fails(at) if at == read => Err(PortError::Failed(Message::said(
+                "simulated failure of the source mid-extraction",
+            ))),
             SourceFault::Partial(key) if drawn(sql, params, key).is_multiple_of(3) => Ok(batches
                 .into_iter()
                 .map(|batch| batch.slice(0, batch.num_rows() / 2))

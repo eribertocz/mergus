@@ -2,6 +2,7 @@
 //! changes the current table by file, and only then are the load's `ops.loads` row and its
 //! `ops.load_files` rows written (MG-REQ-0453 to MG-REQ-0459).
 
+use mergus_contracts::Text;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -85,7 +86,7 @@ pub struct FileOutcome {
     /// Each file that lacks raw columns, with them, for the report (MG-REQ-0456.4).
     pub missing_columns: Vec<(String, Vec<String>)>,
     /// `no files match <globs>` when no file matches (MG-REQ-0452.5).
-    pub no_match: Option<String>,
+    pub no_match: Option<Text>,
     /// Each name stored under another raw name because it was taken, for the report
     /// (MG-REQ-0455.3).
     pub renumbered: Vec<Renumbered>,
@@ -96,7 +97,7 @@ pub struct FileOutcome {
     pub passed: Vec<PassedColumn>,
     /// What the report says of the files read: the rows above a header, those left out, hidden
     /// rows, the cells that made a column `VARCHAR` (MG-REQ-0461 to MG-REQ-0463).
-    pub notices: Vec<String>,
+    pub notices: Vec<Text>,
     /// Each file read that has a visible sheet with a table that `sheet` leaves out, with the
     /// sheet (MG-REQ-0462.5).
     pub unread_sheets: Vec<(String, String)>,

@@ -3,6 +3,7 @@
 use arrow::error::ArrowError;
 use mergus_adapter::AdapterError;
 use mergus_adapter_ducklake::Zone;
+use mergus_contracts::{Text, Told, displayed, text};
 use mergus_ports::PortError;
 
 /// Why raw could not be opened or written.
@@ -11,10 +12,6 @@ use mergus_ports::PortError;
 pub enum RawError {
     /// A `local` or `shared` catalog of raw or ops lies inside the project root
     /// (MG-REQ-0515.2).
-    #[error(
-        "the {zone} catalog `{path}` lies inside the project folder; it holds the encryption \
-         keys of {zone}, so place it in a directory outside the project, such as `{suggestion}`"
-    )]
     CatalogInsideProject {
         /// The zone of the catalog.
         zone: Zone,
@@ -24,9 +21,6 @@ pub enum RawError {
         suggestion: String,
     },
     /// The catalog of raw or ops exists and is not encrypted (MG-REQ-0515.3).
-    #[error(
-        "the {zone} catalog `{catalog}` is not encrypted; Mergus never writes {zone} unencrypted"
-    )]
     UnencryptedCatalog {
         /// The zone of the catalog.
         zone: Zone,
@@ -34,10 +28,6 @@ pub enum RawError {
         catalog: String,
     },
     /// A load returned the same key twice (MG-REQ-0518.3).
-    #[error(
-        "table `{table}` of source `{source_name}` returned the key `{key}` twice; nothing was \
-         written to raw"
-    )]
     RepeatedKey {
         /// The source.
         source_name: String,
@@ -47,7 +37,6 @@ pub enum RawError {
         key: String,
     },
     /// A `cloud` catalog of raw or ops was opened without the value of its secret.
-    #[error("the {zone} catalog `{secret}` was opened without the value of its secret")]
     MissingConnection {
         /// The zone of the catalog.
         zone: Zone,
@@ -56,7 +45,6 @@ pub enum RawError {
     },
     /// The PostgreSQL connection of a `cloud` catalog is not local and does not verify TLS
     /// (MG-REQ-1052.1). The error shows it without its password.
-    #[error("the {zone} catalog `{secret}` cannot be attached: {error}")]
     UnverifiedTls {
         /// The zone of the catalog.
         zone: Zone,
@@ -66,7 +54,6 @@ pub enum RawError {
         error: PortError,
     },
     /// The rows of a load do not fit its schema or its raw tables.
-    #[error("the rows of table `{table}` cannot be written to raw: {error}")]
     Rows {
         /// The declared table.
         table: String,
@@ -74,10 +61,8 @@ pub enum RawError {
         error: ArrowError,
     },
     /// The storage adapter failed.
-    #[error("raw storage failed: {0}")]
     Storage(#[from] AdapterError),
     /// The load registry `ops.loads` could not be written or read (MG-REQ-0514).
-    #[error("the load registry `ops.loads` failed: {0}")]
     Registry(AdapterError),
 }
 
@@ -105,14 +90,50 @@ impl RawError {
     }
 }
 
+impl Told for RawError {
+    fn text(&self) -> Text {
+        match self {
+            Self::CatalogInsideProject {
+                zone,
+                path,
+                suggestion,
+            } => text!(
+                "load-catalog-inside-project",
+                zone = zone.to_string(),
+                path,
+                suggestion
+            ),
+            Self::UnencryptedCatalog { zone, catalog } => {
+                text!("load-unencrypted-catalog", zone = zone.to_string(), catalog)
+            }
+            Self::RepeatedKey {
+                source_name,
+                table,
+                key,
+            } => text!("load-repeated-key", table, source_name, key),
+            Self::MissingConnection { zone, secret } => {
+                text!("load-missing-connection", zone = zone.to_string(), secret)
+            }
+            Self::UnverifiedTls {
+                zone,
+                secret,
+                error,
+            } => text!(
+                "load-unverified-tls",
+                zone = zone.to_string(),
+                secret,
+                error = error.text::<Text, _>()
+            ),
+            Self::Rows { table, error } => text!("load-rows", table, error = error.to_string()),
+            Self::Storage(error) => text!("load-storage", error),
+            Self::Registry(error) => text!("load-registry", error),
+        }
+    }
+}
+
+displayed!(RawError);
+
 /// The code of the port error that caused `error`, when one with a code did.
 fn port_code(error: &AdapterError) -> Option<&'static str> {
-    let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(error);
-    while let Some(error) = cause {
-        if let Some(port) = error.downcast_ref::<PortError>() {
-            return port.code();
-        }
-        cause = error.source();
-    }
-    None
+    error.cause::<PortError>()?.code()
 }

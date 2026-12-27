@@ -24,7 +24,7 @@ use std::time::Duration;
 
 use mergus_load::{FileLoadError, LoadMode};
 use mergus_ports::real::RealFileSystem;
-use mergus_ports::{Entry, FileSystem, PortError, SeekRead};
+use mergus_ports::{Entry, FileSystem, Message, PortError, SeekRead};
 use serde_json::json;
 
 use world::{World, column, sorted, source, statuses};
@@ -51,15 +51,19 @@ impl FileSystem for Shifting {
         Ok(Box::new(Cursor::new(bytes)))
     }
     fn write(&self, _: &Path, _: &[u8]) -> Result<(), PortError> {
-        Err(PortError::Failed("a load never writes a file".to_owned()))
+        Err(PortError::Failed(Message::said(
+            "a load never writes a file",
+        )))
     }
     fn remove_file(&self, _: &Path) -> Result<(), PortError> {
-        Err(PortError::Failed("a load never removes a file".to_owned()))
+        Err(PortError::Failed(Message::said(
+            "a load never removes a file",
+        )))
     }
     fn create_dir_all(&self, _: &Path) -> Result<(), PortError> {
-        Err(PortError::Failed(
-            "a load never creates a directory".to_owned(),
-        ))
+        Err(PortError::Failed(Message::said(
+            "a load never creates a directory",
+        )))
     }
     fn list_dir(&self, path: &Path) -> Result<Vec<PathBuf>, PortError> {
         RealFileSystem.list_dir(path)

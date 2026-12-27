@@ -2,8 +2,10 @@
 //! steps read, at the snapshot of raw the segments read (MG-REQ-0718.2).
 
 use mergus_adapter_ducklake::{DuckLakeError, Zone, file_bytes};
+use mergus_contracts::Told;
+
 use mergus_plan::StepFailure;
-use mergus_ports::{Database, DatabaseLocation, DuckLakeAccess, PortError};
+use mergus_ports::{Database, DatabaseLocation, DuckLakeAccess, PortError, message};
 
 use crate::raw_open::attach_kind;
 use crate::{BytesScanned, RAW_ALIAS, RawError, SqlCatalog};
@@ -26,7 +28,7 @@ pub fn measure_raw<'a>(
         let failure = |error: RawError| StepFailure {
             name: RAW_ALIAS.to_owned(),
             code: error.code(),
-            message: raw.redact(&error.to_string()),
+            message: raw.redact(&error.text()),
         };
         let port = |error: PortError| match error {
             PortError::UnencryptedCatalog { .. } => RawError::UnencryptedCatalog {
@@ -34,10 +36,10 @@ pub fn measure_raw<'a>(
                 catalog: raw.name.clone(),
             },
             other => {
-                let message = format!(
-                    "the raw catalog `{}` cannot be attached read-only: {}",
-                    raw.name,
-                    attach_kind(&other)
+                let message = message!(
+                    "load-raw-not-attached",
+                    catalog = &raw.name,
+                    kind = attach_kind(&other)
                 );
                 RawError::Storage(DuckLakeError::Port(PortError::Failed(message)).into())
             }

@@ -3,8 +3,8 @@
 //! a sample of its first values; a flagged one never reaches raw and is reported as an
 //! `MG-1008` warning, one that passes as a notice, except at a table's first load.
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 
 use arrow::array::{Array, AsArray, RecordBatch};
 use arrow::compute::{can_cast_types, cast};
@@ -41,30 +41,19 @@ impl HeldColumn {
     }
 }
 
-impl fmt::Display for HeldColumn {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Self {
-            source_name,
-            table,
-            column,
-            kind,
-        } = self;
-        write!(
-            f,
-            "table {source_name}.{table}: column {column} looks personal ({kind}) and was not \
-             loaded; add one of these lines under [pii] in sources/{source_name}.toml:"
-        )?;
-        for decision in [
-            "\"block\"",
-            "\"pseudonymize\"",
-            "{ allow = true, reason = \"<why>\" }",
-            "{ none = true, reason = \"<why>\" }",
-        ] {
-            write!(f, "\n\"{table}.{column}\" = {decision}")?;
-        }
-        Ok(())
+impl Told for HeldColumn {
+    fn text(&self) -> Text {
+        text!(
+            "load-held-column",
+            source_name = &self.source_name,
+            table = &self.table,
+            column = &self.column,
+            kind = self.kind
+        )
     }
 }
+
+displayed!(HeldColumn);
 
 /// A new column that passed the detector: a line of the run report (MG-REQ-0406.3).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,26 +66,23 @@ pub struct PassedColumn {
     pub column: String,
 }
 
-impl fmt::Display for PassedColumn {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "table {}.{}: new column {} passed the PII detector",
-            self.source_name, self.table, self.column
+impl Told for PassedColumn {
+    fn text(&self) -> Text {
+        text!(
+            "load-passed-column",
+            source_name = &self.source_name,
+            table = &self.table,
+            column = &self.column
         )
     }
 }
+
+displayed!(PassedColumn);
 
 /// A flagged column a table cannot load without: its `key`, its `incremental` column or its
 /// `deletes = "column:<name>"` column. It is not held: the table stops before anything of it
 /// is written, `MG-1009`, exit code 1, and the other tables load (MG-REQ-0406.6).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error(
-    "table {source_name}.{table}: column {column} looks personal ({kind}), but it is the \
-     table's {role} and cannot be held; add one of these lines under [pii] in \
-     sources/{source_name}.toml:\n\"{table}.{column}\" = {{ allow = true, reason = \"<why>\" }}\n\
-     \"{table}.{column}\" = {{ none = true, reason = \"<why>\" }}"
-)]
 pub struct RequiredColumn {
     /// The source.
     pub source_name: String,
@@ -107,7 +93,7 @@ pub struct RequiredColumn {
     /// What the detector found.
     pub kind: &'static str,
     /// What Mergus uses it for: `key`, `incremental column` or `deletes column`.
-    pub role: &'static str,
+    pub role: Text,
 }
 
 impl RequiredColumn {
@@ -117,6 +103,21 @@ impl RequiredColumn {
         "MG-1009"
     }
 }
+
+impl Told for RequiredColumn {
+    fn text(&self) -> Text {
+        text!(
+            "load-required-column",
+            source_name = &self.source_name,
+            table = &self.table,
+            column = &self.column,
+            kind = &self.kind,
+            role = &self.role
+        )
+    }
+}
+
+displayed!(RequiredColumn);
 
 /// What the PII detector reported of the extractions: the lines of the run report
 /// (MG-REQ-0406.2, MG-REQ-0406.3).
@@ -141,7 +142,7 @@ pub(crate) struct Detector {
     /// The sample of each column whose name does not flag it.
     samples: BTreeMap<String, Vec<String>>,
     /// The columns the table cannot load without, each with its role (MG-REQ-0406.6).
-    required: Vec<(String, &'static str)>,
+    required: Vec<(String, Text)>,
 }
 
 impl Detector {
@@ -178,7 +179,7 @@ impl Detector {
 
     /// The detector, knowing the columns the table cannot load without, each with its role:
     /// `key`, `incremental column` or `deletes column` (MG-REQ-0406.6).
-    pub(crate) fn requiring(self, required: Vec<(String, &'static str)>) -> Self {
+    pub(crate) fn requiring(self, required: Vec<(String, Text)>) -> Self {
         Self { required, ..self }
     }
 
@@ -193,7 +194,7 @@ impl Detector {
                 table: self.table.clone(),
                 column: column.clone(),
                 kind: kind_name(kind),
-                role,
+                role: role.clone(),
             })
         })
     }
@@ -348,17 +349,17 @@ impl Detector {
 
 /// The columns `table` cannot load without, each with its role: its key, its incremental
 /// column and the column of `deletes` (MG-REQ-0406.6).
-pub(crate) fn required(
-    table: &DeclaredTable,
-    deletes: &DeletePolicy,
-) -> Vec<(String, &'static str)> {
-    let key = table.key.iter().map(|column| (column.clone(), "key"));
+pub(crate) fn required(table: &DeclaredTable, deletes: &DeletePolicy) -> Vec<(String, Text)> {
+    let key = table
+        .key
+        .iter()
+        .map(|column| (column.clone(), text!("load-role-key")));
     let incremental = table
         .incremental
         .iter()
-        .map(|column| (column.clone(), "incremental column"));
+        .map(|column| (column.clone(), text!("load-role-incremental")));
     let deleted = match deletes {
-        DeletePolicy::Column(column) => Some((column.clone(), "deletes column")),
+        DeletePolicy::Column(column) => Some((column.clone(), text!("load-role-deletes"))),
         _ => None,
     };
     key.chain(incremental).chain(deleted).collect()

@@ -1,5 +1,6 @@
 //! Opening raw and ops for the inputs of a run, with the secrets of `cloud` catalogs.
 
+use mergus_contracts::Text;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -63,7 +64,7 @@ impl<'a> RunInputs<'a> {
                 InputError::Source(StepFailure {
                     name: "sources".to_owned(),
                     code: error.code(),
-                    message: error.to_string(),
+                    message: Text::verbatim(error.to_string()),
                 })
             })?;
         if let Some(problem) = problems.into_iter().next() {

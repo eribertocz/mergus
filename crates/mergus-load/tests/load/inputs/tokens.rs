@@ -9,9 +9,8 @@ use mergus_adapter_ducklake::zone_storage;
 use mergus_load::{
     CatalogSecrets, RawError, TriggerCheck, Watermarks, load_raw, open_ops, open_raw,
 };
-use mergus_ports::Environment;
-use mergus_ports::FileSystem;
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem};
+use mergus_ports::{Environment, FileSystem};
 use mergus_project::Configuration;
 use mergus_sim::SimKeychain;
 use serde_json::json;
