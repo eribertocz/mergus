@@ -1,6 +1,7 @@
 //! Giving each object of a project its identifier, and checking that none is shared
 //! (MG-REQ-0371).
 
+use mergus_contracts::{Text, text};
 use std::collections::BTreeMap;
 
 use super::{IdKind, Identifier, Renames, derive_identifier};
@@ -9,7 +10,7 @@ use crate::ProjectError;
 /// The objects met so far.
 struct Owner {
     /// How errors name the object: `model `fact_sales``, `table `orders` of source `erp``.
-    description: String,
+    description: Text,
     /// The path of the file that declares it.
     path: String,
 }
@@ -39,7 +40,7 @@ impl<'a> Identifiers<'a> {
             Some(stored) => stored.clone(),
             None => self.derive(IdKind::Model, None, name),
         };
-        self.record(identifier, format!("model `{name}`"), path)
+        self.record(identifier, text!("project-the-model", name), path)
     }
 
     /// Returns the identifier of the source `name`, declared by the file `path`.
@@ -48,14 +49,14 @@ impl<'a> Identifiers<'a> {
             Some(stored) => stored.clone(),
             None => self.derive(IdKind::Source, None, name),
         };
-        self.record(identifier, format!("source `{name}`"), path)
+        self.record(identifier, text!("project-the-source", name), path)
     }
 
     /// Returns the identifier of the table `name` of the source identified by `source`,
     /// declared by the file `path`.
     pub fn source_table(&mut self, source: &Identifier, name: &str, path: &str) -> Identifier {
         let identifier = self.derive(IdKind::SourceTable, Some(source), name);
-        let description = format!("table `{name}` of {}", self.describe(source));
+        let description = text!("project-the-table", name, source = self.describe(source));
         self.record(identifier, description, path)
     }
 
@@ -63,7 +64,7 @@ impl<'a> Identifiers<'a> {
     /// `table`, declared by the file `path`.
     pub fn column(&mut self, table: &Identifier, name: &str, path: &str) -> Identifier {
         let identifier = self.derive(IdKind::Column, Some(table), name);
-        let description = format!("column `{name}` of {}", self.describe(table));
+        let description = text!("project-the-column", name, table = self.describe(table));
         self.record(identifier, description, path)
     }
 
@@ -95,16 +96,21 @@ impl<'a> Identifiers<'a> {
     }
 
     /// Returns how errors name the object identified by `identifier`.
-    fn describe(&self, identifier: &Identifier) -> String {
+    fn describe(&self, identifier: &Identifier) -> Text {
         self.owners.get(identifier).map_or_else(
-            || format!("`{identifier}`"),
+            || {
+                text!(
+                    "project-the-identifier",
+                    identifier = identifier.to_string()
+                )
+            },
             |owner| owner.description.clone(),
         )
     }
 
     /// Records that `identifier` names the object `description` of `path`, or a problem when
     /// an earlier object has it.
-    fn record(&mut self, identifier: Identifier, description: String, path: &str) -> Identifier {
+    fn record(&mut self, identifier: Identifier, description: Text, path: &str) -> Identifier {
         if let Some(first) = self.owners.get(&identifier) {
             self.problems.push(ProjectError::DuplicateIdentifier {
                 identifier: identifier.to_string(),

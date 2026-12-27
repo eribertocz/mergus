@@ -5,6 +5,7 @@
 mod file;
 mod literal;
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -12,7 +13,7 @@ use mergus_ports::SqlValue;
 use serde_json::Value;
 use toml::de::DeValue;
 
-use self::literal::{SECRET, holds_secret, parameter};
+use self::literal::{holds_secret, parameter};
 use crate::closest_name;
 
 pub(super) use self::file::check;
@@ -95,10 +96,21 @@ pub struct RunParameter {
     pub name: &'static str,
     /// Its type.
     pub data_type: ParameterType,
-    /// What its value is.
-    pub description: &'static str,
     /// Whether only an incremental model with `partition_by` has it (MG-REQ-0694.1).
     pub of_period: bool,
+}
+
+impl RunParameter {
+    /// What its value is.
+    #[must_use]
+    pub fn description(&self) -> Text {
+        match self.name {
+            "run_date" => text!("project-run-date"),
+            "run_time" => text!("project-run-time"),
+            "period_start" => text!("project-period-start"),
+            _ => text!("project-period-end"),
+        }
+    }
 }
 
 /// The run parameters.
@@ -106,25 +118,21 @@ pub const RUN_PARAMETERS: [RunParameter; 4] = [
     RunParameter {
         name: "run_date",
         data_type: ParameterType::of(ScalarType::Date),
-        description: "The date of the run's start time in UTC",
         of_period: false,
     },
     RunParameter {
         name: "run_time",
         data_type: ParameterType::of(ScalarType::Timestamp),
-        description: "The run's start time in UTC",
         of_period: false,
     },
     RunParameter {
         name: "period_start",
         data_type: ParameterType::of(ScalarType::TimestampTz),
-        description: "Start of the period recomputed, incremental models only",
         of_period: true,
     },
     RunParameter {
         name: "period_end",
         data_type: ParameterType::of(ScalarType::TimestampTz),
-        description: "End of that period, excluded",
         of_period: true,
     },
 ];
@@ -167,10 +175,6 @@ pub struct Parameter {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ParameterValueError {
     /// `[parameters]` declares no such parameter.
-    #[error(
-        "`--param`: `[parameters]` of `project.toml` declares no `{name}`{}",
-        suggestion.as_deref().map_or_else(String::new, |name| format!("; did you mean `{name}`?"))
-    )]
     Unknown {
         /// The name given.
         name: String,
@@ -178,17 +182,15 @@ pub enum ParameterValueError {
         suggestion: Option<String>,
     },
     /// The value is not a TOML value a parameter may have.
-    #[error("`--param`: the value of `{name}`, a `{declared}`, {reason}")]
     Invalid {
         /// The parameter.
         name: String,
         /// Its type.
         declared: String,
         /// Why the value is refused.
-        reason: String,
+        reason: Text,
     },
     /// The value has another type.
-    #[error("`--param`: `{name}` is a `{declared}`, but the value is a `{given}`")]
     OtherType {
         /// The parameter.
         name: String,
@@ -206,6 +208,28 @@ impl ParameterValueError {
         "MG-0656"
     }
 }
+
+impl Told for ParameterValueError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Unknown { name, suggestion } => {
+                text!("project-unknown", name).suggesting(suggestion.as_deref())
+            }
+            Self::Invalid {
+                name,
+                declared,
+                reason,
+            } => text!("project-invalid", name, declared, reason),
+            Self::OtherType {
+                name,
+                declared,
+                given,
+            } => text!("project-other-type", name, declared, given),
+        }
+    }
+}
+
+displayed!(ParameterValueError);
 
 /// The parameters of a project, by name, each with the value a run uses: that of
 /// `[parameters]`, or of the environment [`crate::Configuration::for_environment`] selects.
@@ -253,19 +277,19 @@ impl Parameters {
                 suggestion: closest(name, &self.selected),
             });
         };
-        let invalid = |reason: String| ParameterValueError::Invalid {
+        let invalid = |reason: Text| ParameterValueError::Invalid {
             name: name.to_owned(),
             declared: declared.to_string(),
             reason,
         };
         let read = DeValue::parse(text).map_err(|_| {
-            let form = "is not a TOML value; a string has quotes, as in `country='\"PE\"'`";
-            invalid(form.to_owned())
+            let form = text!("project-not-toml-value");
+            invalid(form)
         })?;
         let origin = ParameterOrigin::Option;
         let parameter = parameter(read.get_ref(), origin).map_err(invalid)?;
         if holds_secret(name, &parameter.json) {
-            return Err(invalid(SECRET.to_owned()));
+            return Err(invalid(text!("project-secret-parameter")));
         }
         if parameter.data_type != declared {
             return Err(ParameterValueError::OtherType {

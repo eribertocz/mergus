@@ -1,14 +1,12 @@
 //! The problems of the steps of a model (MG-REQ-0671, MG-REQ-0672, MG-REQ-0676).
 
+use mergus_contracts::{Text, Told, displayed, text};
+
 /// A problem of the steps of a model. Paths are relative to the project root, separated by
 /// `/`; lines and columns start at 1, a column counting characters.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum StepError {
     /// The model starts with `WITH RECURSIVE` (MG-REQ-0671.3).
-    #[error(
-        "`{path}` line {line}: the steps of a model cannot be `WITH RECURSIVE`; write the \
-         recursive expression inside a step"
-    )]
     Recursive {
         /// The path of the model.
         path: String,
@@ -18,16 +16,11 @@ pub enum StepError {
         column: usize,
     },
     /// The model has no step (MG-REQ-0671.4).
-    #[error("`{path}` has no step; a model needs at least one step")]
     None {
         /// The path of the model.
         path: String,
     },
     /// A step has the name Mergus gives to another position (MG-REQ-0672.3).
-    #[error(
-        "`{path}` line {line}: step {position} is named `{name}`, the name of another position; \
-         name it `{expected}`"
-    )]
     Position {
         /// The path of the model.
         path: String,
@@ -43,7 +36,6 @@ pub enum StepError {
         expected: String,
     },
     /// The name of a step is not one the user may give (MG-REQ-0672.1).
-    #[error("`{path}` line {line}: step name `{name}` {reason}; name it `{expected}`")]
     Name {
         /// The path of the model.
         path: String,
@@ -54,15 +46,11 @@ pub enum StepError {
         /// The name given.
         name: String,
         /// Why it is not valid.
-        reason: &'static str,
+        reason: Text,
         /// A valid name.
         expected: String,
     },
     /// Two steps have the same name, compared without case (MG-REQ-0672.3).
-    #[error(
-        "`{path}` line {line}: step name `{name}` is used twice in the model; name it \
-         `{expected}`"
-    )]
     Repeated {
         /// The path of the model.
         path: String,
@@ -76,7 +64,6 @@ pub enum StepError {
         expected: String,
     },
     /// A step does not read the step before it (MG-REQ-0676.3).
-    #[error("`{path}` line {line}: step `{step}` does not read `{expected}`, the step before it")]
     SkipsPrevious {
         /// The path of the model.
         path: String,
@@ -90,14 +77,6 @@ pub enum StepError {
         expected: String,
     },
     /// A step names itself or a later step (MG-REQ-0676.3).
-    #[error(
-        "`{path}` line {line}: step `{step}` reads `{name}`, which is {}; it reads {}",
-        if step == name { "the step itself" } else { "a later step" },
-        expected.as_ref().map_or_else(
-            || "a model, a raw table or a seed".to_owned(),
-            |expected| format!("`{expected}`, the step before it")
-        )
-    )]
     NotBefore {
         /// The path of the model.
         path: String,
@@ -156,3 +135,61 @@ impl StepError {
         }
     }
 }
+
+impl Told for StepError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Recursive { path, line, .. } => text!("project-recursive", path, line),
+            Self::None { path } => text!("project-none", path),
+            Self::Position {
+                path,
+                line,
+                position,
+                name,
+                expected,
+                ..
+            } => text!("project-position", path, line, position, name, expected),
+            Self::Name {
+                path,
+                line,
+                name,
+                reason,
+                expected,
+                ..
+            } => text!("project-name", path, line, name, reason, expected),
+            Self::Repeated {
+                path,
+                line,
+                name,
+                expected,
+                ..
+            } => text!("project-repeated", path, line, name, expected),
+            Self::SkipsPrevious {
+                path,
+                step,
+                line,
+                expected,
+                ..
+            } => text!("project-skips-previous", path, line, step, expected),
+            Self::NotBefore {
+                path,
+                step,
+                line,
+                name,
+                expected,
+                ..
+            } => text!(
+                "project-not-before",
+                path,
+                line,
+                step,
+                name,
+                itself = if step == name { "yes" } else { "no" },
+                first = if expected.is_none() { "yes" } else { "no" },
+                expected = expected.as_deref().unwrap_or_default()
+            ),
+        }
+    }
+}
+
+displayed!(StepError);

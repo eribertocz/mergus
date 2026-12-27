@@ -1,5 +1,6 @@
 //! The parameters that `project.toml` declares and those its environments give (MG-REQ-0693).
 
+use mergus_contracts::{Text, text};
 use std::collections::BTreeMap;
 
 use toml::Spanned;
@@ -70,9 +71,6 @@ fn table_of(environment: &str) -> String {
     format!("{ENVIRONMENTS}.{environment}.{PARAMETERS}")
 }
 
-/// Why a table that is not one of parameters is refused.
-const NO_TABLE: &str = "is not a table of parameters; write `<name> = <value>` in it";
-
 /// The `project.toml` being read.
 struct File<'a> {
     path: &'a str,
@@ -85,19 +83,23 @@ impl File<'_> {
     fn declared(&mut self, table: &Spanned<DeValue<'_>>) -> BTreeMap<String, Parameter> {
         let mut found = BTreeMap::new();
         let Some(entries) = table.get_ref().as_table() else {
-            self.invalid(PARAMETERS, table.span().start, NO_TABLE.to_owned());
+            self.invalid(
+                PARAMETERS,
+                table.span().start,
+                text!("project-not-parameters"),
+            );
             return found;
         };
         for (name, value) in entries {
             let (at, name) = (name.span().start, name.get_ref().as_ref());
             let key = format!("{PARAMETERS}.{name}");
             let read = if RUN_PARAMETERS.iter().any(|run| run.name == name) {
-                Err("is the name of a run parameter; choose another name".to_owned())
+                Err(text!("project-run-parameter-name"))
             } else if is_valid_name(name) {
                 parameter(value.get_ref(), ParameterOrigin::Project)
             } else {
                 let valid = suggest_valid_name(name);
-                Err(format!("is not a lowercase identifier; use `{valid}`"))
+                Err(text!("project-not-identifier", valid))
             };
             match read {
                 Ok(parameter) => {
@@ -121,7 +123,7 @@ impl File<'_> {
         let mut found = BTreeMap::new();
         let own = table_of(environment);
         let Some(entries) = table.get_ref().as_table() else {
-            self.invalid(&own, table.span().start, NO_TABLE.to_owned());
+            self.invalid(&own, table.span().start, text!("project-not-parameters"));
             return found;
         };
         let written = root.get_ref().get(PARAMETERS);
@@ -190,7 +192,7 @@ impl File<'_> {
         before.matches('\n').count() + 1
     }
 
-    fn invalid(&mut self, key: &str, at: usize, reason: String) {
+    fn invalid(&mut self, key: &str, at: usize, reason: Text) {
         self.push(ParameterError::Invalid {
             path: self.path.to_owned(),
             line: self.line(at),

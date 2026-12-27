@@ -23,6 +23,7 @@ pub use cron::Cron;
 pub use duration::{DeprecatedValue, deprecated_values};
 pub use environments::{DEFAULT_PROMOTION_BRANCH, PROD, UndeclaredEnvironment, is_dev};
 pub use limits::{ProjectLimits, parse_positive, parse_wall_time};
+use mergus_contracts::text;
 pub use options::{Effective, ModelOptions, Origin, Setting, read_model_options};
 pub use parameters::{
     Parameter, ParameterOrigin, ParameterType, ParameterValueError, Parameters, RUN_PARAMETERS,
@@ -279,7 +280,7 @@ fn utf8<'a>(path: &str, bytes: &'a [u8], problems: &mut Vec<ProjectError>) -> Op
         problems.push(ProjectError::InvalidToml {
             path: path.to_owned(),
             line: 1,
-            message: "the file is not UTF-8".to_owned(),
+            message: text!("project-file-not-utf8"),
         });
     }
     text

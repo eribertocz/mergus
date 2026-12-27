@@ -1,14 +1,13 @@
 //! The problems of the parameters of a project (MG-REQ-0693 to MG-REQ-0695).
 
 use super::ProjectError;
-use super::format::hint;
+use mergus_contracts::{Text, Told, displayed, text};
 
 /// A problem of a parameter. Paths are relative to the project root, separated by `/`; lines
 /// and columns start at 1, a column counting characters.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ParameterError {
     /// A key or a value of `[parameters]` is not one of a parameter (MG-REQ-0693.1).
-    #[error("`{path}` line {line}: key `{key}` {reason}")]
     Invalid {
         /// The path of `project.toml`.
         path: String,
@@ -17,15 +16,10 @@ pub enum ParameterError {
         /// The key, dotted from the root of the file.
         key: String,
         /// Why it is not one, and what to write.
-        reason: String,
+        reason: Text,
     },
     /// An environment gives a value to a parameter that `[parameters]` does not declare
     /// (MG-REQ-0693.2).
-    #[error(
-        "`{path}` line {line}: key `{key}`: the environment `{environment}` gives `{name}` the \
-         type `{given}`, but `[parameters]` declares no `{name}`, so it has no type there{}",
-        hint(suggestion.as_deref())
-    )]
     Undeclared {
         /// The path of `project.toml`.
         path: String,
@@ -43,10 +37,6 @@ pub enum ParameterError {
         suggestion: Option<String>,
     },
     /// An environment gives a parameter a value of another type (MG-REQ-0693.2).
-    #[error(
-        "`{path}` line {line}: key `{key}`: the environment `{environment}` gives a `{given}`, \
-         but `[parameters]` declares `{name}` as `{declared}`"
-    )]
     OtherType {
         /// The path of `project.toml`.
         path: String,
@@ -64,9 +54,6 @@ pub enum ParameterError {
         given: String,
     },
     /// An object of the project is named like a parameter (MG-REQ-0693.3).
-    #[error("`{path}`{}: {object} `{name}` is named like the {} `{name}`; rename one of them",
-        line.map_or_else(String::new, |line| format!(" line {line}")),
-        if *of_run { "run parameter" } else { "parameter of `project.toml`" })]
     NameTaken {
         /// The path of the file that gives the object its name.
         path: String,
@@ -80,17 +67,6 @@ pub enum ParameterError {
         of_run: bool,
     },
     /// A step names a parameter it may not use (MG-REQ-0694.1, MG-REQ-0695.3).
-    #[error(
-        "`{path}` line {line} column {column}: step `{step}` names the parameter `{name}`, which \
-         {}{}; it may use {}",
-        if *of_period {
-            "only an incremental model with `partition_by` has"
-        } else {
-            "neither a run nor `project.toml` gives"
-        },
-        hint(suggestion.as_deref()),
-        listed(usable)
-    )]
     Unknown {
         /// The path of the model.
         path: String,
@@ -111,10 +87,6 @@ pub enum ParameterError {
     },
     /// The annotation of an argument of a step does not fit what the argument receives
     /// (MG-REQ-0695.2).
-    #[error(
-        "`{path}` line {line} column {column}: argument `{argument}` of step `{step}` is \
-         annotated `{annotation}`, but it receives a `{received}`"
-    )]
     Annotation {
         /// The path of the model.
         path: String,
@@ -199,6 +171,110 @@ impl ParameterError {
         }
     }
 }
+
+impl Told for ParameterError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Invalid {
+                path,
+                line,
+                key,
+                reason,
+            } => text!("project-parameter-invalid", path, line, key, reason),
+            Self::Undeclared {
+                path,
+                line,
+                key,
+                environment,
+                name,
+                given,
+                suggestion,
+            } => text!(
+                "project-undeclared",
+                path,
+                line,
+                key,
+                environment,
+                name,
+                given
+            )
+            .suggesting(suggestion.as_deref()),
+            Self::OtherType {
+                path,
+                line,
+                key,
+                environment,
+                name,
+                declared,
+                given,
+            } => text!(
+                "project-parameter-other-type",
+                path,
+                line,
+                key,
+                environment,
+                given,
+                name,
+                declared
+            ),
+            Self::NameTaken {
+                path,
+                line,
+                object,
+                name,
+                of_run,
+            } => text!(
+                "project-name-taken",
+                path,
+                located = if line.is_some() { "yes" } else { "no" },
+                line = line.unwrap_or_default(),
+                object,
+                name,
+                like = if *of_run { "run" } else { "project" }
+            ),
+            Self::Unknown {
+                path,
+                step,
+                line,
+                column,
+                name,
+                of_period,
+                suggestion,
+                usable,
+            } => text!(
+                "project-parameter-unknown",
+                path,
+                line,
+                column,
+                step,
+                name,
+                period = if *of_period { "yes" } else { "no" },
+                usable = listed(usable)
+            )
+            .suggesting(suggestion.as_deref()),
+            Self::Annotation {
+                path,
+                step,
+                argument,
+                line,
+                column,
+                annotation,
+                received,
+            } => text!(
+                "project-annotation",
+                path,
+                line,
+                column,
+                argument,
+                step,
+                annotation,
+                received
+            ),
+        }
+    }
+}
+
+displayed!(ParameterError);
 
 impl From<ParameterError> for ProjectError {
     fn from(error: ParameterError) -> Self {

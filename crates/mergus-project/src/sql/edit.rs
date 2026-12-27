@@ -2,7 +2,8 @@
 //! model and gives its new text, in the form of MG-REQ-0677, with the names and the references
 //! of its steps rewritten.
 
-use mergus_ports::{PortError, SqlParser};
+use mergus_contracts::text;
+use mergus_ports::{PortError, SqlParser, message};
 
 use super::chained::Chained;
 use super::steps::{Unread, locate};
@@ -194,11 +195,11 @@ fn refused(path: &str, reason: StepEditRefusal) -> LayoutError {
 pub fn read_sql_steps(path: &str, text: &str) -> Result<Vec<WrittenStep>, LayoutError> {
     let steps = locate(text).map_err(|why| {
         let why = match why {
-            Unread::Recursive(_) => "it starts with `WITH RECURSIVE`",
-            Unread::Empty => "it has no step",
-            Unread::Malformed => "it is not a list of queries",
+            Unread::Recursive(_) => text!("project-starts-recursive"),
+            Unread::Empty => text!("project-has-no-step"),
+            Unread::Malformed => text!("project-no-list-of-queries"),
         };
-        refused(path, StepEditRefusal::Unreadable(why.to_owned()))
+        refused(path, StepEditRefusal::Unreadable(why))
     })?;
     Ok(steps.into_iter().map(|located| located.step).collect())
 }
@@ -228,7 +229,8 @@ pub fn canonical_sql(path: &str, steps: &[WrittenStep]) -> Result<String, Layout
     if back.len() == steps.len() && back.iter().zip(steps).all(|(b, step)| b.step == *step) {
         return Ok(text);
     }
-    Err(LayoutError::Port(PortError::Failed(format!(
-        "the steps written for `{path}` do not read back as they were given"
+    Err(LayoutError::Port(PortError::Failed(message!(
+        "project-ports-steps",
+        path
     ))))
 }

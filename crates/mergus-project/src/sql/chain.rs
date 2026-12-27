@@ -1,6 +1,7 @@
 //! The checks of the steps of a `.sql` model that its tree does not say: their names
 //! (MG-REQ-0672).
 
+use mergus_contracts::{Text, text};
 use std::collections::BTreeSet;
 
 use super::steps::{Located, Unread, automatic};
@@ -91,16 +92,16 @@ pub(super) fn is_automatic(name: &str) -> bool {
 }
 
 /// Why the user may not give a step the name `name` (MG-REQ-0672.1).
-fn refused(name: &str, known: &KnownTables) -> Option<&'static str> {
+fn refused(name: &str, known: &KnownTables) -> Option<Text> {
     let mut bytes = name.bytes();
     let matches = bytes.next().is_some_and(|first| first.is_ascii_lowercase())
         && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_');
     if name.to_lowercase().starts_with(RESERVED) {
-        Some("starts with `_step`, which is reserved for Mergus")
+        Some(text!("project-step-reserved"))
     } else if !matches {
-        Some("does not match `^[a-z][a-z0-9_]*$`")
+        Some(text!("project-step-pattern"))
     } else if known.names_a_table(name) {
-        Some("is the name of a model, a raw table or a seed of the project")
+        Some(text!("project-step-taken"))
     } else {
         None
     }
