@@ -87,8 +87,11 @@ Until 1.0, and in 1.0 itself, Mergus MUST keep no compatibility with what a form
    wrote them. When the state version is the same, nothing has to be loaded again.
 3. MG-REQ-1546.3: Mergus writes and reads one version of each contract of its own. A change gives it another version (MG-REQ-0204), so that
    its readers notice, and the former one is removed.
-4. MG-REQ-1546.4: from the first version after 1.0 on, what 1.0 and later versions wrote and read keeps working, with a warning that names the
-   replacement, until the next major version, the only one that may remove it (MG-REQ-1796).
+4. MG-REQ-1546.4: from the first version after 1.0 on, what 1.0 and later versions wrote and read keeps working through the whole major
+   version, with a warning that names the replacement; the release notes and the readers of a contract are told at least one minor version
+   before it goes. The next major version, such as 2.0.0, removes all of it (MG-REQ-1796): one form is left, the former one is the error of
+   MG-REQ-1546.1, each contract is accepted in its new version alone, and the compatibility tests of the former major version are
+   deleted and start again.
 5. MG-REQ-1546.5: phase 0.11 removes from the code what the earlier rules kept: the deprecated forms, `mergus migrate` whole, the migrations of
    MG-REQ-1547.1 and MG-REQ-1558.4, the fixtures of MG-REQ-1548, and the older contract versions of MG-REQ-0206. Until then those rules
    describe 0.10.
