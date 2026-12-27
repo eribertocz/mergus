@@ -256,7 +256,7 @@ From phase 0.9, every project file MUST accept these forms, with no notation of 
    accepted form. The forms `<n>m|h|d|s` (MG-REQ-0366.5, MG-REQ-0718.1),
    `"HH:MM-HH:MM"` and `column:<name>` are deprecated: they keep working with a warning, with
    the next free `MG-03xx` code, that shows the new form, and `mergus migrate --project`
-   rewrites them (MG-REQ-1546). Command-line flags such as `--timeout` keep their own form.
+   rewrites them. From phase 0.11 they are an error with the same code (MG-REQ-1546.1). Command-line flags such as `--timeout` keep their own form.
 
 - Kind: behavior
 - Verify: test `mg_req_0384_standard_values`

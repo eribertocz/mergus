@@ -167,7 +167,8 @@ auth = { bearer = { secret = "stripe_key" } }
 2. MG-REQ-1008.2: the string `secret:<name>` is deprecated: it keeps working with a warning,
    with the next free `MG-10xx` code, that shows the table form, and
    `mergus migrate --project` rewrites it (MG-REQ-1554). `validate`, `plan`, `run` and
-   `backfill` give the warning, once per occurrence, located at its line.
+   `backfill` give the warning, once per occurrence, located at its line. From phase 0.11 it is an error with the same code
+   (MG-REQ-1546.1).
 3. MG-REQ-1008.3: every hint, message, template and file Mergus writes uses the table form, among them
    `mergus add source` (MG-REQ-1350.2) and the hint of MG-REQ-0320.
 4. MG-REQ-1008.4: a secret reference MAY instead be the inline table `{ file = "<path>" }`
