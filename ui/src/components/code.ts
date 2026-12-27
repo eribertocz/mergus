@@ -1,5 +1,5 @@
-import { css, html } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
+import { css, html, nothing } from 'lit';
+import { customElement, property, query, state } from 'lit/decorators.js';
 import { text } from '../text/messages';
 import { base, MgElement } from './base';
 import './button';
@@ -32,6 +32,10 @@ export class Code extends MgElement {
         font-family: var(--mg-font-code);
         tab-size: 4;
       }
+      p {
+        margin: var(--space-4) var(--space-12);
+        font: var(--font-size-label);
+      }
       code {
         font: inherit;
       }
@@ -41,25 +45,41 @@ export class Code extends MgElement {
   /** What it is: the path of the file, or what the statement does. */
   @property() label = '';
   @property() code = '';
-  @state() private copied = false;
+  @state() private copied: 'no' | 'yes' | 'by-hand' = 'no';
+  @query('code') private readonly body!: HTMLElement;
 
-  readonly #copy = async (): Promise<void> => {
-    await navigator.clipboard.writeText(this.code);
-    this.copied = true;
+  /**
+   * Selects the text and copies it. A piece is in a frame where the browser gives no clipboard to
+   * write, only this command. When the browser refuses it, the text stays selected (MG-REQ-1457.3).
+   */
+  readonly #copy = (): void => {
+    getSelection()?.selectAllChildren(this.body);
+    const whole = (event: ClipboardEvent): void => {
+      event.clipboardData?.setData('text/plain', this.code);
+      event.preventDefault();
+    };
+    document.addEventListener('copy', whole, { once: true, capture: true });
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- the one way in a sandbox.
+    this.copied = document.execCommand('copy') ? 'yes' : 'by-hand';
+    document.removeEventListener('copy', whole, { capture: true });
   };
 
   protected override willUpdate(changes: Map<PropertyKey, unknown>): void {
-    if (changes.has('code')) this.copied = false;
+    if (changes.has('code')) this.copied = 'no';
   }
 
   override render() {
     return html`<figure>
       <figcaption>
         <span>${this.label}</span>
-        <mg-button kind="plain" icon=${this.copied ? 'check' : 'copy'} @click=${this.#copy}
-          >${this.copied ? text('copied') : text('copy')}</mg-button
+        <mg-button
+          kind="plain"
+          icon=${this.copied === 'yes' ? 'check' : 'copy'}
+          @click=${this.#copy}
+          >${this.copied === 'yes' ? text('copied') : text('copy')}</mg-button
         >
       </figcaption>
+      ${this.copied === 'by-hand' ? html`<p role="status">${text('copy-by-hand')}</p>` : nothing}
       <pre tabindex="0" aria-label=${this.label}><code>${this.code}</code></pre>
     </figure>`;
   }

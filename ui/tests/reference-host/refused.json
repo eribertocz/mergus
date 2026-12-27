@@ -1,0 +1,9 @@
+{
+  "contract": "ceyx.error",
+  "contract_version": "1.0.0",
+  "code": "CYX_HOST_REQUEST_REFUSED",
+  "class": "not_allowed",
+  "source": "ceyx",
+  "message": "This request is not allowed.",
+  "request_id": "0194f0aa-1111-7000-8000-000000000009"
+}

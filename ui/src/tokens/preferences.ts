@@ -1,7 +1,16 @@
 /** The theme, the density and the language a person picks in the frame (MG-REQ-1439.4). */
 import document_ from './mergus.design_tokens.json';
 import { language, LANGUAGES, type Language, setLanguage } from '../text/messages';
-import { apply, type Density, flatten, frameTokens, type Theme, THEMES, property } from './tokens';
+import {
+  apply,
+  type Density,
+  flatten,
+  frameTokens,
+  type Look,
+  property,
+  type Theme,
+  THEMES,
+} from './tokens';
 
 /** The families of the mini-host, served in `_host/fonts.css`. */
 const FONTS = ['Inter', 'Space Grotesk', 'JetBrains Mono'];
@@ -49,22 +58,30 @@ export function systemLanguage(languages: readonly string[]): Language {
   return known.find((one) => one !== undefined) ?? 'en';
 }
 
-/** Gives the page the look and the language of `preferences`. */
-export function use(preferences: Preferences): void {
+/** The language of `preferences`. */
+export const languageOf = ({ language: chosen }: Preferences): Language =>
+  chosen === 'system' ? systemLanguage(navigator.languages) : chosen;
+
+/** The look of `preferences`, as a host tells it to a piece. */
+export function lookOf(preferences: Preferences): Look {
   const theme = preferences.theme === 'system' ? systemTheme() : preferences.theme;
-  const root = window.document.documentElement;
-  apply(root, {
+  return {
     tokens: flatten(document_, theme),
     theme,
     density: preferences.density,
     fonts: FONTS,
-  });
-  for (const [name, value] of Object.entries(frameTokens(document_, theme))) {
+  };
+}
+
+/** Gives the page the look and the language of `preferences`. */
+export function use(preferences: Preferences): void {
+  const look = lookOf(preferences);
+  const root = window.document.documentElement;
+  apply(root, look);
+  for (const [name, value] of Object.entries(frameTokens(document_, look.theme))) {
     root.style.setProperty(property(`mg.${name}`), value);
   }
-  setLanguage(
-    preferences.language === 'system' ? systemLanguage(navigator.languages) : preferences.language,
-  );
+  setLanguage(languageOf(preferences));
   root.lang = language();
 }
 
@@ -78,13 +95,14 @@ export function choose(preferences: Preferences): void {
   use(preferences);
 }
 
-/** Uses what the browser keeps, now and each time the system changes. */
-export function start(): Preferences {
+/** Uses what the browser keeps, now and each time the system changes, which `changed` hears. */
+export function start(changed: () => void = () => undefined): Preferences {
   const kept = read(localStorage);
   use(kept);
   for (const query of ['(prefers-color-scheme: dark)', '(prefers-contrast: more)']) {
     window.matchMedia(query).addEventListener('change', () => {
       use(read(localStorage));
+      changed();
     });
   }
   return kept;

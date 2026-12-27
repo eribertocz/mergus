@@ -65,10 +65,17 @@ function overPage(): Entry {
 
 function navigation(): Entry {
   const places: readonly Place[] = [
-    { value: 'home', label: text('sample-home'), icon: 'heart-pulse', href: '#home', count: 2 },
-    { value: 'map', label: text('sample-map'), icon: 'map', href: '#map' },
-    { value: 'data', label: text('sample-data'), icon: 'table-2', href: '#data' },
-    { value: 'runs', label: text('sample-runs'), icon: 'play', href: '#runs' },
+    { value: 'home', label: text('sample-home'), icon: 'heart-pulse', href: '#home' },
+    { value: 'flow', label: text('sample-flow'), icon: 'workflow', href: '#flow' },
+    { value: 'runs', label: text('sample-runs'), icon: 'chart-gantt', href: '#runs' },
+    {
+      value: 'incidents',
+      label: text('sample-incidents'),
+      icon: 'triangle-exclamation-point',
+      href: '#incidents',
+      count: 2,
+      counted: text('frame-open', { count: 2 }),
+    },
   ];
   const bar = (show: string): TemplateResult =>
     html`<mg-navigation
@@ -108,7 +115,7 @@ export const overs = (): Entry[] => [
     states: [
       [
         text('catalog-rest'),
-        html`<mg-page-header heading=${text('sample-data')}
+        html`<mg-page-header heading=${text('sample-stored-data')}
           >${text('sample-header-text')}<mg-button slot="action" kind="primary" icon="plus"
             >${text('sample-add')}</mg-button
           ></mg-page-header

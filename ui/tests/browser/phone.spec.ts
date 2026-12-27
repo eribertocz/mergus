@@ -42,7 +42,12 @@ test('mg_req_1455_rows_follow_a_change_of_height', async ({ page }) => {
   const step = async () => (await box(rows.nth(3))).y - (await box(rows.nth(2))).y;
   expect(await step()).toBe(32);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect.poll(step).toBe(44);
+  // On a phone a row is as high as its lines, and the next one starts where it ends.
+  await expect.poll(step).toBeGreaterThan(44);
+  const [row, next] = [await box(rows.nth(2)), await box(rows.nth(3))];
+  expect(next.y).toBeCloseTo(row.bottom, 0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(step).toBe(32);
 });
 
 test('mg_req_1455_neighbors_leave_room_for_their_rings', async ({ page }) => {
