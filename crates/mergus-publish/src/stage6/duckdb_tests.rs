@@ -266,13 +266,13 @@ pub(super) fn with_checks<T>(
     lake: &GoldLake,
     tables: &Tables,
     judge: &dyn Fn(&JudgedResults<'_>) -> Result<(), Text>,
-    check: impl FnOnce(&ProjectChecks<'_>) -> T,
+    check: impl FnOnce(&mut ProjectChecks<'_>) -> T,
 ) -> T {
     let database = RealDatabase::new(Path::new("unused"));
     let (read, model) = (project(), Path::new("unused"));
     let catalog = CatalogStore::local(&RealFileSystem, Path::new(&lake.location));
     with_ports((&RealFileSystem, &database), judge, |ports| {
-        check(&ProjectChecks::new(
+        check(&mut ProjectChecks::new(
             ports,
             &read,
             tables,

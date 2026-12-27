@@ -159,3 +159,18 @@ fn mg_req_0708_sim_replays_a_cancelled_conversation() {
         )]
     );
 }
+
+#[test]
+fn mg_req_0688_7_a_child_that_fails_for_another_reason_is_not_allowed() {
+    let python = SimPython::new();
+    let dir = Path::new("/work/step");
+    // Nothing names a command to run: the failure is given as it is.
+    assert!(mergus_sim::allow_confined(&python, dir).is_err());
+    let ended = ProcessOutput {
+        code: Some(0),
+        stdout: Vec::new(),
+        stderr: Vec::new(),
+    };
+    python.record_conversation(dir, ended);
+    assert_eq!(mergus_sim::allow_confined(&python, dir), Ok(()));
+}

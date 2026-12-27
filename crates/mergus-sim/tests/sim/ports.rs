@@ -270,3 +270,31 @@ fn mg_req_1067_an_environment_names_its_variables() {
     let environment = SimEnvironment::new([("PATH", "/bin"), ("HOME", "/home/ana")], None);
     assert_eq!(environment.names(), ["HOME", "PATH"]);
 }
+
+#[test]
+fn mg_req_1319_1_an_environment_has_the_display_language_it_is_given() {
+    let environment = SimEnvironment::new([("HOME", "/home/ana")], None);
+    assert_eq!(environment.display_language(), None);
+    let environment = environment.with_display_language("es-PE");
+    assert_eq!(environment.display_language().as_deref(), Some("es-PE"));
+    assert_eq!(environment.names(), ["HOME"]);
+}
+
+#[test]
+fn mg_req_0688_5_a_machine_that_cannot_confine_a_child_says_so() {
+    let process = SimProcess::new();
+    assert_eq!(process.confinement(), Ok(()));
+    process.cannot_confine("no Landlock");
+    let refused = process.confinement().unwrap_err();
+    assert!(matches!(refused, PortError::Unconfined(_)), "{refused}");
+}
+
+#[test]
+fn mg_req_0131_a_store_lists_the_keys_under_a_prefix() {
+    let clock = SimClock::new(1, Timestamp::from_unix_nanos(0), ClockFaults::default());
+    let store = SimObjectStore::new(1, ObjectStoreFaults::default(), Arc::new(clock));
+    for key in ["a/1", "a/2", "b/1"] {
+        store.put(key, b"x").unwrap();
+    }
+    assert_eq!(store.list("a/").unwrap(), ["a/1", "a/2"]);
+}
