@@ -10,3 +10,16 @@ mod simultaneous;
 mod state;
 mod tick;
 mod world;
+
+#[test]
+fn mg_req_1318_a_schedule_error_is_shown_in_english() {
+    let running = mergus_schedule::ScheduleError::Running {
+        environment: "prod".to_owned(),
+        host: "till".to_owned(),
+        pid: "41".to_owned(),
+    };
+    assert_eq!(
+        running.to_string(),
+        "a scheduler of `prod` already runs on `till` with process id 41"
+    );
+}

@@ -254,3 +254,15 @@ fn mg_req_1547_the_ops_database_is_migrated_too() {
     };
     assert_eq!(error, expected);
 }
+
+#[test]
+fn mg_req_1541_a_version_that_is_not_newer_is_not_said_to_be_newer() {
+    for (found, code) in [(0, "MG-1504"), (1, "MG-1504"), (2, "MG-1501")] {
+        let refused = mergus_catalog::CatalogError::StateVersion {
+            key: "envs/prod/latest".to_owned(),
+            found,
+            binary: 1,
+        };
+        assert_eq!(UpkeepError::from(&refused).code(), code, "{found}");
+    }
+}
