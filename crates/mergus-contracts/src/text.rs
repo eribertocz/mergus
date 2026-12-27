@@ -200,11 +200,12 @@ impl Text {
     /// ```
     /// use mergus_contracts::text;
     ///
-    /// let unknown = |closest| text!("cycle-unknown-model", given = "ordrs").suggesting(closest);
-    /// assert_eq!(unknown(None).to_string(), "model `ordrs` does not exist");
+    /// let unknown = |closest| text!("project-unknown", name = "min").suggesting(closest);
+    /// let said = "`--param`: `[parameters]` of `project.toml` declares no `min`";
+    /// assert_eq!(unknown(None).to_string(), said);
     /// assert_eq!(
-    ///     unknown(Some("orders")).to_string(),
-    ///     "model `ordrs` does not exist; did you mean `orders`?"
+    ///     unknown(Some("min_id")).to_string(),
+    ///     format!("{said}; did you mean `min_id`?")
     /// );
     /// ```
     #[must_use]

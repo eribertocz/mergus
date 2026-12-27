@@ -16,7 +16,7 @@ use crate::commands::catalog;
 /// # Examples
 ///
 /// ```
-/// use mergus_runtime::{Interface, ListenError, Listening};
+/// use mergus_runtime::{Interface, ListenError, Listening, Text};
 ///
 /// /// The pieces for a host, on a computer where nothing may listen.
 /// struct Pieces;
@@ -27,7 +27,7 @@ use crate::commands::catalog;
 ///     }
 ///
 ///     fn listen(&self, _: Option<u16>, _: &str) -> Result<Box<dyn Listening>, ListenError> {
-///         Err(ListenError::Failed("not here".to_owned()))
+///         Err(ListenError::Failed(Text::verbatim("not here")))
 ///     }
 /// }
 ///

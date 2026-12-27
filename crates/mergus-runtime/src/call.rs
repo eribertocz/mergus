@@ -54,10 +54,11 @@ impl<'a> Ports<'a> {
     /// ```
     /// use std::io::Write as _;
     ///
-    /// use mergus_runtime::on_this_machine;
+    /// use mergus_runtime::{Text, on_this_machine};
     ///
+    /// let name = Text::verbatim("the answer");
     /// let mut answer = Vec::new();
-    /// on_this_machine(|ports| ports.guarded("the answer", &mut answer).write_all(b"done"))
+    /// on_this_machine(|ports| ports.guarded(name, &mut answer).write_all(b"done"))
     ///     .unwrap();
     /// assert_eq!(answer, b"done");
     /// ```
