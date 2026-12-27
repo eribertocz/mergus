@@ -1,6 +1,7 @@
 //! The state of a project (MG-REQ-1541, MG-REQ-1552, MG-REQ-1553): its check, its marking, its
 //! migration and its restoration.
 
+use mergus_contracts::Text;
 use std::path::{Path, PathBuf};
 
 use mergus_catalog::STATE_VERSION;
@@ -44,14 +45,22 @@ fn old() -> SimFileSystem {
     ])
 }
 
+fn state_version(version: &str) -> Text {
+    Text::new("upkeep-state-version").with("version", version)
+}
+
+fn ops_version(version: &str) -> Text {
+    Text::new("upkeep-ops-version").with("version", version)
+}
+
 #[test]
 fn mg_req_1541_state_of_another_version_is_refused() {
     let files = old();
     let error = state(&files, None).check().unwrap_err();
     let expected = UpkeepError::Older {
         path: "/work/shop/.mergus".to_owned(),
-        found: "state version 0".to_owned(),
-        binary: "state version 1".to_owned(),
+        found: state_version("0"),
+        binary: state_version("1"),
     };
     assert_eq!(error.code(), "MG-1504");
     assert_eq!(shown(&error), shown(&expected));
@@ -60,8 +69,8 @@ fn mg_req_1541_state_of_another_version_is_refused() {
     let error = state(&files, None).check().unwrap_err();
     let expected = UpkeepError::Newer {
         path: "/work/shop/.mergus".to_owned(),
-        found: "state version 2".to_owned(),
-        binary: "state version 1".to_owned(),
+        found: state_version("2"),
+        binary: state_version("1"),
     };
     assert_eq!(error.code(), "MG-1501");
     assert_eq!(shown(&error), shown(&expected));
@@ -240,8 +249,20 @@ fn mg_req_1547_the_ops_database_is_migrated_too() {
     let error = state.migrate(true).unwrap_err();
     let expected = UpkeepError::Newer {
         path: database,
-        found: "mergus_ops 9.0.0".to_owned(),
-        binary: "mergus_ops 1.1.0".to_owned(),
+        found: ops_version("9.0.0"),
+        binary: ops_version("1.1.0"),
     };
     assert_eq!(error, expected);
+}
+
+#[test]
+fn mg_req_1541_a_version_that_is_not_newer_is_not_said_to_be_newer() {
+    for (found, code) in [(0, "MG-1504"), (1, "MG-1504"), (2, "MG-1501")] {
+        let refused = mergus_catalog::CatalogError::StateVersion {
+            key: "envs/prod/latest".to_owned(),
+            found,
+            binary: 1,
+        };
+        assert_eq!(UpkeepError::from(&refused).code(), code, "{found}");
+    }
 }
