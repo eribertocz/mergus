@@ -123,6 +123,8 @@ only by `mergus-ops`:
 3. MG-REQ-0278.3: the ops database is not storage in the sense of MG-REQ-0122: no adapter and
    no other crate writes it, and gold never reads it.
 
+From phase 0.12 it is called operations and is kept as MG-REQ-0536 says.
+
 - Kind: behavior
 - Verify: test `mg_req_0278_ops_database_location`
-- Decision: 0091
+- Decision: 0091, 0197

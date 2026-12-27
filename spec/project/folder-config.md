@@ -45,6 +45,8 @@ lookback = 3
 | `output` | `"locked"` | none | Output must match `contracts/<model>.json` | `quality/` |
 | `pii` | table | none | PII exceptions in gold | `security/` |
 | `owner` | string | none | Responsible person or team | MG-REQ-0183 |
+| `catalog` | `"intermediate"` \| `"gold"` | `"intermediate"` | Where the table of the model lives (phase 0.11) | MG-REQ-0389 |
+| `schema` | string | `"main"` | Its schema in that catalog (phase 0.11) | MG-REQ-0389 |
 | `name` | string | the file stem | The name as the person writes it (phase 0.11) | MG-REQ-0387 |
 | `every` | duration | none | Not computed again before this time, when only its data changed (phase 0.11) | MG-REQ-0629 |
 | `description` | string | none | One sentence that says what the model holds (phase 0.10) | MG-REQ-0386 |
