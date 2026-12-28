@@ -16,31 +16,29 @@ depends_on: [project-layout]
 name = "sales"
 mergus = ">=1.4, <2"
 
-[gold]
-profile = "cloud"
-location = "s3://my-company/gold"
+[warehouse]
+catalog = { secret = "warehouse" }
+data = "s3://my-company/sales"
+encrypted = true
 
-[environments.prod]
-# see environments/ area
-
-[seeds.countries]
-columns = { code = "text", name = "text" }
+[retention]
+gold = "180 days"
 ```
 
 | Table or key | Purpose | Defined in |
 |---|---|---|
 | `name` | Project name | here |
 | `mergus` | Version requirement of the binary | here |
-| `[gold]`, `[raw]`, `[ops]` | Storage profile and location of each zone | `storage/` |
+| `[warehouse]`, `[files]` | Kind of catalog, places and encryption (phase 0.10; before it `[gold]`, `[raw]`, `[ops]`) | `storage/places.md` |
+| `[retention]` | How long earlier versions are kept (phase 0.10) | `storage/deletion.md` |
 | `[environments.<name>]` | Environments | `environments/` |
 | `[promotion]` | `branch`: the main branch promotion accepts | `environments/promotion.md` |
 | `[schedule]`, `[[triggers]]` | Time zone, brake, fixed times and source checks | `run/scheduling.md` |
 | `[alerts]` | Webhook and signing key of alerts | `observability/insight.md` |
 | `[security]` | PII keys, identities, secret backends | `security/` |
-| `[seeds.<name>]` | Seed schemas | `model/reuse.md` |
 | `[parameters]` | Typed values that models read as `$name` or as an argument (phase 0.9) | `model/parameters.md` |
-| `[extensions]` | DuckDB extensions the project declares (phase 0.13) | `project/extensions.md` |
-| `[python]` | `interpreter`: a Python to use instead of the managed environment, until phase 0.11 (MG-REQ-0627.2) | `model/python-environment.md` |
+| `[extensions]` | DuckDB extensions the project declares (phase 0.14) | `project/extensions.md` |
+| `[python]` | `interpreter`: a Python to use instead of the managed environment, until phase 0.10 (MG-REQ-0627.2) | `model/python-environment.md` |
 | `[recovery]` | `rpo`, `rto`, backups | `ops/recovery.md` |
 | `[resources]` | Memory, threads, temporary disk | `ops/resources.md` |
 | `strict_integrity` | Failed Menura integrity checks block publication | `quality/tests.md` |
@@ -79,7 +77,7 @@ cached version, it MUST stop with exit code 1 before doing any work.
 
 - Kind: behavior
 - Verify: test `mg_req_0319_out_of_range_binary_switches_or_stops`
-- Phase: 0.12
+- Phase: 0.13
 - Decision: 0018
 
 ### MG-REQ-0320 · Secrets only by reference
@@ -130,7 +128,8 @@ phase 0.2 the schemas hold exactly:
    version requirement such as `">=1.4, <2"`), and the tables `[gold]`, `[raw]` and `[ops]`,
    each with `profile` and `location`, both strings, and from phase 0.3 the optional
    `catalog` (a path, or a secret reference of MG-REQ-1001 for `cloud`) and `data_path`
-   (a string) of MG-REQ-0521;
+   (a string) of MG-REQ-0521; from phase 0.10 the three tables are `[warehouse]`, `[files]`,
+   `[retention]` and `[operations]` (MG-REQ-0538.5, MG-REQ-0545.1, MG-REQ-0536);
 2. MG-REQ-0362.2: folder `mergus.toml`: the table `[all]` and one table per model, each with
    the options of MG-REQ-0366;
 3. MG-REQ-0362.3: `sources/*.toml`: no key in phase 0.2, when the source schema is the one
@@ -192,9 +191,9 @@ serialized as RFC 8785.
 The schema of `sources/*.toml` MUST hold exactly these keys, and every other key is an error
 (MG-REQ-0361). Durations are those of MG-REQ-0366.5; table names are names of MG-REQ-0305.
 
-1. MG-REQ-0376.1: `kind` (required): `database`, `files` or `rest`;
+1. MG-REQ-0376.1: `kind` (required): `database`, `files` or `rest`, and from phase 0.10 `python`, with the keys of MG-REQ-0467.7;
 2. MG-REQ-0376.2: `mode`: `copy`, `connect` or `live`; `engine`: a name, which MG-REQ-0409
-   checks; `raw`: a boolean; `retention`: a duration;
+   checks; `raw`: a boolean; `retention`: a duration; from phase 0.10 only `engine` is left (MG-REQ-0466.2, MG-REQ-0545.1);
 3. MG-REQ-0376.3: `connection` (required when `kind` is `database`, unless `engine` is
    `duckdb` and `location` is set) and `replica`: secret references of MG-REQ-1001;
 4. MG-REQ-0376.4: `location` (required when `kind` is `files`): a non-empty string, a local
@@ -256,7 +255,7 @@ From phase 0.9, every project file MUST accept these forms, with no notation of 
    accepted form. The forms `<n>m|h|d|s` (MG-REQ-0366.5, MG-REQ-0718.1),
    `"HH:MM-HH:MM"` and `column:<name>` are deprecated: they keep working with a warning, with
    the next free `MG-03xx` code, that shows the new form, and `mergus migrate --project`
-   rewrites them. Phase 0.11 removes them (MG-REQ-1546.1). Command-line flags such as `--timeout` keep their own form.
+   rewrites them. Phase 0.10 removes them (MG-REQ-1546.1). Command-line flags such as `--timeout` keep their own form.
 
 - Kind: behavior
 - Verify: test `mg_req_0384_standard_values`
@@ -269,7 +268,7 @@ From phase 0.9, every project file MUST accept these forms, with no notation of 
 Every property of the JSON Schemas of `project.toml`, of a folder `mergus.toml` and of
 `sources/*.toml` MUST carry a `description` of one sentence or more, its `default` when it has
 one, and `examples` with at least one valid value. The reference of every TOML key
-(MG-REQ-1782) is generated from them; from phase 0.13 its Spanish text comes from the message files
+(MG-REQ-1782) is generated from them; from phase 0.14 its Spanish text comes from the message files
 (MG-REQ-1716.2).
 
 1. MG-REQ-0385.1: a table carries, as its first example, a whole valid table.

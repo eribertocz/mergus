@@ -10,14 +10,14 @@ depends_on: [project-layout]
 # SQL models
 
 A `.sql` model is one DuckDB `SELECT` that can be pasted into DuckDB as is. In 0.9 and 0.10 its
-top-level common table expressions are the steps of the model (`model/steps.md`); from phase 0.11 it is plain SQL, whole
+top-level common table expressions are the steps of the model (`model/steps.md`); from phase 0.10 it is plain SQL, whole
 (MG-REQ-0630).
 
 ```sql
 -- models/gold/sales/fact_sales.sql
 SELECT s.*, c.segment
-FROM clean_sales s
-JOIN clean_customers c USING (customer_id)
+FROM intermediate.cleaning.sales s
+JOIN intermediate.cleaning.customers c USING (customer_id)
 ```
 
 ### MG-REQ-0601 · One query per file
@@ -33,7 +33,7 @@ A `.sql` model MUST contain exactly one query statement (`SELECT`, `WITH … SEL
 The inputs of a SQL model MUST be deduced by DuckDB's parser from the relations it names.
 A CTE named like a model shadows the model inside that query. From phase 0.9 this holds for a
 CTE written inside a step; a step cannot be named like a model (MG-REQ-0672), until
-phase 0.11 (MG-REQ-0630.2).
+phase 0.10 (MG-REQ-0630.2).
 
 - Kind: behavior
 - Verify: test `mg_req_0602_inputs_deduced_and_cte_shadows`
@@ -83,7 +83,7 @@ DuckDB cannot prepare is an error of the model, with its file, never of the proj
 
 ### MG-REQ-0630 · A SQL model is the text of the person
 
-From phase 0.11 a `.sql` model MUST be plain DuckDB SQL, and what runs MUST be the query as the person wrote it:
+From phase 0.10 a `.sql` model MUST be plain DuckDB SQL, and what runs MUST be the query as the person wrote it:
 
 1. MG-REQ-0630.1: Mergus prepares the tables it names (MG-REQ-0388), binds its parameters (MG-REQ-0603) and stores its result.
    What it needs for that goes around the query and never inside it, changes no row, no column and no name, and is
@@ -94,14 +94,36 @@ From phase 0.11 a `.sql` model MUST be plain DuckDB SQL, and what runs MUST be t
 3. MG-REQ-0630.3: looking at a part (MG-REQ-0625) computes that expression with those it reads. A recursive one is computed
    whole.
 4. MG-REQ-0630.4: the text changes only when the person asks, with `mergus fmt`, its button, or a rename
-   that shows the lines first (MG-REQ-0387.5). Saving, running and publishing keep it byte by byte.
-5. MG-REQ-0630.5: everything in DuckDB that transforms data is accepted: `LIMIT`, `SAMPLE`, `PIVOT`, `UNPIVOT`, `QUALIFY`, `ASOF`, windows, `random()`
-   and any other. What is refused is what does not transform: more than one statement (MG-REQ-0601), creating, changing
-   or deleting a table, extensions, settings and secrets (MG-REQ-0308), and files, the network or databases outside the
-   project, which come in by a connection (MG-REQ-0374). The error says which of these it is and what to do.
+   that shows the lines first (MG-REQ-0387.4). Saving, running and publishing keep it byte by byte.
+5. MG-REQ-0630.5: any query of DuckDB is accepted: `WITH`, windows, `PIVOT` with its values and without them, `UNPIVOT`, `UNNEST`, `VALUES`, `SUMMARIZE`, `DESCRIBE`, `QUALIFY`,
+   `ASOF`, `LIMIT`, `SAMPLE`, `random()` and the rest, that reads tables of the stores and nothing else (MG-REQ-0606). The columns of a query that
+   only its data can say, such as a `PIVOT` without values, are known when it runs (MG-REQ-0623.2).
 
 - Kind: behavior
 - Verify: test `mg_req_0630_sql_model_runs_as_written`
-- Phase: 0.11
+- Phase: 0.10
 - Depends: MG-REQ-0387, MG-REQ-0388, MG-REQ-0671
-- Decision: 0189
+- Decision: 0189, 0200
+
+### MG-REQ-0606 · The SQL of a model has two locks
+
+A query that a person writes, in a `.sql` model, in a `.py` one or in a function of `functions/sql/`, MUST read tables of the three stores and nothing else, and MUST change nothing. Two
+locks hold it, each enough by itself for what it covers, and both are tried with the same attacks:
+
+1. MG-REQ-0606.1: before it runs, Mergus reads the tree that DuckDB makes of the text (`SqlParser`, MG-REQ-0193), never the text, and holds it to a list of
+   what is allowed: one statement that is a query; tables by their whole names (MG-REQ-0388) that the project knows; and the functions of a list that the release carries, made of
+   DuckDB's own functions that read nothing outside. What is not on the list is refused, so a new function of DuckDB is refused until it is looked at. The body of each function of the
+   project that is called is held to the same.
+2. MG-REQ-0606.2: DuckDB gives no such tree for a `PIVOT` without values. Mergus reads its parts, holds them to the same list, and refuses it when it
+   cannot read one.
+3. MG-REQ-0606.3: `FROM "orders.csv"` and a table look the same in the tree, so what decides is that the name has three parts and is known, never its form.
+4. MG-REQ-0606.4: while it runs, the session of DuckDB has the stores attached read only, access to anything outside them off (`enable_external_access = false`, with the data folders alone in
+   `allowed_directories`) and its settings locked (`lock_configuration = true`). So a file, an address, an extension or a secret that got past the first lock still does not open.
+5. MG-REQ-0606.5: what is refused: `CREATE`, `INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `COPY`, `ATTACH`, `INSTALL`, `LOAD`, `SET`, `PRAGMA`, `CALL`, permissions, `read_csv` and all
+   that opens a file or an address, `duckdb_secrets`, `getenv` and the like. The error, with exit code 1, names the file, the line, the construct and what to do: only Mergus creates and changes tables, and data from outside come in by a connection.
+
+- Kind: behavior
+- Verify: test `mg_req_0606_model_sql_reads_only_the_stores`
+- Phase: 0.10
+- Depends: MG-REQ-0193, MG-REQ-0388, MG-REQ-0630
+- Decision: 0200

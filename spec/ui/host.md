@@ -25,11 +25,11 @@ nothing of its own, so the pieces the mini-host shows are, byte for byte, those 
 | Piece | Kind | Shows |
 |---|---|---|
 | `home` (`heart-pulse`), `runs` (`chart-gantt`), `incidents` (`triangle-exclamation-point`), `settings` (`settings`) | `section` | One section each |
-| `flow` (`workflow`) | `section` | The map and, as a second route, the page of a model, which only looks in 0.10 and edits from 0.11 |
+| `flow` (`workflow`) | `section` | The map and, as a second route, the page of a model, which only looks in 0.10 and edits from 0.12 |
 | `data` (`table-2`), `connections` (`plug`), `models` (`boxes`) | `section` | The stored tables as a tree; the sources; the list of models |
 | `add_data` (`file-up`) | `section` | From a file to a table (MG-REQ-1451) |
 | `table_detail` | `side_panel` | One table: rows, contract, quality, versions |
-| `changes` (`git-pull-request`), `environments` (`layers`), `trust` (`badge-check`) (phase 0.11) | `section` | What waits to be published; environments; the trust page |
+| `changes` (`git-pull-request`), `environments` (`layers`), `trust` (`badge-check`) (phase 0.12) | `section` | What waits to be published; environments; the trust page |
 
 The name in brackets is the Lucide icon of the section. Ceyx keeps `house` for its own Home.
 

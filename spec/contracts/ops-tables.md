@@ -116,15 +116,14 @@ only by `mergus-ops`:
 
 1. MG-REQ-0278.1: the file lies in the `location` of `[ops]` when its `profile` is `local` or
    `shared`, and in `.mergus/ops/` under the project root when `[ops]` is absent or its
-   `profile` is `cloud` (until phase 0.12 adds a remote ops store);
+   `profile` is `cloud` (until phase 0.13 adds a remote ops store);
 2. MG-REQ-0278.2: `mergus-ops` creates the file, the schema and every table of section 2 when
    they are missing, only for a command that writes a journal or `ops` rows (MG-REQ-1102.1),
    and writes the one row of `ops.contract` (`mergus_ops` and its version);
 3. MG-REQ-0278.3: the ops database is not storage in the sense of MG-REQ-0122: no adapter and
    no other crate writes it, and gold never reads it.
 
-From phase 0.12 it is called operations and is kept as MG-REQ-0536 says.
-
+- Until: 0.10 (replaced by MG-REQ-0536, decision 0200)
 - Kind: behavior
 - Verify: test `mg_req_0278_ops_database_location`
 - Decision: 0091, 0197

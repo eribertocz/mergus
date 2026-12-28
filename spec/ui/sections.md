@@ -2,7 +2,7 @@
 id: ui-sections
 title: The frame of the UI and what each section shows
 crate: none
-phase: "0.10"
+phase: "0.11"
 status: draft
 depends_on: [ui-experience, ui-api]
 ---
@@ -46,6 +46,7 @@ Every screen MUST have the same frame and the same behavior:
 
 - Kind: behavior
 - Verify: test `mg_req_1442_frame_links_search_and_states`
+- Phase: 0.10
 - Decision: 0144
 
 ### MG-REQ-1443 · Home
@@ -117,7 +118,7 @@ knowledge:
 
 - Kind: behavior
 - Verify: test `mg_req_1445_environments_compared_and_promoted`
-- Phase: 0.11
+- Phase: 0.12
 - Depends: MG-REQ-1221, MG-REQ-1222, MG-REQ-1226, MG-REQ-1307
 - Decision: 0144
 
@@ -160,7 +161,8 @@ names:
    (MG-REQ-1439.4).
 6. MG-REQ-1447.6: standalone, one sentence says that whoever signs in may do everything
    (MG-REQ-1410.3).
-7. MG-REQ-1447.7: from phase 0.11, Storage: where each store is kept, and its move (MG-REQ-0538, MG-REQ-0539).
+7. MG-REQ-1447.7: Storage: the kind of catalog, where each part of the project is, whether the data is encrypted, the size of each store and its earlier
+   versions (MG-REQ-0538, MG-REQ-0543, MG-REQ-0545.3), and the commands that move them (MG-REQ-0535, MG-REQ-0539).
 
 - Kind: behavior
 - Verify: test `mg_req_1447_settings_show_access_without_values`
@@ -173,7 +175,7 @@ The section Stored data MUST show every table that Mergus stores in the environm
 database does:
 
 1. MG-REQ-1466.1: at its left a tree with one search over all of it: Raw by connection, each with the icon
-   of its kind, the models stored (`materialize`, MG-REQ-0526) under the layers of MG-REQ-1448.8, and Gold by schema;
+   of its kind, the models stored (`materialize`, MG-REQ-0531) under the groups of intermediate, and Gold by group;
    under each table, its columns with their types. Under a connection to a database, also its tables that
    are not loaded, dimmed, read from the catalog of the database when the connection is opened, never a
    row. Above the connections, one filter for each kind the project has (Databases, Files, APIs), with
@@ -189,7 +191,7 @@ database does:
 
 - Kind: behavior
 - Verify: test `mg_req_1466_stored_tables_explored_as_a_tree`
-- Depends: MG-REQ-0526, MG-REQ-1460
+- Depends: MG-REQ-0531, MG-REQ-1460
 - Decision: 0171, 0185
 
 ### MG-REQ-1473 · One click looks, the menu holds the rest
@@ -221,11 +223,11 @@ The tree of the editor has its own, shorter menu (MG-REQ-1408.2).
 3. MG-REQ-1473.3: a column of a loaded table can also be made its key, after Mergus checks that it has no
    NULL and no repeated value, and its type can be changed. The choices that such a column does not
    admit (MG-REQ-1031.4) are shown off, with why;
-4. MG-REQ-1473.4: "Create a model" and "Publish as it is" leave the table as it was. From phase 0.11 the first
-   opens the new model in the editor; in phase 0.10 it gives the command that makes it (MG-REQ-1460.3);
+4. MG-REQ-1473.4: "Create a model" and "Publish as it is" leave the table as it was. From phase 0.12 the first
+   opens the new model in the editor; in phase 0.11 it gives the command that makes it (MG-REQ-1460.3);
 5. MG-REQ-1473.5: a choice writes the source file (MG-REQ-1434), shows the lines it wrote, and loads that
    table again whole, so that the column is complete from the first row. When the values were already kept
-   and must not be, it says until when the older versions keep them (MG-REQ-0516);
+   and must not be, it says until when the older versions keep them (MG-REQ-0545);
 6. MG-REQ-1473.6: a connection is edited in a panel beside the tree, which leaves what is open as it is:
    its name on the screen, its address or file, its tables and how each is
    loaded. The password is never shown: it is kept, or written again. Nothing is saved before the new
@@ -247,7 +249,7 @@ decided, what others will see. Nobody chooses an environment to begin to work:
    one line, "everyone who uses these data will see it", and the word environment appears nowhere on the screen;
 3. MG-REQ-1474.3: when the project has an environment to review, any that is neither `prod` nor `dev-*`, the button names
    it ("Publish in staging"), and once published there the page offers "Move to production", which is
-   `promote` (MG-REQ-1445.3; in phase 0.10 it gives the command). With several, the one used last.
+   `promote` (MG-REQ-1445.3; in phase 0.11 it gives the command). With several, the one used last.
    Publishing straight to production is under "⋯" and is confirmed;
 4. MG-REQ-1474.4: the environment at the top (MG-REQ-1442.1) is there only when the project has more than one. It
    changes what is looked at, and says so; it moves no draft and is not where a button publishes;
@@ -275,6 +277,6 @@ Standalone, Settings MUST offer "Save a copy" and "Open a copy", which do what `
 
 - Kind: behavior
 - Verify: test `mg_req_1476_copy_saved_and_opened_from_settings`
-- Phase: 0.12
+- Phase: 0.13
 - Depends: MG-REQ-1447, MG-REQ-1557, MG-REQ-1558
 - Decision: 0175

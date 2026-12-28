@@ -2,7 +2,7 @@
 id: ui-first-table
 title: From a file or a database to a verified, published table
 crate: none
-phase: "0.10"
+phase: "0.11"
 status: draft
 depends_on: [ui-api, extract-excel, extract-files, extract-sources]
 ---
@@ -25,14 +25,13 @@ chosen, and lead to their saved tables (MG-REQ-0464) and, when the person wants 
 
 1. MG-REQ-1451.1: the frame of the mini-host takes the file (MG-REQ-1457.5) and streams it to the
    local server, never held whole in the browser or
-   in memory, and copied to `data/<source>/` of the project under its own name. An existing file
-   with other content is never replaced without asking. A file over 5 GB is refused with the
-   way to place it by hand.
+   in memory, and kept in the work folder (MG-REQ-0540) only until it is loaded: from then on its rows are in raw. Its connection has no `location`, and
+   loads again only when a person brings another file. A file over 5 GB is refused with the way to load it from its place, by its path.
 2. MG-REQ-1451.2: Mergus shows the tables it proposes, with the matrix of MG-REQ-0464.3, the
    sheet, header or dialect it found, the first 100 rows, each column
    with its inferred type and how many of all the values fit it, and a lock on the
    columns that look personal (MG-REQ-1032). The file is read whole for this, not a sample.
-3. MG-REQ-1451.3: nothing is asked (from phase 0.11 the place is shown, with `main` proposed, MG-REQ-1485). Mergus proposes the name of the table, its columns, the key and, for
+3. MG-REQ-1451.3: nothing is asked (the whole name is shown, MG-REQ-1485). Mergus proposes the name of the table, its columns, the key and, for
    each column, a type that all its values fit; one click saves. Whoever wants changes any of them there,
    or later (MG-REQ-1473); a type that some value does not fit shows those cells and is not accepted.
    A column that looks personal is left out and waits (MG-REQ-0406), and one line says which; it is
@@ -49,7 +48,7 @@ chosen, and lead to their saved tables (MG-REQ-0464) and, when the person wants 
 5. MG-REQ-1451.5: it ends at the page of the saved or published table, with its number of rows equal to
    that of the file, or at the error with the row and the column of the file. What was
    confirmed is kept, so a second try starts from there. Leaving before either button writes no
-   source file and keeps a draft (MG-REQ-1443.4); discarding the draft removes the copy of the file.
+   source file and keeps a draft (MG-REQ-1443.4); discarding the draft removes the file from the work folder.
 6. MG-REQ-1451.6: adding a newer file of the same table goes to that table, by the rules of file
    sources (MG-REQ-0453).
 
@@ -90,7 +89,7 @@ seconds. The benchmark fails above it, or when it is 10 % slower than the last r
 (MG-REQ-0409.4), and lead a person who never used a terminal from there to the loaded tables:
 
 1. MG-REQ-1459.1: the list is that of the engines Mergus reads, PostgreSQL and DuckDB files in
-   phase 0.10. An engine that a later phase adds appears there without a change of the screen.
+   phase 0.11. An engine that a later phase adds appears there without a change of the screen.
    One that is not read yet is not shown.
    "Add data" groups what it offers by the kinds of MG-REQ-1466.1, and a new kind of source brings its group.
 2. MG-REQ-1459.2: for PostgreSQL the form asks for host, port, database, user and password, with

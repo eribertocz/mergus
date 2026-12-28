@@ -19,14 +19,14 @@ and TOML; never Rust.
 
 ```
 sources ──extract──▶ raw ──models──▶ intermediate ──models──▶ gold ──publish──▶ catalog
- (DB, files, APIs)   (encrypted,      (any table not          (models/gold/...)   + manifest
-                      append-only)     under models/gold)                          + pointer
+ (DB, files, APIs,   (as it arrived)  (models/intermediate/)  (models/gold/)      + manifest
+  Python)                                                                          + pointer
                                      ▲ quality gates run before anything is published ▲
 ```
 
 | Stage | Input | Output | Area |
 |---|---|---|---|
-| Extract | Source declarations, secrets by reference | `raw.<source>__<table>` and `raw.<source>__<table>__changes` | `extract/` |
+| Extract | Source declarations, secrets by reference | `raw.<connection>.<table>` and its `__changes` (MG-REQ-0388) | `extract/` |
 | Model | `.sql`, `.py`, folder `mergus.toml` | Intermediate and gold tables | `model/` |
 | Run | Project, selection | Plan, then execution in DuckDB and Python | `run/` |
 | Quality | Tests and contracts | Gate decision: publish or stop | `quality/` |
@@ -63,7 +63,7 @@ mixture. Publication becomes visible only by moving the environment pointer (INV
 ### MG-REQ-0103 · Gold is the only published layer
 
 Only tables under `models/gold/<schema>/<table>` MUST be published, as
-`gold.<schema>.<table>`; from phase 0.11, only the models whose catalog is `gold` (MG-REQ-0389). Raw and intermediate
+`gold.<schema>.<table>`. Raw and intermediate
 tables MUST NOT appear in the catalog given to Menura.
 
 - Kind: behavior
@@ -78,4 +78,4 @@ contains `.py` models; adapters are fetched on demand (`distribution/`).
 
 - Kind: behavior
 - Verify: check `release-artifacts`
-- Phase: 0.12
+- Phase: 0.13

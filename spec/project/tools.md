@@ -2,7 +2,7 @@
 id: project-tools
 title: Commands that edit and explain the project for the user
 crate: mergus-cli
-phase: "0.13"
+phase: "0.14"
 status: draft
 depends_on: [project-folder-config]
 ---
@@ -83,7 +83,7 @@ possibly incompatible, or affecting history.
 
 The runtime MUST offer operations that add, edit, rename, move and delete the steps of a
 `.sql` model, writing the model file itself, so that no client writes the code around a
-step, and one operation that saves the text of a `.py` model. From phase 0.11 the only operation is
+step, and one operation that saves the text of a `.py` model. From phase 0.10 the only operation is
 that of MG-REQ-0377.7, for a model of either language: those of MG-REQ-0377.1 to .6 have no caller
 and are deleted with their code and tests (decision 0171):
 
@@ -112,7 +112,7 @@ and are deleted with their code and tests (decision 0171):
 6. MG-REQ-0377.6: each operation returns the new list of steps and the validation result of
    the model, with the CLI's errors.
 7. MG-REQ-0377.7: the operation that saves a `.py` model takes the whole text of the file,
-   writes it unchanged and returns its steps (MG-REQ-0612; from phase 0.11 its parts, MG-REQ-0625) and
+   writes it unchanged and returns its steps (MG-REQ-0612; from phase 0.10 its parts, MG-REQ-0625) and
    the validation result. The
    step operations above refuse a `.py` model with a typed error that names this operation.
 8. MG-REQ-0377.8: an operation that cannot be done writes nothing and is an error with the next

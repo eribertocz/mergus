@@ -2,7 +2,7 @@
 id: model-free-python
 title: Python models written as free code
 crate: mergus-project
-phase: "0.11"
+phase: "0.10"
 status: draft
 depends_on: [model-python, model-steps, model-python-environment]
 ---
@@ -14,26 +14,26 @@ libraries they have. Mergus adds no syntax and no function of its own. In one se
 transformed with anything, and goes out as whatever becomes Arrow.
 
 ```python
-# models/intermediate/sales_by_segment.py
+# models/gold/sales/by_segment.py
 import duckdb
 import polars as pl
 
-sales = duckdb.sql("FROM shop.orders WHERE amount > 0").pl(lazy=True)
-customers = duckdb.sql('FROM "clean customers"').pl(lazy=True)
+sales = duckdb.sql("FROM raw.shop.orders WHERE amount > 0").pl(lazy=True)
+customers = duckdb.sql("FROM intermediate.cleaning.customers").pl(lazy=True)
 
 sales.join(customers, on="customer_id").group_by("segment").agg(pl.col("amount").sum())
 ```
 
-It reads the table `orders` of the connection `shop` and the model `clean customers`.
+It reads two tables and delivers one, `gold.sales.by_segment`.
 
 ### MG-REQ-0620 · A Python model is free code
 
-From phase 0.11 a `.py` model MUST be plain Python that runs from the top down, with no form that Mergus
+From phase 0.10 a `.py` model MUST be plain Python that runs from the top down, with no form that Mergus
 imposes:
 
 1. MG-REQ-0620.1: no function is required, and none is special. Functions, classes and variables take any
    name, with or without `_`, and `if`, `for`, `with` and `try` are allowed at the top level.
-2. MG-REQ-0620.2: it imports any module that its Python has (MG-REQ-0627) and those of `lib` (MG-REQ-0618). One that is not
+2. MG-REQ-0620.2: it imports any module that its Python has (MG-REQ-0627) and those of `functions/python/` (MG-REQ-0618). One that is not
    there is the error `MG-0628`, whose fix is the command that installs it in that Python. There is no list of
    libraries, and no version of one is asked for.
 3. MG-REQ-0620.3: a file whose last line is a function, as every model of 0.9 and 0.10 is, gets the error of
@@ -71,7 +71,9 @@ of the model names, by the names of MG-REQ-0388, and no others:
    `getvariable('<name>')`, which is DuckDB's.
 7. MG-REQ-0621.7: a lazy table of Polars that comes from a connection cannot be read again by that same connection. DuckDB's
    error is told with its two ways out: `.collect()` before, or `duckdb.connect()` for the second query.
-8. MG-REQ-0621.8: a `lib` module reads no table by name; it receives tables from the model that calls it.
+8. MG-REQ-0621.8: a module of `functions/python/` reads no table by name; it receives tables from the model that calls it.
+9. MG-REQ-0621.9: those tables are read only. `UPDATE`, `DELETE`, `INSERT`, `DROP` or `CREATE OR REPLACE` on one fails, with DuckDB's error. The author may create any table in a
+   connection of their own, and it ends with the model: only Mergus creates and changes tables of the stores, and what the model delivers is its last line.
 
 - Kind: behavior
 - Verify: test `mg_req_0621_python_inputs_are_read_with_duckdb`

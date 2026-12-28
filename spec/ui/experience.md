@@ -2,7 +2,7 @@
 id: ui-experience
 title: Sections, capabilities, identity and quality of the UI
 crate: none
-phase: "0.10"
+phase: "0.11"
 status: draft
 depends_on: [ui-integration]
 ---
@@ -11,15 +11,15 @@ depends_on: [ui-integration]
 
 | Section | Answers | Phase |
 |---|---|---|
-| Home | Is everything OK, what is happening, and what waits for me? | 0.10 |
-| Flow | Where does each table come from and where does it go? Connections → raw → the layers of models → gold, and what a run does | 0.10 |
-| Stored data | What does each stored table hold? Raw, stored intermediate and gold, with their rows | 0.10 |
-| Runs | What runs now, what ran, and what is scheduled? | 0.10 |
-| Incidents | What do I do? One page per problem, closing itself when solved | 0.10 |
-| Changes | What waits to be published? | 0.11 |
-| Connections | Where does it come from? Each source, with the way to add one | 0.10 |
-| Models | Which models are there? By layer, with the way to add one (from phase 0.11) | 0.10 |
-| Settings | What is protected, who is told, and is Mergus well installed? | 0.10 |
+| Home | Is everything OK, what is happening, and what waits for me? | 0.11 |
+| Flow | Where does each table come from and where does it go? Connections → raw → the layers of models → gold, and what a run does | 0.11 |
+| Stored data | What does each stored table hold? Raw, stored intermediate and gold, with their rows | 0.11 |
+| Runs | What runs now, what ran, and what is scheduled? | 0.11 |
+| Incidents | What do I do? One page per problem, closing itself when solved | 0.11 |
+| Changes | What waits to be published? | 0.12 |
+| Connections | Where does it come from? Each source, with the way to add one | 0.11 |
+| Models | Which models are there? By layer, with the way to add one (from phase 0.12) | 0.11 |
+| Settings | What is protected, who is told, and is Mergus well installed? | 0.11 |
 
 ### MG-REQ-1421 · One level of navigation
 
@@ -27,7 +27,7 @@ The navigation MUST have exactly the sections of this table, in this order, with
 
 1. MG-REQ-1421.1: no section is shown before it works, and none is shown as coming later.
 2. MG-REQ-1421.2: the environment is in the frame (MG-REQ-1442.1), not in the navigation. Choosing it
-   shows its name and its last publication; from phase 0.11 it opens the page of MG-REQ-1445.
+   shows its name and its last publication; from phase 0.12 it opens the page of MG-REQ-1445.
 3. MG-REQ-1421.3: on a narrow screen the bar holds Home, Flow, Runs, Incidents and "More", and marks the
    section from which the person came.
 4. MG-REQ-1421.4: the number of open incidents stands beside Incidents, and nothing when there is none. No other
@@ -35,6 +35,7 @@ The navigation MUST have exactly the sections of this table, in this order, with
 
 - Kind: behavior
 - Verify: review `ui-sections`
+- Phase: 0.10
 - Decision: 0171, 0185
 
 ### MG-REQ-1422 · Time machine
@@ -52,7 +53,7 @@ A time control MUST render every view as it was at a chosen time, from pinned ma
 
 - Kind: behavior
 - Verify: test `mg_req_1422_time_machine_uses_manifests`
-- Phase: 0.11
+- Phase: 0.12
 - Depends: MG-REQ-1123, MG-REQ-0252
 - Decision: 0144
 
@@ -72,7 +73,7 @@ user:
 
 - Kind: behavior
 - Verify: test `mg_req_1423_impact_radius_filtered`
-- Phase: 0.11
+- Phase: 0.12
 - Depends: MG-REQ-1221, MG-REQ-1450
 - Decision: 0144
 
@@ -90,7 +91,7 @@ The UI MUST offer a business-facing trust page per area and SVG badges
 
 - Kind: behavior
 - Verify: test `mg_req_1424_trust_page_and_badges`
-- Phase: 0.11
+- Phase: 0.12
 - Decision: 0144
 
 ### MG-REQ-1425 · Plain explanations without AI
@@ -110,6 +111,7 @@ offer a table alternative to the graph, and be fully usable by keyboard.
 
 - Kind: behavior
 - Verify: test `mg_req_1426_ui_performance_and_accessibility`
+- Phase: 0.10
 
 ### MG-REQ-1427 · Visual identity
 
@@ -144,6 +146,7 @@ values of MG-REQ-1480. The owner approved the logo on 2026-12-26:
 
 - Kind: behavior
 - Verify: review `ui-identity-tokens`
+- Phase: 0.10
 - Decision: 0177, 0183, 0184, 0188
 
 ### MG-REQ-1455 · The bar of every screen
@@ -172,6 +175,7 @@ it with pictures of the screen in light and dark, at 1440 and at 390 pixels wide
 
 - Kind: behavior
 - Verify: test `mg_req_1455_components_states_and_pictures`
+- Phase: 0.10
 - Depends: MG-REQ-1438, MG-REQ-1439
 - Decision: 0144
 
@@ -194,6 +198,7 @@ The UI MUST feel smooth and calm, as the approved prototype does (owner, 2026-12
 
 - Kind: behavior
 - Verify: test `mg_req_1481_motion_uses_tokens_and_drops_no_frames`
+- Phase: 0.10
 - Depends: MG-REQ-1438, MG-REQ-1455
 - Decision: 0177
 
@@ -220,5 +225,6 @@ and said yes:
 
 - Kind: process
 - Verify: review `owner-sees-screens`
+- Phase: 0.10
 - Depends: MG-REQ-1455
 - Decision: 0171

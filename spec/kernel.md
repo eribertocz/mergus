@@ -14,18 +14,18 @@ issue conflicts with them, stop and open a `spec-defect` issue.
 
 ### MG-REQ-0018 · The store belongs to the company
 
-Mergus is an ELT tool: it brings data, keeps it as it arrived in the store of the company, and there turns it into tables that can be trusted
-and used. The store and the data belong to the company, and Mergus MUST only work in them:
+Mergus is an ELT tool for people who work with data and know SQL or Python. It brings data in, stores it as it arrives in the company's store, and transforms it
+there, with code, into tables that are ready to use. The data and the store belong to the company, and Mergus MUST only work in them:
 
-1. MG-REQ-0018.1: the company chooses the place, who reads it and whether it is encrypted, and holds the key.
-2. MG-REQ-0018.2: the tables of raw, intermediate and gold open with DuckLake alone, with Mergus stopped or removed.
-3. MG-REQ-0018.3: what is of Mergus alone (operations, `.mergus/`) is kept apart, and without it no row of the store is lost.
-4. MG-REQ-0018.4: no version of Mergus makes a table of the store unreadable or deletes it.
-
-From phase 0.12 it holds whole; until then the rules of storage say what is missing.
+1. MG-REQ-0018.1: the company decides where the store is and who may read it.
+2. MG-REQ-0018.2: the data is readable without Mergus: while it runs, when it is off and after it was removed. Only open formats are used.
+3. MG-REQ-0018.3: updating, moving or removing Mergus changes and deletes no table of the company.
+4. MG-REQ-0018.4: data is transformed only with code. The screens show it, run it and help to write it, and offer no transformation of their own.
+5. MG-REQ-0018.5: Mergus answers for closing the ways out of a model, for creating the tables and for showing where they come from. The person answers for their
+   code, for the quality of the data and for what a model learns: Mergus does not judge them.
 
 - Kind: behavior
-- Phase: 0.12
+- Phase: 0.10
 - Verify: test `mg_req_0018_store_opens_without_mergus`
 - Decision: 0200
 
@@ -80,7 +80,8 @@ thread scheduling, locale or time zone.
 ### MG-REQ-0006 · Credentials never reach Python
 
 No credential, token or secret value MUST ever be passed to, or be readable by, user Python
-code or the embedded Python interpreter. Secrets are referenced, never inlined.
+code or the embedded Python interpreter. Secrets are referenced, never inlined. The one exception, from phase 0.10, is the
+Python of a connection, which gets the secrets that its connection names and no other (MG-REQ-0468.1).
 
 - Kind: behavior
 - Verify: test `mg_req_0006_python_sees_no_secret`
@@ -119,7 +120,7 @@ invoked update.
 
 - Kind: behavior
 - Verify: test `mg_req_0010_no_undeclared_connection`
-- Phase: 0.12
+- Phase: 0.13
 
 ### MG-REQ-0011 · Tests first
 

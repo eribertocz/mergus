@@ -28,13 +28,13 @@ delete_window = "90 days"
 | Mode | For | Effect |
 |---|---|---|
 | `copy` (default) | Raw operational data | Extracted into raw |
-| `connect` | Clean, versioned tables (DuckLake, Iceberg, Delta) | Read in place, pinned by version |
-| `live` | Clean tables without versions, on an analytical engine only (MG-REQ-0409) | Queried by the executor at read time |
+| `connect`, until phase 0.10 (MG-REQ-0466.2) | Clean, versioned tables (DuckLake, Iceberg, Delta) | Read in place, pinned by version |
+| `live`, until phase 0.10 (MG-REQ-0466.2) | Clean tables without versions, on an analytical engine only (MG-REQ-0409) | Queried by the executor at read time |
 
 ### MG-REQ-0401 · Source kinds
 
 A source MUST declare `kind` as `database` (read by DuckDB, MG-REQ-0196), `files` (Parquet, CSV, JSON on a
-file system or object store) or `rest` (`extract/rest.md`). Other kinds are an error.
+file system or object store) or `rest` (`extract/rest.md`), and from phase 0.10 `python` (`extract/python.md`). Other kinds are an error.
 
 - Kind: behavior
 - Verify: test `mg_req_0401_source_kind_required`
@@ -53,6 +53,7 @@ undeclared table.
 Each declared table MUST land as `raw.<source>__<table>` (current rows) with
 `raw.<source>__<table>__changes` (every version and detected delete).
 
+- Until: 0.10 (replaced by MG-REQ-0388, decision 0200)
 - Kind: behavior
 - Verify: test `mg_req_0403_raw_table_names`
 
@@ -70,6 +71,7 @@ Sources in `connect` or `live` mode MUST NOT be copied into raw. `connect` table
 by version in the manifest; `live` tables are marked live in the manifest and never get
 summaries. Extraction of such a source returns no table and reads nothing; it is not an error.
 
+- Until: 0.10 (replaced by MG-REQ-0466, decision 0200)
 - Kind: behavior
 - Verify: test `mg_req_0405_connect_and_live_not_copied`
 - Decision: 0045

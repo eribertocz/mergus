@@ -1,6 +1,6 @@
 # 0193 · A prediction is one more table
 
-- Status: accepted
+- Status: superseded by 0200
 - Date: 2026-12-27
 - Amends: 0187
 - Rules: MG-REQ-0647, MG-REQ-0648, MG-REQ-0649

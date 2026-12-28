@@ -40,7 +40,7 @@ Implementers never use this map: they use `just spec-context`.
 | Storage adapter trait, conformance kit | contracts | [adapter](contracts/adapter.md) |
 | Project folders, model files, naming, publication by folder | project | [layout](project/layout.md) |
 | `project.toml`, config validation, version pin, literal secrets | project | [project-toml](project/project-toml.md) |
-| Names as people write them, how code names a table (phase 0.11) | project | [names](project/names.md) |
+| The path is the name of a table, and code names it whole (phase 0.10) | project | [names](project/names.md) |
 | Folder `mergus.toml`, model options, precedence | project | [folder-config](project/folder-config.md) |
 | Declared DuckDB extensions, geometry columns, spatial files | project | [extensions](project/extensions.md) |
 | Identifiers of models, sources, columns; `ids.toml` | project | [identifiers](project/identifiers.md) |
@@ -48,26 +48,28 @@ Implementers never use this map: they use `just spec-context`.
 | `sources/*.toml`, modes, raw names, source schema changes | extract | [sources](extract/sources.md) |
 | File sources: Parquet, CSV, JSON; new and changed files; file registry | extract | [files](extract/files.md) |
 | Excel files (phase 0.10) | extract | [excel](extract/excel.md) |
+| A connection written in Python; data enters only by a connection (phase 0.10) | extract | [python](extract/python.md) |
 | Full and incremental loads, overlap, deletes, resume, snapshots | extract | [loads](extract/loads.md) |
 | Replica, load budget, brake, window, index check | extract | [source-care](extract/source-care.md) |
 | REST APIs | extract | [rest](extract/rest.md) |
 | Zones raw / work / ops / gold | storage | [zones](storage/zones.md) |
 | Raw layer | storage | [raw](storage/raw.md) |
 | Storage profiles and guarantee levels | storage | [profiles](storage/profiles.md) |
-| The catalogs Mergus keeps, their keeper, PostgreSQL, operations (phase 0.12) | storage | [catalogs](storage/catalogs.md) |
-| Where the data is kept: folders chosen, changed and moved (phase 0.11) | storage | [places](storage/places.md) |
+| The three stores in SQLite or PostgreSQL, operations, encryption, reading without Mergus (phase 0.10) | storage | [catalogs](storage/catalogs.md) |
+| The four parts of a project and where each one is; the work folder (phase 0.10) | storage | [places](storage/places.md) |
+| How long versions are kept, who deletes what, updates (phase 0.10) | storage | [deletion](storage/deletion.md) |
 | SQL models | model | [sql](model/sql.md) |
 | File layout of published tables: partitions and order | model | [layout](model/layout.md) |
 | Model steps, one language per model, the `.sql` form, the Polars child and its streams, preview | model | [steps](model/steps.md) |
-| The Python that runs the models: managed until 0.11, then the person's own; `mergus python` | model | [python-environment](model/python-environment.md) |
-| Python models as free code: tables read with DuckDB, the last line, comments (phase 0.11) | model | [free-python](model/free-python.md) |
-| `files/`: trained models, reports; a model computed every so often (phase 0.11) | model | [files](model/files.md) |
-| Predictions: the models written for one, training, history, review (phase 0.11) | model | [predictions](model/predictions.md) |
-| `lib`, imports, row functions; Polars models as functions until 0.11 | model | [python](model/python.md) |
+| The Python that runs the models: managed until 0.10, then the person's own; `mergus python` | model | [python-environment](model/python-environment.md) |
+| Python models as free code: tables read with DuckDB, the last line, comments (phase 0.10) | model | [free-python](model/free-python.md) |
+| `files/`: what a Python model may read and write; a model computed every so often (phase 0.10) | model | [files](model/files.md) |
+| Predictions: nothing special, retired | model | [predictions](model/predictions.md) |
+| `lib`, imports, row functions; Polars models as functions until 0.10 | model | [python](model/python.md) |
 | Run and project parameters, typed, in SQL and Polars, `--param`, `ls --parameters` | model | [parameters](model/parameters.md) |
 | Preset functions in DuckDB and Polars, `mergus preset` | model | [presets](model/presets.md) |
 | Segments, boundaries, the confined Python child, non-determinism | model | [engines](model/engines.md) |
-| Macros and seeds | model | [reuse](model/reuse.md) |
+| Functions shared by models: `functions/sql/`, `functions/python/` | model | [reuse](model/reuse.md) |
 | full / incremental refresh, lookback, materialize, backfill | model | [refresh](model/refresh.md) |
 | History tables (SCD2) | model | [history](model/history.md) |
 | Six stages, failures, resume, cancel, finalizer | run | [stages](run/stages.md) |
@@ -79,7 +81,7 @@ Implementers never use this map: they use `just spec-context`.
 | How tests run, monitors, profiles | quality | [evaluation](quality/evaluation.md) |
 | Publication order, all-or-nothing | publish | [sequence](publish/sequence.md) |
 | Publication levels, safe degradation | publish | [levels](publish/levels.md) |
-| Several machines and environments on one store (phase 0.12) | publish | [shared-stores](publish/shared-stores.md) |
+| Several machines and environments on one store (phase 0.13) | publish | [shared-stores](publish/shared-stores.md) |
 | Secret references and resolution | security | [secrets](security/secrets.md) |
 | Four identities, least privilege | security | [identities](security/identities.md) |
 | PII decisions, detector, labels, gold gate | security | [pii](security/pii.md) |
@@ -98,22 +100,22 @@ Implementers never use this map: they use `just spec-context`.
 | English and Spanish: message files, choosing the language | cli | [languages](cli/languages.md) |
 | Idempotency keys | cli | [idempotency](cli/idempotency.md) |
 | Performance targets | cli | [performance](cli/performance.md) |
-| UI architecture, ecosystem rule, two modes, users (phases 0.10 and 0.11) | ui | [integration](ui/integration.md) |
-| UI sections, capabilities, identity, the bar of every screen (phases 0.10 and 0.11) | ui | [experience](ui/experience.md) |
-| Model Studio: the one page of a model, its editor, its publication, layers (phases 0.10 and 0.11) | ui | [model-studio](ui/model-studio.md) |
+| UI architecture, ecosystem rule, two modes, users (phases 0.11 and 0.12) | ui | [integration](ui/integration.md) |
+| UI sections, capabilities, identity, the bar of every screen (phases 0.11 and 0.12) | ui | [experience](ui/experience.md) |
+| Model Studio: the one page of a model, its editor, its publication, layers (phases 0.11 and 0.12) | ui | [model-studio](ui/model-studio.md) |
 | `mergus ui`, local server, HTTP API, live events, saves (phase 0.10) | ui | [api](ui/api.md) |
-| Frame, Home, Data, Runs, Environments, Incidents, Settings (phases 0.10 and 0.11) | ui | [sections](ui/sections.md) |
-| Connections and Models, the two lists (phase 0.10) | ui | [lists](ui/lists.md) |
-| Map, side panel, column lineage (phase 0.10) | ui | [map](ui/map.md) |
+| Frame, Home, Data, Runs, Environments, Incidents, Settings (phases 0.11 and 0.12) | ui | [sections](ui/sections.md) |
+| Connections and Models, the two lists (phase 0.11) | ui | [lists](ui/lists.md) |
+| Map, side panel, column lineage (phase 0.11) | ui | [map](ui/map.md) |
 | Design tokens, manifest and messages of the pieces (phase 0.10) | ui | [host](ui/host.md) |
 | Code, build, libraries and tests of the UI (phase 0.10) | ui | [build](ui/build.md) |
-| From a file or a database to a published table (phase 0.10) | ui | [first-table](ui/first-table.md) |
-| Catalog, schema and name on the screen, errors as they were given (phase 0.11) | ui | [table-names](ui/table-names.md) |
-| Another program let in on one computer: credential, permissions, functions (phase 0.11) | ui | [programs](ui/programs.md) |
-| The whole journey: first project, schedule and alerts, download (phase 0.10) | ui | [journey](ui/journey.md) |
+| From a file or a database to a published table (phase 0.11) | ui | [first-table](ui/first-table.md) |
+| Catalog, schema and name on the screen, errors as they were given (phases 0.11 and 0.12) | ui | [table-names](ui/table-names.md) |
+| Another program let in on one computer: credential, permissions, functions (phase 0.12) | ui | [programs](ui/programs.md) |
+| The whole journey: first project, schedule and alerts, download (phase 0.11) | ui | [journey](ui/journey.md) |
 | Resource governor | ops | [resources](ops/resources.md) |
 | Backups and recovery | ops | [recovery](ops/recovery.md) |
-| A copy in one file, and a project brought to another installation (phase 0.12) | ops | [moving](ops/moving.md) |
+| A copy in one file, and a project brought to another installation (phase 0.13) | ops | [moving](ops/moving.md) |
 | Migrations and upgrades | ops | [upgrades](ops/upgrades.md) |
 | Platforms and channels | distribution | [channels](distribution/channels.md) |
 | Installer, version manager, adapters, offline | distribution | [install](distribution/install.md) |

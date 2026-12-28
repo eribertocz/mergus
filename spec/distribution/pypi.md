@@ -2,7 +2,7 @@
 id: distribution-pypi
 title: Mergus on PyPI, run with uvx
 crate: none
-phase: "0.10"
+phase: "0.11"
 status: draft
 depends_on: [distribution-channels]
 ---
@@ -11,7 +11,7 @@ depends_on: [distribution-channels]
 
 One command starts Mergus on a computer that has only [uv](https://docs.astral.sh/uv/):
 `uvx mergus ui`. It is the first channel after the files of the release, because it is the
-shortest way to try the UI (decision 0172). The other channels stay in 0.12.
+shortest way to try the UI (decision 0172). The other channels stay in 0.13.
 
 ### MG-REQ-1632 · The package of PyPI
 

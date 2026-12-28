@@ -19,10 +19,10 @@ environments can point to the same data without copying it.
 | `prod` | What dashboards see | Gold | — |
 
 ```toml
-[environments.dev]
-gold = { profile = "local", location = "./.dev/gold" }
-[environments.prod]
-gold = { profile = "cloud", location = "s3://my-company/gold" }
+[environments.dev]            # nothing to say: its own stores, on this computer
+[environments.staging]        # shares the stores of prod
+[environments.partner]        # stores of its own
+warehouse = { catalog = { secret = "partner" }, data = "s3://partner/sales" }
 ```
 
 ### MG-REQ-1201 · Logical and physical tables
@@ -86,7 +86,7 @@ dependents; everything else MUST be read from prod pinned to its published versi
    gold location cannot be read, the run stops with `MG-1203`, exit code 3, retryable;
 4. MG-REQ-1203.4: until phase 0.9 every environment reads the project's `[raw]`. From phase
    0.9 a `dev-*` environment reads its own (MG-REQ-1205.1); every other still reads `[raw]`.
-5. MG-REQ-1203.5: until phase 0.13, a run of an environment whose gold differs from `prod`'s and
+5. MG-REQ-1203.5: until phase 0.14, a run of an environment whose gold differs from `prod`'s and
    whose plan both reuses a `prod` entry and computes a gold model publishes nothing: it ends
    after stage 5 with a `diagnostic` warning `MG-1205` naming the reused and the computed
    models, keeps its candidates in work, moves no pointer and exits with 0. A run that only
@@ -140,7 +140,7 @@ a model MUST be classified compatible or breaking, from what the consumers of it
    is available (MG-REQ-0744.2).
 2. MG-REQ-1204.2: the `code` of a `.py` model stays its text with CRLF turned into LF. Mergus
    does not analyse a Polars plan, so every change of that text is a change of the model. From phase
-   0.11 it is the one of MG-REQ-0624, which leaves out comments and layout.
+   0.10 it is the one of MG-REQ-0624, which leaves out comments and layout.
 3. MG-REQ-1204.3: a model whose `definition` differs between two manifests is `breaking` when
    a column of its table in the older manifest's `catalog_schema` is missing from the newer
    one, changed logical type, or became nullable; otherwise it is `compatible`. Added columns
@@ -199,7 +199,9 @@ name `dev`. The common case needs no key in `project.toml`:
    `[environments.<name>]` holds only `gold`, a table with the keys of `[gold]` (`profile`,
    `location`, and the optional `catalog`, whose secret reference is the credential, and
    `data_path`). Source bindings come in phase 0.8. From phase 0.9 it may also hold
-   `parameters` (MG-REQ-0693.2). Any other key is an error of MG-REQ-0316;
+   `parameters` (MG-REQ-0693.2). From phase 0.10 `warehouse`, with the keys of `[warehouse]`, takes the
+   place of `gold`: an environment with it has its own three stores, a `dev-*` one without it has them in the user cache directory
+   (MG-REQ-1205.1), and any other one without it shares those of `prod`, where it writes only new tables (MG-REQ-1202). Any other key is an error of MG-REQ-0316;
 2. MG-REQ-1206.2: `prod` always exists. Its gold is `[environments.prod].gold` when present,
    else `[gold]`. Another environment exists only when declared, and its gold is its own;
 3. MG-REQ-1206.3: every command that reads `project.toml` takes `--env <name>`, default
@@ -233,7 +235,7 @@ their pull request closes or after a configurable idle time.
 
 - Kind: behavior
 - Verify: test `mg_req_1207_cleanup_by_reference`
-- Phase: 0.13
+- Phase: 0.14
 - Decision: 0093
 
 ### MG-REQ-1208 · Branch environments
@@ -245,5 +247,5 @@ is merged or deleted. An agent tests a proposed change there before review (MG-R
 - Kind: behavior
 - Verify: test `mg_req_1208_branch_environment_is_isolated_and_cleaned`
 - Depends: MG-REQ-1205, MG-REQ-0191
-- Phase: 0.13
+- Phase: 0.14
 - Decision: 0010, 0093

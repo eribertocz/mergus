@@ -287,5 +287,5 @@ Summary tables MUST be readable only by the executor identity.
 
 - Kind: behavior
 - Verify: test `mg_req_0238_summary_tables_executor_only`
-- Phase: 0.12
+- Phase: 0.13
 - Decision: 0057, 0092

@@ -36,7 +36,7 @@ Every raw table MUST have `_load_id`, `_extracted_at`, `_deleted` and `_deleted_
 ### MG-REQ-0513 · Each load is immutable
 
 Each load MUST be an immutable version of the raw table. Versions older than the retention
-are expired by maintenance, never by a run.
+are expired by maintenance, never by a load.
 
 - Kind: behavior
 - Verify: test `mg_req_0513_loads_are_immutable_versions`
@@ -66,9 +66,26 @@ watermark before and after, duration and result:
    may be another store; a raw version with no registry row is ignored, and the next load
    starts from the last recorded `watermark_after`.
 
+- Until: 0.10 (replaced by MG-REQ-0542, decision 0200)
 - Kind: behavior
 - Verify: test `mg_req_0514_every_load_registered`
 - Decision: 0046, 0047
+
+### MG-REQ-0542 · The mark of a load is kept with its rows
+
+What a load needs to go on, and what tells a finished load from a stopped one, MUST be in raw itself, in the table `raw.mergus.loads`:
+
+1. MG-REQ-0542.1: it has the columns of MG-REQ-0514, with `connection` for `source`. The row that says that a load ended well is written in the same
+   transaction as its last rows, so that no moment has one without the other.
+2. MG-REQ-0542.2: readers of `<table>__changes` ignore the rows of a load without that row (MG-REQ-0518.1).
+3. MG-REQ-0542.3: `mergus` is no name for a connection, nor for a group of models.
+4. MG-REQ-0542.4: operations keeps a copy for its reports. When they differ, raw is right.
+
+- Kind: behavior
+- Verify: test `mg_req_0542_load_mark_written_with_its_rows`
+- Phase: 0.10
+- Depends: MG-REQ-0465, MG-REQ-0518, MG-REQ-0532
+- Decision: 0200
 
 ### MG-REQ-0515 · Raw is encrypted
 
@@ -85,8 +102,9 @@ mode for the MVP:
    with a typed error (`MG-05xx`) naming the path and suggesting a directory outside the
    project;
 3. MG-REQ-0515.3: attaching an existing raw catalog that is not encrypted fails with a typed
-   error (`MG-05xx`) naming the catalog; Mergus never writes raw unencrypted. From phase 0.12 the company decides it (MG-REQ-0541.3).
+   error (`MG-05xx`) naming the catalog; Mergus never writes raw unencrypted. From phase 0.13 the company decides it (MG-REQ-0541.3).
 
+- Until: 0.10 (replaced by MG-REQ-0543, decision 0200)
 - Kind: behavior
 - Verify: test `mg_req_0515_raw_encrypted_at_rest`
 - Decision: 0041, 0044
@@ -97,6 +115,7 @@ mode for the MVP:
 Raw retention MUST default to 30 days of loads and be configurable per source. History tables
 rebuilt from raw can only recover changes inside this retention.
 
+- Until: 0.10 (replaced by MG-REQ-0545, decision 0200)
 - Kind: behavior
 
 1. MG-REQ-0516.1: the retention is measured in calendar days from each version's commit
@@ -110,9 +129,10 @@ rebuilt from raw can only recover changes inside this retention.
 
 ### MG-REQ-0517 · Raw can be turned off per source
 
-A source MAY set `raw = false`; its models then read the source in the same run and cannot
+Until phase 0.10, a source MAY set `raw = false`; its models then read the source in the same run and cannot
 be reprocessed without the source. The choice MUST be recorded and shown by `plan`.
 
+- Until: 0.10 (replaced by nothing: everything that enters lands in raw, decision 0200)
 - Kind: behavior
 
 1. MG-REQ-0517.1: each extraction of such a source records a row in `ops.loads` with
@@ -129,7 +149,7 @@ be reprocessed without the source. The choice MUST be recorded and shown by `pla
 ### MG-REQ-0518 · Current and changes views
 
 `raw.<source>__<table>` MUST show only current, not deleted rows per key (for tables without
-`key`, the rows of the latest load);
+`key`, the rows of the latest load); from phase 0.10 the names are those of MG-REQ-0388;
 `raw.<source>__<table>__changes` MUST show every version and detected delete.
 
 1. MG-REQ-0518.1: both are tables of the raw catalog, written through the storage adapter: a

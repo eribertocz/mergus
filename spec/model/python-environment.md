@@ -9,7 +9,7 @@ depends_on: [model-steps]
 
 # The Python of the models
 
-From phase 0.11 Python belongs to the person, as in Power BI: Mergus asks for it the first time a Python model needs it, and
+From phase 0.10 Python belongs to the person, as in Power BI: Mergus asks for it the first time a Python model needs it, and
 who writes only SQL never hears of it (MG-REQ-0627). What follows until then is the environment of 0.9 and 0.10.
 
 A user who writes Polars models installs nothing. Mergus brings its own Python and its own
@@ -51,7 +51,7 @@ owns. Mergus MUST NOT use a Python found on the search path, or the project's `.
 
 - Kind: behavior
 - Verify: test `mg_req_0681_polars_runs_in_managed_environment`
-- Until: 0.11 (replaced by MG-REQ-0627, decision 0187)
+- Until: 0.10 (replaced by MG-REQ-0627, decision 0187)
 - Decision: 0106
 - Depends: MG-REQ-0679
 
@@ -65,7 +65,7 @@ managed environment.
 
 - Kind: behavior
 - Verify: test `mg_req_0682_configured_interpreter_must_match`
-- Until: 0.11 (replaced by MG-REQ-0627, decision 0187)
+- Until: 0.10 (replaced by MG-REQ-0627, decision 0187)
 - Decision: 0106
 
 ### MG-REQ-0683 · python
@@ -90,12 +90,12 @@ create and delete the managed environment:
 
 - Kind: behavior
 - Verify: test `mg_req_0683_python_status_install_remove`
-- Until: 0.11 (replaced by MG-REQ-0627, decision 0187)
+- Until: 0.10 (replaced by MG-REQ-0627, decision 0187)
 - Decision: 0106
 
 ### MG-REQ-0627 · Python belongs to the person
 
-From phase 0.11 a `.py` model MUST run in the Python that the person chose on that computer. Mergus installs no Python and no
+From phase 0.10 a `.py` model MUST run in the Python that the person chose on that computer. Mergus installs no Python and no
 library, and sets no version of a library:
 
 1. MG-REQ-0627.1: nothing is asked when Mergus is installed, nor in a project with no `.py` model. When the first one
@@ -120,6 +120,6 @@ library, and sets no version of a library:
 
 - Kind: behavior
 - Verify: test `mg_req_0627_python_of_the_person_runs_the_models`
-- Phase: 0.11
+- Phase: 0.10
 - Depends: MG-REQ-0688, MG-REQ-1068
 - Decision: 0187

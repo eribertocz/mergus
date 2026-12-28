@@ -11,7 +11,7 @@ depends_on: [model-python]
 
 Cost lives at the boundaries between engines. From phase 0.9 a model has one engine
 (decision 0128), so a boundary exists only where a model of one engine reads a model of the
-other, and where a Polars model reads or writes a store, which DuckDB alone does. From phase 0.11 every "Polars
+other, and where a Polars model reads or writes a store, which DuckDB alone does. From phase 0.10 every "Polars
 model" and "Polars step" of this file is a model in Python, with any library (MG-REQ-0620).
 
 | Polars level | When | How |
@@ -30,7 +30,7 @@ chain) or one chained LazyFrame:
    `{index: 0, engine: duckdb, steps: [<model name>]}`. Every model in a plan has at least one
    segment. From phase 0.9 the steps of every model, with their names, are the ones of
    MG-REQ-0671 and MG-REQ-0672, and every model is exactly one segment, since a model has
-   one engine. From phase 0.11 the first sentence of .2 holds again, for a model of either language
+   one engine. From phase 0.10 the first sentence of .2 holds again, for a model of either language
    (MG-REQ-0671.6).
 
 - Kind: behavior
@@ -88,7 +88,7 @@ an optimization, never a requirement:
 
 - Kind: behavior
 - Verify: test `mg_req_0635_polars_level_fallback`
-- Until: 0.11 (replaced by MG-REQ-0627, decision 0189)
+- Until: 0.10 (replaced by MG-REQ-0627, decision 0189)
 
 ### MG-REQ-0636 · Isolation in server mode
 
@@ -112,7 +112,8 @@ operating system, in every mode, before it loads any user code:
 1. MG-REQ-0688.1: it can open no network connection of any kind.
 2. MG-REQ-0688.2: it can write only inside its working directory (MG-REQ-0679.4), and read
    only that directory, the Python environment it runs in (MG-REQ-0681, MG-REQ-0682, MG-REQ-0627) and what
-   the operating system gives every program to start: its own libraries and data. It cannot
+   the operating system gives every program to start: its own libraries and data, and from phase 0.10 copies of the files of
+   MG-REQ-0628, put in that directory. It cannot
    read the project, the rest of `.mergus/`, the stores, the keychain or any other file of
    the user's home. On Windows it also writes in the folder the system creates for its
    AppContainer, which it shares with no other child and which ends with it (MG-REQ-0688.8).
@@ -164,10 +165,10 @@ model declares them in `nondeterministic = [...]`:
 4. MG-REQ-0637.4: an operation that a published model does not declare is an error of the
    `Determinism` gate (MG-REQ-0720). It names the model, the step, the name and the location.
    Its code is the next free `MG-07xx`, with exit code 1.
-5. MG-REQ-0637.5: from phase 0.11 nothing of this rule stops a model, in SQL or in Python: `LIMIT`, `random()` and the rest are what
+5. MG-REQ-0637.5: from phase 0.10 nothing of this rule stops a model, in SQL or in Python: `LIMIT`, `random()` and the rest are what
    the person wrote. What may give other rows with the same data is a notice, with its line and its fix, in `validate`, in `plan`, in the line of the
    editor (MG-REQ-1408.4), and so in `review` (MG-REQ-1317). A name in `nondeterministic` silences it.
-6. MG-REQ-0637.6: from phase 0.11 the clock is no problem of the person and gives no notice: a model that reads it is computed again when
+6. MG-REQ-0637.6: from phase 0.10 the clock is no problem of the person and gives no notice: a model that reads it is computed again when
    the clock moves (MG-REQ-0711.4). Chance gives the notice of .5: `random()` and `SAMPLE` with no seed in a query, and in Python the functions of `random` and
    `numpy.random` with no seed given before, and a call `.sample(` with neither `seed` nor `random_state`. Its fix is to give a seed.
    .3 no longer applies, because a call named `unique` or `first` may be of any library. The order of the rows of a result is never

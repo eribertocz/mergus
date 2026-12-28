@@ -11,7 +11,7 @@ depends_on: [model-sql, model-python, project-project-toml]
 
 A parameter is a value a model reads without writing it in its code. Mergus gives the values
 of a run; the user declares the values of the project. Each language receives them its own
-way, with no syntax of Mergus: a named parameter of DuckDB (`$country`) in SQL and, from phase 0.11, a
+way, with no syntax of Mergus: a named parameter of DuckDB (`$country`) in SQL and, from phase 0.10, a
 variable of DuckDB (`getvariable('country')`) in Python; until then it is an argument of the function. A parameter is always a value, never the name of a table or a
 column.
 
@@ -33,13 +33,13 @@ WHERE country = $country AND amount > $threshold AND sale_date <= month_end($run
 ```
 
 ```python
-# Until phase 0.11
+# Until phase 0.10
 def sales_closed(sales: pl.LazyFrame, country: str, run_date: date) -> pl.LazyFrame:
     return sales.filter((pl.col("country") == country) & (pl.col("sale_date") <= run_date))
 ```
 
 ```python
-# From phase 0.11
+# From phase 0.10
 import duckdb
 
 duckdb.sql("FROM sales WHERE country = getvariable('country') AND sale_date <= getvariable('run_date')")
@@ -79,7 +79,7 @@ MG-REQ-0305 and each value a literal of the type table, which gives the paramete
 3. MG-REQ-0693.3: a model, a raw table, a seed, a step of a `.py` model or a macro named like
    a parameter is a validation error with the next free `MG-06xx` code and exit code 1 that
    names both. The run parameters count as parameters. The name of a raw table or a seed is the
-   one a step gives it, such as `erp__orders`. From phase 0.11 only a macro is refused: `$name` and
+   one a step gives it, such as `erp__orders`. From phase 0.10 only a macro is refused: `$name` and
    `getvariable('name')` cannot be taken for a table or for a variable of Python.
 4. MG-REQ-0693.4: the value a run uses is the environment's, else the one of `[parameters]`.
    No command that writes a table can change it (MG-REQ-0697).
@@ -127,7 +127,7 @@ MG-REQ-0614:
 3. MG-REQ-0695.3: `period_start` and `period_end` are rejected outside an incremental model
    with `partition_by`, as MG-REQ-0694.1 says.
 
-From phase 0.11 a `.py` model reads a parameter as a variable of DuckDB, `getvariable('<name>')`, in its queries or
+From phase 0.10 a `.py` model reads a parameter as a variable of DuckDB, `getvariable('<name>')`, in its queries or
 with a query of its own (MG-REQ-0621.6). The value and .1 and .3 do not change; .2 no longer applies.
 
 - Kind: behavior

@@ -211,7 +211,7 @@ crash, with no wait and no `MG-0713`. The missing lock file of a run whose lease
 machine and this project also proves it dead.
 
 - Kind: behavior
-- Phase: 0.12
+- Phase: 0.13
 - Verify: test `mg_req_0752_next_run_starts_at_once_after_a_crash`
 - Depends: MG-REQ-0734, MG-REQ-0503
 - Decision: 0173

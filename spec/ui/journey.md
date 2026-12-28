@@ -2,7 +2,7 @@
 id: ui-journey
 title: The whole journey of a person, from an empty screen to a table in use
 crate: none
-phase: "0.10"
+phase: "0.11"
 status: draft
 depends_on: [ui-first-table, ui-sections, ui-map, run-scheduler]
 ---
@@ -12,18 +12,18 @@ depends_on: [ui-first-table, ui-sections, ui-map, run-scheduler]
 This is the thread of the UI: a person who opens Mergus for the first time reaches a table that is
 true, refreshes itself and is in use, without a terminal and without a file edited by hand.
 
-| Step | What the person does in 0.10 | Later |
+| Step | What the person does in 0.11 | Later |
 |---|---|---|
 | Start | Creates a project, tries the example, or opens one (MG-REQ-1461) | |
-| Connect | Files, PostgreSQL, a DuckDB file (MG-REQ-1451, MG-REQ-1459) | Other databases and APIs: 0.13 |
+| Connect | Files, PostgreSQL, a DuckDB file (MG-REQ-1451, MG-REQ-1459) | Other databases and APIs: 0.14 |
 | Choose | Sheets, tables, columns; key and personal data any day, from the column (MG-REQ-0464, MG-REQ-1451, MG-REQ-1473) | |
 | Bring | Follows the load, looks at raw whole (MG-REQ-1444, MG-REQ-1460) | |
-| Transform | Publishes as it is, or sees the result and the code of a model (MG-REQ-1465, MG-REQ-1460) | Writes models: 0.11 (MG-REQ-1408) |
-| Check | Sees the tests, their history and the rows that fail (MG-REQ-1449) | Writes tests: 0.11 |
-| Publish | Sees the plan, then all or nothing (MG-REQ-1444) | Compares, promotes, goes back: 0.11 (MG-REQ-1445) |
+| Transform | Publishes as it is, or sees the result and the code of a model (MG-REQ-1465, MG-REQ-1460) | Writes models: 0.12 (MG-REQ-1408) |
+| Check | Sees the tests, their history and the rows that fail (MG-REQ-1449) | Writes tests: 0.12 |
+| Publish | Sees the plan, then all or nothing (MG-REQ-1444) | Compares, promotes, goes back: 0.12 (MG-REQ-1445) |
 | Keep alive | Says when it runs and who is told of a failure (MG-REQ-1462) | |
-| Repair | Follows an incident to its cause and its way out (MG-REQ-1446) | Repairs a model on the screen: 0.11 |
-| Trust | Flow, lineage of a column, what breaks (MG-REQ-1448, MG-REQ-1450) | Time machine, trust page: 0.11 |
+| Repair | Follows an incident to its cause and its way out (MG-REQ-1446) | Repairs a model on the screen: 0.12 |
+| Trust | Flow, lineage of a column, what breaks (MG-REQ-1448, MG-REQ-1450) | Time machine, trust page: 0.12 |
 | Use | Opens the table in another tool or downloads it (MG-REQ-1463) | Inside Ceyx: 1.1 |
 
 ### MG-REQ-1461 · A project begins on the screen
@@ -32,7 +32,7 @@ Outside a project, `mergus ui` MUST open a first page in place of stopping, with
 
 1. MG-REQ-1461.1: "Create a project" asks only for a name. The folder proposed is
    `<current directory>/<name>`, shown whole and open to change. It does what `mergus init` does,
-   with the same refusals, and goes on to "Add data". From phase 0.11 one line says where the data is kept (MG-REQ-0538).
+   with the same refusals, and goes on to "Add data". One line says where the data is kept, with "Change" (MG-REQ-0538.6).
 2. MG-REQ-1461.2: "Try the example" does what `mergus init --demo` does in a folder of its own, which the
    page names, so that a person sees a finished project before bringing data.
 3. MG-REQ-1461.3: "Open a project" lists the last ten opened by this user, newest first, with their

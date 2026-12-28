@@ -28,8 +28,8 @@ and no other page shows a model:
 1. MG-REQ-1465.1: it opens to look: the name, one line of state, and the last result over the whole
    height (MG-REQ-1460). No code, no tables of the project and no way to run are in sight.
 2. MG-REQ-1465.2: in the bar over the rows, at the left, one button with icon and word shows the code: in
-   phase 0.10 "View code", the whole file read only, with its path and a way to open it in the
-   person's own editor; from phase 0.11 "Edit" (MG-REQ-1408). On a narrow screen it is fixed at the
+   phase 0.11 "View code", the whole file read only, with its path and a way to open it in the
+   person's own editor; from phase 0.12 "Edit" (MG-REQ-1408). On a narrow screen it is fixed at the
    bottom. Ctrl+E (Cmd+E) does the same.
 3. MG-REQ-1465.3: "⋯" holds the rest: see it on the map, see the stored table, download, open in another
    tool, history, settings of the model, file and keys.
@@ -39,6 +39,7 @@ and no other page shows a model:
 
 - Kind: behavior
 - Verify: test `mg_req_1465_model_has_one_page_that_opens_to_look`
+- Phase: 0.11
 - Depends: MG-REQ-1442, MG-REQ-1460
 - Decision: 0171
 
@@ -77,7 +78,7 @@ or Python, with no list of steps, no form and no text that is locked:
 
 - Kind: behavior
 - Verify: test `mg_req_1408_model_code_edited_whole`
-- Phase: 0.11
+- Phase: 0.12
 - Depends: MG-REQ-0377, MG-REQ-0680, MG-REQ-1434, MG-REQ-1465
 - Decision: 0106, 0128, 0171, 0187
 
@@ -102,7 +103,7 @@ In a `.py` model the editor MUST show which line is the output, and leave the co
 
 - Kind: behavior
 - Verify: test `mg_req_1477_output_of_a_python_model_is_seen`
-- Phase: 0.11
+- Phase: 0.12
 - Depends: MG-REQ-1408, MG-REQ-0622, MG-REQ-0623, MG-REQ-0625
 - Decision: 0176, 0187
 
@@ -133,7 +134,7 @@ The editor MUST show, on demand, what the code can use besides its tables:
 
 - Kind: behavior
 - Verify: test `mg_req_1429_presets_and_parameters_in_the_editor`
-- Phase: 0.11
+- Phase: 0.12
 - Decision: 0128, 0129, 0171
 - Depends: MG-REQ-0690, MG-REQ-0697, MG-REQ-0698
 
@@ -158,7 +159,7 @@ copies cells, and never writes code by itself:
 
 - Kind: behavior
 - Verify: test `mg_req_1454_result_looked_at_over_all_rows`
-- Phase: 0.11
+- Phase: 0.12
 - Depends: MG-REQ-0801, MG-REQ-1404, MG-REQ-1460
 - Decision: 0144, 0171
 
@@ -171,7 +172,7 @@ copies cells, and never writes code by itself:
    A draft that did not run well is named and stays a draft; when a table that goes out reads it, nothing goes out.
    The page of a model has also "Publish only this one": it takes the changes that the model reads, and computes the tables that
    read it, so that no two tables disagree; it names them before.
-2. MG-REQ-1467.2: it asks for no place: each model goes to its catalog (MG-REQ-0389). What is not in gold is seen by no report.
+2. MG-REQ-1467.2: it asks for no place: each model goes to the store of its folder (MG-REQ-0389). What is not in gold is seen by no report.
 3. MG-REQ-1467.3: before it acts it shows, for each table that goes out, the rows and the totals of its number columns
    before and after, the models and gold columns that use what changed (MG-REQ-1450.4), and
    MG-REQ-1423 when it applies.
@@ -187,7 +188,7 @@ copies cells, and never writes code by itself:
 
 - Kind: behavior
 - Verify: test `mg_req_1467_what_ran_is_what_is_published`
-- Phase: 0.11
+- Phase: 0.12
 - Depends: MG-REQ-1408, MG-REQ-1423, MG-REQ-1450
 - Decision: 0171, 0196
 
@@ -212,7 +213,7 @@ While a model is a draft, nothing it reads MUST enter raw, be it from a database
 
 - Kind: behavior
 - Verify: test `mg_req_1483_draft_brings_nothing_into_raw`
-- Phase: 0.11
+- Phase: 0.12
 - Depends: MG-REQ-0388, MG-REQ-1205, MG-REQ-1408, MG-REQ-1467
 - Decision: 0187
 
@@ -220,19 +221,19 @@ While a model is a draft, nothing it reads MUST enter raw, be it from a database
 
 The map and the section Models MUST let a person make a model, and Models lets them be arranged:
 
-1. MG-REQ-1468.1: "New model" asks for its catalog, schema and name (MG-REQ-1485), its engine, SQL or Python, and, if the person wants, the table it begins with, and opens the
+1. MG-REQ-1468.1: "New model" asks for its store, group and name (MG-REQ-1485), its engine, SQL or Python, and, if the person wants, the table it begins with, and opens the
    editor with code that runs. The arrows of the map come from the code alone: none is drawn by hand.
    A model that others read is not deleted, and they are named.
-2. MG-REQ-1468.2: Models groups them in the folders of the person (MG-REQ-0387.6), which are created, renamed and ordered there; one
-   that holds models is not deleted. The map shows no folder (MG-REQ-1448.8).
-3. MG-REQ-1468.3: moving a model to another folder shows first which options it would gain or lose from the
+2. MG-REQ-1468.2: Models shows them by store and group (MG-REQ-0387), and a group is created and renamed there; one
+   that holds models is not deleted.
+3. MG-REQ-1468.3: moving a model to another group renames its table (MG-REQ-0387.4, MG-REQ-0389.4), and shows first which models change, which options it would gain or lose from the
    `mergus.toml` of each folder (MG-REQ-0332), and whether its table is computed again.
 4. MG-REQ-1468.4: a model that many read and that takes long says once that storing its result
    (`materialize`, MG-REQ-0656) would save time, with how much. The person decides.
 
 - Kind: behavior
 - Verify: test `mg_req_1468_models_and_layers_arranged_from_the_map`
-- Phase: 0.11
+- Phase: 0.12
 - Depends: MG-REQ-0332, MG-REQ-0656, MG-REQ-1448
 - Decision: 0171, 0187, 0196
 
@@ -265,7 +266,7 @@ name a person it does not know:
 
 - Kind: behavior
 - Verify: test `mg_req_1475_model_history_names_who_is_known`
-- Phase: 0.11
+- Phase: 0.12
 - Depends: MG-REQ-1054, MG-REQ-1108, MG-REQ-1409, MG-REQ-1467
 - Decision: 0175
 
@@ -287,6 +288,6 @@ never published:
 
 - Kind: behavior
 - Verify: test `mg_req_1484_draft_reads_an_earlier_version`
-- Phase: 0.11
+- Phase: 0.12
 - Depends: MG-REQ-1408, MG-REQ-1422, MG-REQ-1467, MG-REQ-1483
 - Decision: 0194

@@ -1,6 +1,6 @@
 # 0197 · Mergus keeps its catalogs
 
-- Status: accepted
+- Status: superseded by 0200
 - Date: 2026-12-27
 - Amends: 0042, 0091, 0120
 - Rules: MG-REQ-0278, MG-REQ-0521, MG-REQ-0524, MG-REQ-0532 to MG-REQ-0537, MG-REQ-1062

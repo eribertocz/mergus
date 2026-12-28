@@ -12,9 +12,9 @@ depends_on: [architecture-boundaries]
 | Purpose | Library | Purpose | Library |
 |---|---|---|---|
 | Data | arrow-rs, duckdb-rs, adbc | Configuration | toml |
-| Polars | polars (pinned per release, until phase 0.11) | Contract validation | jsonschema |
+| Polars | polars (pinned per release, until phase 0.10) | Contract validation | jsonschema |
 | Python bridge | PyO3, maturin | Contract types | typify |
-| Python environments | uv, until phase 0.11 | Hashes | sha2 + own RFC 8785 |
+| Python environments | uv, until phase 0.10 | Hashes | sha2 + own RFC 8785 |
 | CLI | clap, clap_complete | Errors in terminal | annotate-snippets |
 | Progress | indicatif | Logs and telemetry | tracing, opentelemetry |
 | HTTP server (`mergus ui`) | axum | TLS | rustls |
@@ -63,7 +63,7 @@ TypeScript types are generated from it.
 
 - Kind: process
 - Verify: review `api-contract-first`
-- Phase: 0.10
+- Phase: 0.11
 - Decision: 0144
 
 ### MG-REQ-0156 · One version of each crate

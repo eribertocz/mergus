@@ -96,7 +96,7 @@ identity (OIDC) and the cloud's standard credential chain, never from a project 
 
 - Kind: behavior
 - Verify: test `mg_req_1006_object_storage_uses_cloud_chain`
-- Phase: 0.12
+- Phase: 0.13
 - Decision: 0031
 
 ### MG-REQ-1007 · mergus secret set
@@ -147,7 +147,7 @@ keychain (MG-REQ-1001.2) and written to no file:
 
 - Kind: behavior
 - Verify: test `mg_req_1009_secret_set_from_the_ui`
-- Phase: 0.10
+- Phase: 0.11
 - Decision: 0128
 - Depends: MG-REQ-1007, MG-REQ-1405
 
@@ -167,7 +167,7 @@ auth = { bearer = { secret = "stripe_key" } }
 2. MG-REQ-1008.2: the string `secret:<name>` is deprecated: it keeps working with a warning,
    with the next free `MG-10xx` code, that shows the table form, and
    `mergus migrate --project` rewrites it (MG-REQ-1554). `validate`, `plan`, `run` and
-   `backfill` give the warning, once per occurrence, located at its line. Phase 0.11 removes it
+   `backfill` give the warning, once per occurrence, located at its line. Phase 0.10 removes it
    (MG-REQ-1546.1).
 3. MG-REQ-1008.3: every hint, message, template and file Mergus writes uses the table form, among them
    `mergus add source` (MG-REQ-1350.2) and the hint of MG-REQ-0320.

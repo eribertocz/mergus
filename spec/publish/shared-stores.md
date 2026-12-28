@@ -2,7 +2,7 @@
 id: publish-shared-stores
 title: Several machines and environments on one store
 crate: mergus-publish
-phase: "0.12"
+phase: "0.13"
 status: draft
 depends_on: [publish-sequence, environments-environments]
 ---

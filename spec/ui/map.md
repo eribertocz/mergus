@@ -2,7 +2,7 @@
 id: ui-map
 title: The map of the data, its lenses, its side panel and column lineage
 crate: none
-phase: "0.10"
+phase: "0.11"
 status: draft
 depends_on: [ui-sections, observability-insight]
 ---
@@ -121,7 +121,7 @@ A person MUST be able to look at the whole of what each part of the way from raw
    for looking only. A part that is being computed shows its progress and can be stopped.
 3. MG-REQ-1460.3: raw is read only: nothing on the screen, and no action of the API, edits, adds or
    deletes a row or a column of it. The view says so in words and gives the way that exists:
-   from phase 0.11 "Create a model with these data", which reads raw and leaves it as it is,
+   from phase 0.12 "Create a model with these data", which reads raw and leaves it as it is,
    and before it the command that makes the model.
 4. MG-REQ-1460.4: columns that hold personal data in raw are masked as MG-REQ-1404 says, also in a
    filter, which never answers what a masked value is, and in the rows of a part.

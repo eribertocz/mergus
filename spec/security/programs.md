@@ -18,7 +18,8 @@ Every program that Mergus starts MUST start without the `MERGUS_SECRET_*` variab
 credential variables of MG-REQ-1003.2. Menura and `uv` get only the allowlist of MG-REQ-1003.1,
 and `uv` also the variables of the proxy, the certificates and the temporary folder, without which it
 cannot download;
-`git`, which needs the person's own configuration, gets the rest of the environment.
+`git`, which needs the person's own configuration, gets the rest of the environment. The Python of a connection gets the secrets
+of MG-REQ-0468.1 and no other.
 
 - Kind: behavior
 - Verify: test `mg_req_1067_child_programs_get_no_secret`
@@ -39,7 +40,8 @@ No command MUST run a program because a project file names it:
 3. MG-REQ-1068.3: whatever interpreter is used, asking it for its versions runs under the
    confinement of MG-REQ-0688, as a model does.
 
-From phase 0.11 no file of the project names an interpreter (MG-REQ-0627.2), and .1 goes with that key.
+From phase 0.10 no file of the project names an interpreter (MG-REQ-0627.2), and .1 goes with that key. The Python of a connection runs
+only after a person allowed it on that computer (MG-REQ-0468.3).
 
 - Kind: behavior
 - Verify: test `mg_req_1068_project_cannot_choose_a_program`
@@ -76,7 +78,7 @@ in anyone but the user, the system and the administrators.
 
 ### MG-REQ-1071 · A shortened audit log is noticed
 
-From phase 0.12 every publication MUST write in its manifest the `sequence` and the hash of the last
+From phase 0.13 every publication MUST write in its manifest the `sequence` and the hash of the last
 line of
 the audit log (MG-REQ-1054), as the optional member `audit`, and `audit verify` MUST report with
 `MG-1015` a log that is missing, or shorter, or different at that line. Whoever can write both the log
@@ -84,33 +86,33 @@ and the manifests can still rewrite both: the guide says so, and that only a cop
 where that person cannot write, protects from them. `audit verify` prints the last hash, to be kept there.
 
 - Kind: behavior
-- Phase: 0.12
+- Phase: 0.13
 - Verify: test `mg_req_1071_shortened_audit_log_detected`
 - Depends: MG-REQ-1054, MG-REQ-1065
 - Decision: 0173
 
 ### MG-REQ-1072 · Personal data is found also without raw
 
-From phase 0.12 the detector (MG-REQ-1032) MUST check the columns of a source read with `raw =
+From phase 0.13 the detector (MG-REQ-1032) MUST check the columns of a source read with `raw =
 false` before
 a model that reads them is published. One that looks personal and has no decision stops the
 publication with the lines of MG-REQ-0406.2 that decide it.
 
 - Kind: behavior
-- Phase: 0.12
+- Phase: 0.13
 - Verify: test `mg_req_1072_detector_covers_sources_without_raw`
 - Depends: MG-REQ-1032, MG-REQ-0406
 - Decision: 0173
 
 ### MG-REQ-1073 · Parts of a secret are secrets
 
-From phase 0.12 the redaction of MG-REQ-0145 MUST also cover the password and every credential
+From phase 0.13 the redaction of MG-REQ-0145 MUST also cover the password and every credential
 parameter inside a
 connection string that is a secret, as written and percent-decoded, when they have 4 characters or
 more.
 
 - Kind: behavior
-- Phase: 0.12
+- Phase: 0.13
 - Verify: test `mg_req_1073_password_inside_a_secret_redacted`
 - Depends: MG-REQ-0145
 - Decision: 0173

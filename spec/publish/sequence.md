@@ -107,7 +107,7 @@ rather than publish it.
 ### MG-REQ-0904 · Rollback window
 
 Gold versions referenced by a manifest inside the rollback window (default 7 days, set per
-environment) MUST NOT be expired.
+environment; from phase 0.10 the term of gold, 90 days by default, MG-REQ-0545) MUST NOT be expired.
 
 - Kind: behavior
 - Verify: test `mg_req_0904_rollback_window_kept`

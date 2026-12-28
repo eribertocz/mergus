@@ -62,7 +62,7 @@ MVP; Polars steps have table lineage in the MVP and column lineage later.
    row with status `succeeded` that the reading run itself wrote or that finished before it started.
 4. MG-REQ-1122.4: a column of a model built by a Polars step is followed at table level: its
    node says `column lineage not available for Polars steps`, and the walk goes on through the
-   step's input tables. From phase 0.11 the text is `column lineage not available for Python models`.
+   step's input tables. From phase 0.10 the text is `column lineage not available for Python models`.
 5. MG-REQ-1122.5: the human output is an indented tree. With `--json` it prints one
    `mergus_lineage` 1.0.0 document (`schemas/mergus_lineage/v1/`): `contract`,
    `contract_version`, `environment`, `manifest_id`, `direction`, `root`, `nodes` (each
@@ -76,6 +76,25 @@ MVP; Polars steps have table lineage in the MVP and column lineage later.
 - Kind: behavior
 - Decision: 0105, 0163, 0164, 0189
 - Verify: test `mg_req_1122_lineage_with_versions`
+
+### MG-REQ-1129 · Lineage says how far it can be trusted
+
+The lineage of every table that a model makes MUST be complete, partial or none, and Mergus MUST say it whenever it is not complete, with the cause:
+
+1. MG-REQ-1129.1: complete: every table it comes from is known, back to raw, and only through SQL.
+2. MG-REQ-1129.2: partial: some way passes through a Python model, or some part does not come from raw, such as `VALUES`, `range` or a file of `files/`.
+   Mergus knows which tables a Python model received, and not what it did with them.
+3. MG-REQ-1129.3: none: nothing comes from raw. It is published as any other: Mergus shows it and stops nothing.
+4. MG-REQ-1129.4: the state goes on to what reads the table: with one input that is partial, or that is none beside others that are not, it is partial.
+5. MG-REQ-1129.5: the cause is one sentence that names the model and the line, such as "`gold.sales.forecast` passes through Python". `lineage`, `status`, `plan`, the
+   published catalog and the map say it.
+6. MG-REQ-1129.6: it is about where the data comes from, never about whether the code or the data is right: the person answers for those.
+
+- Kind: behavior
+- Verify: test `mg_req_1129_lineage_state_and_cause`
+- Phase: 0.10
+- Depends: MG-REQ-0606, MG-REQ-0621, MG-REQ-1122
+- Decision: 0200
 
 ### MG-REQ-1123 · Audit in time
 
@@ -220,7 +239,7 @@ fails, the run continues and the journal keeps everything.
 
 - Kind: behavior
 - Verify: test `mg_req_1126_otel_trace_shape`
-- Phase: 0.13
+- Phase: 0.14
 
 ### MG-REQ-1127 · OpenLineage
 
@@ -229,4 +248,4 @@ column lineage, to a file or an HTTP endpoint, only when configured.
 
 - Kind: behavior
 - Verify: test `mg_req_1127_openlineage_events`
-- Phase: 0.13
+- Phase: 0.14
