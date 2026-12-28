@@ -85,7 +85,7 @@ the demo has, needs [Menura](https://github.com/eribertocz/menura) to check them
 `menura` on `PATH` or `MERGUS_MENURA` names, or downloads its release once and verifies it.
 A project without metrics needs neither.
 
-Whoever can read the catalog of the encrypted raw storage can read its data:
+Until version 0.12, whoever can read the catalog of the encrypted raw storage can read its data:
 the catalog holds the keys, so keep it where only you can read it.
 
 ## License, security and contributing
