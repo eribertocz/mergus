@@ -6,7 +6,6 @@
 use std::sync::{Arc, Mutex};
 
 use arrow::array::RecordBatch;
-use mergus_adapter::{StorageAdapter, WriteMode};
 use mergus_load::LoadOutcome;
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{

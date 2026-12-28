@@ -2299,6 +2299,7 @@ dependencies = [
  "mergus-catalog",
  "mergus-contracts",
  "mergus-cycle",
+ "mergus-engine-polars",
  "mergus-http",
  "mergus-load",
  "mergus-menura",
