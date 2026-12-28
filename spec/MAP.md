@@ -63,12 +63,12 @@ Implementers never use this map: they use `just spec-context`.
 | Model steps, one language per model, the `.sql` form, the Polars child and its streams, preview | model | [steps](model/steps.md) |
 | The Python that runs the models: managed until 0.10, then the person's own; `mergus python` | model | [python-environment](model/python-environment.md) |
 | Python models as free code: tables read with DuckDB, the last line, comments (phase 0.10) | model | [free-python](model/free-python.md) |
-| `files/`: what a Python model may read and write; a model computed every so often (phase 0.10) | model | [files](model/files.md) |
+| `files/`: what the Python of a model may do; a model computed every so often (phase 0.10) | model | [files](model/files.md) |
 | Predictions: nothing special, retired | model | [predictions](model/predictions.md) |
 | `lib`, imports, row functions; Polars models as functions until 0.10 | model | [python](model/python.md) |
 | Run and project parameters, typed, in SQL and Polars, `--param`, `ls --parameters` | model | [parameters](model/parameters.md) |
 | Preset functions in DuckDB and Polars, `mergus preset` | model | [presets](model/presets.md) |
-| Segments, boundaries, the confined Python child, non-determinism | model | [engines](model/engines.md) |
+| Segments, boundaries, non-determinism | model | [engines](model/engines.md) |
 | Functions shared by models: `functions/sql/`, `functions/python/` | model | [reuse](model/reuse.md) |
 | full / incremental refresh, lookback, materialize, backfill | model | [refresh](model/refresh.md) |
 | History tables (SCD2) | model | [history](model/history.md) |

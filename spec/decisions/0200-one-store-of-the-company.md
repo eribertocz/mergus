@@ -4,7 +4,7 @@
 - Date: 2026-12-28
 - Amends: 0041, 0042, 0046, 0091, 0120, 0170, 0187, 0189, 0192, 0196, 0199
 - Supersedes: 0193, 0197
-- Rules: MG-REQ-0018, MG-REQ-0006, MG-REQ-0245, MG-REQ-0387 to MG-REQ-0390, MG-REQ-0466 to MG-REQ-0468, MG-REQ-0531 to MG-REQ-0550, MG-REQ-0606, MG-REQ-0621, MG-REQ-0628, MG-REQ-0647 to MG-REQ-0649, MG-REQ-1001, MG-REQ-1007, MG-REQ-1008, MG-REQ-1062, MG-REQ-1070, MG-REQ-1129, MG-REQ-1550, MG-REQ-1557
+- Rules: MG-REQ-0018, MG-REQ-0006, MG-REQ-0245, MG-REQ-0387 to MG-REQ-0390, MG-REQ-0466 to MG-REQ-0468, MG-REQ-0531 to MG-REQ-0550, MG-REQ-0606, MG-REQ-0621, MG-REQ-0628, MG-REQ-0636, MG-REQ-0647 to MG-REQ-0649, MG-REQ-0688, MG-REQ-1001, MG-REQ-1007, MG-REQ-1008, MG-REQ-1062, MG-REQ-1070, MG-REQ-1129, MG-REQ-1550, MG-REQ-1557
 
 ## Context
 No rule said what Mergus is for, nor whose the data is, and each part had answered for itself: a zone had a profile, raw was always encrypted, a
@@ -14,11 +14,11 @@ their own. On 2026-12-27 and 28 the owner went through the whole of it from noth
 ## Decision
 1. Objective: an ELT tool for people who know SQL or Python. The data and the store are the company's, and are read without Mergus.
 2. Store: three DuckLake stores, raw, intermediate and gold, all in SQLite or all in PostgreSQL. Moving between them moves no data. Operations is the history of Mergus, apart.
-3. Data enters by a connection, also a free one in Python, and always lands in raw. A model is SQL or Python and makes one table. SQL is held by two locks. The Python of a model has no
-   internet and reads no file that holds a table. Lineage is complete, partial or none, and is shown and never blocks.
+3. Data enters by a connection, also a free one in Python, and always lands in raw. A model is SQL or Python and makes one table. SQL is held by two locks. Python is free in both, with the
+   internet and the files of the person: the owner decided it on 2026-12-28, in place of a model with no internet that read no file with a table. Lineage is complete, partial or none, and is shown and never blocks.
 4. A project has four parts: code, warehouse, files and mergus, which holds what is published and operations. The path of a model is the name of its table.
 5. The company decides whether the data is encrypted. Mergus has no key. A secret is of one project and is never in it: the keychain holds it, or on a server a file
-   that an installer gives to Mergus alone. A project from elsewhere with Python connections is only looked at until a person allows it.
+   that an installer gives to Mergus alone. A project from elsewhere that has Python is only looked at until a person allows it.
 6. Only a person deletes a table of raw or gold. Versions expire by store: 1 year, 1 day and 90 days.
 7. The base goes in 0.10, the screens in 0.11, and one version more is added before 1.0, so that a screen is built once, on what stays.
 
@@ -29,7 +29,8 @@ their own. On 2026-12-27 and 28 the owner went through the whole of it from noth
 - Asking Python for its lineage, or trying it with empty tables: it says which tables were read, not what was done with them. Saying "partial" is true and simple.
 - A list of what is forbidden in SQL: a new function of DuckDB would pass. A list of what is allowed refuses it.
 - The base in 0.11, after the screens: each screen would be built on names, places and stores that change a week later.
-
+- The Python of a model confined by the operating system, as in 0.9 (MG-REQ-0688): a library that was tampered with could not send the tables out. The owner prefers code
+  that is free in both places, answered for by who writes it and shown by the lineage. The documentation says what it leaves open.
 - Secrets encrypted by Mergus in a file of its own: the key would be on the same machine (Airflow and Metabase keep theirs in the configuration, DBeaver in its source code). The keychain already
   does it on a computer, and systemd on a server.
 

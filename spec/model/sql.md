@@ -107,7 +107,7 @@ From phase 0.10 a `.sql` model MUST be plain DuckDB SQL, and what runs MUST be t
 
 ### MG-REQ-0606 · The SQL of a model has two locks
 
-A query that a person writes, in a `.sql` model, in a `.py` one or in a function of `functions/sql/`, MUST read tables of the three stores and nothing else, and MUST change nothing. Two
+A query that a person writes, in a `.sql` model or in a function of `functions/sql/`, MUST read tables of the three stores and nothing else, and MUST change nothing. Two
 locks hold it, each enough by itself for what it covers, and both are tried with the same attacks:
 
 1. MG-REQ-0606.1: before it runs, Mergus reads the tree that DuckDB makes of the text (`SqlParser`, MG-REQ-0193), never the text, and holds it to a list of

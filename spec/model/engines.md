@@ -100,6 +100,7 @@ credentials, the network or files outside its work directory:
    of its working directory, and the step's working directory is fresh for each step and
    each run. The child is confined in every mode (MG-REQ-0688).
 
+- Until: 0.10 (replaced by MG-REQ-0628, decision 0200)
 - Kind: behavior
 - Verify: test `mg_req_0636_server_mode_isolates_python`
 - Depends: MG-REQ-0006
@@ -140,6 +141,7 @@ operating system, in every mode, before it loads any user code:
 10. MG-REQ-0688.10: from phase 0.10 the test proves on Linux, macOS and Windows that it cannot read the
    memory, the arguments or the environment of any other process, Mergus's own first.
 
+- Until: 0.10 (replaced by MG-REQ-0628, decision 0200)
 - Kind: behavior
 - Verify: test `mg_req_0688_python_child_confined`
 - Phase: 0.9

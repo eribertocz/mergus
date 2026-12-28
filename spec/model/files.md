@@ -1,16 +1,16 @@
 ---
 id: model-files
-title: The files that are no table, read and written by Python models
+title: Files, and what the Python of a model may do
 crate: mergus-cycle
 phase: "0.10"
 status: draft
 depends_on: [model-free-python]
 ---
 
-# Files that are no table
+# Files
 
 Some things are not tables: a trained model, a PDF, an image, a text, a report. The Python of a model reads them and writes them, with the functions of its
-own libraries. They live in `files/`, in the folders the person wants.
+own libraries. `files/` is their place in the project, in the folders the person wants, and the backup takes it.
 
 ```python
 import duckdb, joblib
@@ -22,42 +22,32 @@ features = customers.select("purchases", "days_without_buying").to_numpy()
 customers.with_columns(risk=model.predict_proba(features)[:, 1])
 ```
 
-`files/` is no door for data. An Excel or a CSV comes in by a connection, as any other source: then it is a table, with its history, its tests, its personal
-data protected and its place in the lineage.
+An Excel or a CSV that a model reads by itself has no history, no tests when it comes in and no protection of personal data, and its lineage says so. As a connection
+it has all of them, so that is what the documentation recommends.
 
-| The Python of | Internet | Tables of the stores | Files that hold tables | Other files | Delivers |
+| The Python of | Internet | Files | Tables of the stores | Delivers | Lineage |
 |---|---|---|---|---|---|
-| a connection (`sources/`) | Yes | No | Yes | Yes | Tables, to raw |
-| a model (`models/`) | No | Reads the ones it names | No, wherever they are | Reads them; writes in `files/` | One table |
+| a connection (`sources/`) | Yes | All of the person | Not given | Tables, to raw | Complete, from raw on |
+| a model (`models/`) | Yes | All of the person | The ones it names, read only | One table, to intermediate or gold | Partial, or none |
 
-### MG-REQ-0628 · A model reads any file but those that hold tables
+### MG-REQ-0628 · The Python of a model is free
 
-The Python of a model MUST be able to read any file of the person that holds no table, and to write in `files/`, and MUST NOT read a file that holds one,
-wherever it is and whatever reads it:
+The Python of a model MUST run with what the person can do on that computer: the internet, every file, other programs and any library. Mergus restricts none of it and looks into
+no file. The person answers for what the code does (MG-REQ-0018.5):
 
-1. MG-REQ-0628.1: a path that starts with `files/` is in the `files` of the project (MG-REQ-0538.4), wherever that is, and one from the root is anywhere else on the computer. A model
-   receives every file of `files/`, and from elsewhere the files and the folders whose path its text names. Mergus looks at each one before the model starts (.2), and the model opens it with
-   the same path that the person wrote. Another one is not there, and the error says to write its path in the text.
-2. MG-REQ-0628.2: a file holds a table when it is CSV or any text in columns, Excel, OpenDocument, Parquet, Arrow, Feather, ORC, Avro, SQLite, DuckDB or another database, or JSON or XML that is
-   a list of records, alone, one for each line or inside one member. Mergus knows it by looking at the content, never by the name alone, also inside
-   a compressed file. It is not given, and the error says that data come in by a connection and shows the command.
-3. MG-REQ-0628.3: a JSON that is one object, such as the settings of a program or a trained model, is given, and so is any format that Mergus does not know. A table that a person hid in
-   one, such as a pickled table, is not found out: the documentation says so, and that what comes from it has no lineage.
-4. MG-REQ-0628.4: a model MAY write any kind of file in `files/`, a report in Excel included, and what it wrote does not come back as a table by
-   itself. A connection may read it, as any other file.
-5. MG-REQ-0628.5: what it writes is kept apart until the model ends well, and then takes its place at once, together with its table. A model
-   that fails, or that is not published, leaves `files/` as it was. An environment other than `prod` writes in a copy that only it reads.
-6. MG-REQ-0628.6: the content of each file that a model reads is part of its fingerprint: a new one computes the model again. What a model writes is
-   not part of its own.
-7. MG-REQ-0628.7: who writes a file goes before who reads it. Mergus learns who writes it when it runs. The first time, a model that fails because a file
-   it names is not there runs once more after the others that name it. Two models that write one file are an error with the next free `MG-06xx` code and exit
-   code 1 that names both.
-8. MG-REQ-0628.8: a model that reads a column labelled `pii` not masked and writes a file gives a warning that names both.
-9. MG-REQ-0628.9: Mergus keeps no earlier version of a file and deletes none: they are the person's. The backup takes them (MG-REQ-1557).
+1. MG-REQ-0628.1: a path that starts with `files/` is in the `files` of the project (MG-REQ-0538.4), wherever that is. Any other is as the operating system reads it.
+2. MG-REQ-0628.2: what a model takes from outside does not pass through raw. The lineage says that it is partial, or none, and why (MG-REQ-1129). It stops nothing.
+3. MG-REQ-0628.3: only Mergus writes in the stores: the model delivers its table and Mergus keeps it, whole or not at all. The model is given no address and no key of a store, and what
+   its code changes in one by itself is supported by no rule.
+4. MG-REQ-0628.4: what it writes in a file is there at once, as with any program: Mergus does not undo it when the model fails, and keeps no earlier version.
+5. MG-REQ-0628.5: the content of each file of `files/` whose path its text names is part of its fingerprint. A change in anything else outside, such as an address, is not noticed:
+   `every` (MG-REQ-0629) or a run that names the model computes it again.
+6. MG-REQ-0628.6: no order comes from files. A model that must go after another one reads its table.
+7. MG-REQ-0628.7: `validate`, `plan`, `ls` and opening a project run no Python of it (MG-REQ-0468.4).
 
 - Kind: behavior
-- Verify: test `mg_req_0628_model_reads_files_but_no_tables`
-- Depends: MG-REQ-0538, MG-REQ-0621, MG-REQ-0688, MG-REQ-1035
+- Verify: test `mg_req_0628_model_python_is_free`
+- Depends: MG-REQ-0538, MG-REQ-0621, MG-REQ-1129
 - Decision: 0187, 0189, 0200
 
 ### MG-REQ-0629 · A model computed at most every so often
@@ -74,9 +64,8 @@ and changes it (MG-REQ-1444.7).
 
 ### MG-REQ-0649 · A table says which files it was computed with
 
-For each result of a model that reads files, Mergus MUST record in operations the path, the content hash, and the model and the run that wrote it, or that a person
-put it there. `mergus why <table>`, its `--json` and the lineage say it: "computed with `files/churn.joblib` of 24 Dec, written by
-`intermediate.training.churn`".
+For each result of a model whose text names files of `files/`, Mergus MUST record in operations their paths and the hash of their content. `mergus why <table>`, its `--json` and
+the lineage say it: "computed with `files/churn.joblib` of 24 Dec".
 
 - Kind: behavior
 - Verify: test `mg_req_0649_table_says_its_files`

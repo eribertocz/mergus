@@ -246,7 +246,7 @@ Arrow record batches over pipes between the two processes:
 6. MG-REQ-0679.6: a segment of a `.py` model has the transport `arrow` and the level
    `subprocess` in the plan (MG-REQ-0747).
 
-From phase 0.10 the child runs in the Python of MG-REQ-0627, its inputs are the tables of its default DuckDB
+From phase 0.10 the child runs in the Python of MG-REQ-0627, not confined (MG-REQ-0628), its inputs are the tables of its default DuckDB
 connection (MG-REQ-0621), `files/` in its working directory holds the files of MG-REQ-0628.1, and its result is any output of
 MG-REQ-0622.2. An input may be read many times.
 

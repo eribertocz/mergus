@@ -82,7 +82,7 @@ MVP; Polars steps have table lineage in the MVP and column lineage later.
 The lineage of every table that a model makes MUST be complete, partial or none, and Mergus MUST say it whenever it is not complete, with the cause:
 
 1. MG-REQ-1129.1: complete: every table it comes from is known, back to raw, and only through SQL.
-2. MG-REQ-1129.2: partial: some way passes through a Python model, or some part does not come from raw, such as `VALUES`, `range` or a file of `files/`.
+2. MG-REQ-1129.2: partial: some way passes through a Python model, or some part does not come from raw, such as `VALUES`, `range` or a file.
    Mergus knows which tables a Python model received, and not what it did with them.
 3. MG-REQ-1129.3: none: nothing at all comes from raw, whatever it is made with; it goes before partial. It is published as any other: Mergus shows it and stops nothing.
 4. MG-REQ-1129.4: the state goes on to what reads the table: with one input that is partial, or that is none beside others that are not, it is partial.

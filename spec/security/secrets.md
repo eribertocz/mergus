@@ -42,8 +42,8 @@ Secret values MUST be held in a type that cannot be printed, formatted, serializ
 
 Before loading user Python code, the interpreter's process MUST start with an environment
 from which every `MERGUS_SECRET_*` variable and every credential variable of known cloud SDKs
-has been removed. Python steps receive only Arrow batches. This is the Python of a model:
-that of a connection gets what MG-REQ-0468.1 says.
+has been removed. Python steps receive only Arrow batches. From phase 0.10 the Python of a project gets the
+environment of the person without the `MERGUS_SECRET_*` variables (MG-REQ-0006), and .1 and .2 end.
 
 1. MG-REQ-1003.1: the environment is an allowlist: `PATH`, `LANG`, `LC_ALL`, `TZ`,
    `SYSTEMROOT`, `PROCESSOR_ARCHITECTURE`, `PROCESSOR_ARCHITEW6432`, `VIRTUAL_ENV`, and the

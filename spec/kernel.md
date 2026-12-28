@@ -21,7 +21,7 @@ there, with code, into tables that are ready to use. The data and the store belo
 2. MG-REQ-0018.2: the data is readable without Mergus: while it runs, when it is off and after it was removed. Only open formats are used.
 3. MG-REQ-0018.3: updating, moving or removing Mergus changes and deletes no table of the company.
 4. MG-REQ-0018.4: data is transformed only with code. The screens show it, run it and help to write it, and offer no transformation of their own.
-5. MG-REQ-0018.5: Mergus answers for closing the ways out of a model, for creating the tables and for showing where they come from. The person answers for their
+5. MG-REQ-0018.5: Mergus answers for creating the tables, for holding SQL to the stores and for showing where each table comes from. Python is free. The person answers for their
    code, for the quality of the data and for what a model learns: Mergus does not judge them.
 
 - Kind: behavior
@@ -80,8 +80,9 @@ thread scheduling, locale or time zone.
 ### MG-REQ-0006 · Credentials never reach Python
 
 No credential, token or secret value MUST ever be passed to, or be readable by, user Python
-code or the embedded Python interpreter. Secrets are referenced, never inlined. The one exception, from phase 0.10, is the
-Python of a connection, which gets the secrets that its connection names and no other (MG-REQ-0468.1).
+code or the embedded Python interpreter. Secrets are referenced, never inlined. From phase 0.10 this
+is of what Mergus holds: it gives a connection the secrets that it names (MG-REQ-0468.1), a model none, and
+the code can read what the person can (MG-REQ-0628).
 
 - Kind: behavior
 - Verify: test `mg_req_0006_python_sees_no_secret`

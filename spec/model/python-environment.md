@@ -106,8 +106,8 @@ library, and sets no version of a library:
 2. MG-REQ-0627.2: the choice is kept on the computer, in the configuration folder of the user, for all the projects or for one,
    and never in a file of the project: a project cannot choose a program (MG-REQ-1068). `MERGUS_PYTHON` goes before
    it, for a server and for CI. The key `[python] interpreter` is an error whose fix is to remove it.
-3. MG-REQ-0627.3: a Python serves when its version is in the range that the release declares and is tested with, and a short test, confined
-   as MG-REQ-0688 says, passes: `duckdb` and `pyarrow` are there and a small table goes in and comes out equal. What is missing is
+3. MG-REQ-0627.3: a Python serves when its version is in the range that the release declares and is tested with, and a short test
+   passes: `duckdb` and `pyarrow` are there and a small table goes in and comes out equal. What is missing is
    told with the command that installs it in that Python. These two are the only libraries that Mergus itself needs, and
    the list of MG-REQ-0627.1, Settings and the help of the editor say so before anything fails, with the range of versions of Python.
 4. MG-REQ-0627.4: the test is done when it is chosen and when its files change, not on each run.
@@ -121,5 +121,5 @@ library, and sets no version of a library:
 - Kind: behavior
 - Verify: test `mg_req_0627_python_of_the_person_runs_the_models`
 - Phase: 0.10
-- Depends: MG-REQ-0688, MG-REQ-1068
-- Decision: 0187
+- Depends: MG-REQ-0628, MG-REQ-1068
+- Decision: 0187, 0200

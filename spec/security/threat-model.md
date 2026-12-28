@@ -23,7 +23,7 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
 | Pseudonym keys | The secret chain (MG-REQ-1033) |
 | Copies of the sources for a draft | A store of the draft, encrypted as raw, under the user cache directory (MG-REQ-1483) |
 | Trained models and reports that models write | `files/` of the project, not encrypted, out of Git (MG-REQ-0628) |
-| Candidates, copies of the files given to a model | The work folder until published (MG-REQ-0540) |
+| Candidates | The work folder until published (MG-REQ-0540) |
 | The first address of `mergus ui`, with its token | A file of the work folder for 60 seconds at most, usable once (MG-REQ-1431.7) |
 | Failing-row samples, journals | Operations (MG-REQ-0536) |
 | The audit log | Operations (MG-REQ-1054, MG-REQ-0536.2) |
@@ -36,9 +36,8 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
    (MG-REQ-1068).
 2. The Python child: runs user code with a clean environment (MG-REQ-1003) and, from phase
    0.9, confined by the operating system, with no network and no file outside its own
-   directory (MG-REQ-0688); its output is data, never commands.
-   The Python of a connection is another child: it has the internet and the files of the person, only the secrets its connection
-   names, and no way to a store; a person allows it once on each computer (MG-REQ-0468).
+   directory (MG-REQ-0688); its output is data, never commands. From phase 0.10 it is free code, of a connection or of a model: it can do what the person can, and a
+   person allows it once on each computer (MG-REQ-0468, MG-REQ-0628).
 3. Sources and storage: reached over verified TLS (MG-REQ-1052) with the least identity
    (MG-REQ-1011); what they return is data.
 4. The local disk: shared with every process of the same user, and readable by anyone who
@@ -50,8 +49,8 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
    (MG-REQ-1431). A dropped file is data, never code (MG-REQ-1451), and cannot exhaust the machine (MG-REQ-0461.10).
 7. Programs Mergus fetches or finds (Menura, `uv`, extensions): fetched over verified TLS and run
    only with the hash or signature recorded for them (MG-REQ-0221, MG-REQ-0681, MG-REQ-0194). From phase 0.10 the Python
-   that the person chose is not fetched by Mergus: the person answers for it, and what runs in it is confined (MG-REQ-0627,
-   MG-REQ-0688).
+   that the person chose is not fetched by Mergus: the person answers for it and for what runs in it (MG-REQ-0627,
+   MG-REQ-0628).
 8. A program the person lets in (phase 0.12): it has the permissions given and never what is kept for
    the person (MG-REQ-1469, MG-REQ-1471).
 
@@ -59,9 +58,10 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
 
 | Attacker | Can | Cannot |
 |---|---|---|
-| A project author, also of a project somebody else opens | Write models, checks and Python; name an interpreter, until phase 0.10 | Run a program nobody allowed (MG-REQ-1068); read files or the network from a check (MG-REQ-0807) or from a Python model (MG-REQ-0688); run the Python of a connection before a person allows it (MG-REQ-0468.3) |
+| A project author, also of a project somebody else opens | Write models, checks and Python; name an interpreter, until phase 0.10 | Run a program nobody allowed (MG-REQ-1068); read files or the network from a check (MG-REQ-0807) ; run any Python before a person allows the project (MG-REQ-0468.3) |
 | Another local user | Read files left readable to all | Read files of mode `0600` |
 | A holder of the disk or a backup | Read every file Mergus wrote | Read encrypted data without its catalog |
+| A library of Python that was tampered with | Everything the person can, once a model or a connection imports it: a model reads tables and has the internet, so it could send them out | Nothing Mergus prevents: the documentation says it (decision 0200) |
 | A compromised source | Send any value | Run code or change a query (bound parameters) |
 | A web page open in the same browser | Send requests to the port of `mergus ui` | Get an answer or change anything (MG-REQ-1431) |
 | A program let in, mistaken or deceived | What its permissions say (MG-REQ-1469) | Promote, roll back, delete, or read a secret (MG-REQ-1471) |
@@ -73,7 +73,7 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
 The audit of 2026-12-14 (decision 0112, findings AUD-05, AUD-21 and AUD-23) found gaps against the disk holder
 and the project author. MG-REQ-1063 closes its part in phase 0.10, and MG-REQ-1064 to
 MG-REQ-1066 theirs in phase 0.13. Whoever can read a catalog can read its data: it is a decision (MG-REQ-0543.2), and
-the README says so. A table hidden in a file of another format is not found out (MG-REQ-0628.3).
+the README says so. The Python of a project is not confined (MG-REQ-0628).
 
 ### MG-REQ-1061 · The threat model is kept current
 

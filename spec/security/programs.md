@@ -9,7 +9,7 @@ depends_on: [security-threat-model, security-secrets, security-pii]
 
 # Programs Mergus starts and values it shows
 
-Opening a project somebody else wrote is safe: nothing of it runs outside its confinement, no
+Opening a project somebody else wrote is safe: nothing of it runs before a person allows it, no
 program receives a secret, and a personal value does not end in a log by accident.
 
 ### MG-REQ-1067 · No program receives a secret
@@ -40,8 +40,8 @@ No command MUST run a program because a project file names it:
 3. MG-REQ-1068.3: whatever interpreter is used, asking it for its versions runs under the
    confinement of MG-REQ-0688, as a model does.
 
-From phase 0.10 no file of the project names an interpreter (MG-REQ-0627.2), and .1 goes with that key. The Python of a connection runs
-only after a person allowed it on that computer (MG-REQ-0468.3).
+From phase 0.10 no file of the project names an interpreter (MG-REQ-0627.2), and .1 goes with that key, as .3 does with
+the confinement. The Python of a project from elsewhere runs only after a person allowed it on that computer (MG-REQ-0468.3).
 
 - Kind: behavior
 - Verify: test `mg_req_1068_project_cannot_choose_a_program`
