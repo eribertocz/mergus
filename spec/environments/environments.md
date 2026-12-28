@@ -48,9 +48,8 @@ version (hash of canonical code and configuration, without data versions), for e
    stays in `pin` and `data_version`.
 4. MG-REQ-1201.4: when an earlier manifest of the environment maps the same `physical` to
    another `definition`, the run stops before writing with `MG-1204`, exit code 1.
-5. MG-REQ-1201.5: entries written before this rule keep their `physical` and have no
-   `definition`; they count as a changed definition, so the next run that computes the model
-   writes it under its new name.
+5. MG-REQ-1201.5: every entry has its `definition`. Phase 0.10 removes what read the entries that
+   had none (MG-REQ-1546.1).
 
 - Kind: behavior
 - Verify: test `mg_req_1201_physical_table_per_definition`

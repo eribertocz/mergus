@@ -50,8 +50,7 @@ text of a JSON value, stored as `VARCHAR`.
 | `ops.contract` | `contract VARCHAR`, `version VARCHAR` |
 
 From phase 0.8, `mergus_ops` is version `1.1.0`: it adds `environment` to `ops.alerts` and
-`ops.incidents` as their last column, null only for an `MG-1101` incident (MG-REQ-0277.2)
-and for rows written before 0.8.
+`ops.incidents` as their last column, null only for an `MG-1101` incident (MG-REQ-0277.2).
 
 Values with a fixed vocabulary:
 

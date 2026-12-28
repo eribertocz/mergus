@@ -86,8 +86,8 @@ The internal logging API MUST accept only metadata (names, counts, durations, co
 row values. The only exception is the failing-row sample of MG-REQ-0815:
 
 1. MG-REQ-1103.1: a log line is one JSON object in `logs/<run_id>.jsonl` in the ops directory,
-   with `run_id`, `timestamp` (MG-REQ-0296.3), `level` (`error`, `warn`, `info` or `debug`;
-   before phase 0.9, `warning` for `warn`), `event` (a name), from phase 0.9 `message` (the
+   with `run_id`, `timestamp` (MG-REQ-0296.3), `level` (`error`, `warn`, `info` or `debug`),
+   `event` (a name), `message` (the
    same name as `event`, never free text), and `fields`, an object whose values are names,
    counts (integers from 0), durations (integer milliseconds) or codes (`MG-####`);
 2. MG-REQ-1103.2: a name is 1 to 200 characters of ASCII letters, digits and `_ . : / -`. The
