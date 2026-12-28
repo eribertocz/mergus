@@ -17,8 +17,7 @@ use super::{Run, RunError};
 use crate::reuse::{mixed_run, shares_prod_gold};
 
 /// The folder of a candidate with one file per model whose blocking tests are left to stage 6
-/// and did not pass on it yet: two models with the same fingerprint have one candidate. One of
-/// an earlier version of Mergus has none, and counts as proved.
+/// and did not pass on it yet: two models with the same fingerprint have one candidate.
 const UNPROVED: &str = "unproved";
 
 /// The fingerprints of the results in work that a plan may take.

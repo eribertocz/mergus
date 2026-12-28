@@ -60,8 +60,7 @@ impl TableLoads {
 }
 
 /// The loads of `table` of `source` recorded in `ops.loads` at `version`, whatever order the
-/// rows are read in. A registry written before `deletes_checked_at` existed reads it as
-/// `None`.
+/// rows are read in.
 ///
 /// # Errors
 ///
@@ -94,13 +93,13 @@ pub(crate) fn loads_in(rows: BatchStream) -> Result<TableLoads, RawError> {
                 .ok_or_else(|| missing(name))
         };
         let (ids, marks, results) = (text("load_id")?, text("watermark_after")?, text("result")?);
-        let started = times(&batch, "started_at")?.ok_or_else(|| missing("started_at"))?;
+        let started = times(&batch, "started_at")?;
         let checked = times(&batch, "deletes_checked_at")?;
         for index in 0..batch.num_rows() {
             let row = LastLoad {
                 load_id: ids.value(index).to_owned(),
                 watermark_after: (!marks.is_null(index)).then(|| marks.value(index).to_owned()),
-                deletes_checked_at: checked.as_ref().and_then(|checked| checked[index]),
+                deletes_checked_at: checked[index],
             };
             let at = started[index].map_or(i64::MIN, micros);
             loads.add(&row, results.value(index) == "ok", at);
@@ -117,22 +116,18 @@ pub(crate) fn loads_in(rows: BatchStream) -> Result<TableLoads, RawError> {
     Ok(loads)
 }
 
-/// The timestamps of the column `name` of `batch`, `None` when it has no such column.
+/// The timestamps of the column `name` of `batch`.
 fn times(
     batch: &arrow::array::RecordBatch,
     name: &str,
-) -> Result<Option<Vec<Option<Timestamp>>>, RawError> {
-    let Some(column) = batch.column_by_name(name) else {
-        return Ok(None);
-    };
+) -> Result<Vec<Option<Timestamp>>, RawError> {
+    let column = batch.column_by_name(name).ok_or_else(|| missing(name))?;
     let column = cast(column, &utc()).map_err(unreadable)?;
     let column = column.as_primitive::<TimestampMicrosecondType>();
-    Ok(Some(
-        column
-            .iter()
-            .map(|at| at.map(|at| Timestamp::from_unix_nanos(i128::from(at) * 1_000)))
-            .collect(),
-    ))
+    Ok(column
+        .iter()
+        .map(|at| at.map(|at| Timestamp::from_unix_nanos(i128::from(at) * 1_000)))
+        .collect())
 }
 
 /// A failure to read `ops.loads`.
