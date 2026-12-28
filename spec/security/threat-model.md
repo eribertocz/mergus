@@ -118,12 +118,12 @@ samples of operations MUST NOT be written when the data is encrypted and the dis
 
 ### MG-REQ-1065 · The audit log is append-only and keyed
 
-The audit log of MG-REQ-1054 MUST be written one line at a time at the end of the file, never
+The audit log of MG-REQ-1054 MUST be written one line at a time after the last one, never
 rewritten:
 
 1. MG-REQ-1065.1: a line that is not valid UTF-8 is a finding of `audit verify`, never
    replaced;
-2. MG-REQ-1065.2: the writer waits for the log's lock at most 10 seconds, then fails like a
+2. MG-REQ-1065.2: the writer waits for the lock of operations at most 10 seconds, then fails like a
    transient storage failure (exit code 3);
 3. MG-REQ-1065.3: each line also carries `mac`, the HMAC-SHA-256 of the line without `mac`
    under an audit key from the secret chain; `audit verify` checks it when the key resolves

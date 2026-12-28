@@ -97,7 +97,7 @@ A failing test without prefix MUST block the publication of the whole run (exit 
    through lineage and clearing are MG-REQ-0819.
 3. MG-REQ-0803.3: the tests of a model that is not published run on its result as soon as it is
    computed. A blocking failure ends the run with the code of .1 and exit code 2 before a model that
-   reads it is computed and before any commit, also in a project without `[gold]`. A result whose
+   reads it is computed and before any commit, also in a project that publishes nothing. A result whose
    blocking test failed is never an available result (MG-REQ-0712).
 4. MG-REQ-0803.4: a test of such a model that names another model (`relationship`) runs once both are
    computed: the other one goes first, and the models that read the tested one wait for the test.

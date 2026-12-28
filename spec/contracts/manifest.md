@@ -199,7 +199,7 @@ credential, a secret reference or a query parameter that carries one. Every `loc
    resolves its own through secret references (MG-REQ-1001), and a consumer through its own
    configuration.
 8. MG-REQ-0254.8: a DuckLake `catalogs[].location` is the metadata catalog attach string of
-   the profile (MG-REQ-0521): `ducklake:<file>`, `ducklake:sqlite:<file>` or
+   the store (MG-REQ-0532): `ducklake:<file>`, `ducklake:sqlite:<file>` or
    `ducklake:postgres:<keyword string>` less the parameters of MG-REQ-0254.5; `data_path` is
    the data files' directory or prefix; its table entries have its `location`. A DuckDB older
    than the pinned `duckdb` crate may not read it.

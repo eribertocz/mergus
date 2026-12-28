@@ -83,8 +83,10 @@ It MAY use the internet, start programs and read and write any file that the per
 
 1. MG-REQ-0468.1: it is given no address, no key and no connection of a store, and the only secrets it gets are those its `secrets` names, each as an
    environment variable with the name in capitals. No other program gets one (MG-REQ-1067).
-2. MG-REQ-0468.2: the operating system denies it the warehouse, operations and the work folder of the project, by the mechanism of each platform. Where a platform cannot deny a
-   folder and allow the rest, Mergus says so in `doctor`, compares each catalog before and after, and fails the load, publishing nothing, when one changed.
+2. MG-REQ-0468.2: the operating system denies it the warehouse, the data where it is, operations, the work folder and the keychain, by the mechanism of each platform. The
+   credentials of the store, in the environment or in the files of a cloud SDK that Mergus uses for it, are taken from its environment and denied. Where a platform cannot deny a
+   folder and allow the rest, Mergus says so in `doctor`, compares each catalog before and after, and fails the load, publishing nothing, when one changed. That notices a
+   write and not a read, and `doctor` says so.
 3. MG-REQ-0468.3: before the Python of the connections of a project runs for the first time on a computer, a person allows it there, once for the
    project: on a terminal Mergus asks and shows the files; without one, `--allow-python` or `MERGUS_ALLOW_PYTHON=<project>` says it, and otherwise the load
    stops with the next free `MG-10xx` code and exit code 1. The answer is kept on the computer, never in the project.

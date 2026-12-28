@@ -39,9 +39,9 @@ A table of raw or of gold MUST be deleted only because a person asked, with `mer
 
 1. MG-REQ-0546.1: first it says what is lost: the rows, the versions, the models that read it, the tables of gold that come from it, and, for one
    of gold, that reports outside may read it. It goes on when the person confirms; without a terminal it needs `--yes`.
-2. MG-REQ-0546.2: a table that a model of the project names is not deleted while that model is there. The error names the models.
+2. MG-REQ-0546.2: when models of the project still name it, the first thing said is that they stop working, with their names. The person decides.
 3. MG-REQ-0546.3: a deleted table can be put back with `mergus restore-table <table>`, with no `--at`, until the term of its store ends, counted from the
-   deletion. Both commands say that date.
+   deletion. Both commands say that date. A table of raw comes back in raw with its rows, and one of gold as MG-REQ-1524 publishes an earlier version.
 4. MG-REQ-0546.4: taking a connection or a model out of the code, or removing a project or Mergus itself, deletes no table of raw or gold. `mergus remove source`
    (MG-REQ-1482) asks for both at once, and says so.
 5. MG-REQ-0546.5: the audit log says who deleted or put back what, and when.
@@ -56,7 +56,8 @@ A table of raw or of gold MUST be deleted only because a person asked, with `mer
 When a model of gold is deleted or renamed, its table MUST stay and be marked "no longer updated", with the date of its last update, until a person
 deletes it (MG-REQ-0546):
 
-1. MG-REQ-0547.1: `status`, `plan` and the screen say it. It stays in the published catalog with that mark, so that who reads it knows.
+1. MG-REQ-0547.1: `status`, `plan` and the screen say it. It stays in the published catalog with that mark, so that who reads it knows: the optional
+   member `updated`, `false`, of its table entry in the manifest, and in the document of `status`.
 2. MG-REQ-0547.2: a new model with the same path takes the table over: it becomes its next version.
 3. MG-REQ-0547.3: a table of raw whose connection or table is no longer declared is marked the same way.
 

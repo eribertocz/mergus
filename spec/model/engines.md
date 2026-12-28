@@ -112,9 +112,9 @@ operating system, in every mode, before it loads any user code:
 1. MG-REQ-0688.1: it can open no network connection of any kind.
 2. MG-REQ-0688.2: it can write only inside its working directory (MG-REQ-0679.4), and read
    only that directory, the Python environment it runs in (MG-REQ-0681, MG-REQ-0682, MG-REQ-0627) and what
-   the operating system gives every program to start: its own libraries and data, and from phase 0.10 copies of the files of
-   MG-REQ-0628, put in that directory. It cannot
-   read the project, the rest of `.mergus/`, the stores, the keychain or any other file of
+   the operating system gives every program to start: its own libraries and data, and from phase 0.10 the files that
+   MG-REQ-0628.1 gives, each one alone and for reading only. It cannot
+   read the project, the rest of the work folder, the stores, the keychain or any other file of
    the user's home. On Windows it also writes in the folder the system creates for its
    AppContainer, which it shares with no other child and which ends with it (MG-REQ-0688.8).
 3. MG-REQ-0688.3: it can start no other process.
@@ -124,7 +124,7 @@ operating system, in every mode, before it loads any user code:
    needs no administrator right. On a machine where it cannot be applied, the model does
    not run: Mergus stops before starting the child with a typed error, with the next free
    `MG-06xx` code and exit code 1, that names the missing mechanism. `mergus doctor` reports
-   the same finding before any run. Mergus never runs user Python unconfined and never says
+   the same finding before any run. Mergus never runs the Python of a model unconfined (that of a connection has the limits of MG-REQ-0468) and never says
    a child is confined when it is not.
 6. MG-REQ-0688.6: a denied action reaches the user code as the operating system's error,
    and so as the step's error of MG-REQ-0679.5. A datagram that the system drops without an

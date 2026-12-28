@@ -156,7 +156,7 @@ be reprocessed without the source. The choice MUST be recorded and shown by `pla
    load appends its rows to `__changes` (one commit per chunk, MG-REQ-0418.1) and its last
    commit brings the current table up to date: whole (`replace`), or from phase 0.9 only the
    keys the load touched (MG-REQ-0460.4); readers of `__changes` ignore the rows of a
-   `load_id` with no `ops.loads` row whose `result` is `ok`, so no reader sees a load in part;
+   `load_id` with no `ops.loads` row whose `result` is `ok` (from phase 0.10 with no mark in raw, MG-REQ-0542), so no reader sees a load in part;
 2. MG-REQ-0518.2: a detected delete is a row of `__changes` with the last known values of the
    deleted row, `_deleted` true, and the `_load_id` and `_extracted_at` of the load that
    detected it, with `_deleted_at` equal to that `_extracted_at`;

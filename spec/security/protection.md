@@ -70,7 +70,8 @@ MUST walk the journal and manifest chains and report any deletion, edit or reord
 
 1. MG-REQ-1054.1: the chained journal is the audit log, `audit.jsonl` in the ops directory
    (MG-REQ-0278.1), append-only, written only by `mergus-ops`, never loaded into the ops
-   tables and never expired. The run journals of MG-REQ-1102 are not chained;
+   tables and never expired. From phase 0.10 it is a table of operations (MG-REQ-0536.2) that only gains rows, one for each line, with
+   the same bytes, chain and terms. The run journals of MG-REQ-1102 are not chained;
 2. MG-REQ-1054.2: each line is the canonical JSON (MG-REQ-0208) of one entry of
    MG-REQ-1055.1, whose `previous` is `sha256:` and the 64 lowercase hexadecimal digits of
    the SHA-256 of the previous line's bytes without its line feed, and
@@ -127,7 +128,7 @@ identity:
 ### MG-REQ-1056 · Right to be forgotten
 
 `mergus forget --subject <column>=<value>` MUST pseudonymize the value, find affected tables
-by lineage, delete the rows in raw, work and gold, publish normally, expire older versions
+by lineage, delete the rows in the three stores (MG-REQ-0548) and the work folder, publish normally, expire older versions
 holding the data, and record an erasure certificate that holds the pseudonym, never the
 value. (After the MVP.)
 

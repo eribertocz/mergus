@@ -12,7 +12,7 @@ depends_on: [contracts-overview]
 The UI answers "are my data OK?" in three seconds and leads to cause and action. It lets the
 user write the code of a model and see its result (MG-REQ-1408), observes and operates. The code it
 writes lives in the project's files, so Git stays the source of truth. It is part of the MVP:
-phase 0.10 brings what is needed to see and trust the data, and phase 0.12 what changes them:
+phase 0.11 brings what is needed to see and trust the data, and phase 0.12 what changes them:
 the editor of a model with its publication, environments and the time machine.
 
 Ecosystem rule, agreed with Menura: **the host is the only owner of the experience. Modules

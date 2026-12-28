@@ -133,7 +133,7 @@ section 1. A list option has one origin per item.
 The option `description` of a model section MUST be one sentence of 1 to 200 characters in plain
 words, in the language of the project's people:
 
-1. MG-REQ-0386.1: it is accepted only in a model section, not in `[all]`, from phase 0.10.
+1. MG-REQ-0386.1: it is accepted only in a model section, not in `[all]`, from phase 0.11.
 2. MG-REQ-0386.2: it is shown wherever the model is (MG-REQ-1449.1), and is in the results of the commands
    that describe a model. It never changes a fingerprint, a definition hash or what runs.
 3. MG-REQ-0386.3: without it the UI writes a sentence from the columns by a template (MG-REQ-1425), and

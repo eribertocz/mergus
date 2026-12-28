@@ -29,7 +29,10 @@ The state format MUST have its own version, separate from the version of Mergus:
    not check it; an older ops database is migrated when opened (MG-REQ-1547.1); a root that
    holds no state gets the marker of the binary's version at its first write;
 3. MG-REQ-1541.3: a binary older than the state MUST refuse to run with the error `MG-1501`,
-   exit with code 1 and name both versions.
+   exit with code 1 and name both versions;
+4. MG-REQ-1541.4: from phase 0.10 the state is operations and the work folder, each with its `state_version`, one row of operations and one file. The marker of the
+   catalog root is in `published/`. A former one is `MG-1504`, which names both versions and says to begin operations again (MG-REQ-0536.4): there is no
+   `mergus migrate`. A former work folder is deleted and made again. The manifests follow MG-REQ-0204.
 
 - Kind: behavior
 - Phase: 0.9
@@ -113,6 +116,7 @@ The ops database MUST carry its schema version in `ops.contract` (MG-REQ-0278.2)
 3. MG-REQ-1547.3: a binary that opens an ops database of a newer version writes nothing to it
    and follows MG-REQ-1541.3.
 
+- Until: 0.10 (replaced by MG-REQ-1541.4 and MG-REQ-1546, decision 0200)
 - Kind: behavior
 - Phase: 0.9
 - Verify: test `mg_req_1547_ops_schema_migrates_in_order`

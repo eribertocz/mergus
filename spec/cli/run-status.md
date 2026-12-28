@@ -39,7 +39,7 @@ timeout with the status at that moment, so an agent waits without polling. The c
 3. MG-REQ-1316.3: `ops.duckdb` is opened read-only and never created. When another process holds
    it, the command tries again each second until the timeout of .6, or tries once more after one
    second when `--wait` is absent, then stops with `MG-1319` ("The ops database is busy"), exit
-   code 3.
+   code 3. From phase 0.10 it reads operations, which several programs open at once, and this wait ends (MG-REQ-0536.5).
 4. MG-REQ-1316.4: the status is `running`, `crashed`, or the `status` of the run's
    `run_finished` event (`succeeded` or `failed`; a cancelled run is `failed` with exit code
    7). While another command recovers a crashed journal (MG-REQ-1102.4) it holds that lock,

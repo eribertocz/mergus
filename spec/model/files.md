@@ -35,8 +35,9 @@ data protected and its place in the lineage.
 The Python of a model MUST be able to read any file of the person that holds no table, and to write in `files/`, and MUST NOT read a file that holds one,
 wherever it is and whatever reads it:
 
-1. MG-REQ-0628.1: a path that starts with `files/` is in the `files` of the project (MG-REQ-0538.4), wherever that is, and one from the root is anywhere else on the computer. The
-   model receives the files and the folders whose path its text names. Another one is not there, and the error says to write its path in the text.
+1. MG-REQ-0628.1: a path that starts with `files/` is in the `files` of the project (MG-REQ-0538.4), wherever that is, and one from the root is anywhere else on the computer. A model
+   receives every file of `files/`, and from elsewhere the files and the folders whose path its text names. Mergus looks at each one before the model starts (.2), and the model opens it with
+   the same path that the person wrote. Another one is not there, and the error says to write its path in the text.
 2. MG-REQ-0628.2: a file holds a table when it is CSV or any text in columns, Excel, OpenDocument, Parquet, Arrow, Feather, ORC, Avro, SQLite, DuckDB or another database, or JSON or XML that is
    a list of records, alone, one for each line or inside one member. Mergus knows it by looking at the content, never by the name alone, also inside
    a compressed file. It is not given, and the error says that data come in by a connection and shows the command.

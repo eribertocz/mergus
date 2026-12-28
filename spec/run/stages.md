@@ -36,7 +36,7 @@ Stages 1 to 4 MUST NOT read or write table data; stage 2 MAY read metadata only.
 Stage 1 MUST report every error it finds in one pass, grouped by file, not stop at the first:
 
 1. MG-REQ-0702.1: the groups follow the layout order of the files: `project.toml`, `ids.toml`,
-   `sources/`, `models/`, `macros/`, `lib/`, `seeds/`, `contracts/`, then any other file, as
+   `sources/`, `models/`, `macros/`, `lib/`, `seeds/` (from phase 0.10 `functions/` in place of these three), `contracts/`, then any other file, as
    the tree of `project/layout.md` lists them. The errors of one file keep the order in which
    the file states them.
 
@@ -62,7 +62,7 @@ first, then segments in topological order with independent branches in parallel:
    the plan's steps name, `compute` and `skip` alike, compared in lowercase. A plan that reads
    a raw table or a seed in a project that declares no `[raw]` zone, or no `[ops]` zone, is a
    validation error with the next free `MG-07xx` code and exit code 1, naming the missing
-   zone, before anything is extracted.
+   zone, before anything is extracted. From phase 0.10 there are no seeds and no zones to declare, and this error ends.
 3. MG-REQ-0704.3: after the extraction and before any segment, stage 3 is done once more on the
    same project with the new raw tokens (MG-REQ-0711.1) and, from phase 0.10, the periods
    their rows touch (MG-REQ-0652.4). That plan is the one executed, kept and written in
@@ -192,7 +192,7 @@ run stage 6 (`publish/sequence.md`) on the run's candidates:
    exit code 1. Nothing is executed then. From phase 0.10 a project with no semantic model at all
    publishes as MG-REQ-0751 says.
 5. MG-REQ-0719.5: stage 6 is skipped, and the human output says nothing was published, when
-   the project declares no `[gold]` or has no gold model. Stages 1 to 5 run as in
+   the project declares no `[gold]` (until phase 0.10) or has no gold model. Stages 1 to 5 run as in
    MG-REQ-0710, and no Ossie model is required.
 6. MG-REQ-0719.6: in 0.5, a `[gold]` of kind `cloud` in a run that would publish ends in
    stages 1 to 4 with the next free `MG-07xx` code and exit code 1, saying that this release

@@ -39,6 +39,6 @@ their own. On 2026-12-27 and 28 the owner went through the whole of it from noth
 ## Consequences
 - Projects of 0.9 are made again (MG-REQ-1546). Mergus has no users to lose.
 - The rules that change what is written today hold `Until: 0.10`. The keeper, the profiles, the seeds, the modes `connect` and `live`, the option `raw = false` and the written models for predictions go.
-- The published documents go to `published/`, beside the data: who reads gold needs both. The contract of the manifest does not change.
+- The published documents go to `published/`, beside the data: who reads gold needs both. The manifest gains three optional members: the state of the lineage, its cause and `updated`, false for a table whose model is gone.
 - Accipiter reads SQLite today and not PostgreSQL: a company that wants both waits for it.
 - Who can open a catalog can read its data. It is said where encryption is chosen.

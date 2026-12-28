@@ -89,11 +89,13 @@ What ran, when, what failed and who did it (the tables of MG-REQ-0278) MUST be k
 1. MG-REQ-0536.1: it is the file `operations/operations.sqlite` of the project, or the schema `operations` of its PostgreSQL. Its
    contract is `mergus_operations`, and it takes the place of `ops.duckdb`, of `[ops]` and of the directory of MG-REQ-0278.1.
 2. MG-REQ-0536.2: what the rules of `observability/`, `run/` and `security/` keep in the ops directory (the journal of a run that ended, its report, the
-   state of the schedule and the audit log) is kept in its tables. While a run lasts, its journal is a file of the work folder (MG-REQ-0540).
-3. MG-REQ-0536.3: no row of a table of the company is in it, but the few rows of a failed test that MG-REQ-0815 lets it keep, which `[operations]
-   failing_rows_sample = 0` turns off.
+   state of the schedule and the audit log) is kept in its tables, the audit log line by line as MG-REQ-1054 chains it. While a run lasts, its journal is a file of the work folder (MG-REQ-0540).
+3. MG-REQ-0536.3: no row of a table of the company is in it. The few rows of a failed test that MG-REQ-0815 keeps are in the work folder (MG-REQ-0540),
+   until that test passes or its detail expires (MG-REQ-1104).
 4. MG-REQ-0536.4: when it is lost or belongs to another state version, every store still opens, loads go on from the mark that raw holds
-   (MG-REQ-0542), and only the history is empty.
+   (MG-REQ-0542), and only the history is empty. An
+   operations of another state version is kept beside the new one as `operations.before-<version>`, so that who deleted what can still be read, and the new audit log begins
+   with an entry that holds the hash of the last line of the former one.
 5. MG-REQ-0536.5: several commands write it at once, and `MG-1319` ends.
 
 - Kind: behavior

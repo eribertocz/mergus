@@ -61,8 +61,8 @@ A project MUST be one folder with `code`, `warehouse`, `files` and `operations`,
    ```
 
    `data` is required with PostgreSQL: the company always says where its data is.
-6. MG-REQ-0538.6: `mergus init` asks for the name, the kind of catalog and, when it differs from the default, the place of the data, and
-   writes the rest. `--catalog-secret <name>`, `--data <place>`, `--files <folder>` and `--encrypted <true|false>` answer it.
+6. MG-REQ-0538.6: `mergus init` asks for the name, the kind of catalog with the place of the data, and whether the data is encrypted (MG-REQ-0543.1), each with
+   its default proposed, and writes the rest. `--catalog-secret <name>`, `--data <place>`, `--files <folder>` and `--encrypted <true|false>` answer it.
 7. MG-REQ-0538.7: an installation that sets the places (MG-REQ-1550.4) sets the same keys, and
    `[operations] location`, which only an installer needs. `mergus config` says who set each.
 
@@ -97,7 +97,8 @@ project, and never in the project:
 2. MG-REQ-0540.2: deleting it while Mergus is stopped loses no table and no history: at most the next run computes again what it would have
    reused.
 3. MG-REQ-0540.3: only the running user can read it (MG-REQ-1063). It is not in a backup.
-4. MG-REQ-0540.4: two computers that work on one project take their locks where both see them: in its PostgreSQL. A project in SQLite is worked on
+4. MG-REQ-0540.4: two computers that work on one project take the lock of a run where both see it, in its PostgreSQL; the lease of a publication (MG-REQ-0734) stays beside
+   the pointer. A project in SQLite is worked on
    from one computer.
 
 - Kind: behavior

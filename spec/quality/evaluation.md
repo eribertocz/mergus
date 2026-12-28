@@ -94,10 +94,11 @@ For incremental models, row-level tests MUST evaluate only changed periods; `uni
 ### MG-REQ-0815 · Failing rows sample
 
 Up to a configurable number of failing rows per test (default 100) MUST be stored in the ops
-zone, never in gold, with `pii` columns pseudonymized:
+zone (from phase 0.10 in the work folder), never in gold, with `pii` columns pseudonymized:
 
 1. MG-REQ-0815.1: the number is `project.toml` `[ops]` `failing_rows_sample`, an integer from 0
-   to 10000, default 100; 0 stores no sample;
+   to 10000, default 100; 0 stores no sample. From phase 0.10 the key is of
+   `[operations]`, and the samples are in the work folder, never in operations (MG-REQ-0536.3);
 2. MG-REQ-0815.2: every test whose `failing_rows` counts rows samples them: `not_null`,
    `unique`, `accepted_values`, `range`, `relationship` and `expr`. `row_count_change`,
    `freshness` and the monitors judge the whole table and store no sample;

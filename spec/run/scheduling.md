@@ -53,7 +53,7 @@ NOT be computed again when its inputs have no new data.
 
 1. MG-REQ-0731.1: the age of a gold table is the time since its inputs were last checked: the
    clock minus the oldest, across the raw tables the gold table reads through its lineage
-   (seeds, `connect` and `live` tables excluded), of the `started_at` of that raw table's
+   (until phase 0.10, seeds, `connect` and `live` tables excluded), of the `started_at` of that raw table's
    newest `ops.loads` row (`contracts/ops-tables.md` §2) with status `succeeded`, made by a
    run of this environment (its `run_id` in the environment's `ops.runs`), whether or not
    that load brought rows. Data that did not change at its source is not old.
@@ -126,11 +126,11 @@ and every `source` trigger MUST respect its `every` as a minimum pause.
      previous firing listing did not hold;
    - for another source, the largest value of the `incremental` column of any of its tables,
      asked of the source, is greater than that table's last `watermark_after` in the load
-     registry (MG-REQ-0514);
-   - for any source, the load registry (MG-REQ-0514) has no load of it with `result = 'ok'`.
+     registry (MG-REQ-0514, from phase 0.10 MG-REQ-0542);
+   - for any source, that registry has no load of it with `result = 'ok'`.
    A check that fails fires nothing, prints one line and is tried again after `every`. A
-   source of kind `connect`, `live` or `rest`, a source with `raw = false`, and a non-file
-   source with no `incremental` table cannot be a trigger.
+   source of kind `rest`, a non-file source with no `incremental` table and, until phase 0.10, one in `connect` or
+   `live` or with `raw = false` cannot be a trigger.
 5. MG-REQ-0733.5: a fired `cron` trigger runs the environment with no selection; a fired
    `source` trigger runs the selection `source:<s>+` (MG-REQ-1305), `<s>` its `source`.
 6. MG-REQ-0733.6: an entry against .1 to .4, or a `[schedule]` value out of its range, is the
@@ -155,7 +155,7 @@ work; the pointer's compare-and-swap (MG-REQ-0248) stays the guarantee.
    minutes after its write. Every command that moves a pointer (`run`, `backfill`, `promote`,
    `rollback`, and later `restore-table`) takes the lease of the environment whose pointer it
    moves, before it extracts or changes anything, and after it holds its run lock of
-   MG-REQ-0503.3, which `promote` and `rollback` take too. A project with no `[gold]`
+   MG-REQ-0503.3, which `promote` and `rollback` take too. A project with no gold model
    (MG-REQ-0719.5) takes none.
 2. MG-REQ-0734.2: on a local disk every read and write of the lease holds the operating-system
    lock of MG-REQ-0248.2, and the version of a lease is its bytes; it is taken by creating it

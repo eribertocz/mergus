@@ -52,9 +52,8 @@ change nothing:
 3. MG-REQ-1558.3: it prepares everything aside and puts it in place at the end. Interrupted, the same
    command completes it, and `--undo` leaves the installation empty as it was; `--undo` is refused once the
    project was activated. The file is never changed.
-4. MG-REQ-1558.4: state of any version from 0.8 is taken, one state version after another, by the
-   migrations of MG-REQ-1541 and MG-REQ-1547; the limit of MG-REQ-1552 to the previous minor version is of
-   `migrate` alone. A newer state stops it with `MG-1501`. The tests import each fixture of MG-REQ-1548.
+4. MG-REQ-1558.4: a file of another state version is not brought (MG-REQ-1546.2): it stops with `MG-1501` or `MG-1504`, which name both versions and
+   the version of Mergus that reads it.
 5. MG-REQ-1558.5: the places and the addresses of Mergus itself (`[warehouse]`, `[files]`,
    `[cache]`, those of the environments, and where secrets are read from) stay as the installation has
    them, and those of the file are listed as not brought. The rest of `project.toml` comes from the file.

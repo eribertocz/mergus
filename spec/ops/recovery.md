@@ -20,7 +20,7 @@ depends_on: [contracts-manifest, environments-promotion]
 
 `mergus backup` MUST pause the writer briefly, record each environment's current manifest,
 back up the DuckLake catalog, reference immutable data files (incremental copy), and back up
-the Mergus catalog and journal, writing a backup manifest with hashes. Catalog and data MUST
+the Mergus catalog and journal, `code/`, `files/` and operations, writing a backup manifest with hashes. Catalog and data MUST
 come from the same point.
 
 - Kind: behavior

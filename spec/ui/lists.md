@@ -39,8 +39,8 @@ The section Connections MUST show each source of the project and whether it work
 A person MUST be able to remove a raw table, or a connection with all its tables, from Connections, from Stored
 data and with `mergus remove source <name> [--table <table>]`. The source itself is never touched:
 
-1. MG-REQ-1482.1: when a model reads the table, nothing is removed, and the answer names those models: the next
-   free `MG-14xx` code, exit code 1. A connection is removed whole or not at all;
+1. MG-REQ-1482.1: when a model reads the table, the first thing said is that it stops working, with its name, and the person
+   decides (MG-REQ-0546.2). A connection is removed whole or not at all;
 2. MG-REQ-1482.2: before it acts it shows the rows and the size of each table and until when the removal can be undone.
    It says so when the source does not answer or its file is gone, because the data could not be brought again.
    `--dry-run` and `--json` give the same, and without a terminal the command needs `--yes`;

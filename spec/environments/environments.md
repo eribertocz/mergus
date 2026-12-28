@@ -166,7 +166,7 @@ name `dev`. The common case needs no key in `project.toml`:
 1. MG-REQ-1205.1: raw and ops of a `dev-*` environment are its own, always local, in `raw/` and
    `ops/` of `mergus/dev/<h>/<environment>/` under the user cache directory (MG-REQ-0683.5, MG-REQ-1550.2),
    where `<h>` is the first 16 characters of the SHA-256 of the project root's absolute path.
-   Only the running user can read them. The project's `[raw]` and `[ops]` storage is neither
+   Only the running user can read them. The project's own raw and operations are neither
    opened nor written, and its credentials are not resolved. When either of the two is missing,
    every table loads again from the start. Every command that takes `--env` uses them. This
    `ops/` holds the registry of loads alone: the ops tables, the journals, the logs, the reports
@@ -203,7 +203,8 @@ name `dev`. The common case needs no key in `project.toml`:
    place of `gold`: an environment with it has its own three stores, a `dev-*` one without it has them in the user cache directory
    (MG-REQ-1205.1), and any other one without it shares those of `prod`, where it writes only new tables (MG-REQ-1202). Any other key is an error of MG-REQ-0316;
 2. MG-REQ-1206.2: `prod` always exists. Its gold is `[environments.prod].gold` when present,
-   else `[gold]`. Another environment exists only when declared, and its gold is its own;
+   else `[gold]`. Another environment exists only when declared, and until phase 0.10 its gold is its own; from then on
+   its stores are those that .1 says;
 3. MG-REQ-1206.3: every command that reads `project.toml` takes `--env <name>`, default
    `prod`. An undeclared name stops the command with `MG-1201`, exit code 1, naming the
    closest declared name. The selected name is the `environment` of every event

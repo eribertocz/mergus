@@ -151,7 +151,7 @@ column by its exact quoted name.
 ### MG-REQ-0409 · Connect and live only on analytical engines
 
 A source in `connect` or `live` mode, and every source of `kind = "database"`, MUST declare
-`engine`, checked against an allowlist:
+`engine`, checked against an allowlist. From phase 0.10 only .4 holds (MG-REQ-0466.2):
 
 1. MG-REQ-0409.1: `live`: `duckdb`, `ducklake`, `clickhouse`, `iceberg`, `delta` or
    `parquet`;
@@ -184,7 +184,8 @@ for a file of another format, and the bundled DuckDB's version is recorded in th
 registry. PostgreSQL is identified by `SELECT version()` sent through `postgres_query`, whose
 answer MUST start with `PostgreSQL`; the answer is recorded. A remote DuckDB reached over Quack is identified by its `whoami()`
 macro, whose `duckdb_version` key is recorded; because a server MAY override those keys, the
-result identifies the engine but does not authenticate it (decision 0036).
+result identifies the engine but does not authenticate it (decision 0036). From phase 0.10 this is of the databases
+of MG-REQ-0409.4, and no DuckDB is reached over Quack.
 
 - Kind: behavior
 - Verify: test `mg_req_0410_connected_engine_matches_declared`

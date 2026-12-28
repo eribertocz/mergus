@@ -15,9 +15,9 @@ they rely on, so that Mergus keeps providing it. Mergus's obligations are the ru
 
 | Consumer | Does | Relies on |
 |---|---|---|
-| Host | Reads `catalog/envs/<env>/latest`; if `schema_document_id` equals the loaded schema calls Menura `with_state`, else `load` with schema and state in one call | Manifest fields, catalog documents |
+| Host | Reads `envs/<env>/latest` of the catalog root (MG-REQ-0245.1); if `schema_document_id` equals the loaded schema calls Menura `with_state`, else `load` with schema and state in one call | Manifest fields, catalog documents |
 | Executor | Runs each Menura plan in a pinned session where each logical `source` resolves to the physical table and version of the manifest, without changing SQL or parameters | Pin recipe per table (MG-REQ-0249) |
-| Executor credentials | Read-only on gold and on `connect`/`live` sources, held by the consumer, never in a Mergus document; catalog name equal to the `source` prefix; an encrypted gold (`encrypted`, MG-REQ-1053) also needs its key from the consumer's own secret store | Identities (`security/identities.md`, phase 0.6) |
+| Executor credentials | Read-only on gold, held by the consumer, never in a Mergus document; catalog name equal to the `source` prefix; an encrypted gold (`encrypted`) needs no key more: its catalog holds them (MG-REQ-0543.2) | Identities (`security/identities.md`, phase 0.6) |
 | Host as UI host | Owns frame, sign-in, search, notifications, theme; mounts module pieces from their UI manifests | `ui/integration.md` |
 | Host proposals | Owns change proposals: hides Git from the user, creates the branch and commit, mirrors a proposal as a pull request on an external Git provider, lets only a person with permission approve, merges and reverts (MG-REQ-0191) | `review --json` (MG-REQ-1317), `dev --branch` (MG-REQ-1208) |
 | Nucifraga | Optional AI module of the platform (decisions 0168, 0173). It reads Mergus, proposes changes of the project's files, which a person reviews (MG-REQ-0191), and with a person's approval starts runs. It uses the HTTP API, alone or beside Ornis, never the program nor MCP; what is kept for the person ends in Mergus (MG-REQ-1471) | `/api/v1` (MG-REQ-1433), `mergus_local_door` (MG-REQ-1470), the list of functions (MG-REQ-1472), the contract documents of the commands, `actor` (MG-REQ-0264) |

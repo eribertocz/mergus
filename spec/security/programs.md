@@ -93,16 +93,11 @@ where that person cannot write, protects from them. `audit verify` prints the la
 
 ### MG-REQ-1072 · Personal data is found also without raw
 
-From phase 0.13 the detector (MG-REQ-1032) MUST check the columns of a source read with `raw =
-false` before
-a model that reads them is published. One that looks personal and has no decision stops the
-publication with the lines of MG-REQ-0406.2 that decide it.
-
+- Status: retired
+- Reason: every source is loaded into raw, where the detector looks at it (MG-REQ-0466) (decision 0200).
 - Kind: behavior
-- Phase: 0.13
 - Verify: test `mg_req_1072_detector_covers_sources_without_raw`
-- Depends: MG-REQ-1032, MG-REQ-0406
-- Decision: 0173
+- Phase: 0.13
 
 ### MG-REQ-1073 · Parts of a secret are secrets
 

@@ -23,7 +23,7 @@ JOIN intermediate.cleaning.customers c USING (customer_id)
 ### MG-REQ-0601 · One query per file
 
 A `.sql` model MUST contain exactly one query statement (`SELECT`, `WITH … SELECT`,
-`FROM …`). Any other statement MUST be a validation error.
+`FROM …`). Any other statement MUST be a validation error. From phase 0.10 it is any one query of MG-REQ-0630.5.
 
 - Kind: behavior
 - Verify: test `mg_req_0601_sql_model_is_one_query`
