@@ -1,6 +1,8 @@
 //! Tests of the release sheet on this repository and on the previous schema of
 //! `xtask/fixtures/release_sheet/` (MG-REQ-1629, MG-REQ-1630).
 
+mod command;
+
 use std::fs;
 use std::path::PathBuf;
 
