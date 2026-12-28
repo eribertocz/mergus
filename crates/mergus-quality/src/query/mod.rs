@@ -15,7 +15,7 @@ use crate::Test;
 pub use examples::{EXAMPLE_KEYS, compile_examples, example_columns};
 use measure::Measures;
 pub use profile::{ProfileColumn, compile_profile, has_min_max, profile_scope};
-pub use sample::{DEFAULT_FAILING_ROWS_SAMPLE, MAX_FAILING_ROWS_SAMPLE, compile_sample};
+pub use sample::{DEFAULT_FAILING_ROWS_SAMPLE, compile_sample};
 
 /// Microseconds in a day.
 const DAY: i64 = 86_400_000_000;

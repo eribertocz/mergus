@@ -2,7 +2,8 @@
 
 ops-file = `{ $path }` no se puede usar: { $source }
 ops-database = la base de datos ops `{ $path }` no se puede escribir: { $source }
-ops-state-version = la base de operaciones `{ $path }` es de la versión de estado { $found }, y este binario lee la versión de estado { $binary }; aparta `{ $path }` para empezar de nuevo
+ops-older = la base de operaciones `{ $path }` es de la versión de estado { $found }, más antigua que la versión de estado { $binary } de este binario: esta versión no la lee; aparta `{ $path }` para empezar de nuevo. No se toca ninguna tabla del almacén
+ops-newer = la base de operaciones `{ $path }` es de la versión de estado { $found }, más nueva que la versión de estado { $binary } de este binario; usa un binario más nuevo, o aparta `{ $path }` para empezar de nuevo. No se toca ninguna tabla del almacén
 ops-journal = la línea { $line } del diario `{ $path }` no es válida: { $reason }
 ops-log-value = el valor `{ $value }` del registro, { $what }, no tiene su forma
 

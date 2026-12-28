@@ -30,24 +30,27 @@ fn refused(name: &str, sql: &SqlText) -> (Option<u32>, OpsError) {
 
 #[test]
 fn mg_req_1541_ops_database_of_another_state_version_is_refused_untouched() {
-    for (name, sql, version, code) in [
+    for (name, sql, version, code, said) in [
         (
             "unmarked",
             sql!("DELETE FROM contract WHERE contract = 'state_version'"),
             0,
             "MG-1504",
+            "older than the state version 2",
         ),
         (
             "older",
             sql!("UPDATE contract SET version = '1' WHERE contract = 'state_version'"),
             1,
             "MG-1504",
+            "older than the state version 2",
         ),
         (
             "newer",
             sql!("UPDATE contract SET version = '3' WHERE contract = 'state_version'"),
             3,
             "MG-1501",
+            "newer than the state version 2 of this binary; use a newer binary",
         ),
     ] {
         let (found, error) = refused(name, &sql);
@@ -55,7 +58,8 @@ fn mg_req_1541_ops_database_of_another_state_version_is_refused_untouched() {
         assert_eq!(error.code(), Some(code), "{error}");
         let told = error.to_string();
         assert!(
-            told.contains(&format!("version {version},")) && told.contains("version 2;"),
+            told.contains(&format!("version {version}, {said}"))
+                && told.ends_with("No table of the store is touched"),
             "{told}"
         );
     }

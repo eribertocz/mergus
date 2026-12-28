@@ -78,7 +78,12 @@ impl Told for OpsError {
                 path,
                 found,
                 binary,
-            } => text!("ops-state-version", path, found, binary),
+            } if found > binary => text!("ops-newer", path, found, binary),
+            Self::StateVersion {
+                path,
+                found,
+                binary,
+            } => text!("ops-older", path, found, binary),
             Self::Journal { path, line, reason } => text!("ops-journal", line, path, reason),
             Self::SecretLeak(detail) => detail.clone(),
             Self::LogValue { what, value } => text!("ops-log-value", what, value),

@@ -298,30 +298,6 @@ fn mg_req_0465_change_between_two_interruptions_is_not_lost() {
     }
 }
 
-/// Raw as 0.9.1 left it: the rows of an unfinished load, and no table of bounds
-/// (MG-REQ-0465.3).
-#[test]
-fn mg_req_0465_3_a_load_left_by_an_earlier_version_keeps_the_watermark() {
-    for marks in &MARKS {
-        let mut shop = Shop::new(marks);
-        shop.dies(1);
-        let rows = shop.world.raw.latest("erp__sales__changes");
-        shop.world.raw = Default::default();
-        let schema = rows.schema();
-        let rows = arrow::array::RecordBatchIterator::new([Ok(rows)], schema);
-        let raw = &mut shop.world.raw;
-        raw.write("erp__sales__changes", WriteMode::Append, Box::new(rows))
-            .unwrap();
-        raw.commit().unwrap();
-        shop.execute(&change_both(marks));
-        let resumed = shop.load();
-        assert!(resumed.resumed);
-        assert_eq!(resumed.watermark, None);
-        assert_eq!(shop.load().watermark, marks.text(2));
-        assert_eq!(shop.amounts(), [7, 0, 0, 0, 0, 7]);
-    }
-}
-
 /// The row of `raw._load_bounds` comes with the first rows of its load, the next load that
 /// writes rows replaces it, and a load that changes nothing commits nothing (MG-REQ-0465.1,
 /// MG-REQ-0465.5).

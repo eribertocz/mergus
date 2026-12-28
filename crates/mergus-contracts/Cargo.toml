@@ -16,7 +16,6 @@ serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 # SHA-256 behind `hash` (MG-REQ-0186).
 sha2 = { version = "0.11.1", default-features = false }
 thiserror = "2.0.21"
-unic-langid = "0.9"
 
 [lints]
 workspace = true

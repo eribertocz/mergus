@@ -39,7 +39,6 @@ mergus-adapter-ducklake = { path = "../mergus-adapter-ducklake" }
 # The tests read the manifest and the documents a run publishes (MG-REQ-0719).
 mergus-catalog = { path = "../mergus-catalog" }
 mergus-cycle = { path = "../mergus-cycle" }
-mergus-engine-polars = { path = "../mergus-engine-polars" }
 mergus-load = { path = "../mergus-load" }
 # MG-REQ-1302: the demo test validates the published catalog with the Menura on `PATH`.
 mergus-menura = { path = "../mergus-menura" }

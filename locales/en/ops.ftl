@@ -2,7 +2,8 @@
 
 ops-file = `{ $path }` cannot be used: { $source }
 ops-database = the ops database `{ $path }` cannot be written: { $source }
-ops-state-version = the ops database `{ $path }` is of the state version { $found }, and this binary reads the state version { $binary }; move `{ $path }` away to begin again
+ops-older = the ops database `{ $path }` is of the state version { $found }, older than the state version { $binary } of this binary: this version does not read it; move `{ $path }` away to begin again. No table of the store is touched
+ops-newer = the ops database `{ $path }` is of the state version { $found }, newer than the state version { $binary } of this binary; use a newer binary, or move `{ $path }` away to begin again. No table of the store is touched
 ops-journal = line { $line } of the journal `{ $path }` is invalid: { $reason }
 ops-log-value = the log { $what } `{ $value }` does not match its form
 

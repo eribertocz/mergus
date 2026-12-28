@@ -2299,7 +2299,6 @@ dependencies = [
  "mergus-catalog",
  "mergus-contracts",
  "mergus-cycle",
- "mergus-engine-polars",
  "mergus-http",
  "mergus-load",
  "mergus-menura",
@@ -2351,7 +2350,6 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "thiserror",
- "unic-langid",
 ]
 
 [[package]]
