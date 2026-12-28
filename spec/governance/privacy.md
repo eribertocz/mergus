@@ -2,7 +2,7 @@
 id: governance-privacy
 title: Zero telemetry, network declaration and bug reports
 crate: none
-phase: "0.12"
+phase: "0.13"
 status: draft
 depends_on: [kernel]
 ---

@@ -11,11 +11,10 @@ depends_on: [contracts-overview, MG-REQ-0140]
 
 ## 1. Layout
 
-The catalog root is `<gold location>/catalog/`, under the `location` of the environment's gold
-(MG-REQ-0245.1).
+The catalog root is `mergus/published/` of the project (MG-REQ-0245.1); until phase 0.10, `<gold location>/catalog/`.
 
 ```
-catalog/
+published/
   <encoded origin>/
     schema/<snapshot>.json
     state/<snapshot>.json
@@ -38,7 +37,8 @@ They MUST NOT be deleted while referenced by a pointer or inside the rollback wi
 1. MG-REQ-0245.1: the catalog root is the directory or object-store prefix `catalog/` under
    the `location` of the environment's `[gold]` (MG-REQ-0521), whatever its `catalog` and
    `data_path`. Until environments exist, the environment is `prod` (MG-REQ-0296.5) and its gold
-   is the `[gold]` of `project.toml`.
+   is the `[gold]` of `project.toml`. From phase 0.10 it is `mergus/published/` of the project, or `published/` beside `gold/` when the data is in another place (MG-REQ-0538.4), in
+   a folder or in an object store, so that who may read gold reads both, and the attach string of a catalog is that of MG-REQ-0532.
 2. MG-REQ-0245.2: a catalog document whose `document_id` is {`origin`, `snapshot`}
    (MG-REQ-0211) is stored at `<encoded origin>/schema/<encoded snapshot>.json` or
    `<encoded origin>/state/<encoded snapshot>.json` under the root, and a manifest at
@@ -199,7 +199,7 @@ credential, a secret reference or a query parameter that carries one. Every `loc
    resolves its own through secret references (MG-REQ-1001), and a consumer through its own
    configuration.
 8. MG-REQ-0254.8: a DuckLake `catalogs[].location` is the metadata catalog attach string of
-   the profile (MG-REQ-0521): `ducklake:<file>`, `ducklake:sqlite:<file>` or
+   the store (MG-REQ-0532): `ducklake:<file>`, `ducklake:sqlite:<file>` or
    `ducklake:postgres:<keyword string>` less the parameters of MG-REQ-0254.5; `data_path` is
    the data files' directory or prefix; its table entries have its `location`. A DuckDB older
    than the pinned `duckdb` crate may not read it.

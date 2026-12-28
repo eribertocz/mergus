@@ -9,6 +9,8 @@ depends_on: [storage-zones, contracts-adapter]
 
 # Profiles
 
+Until phase 0.10 a zone has a profile. From then on there are no profiles: `[warehouse]` says it once for the three stores (MG-REQ-0538).
+
 | `profile` | For | Gold is |
 |---|---|---|
 | `local` | Development on one machine | DuckLake in a folder |
@@ -41,8 +43,7 @@ DuckLake attach strings:
 3. MG-REQ-0521.3: the `sqlite` extension is installed only for a `shared` catalog, and the
    `postgres` extension for a `cloud` catalog (MG-REQ-0194).
 
-From phase 0.12 the catalogs of `local` and `shared` are those of MG-REQ-0532, and the profile `shared` is removed (MG-REQ-0537).
-
+- Until: 0.10 (replaced by MG-REQ-0532 and MG-REQ-0538, decision 0200)
 - Kind: behavior
 - Verify: test `mg_req_0521_profile_needs_no_more_keys`
 - Decision: 0042, 0197
@@ -53,7 +54,7 @@ Validation MUST compute and show, for each gold table, its guarantee level, and 
 when it is not Verified.
 
 1. MG-REQ-0522.1: `mergus validate` computes the level from the capabilities of the adapter that
-   the `[gold]` profile names, without opening the storage. It computes the level only when stage
+   the `[gold]` profile names (from phase 0.10, that of MG-REQ-0532), without opening the storage. It computes the level only when stage
    1 finds no error. In the MVP every profile is DuckLake, so every gold table is level A and
    Verified.
 2. MG-REQ-0522.2: human output prints, after the diagnostics on standard error, one line per gold
@@ -61,7 +62,7 @@ when it is not Verified.
    is not Verified, the line adds `: <reason>`.
 3. MG-REQ-0522.3: the reason is fixed text, one per guarantee:
    - Correct: `copy over an unversioned store: no rollback or per-version audit`;
-   - Live: `live mode: no summaries`.
+   - Live: `live mode: no summaries`, until phase 0.10.
 4. MG-REQ-0522.4: with `--json`, a gold table that is not Verified gives a `diagnostic` of
    severity `warning`. It uses the next free `MG-05xx` code, names the table in `location`, and
    its `message` is the line of MG-REQ-0522.2. A Verified table emits no event. The
@@ -80,19 +81,16 @@ rejected with the rule and the fix.
 
 - Kind: behavior
 - Verify: test `mg_req_0523_level_is_min_of_format_and_executor`
-- Phase: 0.12
+- Phase: 0.13
 - Decision: 0042, 0057
 
 ### MG-REQ-0524 · Concurrency needs a multi-client catalog
 
-When Mergus and the executor run concurrently, the DuckLake catalog MUST support several
-clients: the one that Mergus keeps (MG-REQ-0532) or PostgreSQL. A single-client catalog in that setup
-MUST be a validation error.
-
+- Status: retired
+- Reason: every catalog of MG-REQ-0532 takes several clients (decision 0200).
 - Kind: behavior
 - Verify: test `mg_req_0524_single_client_catalog_rejected_when_concurrent`
-- Phase: 0.12
-- Decision: 0042, 0057, 0197
+- Phase: 0.13
 
 ### MG-REQ-0525 · Never a wrong number
 
@@ -113,21 +111,21 @@ bound (MG-REQ-0465) loads, and the other stops with exit code 4, retryable, befo
 bound whose load committed nothing for 10 minutes is taken over, and its load resumed.
 
 - Kind: behavior
-- Phase: 0.12
+- Phase: 0.13
 - Verify: test `mg_req_0527_one_load_of_a_table_at_a_time`
 - Depends: MG-REQ-0418, MG-REQ-0465
 - Decision: 0173
 
 ### MG-REQ-0528 · A folder of the network is named
 
-`validate` and `doctor` MUST warn, with their own next free `MG-05xx` code and exit code 0, when a local
-`location` is on a network file system, whose locks two machines cannot trust: one machine at a time
-may use it. The documentation lists the file systems tested.
+`validate` and `doctor` MUST warn, with their own next free `MG-05xx` code and exit code 0, when the data or `files` are in a
+folder of a network file system: a load is slower there, and stops when the network does. A SQLite catalog there is refused
+(MG-REQ-0532.2). The documentation lists the file systems tested.
 
 - Kind: behavior
-- Phase: 0.12
+- Phase: 0.10
 - Verify: test `mg_req_0528_network_folder_warned`
-- Decision: 0173
+- Decision: 0173, 0200
 
 ### MG-REQ-0529 · Published data survives a power cut
 
@@ -137,18 +135,18 @@ the rename asks the system to write through. A test cuts the power of a virtual 
 reads what was published.
 
 - Kind: behavior
-- Phase: 0.12
+- Phase: 0.13
 - Verify: test `mg_req_0529_published_data_survives_power_cut`
 - Depends: MG-REQ-0140
 - Decision: 0173
 
 ### MG-REQ-0530 · A store that moved is read where it is
 
-A `local` or `shared` store whose directory was moved or copied, to another folder or another machine,
+A store in a folder of this computer whose directory was moved or copied, to another folder or another machine,
 MUST work from its new `location` as it did before, with no command to repair it:
 
-1. MG-REQ-0530.1: when the catalog and its data are both inside `location`, the place of the data is the
-   one `location` gives today, never the one the catalog remembers. It holds for raw and gold, for every
+1. MG-REQ-0530.1: when the catalog and its data are both inside the warehouse, the place of the data is the
+   one the project gives today, never the one the catalog remembers. It holds for raw and gold, for every
    environment, and for every command, those that write included.
 2. MG-REQ-0530.2: the first command that writes to a moved store makes its catalog name the new place, so
    that a reader outside Mergus that opens the catalog as the manifest gives it (MG-REQ-0254.8) finds the
@@ -161,7 +159,7 @@ MUST work from its new `location` as it did before, with no command to repair it
 5. MG-REQ-0530.5: `rollback` to a manifest that names another place than the one of today is refused with
    the next free `MG-12xx` code, whose fix is `mergus run`: its readers would be sent to a place that is
    gone, or to the store of somebody else.
-6. MG-REQ-0530.6: a `cloud` profile, and a `catalog` or `data_path` that the project sets, keep the check
+6. MG-REQ-0530.6: a catalog in PostgreSQL, and a `data` that the project sets, keep the check
    of today: a place that differs from the one the catalog remembers is an error, whose message names both
    places and never says that another process holds the catalog.
 

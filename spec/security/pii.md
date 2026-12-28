@@ -53,7 +53,7 @@ pseudonymized values never reach raw.
    (`mode = "connect"`, `mode = "live"` or `raw = false`) is a validation error with its own
    next free `MG-10xx` code and exit code 1, before any source is read, naming the source and
    the column, with the fix `mode = "copy"` and `raw = true`. Mergus never accepts a decision
-   it does not apply.
+   it does not apply. It ends in phase 0.10, when every source is copied (MG-REQ-0466).
 
 - Kind: behavior
 - Verify: test `mg_req_1031_pii_applied_before_raw`
@@ -106,7 +106,7 @@ affected raw and gold tables and is audited.
 
 - Kind: behavior
 - Verify: test `mg_req_1034_pii_rotation_rebuilds_and_audits`
-- Phase: 0.12
+- Phase: 0.13
 - Decision: 0094
 
 ### MG-REQ-1035 · Labels follow lineage

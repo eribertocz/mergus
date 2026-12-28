@@ -12,7 +12,7 @@ depends_on: [contracts-overview]
 The UI answers "are my data OK?" in three seconds and leads to cause and action. It lets the
 user write the code of a model and see its result (MG-REQ-1408), observes and operates. The code it
 writes lives in the project's files, so Git stays the source of truth. It is part of the MVP:
-phase 0.10 brings what is needed to see and trust the data, and phase 0.11 what changes them:
+phase 0.11 brings what is needed to see and trust the data, and phase 0.12 what changes them:
 the editor of a model with its publication, environments and the time machine.
 
 Ecosystem rule, agreed with Menura: **the host is the only owner of the experience. Modules
@@ -34,6 +34,7 @@ state of its own; views read the ops tables.
 
 - Kind: behavior
 - Verify: review `ui-contracts-only`
+- Phase: 0.11
 
 ### MG-REQ-1402 · Same pieces in both modes
 
@@ -46,6 +47,7 @@ version 0.17.0 and the check of its signed statement, planned for phase 1.1.
 
 - Kind: behavior
 - Verify: test `mg_req_1402_pieces_mount_in_reference_host`
+- Phase: 0.11
 - Depends: MG-REQ-1439, MG-REQ-1440, MG-REQ-1441
 - Decision: 0144, 0147
 
@@ -69,6 +71,7 @@ the project publishes it, and a value held in raw is masked.
 
 - Kind: behavior
 - Verify: test `mg_req_1404_unauthorized_objects_absent`
+- Phase: 0.11
 
 ### MG-REQ-1405 · Actions go through the runtime
 
@@ -78,6 +81,7 @@ copy, before and after it is done. The command shown, run in a terminal, gives t
 
 - Kind: behavior
 - Verify: test `mg_req_1405_ui_action_equals_cli`
+- Phase: 0.11
 
 ### MG-REQ-1406 · Self-contained and private
 
@@ -96,7 +100,7 @@ is the only exception to "no third-party scripts" of MG-REQ-1406.
 
 - Kind: behavior
 - Verify: test `mg_req_1407_only_declared_pieces_mount`
-- Phase: 0.11
+- Phase: 0.12
 - Depends: MG-REQ-1402, MG-REQ-1406
 - Decision: 0008
 
@@ -121,7 +125,7 @@ Mergus MUST keep no users, roles or permissions of its own:
    (MG-REQ-1405);
 2. MG-REQ-1410.2: standalone, every person who signs in to the mini-host (the local token
    link of MG-REQ-1431, or OIDC in the server mode of phase 1.4) may see and do everything. Restricting who sees or does what
-   needs the host. A program is not a person: from phase 0.11 it has only the permissions of
+   needs the host. A program is not a person: from phase 0.12 it has only the permissions of
    MG-REQ-1469;
 3. MG-REQ-1410.3: the UI, the CLI and the documentation say so where access is configured.
 

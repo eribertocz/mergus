@@ -2,7 +2,7 @@
 id: model-free-python
 title: Python models written as free code
 crate: mergus-project
-phase: "0.11"
+phase: "0.10"
 status: draft
 depends_on: [model-python, model-steps, model-python-environment]
 ---
@@ -14,26 +14,26 @@ libraries they have. Mergus adds no syntax and no function of its own. In one se
 transformed with anything, and goes out as whatever becomes Arrow.
 
 ```python
-# models/intermediate/sales_by_segment.py
+# models/gold/sales/by_segment.py
 import duckdb
 import polars as pl
 
-sales = duckdb.sql("FROM shop.orders WHERE amount > 0").pl(lazy=True)
-customers = duckdb.sql('FROM "clean customers"').pl(lazy=True)
+sales = duckdb.sql("FROM raw.shop.orders WHERE amount > 0").pl(lazy=True)
+customers = duckdb.sql("FROM intermediate.cleaning.customers").pl(lazy=True)
 
 sales.join(customers, on="customer_id").group_by("segment").agg(pl.col("amount").sum())
 ```
 
-It reads the table `orders` of the connection `shop` and the model `clean customers`.
+It reads two tables and delivers one, `gold.sales.by_segment`.
 
 ### MG-REQ-0620 · A Python model is free code
 
-From phase 0.11 a `.py` model MUST be plain Python that runs from the top down, with no form that Mergus
+From phase 0.10 a `.py` model MUST be plain Python that runs from the top down, with no form that Mergus
 imposes:
 
 1. MG-REQ-0620.1: no function is required, and none is special. Functions, classes and variables take any
    name, with or without `_`, and `if`, `for`, `with` and `try` are allowed at the top level.
-2. MG-REQ-0620.2: it imports any module that its Python has (MG-REQ-0627) and those of `lib` (MG-REQ-0618). One that is not
+2. MG-REQ-0620.2: it imports any module that its Python has (MG-REQ-0627) and those of `functions/python/` (MG-REQ-0618). One that is not
    there is the error `MG-0628`, whose fix is the command that installs it in that Python. There is no list of
    libraries, and no version of one is asked for.
 3. MG-REQ-0620.3: a file whose last line is a function, as every model of 0.9 and 0.10 is, gets the error of
@@ -58,20 +58,22 @@ of the model names, by the names of MG-REQ-0388, and no others:
    and the name given to `table`. In an f-string the name of the table is text, and only the rest may be a value.
 2. MG-REQ-0621.2: those names are the references of the model for the map, the order of a run, the cycles (MG-REQ-0375) and the
    fingerprint, each with its line. A name built while the code runs is not found, so its table is not there: the
-   error says to write the name in the text. No table is ever read that the map does not show.
+   error says to write the name in the text. 
 3. MG-REQ-0621.3: a name that is no table of the project and no variable of the code is a validation error with the next free
    `MG-06xx` code and exit code 1. It names the file, the line and the closest name. As in DuckDB, a
    table goes before a variable of the same name; a warning says so when the code has both.
 4. MG-REQ-0621.4: every table is that of one manifest and one version of raw for the whole run, and may be read as
    many times as the code wants.
 5. MG-REQ-0621.5: `duckdb.connect(":default:")` is that same connection. `duckdb.connect()` and `duckdb.connect(":memory:")` are
-   new and empty, for the author's own work. The model is given no address and no key of a store (MG-REQ-0688), so
-   no connection reaches one, and the error of trying says which connections there are.
+   new and empty, for the author's own work. The model is given no address and no key of a store
+   (MG-REQ-0628.3).
 6. MG-REQ-0621.6: the parameters of `model/parameters.md` are variables of the default connection, read with
    `getvariable('<name>')`, which is DuckDB's.
 7. MG-REQ-0621.7: a lazy table of Polars that comes from a connection cannot be read again by that same connection. DuckDB's
    error is told with its two ways out: `.collect()` before, or `duckdb.connect()` for the second query.
-8. MG-REQ-0621.8: a `lib` module reads no table by name; it receives tables from the model that calls it.
+8. MG-REQ-0621.8: a module of `functions/python/` reads no table by name; it receives tables from the model that calls it.
+9. MG-REQ-0621.9: those tables are read only. `UPDATE`, `DELETE`, `INSERT`, `DROP` or `CREATE OR REPLACE` on one fails, with DuckDB's error. The author may create any table in a
+   connection of their own, and it ends with the model: only Mergus creates and changes tables of the stores, and what the model delivers is its last line.
 
 - Kind: behavior
 - Verify: test `mg_req_0621_python_inputs_are_read_with_duckdb`
@@ -108,10 +110,8 @@ Mergus MUST read the output of a `.py` model once, in batches (MG-REQ-0679.3), a
 
 1. MG-REQ-0623.1: `.collect()`, `.df()` and every other call that computes at once are accepted anywhere, with no
    warning. Mergus adds none to the text, removes none and computes nothing twice.
-2. MG-REQ-0623.2: planning runs the file on empty tables (MG-REQ-0679.2). When planning fails, as training on no rows does, or
-   the columns differ when it runs on the data, that is no error of the
-   model: its columns are the ones it gives on the data. `plan` and `validate` say that its columns, and
-   those of what reads it, are known when it runs.
+2. MG-REQ-0623.2: planning does not run the file, because free code can do anything when it runs (MG-REQ-0628.7). Its columns are those of its last result, and before
+   the first one, or when its code changed, `plan` and `validate` say that they, and those of what reads it, are known when it runs.
 3. MG-REQ-0623.3: each table brings the columns that the queries of the model name, and all of them where a query does not
    say. The result is the same as with no column left out (MG-REQ-0632).
 4. MG-REQ-0623.4: a model that runs out of memory after computing early is the error of today, whose fix names
@@ -156,11 +156,10 @@ SQL or Python, and never as a list of steps:
 
 ### MG-REQ-0626 · What the model may use is tried with real libraries
 
-In CI, on Linux, macOS and Windows, models confined as MG-REQ-0688 says MUST train and predict with scikit-learn, XGBoost and
-LightGBM, and transform with Polars, pandas, PyArrow, NumPy and DuckDB. A library that needs what the confinement denies,
-such as another process, is named in the documentation with its way out.
+In CI, on Linux, macOS and Windows, models MUST train and predict with scikit-learn, XGBoost and
+LightGBM, and transform with Polars, pandas, PyArrow, NumPy and DuckDB.
 
 - Kind: process
-- Verify: test `mg_req_0626_common_libraries_work_confined`
-- Depends: MG-REQ-0620, MG-REQ-0688
+- Verify: test `mg_req_0626_common_libraries_work`
+- Depends: MG-REQ-0620
 - Decision: 0187

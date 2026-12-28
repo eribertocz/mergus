@@ -11,7 +11,7 @@ depends_on: [model-python]
 
 Cost lives at the boundaries between engines. From phase 0.9 a model has one engine
 (decision 0128), so a boundary exists only where a model of one engine reads a model of the
-other, and where a Polars model reads or writes a store, which DuckDB alone does. From phase 0.11 every "Polars
+other, and where a Polars model reads or writes a store, which DuckDB alone does. From phase 0.10 every "Polars
 model" and "Polars step" of this file is a model in Python, with any library (MG-REQ-0620).
 
 | Polars level | When | How |
@@ -30,7 +30,7 @@ chain) or one chained LazyFrame:
    `{index: 0, engine: duckdb, steps: [<model name>]}`. Every model in a plan has at least one
    segment. From phase 0.9 the steps of every model, with their names, are the ones of
    MG-REQ-0671 and MG-REQ-0672, and every model is exactly one segment, since a model has
-   one engine. From phase 0.11 the first sentence of .2 holds again, for a model of either language
+   one engine. From phase 0.10 the first sentence of .2 holds again, for a model of either language
    (MG-REQ-0671.6).
 
 - Kind: behavior
@@ -88,7 +88,7 @@ an optimization, never a requirement:
 
 - Kind: behavior
 - Verify: test `mg_req_0635_polars_level_fallback`
-- Until: 0.11 (replaced by MG-REQ-0627, decision 0189)
+- Until: 0.10 (replaced by MG-REQ-0627, decision 0189)
 
 ### MG-REQ-0636 · Isolation in server mode
 
@@ -100,6 +100,7 @@ credentials, the network or files outside its work directory:
    of its working directory, and the step's working directory is fresh for each step and
    each run. The child is confined in every mode (MG-REQ-0688).
 
+- Until: 0.10 (replaced by MG-REQ-0628, decision 0200)
 - Kind: behavior
 - Verify: test `mg_req_0636_server_mode_isolates_python`
 - Depends: MG-REQ-0006
@@ -112,8 +113,9 @@ operating system, in every mode, before it loads any user code:
 1. MG-REQ-0688.1: it can open no network connection of any kind.
 2. MG-REQ-0688.2: it can write only inside its working directory (MG-REQ-0679.4), and read
    only that directory, the Python environment it runs in (MG-REQ-0681, MG-REQ-0682, MG-REQ-0627) and what
-   the operating system gives every program to start: its own libraries and data. It cannot
-   read the project, the rest of `.mergus/`, the stores, the keychain or any other file of
+   the operating system gives every program to start: its own libraries and data, and from phase 0.10 the files that
+   MG-REQ-0628.1 gives, each one alone and for reading only. It cannot
+   read the project, the rest of the work folder, the stores, the keychain or any other file of
    the user's home. On Windows it also writes in the folder the system creates for its
    AppContainer, which it shares with no other child and which ends with it (MG-REQ-0688.8).
 3. MG-REQ-0688.3: it can start no other process.
@@ -123,7 +125,7 @@ operating system, in every mode, before it loads any user code:
    needs no administrator right. On a machine where it cannot be applied, the model does
    not run: Mergus stops before starting the child with a typed error, with the next free
    `MG-06xx` code and exit code 1, that names the missing mechanism. `mergus doctor` reports
-   the same finding before any run. Mergus never runs user Python unconfined and never says
+   the same finding before any run. Mergus never runs the Python of a model unconfined (that of a connection has the limits of MG-REQ-0468) and never says
    a child is confined when it is not.
 6. MG-REQ-0688.6: a denied action reaches the user code as the operating system's error,
    and so as the step's error of MG-REQ-0679.5. A datagram that the system drops without an
@@ -139,6 +141,7 @@ operating system, in every mode, before it loads any user code:
 10. MG-REQ-0688.10: from phase 0.10 the test proves on Linux, macOS and Windows that it cannot read the
    memory, the arguments or the environment of any other process, Mergus's own first.
 
+- Until: 0.10 (replaced by MG-REQ-0628, decision 0200)
 - Kind: behavior
 - Verify: test `mg_req_0688_python_child_confined`
 - Phase: 0.9
@@ -164,10 +167,10 @@ model declares them in `nondeterministic = [...]`:
 4. MG-REQ-0637.4: an operation that a published model does not declare is an error of the
    `Determinism` gate (MG-REQ-0720). It names the model, the step, the name and the location.
    Its code is the next free `MG-07xx`, with exit code 1.
-5. MG-REQ-0637.5: from phase 0.11 nothing of this rule stops a model, in SQL or in Python: `LIMIT`, `random()` and the rest are what
+5. MG-REQ-0637.5: from phase 0.10 nothing of this rule stops a model, in SQL or in Python: `LIMIT`, `random()` and the rest are what
    the person wrote. What may give other rows with the same data is a notice, with its line and its fix, in `validate`, in `plan`, in the line of the
    editor (MG-REQ-1408.4), and so in `review` (MG-REQ-1317). A name in `nondeterministic` silences it.
-6. MG-REQ-0637.6: from phase 0.11 the clock is no problem of the person and gives no notice: a model that reads it is computed again when
+6. MG-REQ-0637.6: from phase 0.10 the clock is no problem of the person and gives no notice: a model that reads it is computed again when
    the clock moves (MG-REQ-0711.4). Chance gives the notice of .5: `random()` and `SAMPLE` with no seed in a query, and in Python the functions of `random` and
    `numpy.random` with no seed given before, and a call `.sample(` with neither `seed` nor `random_state`. Its fix is to give a seed.
    .3 no longer applies, because a call named `unique` or `first` may be of any library. The order of the rows of a result is never

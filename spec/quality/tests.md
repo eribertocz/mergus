@@ -28,7 +28,7 @@ a published table promises its columns and types and the rules its data meets.
 |---|---|
 | none or `block` | The new version is not published (default) |
 | `warn` | Published with a visible warning |
-| `quarantine` | Phase 0.13 (decision 0192) |
+| `quarantine` | Phase 0.14 (decision 0192) |
 
 ### MG-REQ-0801 · Test syntax
 
@@ -79,7 +79,7 @@ A model with `output = "locked"` MUST produce exactly the columns, types and nul
 
 - Kind: behavior
 - Verify: test `mg_req_0802_locked_output_enforced`
-- Phase: 0.13
+- Phase: 0.14
 - Depends: MG-REQ-0356
 - Decision: 0057
 
@@ -97,7 +97,7 @@ A failing test without prefix MUST block the publication of the whole run (exit 
    through lineage and clearing are MG-REQ-0819.
 3. MG-REQ-0803.3: the tests of a model that is not published run on its result as soon as it is
    computed. A blocking failure ends the run with the code of .1 and exit code 2 before a model that
-   reads it is computed and before any commit, also in a project without `[gold]`. A result whose
+   reads it is computed and before any commit, also in a project that publishes nothing. A result whose
    blocking test failed is never an available result (MG-REQ-0712).
 4. MG-REQ-0803.4: a test of such a model that names another model (`relationship`) runs once both are
    computed: the other one goes first, and the models that read the tested one wait for the test.
@@ -192,7 +192,7 @@ expect = ["amount >= 0", "sale_date <= $run_date"]
    `mergus migrate --project` rewrites it (MG-REQ-1546). Both forms block and publish the same
    data. Two entries of one action on one column that the tables cannot hold, two
    `accepted_values`, `freshness` or `row_count_change`, leave the list of that model as it is:
-   `migrate` names them and the warning stays. Phase 0.11 removes the list (MG-REQ-1546.1). `mergus fmt`, `mergus suggest` and the UI write only the table form.
+   `migrate` names them and the warning stays. Phase 0.10 removes the list (MG-REQ-1546.1). `mergus fmt`, `mergus suggest` and the UI write only the table form.
 7. MG-REQ-0806.7: the errors of both forms are raised when the project is validated, as
    MG-REQ-0801.7 says: `mergus validate` and every command that reads the project report them
    before any stage runs.

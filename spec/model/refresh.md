@@ -101,7 +101,7 @@ affected ones. A recomputed period is a written period, so it gets a new token
 
 Intermediate models MUST NOT be stored unless `materialize = true`; materialized
 intermediates live in a private internal zone, never in gold. From phase 0.9 that zone is
-the schema `intermediate` of the raw store (MG-REQ-0526), and from phase 0.11 a store of its own (MG-REQ-0531):
+the schema `intermediate` of the raw store (MG-REQ-0526), and from phase 0.10 the store `intermediate` (MG-REQ-0531):
 
 1. MG-REQ-0656.1: the plan exposes, in its Rust API, which models produce stored output. The
    plan contract carries no field for it in 1.1.0.
@@ -142,7 +142,7 @@ and the column a name of MG-REQ-0305. It means the same period as `<column>:<gra
 2. MG-REQ-0658.2: the form `<column>:<grain>` (MG-REQ-0366.4) is deprecated: it keeps working
    with a warning, with the next free `MG-06xx` code, that shows the new form, and
    `mergus migrate --project` rewrites it (MG-REQ-1546). `validate`, `plan`, `run` and
-   `backfill` give the warning, once per occurrence, located at its line. Phase 0.11 removes it (MG-REQ-1546.1);
+   `backfill` give the warning, once per occurrence, located at its line. Phase 0.10 removes it (MG-REQ-1546.1);
 3. MG-REQ-0658.3: both forms give the same plan, the same periods and the same fingerprint.
    Every option, message and hint Mergus writes uses the new form, spelled
    `date_trunc('<grain>', <column>)`.

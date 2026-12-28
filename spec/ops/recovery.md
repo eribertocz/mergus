@@ -2,7 +2,7 @@
 id: ops-recovery
 title: Recovery ladder, backups and objectives
 crate: mergus-upkeep
-phase: "0.12"
+phase: "0.13"
 status: draft
 depends_on: [contracts-manifest, environments-promotion]
 ---
@@ -20,7 +20,7 @@ depends_on: [contracts-manifest, environments-promotion]
 
 `mergus backup` MUST pause the writer briefly, record each environment's current manifest,
 back up the DuckLake catalog, reference immutable data files (incremental copy), and back up
-the Mergus catalog and journal, writing a backup manifest with hashes. Catalog and data MUST
+the Mergus catalog and journal, `code/`, `files/` and `mergus/`, writing a backup manifest with hashes. Catalog and data MUST
 come from the same point.
 
 - Kind: behavior
@@ -60,8 +60,8 @@ an incident when the last verified restore took longer than the RTO.
 
 ### MG-REQ-1526 · 3-2-1 and encryption
 
-`mergus doctor` MUST check that one backup copy is off the primary site and one is immutable;
-backups MUST be encrypted.
+`mergus doctor` MUST check that one backup copy is off the primary site and one is immutable. A backup that leaves the computer MUST be
+encrypted with a password that the person sets (MG-REQ-1557.2).
 
 - Kind: behavior
 - Verify: test `mg_req_1526_backup_policy_checked`
@@ -80,11 +80,13 @@ From phase 0.9, Mergus MUST write only in these places, each set by one key of
 
 | `name` | Place | `configuration_key` | `role` | `places` |
 |---|---|---|---|---|
-| `project` | The project directory, `.mergus/` included | `null` (.4) | `durable` | `directory` |
-| `raw` | The raw store (MG-REQ-0521) | `raw.location` | `durable` | `directory` |
-| `gold` | The gold store and its catalog (MG-REQ-0245.1) | `gold.location` | `durable` | `directory` |
-| `ops` | The ops directory (MG-REQ-0278.1) | `ops.location` | `durable` | `directory` |
-| `cache` | The cache directory of .2 | `cache.location` | `cache` | `directory` |
+| `code` | `code/` of the project | `null` (.4) | `durable` | `directory` |
+| `warehouse` | The catalogs in SQLite and the data (MG-REQ-0538) | `warehouse.location` | `durable` | `directory` |
+| `files` | The files that are no table (MG-REQ-0628) | `files.location` | `durable` | `directory` |
+| `mergus` | `mergus/` of the project: what is published and operations (MG-REQ-0536, MG-REQ-0538) | `mergus.location` | `durable` | `directory` |
+| `cache` | The cache directory of .2, with the work folder (MG-REQ-0540) | `cache.location` | `cache` | `directory` |
+
+Until phase 0.10 they were `project`, `raw`, `gold`, `ops` and `cache`.
 
 1. MG-REQ-1550.1: Mergus writes nowhere else, except temporary files in the system's
    temporary directory, which it deletes itself, and the keychain that `mergus secret set`
@@ -93,22 +95,18 @@ From phase 0.9, Mergus MUST write only in these places, each set by one key of
    directory. When it is set, it replaces `mergus/` under the user cache directory in
    MG-REQ-0194.2, MG-REQ-0195 and MG-REQ-0681.1 and .2; when it is absent, nothing changes.
    Emptying it while Mergus is stopped loses nothing: what is missing is fetched again.
-   From phase 0.11 it holds no Python, and holds the copies of the drafts (MG-REQ-1483), which are fetched again too;
-3. MG-REQ-1550.3: a `cloud` profile (MG-REQ-0521), and a `catalog` or `data_path` that names a
-   path outside the `location` of its zone (MG-REQ-0521.2), are outside these places. They stay
-   valid, and `backup verify` reports them (MG-REQ-1551.6). The sheet declares only
-   `directory`, because one machine is enough (C6 DLV-9.4). `init --demo` sets neither key: its
-   raw and ops zones have only a `location`, `../<name>-raw` and `../<name>-ops`, outside the
-   project folder because the raw catalog holds keys (MG-REQ-0515);
-4. MG-REQ-1550.4: the `configuration_key` of `project` is `null`, which C6 reads as the
+   From phase 0.12 it holds no Python, and holds the copies of the drafts (MG-REQ-1483), which are fetched again too;
+3. MG-REQ-1550.3: a catalog in PostgreSQL and a `warehouse.data` outside the warehouse are outside these places. They stay valid, and
+   `backup verify` reports them (MG-REQ-1551.6). The sheet declares only `directory`, because one machine is enough (C6 DLV-9.4);
+4. MG-REQ-1550.4: the `configuration_key` of `code` is `null`, which C6 reads as the
    directory that holds `{configuration}` (Ornis's answer of 2026-12-20 on #783). Only that
    place has `null`, and Mergus writes nothing in it that an installer must write.
 
 - Kind: behavior
 - Verify: test `mg_req_1550_writes_only_in_declared_places`
 - Phase: 0.9
-- Depends: MG-REQ-0194, MG-REQ-0278, MG-REQ-0681
-- Decision: 0138, 0189
+- Depends: MG-REQ-0194, MG-REQ-0538, MG-REQ-0681
+- Decision: 0138, 0189, 0200
 
 ### MG-REQ-1551 · Verify a stopped copy
 
@@ -134,10 +132,10 @@ nothing:
    command ends with 0 when there is no finding, otherwise with the highest exit code among its
    errors. With `--json` the stream is `run_started`, a `diagnostic` per finding and
    `run_finished`;
-5. MG-REQ-1551.5: from phase 0.12, a `<directory>` that holds the backup manifest of
+5. MG-REQ-1551.5: from phase 0.13, a `<directory>` that holds the backup manifest of
    MG-REQ-1521 is verified as MG-REQ-1523 says instead;
-6. MG-REQ-1551.6: a `catalog` or `data_path` of the copy's `project.toml` that names a path
-   outside its zone's `location` is not in the copy: it is the error of a missing place, and
+6. MG-REQ-1551.6: a `catalog` or `data` of the copy's `project.toml` that names a place
+   outside the warehouse is not in the copy: it is the error of a missing place, and
    names the key;
 7. MG-REQ-1551.7: the DuckDB extension that reads a pinned table is loaded only from the cache
    directory (MG-REQ-0194.2, MG-REQ-1550.2), never downloaded. When it is not there, each
@@ -152,25 +150,11 @@ nothing:
 
 ### MG-REQ-1555 · What expired is removed, and nothing else
 
-`mergus maintain` MUST remove what no one can need any more, by itself after a successful `run` when a day
-has passed since the last time, and when it is called:
-
-1. MG-REQ-1555.1: it expires raw versions past their retention (MG-REQ-0516), stored tables
-   (MG-REQ-0526.5), abandoned candidates, garbage of failed publications (MG-REQ-0902) and the gold
-   versions, tables and documents that no manifest inside its rollback window names, in any
-   environment (MG-REQ-1207);
-2. MG-REQ-1555.2: it reads every environment of the store first. When one cannot be read, or belongs to a
-   project it does not know, nothing that it could use is removed;
-3. MG-REQ-1555.3: it never races a run, a pinned reader inside its window or a backup (MG-REQ-1522).
-   Stopped at any point, the next call finishes it;
-4. MG-REQ-1555.4: `--dry-run` lists what would go, with its size and reason. It is an audited action
-   (MG-REQ-1055). A failure after a `run` is a warning and never changes the run's result.
-
+- Status: retired
+- Reason: replaced by MG-REQ-0549 (decision 0200).
 - Kind: behavior
-- Phase: 0.12
 - Verify: test `mg_req_1555_only_expired_data_removed`
-- Depends: MG-REQ-0516, MG-REQ-1207, MG-REQ-1522
-- Decision: 0173
+- Phase: 0.13
 
 ### MG-REQ-1556 · A remedy that does not exist is not offered
 
@@ -178,6 +162,6 @@ A message, a guide or a page MUST NOT name a command that its own version does n
 every command named in the documentation and the message files and compares it with `mergus schema`.
 
 - Kind: process
-- Phase: 0.12
+- Phase: 0.13
 - Verify: check `docs`
 - Decision: 0173

@@ -2,7 +2,7 @@
 id: ops-moving
 title: A project taken to another installation
 crate: mergus-upkeep
-phase: "0.12"
+phase: "0.13"
 status: draft
 depends_on: [ops-recovery, ops-upgrades]
 ---
@@ -22,16 +22,14 @@ its models, its data and its history, and the Mergus it came from is not touched
 `mergus backup --file <path>` MUST write one encrypted file that holds the project at one instant, as
 MG-REQ-1521 takes it:
 
-1. MG-REQ-1557.1: it holds the `durable` places of MG-REQ-1550, or with `--models` only the files of the
-   project without `.mergus/`; the version of Mergus and of the state; and the SHA-256 of each part.
-2. MG-REQ-1557.2: it is encrypted in the age format (age-encryption.org/v1) to a key that Mergus makes and
-   shows once, or that it reads from the file `--key-file` names. The key is never in an argument, a log,
-   an event or an error, and there is no way to write the file without encryption.
+1. MG-REQ-1557.1: it holds the four parts of the project (MG-REQ-0538), also those in another place, or with `--code` only `code/`; the version of Mergus and of the state; and the SHA-256 of each part.
+2. MG-REQ-1557.2: it is encrypted in the age format (age-encryption.org/v1) with a password that the person sets, asked on the terminal or
+   the screen, or read from the file `--password-file` names. Mergus keeps it nowhere and says before it begins that without it nobody opens the
+   copy. It is never in an argument, a log, an event or an error. A copy that stays on this computer may go without it, with `--unencrypted`.
 3. MG-REQ-1557.3: it holds no secret value. It names the secrets the project uses, and carries a check
    value that tells whether another `pii_key` is the same one without revealing it.
-4. MG-REQ-1557.4: what the project uses outside its durable places, such as a `cloud` store or a `catalog`
-   elsewhere (MG-REQ-1550.3), is not in the file: the command stops and names it. With `--models` it is
-   named and the command goes on.
+4. MG-REQ-1557.4: with PostgreSQL the catalogs and operations are read from it at the same instant, and data in an object store is copied too. What does not
+   fit on the disk is said before it begins, with its size.
 5. MG-REQ-1557.5: the file is verified as MG-REQ-1523 says before it takes its name. A full disk or an
    interruption leaves no file with that name, and an existing file is never replaced.
 
@@ -42,7 +40,7 @@ MG-REQ-1521 takes it:
 
 ### MG-REQ-1558 · import brings a project to an empty installation
 
-`mergus import <file> [--key-file <path>] [--dry-run] [--json]` MUST bring the project of MG-REQ-1557, or
+`mergus import <file> [--password-file <path>] [--dry-run] [--json]` MUST bring the project of MG-REQ-1557, or
 change nothing:
 
 1. MG-REQ-1558.1: with `--dry-run` it writes nothing outside the temporary directory, which it empties, and
@@ -54,10 +52,9 @@ change nothing:
 3. MG-REQ-1558.3: it prepares everything aside and puts it in place at the end. Interrupted, the same
    command completes it, and `--undo` leaves the installation empty as it was; `--undo` is refused once the
    project was activated. The file is never changed.
-4. MG-REQ-1558.4: state of any version from 0.8 is taken, one state version after another, by the
-   migrations of MG-REQ-1541 and MG-REQ-1547; the limit of MG-REQ-1552 to the previous minor version is of
-   `migrate` alone. A newer state stops it with `MG-1501`. The tests import each fixture of MG-REQ-1548.
-5. MG-REQ-1558.5: the places and the addresses of Mergus itself (`location`, `catalog`, `data_path`,
+4. MG-REQ-1558.4: a file of another state version is not brought (MG-REQ-1546.2): it stops with `MG-1501` or `MG-1504`, which name both versions and
+   the version of Mergus that reads it.
+5. MG-REQ-1558.5: the places and the addresses of Mergus itself (`[warehouse]`, `[files]`,
    `[cache]`, those of the environments, and where secrets are read from) stay as the installation has
    them, and those of the file are listed as not brought. The rest of `project.toml` comes from the file.
 6. MG-REQ-1558.6: a source that reads a folder or a file outside the project is named, because it may not
@@ -95,7 +92,7 @@ A project that arrived by `import` MUST run nothing until a person activates it:
 The release sheet MUST declare the review (`import --dry-run --json`) and the import as the optional
 commands of the delivery contract C6 1.3, from the first version of Mergus after the release of
 `ornis-delivery` that knows it. Until then the commands work the same and the sheet does not name them.
-An installer passes the key as a file, never writes secrets of the project, and never looks inside it.
+An installer passes the password as a file, never writes secrets of the project, and never looks inside it.
 
 - Kind: process
 - Verify: check `release-artifacts`

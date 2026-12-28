@@ -2,7 +2,7 @@
 id: distribution-channels
 title: Platforms, channels and releases
 crate: none
-phase: "0.12"
+phase: "0.13"
 status: draft
 depends_on: [security-protection]
 ---
@@ -77,7 +77,7 @@ Mergus MUST offer `stable`, `beta` and `nightly` channels.
 
 From version 0.8.0, a tag `v<semver>` MUST attach to its GitHub release, for every platform
 of MG-REQ-1601, files that an integrator can pin and verify. PyPI follows in 0.10
-(MG-REQ-1632); the other channels wait for phase 0.12:
+(MG-REQ-1632); the other channels wait for phase 0.13:
 
 1. MG-REQ-1607.1: one archive per platform, `mergus-<version>-<platform>.tar.gz` (`.zip` on
    Windows), holding at its root, with no enclosing directory, the binary, `LICENSE` and
@@ -150,7 +150,7 @@ files and from data in the repository, never by hand:
    `["validate", "--project-file", "{configuration}", "--json"]`, `verify_backup`
    `["backup", "verify", "{source}", "--json"]` and `migrate`
    `["migrate", "--project-file", "{configuration}", "--json"]` (MG-REQ-1354, MG-REQ-1551,
-   MG-REQ-1552). From phase 0.11 there is no `migrate` command, and `upgrade.migration` is `"none"` (MG-REQ-1546). It declares no `serve`, so C6 asks for no image file (its DLV-2.5): the image
+   MG-REQ-1552). From phase 0.10 there is no `migrate` command, and `upgrade.migration` is `"none"` (MG-REQ-1546). It declares no `serve`, so C6 asks for no image file (its DLV-2.5): the image
    of MG-REQ-1608 is not a release file and is not listed. The version that declares `serve`
    adds the image file by a rule of its own;
 4. MG-REQ-1629.4: `configuration` has `format` `"toml"`, `reference` the URL of
@@ -242,7 +242,7 @@ DLV-4.5), or `ornis-delivery check` reports `ORN_DLV_ARCHIVE_LAYOUT` (MG-REQ-163
 
 ### MG-REQ-1634 · The archive holds the extensions it needs
 
-From phase 0.12 each archive and image MUST hold the DuckDB extensions of MG-REQ-0194 that a
+From phase 0.13 each archive and image MUST hold the DuckDB extensions of MG-REQ-0194 that a
 DuckLake store
 needs (`ducklake`, `httpfs` and `parquet` when they are not built in), at the build of its DuckDB and with
 the signature of DuckDB, which is still checked when they load. So a machine with no network creates a
@@ -250,7 +250,7 @@ project, runs and publishes. `sqlite`, `postgres`, the scanners and Python stay 
 the first time, and the release sheet and the guide say so.
 
 - Kind: behavior
-- Phase: 0.12
+- Phase: 0.13
 - Verify: check `release-artifacts`
 - Depends: MG-REQ-0194, MG-REQ-1607
 - Decision: 0173

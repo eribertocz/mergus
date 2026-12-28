@@ -17,14 +17,14 @@ depends_on: [contracts-events]
 | Environments | `diff`, `promote`, `rollback` | `environments/` |
 | Interface | `ui` | `ui/api.md` |
 | Operate | `status`, `why`, `lineage`, `audit`, `schedule`, `source test`, `source record` | `observability/`, `run/` |
+| Store | `catalog`, `storage`, `delete`, `maintain` | `storage/catalogs.md`, `storage/places.md`, `storage/deletion.md` |
 | Recover | `backup`, `restore`, `restore-table`, `import`, `migrate`, `upgrade` | `ops/` |
 | Security | `secret`, `doctor`, `audit verify`, `forget` | `security/` |
 | Help | `explain <code>`, `schema`, `completions`, `docs`, `self update`, `bug-report` | here, `distribution/` |
 
 ### MG-REQ-1301 · init
 
-`mergus init` MUST ask at most three questions (name, profile, gold location) with defaults,
-create a valid project, and end by printing the next three suggested commands.
+`mergus init` MUST ask at most three questions (name, profile, gold location; from phase 0.10, MG-REQ-0538.6), create a valid project, and print the next three commands.
 
 - Kind: behavior
 - Verify: test `mg_req_1301_init_three_questions_three_next_steps`
@@ -46,7 +46,7 @@ staging model per table and PII suggestions for the user to confirm. PostgreSQL 
 
 - Kind: behavior
 - Verify: test `mg_req_1303_init_from_postgres`
-- Phase: 0.13
+- Phase: 0.14
 
 ### MG-REQ-1304 · new model and add source
 
@@ -119,7 +119,7 @@ environment, source and tag names dynamically.
 
 - Kind: behavior
 - Verify: test `mg_req_1311_dynamic_completions`
-- Phase: 0.13
+- Phase: 0.14
 
 ### MG-REQ-1312 · describe --json
 
@@ -130,7 +130,7 @@ that does not exist. The document MUST contain no data values and no secrets.
 
 - Kind: behavior
 - Verify: test `mg_req_1312_describe_shows_only_what_is_visible`
-- Phase: 0.12
+- Phase: 0.13
 - Depends: MG-REQ-1404
 - Decision: 0008
 
@@ -143,7 +143,7 @@ reason (MG-REQ-1121), the status and identifier of its last run, and the PII lab
 
 - Kind: behavior
 - Verify: test `mg_req_1314_describe_includes_state`
-- Phase: 0.12
+- Phase: 0.13
 - Depends: MG-REQ-1312
 - Decision: 0014, 0102
 
@@ -156,7 +156,7 @@ cannot see MUST be absent.
 
 - Kind: behavior
 - Verify: test `mg_req_1315_profile_respects_pii_and_visibility`
-- Phase: 0.12
+- Phase: 0.13
 - Depends: MG-REQ-0818, MG-REQ-1312
 - Decision: 0014, 0102
 
@@ -170,7 +170,7 @@ result of `validate`, the plan, the data diff of its branch environment against 
 
 - Kind: behavior
 - Verify: test `mg_req_1317_review_reports_a_branch`
-- Phase: 0.13
+- Phase: 0.14
 - Depends: MG-REQ-1208, MG-REQ-1228
 - Decision: 0015, 0102
 
@@ -217,10 +217,11 @@ alone on standard output, with or without `--json`.
 1. MG-REQ-1349.1: The questions and defaults are: name (the current folder's name, lowercased,
    with every character outside `[a-z0-9_]` turned into `_`), profile (only `local` in 0.2) and
    gold location (`gold`). `--name`, `--profile` and `--location` answer them; without a
-   terminal, or with `--yes`, the defaults answer the rest.
+   terminal, or with `--yes`, the defaults answer the rest. From phase 0.10: MG-REQ-0538.6.
 2. MG-REQ-1349.2: It writes `project.toml` (`name` and `[gold]`), the folders `models/` and
    `sources/`, and a `.gitignore` holding `.mergus/`; it refuses, with exit code 1, a folder
-   that already has `project.toml`.
+   that already has `project.toml`. From phase 0.10 it makes `code/` with `project.toml`, `sources/` and `models/`, and
+   nothing else (MG-REQ-0538.2).
 3. MG-REQ-1349.3: It ends by printing `mergus new model first_model`, `mergus validate` and
    `mergus plan`, in that order.
 
@@ -234,7 +235,8 @@ alone on standard output, with or without `--json`.
 1. MG-REQ-1350.1: `new model` writes `models/<name>.sql`, or `models/gold/<schema>/<name>.sql`
    with `--gold`, containing `SELECT 1 AS id`; with `--py` the file is `.py` and holds one
    function named `<name>` returning a one-column Polars data frame. `--sql` is the default.
-   From phase 0.11 the file is `models/<name>.sql` always, and `--gold` with `--schema <schema>` write its options (MG-REQ-0389).
+   From phase 0.10 it takes the whole name, `mergus new model gold.sales.monthly`, writes the file of that path (MG-REQ-0387), and
+   `--gold` is no more. With `--py` it writes what MG-REQ-0620.4 says.
 2. MG-REQ-1350.2: `add source` writes `sources/<name>.toml` with its `#:schema` line,
    `kind = "database"`, `engine = "postgresql"` (MG-REQ-0409.4) and
    `connection = "secret:<name>"` (from phase 0.9 `connection = { secret = "<name>" }`,

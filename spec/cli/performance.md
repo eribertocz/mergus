@@ -2,7 +2,7 @@
 id: cli-performance
 title: Performance targets
 crate: mergus-cli
-phase: "0.12"
+phase: "0.13"
 status: draft
 depends_on: [architecture-principles]
 ---
@@ -10,7 +10,7 @@ depends_on: [architecture-principles]
 # Performance targets
 
 Every target is a benchmark in CI (MG-REQ-0181), on reference machines that #680 defines
-before this file's phase (0.12).
+before this file's phase (0.13).
 
 ### MG-REQ-1341 · CLI responsiveness
 
@@ -46,7 +46,7 @@ regresses by more than 10 % against the last release.
 
 - Kind: behavior
 - Verify: test `mg_req_1353_scale_with_bounded_memory`
-- Phase: 0.12
+- Phase: 0.13
 - Depends: MG-REQ-0279, MG-REQ-0460, MG-REQ-1342
 - Decision: 0118
 

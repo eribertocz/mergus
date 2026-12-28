@@ -9,20 +9,24 @@ depends_on: [architecture-overview]
 
 # Project layout
 
-```
-my_project/
-  project.toml            the project: gold location, environments, seeds, security, version pin
-  ids.toml                optional identifiers of renamed models and sources (project/identifiers.md)
-  sources/<source>.toml   one file per source (database, files or REST API)
-  models/                 one model per file; any depth of folders
-    <folder>/mergus.toml  optional configuration of the models of that folder
-    gold/<schema>/<table>.sql|.py    published models
-  macros/*.sql            DuckDB CREATE MACRO statements only
-  lib/*.py                reusable Python functions
-  files/                  files that Python models read and write (model/files.md, phase 0.11)
-  seeds/*.csv             small fixed reference tables
-  contracts/<model>.json  locked output contracts (generated)
-  ossie/                  semantic model files, opaque to Mergus
+From phase 0.10 a project has the four parts of `storage/places.md`, and this is the one that people write:
+
+```text
+code/
+  project.toml                              the project (project/project-toml.md)
+  ids.toml                                  identifiers of renamed models and connections, when there are any
+  sources/
+    <connection>.toml                       a database, files or an API
+    <connection>.py                         a connection written in Python (extract/python.md)
+  models/
+    intermediate/<group>/<table>.sql|.py    the steps in between
+    gold/<group>/<table>.sql|.py            the tables ready to use
+    mergus.toml                             optional, and one in each folder: options of its models
+  functions/                                optional
+    sql/<file>.sql                          functions of DuckDB, `CREATE MACRO` only (model/reuse.md)
+    python/<module>.py                      functions that the models import
+  contracts/<store>.<group>.<table>.json    locked output contracts (generated), when there are any
+  ossie/                                    semantic model files, when there are any; opaque to Mergus
 ```
 
 ### MG-REQ-0301 · Code is only code
@@ -45,8 +49,9 @@ after the file stem, producing exactly one table.
 ### MG-REQ-0303 · Model names are unique
 
 Model names MUST be unique in the project regardless of folder. A duplicate MUST be reported
-with both paths (exit code 1). From phase 0.11 they are unique in their catalog and schema (MG-REQ-0387.4).
+with both paths (exit code 1).
 
+- Until: 0.10 (replaced by MG-REQ-0387, decision 0200)
 - Kind: behavior
 - Verify: test `mg_req_0303_duplicate_model_names_rejected`
 - Decision: 0196
@@ -55,15 +60,16 @@ with both paths (exit code 1). From phase 0.11 they are unique in their catalog 
 
 A model at `models/gold/<schema>/<table>.(sql|py)` MUST be published as
 `gold.<schema>.<table>` unless its configuration says otherwise (`publish`). Every other
-model is intermediate. From phase 0.11 its options `catalog` and `schema` decide it (MG-REQ-0389), and folders only group.
+model is intermediate.
 
+- Until: 0.10 (replaced by MG-REQ-0389, decision 0200)
 - Kind: behavior
 - Verify: test `mg_req_0304_gold_path_defines_published_name`
 - Decision: 0196
 
 ### MG-REQ-0305 · Names are lowercase identifiers
 
-Model, folder, schema, source and seed names MUST match `^[a-z][a-z0-9_]{0,62}$`. Others are
+Model, folder, connection and function file names MUST match `^[a-z][a-z0-9_]{0,62}$`. Others are
 an error with the closest valid suggestion.
 
 1. MG-REQ-0305.1: column names are not project names and this pattern never applies to them.
@@ -79,15 +85,16 @@ an error with the closest valid suggestion.
 ### MG-REQ-0306 · One source, one file
 
 Each source MUST be declared in its own file `sources/<source>.toml`; the source name is the
-file stem. Sources MUST NOT be declared in `project.toml`.
+file stem. Sources MUST NOT be declared in `project.toml`. From phase 0.10 one written in Python is `sources/<source>.py`, with a
+`.toml` beside it only for its options (MG-REQ-0467.7).
 
 - Kind: behavior
 - Verify: test `mg_req_0306_source_name_is_file_stem`
 
 ### MG-REQ-0307 · Code can name only what the project knows
 
-SQL and Python models MUST reference only models, raw tables of declared sources, seeds and
-macros of the project. Any other name MUST be an error naming the closest known name.
+SQL and Python models MUST reference only models, raw tables of declared sources and
+functions of the project. Any other name MUST be an error naming the closest known name.
 
 - Kind: behavior
 - Verify: test `mg_req_0307_unknown_reference_rejected`
@@ -97,10 +104,11 @@ macros of the project. Any other name MUST be an error naming the closest known 
 User SQL MUST NOT write, `ATTACH`, load extensions, change settings or access the network or
 the file system. Such statements are rejected at validation.
 
+- Until: 0.10 (replaced by MG-REQ-0606, decision 0200)
 - Kind: behavior
 - Verify: test `mg_req_0308_side_effect_sql_rejected`
 
-For Python models, MG-REQ-0307 is met by MG-REQ-0614 (MG-REQ-0676 from phase 0.9, MG-REQ-0621 from phase 0.11); for macro
+For Python models, MG-REQ-0307 is met by MG-REQ-0614 (MG-REQ-0676 from phase 0.9, MG-REQ-0621 from phase 0.10); for macro
 calls, by MG-REQ-0642. Both arrive in phase 0.4. The two rules below apply to `.sql` model files, on the tree of
 MG-REQ-0193.
 
@@ -115,9 +123,9 @@ the error of MG-REQ-0307 with the file, line and column of the reference.
    `sources/<source>.toml`, or `seed__<name>` for a `[seeds.<name>]` of `project.toml`. From
    phase 0.9 the same names resolve without schema too, after the models (MG-REQ-0676.1).
 
-A reference with a catalog, or with a schema other than `raw`, never resolves. From phase 0.11 the names are those of MG-REQ-0388
-and no other.
+A reference with a catalog, or with a schema other than `raw`, never resolves.
 
+- Until: 0.10 (replaced by MG-REQ-0388, decision 0200)
 - Kind: behavior
 - Verify: test `mg_req_0373_references_resolved`
 - Depends: MG-REQ-0307, MG-REQ-0193
@@ -135,14 +143,11 @@ rejected construct, with exit code 1, when:
    `unnest` (this rejects `read_csv`, `read_parquet`, `glob`, `query` and the like). A table
    macro of the project (MG-REQ-0641) may be called; the body of every macro is held to the
    points of this rule, so no macro reads what a model cannot;
-3. MG-REQ-0374.3: a base-table name is not a name of MG-REQ-0305 or, from phase 0.11, of MG-REQ-0387 (this rejects `FROM
+3. MG-REQ-0374.3: a base-table name is not a name of MG-REQ-0305 (this rejects `FROM
    'file.csv'` and URLs);
 4. MG-REQ-0374.4: it calls `getenv`, `nextval`, `currval` or `setseed`.
 
-From phase 0.11 whatever DuckDB has to transform the tables of the project is accepted (MG-REQ-0630.5): .2 also lets `json_each`,
-`json_tree`, `repeat` and `repeat_row`, and .1 lets `PIVOT` with no list of values, at the top or inside the query, whose columns are known when it
-runs (as in MG-REQ-0623.2).
-
+- Until: 0.10 (replaced by MG-REQ-0606, decision 0200)
 - Kind: behavior
 - Verify: test `mg_req_0374_side_effects_rejected`
 - Depends: MG-REQ-0308, MG-REQ-0193
@@ -158,10 +163,10 @@ name order, with the file and line of each reference that closes it:
 1. MG-REQ-0375.1: `.sql` and `.py` models are checked together, in one pass when the project
    is read, so a cycle through a `.py` model (`a.sql` → `b.py` → `a.sql`) is found there too.
    A `.py` model's references are the parameters of its steps (MG-REQ-0614; MG-REQ-0676.5
-   from phase 0.9, the tables of MG-REQ-0621.2 from phase 0.11).
+   from phase 0.9, the tables of MG-REQ-0621.2 from phase 0.10).
 2. MG-REQ-0375.2: the line of a `.sql` reference is the line of the referenced name in the
    parsed SQL, never a word in a comment or a string literal. The line of a `.py` reference is
-   the line of the parameter that names the model, and from phase 0.11 the line of the name (MG-REQ-0621).
+   the line of the parameter that names the model, and from phase 0.10 the line of the name (MG-REQ-0621).
 
 - Kind: behavior
 - Verify: test `mg_req_0375_model_cycle_rejected`

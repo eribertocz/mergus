@@ -13,14 +13,14 @@ depends_on: [run-stages]
 
 A model's fingerprint MUST be the SHA-256 of the canonical JSON of: its code and effective
 configuration; the versions of all its inputs (raw tokens, fingerprints of upstream models,
-versions of connected sources, seed hashes, used macros and `lib` modules); the run
-parameters it uses; the versions of DuckDB, Polars and pinned Python packages (from phase 0.11 of DuckDB alone, MG-REQ-0627.5); and the
+versions of connected sources, seed hashes, used macros and `lib` modules, from phase 0.10 the used functions and the files of MG-REQ-0628.6); the run
+parameters it uses; the versions of DuckDB, Polars and pinned Python packages (from phase 0.10 of DuckDB alone, MG-REQ-0627.5); and the
 version of its output contract:
 
 1. MG-REQ-0711.1: the raw token of a table is the `load_id` of its last `ok` load that added,
    changed or deleted a row in raw, `null` before the first. A load that changes nothing keeps the
    token. A `full` load that cannot tell, for lack of a key, gives a new one, and so does every load
-   of a table with `raw = false`.
+   of a table with `raw = false`, until phase 0.10.
 2. MG-REQ-0711.2: `run`, `backfill` and every command that executes use the tokens as they are after
    the extractions of the run (MG-REQ-0704.3), so that a new row in a source always recomputes the
    models that read it, directly or through others. `plan` and `--dry-run` extract nothing: they use
@@ -28,7 +28,7 @@ version of its output contract:
    compute it.
 3. MG-REQ-0711.3: a table read without a token is an internal error, never a `null` accepted in
    silence.
-4. MG-REQ-0711.4: from phase 0.11 the clock is an input. A model that reads the day (`current_date`, `today()`, `date.today()` of Python) takes the
+4. MG-REQ-0711.4: from phase 0.10 the clock is an input. A model that reads the day (`current_date`, `today()`, `date.today()` of Python) takes the
    date into its fingerprint, and is computed again on another day; one that reads the moment (`now()`, `current_timestamp`, `datetime.now()`,
    `time.time()` and their like) takes the start of the run, and is computed in every run that reaches it. They are found in the query, in
    the queries of a `.py` model, in the macros and `lib` modules it uses and, in Python, in the calls whose module the imports tell. `every`
@@ -189,7 +189,7 @@ again (MG-REQ-0704), as minor version 1.1.0 of the contract (MG-REQ-0205):
 
 1. MG-REQ-0747.1: per model, its `segments` (MG-REQ-0631) and their `boundaries`, each with
    its `transport` (`arrow` or `parquet`, MG-REQ-0679) and its `polars_level` with the reason
-   (MG-REQ-0635; from phase 0.11 always `subprocess` and `not_available`);
+   (MG-REQ-0635; from phase 0.10 always `subprocess` and `not_available`);
 2. MG-REQ-0747.2: per incremental model, the `periods` it recomputes (MG-REQ-0652);
 3. MG-REQ-0747.3: the `gates` of stage 4 with their status (`pass`, `block` or
    `not_applicable` with the phase it is due in) and their errors (MG-REQ-0720, MG-REQ-0722);

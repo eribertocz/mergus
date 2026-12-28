@@ -14,9 +14,9 @@ receive their context from `just spec-context` (section 6).
 
 ## 1. What Mergus is, in one paragraph
 
-Mergus is an ELT tool written in Rust. It extracts data from databases and APIs into an
-encrypted raw layer, transforms it with DuckDB SQL and Polars, tests it, and publishes gold
-tables plus a catalog that the semantic compiler (Menura) and BI tools consume. It speaks to
+Mergus is an ELT tool written in Rust. It brings data into the store of the company as it
+arrives, transforms it there with DuckDB SQL or Python, tests it, and publishes gold tables
+plus a catalog that the semantic compiler (Menura) and BI tools consume (MG-REQ-0018). It speaks to
 other modules only through public contracts.
 
 ## 2. Normative language

@@ -118,10 +118,10 @@ key valid at `ts`:
 
 ### MG-REQ-0667 · History reads the changes view
 
-History models MUST read `raw.<source>__<table>__changes` when their input is a raw table, so
+History models MUST read `raw.<source>__<table>__changes` (from phase 0.10 `raw.<connection>.<table>__changes`) when their input is a raw table, so
 that intermediate versions between runs are kept:
 
-1. MG-REQ-0667.1: a run reads the rows of loads recorded `ok` whose `_load_id` is greater than the
+1. MG-REQ-0667.1: a run reads the rows of loads recorded `ok` (from phase 0.10, marked in raw, MG-REQ-0542) whose `_load_id` is greater than the
    highest `_load_id` already applied. The caller passes that value from the previous
    successful run's state, and the engine returns the new highest.
 2. MG-REQ-0667.2: a key's rows are applied in `_extracted_at` order, then `_load_id` order, each

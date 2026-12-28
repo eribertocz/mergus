@@ -36,8 +36,8 @@ browser ──HTTP, token──▶ mergus-http ──typed request──▶ comm
 | `GET /schedule` | The triggers with their next time, and whether the scheduler runs (MG-REQ-1444.7, MG-REQ-1462) |
 | `GET /search` | Models, tables, columns, sources, runs and incidents that match `text`, by the rule of MG-REQ-1442.3, 20 at most, as `ceyx.search_entry` |
 | `POST /uploads` | A file the person chose, streamed to disk (MG-REQ-1451.1); only for the mini-host |
-| `GET /models/{name}`, `PUT`, `POST`, `DELETE` | The code of a model and its parts; from phase 0.11 its draft, saved whole (MG-REQ-0377.7), and its publication (MG-REQ-1467) |
-| `POST /models/{name}/parts/{part}/result` | The rows of a part (MG-REQ-0625), from phase 0.11 |
+| `GET /models/{name}`, `PUT`, `POST`, `DELETE` | The code of a model and its parts; from phase 0.12 its draft, saved whole (MG-REQ-0377.7), and its publication (MG-REQ-1467) |
+| `POST /models/{name}/parts/{part}/result` | The rows of a part (MG-REQ-0625), from phase 0.12 |
 | `POST /proposals` | What Mergus proposes for a file or a table: columns, types, key, the lines it would write (MG-REQ-1451) |
 | `PUT /sources/{name}`, `/schedule`, `/alerts` | The declaration of a source, of when it runs, of who is told (MG-REQ-1434) |
 | `POST /actions/{command}` | One command that changes something (MG-REQ-1433) |
@@ -72,7 +72,7 @@ project in the current directory until it is stopped:
 ### MG-REQ-1431 · Only the person who started the server reaches it
 
 The server MUST refuse every request that does not prove it comes from the browser session of
-the person who started it or, from phase 0.11, from a program that person let in (MG-REQ-1469):
+the person who started it or, from phase 0.12, from a program that person let in (MG-REQ-1469):
 
 1. MG-REQ-1431.1: each start creates a random token of 256 bits. The first address carries it
    after `#`, so it is in no request line and no log; the page takes it out of the address and exchanges it once, within 60
@@ -157,6 +157,7 @@ types of the server and of the UI are generated (MG-REQ-0188):
 
 - Kind: behavior
 - Verify: test `mg_req_1433_api_follows_its_openapi_document`
+- Phase: 0.11
 - Depends: MG-REQ-0188, MG-REQ-1313, MG-REQ-1307
 - Decision: 0144, 0147, 0187
 
@@ -166,10 +167,11 @@ Every request that changes a project file MUST carry the hash of the file as the
 The runtime compares it with the file on disk and, when they differ, writes nothing and answers
 409 with its own next free `MG-14xx` code. The page then shows both texts side by side and lets
 the user keep one or edit the result. Files are written whole or not at all (a temporary file
-and a rename). Undo in the editor (MG-REQ-1408.5, phase 0.11) is a new save and follows this rule.
+and a rename). Undo in the editor (MG-REQ-1408.5, phase 0.12) is a new save and follows this rule.
 
 - Kind: behavior
 - Verify: test `mg_req_1434_concurrent_edit_is_refused`
+- Phase: 0.11
 - Depends: MG-REQ-0377
 - Decision: 0144
 

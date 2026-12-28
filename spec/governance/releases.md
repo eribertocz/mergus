@@ -104,7 +104,7 @@ items (MG-REQ-1791, MG-REQ-1792).
 After 1.0, a major version (X.0.0) MUST be the only place for breaking changes, announced in
 `roadmap.md` at least one minor version ahead, with the replaced behavior deprecated in the
 meantime. Until 1.0, and in it, each version replaces and removes (MG-REQ-1546), and its notes say what changes, what to write instead and
-whether the data must be loaded again.
+whether a table is loaded again beside the former one.
 
 - Kind: process
 - Verify: review `release-policy`

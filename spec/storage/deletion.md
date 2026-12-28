@@ -1,0 +1,110 @@
+---
+id: storage-deletion
+title: How long versions are kept, and who deletes what
+crate: mergus-upkeep
+phase: "0.10"
+status: draft
+depends_on: [storage-catalogs]
+---
+
+# How long versions are kept, and who deletes what
+
+| What | Who deletes it | Earlier versions, by default |
+|---|---|---|
+| A table of raw | A person | 1 year |
+| A table of intermediate | Mergus, when no model uses it | 1 day |
+| A table of gold | A person | 90 days |
+| A file of `files/` | The person | None |
+| operations | Mergus, by its own terms (MG-REQ-1104) | None |
+
+### MG-REQ-0545 · Earlier versions expire by store
+
+Each store MUST keep its earlier versions for its own term, and the version in use without term:
+
+1. MG-REQ-0545.1: `[retention]` has `raw`, `intermediate` and `gold`, each a duration of MG-REQ-0384.1. The defaults are `"365 days"`, `"1 day"` and
+   `"90 days"`. A term holds for the whole store, because DuckLake expires a catalog as a whole; no source has one of its own.
+2. MG-REQ-0545.2: the term of gold is the rollback window of MG-REQ-0904: any version of the last 90 days can be put back, compared or read.
+3. MG-REQ-0545.3: `mergus storage [--json]` says, for each store, its size, how much of it is earlier versions and the oldest one that can be
+   read. A shorter term says first how much goes, and with which versions.
+4. MG-REQ-0545.4: the maintenance of MG-REQ-0549 expires them, never a load or a model.
+
+- Kind: behavior
+- Verify: test `mg_req_0545_versions_expire_by_store`
+- Depends: MG-REQ-0532, MG-REQ-0904
+- Decision: 0200
+
+### MG-REQ-0546 · A person deletes a table of raw or gold
+
+A table of raw or of gold MUST be deleted only because a person asked, with `mergus delete <table> [--dry-run] [--json]` or its button:
+
+1. MG-REQ-0546.1: first it says what is lost: the rows, the versions, the models that read it, the tables of gold that come from it, and, for one
+   of gold, that reports outside may read it. It goes on when the person confirms; without a terminal it needs `--yes`.
+2. MG-REQ-0546.2: when models of the project still name it, the first thing said is that they stop working, with their names. The person decides.
+3. MG-REQ-0546.3: a deleted table can be put back with `mergus restore-table <table>`, with no `--at`, until the term of its store ends, counted from the
+   deletion. Both commands say that date. A table of raw comes back in raw with its rows, and one of gold as MG-REQ-1524 publishes an earlier version.
+4. MG-REQ-0546.4: taking a connection or a model out of the code, or removing a project or Mergus itself, deletes no table of raw or gold. `mergus remove source`
+   (MG-REQ-1482) asks for both at once, and says so.
+5. MG-REQ-0546.5: the audit log says who deleted or put back what, and when.
+
+- Kind: behavior
+- Verify: test `mg_req_0546_only_a_person_deletes_a_table`
+- Depends: MG-REQ-0545, MG-REQ-1055
+- Decision: 0200
+
+### MG-REQ-0547 · A table of gold whose model is gone
+
+When a model of gold is deleted or renamed, its table MUST stay and be marked "no longer updated", with the date of its last update, until a person
+deletes it (MG-REQ-0546):
+
+1. MG-REQ-0547.1: `status`, `plan` and the screen say it. It stays in the published catalog with that mark, so that who reads it knows: the optional
+   member `updated`, `false`, of its table entry in the manifest, and in the document of `status`.
+2. MG-REQ-0547.2: a new model with the same path takes the table over: it becomes its next version.
+3. MG-REQ-0547.3: a table of raw whose connection or table is no longer declared is marked the same way.
+
+- Kind: behavior
+- Verify: test `mg_req_0547_table_without_model_stays_marked`
+- Depends: MG-REQ-0389, MG-REQ-0546
+- Decision: 0200
+
+### MG-REQ-0548 · A person is erased from earlier versions too
+
+`mergus forget` (MG-REQ-1056) MUST take a person out of every version of every table in the three stores at once, without waiting for a term. It is the only
+command that removes a version before its time, and says so before it begins: the earlier versions of the tables that held the
+person can no longer be read.
+
+- Kind: behavior
+- Verify: test `mg_req_0548_forgotten_person_in_no_version`
+- Phase: 1.1
+- Depends: MG-REQ-0545, MG-REQ-1056
+- Decision: 0200
+
+### MG-REQ-0549 · Mergus tidies only what is its to tidy
+
+After a run that ended well, when a day has passed since the last time, and with `mergus maintain [--dry-run] [--json]`, Mergus MUST remove what no
+one can need, and nothing else:
+
+1. MG-REQ-0549.1: versions past their term (MG-REQ-0545); tables of intermediate that no model of the project uses; what a run that was
+   not published left; and files of the data folders that no version of a catalog names and that are older than a day.
+2. MG-REQ-0549.2: it never deletes the version in use, one that a manifest inside the window names (MG-REQ-0904), one that is being read, nor a
+   file it did not write.
+3. MG-REQ-0549.3: stopped at any point, the next one finishes it. A failure after a run is a warning, and never changes its result.
+4. MG-REQ-0549.4: with `--dry-run` it says what would go, its size and why. What it removed is in operations.
+
+- Kind: behavior
+- Verify: test `mg_req_0549_only_expired_and_unused_removed`
+- Depends: MG-REQ-0531, MG-REQ-0545, MG-REQ-0902
+- Decision: 0200
+
+### MG-REQ-0550 · An update changes no table of the company
+
+Updating Mergus MUST change and delete no row of the stores:
+
+1. MG-REQ-0550.1: when the DuckLake of a new version needs a catalog in another format, Mergus says so and, before it converts it, keeps a copy of the catalog. It
+   then checks that every table and version of before is there. When anything fails, the copy is put back and the former version goes on working.
+2. MG-REQ-0550.2: the copy stays for the term of gold and is then removed.
+3. MG-REQ-0550.3: only operations may begin again (MG-REQ-0536.4). It says so first, and the former file stays beside it with its version in its name.
+
+- Kind: behavior
+- Verify: test `mg_req_0550_update_keeps_every_table`
+- Depends: MG-REQ-0018, MG-REQ-0536, MG-REQ-1546
+- Decision: 0200

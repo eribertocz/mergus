@@ -1,20 +1,21 @@
 ---
 id: model-reuse
-title: Macros and seeds
+title: Functions shared by models
 crate: mergus-project
 phase: "0.4"
 status: draft
 depends_on: [model-sql]
 ---
 
-# Reuse: macros and seeds
+# Reuse: functions in SQL and in Python
 
-Shared SQL is a DuckDB macro in `macros/`, in as many files as the user likes. Shared Python
-code is in `lib/` (MG-REQ-0618). Mergus ships preset functions in both
+Shared SQL is a DuckDB macro in `functions/sql/`, in as many files as the user likes. Shared Python
+code is in `functions/python/` (MG-REQ-0618). Until phase 0.10 the folders were `macros/` and `lib/`, and where a rule names one of them
+it means the new one from then on. Mergus ships preset functions in both
 languages, copied into the project when used (`model/presets.md`).
 
 ```sql
--- macros/finance.sql
+-- functions/sql/finance.sql
 CREATE MACRO safe_div(a, b) AS CASE WHEN b = 0 THEN NULL ELSE a / b END;
 CREATE MACRO months(first, n) AS TABLE
   SELECT first + to_months(m::INTEGER) AS month FROM range(n) AS r(m);
@@ -22,7 +23,7 @@ CREATE MACRO months(first, n) AS TABLE
 
 ### MG-REQ-0641 · Macros are DuckDB macros only
 
-Files in `macros/` MUST contain only `CREATE MACRO` statements (scalar or table). Text
+Files in `functions/sql/` MUST contain only `CREATE MACRO` statements (scalar or table). Text
 templating MUST NOT exist:
 
 1. MG-REQ-0641.1: each macro file is run, through the `Database` port, in a fresh in-memory
@@ -109,6 +110,7 @@ models that read it:
    free `MG-06xx` code and exit code 1, naming the seed, the line and the reason. The failure
    is recorded in `ops.loads` as a failed load (MG-REQ-0514).
 
+- Until: 0.10 (replaced by nothing: a small table comes in by a connection, or is written with `VALUES`, decision 0200)
 - Kind: behavior
 - Verify: test `mg_req_0645_seed_declared_typed_and_hashed`
 
@@ -121,5 +123,6 @@ A seed larger than 10 MB MUST produce a validation warning recommending a source
    code, a message and the file, and it never fails the read. Its code is the next free
    `MG-06xx`, whose catalog file gives exit code 0.
 
+- Until: 0.10 (replaced by nothing: a small table comes in by a connection, or is written with `VALUES`, decision 0200)
 - Kind: behavior
 - Verify: test `mg_req_0646_large_seed_warns`

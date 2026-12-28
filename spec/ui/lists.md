@@ -2,7 +2,7 @@
 id: ui-lists
 title: Connections and Models, the two lists
 crate: none
-phase: "0.10"
+phase: "0.11"
 status: draft
 depends_on: [ui-sections, ui-first-table, ui-map]
 ---
@@ -39,13 +39,13 @@ The section Connections MUST show each source of the project and whether it work
 A person MUST be able to remove a raw table, or a connection with all its tables, from Connections, from Stored
 data and with `mergus remove source <name> [--table <table>]`. The source itself is never touched:
 
-1. MG-REQ-1482.1: when a model reads the table, nothing is removed, and the answer names those models: the next
-   free `MG-14xx` code, exit code 1. A connection is removed whole or not at all;
+1. MG-REQ-1482.1: when a model reads the table, the first thing said is that it stops working, with its name, and the person
+   decides (MG-REQ-0546.2). A connection is removed whole or not at all;
 2. MG-REQ-1482.2: before it acts it shows the rows and the size of each table and until when the removal can be undone.
    It says so when the source does not answer or its file is gone, because the data could not be brought again.
    `--dry-run` and `--json` give the same, and without a terminal the command needs `--yes`;
 3. MG-REQ-1482.3: the table leaves the source file (MG-REQ-1434) and raw in one operation. Its versions stay as long as
-   those of any other load (MG-REQ-0516), and then its files are deleted; until that day "Undo" brings the table
+   those of any other table of raw (MG-REQ-0546.3), and then its files are deleted; until that day "Undo" brings the table
    back with its data;
 4. MG-REQ-1482.4: removing a connection also deletes its secret from the keychain, when no other source names it, and
    its triggers (MG-REQ-0733), which the answer lists. "Undo" asks for the secret again;
@@ -54,22 +54,19 @@ data and with `mergus remove source <name> [--table <table>]`. The source itself
 
 - Kind: behavior
 - Verify: test `mg_req_1482_raw_table_and_connection_removed`
-- Depends: MG-REQ-0516, MG-REQ-1054, MG-REQ-1434, MG-REQ-1478
+- Depends: MG-REQ-0546, MG-REQ-1054, MG-REQ-1434, MG-REQ-1478
 - Decision: 0185
 
 ### MG-REQ-1479 · Models: which ones there are
 
 The section Models MUST list every model of the project, those that nothing stores too:
 
-1. MG-REQ-1479.1: one group for each folder directly under `models/` in the order
-   of the flow, then "Intermediate", with the models in no such folder and those of a folder of that name, and then Gold, each
-   with its number. A row has the icon of
+1. MG-REQ-1479.1: Intermediate and then Gold, and in each one its groups (MG-REQ-0387), each with its number. A row has the icon of
    its engine, its name, its state in words when it is not healthy, its rows and until when its data reach. The
-   rows of a model computed when it is read are "computed when read", never 0. From phase 0.11 the groups are the folders of the
-   person (MG-REQ-1468.2), and a row says the catalog and schema of its model.
+   rows of a model computed when it is read are "computed when read", never 0.
 2. MG-REQ-1479.2: those that failed or warn come first; the others go by name. One search, with filters by
    layer and state, covers every group. With 10,000 models it opens under 1 second.
-3. MG-REQ-1479.3: a row opens the page of the model (MG-REQ-1465). In phase 0.10 nothing here creates or
+3. MG-REQ-1479.3: a row opens the page of the model (MG-REQ-1465). In phase 0.11 nothing here creates or
    changes one, and the empty list gives the command that makes the first.
 
 - Kind: behavior

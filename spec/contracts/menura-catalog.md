@@ -128,7 +128,7 @@ from the snapshot of the whole catalog:
 
 ### MG-REQ-0219 · Live relations are omitted from the state
 
-Relations of `live` tables (level F) MUST be omitted from `catalog_state`. They MUST NOT be
+Until phase 0.10, relations of `live` tables (level F) MUST be omitted from `catalog_state`. They MUST NOT be
 listed without a version, which CAT-5 rejects for the whole state, nor with a fixed or reused
 version (CAT-7.1.1). Before publication, Mergus MUST check against the manifest that every
 relation of the schema missing from the state is `live`, and that every relation that is not

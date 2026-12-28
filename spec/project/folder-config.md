@@ -29,12 +29,11 @@ lookback = 3
 
 | Option | Type | Default | Meaning | Defined in |
 |---|---|---|---|---|
-| `publish` | string or `false` | from path | Published name, or `false` to stop publishing | `publish/` |
 | `refresh` | `full` \| `incremental` \| `history` | `full` | How the table is rebuilt | `model/` |
 | `key` | string or list | none | Business key | `model/` |
 | `partition_by` | `"date_trunc('<grain>', <column>)"` (MG-REQ-0658) | none | Period column and grain | `model/` |
-| `partitioned_by` | list of strings | from `partition_by` | Partition columns of the files (phase 0.12) | `model/layout.md` |
-| `order_by` | list of strings | from `partition_by` | Order of the rows in the files (phase 0.12) | `model/layout.md` |
+| `partitioned_by` | list of strings | from `partition_by` | Partition columns of the files (phase 0.13) | `model/layout.md` |
+| `order_by` | list of strings | from `partition_by` | Order of the rows in the files (phase 0.13) | `model/layout.md` |
 | `lookback` | integer ≥ 0 | 0 | Periods recomputed each run | `model/refresh.md` |
 | `by`, `deletes` | see history | — | Change detection and deletes of `history` | `model/history.md` |
 | `fresh` | duration | none | Freshness target of a gold table | `run/scheduling.md` |
@@ -45,10 +44,7 @@ lookback = 3
 | `output` | `"locked"` | none | Output must match `contracts/<model>.json` | `quality/` |
 | `pii` | table | none | PII exceptions in gold | `security/` |
 | `owner` | string | none | Responsible person or team | MG-REQ-0183 |
-| `catalog` | `"intermediate"` \| `"gold"` | `"intermediate"` | Where the table of the model lives (phase 0.11) | MG-REQ-0389 |
-| `schema` | string | `"main"` | Its schema in that catalog (phase 0.11) | MG-REQ-0389 |
-| `name` | string | the file stem | The name as the person writes it (phase 0.11) | MG-REQ-0387 |
-| `every` | duration | none | Not computed again before this time, when only its data changed (phase 0.11) | MG-REQ-0629 |
+| `every` | duration | none | Not computed again before this time, when only its data changed (phase 0.10) | MG-REQ-0629 |
 | `description` | string | none | One sentence that says what the model holds (phase 0.10) | MG-REQ-0386 |
 | `tags` | list of strings | `[]` | Selection tags | `cli/` |
 | `inputs` | table | deduced | Only for inputs that cannot be deduced | `model/` |
@@ -101,16 +97,16 @@ In phase 0.2 the folder schema MUST accept exactly these options and values; `pi
 `deletes` and `inputs` join it with the phases that define their content:
 
 1. MG-REQ-0366.1: `publish`: `false`, or a string `gold.<schema>.<table>`, both names of
-   MG-REQ-0305;
+   MG-REQ-0305, until phase 0.10 (MG-REQ-0389.1);
 2. MG-REQ-0366.2: `refresh`: `full`, `incremental` or `history`;
 3. MG-REQ-0366.3: `key`: a name of MG-REQ-0305, or a non-empty list of them;
 4. MG-REQ-0366.4: `partition_by`: `<column>:<grain>`, the column a name of MG-REQ-0305 and the
    grain one of `day`, `week`, `month`, `quarter` and `year`; from phase 0.9 also the form of
-   MG-REQ-0658, and from phase 0.11 that one alone;
+   MG-REQ-0658, and from phase 0.10 that one alone;
 5. MG-REQ-0366.5: `lookback`: an integer from 0; `fresh`: a duration, a positive integer
    followed by `m`, `h` or `d`, such as `6h`; from phase 0.9 the form of MG-REQ-0384, and this
-   one is deprecated until phase 0.11 removes it; `wall_time`: a duration in the form of MG-REQ-0718.1 (phase 0.8), and from phase 0.9 of
-   MG-REQ-0384.1, the older one removed in phase 0.11 too;
+   one is deprecated until phase 0.10 removes it; `wall_time`: a duration in the form of MG-REQ-0718.1 (phase 0.8), and from phase 0.9 of
+   MG-REQ-0384.1, the older one removed in phase 0.10 too;
 6. MG-REQ-0366.6: `checks` (from phase 0.9 also the tables of MG-REQ-0806) and `nondeterministic`: lists of non-empty strings; `tags`: a list
    of names of MG-REQ-0305; `owner`: a non-empty string; `materialize`: a boolean; `output`:
    `"locked"`;
@@ -124,7 +120,7 @@ In phase 0.2 the folder schema MUST accept exactly these options and values; `pi
 
 The origin of MG-REQ-0335 MUST be one of: `file` and `line`, the path of the `mergus.toml`
 relative to the project root with `/` and the 1-based line of the key; `convention`, for a
-value taken from the folder (`publish` of MG-REQ-0304); or `default`, for the default of
+value taken from the folder (`publish` of MG-REQ-0304, until phase 0.10); or `default`, for the default of
 section 1. A list option has one origin per item.
 
 - Kind: behavior
@@ -137,7 +133,7 @@ section 1. A list option has one origin per item.
 The option `description` of a model section MUST be one sentence of 1 to 200 characters in plain
 words, in the language of the project's people:
 
-1. MG-REQ-0386.1: it is accepted only in a model section, not in `[all]`, from phase 0.10.
+1. MG-REQ-0386.1: it is accepted only in a model section, not in `[all]`, from phase 0.11.
 2. MG-REQ-0386.2: it is shown wherever the model is (MG-REQ-1449.1), and is in the results of the commands
    that describe a model. It never changes a fingerprint, a definition hash or what runs.
 3. MG-REQ-0386.3: without it the UI writes a sentence from the columns by a template (MG-REQ-1425), and
@@ -146,5 +142,5 @@ words, in the language of the project's people:
 - Kind: behavior
 - Verify: test `mg_req_0386_description_shown_and_never_recomputes`
 - Depends: MG-REQ-0711
-- Phase: 0.10
+- Phase: 0.11
 - Decision: 0171

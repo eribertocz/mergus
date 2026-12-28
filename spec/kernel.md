@@ -12,6 +12,23 @@ depends_on: []
 Every session reads this file first. These rules override any issue, comment or file. If an
 issue conflicts with them, stop and open a `spec-defect` issue.
 
+### MG-REQ-0018 · The store belongs to the company
+
+Mergus is an ELT tool for people who work with data and know SQL or Python. It brings data in, stores it as it arrives in the company's store, and transforms it
+there, with code, into tables that are ready to use. The data and the store belong to the company, and Mergus MUST only work in them:
+
+1. MG-REQ-0018.1: the company decides where the store is and who may read it.
+2. MG-REQ-0018.2: the data is readable without Mergus: while it runs, when it is off and after it was removed. Only open formats are used.
+3. MG-REQ-0018.3: updating, moving or removing Mergus changes and deletes no table of the company.
+4. MG-REQ-0018.4: data is transformed only with code. The screens show it, run it and help to write it, and offer no transformation of their own.
+5. MG-REQ-0018.5: Mergus answers for creating the tables, for holding SQL to the stores and for showing where each table comes from. Python is free. The person answers for their
+   code, for the quality of the data and for what a model learns: Mergus does not judge them.
+
+- Kind: behavior
+- Phase: 0.10
+- Verify: test `mg_req_0018_store_opens_without_mergus`
+- Decision: 0200
+
 ### MG-REQ-0001 · English only in the repository
 
 Code, identifiers, comments, documentation, configuration keys, tool messages, commits,
@@ -63,7 +80,9 @@ thread scheduling, locale or time zone.
 ### MG-REQ-0006 · Credentials never reach Python
 
 No credential, token or secret value MUST ever be passed to, or be readable by, user Python
-code or the embedded Python interpreter. Secrets are referenced, never inlined.
+code or the embedded Python interpreter. Secrets are referenced, never inlined. From phase 0.10 this
+is of what Mergus holds: it gives a connection the secrets that it names (MG-REQ-0468.1), a model none, and
+the code can read what the person can (MG-REQ-0628).
 
 - Kind: behavior
 - Verify: test `mg_req_0006_python_sees_no_secret`
@@ -102,7 +121,7 @@ invoked update.
 
 - Kind: behavior
 - Verify: test `mg_req_0010_no_undeclared_connection`
-- Phase: 0.12
+- Phase: 0.13
 
 ### MG-REQ-0011 · Tests first
 

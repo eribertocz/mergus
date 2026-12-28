@@ -9,7 +9,7 @@ depends_on: [project-layout, model-sql]
 
 # Python models
 
-From phase 0.11 a `.py` model is free code (`model/free-python.md`). The form with functions below is the one of
+From phase 0.10 a `.py` model is free code (`model/free-python.md`). The form with functions below is the one of
 0.9 and 0.10; `lib/`, the imports and the reading without running stay.
 
 A `.py` model is a Polars model written as Python functions. Every public function is a
@@ -59,7 +59,7 @@ starting with `_` are private helpers:
    and methods are not steps. Steps keep their order in the file. A public `async def` is a
    validation error with the next free `MG-06xx` code and exit code 1.
 
-- Until: 0.11 (replaced by MG-REQ-0620, decision 0176)
+- Until: 0.10 (replaced by MG-REQ-0620, decision 0176)
 - Kind: behavior
 - Verify: test `mg_req_0612_public_functions_are_steps`
 
@@ -86,7 +86,7 @@ seed, in that order of precedence. Raw tables and seeds are named without the sc
    parameter never resolves to the step itself. A default value is allowed and never used,
    because Mergus passes every parameter.
 
-- Until: 0.11 (replaced by MG-REQ-0621, decision 0176)
+- Until: 0.10 (replaced by MG-REQ-0621, decision 0176)
 - Kind: behavior
 - Verify: test `mg_req_0614_parameters_resolve_inputs`
 
@@ -98,7 +98,7 @@ in the file. A file without it MUST be an error stating the missing function nam
 1. MG-REQ-0615.1: the error has the next free `MG-06xx` code and exit code 1. Its message names
    the file and the expected definition, `def <stem>(...)`.
 
-- Until: 0.11 (replaced by MG-REQ-0622, decision 0176)
+- Until: 0.10 (replaced by MG-REQ-0622, decision 0176)
 - Kind: behavior
 - Verify: test `mg_req_0615_result_function_required`
 
@@ -113,7 +113,7 @@ reject it with the fix ("return the LazyFrame"):
    validation error with the next free `MG-06xx` code and exit code 1, naming the line and
    giving the fix.
 
-- Until: 0.11 (replaced by MG-REQ-0623, decision 0176)
+- Until: 0.10 (replaced by MG-REQ-0623, decision 0176)
 - Kind: behavior
 - Verify: test `mg_req_0616_collect_rejected`
 
@@ -127,8 +127,8 @@ reject it with the fix ("return the LazyFrame"):
 
 ### MG-REQ-0618 · Shared code lives in lib
 
-Reusable Python MUST live in `lib/*.py` and be imported normally. Mergus MUST include the
-imported `lib` modules in the fingerprint of the models that import them:
+Reusable Python MUST live in `lib/*.py`, from phase 0.10 `functions/python/*.py`, and be imported normally. Mergus MUST include the
+imported modules in the fingerprint of the models that import them:
 
 1. MG-REQ-0618.1: `lib` is first on the child's `sys.path` (MG-REQ-0679.1), so `lib/helpers.py`
    is imported as `helpers`. An absolute import whose first name part is the stem of a
@@ -150,7 +150,7 @@ Mergus running. `mergus preview <model> --step <step>` shows the output of any s
    package. Imported from a test and called with LazyFrames built by hand, the step returns
    the same LazyFrame as when Mergus runs it on the same data.
 
-- Until: 0.11 (replaced by MG-REQ-0620, decision 0176)
+- Until: 0.10 (replaced by MG-REQ-0620, decision 0176)
 - Kind: behavior
 - Verify: test `mg_req_0619_step_callable_in_pytest`
 
@@ -179,7 +179,7 @@ functions:
    - a return of a `.format(...)` call on a string literal;
    - a return of `None`, or a step with no `return`.
 
-From phase 0.11 only .3 applies, and any library may be imported (MG-REQ-0620.2).
+From phase 0.10 only .3 applies, and any library may be imported (MG-REQ-0620.2).
 
 - Kind: behavior
 - Verify: test `mg_req_0687_py_model_is_polars_only`

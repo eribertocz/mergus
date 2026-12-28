@@ -11,11 +11,12 @@ depends_on: [architecture-boundaries]
 
 | Zone | Holds | Lifetime | Writes | Reads |
 |---|---|---|---|---|
-| raw | Extracted data as received | Retention (default 30 days of loads) | Extraction | Models |
+| raw | Extracted data as received | Until a person deletes it; earlier versions 1 year (MG-REQ-0545) | Loads | Models |
 | work | Intermediate results of one run, spill files | Deleted when the run ends | Engines | Engines |
-| intermediate | Intermediate models with `materialize = true` (MG-REQ-0526) | Until unused for 30 days | Models | Models |
-| ops | Ops tables and samples of failing rows | Two-tier retention (`ops/`) | `mergus-ops` | Per permissions |
-| gold | Published tables and summaries | Kept while a manifest or the rollback window needs them | Publication only | Executor (pinned), BI |
+| intermediate | Intermediate models that are stored (MG-REQ-0531) | While a model uses it | Models | Models |
+| gold | Published tables and summaries | Until a person deletes it; earlier versions 90 days | Publication only | Models, executor (pinned), BI |
+
+operations is no zone of data: it is the history of Mergus (MG-REQ-0536).
 
 ### MG-REQ-0501 · Separate stores
 
@@ -29,15 +30,16 @@ that would place both behind the same credentials MUST be a validation error:
 3. MG-REQ-0501.3: the error names both zones and the shared value, with the next free
    `MG-05xx` code.
 
+- Until: 0.10 (replaced by MG-REQ-0532, decision 0200)
 - Kind: behavior
 - Verify: test `mg_req_0501_raw_and_gold_separate_credentials`
 - Decision: 0042
 
 ### MG-REQ-0502 · One direction
 
-Data MUST flow only raw → work → gold. No step reads gold to write raw, and only the
-publication step writes gold (INV-02). A stored intermediate (MG-REQ-0526) is written from
-work and read into work; no step reads gold to write it.
+Data MUST enter only by a load into raw, and only the publication step writes gold (INV-02). A model reads raw,
+intermediate and gold, read only, and its result goes from work to the store of its folder (MG-REQ-0389). No load reads a
+table of the three stores, and no table reads itself through others (MG-REQ-0375).
 
 - Kind: behavior
 - Verify: test `mg_req_0502_data_flows_one_way`
@@ -48,6 +50,8 @@ work and read into work; no step reads gold to write it.
 
 The work zone of a run MUST be deleted when the run ends, successfully or not, and at the
 start of the next run if a crash left it behind:
+
+From phase 0.10 `.mergus/work/` is the work folder of MG-REQ-0540.
 
 1. MG-REQ-0503.1: the work zone of a run is its scratch directory, `.mergus/work/runs/<run_id>/`.
    It is deleted when the run ends, whether it succeeds, fails or is cancelled. At the start of a
@@ -73,7 +77,7 @@ network storage, and MUST respect `temp_max`.
 
 - Kind: behavior
 - Verify: test `mg_req_0504_spill_local_and_bounded`
-- Phase: 0.12
+- Phase: 0.13
 - Decision: 0042
 
 ### MG-REQ-0526 · Stored intermediates live in the raw store
@@ -107,25 +111,30 @@ sensitive as the raw it is computed from, so it shares raw's credentials and enc
 7. MG-REQ-0526.7: when the stored table cannot be written, the model's step fails like any
    failed step (MG-REQ-0706); Mergus never continues as if it were stored.
 
+- Until: 0.10 (replaced by MG-REQ-0531, decision 0200)
 - Kind: behavior
 - Verify: test `mg_req_0526_stored_intermediates_in_raw_store`
 - Phase: 0.9
 - Decision: 0128
 - Depends: MG-REQ-0656, MG-REQ-1201
 
-### MG-REQ-0531 · Intermediates have a catalog of their own
+### MG-REQ-0531 · The store intermediate is made only when it is needed
 
-From phase 0.11 the stored intermediates (MG-REQ-0526) MUST live in a DuckLake of their own, `intermediate`, and not in the raw store:
+A model of `models/intermediate/` MUST be computed inside the run that needs it, and stored in the store `intermediate` only with `materialize = true`
+(MG-REQ-0656):
 
-1. MG-REQ-0531.1: it takes its profile and location from `[raw]`, in the folder `intermediate/`, with its own catalog and data key; in
-   PostgreSQL, a schema of its own. It exists once a model is stored in it, and a project that stores none has no such store.
-2. MG-REQ-0531.2: its earlier versions are no history for anybody: maintenance expires those older than one day and deletes
-   their files, whatever the retention of raw.
-3. MG-REQ-0531.3: a stored table is `<schema>.<model>__<h>`. The rest of MG-REQ-0526 holds as it is.
-4. MG-REQ-0531.4: the schema `intermediate` of the raw catalog is used no more, and nothing brings its tables over (MG-REQ-1546).
+1. MG-REQ-0531.1: its table is `intermediate.<group>.<table>`, by the names of MG-REQ-0544.1. The table `intermediate.mergus.stored` says for each one
+   its model, its fingerprint (MG-REQ-0711), its environment and when it was written and last used. A table and its row are written in one transaction.
+2. MG-REQ-0531.2: a model whose fingerprint is that of its row is not computed again: it is a `skip` step with reason `result_available`
+   (MG-REQ-0744.2), and who reads it reads the table.
+3. MG-REQ-0531.3: an environment other than `prod` that shares the store reads a table whose fingerprint is its own, and otherwise computes the model and
+   stores nothing.
+4. MG-REQ-0531.4: when the table cannot be written the step fails as any other (MG-REQ-0706).
+5. MG-REQ-0531.5: a table that no model of the project uses any more is removed by maintenance (MG-REQ-0549). It is no history for anybody.
 
 - Kind: behavior
-- Verify: test `mg_req_0531_intermediates_in_their_own_catalog`
-- Phase: 0.11
-- Depends: MG-REQ-0526, MG-REQ-0389
-- Decision: 0196
+- Verify: test `mg_req_0531_intermediate_stored_when_needed`
+- Phase: 0.10
+- Depends: MG-REQ-0389, MG-REQ-0532, MG-REQ-0656
+- Decision: 0196, 0200
+

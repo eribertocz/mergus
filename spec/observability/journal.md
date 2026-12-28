@@ -130,7 +130,7 @@ line of MG-REQ-1103.1, which meets the logs of C6 DLV-7.4 (`timestamp`, `level`,
 Ops detail MUST be kept 30 days and a daily summary (durations, rows, success rate, quality
 per table) 13 months by default, both configurable:
 
-1. MG-REQ-1104.1: `project.toml` `[ops]` takes `detail_days` (integer 1 to 3650, default 30)
+1. MG-REQ-1104.1: `project.toml` `[ops]`, from phase 0.10 `[operations]`, takes `detail_days` (integer 1 to 3650, default 30)
    and `summary_months` (integer 1 to 120, default 13); another value is a configuration
    error of MG-REQ-0316;
 2. MG-REQ-1104.2: after loading journals, the finalizer takes the cutoff `now - detail_days`

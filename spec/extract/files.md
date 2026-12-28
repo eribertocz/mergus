@@ -76,7 +76,7 @@ exactly these keys, and every other key MUST be a validation error:
    other than `none` or `column:<name>`, are validation errors on a file table: the file is
    the unit of change;
 5. MG-REQ-0451.5: the rules of this file apply to `mode = "copy"`; a file source in `live` or
-   `connect` mode keeps MG-REQ-0405 and MG-REQ-0409 unchanged. In `copy` mode, a `location`
+   `connect` mode keeps MG-REQ-0405 and MG-REQ-0409 unchanged, until phase 0.10. In `copy` mode, a `location`
    that is an object-store URL (`s3://`, `gs://`, `az://`, `https://`) is a validation error
    until object-storage credentials are due (MG-REQ-1006).
 

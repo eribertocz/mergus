@@ -45,7 +45,7 @@ verified TLS MUST be accepted only when it is local:
 
 ### MG-REQ-1053 · Encryption at rest
 
-Raw MUST be encrypted (MG-REQ-0515). Gold MAY be encrypted with `encrypted = true`. Spill
+Raw MUST be encrypted (MG-REQ-0515) and gold MAY be, with `encrypted = true`, until phase 0.10; from then on the company decides it once for the three stores (MG-REQ-0543). Spill
 files MUST be readable only by the running user and deleted at the end of the run.
 
 1. MG-REQ-1053.1: `encrypted` is a boolean of `[gold]` in `project.toml`, default false; when
@@ -70,7 +70,8 @@ MUST walk the journal and manifest chains and report any deletion, edit or reord
 
 1. MG-REQ-1054.1: the chained journal is the audit log, `audit.jsonl` in the ops directory
    (MG-REQ-0278.1), append-only, written only by `mergus-ops`, never loaded into the ops
-   tables and never expired. The run journals of MG-REQ-1102 are not chained;
+   tables and never expired. From phase 0.10 it is a table of operations (MG-REQ-0536.2) that only gains rows, one for each line, with
+   the same bytes, chain and terms. The run journals of MG-REQ-1102 are not chained;
 2. MG-REQ-1054.2: each line is the canonical JSON (MG-REQ-0208) of one entry of
    MG-REQ-1055.1, whose `previous` is `sha256:` and the 64 lowercase hexadecimal digits of
    the SHA-256 of the previous line's bytes without its line feed, and
@@ -110,14 +111,14 @@ identity:
    `run`), `run_id`, `environment`, `actor` (who, MG-REQ-1108), `host` (from where: the host
    name the operating system reports, through the `Environment` port; absent when it reports
    none or an empty name), `exit_code`, and
-   `identity` (which identity, MG-REQ-1011) from phase 0.12, absent before. It holds no secret
+   `identity` (which identity, MG-REQ-1011) from phase 0.13, absent before. It holds no secret
    and no row value;
 2. MG-REQ-1055.2: in this phase the audited actions are `run` and `backfill`; each other
    action listed is audited by the issue that adds it, and changes of PII decisions and of labels from
-   phase 0.12: the first command that reads a changed decision writes the entry. A command whose ops directory cannot be
+   phase 0.13: the first command that reads a changed decision writes the entry. A command whose ops directory cannot be
    written warns as MG-REQ-1102.5 and appends nothing;
-3. MG-REQ-1055.3: later versions add `model_change` (phase 0.11, MG-REQ-1475), and `import` with its
-   activation (phase 0.12, MG-REQ-1558, MG-REQ-1559), whose entries carry members of their own.
+3. MG-REQ-1055.3: later versions add `model_change` (phase 0.12, MG-REQ-1475), and `import` with its
+   activation (phase 0.13, MG-REQ-1558, MG-REQ-1559), whose entries carry members of their own.
 
 - Kind: behavior
 - Verify: test `mg_req_1055_sensitive_actions_journaled`
@@ -127,7 +128,7 @@ identity:
 ### MG-REQ-1056 · Right to be forgotten
 
 `mergus forget --subject <column>=<value>` MUST pseudonymize the value, find affected tables
-by lineage, delete the rows in raw, work and gold, publish normally, expire older versions
+by lineage, delete the rows in the three stores (MG-REQ-0548) and the work folder, publish normally, expire older versions
 holding the data, and record an erasure certificate that holds the pseudonym, never the
 value. (After the MVP.)
 
@@ -142,7 +143,7 @@ SBOM attached. `cargo-deny` and `cargo-audit` MUST pass on every pull request.
 
 - Kind: process
 - Verify: check `release-signing`
-- Phase: 0.12
+- Phase: 0.13
 
 ### MG-REQ-1058 · Verified extensions
 

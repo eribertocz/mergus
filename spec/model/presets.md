@@ -2,7 +2,7 @@
 id: model-presets
 title: Preset functions, the same in DuckDB and Polars
 crate: mergus-project
-phase: "0.11"
+phase: "0.12"
 status: draft
 depends_on: [model-reuse, model-python]
 ---
@@ -43,8 +43,8 @@ table of the project.
 ### MG-REQ-0690 · Preset functions are copied into the project
 
 Mergus MUST carry the preset functions of the table above, each as a DuckDB macro and as a
-Python function. A preset MUST exist in a project only as text in `macros/mergus.sql` or in
-`lib/mergus.py`, written there the first time it is used:
+Python function. A preset MUST exist in a project only as text in `functions/sql/mergus.sql` or in
+`functions/python/mergus.py`, written there the first time it is used:
 
 1. MG-REQ-0690.1: the runtime offers the operations `add` and `restore` of a preset, in one
    language or in both. `add` appends the preset's text to the file of its language,
@@ -55,15 +55,15 @@ Python function. A preset MUST exist in a project only as text in `macros/mergus
    `restore` take `--sql` or `--py`, and both when neither is given. `ls` lists each preset
    with its state in each language: `absent`, `preset` or `edited`, and with `--json` emits
    the same as events.
-2. MG-REQ-0690.2: both files are ordinary project files: `macros/mergus.sql` follows
-   MG-REQ-0641 to MG-REQ-0644, and `lib/mergus.py` follows MG-REQ-0618 and MG-REQ-0687, and
-   is imported as `mergus`. Mergus writes no other file of `macros/` or `lib/`, and never
+2. MG-REQ-0690.2: both files are ordinary project files: `functions/sql/mergus.sql` follows
+   MG-REQ-0641 to MG-REQ-0644, and `functions/python/mergus.py` follows MG-REQ-0618 and MG-REQ-0687, and
+   is imported as `mergus`. Mergus writes no other file of `functions/`, and never
    removes a definition.
 3. MG-REQ-0690.3: nothing is loaded unless a project file defines it. A `.sql` model that
    calls a preset the project does not define gets the unresolved-function error with the
    fix `mergus preset add <name> --sql`; a `.py` model that imports one gets the import error
    with the fix `mergus preset add <name> --py`.
-4. MG-REQ-0690.4: a preset name defined in another file of `macros/` is the clash of
+4. MG-REQ-0690.4: a preset name defined in another file of `functions/sql/` is the clash of
    MG-REQ-0642.3, naming both files.
 5. MG-REQ-0690.5: a new Mergus version never changes either file. `ls` shows `edited` for a
    definition that differs from the preset of the running version.
@@ -75,8 +75,8 @@ Python function. A preset MUST exist in a project only as text in `macros/mergus
 ### MG-REQ-0691 · The text of the preset functions
 
 The text Mergus writes MUST be exactly this, one definition per preset, in the order of the
-table, each preceded by one blank line. `macros/mergus.sql` starts with the line
-`-- Preset functions of Mergus. This file is yours: edit it freely.` and `lib/mergus.py`
+table, each preceded by one blank line. `functions/sql/mergus.sql` starts with the line
+`-- Preset functions of Mergus. This file is yours: edit it freely.` and `functions/python/mergus.py`
 with the docstring, the import and the helper shown below, which `add` writes once:
 
 ```sql
