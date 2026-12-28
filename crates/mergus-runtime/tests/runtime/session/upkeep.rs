@@ -62,4 +62,7 @@ fn mg_req_1541_2_state_of_another_version_is_left_alone() {
     let state = Path::new(ROOT).join(".mergus");
     let kept = files_of(&machine.files, &state).into_keys();
     assert_eq!(kept.collect::<Vec<_>>(), [state.join("state_version")]);
+    // A command that needs no state does not look at it.
+    let read = ask!(machine, ls, LsRequest);
+    assert_eq!(read.exit_code, 0);
 }
