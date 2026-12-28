@@ -86,7 +86,8 @@ The lineage of every table that a model makes MUST be complete, partial or none,
    Mergus knows which tables a Python model received, and not what it did with them.
 3. MG-REQ-1129.3: none: nothing at all comes from raw, whatever it is made with; it goes before partial. It is published as any other: Mergus shows it and stops nothing.
 4. MG-REQ-1129.4: the state goes on to what reads the table: with one input that is partial, or that is none beside others that are not, it is partial.
-5. MG-REQ-1129.5: the cause is one sentence that names the model and the line, such as "`gold.sales.forecast` passes through Python". `lineage`, `status`, `plan`, the
+5. MG-REQ-1129.5: the cause is one sentence that names the model and the line, such as "`gold.sales.forecast` passes through Python: Mergus
+   knows the tables it was given, and not what else it read" or, for none, "`gold.sales.forecast` uses no table of raw: its lineage is not guaranteed". `lineage`, `status`, `plan`, the
    published catalog and the map say it: as the members `lineage` (`complete`, `partial`, `none`) and `lineage_cause` of a table entry of the manifest, optional, in
    its next minor version, and the same two in the documents of `lineage` and `status`.
 6. MG-REQ-1129.6: it is about where the data comes from, never about whether the code or the data is right: the person answers for those.
