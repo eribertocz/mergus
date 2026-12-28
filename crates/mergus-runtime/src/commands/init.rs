@@ -2,6 +2,7 @@
 //! (MG-REQ-1301, MG-REQ-1349); with `--demo`, a project with sample data that a run
 //! extracts, transforms, publishes and validates against Menura (MG-REQ-1302).
 
+use mergus_contracts::{Text, text};
 use mergus_ports::{SqlText, sql};
 use mergus_project::ConfigKind;
 
@@ -39,7 +40,7 @@ pub(crate) fn init(
     let root = ports
         .environment
         .current_dir()
-        .map_err(|error| CommandError::Unreadable(error.to_string()))?;
+        .map_err(|error| CommandError::Unreadable(error.text()))?;
     let folder = root
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -47,21 +48,25 @@ pub(crate) fn init(
     let asks = !invocation.flag("--yes") && !output.json();
     let person = ports.who_answers(Asked::Choice).filter(|_| asks);
     let mut answer =
-        |option: &str, question: &str, default: &str| -> Result<String, CommandError> {
+        |option: &str, question: Text, default: &str| -> Result<String, CommandError> {
             if let Some(given) = invocation.value(option) {
                 return Ok(given.to_owned());
             }
             let Some(person) = person else {
                 return Ok(default.to_owned());
             };
-            output.ask(&format!("{question} [{default}]: "))?;
+            output.ask(&text!("runtime-choice", question, default))?;
             let typed = person.answer(Asked::Choice, &ports.cancel).text();
             let typed = typed.trim();
             Ok(if typed.is_empty() { default } else { typed }.to_owned())
         };
-    let name = answer("--name", "Project name", &default_name(&folder))?;
-    let profile = answer("--profile", "Storage profile", PROFILES[0])?;
-    let location = answer("--location", "Gold location", LOCATION)?;
+    let name = answer(
+        "--name",
+        text!("runtime-project-name"),
+        &default_name(&folder),
+    )?;
+    let profile = answer("--profile", text!("runtime-storage-profile"), PROFILES[0])?;
+    let location = answer("--location", text!("runtime-gold-location"), LOCATION)?;
     valid("project", &name)?;
     if !PROFILES.contains(&profile.as_str()) {
         return Err(UsageError::InvalidValue {
@@ -71,11 +76,8 @@ pub(crate) fn init(
         }
         .into());
     }
-    let demo = invocation.flag(DEMO);
-    let plan = Plan {
-        root,
-        entries: entries(&name, &profile, &location, demo),
-    };
+    let entries = entries(&name, &profile, &location, invocation.flag(DEMO));
+    let plan = Plan { root, entries };
     plan.check(ports.files)?;
     Ok(plan)
 }

@@ -1,5 +1,6 @@
 //! Tests of the schema of `sources/*.toml` (MG-REQ-0376).
 
+use mergus_contracts::Text;
 use std::path::Path;
 
 use mergus_ports::FileSystem;
@@ -26,7 +27,7 @@ fn problems(source: &str) -> Vec<ProjectError> {
         Err(other) => vec![ProjectError::InvalidToml {
             path: String::new(),
             line: 0,
-            message: other.to_string(),
+            message: Text::verbatim(other.to_string()),
         }],
     }
 }

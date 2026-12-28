@@ -3,6 +3,7 @@
 //! (MG-REQ-1035.5), the gold gate of stage 4 (MG-REQ-1036.1), and both again in stage 6
 //! for the models that are not resolved (MG-REQ-1035.7, MG-REQ-1036.2).
 
+use mergus_contracts::text;
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_contracts::generated::mergus_manifest_v1::{PiiColumn, PiiColumnLabelsItem};
@@ -221,7 +222,7 @@ fn may_number(labels: &TableLabels, error: &PiiOptionError) -> bool {
 fn lineage(parser: &dyn SqlParser, path: &str, code: &str) -> Result<ColumnLineage, PortError> {
     if !path.ends_with(".sql") {
         return Ok(ColumnLineage::Opaque {
-            part: Some("the code of a Python model"),
+            part: Some(text!("publish-python-code")),
         });
     }
     let tree = parser.parse(code)?;

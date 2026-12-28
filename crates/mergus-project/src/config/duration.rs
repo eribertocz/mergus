@@ -2,6 +2,7 @@
 //! each value, whose error shows the accepted form, and the deprecated forms, which keep
 //! working (MG-REQ-0384.4).
 
+use mergus_contracts::{Text, text};
 use std::ops::Range;
 
 use mergus_contracts::time::{Interval, Unit};
@@ -102,7 +103,7 @@ pub(crate) fn check(
         problems.push(ProjectError::InvalidValue {
             path: path.to_owned(),
             line: file.lines.get(&at).map_or(1, |lines| lines.value),
-            message: format!("`{}` {}", shown(value), expected(form)),
+            message: expected(form, value),
             key,
             suggestion: None,
         });
@@ -131,27 +132,14 @@ fn shown(value: &Value) -> String {
 }
 
 /// Why a value that is not of `form` is refused, with the accepted form.
-fn expected(form: Form) -> &'static str {
+fn expected(form: Form, value: &Value) -> Text {
+    let value = shown(value);
     match form {
-        Form::Duration(Unit::Second, _) => {
-            "is not a duration; write a positive number and a unit, `second`, `minute`, `hour` or \
-             `day`, once or more, such as `\"30 minutes\"` or `\"1 hour 30 minutes\"`"
-        }
-        Form::Duration(..) => {
-            "is not a duration; write a positive number and a unit, `minute`, `hour` or `day`, \
-             once or more, such as `\"6 hours\"` or `\"1 day 12 hours\"`"
-        }
-        Form::Window => {
-            "is not a window; write two TOML local times, such as \
-             `{ start = 22:00:00, end = 06:00:00 }`"
-        }
-        Form::Deletes(true) => {
-            "is not a way to find deletes; write `{ column = \"<name>\" }`, `\"compare\"` or \
-             `\"none\"`"
-        }
-        Form::Deletes(false) => {
-            "is not a way to find deletes in files; write `{ column = \"<name>\" }` or `\"none\"`"
-        }
+        Form::Duration(Unit::Second, _) => text!("project-duration-seconds", value),
+        Form::Duration(..) => text!("project-duration", value),
+        Form::Window => text!("project-window", value),
+        Form::Deletes(true) => text!("project-deletes", value),
+        Form::Deletes(false) => text!("project-deletes-files", value),
     }
 }
 

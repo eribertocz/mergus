@@ -1,6 +1,6 @@
 //! MG-REQ-1007: `mergus secret set`.
 
-use mergus_ports::{Keychain, PortError};
+use mergus_ports::{Keychain, Message, PortError};
 use mergus_sim::{SimKeychain, SimRandom};
 
 use super::{Outcome, ROOT, Setup, project};
@@ -36,11 +36,15 @@ impl Keychain for Locked {
     }
 
     fn set(&self, _: &str, _: &str, _: &str) -> Result<(), PortError> {
-        Err(PortError::Failed("no Secret Service is running".to_owned()))
+        Err(PortError::Failed(Message::said(
+            "no Secret Service is running",
+        )))
     }
 
     fn delete(&self, _: &str, _: &str) -> Result<(), PortError> {
-        Err(PortError::Failed("no Secret Service is running".to_owned()))
+        Err(PortError::Failed(Message::said(
+            "no Secret Service is running",
+        )))
     }
 }
 

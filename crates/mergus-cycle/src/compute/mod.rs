@@ -6,6 +6,7 @@
 //! (MG-REQ-0704, MG-REQ-0515). The bytes the computed steps scan are measured at that
 //! snapshot (MG-REQ-0718.2).
 
+use mergus_contracts::{Told, text};
 mod columns;
 mod in_place;
 mod inputs;
@@ -216,7 +217,7 @@ pub(crate) fn attached(
 /// The model of `step`.
 fn model_of<'p>(project: &'p ReadProject, step: &PlanStep) -> Result<&'p ReadModel, CycleError> {
     find_model(project, &step.model)
-        .ok_or_else(|| CycleError::Internal(format!("no model `{}`", step.model)))
+        .ok_or_else(|| CycleError::Internal(text!("cycle-no-model", name = &step.model)))
 }
 
 /// Whether the reference `input` names a table of raw.
@@ -257,12 +258,11 @@ fn raw_input(context: &WorkContext<'_>, project: &ReadProject) -> Result<SqlCata
     let storage = zone_storage(&project.configuration)
         .into_iter()
         .find(|storage| storage.zone == Zone::Raw)
-        .ok_or_else(|| CycleError::Internal("the project has no raw zone".to_owned()))?;
+        .ok_or_else(|| CycleError::Internal(text!("cycle-no-raw-zone")))?;
     let connection = match &storage.catalog {
         Catalog::Postgres { secret } => {
-            let reference = Reference::parse(secret).ok_or_else(|| {
-                CycleError::Internal(format!("`{secret}` is not a secret reference"))
-            })?;
+            let reference = Reference::parse(secret)
+                .ok_or_else(|| CycleError::Internal(text!("cycle-not-a-reference", secret)))?;
             let places = context.ports.secrets(&project.root);
             let value = places.resolve(&reference, "raw.catalog");
             Some(value.map_err(|error| secret_diagnostic(&error))?)
@@ -275,7 +275,7 @@ fn raw_input(context: &WorkContext<'_>, project: &ReadProject) -> Result<SqlCata
             catalog,
             name: storage.catalog.name().to_owned(),
         }),
-        Err(error) => Err(Stop::of_coded(error.code(), error.to_string())),
+        Err(error) => Err(Stop::of_coded(error.code(), error.text())),
     }
 }
 
@@ -315,11 +315,7 @@ pub(crate) fn described(
         let found = columns
             .get(input)
             .or_else(|| seed.map(|seed| &seed.columns))
-            .ok_or_else(|| {
-                CycleError::Internal(format!(
-                    "`{path}` reads `{input}`, which raw does not hold: its source is read in place"
-                ))
-            })?;
+            .ok_or_else(|| CycleError::Internal(text!("cycle-read-in-place", path, input)))?;
         inputs.insert(input.clone(), found.clone());
     }
     let parser = context.ports.sql_parser;

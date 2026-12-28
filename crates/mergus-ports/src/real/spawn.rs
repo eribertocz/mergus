@@ -4,15 +4,19 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use crate::{CancelToken, Child, Place, PortError, PortName, ProcessCommand, Spawner};
+use crate::{
+    CancelToken, Child, Operation, Place, PortError, PortName, ProcessCommand, Said, Spawner,
+    message,
+};
 
 /// Starts child processes of the operating system.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RealSpawner;
 
 /// Gives the port error of an I/O error of `operation` on `target`.
-fn at(operation: &'static str, target: &str) -> impl Fn(std::io::Error) -> PortError {
-    move |error| Place::new(PortName::Process, operation, target).io(&error)
+fn at(operation: Operation, target: impl Into<Said>) -> impl Fn(std::io::Error) -> PortError {
+    let target = target.into();
+    move |error| Place::new(PortName::Process, operation, target.clone()).io(&error)
 }
 
 /// A child process of the operating system.
@@ -34,7 +38,7 @@ impl Spawner for RealSpawner {
             return start(command, (Stdio::null(), Stdio::null()), Tie::None);
         };
         let shown = path.display().to_string();
-        let failed = at("create", &shown);
+        let failed = at(Operation::Create, &shown);
         // Both ends append, so that a line of one never writes over a line of the other.
         let mut new = std::fs::OpenOptions::new();
         let file = new.append(true).create_new(true).open(path);
@@ -48,7 +52,7 @@ impl Spawner for RealSpawner {
     }
 
     fn current_exe(&self) -> Result<PathBuf, PortError> {
-        std::env::current_exe().map_err(at("find", "the executable of this process"))
+        std::env::current_exe().map_err(at(Operation::Find, message!("ports-this-executable")))
     }
 
     fn on_termination(&self, token: CancelToken) {
@@ -72,7 +76,7 @@ impl Child for RealChild {
         self.child
             .try_wait()
             .map(|status| status.map(|status| status.code()))
-            .map_err(at("wait for", "a child process"))
+            .map_err(at(Operation::WaitFor, message!("ports-a-child-process")))
     }
 
     fn interrupt(&mut self) -> Result<(), PortError> {
@@ -80,7 +84,9 @@ impl Child for RealChild {
     }
 
     fn kill(&mut self) -> Result<(), PortError> {
-        self.child.kill().map_err(at("stop", "a child process"))
+        self.child
+            .kill()
+            .map_err(at(Operation::Stop, message!("ports-a-child-process")))
     }
 }
 
@@ -113,7 +119,9 @@ fn start(
         child.current_dir(dir);
     }
     own_group(&mut child, tie);
-    let child = child.spawn().map_err(at("start", &command.program))?;
+    let child = child
+        .spawn()
+        .map_err(at(Operation::Start, &command.program))?;
     Ok(Box::new(RealChild { child }))
 }
 
@@ -145,9 +153,15 @@ fn own_group(command: &mut Command, tie: Tie) {
 fn interrupt_group(child: &mut std::process::Child) -> Result<(), PortError> {
     use nix::sys::signal::{Signal, killpg};
     use nix::unistd::Pid;
-    let place = || Place::new(PortName::Process, "interrupt", "a child process");
+    let place = || {
+        Place::new(
+            PortName::Process,
+            Operation::Interrupt,
+            message!("ports-a-child-process"),
+        )
+    };
     let group = i32::try_from(child.id())
-        .map_err(|_| place().failed(format!("process id {}", child.id())))?;
+        .map_err(|_| place().failed(message!("ports-why-process-id", pid = child.id())))?;
     killpg(Pid::from_raw(group), Signal::SIGINT).map_err(|error| place().io(&error.into()))
 }
 
@@ -155,7 +169,9 @@ fn interrupt_group(child: &mut std::process::Child) -> Result<(), PortError> {
 /// safe binding, and this crate has no `unsafe` (MG-REQ-0009): the child is ended instead.
 #[cfg(windows)]
 fn interrupt_group(child: &mut std::process::Child) -> Result<(), PortError> {
-    child.kill().map_err(at("stop", "a child process"))
+    child
+        .kill()
+        .map_err(at(Operation::Stop, message!("ports-a-child-process")))
 }
 
 /// Cancels `token` on SIGTERM.

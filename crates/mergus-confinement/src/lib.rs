@@ -28,6 +28,7 @@ mod child;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+mod reason;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod unix;
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
@@ -52,6 +53,7 @@ use unsupported as system;
 use windows as system;
 
 pub use child::{ConfinedChild, Pipes};
+pub use reason::Reason;
 
 /// A program to start confined.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -79,20 +81,18 @@ pub struct ReadPath {
     pub owned: bool,
 }
 
-/// Why a child was not started.
-#[derive(Debug, thiserror::Error)]
+/// Why a child was not started. Its texts are those of the crate that starts one.
+#[derive(Debug)]
 pub enum ConfinementError {
     /// This machine cannot confine a child (MG-REQ-0688.5).
-    #[error("this machine cannot confine a process: {mechanism} is not available ({detail})")]
     Missing {
-        /// The mechanism, such as `Landlock`.
+        /// The mechanism, such as `Landlock`; `none` when this system has none.
         mechanism: &'static str,
-        /// What the system answered.
-        detail: String,
+        /// Why it is not available.
+        detail: Reason,
     },
     /// The child could not read `path`, whose permissions Mergus does not change
     /// (MG-REQ-0688.7).
-    #[error("a confined process cannot read `{}`; to allow it, run: {command}", path.display())]
     Unreadable {
         /// The directory.
         path: PathBuf,
@@ -100,7 +100,6 @@ pub enum ConfinementError {
         command: String,
     },
     /// The program could not be started.
-    #[error("`{}` could not be started: {error}", program.display())]
     Start {
         /// The program.
         program: PathBuf,

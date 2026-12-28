@@ -9,7 +9,7 @@
 use std::path::Path;
 
 use mergus_catalog::{CatalogError, CatalogStore, STATE_VERSION, check_version, read_marker};
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Told};
 use mergus_ops::{OpsSettings, ops_version};
 use mergus_project::Configuration;
 
@@ -112,19 +112,19 @@ fn newer_state(
     let exists = ports
         .files
         .exists(&database)
-        .map_err(|error| UpkeepError::Unreadable(error.to_string()))?;
+        .map_err(|error| UpkeepError::Unreadable(error.text()))?;
     let Some(duckdb) = ports.ops_database.filter(|_| exists) else {
         return Ok(found);
     };
     let ops = scratch.join("ops");
     let opened = tables::duplicate(ports.files, &database, &ops)
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.text())
         .and_then(|_| {
             let copied = serde_json::json!({
                 "ops": { "profile": "local", "location": ops.display().to_string() }
             });
             let settings = OpsSettings::of_project(root, Some(&copied));
-            ops_version(duckdb, ports.files, &settings).map_err(|error| error.to_string())
+            ops_version(duckdb, ports.files, &settings).map_err(|error| error.text())
         });
     let error = match opened {
         Ok(version) => version.and_then(|found| UpkeepError::newer_ops(&database, &found)),

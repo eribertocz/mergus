@@ -1,13 +1,14 @@
 //! An incremental read of one table whose position moves only once the caller has committed
 //! each chunk (MG-REQ-0412, MG-REQ-0413, MG-REQ-0418).
 
+use mergus_contracts::{Text, text};
 use std::num::NonZeroU32;
 
 use arrow::array::{Array, AsArray, BooleanArray};
 use arrow::compute::{filter_record_batch, is_not_null, not};
 use arrow::datatypes::DataType;
 use arrow::record_batch::RecordBatch;
-use mergus_ports::{PortError, SqlValue};
+use mergus_ports::{Message, PortError, SqlValue, message};
 use mergus_project::Source;
 
 use crate::engine::AttachedSource;
@@ -281,13 +282,13 @@ impl<'a> IncrementalReader<'a> {
         let DeletePolicy::Column(column) = &self.options.deletes else {
             return Ok((batches, Vec::new()));
         };
-        let failed = |error: arrow::error::ArrowError| PortError::Failed(error.to_string());
+        let failed = |error: arrow::error::ArrowError| PortError::Failed(Message::said(error));
         let mut rows = Vec::new();
         let mut deleted = Vec::new();
         for batch in batches {
-            let flag = batch.column_by_name(column).ok_or_else(|| {
-                PortError::Failed(format!("the rows have no delete column `{column}`"))
-            })?;
+            let flag = batch
+                .column_by_name(column)
+                .ok_or_else(|| PortError::Failed(message!("source-no-delete-column", column)))?;
             let marked: BooleanArray = if flag.data_type() == &DataType::Boolean {
                 flag.as_boolean()
                     .iter()
@@ -318,9 +319,7 @@ fn read_since(
     match temporal {
         None => Ok(watermark.to_owned()),
         Some(temporal) => temporal.minus(watermark, options.overlap).ok_or_else(|| {
-            PortError::Failed(format!(
-                "the watermark `{watermark}` is not a value of the column `{column}`"
-            ))
+            PortError::Failed(message!("source-mark-not-a-value", watermark, column))
         }),
     }
 }
@@ -366,14 +365,14 @@ fn refuse_unrunnable(
     options: &LoadOptions,
     columns: &[SourceColumn],
 ) -> Result<(), ExtractError> {
-    let refuse = |option, reason: &str| ExtractError::DeletesNotRunnable {
+    let refuse = |option, reason: Text| ExtractError::DeletesNotRunnable {
         source_name: source.name.clone(),
         table: table.name.clone(),
         option,
-        reason: reason.to_owned(),
+        reason,
     };
     if options.deletes == DeletePolicy::Compare && table.key.is_empty() {
-        return Err(refuse("deletes", "it has no `key` to compare"));
+        return Err(refuse("deletes", text!("source-compare-without-key")));
     }
     if options.delete_window.is_none() {
         return Ok(());
@@ -386,9 +385,6 @@ fn refuse_unrunnable(
     });
     match temporal {
         Some(_) => Ok(()),
-        None => Err(refuse(
-            "delete_window",
-            "its incremental column is missing or not a date or time column",
-        )),
+        None => Err(refuse("delete_window", text!("source-window-not-a-date"))),
     }
 }

@@ -32,9 +32,9 @@ pub fn parameter_name_problems(
         for table in keys(&source.file.value, "tables") {
             let current = format!("{}__{table}", source.name).to_lowercase();
             let changes = format!("{current}__changes");
-            check("raw table", current, &source.file.path, None);
+            check("raw-table", current, &source.file.path, None);
             if known.resolves("", "", &changes) {
-                check("raw table", changes, &source.file.path, None);
+                check("raw-table", changes, &source.file.path, None);
             }
         }
     }

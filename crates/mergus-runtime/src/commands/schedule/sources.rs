@@ -2,6 +2,7 @@
 //! ops zone the load registry lies in, and the source attached through its care
 //! (MG-REQ-0429), as an extraction attaches it.
 
+use mergus_contracts::{Text, text};
 use std::path::Path;
 
 use mergus_cycle::attach_source;
@@ -21,10 +22,7 @@ pub(crate) fn check(
     previous: &[ListedFile],
 ) -> SourceCheck {
     let Some(database) = ports.database else {
-        return SourceCheck::Failed(
-            "no DuckDB is available: there is no user cache directory for its extensions"
-                .to_owned(),
-        );
+        return SourceCheck::Failed(text!("runtime-no-duckdb"));
     };
     let cycle = ports.cycle();
     let secrets = cycle.catalog_secrets();
@@ -35,11 +33,11 @@ pub(crate) fn check(
         root,
         configuration,
     };
-    let mut attach = |source: &Source| -> Result<AttachedSource, String> {
+    let mut attach = |source: &Source| -> Result<AttachedSource, Text> {
         let care = SourceCare::of(source, ports.env);
         match attach_source(&cycle, ports.database, (root, source, &care)) {
             Ok(Some(attached)) => Ok(attached),
-            Ok(None) => Err(format!("source `{}` cannot be attached", source.name)),
+            Ok(None) => Err(text!("runtime-source-not-attached", source = &source.name)),
             Err(diagnostic) => Err(diagnostic.message),
         }
     };

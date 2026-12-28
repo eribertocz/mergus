@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Text, text};
 use mergus_load::{RawOffTable, SqlCatalog};
 use mergus_ports::verified_connection;
 use mergus_project::{ReadProject, Source};
@@ -136,11 +136,11 @@ fn attach(
         .sources
         .iter()
         .find(|source| source.name == name)
-        .ok_or_else(|| internal(format!("no source `{name}`")))?;
+        .ok_or_else(|| internal(text!("cycle-no-source", name)))?;
     let text = |key: &str| source.file.value.get(key).and_then(|value| value.as_str());
     if text("engine") == Some("duckdb") {
-        let location = text("location")
-            .ok_or_else(|| internal(format!("source `{name}` has no `location`")))?;
+        let location =
+            text("location").ok_or_else(|| internal(text!("cycle-source-no-location", name)))?;
         let alias = source_alias(name);
         let path = project.root.join(location);
         attached.duckdb_files.push(InPlaceFile {
@@ -167,7 +167,7 @@ fn postgres(
     let reference = care
         .extraction_reference()
         .and_then(Reference::parse)
-        .ok_or_else(|| internal(format!("source `{}` has no connection", source.name)))?;
+        .ok_or_else(|| internal(text!("cycle-source-no-connection", name = &source.name)))?;
     let value = ports
         .secrets(root)
         .resolve(&reference, extraction_key(&care))
@@ -176,7 +176,11 @@ fn postgres(
     // MG-REQ-1052.1: refused before connecting, with its own code; the port adds
     // `sslmode=verify-full` when it sets none.
     if let Err(error) = verified_connection(&connection) {
-        let message = format!("source `{}`: {error}", source.name);
+        let message = text!(
+            "cycle-source-refused",
+            name = &source.name,
+            error = error.text::<Text, _>()
+        );
         return Err(Diagnostic::of_code(UNVERIFIED_TLS, message).into());
     }
     let shown = format!(
@@ -193,7 +197,7 @@ fn postgres(
 }
 
 /// A defect of Mergus.
-fn internal(message: String) -> CycleError {
+fn internal(message: Text) -> CycleError {
     CycleError::Internal(message)
 }
 

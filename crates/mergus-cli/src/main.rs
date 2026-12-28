@@ -5,7 +5,7 @@
 //! Every command runs behind the command API of `mergus-runtime` (MG-REQ-0116). `main` takes the
 //! ports of this machine and hands them to [`run::run`] with who answers a question ([`person`]);
 //! it passes on the words of the command line and shows what the command says ([`terminal`]):
-//! events on standard output with `--json`, otherwise text ([`text`]) and errors in the layout
+//! events on standard output with `--json`, otherwise text ([`mod@text`]) and errors in the layout
 //! of [`layout`], with colors only in the interactive mode ([`mode`]).
 
 #![forbid(unsafe_code)]
@@ -21,6 +21,7 @@ mod text;
 use std::io::IsTerminal;
 use std::process::ExitCode;
 
+use mergus_contracts::text;
 use mergus_runtime::{Call, CancelToken, on_this_machine};
 
 /// The cancel tokens Ctrl-C sets. MG-REQ-0710.4: Ctrl-C sets the first; a second Ctrl-C
@@ -51,8 +52,8 @@ fn main() -> ExitCode {
         interface: Some(&interface),
     };
     let code = on_this_machine(|ports| {
-        let mut stdout = ports.guarded("standard output", std::io::stdout());
-        let mut stderr = ports.guarded("standard error", std::io::stderr());
+        let mut stdout = ports.guarded(text!("cli-standard-output"), std::io::stdout());
+        let mut stderr = ports.guarded(text!("cli-standard-error"), std::io::stderr());
         let terminal = std::io::stdout().is_terminal();
         run::run(ports, &call, terminal, (&mut stdout, &mut stderr))
     });

@@ -5,12 +5,14 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_ops::alerts::{AlertKind, Findings, Incident};
 use mergus_ports::{ParseOnce, ReadOnce, Timestamp};
 use mergus_publish::{FreshTable, Taker, acquire, gold_catalog};
 use mergus_schedule::{ScheduleWorld as _, ScheduledTable};
 use serde_json::json;
 
 use super::{FileOps, ROOT, START, environment, on_a_project, project};
+use crate::commands::ops::alerts::Alerts;
 use crate::commands::ports::Ports;
 use crate::commands::project::is_project_file;
 use crate::commands::schedule::breach_findings;
@@ -63,6 +65,7 @@ fn mg_req_0731_the_scheduler_reads_the_fresh_tables_and_their_sources() {
             run_id: String::new(),
         };
         what_it_reads(&world);
+        an_alert_that_is_not_sent_is_told(world.ports);
     });
 }
 
@@ -94,6 +97,23 @@ fn what_it_reads(world: &World<'_, '_>) {
     );
     a_breach_reaches_the_published_tables(&found[0].0);
     the_lease_of_the_gold_is_seen(world, now);
+}
+
+/// The event of an incident that no webhook takes is told, and waits (MG-REQ-1124.5).
+fn an_alert_that_is_not_sent_is_told(ports: &Ports<'_>) {
+    let declared = json!({"alerts": {
+        "webhook": { "secret": "none" },
+    }});
+    let alerts = Alerts::of_project(ports, Some(&declared));
+    let brake = Incident::coded(AlertKind::EmergencyBrake, ports.env, Vec::new(), None);
+    let findings = Findings {
+        opened: brake.into_iter().collect(),
+        resolved: Vec::new(),
+        duration_ms: None,
+    };
+    let settings = mergus_ops::OpsSettings::of_project(Path::new(ROOT), None);
+    let told = alerts.record(ports, &settings, "b2", findings).unwrap();
+    assert_eq!(told.len(), 1, "{told:?}");
 }
 
 /// The scheduler sees the lease another command holds in the gold of its environment

@@ -1,6 +1,7 @@
 //! The tests of the results stage 6 does not test, which stage 5 runs as soon as each is
 //! computed (MG-REQ-0803.3), and the models the tests of a run name (MG-REQ-0803.4).
 
+use mergus_contracts::{Text, Told, text};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -208,8 +209,7 @@ impl<'a> StageTests<'a> {
         outputs: &Outputs<'_>,
     ) -> Result<Gate, StepFailure> {
         let failed = |error: PortError| {
-            let message =
-                format!("the DuckDB session of the tests cannot load the result: {error}");
+            let message = text!("publish-result-not-loaded", error = error.text::<Text, _>());
             failure(tested.model, GOLD_STORAGE, message)
         };
         let whole = self.ports.database;
@@ -292,12 +292,12 @@ impl ResultTests for StageTests<'_> {
 /// The labels of the project of `read`, before any model is computed: a column no parse names
 /// has every label of what its model reads.
 fn labels(parser: &dyn SqlParser, read: &ReadProject) -> Result<ProjectPii, StepFailure> {
-    let failed = |message: String| failure("pii", INTERNAL, message);
+    let failed = |message: Text| failure("pii", INTERNAL, message);
     ProjectPii::of_read(read, parser, &BTreeMap::new())
-        .map_err(|error| failed(error.to_string()))?
+        .map_err(|error| failed(error.text()))?
         .map_err(|errors| {
-            let first = errors.first().map(ToString::to_string);
-            failed(first.unwrap_or_default())
+            let first = errors.first().map(Told::text);
+            failed(first.unwrap_or_else(|| Text::verbatim("")))
         })
 }
 
@@ -307,7 +307,7 @@ fn labels(parser: &dyn SqlParser, read: &ReadProject) -> Result<ProjectPii, Step
 struct Kept(RefCell<Vec<ResultRecord>>);
 
 impl QualityRecorder for Kept {
-    fn record(&self, record: QualityRecord<'_>) -> Result<(), String> {
+    fn record(&self, record: QualityRecord<'_>) -> Result<(), Text> {
         let kept = match record {
             QualityRecord::Test(result) => ResultRecord::Test(result.clone()),
             QualityRecord::FailingRows { model, test, rows } => ResultRecord::FailingRows {
@@ -315,7 +315,12 @@ impl QualityRecorder for Kept {
                 test: test.to_owned(),
                 rows: rows.to_vec(),
             },
-            other => return Err(format!("{other:?} is no output of a test")),
+            other => {
+                return Err(text!(
+                    "publish-not-an-output",
+                    output = format!("{other:?}")
+                ));
+            }
         };
         self.0.borrow_mut().push(kept);
         Ok(())

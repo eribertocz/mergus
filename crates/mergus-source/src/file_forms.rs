@@ -2,12 +2,13 @@
 //! DuckDB gives the text of the file, and the same code as for a workbook reads it, so that the
 //! two keys mean the same with both.
 
+use mergus_contracts::{Text, text};
 use std::sync::Arc;
 
 use arrow::array::{ArrayRef, AsArray, RecordBatch, StringArray};
 use arrow::datatypes::{DataType, Field, Schema};
 use arrow::error::ArrowError;
-use mergus_ports::{DatabaseConnection, PortError};
+use mergus_ports::{DatabaseConnection, PortError, message};
 
 use crate::excel::{CellRef, Cells, Column, ColumnStats, ExcelError, TextForms, Value};
 use crate::file_read::{
@@ -75,7 +76,7 @@ pub fn form_stats(
 fn texts(array: &ArrayRef) -> Result<&StringArray, PortError> {
     array
         .as_string_opt::<i32>()
-        .ok_or_else(|| PortError::Failed("a column was not read as text".to_owned()))
+        .ok_or_else(|| PortError::Failed(message!("source-not-read-as-text")))
 }
 
 /// The cell of a report for the column `column` of the record `record` of a CSV file.
@@ -88,7 +89,7 @@ fn csv_cell(
     CellRef {
         file: scan.relative.to_owned(),
         sheet: String::new(),
-        cell: format!("record {record}, column `{column}`"),
+        cell: text!("source-record-cell", record, column),
         shown: (!personal(text)).then(|| text.to_owned()),
     }
 }
@@ -118,7 +119,7 @@ pub fn formed_batch(
     columns: &[FormedColumn],
     personal: &dyn Fn(&str) -> bool,
 ) -> Result<RecordBatch, FileReadError> {
-    let failed = |error: ArrowError| malformed(scan, error.to_string());
+    let failed = |error: ArrowError| malformed(scan, Text::verbatim(error.to_string()));
     let (mut fields, mut arrays) = (Vec::new(), Vec::new());
     let mut unfit = Cells::default();
     for (field, array) in batch.schema().fields().iter().zip(batch.columns()) {

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use mergus_ports::{Environment, Place, PortError, PortName};
+use mergus_ports::{Environment, Operation, Place, PortError, PortName};
 
 /// Environment variables and a configuration directory given at creation; no arguments and
 /// no current directory and no cache directory until [`SimEnvironment::with_args`],
@@ -20,6 +20,7 @@ pub struct SimEnvironment {
     cache_dir: Option<PathBuf>,
     host_name: Option<String>,
     account: Option<String>,
+    display_language: Option<String>,
 }
 
 impl SimEnvironment {
@@ -48,6 +49,7 @@ impl SimEnvironment {
             cache_dir: None,
             host_name: None,
             account: None,
+            display_language: None,
         }
     }
 
@@ -86,6 +88,13 @@ impl SimEnvironment {
         self
     }
 
+    /// Returns this environment with the display language `language`, as Windows reports it.
+    #[must_use]
+    pub fn with_display_language(mut self, language: impl Into<String>) -> Self {
+        self.display_language = Some(language.into());
+        self
+    }
+
     /// Returns this environment with the user cache directory `cache_dir`.
     #[must_use]
     pub fn with_cache_dir(mut self, cache_dir: impl Into<PathBuf>) -> Self {
@@ -104,7 +113,7 @@ impl Environment for SimEnvironment {
         self.current_dir.clone().ok_or_else(|| {
             PortError::NotFound(Place::new(
                 PortName::Environment,
-                "read",
+                Operation::Read,
                 "the current directory",
             ))
         })
@@ -131,6 +140,10 @@ impl Environment for SimEnvironment {
             .account
             .clone()
             .unwrap_or_else(|| Self::DEFAULT_ACCOUNT.to_owned()))
+    }
+
+    fn display_language(&self) -> Option<String> {
+        self.display_language.clone()
     }
 
     fn host_name(&self) -> Option<String> {

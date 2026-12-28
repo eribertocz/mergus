@@ -2,6 +2,8 @@
 //! reads them and `mergus schema` prints them (MG-REQ-0263, MG-REQ-1348).
 // size: every command and its arguments are defined once, here (MG-REQ-0263, MG-REQ-1348)
 
+use mergus_contracts::Text;
+
 /// The positional argument: the table audited.
 pub const TABLE: &str = "table";
 
@@ -125,13 +127,13 @@ pub const RESTORE: &str = "--rollback";
 pub const PORT: &str = "--port";
 /// The flag of `ui` that opens no browser (MG-REQ-1430.1).
 pub const NO_OPEN: &str = "--no-open";
-/// The language `ui` shows first.
+/// The language a person reads, or the one `ui` shows first (MG-REQ-1319.1).
 pub const LANG: &str = "--lang";
 /// The flag of `ui` that prints the manifest of the pieces of the interface (MG-REQ-1440).
 pub const MANIFEST: &str = "--manifest";
 /// The address where a host reaches the API, in that manifest (MG-REQ-1440).
 pub const BASE: &str = "--base";
-/// The languages of the interface: the folders of `locales/`.
+/// The languages: the folders of `locales/`.
 pub const LANGUAGES: [&str; 2] = ["en", "es"];
 /// What `--manifest`, which starts no server, excludes.
 pub const PRINTED_ALONE: [(&str, &str); 3] =
@@ -394,8 +396,16 @@ const fn positional(name: &'static str, required: bool) -> Argument {
     }
 }
 
-/// The options every command accepts (MG-REQ-0260, MG-REQ-1347).
-const GLOBAL: [Argument; 3] = [flag(JSON), flag(QUIET), flag(VERBOSE)];
+/// The options every command accepts (MG-REQ-0260, MG-REQ-1347, MG-REQ-1319).
+const GLOBAL: [Argument; 4] = [
+    flag(JSON),
+    flag(QUIET),
+    flag(VERBOSE),
+    Argument {
+        values: &LANGUAGES,
+        ..option(LANG, None)
+    },
+];
 
 /// The environment, `prod` by default (MG-REQ-1206.3).
 const ENVIRONMENT: Argument = option(ENV, Some(mergus_project::PROD));
@@ -409,7 +419,7 @@ pub const PROFILES: [&str; 1] = ["local"];
 /// The idempotency key of a command that changes state (MG-REQ-1313).
 const KEY: Argument = option(IDEMPOTENCY_KEY, None);
 
-const ADD_SOURCE: [Argument; 7] = [
+const ADD_SOURCE: [Argument; 8] = [
     positional("name", true),
     flag(DRY_RUN),
     KEY,
@@ -417,11 +427,12 @@ const ADD_SOURCE: [Argument; 7] = [
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
 /// The table audited, the time, required, and the environment whose pointer is read
 /// (MG-REQ-1123.1).
-const AUDIT: [Argument; 7] = [
+const AUDIT: [Argument; 8] = [
     positional(TABLE, true),
     Argument {
         required: true,
@@ -432,48 +443,60 @@ const AUDIT: [Argument; 7] = [
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
 /// The environment whose manifest chain `audit verify` walks (MG-REQ-1054.3).
-const AUDIT_VERIFY: [Argument; 5] = [ENVIRONMENT, PROJECT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
+const AUDIT_VERIFY: [Argument; 6] = [
+    ENVIRONMENT,
+    PROJECT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+    GLOBAL[3],
+];
 
 /// The two environments whose current manifests `diff` compares (MG-REQ-1221.1).
-const DIFF: [Argument; 6] = [
+const DIFF: [Argument; 7] = [
     positional(FROM_ENV, true),
     positional(TO_ENV, true),
     PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
-const DOCTOR: [Argument; 6] = [
+const DOCTOR: [Argument; 7] = [
     option(SOURCE, None),
     ENVIRONMENT,
     PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
-const EXPLAIN: [Argument; 6] = [
+const EXPLAIN: [Argument; 7] = [
     positional("argument", true),
     ENVIRONMENT,
     PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
 /// `--check`, which fails when a file would change, and `--dry-run`; neither writes
 /// (MG-REQ-0699.3).
-const FMT: [Argument; 6] = [
+const FMT: [Argument; 7] = [
     flag(CHECK),
     flag(DRY_RUN),
     PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
 /// The words of a selection, each a union member (MG-REQ-1305).
@@ -489,7 +512,7 @@ const EXCLUDED: Argument = Argument {
     ..option(EXCLUDE, None)
 };
 
-const LS: [Argument; 8] = [
+const LS: [Argument; 9] = [
     SELECTED,
     EXCLUDED,
     flag(PARAMETERS),
@@ -498,10 +521,11 @@ const LS: [Argument; 8] = [
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
 /// `--rollback`, `--dry-run`, which writes nothing, and `--yes` (MG-REQ-1553).
-const MIGRATE: [Argument; 8] = [
+const MIGRATE: [Argument; 9] = [
     flag(FILES),
     flag(RESTORE),
     flag(DRY_RUN),
@@ -510,9 +534,16 @@ const MIGRATE: [Argument; 8] = [
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
-const BACKUP_VERIFY: [Argument; 4] = [positional(DIRECTORY, true), GLOBAL[0], GLOBAL[1], GLOBAL[2]];
+const BACKUP_VERIFY: [Argument; 5] = [
+    positional(DIRECTORY, true),
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+    GLOBAL[3],
+];
 
 /// `argument`, with integer values.
 const fn integer(argument: Argument) -> Argument {
@@ -524,7 +555,7 @@ const fn integer(argument: Argument) -> Argument {
 
 const PARALLEL: Argument = integer(option(MAX_PARALLEL, Some("4")));
 
-const PLAN: [Argument; 8] = [
+const PLAN: [Argument; 9] = [
     SELECTED,
     EXCLUDED,
     PARALLEL,
@@ -533,6 +564,7 @@ const PLAN: [Argument; 8] = [
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
 /// `--param <name>=<value>`, any number of times, only where nothing is published
@@ -542,7 +574,7 @@ const PARAMETER: Argument = Argument {
     ..option(PARAM, None)
 };
 
-const PREVIEW: [Argument; 10] = [
+const PREVIEW: [Argument; 11] = [
     positional(MODEL, true),
     option(STEP, None),
     integer(option(LIMIT, Some("100"))),
@@ -553,6 +585,7 @@ const PREVIEW: [Argument; 10] = [
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
 /// The run limits (MG-REQ-0718.1): a wall time is a string, rows and bytes are integers.
@@ -565,7 +598,7 @@ const RETRIES: Argument = integer(option(RETRIES_LEFT, None));
 /// What `run` and `backfill` share with `plan`, then the limits and the key (MG-REQ-0710.1),
 /// then the retries that follow it (MG-REQ-0736.2), then what only `run` takes: forcing the
 /// schema gate (MG-REQ-0233.1).
-const RUN: [Argument; 15] = [
+const RUN: [Argument; 16] = [
     SELECTED,
     EXCLUDED,
     PARALLEL,
@@ -581,9 +614,10 @@ const RUN: [Argument; 15] = [
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
-const BACKFILL: [Argument; 14] = [
+const BACKFILL: [Argument; 15] = [
     positional(MODEL, true),
     Argument {
         required: true,
@@ -601,11 +635,12 @@ const BACKFILL: [Argument; 14] = [
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
 /// The environment promoted, the one it is promoted to, `--dry-run`, which changes
 /// nothing (MG-REQ-1222), and `--yes`, which does not ask (MG-REQ-1307.5).
-const PROMOTE: [Argument; 9] = [
+const PROMOTE: [Argument; 10] = [
     positional(SOURCE_ENV, true),
     Argument {
         required: true,
@@ -618,11 +653,12 @@ const PROMOTE: [Argument; 9] = [
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
 /// The environment rolled back, `--dry-run`, which changes nothing (MG-REQ-1226.5,
 /// MG-REQ-1226.6), and `--yes`, which does not ask (MG-REQ-1307.5).
-const ROLLBACK: [Argument; 8] = [
+const ROLLBACK: [Argument; 9] = [
     positional(SOURCE_ENV, true),
     flag(DRY_RUN),
     flag(YES),
@@ -631,11 +667,12 @@ const ROLLBACK: [Argument; 8] = [
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
 /// The run whose status is shown, whether to wait for its end and for how long, and the
 /// environment, which is validated and filters nothing (MG-REQ-1316.1, MG-REQ-1316.2).
-const RUN_STATUS: [Argument; 8] = [
+const RUN_STATUS: [Argument; 9] = [
     positional(RUN_ID, true),
     flag(WAIT),
     option(TIMEOUT, Some("10m")),
@@ -644,9 +681,10 @@ const RUN_STATUS: [Argument; 8] = [
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
-const INIT: [Argument; 10] = [
+const INIT: [Argument; 11] = [
     option("--name", None),
     Argument {
         values: &PROFILES,
@@ -660,9 +698,10 @@ const INIT: [Argument; 10] = [
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
-const NEW_MODEL: [Argument; 10] = [
+const NEW_MODEL: [Argument; 11] = [
     positional("name", true),
     flag("--sql"),
     flag("--py"),
@@ -673,46 +712,85 @@ const NEW_MODEL: [Argument; 10] = [
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
-const VALIDATE: [Argument; 5] = [ENVIRONMENT, PROJECT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
+const VALIDATE: [Argument; 6] = [
+    ENVIRONMENT,
+    PROJECT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+    GLOBAL[3],
+];
 
 /// `python status`, `python install` and `python remove` (MG-REQ-0683).
-const PYTHON: [Argument; 5] = [ENVIRONMENT, PROJECT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
+const PYTHON: [Argument; 6] = [
+    ENVIRONMENT,
+    PROJECT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+    GLOBAL[3],
+];
 
 /// The environment scheduled, `prod` by default (MG-REQ-0748.1): `schedule` and
 /// `schedule status`.
-const SCHEDULE: [Argument; 5] = [ENVIRONMENT, PROJECT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
+const SCHEDULE: [Argument; 6] = [
+    ENVIRONMENT,
+    PROJECT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+    GLOBAL[3],
+];
 
 /// `schedule pause` and `schedule resume` change the state, once per key (MG-REQ-0750.2).
-const SCHEDULE_CHANGE: [Argument; 6] = [ENVIRONMENT, KEY, PROJECT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
+const SCHEDULE_CHANGE: [Argument; 7] = [
+    ENVIRONMENT,
+    KEY,
+    PROJECT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+    GLOBAL[3],
+];
 
 /// The model `why` explains, and its environment (MG-REQ-0740).
-const WHY: [Argument; 6] = [
+const WHY: [Argument; 7] = [
     positional(MODEL, true),
     ENVIRONMENT,
     PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
 /// The environment `dev` works on (MG-REQ-1308.1).
-const DEV: [Argument; 6] = [
+const DEV: [Argument; 7] = [
     PARAMETER,
     ENVIRONMENT,
     PROJECT,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
 /// The environment whose current manifest `status` reads (MG-REQ-1121.1).
-const STATUS: [Argument; 5] = [ENVIRONMENT, PROJECT, GLOBAL[0], GLOBAL[1], GLOBAL[2]];
+const STATUS: [Argument; 6] = [
+    ENVIRONMENT,
+    PROJECT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+    GLOBAL[3],
+];
 
 /// The model or column whose lineage is walked, exactly one direction, and the environment
 /// whose current manifest is read (MG-REQ-1122.1).
-const LINEAGE: [Argument; 8] = [
+const LINEAGE: [Argument; 9] = [
     positional(TARGET, true),
     flag(UPSTREAM),
     flag(DOWNSTREAM),
@@ -721,16 +799,13 @@ const LINEAGE: [Argument; 8] = [
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
 /// The server, or with `--manifest` the pieces of the interface (MG-REQ-1430, MG-REQ-1440).
 const UI: [Argument; 10] = [
     integer(option(PORT, None)),
     flag(NO_OPEN),
-    Argument {
-        values: &LANGUAGES,
-        ..option(LANG, None)
-    },
     flag(MANIFEST),
     option(BASE, None),
     ENVIRONMENT,
@@ -738,19 +813,21 @@ const UI: [Argument; 10] = [
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
 /// The value is read from standard input, never taken as an argument (MG-REQ-1007).
-const SECRET_SET: [Argument; 6] = [
+const SECRET_SET: [Argument; 7] = [
     positional("name", true),
     flag(DRY_RUN),
     KEY,
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
-const SCHEMA: [Argument; 5] = [
+const SCHEMA: [Argument; 6] = [
     Argument {
         values: &NAMES,
         ..positional("command", false)
@@ -759,6 +836,7 @@ const SCHEMA: [Argument; 5] = [
     GLOBAL[0],
     GLOBAL[1],
     GLOBAL[2],
+    GLOBAL[3],
 ];
 
 impl Command {
@@ -788,156 +866,117 @@ impl Command {
 
     /// What the command does, in one sentence.
     // size: one sentence per command, in one table
-    pub fn summary(self) -> &'static str {
-        match self {
-            Self::AddSource => "Create a source file that references its connection as a secret.",
-            Self::Audit => {
-                "Show the manifest, version, quality and source loads a table had at a time."
-            }
-            Self::AuditVerify => {
-                "Verify the hash chains of the audit log and of the manifests of an environment."
-            }
-            Self::Backfill => "Recompute the periods of a model in a date range.",
-            Self::BackupVerify => {
-                "Check a copy of the project and its stores made while nothing was running."
-            }
-            Self::Dev => {
-                "Watch the project: after each save, check it and show the rows of the saved models; publish nothing."
-            }
-            Self::Diff => {
-                "Compare the current manifests of two environments: models, schema, schema gate, rows, tests and cost."
-            }
-            Self::Doctor => {
-                "Show the origin of each setting and where each secret reference resolves, never its value; with `--source`, check the indexes of that source."
-            }
-            Self::Explain => "Explain an error code, or a model and its effective options.",
-            Self::Fmt => "Write every SQL model of the project in its one canonical form.",
-            Self::Init => "Create a project in the current folder.",
-            Self::Lineage => {
-                "Show the lineage of a model or a column, with the version each node came from."
-            }
-            Self::Ls => {
-                "List the selected models and why each one is selected; with `--parameters`, the parameters a step may use."
-            }
-            Self::Migrate => {
-                "Migrate the state to this binary's version, or roll it back; with `--project`, rewrite deprecated forms in the project's files."
-            }
-            Self::NewModel => "Create a model file with a minimal example.",
-            Self::Plan => "Write the plan of the selected models; execute nothing.",
-            Self::Preview => {
-                "Show the rows of a step of a model, computed in work on all the rows of its inputs; publish nothing."
-            }
-            Self::Promote => {
-                "Point `prod` to the current manifest of an environment that writes to the `prod` store."
-            }
-            Self::PythonInstall => {
-                "Create the managed Python environment of the Polars steps, so that later work needs no network."
-            }
-            Self::PythonRemove => "Delete the managed Python environment and the downloaded `uv`.",
-            Self::PythonStatus => {
-                "Show the managed Python environment: its path, its versions, its size and the models that need it."
-            }
-            Self::Rollback => "Move an environment back to its previous manifest.",
-            Self::Run => "Compute the selected models, test them and publish their gold tables.",
-            Self::RunStatus => "Show how a run goes, or wait for its end.",
-            Self::Schedule => {
-                "Run the schedule of an environment: start its runs when data must be fresh or a trigger fires."
-            }
-            Self::SchedulePause => "Stop starting scheduled runs until `schedule resume`.",
-            Self::ScheduleResume => {
-                "Start scheduled runs again after a pause or the emergency brake."
-            }
-            Self::ScheduleStatus => "Show what the schedule will do next and why.",
-            Self::Schema => "Print the description of a command, or of every command, in JSON.",
-            Self::SecretSet => "Store a secret read from standard input in the keychain.",
-            Self::Status => {
-                "Show each table of the current manifest as healthy, warning or failing, with why."
-            }
-            Self::Ui => {
-                "Serve the interface of the project in a browser until Ctrl-C; whoever opens its address can see and do everything, as you."
-            }
-            Self::Validate => "Check the layout and the configuration of the project.",
-            Self::Why => {
-                "Explain the last decision about a model: ran, skipped, failed or waiting, and why."
-            }
-        }
+    pub fn summary(self) -> Text {
+        Text::new(match self {
+            Self::AddSource => "command-summary-add-source",
+            Self::Audit => "command-summary-audit",
+            Self::AuditVerify => "command-summary-audit-verify",
+            Self::Backfill => "command-summary-backfill",
+            Self::BackupVerify => "command-summary-backup-verify",
+            Self::Dev => "command-summary-dev",
+            Self::Diff => "command-summary-diff",
+            Self::Doctor => "command-summary-doctor",
+            Self::Explain => "command-summary-explain",
+            Self::Fmt => "command-summary-fmt",
+            Self::Init => "command-summary-init",
+            Self::Lineage => "command-summary-lineage",
+            Self::Ls => "command-summary-ls",
+            Self::Migrate => "command-summary-migrate",
+            Self::NewModel => "command-summary-new-model",
+            Self::Plan => "command-summary-plan",
+            Self::Preview => "command-summary-preview",
+            Self::Promote => "command-summary-promote",
+            Self::PythonInstall => "command-summary-python-install",
+            Self::PythonRemove => "command-summary-python-remove",
+            Self::PythonStatus => "command-summary-python-status",
+            Self::Rollback => "command-summary-rollback",
+            Self::Run => "command-summary-run",
+            Self::RunStatus => "command-summary-run-status",
+            Self::Schedule => "command-summary-schedule",
+            Self::SchedulePause => "command-summary-schedule-pause",
+            Self::ScheduleResume => "command-summary-schedule-resume",
+            Self::ScheduleStatus => "command-summary-schedule-status",
+            Self::Schema => "command-summary-schema",
+            Self::SecretSet => "command-summary-secret-set",
+            Self::Status => "command-summary-status",
+            Self::Ui => "command-summary-ui",
+            Self::Validate => "command-summary-validate",
+            Self::Why => "command-summary-why",
+        })
     }
 
     // size: one sentence per argument, in one table
     /// What the argument `name` of the command is for, in one sentence; empty for a name it
     /// does not accept (MG-REQ-1356).
-    pub fn purpose(self, name: &str) -> &'static str {
+    pub fn purpose(self, name: &str) -> Text {
         let [wall_time, rows, bytes] = LIMITS;
-        match (self, name) {
-            _ if name == wall_time => "Stop the run after this time, such as `30m` or `2h`.",
-            _ if name == rows => "Stop the run when it writes more rows.",
-            _ if name == bytes => "Stop the run when it scans more bytes of raw.",
-            (Self::Promote, TARGET_ENV) => "The environment promoted to.",
-            (Self::AddSource, "name") => "The name of the source.",
-            (Self::NewModel, "name") => "The name of the model.",
-            (Self::SecretSet, "name") => "The name of the secret.",
-            (Self::Promote, SOURCE_ENV) => "The environment whose manifest `prod` gets.",
-            (Self::Rollback, SOURCE_ENV) => "The environment to move back.",
-            (Self::Migrate, FILES) => {
-                "Rewrite the deprecated forms in the project's files instead of the state."
-            }
-            (Self::Migrate, RESTORE) => "Restore the newest backup of the state.",
-            (Self::Preview, LIMIT) => "The most rows to show.",
-            (Self::Ui, ENV) => "The environment to show first.",
-            (Self::Ui, JSON) => "Print the address in JSON.",
-            (_, PORT) => "The port to listen on, on this computer only; a free one by default.",
-            (_, NO_OPEN) => "Open no browser.",
-            (_, LANG) => "The language to show first.",
-            (_, MANIFEST) => "Print the pieces of the interface, for a host; needs `--base`.",
-            (_, BASE) => "The `https` address where the host reaches the API.",
-            (_, "--all") => "Print every command.",
-            (_, "--gold") => "The gold schema to publish the model in.",
-            (_, "--location") => "The folder or the prefix of gold.",
-            (_, "--name") => "The name of the project; the folder's by default.",
-            (_, "--profile") => "Where the zones are stored.",
-            (_, "--py") => "Write a Polars model.",
-            (_, "--sql") => "Write a SQL model, as without it.",
-            (_, "argument") => "An error code, or the name of a model.",
-            (_, "command") => "The name of a command.",
-            (_, CHECK) => "Fail when a file would change; write nothing.",
-            (_, DIRECTORY) => "The folder of the copy.",
-            (_, DRY_RUN) => "Show what would change; write nothing.",
-            (_, ENV) => "The environment to work on.",
-            (_, EXCLUDE) => "The models to leave out of the selection.",
-            (_, FORCE_SCHEMA) => "Publish despite the schema gate; needs `--reason`.",
-            (_, FROM) => "The first date to compute, `YYYY-MM-DD`.",
-            (_, FROM_ENV) => "The environment to compare from.",
-            (_, IDEMPOTENCY_KEY) => "Run at most once for this key and these arguments.",
-            (_, JSON) => "Print events in JSON.",
-            (_, MAX_PARALLEL) => "The most steps to run at the same time.",
-            (_, MODEL) => "The name of the model.",
-            (_, OFFSET) => "The rows to skip before the first one shown.",
-            (_, PARAM) => "Another value of a parameter of the project, `<name>=<value>`.",
-            (_, PARAMETERS) => "List the parameters a step may use instead of the models.",
-            (_, PROJECT_FILE) => "The `project.toml` to use instead of the one found from here.",
-            (_, QUIET) => "Show only errors.",
-            (_, REASON) => "Why the schema gate is forced.",
-            (_, RETRIES_LEFT) => "The retries that follow this run.",
-            (_, RUN_ID) => "The run to show.",
-            (_, SELECTION) => {
-                "The models to select: names, `tag:<tag>`, `path:<path>`; all by default."
-            }
-            (_, SOURCE) => "The source whose indexes to check.",
-            (_, STEP) => "The step to show; the last one by default.",
-            (_, TIMEOUT) => "How long to wait, such as `30s`, `10m` or `2h`.",
-            (_, TO) => "The last date to compute, `YYYY-MM-DD`.",
-            (_, TO_ENV) => "The environment to compare to.",
-            (_, VERBOSE) => "Add a line per stage.",
-            (_, WAIT) => "Wait for the end of the run.",
-            (_, YES) => "Do not ask for confirmation.",
-            (_, AT) => "The time to audit, with its offset, such as `2026-01-31T23:59:59Z`.",
-            (_, TABLE) => "The published table, `gold.<schema>.<table>`.",
-            (_, DEMO) => "Add a small source and models that run.",
-            (_, DOWNSTREAM) => "Show what is computed from it.",
-            (_, TARGET) => "A model, or `<model>.<column>`.",
-            (_, UPSTREAM) => "Show what it is computed from.",
-            _ => "",
-        }
+        Text::new(match (self, name) {
+            _ if name == wall_time => "command-purpose-max-wall-time",
+            _ if name == rows => "command-purpose-max-rows-written",
+            _ if name == bytes => "command-purpose-max-bytes-scanned",
+            (Self::Promote, TARGET_ENV) => "command-purpose-target-env",
+            (Self::AddSource, "name") => "command-purpose-add-source-name",
+            (Self::NewModel, "name") => "command-purpose-new-model-name",
+            (Self::SecretSet, "name") => "command-purpose-secret-set-name",
+            (Self::Promote, SOURCE_ENV) => "command-purpose-promote-source-env",
+            (Self::Rollback, SOURCE_ENV) => "command-purpose-rollback-source-env",
+            (Self::Migrate, FILES) => "command-purpose-migrate-files",
+            (Self::Migrate, RESTORE) => "command-purpose-migrate-restore",
+            (Self::Preview, LIMIT) => "command-purpose-preview-limit",
+            (Self::Ui, ENV) => "command-purpose-ui-env",
+            (Self::Ui, JSON) => "command-purpose-ui-json",
+            (_, PORT) => "command-purpose-port",
+            (_, NO_OPEN) => "command-purpose-no-open",
+            (Self::Ui, LANG) => "command-purpose-ui-lang",
+            (_, LANG) => "command-purpose-lang",
+            (_, MANIFEST) => "command-purpose-manifest",
+            (_, BASE) => "command-purpose-base",
+            (_, "--all") => "command-purpose-all",
+            (_, "--gold") => "command-purpose-gold",
+            (_, "--location") => "command-purpose-location",
+            (_, "--name") => "command-purpose-name",
+            (_, "--profile") => "command-purpose-profile",
+            (_, "--py") => "command-purpose-py",
+            (_, "--sql") => "command-purpose-sql",
+            (_, "argument") => "command-purpose-argument",
+            (_, "command") => "command-purpose-command",
+            (_, CHECK) => "command-purpose-check",
+            (_, DIRECTORY) => "command-purpose-directory",
+            (_, DRY_RUN) => "command-purpose-dry-run",
+            (_, ENV) => "command-purpose-env",
+            (_, EXCLUDE) => "command-purpose-exclude",
+            (_, FORCE_SCHEMA) => "command-purpose-force-schema",
+            (_, FROM) => "command-purpose-from",
+            (_, FROM_ENV) => "command-purpose-from-env",
+            (_, IDEMPOTENCY_KEY) => "command-purpose-idempotency-key",
+            (_, JSON) => "command-purpose-json",
+            (_, MAX_PARALLEL) => "command-purpose-max-parallel",
+            (_, MODEL) => "command-purpose-model",
+            (_, OFFSET) => "command-purpose-offset",
+            (_, PARAM) => "command-purpose-param",
+            (_, PARAMETERS) => "command-purpose-parameters",
+            (_, PROJECT_FILE) => "command-purpose-project-file",
+            (_, QUIET) => "command-purpose-quiet",
+            (_, REASON) => "command-purpose-reason",
+            (_, RETRIES_LEFT) => "command-purpose-retries-left",
+            (_, RUN_ID) => "command-purpose-run-id",
+            (_, SELECTION) => "command-purpose-selection",
+            (_, SOURCE) => "command-purpose-source",
+            (_, STEP) => "command-purpose-step",
+            (_, TIMEOUT) => "command-purpose-timeout",
+            (_, TO) => "command-purpose-to",
+            (_, TO_ENV) => "command-purpose-to-env",
+            (_, VERBOSE) => "command-purpose-verbose",
+            (_, WAIT) => "command-purpose-wait",
+            (_, YES) => "command-purpose-yes",
+            (_, AT) => "command-purpose-at",
+            (_, TABLE) => "command-purpose-table",
+            (_, DEMO) => "command-purpose-demo",
+            (_, DOWNSTREAM) => "command-purpose-downstream",
+            (_, TARGET) => "command-purpose-target",
+            (_, UPSTREAM) => "command-purpose-upstream",
+            _ => return Text::verbatim(""),
+        })
     }
 
     /// Every argument the command accepts, positional arguments first.

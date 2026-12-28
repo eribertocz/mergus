@@ -2,6 +2,7 @@
 //! times since the previous tick, the `source` triggers whose `every` passed, the due gold
 //! tables, then the retry planned (MG-REQ-0736.1) or the pending run (MG-REQ-0735.2).
 
+use mergus_contracts::{Recorded, Text, text};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -44,14 +45,30 @@ pub struct Decision {
     /// The `--retries-left` of the run to start (MG-REQ-0736.2).
     pub retries_left: u32,
     /// One line per check that failed.
-    pub lines: Vec<String>,
+    pub lines: Vec<Text>,
     /// The gold tables the run to start reaches, whose decision is `ran` once it started
     /// (MG-REQ-0749.1).
     pub reached: Vec<String>,
 }
 
 /// One reason a run is wanted, and its selection; `None` for the whole environment.
-type Reason = (String, Option<String>);
+type Reason = (Text, Option<String>);
+
+/// The messages of the reasons and of the pauses that the state holds in English
+/// (MG-REQ-1320.2).
+const RECORDED: [Recorded; 5] = [
+    ("schedule-due", &["model", "fresh"]),
+    ("schedule-fired", &["trigger"]),
+    ("schedule-found", &["trigger", "source"]),
+    ("schedule-braked", &["count"]),
+    ("schedule-paused", &[]),
+];
+
+/// The text of `reason`, the English of the state of a schedule, as a person reads it.
+#[must_use]
+pub fn recorded(reason: &str) -> Text {
+    Text::recorded(reason, &RECORDED)
+}
 
 /// A `source` trigger to check at a tick: its name, its source and the listing of its
 /// previous firing.
@@ -95,11 +112,15 @@ pub fn tick(
     let mut decision = Decision::default();
     let mut reasons = fired(state, tick, checks, &mut decision.lines);
     for (table, _) in tick.fresh.iter().filter(|(_, judged)| judged.due) {
-        let reason = format!("`{}` is due: fresh `{}`", table.model, table.fresh_text);
+        let reason = text!(
+            "schedule-due",
+            model = &table.model,
+            fresh = &table.fresh_text
+        );
         reasons.push((reason, Some(format!("+{}", table.model))));
     }
     for (reason, selection) in &reasons {
-        state.add_pending(tick.now, reason, selection.as_deref());
+        state.add_pending(tick.now, &reason.to_string(), selection.as_deref());
     }
     if !tick.busy && !state.paused {
         start(state, tick.now, &mut decision);
@@ -137,7 +158,7 @@ fn fired(
     state: &mut ScheduleState,
     tick: &Tick<'_>,
     checks: &BTreeMap<String, SourceCheck>,
-    lines: &mut Vec<String>,
+    lines: &mut Vec<Text>,
 ) -> Vec<Reason> {
     let mut reasons: Vec<Reason> = Vec::new();
     let previous = state.last_tick;
@@ -149,7 +170,7 @@ fn fired(
                     .any(|minute| cron.fires_at(minute, &tick.schedule.time_zone));
                 if fired {
                     remembered.last_fired_at = Some(tick.now);
-                    let reason = format!("trigger `{}` fired at its time", trigger.name);
+                    let reason = text!("schedule-fired", trigger = &trigger.name);
                     reasons.push((reason, None));
                 }
             }
@@ -162,18 +183,16 @@ fn fired(
                     SourceCheck::Fired(listing) => {
                         remembered.last_fired_at = Some(tick.now);
                         remembered.files.clone_from(listing);
-                        let reason = format!(
-                            "trigger `{}` found new data in source `{source}`",
-                            trigger.name
-                        );
+                        let reason = text!("schedule-found", trigger = &trigger.name, source);
                         reasons.push((reason, Some(format!("source:{source}+"))));
                     }
                     SourceCheck::Quiet => {}
-                    SourceCheck::Failed(message) => lines.push(format!(
-                        "trigger `{}`: the check of source `{source}` failed: {message}; it is \
-                         tried again in {}",
-                        trigger.name,
-                        shown(*every)
+                    SourceCheck::Failed(message) => lines.push(text!(
+                        "schedule-check-failed",
+                        trigger = &trigger.name,
+                        source,
+                        message,
+                        every = shown(*every)
                     )),
                 }
             }

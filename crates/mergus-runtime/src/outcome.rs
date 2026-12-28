@@ -2,11 +2,12 @@
 
 use std::path::PathBuf;
 
-use mergus_contracts::ValidDocument;
+use mergus_command::Help;
 use mergus_contracts::generated::mergus_events_v1::{
     CommandResult, Planned, SecretReference, Step,
 };
 use mergus_contracts::generated::mergus_plan_v1::Stale;
+use mergus_contracts::{Text, ValidDocument};
 use serde_json::Value;
 
 /// A value the project works with, and where it comes from (MG-REQ-1309).
@@ -17,7 +18,7 @@ pub struct Setting {
     /// Its value.
     pub value: String,
     /// Where it comes from: a flag, a variable, a file or the default.
-    pub origin: String,
+    pub origin: Text,
 }
 
 /// What a command made.
@@ -32,7 +33,7 @@ pub enum Outcome {
     Version(&'static str),
     /// What the words `--help` or `-h` ask for (MG-REQ-1356): the arguments of a command, or the
     /// list of the commands.
-    Help(String),
+    Help(Help),
     /// What `doctor` found (MG-REQ-1004, MG-REQ-1309); its secrets are also its `result`.
     Examined {
         /// The settings and the storage of the zones, as the environment sees them.
@@ -54,7 +55,7 @@ pub enum Outcome {
         /// Each stale model left out, with the selector that includes it (MG-REQ-0717).
         stale_upstream: Vec<Stale>,
         /// One line per model computed that was not asked for, and why (MG-REQ-0717.2).
-        joined: Vec<String>,
+        joined: Vec<Text>,
     },
     /// What `run` or `backfill` computed and published (MG-REQ-0710.3).
     Ran {
@@ -106,7 +107,7 @@ pub enum Outcome {
         /// Their paths, sorted.
         changed: Vec<String>,
         /// Why each list of `checks` stays as it is (MG-REQ-0806.6).
-        left: Vec<String>,
+        left: Vec<Text>,
         /// Whether nothing was written.
         dry_run: bool,
     },
@@ -134,6 +135,6 @@ pub enum Outcome {
         /// Whether it is paused now.
         paused: bool,
         /// What was wrong with the state it replaced.
-        warning: Option<String>,
+        warning: Option<Text>,
     },
 }

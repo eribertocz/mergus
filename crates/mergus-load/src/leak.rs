@@ -3,26 +3,15 @@
 //! process read before they are written. A violation is an internal error, `MG-1304`: the
 //! run stops and nothing is published (`architecture/invariants.md`).
 
-use std::error::Error;
-
 use arrow::array::{Array, AsArray, RecordBatch};
 use arrow::datatypes::DataType;
 use mergus_adapter::AdapterError;
+use mergus_contracts::{Told, text};
 use mergus_security::{SecretLeak, Witness};
 
 /// Whether `error`, or an error it was caused by, is a [`SecretLeak`].
 pub(crate) fn is_leak(error: &AdapterError) -> bool {
-    let mut cause: Option<&(dyn Error + 'static)> = match error {
-        AdapterError::Storage(source) => Some(source.as_ref()),
-        _ => None,
-    };
-    while let Some(error) = cause {
-        if error.is::<SecretLeak>() {
-            return true;
-        }
-        cause = error.source();
-    }
-    false
+    error.cause::<SecretLeak>().is_some()
 }
 
 /// Checks every text value of `batch`, about to be written to the ops table `table`, for a
@@ -40,7 +29,7 @@ pub(crate) fn check_ops_rows(
     let Some(witness) = witness else {
         return Ok(());
     };
-    let output = format!("ops table `{table}`");
+    let output = text!("load-ops-table", table);
     for column in batch.columns() {
         let values: Vec<&[u8]> = match column.data_type() {
             DataType::Utf8 => texts(column.as_string::<i32>().iter()),
@@ -53,7 +42,7 @@ pub(crate) fn check_ops_rows(
         for value in values {
             witness
                 .check(&output, value)
-                .map_err(|leak| AdapterError::Storage(Box::new(leak)))?;
+                .map_err(|leak| AdapterError::storage(leak.text(), leak))?;
         }
     }
     Ok(())

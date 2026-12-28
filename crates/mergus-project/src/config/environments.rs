@@ -1,6 +1,7 @@
 //! The environments of `project.toml` (MG-REQ-1206): `prod`, which always exists, and each
 //! `[environments.<name>]`, which overrides the gold zone and the values of the parameters.
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -40,13 +41,24 @@ pub fn is_dev(name: &str) -> bool {
 
 /// An environment that `project.toml` does not declare (MG-REQ-1206.3).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("the environment `{name}` is not declared; the closest declared one is `{closest}`")]
 pub struct UndeclaredEnvironment {
     /// The name given.
     pub name: String,
     /// The declared name closest to it.
     pub closest: String,
 }
+
+impl Told for UndeclaredEnvironment {
+    fn text(&self) -> Text {
+        text!(
+            "project-undeclared-environment",
+            name = &self.name,
+            closest = &self.closest
+        )
+    }
+}
+
+displayed!(UndeclaredEnvironment);
 
 impl Configuration {
     /// The branch a commit promoted to `prod` must be reachable from: `branch` of

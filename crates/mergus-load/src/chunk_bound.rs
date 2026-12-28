@@ -9,7 +9,7 @@ use arrow::array::{Array, ArrayRef, AsArray, RecordBatch, RecordBatchIterator, S
 use arrow::datatypes::{DataType, Field, Schema};
 use arrow::error::ArrowError;
 use mergus_adapter::{AdapterError, StorageAdapter, VersionRef};
-use mergus_ports::{PortError, quote_identifier, quote_qualified, sql};
+use mergus_ports::{PortError, message, quote_identifier, quote_qualified, sql};
 use mergus_source::{AttachedSource, DeclaredTable, ExtractError};
 
 use crate::RawError;
@@ -45,7 +45,7 @@ pub(crate) fn largest(
         .first()
         .and_then(|batch| batch.columns().first())
         .and_then(|column| column.as_string_opt::<i32>())
-        .ok_or_else(|| PortError::Failed(format!("DuckDB returned no text for `{column}`")))?;
+        .ok_or_else(|| PortError::Failed(message!("load-no-duckdb-text", column)))?;
     Ok(text.iter().next().flatten().map(str::to_owned))
 }
 

@@ -194,7 +194,7 @@ pub(crate) fn prepare_own_raw(ports: &CyclePorts<'_>, root: &Path) -> Result<(),
     let Some(directory) = own_raw(ports, root) else {
         return Ok(());
     };
-    let failed = |error: PortError| CycleError::Unreadable(error.to_string());
+    let failed = |error: PortError| CycleError::Unreadable(error.text());
     let zones = ["raw", "ops"].map(|zone| directory.join(zone));
     let mut whole = true;
     for zone in &zones {

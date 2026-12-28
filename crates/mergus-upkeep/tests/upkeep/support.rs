@@ -71,6 +71,16 @@ pub(crate) fn id(digit: char) -> ManifestId {
 /// Publishes in `prod` one manifest without tables for each of `digits`, each after the one
 /// before it and readable until `until`.
 pub(crate) fn publish(files: &SimFileSystem, digits: &str, until: &str) -> Vec<Sealed> {
+    publish_tables(files, digits, until, &json!({"catalogs": [], "tables": []}))
+}
+
+/// [`publish`], each manifest with the members `catalogs` and `tables` of `held`.
+pub(crate) fn publish_tables(
+    files: &SimFileSystem,
+    digits: &str,
+    until: &str,
+    held: &Value,
+) -> Vec<Sealed> {
     let store = CatalogStore::local(files, Path::new("/work/gold"));
     let mut chain: Vec<Sealed> = Vec::new();
     for digit in digits.chars() {
@@ -83,8 +93,8 @@ pub(crate) fn publish(files: &SimFileSystem, digits: &str, until: &str) -> Vec<S
             "state_document_id": { "origin": "ducklake:prod", "snapshot": digit.to_string() },
             "published_at": format!("2026-11-2{digit}T12:00:00.000Z"),
             "readable_until": until,
-            "catalogs": [],
-            "tables": [],
+            "catalogs": held["catalogs"],
+            "tables": held["tables"],
             "model_hash": "sha256:00",
             "run_id": "0af7651916cd43dd8448eb211c80319c",
             "mergus_version": "0.5.0",

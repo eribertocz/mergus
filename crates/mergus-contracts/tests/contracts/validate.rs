@@ -1,7 +1,7 @@
 //! The validator follows JSON Schema 2020-12 for the supported keywords, and refuses every
 //! other keyword (MG-REQ-0203).
 
-use mergus_contracts::{Schema, SchemaError};
+use mergus_contracts::{Schema, SchemaError, Text};
 use serde_json::json;
 
 fn violations(schema: &str, document: serde_json::Value) -> Result<Vec<String>, SchemaError> {
@@ -68,7 +68,7 @@ fn refusal(schema: &str) -> SchemaError {
     match Schema::parse(schema) {
         Ok(parsed) => SchemaError {
             pointer: String::new(),
-            message: format!("accepted: {parsed:?}"),
+            message: Text::verbatim(format!("accepted: {parsed:?}")),
         },
         Err(error) => error,
     }
@@ -83,9 +83,16 @@ fn mg_req_0203_unsupported_schemas_are_refused() {
     assert_eq!(error.message, "`$ref` names no definition `missing`");
     let error = refusal(r#"{"additionalProperties": true}"#);
     assert_eq!(error.message, "`additionalProperties` must be `false`");
+    let error = refusal(r#"{"enum": []}"#);
+    assert_eq!(error.message, "`enum` must be a non-empty array");
     let error = refusal(r#"{"properties": {"a": {"$defs": {}}}}"#);
     assert_eq!(error.message, "unsupported keyword `$defs`");
     let error = refusal(r#"{"type": ["string", "null"]}"#);
     assert_eq!(error.pointer, "/type");
-    assert!(refusal("not json").message.starts_with("not JSON"));
+    assert!(
+        refusal("not json")
+            .message
+            .to_string()
+            .starts_with("not JSON")
+    );
 }

@@ -3,6 +3,7 @@
 
 use crate::commands::name::PRODUCT;
 use mergus_command::UsageError;
+use mergus_contracts::{Text, Told, displayed, text};
 use mergus_cycle::CycleError;
 use mergus_upkeep::UpkeepError;
 
@@ -11,11 +12,9 @@ use mergus_upkeep::UpkeepError;
 #[non_exhaustive]
 pub enum CommandError {
     /// The command line is not one a command takes (MG-REQ-0297).
-    #[error(transparent)]
     Usage(#[from] UsageError),
     /// A name given to `init`, `new model` or `add source` is not a lowercase identifier
     /// (MG-REQ-0305, MG-REQ-1350.3).
-    #[error("{kind} name `{name}` is not a lowercase identifier; use `{suggestion}`")]
     InvalidName {
         /// What the name names: `project`, `model`, `schema` or `source`.
         kind: &'static str,
@@ -25,7 +24,6 @@ pub enum CommandError {
         suggestion: String,
     },
     /// The name of a new model is the name of another model (MG-REQ-0303, MG-REQ-1350.3).
-    #[error("model name `{name}` is taken by `{path}`")]
     NameTaken {
         /// The name given.
         name: String,
@@ -33,34 +31,29 @@ pub enum CommandError {
         path: String,
     },
     /// A file the command creates already exists (MG-REQ-1349.2, MG-REQ-1350.3).
-    #[error("`{path}` already exists")]
     FileExists {
         /// The path of the file, relative to the folder the command writes in.
         path: String,
     },
     /// A file or a folder cannot be written.
-    #[error("`{path}` cannot be written: {message}")]
     Unwritable {
         /// The path, relative to the folder the command writes in.
         path: String,
         /// What the file system said.
-        message: String,
+        message: Text,
     },
     /// No directory from the current one upwards holds `project.toml` (MG-REQ-1344).
-    #[error("no `project.toml` in `{start}` or in any directory above it")]
     ProjectNotFound {
         /// The directory the search started in.
         start: String,
     },
     /// The path of `--project-file` is not an existing file named `project.toml`
     /// (MG-REQ-1354.2).
-    #[error("`{given}` of `--project-file` is not an existing file named `project.toml`")]
     NotAProjectFile {
         /// The path given.
         given: String,
     },
     /// `explain` names a code the catalog does not have (MG-REQ-1352.3).
-    #[error("error code `{given}` does not exist{}", closest_suffix(.closest.as_deref()))]
     UnknownCode {
         /// The code given.
         given: String,
@@ -68,45 +61,38 @@ pub enum CommandError {
         closest: Option<&'static str>,
     },
     /// A setting has a value it does not allow (MG-REQ-1351).
-    #[error("{origin} sets `max_parallel` to `{given}`, which is not an integer from 1")]
     InvalidSetting {
         /// Where the value comes from.
-        origin: String,
+        origin: Text,
         /// The value given.
         given: String,
     },
     /// The user configuration file is not TOML or has an unknown key (MG-REQ-1351).
-    #[error("`{path}` is not valid: {message}")]
     InvalidUserConfig {
         /// The path of the file.
         path: String,
         /// What is wrong.
-        message: String,
+        message: Text,
     },
     /// An idempotency key is given again, within its 24 hours, with other arguments
     /// (MG-REQ-1313).
-    #[error("idempotency key `{key}` was used with other arguments")]
     IdempotencyConflict {
         /// The key given.
         key: String,
     },
     /// An idempotency key is claimed by a call still running (MG-REQ-1313.2).
-    #[error("idempotency key `{key}` is claimed by a call still running")]
     IdempotencyClaimed {
         /// The key given.
         key: String,
     },
     /// Another program listens on the port given to `ui` (MG-REQ-1430.1).
-    #[error("another program uses the port {port}")]
     PortInUse {
         /// The port.
         port: u16,
     },
     /// The program was built without the pieces that `ui --manifest` prints (MG-REQ-1440).
-    #[error("this program holds no pieces of the interface, so `ui --manifest` has none to print")]
     NoPieces,
     /// `--from` or `--to` of `backfill` is not a date (MG-REQ-0710, MG-REQ-0657).
-    #[error("`{option}` is `{given}`, which is not a date `YYYY-MM-DD`")]
     InvalidDate {
         /// The option.
         option: &'static str,
@@ -114,7 +100,6 @@ pub enum CommandError {
         given: String,
     },
     /// The range of `backfill` ends before it starts (MG-REQ-0657.1).
-    #[error("the backfill ends at `{to}`, before it starts at `{from}`")]
     InvertedBackfill {
         /// `--from`.
         from: String,
@@ -122,24 +107,18 @@ pub enum CommandError {
         to: String,
     },
     /// The run cycle cannot work.
-    #[error(transparent)]
     Cycle(#[from] CycleError),
     /// The upkeep of the project stopped: its state is of another version (MG-REQ-1541), or a
     /// file of it cannot be read or written.
-    #[error(transparent)]
     Upkeep(#[from] mergus_upkeep::UpkeepError),
     /// The Python of the Polars steps cannot be used (MG-REQ-0681.5, MG-REQ-0682).
-    #[error(transparent)]
     Python(#[from] crate::commands::python::PythonError),
     /// A file or directory of the project cannot be read.
-    #[error("the project cannot be read: {0}")]
-    Unreadable(String),
+    Unreadable(Text),
     /// A port failed with a failure that has a code, such as that of its kind (MG-REQ-0153).
-    #[error(transparent)]
     Port(mergus_ports::PortError),
     /// A defect of Mergus itself.
-    #[error("internal error: {0}")]
-    Internal(String),
+    Internal(Text),
 }
 
 impl CommandError {
@@ -148,9 +127,10 @@ impl CommandError {
     /// # Examples
     ///
     /// ```
+    /// use mergus_contracts::Text;
     /// use mergus_runtime::CommandError;
     ///
-    /// assert_eq!(CommandError::Internal("the socket closed".to_owned()).code(), "MG-1304");
+    /// assert_eq!(CommandError::Internal(Text::verbatim("the socket closed")).code(), "MG-1304");
     /// ```
     #[must_use]
     pub fn code(&self) -> &'static str {
@@ -182,18 +162,16 @@ impl CommandError {
 
     /// Returns the hint of the error when it is more precise than the catalog's: for an
     /// invalid command line, the valid word to use (MG-REQ-0297).
-    pub(crate) fn hint(&self) -> Option<String> {
+    pub(crate) fn hint(&self) -> Option<Text> {
         match self {
-            Self::Usage(error) => Some(error.hint().to_string()),
-            Self::InvalidName { suggestion, .. } => Some(format!("Use `{suggestion}`.")),
+            Self::Usage(error) => Some(error.hint()),
+            Self::InvalidName { suggestion, .. } => Some(text!("runtime-use", name = suggestion)),
             Self::Cycle(error) => error.hint(),
-            Self::NoPieces => {
-                Some("Use a released program, or build it after `just ui`.".to_owned())
-            }
+            Self::NoPieces => Some(text!("runtime-hint-released")),
             Self::UnknownCode {
                 closest: Some(closest),
                 ..
-            } => Some(format!("Use `{closest}`.")),
+            } => Some(text!("runtime-use", name = closest)),
             Self::ProjectNotFound { .. }
             | Self::NotAProjectFile { .. }
             | Self::Unreadable(_)
@@ -229,9 +207,48 @@ impl CommandError {
     }
 }
 
-/// `; did you mean` and the closest name in backquotes when one exists, otherwise nothing.
-fn closest_suffix(closest: Option<&str>) -> String {
-    closest.map_or_else(String::new, |closest| {
-        format!("; did you mean `{closest}`?")
-    })
+impl Told for CommandError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Usage(error) => error.text(),
+            Self::InvalidName {
+                kind,
+                name,
+                suggestion,
+            } => text!("runtime-invalid-name", kind, name, suggestion),
+            Self::NameTaken { name, path } => text!("runtime-name-taken", name, path),
+            Self::FileExists { path } => text!("runtime-file-exists", path),
+            Self::Unwritable { path, message } => text!("runtime-unwritable", path, message),
+            Self::ProjectNotFound { start } => text!("runtime-project-not-found", start),
+            Self::NotAProjectFile { given } => text!("runtime-not-a-project-file", given),
+            Self::UnknownCode { given, closest } => {
+                text!("runtime-unknown-code", given).suggesting(*closest)
+            }
+            Self::InvalidSetting { origin, given } => {
+                text!("runtime-invalid-setting", origin, given)
+            }
+            Self::InvalidUserConfig { path, message } => {
+                text!("runtime-invalid-user-config", path, message)
+            }
+            Self::IdempotencyConflict { key } => text!("runtime-idempotency-conflict", key),
+            Self::IdempotencyClaimed { key } => text!("runtime-idempotency-claimed", key),
+            Self::PortInUse { port } => text!("runtime-port-in-use", port),
+            Self::NoPieces => text!("runtime-no-pieces"),
+            Self::InvalidDate { option, given } => text!("runtime-invalid-date", option, given),
+            Self::InvertedBackfill { from, to } => text!("runtime-inverted-backfill", to, from),
+            Self::Cycle(error) => error.text(),
+            Self::Upkeep(error) => error.text(),
+            Self::Python(error) => error.text(),
+            Self::Unreadable(detail) => text!("runtime-unreadable", detail),
+            Self::Port(error) => error.text(),
+            Self::Internal(detail) => text!("runtime-internal", detail),
+        }
+    }
+}
+
+displayed!(CommandError);
+
+/// The line of `error` when the catalog cannot say more about it.
+pub(crate) fn unexpected(error: &CommandError) -> Text {
+    text!("runtime-unexpected", code = error.code(), error)
 }

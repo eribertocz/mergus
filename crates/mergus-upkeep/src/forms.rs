@@ -10,7 +10,7 @@ mod values;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, text};
 use mergus_ports::{FileSystem, PortError, SqlParser};
 use mergus_project::{ConfigKind, SecretForm, SecretUse, secret_references};
 
@@ -73,11 +73,8 @@ pub fn deprecated(files: &dyn FileSystem, parser: &dyn SqlParser, root: &Path) -
 /// The warning `MG-1017` of the deprecated reference `used`.
 fn warning(used: &SecretUse) -> Diagnostic {
     let form = used.form.text();
-    let message = format!(
-        "`{}` line {}: key `{}` holds a secret reference in the deprecated string form; write \
-         `{form}`",
-        used.path, used.line, used.key
-    );
+    let (path, line, key) = (&used.path, used.line, &used.key);
+    let message = text!("upkeep-old-secret", path, line, key, form = &form);
     let at = (used.path.as_str(), used.line);
     deprecated_form(DEPRECATED, at, message, write_or_migrate(&form))
 }
@@ -109,7 +106,7 @@ pub fn rewrite(
             let path = root.join(path);
             files
                 .write(&path, text.as_bytes())
-                .map_err(|error| UpkeepError::unwritable(&path, &error))?;
+                .map_err(|error| UpkeepError::unwritable(&path, error.text()))?;
         }
     }
     Ok(Rewriting {
@@ -178,11 +175,11 @@ fn project_files(files: &dyn FileSystem, root: &Path) -> Result<Vec<ProjectFile>
     let sources = root.join("sources");
     if files
         .exists(&sources)
-        .map_err(|error| UpkeepError::unreadable(&sources, &error))?
+        .map_err(|error| UpkeepError::unreadable(&sources, error.text()))?
     {
         let entries = files
             .list_dir(&sources)
-            .map_err(|error| UpkeepError::unreadable(&sources, &error))?;
+            .map_err(|error| UpkeepError::unreadable(&sources, error.text()))?;
         for entry in entries {
             if entry
                 .extension()
@@ -198,7 +195,7 @@ fn project_files(files: &dyn FileSystem, root: &Path) -> Result<Vec<ProjectFile>
         let full = root.join(&path);
         let bytes = files
             .read(&full)
-            .map_err(|error| UpkeepError::unreadable(&full, &error))?;
+            .map_err(|error| UpkeepError::unreadable(&full, error.text()))?;
         if let Ok(text) = String::from_utf8(bytes) {
             read.push(ProjectFile {
                 references: secret_references(kind, &path, &text),
@@ -232,10 +229,10 @@ fn config_files(files: &dyn FileSystem, root: &Path) -> Result<Vec<TextFile>, Up
     let models = root.join("models");
     if files
         .exists(&models)
-        .map_err(|error| UpkeepError::unreadable(&models, &error))?
+        .map_err(|error| UpkeepError::unreadable(&models, error.text()))?
     {
         folder_files(files, &models, "models", &mut found)
-            .map_err(|error| UpkeepError::unreadable(&models, &error))?;
+            .map_err(|error| UpkeepError::unreadable(&models, error.text()))?;
     }
     Ok(found)
 }

@@ -3,7 +3,7 @@
 use std::io::{Cursor, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
-use crate::{Place, PortError, PortName, Timestamp};
+use crate::{Operation, Place, PortError, PortName, Timestamp, message};
 
 /// A file opened for streaming reads: [`Read`] and [`Seek`], sendable to another thread.
 pub trait SeekRead: Read + Seek + Send {}
@@ -91,9 +91,9 @@ pub trait FileSystem: Send + Sync {
     /// Fails with [`PortError::NotFound`] when the parent directory does not exist, and with
     /// a [`PortError`] of its kind when the file cannot be created.
     fn create(&self, path: &Path) -> Result<Box<dyn Write + Send>, PortError> {
-        Err(PortError::Failed(format!(
-            "this file system cannot create `{}` as a stream",
-            path.display()
+        Err(PortError::Failed(message!(
+            "ports-no-create-stream",
+            path = path.display()
         )))
     }
 
@@ -143,8 +143,12 @@ pub trait FileSystem: Send + Sync {
         };
         let kept = usize::try_from(length).unwrap_or(usize::MAX);
         if whole.len() < kept {
-            let place = Place::new(PortName::FileSystem, "append", path.display().to_string());
-            return Err(place.failed("it is shorter than the part to keep"));
+            let place = Place::new(
+                PortName::FileSystem,
+                Operation::Append,
+                path.display().to_string(),
+            );
+            return Err(place.failed(message!("ports-why-shorter")));
         }
         whole.truncate(kept);
         whole.extend_from_slice(contents);
@@ -166,9 +170,9 @@ pub trait FileSystem: Send + Sync {
     /// a [`PortError`] of its kind when the file cannot be written.
     fn write_new(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
         let _ = contents;
-        Err(PortError::Failed(format!(
-            "this file system cannot create `{}` conditionally",
-            path.display()
+        Err(PortError::Failed(message!(
+            "ports-no-create-conditionally",
+            path = path.display()
         )))
     }
 
@@ -212,7 +216,11 @@ pub trait FileSystem: Send + Sync {
     /// a [`PortError`] of its kind when it cannot be opened or locked.
     fn lock_existing(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
         if !self.exists(path)? {
-            let place = Place::new(PortName::FileSystem, "lock", path.display().to_string());
+            let place = Place::new(
+                PortName::FileSystem,
+                Operation::Lock,
+                path.display().to_string(),
+            );
             return Err(PortError::NotFound(place));
         }
         self.lock(path)
@@ -235,9 +243,9 @@ pub trait FileSystem: Send + Sync {
     /// Fails with [`PortError::NotFound`] when the directory does not exist, and with
     /// a [`PortError`] of its kind when it cannot be removed.
     fn remove_dir_all(&self, path: &Path) -> Result<(), PortError> {
-        Err(PortError::Failed(format!(
-            "this file system cannot remove the directory `{}`",
-            path.display()
+        Err(PortError::Failed(message!(
+            "ports-no-remove-directory",
+            path = path.display()
         )))
     }
 
@@ -253,10 +261,10 @@ pub trait FileSystem: Send + Sync {
     /// Fails with [`PortError::NotFound`] when `from` or the parent of `to` does not exist,
     /// and with a [`PortError`] of its kind when the file cannot be moved.
     fn rename(&self, from: &Path, to: &Path) -> Result<(), PortError> {
-        Err(PortError::Failed(format!(
-            "this file system cannot rename `{}` to `{}`",
-            from.display(),
-            to.display()
+        Err(PortError::Failed(message!(
+            "ports-no-rename",
+            from = from.display(),
+            to = to.display()
         )))
     }
 
@@ -272,10 +280,10 @@ pub trait FileSystem: Send + Sync {
     /// is, with [`PortError::NotFound`] when `from` or the parent of `to` does not exist, and
     /// with a [`PortError`] of its kind when the directory cannot be moved.
     fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), PortError> {
-        Err(PortError::Failed(format!(
-            "this file system cannot rename the directory `{}` to `{}`",
-            from.display(),
-            to.display()
+        Err(PortError::Failed(message!(
+            "ports-no-rename-directory",
+            from = from.display(),
+            to = to.display()
         )))
     }
 
@@ -337,9 +345,9 @@ pub trait FileSystem: Send + Sync {
     /// Fails with [`PortError::NotFound`] when nothing exists at `path`, and with
     /// a [`PortError`] of its kind when the entry cannot be read.
     fn entry(&self, path: &Path) -> Result<Entry, PortError> {
-        Err(PortError::Failed(format!(
-            "this file system cannot describe `{}`",
-            path.display()
+        Err(PortError::Failed(message!(
+            "ports-no-describe",
+            path = path.display()
         )))
     }
 }

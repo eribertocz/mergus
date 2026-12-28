@@ -55,7 +55,10 @@ fn mg_req_1054_audit_verify_finds_every_break() {
     assert_eq!(check.findings.len(), 1);
     assert_eq!(check.findings[0].line, 2);
     assert!(
-        check.findings[0].reason.contains("`sequence` is 3"),
+        check.findings[0]
+            .reason
+            .to_string()
+            .contains("`sequence` is 3"),
         "{check:?}"
     );
 

@@ -3,6 +3,7 @@
 //! A schema that uses any other keyword is refused when it is parsed, so no keyword is ever
 //! silently ignored during validation.
 
+use crate::{Text, Told, displayed, text};
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
@@ -31,13 +32,24 @@ const DEFS: &str = "#/$defs/";
 
 /// Why a schema cannot be used.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
-#[error("the schema is not supported: {pointer}: {message}")]
 pub struct SchemaError {
     /// The JSON pointer of the offending schema node, empty for the root.
     pub pointer: String,
     /// What is wrong with it.
-    pub message: String,
+    pub message: Text,
 }
+
+impl Told for SchemaError {
+    fn text(&self) -> Text {
+        text!(
+            "contracts-schema-error",
+            pointer = &self.pointer,
+            message = &self.message
+        )
+    }
+}
+
+displayed!(SchemaError);
 
 /// The type a `type` keyword names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,7 +102,7 @@ impl Schema {
     pub fn parse(text: &str) -> Result<Self, SchemaError> {
         let document: Value = serde_json::from_str(text).map_err(|error| SchemaError {
             pointer: String::new(),
-            message: format!("not JSON: {error}"),
+            message: text!("contracts-not-json", error),
         })?;
         let members = object(&document, "")?;
         let mut defs = BTreeMap::new();
@@ -114,10 +126,7 @@ impl Schema {
         if let Some(name) = &node.reference
             && !self.defs.contains_key(name)
         {
-            return Err(error(
-                pointer,
-                format!("`$ref` names no definition `{name}`"),
-            ));
+            return Err(error(pointer, text!("contracts-no-definition", name)));
         }
         for (name, child) in &node.properties {
             self.check_references(child, &format!("{pointer}/properties/{name}"))?;
@@ -129,17 +138,17 @@ impl Schema {
     }
 }
 
-fn error(pointer: &str, message: impl Into<String>) -> SchemaError {
+fn error(pointer: &str, message: Text) -> SchemaError {
     SchemaError {
         pointer: pointer.to_owned(),
-        message: message.into(),
+        message,
     }
 }
 
 fn object<'a>(value: &'a Value, pointer: &str) -> Result<&'a Map<String, Value>, SchemaError> {
     value
         .as_object()
-        .ok_or_else(|| error(pointer, "expected an object"))
+        .ok_or_else(|| error(pointer, text!("contracts-expected-object")))
 }
 
 /// Reads one schema node. `root` allows the keywords that only the root may carry.
@@ -153,7 +162,7 @@ fn node(value: &Value, pointer: &str, root: bool) -> Result<Node, SchemaError> {
             "title" | "description" => {
                 value
                     .as_str()
-                    .ok_or_else(|| error(&at, "expected a string"))?;
+                    .ok_or_else(|| error(&at, text!("contracts-expected-string")))?;
             }
             "$ref" => node.reference = Some(reference(value, &at)?),
             "type" => node.kind = Some(kind(value, &at)?),
@@ -168,7 +177,12 @@ fn node(value: &Value, pointer: &str, root: bool) -> Result<Node, SchemaError> {
             "required" => node.required = names(value, &at)?,
             "additionalProperties" => node.closed = closed(value, &at)?,
             "items" => node.items = Some(Box::new(node_at(value, &at)?)),
-            _ => return Err(error(pointer, format!("unsupported keyword `{keyword}`"))),
+            _ => {
+                return Err(error(
+                    pointer,
+                    text!("contracts-unsupported-keyword", keyword),
+                ));
+            }
         }
     }
     Ok(node)
@@ -183,7 +197,7 @@ fn reference(value: &Value, pointer: &str) -> Result<String, SchemaError> {
         .as_str()
         .and_then(|text| text.strip_prefix(DEFS))
         .map(str::to_owned)
-        .ok_or_else(|| error(pointer, format!("`$ref` must start with `{DEFS}`")))
+        .ok_or_else(|| error(pointer, text!("contracts-reference-start", defs = DEFS)))
 }
 
 fn kind(value: &Value, pointer: &str) -> Result<Kind, SchemaError> {
@@ -195,14 +209,14 @@ fn kind(value: &Value, pointer: &str) -> Result<Kind, SchemaError> {
         Some("number") => Ok(Kind::Number),
         Some("integer") => Ok(Kind::Integer),
         Some("string") => Ok(Kind::String),
-        _ => Err(error(pointer, "`type` must be one type name")),
+        _ => Err(error(pointer, text!("contracts-one-type"))),
     }
 }
 
 fn choices(value: &Value, pointer: &str) -> Result<Vec<Value>, SchemaError> {
     match value.as_array() {
         Some(items) if !items.is_empty() => Ok(items.clone()),
-        _ => Err(error(pointer, "`enum` must be a non-empty array")),
+        _ => Err(error(pointer, text!("contracts-enum-non-empty"))),
     }
 }
 
@@ -215,13 +229,13 @@ fn names(value: &Value, pointer: &str) -> Result<Vec<String>, SchemaError> {
                 .map(|item| item.as_str().map(str::to_owned))
                 .collect()
         })
-        .ok_or_else(|| error(pointer, "`required` must be an array of strings"))
+        .ok_or_else(|| error(pointer, text!("contracts-required-strings")))
 }
 
 /// Only closed objects are supported: `additionalProperties` must be `false`.
 fn closed(value: &Value, pointer: &str) -> Result<bool, SchemaError> {
     match value {
         Value::Bool(false) => Ok(true),
-        _ => Err(error(pointer, "`additionalProperties` must be `false`")),
+        _ => Err(error(pointer, text!("contracts-additional-false"))),
     }
 }

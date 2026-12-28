@@ -3,6 +3,7 @@
 //! (MG-REQ-0720.2), Menura's integrity checks on the committed version and the catalog
 //! documents.
 
+use mergus_contracts::{Text, Told, text};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -92,12 +93,12 @@ impl<'a> ProjectChecks<'a> {
     }
 
     /// A failure of the gold storage, asked to `operation` for `name` (MG-REQ-0905.1).
-    pub(super) fn storage(&self, name: &str, operation: &str, message: &str) -> StepFailure {
+    pub(super) fn storage(&self, name: &str, operation: Text, message: Text) -> StepFailure {
         let location = &self.gold.location;
         failure(
             name,
             GOLD_STORAGE,
-            format!("the gold `{location}` cannot {operation}: {message}"),
+            text!("publish-gold-cannot", location, operation, message),
         )
     }
 
@@ -173,8 +174,10 @@ impl<'a> ProjectChecks<'a> {
         let mut all: Vec<(&str, Place<'_>, BTreeSet<String>)> = all.collect();
         all.sort_by_key(|(name, ..)| *name);
         for (name, place, not_null) in all {
-            let columns = documents::gold_columns(connection, place, Some(version))
-                .map_err(|message| self.storage("catalog_schema", "be described", &message))?;
+            let columns =
+                documents::gold_columns(connection, place, Some(version)).map_err(|message| {
+                    self.storage("catalog_schema", text!("publish-to-be-described"), message)
+                })?;
             described.push(SchemaRelation {
                 source: name.to_owned(),
                 columns,
@@ -200,7 +203,9 @@ impl<'a> ProjectChecks<'a> {
             described,
             previous,
         )
-        .map_err(|message| self.storage("catalog_schema", "be described", &message))
+        .map_err(|message| {
+            self.storage("catalog_schema", text!("publish-to-be-described"), message)
+        })
     }
 
     /// Makes every gold table, and the summary `extra`, readable on `connection` by its logical
@@ -278,7 +283,7 @@ impl PublicationChecks for ProjectChecks<'_> {
     ) -> Result<bool, StepFailure> {
         let mut connection = self.gold.session.connection();
         super::unchanged::unchanged(connection.as_mut(), physical, since, version)
-            .map_err(|message| self.storage(physical, "be read", &message))
+            .map_err(|message| self.storage(physical, text!("publish-to-be-read"), message))
     }
 
     fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
@@ -288,18 +293,19 @@ impl PublicationChecks for ProjectChecks<'_> {
             return Ok(unverified(schema));
         };
         let generated = self.generate(model, &schema)?;
-        let unreadable = |error: String| {
-            let message =
-                format!("the output of `menura integrity-checks` cannot be read: {error}");
+        let unreadable = |error: Text| {
+            let message = text!("publish-menura-unreadable", error);
             failure("integrity_checks", MENURA, message)
         };
-        let model_hash = copy_hash(&generated.document, MODEL_HASH)
-            .map_err(|error| unreadable(error.to_string()))?;
+        let model_hash =
+            copy_hash(&generated.document, MODEL_HASH).map_err(|error| unreadable(error.text()))?;
         let checks = generated
             .checks()
-            .map_err(|error| unreadable(error.to_string()))?;
+            .map_err(|error| unreadable(error.text()))?;
         self.pin(connection.as_mut(), version, None)
-            .map_err(|error| self.storage("gold", "pin the versions", &error.to_string()))?;
+            .map_err(|error| {
+                self.storage("gold", text!("publish-to-pin-versions"), error.text())
+            })?;
         let mut session = CheckSession {
             connection: connection.as_mut(),
             clock: self.ports.clock,
@@ -313,7 +319,7 @@ impl PublicationChecks for ProjectChecks<'_> {
             }
         })?;
         if let Some(message) = unrecorded {
-            let message = format!("a quality output cannot be recorded: {message}");
+            let message = text!("publish-output-not-recorded", message);
             return Err(failure("integrity_checks", INTERNAL, message));
         }
         Ok(Verified {

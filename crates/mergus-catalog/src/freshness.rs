@@ -2,6 +2,7 @@
 
 use mergus_contracts::generated::mergus_manifest_v1::Freshness;
 use mergus_contracts::time::{Interval, Unit};
+use mergus_contracts::{Text, Told, displayed, text};
 use mergus_ports::Timestamp;
 
 use crate::time::{parse_rfc3339, rfc3339, truncate};
@@ -21,9 +22,18 @@ pub struct TableFreshness {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum FreshnessError {
     /// The declared `fresh` is not a duration in minutes, hours or days (MG-REQ-0384.1).
-    #[error("`{0}` is not a freshness target: a duration such as `6 hours` or `1 day 12 hours`")]
     Duration(String),
 }
+
+impl Told for FreshnessError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Duration(detail) => text!("catalog-duration", detail),
+        }
+    }
+}
+
+displayed!(FreshnessError);
 
 /// Returns the freshness of a table published at `published_at` (MG-REQ-0259).
 ///

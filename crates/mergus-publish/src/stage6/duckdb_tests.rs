@@ -1,6 +1,7 @@
 //! What stage 6 asks DuckDB of the candidates, the gold tables and the summaries, on the
 //! real DuckDB.
 
+use mergus_contracts::Text;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -158,7 +159,7 @@ fn mg_req_0719_2_the_schema_describes_candidates_and_gold() {
 struct Profiles(RefCell<Vec<String>>);
 
 impl QualityRecorder for Profiles {
-    fn record(&self, record: QualityRecord<'_>) -> Result<(), String> {
+    fn record(&self, record: QualityRecord<'_>) -> Result<(), Text> {
         if let QualityRecord::Profile(profile) = record {
             self.0.borrow_mut().push(format!(
                 "{} {} {} {} {:?} {:?}",
@@ -224,7 +225,7 @@ pub(super) fn project() -> ReadProject {
 /// given to `run`.
 pub(super) fn with_ports<T>(
     (files, database): (&dyn FileSystem, &dyn Database),
-    judge: &dyn Fn(&JudgedResults<'_>) -> Result<(), String>,
+    judge: &dyn Fn(&JudgedResults<'_>) -> Result<(), Text>,
     run: impl FnOnce(&RunPublication<'_>) -> T,
 ) -> T {
     let (cancel, clock) = (CancelToken::new(), RealClock::new());
@@ -264,14 +265,14 @@ pub(super) fn with_ports<T>(
 pub(super) fn with_checks<T>(
     lake: &GoldLake,
     tables: &Tables,
-    judge: &dyn Fn(&JudgedResults<'_>) -> Result<(), String>,
-    check: impl FnOnce(&ProjectChecks<'_>) -> T,
+    judge: &dyn Fn(&JudgedResults<'_>) -> Result<(), Text>,
+    check: impl FnOnce(&mut ProjectChecks<'_>) -> T,
 ) -> T {
     let database = RealDatabase::new(Path::new("unused"));
     let (read, model) = (project(), Path::new("unused"));
     let catalog = CatalogStore::local(&RealFileSystem, Path::new(&lake.location));
     with_ports((&RealFileSystem, &database), judge, |ports| {
-        check(&ProjectChecks::new(
+        check(&mut ProjectChecks::new(
             ports,
             &read,
             tables,

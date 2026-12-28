@@ -1,34 +1,47 @@
 //! Diagnostics: every error found, with its code, message, location, hint and next steps
 //! (MG-REQ-1324, MG-REQ-1334).
 
-use mergus_contracts::{Diagnostic, Location};
+use std::fmt;
+
+use mergus_contracts::{Diagnostic, Language, Location, Text, Told, text};
 use mergus_cycle::StorageProblem;
 use mergus_security::StoreError;
 use mergus_source::{IndexWarning, Severity, SourceProblem};
 
-use crate::commands::catalog::{self, Entry};
+use crate::commands::catalog::{self, Entry, entry_in};
 use crate::commands::error::CommandError;
 
 /// What to do when the keychain of this platform cannot be written (MG-REQ-1007.4).
-const KEYCHAIN_HINT: &str = if cfg!(target_os = "macos") {
-    "Unlock the macOS Keychain, then run the command again."
-} else if cfg!(windows) {
-    "Make sure the Windows Credential Manager service is running, then run the command again."
-} else {
-    "Start a Secret Service, such as GNOME Keyring or KWallet, then run the command again."
-};
+fn keychain_hint() -> Text {
+    if cfg!(target_os = "macos") {
+        text!("runtime-hint-keychain")
+    } else if cfg!(windows) {
+        text!("runtime-hint-credential-manager")
+    } else {
+        text!("runtime-hint-secret-service")
+    }
+}
 
 /// A diagnostic with what the catalog says about its code.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Resolved<'a> {
     /// The diagnostic.
     pub diagnostic: &'a Diagnostic,
-    /// What to do about it: its own hint, or that of the catalog.
-    pub hint: String,
-    /// Why the error matters: the cause of the catalog (MG-REQ-1346.3).
-    pub why: String,
     /// The exit code of a command that ends with it.
     pub exit_code: u8,
+}
+
+/// Shows the hint and the cause it gives in English too.
+impl fmt::Debug for Resolved<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Resolved")
+            .field("diagnostic", self.diagnostic)
+            .field("hint", &self.hint(Language::English))
+            .field("why", &self.why(Language::English))
+            .field("exit_code", &self.exit_code)
+            .finish()
+    }
 }
 
 impl<'a> Resolved<'a> {
@@ -41,29 +54,57 @@ impl<'a> Resolved<'a> {
     /// # Examples
     ///
     /// ```
-    /// use mergus_runtime::{Diagnostic, Resolved};
+    /// use mergus_runtime::{Diagnostic, Language, Resolved, Text};
     ///
-    /// let diagnostic = Diagnostic::of_code("MG-0304", "unknown key `nmae`".to_owned());
+    /// let diagnostic = Diagnostic::of_code("MG-0304", Text::verbatim("unknown key `nmae`"));
     /// let resolved = Resolved::of(&diagnostic).unwrap();
     /// assert_eq!(resolved.exit_code, 1);
-    /// assert!(!resolved.why.is_empty());
+    /// assert!(!resolved.why(Language::English).is_empty());
     /// ```
     pub fn of(diagnostic: &'a Diagnostic) -> Result<Self, CommandError> {
-        let Entry {
-            hint,
-            exit_code,
-            cause,
-            ..
-        } = catalog::entry(diagnostic.code).ok_or_else(|| {
+        let Entry { exit_code, .. } = catalog::entry(diagnostic.code).ok_or_else(|| {
             let code = diagnostic.code;
-            CommandError::Internal(format!("{code} has no entry in the error catalog"))
+            CommandError::Internal(text!("runtime-no-entry", code))
         })?;
         Ok(Self {
             diagnostic,
-            hint: diagnostic.hint.clone().unwrap_or(hint),
-            why: cause,
             exit_code,
         })
+    }
+
+    /// What to do about it: its own hint, or that of the catalog, in `language`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mergus_runtime::{Diagnostic, Language, Resolved, Text};
+    ///
+    /// let diagnostic = Diagnostic::of_code("MG-1307", Text::verbatim("`a` already exists"));
+    /// let resolved = Resolved::of(&diagnostic).unwrap();
+    /// assert!(resolved.hint(Language::English).starts_with("Choose another name"));
+    /// ```
+    #[must_use]
+    pub fn hint(&self, language: Language) -> String {
+        match &self.diagnostic.hint {
+            Some(hint) => hint.render(language),
+            None => entry_in(self.diagnostic.code, language).hint,
+        }
+    }
+
+    /// Why the error matters: the cause of the catalog, in `language` (MG-REQ-1346.3).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mergus_runtime::{Diagnostic, Language, Resolved, Text};
+    ///
+    /// let diagnostic = Diagnostic::of_code("MG-1307", Text::verbatim("`a` already exists"));
+    /// let resolved = Resolved::of(&diagnostic).unwrap();
+    /// assert!(resolved.why(Language::Spanish).starts_with("Un archivo que crea"));
+    /// ```
+    #[must_use]
+    pub fn why(&self, language: Language) -> String {
+        entry_in(self.diagnostic.code, language).cause
     }
 }
 
@@ -72,7 +113,7 @@ impl From<&CommandError> for Diagnostic {
         Self {
             hint: error.hint(),
             next: error.next(),
-            ..Self::of_code(error.code(), error.to_string())
+            ..Self::of_code(error.code(), error.text())
         }
     }
 }
@@ -83,7 +124,7 @@ pub(super) fn source_diagnostic(problem: &SourceProblem) -> Diagnostic {
     Diagnostic {
         warning: problem.severity() == Severity::Warning,
         location: Some(Location::at(problem.path(), Some(problem.line()))),
-        ..Diagnostic::of_code(problem.code(), problem.to_string())
+        ..Diagnostic::of_code(problem.code(), problem.text())
     }
 }
 
@@ -92,7 +133,7 @@ pub(super) fn source_diagnostic(problem: &SourceProblem) -> Diagnostic {
 pub(super) fn storage_diagnostic(problem: &StorageProblem) -> Diagnostic {
     Diagnostic {
         location: Some(Location::at(problem.path(), Some(problem.line()))),
-        ..Diagnostic::of_code(problem.code(), problem.to_string())
+        ..Diagnostic::of_code(problem.code(), problem.text())
     }
 }
 
@@ -101,10 +142,10 @@ pub(super) fn storage_diagnostic(problem: &StorageProblem) -> Diagnostic {
 pub(super) fn store_diagnostic(error: &StoreError) -> Diagnostic {
     Diagnostic {
         hint: match error {
-            StoreError::Unwritable { .. } => Some(KEYCHAIN_HINT.to_owned()),
+            StoreError::Unwritable { .. } => Some(keychain_hint()),
             StoreError::Empty { .. } => None,
         },
-        ..Diagnostic::of_code(error.code(), error.to_string())
+        ..Diagnostic::of_code(error.code(), error.text())
     }
 }
 
@@ -114,8 +155,8 @@ pub(super) fn index_diagnostic(warning: &IndexWarning, path: &str) -> Diagnostic
     let index = warning.suggestion();
     Diagnostic {
         location: Some(Location::at(path, None)),
-        hint: Some(format!("Add the index `{index}` to the source.")),
-        ..Diagnostic::warning_of_code(warning.code(), warning.to_string())
+        hint: Some(text!("runtime-hint-index", index)),
+        ..Diagnostic::warning_of_code(warning.code(), warning.text())
     }
 }
 

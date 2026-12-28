@@ -5,7 +5,7 @@ use std::fmt::Display;
 use std::sync::Arc;
 
 use arrow::datatypes::{Field, Schema, SchemaRef};
-use mergus_contracts::{Diagnostic, Location};
+use mergus_contracts::{Diagnostic, Location, Text, text};
 use mergus_engine_duckdb::column_type;
 use mergus_ports::ResultColumn;
 use mergus_ports::types::{change, held};
@@ -44,9 +44,7 @@ fn schema(columns: &[ResultColumn]) -> Result<SchemaRef, (String, String)> {
 /// refused it before.
 pub(super) fn declared(name: &str, found: &[ResultColumn]) -> Result<SchemaRef, CycleError> {
     schema(found).map_err(|(column, data_type)| {
-        CycleError::Internal(format!(
-            "column `{column}` of `{name}` has type `{data_type}`, which no check refused"
-        ))
+        CycleError::Internal(text!("cycle-type-not-refused", column, name, data_type))
     })
 }
 
@@ -75,7 +73,7 @@ pub(super) fn columns_of(name: &str, schema: &Schema) -> Result<Vec<ResultColumn
     let columns = schema.fields().iter().map(|field| {
         let data_type = field.data_type();
         let held = column_type(data_type)
-            .map_err(|_| unrepresentable(&format!("model `{name}`"), field.name(), data_type))?;
+            .map_err(|_| unrepresentable(text!("cycle-model", name), field.name(), data_type))?;
         Ok(ResultColumn {
             name: field.name().clone(),
             data_type: held.into(),
@@ -90,14 +88,19 @@ pub(super) fn columns_of(name: &str, schema: &Schema) -> Result<Vec<ResultColumn
 ///
 /// Stops with the diagnostic of the first column no segment carries.
 pub(super) fn raw_schema(name: &str, found: &[ResultColumn]) -> Result<SchemaRef, Stop> {
-    schema(found)
-        .map_err(|(column, data_type)| unrepresentable(&format!("`{name}`"), &column, &data_type))
+    schema(found).map_err(|(column, data_type)| {
+        unrepresentable(text!("cycle-quoted", name), &column, &data_type)
+    })
 }
 
 /// The diagnostic of the column `column` of `owner`, of a type a segment cannot hold exactly.
-fn unrepresentable(owner: &str, column: &str, data_type: &dyn Display) -> Stop {
-    let message =
-        format!("{owner}: column `{column}` has type `{data_type}`, which a run cannot carry");
+fn unrepresentable(owner: Text, column: &str, data_type: &dyn Display) -> Stop {
+    let message = text!(
+        "cycle-type-not-carried",
+        owner,
+        column,
+        data_type = data_type.to_string()
+    );
     Diagnostic::of_code(UNREPRESENTABLE, message).into()
 }
 
@@ -133,12 +136,13 @@ pub(crate) fn carried(
 /// The diagnostic of `column` of the result of `model`, of a type no run carries.
 fn uncarried(model: &ReadModel, column: &ResultColumn) -> Diagnostic {
     let (name, data_type) = (&column.name, &column.data_type);
-    let message = format!(
-        "`{}`: column `{name}` of model `{}` has type `{data_type}`, which the result of a model \
-         cannot have; select {}",
-        model.options.path,
-        model.options.name,
-        change(name, data_type)
+    let message = text!(
+        "cycle-type-not-held",
+        path = &model.options.path,
+        name,
+        model = &model.options.name,
+        data_type,
+        change = change(name, data_type).text::<Text, _>()
     );
     Diagnostic {
         location: Some(Location {

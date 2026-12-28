@@ -2,6 +2,7 @@
 //! table functions (MG-REQ-0374.2), base tables (MG-REQ-0374.3, MG-REQ-0373) and functions
 //! (MG-REQ-0374.4), and the order of its steps (MG-REQ-0676).
 
+use mergus_contracts::{Text, text};
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
@@ -82,11 +83,11 @@ pub(crate) fn check(
         .and_then(Value::as_array)
         .map_or(&[][..], Vec::as_slice);
     match statements {
-        [] => walk.problem(None, "no statement".to_owned()),
+        [] => walk.problem(None, text!("project-no-statement")),
         [statement] => walk.steps(statement, steps.is_some()),
         [_, second, ..] => {
             let at = walk.first_location(second);
-            walk.problem(at, format!("{} statements", statements.len()));
+            walk.problem(at, text!("project-statements", count = statements.len()));
             for statement in statements {
                 walk.value(statement, None);
             }
@@ -152,15 +153,12 @@ impl Walk<'_> {
         let message = tree
             .get("error_message")
             .and_then(Value::as_str)
-            .unwrap_or("no tree");
+            .map_or_else(|| text!("project-no-tree"), Text::verbatim);
         let at = tree
             .get("position")
             .and_then(Value::as_str)
             .and_then(|position| position.parse().ok());
-        self.problem(
-            at,
-            format!("a statement DuckDB does not parse as a SELECT ({message})"),
-        );
+        self.problem(at, text!("project-not-a-select", message));
     }
 
     /// Walks the only statement of the model step by step (MG-REQ-0671.1): each top-level CTE,
@@ -171,7 +169,7 @@ impl Walk<'_> {
         let one = self.steps.len() == 1;
         let Some(node) = node.filter(|_| one || ctes.len() + 1 == self.steps.len()) else {
             if read {
-                self.problem(None, "steps that cannot be read".to_owned());
+                self.problem(None, text!("project-unreadable-steps"));
             }
             return self.value(statement, None);
         };
@@ -259,7 +257,13 @@ impl Walk<'_> {
             }
             // A CTE that writes: `INSERT_QUERY_NODE`, `UPDATE_QUERY_NODE`, … (MG-REQ-0308).
             kind if kind.ends_with(WRITES) => {
-                self.problem(at, format!("`{}`", kind.trim_end_matches(WRITES)));
+                self.problem(
+                    at,
+                    text!(
+                        "project-the-identifier",
+                        identifier = kind.trim_end_matches(WRITES)
+                    ),
+                );
             }
             _ if text(node, "class") == "FUNCTION" => self.function(node, at),
             _ if text(node, "class") == "PARAMETER" => self.parameter(node, at),
@@ -281,7 +285,7 @@ impl Walk<'_> {
         if !TABLE_FUNCTIONS.contains(&name.to_lowercase().as_str())
             && !self.known.is_table_macro(name)
         {
-            self.problem(at, format!("table function `{name}`"));
+            self.problem(at, text!("project-table-function", name));
         }
         for child in function.values() {
             self.value(child, at);
@@ -292,7 +296,7 @@ impl Walk<'_> {
     fn function(&mut self, node: &Map<String, Value>, at: Option<usize>) {
         let name = text(node, "function_name");
         if FUNCTIONS.contains(&name.to_lowercase().as_str()) {
-            self.problem(at, format!("function `{name}`"));
+            self.problem(at, text!("project-function", name));
         }
     }
 
@@ -323,7 +327,7 @@ impl Walk<'_> {
     }
 
     /// Records the error of MG-REQ-0374 for `construct` at the byte offset `at`.
-    fn problem(&mut self, at: Option<usize>, construct: String) {
+    fn problem(&mut self, at: Option<usize>, construct: Text) {
         let at = self.position(at);
         self.problems.push(forbidden(self.path, at, construct));
     }

@@ -9,8 +9,7 @@ use common::{
 use mergus_ops::{
     Journal, LineKind, OpsSettings, OpsStore, Retention, load_incident, recover, rfc3339,
 };
-use mergus_ports::FileSystem;
-use mergus_ports::{SqlValue, Timestamp, sql};
+use mergus_ports::{FileSystem, SqlValue, Timestamp, sql};
 use serde_json::json;
 
 const OLD: &str = "0af7651916cd43dd8448eb211c80319c";

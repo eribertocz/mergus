@@ -1,6 +1,7 @@
 //! One test of the tables `[<model>.checks]` and `[<model>.warnings]` (MG-REQ-0806): the table
 //! of that test alone, such as `{ "not_null": "*_id" }`, as `mergus-project` reads it.
 
+use mergus_contracts::{Text, text};
 use std::collections::BTreeSet;
 
 use mergus_contracts::time::Interval;
@@ -49,14 +50,14 @@ pub(crate) fn parse(
 ) -> Result<Result<Check, CheckError>, PortError> {
     let entry = text(value);
     let item = Item::of_value(value);
-    let malformed = |reason: String| CheckError::Malformed {
+    let malformed = |reason: Text| CheckError::Malformed {
         entry: entry.clone(),
         reason,
         expected: usage(item.as_ref().map_or(EXPECT, |item| item.test.as_str())),
         closest: None,
     };
     let Some(item) = &item else {
-        return Ok(Err(malformed("it is not one test".to_owned())));
+        return Ok(Err(malformed(text!("quality-not-one-test"))));
     };
     let test = match build(item, context.models) {
         Ok(Test::Expr { sql, .. }) => match expression(&entry, &sql, context, &malformed)? {
@@ -79,7 +80,7 @@ pub(crate) fn named(value: &Value, models: &BTreeSet<String>) -> Option<String> 
 
 /// The test of `item`, its SQL not yet checked, or what is wrong with it; the models of the
 /// project are `models`.
-fn build(item: &Item, models: &BTreeSet<String>) -> Result<Test, String> {
+fn build(item: &Item, models: &BTreeSet<String>) -> Result<Test, Text> {
     let column = || Written::Word(item.column.clone().unwrap_or_default());
     let build = |test: &str, arguments: Vec<(Option<&str>, Written)>| {
         let arguments: Vec<Argument> = arguments
@@ -118,7 +119,7 @@ fn build(item: &Item, models: &BTreeSet<String>) -> Result<Test, String> {
         }
         ("row_count_change", max) => build("row_count_change", vec![(Some("max"), literal(max))]),
         (EXPECT, Value::String(sql)) => build("expr", vec![(None, Written::Text(sql.clone()))]),
-        _ => Err("its value is not of the type the test takes".to_owned()),
+        _ => Err(text!("quality-wrong-value")),
     }
 }
 

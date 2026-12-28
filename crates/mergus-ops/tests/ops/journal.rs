@@ -14,11 +14,10 @@ use mergus_ops::{
     Field, Journal, JournalLines, JournalLock, Level, LineKind, Log, Name, OpsError, OpsSettings,
     journal_locked, load_incident, prepare, recover,
 };
-use mergus_ports::FileSystem;
 use mergus_ports::{
-    Clock, Database, DatabaseConnection, DatabaseLocation, PortError, Timestamp, sql,
+    Clock, Database, DatabaseConnection, DatabaseLocation, FileSystem, Keychain, Message,
+    PortError, Timestamp, quote_identifier, sql,
 };
-use mergus_ports::{Keychain, quote_identifier};
 use mergus_security::KEYCHAIN_SERVICE;
 use mergus_security::Witness;
 use mergus_sim::SimKeychain;
@@ -320,9 +319,9 @@ impl Database for Locked {
         &self,
         location: &DatabaseLocation,
     ) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        Err(PortError::Failed(format!(
+        Err(PortError::Failed(Message::said(format!(
             "Could not set lock on file {location:?}"
-        )))
+        ))))
     }
 }
 

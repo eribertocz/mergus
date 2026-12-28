@@ -10,7 +10,7 @@ use duckdb::{AccessMode, Config, Connection};
 
 use super::locked::LOCK;
 use super::{failed, zones};
-use crate::{Place, PortError, PortName, sql};
+use crate::{Operation, Place, PortError, PortName, message, sql};
 
 /// What every DuckDB file holds after its checksum of 8 bytes.
 const MAGIC: &[u8] = b"DUCK";
@@ -23,9 +23,9 @@ const HEADER: u64 = 12;
 /// reads a file outside `location` or lifts the limit.
 pub(super) fn limited(config: Config, location: &Path) -> Result<Connection, PortError> {
     let directory = location.to_str().ok_or_else(|| {
-        PortError::Failed(format!(
-            "the location `{}` is not valid Unicode",
-            location.display()
+        PortError::Failed(message!(
+            "ports-location-not-unicode",
+            path = location.display()
         ))
     })?;
     let directory = format!("{}/", directory.trim_end_matches('/'));
@@ -42,7 +42,7 @@ pub(super) fn limited(config: Config, location: &Path) -> Result<Connection, Por
 }
 
 /// The place of `operation` on `path`.
-pub(super) fn place(operation: &'static str, path: &Path) -> Place {
+pub(super) fn place(operation: Operation, path: &Path) -> Place {
     Place::new(PortName::Database, operation, path.display().to_string())
 }
 
@@ -53,7 +53,7 @@ pub(super) fn read_write(config: Config, path: &Path) -> Result<Connection, Port
 
 /// Opens the database file at `path` read-only with `config`, never creating it.
 pub(super) fn read_only(config: Config, path: &Path) -> Result<Connection, PortError> {
-    let place = place("open", path);
+    let place = place(Operation::Open, path);
     if !path
         .try_exists()
         .map_err(|error| place.clone().io(&error))?
@@ -75,13 +75,13 @@ pub(super) fn read_only(config: Config, path: &Path) -> Result<Connection, PortE
 /// The failure of DuckDB to open the file at `path`. DuckDB gives only a text, so the kind is
 /// the one the operating system and the header of the file give (MG-REQ-0153.1).
 fn not_opened(path: &Path, writable: bool, error: &duckdb::Error) -> PortError {
-    let place = place("open", path);
+    let place = place(Operation::Open, path);
     match header(path, writable) {
         Err(cause) => place.io(&cause),
         Ok(Some(header)) if !header.ends_with(MAGIC) => {
-            PortError::Undecodable(place.because("it is not a DuckDB database"))
+            PortError::Undecodable(place.because(message!("ports-why-no-duckdb")))
         }
-        Ok(_) => place.failed(format!("DuckDB failed: {error}")),
+        Ok(_) => place.failed(message!("ports-why-duckdb-failed", error)),
     }
 }
 
@@ -157,7 +157,7 @@ mod tests {
         ] {
             let error = opened.unwrap_err();
             assert_eq!(error.code(), None, "{error}");
-            assert!(error.to_string().contains("DuckDB failed: "), "{error}");
+            assert!(crate::said(&error).contains("DuckDB failed: "), "{error}");
         }
     }
 }

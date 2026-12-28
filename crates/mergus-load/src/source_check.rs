@@ -4,6 +4,7 @@
 //! `incremental` value of a database table, asked of the source, is greater than the table's
 //! last `watermark_after`.
 
+use mergus_contracts::{Text, Told, text};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -39,7 +40,7 @@ pub enum SourceCheck {
     /// Nothing new.
     Quiet,
     /// The check failed; it fires nothing and is tried again after `every`.
-    Failed(String),
+    Failed(Text),
 }
 
 /// What the check of a `source` trigger reads.
@@ -57,7 +58,7 @@ pub struct TriggerCheck<'a> {
 }
 
 /// Attaches a database source through its care, or says why it cannot.
-pub type AttachSource<'c> = dyn FnMut(&Source) -> Result<AttachedSource, String> + 'c;
+pub type AttachSource<'c> = dyn FnMut(&Source) -> Result<AttachedSource, Text> + 'c;
 
 /// Checks the source `name` of `check`, whose previous firing listed `previous`.
 pub fn check_source(
@@ -77,19 +78,19 @@ fn checked(
     name: &str,
     previous: &[ListedFile],
     attach: &mut AttachSource<'_>,
-) -> Result<SourceCheck, String> {
+) -> Result<SourceCheck, Text> {
     let source = check
         .configuration
         .sources
         .iter()
         .find(|source| source.name == name)
-        .ok_or_else(|| format!("source `{name}` is not declared"))?;
+        .ok_or_else(|| text!("load-source-undeclared", name))?;
     let zone = zone_storage(check.configuration)
         .into_iter()
         .find(|storage| storage.zone == Zone::Ops)
-        .ok_or_else(|| "the project has no ops zone".to_owned())?;
+        .ok_or_else(|| text!("load-no-ops-zone"))?;
     let secret = catalog_connection(&zone, check.secrets, check.files, check.root)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.text())?;
     let value = secret
         .as_ref()
         .map(mergus_security::ExposeSecret::expose_secret);
@@ -101,8 +102,8 @@ fn checked(
         value,
         std::sync::Arc::clone(&check.secrets.clock),
     )
-    .map_err(|error| error.to_string())?;
-    let version = ops.latest().map_err(|error| error.to_string())?;
+    .map_err(|error| error.text())?;
+    let version = ops.latest().map_err(|error| error.text())?;
     let registry = Registry {
         ops: &ops,
         version: version.as_ref(),
@@ -149,7 +150,7 @@ fn checked_in(
     source: &Source,
     previous: &[ListedFile],
     attach: &mut AttachSource<'_>,
-) -> Result<SourceCheck, String> {
+) -> Result<SourceCheck, Text> {
     let (ops, Some(version)) = (registry.ops, registry.version) else {
         return Ok(SourceCheck::Fired(Vec::new()));
     };
@@ -162,7 +163,7 @@ fn checked_in(
     for table in &tables {
         let found = registries
             .loads((ops, version), (&source.name, &table.name))
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| error.text())?;
         loads.push(found);
     }
     let never = loads.iter().all(|found| found.ok.is_empty());
@@ -212,7 +213,7 @@ impl TableFiles<'_> {
         found: &TableLoads,
         previous: &[ListedFile],
         listing: &mut Vec<ListedFile>,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, Text> {
         let Some(options) = file_options(self.source, &table.name) else {
             return Ok(false);
         };
@@ -222,8 +223,8 @@ impl TableFiles<'_> {
             location: self.location,
             directory: self.directory,
         };
-        let listed = list_files(self.files, file_table, &options.globs)
-            .map_err(|error| error.to_string())?;
+        let listed =
+            list_files(self.files, file_table, &options.globs).map_err(|error| error.text())?;
         let states = self
             .registries
             .files(self.ops, (&self.source.name, &table.name))
@@ -233,7 +234,7 @@ impl TableFiles<'_> {
                     |rows| file_states(rows, &found.ok_order),
                 )
             })
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| error.text())?;
         let mut fired = false;
         for file in listed.files {
             let unchanged = states.get(&file.path).is_some_and(|state| {
@@ -259,7 +260,7 @@ fn newer(
     tables: &[DeclaredTable],
     loads: &[TableLoads],
     attach: &mut AttachSource<'_>,
-) -> Result<SourceCheck, String> {
+) -> Result<SourceCheck, Text> {
     let mut attached = attach(source)?;
     for (table, found) in tables.iter().zip(loads) {
         let watermark = found
@@ -267,7 +268,8 @@ fn newer(
             .as_ref()
             .and_then(|last| last.watermark_after.as_deref());
         if table.incremental.is_some()
-            && has_newer(&mut attached, table, watermark).map_err(|error| error.to_string())?
+            && has_newer(&mut attached, table, watermark)
+                .map_err(|error| error.text::<Text, _>())?
         {
             return Ok(SourceCheck::Fired(Vec::new()));
         }

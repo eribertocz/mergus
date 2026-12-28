@@ -1,5 +1,6 @@
 //! A project with a stored intermediate on a real DuckLake catalog, and its runs.
 
+use mergus_contracts::Text;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -42,7 +43,7 @@ impl ModelWork for Rows {
         let failed = |message: String| StepFailure {
             name: context.model.to_owned(),
             code: None,
-            message,
+            message: Text::verbatim(message),
         };
         let column: ArrayRef = Arc::new(Int64Array::from(self.0.clone()));
         let batch = RecordBatch::try_from_iter([("id", column)])

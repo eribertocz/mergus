@@ -8,7 +8,7 @@ use super::{Message, Output};
 use crate::Served;
 use crate::commands::error::CommandError;
 use crate::commands::ops::Ops;
-use mergus_contracts::{Diagnostic, TraceId};
+use mergus_contracts::{Diagnostic, Told, TraceId};
 
 /// The `event` and `message` of a warning or an error (MG-REQ-1128.2).
 const DIAGNOSTIC: &str = "diagnostic";
@@ -59,8 +59,7 @@ impl Output<'_> {
 /// The log line of a request that the server of `ui` answered: what was asked for by its route
 /// and never by its path, and no value of it (MG-REQ-1431.6, MG-REQ-1458.1).
 fn served_line(clock: &dyn Clock, run_id: &str, served: &Served) -> Result<String, CommandError> {
-    let name =
-        |text: &str| Name::new(text).map_err(|error| CommandError::Internal(error.to_string()));
+    let name = |text: &str| Name::new(text).map_err(|error| CommandError::Internal(error.text()));
     let fields = [
         (name("method")?, Field::Name(name(served.method)?)),
         (name("route")?, Field::Name(name(served.route)?)),
@@ -78,7 +77,7 @@ pub(crate) fn diagnostic_line(
     run: (&str, Option<&TraceId>),
     (code, warning): (&str, bool),
 ) -> Result<String, CommandError> {
-    let refused = |error: mergus_ops::OpsError| CommandError::Internal(error.to_string());
+    let refused = |error: mergus_ops::OpsError| CommandError::Internal(error.text());
     let field = (
         Name::new("code").map_err(refused)?,
         Field::Code(Code::new(code).map_err(refused)?),
@@ -103,6 +102,6 @@ fn line(
     event: &str,
     fields: &[(Name, Field)],
 ) -> Result<String, CommandError> {
-    let event = Name::new(event).map_err(|error| CommandError::Internal(error.to_string()))?;
+    let event = Name::new(event).map_err(|error| CommandError::Internal(error.text()))?;
     Ok(log_line(run, &rfc3339(clock.now()), level, &event, fields))
 }

@@ -1,6 +1,7 @@
 //! The work of a model run by DuckDB in one segment, through `mergus-engine-duckdb`.
 
 use arrow::datatypes::SchemaRef;
+use mergus_contracts::{Text, Told, text};
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
 use mergus_load::SqlCatalog;
 use mergus_plan::StepFailure;
@@ -9,6 +10,9 @@ use std::path::PathBuf;
 use mergus_ports::{Database, FileSystem, PostgresSource, SqlText, SqlValue};
 
 use super::{ModelWork, StepContext};
+
+/// The variable of a message that names a catalog.
+const CATALOG: &str = "catalog";
 
 /// One input of a [`SqlWork`].
 #[derive(Clone, Debug, PartialEq)]
@@ -181,7 +185,7 @@ impl SqlWork<'_> {
         StepFailure {
             name: context.model.to_owned(),
             code: Self::code(error),
-            message: self.redact(error.to_string()),
+            message: self.redact(&error.text()),
         }
     }
 
@@ -204,7 +208,7 @@ impl SqlWork<'_> {
             path.ok_or_else(|| StepFailure {
                 name: context.model.to_owned(),
                 code: None,
-                message: format!("internal error: no result for `{name}`"),
+                message: text!("cycle-internal", detail = text!("cycle-no-result", name)),
             })
         };
         let table = |input: &SqlInput| {
@@ -231,18 +235,28 @@ impl SqlWork<'_> {
     /// source it reads in place is attached as replaced by the source's name, and the alias
     /// each catalog is attached as by `raw`, the name its SQL reads it by (MG-REQ-0517.1).
     /// An alias is replaced only as a whole word, never inside a longer name.
-    fn redact(&self, message: String) -> String {
-        let message = self.catalogs.iter().fold(message, |message, raw| {
-            let alias = format!("catalog `{}`", raw.catalog.alias);
-            raw.redact(&message)
-                .replace(&alias, &format!("catalog `{}`", raw.name))
-        });
+    fn redact(&self, message: &Text) -> Text {
+        let message = self
+            .catalogs
+            .iter()
+            .fold(message.clone(), |message, raw| raw.redact(&message));
+        message.rewritten(&|name, text| {
+            let not_attached = self.catalogs.iter().find(|raw| raw.catalog.alias == text);
+            match not_attached {
+                Some(raw) if name == CATALOG => raw.name.clone(),
+                _ => self.renamed(text),
+            }
+        })
+    }
+
+    /// `message` with the names of [`SqlWork::redact`] for its sources and its aliases.
+    fn renamed(&self, message: &str) -> String {
         let message = self
             .in_place
             .postgres
             .iter()
             .filter(|source| !source.postgres.connection.is_empty())
-            .fold(message, |message, source| {
+            .fold(message.to_owned(), |message, source| {
                 message.replace(source.postgres.connection.as_str(), &source.shown)
             });
         // The longest first, so that an alias that begins another is not replaced inside it.
@@ -285,89 +299,4 @@ fn replace_word(message: &str, word: &str, by: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-    use std::time::Duration;
-
-    use arrow::datatypes::Schema;
-    use mergus_load::SqlCatalog;
-    use mergus_ports::{DuckLakeCatalog, PostgresSource, SqlText};
-    use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
-
-    use super::{InPlace, InPlacePostgres, SqlWork, replace_word};
-
-    /// `message` as a work over `catalogs` that reads `in_place` reports it.
-    fn redacted(catalogs: Vec<SqlCatalog>, in_place: InPlace, message: &str) -> String {
-        let database = SimDatabase::new(0, DatabaseFaults::default());
-        let files = SimFileSystem::new();
-        let work = SqlWork {
-            database: &database,
-            files: &files,
-            sql: SqlText::default(),
-            params: Vec::new(),
-            macros: Vec::new(),
-            inputs: Vec::new(),
-            catalogs,
-            in_place,
-            output: Arc::new(Schema::empty()),
-        };
-        work.redact(message.to_owned())
-    }
-
-    #[test]
-    fn a_query_over_a_postgres_source_does_not_show_its_connection() {
-        let connection = "postgresql://erp:hunter2@db.internal/erp";
-        let source = PostgresSource {
-            alias: "mergus_source_erp".to_owned(),
-            connection: connection.to_owned(),
-            max_connections: 1,
-            query_timeout: Duration::from_secs(1),
-        };
-        let in_place = InPlace {
-            postgres: vec![InPlacePostgres {
-                source: "erp".to_owned(),
-                postgres: source,
-                shown: "`erp` (`secret:erp`)".to_owned(),
-            }],
-            ..InPlace::default()
-        };
-        let message = format!("IO Error: Unable to connect to {connection}: timeout");
-        assert_eq!(
-            redacted(Vec::new(), in_place, &message),
-            "IO Error: Unable to connect to `erp` (`secret:erp`): timeout"
-        );
-    }
-
-    #[test]
-    fn the_raw_catalog_alias_is_shown_as_raw() {
-        let catalog = SqlCatalog {
-            catalog: DuckLakeCatalog {
-                alias: "mergus_raw".to_owned(),
-                metadata: "raw.ducklake".to_owned(),
-                data_path: "raw.files".to_owned(),
-            },
-            name: "raw.ducklake".to_owned(),
-        };
-        let message = "Catalog Error: Table with name t does not exist in mergus_raw.main";
-        assert_eq!(
-            redacted(vec![catalog], InPlace::default(), message),
-            "Catalog Error: Table with name t does not exist in raw.main"
-        );
-    }
-
-    #[test]
-    fn an_alias_is_replaced_as_a_whole_word_only() {
-        let alias = "mergus_source_erp";
-        let message =
-            "\"mergus_source_erp\".t, mergus_source_mergus_source_erp, mergus_source_erp2";
-        assert_eq!(
-            replace_word(message, alias, "erp"),
-            "\"erp\".t, mergus_source_mergus_source_erp, mergus_source_erp2"
-        );
-        assert_eq!(replace_word("mergus_source_erp", alias, "erp"), "erp");
-        assert_eq!(
-            replace_word("é mergus_source_erpé", alias, "erp"),
-            "é mergus_source_erpé"
-        );
-    }
-}
+mod tests;

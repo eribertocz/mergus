@@ -9,6 +9,7 @@ use mergus_ports::real::RealClock;
 
 use super::{gold_project, passes};
 use crate::new_rows_run::{actions, can_publish};
+use crate::parameters_run::{of_day, today};
 use crate::support::{has_extensions, new_project, write};
 
 /// Waits until the clock shows another second than `$run_time` had in the last run.
@@ -46,20 +47,18 @@ fn mg_req_0711_a_model_that_reads_the_time_of_the_run_is_computed_in_every_run()
     ];
     let root = gold_project("timed-runs", &models);
     let run = ["run", "--json"];
+    let day = today();
     let (computed, skipped) = planned(&root, &run);
     assert_eq!((computed.len(), skipped.len()), (5, 0));
-    let today = mergus_ops::day(RealClock::new().now());
     for _ in 0..2 {
         next_second();
-        let (mut computed, mut skipped) = planned(&root, &run);
+        let (computed, skipped) = planned(&root, &run);
+        // Every model that is not computed again is skipped: `dated` too on the same day.
+        assert_eq!(computed.len() + skipped.len(), 5);
+        assert!(skipped.contains(&"plain".to_owned()), "{skipped:?}");
+        let mut computed = of_day(&day, computed);
         computed.sort();
-        skipped.sort();
-        if mergus_ops::day(RealClock::new().now()) != today {
-            // Midnight passed, and `dated` with it.
-            return;
-        }
         assert_eq!(computed, ["a", "direct", "timed"]);
-        assert_eq!(skipped, ["dated", "plain"]);
     }
 }
 

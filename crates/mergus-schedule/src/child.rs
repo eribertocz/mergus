@@ -31,7 +31,7 @@ pub(super) fn stream(child: &mut dyn Child) -> mpsc::Receiver<String> {
 }
 
 pub(super) fn start_error(error: mergus_ports::PortError) -> ScheduleError {
-    ScheduleError::Start(error.to_string())
+    ScheduleError::Start(error.text())
 }
 
 /// Second 0 of the minute after `now`.

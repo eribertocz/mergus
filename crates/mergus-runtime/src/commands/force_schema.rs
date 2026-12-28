@@ -8,7 +8,7 @@ use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
 use crate::commands::output::Output;
 use crate::commands::table::{FORCE_SCHEMA, REASON};
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Told, text};
 
 /// The reason `invocation` forces the schema gate with; `None` when it does not force it.
 pub(crate) fn reason(invocation: &Invocation) -> Option<&str> {
@@ -31,7 +31,7 @@ pub(crate) fn report(
     reason: &str,
 ) -> Result<(), CommandError> {
     for finding in findings {
-        let warning = Diagnostic::warning_of_code(finding.code, finding.to_string());
+        let warning = Diagnostic::warning_of_code(finding.code, finding.text());
         output.diagnostic(&warning)?;
     }
     recorded(output, findings.len(), reason)
@@ -57,9 +57,11 @@ pub(crate) fn report_lost(
 
 /// The warning that holds the `reason` that `findings` of the schema gate did not block for.
 fn recorded(output: &mut Output<'_>, findings: usize, reason: &str) -> Result<(), CommandError> {
-    let message = format!(
-        "the schema gate was forced with `{FORCE_SCHEMA}`; {findings} finding(s) did not block; \
-         reason: {reason}"
+    let message = text!(
+        "runtime-schema-forced",
+        option = FORCE_SCHEMA,
+        findings,
+        reason
     );
     output.diagnostic(&Diagnostic::warning_of_code(SCHEMA_GATE_FORCED, message))?;
     Ok(())

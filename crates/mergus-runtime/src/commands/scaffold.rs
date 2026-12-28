@@ -103,7 +103,7 @@ fn model_named(
     root: &Path,
     name: &str,
 ) -> Result<Option<String>, CommandError> {
-    let unreadable = |error: mergus_ports::PortError| CommandError::Unreadable(error.to_string());
+    let unreadable = |error: mergus_ports::PortError| CommandError::Unreadable(error.text());
     let models = root.join("models");
     if !files.exists(&models).map_err(unreadable)? {
         return Ok(None);

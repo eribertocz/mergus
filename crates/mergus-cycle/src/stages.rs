@@ -9,7 +9,7 @@ mod tested;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Text, Told};
 use mergus_load::RunInputs;
 use mergus_plan::{Cleared, GateReport, Plan, PlanRequest};
 use mergus_project::{Configuration, ReadProject};
@@ -72,7 +72,7 @@ pub trait RunProgress: StepEvents {
     /// # Errors
     ///
     /// Fails when it cannot be said.
-    fn note(&mut self, line: &str) -> Result<(), CycleError>;
+    fn note(&mut self, line: &Text) -> Result<(), CycleError>;
 }
 
 /// What stages 2 to 5 work with.
@@ -184,10 +184,8 @@ fn told<P: RunProgress>(
 }
 
 /// Says each of `lines`.
-fn say<P: RunProgress>(progress: &mut P, lines: &[impl ToString]) -> Result<(), CycleError> {
-    lines
-        .iter()
-        .try_for_each(|line| progress.note(&line.to_string()))
+fn say<P: RunProgress>(progress: &mut P, lines: &[Text]) -> Result<(), CycleError> {
+    lines.iter().try_for_each(|line| progress.note(line))
 }
 
 /// Stages 3 and 4: the first plan of `basis`, given the raw tokens of the last loads, and
@@ -288,7 +286,8 @@ fn stage5<'w, 'a: 'w, P: RunProgress>(
     let columns = lineage::Columns::of(&ready.described);
     progress.executing(&plan)?;
     say(progress, &joined(read, stage.asked, &plan))?;
-    say(progress, &ready.described.numbered)?;
+    let numbered: Vec<Text> = ready.described.numbered.iter().map(Told::text).collect();
+    say(progress, &numbered)?;
     let mut work = ready.described.of_plan(context, &plan, inputs);
     if let Some(store) = ready.store {
         work.models = store.storing(&plan, work.models);

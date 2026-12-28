@@ -7,7 +7,7 @@ use arrow::record_batch::RecordBatch;
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension, FileSystem,
-    LoadedExtension, PortError, ResultColumn, SqlText, SqlValue, sql,
+    LoadedExtension, Message, PortError, ResultColumn, SqlText, SqlValue, sql,
 };
 use serde_json::Value;
 
@@ -38,7 +38,7 @@ impl DatabaseConnection for FailingConnection {
 
     fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
         if sql.as_str().contains(self.1) {
-            return Err(PortError::Failed("No space left on device".to_owned()));
+            return Err(PortError::Failed(Message::said("No space left on device")));
         }
         self.0.execute(sql, params)
     }

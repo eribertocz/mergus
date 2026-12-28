@@ -1,10 +1,11 @@
 //! The journal of a run: one JSON Lines file, appended and flushed line by line, and flushed
 //! to the disk at the boundaries of the run's stages (MG-REQ-1102.1, MG-REQ-1102.2).
 
+use mergus_contracts::{Told, text};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use mergus_ports::FileSystem;
+use mergus_ports::{FileSystem, Message};
 use mergus_security::Witness;
 use serde_json::{Map, Value, json};
 
@@ -148,10 +149,10 @@ impl<'a> Journal<'a> {
     pub fn append(&mut self, kind: LineKind, data: &Value) -> Result<(), OpsError> {
         let line = json!({"kind": kind.name(), "data": data}).to_string();
         if let Some(witness) = self.witness {
-            let output = format!("the journal `{}`", self.path.display());
+            let output = text!("ops-the-journal", path = self.path.display());
             witness
                 .check(&output, line.as_bytes())
-                .map_err(|leak| OpsError::SecretLeak(leak.to_string()))?;
+                .map_err(|leak| OpsError::SecretLeak(leak.text()))?;
         }
         let failed = |source| OpsError::File {
             path: self.path.display().to_string(),
@@ -160,7 +161,7 @@ impl<'a> Journal<'a> {
         self.writer
             .write_all(format!("{line}\n").as_bytes())
             .and_then(|()| self.writer.flush())
-            .map_err(|error| failed(mergus_ports::PortError::Failed(error.to_string())))?;
+            .map_err(|error| failed(mergus_ports::PortError::Failed(Message::said(error))))?;
         let boundary = kind == LineKind::Event
             && data
                 .get("type")

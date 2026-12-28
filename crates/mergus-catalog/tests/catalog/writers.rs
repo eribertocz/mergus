@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use common::{manifest, manifest_id, objects};
 use mergus_catalog::{CatalogError, CatalogStore, Publication, Sealed, seal};
-use mergus_ports::{FileLock, FileSystem, ObjectStore, PortError, Timestamp};
+use mergus_ports::{FileLock, FileSystem, Message, ObjectStore, PortError, Timestamp};
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimObjectStore};
 
 /// The directory of the pointer of `prod` under the gold `/gold` of a local disk.
@@ -91,9 +91,9 @@ impl FileSystem for FailsAfterRename<'_> {
     }
     fn rename(&self, from: &Path, to: &Path) -> Result<(), PortError> {
         self.0.rename(from, to)?;
-        Err(PortError::Failed(
-            "the directory could not be flushed".to_owned(),
-        ))
+        Err(PortError::Failed(Message::said(
+            "the directory could not be flushed",
+        )))
     }
     fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
         self.0.create_dir_all(path)
@@ -119,7 +119,7 @@ impl ObjectStore for FailsAfterPut<'_> {
     fn put_if(&self, key: &str, bytes: &[u8], expected: Option<&[u8]>) -> Result<(), PortError> {
         self.0.put_if(key, bytes, expected)?;
         if key == KEY {
-            return Err(PortError::Failed("the answer was lost".to_owned()));
+            return Err(PortError::Failed(Message::said("the answer was lost")));
         }
         Ok(())
     }

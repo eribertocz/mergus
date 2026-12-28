@@ -1,6 +1,7 @@
 //! The hash chain of the audit log (MG-REQ-1054.2, MG-REQ-1054.4): each line names the
 //! SHA-256 of the line before it, and its `sequence` counts from 1.
 
+use mergus_contracts::{Text, text};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -70,7 +71,7 @@ pub struct AuditFinding {
     /// The line, from 1.
     pub line: usize,
     /// What is wrong with it.
-    pub reason: String,
+    pub reason: Text,
 }
 
 /// What [`verify_audit`] found.
@@ -97,7 +98,7 @@ pub fn verify_audit(log: &str) -> AuditCheck {
             None => {
                 check.findings.push(AuditFinding {
                     line: number,
-                    reason: "it is not a valid JSON object".to_owned(),
+                    reason: text!("security-audit-not-json"),
                 });
                 fallback
             }
@@ -118,23 +119,21 @@ pub fn verify_audit(log: &str) -> AuditCheck {
 
 /// Why a line with `sequence` and `previous` does not follow the line before, which calls
 /// for `expected`; `None` when it does.
-fn broken(
-    sequence: Option<u64>,
-    previous: Option<&str>,
-    expected: &(u64, String),
-) -> Option<String> {
+fn broken(sequence: Option<u64>, previous: Option<&str>, expected: &(u64, String)) -> Option<Text> {
     let (expected_sequence, expected_previous) = expected;
     if sequence != Some(*expected_sequence) {
-        let found = sequence.map_or_else(|| "missing".to_owned(), |value| value.to_string());
-        return Some(format!(
-            "its `{SEQUENCE}` is {found} and the line before calls for {expected_sequence}"
-        ));
+        let broken = match sequence {
+            None => text!("security-audit-no-number"),
+            Some(found) => text!("security-audit-number", found),
+        };
+        return Some(
+            broken
+                .with("sequence", SEQUENCE)
+                .with("expected_sequence", expected_sequence),
+        );
     }
     if previous != Some(expected_previous.as_str()) {
-        return Some(format!(
-            "its `{PREVIOUS}` is not the hash of the line before: that line was edited, \
-             deleted or moved"
-        ));
+        return Some(text!("security-audit-hash", previous = PREVIOUS));
     }
     None
 }

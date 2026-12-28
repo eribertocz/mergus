@@ -13,8 +13,8 @@ use mergus_adapter::{
     Versioning, WriteMode,
 };
 use mergus_catalog::CatalogStore;
-use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
+use mergus_contracts::{Text, canonical_json};
 use mergus_plan::{GateError, StepFailure};
 use mergus_ports::{CancelToken, FileSystem, Timestamp};
 use mergus_publish::{
@@ -190,7 +190,7 @@ impl Checks {
                 name: entry.to_owned(),
                 // As a Menura command that fails (MG-REQ-0905.2).
                 code: Some("MG-0207"),
-                message: format!("`{entry}` failed"),
+                message: Text::verbatim(format!("`{entry}` failed")),
             });
         }
         Ok(())

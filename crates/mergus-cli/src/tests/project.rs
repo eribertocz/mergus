@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use mergus_ports::{FileSystem, PortError};
+use mergus_ports::{FileSystem, Message, PortError};
 use mergus_sim::{SimFileSystem, SimRandom};
 
 use super::{PROJECT, ROOT, Setup, broken, mergus, project};
@@ -64,7 +64,7 @@ pub(crate) struct ReadOnly {
 impl ReadOnly {
     fn refuse(&self, path: &Path) -> Result<(), PortError> {
         self.changes.lock().unwrap().push(path.to_path_buf());
-        Err(PortError::Failed("read only".to_owned()))
+        Err(PortError::Failed(Message::said("read only")))
     }
 }
 

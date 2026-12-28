@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use mergus_contracts::generated::mergus_run_report_v1::{
     Actor, Gate, MergusRunReport, MergusRunReportStatus, Model, ModelAction, Sample, Test,
 };
-use mergus_contracts::{Contract, ValidDocument, canonical_json, validate};
+use mergus_contracts::{Contract, Text, Told, ValidDocument, canonical_json, text, validate};
 use mergus_ports::FileSystem;
 use serde_json::Value;
 
@@ -50,22 +50,22 @@ pub struct Planned {
 /// no `run_finished`, when the run published nothing for no known cause, or when the report
 /// is not a valid `mergus_run_report` document.
 pub fn run_report(lines: &JournalLines, planned: &Planned) -> Result<ValidDocument, OpsError> {
-    let invalid = |reason: &str| OpsError::Journal {
+    let invalid = |reason: Text| OpsError::Journal {
         path: lines.path.clone(),
         line: 1,
-        reason: reason.to_owned(),
+        reason,
     };
     let started = events(lines, "run_started")
         .next()
-        .ok_or_else(|| invalid("the journal has no `run_started` event"))?;
+        .ok_or_else(|| invalid(text!("ops-no-run-started")))?;
     let finished = events(lines, "run_finished")
         .next_back()
-        .ok_or_else(|| invalid("the journal has no `run_finished` event"))?;
+        .ok_or_else(|| invalid(text!("ops-no-run-finished")))?;
     let actor: Actor = serde_json::from_value(started["actor"].clone())
-        .map_err(|_| invalid("its `run_started` names no actor (MG-REQ-1108)"))?;
+        .map_err(|_| invalid(text!("ops-no-actor")))?;
     let succeeded = finished["status"] == "succeeded";
-    let (error_code, manifest_id, not_published) = outcome(lines, planned, succeeded)
-        .ok_or_else(|| invalid("the run published nothing and names no cause"))?;
+    let (error_code, manifest_id, not_published) =
+        outcome(lines, planned, succeeded).ok_or_else(|| invalid(text!("ops-no-cause")))?;
     let report = MergusRunReport {
         contract: MergusRunReport::NAME.to_owned(),
         contract_version: i64::from(MergusRunReport::VERSION),
@@ -90,7 +90,7 @@ pub fn run_report(lines: &JournalLines, planned: &Planned) -> Result<ValidDocume
         manifest_id,
         not_published,
     };
-    validate(&report).map_err(|error| invalid(&error.to_string()))
+    validate(&report).map_err(|error| invalid(error.text()))
 }
 
 /// The events of type `kind` of `lines`, in order.

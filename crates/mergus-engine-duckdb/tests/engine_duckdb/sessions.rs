@@ -10,8 +10,8 @@ use mergus_engine_duckdb::{
     AS_OF, Boundary, EngineError, Segment, Table, Transport, run_segment, table_hash,
 };
 use mergus_ports::{
-    CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SqlText,
-    SqlValue,
+    CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, Message, PortError,
+    SqlText, SqlValue,
 };
 use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
 
@@ -186,7 +186,10 @@ impl FileSystem for Locked {
     }
     fn remove_file(&self, path: &Path) -> Result<(), PortError> {
         if path == self.locked {
-            return Err(PortError::Failed(format!("`{}` is locked", path.display())));
+            return Err(PortError::Failed(Message::said(format!(
+                "`{}` is locked",
+                path.display()
+            ))));
         }
         self.inner.remove_file(path)
     }

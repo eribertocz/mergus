@@ -57,7 +57,11 @@ fn mg_req_0462_3_a_sheet_that_is_missing_hidden_or_no_table() {
     );
     let none = read("openpyxl/meses.xlsx", &sheets(&["Oc*"])).unwrap();
     assert_eq!(none.rows.num_rows(), 0);
-    assert!(none.file.notices[0].ends_with("no visible sheet matches `Oc*`"));
+    assert!(
+        none.file.notices[0]
+            .to_string()
+            .ends_with("no visible sheet matches `Oc*`")
+    );
     // Saved by Excel, with a hidden sheet, a very hidden one and a chart.
     for name in ["excel/any_sheets.xls", "excel/any_sheets.xlsb"] {
         let (_, message) = failure(name, &sheets(&["Chart"]));

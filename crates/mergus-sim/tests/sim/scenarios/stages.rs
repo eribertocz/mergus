@@ -2,6 +2,7 @@
 //! to fail: stage 1 reads it, stages 2 and 3 plan it, stage 4 clears it, stage 5 computes
 //! the candidates with works that write their rows, and the rows of each candidate.
 
+use mergus_contracts::Text;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -108,8 +109,8 @@ pub fn gate(blocked: bool) -> Option<Cleared> {
                     code: "MG-0308",
                     model: Some("stg_orders".to_owned()),
                     step: None,
-                    message: "the step writes".to_owned(),
-                    fix: "remove the write".to_owned(),
+                    message: Text::verbatim("the step writes"),
+                    fix: Text::verbatim("remove the write"),
                 }])
             } else {
                 GateCheck::NotApplicable {
@@ -139,7 +140,7 @@ impl ModelWork for Rows {
         let failure = |message: String| StepFailure {
             name: context.model.to_owned(),
             code: Some("MG-0101"),
-            message,
+            message: Text::verbatim(message),
         };
         if self.fails {
             return Err(failure("the step failed".to_owned()));

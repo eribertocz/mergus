@@ -5,7 +5,7 @@ use std::sync::{Mutex, PoisonError};
 
 use duckdb::{Config, Connection};
 
-use crate::{PortError, SqlParser, SqlText, sql};
+use crate::{PortError, SqlParser, SqlText, message, sql};
 
 /// The query that returns the tree of its one bound parameter. The SQL text is bound, never
 /// concatenated (MG-REQ-0007), and `json_serialize_sql` only parses it.
@@ -47,9 +47,7 @@ impl RealSqlParser {
             *connection = Some(open().map_err(failed)?);
         }
         let Some(connection) = connection.as_ref() else {
-            return Err(PortError::Failed(
-                "the SQL parser cannot read a statement: it is not open".to_owned(),
-            ));
+            return Err(PortError::Failed(message!("ports-parser-not-open")));
         };
         connection
             .prepare_cached(query.as_str())
@@ -88,7 +86,7 @@ fn open() -> duckdb::Result<Connection> {
 
 /// Converts a DuckDB error into a [`PortError`].
 fn failed(error: duckdb::Error) -> PortError {
-    PortError::Failed(format!("the SQL parser cannot read a statement: {error}"))
+    PortError::Failed(message!("ports-parser-cannot-read", error))
 }
 
 #[cfg(test)]

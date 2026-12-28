@@ -1,5 +1,6 @@
 //! MG-REQ-0116: an edge that stops listening leaves no command half done.
 
+use mergus_contracts::Text;
 use std::cell::Cell;
 use std::path::Path;
 
@@ -19,7 +20,7 @@ impl Listener for Leaving {
     fn hear(&mut self, _: Message<'_>) -> Result<(), CommandError> {
         self.heard += 1;
         if self.heard > self.leaves {
-            return Err(CommandError::Internal("the socket closed".to_owned()));
+            return Err(CommandError::Internal(Text::verbatim("the socket closed")));
         }
         Ok(())
     }

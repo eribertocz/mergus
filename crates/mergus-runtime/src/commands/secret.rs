@@ -11,7 +11,7 @@ use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::scaffold::valid;
 use crate::commands::table::DRY_RUN;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, text};
 
 /// Reads the value of the secret named by `invocation` and stores it under the service
 /// `mergus` and the account its name. With `--dry-run` it checks the name and the value the
@@ -28,9 +28,8 @@ pub(crate) fn secret_set(
     output: &mut Output<'_>,
 ) -> Result<Vec<Diagnostic>, CommandError> {
     let name = valid("secret", invocation.value("name").unwrap_or_default())?;
-    let reference = SecretRef::from_name(name).ok_or_else(|| {
-        CommandError::Internal(format!("`{name}` is valid but is not a secret name"))
-    })?;
+    let reference = SecretRef::from_name(name)
+        .ok_or_else(|| CommandError::Internal(text!("runtime-not-a-secret-name", name)))?;
     let value = SecretString::from(read(ports, name, output)?);
     let stored = if invocation.flag(DRY_RUN) {
         check(&reference, &value)
@@ -48,7 +47,7 @@ pub(crate) fn secret_set(
 /// trailing line ending (MG-REQ-1007.1). No text gives an empty value, which is refused.
 fn read(ports: &Ports<'_>, name: &str, output: &mut Output<'_>) -> Result<String, CommandError> {
     if let Some(person) = ports.who_answers(Asked::Secret) {
-        output.ask(&format!("Value of secret {name}: "))?;
+        output.ask(&text!("runtime-secret-value", name))?;
         return Ok(person.answer(Asked::Secret, &ports.cancel).text());
     }
     let mut value = ports

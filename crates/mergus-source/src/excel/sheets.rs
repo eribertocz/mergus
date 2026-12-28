@@ -6,6 +6,7 @@ use super::header::{Found, KnownNames, Table, find};
 use super::workbook::{SheetInfo, Workbook};
 use crate::file_read::FileReadError;
 use crate::glob::matches;
+use mergus_contracts::{Text, text};
 
 /// The sheets read, and what is said of the others.
 #[derive(Debug, Default)]
@@ -13,7 +14,7 @@ pub(super) struct Chosen {
     /// Each sheet read, with its table, in the order of the workbook.
     pub(super) tables: Vec<(String, Table)>,
     /// What the report says.
-    pub(super) notices: Vec<String>,
+    pub(super) notices: Vec<Text>,
     /// The visible sheets that hold a table and that `sheet` leaves out (MG-REQ-0462.5).
     pub(super) unread: Vec<String>,
 }
@@ -68,9 +69,10 @@ pub(super) fn choose(
     }
     if !matched {
         let globs: Vec<String> = globs.iter().map(|glob| format!("`{glob}`")).collect();
-        chosen.notices.push(format!(
-            "{file}: no visible sheet matches {}",
-            globs.join(", ")
+        chosen.notices.push(text!(
+            "source-no-visible-sheet",
+            file,
+            join = globs.join(", ")
         ));
     }
     Ok(chosen)
@@ -161,6 +163,6 @@ fn refused(file: &str, sheet: &str, found: Found, known: Option<KnownNames<'_>>)
 }
 
 /// The report line of a sheet passed over (MG-REQ-0462.3).
-fn no_table(file: &str, sheet: &str) -> String {
-    format!("{file}: sheet `{sheet}` holds no table and is not read")
+fn no_table(file: &str, sheet: &str) -> Text {
+    text!("source-sheet-without-table", file, sheet)
 }

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use mergus_ports::{Clock, ObjectStore, Place, PortError, PortName};
+use mergus_ports::{Clock, ObjectStore, Operation, Place, PortError, PortName};
 
 use crate::SimClock;
 use crate::fault::FaultClass;
@@ -73,12 +73,7 @@ impl SimObjectStore {
     }
 
     /// Draws the latency and error faults of one call of `operation` on `key`.
-    fn enter(
-        &self,
-        state: &mut State,
-        operation: &'static str,
-        key: &str,
-    ) -> Result<(), PortError> {
+    fn enter(&self, state: &mut State, operation: Operation, key: &str) -> Result<(), PortError> {
         let faults = state.faults;
         if state.rng.hits(faults.latency) {
             self.clock.sleep(faults.latency_duration);
@@ -95,21 +90,21 @@ impl SimObjectStore {
 }
 
 /// The place of `operation` on `key`.
-fn place(operation: &'static str, key: &str) -> Place {
+fn place(operation: Operation, key: &str) -> Place {
     Place::new(PortName::ObjectStore, operation, key)
 }
 
 impl ObjectStore for SimObjectStore {
     fn get(&self, key: &str) -> Result<Vec<u8>, PortError> {
         let mut state = lock(&self.state);
-        self.enter(&mut state, "get", key)?;
+        self.enter(&mut state, Operation::Get, key)?;
         let faults = state.faults;
         let partial = state.rng.hits(faults.partial);
         let mut bytes = state
             .objects
             .get(key)
             .cloned()
-            .ok_or_else(|| PortError::NotFound(place("get", key)))?;
+            .ok_or_else(|| PortError::NotFound(place(Operation::Get, key)))?;
         if partial && !bytes.is_empty() {
             state
                 .injected
@@ -123,7 +118,7 @@ impl ObjectStore for SimObjectStore {
 
     fn put(&self, key: &str, bytes: &[u8]) -> Result<(), PortError> {
         let mut state = lock(&self.state);
-        self.enter(&mut state, "put", key)?;
+        self.enter(&mut state, Operation::Put, key)?;
         let faults = state.faults;
         if state.rng.hits(faults.lost_write) {
             state.injected.insert(FaultClass::ObjectStoreLostWrite);
@@ -137,7 +132,7 @@ impl ObjectStore for SimObjectStore {
     /// conditional write is never lost.
     fn put_if(&self, key: &str, bytes: &[u8], expected: Option<&[u8]>) -> Result<(), PortError> {
         let mut state = lock(&self.state);
-        self.enter(&mut state, "put", key)?;
+        self.enter(&mut state, Operation::Put, key)?;
         if state.objects.get(key).map(Vec::as_slice) != expected {
             return Err(PortError::Conflict(key.to_owned()));
         }
@@ -147,17 +142,17 @@ impl ObjectStore for SimObjectStore {
 
     fn delete(&self, key: &str) -> Result<(), PortError> {
         let mut state = lock(&self.state);
-        self.enter(&mut state, "delete", key)?;
+        self.enter(&mut state, Operation::Delete, key)?;
         state
             .objects
             .remove(key)
             .map(|_| ())
-            .ok_or_else(|| PortError::NotFound(place("delete", key)))
+            .ok_or_else(|| PortError::NotFound(place(Operation::Delete, key)))
     }
 
     fn list(&self, prefix: &str) -> Result<Vec<String>, PortError> {
         let mut state = lock(&self.state);
-        self.enter(&mut state, "list", prefix)?;
+        self.enter(&mut state, Operation::List, prefix)?;
         Ok(state
             .objects
             .keys()

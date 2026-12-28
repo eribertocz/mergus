@@ -1,6 +1,6 @@
 //! The `ObjectStore` port: S3-compatible and local object storage.
 
-use crate::PortError;
+use crate::{PortError, message};
 
 /// S3-compatible and local object storage, addressed by key.
 pub trait ObjectStore: Send + Sync {
@@ -31,8 +31,9 @@ pub trait ObjectStore: Send + Sync {
     /// as it is, and with a [`PortError`] of its kind when the store fails.
     fn put_if(&self, key: &str, bytes: &[u8], expected: Option<&[u8]>) -> Result<(), PortError> {
         let _ = (bytes, expected);
-        Err(PortError::Failed(format!(
-            "this object store cannot write `{key}` conditionally"
+        Err(PortError::Failed(message!(
+            "ports-no-write-conditionally",
+            key
         )))
     }
 

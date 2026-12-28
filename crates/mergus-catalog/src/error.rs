@@ -1,5 +1,6 @@
 //! The errors of the catalog store.
 
+use mergus_contracts::{Text, Told, displayed, text};
 use mergus_ports::PortError;
 
 /// The code of a publication that lost the race for the pointer (MG-REQ-0248).
@@ -21,51 +22,41 @@ const OLDER_STATE: &str = "MG-1504";
 pub enum CatalogError {
     /// A document or manifest is already stored under this identifier; it is never
     /// overwritten (MG-REQ-0245).
-    #[error("the catalog document `{key}` already exists and is never overwritten")]
     AlreadyExists {
         /// Its path or key.
         key: String,
     },
     /// Another publication moved the pointer of the environment first: this one moved
     /// nothing (MG-REQ-0248, INV-08).
-    #[error(
-        "another publication moved the pointer of environment `{environment}` first; this run \
-         published nothing"
-    )]
     Conflict {
         /// The environment.
         environment: String,
     },
     /// The pointer of an environment is not a JSON object with exactly a `manifest_id` and a
     /// `moved_at` (MG-REQ-0253.4).
-    #[error("the pointer `{key}` is malformed")]
     MalformedPointer {
         /// Its path or key.
         key: String,
     },
     /// The pending record of an environment is not a JSON object with exactly a `run_id`, a
     /// `manifest_id` and `tables` (MG-REQ-0902.2).
-    #[error("the pending record `{key}` is malformed")]
     MalformedPending {
         /// Its path or key.
         key: String,
     },
     /// A withdrawn marker is not a JSON object with exactly a `manifest_id`, a
     /// `withdrawn_at`, a `replaced_by` and a `reason` (MG-REQ-0256).
-    #[error("the withdrawn marker `{key}` is malformed")]
     MalformedWithdrawal {
         /// Its path or key.
         key: String,
     },
     /// No document or manifest is stored under this identifier.
-    #[error("the catalog document `{key}` does not exist")]
     NotFound {
         /// Its path or key.
         key: String,
     },
     /// State written by another state version: older state needs `mergus migrate`
     /// (MG-REQ-1541.2), newer state a newer binary (MG-REQ-1541.3).
-    #[error("`{key}` holds state version {found}, and this binary uses state version {binary}")]
     StateVersion {
         /// The path or key of the state.
         key: String,
@@ -76,13 +67,11 @@ pub enum CatalogError {
     },
     /// A `state_version` file is not a JSON object with exactly a positive integer
     /// `state_version` (MG-REQ-1541.1).
-    #[error("the state version file `{key}` is malformed")]
     MalformedStateVersion {
         /// Its path or key.
         key: String,
     },
     /// The file system or the object store failed.
-    #[error("the catalog document `{key}` cannot be read or written: {source}")]
     Port {
         /// Its path or key.
         key: String,
@@ -125,3 +114,25 @@ impl CatalogError {
         }
     }
 }
+
+impl Told for CatalogError {
+    fn text(&self) -> Text {
+        match self {
+            Self::AlreadyExists { key } => text!("catalog-already-exists", key),
+            Self::Conflict { environment } => text!("catalog-conflict", environment),
+            Self::MalformedPointer { key } => text!("catalog-malformed-pointer", key),
+            Self::MalformedPending { key } => text!("catalog-malformed-pending", key),
+            Self::MalformedWithdrawal { key } => text!("catalog-malformed-withdrawal", key),
+            Self::NotFound { key } => text!("catalog-not-found", key),
+            Self::StateVersion { key, found, binary } => {
+                text!("catalog-state-version", key, found, binary)
+            }
+            Self::MalformedStateVersion { key } => text!("catalog-malformed-state-version", key),
+            Self::Port { key, source } => {
+                text!("catalog-port", key, source = source.text::<Text, _>())
+            }
+        }
+    }
+}
+
+displayed!(CatalogError);

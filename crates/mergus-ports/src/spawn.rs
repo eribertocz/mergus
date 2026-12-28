@@ -5,7 +5,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use crate::{CancelToken, Place, PortError, PortName, ProcessCommand};
+use crate::{CancelToken, Operation, Place, PortError, PortName, ProcessCommand, message};
 
 /// A child process started by [`Spawner::spawn`].
 pub trait Child: Send {
@@ -64,8 +64,8 @@ pub trait Spawner: Send + Sync {
         output: Option<&Path>,
     ) -> Result<Box<dyn Child>, PortError> {
         let _ = output;
-        let place = Place::new(PortName::Process, "start", command.program.clone());
-        Err(place.failed("these processes cannot outlive this one"))
+        let place = Place::new(PortName::Process, Operation::Start, command.program.clone());
+        Err(place.failed(message!("ports-why-not-detached")))
     }
 
     /// Returns the process id of this process.

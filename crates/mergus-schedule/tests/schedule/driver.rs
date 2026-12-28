@@ -2,8 +2,11 @@
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
 
 use mergus_ports::{FileSystem, Timestamp};
+use mergus_publish::{FreshTable, Judged};
 use mergus_schedule::{
     SCHEDULER_RUNNING, ScheduleError, ScheduleFiles, ScheduleOutput, Scheduler, SchedulerPorts,
     Signals,
@@ -23,8 +26,8 @@ pub struct Printed {
 
 #[cfg(test)]
 impl ScheduleOutput for Printed {
-    fn decision(&mut self, line: &str) {
-        self.decisions.push(line.to_owned());
+    fn decision(&mut self, line: &mergus_contracts::Text) {
+        self.decisions.push(line.to_string());
     }
 
     fn event(&mut self, line: &str) {
@@ -192,7 +195,7 @@ fn mg_req_0748_one_scheduler_per_environment() {
         .unwrap_err();
     assert_eq!(error.code(), Some(SCHEDULER_RUNNING));
     assert!(
-        matches!(&error, ScheduleError::Running { host, pid, .. } if host == "beta" && pid == "99")
+        matches!(&error, ScheduleError::Running { host, pid, .. } if host.as_deref() == Some("beta") && pid.as_deref() == Some("99"))
     );
     drop(held);
     // Its lock taken, it writes its host and process id there.
@@ -251,4 +254,55 @@ fn mg_req_0748_signals_stop_the_scheduler() {
         assert_eq!(state.run_in_progress, None);
         assert_eq!(state.failed_runs, 0);
     }
+}
+
+/// A table with `fresh`, not due, whose oldest input was checked an hour ago.
+#[cfg(test)]
+fn judged(model: &str, breach: bool) -> (FreshTable, Judged) {
+    let hour = Duration::from_secs(3600);
+    (
+        FreshTable {
+            model: model.to_owned(),
+            table: format!("gold.sales.{model}"),
+            fresh_text: "1h".to_owned(),
+            fresh: hour,
+            raw: Arc::default(),
+            readers: Arc::default(),
+            owner: None,
+        },
+        Judged {
+            checked_at: Some(Timestamp::from_unix_nanos(T)),
+            age: Some(hour),
+            due_at: None,
+            due: false,
+            breach,
+        },
+    )
+}
+
+#[test]
+fn mg_req_0732_1_a_tick_records_the_tables_in_breach_and_those_out_of_it() {
+    let (fs, clock) = (SimFileSystem::new(), clock());
+    let signals = Signals::default();
+    let stop = signals.interrupt.clone();
+    let world = World {
+        fresh: vec![judged("late", true), judged("early", false)],
+        on_tick: Some(Box::new(move |_| stop.cancel())),
+        ..World::default()
+    };
+    let ports = SchedulerPorts {
+        files: &fs,
+        clock: &clock,
+        spawner: &SimSpawner::default(),
+        random: &SimRandom::new(1),
+    };
+    let mut printed = Printed::default();
+    scheduler(ports, &world, false)
+        .run(&signals, &mut printed)
+        .unwrap();
+    let tables = |model: &str| vec![format!("gold.sales.{model}")];
+    assert_eq!(
+        *world.breaches.borrow(),
+        [(tables("late"), tables("early"))]
+    );
 }

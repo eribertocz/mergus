@@ -9,7 +9,7 @@ mod upstream;
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_contracts::generated::mergus_plan_v1::{Step, StepAction};
-use mergus_contracts::{Diagnostic, Location};
+use mergus_contracts::{Diagnostic, Location, Text, Told, text};
 use mergus_plan::{
     Gate, GateReport, GateResult, Instant, Plan, PlanError, PlanRequest, RefreshError,
 };
@@ -75,7 +75,7 @@ fn run_start(clock: &dyn Clock) -> Result<Instant, CycleError> {
     i64::try_from(seconds)
         .ok()
         .and_then(Instant::from_unix_seconds)
-        .ok_or_else(|| CycleError::Internal("the clock is out of range".to_owned()))
+        .ok_or_else(|| CycleError::Internal(text!("cycle-clock")))
 }
 
 /// What `words` select of `view`, without what `exclude` selects (MG-REQ-1305), with `changed`
@@ -191,11 +191,11 @@ pub(crate) fn unplanned(read: &ReadProject, error: PlanError) -> Stop {
     let located = |error: &RefreshError| Diagnostic {
         location: find_model(read, error.model())
             .map(|model| Location::at(&model.options.path, None)),
-        ..Diagnostic::of_code(error.code(), error.to_string())
+        ..Diagnostic::of_code(error.code(), error.text())
     };
     match error {
         PlanError::Refresh(errors) => Stop::Refused(errors.iter().map(located).collect()),
-        error => CycleError::Internal(error.to_string()).into(),
+        error => CycleError::Internal(error.text()).into(),
     }
 }
 
@@ -224,7 +224,7 @@ pub struct PlannedRun {
     /// The plan.
     pub plan: Plan,
     /// One line per model it computes that the command does not name (MG-REQ-0717.2).
-    pub joined: Vec<String>,
+    pub joined: Vec<Text>,
     /// The models whose sources a run extracts first, so that it may compute them though the
     /// plan skips them (MG-REQ-0711.2).
     pub extracted_first: Vec<String>,

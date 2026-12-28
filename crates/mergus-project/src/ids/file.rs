@@ -1,5 +1,6 @@
 //! `ids.toml`: the stored renames of MG-REQ-0370.
 
+use mergus_contracts::{Text, text};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -38,7 +39,7 @@ impl Renames {
             Ok(root) => parser.root(root.get_ref()),
             Err(error) => {
                 let line = error.span().map_or(1, |span| parser.line(span.start));
-                parser.problem(line, None, error.message().to_owned());
+                parser.problem(line, None, Text::verbatim(error.message()));
             }
         }
         if parser.problems.is_empty() {
@@ -87,7 +88,7 @@ pub fn read_renames(files: &dyn FileSystem, root: &Path) -> Result<Renames, Layo
             path: IDS_FILE.to_owned(),
             line: 1,
             key: None,
-            message: "the file is not UTF-8".to_owned(),
+            message: text!("project-file-not-utf8"),
         }]));
     };
     Renames::parse(IDS_FILE, text).map_err(LayoutError::Invalid)
@@ -113,7 +114,7 @@ impl Parser<'_> {
                 "model" => IdKind::Model,
                 "source" => IdKind::Source,
                 _ => {
-                    let message = "is an unknown table; the tables are `model` and `source`";
+                    let message = text!("project-ids-unknown-table");
                     self.problem(line, Some(name), message.to_owned());
                     continue;
                 }
@@ -121,7 +122,7 @@ impl Parser<'_> {
             if let DeValue::Table(table) = value.get_ref() {
                 self.table(kind, &name, table);
             } else {
-                self.problem(line, Some(name), "is not a table".to_owned());
+                self.problem(line, Some(name), text!("project-not-a-table"));
             }
         }
     }
@@ -133,10 +134,10 @@ impl Parser<'_> {
             let dotted = format!("{table_name}.{name}");
             let line = self.line(key.span().start);
             let Some(identifier) = identifier(kind, value) else {
-                let message = format!(
-                    "is not a {table_name} identifier: a string `{}_` and 16 lowercase base32 \
-                     characters",
-                    kind.prefix()
+                let message = text!(
+                    "project-not-an-identifier",
+                    table_name,
+                    prefix = kind.prefix()
                 );
                 self.problem(line, Some(dotted), message);
                 continue;
@@ -161,7 +162,7 @@ impl Parser<'_> {
     }
 
     /// Records a problem of MG-REQ-0370.1.
-    fn problem(&mut self, line: usize, key: Option<String>, message: String) {
+    fn problem(&mut self, line: usize, key: Option<String>, message: Text) {
         self.problems.push(ProjectError::InvalidIds {
             path: self.path.to_owned(),
             line,

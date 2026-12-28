@@ -7,11 +7,11 @@ mod lineage;
 mod listing;
 mod plan;
 mod preview;
+mod recorded;
 mod schedule;
 mod status;
 mod why;
 
-use std::fmt::Write as _;
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_events_v1::{
@@ -20,14 +20,57 @@ use mergus_contracts::generated::mergus_events_v1::{
 use serde_json::Value;
 
 use mergus_contracts::names::BINARY;
-use mergus_runtime::{Command, Outcome, Setting};
+use mergus_contracts::{Language, Text, Value as Variable, text};
+use mergus_runtime::{Command, Outcome, Setting, catalog_file};
 
-/// What a person reads of `outcome`, made by `command`.
-pub(crate) fn of_outcome(command: Option<Command>, outcome: &Outcome) -> String {
+use recorded::recorded;
+
+/// What a person who reads `language` reads of `outcome`, made by `command`.
+pub(crate) fn of_outcome(
+    command: Option<Command>,
+    outcome: &Outcome,
+    language: Language,
+) -> String {
+    match outcome {
+        Outcome::Result(result) if result.catalog.is_some() => explained_code(result, language),
+        _ => shown(&of(command, outcome), language),
+    }
+}
+
+/// What the catalog says about the code of `result`, in `language`: a document holds it in
+/// English (MG-REQ-1320.1).
+fn explained_code(result: &CommandResult, language: Language) -> String {
+    let entry = result.catalog.as_ref();
+    let text = entry.map(|entry| catalog_file(&entry.code, language).unwrap_or(&entry.text));
+    format!("{}\n", text.unwrap_or_default().trim_end_matches('\n'))
+}
+
+/// Each of `lines`, in `language`, with its line ending.
+fn shown(lines: &[Text], language: Language) -> String {
+    let lines = lines.iter().map(|line| line.render(language) + "\n");
+    lines.collect()
+}
+
+/// The texts of `parts` in one line of a table, with `between` between them.
+fn row(parts: Vec<Text>, between: &'static str) -> Text {
+    text!("cli-row", parts = Variable::Listed(parts, between))
+}
+
+/// The items of `items`, or `none`.
+fn list<S: AsRef<str>>(items: &[S]) -> Text {
+    if items.is_empty() {
+        return text!("cli-none");
+    }
+    let items: Vec<&str> = items.iter().map(AsRef::as_ref).collect();
+    Text::verbatim(items.join(", "))
+}
+
+/// The lines of `outcome`, made by `command`.
+fn of(command: Option<Command>, outcome: &Outcome) -> Vec<Text> {
     match outcome {
         Outcome::Document(document) => of_document(document.value()),
         // For a host, which reads the same with `--json`.
-        Outcome::Pieces(manifest) => format!("{manifest}\n"),
+        Outcome::Pieces(manifest) => vec![Text::verbatim(manifest.to_string())],
         Outcome::Result(result) => of_result(command, result),
         Outcome::Examined { settings, secrets } => settings
             .iter()
@@ -43,8 +86,8 @@ pub(crate) fn of_outcome(command: Option<Command>, outcome: &Outcome) -> String 
         } => [
             plan::steps(plan, steps),
             plan::others(extracted_first, stale_upstream),
-            lines(&plan.numbered),
-            lines(joined),
+            plan.numbered.iter().map(|line| recorded(line)).collect(),
+            joined.clone(),
             plan::sources(plan),
         ]
         .concat(),
@@ -52,37 +95,37 @@ pub(crate) fn of_outcome(command: Option<Command>, outcome: &Outcome) -> String 
             computed,
             skipped,
             manifest_id,
-        } => ran((*computed, *skipped), manifest_id.as_deref()),
+        } => vec![ran((*computed, *skipped), manifest_id.as_deref())],
         Outcome::Promoted {
             environment,
             source_manifest_id,
             manifest_id,
             tables,
-        } => promoted(
+        } => vec![promoted(
             (environment, source_manifest_id),
             manifest_id.as_deref(),
             *tables,
-        ),
+        )],
         _ => of_change(command, outcome),
     }
 }
 
 /// What a person reads of `outcome`, the files or the state `command` changed.
-fn of_change(command: Option<Command>, outcome: &Outcome) -> String {
+fn of_change(command: Option<Command>, outcome: &Outcome) -> Vec<Text> {
     match outcome {
         Outcome::Created { paths, dry_run } => match (dry_run, command) {
-            (true, _) => lines(paths),
+            (true, _) => verbatim(paths),
             (false, Some(Command::Init)) => next_steps(),
-            (false, _) => String::new(),
+            (false, _) => Vec::new(),
         },
-        Outcome::Formatted { changed } => lines(changed),
+        Outcome::Formatted { changed } => verbatim(changed),
         Outcome::StateMigrated {
             from,
             to,
             backup,
             changed,
         } => with_paths(
-            &state_line((*from, *to), backup.as_deref(), changed),
+            state_line((*from, *to), backup.as_deref(), changed),
             changed,
         ),
         Outcome::ProjectMigrated {
@@ -93,93 +136,84 @@ fn of_change(command: Option<Command>, outcome: &Outcome) -> String {
             environment,
             manifests,
         } => chains(*entries, environment, *manifests),
-        Outcome::BackupWhole { directory } => format!(
-            "The copy in {} is complete and can be read.\n",
-            directory.display()
-        ),
+        Outcome::BackupWhole { directory } => {
+            vec![text!("cli-copy-whole", directory = directory.display())]
+        }
         Outcome::ScheduleChanged {
             environment,
             paused,
             warning,
-        } => schedule_line(environment, *paused, warning.as_deref()),
-        _ => String::new(),
+        } => schedule_line(environment, *paused, warning.as_ref()),
+        _ => Vec::new(),
     }
 }
 
-/// Each of `items` on a line of its own.
-fn lines(items: &[String]) -> String {
-    items.iter().map(|item| format!("{item}\n")).collect()
+/// Each of `items`, which the user or a program wrote, on a line of its own.
+fn verbatim(items: &[String]) -> Vec<Text> {
+    items.iter().map(Text::verbatim).collect()
 }
 
 /// What a run computed and published (MG-REQ-0710.3, MG-REQ-0719.3).
-fn ran((computed, skipped): (usize, usize), manifest: Option<&str>) -> String {
-    let published = match manifest {
-        Some(manifest) => format!("published the manifest {manifest}"),
-        None => "nothing was published, the results stay as candidates in work".to_owned(),
-    };
-    format!("run: {computed} computed, {skipped} skipped; {published}\n")
+fn ran((computed, skipped): (usize, usize), manifest: Option<&str>) -> Text {
+    match manifest {
+        Some(manifest) => text!("cli-ran-published", computed, skipped, manifest),
+        None => text!("cli-ran", computed, skipped),
+    }
 }
 
 /// The `source` environment and manifest `prod` points to now, or would point to, and how many
 /// tables that is (MG-REQ-1222.4).
-fn promoted((environment, source): (&str, &str), manifest: Option<&str>, tables: usize) -> String {
+fn promoted((environment, source): (&str, &str), manifest: Option<&str>, tables: usize) -> Text {
     match manifest {
-        Some(manifest) => format!(
-            "promote: the `{environment}` manifest {source} is now the `prod` manifest \
-             {manifest}, pointing to {tables} tables\n"
-        ),
-        None => format!(
-            "promote: `prod` would point to the {tables} tables of the `{environment}` manifest \
-             {source}; nothing was changed\n"
-        ),
+        Some(manifest) => text!("cli-promoted", environment, source, manifest, tables),
+        None => text!("cli-would-promote", environment, source, tables),
     }
 }
 
 /// The lengths of the chains `audit verify` found whole (MG-REQ-1054.5).
-fn chains(entries: usize, environment: &str, manifests: usize) -> String {
-    let entry = if entries == 1 { "entry" } else { "entries" };
-    let plural = if manifests == 1 { "" } else { "s" };
-    format!("audit: {entries} {entry}\nmanifests {environment}: {manifests} manifest{plural}\n")
+fn chains(entries: usize, environment: &str, manifests: usize) -> Vec<Text> {
+    vec![
+        text!("cli-audit-entries", count = entries),
+        text!("cli-audit-manifests", environment, count = manifests),
+    ]
 }
 
 /// What `schedule pause` and `schedule resume` changed, after what was wrong with the state
 /// they replaced (MG-REQ-0750.2).
-fn schedule_line(environment: &str, paused: bool, warning: Option<&str>) -> String {
-    let warning = warning.map(|warning| format!("{warning}\n"));
-    let verb = if paused { "paused" } else { "resumed" };
-    format!(
-        "{}the schedule of `{environment}` is {verb}\n",
-        warning.unwrap_or_default()
-    )
+fn schedule_line(environment: &str, paused: bool, warning: Option<&Text>) -> Vec<Text> {
+    let key = if paused {
+        "cli-schedule-paused"
+    } else {
+        "cli-schedule-resumed"
+    };
+    let changed = text!(key, environment);
+    warning.into_iter().cloned().chain([changed]).collect()
 }
 
 /// The lines of the contract document `document`; the document itself, on one line, when it is
 /// for programs only, as `mergus_cli` is (MG-REQ-1348).
-fn of_document(document: &Value) -> String {
+fn of_document(document: &Value) -> Vec<Text> {
     match document["contract"].as_str().unwrap_or_default() {
         "mergus_status" => status::lines(document),
         "mergus_lineage" => lineage::tree(document),
         "mergus_audit_at" => audit_at::lines(document),
         "mergus_diff" => diff::lines(document),
-        "mergus_rollback" => rollback(document),
+        "mergus_rollback" => vec![rollback(document)],
         "mergus_run_status" => run_status(document),
         "mergus_why" => why::lines(document),
         "mergus_schedule" => schedule::lines(document),
-        "mergus_ui" => format!("{}\n", document["address"].as_str().unwrap_or_default()),
-        _ => format!("{document}\n"),
+        "mergus_ui" => vec![written(&document["address"])],
+        _ => vec![Text::verbatim(document.to_string())],
     }
 }
 
 /// The lines of `result`, made by `command`.
-fn of_result(command: Option<Command>, result: &CommandResult) -> String {
+fn of_result(command: Option<Command>, result: &CommandResult) -> Vec<Text> {
     if let Some(models) = &result.models {
         return listing::models(models);
     }
     if let Some(shown) = &result.preview {
         return preview::lines(shown);
-    }
-    if let Some(entry) = &result.catalog {
-        return entry.text.clone();
     }
     if let Some(model) = &result.model {
         return explained::lines(model);
@@ -188,149 +222,139 @@ fn of_result(command: Option<Command>, result: &CommandResult) -> String {
         return listing::parameters(parameters);
     }
     if let Some(python) = &result.python {
-        let mut text = match command {
+        let removed = match command {
             Some(Command::PythonRemove) => removed(python.polars_models),
-            _ => String::new(),
+            _ => None,
         };
-        text.push_str(&environment(python));
-        return text;
+        return removed.into_iter().chain(environment(python)).collect();
     }
-    String::new()
+    Vec::new()
 }
 
 /// A value the project works with: `<name>: <value> (<origin>)` (MG-REQ-1309).
-fn setting(setting: &Setting) -> String {
-    format!("{}: {} ({})\n", setting.name, setting.value, setting.origin)
+fn setting(setting: &Setting) -> Text {
+    let Setting {
+        name,
+        value,
+        origin,
+    } = setting;
+    text!("cli-setting", name, value, origin)
 }
 
 /// Where a secret reference resolves: `<name>: environment <variable>`, `<name>: keychain
 /// mergus/<name>`, `<name>: file <path>` or `<name>: missing` (MG-REQ-1004.1).
-fn secret(reference: &SecretReference) -> String {
+fn secret(reference: &SecretReference) -> Text {
     let SecretReference { name, origin, key } = reference;
-    match key {
-        Some(key) => format!("{name}: {origin} {key}\n"),
-        None => format!("{name}: {origin}\n"),
-    }
+    let origin = origin.to_string();
+    let key = key.as_deref().unwrap_or_default();
+    text!("cli-secret", name, origin, key)
 }
 
 /// What `python remove` means for the `models` models of the project with a Polars step
 /// (MG-REQ-0683.3).
-fn removed(models: i64) -> String {
-    match models {
-        0 => String::new(),
-        1 => "1 model has a Polars step: the environment is downloaded again when it runs\n"
-            .to_owned(),
-        _ => format!(
-            "{models} models have a Polars step: the environment is downloaded again when one of \
-             them runs\n"
-        ),
-    }
+fn removed(models: i64) -> Option<Text> {
+    (models > 0).then(|| text!("cli-python-removed", count = models))
 }
 
 /// `shown` for a person: the same content, one line each.
-fn environment(shown: &PythonEnvironment) -> String {
+fn environment(shown: &PythonEnvironment) -> Vec<Text> {
     let state = if shown.exists {
-        "installed"
+        "cli-python-installed"
     } else {
-        "not installed"
+        "cli-python-not-installed"
     };
-    let mut text = format!("environment: {state}\npath: {}\n", shown.path);
-    // Writing to a `String` cannot fail.
-    if let Some(version) = &shown.python_version {
-        let _ = writeln!(text, "python: {version}");
-    }
-    if let Some(version) = &shown.polars_version {
-        let _ = writeln!(text, "polars: {version}");
-    }
-    if let Some(bytes) = shown.bytes {
-        let _ = writeln!(text, "size: {bytes} bytes");
-    }
-    let _ = writeln!(text, "models with a Polars step: {}", shown.polars_models);
-    text
+    let (python, polars) = (&shown.python_version, &shown.polars_version);
+    let facts = [
+        Some(Text::new(state)),
+        Some(text!("cli-python-path", path = &shown.path)),
+        python
+            .as_ref()
+            .map(|it| text!("cli-python-version", version = it)),
+        polars
+            .as_ref()
+            .map(|it| text!("cli-polars-version", version = it)),
+        shown
+            .bytes
+            .map(|it| text!("cli-python-size", bytes = it.to_string())),
+        Some(text!("cli-python-models", count = shown.polars_models)),
+    ];
+    facts.into_iter().flatten().collect()
 }
 
 /// The next steps `init` ends with (MG-REQ-1349.3).
-fn next_steps() -> String {
-    ["new model first_model", "validate", "plan"]
-        .iter()
-        .fold("Next steps:\n".to_owned(), |text, step| {
-            format!("{text}  {BINARY} {step}\n")
-        })
+fn next_steps() -> Vec<Text> {
+    let steps = ["new model first_model", "validate", "plan"];
+    let steps = steps.map(|step| Text::verbatim(format!("  {BINARY} {step}")));
+    std::iter::once(text!("cli-next-steps"))
+        .chain(steps)
+        .collect()
 }
 
 /// The first line of a migration of the state from a version to another (MG-REQ-1553.4).
-fn state_line((from, to): (u32, u32), backup: Option<&Path>, changed: &[String]) -> String {
+fn state_line((from, to): (u32, u32), backup: Option<&Path>, changed: &[String]) -> Text {
     if changed.is_empty() {
-        return format!("The state is at state version {to}: nothing to change.");
+        return text!("cli-state-nothing", to);
     }
     match backup {
-        Some(backup) => format!(
-            "The state went from state version {from} to {to}; its backup is in {}.",
-            backup.display()
-        ),
-        None => format!("The state would go from state version {from} to {to}, changing:"),
+        Some(backup) => text!("cli-state-went", from, to, backup = backup.display()),
+        None => text!("cli-state-would-go", from, to),
     }
 }
 
 /// The first line of a rewrite of the project's files (MG-REQ-1554).
-fn project_line(changed: &[String], dry_run: bool) -> &'static str {
+fn project_line(changed: &[String], dry_run: bool) -> Text {
     match (changed.is_empty(), dry_run) {
-        (true, _) => "The project's files hold no deprecated form: nothing to change.",
-        (false, true) => "The project's files would change:",
-        (false, false) => "The project's files changed:",
+        (true, _) => text!("cli-files-nothing"),
+        (false, true) => text!("cli-files-would-change"),
+        (false, false) => text!("cli-files-changed"),
     }
 }
 
 /// `line`, then each of `paths` on a line of its own.
-fn with_paths(line: &str, paths: &[String]) -> String {
-    let paths = paths.iter().map(|path| format!("  {path}\n"));
-    std::iter::once(format!("{line}\n")).chain(paths).collect()
+fn with_paths(line: Text, paths: &[String]) -> Vec<Text> {
+    let paths = paths.iter().map(|path| Text::verbatim(format!("  {path}")));
+    std::iter::once(line).chain(paths).collect()
 }
 
 /// What a rollback did: the withdrawn and the current manifest and when the current one was
 /// published (MG-REQ-1226.4); with `--dry-run`, what it would do.
-fn rollback(document: &Value) -> String {
-    let text = |member: &str| document[member].as_str().unwrap_or_default();
-    let (environment, withdrawn, current, published_at) = (
-        text("environment"),
-        text("withdrawn_manifest_id"),
-        text("manifest_id"),
-        text("published_at"),
-    );
-    if document["dry_run"] == true {
-        format!(
-            "rollback: `{environment}` would withdraw the manifest {withdrawn} and point to the \
-             manifest {current}, published at {published_at}; nothing was changed\n"
-        )
+fn rollback(document: &Value) -> Text {
+    let member = |name: &str| written(&document[name]);
+    let key = if document["dry_run"] == true {
+        "cli-would-roll-back"
     } else {
-        format!(
-            "rollback: `{environment}` withdrew the manifest {withdrawn} and points to the \
-             manifest {current}, published at {published_at}\n"
-        )
-    }
+        "cli-rolled-back"
+    };
+    text!(
+        key,
+        environment = member("environment"),
+        withdrawn = member("withdrawn_manifest_id"),
+        current = member("manifest_id"),
+        published_at = member("published_at")
+    )
+}
+
+/// The string `value` of a document as it is, empty when it is none.
+fn written(value: &Value) -> Text {
+    Text::verbatim(value.as_str().unwrap_or_default())
 }
 
 /// The lines of the state of a run (MG-REQ-1316.4).
-fn run_status(document: &Value) -> String {
-    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
-    let mut lines = format!(
-        "Run: {}\nStatus: {}\n",
-        text(&document["run_id"]),
-        text(&document["status"])
-    );
+fn run_status(document: &Value) -> Vec<Text> {
+    let status = document["status"].as_str().unwrap_or_default();
+    let mut lines = vec![
+        text!("cli-run", run_id = written(&document["run_id"])),
+        text!("cli-run-status", status),
+    ];
     for step in document["current_steps"].as_array().into_iter().flatten() {
-        let _ = writeln!(
-            lines,
-            "Step: {} ({})",
-            text(&step["model"]),
-            text(&step["step_id"])
-        );
+        let (model, id) = (written(&step["model"]), written(&step["step_id"]));
+        lines.push(text!("cli-run-step", model, id));
     }
     if let Some(code) = document["exit_code"].as_i64() {
-        let _ = writeln!(lines, "Exit code: {code}");
+        lines.push(text!("cli-run-exit-code", code));
     }
     if document["timed_out"] == true {
-        lines.push_str("Timed out\n");
+        lines.push(text!("cli-run-timed-out"));
     }
     lines
 }

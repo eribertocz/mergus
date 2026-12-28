@@ -1,14 +1,16 @@
 //! One segment: a DuckDB session that loads the project's macros, opens its inputs, runs the
 //! step's SQL and leaves its rows at its output boundary.
 
+use mergus_contracts::{Text, text};
+use mergus_ports::{
+    CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
+    FileSystem, Operation, PortError, PostgresSource, SessionLock, SqlText, SqlValue, message,
+    quote_identifier, sql,
+};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use arrow::datatypes::SchemaRef;
-use mergus_ports::{
-    CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
-    FileSystem, PortError, PostgresSource, SessionLock, SqlText, SqlValue, quote_identifier, sql,
-};
 
 use crate::checks::{declared, described};
 use crate::error::{refused, rejected};
@@ -144,7 +146,12 @@ pub(crate) fn locked_session(
     for catalog in &segment.catalogs {
         session
             .attach_ducklake_encrypted(catalog, &access)
-            .map_err(|error| not_attached(&format!("catalog `{}`", catalog.alias), &error))?;
+            .map_err(|error| {
+                not_attached(
+                    text!("engine-duckdb-the-catalog", catalog = &catalog.alias),
+                    &error,
+                )
+            })?;
     }
     attach_in_place(session.as_mut(), segment)?;
     held.attach(session.as_mut())?;
@@ -201,7 +208,7 @@ pub(crate) fn prepare(
     open_inputs(session, files, segment, held, cancel)?;
     let output = &segment.output;
     let describe = sql!("DESCRIBE {query}", query = segment.sql);
-    let result = ("the step's result", true);
+    let result = (text!("engine-duckdb-the-result"), true);
     // `DESCRIBE` is the first statement that runs the step's SQL: DuckDB failing it is
     // DuckDB rejecting that SQL.
     described(session, &describe, &segment.params, output, result)
@@ -220,7 +227,7 @@ fn attach_in_place(
             PortError::Cancelled => EngineError::Cancelled,
             _ => EngineError::DuckDbFileNotAttached {
                 name: name.clone(),
-                reason: reason(&error).to_owned(),
+                reason: reason(&error),
             },
         })?;
     }
@@ -231,7 +238,7 @@ fn attach_in_place(
                 PortError::SessionParameterSet { .. } | PortError::Cancelled => error.into(),
                 _ => EngineError::PostgresNotAttached {
                     name: name.clone(),
-                    reason: reason(&error).to_owned(),
+                    reason: reason(&error),
                 },
             })?;
     }
@@ -263,9 +270,9 @@ pub(crate) fn attach_file(
     path: &Path,
 ) -> Result<(), PortError> {
     let path = path.to_str().ok_or_else(|| {
-        PortError::Failed(format!(
-            "the DuckDB file `{}` is not valid Unicode",
-            path.display()
+        PortError::Failed(message!(
+            "engine-duckdb-file-not-unicode",
+            path = path.display()
         ))
     })?;
     let attach = sql!(
@@ -279,24 +286,24 @@ pub(crate) fn attach_file(
 
 /// Why a source or a catalog cannot be attached because of `error`: its kind, never its
 /// text, which can hold a connection.
-fn reason(error: &PortError) -> &'static str {
+fn reason(error: &PortError) -> Text {
     match error {
-        PortError::NotFound(_) => "it was not found",
-        PortError::AccessDenied(_) => "access to it was denied",
-        PortError::ExtensionUnavailable { .. } => "its DuckDB extension is unavailable",
-        PortError::UnencryptedCatalog { .. } => "it is not encrypted",
-        _ => "the connection failed",
+        PortError::NotFound(_) => text!("engine-duckdb-not-found"),
+        PortError::AccessDenied(_) => text!("engine-duckdb-access-denied"),
+        PortError::ExtensionUnavailable { .. } => text!("engine-duckdb-no-extension"),
+        PortError::UnencryptedCatalog { .. } => text!("engine-duckdb-not-encrypted"),
+        _ => text!("engine-duckdb-connection-failed"),
     }
 }
 
 /// The failure of `what`, a catalog, which cannot be attached because of `error`.
-fn not_attached(what: &str, error: &PortError) -> EngineError {
+fn not_attached(name: Text, error: &PortError) -> EngineError {
     if let PortError::SessionParameterSet { .. } | PortError::Cancelled = error {
         return error.clone().into();
     }
     EngineError::CatalogNotAttached {
-        name: what.to_owned(),
-        reason: reason(error).to_owned(),
+        name,
+        reason: reason(error),
         code: error.kind_code(),
     }
 }
@@ -317,19 +324,48 @@ pub(crate) fn path_value(boundary: &Boundary) -> Result<SqlValue, EngineError> {
         .map(|path| SqlValue::Text(path.to_owned()))
         .ok_or_else(|| EngineError::Boundary {
             path: boundary.path.display().to_string(),
-            source: place("read", &boundary.path).failed("the path is not valid Unicode"),
+            source: place(Operation::Read, &boundary.path)
+                .failed(message!("engine-duckdb-path-not-unicode")),
         })
 }
 
 #[cfg(test)]
 mod tests {
-    use mergus_ports::{Place, PortError, PortName};
+    use mergus_contracts::{Text, text};
+    use mergus_ports::{Message, Operation, Place, PortError, PortName};
 
     #[test]
     fn mg_req_0153_a_catalog_that_refuses_access_says_so() {
-        let place = Place::new(PortName::FileSystem, "open", "/gold.db");
-        let error = super::not_attached("gold", &PortError::AccessDenied(place.because("")));
+        let place = Place::new(PortName::FileSystem, Operation::Open, "/gold.db");
+        let error = super::not_attached(
+            Text::verbatim("gold"),
+            &PortError::AccessDenied(place.because("")),
+        );
         assert!(error.to_string().contains("access to it was denied"));
         assert_eq!(error.code(), Some("MG-0107"));
+    }
+
+    #[test]
+    fn mg_req_0153_a_source_that_is_not_attached_says_why_without_its_connection() {
+        let place = Place::new(PortName::Database, Operation::Open, "host=erp password=x");
+        let unavailable = PortError::ExtensionUnavailable {
+            extension: "ducklake".to_owned(),
+            host: "extensions.duckdb.org".to_owned(),
+            cache_dir: "/cache".into(),
+        };
+        let unencrypted = PortError::UnencryptedCatalog {
+            catalog: "host=erp password=x".to_owned(),
+        };
+        for (error, expected) in [
+            (PortError::NotFound(place), text!("engine-duckdb-not-found")),
+            (unavailable, text!("engine-duckdb-no-extension")),
+            (unencrypted, text!("engine-duckdb-not-encrypted")),
+            (
+                PortError::Failed(Message::said("host=erp password=x")),
+                text!("engine-duckdb-connection-failed"),
+            ),
+        ] {
+            assert_eq!(super::reason(&error), expected);
+        }
     }
 }

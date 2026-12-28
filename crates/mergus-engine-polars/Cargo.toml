@@ -8,6 +8,8 @@ publish.workspace = true
 description = "Execute Polars steps."
 
 [dependencies]
+# MG-REQ-1318: the errors tell themselves as the keys of messages.
+mergus-contracts = { path = "../mergus-contracts" }
 # `ipc` writes the Arrow streams of a model's inputs and reads those of its result
 # (MG-REQ-0679). The version is the one `mergus-ports` uses.
 arrow = { version = "60.2.0", default-features = false, features = ["ipc"] }

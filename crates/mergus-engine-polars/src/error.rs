@@ -1,5 +1,6 @@
 //! The failures of a Polars model.
 
+use mergus_contracts::{Text, Told, displayed, text};
 use mergus_ports::PortError;
 
 /// Why a Polars model did not plan or run to its end.
@@ -8,7 +9,6 @@ use mergus_ports::PortError;
 pub enum PolarsError {
     /// The step raised an exception, returned something that is not a LazyFrame, or raised
     /// an exception while its result was collected (MG-REQ-0679.5).
-    #[error("model `{model}`, step `{step}`: {failure}")]
     StepFailed {
         /// The model.
         model: String,
@@ -19,7 +19,6 @@ pub enum PolarsError {
     },
     /// The model file did not load: importing it raised an exception, or it has no function
     /// named after a step (MG-REQ-0679.5).
-    #[error("model `{model}`, file `{file}` did not load: {kind}: {message}; fix the file")]
     LoadFailed {
         /// The model.
         model: String,
@@ -31,11 +30,6 @@ pub enum PolarsError {
         message: String,
     },
     /// The Python child cannot import `polars` (MG-REQ-0681).
-    #[error(
-        "model `{model}`, step `{step}`: the Python of the Polars steps cannot import `polars` \
-         ({kind}: {message}); run `mergus python install`, or install polars in the interpreter \
-         of `[python] interpreter` when it is set"
-    )]
     PolarsMissing {
         /// The model.
         model: String,
@@ -48,26 +42,22 @@ pub enum PolarsError {
     },
     /// A model name is not one plain path component, so the model's directory would
     /// not be inside the run's work directory. The plan never gives such a name.
-    #[error("`{name}` cannot name a directory inside the run's work directory")]
     InvalidName {
         /// The model name.
         name: String,
     },
     /// The Python child stopped without saying how its model went, for example because the
     /// interpreter crashed, or said something Mergus does not understand.
-    #[error("model `{model}`: the Python child failed: {reason}")]
     Child {
         /// The model.
         model: String,
         /// Its exit code and what it wrote to standard error, or what it said wrong.
-        reason: String,
+        reason: Text,
     },
     /// The run's cancel token was set: the model's child was killed, or never started, and
     /// its directory was deleted (MG-REQ-0708). The run ends with exit code 7.
-    #[error("the model was cancelled")]
     Cancelled,
     /// The interpreter or the file system failed.
-    #[error(transparent)]
     Port(#[from] PortError),
 }
 
@@ -75,7 +65,6 @@ pub enum PolarsError {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum StepFailure {
     /// It raised an exception in the call or while its result was collected, of the type `kind` with the message `message`.
-    #[error("{kind}: {message}")]
     Exception {
         /// The exception's type.
         kind: String,
@@ -83,12 +72,22 @@ pub enum StepFailure {
         message: String,
     },
     /// It returned a value of the type `returned`, not a LazyFrame.
-    #[error("it returned a `{returned}`, not a LazyFrame")]
     NotLazyFrame {
         /// The type of the returned value.
         returned: String,
     },
 }
+
+impl Told for StepFailure {
+    fn text(&self) -> Text {
+        match self {
+            Self::Exception { kind, message } => text!("engine-polars-exception", kind, message),
+            Self::NotLazyFrame { returned } => text!("engine-polars-not-lazy-frame", returned),
+        }
+    }
+}
+
+displayed!(StepFailure);
 
 impl PolarsError {
     /// Returns the `MG-####` code of the error (MG-REQ-0008); that of a port failure is
@@ -105,3 +104,38 @@ impl PolarsError {
         }
     }
 }
+
+impl Told for PolarsError {
+    fn text(&self) -> Text {
+        match self {
+            Self::StepFailed {
+                model,
+                step,
+                failure,
+            } => text!(
+                "engine-polars-step-failed",
+                model,
+                step,
+                failure = failure.text()
+            ),
+            Self::LoadFailed {
+                model,
+                file,
+                kind,
+                message,
+            } => text!("engine-polars-load-failed", model, file, kind, message),
+            Self::PolarsMissing {
+                model,
+                step,
+                kind,
+                message,
+            } => text!("engine-polars-polars-missing", model, step, kind, message),
+            Self::InvalidName { name } => text!("engine-polars-invalid-name", name),
+            Self::Child { model, reason } => text!("engine-polars-child", model, reason),
+            Self::Cancelled => text!("engine-polars-cancelled"),
+            Self::Port(error) => error.text(),
+        }
+    }
+}
+
+displayed!(PolarsError);

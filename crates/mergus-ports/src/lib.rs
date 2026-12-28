@@ -24,6 +24,7 @@ mod file_system;
 mod keychain;
 mod lock;
 mod macros;
+mod message;
 mod moved;
 mod network;
 mod object_store;
@@ -64,11 +65,12 @@ pub use file_system::{Entry, EntryKind, FileLock, FileSystem, SeekRead};
 pub use keychain::Keychain;
 pub use lock::{RefusedAccess, SessionLock};
 pub use macros::{CatalogMacro, MacroRun};
+pub use message::{Message, Said};
 pub use moved::{check_place, name_new_place, placed_elsewhere};
 pub use network::{Connection, HttpRequest, HttpResponse, Network};
 pub use object_store::ObjectStore;
 pub use once::{ParseOnce, ReadOnce};
-pub use place::{Cause, Place, PortName};
+pub use place::{Cause, Operation, Place, PortName};
 pub use process::{Process, ProcessCommand, ProcessOutput, passed_variables};
 pub use python::{
     Conversation, PYTHON_TREE_VERSION, Python, PythonCall, PythonFunction, PythonImport,
@@ -122,4 +124,12 @@ impl CancelToken {
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(std::sync::atomic::Ordering::SeqCst)
     }
+}
+
+/// What a person reads of `error`, whose text the message files of a higher layer hold.
+#[cfg(all(test, feature = "real"))]
+fn said(error: &PortError) -> String {
+    error
+        .text::<mergus_contracts::Text, mergus_contracts::Value>()
+        .to_string()
 }

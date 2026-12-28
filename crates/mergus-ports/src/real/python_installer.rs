@@ -9,8 +9,8 @@ use super::file_system::executable;
 use super::python_pins::{self, Pin};
 use super::{RealNetwork, RealPython, confinement};
 use crate::{
-    PortError, Python, PythonInstallError, PythonInstaller, PythonVersions, Undownloaded, download,
-    host_of, program_in,
+    Message, PortError, Python, PythonInstallError, PythonInstaller, PythonVersions, Undownloaded,
+    download, host_of, message, program_in,
 };
 
 /// Where the releases of `uv` are.
@@ -77,10 +77,10 @@ impl PythonInstaller for RealPythonInstaller {
 
     fn install(&self, directory: &Path, uv: &Path) -> Result<(), PythonInstallError> {
         let pin = python_pins::current().ok_or_else(|| {
-            PythonInstallError::Failed(format!(
-                "no Python environment is recorded for {} on {}",
-                std::env::consts::OS,
-                std::env::consts::ARCH
+            PythonInstallError::Failed(message!(
+                "ports-python-not-recorded",
+                system = std::env::consts::OS,
+                processor = std::env::consts::ARCH
             ))
         })?;
         let uv = uv_program(uv, pin)?;
@@ -129,11 +129,12 @@ impl PythonInstaller for RealPythonInstaller {
         let output = python.run(VERSIONS, &[], current)?;
         if output.code != Some(0) {
             let stderr = String::from_utf8_lossy(&output.stderr);
-            let last = stderr.trim().lines().last().unwrap_or("it stopped");
-            return Err(PortError::Failed(last.to_owned()));
+            let last = stderr.trim().lines().last();
+            let stopped = || message!("ports-why-stopped");
+            return Err(PortError::Failed(last.map_or_else(stopped, Message::said)));
         }
         serde_json::from_slice(&output.stdout)
-            .map_err(|error| PortError::Failed(format!("it does not report its versions: {error}")))
+            .map_err(|error| PortError::Failed(message!("ports-why-no-versions", error)))
     }
 
     fn open(
@@ -164,17 +165,15 @@ fn uv_program(uv: &Path, pin: &Pin) -> Result<PathBuf, PythonInstallError> {
         let Undownloaded { host, detail } = error;
         PythonInstallError::Unreachable { host, detail }
     })?;
-    let found = format!("{:x}", Sha256::digest(&archive));
-    if found != pin.uv_sha256 {
-        return Err(PythonInstallError::Failed(format!(
-            "`{}` of `{}` has the SHA-256 {found}, not the recorded {}",
-            pin.uv_archive,
-            host_of(&url),
-            pin.uv_sha256
-        )));
-    }
-    let contents = program_in(pin.uv_archive, &archive, &format!("uv{suffix}"))
-        .map_err(|error| PythonInstallError::Failed(format!("`{}`: {error}", pin.uv_archive)))?;
+    check_archive(&archive, pin, &host_of(&url))?;
+    let contents =
+        program_in(pin.uv_archive, &archive, &format!("uv{suffix}")).map_err(|error| {
+            PythonInstallError::Failed(message!(
+                "ports-of-archive",
+                archive = pin.uv_archive,
+                error
+            ))
+        })?;
     create_dir(uv)?;
     // Renamed once it is whole, so an interrupted download leaves no `uv` that looks complete.
     let partial = uv.join(format!("uv-{version}.partial"));
@@ -182,6 +181,21 @@ fn uv_program(uv: &Path, pin: &Pin) -> Result<PathBuf, PythonInstallError> {
     executable(&partial).map_err(|error| unwritable(&partial, &error))?;
     std::fs::rename(&partial, &program).map_err(|error| unwritable(&program, &error))?;
     Ok(program)
+}
+
+/// Checks that `archive`, which `host` sent, is the one that `pin` records.
+fn check_archive(archive: &[u8], pin: &Pin, host: &str) -> Result<(), PythonInstallError> {
+    let found = format!("{:x}", Sha256::digest(archive));
+    if found == pin.uv_sha256 {
+        return Ok(());
+    }
+    Err(PythonInstallError::Failed(message!(
+        "ports-wrong-sha",
+        archive = pin.uv_archive,
+        host,
+        found,
+        recorded = pin.uv_sha256
+    )))
 }
 
 /// Runs `uv` with `args`. It reads no configuration of the user or of a project, uses only
@@ -207,7 +221,7 @@ fn run_uv(
         .env("UV_CACHE_DIR", cache)
         .env("UV_PYTHON_INSTALL_DIR", directory.join(confinement::BASE))
         .output()
-        .map_err(|error| PythonInstallError::Failed(format!("`uv` cannot be run: {error}")))?;
+        .map_err(|error| PythonInstallError::Failed(message!("ports-uv-cannot-run", error)))?;
     if output.status.success() {
         return Ok(());
     }
@@ -231,15 +245,15 @@ fn uv_failure(stderr: &str, directory: &Path) -> PythonInstallError {
             .unwrap_or(directory);
         return PythonInstallError::Unwritable {
             path: path.to_path_buf(),
-            detail,
+            detail: detail.into(),
         };
     }
     match stderr.find("https://").and_then(|at| stderr.get(at..)) {
         Some(url) => PythonInstallError::Unreachable {
             host: host_of(url),
-            detail,
+            detail: detail.into(),
         },
-        None => PythonInstallError::Failed(format!("`uv` failed: {detail}")),
+        None => PythonInstallError::Failed(message!("ports-uv-failed", detail)),
     }
 }
 
@@ -254,7 +268,7 @@ fn write(path: &Path, contents: &[u8]) -> Result<(), PythonInstallError> {
 fn unwritable(path: &Path, error: &std::io::Error) -> PythonInstallError {
     PythonInstallError::Unwritable {
         path: path.to_path_buf(),
-        detail: error.to_string(),
+        detail: error.into(),
     }
 }
 

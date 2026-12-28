@@ -1,11 +1,12 @@
 //! The checks of `integrity_checks` and the values their parameters are bound to
 //! (MG-REQ-0234.1).
 
+use mergus_contracts::text;
 use mergus_ports::SqlValue;
 use serde_json::Value;
 
 use crate::period::{Grain, SummaryRange};
-use crate::{IntegrityChecks, MenuraError};
+use crate::{BindError, IntegrityChecks, MenuraError, MissingMember};
 
 /// The time zone Mergus binds to every `time_zone` parameter (MG-REQ-0234.1).
 pub const BOUND_TIME_ZONE: &str = "UTC";
@@ -174,43 +175,6 @@ pub struct Summary<'c> {
     pub build: &'c Build,
 }
 
-/// A check of kind `summary` that lacks a member Mergus needs and never infers
-/// (MG-REQ-0237.2), as a contract version before 1.5.0 allows.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("the summary check `{check_id}` of `{target}` has no `{member}`; Mergus never infers it")]
-pub struct MissingMember {
-    /// The check.
-    pub check_id: String,
-    /// The summary it verifies.
-    pub target: String,
-    /// The member it lacks.
-    pub member: &'static str,
-}
-
-/// Why the parameters of a query cannot be bound.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum BindError {
-    /// The positions are not 1 to the number of parameters, each once.
-    #[error("the positions of its parameters are not 1 to {count}, each once")]
-    Positions {
-        /// The number of parameters.
-        count: usize,
-    },
-    /// A parameter is bound to `period_from` or `period_to`, which only the queries of a
-    /// summary have (MG-REQ-0237.2).
-    #[error("the parameter at position {position} is bound to a period, which only a summary has")]
-    Period {
-        /// Its position.
-        position: u32,
-    },
-    /// A fixed value is a JSON array or object.
-    #[error("the value of the parameter at position {position} is not a scalar")]
-    NotScalar {
-        /// Its position.
-        position: u32,
-    },
-}
-
 /// Binds `parameters` by position (MG-REQ-0234.1): a `value` unchanged and `time_zone` to
 /// [`BOUND_TIME_ZONE`].
 ///
@@ -315,7 +279,7 @@ impl IntegrityChecks {
             .collect::<Option<Vec<Check>>>()
             .ok_or_else(|| MenuraError::Command {
                 command: COMMAND.to_owned(),
-                message: "a check of its document lacks a field of the vendored schema".to_owned(),
+                message: text!("menura-field-missing"),
             })
     }
 }

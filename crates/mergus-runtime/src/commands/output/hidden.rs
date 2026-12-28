@@ -1,7 +1,7 @@
 //! The secrets of the command line, hidden in everything the command prints or writes
 //! (MG-REQ-1002): an argument is not refused before it is reported.
 
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Text};
 use mergus_project::{secrets_of, suggest_valid_name};
 
 use super::Output;
@@ -34,10 +34,15 @@ impl Hidden {
     }
 
     /// `text` without what is hidden.
-    fn text(&self, text: &str) -> String {
+    fn hide(&self, text: &str) -> String {
         self.texts
             .iter()
             .fold(text.to_owned(), |text, secret| without(&text, secret))
+    }
+
+    /// `text` with no value that holds one of these texts.
+    fn text(&self, text: &Text) -> Text {
+        text.rewritten(&|_, value| self.hide(value))
     }
 }
 
@@ -135,11 +140,13 @@ impl Output<'_> {
         if self.hidden.texts.is_empty() {
             return shown;
         }
-        let hide = |text: &String| self.hidden.text(text);
         shown.message = self.hidden.text(&shown.message);
-        shown.hint = shown.hint.as_ref().map(hide);
+        shown.hint = shown.hint.as_ref().map(|hint| self.hidden.text(hint));
         for words in &mut shown.next {
-            *words = arguments(words).iter().map(hide).collect();
+            *words = arguments(words)
+                .iter()
+                .map(|word| self.hidden.hide(word))
+                .collect();
         }
         shown
     }

@@ -20,7 +20,8 @@ fn check(world: &World, previous: &[mergus_load::ListedFile]) -> SourceCheck {
         ops: &world.ops,
         version: version.as_ref(),
     };
-    let mut attach = |_: &mergus_project::Source| Err("not a database".to_owned());
+    let mut attach =
+        |_: &mergus_project::Source| Err(mergus_contracts::Text::verbatim("not a database"));
     check_source_in(
         &registry,
         &RealFileSystem,

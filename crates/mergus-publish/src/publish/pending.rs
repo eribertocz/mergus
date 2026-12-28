@@ -2,6 +2,7 @@
 //! failed runs committed without moving the pointer, so their rows never reach a later
 //! publication (MG-REQ-0902.1 to MG-REQ-0902.4).
 
+use mergus_contracts::text;
 use std::collections::BTreeSet;
 
 use mergus_adapter::{StorageAdapter, WriteMode};
@@ -56,17 +57,17 @@ pub(super) fn restore(
     for table in &restored {
         if let Some(version) = previous.and_then(|previous| previous.pinned(table)) {
             let step = PublicationStep::Commit;
-            let reading = format!("read `{table}` at version {}", version.as_str());
+            let reading = text!("publish-to-read-at", table, version = version.as_str());
             let data = gold.read_at(table, &version).map_err(PublishError::gold(
                 stage.location,
                 step,
-                &reading,
+                reading,
             ))?;
             gold.write(table, WriteMode::Replace, data)
                 .map_err(PublishError::gold(
                     stage.location,
                     step,
-                    &format!("write `{table}`"),
+                    text!("publish-to-write", table),
                 ))?;
         }
     }

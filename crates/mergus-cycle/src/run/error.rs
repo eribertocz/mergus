@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Text, Told, displayed, text};
 use mergus_plan::StepFailure;
 use mergus_ports::PortError;
 
@@ -14,49 +14,38 @@ use crate::CycleError;
 #[non_exhaustive]
 pub enum RunError {
     /// The run's scratch directory could not be created, written or removed (MG-REQ-0503).
-    #[error("the scratch directory cannot be used at `{path}`: {message}")]
     Scratch {
         /// The path, relative to the project root when it lies inside it.
         path: String,
         /// What the file system reported.
-        message: String,
+        message: Text,
     },
     /// A candidate could not be read, written, renamed or removed (MG-REQ-0705,
     /// MG-REQ-0707).
-    #[error("a candidate cannot be used at `{path}`: {message}")]
     Work {
         /// The path, relative to the project root when it lies inside it.
         path: String,
         /// What the file system reported.
-        message: String,
+        message: Text,
     },
     /// An extraction failed, so no segment ran (MG-REQ-0704).
-    #[error("extraction failed: {0}")]
     Extraction(StepFailure),
     /// The snapshot of raw could not be taken after the extractions, so no segment ran
     /// (MG-REQ-0704).
-    #[error("the snapshot of raw cannot be read: {0}")]
     RawSnapshot(StepFailure),
     /// A step failed; steps already running were let finish and no other one started.
-    #[error("step failed: {0}")]
     Step(StepFailure),
     /// A limit stopped the run before it was exceeded (MG-REQ-0718.3).
-    #[error("{0}")]
     Limit(LimitStop),
     /// A model's `wall_time` stopped its step and the run (MG-REQ-0739.2).
-    #[error("{0}")]
     ModelTime(ModelTimeStop),
     /// The plan computes a model the caller gave no work for.
-    #[error("internal error: the plan computes `{0}`, but no work was given for it")]
     NoWork(String),
     /// The work of a step panicked.
-    #[error("internal error: the step of `{0}` panicked")]
     Panicked(String),
     /// The run id is not one plain path component.
-    #[error("internal error: the run id `{0}` is not one plain path component")]
     RunId(String),
     /// A computed step reads a step of the plan that never finished, though none failed.
-    #[error("internal error: the step of `{0}` reads a step that never finished")]
     Unordered(String),
 }
 
@@ -84,15 +73,15 @@ impl RunError {
     /// Gives a [`CycleError::Internal`] for an error without a code: a defect of Mergus.
     pub fn diagnostic(&self) -> Result<Diagnostic, CycleError> {
         self.code()
-            .map(|code| Diagnostic::of_code(code, self.to_string()))
-            .ok_or_else(|| CycleError::Internal(self.to_string()))
+            .map(|code| Diagnostic::of_code(code, self.text()))
+            .ok_or_else(|| CycleError::Internal(self.text()))
     }
 
     /// The [`RunError::Work`] of `error` at `path`, shown relative to `root`.
     pub(crate) fn work(root: &Path, path: &Path, error: &PortError) -> Self {
         Self::Work {
             path: shown(root, path),
-            message: error.to_string(),
+            message: error.text(),
         }
     }
 
@@ -100,10 +89,30 @@ impl RunError {
     pub(crate) fn scratch(root: &Path, path: &Path, error: &PortError) -> Self {
         Self::Scratch {
             path: shown(root, path),
-            message: error.to_string(),
+            message: error.text(),
         }
     }
 }
+
+impl Told for RunError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Scratch { path, message } => text!("cycle-scratch", path, message),
+            Self::Work { path, message } => text!("cycle-work", path, message),
+            Self::Extraction(detail) => text!("cycle-extraction", detail),
+            Self::RawSnapshot(detail) => text!("cycle-raw-snapshot", detail),
+            Self::Step(detail) => text!("cycle-step", detail),
+            Self::Limit(detail) => detail.text(),
+            Self::ModelTime(detail) => detail.text(),
+            Self::NoWork(detail) => text!("cycle-no-work", detail),
+            Self::Panicked(detail) => text!("cycle-panicked", detail),
+            Self::RunId(detail) => text!("cycle-run-id", detail),
+            Self::Unordered(detail) => text!("cycle-unordered", detail),
+        }
+    }
+}
+
+displayed!(RunError);
 
 /// `path` relative to `root` when it lies inside it, separated by `/`.
 fn shown(root: &Path, path: &Path) -> String {

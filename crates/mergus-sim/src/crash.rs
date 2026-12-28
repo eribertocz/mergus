@@ -9,7 +9,7 @@ mod file_system;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use mergus_ports::{ObjectStore, PortError};
+use mergus_ports::{Message, ObjectStore, PortError};
 
 use crate::fault::CrashPoint;
 use crate::rng::{SimRng, lock};
@@ -217,9 +217,9 @@ impl SimCrash {
             let mut state = lock(&self.state);
             state.crashed = true;
             state.reached = Some(point);
-            return Err(PortError::Failed(format!(
+            return Err(PortError::Failed(Message::said(format!(
                 "simulated crash: the process died just after {what}"
-            )));
+            ))));
         }
         result
     }
@@ -227,9 +227,9 @@ impl SimCrash {
 
 /// The failure of a call the dead process makes.
 fn dead(what: &str) -> PortError {
-    PortError::Failed(format!(
+    PortError::Failed(Message::said(format!(
         "simulated crash: the process is dead; refused {what}"
-    ))
+    )))
 }
 
 /// An object store whose calls take the steps of a [`SimCrash`]; `put`, `put_if` and

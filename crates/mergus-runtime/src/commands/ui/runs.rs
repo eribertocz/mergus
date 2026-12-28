@@ -1,6 +1,7 @@
 //! The runs a page starts: each a process of its own, as if the person had started it in a
 //! terminal, that goes on when the server stops (MG-REQ-1430.4, MG-REQ-1409).
 
+use mergus_contracts::{Text, text};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -189,11 +190,11 @@ fn problem(diagnostic: &Value) -> Problem {
 /// The problem of a run that did not start, for a reason that is not the project's: it holds no
 /// detail (MG-REQ-1433.3).
 fn not_started() -> Problem {
-    let code = CommandError::Internal(String::new()).code();
+    let code = CommandError::Internal(Text::verbatim("")).code();
     Problem {
         code: code.to_owned(),
         title: catalog::title(code).unwrap_or_default(),
-        message: "the run did not start".to_owned(),
+        message: text!("runtime-did-not-start").to_string(),
         hint: catalog::entry(code)
             .map(|entry| entry.hint)
             .unwrap_or_default(),

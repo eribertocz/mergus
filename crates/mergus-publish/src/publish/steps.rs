@@ -4,6 +4,7 @@
 use mergus_adapter::{StorageAdapter, VersionRef, WriteMode};
 use mergus_catalog::ManifestId;
 use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
+use mergus_contracts::text;
 use mergus_ops::publication_health;
 use mergus_plan::StepFailure;
 
@@ -78,7 +79,7 @@ fn fitting(
     let own = gold.snapshot().map_err(PublishError::gold(
         stage.location,
         PublicationStep::Documents,
-        "commit",
+        text!("publish-to-commit"),
     ))?;
     let found = described(stage, gold, checks, of, (manifest_id, &own))?;
     Ok((found, own))
@@ -133,11 +134,7 @@ pub(super) fn check_reused(
                 failure: StepFailure {
                     name: table.name.clone(),
                     code: Some(PROD_MOVED),
-                    message: format!(
-                        "`prod` wrote the table `{}` since the run planned: its `data_token` at \
-                         the new snapshot is no longer `{token}`; run again",
-                        table.name
-                    ),
+                    message: text!("publish-prod-wrote", table = &table.name, token),
                 },
             });
         }
@@ -280,15 +277,17 @@ pub(super) fn commit(
                 .previous
                 .is_some_and(|previous| previous.names(physical));
             let mode = if named { mode } else { WriteMode::Replace };
-            let writing = format!("write `{physical}`");
+            let writing = text!("publish-to-write", table = physical);
             gold.write(physical, mode, data)
-                .map_err(PublishError::gold(stage.location, step, &writing))?;
+                .map_err(PublishError::gold(stage.location, step, writing))?;
         }
         entries.push((table.entry, written));
     }
-    let version = gold
-        .commit()
-        .map_err(PublishError::gold(stage.location, step, "commit"))?;
+    let version = gold.commit().map_err(PublishError::gold(
+        stage.location,
+        step,
+        text!("publish-to-commit"),
+    ))?;
     let entries = entries
         .into_iter()
         .map(|(entry, written)| (entry, written.map(|()| version.clone())))

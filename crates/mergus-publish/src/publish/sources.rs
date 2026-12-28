@@ -3,7 +3,7 @@
 
 use mergus_catalog::PinnedTable;
 use mergus_ports::{
-    DatabaseConnection, PortError, SqlText, SqlValue, quote_identifier, quote_literal, sql,
+    DatabaseConnection, PortError, SqlText, SqlValue, message, quote_identifier, quote_literal, sql,
 };
 
 /// The prefix of the session variable that holds the pinned version of each table.
@@ -34,10 +34,10 @@ pub fn pin_sources(
 ) -> Result<(), PortError> {
     for (index, table) in tables.iter().enumerate() {
         let snapshot: i64 = table.version.as_str().parse().map_err(|_| {
-            PortError::Failed(format!(
-                "the pinned version `{}` of `{}` is not a DuckLake snapshot",
-                table.version.as_str(),
-                table.name
+            PortError::Failed(message!(
+                "publish-pin-not-a-snapshot",
+                version = table.version.as_str(),
+                table = &table.name
             ))
         })?;
         let variable = format!("{PIN_VARIABLE}{alias}_{index}");
@@ -70,8 +70,10 @@ fn place_of(connection: &mut dyn DatabaseConnection, source: &str) -> Result<Sql
         [database, table] => (database, MAIN, table),
         [database, schema, table] => (database, schema.as_str(), table),
         _ => {
-            let reason = format!("the source `{source}` is not a name of one to three parts");
-            return Err(PortError::Failed(reason));
+            return Err(PortError::Failed(message!(
+                "publish-not-three-parts",
+                source
+            )));
         }
     };
     let database = quote_identifier(database);

@@ -14,7 +14,7 @@ use landlock::{
 };
 
 use crate::child::ConfinedChild;
-use crate::{Command, ConfinementError, unix};
+use crate::{Command, ConfinementError, Reason, unix};
 
 /// The newest Landlock this crate knows; what an older kernel lacks is left out, and the
 /// seccomp filter refuses the parts that matter: truncating a file (Landlock 3), and signals to
@@ -69,19 +69,14 @@ fn version() -> Result<libc::c_long, ConfinementError> {
             1_u32,
         )
     };
-    if version < 1 {
-        return Err(missing("Landlock", &io::Error::last_os_error()));
-    }
-    filter::check().map_err(|error| missing("seccomp", &error))?;
+    result(version).map_err(|error| missing("Landlock", Reason::of(&error)))?;
+    filter::check().map_err(|error| missing("seccomp", Reason::new("confinement-said", error)))?;
     Ok(version)
 }
 
 /// The error of a kernel without `mechanism`, or whose administrator turned it off.
-fn missing(mechanism: &'static str, error: &dyn std::fmt::Display) -> ConfinementError {
-    ConfinementError::Missing {
-        mechanism,
-        detail: error.to_string(),
-    }
+fn missing(mechanism: &'static str, detail: Reason) -> ConfinementError {
+    ConfinementError::Missing { mechanism, detail }
 }
 
 /// Starts `command`. The rules are prepared here; the child applies them to itself after the
@@ -109,7 +104,8 @@ pub(crate) fn spawn(command: &Command) -> Result<ConfinedChild, ConfinementError
 
 /// The Landlock rules of `command`, as the descriptor of the kernel.
 fn rules(command: &Command) -> Result<OwnedFd, ConfinementError> {
-    let built = |error: &dyn std::fmt::Display| missing("Landlock", error);
+    let built =
+        |error: &dyn std::fmt::Display| missing("Landlock", Reason::new("confinement-said", error));
     let read = AccessFs::from_read(NEWEST);
     let write = AccessFs::from_all(NEWEST);
     let mut rules = Ruleset::default()
@@ -135,7 +131,8 @@ fn rules(command: &Command) -> Result<OwnedFd, ConfinementError> {
         &command.dir,
         write & !BitFlags::from(AccessFs::Execute),
     )?;
-    Option::<OwnedFd>::from(rules).ok_or_else(|| missing("Landlock", &"the kernel gave no rules"))
+    Option::<OwnedFd>::from(rules)
+        .ok_or_else(|| missing("Landlock", Reason::new("confinement-no-rules", "Landlock")))
 }
 
 /// Allows `access` under `path`; a path that does not exist needs no rule.
@@ -155,7 +152,7 @@ fn allow(
     };
     rules
         .add_rule(PathBeneath::new(descriptor, access))
-        .map_err(|error| missing("Landlock", &error))
+        .map_err(|error| missing("Landlock", Reason::new("confinement-said", error)))
 }
 
 /// Closes, once the program starts, every descriptor this process did not mean to share: one of

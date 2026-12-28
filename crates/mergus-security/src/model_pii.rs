@@ -1,6 +1,7 @@
 //! The `pii` option of a model: its `none` and `allow` entries (MG-REQ-1035.4, MG-REQ-1035.5,
 //! MG-REQ-1036).
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_project::{Effective, ModelOptions};
@@ -26,10 +27,6 @@ pub struct ModelPii {
 pub enum PiiOptionError {
     /// `MG-1011`: the entry does not hold exactly one of `none = true` or `allow = true` and a
     /// non-empty `reason`.
-    #[error(
-        "model `{model}`: the `pii` entry of column `{column}` must hold exactly one of \
-         `none = true` or `allow = true`, and a non-empty `reason`"
-    )]
     Malformed {
         /// The model.
         model: String,
@@ -37,10 +34,6 @@ pub enum PiiOptionError {
         column: String,
     },
     /// `MG-1012`: the entry names a column that is not an output column of the model.
-    #[error(
-        "model `{model}`: the `pii` entry names the column `{column}`, which is not an output \
-         column of the model"
-    )]
     UnknownColumn {
         /// The model.
         model: String,
@@ -59,6 +52,19 @@ impl PiiOptionError {
         }
     }
 }
+
+impl Told for PiiOptionError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Malformed { model, column } => text!("security-malformed", model, column),
+            Self::UnknownColumn { model, column } => {
+                text!("security-unknown-column", model, column)
+            }
+        }
+    }
+}
+
+displayed!(PiiOptionError);
 
 impl ModelPii {
     /// The entries of the `pii` option of `options`, set only in the model's own section

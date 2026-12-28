@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Told};
 use mergus_plan::{
     Gate, GateCheck, GateError, GateInput, GateReport, determinism, evaluate, type_passport,
 };
@@ -38,7 +38,7 @@ pub(crate) fn gates(parser: &dyn SqlParser, read: &ReadProject) -> Result<GateRe
                 Gate::Pii => GateCheck::Checked(pii.gold_gate()),
                 Gate::SqlSafety => GateCheck::Checked(Vec::new()),
                 Gate::OutputContract => later("0.8"),
-                Gate::StorageRules => later("0.11"),
+                Gate::StorageRules => later("0.12"),
                 _ => GateCheck::InStage6,
             };
             (gate, check)
@@ -48,7 +48,7 @@ pub(crate) fn gates(parser: &dyn SqlParser, read: &ReadProject) -> Result<GateRe
         checks,
         ..GateInput::default()
     };
-    evaluate(&input).map_err(|error| CycleError::Internal(error.to_string()).into())
+    evaluate(&input).map_err(|error| CycleError::Internal(error.text()).into())
 }
 
 /// The labels of the models of `read` and of the raw tables of its sources.
@@ -70,7 +70,7 @@ fn project_pii(parser: &dyn SqlParser, read: &ReadProject) -> Result<ProjectPii,
         parser,
         &BTreeMap::new(),
     )
-    .map_err(|error| CycleError::Internal(error.to_string()))?;
+    .map_err(|error| CycleError::Internal(error.text()))?;
     let errors = match pii {
         Ok(pii) => {
             let unknown = pii.unknown_columns();
@@ -82,7 +82,7 @@ fn project_pii(parser: &dyn SqlParser, read: &ReadProject) -> Result<ProjectPii,
         Err(errors) => errors,
     };
     let coded = errors.iter();
-    let coded = coded.map(|error| Diagnostic::of_code(error.code(), error.to_string()));
+    let coded = coded.map(|error| Diagnostic::of_code(error.code(), error.text()));
     Err(coded.collect::<Vec<_>>().into())
 }
 
@@ -90,7 +90,7 @@ fn project_pii(parser: &dyn SqlParser, read: &ReadProject) -> Result<ProjectPii,
 pub(crate) fn blocked(errors: &[GateError]) -> Vec<Diagnostic> {
     let coded = errors.iter();
     coded
-        .map(|error| Diagnostic::of_code(error.code, error.to_string()))
+        .map(|error| Diagnostic::of_code(error.code, error.text()))
         .collect()
 }
 
@@ -107,7 +107,7 @@ mod tests {
     use crate::{ReadPorts, read_project};
 
     /// MG-REQ-0720.1: from phase 0.6, stage 4 of a valid project checks the SQL safety gate;
-    /// the output contract and the storage rules wait for phases 0.8 and 0.11.
+    /// the output contract and the storage rules wait for phases 0.8 and 0.12.
     #[test]
     fn mg_req_0720_sql_safety_checked_from_phase_0_6() {
         let files = SimFileSystem::new();
@@ -145,7 +145,7 @@ mod tests {
         };
         assert_eq!(result(Gate::SqlSafety), GateResult::Passed);
         assert_eq!(result(Gate::OutputContract), later("0.8"));
-        assert_eq!(result(Gate::StorageRules), later("0.11"));
+        assert_eq!(result(Gate::StorageRules), later("0.12"));
         assert!(report.clear().is_ok(), "{report}");
     }
 }

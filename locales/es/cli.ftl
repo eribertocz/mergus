@@ -1,0 +1,139 @@
+# The texts of `mergus-cli` (MG-REQ-1318).
+cli-warning = advertencia
+cli-error = error
+cli-why = causa: { $why }
+cli-fix = arreglo: { $fix }
+cli-more = más: { $command }
+cli-standard-output = la salida estándar
+cli-standard-error = el error estándar
+cli-stage = etapa { $number }: { $milliseconds } ms
+cli-output-not-written = no se puede escribir la salida: { $error }
+cli-row = { $parts }
+cli-none = ninguno
+cli-never = nunca
+cli-copy-whole = La copia en { $directory } está completa y se puede leer.
+cli-ran = run: { $computed } calculados, { $skipped } omitidos; no se publicó nada, los resultados quedan como candidatos en work
+cli-ran-published = run: { $computed } calculados, { $skipped } omitidos; se publicó el manifiesto { $manifest }
+cli-promoted = promote: el manifiesto { $source } de `{ $environment }` es ahora el manifiesto { $manifest } de `prod`, que apunta a { $tables } tablas
+cli-would-promote = promote: `prod` apuntaría a las { $tables } tablas del manifiesto { $source } de `{ $environment }`; no se cambió nada
+cli-audit-entries = auditoría: { $count ->
+        [one] 1 entrada
+       *[other] { $count } entradas
+    }
+cli-audit-manifests = manifiestos de { $environment }: { $count ->
+        [one] 1 manifiesto
+       *[other] { $count } manifiestos
+    }
+cli-schedule-paused = la programación de `{ $environment }` está en pausa
+cli-schedule-resumed = la programación de `{ $environment }` se reanudó
+cli-setting = { $name }: { $value } ({ $origin })
+cli-secret = { $name }: { $origin ->
+        [environment] entorno { $key }
+        [keychain] llavero { $key }
+        [file] archivo { $key }
+        [missing] falta
+       *[other] { $origin }
+    }
+cli-python-removed = { $count ->
+        [one] 1 modelo tiene un paso de Polars: el entorno se descarga de nuevo cuando se ejecute
+       *[other] { $count } modelos tienen un paso de Polars: el entorno se descarga de nuevo cuando se ejecute uno de ellos
+    }
+cli-python-installed = entorno: instalado
+cli-python-not-installed = entorno: no instalado
+cli-python-path = ruta: { $path }
+cli-python-version = python: { $version }
+cli-polars-version = polars: { $version }
+cli-python-size = tamaño: { $bytes } bytes
+cli-python-models = modelos con un paso de Polars: { $count }
+cli-next-steps = Próximos pasos:
+cli-state-nothing = El estado está en la versión de estado { $to }: no hay nada que cambiar.
+cli-state-went = El estado pasó de la versión de estado { $from } a la { $to }; su copia de seguridad está en { $backup }.
+cli-state-would-go = El estado pasaría de la versión de estado { $from } a la { $to }, y cambiaría:
+cli-files-nothing = Los archivos del proyecto no tienen ninguna forma obsoleta: no hay nada que cambiar.
+cli-files-would-change = Los archivos del proyecto cambiarían:
+cli-files-changed = Los archivos del proyecto cambiaron:
+cli-would-roll-back = rollback: `{ $environment }` retiraría el manifiesto { $withdrawn } y apuntaría al manifiesto { $current }, publicado el { $published_at }; no se cambió nada
+cli-rolled-back = rollback: `{ $environment }` retiró el manifiesto { $withdrawn } y apunta al manifiesto { $current }, publicado el { $published_at }
+cli-run = Ejecución: { $run_id }
+cli-run-status = Estado: { $status }
+cli-run-step = Paso: { $model } ({ $id })
+cli-run-exit-code = Código de salida: { $code }
+cli-run-timed-out = Se agotó el tiempo
+cli-at-manifest = manifiesto { $manifest }  publicado { $published_at }
+cli-at-withdrawn = retirado después
+cli-at-table = tabla { $table }  física { $physical }
+cli-at-freshness = frescura
+cli-at-quality = calidad
+cli-at-health = salud
+cli-at-no-tests = pruebas: no conservadas
+cli-at-no-loads = cargas: no conservadas
+cli-at-test = prueba { $test }
+cli-at-load = carga { $table }
+cli-diff-models = Modelos
+cli-diff-schema = Esquema
+cli-diff-schema-gate = Barrera de esquema
+cli-diff-rows = Filas
+cli-diff-tests = Pruebas
+cli-diff-cost = Costo
+cli-diff-from = desde  { $hash }
+cli-diff-to = hasta  { $hash }
+cli-diff-hashes-differ = los hashes del modelo son distintos
+cli-diff-hashes-equal = los hashes del modelo son iguales
+cli-diff-shared = compartidas { $shared }, otras { $others }, recalcular las otras tardó { $duration } ms
+cli-diff-row-count = { $count } filas
+cli-model = modelo: { $model }
+cli-model-identifier = identificador: { $identifier }
+cli-model-file = archivo: { $file }
+cli-model-inputs = entradas: { $inputs }
+cli-model-read-by = leído por: { $models }
+cli-model-options = opciones:
+cli-model-option = { $indent }{ $name } = { $value }
+cli-option-list = [{ $values }]
+cli-value-from = { $value } ({ $origin })
+cli-origin-convention = convención
+cli-origin-default = predeterminado
+cli-load = carga { $run_id }
+cli-load-finished = carga { $run_id } terminada { $finished_at }
+cli-load-rows = carga { $run_id }, { $rows } filas
+cli-load-finished-rows = carga { $run_id } terminada { $finished_at }, { $rows } filas
+cli-note = ({ $note })
+cli-selected = { $model }: { $reasons }
+cli-parameter = { $name } { $data_type }{ $what } ({ $origin }); { $read_by }
+cli-parameter-value = {" "}= { $value }
+cli-parameter-about = : { $what }
+cli-parameter-unread = ningún modelo lo lee
+cli-parameter-read = lo leen { $models }
+cli-plan = plan { $id }: { $file }
+cli-plan-extracted-first = { $model }: una ejecución extrae antes sus orígenes y puede calcularlo
+cli-plan-stale = aguas arriba desactualizado: { $model }; inclúyelo con `{ $include }`
+cli-plan-raw-off = origen { $source }: raw = false
+cli-plan-raw-retention = retención de raw: { $retention }
+cli-preview = modelo `{ $model }`, paso `{ $step }`: { $rows } { $rows ->
+    [one] fila
+   *[other] filas
+  }
+cli-preview-no-row = no se muestra ninguna fila después de { $offset }
+cli-preview-rows = filas { $first } a { $last }
+cli-schedule-trigger = disparador { $name } ({ $kind }): próximo { $next }, última activación { $last }
+cli-schedule-table = tabla { $model } (fresh { $fresh }): antigüedad { $age }, le toca { $due_at }
+cli-scheduler-running = programador: en marcha
+cli-scheduler-not-running = programador: detenido
+cli-schedule-is-paused = en pausa: { $reason }
+cli-schedule-not-paused = en pausa: no
+cli-schedule-failed-runs = ejecuciones fallidas: { $count }
+cli-schedule-lease = reserva: ejecución { $run_id } de `{ $command }` en `{ $host }` hasta { $until }
+cli-schedule-run = ejecución en curso: { $run_id }
+cli-schedule-pending = pendiente desde { $since }: { $reasons }
+cli-schedule-retry = reintento a las { $at }, quedan { $left }
+cli-health = { $state }
+cli-why-decision = decisión: { $decision }
+cli-why-run = ejecución: { $run_id }
+cli-why-reasons = motivos: { $reasons }
+cli-why-changed = entradas que cambiaron: { $inputs }
+cli-why-error = error: { $code }
+cli-why-held = retenido por: { $by }
+cli-why-due = le toca: { $at }
+cli-why-fresh = fresh: { $fresh }
+cli-why-age = antigüedad: { $age }
+cli-why-data = datos a: { $at }
+cli-why-source = origen { $source }.{ $table }: cargado { $loaded_at }, marca de avance tras { $watermark }

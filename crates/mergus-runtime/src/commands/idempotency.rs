@@ -18,7 +18,7 @@ use crate::commands::error::CommandError;
 use crate::commands::exit;
 use crate::commands::ports::Ports;
 use crate::commands::project;
-use crate::commands::table::{IDEMPOTENCY_KEY, PROJECT_FILE, RETRIES_LEFT, YES};
+use crate::commands::table::{IDEMPOTENCY_KEY, LANG, PROJECT_FILE, RETRIES_LEFT, YES};
 
 /// The folder of the records, relative to the project root, or to the current directory
 /// outside a project.
@@ -88,7 +88,7 @@ pub(crate) fn find(ports: &Ports<'_>, invocation: &Invocation) -> Result<Found, 
     let bytes = match ports.files.read(&path) {
         Ok(bytes) => Some(bytes),
         Err(PortError::NotFound(_)) => None,
-        Err(error) => return Err(CommandError::Unreadable(error.to_string())),
+        Err(error) => return Err(CommandError::Unreadable(error.text())),
     };
     if let Some(record) = bytes.as_deref().and_then(|bytes| live(ports, bytes)) {
         return Ok(answer(&record, invocation, key));
@@ -234,21 +234,27 @@ fn folder(ports: &Ports<'_>) -> Result<PathBuf, CommandError> {
         Err(CommandError::ProjectNotFound { .. }) => ports
             .environment
             .current_dir()
-            .map_err(|error| CommandError::Unreadable(error.to_string()))?,
+            .map_err(|error| CommandError::Unreadable(error.text()))?,
         Err(error) => return Err(error),
     };
     Ok(FOLDER.split('/').fold(root, |path, part| path.join(part)))
 }
 
 /// The hash of the canonical arguments: the command and every argument given but the key,
-/// `--yes` (MG-REQ-1307.5), `--retries-left` (MG-REQ-0736.2) and `--project-file`, whose
-/// project holds the record (MG-REQ-1354.2), sorted, so that their order and the
+/// `--yes` (MG-REQ-1307.5), `--retries-left` (MG-REQ-0736.2) `--project-file`, whose
+/// project holds the record (MG-REQ-1354.2), and `--lang`, which changes text only
+/// (MG-REQ-1320), sorted, so that their order and the
 /// `--name=value` spelling do not count.
 fn arguments_hash(invocation: &Invocation) -> String {
     let mut given: Vec<(&str, &str)> = invocation
         .given()
         .iter()
-        .filter(|(name, _)| !matches!(*name, IDEMPOTENCY_KEY | YES | RETRIES_LEFT | PROJECT_FILE))
+        .filter(|(name, _)| {
+            !matches!(
+                *name,
+                IDEMPOTENCY_KEY | YES | RETRIES_LEFT | PROJECT_FILE | LANG
+            )
+        })
         .map(|(name, value)| (*name, value.as_str()))
         .collect();
     given.sort_unstable();
@@ -268,7 +274,7 @@ fn now_seconds(ports: &Ports<'_>) -> i64 {
 fn unwritable(path: &Path, error: &PortError) -> CommandError {
     CommandError::Unwritable {
         path: format!("{FOLDER}/{}", file_name(path)),
-        message: error.to_string(),
+        message: error.text(),
     }
 }
 

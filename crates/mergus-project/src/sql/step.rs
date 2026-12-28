@@ -1,6 +1,7 @@
 //! A `.sql` model as a step: one query (MG-REQ-0601) whose parameters are bound
 //! (MG-REQ-0603, MG-REQ-0694) and whose schema DuckDB gives against empty inputs (MG-REQ-0604).
 
+use mergus_contracts::Text;
 use std::collections::BTreeMap;
 
 use mergus_ports::{
@@ -197,8 +198,8 @@ impl SchemaSession {
         let placeholders = step.bind(&RunParameters::default());
         let message = match self.connection.describe(&step.sql, &placeholders) {
             Ok(columns) => return Ok(columns),
-            Err(PortError::Refused(message)) => message,
-            Err(refused @ PortError::LockRefused { .. }) => refused.to_string(),
+            Err(PortError::Refused(message)) => Text::verbatim(message),
+            Err(refused @ PortError::LockRefused { .. }) => refused.text(),
             Err(other) => return Err(LayoutError::Port(other)),
         };
         let path = step.path.clone();

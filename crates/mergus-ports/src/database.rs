@@ -15,7 +15,7 @@ use crate::session::{PostgresSource, drop_secret, protected_connection, secret_n
 use crate::tls::verified_connection;
 use crate::{
     CancelToken, Extension, LoadedExtension, PortError, Resources, SessionLimit, SessionLock,
-    SqlText, sql,
+    SqlText, message, sql,
 };
 
 /// A value bound to a parameter of a SQL statement. Values are always bound, never
@@ -79,9 +79,7 @@ pub trait Database: Send + Sync {
     /// Fails with a [`PortError`] of its kind when the connection cannot be opened or limited.
     fn connect_files(&self, location: &Path) -> Result<Box<dyn DatabaseConnection>, PortError> {
         let shown = location.display();
-        Err(PortError::Failed(format!(
-            "cannot limit a connection to `{shown}`"
-        )))
+        Err(PortError::Failed(message!("ports-no-limit", shown)))
     }
 
     /// Returns this database with DuckDB's temporary directory, where it spills what does not
@@ -130,9 +128,7 @@ pub trait Database: Send + Sync {
     /// cannot be read.
     fn run_macros(&self, script: &SqlText) -> Result<MacroRun, PortError> {
         let _ = script;
-        Err(PortError::Failed(
-            "this database cannot run macro files".to_owned(),
-        ))
+        Err(PortError::Failed(message!("ports-no-macro-files")))
     }
 }
 
@@ -214,9 +210,7 @@ pub trait DatabaseConnection: Send {
     ///
     /// Fails with [`PortError::Failed`] when the connection cannot be opened.
     fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        Err(PortError::Failed(
-            "this connection cannot open another to its database".to_owned(),
-        ))
+        Err(PortError::Failed(message!("ports-no-second-connection")))
     }
 
     /// Returns the columns of the result of the query `sql` with `params` bound to its
@@ -236,8 +230,9 @@ pub trait DatabaseConnection: Send {
         params: &[SqlValue],
     ) -> Result<Vec<ResultColumn>, PortError> {
         let _ = params;
-        Err(PortError::Failed(format!(
-            "this connection cannot describe `{sql}`"
+        Err(PortError::Failed(message!(
+            "ports-no-describe-query",
+            sql = sql.as_str()
         )))
     }
 
@@ -313,9 +308,9 @@ pub trait DatabaseConnection: Send {
         catalog: &DuckLakeCatalog,
         _access: &DuckLakeAccess,
     ) -> Result<(), PortError> {
-        Err(PortError::Failed(format!(
-            "this connection cannot attach the DuckLake catalog `{}` encrypted",
-            catalog.metadata
+        Err(PortError::Failed(message!(
+            "ports-no-encrypted-attach",
+            catalog = &catalog.metadata
         )))
     }
 
@@ -342,9 +337,9 @@ pub trait DatabaseConnection: Send {
     /// be attached.
     fn attach_duckdb_file(&mut self, location: &Path) -> Result<(), PortError> {
         let location = location.to_str().ok_or_else(|| {
-            PortError::Failed(format!(
-                "the DuckDB file `{}` is not valid Unicode",
-                location.display()
+            PortError::Failed(message!(
+                "ports-duckdb-path-not-unicode",
+                path = location.display()
             ))
         })?;
         let params = [SqlValue::Text(location.to_owned())];

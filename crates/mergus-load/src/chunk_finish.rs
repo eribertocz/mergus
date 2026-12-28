@@ -12,8 +12,6 @@ use mergus_adapter::{BatchStream, RowFilter, VersionRef, WriteMode};
 use mergus_ports::ResultColumn;
 use mergus_source::{Comparison, Found, IncrementalReader, LateRows};
 
-use crate::RawError;
-use crate::chunk_bound;
 use crate::chunk_load::{Stores, rows_error};
 use crate::chunk_rows::{deleted_flags, load_ids, stamped};
 use crate::chunk_step::Step;
@@ -21,6 +19,7 @@ use crate::file_rows::duckdb_type;
 use crate::load_error::LoadError;
 use crate::raw_reads::{of_load, read, rows_at};
 use crate::raw_rows::{Keys, conform, conform_added};
+use crate::{RawError, chunk_bound};
 
 /// The deletes read and written at a time, for a load without a chunk size.
 const PAGE: i64 = 10_000;

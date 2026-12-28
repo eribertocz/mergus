@@ -8,7 +8,7 @@ use arrow::array::RecordBatch;
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension, LoadedExtension,
-    PortError, ResultColumn, SqlText, SqlValue, sql,
+    Message, PortError, ResultColumn, SqlText, SqlValue, sql,
 };
 
 /// What every table of a compare is named after.
@@ -54,7 +54,7 @@ impl Comparing {
         }
         self.real
             .as_mut()
-            .ok_or_else(|| PortError::Failed("no real database".to_owned()))
+            .ok_or_else(|| PortError::Failed(Message::said("no real database")))
     }
 
     /// The connection that answers `sql`.

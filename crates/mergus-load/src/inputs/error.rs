@@ -1,6 +1,7 @@
 //! Why the inputs of a run could not be prepared.
 
 use mergus_adapter_ducklake::Zone;
+use mergus_contracts::{Text, Told, displayed, text};
 use mergus_plan::StepFailure;
 use mergus_security::{PiiKeyError, SecretError};
 use mergus_source::SourceProblem;
@@ -17,31 +18,21 @@ pub(crate) const NO_ZONE: &str = "MG-0709";
 pub enum InputError {
     /// The plan reads a raw table or a seed, and `project.toml` declares no storage for
     /// this zone (MG-REQ-0704.2).
-    #[error("the plan reads raw tables or seeds, and `project.toml` declares no `[{0}]`")]
     NoZone(Zone),
     /// The plan computes an intermediate with `materialize = true`, which lives in the raw
     /// store, and `project.toml` declares none (MG-REQ-0526).
-    #[error(
-        "model `{0}` has `materialize = true`, which stores it in raw, and `project.toml` declares \
-         no `[raw]`"
-    )]
     NoStore(String),
     /// The secret of a `cloud` catalog does not resolve.
-    #[error(transparent)]
     Secret(SecretError),
     /// A `[pii]` decision pseudonymizes and the key `pii_key` is missing or too short
     /// (MG-REQ-1033.1).
-    #[error(transparent)]
     PiiKey(PiiKeyError),
     /// A `[pii]` key names no declared table, or blocks or pseudonymizes a column Mergus
     /// needs or a source not copied into raw (MG-REQ-1031.1, MG-REQ-1031.4, MG-REQ-1031.5).
-    #[error(transparent)]
     Pii(Box<SourceProblem>),
     /// The catalog of raw or ops cannot be opened.
-    #[error(transparent)]
     Raw(RawError),
     /// A source cannot be attached or described.
-    #[error("{0}")]
     Source(StepFailure),
 }
 
@@ -60,3 +51,19 @@ impl InputError {
         }
     }
 }
+
+impl Told for InputError {
+    fn text(&self) -> Text {
+        match self {
+            Self::NoZone(detail) => text!("load-no-zone", detail = detail.to_string()),
+            Self::NoStore(detail) => text!("load-no-store", detail),
+            Self::Secret(error) => error.text(),
+            Self::PiiKey(error) => error.text(),
+            Self::Pii(error) => error.text(),
+            Self::Raw(error) => error.text(),
+            Self::Source(failure) => failure.text(),
+        }
+    }
+}
+
+displayed!(InputError);

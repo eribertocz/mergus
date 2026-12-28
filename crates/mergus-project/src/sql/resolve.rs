@@ -1,6 +1,7 @@
 //! What the name of a table in a step means (MG-REQ-0676): an earlier step, a model, or a raw
 //! table or a seed, in that order.
 
+use mergus_contracts::text;
 use serde_json::{Map, Value};
 
 use super::lex::{Token, TokenKind, tokens};
@@ -45,7 +46,7 @@ impl Walk<'_> {
         } else if bare && let Some(problem) = self.not_before(&lowered, at) {
             self.problems.push(ProjectError::Step(problem));
         } else if !is_valid_name(&lowered) && !(bare && lowered.starts_with("_step")) {
-            let construct = format!("table name `{table}`");
+            let construct = text!("project-table-named", table);
             self.problems.push(forbidden(self.path, at, construct));
         } else {
             self.unknown([catalog, schema, table], at);

@@ -1,5 +1,6 @@
 //! The runs that reuse entries of `prod`.
 
+use mergus_contracts::Text;
 use mergus_cycle::{MixedRun, ReuseError};
 use mergus_publish::ProdUnreadable;
 
@@ -20,7 +21,7 @@ fn mg_req_1203_5_the_warning_names_the_reused_and_the_computed_models() {
 fn mg_req_1203_3_each_error_of_the_reuse_has_its_code() {
     let unreadable = ReuseError::from(ProdUnreadable {
         location: "/gold".to_owned(),
-        reason: "it is gone".to_owned(),
+        reason: Text::verbatim("it is gone"),
     });
     let shared = ReuseError::SharedTable {
         model: "orders".to_owned(),

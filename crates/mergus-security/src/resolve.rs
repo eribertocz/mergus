@@ -168,9 +168,9 @@ impl SecretPlaces<'_> {
             .read(&self.root.join(path))
             .map_err(|error| match error {
                 PortError::NotFound(_) => failed(Text::new("security-file-missing")),
-                error => {
-                    failed(Text::new("security-file-unreadable").with("error", error.to_string()))
-                }
+                error => failed(
+                    Text::new("security-file-unreadable").with("error", error.text::<Text, _>()),
+                ),
             })?;
         // The error of the conversion holds the bytes, so it is dropped here.
         let mut text =

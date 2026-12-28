@@ -15,8 +15,8 @@ mod world;
 fn mg_req_1318_a_schedule_error_is_shown_in_english() {
     let running = mergus_schedule::ScheduleError::Running {
         environment: "prod".to_owned(),
-        host: "till".to_owned(),
-        pid: "41".to_owned(),
+        host: Some("till".to_owned()),
+        pid: Some("41".to_owned()),
     };
     assert_eq!(
         running.to_string(),

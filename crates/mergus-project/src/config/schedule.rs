@@ -1,6 +1,7 @@
 //! `[schedule]` and `[[triggers]]` of `project.toml` (MG-REQ-0733): what starts a scheduled
 //! run besides the `fresh` of gold tables.
 
+use mergus_contracts::{Text, text};
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -103,16 +104,14 @@ fn trigger(entry: &Value) -> Option<Trigger> {
 }
 
 /// The `every` of an entry, its default when unset.
-fn every_of(entry: &Value) -> Result<Duration, String> {
+fn every_of(entry: &Value) -> Result<Duration, Text> {
     let Some(text) = entry.get("every").and_then(Value::as_str) else {
         return Ok(DEFAULT_EVERY);
     };
     duration::every(text)
         .map(|every| every.duration())
         .filter(|every| *every >= SHORTEST_EVERY)
-        .ok_or_else(|| {
-            format!("`{text}` is not a duration from 1 minute, such as `5 minutes` or `1 hour`")
-        })
+        .ok_or_else(|| text!("project-every", text))
 }
 
 /// Checks `[schedule]` and `[[triggers]]` of `text`, the valid `project.toml` whose JSON is
@@ -131,7 +130,7 @@ pub(crate) fn check(
             .and_then(|converted| converted.lines.get(path))
             .map_or(1, |lines| lines.key)
     };
-    let mut push = |path: Vec<Segment>, message: String| {
+    let mut push = |path: Vec<Segment>, message: Text| {
         problems.push(ProjectError::InvalidSchedule {
             path: "project.toml".to_owned(),
             line: line(&path),
@@ -155,10 +154,7 @@ pub(crate) fn check(
         if let Some(name) = entry.get("name").and_then(Value::as_str)
             && !names.insert(name)
         {
-            push(
-                at("name"),
-                format!("another trigger is named `{name}`; give each trigger its own name"),
-            );
+            push(at("name"), text!("project-trigger-named-twice", name));
         }
         for (key, message) in entry_problems(entry, sources) {
             push(at(key), message);
@@ -167,40 +163,28 @@ pub(crate) fn check(
 }
 
 /// What is wrong with `[schedule] time_zone`, if anything (MG-REQ-0733.1).
-fn zone_problem(value: &Value) -> Option<String> {
+fn zone_problem(value: &Value) -> Option<Text> {
     let zone = value
         .get("schedule")
         .and_then(|table| table.get("time_zone"))
         .and_then(Value::as_str)?;
-    TimeZone::get(zone).is_err().then(|| {
-        format!(
-            "`{zone}` is not a name of the IANA time zone database; write one such as \
-             `UTC` or `America/Lima`"
-        )
-    })
+    TimeZone::get(zone)
+        .is_err()
+        .then(|| text!("project-time-zone", zone))
 }
 
 /// The problems of one `[[triggers]]` entry, each with the key it is about.
-fn entry_problems(entry: &Value, sources: &[Source]) -> Vec<(&'static str, String)> {
+fn entry_problems(entry: &Value, sources: &[Source]) -> Vec<(&'static str, Text)> {
     let mut found = Vec::new();
     match (entry.get("cron"), entry.get("source")) {
-        (Some(_), Some(_)) => found.push((
-            "source",
-            "a trigger has `cron` or `source`, not both; split it into two triggers".to_owned(),
-        )),
-        (None, None) => found.push((
-            "name",
-            "the trigger has neither `cron` nor `source`; add exactly one of them".to_owned(),
-        )),
+        (Some(_), Some(_)) => found.push(("source", text!("project-trigger-both"))),
+        (None, None) => found.push(("name", text!("project-trigger-neither"))),
         (Some(cron), None) => {
             if let Err(message) = Cron::parse(cron.as_str().unwrap_or_default()) {
                 found.push(("cron", message));
             }
             if entry.get("every").is_some() {
-                found.push((
-                    "every",
-                    "`every` is only for a `source` trigger; remove it".to_owned(),
-                ));
+                found.push(("every", text!("project-every-without-source")));
             }
         }
         (None, Some(source)) => {
@@ -217,16 +201,11 @@ fn entry_problems(entry: &Value, sources: &[Source]) -> Vec<(&'static str, Strin
 }
 
 /// Why `name` cannot be the source of a trigger, if it cannot (MG-REQ-0733.4).
-fn source_problem(name: &str, sources: &[Source]) -> Option<String> {
+fn source_problem(name: &str, sources: &[Source]) -> Option<Text> {
     let Some(source) = sources.iter().find(|source| source.name == name) else {
         let known: Vec<&str> = sources.iter().map(|source| source.name.as_str()).collect();
-        let hint = crate::closest_name(name, known.iter().copied())
-            .map_or_else(String::new, |closest| {
-                format!("; did you mean `{closest}`?")
-            });
-        return Some(format!(
-            "`{name}` is not a source declared in `sources/`{hint}"
-        ));
+        let closest = crate::closest_name(name, known.iter().copied());
+        return Some(text!("project-trigger-source-unknown", name).suggesting(closest));
     };
     let value = &source.file.value;
     let kind = value
@@ -235,22 +214,17 @@ fn source_problem(name: &str, sources: &[Source]) -> Option<String> {
         .unwrap_or_default();
     let mode = value.get("mode").and_then(Value::as_str).unwrap_or("copy");
     let why = if kind == "rest" {
-        Some("is a `rest` source")
+        Some(text!("project-trigger-rest"))
     } else if mode != "copy" {
-        Some("is read in `connect` or `live` mode")
+        Some(text!("project-trigger-mode"))
     } else if value.get("raw").and_then(Value::as_bool) == Some(false) {
-        Some("has `raw = false`")
+        Some(text!("project-trigger-raw"))
     } else if kind != "files" && !has_incremental_table(value) {
-        Some("has no table with `incremental`")
+        Some(text!("project-trigger-incremental"))
     } else {
         None
     };
-    why.map(|why| {
-        format!(
-            "source `{name}` {why}, so it cannot be a trigger; use a `cron` trigger or another \
-             source"
-        )
-    })
+    why.map(|why| text!("project-trigger-source", name, why))
 }
 
 /// Whether a database source has a table with `incremental`.

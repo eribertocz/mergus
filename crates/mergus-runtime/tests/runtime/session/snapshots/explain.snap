@@ -309,6 +309,17 @@ document {
           "repeatable": false,
           "required": false,
           "type": "boolean"
+        },
+        {
+          "kind": "option",
+          "name": "--lang",
+          "repeatable": false,
+          "required": false,
+          "type": "string",
+          "values": [
+            "en",
+            "es"
+          ]
         }
       ],
       "dry_run": false,

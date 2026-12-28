@@ -19,8 +19,8 @@ use windows_sys::Win32::System::Threading::{
 
 use super::container::Container;
 use super::{LOCAL, wide};
-use crate::Command;
 use crate::child::{ConfinedChild, Pipes, Process};
+use crate::{Command, Reason};
 
 /// `PROCESS_CREATION_CHILD_PROCESS_RESTRICTED`: the process starts no other.
 const NO_CHILD_PROCESS: u32 = 1;
@@ -269,11 +269,11 @@ fn command_line(command: &Command) -> io::Result<String> {
     let program = command
         .program
         .to_str()
-        .ok_or_else(|| io::Error::other("its path is not Unicode"))?;
+        .ok_or_else(|| Reason::new("confinement-path-not-unicode", command.program.display()))?;
     let mut line = format!("\"{program}\"");
     for argument in &command.args {
         if argument.contains('\0') {
-            return Err(io::Error::other("an argument holds a zero"));
+            return Err(Reason::new("confinement-argument-zero", program).into());
         }
         line.push_str(" \"");
         let mut backslashes = 0;
@@ -312,9 +312,7 @@ fn environment(command: &Command, local: &str) -> io::Result<Vec<u16>> {
     let mut block = Vec::new();
     for (name, value) in &variables {
         if name.contains(['\0', '=']) || value.contains('\0') {
-            return Err(io::Error::other(format!(
-                "the variable `{name}` is not valid"
-            )));
+            return Err(Reason::new("confinement-variable-invalid", name).into());
         }
         block.extend(wide(format!("{name}={value}")));
     }

@@ -1,9 +1,9 @@
 //! MG-REQ-1346: where each line of an error comes from.
 
 use crate::layout::render;
-use mergus_contracts::{Diagnostic, Location};
 use std::path::Path;
 
+use mergus_contracts::{Diagnostic, Language, Location, Text};
 use mergus_ports::FileSystem as _;
 use mergus_ports::real::RealFileSystem;
 use mergus_runtime::Resolved;
@@ -12,7 +12,7 @@ fn diagnostic(code: &'static str, location: Option<Location>, source: Option<&st
     Diagnostic {
         code,
         warning: false,
-        message: "key `nmae` is not allowed".to_owned(),
+        message: Text::verbatim("key `nmae` is not allowed"),
         location,
         hint: None,
         next: Vec::new(),
@@ -30,15 +30,19 @@ fn at(file: &str, line: Option<usize>, column: Option<usize>) -> Option<Location
 
 /// The cause the catalog gives `code`.
 pub(super) fn why(code: &'static str) -> String {
-    Resolved::of(&diagnostic(code, None, None)).unwrap().why
+    Resolved::of(&diagnostic(code, None, None))
+        .unwrap()
+        .why(Language::English)
 }
 
 /// The code of every catalog file, but those of a retired code.
 fn codes() -> Vec<&'static str> {
     let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/errors");
     let mut codes = Vec::new();
-    for path in RealFileSystem.list_dir(Path::new(directory)).unwrap() {
-        let text = String::from_utf8(RealFileSystem.read(&path).unwrap()).unwrap();
+    let files = RealFileSystem.list_dir(Path::new(directory)).unwrap();
+    let files = files.iter();
+    for path in files.filter(|path| path.extension().is_some_and(|it| it == "md")) {
+        let text = String::from_utf8(RealFileSystem.read(path).unwrap()).unwrap();
         if !text.contains("\n- Status: retired\n") {
             let code = path.file_stem().unwrap().to_str().unwrap().to_owned();
             codes.push(&*code.leak());
@@ -49,7 +53,7 @@ fn codes() -> Vec<&'static str> {
 }
 
 fn text(diagnostic: &Diagnostic) -> String {
-    render(&Resolved::of(diagnostic).unwrap(), false)
+    render(&Resolved::of(diagnostic).unwrap(), Language::English, false)
 }
 
 #[test]
@@ -141,10 +145,10 @@ fn error_lines_sources_3() {
 /// MG-REQ-1346.4: `fix` is the diagnostic's hint.
 fn error_lines_sources_4() {
     let mut precise = diagnostic("MG-1301", None, None);
-    precise.hint = Some("Use `validate`.".to_owned());
+    precise.hint = Some(Text::verbatim("Use `validate`."));
     assert!(text(&precise).contains("\n   = fix: Use `validate`.\n"));
     let unexplained = diagnostic("MG-1302", None, None);
-    let catalog_hint = Resolved::of(&unexplained).unwrap().hint;
+    let catalog_hint = Resolved::of(&unexplained).unwrap().hint(Language::English);
     let generic = text(&diagnostic("MG-1302", None, None));
     assert!(
         generic.contains(&format!("\n   = fix: {catalog_hint}\n")),

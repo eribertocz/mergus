@@ -1,6 +1,7 @@
 //! The gates of stage 4: every gate is evaluated, and stage 5 needs a clearance that a
 //! blocking gate refuses (MG-REQ-0720, MG-REQ-0721, MG-REQ-0722).
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -83,23 +84,29 @@ pub struct GateError {
     /// The step the error is about, when there is one.
     pub step: Option<String>,
     /// What is wrong.
-    pub message: String,
+    pub message: Text,
     /// What to do about it.
-    pub fix: String,
+    pub fix: Text,
 }
 
-/// Shows ``<code>: gate `<gate>`, model `<model>`, step `<step>`: <message>; fix: <fix>``,
+/// Tells ``<code>: gate `<gate>`, model `<model>`, step `<step>`: <message>; fix: <fix>``,
 /// without the model or the step when there is none.
-impl fmt::Display for GateError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}: gate `{}`", self.code, self.gate)?;
-        if let Some(model) = &self.model {
-            write!(formatter, ", model `{model}`")?;
-        }
-        if let Some(step) = &self.step {
-            write!(formatter, ", step `{step}`")?;
-        }
-        write!(formatter, ": {}; fix: {}", self.message, self.fix)
+impl Told for GateError {
+    fn text(&self) -> Text {
+        text!(
+            "plan-gate-error",
+            code = self.code,
+            gate = self.gate.name(),
+            about = match (&self.model, &self.step) {
+                (Some(_), Some(_)) => "step",
+                (Some(_), None) => "model",
+                _ => "project",
+            },
+            model = self.model.as_deref().unwrap_or_default(),
+            step = self.step.as_deref().unwrap_or_default(),
+            message = &self.message,
+            fix = &self.fix
+        )
     }
 }
 
@@ -127,19 +134,19 @@ impl GateResult {
     }
 }
 
-/// Shows `passes`, `blocks: <n> errors`, `not_applicable until phase <p>`, `checked in stage 6`.
-impl fmt::Display for GateResult {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+/// Tells `passes`, `blocks: <n> errors`, `not_applicable until phase <p>`, `checked in stage 6`.
+impl Told for GateResult {
+    fn text(&self) -> Text {
         match self {
-            Self::Passed => formatter.write_str("passes"),
-            Self::Blocked(errors) => write!(formatter, "blocks: {}", count(errors.len(), "error")),
-            Self::NotApplicable { phase } => {
-                write!(formatter, "not_applicable until phase {phase}")
-            }
-            Self::InStage6 => formatter.write_str("checked in stage 6"),
+            Self::Passed => text!("plan-gate-passes"),
+            Self::Blocked(errors) => text!("plan-gate-blocks", count = errors.len()),
+            Self::NotApplicable { phase } => text!("plan-gate-waits", phase),
+            Self::InStage6 => text!("plan-gate-in-stage6"),
         }
     }
 }
+
+displayed!(GateError, GateResult, Blocked);
 
 /// What the caller found for one gate other than [`Gate::Credentials`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -264,20 +271,17 @@ impl Blocked {
     }
 }
 
-/// Shows `stage 4 blocked: <n> errors in <m> gates`, then one error per line.
-impl fmt::Display for Blocked {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+/// Tells `stage 4 blocked: <n> errors in <m> gates`, then one error per line.
+impl Told for Blocked {
+    fn text(&self) -> Text {
         let gates: BTreeSet<Gate> = self.errors.iter().map(|error| error.gate).collect();
-        write!(
-            formatter,
-            "stage 4 blocked: {} in {}",
-            count(self.errors.len(), "error"),
-            count(gates.len(), "gate")
-        )?;
-        for error in &self.errors {
-            write!(formatter, "\n{error}")?;
-        }
-        Ok(())
+        let errors: Vec<Text> = self.errors.iter().map(Told::text).collect();
+        text!(
+            "plan-blocked",
+            count = self.errors.len(),
+            gates = gates.len(),
+            errors
+        )
     }
 }
 
@@ -380,20 +384,11 @@ fn missing_secrets(input: &GateInput) -> Result<Vec<GateError>, PlanError> {
                 code: MISSING_SECRET,
                 model: Some(secret.model.clone()),
                 step: secret.step.clone(),
-                message: format!("the secret `{}` does not resolve", secret.reference),
+                message: text!("plan-secret-does-not-resolve", secret = &secret.reference),
                 fix: SecretForm::of_text(&secret.reference)
-                    .map_or_else(|| "write a secret reference".to_owned(), |form| form.fix()),
+                    .map_or_else(|| text!("plan-fix-write-secret"), |form| form.fix()),
             });
         }
     }
     Ok(errors)
-}
-
-/// `<n> <noun>`, with an `s` unless `n` is 1.
-fn count(n: usize, noun: &str) -> String {
-    if n == 1 {
-        format!("1 {noun}")
-    } else {
-        format!("{n} {noun}s")
-    }
 }

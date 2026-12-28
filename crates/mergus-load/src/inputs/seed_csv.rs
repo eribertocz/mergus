@@ -1,6 +1,8 @@
 //! The records of a seed's CSV, as RFC 4180 reads them, each with the line it starts on
 //! (MG-REQ-0645.4).
 
+use mergus_contracts::{Text, text};
+
 /// One value of a CSV record: `None` for an empty value that is not quoted, which is NULL.
 pub(crate) type Value = Option<String>;
 
@@ -19,7 +21,7 @@ pub(crate) struct Record {
 /// # Errors
 ///
 /// Fails with the line a quoted value starts on, and the reason, when it is never closed.
-pub(crate) fn records(text: &str, delimiter: char) -> Result<Vec<Record>, (usize, String)> {
+pub(crate) fn records(text: &str, delimiter: char) -> Result<Vec<Record>, (usize, Text)> {
     let mut read = Reader::default();
     let (mut line, mut in_quotes, mut opened) = (1, false, 1);
     let mut chars = text.chars().peekable();
@@ -51,7 +53,7 @@ pub(crate) fn records(text: &str, delimiter: char) -> Result<Vec<Record>, (usize
         }
     }
     if in_quotes {
-        return Err((opened, "a quoted value is never closed".to_owned()));
+        return Err((opened, text!("load-quote-open")));
     }
     read.end_record();
     Ok(read.records)

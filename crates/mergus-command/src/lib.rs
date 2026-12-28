@@ -21,7 +21,7 @@ pub mod request;
 pub mod table;
 pub mod values;
 
-pub use args::{Presentation, Verbosity};
+pub use args::{Help, Presentation, Verbosity, help};
 pub use error::UsageError;
 pub use request::Argument;
 pub use table::Command;

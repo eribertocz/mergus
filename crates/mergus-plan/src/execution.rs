@@ -6,6 +6,7 @@ use mergus_contracts::generated::mergus_plan_v1::{
     Boundary, BoundaryTransport, Segment, SegmentEngine, SegmentPolarsLevel, SegmentPolarsReason,
     Step,
 };
+use mergus_contracts::text;
 
 use crate::{Crossing, Engine, PlanError, PlanModel, segment};
 
@@ -108,7 +109,7 @@ pub(crate) fn check(steps: &[Step]) -> Result<(), PlanError> {
         if !polars_only {
             return Err(PlanError::ExecutionFields {
                 model: step.model.clone(),
-                broken: "a segment that is not Polars has a Polars level",
+                broken: text!("plan-polars-level"),
             });
         }
         let sorted = step.boundaries.as_ref().is_none_or(|boundaries| {
@@ -119,7 +120,7 @@ pub(crate) fn check(steps: &[Step]) -> Result<(), PlanError> {
         if !sorted {
             return Err(PlanError::ExecutionFields {
                 model: step.model.clone(),
-                broken: "its boundaries are not sorted by `from`, then `to`",
+                broken: text!("plan-boundaries-not-sorted"),
             });
         }
     }

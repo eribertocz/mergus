@@ -11,7 +11,7 @@ use arrow::datatypes::{
     UInt16Type, UInt32Type, UInt64Type,
 };
 use arrow::record_batch::RecordBatch;
-use mergus_ports::{PortError, SqlText, SqlValue, quote_identifier, quote_qualified, sql};
+use mergus_ports::{PortError, SqlText, SqlValue, message, quote_identifier, quote_qualified, sql};
 use mergus_project::Source;
 
 use crate::copied::copied_tables;
@@ -272,14 +272,14 @@ pub(crate) fn last_key(
     key: &[String],
 ) -> Result<Vec<SqlValue>, PortError> {
     let Some(batch) = batches.iter().rev().find(|batch| batch.num_rows() > 0) else {
-        return Err(PortError::Failed("a full chunk holds no row".to_owned()));
+        return Err(PortError::Failed(message!("source-chunk-empty")));
     };
     let row = batch.num_rows() - 1;
     key.iter()
         .map(|name| {
-            let column = batch.column_by_name(name).ok_or_else(|| {
-                PortError::Failed(format!("the chunk has no key column `{name}`"))
-            })?;
+            let column = batch
+                .column_by_name(name)
+                .ok_or_else(|| PortError::Failed(message!("source-chunk-no-key", name)))?;
             value_at(column.as_ref(), row)
         })
         .collect()
@@ -320,7 +320,7 @@ pub(crate) fn value_at(column: &dyn Array, row: usize) -> Result<SqlValue, PortE
 /// The value at `row` of `column` cast to text. The time zone `UTC` of a `TIMESTAMPTZ`, as
 /// DuckDB names it, is written as the offset it is: arrow reads no zone name.
 fn as_text(column: &dyn Array, row: usize) -> Result<SqlValue, PortError> {
-    let failed = |error| PortError::Failed(format!("cannot bind a key value: {error}"));
+    let failed = |error| PortError::Failed(message!("source-key-not-bound", error));
     let value = column.slice(row, 1);
     let value = match column.data_type() {
         DataType::Timestamp(unit, Some(zone)) if zone.as_ref() == "UTC" => {
@@ -330,4 +330,29 @@ fn as_text(column: &dyn Array, row: usize) -> Result<SqlValue, PortError> {
     };
     let text = cast(&value, &DataType::Utf8).map_err(failed)?;
     Ok(SqlValue::Text(text.as_string::<i32>().value(0).to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use arrow::array::{ArrayRef, Int64Array};
+    use arrow::record_batch::RecordBatch;
+    use mergus_ports::SqlValue;
+
+    use super::last_key;
+
+    #[test]
+    fn mg_req_0417_the_last_key_is_that_of_the_last_row() {
+        let batch = |ids: Vec<i64>| {
+            let ids: ArrayRef = Arc::new(Int64Array::from(ids));
+            RecordBatch::try_from_iter([("id", ids)]).unwrap()
+        };
+        let key = ["id".to_owned()];
+        // A batch without rows may end what the database gives.
+        let read = [batch(vec![1]), batch(vec![2, 3]), batch(Vec::new())];
+        assert_eq!(last_key(&read, &key), Ok(vec![SqlValue::Integer(3)]));
+        assert!(last_key(&[batch(Vec::new())], &key).is_err());
+        assert!(last_key(&read, &["other".to_owned()]).is_err());
+    }
 }

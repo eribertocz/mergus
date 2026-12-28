@@ -1,6 +1,7 @@
 //! The migration of the state of a project to the version of the binary, after a backup, and
 //! the restore of the newest one (MG-REQ-1552, MG-REQ-1553).
 
+use mergus_contracts::Told;
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
@@ -81,7 +82,7 @@ impl State<'_> {
             && let Some(database) = self.ports.ops_database
         {
             OpsStore::open(database, self.ports.files, &self.ops)
-                .map_err(|error| UpkeepError::Unreadable(error.to_string()))?;
+                .map_err(|error| UpkeepError::Unreadable(error.text()))?;
         }
         for change in &planned.changes {
             write(self, change)?;
@@ -152,5 +153,5 @@ fn write(state: &State<'_>, change: &Change<'_, '_>) -> Result<(), UpkeepError> 
             mergus_catalog::write_marker(state.ports.files, dir, STATE_VERSION)
         }
     }
-    .map_err(|error| UpkeepError::unwritable(Path::new(key), &error))
+    .map_err(|error| UpkeepError::unwritable(Path::new(key), error.text()))
 }

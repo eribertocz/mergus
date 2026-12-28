@@ -7,7 +7,7 @@ use arrow::array::{Array, AsArray};
 
 use crate::{
     DatabaseConnection, DuckLakeCatalog, Extension, FileSystem, PortError, SqlText, SqlValue,
-    quote_identifier, sql,
+    message, quote_identifier, sql,
 };
 
 /// The prefix DuckLake gives the alias of the metadata of the catalog it attaches.
@@ -53,10 +53,11 @@ impl DuckLakeCatalog {
 /// both places when the catalog remembers another one (MG-REQ-0530.6).
 #[must_use]
 pub fn placed_elsewhere(catalog: &DuckLakeCatalog, error: PortError) -> PortError {
-    let text = error.to_string();
-    let remembered = text
-        .split_once(OTHER_PATH)
-        .and_then(|(_, rest)| rest.split_once('"'));
+    let said = error.message();
+    let remembered = said.verbatim().find_map(|text| {
+        let (_, rest) = text.split_once(OTHER_PATH)?;
+        rest.split_once('"')
+    });
     match remembered {
         Some((remembered, _)) => PortError::OtherDataPath {
             remembered: remembered.to_owned(),
@@ -219,9 +220,10 @@ fn texts(
 ) -> Result<Vec<String>, PortError> {
     let mut found = Vec::new();
     for batch in connection.query_arrow(query, params)? {
-        let column = batch.column(0).as_string_opt::<i32>().ok_or_else(|| {
-            PortError::Failed("the metadata of the DuckLake catalog is not text".to_owned())
-        })?;
+        let column = batch
+            .column(0)
+            .as_string_opt::<i32>()
+            .ok_or_else(|| PortError::Failed(message!("ports-metadata-not-text")))?;
         let rows = (0..column.len()).filter(|row| !column.is_null(*row));
         found.extend(rows.map(|row| column.value(row).to_owned()));
     }

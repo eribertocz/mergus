@@ -9,7 +9,8 @@ use mergus_cycle::{
     PolarsWork, Run,
 };
 use mergus_ports::{
-    CancelToken, Conversation, FileSystem, PortError, ProcessOutput, Python, PythonTree, Talk,
+    CancelToken, Conversation, FileSystem, Message, PortError, ProcessOutput, Python, PythonTree,
+    Talk,
 };
 use mergus_publish::CANDIDATES;
 
@@ -24,11 +25,11 @@ struct CtrlC;
 #[cfg(test)]
 impl Python for CtrlC {
     fn parse(&self, _: &str) -> Result<PythonTree, PortError> {
-        Err(PortError::Failed("not parsed here".to_owned()))
+        Err(PortError::Failed(Message::said("not parsed here")))
     }
 
     fn run(&self, _: &str, _: &[String], _: &Path) -> Result<ProcessOutput, PortError> {
-        Err(PortError::Failed("no program runs here".to_owned()))
+        Err(PortError::Failed(Message::said("no program runs here")))
     }
 
     fn converse(

@@ -1,6 +1,7 @@
 //! TOML 1.0 to JSON (MG-REQ-0365), keeping the line of every key and value, the literal
 //! check of MG-REQ-0364 and the literal-secret check of MG-REQ-0320.
 
+use mergus_contracts::{Text, text};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::ops::Range;
@@ -83,7 +84,7 @@ pub(crate) fn convert(
             problems.push(ProjectError::InvalidToml {
                 path: path.to_owned(),
                 line,
-                message: error.message().to_owned(),
+                message: Text::verbatim(error.message()),
             });
             return None;
         }
@@ -227,7 +228,7 @@ impl Walk<'_> {
         self.problems.push(ProjectError::InvalidToml {
             path: self.path.to_owned(),
             line,
-            message: "integer out of the 64-bit range".to_owned(),
+            message: text!("project-integer-too-large"),
         });
         Value::Null
     }

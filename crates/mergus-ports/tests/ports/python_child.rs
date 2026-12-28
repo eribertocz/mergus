@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use mergus_ports::real::{RealClock, RealFileSystem, RealPython};
-use mergus_ports::{CancelToken, Clock, Conversation, FileSystem, PortError, Python};
+use mergus_ports::{CancelToken, Clock, Conversation, FileSystem, Message, PortError, Python};
 
 use crate::python::{python, scratch, search_path};
 
@@ -27,7 +27,7 @@ fn confined(root: &Path) -> Option<(RealPython, PathBuf)> {
             break;
         };
         assert_eq!(error.code(), Some("MG-0649"), "{error}");
-        let text = error.to_string();
+        let text = crate::said(&error);
         let (_, command) = text.split_once("to allow it, run: ").unwrap();
         python.run(RUN, &[command.to_owned()], root).unwrap();
     }
@@ -51,7 +51,7 @@ fn program<'a>(
 /// The error of a pipe.
 #[cfg(test)]
 fn pipe(error: std::io::Error) -> PortError {
-    PortError::Failed(error.to_string())
+    PortError::Failed(Message::said(error))
 }
 
 #[test]
@@ -116,7 +116,7 @@ fn mg_req_0679_a_failed_caller_kills_the_child() {
     let clock = RealClock::new();
     let started = clock.monotonic();
     let cancel = CancelToken::new();
-    let failed = PortError::Failed("enough".to_owned());
+    let failed = PortError::Failed(Message::said("enough"));
     let sleeps = program("import time\ntime.sleep(60)\n", &dir, &cancel);
     let ended = python.converse(&sleeps, &mut |_, _| Err(failed.clone()));
     assert_eq!(ended, Err(failed));
@@ -142,10 +142,10 @@ fn mg_req_0708_cancel_kills_the_running_python_child() {
     let cancel = CancelToken::new();
     let setter = cancel.clone();
     let pid_file = step.join("pid");
+    // The watcher reads a copy of this clock: another one would count from its own start.
     let clock = RealClock::new();
     let started = clock.monotonic();
     let watcher = std::thread::spawn(move || {
-        let clock = RealClock::new();
         while !RealFileSystem.exists(&pid_file).unwrap()
             && clock.monotonic().elapsed() - started.elapsed() < Duration::from_secs(30)
         {

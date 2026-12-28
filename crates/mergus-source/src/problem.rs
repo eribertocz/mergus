@@ -1,5 +1,6 @@
 //! The problems of a source file.
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::fmt;
 
 use crate::{Mode, SourceKind};
@@ -17,10 +18,6 @@ pub enum Severity {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum SourceProblem {
     /// An incremental table declares no `key` (MG-REQ-0414).
-    #[error(
-        "`{path}` line {line}: table `{table}` of source `{source_name}` is incremental but \
-         declares no `key`"
-    )]
     IncrementalWithoutKey {
         /// The path of the source file.
         path: String,
@@ -34,10 +31,6 @@ pub enum SourceProblem {
     /// A `connect` or `live` source, or a `copy` source of `kind = "database"`, declares no
     /// `engine` or one its kind and mode do not allow, or another `copy` source declares one
     /// (MG-REQ-0409).
-    #[error(
-        "`{path}` line {line}: source `{source_name}` {}",
-        engine_problem(*kind, *mode, engine.as_deref())
-    )]
     EngineNotAllowed {
         /// The path of the source file.
         path: String,
@@ -55,10 +48,6 @@ pub enum SourceProblem {
     },
     /// An incremental table declares no `deletes`: deletes in the source will not be seen
     /// (MG-REQ-0416). A warning.
-    #[error(
-        "`{path}` line {line}: table `{table}` of source `{source_name}` is incremental but \
-         declares no `deletes`; rows deleted in the source will not be seen"
-    )]
     NoDeletePolicy {
         /// The path of the source file.
         path: String,
@@ -71,11 +60,6 @@ pub enum SourceProblem {
     },
     /// A table declares a delete detection it cannot run: `compare` without `key`, or
     /// `delete_window` without `incremental` (MG-REQ-0415.4).
-    #[error(
-        "`{path}` line {line}: table `{table}` of source `{source_name}` declares `{option}` \
-         but {}",
-        delete_problem(option)
-    )]
     DeletesNotRunnable {
         /// The path of the source file.
         path: String,
@@ -89,10 +73,6 @@ pub enum SourceProblem {
         option: &'static str,
     },
     /// A key of `[pii]` names no declared table of the source (MG-REQ-1031.1).
-    #[error(
-        "`{path}` line {line}: `[pii]` key `{key}` of source `{source_name}` names table \
-         `{table}`, which the source does not declare under `[tables]`"
-    )]
     PiiUnknownTable {
         /// The path of the source file.
         path: String,
@@ -107,11 +87,6 @@ pub enum SourceProblem {
     },
     /// A `[pii]` key blocks or pseudonymizes the key, incremental or delete column of its
     /// table (MG-REQ-1031.4).
-    #[error(
-        "`{path}` line {line}: `[pii]` key `{key}` of source `{source_name}` blocks or \
-         pseudonymizes column `{column}`, the {role} of table `{table}`; Mergus needs the \
-         real values of that column to resume a load, to find new rows and to detect deletes"
-    )]
     PiiOnStructuralColumn {
         /// The path of the source file.
         path: String,
@@ -126,15 +101,10 @@ pub enum SourceProblem {
         /// The column.
         column: String,
         /// What Mergus uses it for: `key`, `incremental column` or `delete column`.
-        role: &'static str,
+        role: Text,
     },
     /// A `[pii]` key blocks or pseudonymizes a column of a source that is not copied into
     /// raw (MG-REQ-1031.5).
-    #[error(
-        "`{path}` line {line}: `[pii]` key `{key}` of source `{source_name}` blocks or \
-         pseudonymizes a column, but the source declares `{how}` and is not copied into raw, \
-         so the decision would not be applied; set `mode = \"copy\"` and `raw = true`"
-    )]
     PiiNotCopied {
         /// The path of the source file.
         path: String,
@@ -151,46 +121,42 @@ pub enum SourceProblem {
 }
 
 /// Why the delete detection named by `option` cannot run.
-fn delete_problem(option: &str) -> &'static str {
+fn delete_problem(option: &str) -> Text {
     if option == "deletes" {
-        "no `key`; `compare` compares the keys of the source with raw"
+        text!("source-delete-no-key")
     } else {
-        "no `incremental`; the window is counted on a date or time incremental column"
+        text!("source-delete-no-incremental")
     }
 }
 
 /// What is wrong with the engine of a source of `kind` read in `mode`.
-fn engine_problem(kind: SourceKind, mode: Mode, engine: Option<&str>) -> String {
+fn engine_problem(kind: SourceKind, mode: Mode, engine: Option<&str>) -> Text {
     let engines = allowed(kind, mode);
+    let none = mode.engines_for(kind).is_empty();
+    let shown = (kind.to_string(), mode.to_string());
     match (mode, engine) {
-        (Mode::Copy, _) if engines.is_empty() => {
-            format!("declares `engine`, which a `{kind}` source in `copy` mode must not declare")
+        (Mode::Copy, _) if none => {
+            text!("source-engine-forbidden", kind = shown.0)
         }
-        (Mode::Copy, None) => format!(
-            "is a `{kind}` source but declares no `engine`; a `{kind}` source in `copy` mode \
-             allows {engines}"
-        ),
+        (Mode::Copy, None) => text!("source-engine-missing-copy", kind = shown.0, engines),
         (_, None) => {
-            format!("is read in `{mode}` mode but declares no `engine`; `{mode}` allows {engines}")
+            text!("source-engine-missing", mode = shown.1, engines)
         }
-        (_, Some(engine)) => format!(
-            "is read in `{mode}` mode on engine `{engine}`, which it does not allow; `{mode}` \
-             allows {engines}"
-        ),
+        (_, Some(engine)) => text!("source-engine-refused", mode = shown.1, engine, engines),
     }
 }
 
 /// The engines of a source of `kind` read in `mode`, quoted and joined.
-fn allowed(kind: SourceKind, mode: Mode) -> String {
+fn allowed(kind: SourceKind, mode: Mode) -> Text {
     let names: Vec<String> = mode
         .engines_for(kind)
         .iter()
         .map(|name| format!("`{name}`"))
         .collect();
     match names.split_last() {
-        Some((last, [])) => last.clone(),
-        Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
-        None => String::new(),
+        Some((last, [])) => Text::verbatim(last),
+        Some((last, rest)) => text!("source-or", others = rest.join(", "), last),
+        None => Text::verbatim(""),
     }
 }
 
@@ -272,6 +238,102 @@ impl SourceProblem {
         }
     }
 }
+
+impl Told for SourceProblem {
+    // size: one table: the message of each error
+    fn text(&self) -> Text {
+        match self {
+            Self::IncrementalWithoutKey {
+                path,
+                line,
+                source_name,
+                table,
+            } => text!(
+                "source-incremental-without-key",
+                path,
+                line,
+                table,
+                source_name
+            ),
+            Self::EngineNotAllowed {
+                path,
+                line,
+                source_name,
+                kind,
+                mode,
+                engine,
+            } => text!(
+                "source-engine-not-allowed",
+                path,
+                line,
+                source_name,
+                problem = engine_problem(*kind, *mode, engine.as_deref())
+            ),
+            Self::NoDeletePolicy {
+                path,
+                line,
+                source_name,
+                table,
+            } => text!("source-no-delete-policy", path, line, table, source_name),
+            Self::DeletesNotRunnable {
+                path,
+                line,
+                source_name,
+                table,
+                option,
+            } => text!(
+                "source-deletes-refused",
+                path,
+                line,
+                table,
+                source_name,
+                option,
+                problem = delete_problem(option)
+            ),
+            Self::PiiUnknownTable {
+                path,
+                line,
+                source_name,
+                key,
+                table,
+            } => text!(
+                "source-pii-unknown-table",
+                path,
+                line,
+                key,
+                source_name,
+                table
+            ),
+            Self::PiiOnStructuralColumn {
+                path,
+                line,
+                source_name,
+                key,
+                table,
+                column,
+                role,
+            } => text!(
+                "source-pii-on-structural-column",
+                path,
+                line,
+                key,
+                source_name,
+                column,
+                role,
+                table
+            ),
+            Self::PiiNotCopied {
+                path,
+                line,
+                source_name,
+                key,
+                how,
+            } => text!("source-pii-not-copied", path, line, key, source_name, how),
+        }
+    }
+}
+
+displayed!(SourceProblem);
 
 impl fmt::Display for Severity {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

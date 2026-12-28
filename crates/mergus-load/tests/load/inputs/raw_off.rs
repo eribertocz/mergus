@@ -1,6 +1,7 @@
 //! A source with `raw = false`, a real DuckDB file, read in place by a real segment in the
 //! same run (MG-REQ-0517).
 
+use mergus_contracts::Text;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -57,7 +58,7 @@ fn mg_req_0517_raw_off_source_read_in_same_run() {
         attach_duckdb_file(&world.database, &source.name, &path).map_err(|error| StepFailure {
             name: source.name.clone(),
             code: error.code(),
-            message: error.to_string(),
+            message: Text::verbatim(error.to_string()),
         })
     };
     let inputs = world.inputs_with(&project, &plan, &mut attach);

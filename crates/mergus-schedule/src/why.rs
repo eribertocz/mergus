@@ -6,7 +6,7 @@ use mergus_catalog::rfc3339;
 use mergus_contracts::generated::mergus_why_v1::{
     MergusWhy, MergusWhyDecision, MergusWhyHeldBy, Source,
 };
-use mergus_contracts::{Contract, ValidDocument, validate};
+use mergus_contracts::{Contract, Text, Told, ValidDocument, validate};
 use mergus_ops::NewestRun;
 use mergus_ports::Timestamp;
 use mergus_publish::{FreshTable, Judged};
@@ -64,7 +64,7 @@ struct Decided {
 /// # Errors
 ///
 /// Fails with what is wrong when the document does not match its contract.
-pub fn why_document(facts: &WhyFacts<'_>) -> Result<ValidDocument, String> {
+pub fn why_document(facts: &WhyFacts<'_>) -> Result<ValidDocument, Text> {
     let mut decided = decide(facts);
     let mut document = empty(facts.environment, facts.model);
     if let Some((table, judged)) = facts.fresh {
@@ -84,7 +84,7 @@ pub fn why_document(facts: &WhyFacts<'_>) -> Result<ValidDocument, String> {
     document.due_at = decided.due_at;
     document.data_as_of.clone_from(&facts.data_as_of);
     document.sources.clone_from(&facts.sources);
-    validate(&document).map_err(|error| error.to_string())
+    validate(&document).map_err(|error| error.text())
 }
 
 /// The document of `model` in `environment` with no fact yet.

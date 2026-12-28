@@ -94,7 +94,8 @@ fn mg_req_1036_2_the_error_names_the_part_that_is_not_followed() {
     let position = "SELECT #1 AS doc FROM raw.erp__customers";
     let own = message(&of(position));
     assert!(
-        own.contains("does not follow a position such as `#1`"),
+        own.to_string()
+            .contains("does not follow a position such as `#1`"),
         "{own}"
     );
     let star = "SELECT * FROM below";
@@ -102,7 +103,7 @@ fn mg_req_1036_2_the_error_names_the_part_that_is_not_followed() {
         ("below", &[RAW], position, Value::Null),
         ("m", &["below"], star, Value::Null),
     ]));
-    assert!(over.contains("a `*` over `below`"), "{over}");
+    assert!(over.to_string().contains("a `*` over `below`"), "{over}");
     // One that is not followed and reads nothing personal passes nothing.
     let plain = last(&[
         (

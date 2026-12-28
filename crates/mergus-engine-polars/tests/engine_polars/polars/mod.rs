@@ -25,7 +25,7 @@ use mergus_engine_polars::{
     execute_model, plan_model,
 };
 use mergus_ports::real::{RealEnvironment, RealFileSystem, RealPython};
-use mergus_ports::{CancelToken, Entry, Environment, FileSystem, PortError, Python};
+use mergus_ports::{CancelToken, Entry, Environment, FileSystem, Message, PortError, Python};
 
 /// A new, empty directory for the test `name`, under the target directory of the tests.
 #[cfg(test)]
@@ -184,13 +184,13 @@ impl Input for Table {
         let mut readings = self
             .readings
             .lock()
-            .map_err(|error| PortError::Failed(error.to_string()))?;
+            .map_err(|error| PortError::Failed(Message::said(error)))?;
         readings.push(columns.to_vec());
         let columns = columns.to_vec();
         Ok(Box::new(self.batches.iter().map(move |batch| {
             batch
                 .project(&columns)
-                .map_err(|error| PortError::Failed(error.to_string()))
+                .map_err(|error| PortError::Failed(Message::said(error)))
         })))
     }
 }
@@ -238,7 +238,7 @@ struct Collected {
 impl Output for Collected {
     fn start(&mut self, schema: &SchemaRef) -> Result<(), PortError> {
         if self.schema.is_some() {
-            return Err(PortError::Failed("the result started twice".to_owned()));
+            return Err(PortError::Failed(Message::said("the result started twice")));
         }
         self.schema = Some(schema.clone());
         Ok(())

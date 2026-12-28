@@ -239,7 +239,11 @@ fn mg_req_0461_5_an_error_and_a_formula_without_value_fail() {
         ["1|10|Hoja1|2", "2||Hoja1|3", "3||Hoja1|4"]
     );
     assert_eq!(read_null.file.notices.len(), 1);
-    assert!(read_null.file.notices[0].contains("2 cells with an error read as NULL"));
+    assert!(
+        read_null.file.notices[0]
+            .to_string()
+            .contains("2 cells with an error read as NULL")
+    );
     // The errors that Excel 365 writes, saved by it, in B2 to B10 of the sheet `Cached`.
     let new = ExcelOptions {
         errors_null: true,
@@ -247,7 +251,11 @@ fn mg_req_0461_5_an_error_and_a_formula_without_value_fail() {
     };
     let read_new = read("excel/new_error_values.xlsx", &new).unwrap();
     assert_eq!(read_new.rows.num_rows(), 9);
-    assert!(read_new.file.notices[0].contains("9 cells with an error"));
+    assert!(
+        read_new.file.notices[0]
+            .to_string()
+            .contains("9 cells with an error")
+    );
 
     // openpyxl computes nothing, LibreOffice stores what it computes (MG-REQ-0461.6).
     let (code, message) = failure("openpyxl/formula.xlsx", &ExcelOptions::default());

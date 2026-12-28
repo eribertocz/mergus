@@ -1,6 +1,7 @@
 //! Step 5 and the manifest of a publication: the level, version, token and pin of each
 //! table entry (MG-REQ-0911, MG-REQ-0251), and the members that chain it to its predecessor.
 
+use mergus_contracts::{Text, text};
 use std::collections::BTreeSet;
 
 use mergus_adapter::{StorageAdapter, VersionRef};
@@ -141,7 +142,7 @@ impl Previous {
 pub(super) fn read_manifest(id: &ManifestId, bytes: &[u8]) -> Result<MergusManifest, ChainError> {
     serde_json::from_slice(bytes).map_err(|error| ChainError::Malformed {
         manifest_id: id.as_str().to_owned(),
-        reason: error.to_string(),
+        reason: Text::verbatim(error.to_string()),
     })
 }
 
@@ -221,7 +222,7 @@ fn table_pin(
         .map_err(PublishError::gold(
             location,
             PublicationStep::Tokens,
-            &format!("pin `{}`", table.physical),
+            text!("publish-to-pin", table = &table.physical),
         ))?;
     Ok(pin(&recipe)?)
 }

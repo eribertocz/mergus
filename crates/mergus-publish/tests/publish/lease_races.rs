@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use mergus_catalog::CatalogStore;
-use mergus_ports::{FileLock, FileSystem, Place, PortError, PortName, SeekRead, Timestamp};
+use mergus_ports::{
+    FileLock, FileSystem, Message, Operation, Place, PortError, PortName, SeekRead, Timestamp,
+};
 use mergus_publish::{LEASE_HELD, LeaseError, Taker, acquire};
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem};
 
@@ -35,7 +37,7 @@ impl FileSystem for Racing<'_> {
             (2, Some(lease)) => Ok(lease.clone()),
             _ => Err(PortError::NotFound(Place::new(
                 PortName::FileSystem,
-                "read",
+                Operation::Read,
                 path.display().to_string(),
             ))),
         }
@@ -59,7 +61,9 @@ impl FileSystem for Racing<'_> {
 
     fn remove_file(&self, path: &Path) -> Result<(), PortError> {
         if is_lease(path) {
-            return Err(PortError::Failed("simulated removal failure".to_owned()));
+            return Err(PortError::Failed(Message::said(
+                "simulated removal failure",
+            )));
         }
         self.inner.remove_file(path)
     }

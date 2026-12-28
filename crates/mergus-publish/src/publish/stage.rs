@@ -3,6 +3,7 @@
 //! tables a failed run committed are restored before the next commit (MG-REQ-0902). Only
 //! this stage writes gold (MG-REQ-0502).
 
+use mergus_contracts::text;
 use mergus_security::Witness;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -156,7 +157,7 @@ fn no_summaries(plan: &SummaryPlan) -> StepFailure {
     StepFailure {
         name: plan.name.clone(),
         code: Some("MG-1304"),
-        message: "internal error: these publication checks build no summary".to_owned(),
+        message: text!("publish-builds-no-summary"),
     }
 }
 

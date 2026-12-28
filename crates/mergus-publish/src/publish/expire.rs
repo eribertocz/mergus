@@ -1,6 +1,7 @@
 //! The expiry of gold: it keeps every version a live manifest or a manifest inside the
 //! rollback window references (MG-REQ-0904, MG-REQ-0288).
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -16,15 +17,24 @@ use super::manifest::read_manifest;
 #[non_exhaustive]
 pub enum ExpireError {
     /// The pointer or a manifest of the chain cannot be read.
-    #[error("gold was not expired: {0}")]
     Catalog(#[from] CatalogError),
     /// A manifest of the chain is not a manifest, or the chain loops.
-    #[error("gold was not expired: {0}")]
     Chain(#[from] ChainError),
     /// The gold adapter failed.
-    #[error("gold was not expired: {0}")]
-    Gold(String),
+    Gold(Text),
 }
+
+impl Told for ExpireError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Catalog(error) => text!("publish-expire-catalog", error),
+            Self::Chain(error) => text!("publish-expire-chain", error),
+            Self::Gold(detail) => text!("publish-expire-gold", detail),
+        }
+    }
+}
+
+displayed!(ExpireError);
 
 /// Expires the gold of `environment` with `gold`: walks the chain of manifests from the one
 /// the pointer names, and keeps every version the live manifest references and every
@@ -52,7 +62,7 @@ pub fn expire_gold(
         if !seen.insert(id.clone()) {
             return Err(ChainError::Malformed {
                 manifest_id: id.as_str().to_owned(),
-                reason: "the chain of manifests loops".to_owned(),
+                reason: text!("publish-chain-loops"),
             }
             .into());
         }
@@ -68,7 +78,7 @@ pub fn expire_gold(
         rollback_window: window,
     };
     gold.expire(&retention)
-        .map_err(|error| ExpireError::Gold(error.to_string()))?;
+        .map_err(|error| ExpireError::Gold(error.text()))?;
     Ok(retention)
 }
 
@@ -92,7 +102,7 @@ fn previous_id(
         .map(|previous| {
             ManifestId::parse(previous).ok_or_else(|| ChainError::Malformed {
                 manifest_id: id.as_str().to_owned(),
-                reason: format!("`{previous}` is not a manifest identifier"),
+                reason: text!("publish-not-an-identifier", previous),
             })
         })
         .transpose()

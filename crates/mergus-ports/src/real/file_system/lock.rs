@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use super::at;
-use crate::{FileLock, PortError};
+use crate::{FileLock, Operation, PortError};
 
 /// Takes the operating-system lock of the file at `path` without waiting, creating the file
 /// first when `create` is true; `None` when another holder has it. Without `create`, the file
@@ -33,11 +33,11 @@ fn hold(path: &Path, create: bool) -> Result<Option<Held>, PortError> {
         .create(create)
         .truncate(false)
         .open(path)
-        .map_err(at("lock", path))?;
+        .map_err(at(Operation::Lock, path))?;
     match file.try_lock() {
         Ok(()) => Ok(Some(Held(file))),
         Err(fs::TryLockError::WouldBlock) => Ok(None),
-        Err(fs::TryLockError::Error(error)) => Err(at("lock", path)(error)),
+        Err(fs::TryLockError::Error(error)) => Err(at(Operation::Lock, path)(error)),
     }
 }
 

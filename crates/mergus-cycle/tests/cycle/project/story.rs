@@ -57,7 +57,7 @@ impl RunProgress for Told {
         Ok(())
     }
 
-    fn note(&mut self, line: &str) -> Result<(), CycleError> {
+    fn note(&mut self, line: &mergus_contracts::Text) -> Result<(), CycleError> {
         writeln!(self.0, "note {line}").unwrap();
         Ok(())
     }

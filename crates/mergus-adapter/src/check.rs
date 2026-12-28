@@ -1,6 +1,6 @@
 //! The capability check of MG-REQ-0287.
 
-use std::fmt;
+use mergus_contracts::{Text, Told, displayed, text};
 
 use arrow::datatypes::DataType;
 
@@ -34,17 +34,21 @@ impl Requirement {
     }
 }
 
-impl fmt::Display for Requirement {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Told for Requirement {
+    fn text(&self) -> Text {
         match self {
-            Self::WriteMode(mode) => write!(formatter, "write mode `{mode}`"),
-            Self::Versioning => formatter.write_str("data versioning"),
-            Self::MultiTableTransactions => formatter.write_str("multi-table transactions"),
-            Self::ConcurrentClients => formatter.write_str("concurrent clients"),
-            Self::ExactType(data_type) => write!(formatter, "exact storage of type `{data_type}`"),
+            Self::WriteMode(mode) => text!("adapter-write-mode", mode = mode.to_string()),
+            Self::Versioning => text!("adapter-versioning"),
+            Self::MultiTableTransactions => text!("adapter-transactions"),
+            Self::ConcurrentClients => text!("adapter-clients"),
+            Self::ExactType(data_type) => {
+                text!("adapter-exact-type", data_type = data_type.to_string())
+            }
         }
     }
 }
+
+displayed!(Requirement);
 
 /// Checks `needs` against what an adapter declares, from its declaration only, so a caller
 /// runs it before any data is extracted (MG-REQ-0287).

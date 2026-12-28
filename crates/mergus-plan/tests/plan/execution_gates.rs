@@ -63,7 +63,10 @@ fn mg_req_0634_lossy_boundary_blocks() {
         found,
         vec![("MG-0702", Some("stg_orders"), Some("load")); 5]
     );
-    let messages: Vec<&str> = errors.iter().map(|error| error.message.as_str()).collect();
+    let messages: Vec<String> = errors
+        .iter()
+        .map(|error| error.message.to_string())
+        .collect();
     for (at, (column, data_type)) in [
         ("big", "HUGEINT"),
         ("wait", "INTERVAL"),
@@ -211,11 +214,13 @@ fn mg_req_0637_nondeterminism_flagged() {
     assert!(
         errors[0]
             .message
+            .to_string()
             .starts_with("`random` at line 1, column 12")
     );
     assert!(
         errors[1]
             .message
+            .to_string()
             .starts_with("`limit_without_order` at line 2, column 35")
     );
     let report = evaluate(&gate_input(Gate::Determinism, errors)).unwrap();
@@ -260,5 +265,10 @@ fn mg_req_0634_same_name_from_two_steps_both_checked() {
     let errors = type_passport(&[model]);
     assert_eq!(errors.len(), 1);
     assert_eq!(errors[0].step.as_deref(), Some("b"));
-    assert!(errors[0].message.contains("`x` of type `HUGEINT`"));
+    assert!(
+        errors[0]
+            .message
+            .to_string()
+            .contains("`x` of type `HUGEINT`")
+    );
 }

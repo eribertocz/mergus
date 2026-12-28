@@ -2,8 +2,9 @@
 
 #![cfg(test)]
 
-use mergus_command::Command;
-use mergus_command::args::parse;
+use mergus_command::args::{parse, wants_version};
+use mergus_command::{Command, Presentation};
+use mergus_contracts::Language;
 
 /// The words of `line`, split at its spaces.
 fn words(line: &str) -> Vec<String> {
@@ -249,4 +250,52 @@ fn mg_req_1440_the_manifest_needs_the_address_of_its_host() {
             "{address}: {refused}"
         );
     }
+}
+
+#[test]
+fn mg_req_1354_1_the_version_is_asked_for_with_no_command() {
+    for line in [
+        "--version",
+        "--version --json",
+        "--json --version",
+        "--lang=es --version",
+        "--lang es --version",
+    ] {
+        assert!(wants_version(&words(line)), "{line}");
+    }
+    for line in [
+        "--json",
+        "--quiet",
+        "ls --version",
+        "--version --all",
+        "--version --lang=es ls",
+    ] {
+        assert!(!wants_version(&words(line)), "{line}");
+    }
+}
+
+#[test]
+fn mg_req_1319_1_the_language_is_the_first_value_that_mergus_has() {
+    for (line, expected) in [
+        ("ls --lang es", Some(Language::Spanish)),
+        ("--lang=es ls", Some(Language::Spanish)),
+        ("ls --lang fr --lang en", Some(Language::English)),
+        ("ls --lang", None),
+        ("ls --lang fr", None),
+        // Another option that begins as `--lang` does gives no language.
+        ("ls --language es", None),
+        ("ls es", None),
+    ] {
+        assert_eq!(Presentation::of(&words(line)).language, expected, "{line}");
+    }
+}
+
+#[test]
+fn mg_req_0359_a_line_without_command_names_its_unknown_option() {
+    assert!(refused("--jsn").contains("`--json`"));
+    let missing = refused("--json");
+    assert!(
+        !missing.is_empty() && !missing.contains("--json"),
+        "{missing}"
+    );
 }

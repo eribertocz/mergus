@@ -3,6 +3,7 @@
 
 use arrow::array::{RecordBatch, RecordBatchIterator};
 use arrow::compute::concat_batches;
+use mergus_contracts::text;
 
 use crate::{
     AdapterError, BatchStream, Capabilities, HeldRows, PinRecipe, Retention, RowFilter,
@@ -161,7 +162,9 @@ impl StorageAdapter for Deferred<'_> {
         data: BatchStream,
     ) -> Result<(), AdapterError> {
         if mode != WriteMode::Append {
-            return Err(AdapterError::Storage("only an append can wait".into()));
+            return Err(AdapterError::Storage(Box::new(text!(
+                "adapter-only-append"
+            ))));
         }
         for batch in data {
             let batch = batch?;

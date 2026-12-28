@@ -6,7 +6,9 @@ use arrow::array::{ArrayRef, AsArray, RecordBatch};
 use arrow::compute::cast;
 use arrow::datatypes::{DataType, Int64Type};
 use arrow::error::ArrowError;
-use mergus_ports::{DatabaseConnection, PortError, SqlText, SqlValue, quote_identifier, sql};
+use mergus_ports::{
+    DatabaseConnection, Message, PortError, SqlText, SqlValue, message, quote_identifier, sql,
+};
 
 /// The keys of the source, with its incremental column.
 pub(crate) const SOURCE: &str = "mergus_compare_source";
@@ -32,7 +34,7 @@ pub(crate) struct Keys {
 
 /// An Arrow failure on the keys of a compare.
 pub(crate) fn failed(error: &ArrowError) -> PortError {
-    PortError::Failed(error.to_string())
+    PortError::Failed(Message::said(error))
 }
 
 /// `columns` quoted, each of the row `row`, such as `m.`, separated by commas.
@@ -91,7 +93,7 @@ impl Keys {
         batches
             .into_iter()
             .find(|batch| batch.num_rows() != 0)
-            .ok_or_else(|| PortError::Failed("DuckDB returned no row of a compare".to_owned()))
+            .ok_or_else(|| PortError::Failed(message!("source-no-compare-row")))
     }
 
     /// The columns `names` of `batch`, then `more`, as one batch.
@@ -102,9 +104,9 @@ impl Keys {
     ) -> Result<RecordBatch, PortError> {
         let mut columns: Vec<(&str, ArrayRef)> = Vec::new();
         for name in names {
-            let column = batch.column_by_name(name).ok_or_else(|| {
-                PortError::Failed(format!("the raw rows have no column `{name}`"))
-            })?;
+            let column = batch
+                .column_by_name(name)
+                .ok_or_else(|| PortError::Failed(message!("source-raw-rows-lack", name)))?;
             columns.push((name.as_str(), Arc::clone(column)));
         }
         columns.extend(more);

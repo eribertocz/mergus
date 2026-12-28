@@ -109,6 +109,7 @@ fn mg_req_1354_1_the_version_is_a_command_of_no_project() {
         let Some(Outcome::Help(help)) = done.outcome else {
             panic!("no help");
         };
+        let help = help.render(Language::English);
         assert!(help.starts_with("Usage: mergus run "), "{help}");
         assert!(perform(ports, call, &words("ls --version"), listener).is_err());
         assert!(listener.0.len() == 2, "{:?}", listener.0);
@@ -223,7 +224,14 @@ fn mg_req_1313_a_key_keeps_what_the_edge_showed() {
         assert!(new_model(ports, call, &request, &mut second).is_ok());
         ports.clock.sleep(std::time::Duration::from_secs(1));
         let stopped = new_model(ports, call, &request, &mut second).unwrap_err();
-        assert!(stopped.error().unwrap().message.contains("customers"));
+        assert!(
+            stopped
+                .error()
+                .unwrap()
+                .message
+                .to_string()
+                .contains("customers")
+        );
     });
 }
 
@@ -237,7 +245,11 @@ fn mg_req_1316_6_words_that_need_others_say_which() {
         ] {
             let stopped = perform(ports, call, &words(line), listener).unwrap_err();
             let error = stopped.error().unwrap();
-            assert!(error.message.contains(needs), "{line}: {}", error.message);
+            assert!(
+                error.message.to_string().contains(needs),
+                "{line}: {}",
+                error.message
+            );
         }
         for (line, says) in [
             ("explain", "`explain` needs the argument `argument`"),
@@ -245,7 +257,11 @@ fn mg_req_1316_6_words_that_need_others_say_which() {
         ] {
             let stopped = perform(ports, call, &words(line), listener).unwrap_err();
             let error = stopped.error().unwrap();
-            assert!(error.message.contains(says), "{line}: {}", error.message);
+            assert!(
+                error.message.to_string().contains(says),
+                "{line}: {}",
+                error.message
+            );
         }
         // A run status without `--timeout`, or with both, and another command are whole.
         for line in ["run status r", "run status r --wait --timeout 1s", "ls"] {
@@ -273,7 +289,11 @@ fn mg_req_0297_words_that_cannot_be_are_refused() {
             let stopped = perform(ports, call, &words(line), listener).unwrap_err();
             let error = stopped.error().unwrap();
             assert_eq!(error.code, "MG-1301", "{line}: {}", error.message);
-            assert!(error.message.contains(says), "{line}: {}", error.message);
+            assert!(
+                error.message.to_string().contains(says),
+                "{line}: {}",
+                error.message
+            );
         }
     });
 }

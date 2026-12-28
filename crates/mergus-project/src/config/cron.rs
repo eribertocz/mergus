@@ -4,14 +4,15 @@
 
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
+use mergus_contracts::{Text, text};
 
 /// The bounds of the five fields, in order: minute, hour, day of month, month, day of week.
 const FIELDS: [(&str, u8, u8); 5] = [
     ("minute", 0, 59),
     ("hour", 0, 23),
-    ("day of month", 1, 31),
+    ("day-of-month", 1, 31),
     ("month", 1, 12),
-    ("day of week", 0, 7),
+    ("day-of-week", 0, 7),
 ];
 
 /// A valid cron expression.
@@ -31,19 +32,15 @@ impl Cron {
     /// # Errors
     ///
     /// Fails with what is wrong, in a sentence that says what to change.
-    pub fn parse(text: &str) -> Result<Self, String> {
+    pub fn parse(text: &str) -> Result<Self, Text> {
         let parts: Vec<&str> = text.split(' ').collect();
         if parts.len() != 5 {
-            return Err(format!(
-                "`{text}` is not five fields separated by one space: minute, hour, day of \
-                 month, month and day of week, such as `0 6 * * 1-5`"
-            ));
+            return Err(text!("project-cron-fields", text));
         }
         let mut fields = [0_u64; 5];
         for (index, (part, (name, low, high))) in parts.iter().zip(FIELDS).enumerate() {
-            let bits = field(part, low, high).map_err(|problem| {
-                format!("the {name} field `{part}` {problem}; write `*`, `*/n`, a number from {low} to {high}, `a-b` or `a-b/n`, or a comma list of them")
-            })?;
+            let bits = field(part, low, high)
+                .map_err(|problem| text!("project-cron-field", name, part, problem, low, high))?;
             if let Some(slot) = fields.get_mut(index) {
                 *slot = bits;
             }
@@ -105,7 +102,7 @@ impl Cron {
 }
 
 /// The bits of one field, or what is wrong with it.
-fn field(text: &str, low: u8, high: u8) -> Result<u64, String> {
+fn field(text: &str, low: u8, high: u8) -> Result<u64, Text> {
     if let Some(step) = text.strip_prefix("*/") {
         return Ok(stepped(low, high, step_of(step)?));
     }
@@ -124,12 +121,10 @@ fn field(text: &str, low: u8, high: u8) -> Result<u64, String> {
                 let value = number(range, low, high)?;
                 (value, value)
             }
-            None => return Err(format!("has a step after `{range}`, which is not a range")),
+            None => return Err(text!("project-cron-step-alone", range)),
         };
         if first > last {
-            return Err(format!(
-                "has the range `{range}`, whose start is above its end"
-            ));
+            return Err(text!("project-cron-range", range));
         }
         bits |= stepped(first, last, step.unwrap_or(1));
     }
@@ -144,17 +139,17 @@ fn stepped(first: u8, last: u8, step: u8) -> u64 {
 }
 
 /// A step: a number from 1.
-fn step_of(text: &str) -> Result<u8, String> {
+fn step_of(text: &str) -> Result<u8, Text> {
     digits(text)
         .filter(|step| *step >= 1)
-        .ok_or_else(|| format!("has the step `{text}`, which is not a number from 1"))
+        .ok_or_else(|| text!("project-cron-step", text))
 }
 
 /// A number of the field, from `low` to `high`.
-fn number(text: &str, low: u8, high: u8) -> Result<u8, String> {
+fn number(text: &str, low: u8, high: u8) -> Result<u8, Text> {
     digits(text)
         .filter(|value| (low..=high).contains(value))
-        .ok_or_else(|| format!("has `{text}`, which is not a number from {low} to {high}"))
+        .ok_or_else(|| text!("project-cron-number", text, low, high))
 }
 
 /// Decimal digits only, as a number.

@@ -246,7 +246,7 @@ fn mg_req_0221_2_only_accepted_programs_outside_the_project() {
     let found = machine.find().unwrap();
     assert_eq!(found.origin, Origin::Own);
     assert_eq!(found.notices.len(), 1, "{found:?}");
-    assert!(found.notices[0].contains("1.3.0"), "{found:?}");
+    assert!(found.notices[0].to_string().contains("1.3.0"), "{found:?}");
     let runs = machine.process.runs();
     let ran: Vec<&str> = runs.iter().map(|run| run.program.as_str()).collect();
     let own = own(&name());
@@ -355,7 +355,7 @@ fn mg_req_0221_3_commands_at_once_leave_one_copy() {
 fn mg_req_0221_6_each_origin_is_told() {
     let told = [Origin::Variable, Origin::Path, Origin::Own].map(Origin::describe);
     for (told, said) in told.iter().zip(["MERGUS_MENURA", "PATH", "downloaded"]) {
-        assert!(told.contains(said), "{told}");
+        assert!(told.to_string().contains(said), "{told}");
     }
 }
 

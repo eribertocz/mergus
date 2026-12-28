@@ -1,5 +1,6 @@
 //! What a command is called with, beside its request.
 
+use mergus_contracts::Text;
 use std::io::Write;
 
 use mergus_ports::{
@@ -53,14 +54,15 @@ impl<'a> Ports<'a> {
     /// ```
     /// use std::io::Write as _;
     ///
-    /// use mergus_runtime::on_this_machine;
+    /// use mergus_runtime::{Text, on_this_machine};
     ///
+    /// let name = Text::verbatim("the answer");
     /// let mut answer = Vec::new();
-    /// on_this_machine(|ports| ports.guarded("the answer", &mut answer).write_all(b"done"))
+    /// on_this_machine(|ports| ports.guarded(name, &mut answer).write_all(b"done"))
     ///     .unwrap();
     /// assert_eq!(answer, b"done");
     /// ```
-    pub fn guarded<W: Write + 'a>(&self, name: &str, output: W) -> Box<dyn Write + 'a> {
+    pub fn guarded<W: Write + 'a>(&self, name: Text, output: W) -> Box<dyn Write + 'a> {
         match self.witness {
             Some(witness) => Box::new(witness.writer(name, output)),
             None => Box::new(output),

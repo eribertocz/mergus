@@ -4,6 +4,7 @@
 //! (`architecture/invariants.md`). The run then stops without publishing.
 
 use arrow::datatypes::Schema;
+use mergus_contracts::{Text, Told, displayed, text};
 
 /// The invariant this module asserts, as its errors name it.
 const INV_07: &str = "INV-07";
@@ -11,11 +12,6 @@ const INV_07: &str = "INV-07";
 /// A batch about to be written to raw holds a column the PII detector held, or has not
 /// decided on yet: INV-07 does not hold (MG-REQ-0146).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error(
-    "internal error: {INV_07} does not hold: table {source_name}.{table}: column {column} \
-     looks personal or was not checked, has no `[pii]` decision, and was about to be written \
-     to raw; it was not written"
-)]
 pub struct UnclassifiedPii {
     /// The source.
     pub source_name: String,
@@ -32,6 +28,20 @@ impl UnclassifiedPii {
         "MG-1304"
     }
 }
+
+impl Told for UnclassifiedPii {
+    fn text(&self) -> Text {
+        text!(
+            "load-unclassified-pii",
+            invariant = INV_07,
+            source_name = &self.source_name,
+            table = &self.table,
+            column = &self.column
+        )
+    }
+}
+
+displayed!(UnclassifiedPii);
 
 /// Checks that `schema`, of a batch about to be written to raw for `table` of `source_name`,
 /// has none of the columns `unclassified`.

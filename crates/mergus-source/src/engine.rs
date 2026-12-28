@@ -2,6 +2,7 @@
 //! MG-REQ-0196), with the engine that answers identified before any data is read
 //! (MG-REQ-0410).
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::fmt;
 use std::path::Path;
 
@@ -9,7 +10,8 @@ use arrow::array::{Array, AsArray};
 use arrow::datatypes::DataType;
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, PortError, PostgresSource, SqlValue, sql,
+    Database, DatabaseConnection, DatabaseLocation, PortError, PostgresSource, SqlValue, message,
+    sql,
 };
 
 /// A database Mergus reads (MG-REQ-0409.4).
@@ -66,31 +68,16 @@ impl fmt::Debug for AttachedSource {
 pub enum ConnectError {
     /// The engine that answers differs from the declared one, or cannot be identified
     /// (MG-REQ-0410). No data was read.
-    #[error(
-        "source `{source_name}` declares engine `{declared}` but {}",
-        detected_text(detected.as_deref(), detail)
-    )]
     EngineMismatch {
         /// The source name.
         source_name: String,
         /// The declared engine.
         declared: DatabaseEngine,
-        /// The engine that answered, `None` when it cannot be identified.
-        detected: Option<String>,
-        /// Why the engine cannot be identified; empty when it was.
-        detail: String,
+        /// The engine that answered, or why it cannot be identified.
+        detected: Result<String, Text>,
     },
     /// The port failed for another reason, such as a server that cannot be reached.
-    #[error(transparent)]
     Port(#[from] PortError),
-}
-
-/// The end of the message of a mismatch.
-fn detected_text(detected: Option<&str>, detail: &str) -> String {
-    match detected {
-        Some(detected) => format!("the engine that answers is `{detected}`"),
-        None => format!("the engine that answers cannot be identified: {detail}"),
-    }
 }
 
 impl ConnectError {
@@ -104,6 +91,31 @@ impl ConnectError {
         }
     }
 }
+
+impl Told for ConnectError {
+    fn text(&self) -> Text {
+        match self {
+            Self::EngineMismatch {
+                source_name,
+                declared,
+                detected,
+            } => {
+                let declared = declared.to_string();
+                match detected {
+                    Ok(detected) => {
+                        text!("source-engine-mismatch", source_name, declared, detected)
+                    }
+                    Err(detail) => {
+                        text!("source-engine-unidentified", source_name, declared, detail)
+                    }
+                }
+            }
+            Self::Port(error) => error.text(),
+        }
+    }
+}
+
+displayed!(ConnectError);
 
 /// Attaches the DuckDB file at `location`, of the source `source_name`, read-only to a new
 /// in-memory connection (MG-REQ-0421), so Mergus never writes to it. The attach without
@@ -125,8 +137,8 @@ pub fn attach_duckdb_file(
         return Err(unidentified(source_name, DatabaseEngine::DuckDb, &error));
     }
     let rows = connection.query_arrow(&sql!("SELECT version()"), &[])?;
-    let version = first_text(&rows)
-        .ok_or_else(|| PortError::Failed("DuckDB returned no version".to_owned()))?;
+    let version =
+        first_text(&rows).ok_or_else(|| PortError::Failed(message!("source-no-version")))?;
     let alias = location
         .file_stem()
         .map(|stem| stem.to_string_lossy().into_owned())
@@ -166,8 +178,7 @@ pub fn attach_postgres(
     let answer = connection
         .query_arrow(&sql!("SELECT * FROM postgres_query(?, ?)"), &params)
         .and_then(|rows| {
-            first_text(&rows)
-                .ok_or_else(|| PortError::Failed("`version()` returned no text".to_owned()))
+            first_text(&rows).ok_or_else(|| PortError::Failed(message!("source-version-not-text")))
         });
     let error = match answer {
         Ok(version) if version.starts_with("PostgreSQL") => {
@@ -183,8 +194,7 @@ pub fn attach_postgres(
         Ok(other) => ConnectError::EngineMismatch {
             source_name: source_name.to_owned(),
             declared,
-            detected: Some(other),
-            detail: String::new(),
+            detected: Ok(other),
         },
         Err(error) => unidentified(source_name, declared, &error),
     };
@@ -198,8 +208,7 @@ fn unidentified(source_name: &str, declared: DatabaseEngine, error: &PortError) 
     ConnectError::EngineMismatch {
         source_name: source_name.to_owned(),
         declared,
-        detected: None,
-        detail: error.to_string(),
+        detected: Err(error.text()),
     }
 }
 

@@ -6,7 +6,7 @@ use mergus_project::read_configuration;
 use crate::commands::error::CommandError;
 use crate::commands::ports::Ports;
 use crate::commands::project;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Told};
 
 /// The code of an environment that `project.toml` does not declare (MG-REQ-1206.3).
 const UNDECLARED: &str = "MG-1201";
@@ -30,5 +30,5 @@ pub(crate) fn undeclared(ports: &Ports<'_>) -> Result<Option<Diagnostic>, Comman
     Ok(configuration
         .for_environment(ports.env)
         .err()
-        .map(|error| Diagnostic::of_code(UNDECLARED, error.to_string())))
+        .map(|error| Diagnostic::of_code(UNDECLARED, error.text())))
 }

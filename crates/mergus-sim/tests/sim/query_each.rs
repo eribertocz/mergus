@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use arrow::array::{ArrayRef, Int64Array};
 use arrow::record_batch::RecordBatch;
-use mergus_ports::{Database, DatabaseLocation, PortError, sql};
+use mergus_ports::{Database, DatabaseLocation, Message, PortError, sql};
 use mergus_sim::{DatabaseFaults, SimDatabase};
 
 #[cfg(test)]
@@ -31,7 +31,7 @@ fn sim_database_calls_each_once_per_recorded_batch() {
     let mut calls = 0;
     let stopped = session.query_arrow_each(&sql!("SELECT id FROM t"), &[], &mut |_| {
         calls += 1;
-        Err(PortError::Failed("stop".to_owned()))
+        Err(PortError::Failed(Message::said("stop")))
     });
     assert!(matches!(stopped, Err(PortError::Failed(_))));
     assert_eq!(calls, 1);

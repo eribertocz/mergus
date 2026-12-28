@@ -160,14 +160,14 @@ fn mg_req_0681_5_a_failed_creation_is_typed_and_leaves_nothing() {
         (
             PythonInstallError::Unreachable {
                 host: "github.com".to_owned(),
-                detail: "connection refused".to_owned(),
+                detail: "connection refused".to_owned().into(),
             },
             "github.com".to_owned(),
         ),
         (
             PythonInstallError::Unwritable {
                 path: unwritable.clone(),
-                detail: "No space left on device".to_owned(),
+                detail: "No space left on device".to_owned().into(),
             },
             unwritable.display().to_string(),
         ),
@@ -200,7 +200,7 @@ fn mg_req_0708_a_cancelled_creation_cancels_the_command() {
         for cancelled in [true, false] {
             python.fail(PythonInstallError::Unreachable {
                 host: "github.com".to_owned(),
-                detail: "the download stopped".to_owned(),
+                detail: "the download stopped".to_owned().into(),
             });
             let cancel = CancelToken::new();
             if cancelled {
@@ -246,7 +246,7 @@ fn mg_req_0680_a_preview_says_why_there_is_no_python_unless_it_is_cancelled() {
     };
     let unreachable = || PythonInstallError::Unreachable {
         host: "github.com".to_owned(),
-        detail: "connection refused".to_owned(),
+        detail: "connection refused".to_owned().into(),
     };
     python.fail(unreachable());
     let failed = setup.run_with_python(&python);

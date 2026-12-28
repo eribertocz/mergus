@@ -8,6 +8,7 @@
 //! is read or written, and never written while a segment runs: a segment attaches it too, and a
 //! catalog file cannot be written while another session reads it on every platform.
 
+use mergus_contracts::{Told, text};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
@@ -27,7 +28,8 @@ use mergus_load::{
 };
 use mergus_plan::{Plan, StepFailure, Storage, StoredTable, physical_name};
 use mergus_ports::{
-    Clock, Database, DatabaseLocation, DuckLakeAccess, FileSystem, Place, PortError, PortName,
+    Clock, Database, DatabaseLocation, DuckLakeAccess, FileSystem, Operation, Place, PortError,
+    PortName,
 };
 use mergus_project::{Configuration, PROD};
 use mergus_security::ExposeSecret;
@@ -264,7 +266,7 @@ impl<'a> Intermediates<'a> {
         let files = self.ports.files;
         files.create_dir_all(directory).map_err(port)?;
         let path = directory.join(format!("{model}.arrow"));
-        let failed = |error: ArrowError| place("write", &path).encoding(&error);
+        let failed = |error: ArrowError| place(Operation::Write, &path).encoding(&error);
         let mut target = Some(files.create(&path).map_err(port)?);
         let mut writer = None;
         let schema = tables.read(table, &mut |batch| {
@@ -320,7 +322,7 @@ impl<'a> Intermediates<'a> {
         StepFailure {
             name: name.to_owned(),
             code: error.code(),
-            message: self.raw.redact(&error.to_string()),
+            message: self.raw.redact(&error.text()),
         }
     }
 }
@@ -353,9 +355,10 @@ impl ModelWork for Storing<'_, '_> {
         let _writing = gate.write().unwrap_or_else(PoisonError::into_inner);
         self.store.store(context, target).map_err(|error| {
             let mut failure = self.store.failure(context.model, &error);
-            failure.message = format!(
-                "its result cannot be stored in `intermediate.{}`: {}",
-                target.table, failure.message
+            failure.message = text!(
+                "cycle-not-stored",
+                table = &target.table,
+                message = &failure.message
             );
             failure
         })
@@ -407,7 +410,7 @@ pub fn needed_results(plan: &Plan) -> BTreeSet<String> {
 fn ipc(files: &dyn FileSystem, path: &Path) -> Result<BatchStream, RawError> {
     let file = files.open(path).map_err(port)?;
     let reader = FileReader::try_new(file, None)
-        .map_err(|error| port(place("read", path).decoding(&error)))?;
+        .map_err(|error| port(place(Operation::Read, path).decoding(&error)))?;
     let rows: Box<dyn RecordBatchReader + Send> = Box::new(reader);
     Ok(rows)
 }
@@ -415,7 +418,7 @@ fn ipc(files: &dyn FileSystem, path: &Path) -> Result<BatchStream, RawError> {
 /// The failure `error` of attaching the catalog `name`, of the same kind (MG-REQ-0153), without
 /// DuckDB's text, which can hold the catalog's connection.
 fn not_attached(name: &str, error: &PortError) -> PortError {
-    let place = Place::new(PortName::Database, "attach", name);
+    let place = Place::new(PortName::Database, Operation::Attach, name);
     match error {
         PortError::NotFound(_) => PortError::NotFound(place),
         PortError::AccessDenied(_) => PortError::AccessDenied(place.because("")),
@@ -431,7 +434,7 @@ fn not_attached(name: &str, error: &PortError) -> PortError {
 }
 
 /// The place of `operation` on the file `path`.
-fn place(operation: &'static str, path: &Path) -> Place {
+fn place(operation: Operation, path: &Path) -> Place {
     Place::new(PortName::FileSystem, operation, path.display().to_string())
 }
 

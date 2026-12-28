@@ -1,6 +1,7 @@
 //! The non-determinism detector (MG-REQ-0637): operations that can return different results
 //! on the same data, found on the tree of the `SqlParser` port, and the `Determinism` gate.
 
+use mergus_contracts::text;
 use std::fmt;
 
 use serde_json::{Map, Value};
@@ -186,15 +187,13 @@ pub fn determinism(models: &[PlanModel]) -> Vec<GateError> {
                         code: UNDECLARED,
                         model: Some(model.name.clone()),
                         step: Some(step.name.clone()),
-                        message: format!(
-                            "`{name}` at line {}, column {} can return different results on \
-                             the same data",
-                            found.line, found.column
+                        message: text!(
+                            "plan-can-differ",
+                            name,
+                            line = &found.line,
+                            column = &found.column
                         ),
-                        fix: format!(
-                            "make it deterministic, or declare it with \
-                             `nondeterministic = [\"{name}\"]`"
-                        ),
+                        fix: text!("plan-fix-nondeterministic", name),
                     });
                 }
             }

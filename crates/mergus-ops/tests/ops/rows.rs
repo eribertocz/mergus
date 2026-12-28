@@ -103,6 +103,6 @@ fn mg_req_1102_a_row_without_a_required_value_is_refused() {
         let Err(OpsError::Journal { reason, .. }) = refused.map(|_| ()) else {
             panic!("{missing}: the row was written");
         };
-        assert!(reason.contains(missing), "{reason}");
+        assert!(reason.to_string().contains(missing), "{reason}");
     }
 }

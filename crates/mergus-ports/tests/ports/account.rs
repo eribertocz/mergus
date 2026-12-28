@@ -51,3 +51,10 @@ fn mg_req_1067_the_variables_passed_are_those_of_the_list() {
         assert_eq!(RealEnvironment.var(&name), Some(value));
     }
 }
+
+/// On Unix a variable names the language, which the environment reads apart (MG-REQ-1319.1).
+#[cfg(unix)]
+#[test]
+fn mg_req_1319_1_a_unix_system_names_no_display_language() {
+    assert_eq!(RealEnvironment.display_language(), None);
+}

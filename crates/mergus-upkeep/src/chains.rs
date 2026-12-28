@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use mergus_contracts::{Diagnostic, Location};
+use mergus_contracts::{Diagnostic, Location, Told, text};
 use mergus_ports::{FileSystem, PortError};
 use mergus_project::Configuration;
 use mergus_publish::manifest_chain;
@@ -29,13 +29,15 @@ pub fn environment_chain(
     environment: &str,
 ) -> Result<(usize, Vec<Diagnostic>), UpkeepError> {
     let chain = manifest_chain(files, root, seen, environment)
-        .map_err(|error| UpkeepError::Unreadable(error.to_string()))?;
+        .map_err(|error| UpkeepError::Unreadable(error.text()))?;
     let broken = chain.broken.iter().map(|broken| {
         Diagnostic::of_code(
             MANIFEST_BROKEN,
-            format!(
-                "the manifest `{}` of the environment `{environment}` breaks its hash chain: {}",
-                broken.manifest_id, broken.reason
+            text!(
+                "upkeep-manifest-chain",
+                manifest = &broken.manifest_id,
+                environment,
+                reason = &broken.reason
             ),
         )
     });
@@ -57,7 +59,7 @@ pub fn audit_chain(
     let log = match files.read(path) {
         Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
         Err(PortError::NotFound(_)) => String::new(),
-        Err(error) => return Err(UpkeepError::Unreadable(error.to_string())),
+        Err(error) => return Err(UpkeepError::Unreadable(error.text())),
     };
     let audit = verify_audit(&log);
     let file = relative(root, path);
@@ -65,9 +67,11 @@ pub fn audit_chain(
         location: Some(Location::at(&file, Some(finding.line))),
         ..Diagnostic::of_code(
             AUDIT_BROKEN,
-            format!(
-                "line {} of the audit log `{file}` breaks its hash chain: {}",
-                finding.line, finding.reason
+            text!(
+                "upkeep-audit-chain",
+                line = &finding.line,
+                file = &file,
+                reason = &finding.reason
             ),
         )
     });

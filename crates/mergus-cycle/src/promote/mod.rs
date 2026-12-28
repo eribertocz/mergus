@@ -5,6 +5,7 @@
 
 mod git;
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::path::Path;
 
 use mergus_adapter_ducklake::{DuckLakeSession, Encrypted, Zone, resolve_location, zone_storage};
@@ -39,25 +40,16 @@ pub const NEVER_PUBLISHED: &str = "MG-1206";
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PromoteError {
     /// The source is `prod`, or its gold is not `prod`'s (MG-REQ-1222.1).
-    #[error(
-        "`{environment}` cannot be promoted to `prod`: promotion needs an environment that \
-         writes to the `prod` store, such as `staging`"
-    )]
     NotProdStore {
         /// The source environment.
         environment: String,
     },
     /// The source has no current manifest (MG-REQ-1229).
-    #[error("the environment `{environment}` never published: it has no current manifest")]
     NeverPublished {
         /// The source environment.
         environment: String,
     },
     /// The commit is absent, or not reachable from the promotion branch (MG-REQ-1225.2).
-    #[error(
-        "the commit `{commit}` is not reachable from the branch `{branch}`: only a commit of \
-         `{branch}` is promoted to `prod`"
-    )]
     NotOnBranch {
         /// The commit, `none` when there is none.
         commit: String,
@@ -65,14 +57,12 @@ pub enum PromoteError {
         branch: String,
     },
     /// The `prod` pointer moved before it could be swapped (MG-REQ-1222.3).
-    #[error("`prod` moved again during the promotion: its pointer no longer names `{expected}`")]
     ProdMoved {
         /// The manifest the pointer was expected to name, `none` when it named none.
         expected: String,
     },
     /// A pointer, a manifest or a document of the `prod` store cannot be read or written.
-    #[error("the `prod` store cannot be used: {0}")]
-    Unreadable(String),
+    Unreadable(Text),
 }
 
 impl PromoteError {
@@ -89,6 +79,22 @@ impl PromoteError {
         }
     }
 }
+
+impl Told for PromoteError {
+    fn text(&self) -> Text {
+        match self {
+            Self::NotProdStore { environment } => text!("cycle-not-prod-store", environment),
+            Self::NeverPublished { environment } => {
+                text!("cycle-promote-never-published", environment)
+            }
+            Self::NotOnBranch { commit, branch } => text!("cycle-not-on-branch", commit, branch),
+            Self::ProdMoved { expected } => text!("cycle-prod-moved", expected),
+            Self::Unreadable(detail) => text!("cycle-promote-unreadable", detail),
+        }
+    }
+}
+
+displayed!(PromoteError);
 
 /// The project a promotion works on.
 #[derive(Clone, Copy)]
@@ -188,8 +194,7 @@ pub fn read_source(
     }
     let store = prod_store(files, project).ok_or_else(not_prod_store)?;
     let read = |environment: &str| {
-        Previous::read(&store, environment)
-            .map_err(|error| PromoteError::Unreadable(error.to_string()))
+        Previous::read(&store, environment).map_err(|error| PromoteError::Unreadable(error.text()))
     };
     let source = read(environment)?.ok_or_else(|| PromoteError::NeverPublished {
         environment: environment.to_owned(),
@@ -286,7 +291,7 @@ fn placed(
     if placed.manifest == source.manifest {
         return Ok(placed);
     }
-    let unusable = |error: &dyn std::fmt::Display| PromoteError::Unreadable(error.to_string());
+    let unusable = |error: &dyn Told| PromoteError::Unreadable(error.text());
     let database = ports
         .database
         .ok_or_else(|| unusable(&CycleError::NoDatabase))?;
@@ -326,8 +331,9 @@ pub fn promote(
         return Err(moved());
     }
     let source = &placed(ports, project, source)?;
-    let unusable = |error: &dyn std::fmt::Display| PromoteError::Unreadable(error.to_string());
-    let store = prod_store(ports.files, project).ok_or_else(|| unusable(&"`prod` has no gold"))?;
+    let unusable = |error: &dyn Told| PromoteError::Unreadable(error.text());
+    let store = prod_store(ports.files, project)
+        .ok_or_else(|| PromoteError::Unreadable(text!("cycle-prod-no-gold")))?;
     let now = ports.clock.now();
     let manifest = promoted_manifest(source, &promotion, ManifestId::draw(ports.random), now);
     let previous_hash = source

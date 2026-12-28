@@ -10,9 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use arrow::datatypes::SchemaRef;
-use mergus_contracts::Diagnostic;
 use mergus_contracts::generated::mergus_events_v1::UsedParameter;
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
+use mergus_contracts::{Diagnostic, Text, Told, text};
 use mergus_load::{RunInputs, SqlCatalog, take_raw_snapshot};
 use mergus_plan::{Plan, PlanRequest};
 use mergus_ports::types::{self, Carried};
@@ -206,10 +206,10 @@ impl<'p> Preview<'p> {
         let name = &self.model.options.name;
         let step = step.unwrap_or(name);
         let python = self.context.python;
-        let python = python.ok_or_else(|| CycleError::Internal("no Python".to_owned()))?;
+        let python = python.ok_or_else(|| CycleError::Internal(text!("cycle-no-python")))?;
         // The project was read: what its models have wrong was said then.
         let read = python_model(&self.context, self.read, python, self.model)
-            .map_err(|error| CycleError::Unreadable(error.to_string()))?;
+            .map_err(|error| CycleError::Unreadable(error.text()))?;
         let names: BTreeSet<String> = read.steps.iter().map(|step| step.name.clone()).collect();
         if !names.contains(step) {
             let names = names.iter().map(String::as_str);
@@ -373,7 +373,7 @@ impl<'p> Preview<'p> {
         let mut sql = found.map_err(|stop| match stop {
             Stop::Refused(mut found) => {
                 for diagnostic in &mut found {
-                    diagnostic.message = self.named(shown, &diagnostic.message);
+                    diagnostic.message = self.named(shown, diagnostic.message.clone());
                 }
                 Stop::Refused(found)
             }
@@ -392,14 +392,14 @@ impl<'p> Preview<'p> {
             LayoutError::Invalid(errors) => {
                 Stop::Refused(errors.iter().map(project_diagnostic).collect())
             }
-            error => CycleError::Unreadable(error.to_string()).into(),
+            error => CycleError::Unreadable(error.text()).into(),
         })
     }
 
     /// `message`, of the step `step` of the model (MG-REQ-0680.2).
-    fn named(&self, step: &str, message: &str) -> String {
+    fn named(&self, step: &str, message: Text) -> Text {
         let model = &self.model.options.name;
-        format!("model `{model}`, step `{step}`: {message}")
+        text!("cycle-model-step", model, step, message)
     }
 
     /// The values of the run parameters among `parameters`, which the fingerprint of a model
@@ -448,18 +448,21 @@ impl<'p> Preview<'p> {
             };
             for input in step.inputs.iter().filter(unread) {
                 let reads = if find_model(self.read, &step.model).is_some() {
-                    format!("model `{}`", step.model)
+                    text!("cycle-model", name = &step.model)
                 } else {
-                    self.named(&step.model, "it")
-                        .trim_end_matches(": it")
-                        .to_owned()
+                    text!(
+                        "cycle-step-of",
+                        model = &self.model.options.name,
+                        step = &step.model
+                    )
                 };
                 missing.push(Diagnostic::of_code(
                     UNPREPARABLE,
-                    format!(
-                        "{reads}: `{input}` was never loaded, and a preview loads nothing; run \
-                         `mergus run {}` first",
-                        self.model.options.name
+                    text!(
+                        "cycle-never-loaded",
+                        reads,
+                        input,
+                        model = &self.model.options.name
                     ),
                 ));
             }
@@ -583,7 +586,8 @@ impl<'p> Preview<'p> {
         let (target, shown) = &steps.target;
         let planned = &plan.document().steps;
         let found = planned.iter().find(|step| step.model == *target);
-        let found = found.ok_or_else(|| CycleError::Internal(format!("no step `{shown}`")))?;
+        let found =
+            found.ok_or_else(|| CycleError::Internal(text!("cycle-no-step", name = shown)))?;
         let kept = planned
             .iter()
             .filter(|step| !(steps.text && step.model == *target))
@@ -633,7 +637,7 @@ impl<'p> Preview<'p> {
         }
         let is_last = failure.name == self.model.options.name;
         let step = if is_last { shown } else { &failure.name };
-        Diagnostic::of_code(code, self.named(step, &failure.message)).into()
+        Diagnostic::of_code(code, self.named(step, failure.message.clone())).into()
     }
 }
 
@@ -663,13 +667,14 @@ fn port(error: PortError) -> CycleError {
     if error.code().is_some() {
         CycleError::Port(error)
     } else {
-        CycleError::Unreadable(error.to_string())
+        CycleError::Unreadable(error.text())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{RunError, warnings};
+    use mergus_contracts::Text;
     use mergus_plan::StepFailure;
 
     /// What a preview could not clean does not fail it (MG-REQ-0680).
@@ -678,7 +683,7 @@ mod tests {
         let left = RunError::Step(StepFailure {
             name: "orders".to_owned(),
             code: Some("MG-0708"),
-            message: "it stays".to_owned(),
+            message: Text::verbatim("it stays"),
         });
         let found = warnings(&[left]).unwrap();
         assert_eq!(found.len(), 1);

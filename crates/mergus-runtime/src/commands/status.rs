@@ -4,7 +4,6 @@
 
 use std::collections::BTreeMap;
 
-use mergus_contracts::ValidDocument;
 use mergus_cycle::{ReadPorts, read_project};
 use mergus_ops::{Checked, OpsSettings};
 use mergus_project::{Configuration, read_configuration, read_layout};
@@ -19,7 +18,7 @@ use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::Command;
 use crate::commands::validate::collect;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Told, ValidDocument, text};
 
 /// The code of an environment that never published (MG-REQ-1229).
 const NEVER_PUBLISHED: &str = "MG-1206";
@@ -49,11 +48,11 @@ pub(crate) fn document(
         return Ok(Err(diagnostics));
     };
     let manifest = current_manifest(ports.files, &root, &seen, environment)
-        .map_err(|error| CommandError::Unreadable(error.to_string()))?;
+        .map_err(|error| CommandError::Unreadable(error.text()))?;
     let Some(manifest) = manifest else {
         return Ok(Err(vec![Diagnostic::of_code(
             NEVER_PUBLISHED,
-            format!("the environment `{environment}` never published: it has no current manifest"),
+            text!("runtime-never-published", environment),
         )]));
     };
     // The model of each published table; a layout that cannot be read names none, and each
@@ -70,7 +69,7 @@ pub(crate) fn document(
     let settings = OpsSettings::of_project(&root, Some(&configuration.project.value));
     let database = ports
         .ops_waiting()
-        .ok_or_else(|| CommandError::Internal("no database opens `ops.duckdb`".to_owned()))?;
+        .ok_or_else(|| CommandError::Internal(text!("runtime-no-ops-database")))?;
     let now = ports.clock.now();
     let breaches = breaches(ports, (&root, run_id), (&seen, &configuration), warnings);
     let checked = Checked {
@@ -81,7 +80,7 @@ pub(crate) fn document(
     };
     mergus_ops::status(&database, ports.files, &settings, &checked)
         .map(Ok)
-        .map_err(|error| CommandError::Unreadable(error.to_string()))
+        .map_err(|error| CommandError::Unreadable(error.text()))
 }
 
 /// The reason of each table in breach now (MG-REQ-1121.2, MG-REQ-0732.1): a table is then
@@ -144,7 +143,7 @@ pub(crate) fn report(
     if invocation.command == Command::Status && document.is_ok() {
         let root = project::find(ports.environment, ports.files)?;
         if metrics::none(ports.files, &root) {
-            output.progress(metrics::NONE)?;
+            output.progress(&text!("runtime-no-metrics"))?;
         }
     }
     match document {

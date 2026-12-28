@@ -11,9 +11,6 @@ use mergus_adapter::{RowFilter, VersionRef, WriteMode};
 use mergus_ports::CancelToken;
 use mergus_source::{Chunk, IncrementalReader};
 
-use crate::RawError;
-use crate::UnclassifiedPii;
-use crate::chunk_bound;
 use crate::chunk_load::{Stores, TableLoad, rows_error, source_schema};
 use crate::chunk_rows::{Current, count, stamped};
 use crate::chunk_step::{Progress, Shape, Step, record_failed};
@@ -23,6 +20,7 @@ use crate::pii::TablePii;
 use crate::raw_reads::{read as read_back, rows_at};
 use crate::raw_rows::{Keys, Metadata, added_nullable, conform_added, holds, raw_schema};
 use crate::unclassified::check_classified;
+use crate::{RawError, UnclassifiedPii, chunk_bound};
 
 /// Reads every chunk of `reader`, appending and committing what each changes to `changes`
 /// before the read moves on (MG-REQ-0418.1). A key read twice in the load, across all its

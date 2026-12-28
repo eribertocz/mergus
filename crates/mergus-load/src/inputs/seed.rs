@@ -1,11 +1,14 @@
 //! A seed's CSV, parsed, then cast to its declared types in a DuckDB session (MG-REQ-0645.4).
 
+use mergus_contracts::{Text, text};
 use std::sync::Arc;
 
 use arrow::array::{ArrayRef, RecordBatch, StringArray};
 use arrow::compute::concat_batches;
 use arrow::datatypes::{DataType, Field, Schema};
-use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, PortError, ResultColumn, sql};
+use mergus_ports::{
+    Database, DatabaseConnection, DatabaseLocation, Message, PortError, ResultColumn, sql,
+};
 use mergus_project::Seed;
 
 use super::seed_csv::{Record, records};
@@ -25,18 +28,16 @@ pub(crate) struct SeedError {
     /// The line, counted from 1.
     pub(crate) line: Option<usize>,
     /// What is wrong.
-    pub(crate) reason: String,
+    pub(crate) reason: Text,
 }
 
 impl SeedError {
     /// The message of the failure of `seed`, naming the seed, the line and the reason.
-    pub(crate) fn message(&self, seed: &Seed) -> String {
+    pub(crate) fn message(&self, seed: &Seed) -> Text {
+        let (name, path, reason) = (&seed.name, &seed.path, &self.reason);
         match self.line {
-            Some(line) => format!(
-                "seed `{}` ({}), line {line}: {}",
-                seed.name, seed.path, self.reason
-            ),
-            None => format!("seed `{}` ({}): {}", seed.name, seed.path, self.reason),
+            Some(line) => text!("load-seed-line", name, path, line, reason),
+            None => text!("load-seed", name, path, reason),
         }
     }
 }
@@ -60,7 +61,7 @@ pub(crate) fn typed(
         let line = valid.iter().filter(|byte| **byte == b'\n').count() + 1;
         SeedError {
             line: Some(line),
-            reason: "the file is not UTF-8 text".to_owned(),
+            reason: text!("load-not-utf8"),
         }
     })?;
     let delimiter = seed.delimiter.chars().next().unwrap_or(',');
@@ -75,10 +76,7 @@ pub(crate) fn typed(
     if let Some(record) = found.iter().find(|record| record.values.len() != width) {
         return Err(SeedError {
             line: Some(record.line),
-            reason: format!(
-                "the record has {} values, and the seed declares {width} columns",
-                record.values.len()
-            ),
+            reason: text!("load-record-width", values = record.values.len(), width),
         });
     }
     cast(database, &seed.columns, &found)
@@ -94,7 +92,7 @@ fn cast(
 ) -> Result<RecordBatch, SeedError> {
     let failed = |error: PortError| SeedError {
         line: None,
-        reason: error.to_string(),
+        reason: error.text(),
     };
     let mut session = session(database, columns).map_err(failed)?;
     // Without records, one row of NULLs gives DuckDB a batch, and so the Arrow types of the
@@ -117,12 +115,12 @@ fn cast(
     let Some(first) = batches.first() else {
         return Err(SeedError {
             line: None,
-            reason: "DuckDB returned no batch for the seed".to_owned(),
+            reason: text!("load-no-seed-batch"),
         });
     };
     let rows = concat_batches(&first.schema(), &batches).map_err(|error| SeedError {
         line: None,
-        reason: error.to_string(),
+        reason: Text::verbatim(error.to_string()),
     })?;
     Ok(if records.is_empty() {
         rows.slice(0, 0)
@@ -175,7 +173,7 @@ fn blamed(
             .err()
             .map(|error| SeedError {
                 line: Some(record.line),
-                reason: error.to_string(),
+                reason: error.text(),
             })
     })
 }
@@ -195,5 +193,5 @@ fn text_batch(columns: &[ResultColumn], records: &[Record]) -> Result<RecordBatc
         })
         .collect();
     RecordBatch::try_new(Arc::new(Schema::new(fields)), arrays)
-        .map_err(|error| PortError::Failed(error.to_string()))
+        .map_err(|error| PortError::Failed(Message::said(error)))
 }

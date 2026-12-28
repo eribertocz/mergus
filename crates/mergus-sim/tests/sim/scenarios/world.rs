@@ -12,10 +12,9 @@ use mergus_contracts::generated::mergus_manifest_v1::{
     Freshness, Health, HealthStatus, MergusManifest, Pin, PinKind, Quality, QualityStatus, Table,
     TableLevel,
 };
-use mergus_contracts::validate_manifest;
+use mergus_contracts::{Text, validate_manifest};
 use mergus_plan::StepFailure;
-use mergus_ports::{CancelToken, Clock};
-use mergus_ports::{FileSystem, Random, Timestamp};
+use mergus_ports::{CancelToken, Clock, FileSystem, Random, Timestamp};
 use mergus_publish::{
     Documents, GoldTable, Integrity, Previous, PublicationChecks, PublicationStep, PublishError,
     Published, Stage6, Verified, publish,
@@ -314,7 +313,7 @@ impl Checks {
             return Err(StepFailure {
                 name: step.to_string(),
                 code: None,
-                message: format!("the {step} failed"),
+                message: Text::verbatim(format!("the {step} failed")),
             });
         }
         Ok(())

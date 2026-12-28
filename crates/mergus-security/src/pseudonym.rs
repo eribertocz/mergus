@@ -1,6 +1,7 @@
 //! Keyed pseudonyms of MG-REQ-1033: the key `pii_key`, the forms of normalization and the
 //! HMAC-SHA256 pseudonym.
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::fmt;
 
 use hmac::{Hmac, Mac};
@@ -58,7 +59,6 @@ impl NormalForm {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PiiKeyError {
     /// The secret of the name does not resolve.
-    #[error("{error}; run `mergus secret set {name}`")]
     Missing {
         /// The name of the secret.
         name: &'static str,
@@ -66,10 +66,6 @@ pub enum PiiKeyError {
         error: Box<SecretError>,
     },
     /// The secret of the name is shorter than [`PII_KEY_MIN_BYTES`] bytes.
-    #[error(
-        "secret `{{ secret = \"{0}\" }}` is shorter than {PII_KEY_MIN_BYTES} bytes; run \
-         `mergus secret set {0}`"
-    )]
     TooShort(&'static str),
 }
 
@@ -87,6 +83,21 @@ impl PiiKeyError {
         format!("mergus secret set {name}")
     }
 }
+
+impl Told for PiiKeyError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Missing { name, error } => text!("security-missing", error, name),
+            Self::TooShort(detail) => text!(
+                "security-too-short",
+                detail,
+                pii_key_min_bytes = PII_KEY_MIN_BYTES
+            ),
+        }
+    }
+}
+
+displayed!(PiiKeyError);
 
 /// The per-environment key of pseudonyms, held as the keyed HMAC-SHA256 state, computed
 /// once. Its bytes are never printed (MG-REQ-1002).

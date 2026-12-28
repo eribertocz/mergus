@@ -1,7 +1,6 @@
 //! The one path every command goes through: its project, its idempotency key, its journal, its
 //! events, its diagnostics and its exit code.
 
-use mergus_contracts::generated::mergus_events_v1::{Actor, ActorKind};
 use mergus_ops::JournalLock;
 use mergus_ports::{FileSystem, ParseOnce, ReadOnce};
 
@@ -12,12 +11,11 @@ use super::audit::audit_verify;
 use super::diagnostic::group;
 use super::doctor::doctor;
 use super::environment::undeclared;
-use super::error::CommandError;
+use super::error::{CommandError, unexpected};
 use super::halt::Halt;
 use super::idempotency::{self, Found};
 use super::init::init;
 use super::name::VERSION;
-use super::ops::Ops;
 use super::output::{Output, diagnostic_line, internal_line};
 use super::ports::Ports;
 use super::project::{self, ProjectEnvironment};
@@ -26,10 +24,10 @@ use super::secret::secret_set;
 use super::table::{Command, DRY_RUN, ENV, IDEMPOTENCY_KEY, PROJECT_FILE};
 use super::validate::validate_command;
 use super::{
-    backup, cli_schema, dev, diff, exit, explain, ls, plan, preview, promote, python, rollback,
-    run, run_id, run_status, schedule, status, trace, ui, why,
+    backup, cli_schema, dev, diff, exit, explain, language, ls, plan, preview, promote, python,
+    rollback, run, run_id, run_status, schedule, status, trace, ui, why,
 };
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, text};
 
 /// The last exit code of an internal error (MG-REQ-1128.3).
 const INTERNAL_LAST: u8 = 19;
@@ -163,7 +161,7 @@ fn finish(
         let run_id = ended.done.run_id.as_deref().unwrap_or_default();
         let trace = trace::of(ports.environment);
         let line = diagnostic_line(ports.clock, (run_id, trace.as_ref()), (error.code(), false));
-        let text = format!("error[{}]: {error}\n", error.code());
+        let text = unexpected(&error);
         let said = line
             .and_then(|line| listener.hear(Message::Log(&line)))
             .and_then(|()| listener.hear(Message::Unexpected(&text)));
@@ -198,13 +196,15 @@ fn reported(
     failure: Option<CommandError>,
     listener: &mut dyn Listener,
 ) -> Ended {
+    let asked = Presentation::of(words);
     let mut output = Output::new(
         Box::new(listener),
-        Presentation::of(words).json,
+        asked.json,
         (ports.clock, ports.files),
         ports.random,
     )
-    .traced(trace::of(ports.environment));
+    .traced(trace::of(ports.environment))
+    .spoken(asked.language);
     output.hide(words);
     // MG-REQ-1541.2, MG-REQ-1541.3: state of another version stops a command that needs it.
     let failure = failure.or_else(|| super::migrate::refused(ports, words));
@@ -244,7 +244,13 @@ fn drive<'a>(
     output: &mut Output<'a>,
 ) -> Result<u8, CommandError> {
     let mut code = exit::SUCCESS;
+    let language = language::invalid(arguments, ports.environment);
+    // MG-REQ-1319.1: a variable never breaks `--json`.
+    if let Some(warning) = language.as_ref().filter(|found| found.warning) {
+        output.aside(warning)?;
+    }
     let diagnostics = match args::parse(arguments) {
+        Ok(_) if let Some(invalid) = language.filter(|found| !found.warning) => vec![invalid],
         Err(error) => vec![Diagnostic::from(&CommandError::from(error))],
         Ok(invocation) if invocation.command == Command::Schema => {
             output.outcome(Outcome::Document(cli_schema::document(&invocation)?))?;
@@ -252,15 +258,7 @@ fn drive<'a>(
         }
         Ok(invocation) => {
             let env = invocation.value(ENV).unwrap_or(mergus_project::PROD);
-            // MG-REQ-1102.1 and MG-REQ-1222.4: only `run`, `backfill` and `promote` journal.
-            // MG-REQ-1102.4: the journals other runs left are loaded before anything else.
-            // MG-REQ-1108.1: who started them is the account of the process.
-            if invocation.command.journals() {
-                let retries_left = super::limits::retries_of(&invocation);
-                let ops = Ops::open(ports, output.run_id())
-                    .map(|ops| ops.with_retries_left(retries_left));
-                output.attach(ops, actor(ports)?);
-            }
+            super::ops::start::journal(ports, &invocation, output)?;
             let ports = &ports.on_environment(env);
             output.set_environment(env);
             output.started(invocation.command, arguments)?;
@@ -318,24 +316,6 @@ fn dispatch(
     }
 }
 
-/// The person who started the command: the account the operating system reports for the
-/// process, never a variable, an argument or a project file (MG-REQ-1108.1).
-///
-/// # Errors
-///
-/// Fails with [`CommandError::Internal`] when the system cannot say: a run with no actor is not
-/// possible.
-fn actor(ports: &Ports<'_>) -> Result<Actor, CommandError> {
-    let id = ports.environment.account().map_err(|error| {
-        CommandError::Internal(format!("who started the run is unknown: {error}"))
-    })?;
-    Ok(Actor {
-        id,
-        kind: ActorKind::Person,
-        on_behalf_of: None,
-    })
-}
-
 /// The diagnostic that stops `invocation` before it runs: `failure`, else, for a command
 /// that reads `project.toml`, an undeclared environment (MG-REQ-1206.3).
 fn refused(
@@ -375,9 +355,9 @@ fn execute(
         Command::AddSource => add_source(ports, invocation)?,
         // `schema` and the others are performed by [`drive`] and [`dispatch`].
         command => {
-            return Err(CommandError::Internal(format!(
-                "`{}` is not run here",
-                command.name()
+            return Err(CommandError::Internal(text!(
+                "runtime-not-run-here",
+                command = command.name()
             )));
         }
     };

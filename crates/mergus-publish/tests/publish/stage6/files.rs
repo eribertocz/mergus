@@ -3,7 +3,7 @@
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
-use mergus_ports::{FileLock, FileSystem, PortError};
+use mergus_ports::{FileLock, FileSystem, Message, PortError};
 use mergus_sim::SimFileSystem;
 
 use super::fixture::Log;
@@ -46,7 +46,9 @@ impl Files {
             && shown.contains(part)
         {
             self.log.push(entry);
-            return Err(PortError::Failed(format!("`{shown}` failed")));
+            return Err(PortError::Failed(Message::said(format!(
+                "`{shown}` failed"
+            ))));
         }
         write()?;
         self.log.push(entry);

@@ -102,7 +102,7 @@ impl Plan {
             };
             result.map_err(|error| CommandError::Unwritable {
                 path: path.clone(),
-                message: error.to_string(),
+                message: error.text(),
             })?;
         }
         Ok(())
@@ -112,7 +112,7 @@ impl Plan {
 fn exists(files: &dyn FileSystem, path: &Path) -> Result<bool, CommandError> {
     files
         .exists(path)
-        .map_err(|error| CommandError::Unreadable(error.to_string()))
+        .map_err(|error| CommandError::Unreadable(error.text()))
 }
 
 /// `text` as a TOML basic string, quoted and escaped (TOML 1.0).

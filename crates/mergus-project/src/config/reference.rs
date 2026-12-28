@@ -2,6 +2,7 @@
 //! `{ file = "<path>" }`, and the deprecated string `secret:<name>`, at the keys of a
 //! configuration file that hold one.
 
+use mergus_contracts::{Text, text};
 use std::ops::Range;
 
 use serde_json::Value;
@@ -69,10 +70,10 @@ impl SecretForm {
 
     /// What makes the reference resolve, as the fix of one that does not.
     #[must_use]
-    pub fn fix(&self) -> String {
+    pub fn fix(&self) -> Text {
         match self {
-            Self::Name(name) | Self::Deprecated(name) => format!("run `mergus secret set {name}`"),
-            Self::File(path) => format!("write the secret file `{path}`"),
+            Self::Name(name) | Self::Deprecated(name) => text!("project-fix-secret", name),
+            Self::File(path) => text!("project-fix-secret-file", path),
         }
     }
 
@@ -264,9 +265,7 @@ pub(crate) fn check(
                 path: path.to_owned(),
                 line,
                 key,
-                message: "is not a secret reference; write `{ secret = \"<name>\" }` or \
-                          `{ file = \"<path>\" }`"
-                    .to_owned(),
+                message: text!("project-not-a-reference"),
                 suggestion: None,
             }),
         }

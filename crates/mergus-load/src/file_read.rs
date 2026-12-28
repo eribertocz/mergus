@@ -1,6 +1,7 @@
 //! Reading the files of a load, one commit each (MG-REQ-0453.4, MG-REQ-0453.5), and its last
 //! commit and registry rows (MG-REQ-0457, MG-REQ-0458).
 
+use mergus_contracts::Text;
 use std::collections::{BTreeMap, BTreeSet};
 
 use arrow::array::{BooleanArray, RecordBatch};
@@ -82,7 +83,7 @@ pub(crate) struct Read {
     /// What the PII detector reported (MG-REQ-0406).
     pub(crate) detected: Detected,
     /// What the report says of the files.
-    pub(crate) notices: Vec<String>,
+    pub(crate) notices: Vec<Text>,
     /// Each file with a sheet that the table leaves out (MG-REQ-0462.5).
     pub(crate) unread: Vec<(String, String)>,
 }

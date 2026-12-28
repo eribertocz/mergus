@@ -10,8 +10,7 @@ use arrow::array::Array;
 use arrow::util::display::array_value_to_string;
 use mergus_ops::{Journal, LineKind, OpsSettings, OpsStore, clean, prepare};
 use mergus_ports::real::{RealDatabase, RealFileSystem};
-use mergus_ports::{FileSystem, SqlText};
-use mergus_ports::{SqlValue, Timestamp};
+use mergus_ports::{FileSystem, SqlText, SqlValue, Timestamp};
 use mergus_sim::{ClockFaults, SimClock};
 use serde_json::{Value, json};
 
