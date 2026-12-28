@@ -17,7 +17,10 @@ resolved by the first of these that answers:
 1. MG-REQ-1001.1: the environment variable `MERGUS_SECRET_<NAME>`, where `<NAME>` is `<name>`
    in ASCII upper case; a variable that is set, even to an empty value, answers;
 2. MG-REQ-1001.2: the operating system keychain (Keychain, Credential Manager, Secret
-   Service), through the `Keychain` port, under the service `mergus` and the account `<name>`;
+   Service), through the `Keychain` port, under the service `mergus` and the account `<name>`, from phase
+   0.10 `<h>/<name>`, where `<h>` names the project (MG-REQ-0540). A secret is of one project: another
+   one that uses the same name on that computer never gets it, and its error says to set its own. A
+   project that was moved, copied or brought from elsewhere asks for its secrets again;
 3. MG-REQ-1001.3: when neither answers, resolution MUST fail with a typed error that names
    the reference and both places looked at, and never a value.
 
@@ -103,7 +106,8 @@ identity (OIDC) and the cloud's standard credential chain, never from a project 
 ### MG-REQ-1007 · mergus secret set
 
 `mergus secret set <name>` MUST read the value from standard input, without echo when it is a
-terminal, and store it in the keychain under the service `mergus` and the account `<name>`.
+terminal, and store it in the keychain under the service `mergus` and the account of MG-REQ-1001.2, in the project
+where it runs.
 The value MUST NOT be accepted as an argument. It prints no value and exits 0 once stored:
 
 1. MG-REQ-1007.1: the value is all of standard input with one trailing line ending (`\n` or
@@ -176,7 +180,12 @@ auth = { bearer = { secret = "stripe_key" } }
    (Ornis C6 DLV-6.4, `secret_reference: "file_table"`). The path is absolute, or relative to
    the directory of `project.toml`. The value is the whole content of that file, read as
    UTF-8, with one trailing line ending (`\n` or `\r\n`) removed. It is read only from that
-   file, never from the chain of MG-REQ-1001.
+   file, never from the chain of MG-REQ-1001. From phase 0.10 this form is for a server that an
+   installer prepares: the path is absolute and, its links followed, outside the four parts of the project
+   and of every place they name, or it is an error with the next free `MG-10xx` code and exit code 1 that
+   says to take it out. Mergus writes no such file, and none is in a backup. The installer may have the
+   operating system keep it encrypted and give it to Mergus alone, such as the credentials of systemd:
+   Mergus reads its path as any other.
 5. MG-REQ-1008.5: a file that is missing, cannot be read, is not UTF-8 or is empty after the
    line ending is removed is the error with the next free `MG-10xx` code and exit code 1,
    which names the reference's key and the path, and never any part of the content. `validate`

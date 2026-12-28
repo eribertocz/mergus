@@ -65,15 +65,16 @@ MG-REQ-0816.1, the rows of `preview` and `dev`, and the excerpts of an error:
 - Depends: MG-REQ-0816, MG-REQ-1035, MG-REQ-1055
 - Decision: 0173
 
-### MG-REQ-1070 · A secret file open to others is named
+### MG-REQ-1070 · A secret file open to others is refused
 
-`validate`, `doctor` and every command that reads a secret from a file MUST warn, with their own next
-free `MG-10xx` code and exit code 0, when another user of the machine can read that file, naming the
-file and the command that closes it, never its content. On Windows it is an access list that lets
+`validate`, `doctor` and every command that reads a secret from a file MUST stop, with the next
+free `MG-10xx` code and exit code 1, and use no value of it, when another user of the machine can read that
+file, naming the file and the command that closes it, never its content. The administrator of the machine can
+read any file: the documentation says it. On Windows it is an access list that lets
 in anyone but the user, the system and the administrators.
 
 - Kind: behavior
-- Verify: test `mg_req_1070_open_secret_file_warned`
+- Verify: test `mg_req_1070_open_secret_file_refused`
 - Decision: 0173
 
 ### MG-REQ-1071 · A shortened audit log is noticed
