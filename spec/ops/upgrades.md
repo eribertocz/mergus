@@ -126,6 +126,7 @@ database, written by that version. The tests read every fixture with the current
 run it to a publication, after the migrations of MG-REQ-1541 and MG-REQ-1547. When a phase closes,
 the specifier files the issue that adds the fixture of the released version.
 
+- Until: 0.10 (replaced by MG-REQ-1546, decision 0198)
 - Kind: behavior
 - Phase: 0.9
 - Verify: test `mg_req_1548_released_state_fixtures_are_read`
@@ -156,6 +157,7 @@ its own minor version, so that an installer can run it after each upgrade (C6 DL
 3. MG-REQ-1552.3: the fixtures of MG-REQ-1548 start with one written by 0.8.0, and the tests
    also run `migrate` twice on each fixture and compare the state.
 
+- Until: 0.10 (replaced by MG-REQ-1546, decision 0198)
 - Kind: behavior
 - Verify: test `mg_req_1552_migrate_resumes_and_is_idempotent`
 - Phase: 0.9
@@ -180,6 +182,7 @@ binary's state version:
    `--json` it prints one object with `from`, `to`, `backup` (a path, or `null` when nothing
    changed) and `changed` (the paths, sorted); it emits no new `mergus_events` event.
 
+- Until: 0.10 (replaced by MG-REQ-1546, decision 0198)
 - Kind: behavior
 - Phase: 0.9
 - Verify: test `mg_req_1553_migrate_command`
@@ -202,6 +205,7 @@ project's files to their replacements (MG-REQ-1546), and touch no state:
 4. MG-REQ-1554.4: with `--json` it prints one object with `changed`, the paths relative to the
    project root, with `/`, sorted; with `--dry-run`, the paths it would change.
 
+- Until: 0.10 (replaced by MG-REQ-1546, decision 0198)
 - Kind: behavior
 - Phase: 0.9
 - Verify: test `mg_req_1554_migrate_project_rewrites_deprecated_forms`

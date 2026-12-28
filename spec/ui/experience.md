@@ -111,7 +111,6 @@ offer a table alternative to the graph, and be fully usable by keyboard.
 
 - Kind: behavior
 - Verify: test `mg_req_1426_ui_performance_and_accessibility`
-- Phase: 0.10
 
 ### MG-REQ-1427 · Visual identity
 
@@ -146,7 +145,6 @@ values of MG-REQ-1480. The owner approved the logo on 2026-12-26:
 
 - Kind: behavior
 - Verify: review `ui-identity-tokens`
-- Phase: 0.10
 - Decision: 0177, 0183, 0184, 0188
 
 ### MG-REQ-1455 · The bar of every screen
@@ -175,7 +173,6 @@ it with pictures of the screen in light and dark, at 1440 and at 390 pixels wide
 
 - Kind: behavior
 - Verify: test `mg_req_1455_components_states_and_pictures`
-- Phase: 0.10
 - Depends: MG-REQ-1438, MG-REQ-1439
 - Decision: 0144
 
@@ -198,7 +195,6 @@ The UI MUST feel smooth and calm, as the approved prototype does (owner, 2026-12
 
 - Kind: behavior
 - Verify: test `mg_req_1481_motion_uses_tokens_and_drops_no_frames`
-- Phase: 0.10
 - Depends: MG-REQ-1438, MG-REQ-1455
 - Decision: 0177
 

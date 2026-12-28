@@ -126,6 +126,7 @@ From its first piece on, the build of `ui/` MUST write one `ceyx.ui_manifest` do
 
 - Kind: behavior
 - Verify: test `mg_req_1440_pieces_described_by_manifest`
+- Phase: 0.11
 - Depends: MG-REQ-1407
 - Decision: 0144, 0147, 0150
 

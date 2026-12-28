@@ -85,6 +85,7 @@ a new `v<MAJOR>` folder, or a minor or patch change without the matching increme
 When Mergus reads a document of a contract it owns, it MUST accept every minor version of
 the same major version up to the latest it knows.
 
+- Until: 0.10 (replaced by MG-REQ-1546, decision 0198)
 - Kind: behavior
 - Verify: test `mg_req_0206_older_minor_versions_accepted`
 

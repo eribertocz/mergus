@@ -34,6 +34,7 @@ state of its own; views read the ops tables.
 
 - Kind: behavior
 - Verify: review `ui-contracts-only`
+- Phase: 0.11
 
 ### MG-REQ-1402 · Same pieces in both modes
 
@@ -46,6 +47,7 @@ version 0.17.0 and the check of its signed statement, planned for phase 1.1.
 
 - Kind: behavior
 - Verify: test `mg_req_1402_pieces_mount_in_reference_host`
+- Phase: 0.11
 - Depends: MG-REQ-1439, MG-REQ-1440, MG-REQ-1441
 - Decision: 0144, 0147
 
