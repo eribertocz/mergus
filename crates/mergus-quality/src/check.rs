@@ -1,59 +1,38 @@
-//! The tests of `quality/tests.md` and their actions (MG-REQ-0801).
+//! The tests of a model and their actions (MG-REQ-0806).
 
 use mergus_ports::SqlValue;
-
-/// The names of the tests of `quality/tests.md`, sorted.
-pub const TESTS: [&str; 8] = [
-    "accepted_values",
-    "expr",
-    "freshness",
-    "not_null",
-    "range",
-    "relationship",
-    "row_count_change",
-    "unique",
-];
 
 /// What a failed test does to the new version.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Action {
-    /// No prefix or `block`: the new version is not published (the default).
+    /// A test of `checks`: the new version is not published.
     Block,
-    /// `warn`: the new version is published with a visible warning.
+    /// A test of `warnings`: the new version is published with a visible warning.
     Warn,
 }
 
 /// One test with its arguments.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Test {
-    /// `not_null(cols)`: no nulls. A column may be a DuckDB `GLOB` pattern, such as `*_id`,
+    /// `not_null`: no nulls. A column may be a DuckDB `GLOB` pattern, such as `*_id`,
     /// matched without case (MG-REQ-0806.2).
     NotNull {
-        /// The columns and patterns, as written.
-        columns: Vec<String>,
+        /// The column or the pattern, as written.
+        pattern: String,
     },
-    /// `unique(cols)`: no two rows with the same values of the columns.
+    /// `unique`: no two rows with the same values of the columns.
     Unique {
         /// The columns.
         columns: Vec<String>,
     },
-    /// `accepted_values(col, [values])`: only the listed values.
+    /// `accepted_values`: only the listed values.
     AcceptedValues {
         /// The column.
         column: String,
         /// The accepted values.
         values: Vec<SqlValue>,
     },
-    /// `range(col, min=, max=)`: every value between the bounds, both included.
-    Range {
-        /// The column.
-        column: String,
-        /// The lower bound, when given.
-        min: Option<SqlValue>,
-        /// The upper bound, when given.
-        max: Option<SqlValue>,
-    },
-    /// `relationship(col, model.col)`: every value exists in another model.
+    /// `relationship`: every value exists in another model.
     Relationship {
         /// The column of the tested table.
         column: String,
@@ -62,20 +41,20 @@ pub enum Test {
         /// The column of the referenced model.
         model_column: String,
     },
-    /// `expr('<sql boolean>')`: the condition is true for every row.
+    /// `expect`: the condition is true for every row.
     Expr {
-        /// The SQL condition, without its quotes.
+        /// The SQL condition.
         sql: String,
         /// The run parameters it uses, in the order of the text (MG-REQ-0804.2).
         parameters: Vec<ExprParameter>,
     },
-    /// `row_count_change(max=<pct>)`: the row count changed by at most `max` percent from
+    /// `row_count_change`: the row count changed by at most this percentage from
     /// the `row_count` of the table in the manifest the environment's pointer names.
     RowCountChange {
         /// The largest change allowed, in percent.
         max_percent: f64,
     },
-    /// `freshness(col, max=<duration>)`: the newest value is at most `max` older than
+    /// `freshness`: the newest value is at most this duration older than
     /// `$run_time`.
     Freshness {
         /// The column.
@@ -94,16 +73,16 @@ impl Test {
     }
 }
 
-/// One test of a model: an item of `checks` or `warnings`, or a `checks` entry.
+/// One test of a model: an item of `checks` or `warnings`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Check {
-    /// Its action: that of its table, or of the prefix of its entry.
+    /// Its action: that of its table.
     pub action: Action,
     /// The test.
     pub test: Test,
 }
 
-/// A run parameter an `expr` may use (MG-REQ-0804.2).
+/// A run parameter an `expect` may use (MG-REQ-0804.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum RunParameter {
     /// `$run_date`: the `DATE` of the run's start time in UTC.
@@ -112,7 +91,7 @@ pub enum RunParameter {
     RunTime,
 }
 
-/// One use of a run parameter in the text of an `expr`.
+/// One use of a run parameter in the text of an `expect`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExprParameter {
     /// The byte offset of its `$` in the text.

@@ -112,7 +112,7 @@ fn mg_req_0316_unknown_key_rejected_with_suggestion() {
 
 #[test]
 fn mg_req_0317_configuration_has_no_expressions() {
-    let project = "name = \"sales\"\n[gold]\nprofile = \"cloud\"\ncatalog = \"secret:gold\"\n\
+    let project = "name = \"sales\"\n[gold]\nprofile = \"cloud\"\ncatalog = { secret = \"gold\" }\n\
                    location = \"s3://bucket/$run_date/$HOME\"\n";
     let configuration = read(&[("project.toml", project)]).unwrap();
     assert_eq!(
@@ -271,7 +271,7 @@ fn mg_req_0362_only_due_keys_are_known() {
 
     let full = "name = \"sales\"\nmergus = \">=1.4, <2\"\n\
                 [gold]\nprofile = \"cloud\"\nlocation = \"s3://g\"\n\
-                catalog = \"secret:gold_catalog\"\ndata_path = \"s3://g/data\"\n\
+                catalog = { secret = \"gold_catalog\" }\ndata_path = \"s3://g/data\"\n\
                 [raw]\nprofile = \"local\"\nlocation = \"/data/raw\"\n\
                 catalog = \"/meta/raw.ducklake\"\ndata_path = \"/disk/raw\"\n\
                 [ops]\nprofile = \"shared\"\nlocation = \"/data/ops\"\n";

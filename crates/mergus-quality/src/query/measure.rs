@@ -54,7 +54,7 @@ impl<'a> Measures<'a> {
     /// The condition of a row that violates the row-level `test`.
     pub(super) fn violation(&mut self, index: usize, test: &Test) -> Result<SqlText, CompileError> {
         Ok(match test {
-            Test::NotNull { columns } => self.not_null(columns),
+            Test::NotNull { pattern } => self.not_null(pattern),
             Test::Unique { columns } => self.unique(index, columns),
             Test::AcceptedValues { column, values } => {
                 let marks = SqlText::placeholders(values.len());
@@ -66,7 +66,6 @@ impl<'a> Measures<'a> {
                     marks
                 )
             }
-            Test::Range { column, min, max } => self.range(column, min.as_ref(), max.as_ref()),
             Test::Relationship {
                 column,
                 model,
@@ -102,15 +101,11 @@ impl<'a> Measures<'a> {
             .extend(values.into_iter().map(Parameter::Value));
     }
 
-    fn not_null(&self, patterns: &[String]) -> SqlText {
+    fn not_null(&self, pattern: &str) -> SqlText {
         let nulls: Vec<SqlText> = self
             .columns
             .iter()
-            .filter(|column| {
-                patterns
-                    .iter()
-                    .any(|pattern| matches_column(pattern, column))
-            })
+            .filter(|column| matches_column(pattern, column))
             .map(|column| sql!("{column} IS NULL", column = column_of(column)))
             .collect();
         if nulls.is_empty() {
@@ -140,20 +135,6 @@ impl<'a> Measures<'a> {
             .map(|column| sql!("{column} IS NOT NULL", column = column_of(column)));
         let present = SqlText::join(present, &sql!(" AND "));
         sql!("{present} AND t.{window}", present, window)
-    }
-
-    fn range(&mut self, column: &str, min: Option<&SqlValue>, max: Option<&SqlValue>) -> SqlText {
-        let column = column_of(column);
-        let mut outside = Vec::new();
-        if let Some(min) = min {
-            outside.push(sql!("{column} < ?", column));
-            self.values([min.clone()]);
-        }
-        if let Some(max) = max {
-            outside.push(sql!("{column} > ?", column));
-            self.values([max.clone()]);
-        }
-        SqlText::join(outside, &sql!(" OR "))
     }
 
     /// A changed row whose value is missing from the whole referenced model, joined on its

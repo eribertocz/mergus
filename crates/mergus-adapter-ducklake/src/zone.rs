@@ -88,7 +88,7 @@ pub enum Catalog {
     },
     /// A PostgreSQL database, for `cloud`, whose connection is a secret.
     Postgres {
-        /// The secret reference of the connection, `secret:<name>`.
+        /// The secret reference of the connection, `{ secret = "<name>" }`.
         secret: String,
     },
 }

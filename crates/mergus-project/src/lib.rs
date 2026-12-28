@@ -12,8 +12,6 @@
 //! (MG-REQ-0364) and returns each file as JSON with its canonical form (MG-REQ-0318).
 //! [`key_line`] gives the line of a key in such a file, so that other crates locate their
 //! problems without parsing TOML themselves (MG-REQ-0186).
-//! [`deprecated_values`] finds the durations, windows and delete columns in a deprecated form
-//! (MG-REQ-0384.4), and [`check_lists`] the tests written as a list (MG-REQ-0806.6).
 //! [`Configuration::for_environment`] gives the configuration an environment sees: `prod`, by
 //! default, or one of `[environments.<name>]`, which overrides the gold zone (MG-REQ-1206) and
 //! the values of the [`Parameters`] that `[parameters]` declares (MG-REQ-0693).
@@ -41,8 +39,7 @@
 //! [`canonical_sql`] writes them in their one form (MG-REQ-0677), and [`edit_sql_steps`] does
 //! one [`StepEdit`] on them, with the references between them rewritten (MG-REQ-0377).
 //!
-//! [`PartitionBy`] reads `partition_by`, `date_trunc('<grain>', <column>)` or its deprecated
-//! form, which [`deprecated_partitions`] finds (MG-REQ-0658).
+//! [`PartitionBy`] reads `partition_by`, `date_trunc('<grain>', <column>)` (MG-REQ-0658).
 //!
 //! [`read_macros`] runs each `macros/*.sql` through the
 //! [`Database`](mergus_ports::Database) port in a sandboxed session, which must show only new
@@ -78,13 +75,12 @@ mod reuse;
 mod sql;
 
 pub use config::{
-    CheckList, ConfigFile, ConfigKind, Configuration, Cron, DEFAULT_EVERY, DEFAULT_PAUSE_AFTER,
-    DEFAULT_PROMOTION_BRANCH, DEFAULT_TIME_ZONE, DeprecatedValue, Effective, ModelOptions, Origin,
-    PROD, Parameter, ParameterOrigin, ParameterType, ParameterValueError, Parameters,
-    ProjectLimits, RUN_PARAMETERS, RunParameter, ScalarType, Schedule, SecretForm, SecretUse,
-    Section, Setting, Source, Trigger, TriggerKind, UndeclaredEnvironment, check_lists,
-    deprecated_values, is_dev, key_line, parse_positive, parse_wall_time, read_configuration,
-    read_model_options, secret_references, secrets_of, toml_to_json,
+    ConfigFile, ConfigKind, Configuration, Cron, DEFAULT_EVERY, DEFAULT_PAUSE_AFTER,
+    DEFAULT_PROMOTION_BRANCH, DEFAULT_TIME_ZONE, Effective, ModelOptions, Origin, PROD, Parameter,
+    ParameterOrigin, ParameterType, ParameterValueError, Parameters, ProjectLimits, RUN_PARAMETERS,
+    RunParameter, ScalarType, Schedule, SecretForm, SecretUse, Setting, Source, Trigger,
+    TriggerKind, UndeclaredEnvironment, is_dev, key_line, parse_positive, parse_wall_time,
+    read_configuration, read_model_options, secret_references, secrets_of, toml_to_json,
 };
 pub use error::{
     LayoutError, NameKind, ParameterError, ProjectError, ProjectWarning, PythonModelError,
@@ -101,8 +97,7 @@ pub use python::{
 pub use read::{ReadModel, ReadProject};
 pub use reuse::{LARGE_SEED_BYTES, Macro, Macros, Seed, Seeds, read_macros, read_seeds, sql_calls};
 pub use sql::{
-    DeprecatedPartition, KnownTables, ModelReads, PARTITION_BY, PartitionBy, RunParameters,
-    SchemaSession, SqlStep, StepEdit, StepHeader, StepPlace, WrittenStep, canonical_sql, check_sql,
-    check_sql_models, deprecated_partitions, edit_sql_steps, read_model_reads, read_sql_step,
-    read_sql_steps, sql_schema,
+    KnownTables, ModelReads, PARTITION_BY, PartitionBy, RunParameters, SchemaSession, SqlStep,
+    StepEdit, StepHeader, StepPlace, WrittenStep, canonical_sql, check_sql, check_sql_models,
+    edit_sql_steps, read_model_reads, read_sql_step, read_sql_steps, sql_schema,
 };

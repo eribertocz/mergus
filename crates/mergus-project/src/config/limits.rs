@@ -76,8 +76,8 @@ impl Configuration {
 /// read by [`Interval::parse`] alone.
 #[must_use]
 pub fn parse_wall_time(text: &str) -> Option<Duration> {
-    Interval::parse(text)
-        .filter(|read| read.is_deprecated() && read.shortest_unit() <= Unit::Hour)
+    Interval::from_compact(text)
+        .filter(|read| read.shortest_unit() <= Unit::Hour)
         .map(|read| read.duration())
 }
 

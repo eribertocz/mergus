@@ -2294,7 +2294,6 @@ dependencies = [
  "arrow",
  "ctrlc",
  "divan",
- "flate2",
  "insta",
  "mergus-adapter-ducklake",
  "mergus-catalog",
@@ -2319,7 +2318,6 @@ dependencies = [
  "rpassword",
  "serde_json",
  "sqllogictest",
- "tar",
 ]
 
 [[package]]
@@ -2679,7 +2677,6 @@ dependencies = [
  "mergus-ports",
  "mergus-project",
  "mergus-publish",
- "mergus-quality",
  "mergus-security",
  "mergus-sim",
  "serde_json",

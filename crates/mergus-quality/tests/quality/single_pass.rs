@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use arrow::array::{Array, StringArray};
 use mergus_ports::{DatabaseConnection, SqlText, SqlValue, sql};
 use mergus_quality::{CompileError, QualityQuery, Relation, Scope, Test, compile};
+use serde_json::{Value, json};
 
 const SETUP: &str = "
 CREATE TABLE customers (id INTEGER);
@@ -29,24 +30,28 @@ const NOV_26_13H: i64 = 1_795_698_000_000_000;
 const NOV_30_0H: i64 = 1_795_996_800_000_000;
 const NOV_30_0H01: i64 = 1_795_996_860_000_000;
 
-const CHECKS: [&str; 12] = [
-    "not_null(ID, *_ID)",
-    "unique(id)",
-    "accepted_values(status, ['open', 'closed'])",
-    "range(amount, min=0, max=100)",
-    "relationship(customer_id, customers.id)",
-    "expr('amount < 90 OR status = ''closed''')",
-    "row_count_change(max=10%)",
-    "freshness(loaded_at, max=1d)",
-    "warn not_null(status)",
-    "expr('loaded_at < $run_time AND CAST(loaded_at AS DATE) < $run_date')",
-    "freshness(day, max=1d)",
-    "expr('amount < 150 -- a note')",
-];
+/// The tests of the table, in the order of the results.
+#[cfg(test)]
+fn checks() -> [Value; 12] {
+    [
+        json!({ "not_null": "*ID" }),
+        json!({ "unique": "id" }),
+        json!({ "accepted_values": { "status": ["open", "closed"] } }),
+        common::expect("amount IS NULL OR amount BETWEEN 0 AND 100"),
+        json!({ "relationship": { "customer_id": "customers.id" } }),
+        common::expect("amount < 90 OR status = 'closed'"),
+        json!({ "row_count_change": 10 }),
+        json!({ "freshness": { "loaded_at": "1 day" } }),
+        json!({ "not_null": "status" }),
+        common::expect("loaded_at < $run_time AND CAST(loaded_at AS DATE) < $run_date"),
+        json!({ "freshness": { "day": "1 day" } }),
+        common::expect("amount < 150 -- a note"),
+    ]
+}
 
 #[cfg(test)]
 fn query() -> QualityQuery {
-    let tests: Vec<Test> = CHECKS.iter().map(|entry| common::test(entry)).collect();
+    let tests: Vec<Test> = checks().iter().map(common::test).collect();
     let name = ["main".to_owned(), "orders".to_owned()];
     let columns = ["id", "customer_id", "status", "amount", "loaded_at", "day"].map(str::to_owned);
     let references = BTreeMap::from([(
@@ -101,7 +106,7 @@ fn mg_req_0812_single_pass_per_table() {
     // The time of day decides `freshness`: the newest `loaded_at` is 2026-11-28 12:00.
     assert_eq!(run(NOV_29_13H, Some(5))[6..8], [0, 1]);
     assert_eq!(run(NOV_29_11H, None)[6], 0);
-    // `$run_time` and `$run_date` are bound in `expr`: two rows are loaded after the run,
+    // `$run_time` and `$run_date` are bound in `expect`: two rows are loaded after the run,
     // and one on the day of the run.
     assert_eq!(run(NOV_26_13H, Some(5))[9], 3);
     // A `DATE` is midnight UTC: the newest `day`, 2026-11-29, is one day old at midnight.

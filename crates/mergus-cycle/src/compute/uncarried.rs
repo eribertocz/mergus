@@ -163,7 +163,8 @@ mod tests {
         let erp = "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"erp.duckdb\"\n\n\
                    [tables.customers]\nkey = \"id\"\n";
         let local = "\"local\"\nlocation = \"lake/raw\"\ncatalog = \"lake/raw.ducklake\"";
-        let served = "\"cloud\"\nlocation = \"s3://lake/raw\"\ncatalog = \"secret:raw_catalog\"";
+        let served =
+            "\"cloud\"\nlocation = \"s3://lake/raw\"\ncatalog = { secret = \"raw_catalog\" }";
         assert_eq!(read(local, Some(erp)), [true, true]);
         assert_eq!(read(served, Some(erp)), [false, true]);
         assert_eq!(read(local, None), [false, false]);

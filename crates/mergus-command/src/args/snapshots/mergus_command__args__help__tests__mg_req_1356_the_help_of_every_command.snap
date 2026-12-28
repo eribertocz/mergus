@@ -18,7 +18,6 @@ Commands:
   init             Create a project in the current folder.
   lineage          Show the lineage of a model or a column, with the version each node came from.
   ls               List the selected models and why each one is selected; with `--parameters`, the parameters a step may use.
-  migrate          Migrate the state to this binary's version, or roll it back; with `--project`, rewrite deprecated forms in the project's files.
   new model        Create a model file with a minimal example.
   plan             Write the plan of the selected models; execute nothing.
   preview          Show the rows of a step of a model, computed in work on all the rows of its inputs; publish nothing.
@@ -249,22 +248,6 @@ Options:
   --exclude <selection>   The models to leave out of the selection.
   --parameters            List the parameters a step may use instead of the models.
   --env <value>           The environment to work on. Default: `prod`.
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print events in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language of the text for a person.
-
-----
-Usage: mergus migrate [<options>]
-
-Migrate the state to this binary's version, or roll it back; with `--project`, rewrite deprecated forms in the project's files.
-
-Options:
-  --project               Rewrite the deprecated forms in the project's files instead of the state.
-  --rollback              Restore the newest backup of the state.
-  --dry-run               Show what would change; write nothing.
-  --yes                   Do not ask for confirmation.
   --project-file <value>  The `project.toml` to use instead of the one found from here.
   --json                  Print events in JSON.
   --quiet                 Show only errors.

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use arrow::array::{Array, AsArray};
 use mergus_quality::{QualityQuery, Relation, Scope, compile_examples, compile_sample};
+use serde_json::json;
 
 use crate::common;
 
@@ -55,8 +56,8 @@ fn mg_req_0815_3_mg_req_0816_failing_keys_and_rows() {
         references: &references,
     };
     let (range, whole) = (
-        common::test("range(amount, min=0)"),
-        common::test("row_count_change(max=10%)"),
+        common::test(&common::expect("amount IS NULL OR amount >= 0")),
+        common::test(&json!({ "row_count_change": 10 })),
     );
     let keys = |key: &[&str]| {
         let key: Vec<String> = key.iter().map(|&column| column.to_owned()).collect();

@@ -4,17 +4,14 @@
 
 | Type | Role |
 |---|---|
-| `parse_check` | Parses one `checks` entry into a `Check`, against a `CheckContext` |
 | `CheckContext` | The `SqlParser` port and the names of the project's models |
-| `read_checks` | Reads every test of a `ModelOptions`, in both forms, each with its `Origin` |
+| `read_checks` | Reads every test of a `ModelOptions`, each with its `Origin` |
 | `model_tests` | Checks the tests of the whole project and gives the texts of each fingerprint |
-| `rewrite_checks`, `Rewritten`, `TestTables` | A deprecated list written as the tables that replace it, or the entries they cannot hold |
 | `matches_column` | A `not_null` pattern: a DuckDB `GLOB` without case |
-| `Check`, `Action`, `Test` | A parsed entry: `Block` or `Warn`, and the test with its arguments |
-| `ExprParameter`, `RunParameter` | A `$run_date` or `$run_time` of an `expr`, at its place in the text |
-| `TESTS` | The names of the tests of `quality/tests.md` |
-| `CheckError` | `UnknownTest` (`MG-0801`), `Malformed` (`MG-0802`), `NonDeterministic` (`MG-0803`), `OutsideRow` (`MG-0806`) |
-| `LocatedError`, `ReadError` | A `CheckError` with its file and line; a port failure or the invalid entries |
+| `Check`, `Action`, `Test` | A parsed item: `Block` or `Warn`, and the test with its values |
+| `ExprParameter`, `RunParameter` | A `$run_date` or `$run_time` of an `expect`, at its place in the text |
+| `CheckError` | `Malformed` (`MG-0802`), `NonDeterministic` (`MG-0803`), `OutsideRow` (`MG-0806`) |
+| `LocatedError`, `ReadError` | A `CheckError` with its file and line; a port failure or the invalid items |
 | `compile`, `CompileError` | Turns the tests of one table into one `QualityQuery` |
 | `Relation`, `Scope` | The candidate table, its columns and referenced relations; every row, or the changed periods |
 | `QualityQuery`, `Parameter` | The SQL, its parameters in placeholder order, its result columns |
@@ -28,12 +25,9 @@
 
 1. `read_checks` takes the options `checks` and `warnings`, the union of every folder level.
    An item of a table is the JSON of that test alone, such as `{"not_null": "*_id"}`:
-   `syntax/table.rs` gives its arguments to the same builders as the list form. A text is an
-   entry of the deprecated list and goes to `parse_check`. `syntax/item.rs` turns any `Check`
-   back into its items, whose TOML is the text of a report, of a fingerprint and of a
-   rewritten list.
-2. `parse_check` splits the entry into tokens, reads an optional `block` or `warn` prefix
-   and the test name, and builds the `Test` from its arguments. For `expr`, it asks the
+   `syntax/table.rs` builds its `Test`. `syntax/item.rs` turns any `Check` back into its items,
+   whose TOML is the text of a report and of a fingerprint.
+2. For `expect`, it asks the
    `SqlParser` port for the tree of `SELECT <text>` and walks it: the tree must be exactly
    one expression with no clause, no `FUNCTION` node (nor a bare `COLUMN_REF`, which is how
    DuckDB writes `current_date`) may name a clock or random function, and every `PARAMETER`
@@ -53,16 +47,16 @@
    be rewritten by DuckDB into a second scan.
 4. Each row-level test is `count(*) FILTER (WHERE __mergus_changed AND <violation>)`.
    `relationship` joins the distinct values of the relation the caller gives for the model,
-   so no row is repeated. In `expr`, each run parameter becomes a bound placeholder.
+   so no row is repeated. In `expect`, each run parameter becomes a bound placeholder.
    `row_count_change` compares the row count with the bound published count `p`, and
    `freshness` the newest value, a `DATE` read as midnight UTC, with the bound `$run_time`
    minus the duration. `checked_rows` counts the changed rows.
 5. The runtime binds `QualityQuery::bind` and runs the query; the result is one row.
 6. For each row-level test that failed, the runtime runs `compile_examples`: the same scan,
    joins and violation, grouped by the key columns, ordered by them, limited to three.
-7. The runtime gives every `TestResult` to a `Gate`. A failed test without prefix or with
-   `block` makes `Gate::blocks` true and `Gate::message` the text of `MG-0804`; a failed
-   `warn` test only counts in the model's `Tally`.
+7. The runtime gives every `TestResult` to a `Gate`. A failed test of
+   `checks` makes `Gate::blocks` true and `Gate::message` the text of `MG-0804`; a failed
+   test of `warnings` only counts in the model's `Tally`.
 8. After the commit, the runtime gives `propagate` the direct upstream models of each model
    and the gold models whose own tests warned; it repeats one pass over the models, adding
    each one an upstream model of which is already reached, until a pass adds none.
@@ -71,8 +65,8 @@
 
 - `mergus-ports`, without the feature `real`: `SqlValue`, `SqlParser` and `PortError`.
 - `mergus-contracts`: `Interval`, the one reader of durations.
-- `mergus-project`: `ModelOptions`, `Origin`, `ProjectError`, `LayoutError`, `closest_name`
-  and `is_valid_name`.
+- `mergus-project`: `ModelOptions`, `Origin`, `ProjectError`, `LayoutError` and
+  `is_valid_name`.
 - `serde_json`: the values of the effective options and the parser's tree.
 - `thiserror`: derives the errors.
 - Dev-dependencies on `mergus-ports` with the feature `real` and on `arrow`, to parse with

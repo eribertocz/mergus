@@ -217,7 +217,7 @@ fn mg_req_0654_incremental_needs_partition_or_key() {
         &[],
         &[
             ("refresh", json!("incremental")),
-            ("partition_by", json!("sold_at:month")),
+            ("partition_by", json!("date_trunc('month', sold_at)")),
             ("key", json!(["order_id", "line"])),
         ],
     );

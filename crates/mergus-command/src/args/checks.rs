@@ -41,8 +41,6 @@ pub(super) fn exclusive(invocation: &Invocation) -> Result<(), UsageError> {
         Command::NewModel => &[("--sql", "--py")],
         Command::Lineage => &[(crate::table::UPSTREAM, crate::table::DOWNSTREAM)],
         Command::Schema => &[("--all", "command")],
-        // MG-REQ-1554.3: version control restores the project's files.
-        Command::Migrate => &[(table::FILES, table::RESTORE)],
         Command::Ui => &table::PRINTED_ALONE,
         _ => &[],
     };

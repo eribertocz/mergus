@@ -13,20 +13,20 @@ const ROOT: &str = "/project";
 const SOURCES: [(&str, &str); 6] = [
     (
         "orders",
-        "kind = \"database\"\nconnection = \"secret:erp\"\n[tables.orders]\nincremental = \"updated_at\"\n",
+        "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\nincremental = \"updated_at\"\n",
     ),
     ("drops", "kind = \"files\"\nlocation = \"drops\"\n"),
     (
         "plain",
-        "kind = \"database\"\nconnection = \"secret:erp\"\n[tables.items]\n",
+        "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.items]\n",
     ),
     (
         "linked",
-        "kind = \"database\"\nmode = \"connect\"\nconnection = \"secret:erp\"\n[tables.items]\nincremental = \"at\"\n",
+        "kind = \"database\"\nmode = \"connect\"\nconnection = { secret = \"erp\" }\n[tables.items]\nincremental = \"at\"\n",
     ),
     (
         "unkept",
-        "kind = \"database\"\nraw = false\nconnection = \"secret:erp\"\n[tables.items]\nincremental = \"at\"\n",
+        "kind = \"database\"\nraw = false\nconnection = { secret = \"erp\" }\n[tables.items]\nincremental = \"at\"\n",
     ),
     ("api", "kind = \"rest\"\n"),
 ];
@@ -66,7 +66,7 @@ fn problems(project: &str) -> Vec<(usize, String)> {
 fn mg_req_0733_triggers_validated_and_fired() {
     let valid = "name = \"sales\"\n[schedule]\ntime_zone = \"America/Lima\"\npause_after = 5\n\
                  [[triggers]]\nname = \"weekday_morning\"\ncron = \"0 6 * * 1-5\"\n\
-                 [[triggers]]\nname = \"new_orders\"\nsource = \"orders\"\nevery = \"5m\"\n\
+                 [[triggers]]\nname = \"new_orders\"\nsource = \"orders\"\nevery = \"5 minutes\"\n\
                  [[triggers]]\nname = \"new_drops\"\nsource = \"drops\"\n";
     let schedule = read(valid).unwrap().schedule();
     assert_eq!(schedule.time_zone_name, "America/Lima");
@@ -170,7 +170,7 @@ fn mg_req_0733_invalid_schedule_is_mg_0712() {
             "triggers[0].cron",
         ),
         (
-            trigger("name = \"a\"\ncron = \"0 6 * * *\"\nevery = \"5m\""),
+            trigger("name = \"a\"\ncron = \"0 6 * * *\"\nevery = \"5 minutes\""),
             5,
             "triggers[0].every",
         ),
@@ -192,12 +192,12 @@ fn mg_req_0733_invalid_schedule_is_mg_0712() {
             "triggers[0].source",
         ),
         (
-            trigger("name = \"a\"\nsource = \"orders\"\nevery = \"30s\""),
+            trigger("name = \"a\"\nsource = \"orders\"\nevery = \"30 seconds\""),
             5,
             "triggers[0].every",
         ),
         (
-            trigger("name = \"a\"\nsource = \"orders\"\nevery = \"5d\""),
+            trigger("name = \"a\"\nsource = \"orders\"\nevery = \"5m\""),
             5,
             "triggers[0].every",
         ),

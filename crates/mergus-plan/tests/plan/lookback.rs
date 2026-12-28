@@ -69,7 +69,7 @@ fn mg_req_0655_lookback_recomputes_without_token_noise() {
         &[],
         &[
             ("refresh", json!("incremental")),
-            ("partition_by", json!("sold_at:month")),
+            ("partition_by", json!("date_trunc('month', sold_at)")),
             ("lookback", json!(2)),
         ],
     );

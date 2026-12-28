@@ -94,7 +94,6 @@ fn mg_req_1002_an_event_hides_the_secret_and_keeps_what_names_it() {
         ["--param", "url=https://example.com/a?b=c@d"],
         // What is before `=` names a value only when it is a name.
         ["--param", "note=the db_password=ten"],
-        ["--db_password=secret:erp", "orders"],
         ["erp_token", "orders"],
     ] {
         assert_eq!(started(&kept), kept);

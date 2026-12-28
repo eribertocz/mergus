@@ -127,7 +127,7 @@ fn write_fresh(root: &Path) -> Result<(), PortError> {
     let mut options = String::new();
     for table in 0..1_000 {
         let name = format!("dim_{table:04}");
-        options.push_str(&format!("[{name}]\nfresh = \"1d\"\n"));
+        options.push_str(&format!("[{name}]\nfresh = \"1 day\"\n"));
         let path = gold.join(format!("{name}.sql"));
         RealFileSystem.write(&path, b"SELECT id FROM stg_9\n")?;
     }

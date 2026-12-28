@@ -175,7 +175,6 @@ fn mg_req_1002_an_event_keeps_every_other_argument() {
         "url=\"ssh://git@example.com:22/a\"",
         "password_age=3",
         "key=\"secret:erp\"",
-        "erp_token=\"secret:erp\"",
         "at=2026-01-01T00:00:00Z",
     ] {
         let args = ["preview", "orders", "--param", given, "--json"];

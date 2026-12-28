@@ -60,10 +60,7 @@ pub fn freshness(
         })
         .transpose()?;
     let stale = match (data_as_of, &target) {
-        (Some(as_of), Some(target)) => {
-            let age = truncate(published_at).unix_nanos() - truncate(as_of).unix_nanos();
-            u128::try_from(age).is_ok_and(|age| age > target.duration().as_nanos())
-        }
+        (Some(as_of), Some(target)) => exceeds(as_of, target, published_at),
         _ => false,
     };
     Ok(TableFreshness {
@@ -76,13 +73,20 @@ pub fn freshness(
 }
 
 /// Whether a table whose entry has the member `member` is older than its target at `at`
-/// (MG-REQ-0259.3): its `data_as_of` read back, judged by [`freshness`] as at a publication
-/// at `at`. A table without `data_as_of` or `fresh`, or with one that cannot be read, is not
-/// (MG-REQ-1121.2, MG-REQ-1121.3).
+/// (MG-REQ-0259.3): its `data_as_of` and its `fresh`, such as `6h`, read back and judged as at a
+/// publication at `at`. A table without `data_as_of` or `fresh`, or with one that cannot be read,
+/// is not (MG-REQ-1121.2, MG-REQ-1121.3).
 #[must_use]
 pub fn stale_at(member: &Freshness, at: Timestamp) -> bool {
     let Some(data_as_of) = member.data_as_of.as_deref().and_then(parse_rfc3339) else {
         return false;
     };
-    freshness(Some(data_as_of), member.fresh.as_deref(), at).is_ok_and(|judged| judged.stale)
+    let target = member.fresh.as_deref().and_then(Interval::from_compact);
+    target.is_some_and(|target| exceeds(data_as_of, &target, at))
+}
+
+/// Whether the time from `as_of` to `at`, both at the millisecond, exceeds `target`.
+fn exceeds(as_of: Timestamp, target: &Interval, at: Timestamp) -> bool {
+    let age = truncate(at).unix_nanos() - truncate(as_of).unix_nanos();
+    u128::try_from(age).is_ok_and(|age| age > target.duration().as_nanos())
 }

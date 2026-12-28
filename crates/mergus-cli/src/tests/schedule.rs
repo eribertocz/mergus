@@ -12,7 +12,7 @@ const SCHEDULED: &str = "name = \"sales\"\n\
     [environments.staging.gold]\nprofile = \"local\"\nlocation = \"/srv/staging\"\n\
     [environments.dev-ana.gold]\nprofile = \"local\"\nlocation = \"/srv/dev\"\n\
     [[triggers]]\nname = \"weekday_morning\"\ncron = \"0 6 * * 1-5\"\n\
-    [[triggers]]\nname = \"new_orders\"\nsource = \"orders\"\nevery = \"5m\"\n";
+    [[triggers]]\nname = \"new_orders\"\nsource = \"orders\"\nevery = \"5 minutes\"\n";
 
 fn scheduled() -> SimFileSystem {
     project(&[
@@ -157,7 +157,7 @@ fn mg_req_0731_fresh_on_a_table_without_raw_warns() {
         ("models/gold/sales/calendar.sql", "SELECT 1 AS day"),
         (
             "models/gold/sales/mergus.toml",
-            "[calendar]\nfresh = \"1d\"\n",
+            "[calendar]\nfresh = \"1 day\"\n",
         ),
     ]);
     let outcome = mergus(&files, &["validate", "--json"]);
@@ -186,7 +186,7 @@ fn mg_req_0731_fresh_without_python_says_so() {
         ),
         (
             "models/gold/sales/mergus.toml",
-            "[forecast]\nfresh = \"1d\"\n",
+            "[forecast]\nfresh = \"1 day\"\n",
         ),
     ]);
     let outcome = mergus(&files, &["validate", "--json"]);

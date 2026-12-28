@@ -202,7 +202,7 @@ fn mg_req_0420_overlap_covers_late_rows() {
         row(4, 40, Some(11)),
     ];
     // A longer overlap reads them: nothing is late.
-    let wide = source_with_overlap("6h");
+    let wide = source_with_overlap("6 hours");
     let table = declared(&wide);
     let mut world = World::new();
     let mut attached = attach(&first, None, Duration::from_secs(6 * 3_600), &ALL);

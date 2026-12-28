@@ -11,15 +11,15 @@ fn variable(name: &str) -> String {
     SecretRef::from_name(name).unwrap().variable()
 }
 
-/// The value of the variable of `secret:erp`.
+/// The value of the variable of the secret `erp`.
 const FROM_ENVIRONMENT: &str = "pg-env-Qx7v";
 
 /// The value of the keychain entry `mergus/crm`.
 const FROM_KEYCHAIN: &str = "pg-keychain-Zr4w";
 
-/// Runs `mergus <args>` on a project of four sources: `erp` uses `secret:erp` and
-/// `secret:erp_replica`, `crm` and `billing` both use `secret:crm`, `local` is a DuckDB file.
-/// `secret:erp` is in the environment, `secret:crm` in the keychain, and `secret:erp_replica`
+/// Runs `mergus <args>` on a project of four sources: `erp` uses the secrets `erp` and
+/// `erp_replica`, `crm` and `billing` both use the secret `crm`, `local` is a DuckDB file.
+/// `erp` is in the environment, `crm` in the keychain, and `erp_replica`
 /// in the environment only when `replica` is true.
 fn doctor(args: &[&str], replica: bool) -> Outcome {
     let files = project(&[

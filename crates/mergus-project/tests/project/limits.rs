@@ -18,13 +18,13 @@ fn read(project: &str) -> Result<mergus_project::Configuration, LayoutError> {
 
 #[test]
 fn mg_req_0718_limits_of_configuration() {
-    let hours = read("name = \"sales\"\n[limits]\nwall_time = \"2h\"\n").unwrap();
+    let hours = read("name = \"sales\"\n[limits]\nwall_time = \"2 hours\"\n").unwrap();
     assert_eq!(hours.limits().wall_time, Some(Duration::from_secs(7200)));
     assert_eq!(hours.limits().rows_written, None);
-    let largest = read("name = \"sales\"\n[limits]\nwall_time = \"999999999999999h\"\n").unwrap();
+    let largest = read("name = \"sales\"\n[limits]\nwall_time = \"2000000000 hours\"\n").unwrap();
     assert_eq!(
         largest.limits().wall_time,
-        Some(Duration::from_secs(999_999_999_999_999 * 3600))
+        Some(Duration::from_secs(2_000_000_000 * 3600))
     );
     let none = read("name = \"sales\"\n").unwrap();
     assert_eq!(none.limits(), ProjectLimits::default());
@@ -32,11 +32,11 @@ fn mg_req_0718_limits_of_configuration() {
 
 #[test]
 fn mg_req_0718_limits_in_project_toml() {
-    let valid = "name = \"sales\"\n[limits]\nwall_time = \"30m\"\nrows_written = 1000\n\
+    let valid = "name = \"sales\"\n[limits]\nwall_time = \"30 minutes\"\nrows_written = 1000\n\
                  bytes_scanned = 5000000\n";
     let configuration = read(valid).unwrap();
     let limits = &configuration.project.value["limits"];
-    assert_eq!(limits["wall_time"], "30m");
+    assert_eq!(limits["wall_time"], "30 minutes");
     assert_eq!(limits["rows_written"], 1000);
     assert_eq!(limits["bytes_scanned"], 5_000_000);
     assert_eq!(
@@ -48,11 +48,11 @@ fn mg_req_0718_limits_in_project_toml() {
         }
     );
     for invalid in [
-        "wall_time = \"30d\"",
-        "wall_time = \"0s\"",
+        "wall_time = \"30m\"",
+        "wall_time = \"0 seconds\"",
         // Too large to hold: invalid, not silently no limit.
-        "wall_time = \"99999999999999999999h\"",
-        "wall_time = \"1000000000000000s\"",
+        "wall_time = \"999992000000000 hours\"",
+        "wall_time = \"10000000000000 seconds\"",
         "wall_time = 30",
         "rows_written = 0",
         "bytes_scanned = \"10GB\"",

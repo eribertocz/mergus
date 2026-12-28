@@ -28,7 +28,7 @@ fn two_sources() -> SimFileSystem {
         ("sources/crm.toml", source),
         (
             "models/gold/sales/mergus.toml",
-            "[orders]\nfresh = \"1h\"\n",
+            "[orders]\nfresh = \"1 hour\"\n",
         ),
         (
             "models/gold/sales/orders.sql",

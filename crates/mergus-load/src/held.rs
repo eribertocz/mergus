@@ -80,7 +80,7 @@ impl Told for PassedColumn {
 displayed!(PassedColumn);
 
 /// A flagged column a table cannot load without: its `key`, its `incremental` column or its
-/// `deletes = "column:<name>"` column. It is not held: the table stops before anything of it
+/// `deletes = { column = "<name>" }` column. It is not held: the table stops before anything of it
 /// is written, `MG-1009`, exit code 1, and the other tables load (MG-REQ-0406.6).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub struct RequiredColumn {

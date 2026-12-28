@@ -48,11 +48,10 @@ fn refused(value: &str) -> (&'static str, Option<usize>, String) {
 }
 
 #[test]
-fn mg_req_1008_both_tables_are_references() {
+fn mg_req_1008_secret_reference_table() {
     for (written, read_as) in [
         ("{ secret = \"crm\" }", "{ secret = \"crm\" }"),
         ("{secret='crm'}", "{ secret = \"crm\" }"),
-        ("\"secret:crm\"", "{ secret = \"crm\" }"),
         ("{ file = \"keys/crm\" }", "{ file = \"keys/crm\" }"),
     ] {
         let configuration = read(NAME, &database(written)).unwrap();
@@ -85,9 +84,22 @@ fn mg_req_1008_1_another_key_or_no_name_is_refused() {
     ] {
         assert_eq!(refused(value), malformed, "{value}");
     }
+    // MG-REQ-1546.1: the string of a former version is one more invalid value, and so is the
+    // text of a table.
     let invalid = ("MG-0305", Some(2), "connection".to_owned());
-    for value in ["\"crm\"", "\"secret:CRM\"", "12"] {
+    for value in [
+        "\"crm\"",
+        "\"secret:crm\"",
+        "\"{ secret = \\\"crm\\\" }\"",
+        "12",
+    ] {
         assert_eq!(refused(value), invalid, "{value}");
+        let problems = problems_of(read(NAME, &database(value)));
+        let message = problems[0].to_string();
+        assert!(
+            message.contains("`{ secret = \"<name>\" }` or `{ file = \"<path>\" }`"),
+            "{message}"
+        );
     }
 }
 
@@ -135,24 +147,25 @@ fn mg_req_1008_project_keys_hold_references() {
 }
 
 #[test]
-fn mg_req_1008_2_references_are_found_where_they_are_written() {
-    let text = "# secret:none\nkind = \"database\"\nconnection = \"secret:crm\" # kept\n\
-                replica = { file = \"keys/replica\" }\n";
+fn mg_req_1008_references_are_found_where_they_are_written() {
+    let text = "kind = \"database\"\nreplica = { file = \"keys/replica\" }\n\
+                connection = { secret = \"crm\" }\n";
     let found = secret_references(ConfigKind::Source, "sources/crm.toml", text);
     let shown: Vec<_> = found
         .iter()
-        .map(|used| (used.line, used.key.as_str(), &text[used.span.clone()]))
+        .map(|used| (used.line, used.key.as_str(), &used.form))
         .collect();
     assert_eq!(
         shown,
         [
-            (3, "connection", "\"secret:crm\""),
-            (4, "replica", "{ file = \"keys/replica\" }"),
+            (2, "replica", &SecretForm::File("keys/replica".to_owned())),
+            (3, "connection", &SecretForm::Name("crm".to_owned())),
         ]
     );
-    assert_eq!(found[0].form, SecretForm::Deprecated("crm".to_owned()));
-    assert_eq!(found[1].form, SecretForm::File("keys/replica".to_owned()));
-    assert_eq!(found[0].form.text(), "{ secret = \"crm\" }");
+    // A value that is no reference is not one.
+    let text = "kind = \"database\"\nconnection = \"secret:crm\"\nengine = \"secret:x\"\n";
+    let found = secret_references(ConfigKind::Source, "sources/crm.toml", text);
+    assert_eq!(found, []);
 }
 
 /// The text of a table is read back as the same reference, whatever its path holds.
@@ -177,36 +190,13 @@ fn mg_req_1550_2_cache_has_one_key() {
     }
 }
 
-#[test]
-fn mg_req_1008_2_deprecated_forms_of_a_rest_source() {
-    let source = "kind = \"rest\"\nauth = { bearer = \"secret:stripe\" }\n\
-                  headers = [\"a\", 'secret:other']\n\
-                  [login]\nuser = { secret = \"user\" }\n";
-    let found = secret_references(ConfigKind::Source, "sources/pay.toml", source);
-    let deprecated = |name: &str| SecretForm::Deprecated(name.to_owned());
-    let forms: Vec<_> = found.iter().map(|used| (used.line, &used.form)).collect();
-    assert_eq!(
-        forms,
-        [(2, &deprecated("stripe")), (3, &deprecated("other"))]
-    );
-    assert_eq!(&source[found[0].span.clone()], "\"secret:stripe\"");
-    assert_eq!(&source[found[1].span.clone()], "'secret:other'");
-    // The same text in a database source, outside a reference key, is not one.
-    let source = "kind = \"database\"\nengine = \"secret:x\"\n";
-    assert_eq!(
-        secret_references(ConfigKind::Source, "sources/crm.toml", source),
-        []
-    );
-}
-
 /// What makes a reference that does not resolve resolve: the fix says it by the kind of the
-/// reference, and the deprecated string is one by name.
+/// reference.
 #[test]
 fn mg_req_1008_the_fix_of_a_reference_names_what_is_missing() {
     let name = "run `mergus secret set crm`";
     for (form, fix) in [
         (SecretForm::Name("crm".to_owned()), name),
-        (SecretForm::Deprecated("crm".to_owned()), name),
         (
             SecretForm::File("keys/crm".to_owned()),
             "write the secret file `keys/crm`",

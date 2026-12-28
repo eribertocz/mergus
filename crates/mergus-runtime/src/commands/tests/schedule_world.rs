@@ -40,7 +40,10 @@ fn mg_req_0731_the_scheduler_reads_the_fresh_tables_and_their_sources() {
         ("models/gold/sales/later.sql", "SELECT id FROM fresh"),
         ("models/gold/sales/new.sql", "SELECT id FROM fresh"),
         ("models/gold/sales/plain.sql", "SELECT 1 AS id"),
-        ("models/gold/sales/mergus.toml", "[fresh]\nfresh = \"6h\"\n"),
+        (
+            "models/gold/sales/mergus.toml",
+            "[fresh]\nfresh = \"6 hours\"\n",
+        ),
     ]);
     let ops = FileOps::new();
     on_a_project(|machine, call, _| {

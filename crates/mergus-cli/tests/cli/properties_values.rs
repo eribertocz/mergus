@@ -82,8 +82,8 @@ proptest! {
         let secret = SecretRef::from_name(&name).unwrap();
         prop_assert_eq!(SecretRef::parse(&secret.to_string()), Some(secret.clone()));
         let reference = Reference::Name(secret);
-        prop_assert_eq!(Reference::parse(&reference.to_string()), Some(reference.clone()));
-        prop_assert_eq!(Reference::parse(&format!("secret:{name}")), Some(reference));
+        prop_assert_eq!(Reference::parse(&reference.to_string()), Some(reference));
+        prop_assert_eq!(Reference::parse(&format!("secret:{name}")), None);
         let file = Reference::File(path);
         prop_assert_eq!(Reference::parse(&file.to_string()), Some(file.clone()));
         prop_assert_eq!(SecretRef::parse(&file.to_string()), None);
@@ -92,9 +92,10 @@ proptest! {
     #[test]
     fn mg_req_0157_windows_round_trip(start in 0..1_440, end in 0..1_440) {
         let text = |minute: i32| format!("{:02}:{:02}", minute / 60, minute % 60);
-        let written = format!("{}-{}", text(start), text(end));
-        let read = Window::parse(&written).unwrap();
-        prop_assert_eq!(read.to_string(), written);
+        let (start, end) = (text(start), text(end));
+        let table = json!({ "start": format!("{start}:00"), "end": format!("{end}:00") });
+        let read = Window::parse(&table).unwrap();
+        prop_assert_eq!(read.to_string(), format!("{start}-{end}"));
     }
 
     #[test]

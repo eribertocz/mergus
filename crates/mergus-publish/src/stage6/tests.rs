@@ -37,12 +37,12 @@ fn project(files: &SimFileSystem) -> ReadProject {
     let gold = "[gold]\nprofile = \"local\"\nlocation = \"gold\"\n[environments.dev]\n\
                 gold = { profile = \"local\", location = \"dev\" }\n";
     write("project.toml", &["name = \"sales\"\n", gold].concat());
-    let source = "kind = \"database\"\nconnection = \"secret:erp\"\n[tables.orders]\n";
+    let source = "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n";
     write("sources/erp.toml", source);
     let one = "SELECT count(*) AS n FROM raw.erp__orders";
     write("models/gold/sales/one.sql", one);
     write("models/gold/sales/two.sql", "SELECT 2 AS n");
-    let options = "[one]\nfresh = \"6h\"\nchecks = { not_null = [\"n\"] }\n";
+    let options = "[one]\nfresh = \"6 hours\"\nchecks = { not_null = [\"n\"] }\n";
     write("models/gold/sales/mergus.toml", options);
     let parser = RealSqlParser::new();
     let ports = ReadPorts {

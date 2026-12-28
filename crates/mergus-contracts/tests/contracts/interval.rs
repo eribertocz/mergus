@@ -16,7 +16,7 @@ fn duckdb(connection: &mut dyn DatabaseConnection, text: &str, seconds: i64) -> 
 #[test]
 fn mg_req_0384_standard_values() {
     intervals_are_those_of_duckdb();
-    deprecated_forms_are_the_same_durations();
+    compact_forms_are_the_same_durations();
     other_texts_are_refused();
 }
 
@@ -42,7 +42,6 @@ fn intervals_are_those_of_duckdb() {
         let read = Interval::parse(text).unwrap();
         assert_eq!(read.duration().as_secs(), seconds, "{text}");
         assert_eq!(read.compact(), compact, "{text}");
-        assert!(!read.is_deprecated(), "{text}");
         let seconds = i64::try_from(seconds).unwrap();
         assert!(duckdb(connection.as_mut(), text, seconds), "{text}");
         assert!(!duckdb(connection.as_mut(), text, seconds + 1), "{text}");
@@ -53,9 +52,9 @@ fn intervals_are_those_of_duckdb() {
     );
 }
 
-/// The deprecated form is the same duration, and shows as the new one.
+/// The compact form is the same duration, shows as the interval, and is no interval text.
 #[cfg(test)]
-fn deprecated_forms_are_the_same_durations() {
+fn compact_forms_are_the_same_durations() {
     for (text, interval) in [
         ("6h", "6 hours"),
         ("1m", "1 minute"),
@@ -63,11 +62,12 @@ fn deprecated_forms_are_the_same_durations() {
         ("2d", "2 days"),
         ("045s", "45 seconds"),
     ] {
-        let read = Interval::parse(text).unwrap();
-        assert!(read.is_deprecated(), "{text}");
+        assert_eq!(Interval::parse(text), None, "{text}");
+        let read = Interval::from_compact(text).unwrap();
         assert_eq!(read.to_string(), interval);
         let new = Interval::parse(interval).unwrap();
         assert_eq!(new.duration(), read.duration(), "{text}");
+        assert_eq!(Interval::from_compact(interval), None, "{interval}");
     }
 }
 
@@ -100,6 +100,7 @@ fn other_texts_are_refused() {
         "6é",
     ] {
         assert_eq!(Interval::parse(text), None, "{text:?}");
+        assert_eq!(Interval::from_compact(text), None, "{text:?}");
     }
 }
 
@@ -122,14 +123,13 @@ proptest! {
         let read = Interval::parse(&parts.join(" ")).unwrap();
         let again = Interval::parse(&read.to_string());
         prop_assert_eq!(again.as_ref(), Some(&read));
-        let compact = Interval::parse(&read.compact()).unwrap();
-        prop_assert!(compact.is_deprecated());
+        let compact = Interval::from_compact(&read.compact()).unwrap();
         prop_assert_eq!(compact.duration(), read.duration());
     }
 
     /// No text makes the reader panic.
     #[test]
     fn mg_req_0157_any_text_is_read_or_refused(text in ".{0,24}") {
-        let _ = Interval::parse(&text);
+        let _ = (Interval::parse(&text), Interval::from_compact(&text));
     }
 }

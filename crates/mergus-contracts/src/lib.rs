@@ -16,7 +16,7 @@
 //! [`MANIFEST_POINTER_SCHEMA`] is the schema of the pointer `envs/<environment>/latest` of
 //! `mergus_manifest` (MG-REQ-0253.4).
 //!
-//! [`read`] reads a document of any minor version of a known major version (MG-REQ-0206).
+//! [`read`] reads a document of the one version this build knows (MG-REQ-1546.3).
 //! A document is hashed or signed only as its canonical JSON (RFC 8785):
 //! [`ValidDocument::hash_input`] and [`canonical_json`] give it (MG-REQ-0208).
 //!

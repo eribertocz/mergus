@@ -1,5 +1,5 @@
-//! MG-REQ-0747: the `mergus_plan` contract 1.1.0 carries the execution fields, and its 1.0.0
-//! documents stay valid (MG-REQ-0206).
+//! MG-REQ-0747: the `mergus_plan` contract 1.1.0 carries the execution fields, and a
+//! plan without them is valid.
 
 use mergus_contracts::generated::mergus_plan_v1::{
     BoundaryTransport, GateStatus, IncrementalMode, MergusPlan, SegmentEngine, StepRefresh,
@@ -59,11 +59,11 @@ fn mg_req_0747_plan_carries_execution_fields() {
     assert_eq!(gates[6].errors.as_ref().unwrap()[0].code, "MG-0701");
     assert_eq!(gates[7].status, GateStatus::NotApplicable);
     assert_eq!(gates[7].phase.as_deref(), Some("0.5"));
-    for older in ["valid/two_steps.json", "valid/stale_upstream.json"] {
-        let older = document(older);
-        assert!(schema.validate(&older).is_empty());
-        let older: MergusPlan = read(&older).unwrap();
-        assert_eq!(older.gates, None);
-        assert!(older.steps.iter().all(|step| step.segments.is_none()));
+    for plain in ["valid/two_steps.json", "valid/stale_upstream.json"] {
+        let plain = document(plain);
+        assert!(schema.validate(&plain).is_empty());
+        let plain: MergusPlan = read(&plain).unwrap();
+        assert_eq!(plain.gates, None);
+        assert!(plain.steps.iter().all(|step| step.segments.is_none()));
     }
 }

@@ -8,12 +8,13 @@
 
 use std::path::Path;
 
-use mergus_catalog::{CatalogError, CatalogStore, STATE_VERSION, check_version, read_marker};
+use mergus_catalog::{CatalogStore, read_marker};
 use mergus_contracts::{Diagnostic, Told};
-use mergus_ops::{OpsSettings, ops_version};
+use mergus_ops::{OpsSettings, ops_state};
 use mergus_project::Configuration;
 
 use crate::copy::Copy;
+use crate::state::of_binary;
 use crate::{UpkeepError, UpkeepPorts, audit_chain, environment_chain, tables};
 
 /// A copy to verify.
@@ -28,8 +29,9 @@ pub struct CopyToVerify<'a> {
     pub scratch: &'a Path,
 }
 
-/// Every finding of `copy` beside those of its project files: the places it lacks, state newer
-/// than the binary, broken hash chains, and tables that cannot be read (MG-REQ-1551.3).
+/// Every finding of `copy` beside those of its project files: the places it lacks, state of
+/// another version than the binary, broken hash chains, and tables that cannot be read
+/// (MG-REQ-1551.3).
 ///
 /// # Errors
 ///
@@ -50,7 +52,7 @@ pub fn verify(
         missing: mut findings,
     } = Copy::of(ports.files, directory, configuration)?;
     let settings = OpsSettings::of_project(root, Some(&configuration.project.value));
-    findings.extend(newer_state(ports, root, &settings, scratch)?);
+    findings.extend(other_state(ports, root, &settings, scratch)?);
     findings.extend(broken(audit_chain(
         ports.files,
         directory,
@@ -63,7 +65,7 @@ pub fn verify(
         };
         if !stores.contains(gold) {
             let state = CatalogStore::local(ports.files, gold).check_state();
-            findings.extend(state.err().and_then(|error| newer(&error)));
+            findings.extend(state.err().map(|error| (&UpkeepError::from(&error)).into()));
             stores.push(gold.clone());
         }
         let Ok(seen) = configuration.for_environment(&environment) else {
@@ -93,9 +95,9 @@ fn broken(chain: Result<(usize, Vec<Diagnostic>), UpkeepError>) -> Vec<Diagnosti
     }
 }
 
-/// The finding of `.mergus/` and of the ops database when they are of a version newer than the
-/// binary (MG-REQ-1541.3). The database is opened from a copy in `scratch`.
-fn newer_state(
+/// The finding of `.mergus/` and of the ops database when they are of another state version than
+/// the binary (MG-REQ-1541). The database is opened from a copy in `scratch`.
+fn other_state(
     ports: UpkeepPorts<'_>,
     root: &Path,
     settings: &OpsSettings,
@@ -103,11 +105,10 @@ fn newer_state(
 ) -> Result<Vec<Diagnostic>, UpkeepError> {
     let mut found = Vec::new();
     let state = root.join(".mergus");
-    let marker = read_marker(ports.files, &state).and_then(|version| match version {
-        Some(version) => check_version(&state.display().to_string(), version),
-        None => Ok(()),
-    });
-    found.extend(marker.err().and_then(|error| newer(&error)));
+    let marker = read_marker(ports.files, &state)
+        .map_err(|error| UpkeepError::from(&error))
+        .and_then(|version| version.map_or(Ok(()), |version| of_binary(&state, version)));
+    found.extend(marker.err().map(|error| Diagnostic::from(&error)));
     let database = settings.database();
     let exists = ports
         .files
@@ -124,21 +125,12 @@ fn newer_state(
                 "ops": { "profile": "local", "location": ops.display().to_string() }
             });
             let settings = OpsSettings::of_project(root, Some(&copied));
-            ops_version(duckdb, ports.files, &settings).map_err(|error| error.text())
+            ops_state(duckdb, ports.files, &settings).map_err(|error| error.text())
         });
     let error = match opened {
-        Ok(version) => version.and_then(|found| UpkeepError::newer_ops(&database, &found)),
+        Ok(version) => version.and_then(|found| of_binary(&database, found).err()),
         Err(message) => Some(UpkeepError::Unreadable(message)),
     };
     found.extend(error.as_ref().map(Diagnostic::from));
     Ok(found)
-}
-
-/// The finding of a state version this binary cannot read; `None` for an older one, which it
-/// can migrate (MG-REQ-1541.2).
-fn newer(error: &CatalogError) -> Option<Diagnostic> {
-    match error {
-        CatalogError::StateVersion { found, .. } if *found < STATE_VERSION => None,
-        error => Some((&UpkeepError::from(error)).into()),
-    }
 }

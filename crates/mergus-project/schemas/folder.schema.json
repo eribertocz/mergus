@@ -31,7 +31,7 @@
         "partition_by": { "description": "The period of each row: date_trunc('<grain>', <column>).", "examples": ["date_trunc('month', sold_at)"], "$ref": "#/$defs/partition_by" },
         "lookback": { "description": "The periods recomputed each run.", "default": 0, "examples": [3], "$ref": "#/$defs/lookback" },
         "fresh": { "description": "The freshness target.", "examples": ["6 hours", "1 day 12 hours"], "$ref": "#/$defs/fresh" },
-        "checks": { "description": "The tests whose failure blocks the publication, by kind of test (MG-REQ-0806.1). A list of texts such as not_null(id) is the deprecated form (MG-REQ-0806.6).", "default": {}, "examples": [{"not_null": ["*_id"], "unique": ["sale_id", ["country", "day"]], "accepted_values": {"status": ["paid", "cancelled"]}, "relationship": {"customer_id": "dim_customer.customer_id"}, "freshness": {"sale_date": "6 hours"}, "row_count_change": 20}], "$ref": "#/$defs/checks" },
+        "checks": { "description": "The tests whose failure blocks the publication, by kind of test (MG-REQ-0806.1).", "default": {}, "examples": [{"not_null": ["*_id"], "unique": ["sale_id", ["country", "day"]], "accepted_values": {"status": ["paid", "cancelled"]}, "relationship": {"customer_id": "dim_customer.customer_id"}, "freshness": {"sale_date": "6 hours"}, "row_count_change": 20}], "$ref": "#/$defs/tests" },
         "warnings": { "description": "The tests whose failure publishes with a warning: the same keys as checks (MG-REQ-0806.1).", "default": {}, "examples": [{"expect": ["amount >= 0", "sale_date <= $run_date"]}], "$ref": "#/$defs/tests" },
         "nondeterministic": { "description": "The declared non-deterministic operations.", "default": [], "examples": [["now()"]], "$ref": "#/$defs/strings" },
         "tags": { "description": "The selection tags.", "default": [], "examples": [["daily", "finance"]], "$ref": "#/$defs/names" },
@@ -54,7 +54,7 @@
         "partition_by": { "description": "The period of each row: date_trunc('<grain>', <column>).", "examples": ["date_trunc('month', sold_at)"], "$ref": "#/$defs/partition_by" },
         "lookback": { "description": "The periods recomputed each run.", "default": 0, "examples": [3], "$ref": "#/$defs/lookback" },
         "fresh": { "description": "The freshness target.", "examples": ["6 hours", "1 day 12 hours"], "$ref": "#/$defs/fresh" },
-        "checks": { "description": "The tests whose failure blocks the publication, by kind of test (MG-REQ-0806.1). A list of texts such as not_null(id) is the deprecated form (MG-REQ-0806.6).", "default": {}, "examples": [{"not_null": ["*_id"], "unique": ["sale_id", ["country", "day"]], "accepted_values": {"status": ["paid", "cancelled"]}, "relationship": {"customer_id": "dim_customer.customer_id"}, "freshness": {"sale_date": "6 hours"}, "row_count_change": 20}], "$ref": "#/$defs/checks" },
+        "checks": { "description": "The tests whose failure blocks the publication, by kind of test (MG-REQ-0806.1).", "default": {}, "examples": [{"not_null": ["*_id"], "unique": ["sale_id", ["country", "day"]], "accepted_values": {"status": ["paid", "cancelled"]}, "relationship": {"customer_id": "dim_customer.customer_id"}, "freshness": {"sale_date": "6 hours"}, "row_count_change": 20}], "$ref": "#/$defs/tests" },
         "warnings": { "description": "The tests whose failure publishes with a warning: the same keys as checks (MG-REQ-0806.1).", "default": {}, "examples": [{"expect": ["amount >= 0", "sale_date <= $run_date"]}], "$ref": "#/$defs/tests" },
         "nondeterministic": { "description": "The declared non-deterministic operations.", "default": [], "examples": [["now()"]], "$ref": "#/$defs/strings" },
         "tags": { "description": "The selection tags.", "default": [], "examples": [["daily", "finance"]], "$ref": "#/$defs/names" },
@@ -103,21 +103,6 @@
       "description": "A list of non-empty strings.",
       "type": "array",
       "items": { "description": "A non-empty string.", "$ref": "#/$defs/text" }
-    },
-    "checks": {
-      "description": "The keys of tests, or the deprecated list of [block|warn] <test>(<arguments>) (MG-REQ-0806.6).",
-      "type": ["object", "array"],
-      "items": { "description": "An entry of the deprecated list.", "$ref": "#/$defs/text" },
-      "additionalProperties": false,
-      "properties": {
-        "not_null": { "description": "Columns without nulls: each item is a column, or a DuckDB GLOB pattern matched without case (MG-REQ-0806.2).", "examples": [["*_id", "sold_at"]], "$ref": "#/$defs/strings" },
-        "unique": { "description": "Columns without duplicates: each item is a column, or a list of columns checked together (MG-REQ-0806.2).", "examples": [["sale_id", ["country", "day"]]], "$ref": "#/$defs/unique" },
-        "accepted_values": { "description": "For each column, the only values it may hold; a NULL passes (MG-REQ-0806.3).", "examples": [{"status": ["paid", "cancelled"]}], "$ref": "#/$defs/accepted_values" },
-        "relationship": { "description": "For each column, the <model>.<column> that must hold each of its values, or a list of them; a NULL passes (MG-REQ-0806.3).", "examples": [{"customer_id": "dim_customer.customer_id"}], "$ref": "#/$defs/relationship" },
-        "freshness": { "description": "For each column of dates or times, how old its newest value may be when the run starts (MG-REQ-0806.3).", "examples": [{"sale_date": "6 hours"}], "$ref": "#/$defs/freshness" },
-        "row_count_change": { "description": "The largest change of the row count from the previous publication, in percent (MG-REQ-0806.3).", "examples": [20], "type": "number", "minimum": 0 },
-        "expect": { "description": "DuckDB SQL conditions that must be true for every row; a NULL fails. $run_date and $run_time are the start of the run (MG-REQ-0806.4).", "examples": [["amount >= 0", "sale_date <= $run_date"]], "$ref": "#/$defs/strings" }
-      }
     },
     "tests": {
       "description": "Tests by kind; every key is optional (MG-REQ-0806).",
@@ -208,9 +193,9 @@
       "enum": ["ignore", "close", "tombstone"]
     },
     "partition_by": {
-      "description": "date_trunc('<grain>', <column>), the grain day, week, month, quarter or year (MG-REQ-0658). <column>:<grain> means the same and is deprecated (MG-REQ-0658.2).",
+      "description": "date_trunc('<grain>', <column>), the grain day, week, month, quarter or year (MG-REQ-0658).",
       "type": "string",
-      "pattern": "^([a-z][a-z0-9_]{0,62}:(day|week|month|quarter|year)|\\s*[dD][aA][tT][eE]_[tT][rR][uU][nN][cC]\\s*\\(\\s*'(day|week|month|quarter|year)'\\s*,\\s*[a-z][a-z0-9_]{0,62}\\s*\\)\\s*)$"
+      "pattern": "^\\s*[dD][aA][tT][eE]_[tT][rR][uU][nN][cC]\\s*\\(\\s*'(day|week|month|quarter|year)'\\s*,\\s*[a-z][a-z0-9_]{0,62}\\s*\\)\\s*$"
     },
     "lookback": {
       "description": "An integer from 0 (MG-REQ-0366.5).",
@@ -218,14 +203,14 @@
       "minimum": 0
     },
     "fresh": {
-      "description": "A DuckDB interval in minutes, hours or days, such as 6 hours or 1 day 12 hours (MG-REQ-0384.1). <n>m, <n>h and <n>d are deprecated (MG-REQ-0384.4).",
+      "description": "A DuckDB interval in minutes, hours or days, such as 6 hours or 1 day 12 hours (MG-REQ-0384.1).",
       "type": "string",
-      "pattern": "^(0*[1-9][0-9]* (minute|hour|day)s?( 0*[1-9][0-9]* (minute|hour|day)s?)*|[1-9][0-9]*[mhd])$"
+      "pattern": "^0*[1-9][0-9]* (minute|hour|day)s?( 0*[1-9][0-9]* (minute|hour|day)s?)*$"
     },
     "wall_time": {
-      "description": "A DuckDB interval in seconds, minutes, hours or days, such as 30 minutes (MG-REQ-0384.1). <n>s, <n>m and <n>h, of at most 15 digits, are deprecated (MG-REQ-0384.4).",
+      "description": "A DuckDB interval in seconds, minutes, hours or days, such as 30 minutes (MG-REQ-0384.1).",
       "type": "string",
-      "pattern": "^(0*[1-9][0-9]* (second|minute|hour|day)s?( 0*[1-9][0-9]* (second|minute|hour|day)s?)*|0*[1-9][0-9]{0,14}[smh])$"
+      "pattern": "^0*[1-9][0-9]* (second|minute|hour|day)s?( 0*[1-9][0-9]* (second|minute|hour|day)s?)*$"
     }
   }
 }

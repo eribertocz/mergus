@@ -118,6 +118,7 @@ project-duration-seconds = `{ $value }` is not a duration; write a positive numb
 project-duration = `{ $value }` is not a duration; write a positive number and a unit, `minute`, `hour` or `day`, once or more, such as `"6 hours"` or `"1 day 12 hours"`
 project-window = `{ $value }` is not a window; write two TOML local times, such as `{"{"} start = 22:00:00, end = 06:00:00 {"}"}`
 project-deletes = `{ $value }` is not a way to find deletes; write `{"{"} column = "<name>" {"}"}`, `"compare"` or `"none"`
+project-tests = `{ $value }` is not a table of tests; write each test as a key of `[<model>.checks]` or `[<model>.warnings]`, such as `not_null = ["id"]`
 project-deletes-files = `{ $value }` is not a way to find deletes in files; write `{"{"} column = "<name>" {"}"}` or `"none"`
 project-file-not-utf8 = the file is not UTF-8
 project-not-toml-value = is not a TOML value; a string has quotes, as in `country='"PE"'`

@@ -91,7 +91,7 @@ impl<'a> IncrementalReader<'a> {
     ///
     /// # Errors
     ///
-    /// - [`ExtractError::MissingDeleteColumn`] when the table declares `column:<name>` and
+    /// - [`ExtractError::MissingDeleteColumn`] when the table declares `{ column = "<name>" }` and
     ///   the source has no such column (MG-REQ-0415.2);
     /// - [`ExtractError::DeletesNotRunnable`] for `compare` without `key`, or `delete_window`
     ///   without an incremental column of a date or time type (MG-REQ-0415.4);

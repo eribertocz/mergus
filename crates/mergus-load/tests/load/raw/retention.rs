@@ -123,15 +123,15 @@ fn mg_req_0516_raw_retention_default_and_override() {
     // The default is 30 days of loads.
     assert_eq!(DEFAULT_RETENTION, 30 * DAY);
     let sources = configuration(&[
-        ("crm", json!({"kind": "database", "retention": "45d"})),
+        ("crm", json!({"kind": "database", "retention": "45 days"})),
         ("erp", json!({"kind": "database"})),
         (
             "hr",
-            json!({"kind": "database", "raw": false, "retention": "90d"}),
+            json!({"kind": "database", "raw": false, "retention": "90 days"}),
         ),
         (
             "web",
-            json!({"kind": "files", "location": "data", "retention": "12h"}),
+            json!({"kind": "files", "location": "data", "retention": "12 hours"}),
         ),
     ]);
     let retention: Vec<Duration> = sources.sources.iter().map(source_retention).collect();

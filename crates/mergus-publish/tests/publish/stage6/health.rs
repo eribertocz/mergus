@@ -12,7 +12,7 @@ use super::fixture::written;
 fn test(model: &str, action: Action, failing_rows: i64) -> TestResult {
     TestResult {
         model: model.to_owned(),
-        test: "not_null(id)".to_owned(),
+        test: "not_null = \"id\"".to_owned(),
         action,
         failing_rows,
         total_rows: 3,

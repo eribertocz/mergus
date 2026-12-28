@@ -9,8 +9,7 @@ Rust types generated from `schemas/`.
   registry `generated::CONTRACTS` of their schemas.
 - Validates a contract document against its schema before it can be emitted: `validate`
   returns a `ValidDocument`, the only form code may write or print (MG-REQ-0203).
-- Reads a contract document with `read`, which accepts every older minor version of the
-  major version it knows (MG-REQ-0206).
+- Reads a contract document with `read`, in the one version it knows (MG-REQ-1546.3).
 - Serializes a document as canonical JSON (RFC 8785) with `canonical_json`; a
   `ValidDocument` gives the bytes to hash or sign with `hash_input` (MG-REQ-0208).
 - Gives SHA-256, the one hash Mergus uses, in `hash`: `sha256` and `sha256_hex`

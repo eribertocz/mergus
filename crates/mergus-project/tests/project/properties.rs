@@ -289,9 +289,7 @@ proptest! {
         grain in proptest::sample::select(vec!["day", "week", "month", "quarter", "year"]),
     ) {
         let by = PartitionBy { column, grain: grain.to_owned() };
-        prop_assert_eq!(PartitionBy::parse(&by.to_string()), Some(by.clone()));
-        let deprecated = format!("{}:{}", by.column, by.grain);
-        prop_assert_eq!(PartitionBy::parse(&deprecated), Some(by));
+        prop_assert_eq!(PartitionBy::parse(&by.to_string()), Some(by));
     }
 
     /// The values each field of a cron matches are the values it was written from.

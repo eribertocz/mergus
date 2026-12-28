@@ -83,11 +83,11 @@ fn nested(sales: &str) -> Result<Vec<ModelOptions>, LayoutError> {
     read(&[
         (
             "models/mergus.toml",
-            "[all]\nlookback = 1\nfresh = \"1d\"\nowner = \"root\"\n",
+            "[all]\nlookback = 1\nfresh = \"1 day\"\nowner = \"root\"\n",
         ),
         (
             "models/gold/mergus.toml",
-            "[all]\nlookback = 2\nfresh = \"2h\"\n",
+            "[all]\nlookback = 2\nfresh = \"2 hours\"\n",
         ),
         (SALES, sales),
         ("models/gold/sales/orders.sql", ""),
@@ -129,7 +129,7 @@ fn mg_req_0332_option_precedence() {
     let items = model!(&models, "items");
     assert_eq!(single!(orders, "lookback").value, 4);
     assert_eq!(single!(items, "lookback").value, 3);
-    assert_eq!(single!(items, "fresh").value, "2h");
+    assert_eq!(single!(items, "fresh").value, "2 hours");
     assert_eq!(single!(items, "owner").value, "root");
     assert_eq!(single!(items, "refresh").value, "full");
     assert_eq!(single!(items, "publish").value, "gold.sales.items");
@@ -140,12 +140,12 @@ fn mg_req_0333_list_options_accumulate() {
     let models = read(&[
         (
             "models/mergus.toml",
-            "[all]\nchecks = [\"c\"]\ntags = [\"t\"]\n",
+            "[all]\nchecks.expect = [\"c\"]\ntags = [\"t\"]\n",
         ),
         (
             "models/sales/mergus.toml",
-            "[all]\nchecks = [\"b\", \"a\"]\nnondeterministic = [\"x\"]\n\
-             [orders]\nchecks = [\"a\"]\nnondeterministic = [\"y\"]\n",
+            "[all]\nchecks.expect = [\"b\", \"a\"]\nnondeterministic = [\"x\"]\n\
+             [orders]\nchecks.expect = [\"a\"]\nnondeterministic = [\"y\"]\n",
         ),
         ("models/sales/orders.sql", ""),
     ])
@@ -155,7 +155,8 @@ fn mg_req_0333_list_options_accumulate() {
         .iter()
         .map(|item| &item.value)
         .collect();
-    assert_eq!(checks, [&json!("a"), &json!("b"), &json!("c")]);
+    let expect = |sql: &str| json!({ "expect": sql });
+    assert_eq!(checks, [&expect("a"), &expect("b"), &expect("c")]);
     let tags: Vec<&Value> = list!(orders, "tags")
         .iter()
         .map(|item| &item.value)
@@ -166,11 +167,11 @@ fn mg_req_0333_list_options_accumulate() {
 
 #[test]
 fn mg_req_0334_inherit_false_skips_parents() {
-    let models = nested("[all]\nchecks = [\"own\"]\n\n[orders]\ninherit = false\n").unwrap();
+    let models = nested("[all]\nchecks.expect = [\"own\"]\n\n[orders]\ninherit = false\n").unwrap();
     let orders = model!(&models, "orders");
     assert_eq!(single!(orders, "lookback").value, 0);
     assert_eq!(single!(orders, "fresh").value, Value::Null);
-    assert_eq!(list!(orders, "checks")[0].value, "own");
+    assert_eq!(list!(orders, "checks")[0].value["expect"], "own");
     assert_eq!(single!(orders, "inherit").value, false);
     let items = model!(&models, "items");
     assert_eq!(single!(items, "lookback").value, 2);
@@ -293,10 +294,10 @@ fn mg_req_0661_by_and_deletes_are_model_options() {
 #[test]
 fn mg_req_0366_option_values_validated() {
     let valid = "[all]\npublish = false\nrefresh = \"history\"\nkey = [\"id\", \"day\"]\n\
-                 partition_by = \"day:quarter\"\nlookback = 0\nfresh = \"30m\"\n\
-                 checks = [\"not_null(*_id)\"]\nnondeterministic = [\"random()\"]\n\
+                 partition_by = \"date_trunc('quarter', day)\"\nlookback = 0\nfresh = \"30 minutes\"\n\
+                 checks = { not_null = [\"*_id\"] }\nnondeterministic = [\"random()\"]\n\
                  tags = [\"daily\"]\nowner = \"team\"\nmaterialize = true\noutput = \"locked\"\n\
-                 wall_time = \"90s\"\n[orders]\npublish = \"gold.a.b\"\nkey = \"id\"\ninherit = false\n";
+                 wall_time = \"90 seconds\"\n[orders]\npublish = \"gold.a.b\"\nkey = \"id\"\ninherit = false\n";
     assert!(read(&[("models/orders.sql", ""), ("models/mergus.toml", valid)]).is_ok());
     let invalid = [
         "publish = \"silver.a.b\"",
@@ -305,17 +306,20 @@ fn mg_req_0366_option_values_validated() {
         "key = []",
         "key = \"Id\"",
         "lookback = -1",
-        "fresh = \"0h\"",
-        "fresh = \"6s\"",
-        "checks = [\"\"]",
+        "fresh = \"0 hours\"",
+        // MG-REQ-1546.1: the forms of a former version.
+        "fresh = \"6h\"",
+        "checks = [\"not_null(id)\"]",
+        "fresh = \"6 seconds\"",
+        "checks = { not_null = [\"\"] }",
         "tags = [\"Daily\"]",
         "owner = \"\"",
         "materialize = \"yes\"",
         "output = \"open\"",
         // MG-REQ-0366.5 (phase 0.8): `wall_time` in the form of MG-REQ-0718.1.
-        "wall_time = \"0m\"",
-        "wall_time = \"6d\"",
-        "wall_time = \"1000000000000000h\"",
+        "wall_time = \"0 minutes\"",
+        "wall_time = \"30m\"",
+        "wall_time = \"1000000000000000 hours\"",
         "wall_time = 30",
     ];
     for option in invalid {
@@ -325,18 +329,13 @@ fn mg_req_0366_option_values_validated() {
         assert_eq!(found[0].code(), "MG-0305", "{option}");
         assert_eq!(found[0].line(), Some(2), "{option}");
     }
-    let inherit_in_all = problems!(&[
-        ("models/orders.sql", ""),
-        ("models/mergus.toml", "[all]\ninherit = false\n"),
-    ]);
+    let all = "[all]\ninherit = false\n";
+    let inherit_in_all = problems!(&[("models/orders.sql", ""), ("models/mergus.toml", all)]);
     assert_eq!(inherit_in_all[0].code(), "MG-0304");
     assert_eq!(inherit_in_all[0].key(), Some("all.inherit"));
-    for wall_time in ["30m", "2h", "045s"] {
+    for wall_time in ["30 minutes", "2 hours", "045 seconds", "6 days"] {
         let text = format!("[orders]\nwall_time = \"{wall_time}\"\n");
-        let files = [
-            ("models/orders.sql", ""),
-            ("models/mergus.toml", text.as_str()),
-        ];
+        let files = [("models/orders.sql", ""), ("models/mergus.toml", &text)];
         assert!(read(&files).is_ok(), "{wall_time}");
     }
 }
@@ -344,7 +343,7 @@ fn mg_req_0366_option_values_validated() {
 #[test]
 fn mg_req_0367_origin_shape() {
     let models =
-        nested("[all]\nchecks = [\"x\"]\n[orders]\npublish = false\nchecks = [\"x\", \"y\"]\n")
+        nested("[all]\nchecks.expect = [\"x\"]\n[orders]\npublish = false\nchecks.expect = [\"x\", \"y\"]\n")
             .unwrap();
     let orders = model!(&models, "orders");
     assert_eq!(single!(orders, "publish").value, false);

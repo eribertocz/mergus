@@ -24,7 +24,7 @@ fn project() -> ReadProject {
         ),
         (
             "models/gold/s/mergus.toml",
-            "[sales]\npartition_by = \"day:day\"\nchecks = [\"not_null(id)\"]\n",
+            "[sales]\npartition_by = \"date_trunc('day', day)\"\nchecks = { not_null = [\"id\"] }\n",
         ),
     ] {
         let path = Path::new("/p").join(path);

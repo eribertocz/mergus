@@ -55,7 +55,7 @@ fn unknown(key: &str) -> (&'static str, String) {
     ("MG-0304", key.to_owned())
 }
 
-const DATABASE: &str = "kind = \"database\"\nconnection = \"secret:crm\"\n";
+const DATABASE: &str = "kind = \"database\"\nconnection = { secret = \"crm\" }\n";
 const FILES: &str = "kind = \"files\"\nlocation = \"data/crm\"\n";
 
 #[test]
@@ -74,8 +74,8 @@ fn kinds() {
     assert_eq!(found(DATABASE), []);
     assert_eq!(found(FILES), []);
     assert_eq!(found("kind = \"rest\"\n"), []);
-    assert_eq!(one("connection = \"secret:crm\"\n"), invalid("kind"));
-    let wrong = problems("kind = \"databse\"\nconnection = \"secret:crm\"\n");
+    assert_eq!(one("connection = { secret = \"crm\" }\n"), invalid("kind"));
+    let wrong = problems("kind = \"databse\"\nconnection = { secret = \"crm\" }\n");
     assert_eq!(wrong.len(), 1, "{wrong:?}");
     assert_eq!(wrong[0].code(), "MG-0305");
     assert!(
@@ -88,9 +88,9 @@ fn kinds() {
 /// MG-REQ-0376.2, MG-REQ-0376.4 and MG-REQ-0376.5: the options of a source and their values.
 fn source_options() {
     let full = format!(
-        "{DATABASE}replica = \"secret:crm_replica\"\nmode = \"copy\"\nraw = true\n\
-         retention = \"30d\"\nload = \"low\"\nmax_connections = 1\nwindow = \"22:00-06:30\"\n\
-         query_timeout = \"10m\"\noverlap = \"1h\"\nlocation = \"data/crm\"\n\
+        "{DATABASE}replica = {{ secret = \"crm_replica\" }}\nmode = \"copy\"\nraw = true\n\
+         retention = \"30 days\"\nload = \"low\"\nmax_connections = 1\nwindow = {{ start = 22:00:00, end = 06:30:00 }}\n\
+         query_timeout = \"10 minutes\"\noverlap = \"1 hour\"\nlocation = \"data/crm\"\n\
          engine = \"postgres\"\n"
     );
     assert_eq!(found(&full), []);
@@ -102,13 +102,13 @@ fn source_options() {
         ("engine = 1\n", "engine"),
         ("raw = \"yes\"\n", "raw"),
         ("retention = \"30\"\n", "retention"),
-        ("retention = \"0d\"\n", "retention"),
+        ("retention = \"0 days\"\n", "retention"),
         ("load = \"max\"\n", "load"),
         ("max_connections = 0\n", "max_connections"),
         ("max_connections = 1.5\n", "max_connections"),
-        ("window = \"24:00-06:00\"\n", "window"),
+        ("window = \"22:00-06:00\"\n", "window"),
         ("window = \"9:00-17:00\"\n", "window"),
-        ("query_timeout = \"10s\"\n", "query_timeout"),
+        ("query_timeout = \"10 seconds\"\n", "query_timeout"),
         ("overlap = 5\n", "overlap"),
         ("location = \"\"\n", "location"),
     ] {
@@ -135,6 +135,7 @@ fn secret_references() {
     assert_eq!(one("kind = \"database\"\n"), invalid("connection"));
     for reference in [
         "crm",
+        "secret:crm",
         "secret:",
         "secret:CRM",
         "secret:crm-db",
@@ -154,7 +155,10 @@ fn duckdb_file() {
         "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"data/sales.duckdb\"\n";
     assert_eq!(found(DUCKDB), []);
     assert_eq!(found(&format!("{DUCKDB}mode = \"live\"\n")), []);
-    assert_eq!(found(&format!("{DUCKDB}connection = \"secret:crm\"\n")), []);
+    assert_eq!(
+        found(&format!("{DUCKDB}connection = {{ secret = \"crm\" }}\n")),
+        []
+    );
     let tables = format!("{DUCKDB}[tables.orders]\nkey = \"id\"\n");
     assert_eq!(found(&tables), []);
     for source in [
@@ -173,8 +177,8 @@ fn duckdb_file() {
 /// MG-REQ-0376.6: the tables and their options.
 fn table_options() {
     let tables = format!(
-        "{DATABASE}[tables.orders]\nkey = \"id\"\nincremental = \"updated_at\"\noverlap = \"2h\"\n\
-         deletes = \"column:deleted\"\ndelete_check = \"daily\"\ndelete_window = \"7d\"\n\
+        "{DATABASE}[tables.orders]\nkey = \"id\"\nincremental = \"updated_at\"\noverlap = \"2 hours\"\n\
+         deletes = {{ column = \"deleted\" }}\ndelete_check = \"daily\"\ndelete_window = \"7 days\"\n\
          [tables.order_lines]\nkey = [\"order_id\", \"line\"]\ndeletes = \"compare\"\n\
          [tables.events]\ndeletes = \"none\"\ndelete_check = \"every_run\"\n"
     );
@@ -182,7 +186,7 @@ fn table_options() {
     // MG-REQ-0305.1: columns are written as the table gives them.
     let as_given = format!(
         "{DATABASE}[tables.orders]\nkey = [\"Sale ID\", \"Línea\"]\n\
-         incremental = \"Fecha Modificación\"\ndeletes = \"column:Borrado Lógico\"\n"
+         incremental = \"Fecha Modificación\"\ndeletes = {{ column = \"Borrado Lógico\" }}\n"
     );
     assert_eq!(found(&as_given), []);
     for (line, key) in [
@@ -190,7 +194,7 @@ fn table_options() {
         ("key = \"\"\n", "tables.orders.key"),
         ("incremental = \"\"\n", "tables.orders.incremental"),
         ("incremental = [\"a\"]\n", "tables.orders.incremental"),
-        ("deletes = \"column:\"\n", "tables.orders.deletes"),
+        ("deletes = \"column:deleted\"\n", "tables.orders.deletes"),
         ("deletes = \"soft\"\n", "tables.orders.deletes"),
         ("delete_check = \"monthly\"\n", "tables.orders.delete_check"),
         ("delete_window = \"7\"\n", "tables.orders.delete_window"),

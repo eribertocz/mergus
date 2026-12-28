@@ -14,7 +14,7 @@ const FILES: [(&str, &str); 3] = [
     ("models/gold/sales/b.sql", "SELECT 10 AS id, 1 AS a_id"),
     (
         "models/gold/sales/mergus.toml",
-        "[a]\nchecks = [\"not_null(id)\"]\npartition_by = \"date_trunc('day', at)\"\n",
+        "[a]\nchecks = { not_null = [\"id\"] }\npartition_by = \"date_trunc('day', at)\"\n",
     ),
 ];
 const ONE: &str = "SELECT 1 AS id, DATE '2026-01-01' AS at";
@@ -53,7 +53,7 @@ fn mg_req_1202_1_another_gold_reads_the_tables_of_prod() {
 
     lake.write("models/gold/sales/a.sql", TWO);
     let recorded = lake.publish("dev2", OWN, &[]);
-    assert_eq!(recorded, ["a not_null(id) 0", "orphans failed 1"]);
+    assert_eq!(recorded, ["a not_null = \"id\" 0", "orphans failed 1"]);
     let own = lake.entry(OWN, "a");
     assert_ne!(own.location, of_prod[0].location);
     assert_eq!(lake.publish("dev3", OWN, &[]), ["orphans failed 1"]);

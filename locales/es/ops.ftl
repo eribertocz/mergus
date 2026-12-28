@@ -2,9 +2,7 @@
 
 ops-file = `{ $path }` no se puede usar: { $source }
 ops-database = la base de datos ops `{ $path }` no se puede escribir: { $source }
-ops-newer-database = la base de datos ops `{ $path }` es de mergus_ops { $found }, más nueva que mergus_ops { $binary } de este binario
-ops-unknown-version = la base de datos ops `{ $path }` es de mergus_ops { $found }, que ninguna migración lee
-ops-shape = la tabla `ops.{ $table }` de la base de datos ops `{ $path }` no tiene la forma de mergus_ops { $version }
+ops-state-version = la base de operaciones `{ $path }` es de la versión de estado { $found }, y este binario lee la versión de estado { $binary }; aparta `{ $path }` para empezar de nuevo
 ops-journal = la línea { $line } del diario `{ $path }` no es válida: { $reason }
 ops-log-value = el valor `{ $value }` del registro, { $what }, no tiene su forma
 

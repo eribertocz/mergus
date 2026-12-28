@@ -11,7 +11,7 @@ use mergus_source::{Severity, SourceProblem, check_sources};
 const ROOT: &str = "/project";
 
 const DATABASE: &str =
-    "kind = \"database\"\nengine = \"postgresql\"\nconnection = \"secret:erp\"\n";
+    "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"erp\" }\n";
 
 /// Reads a project whose one source `sources/erp.toml` holds `source`, then checks it. A
 /// problem of `mergus-project` is returned as its code, any other failure as its message.
@@ -111,7 +111,7 @@ fn mg_req_1031_pii_keeps_the_columns_mergus_needs() {
     // an error before any source is read, naming the table, the column and its use.
     let table = format!(
         "{DATABASE}\n[tables.sales]\nkey = \"id\"\nincremental = \"updated_at\"\n\
-         deletes = \"column:removed\"\n\n[pii]\n"
+         deletes = {{ column = \"removed\" }}\n\n[pii]\n"
     );
     for (decision, role) in [
         ("\"sales.id\" = \"block\"", "the key"),

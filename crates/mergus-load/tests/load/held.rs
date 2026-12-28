@@ -325,7 +325,7 @@ fn mg_req_0406_6_flagged_deletes_column_stops_the_table() {
         "CREATE TABLE erp.customers (id BIGINT, phone_removed BOOLEAN)",
         "INSERT INTO erp.customers VALUES (1, false)",
     ];
-    let table = json!({ "key": "id", "deletes": "column:phone_removed" });
+    let table = json!({ "key": "id", "deletes": { "column": "phone_removed" } });
     required_column_stops_the_table(table, &setup, "phone_removed", "phone");
 }
 

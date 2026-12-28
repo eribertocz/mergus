@@ -69,12 +69,8 @@ The `mergus` binary; translates arguments and output only.
   (MG-REQ-1354.2). Relative locations start at the project, wherever the command runs.
 - Keeps its caches in `[cache] location` when `project.toml` sets it, instead of `mergus/`
   under the user cache directory (MG-REQ-1550.2).
-- Reads secret references as `{ secret = "<name>" }` or `{ file = "<path>" }`. `validate`,
-  `plan`, `run` and `backfill` warn with `MG-1017` for each deprecated `secret:<name>`, and
-  `validate` reads each secret file, `MG-1018` (MG-REQ-1008, MG-REQ-1354.3).
-- Runs `mergus migrate --project`: rewrites each deprecated reference of `project.toml` and
-  `sources/*.toml` as a table and keeps every other byte, without asking; `--dry-run` only
-  lists the files (MG-REQ-1554).
+- Reads secret references as `{ secret = "<name>" }` or `{ file = "<path>" }`; `validate`
+  reads each secret file, `MG-1018` (MG-REQ-1008, MG-REQ-1354.3).
 - Runs `mergus backup verify <directory>`: checks a stopped copy that holds `project`, `raw`,
   `gold` and `ops`, and reports in one pass a missing place (`MG-1502`), what stage 1 refuses,
   a newer state (`MG-1501`), a broken audit or manifest chain, and a pinned table version that

@@ -36,7 +36,7 @@ fn mg_req_0657_backfill_recomputes_range() {
         &[],
         &[
             ("refresh", json!("incremental")),
-            ("partition_by", json!("sold_at:week")),
+            ("partition_by", json!("date_trunc('week', sold_at)")),
         ],
     );
     let mut request = request(&["fact_sales"]);
@@ -81,7 +81,7 @@ fn mg_req_0657_1_a_backfill_is_of_a_selected_model_and_ends_after_it_starts() {
         &[],
         &[
             ("refresh", json!("incremental")),
-            ("partition_by", json!("sold_at:day")),
+            ("partition_by", json!("date_trunc('day', sold_at)")),
         ],
     );
     let of = |model: &str, to| {
@@ -147,7 +147,7 @@ fn mg_req_0657_full_and_history_backfilled_whole() {
     let full = configured(
         "fact_sales",
         &[],
-        &[("partition_by", json!("sold_at:month"))],
+        &[("partition_by", json!("date_trunc('month', sold_at)"))],
     );
     let first = planned(std::slice::from_ref(&full), &request);
     request
@@ -167,7 +167,7 @@ fn mg_req_0657_full_and_history_backfilled_whole() {
             ("refresh", json!("history")),
             ("key", json!("order_id")),
             ("by", json!("updated_at")),
-            ("partition_by", json!("sold_at:month")),
+            ("partition_by", json!("date_trunc('month', sold_at)")),
         ],
     );
     let errors = refresh_errors(plan(std::slice::from_ref(&history), &request).unwrap_err());

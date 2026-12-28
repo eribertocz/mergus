@@ -81,7 +81,7 @@ impl Scenario for ExactlyOnce {
         let options = if seed.is_multiple_of(2) {
             json!({ "deletes": "compare", "delete_check": "every_run" })
         } else {
-            json!({ "deletes": "column:removed" })
+            json!({ "deletes": { "column": "removed" } })
         };
         let source = source(options.clone());
         let table = declared(&source);

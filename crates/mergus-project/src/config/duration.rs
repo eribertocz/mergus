@@ -1,34 +1,33 @@
-//! The durations, windows and delete columns of the project files (MG-REQ-0384): the check of
-//! each value, whose error shows the accepted form, and the deprecated forms, which keep
-//! working (MG-REQ-0384.4).
-
-use mergus_contracts::{Text, text};
-use std::ops::Range;
+//! The durations, windows and delete columns of the project files (MG-REQ-0384), and the tables
+//! of tests of a model (MG-REQ-0806): the check of each value, whose error shows the accepted
+//! form.
 
 use mergus_contracts::time::{Interval, Unit};
+use mergus_contracts::{Text, text};
 use serde_json::Value;
 
 use super::ConfigKind;
-use super::convert::{self, Converted, Segment, dotted};
+use super::convert::{Converted, Segment, dotted};
 use crate::ProjectError;
 
 /// What a key of a project file holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Form {
-    /// A duration whose shortest unit is the first, and whose deprecated form goes up to the
-    /// second.
-    Duration(Unit, Unit),
+    /// A duration, with its shortest unit.
+    Duration(Unit),
     /// A daily window.
     Window,
     /// How the deletes of a table are found; whether by comparing its keys too.
     Deletes(bool),
+    /// A table of tests.
+    Tests,
 }
 
 /// A duration in minutes, hours and days.
-const DAYS: Form = Form::Duration(Unit::Minute, Unit::Day);
+const DAYS: Form = Form::Duration(Unit::Minute);
 
-/// A duration in seconds, minutes, hours and days, the days only as an interval.
-const HOURS: Form = Form::Duration(Unit::Second, Unit::Hour);
+/// A duration in seconds, minutes, hours and days.
+const HOURS: Form = Form::Duration(Unit::Second);
 
 /// The key of a trigger that says how often its source is checked.
 const EVERY: &str = "every";
@@ -41,50 +40,9 @@ pub(crate) fn every(text: &str) -> Option<Interval> {
     Interval::parse(text).filter(|_| is_valid(HOURS, &Value::from(text)))
 }
 
-/// A value in a deprecated form, and the text that replaces it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DeprecatedValue {
-    /// The path of the file, as given.
-    pub path: String,
-    /// The line of the value, from 1.
-    pub line: usize,
-    /// The key, dotted from the root of the file.
-    pub key: String,
-    /// The bytes of the value in the text of the file, quotes included.
-    pub span: Range<usize>,
-    /// The new form of the value, as TOML.
-    pub form: String,
-}
-
-/// Every deprecated duration, window and delete column of `text`, the configuration file
-/// `path` of `kind`, in the order it writes them (MG-REQ-0384.4); none when `text` is not TOML
-/// 1.0.
-#[must_use]
-pub fn deprecated_values(kind: ConfigKind, path: &str, text: &str) -> Vec<DeprecatedValue> {
-    let Some(file) = convert::convert(path, text, &mut Vec::new()) else {
-        return Vec::new();
-    };
-    let mut found: Vec<DeprecatedValue> = keys(kind, &file.value)
-        .into_iter()
-        .filter_map(|(at, form, value)| {
-            let form = replacement(form, value.as_str()?)?;
-            let lines = file.lines.get(&at)?;
-            Some(DeprecatedValue {
-                path: path.to_owned(),
-                line: lines.value,
-                key: dotted(&at),
-                span: lines.span.clone(),
-                form,
-            })
-        })
-        .collect();
-    found.sort_by_key(|value| value.span.start);
-    found
-}
-
-/// Checks each duration, window and delete column of `file`, a file of `kind` at `path` whose
-/// text is `text`. The problems the schema found in a wrong one give way to one that shows the
-/// accepted form. The `every` of a trigger has its own check, in [`super::schedule`].
+/// Checks each duration, window, delete column and table of tests of `file`, a file of `kind` at
+/// `path` whose text is `text`. The problems the schema found in a wrong one give way to one that
+/// shows the accepted form. The `every` of a trigger has its own check, in [`super::schedule`].
 pub(crate) fn check(
     kind: ConfigKind,
     path: &str,
@@ -135,22 +93,21 @@ fn shown(value: &Value) -> String {
 fn expected(form: Form, value: &Value) -> Text {
     let value = shown(value);
     match form {
-        Form::Duration(Unit::Second, _) => text!("project-duration-seconds", value),
-        Form::Duration(..) => text!("project-duration", value),
+        Form::Duration(Unit::Second) => text!("project-duration-seconds", value),
+        Form::Duration(_) => text!("project-duration", value),
         Form::Window => text!("project-window", value),
         Form::Deletes(true) => text!("project-deletes", value),
         Form::Deletes(false) => text!("project-deletes-files", value),
+        Form::Tests => text!("project-tests", value),
     }
 }
 
-/// Whether `value` is of `form`, in its new or its deprecated form.
+/// Whether `value` is of `form`.
 fn is_valid(form: Form, value: &Value) -> bool {
     match (form, value) {
-        (Form::Duration(shortest, longest), Value::String(text)) => Interval::parse(text)
-            .is_some_and(|read| {
-                read.shortest_unit() >= shortest
-                    && (!read.is_deprecated() || read.shortest_unit() <= longest)
-            }),
+        (Form::Duration(shortest), Value::String(text)) => {
+            Interval::parse(text).is_some_and(|read| read.shortest_unit() >= shortest)
+        }
         (Form::Window, Value::Object(table)) => {
             table.len() == 2
                 && ["start", "end"].iter().all(|key| {
@@ -163,15 +120,15 @@ fn is_valid(form: Form, value: &Value) -> bool {
             table.len() == 1 && column.is_some_and(|column| !column.is_empty())
         }
         (Form::Deletes(compare), Value::String(text)) => {
-            text == "none" || (compare && text == "compare") || replacement(form, text).is_some()
+            text == "none" || (compare && text == "compare")
         }
-        (Form::Window, Value::String(text)) => replacement(form, text).is_some(),
+        (Form::Tests, Value::Object(_)) => true,
         _ => false,
     }
 }
 
 /// Whether the times of the window table at `at` are written as TOML local times with their
-/// seconds, not as strings: the text of each is then its value. The deprecated text has none.
+/// seconds, not as strings: the text of each is then its value.
 fn local_times(text: &str, file: &Converted, at: &[Segment], window: &Value) -> bool {
     ["start", "end"].iter().all(|key| {
         let Some(value) = window.get(key).and_then(Value::as_str) else {
@@ -182,39 +139,6 @@ fn local_times(text: &str, file: &Converted, at: &[Segment], window: &Value) -> 
         let span = file.lines.get(&time).map(|lines| lines.span.clone());
         span.and_then(|span| text.get(span)) == Some(value)
     })
-}
-
-/// The new form, as TOML, of `text`, a value of `form` in its deprecated form; `None` for any
-/// other text.
-fn replacement(form: Form, text: &str) -> Option<String> {
-    match form {
-        Form::Duration(..) => Interval::parse(text)
-            .filter(|read| read.is_deprecated() && is_valid(form, &Value::from(text)))
-            .map(|read| format!("\"{read}\"")),
-        Form::Window => {
-            let (start, end) = text.split_once('-')?;
-            (is_clock(start) && is_clock(end))
-                .then(|| format!("{{ start = {start}:00, end = {end}:00 }}"))
-        }
-        Form::Deletes(_) => {
-            let column = text
-                .strip_prefix("column:")
-                .filter(|name| !name.is_empty())?;
-            // The escapes of a JSON string are those of a TOML basic string.
-            Some(format!("{{ column = {} }}", Value::from(column)))
-        }
-    }
-}
-
-/// Whether `text` is `HH:MM` in 24-hour time.
-fn is_clock(text: &str) -> bool {
-    let part = |range: Range<usize>, limit: u8| {
-        text.get(range).is_some_and(|digits| {
-            digits.bytes().all(|byte| byte.is_ascii_digit())
-                && digits.parse::<u8>().is_ok_and(|value| value < limit)
-        })
-    };
-    text.len() == 5 && text.get(2..3) == Some(":") && part(0..2, 24) && part(3..5, 60)
 }
 
 /// A key of a file: its path, what it holds and its value.
@@ -253,6 +177,7 @@ fn keys(kind: ConfigKind, value: &Value) -> Vec<Key<'_>> {
                 push(value, &[section, "fresh"], DAYS, &mut found);
                 push(value, &[section, "wall_time"], HOURS, &mut found);
                 for tests in ["checks", "warnings"] {
+                    push(value, &[section, tests], Form::Tests, &mut found);
                     let table = value.get(section).and_then(|table| table.get(tests));
                     for column in names(table.and_then(|table| table.get(FRESHNESS))) {
                         push(

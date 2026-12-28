@@ -4,11 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use mergus_ports::real::{RealDatabase, RealSqlParser};
+use mergus_ports::real::RealDatabase;
 use mergus_ports::{Database, DatabaseLocation, SessionLock};
-use mergus_project::Origin;
 use mergus_publish::{TableTests, test_candidates};
-use mergus_quality::{CheckContext, CheckEntry, Relation, Scope, parse_check};
+use mergus_quality::{Relation, Scope};
 
 #[test]
 fn mg_req_0134_refused_test_query_fails_the_run() {
@@ -18,17 +17,7 @@ fn mg_req_0134_refused_test_query_fails_the_run() {
         .unwrap();
     connection.lock(&SessionLock::default()).unwrap();
 
-    let parser = RealSqlParser::new();
-    let models = ["a".to_owned()].into();
-    let context = CheckContext {
-        parser: &parser,
-        models: &models,
-    };
-    let checks = [CheckEntry {
-        text: "not_null(id)".to_owned(),
-        check: parse_check("not_null(id)", &context).unwrap().unwrap(),
-        origin: Origin::Default,
-    }];
+    let checks = super::quality::entries("[a.checks]\nnot_null = [\"id\"]\n");
     // The checks of a project reach no file, so the candidate's name is made one: DuckDB
     // reads a name ending in `.csv` as a file.
     let name = ["/etc/hosts.csv".to_owned()];

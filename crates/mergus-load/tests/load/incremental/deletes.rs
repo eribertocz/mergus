@@ -49,7 +49,11 @@ fn mg_req_0415_delete_policies() {
 
     // `column:removed`: row 3 leaves the current table and is a delete of `__changes` with the
     // values read, the column kept (MG-REQ-0415.2).
-    let world = twice(json!({ "deletes": "column:removed" }), &first, &second);
+    let world = twice(
+        json!({ "deletes": { "column": "removed" } }),
+        &first,
+        &second,
+    );
     assert_eq!(versions(&world.current()), [(1, 10, false), (2, 20, false)]);
     let source_ = source(json!({}));
     let changes = world.changes(&declared(&source_));
@@ -128,8 +132,9 @@ fn mg_req_0415_compare_follows_delete_check() {
 
 #[test]
 fn mg_req_0415_compare_within_delete_window() {
-    let source =
-        source(json!({ "deletes": "compare", "delete_check": "every_run", "delete_window": "6h" }));
+    let source = source(
+        json!({ "deletes": "compare", "delete_check": "every_run", "delete_window": "6 hours" }),
+    );
     let table = declared(&source);
     let mut world = World::new();
     // Row 1 is older than `now − 6h`; row 2 is inside the window. Both leave the source.
@@ -152,7 +157,7 @@ fn mg_req_0415_compare_within_delete_window() {
 
 #[test]
 fn mg_req_0415_missing_delete_column_fails() {
-    let source = source(json!({ "deletes": "column:removed" }));
+    let source = source(json!({ "deletes": { "column": "removed" } }));
     let table = declared(&source);
     let mut world = World::new();
     let rows = [row(1, 10, Some(10))];
@@ -189,7 +194,11 @@ fn mg_req_0415_delete_of_a_key_not_current_is_ignored() {
     let mut again = row(3, 30, Some(11));
     again.removed = true;
     let second = [row(1, 10, Some(10)), never, again];
-    let world = twice(json!({ "deletes": "column:removed" }), &first, &second);
+    let world = twice(
+        json!({ "deletes": { "column": "removed" } }),
+        &first,
+        &second,
+    );
     assert_eq!(versions(&world.current()), [(1, 10, false)]);
     let table = declared(&source(json!({})));
     assert_eq!(versions(&world.changes(&table)), [(1, 10, false)]);
@@ -225,7 +234,11 @@ fn mg_req_0412_1_a_deleted_row_moves_the_watermark() {
     let mut removed = row(2, 20, Some(12));
     removed.removed = true;
     let second = [first[0], removed];
-    let world = twice(json!({ "deletes": "column:removed" }), &first, &second);
+    let world = twice(
+        json!({ "deletes": { "column": "removed" } }),
+        &first,
+        &second,
+    );
     let after = texts(&world.registry(), "watermark_after");
     assert_eq!(after, [Some(at(10)), Some(at(12))]);
 }

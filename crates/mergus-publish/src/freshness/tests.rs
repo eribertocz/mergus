@@ -36,7 +36,7 @@ fn project(count: usize, inputs: impl Fn(usize) -> Vec<String>) -> ReadProject {
     write("project.toml", "name = \"sales\"\n");
     write(
         "sources/erp.toml",
-        "kind = \"database\"\nconnection = \"secret:erp\"\n[tables.orders]\n[tables.items]\n",
+        "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n[tables.items]\n",
     );
     let mut options = String::new();
     for at in 0..count {
@@ -58,7 +58,7 @@ fn project(count: usize, inputs: impl Fn(usize) -> Vec<String>) -> ReadProject {
             sql!("SELECT {reads} AS n", reads).as_str(),
         );
         if at % 4 == 0 {
-            writeln!(options, "[{}]\nfresh = \"6h\"", name(at)).unwrap();
+            writeln!(options, "[{}]\nfresh = \"6 hours\"", name(at)).unwrap();
         }
     }
     write("models/gold/sales/mergus.toml", &options);

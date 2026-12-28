@@ -121,20 +121,18 @@ fn mg_req_0384_fresh_in_the_manifest_keeps_its_form() {
     ] {
         let judged = freshness(Some(extracted), Some(declared), noon(0)).unwrap();
         assert_eq!(judged.freshness.fresh.as_deref(), Some(written));
-        let short = freshness(Some(extracted), Some(written), noon(0)).unwrap();
-        assert_eq!(judged, short, "{declared}");
     }
-    let refused = freshness(Some(extracted), Some("6 seconds"), noon(0));
-    assert_eq!(
-        refused,
-        Err(FreshnessError::Duration("6 seconds".to_owned()))
-    );
+    // MG-REQ-1546.1: the short form is that of the manifest alone, never of a project file.
+    for other in ["6 seconds", "36h"] {
+        let refused = freshness(Some(extracted), Some(other), noon(0));
+        assert_eq!(refused, Err(FreshnessError::Duration(other.to_owned())));
+    }
 }
 
 #[test]
 fn mg_req_0259_freshness_in_manifest() {
     let extracted = noon(-6 * HOUR + 999_999);
-    let fresh = freshness(Some(extracted), Some("6h"), noon(0)).unwrap();
+    let fresh = freshness(Some(extracted), Some("6 hours"), noon(0)).unwrap();
     assert_eq!(
         fresh.freshness.data_as_of.as_deref(),
         Some("2026-11-29T06:00:00.000Z"),
@@ -143,9 +141,13 @@ fn mg_req_0259_freshness_in_manifest() {
     assert_eq!(fresh.freshness.fresh.as_deref(), Some("6h"));
     assert!(!fresh.stale, "an age equal to `fresh` is not stale");
 
-    let stale = freshness(Some(extracted), Some("6h"), noon(SECOND / 1_000)).unwrap();
+    let stale = freshness(Some(extracted), Some("6 hours"), noon(SECOND / 1_000)).unwrap();
     assert!(stale.stale, "an age above `fresh` is stale");
-    for (target, is_stale) in [("359m", true), ("361m", false), ("1d", false)] {
+    for (target, is_stale) in [
+        ("359 minutes", true),
+        ("361 minutes", false),
+        ("1 day", false),
+    ] {
         let at = freshness(Some(extracted), Some(target), noon(0)).unwrap();
         assert_eq!(at.stale, is_stale, "{target}");
     }
@@ -153,7 +155,7 @@ fn mg_req_0259_freshness_in_manifest() {
     // A `connect` or `live` table has no `data_as_of`, and a model may declare no `fresh`:
     // the members are absent, never null, and the table is never stale for its age.
     let mut entry = table();
-    let none = freshness(None, Some("1h"), noon(0)).unwrap();
+    let none = freshness(None, Some("1 hour"), noon(0)).unwrap();
     assert!(!none.stale);
     entry.freshness = freshness(None, None, noon(0)).unwrap().freshness;
     let value = serde_json::to_value(&entry).unwrap();
@@ -173,8 +175,20 @@ fn mg_req_0259_freshness_in_manifest() {
     body.tables = vec![stale_entry];
     let sealed: Value = serde_json::from_slice(seal(body, None).unwrap().bytes()).unwrap();
     assert_eq!(sealed["tables"][0]["health"]["status"], "stale");
+}
 
-    for wrong in ["6", "h", "0h", "-1h", "6w", "1.5h", ""] {
+#[test]
+fn mg_req_0259_a_wrong_duration_is_refused() {
+    let extracted = noon(-6 * HOUR);
+    for wrong in [
+        "6",
+        "hours",
+        "0 hours",
+        "-1 hour",
+        "6 weeks",
+        "1.5 hours",
+        "",
+    ] {
         assert_eq!(
             freshness(Some(extracted), Some(wrong), noon(0)),
             Err(FreshnessError::Duration(wrong.to_owned())),

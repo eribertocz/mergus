@@ -1,5 +1,5 @@
-//! The SQL of an `expr`, checked on the `SqlParser` tree of `SELECT <text>` (MG-REQ-0193):
-//! it parses as one condition (MG-REQ-0801.4), calls no non-deterministic function
+//! The SQL of an `expect`, checked on the `SqlParser` tree of `SELECT <text>` (MG-REQ-0193):
+//! it parses as one condition (MG-REQ-0806), calls no non-deterministic function
 //! (MG-REQ-0804.1), reads only the row it tests (MG-REQ-0807) and uses no parameter but
 //! `$run_date` and `$run_time` (MG-REQ-0804.2).
 
@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 
 use crate::{ExprParameter, RunParameter, row};
 
-/// The functions an `expr` may not call, without case (MG-REQ-0804.1).
+/// The functions an `expect` may not call, without case (MG-REQ-0804.1).
 const CLOCK: [&str; 13] = [
     "current_date",
     "current_time",
@@ -54,7 +54,7 @@ pub(crate) fn splices(tree: &str) -> bool {
         == Some(false)
 }
 
-/// Why the SQL of an `expr` is refused.
+/// Why the SQL of an `expect` is refused.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Refusal {
     /// It is malformed: the reason.

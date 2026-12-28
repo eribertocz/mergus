@@ -1,16 +1,13 @@
 //! Tests, contracts, monitors, gate decisions.
 //!
 //! [`read_checks`] reads the tests of a model from its effective `checks` and `warnings`: the
-//! items of the tables `[<model>.checks]` and `[<model>.warnings]` (MG-REQ-0806), and the
-//! entries of the deprecated list, `[block|warn] <test>(<arguments>)` with the tests of
-//! [`TESTS`] (MG-REQ-0801), through [`parse_check`]. [`model_tests`] checks those of the whole
-//! project and gives the texts of each fingerprint, and [`rewrite_checks`] writes a list as
-//! tables. An unknown test or a malformed entry is a [`CheckError`] with its code and
-//! the closest test. The SQL of `expr` is checked on the tree the `SqlParser` port gives for
-//! `SELECT <text>`: it must parse, call no clock or random function such as `current_date` or
-//! `now()`, and use no parameter but `$run_date` and `$run_time` (MG-REQ-0804). It must read
-//! only the row it tests: no subquery, table function, table reference or function such as
-//! `getenv` (MG-REQ-0807).
+//! items of the tables `[<model>.checks]` and `[<model>.warnings]` (MG-REQ-0806). [`model_tests`]
+//! checks those of the whole project and gives the texts of each fingerprint. A malformed item is
+//! a [`CheckError`] with its code. The SQL of `expect` is checked on the tree the `SqlParser`
+//! port gives for `SELECT <text>`: it must parse, call no clock or random function such as
+//! `current_date` or `now()`, and use no parameter but `$run_date` and `$run_time` (MG-REQ-0804).
+//! It must read only the row it tests: no subquery, table function, table reference or function
+//! such as `getenv` (MG-REQ-0807).
 //!
 //! [`compile`] turns all the tests of a table into one query that reads the table once and
 //! returns one `BIGINT` count of violations per test, then `checked_rows` (MG-REQ-0812). For
@@ -20,8 +17,8 @@
 //! query; the runtime runs it, with the values of [`QualityQuery::bind`].
 //!
 //! [`Gate`] decides step 1 of stage 6 on the [`TestResult`] of every test (MG-REQ-0803): a
-//! failing test without prefix or with `block` blocks the whole run with [`BLOCKED`], a
-//! failing `warn` test only warns. [`Gate::message`] names each failing test, its model, its
+//! failing test of `checks` blocks the whole run with [`BLOCKED`], a failing test of `warnings`
+//! only warns. [`Gate::message`] names each failing test, its model, its
 //! failing and total rows, up to three keys that [`compile_examples`] finds, and the manifest
 //! that stays visible (MG-REQ-0816).
 //!
@@ -46,7 +43,7 @@ mod read;
 mod row;
 mod syntax;
 
-pub use check::{Action, Check, ExprParameter, RunParameter, TESTS, Test};
+pub use check::{Action, Check, ExprParameter, RunParameter, Test};
 pub use error::{CheckError, LocatedError};
 pub use gate::{BLOCKED, Examples, Gate, Outcome, Tally, TestResult};
 pub use lineage::propagate;
@@ -59,6 +56,4 @@ pub use query::{
     compile_sample, example_columns, has_min_max, profile_scope,
 };
 pub use read::{CheckEntry, ReadError, model_tests, named_models, read_checks};
-pub use syntax::{
-    CheckContext, Rewritten, TestTables, matches_column, parse_check, rewrite_checks,
-};
+pub use syntax::{CheckContext, matches_column, parse_check};

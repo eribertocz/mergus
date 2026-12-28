@@ -16,12 +16,11 @@ pub enum Reference {
 
 impl Reference {
     /// Returns the reference written `text`: an inline table, as a
-    /// [`ConfigFile`](mergus_project::ConfigFile) holds it, or the deprecated string
-    /// `secret:<name>`; `None` when it is neither.
+    /// [`ConfigFile`](mergus_project::ConfigFile) holds it; `None` when it is none.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
         Some(match SecretForm::of_text(text)? {
-            SecretForm::Name(name) | SecretForm::Deprecated(name) => Self::Name(SecretRef { name }),
+            SecretForm::Name(name) => Self::Name(SecretRef { name }),
             SecretForm::File(path) => Self::File(path),
         })
     }

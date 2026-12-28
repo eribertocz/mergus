@@ -6,12 +6,14 @@
     reason = "each test crate that includes this module uses only some helpers"
 )]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use arrow::array::{Array, Int64Array};
 use mergus_ports::real::{RealDatabase, RealSqlParser};
 use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, SqlText, SqlValue};
-use mergus_quality::{Check, CheckContext, CheckError, QualityQuery, Test, parse_check};
+use mergus_project::{Effective, ModelOptions, Origin, Publication, Setting};
+use mergus_quality::{Check, CheckContext, CheckError, QualityQuery, ReadError, Test, read_checks};
+use serde_json::{Value, json};
 
 /// The models of the test project.
 #[cfg(test)]
@@ -19,22 +21,56 @@ pub fn models() -> BTreeSet<String> {
     ["customers", "orders"].map(str::to_owned).into()
 }
 
-/// Parses `entry` with DuckDB's parser and the models of [`models`].
+/// The model `orders` with these items of `checks` and `warnings`, each on a line of its own.
 #[cfg(test)]
-pub fn parse(entry: &str) -> Result<Check, CheckError> {
+pub fn model(checks: &[Value], warnings: &[Value]) -> ModelOptions {
+    let list = |items: &[Value]| {
+        let settings = items.iter().enumerate().map(|(line, value)| Setting {
+            value: value.clone(),
+            origin: Origin::File {
+                path: "models/mergus.toml".to_owned(),
+                line: line + 1,
+            },
+        });
+        Effective::List(settings.collect())
+    };
+    ModelOptions {
+        name: "orders".to_owned(),
+        path: "models/orders.sql".to_owned(),
+        publication: Publication::Intermediate,
+        options: BTreeMap::from([
+            ("checks".to_owned(), list(checks)),
+            ("warnings".to_owned(), list(warnings)),
+        ]),
+    }
+}
+
+/// Reads the one item `item` of `checks` with DuckDB's parser and the models of [`models`].
+#[cfg(test)]
+pub fn parse(item: &Value) -> Result<Check, CheckError> {
     let parser = RealSqlParser::new();
     let models = models();
     let context = CheckContext {
         parser: &parser,
         models: &models,
     };
-    parse_check(entry, &context).unwrap()
+    match read_checks(&model(std::slice::from_ref(item), &[]), &context) {
+        Ok(mut entries) => Ok(entries.remove(0).check),
+        Err(ReadError::Invalid(mut errors)) => Err(errors.remove(0).error),
+        Err(error) => panic!("{error}"),
+    }
 }
 
-/// The test of a valid `entry`.
+/// The test of a valid `item`.
 #[cfg(test)]
-pub fn test(entry: &str) -> Test {
-    parse(entry).unwrap().test
+pub fn test(item: &Value) -> Test {
+    parse(item).unwrap().test
+}
+
+/// The item of `expect` whose condition is `sql`.
+#[cfg(test)]
+pub fn expect(sql: &str) -> Value {
+    json!({ "expect": sql })
 }
 
 /// An in-memory connection where `setup` ran.

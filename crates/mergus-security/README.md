@@ -5,8 +5,7 @@ Secret resolution, PII handling, hash chains.
 ## What it does
 
 - Reads a secret reference, `{ secret = "<name>" }` or `{ file = "<path>" }`, as a
-  `Reference` (MG-REQ-1008). `<name>` is a valid name (MG-REQ-0305), and `SecretRef` holds it;
-  the deprecated string `secret:<name>` still reads as the same name.
+  `Reference` (MG-REQ-1008). `<name>` is a valid name (MG-REQ-0305), and `SecretRef` holds it.
 - Resolves a file, with `SecretPlaces`, only from its content without the last line ending: a
   relative path starts at the project. One that does not exist, cannot be read, is not UTF-8
   or is empty fails with `SecretError::File` (`MG-1018`), which names the key and the path,

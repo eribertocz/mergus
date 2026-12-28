@@ -5,7 +5,6 @@ use crate::commands::name::PRODUCT;
 use mergus_command::UsageError;
 use mergus_contracts::{Text, Told, displayed, text};
 use mergus_cycle::CycleError;
-use mergus_upkeep::UpkeepError;
 
 /// A failure of the binary, outside the checks of the crates it calls.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -198,9 +197,6 @@ impl CommandError {
         match self {
             Self::ProjectNotFound { .. } => {
                 vec![vec![PRODUCT.to_owned(), "init".to_owned()]]
-            }
-            Self::Upkeep(UpkeepError::Older { .. }) => {
-                vec![vec![PRODUCT.to_owned(), "migrate".to_owned()]]
             }
             _ => Vec::new(),
         }

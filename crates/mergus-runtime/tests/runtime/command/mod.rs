@@ -284,7 +284,6 @@ fn mg_req_0297_words_that_cannot_be_are_refused() {
             ("new model days --sql --py", "`--py`"),
             ("lineage orders --upstream --downstream", "`--downstream`"),
             ("schema run --all", "`--all`"),
-            ("migrate --project --rollback", "`--rollback`"),
         ] {
             let stopped = perform(ports, call, &words(line), listener).unwrap_err();
             let error = stopped.error().unwrap();

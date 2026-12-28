@@ -18,7 +18,7 @@ event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":1,"retry
 Diagnostic { code: "MG-1208", warning: false, message: "`staging` cannot be promoted to `prod`: promotion needs an environment that writes to the `prod` store, such as `staging`", location: None, hint: None, next: [], source: None }
 exit code 1
 --- /work/shop/dev/catalog/state_version
-{"state_version":1}
+{"state_version":2}
 
 $ rollback staging --yes
 event {"actor":{"id":"sim","kind":"person"},"arguments":["rollback","staging","--yes"],"command":"rollback","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
@@ -28,4 +28,4 @@ event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":1,"retry
 Diagnostic { code: "MG-1206", warning: false, message: "the environment `staging` never published: it has no current manifest", location: None, hint: None, next: [], source: None }
 exit code 1
 --- /work/shop/staging/catalog/state_version
-{"state_version":1}
+{"state_version":2}

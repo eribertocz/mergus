@@ -230,11 +230,9 @@ pub(super) fn not_null(entries: &[CheckEntry], columns: &[String]) -> BTreeSet<S
         .iter()
         .filter(|entry| entry.check.action == Action::Block)
         .filter_map(|entry| match &entry.check.test {
-            Test::NotNull { columns } => Some(columns),
+            Test::NotNull { pattern } => Some(pattern.as_str()),
             _ => None,
         })
-        .flatten()
-        .map(String::as_str)
         .collect();
     columns
         .iter()
@@ -261,7 +259,7 @@ mod tests {
             check: Check {
                 action,
                 test: Test::NotNull {
-                    columns: vec![pattern.to_owned()],
+                    pattern: pattern.to_owned(),
                 },
             },
             origin: Origin::Default,

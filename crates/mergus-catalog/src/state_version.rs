@@ -1,10 +1,10 @@
 //! The state version (MG-REQ-1541): the version of the state format, separate from the
 //! version of Mergus. A file `state_version` holding `{"state_version": <n>}` carries it at
 //! the catalog root and in `.mergus/`, and each pending record carries it in its member
-//! `state_version` (MG-REQ-1541.1). State without a marker was written by 0.8: version `0`
-//! (MG-REQ-1552.1).
+//! `state_version` (MG-REQ-1541.1). State without a marker is of the version `0`. State of any
+//! other version than [`STATE_VERSION`] is refused and left as it is (MG-REQ-1546.2).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use mergus_contracts::canonical_json;
 use mergus_ports::{FileSystem, PortError};
@@ -14,8 +14,7 @@ use crate::error::CatalogError;
 use crate::layout;
 use crate::store::{Backend, CatalogStore, join, shown};
 
-/// The state version this binary reads and writes (MG-REQ-1541.1).
-pub const STATE_VERSION: u32 = 1;
+pub use mergus_contracts::names::STATE_VERSION;
 
 /// The name of the file that carries the state version of a state root (MG-REQ-1541.1).
 pub const STATE_FILE: &str = "state_version";
@@ -50,8 +49,8 @@ impl StateFound {
 ///
 /// # Errors
 ///
-/// Fails with [`CatalogError::StateVersion`] when it is not: older state needs
-/// `mergus migrate` (MG-REQ-1541.2), newer state needs a newer binary (MG-REQ-1541.3).
+/// Fails with [`CatalogError::StateVersion`] when it is not (MG-REQ-1541.2,
+/// MG-REQ-1541.3).
 pub fn check_version(key: &str, found: u32) -> Result<(), CatalogError> {
     if found == STATE_VERSION {
         Ok(())
@@ -104,16 +103,6 @@ pub fn read_marker(files: &dyn FileSystem, dir: &Path) -> Result<Option<u32>, Ca
     }
 }
 
-/// Writes the marker of `version` in the local directory `dir`, atomically: a temporary file
-/// of its own renamed onto it.
-///
-/// # Errors
-///
-/// Fails with [`CatalogError::Port`] when it cannot be written.
-pub fn write_marker(files: &dyn FileSystem, dir: &Path, version: u32) -> Result<(), CatalogError> {
-    replace_file(files, &dir.join(STATE_FILE), &marker(version))
-}
-
 /// Creates the marker of [`STATE_VERSION`] in the local directory `dir`, which held no state.
 /// Commands that start together in a new project each create it: the first one does, and the
 /// marker the others find is theirs too (MG-REQ-1541.1).
@@ -138,32 +127,6 @@ fn existing(error: PortError) -> Result<(), PortError> {
     }
 }
 
-/// Writes `bytes` at `path` with a temporary file of its own renamed onto it.
-fn replace_file(files: &dyn FileSystem, path: &Path, bytes: &[u8]) -> Result<(), CatalogError> {
-    let failed = |error| CatalogError::port(&shown(path), error);
-    let directory = path.parent().map_or_else(PathBuf::new, Path::to_path_buf);
-    files.create_dir_all(&directory).map_err(failed)?;
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let temporary = directory.join(format!(".{name}.tmp"));
-    files.write(&temporary, bytes).map_err(failed)?;
-    files.rename(&temporary, path).map_err(failed)
-}
-
-/// One file a migration rewrites or creates: its path or key, its bytes before, `None` when
-/// the migration creates it, and its bytes after.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Rewrite {
-    /// The path or key, as the store shows it.
-    pub key: String,
-    /// The bytes before, `None` when the file is created.
-    pub before: Option<Vec<u8>>,
-    /// The bytes after.
-    pub after: Vec<u8>,
-}
-
 impl CatalogStore<'_> {
     /// The path or key of the catalog root.
     #[must_use]
@@ -175,7 +138,7 @@ impl CatalogStore<'_> {
     }
 
     /// The state version of the catalog root: its marker's, `0` when it holds state and no
-    /// marker, [`StateFound::Fresh`] when it holds nothing else (MG-REQ-1552.1).
+    /// marker, [`StateFound::Fresh`] when it holds nothing else.
     ///
     /// # Errors
     ///
@@ -189,15 +152,21 @@ impl CatalogStore<'_> {
             return Ok(StateFound::Fresh);
         }
         // The marker comes before any state: state another command wrote since the first look
-        // has its marker now, and state without one is of 0.8.
+        // has its marker now.
         Ok(StateFound::Version(self.marked()?.unwrap_or(0)))
     }
 
     /// The version of the marker of the catalog root, `None` when it has none.
     fn marked(&self) -> Result<Option<u32>, CatalogError> {
         let key = self.marker_key();
-        let Some(bytes) = self.get_raw(&key)? else {
-            return Ok(None);
+        let read = match &self.backend {
+            Backend::Files { fs, .. } => fs.read(Path::new(&key)),
+            Backend::Objects { store, .. } => store.get(&key),
+        };
+        let bytes = match read {
+            Ok(bytes) => bytes,
+            Err(PortError::NotFound(_)) => return Ok(None),
+            Err(error) => return Err(CatalogError::port(&key, error)),
         };
         parse_marker(&bytes)
             .map(Some)
@@ -226,93 +195,14 @@ impl CatalogStore<'_> {
         match self.state_version()? {
             StateFound::Fresh => match &self.backend {
                 Backend::Files { fs, root } => create_marker(*fs, root),
-                Backend::Objects { .. } => self.put_raw(&self.marker_key(), &marker(STATE_VERSION)),
+                Backend::Objects { store, .. } => {
+                    let key = self.marker_key();
+                    store
+                        .put(&key, &marker(STATE_VERSION))
+                        .map_err(|error| CatalogError::port(&key, error))
+                }
             },
             found => found.check(&self.root()),
-        }
-    }
-
-    /// The files that bring the catalog root to [`STATE_VERSION`], with the pending records
-    /// of `environments`, the marker last; none when the root is fresh or already of this
-    /// version (MG-REQ-1552.1). Manifests are never rewritten (MG-REQ-0245).
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`CatalogError::StateVersion`] when the root is newer than this binary,
-    /// with [`CatalogError::MalformedPending`] when a record is malformed, and as
-    /// [`CatalogStore::state_version`].
-    pub fn migration(&self, environments: &[String]) -> Result<Vec<Rewrite>, CatalogError> {
-        let found = match self.state_version()? {
-            StateFound::Fresh => return Ok(Vec::new()),
-            StateFound::Version(found) if found == STATE_VERSION => return Ok(Vec::new()),
-            StateFound::Version(found) if found > STATE_VERSION => {
-                return check_version(&self.root(), found).map(|()| Vec::new());
-            }
-            StateFound::Version(found) => found,
-        };
-        let mut rewrites = Vec::new();
-        for environment in environments {
-            rewrites.extend(self.outdated_pending(environment)?);
-        }
-        let key = self.marker_key();
-        let before = (found > 0)
-            .then(|| self.get_raw(&key))
-            .transpose()?
-            .flatten();
-        rewrites.push(Rewrite {
-            key,
-            before,
-            after: marker(STATE_VERSION),
-        });
-        Ok(rewrites)
-    }
-
-    /// The bytes at `key`, a path or key of this store, `None` when there are none.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`CatalogError::Port`] when the port fails.
-    pub fn get_raw(&self, key: &str) -> Result<Option<Vec<u8>>, CatalogError> {
-        let bytes = match &self.backend {
-            Backend::Files { fs, .. } => fs.read(Path::new(key)),
-            Backend::Objects { store, .. } => store.get(key),
-        };
-        match bytes {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(PortError::NotFound(_)) => Ok(None),
-            Err(error) => Err(CatalogError::port(key, error)),
-        }
-    }
-
-    /// Writes `bytes` at `key`, a path or key of this store, atomically: for a migration and
-    /// its rollback (MG-REQ-1553).
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`CatalogError::Port`] when the port fails.
-    pub fn put_raw(&self, key: &str, bytes: &[u8]) -> Result<(), CatalogError> {
-        match &self.backend {
-            Backend::Files { fs, .. } => replace_file(*fs, Path::new(key), bytes),
-            Backend::Objects { store, .. } => store
-                .put(key, bytes)
-                .map_err(|error| CatalogError::port(key, error)),
-        }
-    }
-
-    /// Removes the file at `key`, a path or key of this store, when there is one: for the
-    /// rollback of a migration (MG-REQ-1553.3).
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`CatalogError::Port`] when the port fails.
-    pub fn remove_raw(&self, key: &str) -> Result<(), CatalogError> {
-        let removed = match &self.backend {
-            Backend::Files { fs, .. } => fs.remove_file(Path::new(key)),
-            Backend::Objects { store, .. } => store.delete(key),
-        };
-        match removed {
-            Ok(()) | Err(PortError::NotFound(_)) => Ok(()),
-            Err(error) => Err(CatalogError::port(key, error)),
         }
     }
 

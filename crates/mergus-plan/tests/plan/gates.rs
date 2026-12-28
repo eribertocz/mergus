@@ -12,7 +12,8 @@ use mergus_plan::{
 use mergus_ports::Keychain;
 use mergus_sim::SimKeychain;
 
-/// The value of the secret `secret:crm` in the keychain, which no output of stage 4 may show.
+/// The value of the secret `{ secret = "crm" }` in the keychain, which no output of stage 4 may
+/// show.
 const VALUE: &str = "crm-value-1234";
 
 /// The existence map of `references` as the runtime builds it: a reference resolves when
@@ -21,7 +22,7 @@ fn existence_from(keychain: &SimKeychain, references: &[&str]) -> BTreeMap<Strin
     references
         .iter()
         .map(|reference| {
-            let name = reference.strip_prefix("secret:").unwrap();
+            let name = reference.split('"').nth(1).unwrap();
             let existence = match keychain.get("mergus", name).unwrap() {
                 Some(_) => Existence::Resolves,
                 None => Existence::Missing,
@@ -51,8 +52,8 @@ fn found(gate: Gate, code: &'static str, model: &str) -> GateError {
     }
 }
 
-/// An input where every gate but credentials passes, `secret:crm` resolves and
-/// `secret:lost` is missing.
+/// An input where every gate but credentials passes, `{ secret = "crm" }` resolves and
+/// `{ secret = "lost" }` is missing.
 fn input(required: Vec<RequiredSecret>) -> GateInput {
     let checks = Gate::ALL
         .iter()
@@ -63,8 +64,8 @@ fn input(required: Vec<RequiredSecret>) -> GateInput {
         checks,
         required,
         existence: BTreeMap::from([
-            ("secret:crm".to_owned(), Existence::Resolves),
-            ("secret:lost".to_owned(), Existence::Missing),
+            ("{ secret = \"crm\" }".to_owned(), Existence::Resolves),
+            ("{ secret = \"lost\" }".to_owned(), Existence::Missing),
         ]),
     }
 }
@@ -75,7 +76,7 @@ fn result(report: &GateReport, gate: Gate) -> &GateResult {
 
 #[test]
 fn mg_req_0720_blocked_gate_prevents_execution() {
-    let clean = input(vec![required("secret:crm", "stg_orders")]);
+    let clean = input(vec![required("{ secret = \"crm\" }", "stg_orders")]);
     let report = evaluate(&clean).unwrap();
     // Every gate of the table is evaluated, in the order of the table.
     let gates: Vec<Gate> = report.results().iter().map(|(gate, _)| *gate).collect();
@@ -123,7 +124,7 @@ fn mg_req_0720_blocked_gate_prevents_execution() {
 
 #[test]
 fn mg_req_0720_later_phase_gate_does_not_block() {
-    let clean = input(vec![required("secret:crm", "stg_orders")]);
+    let clean = input(vec![required("{ secret = \"crm\" }", "stg_orders")]);
     // A gate whose checks belong to a later phase reports it and does not block.
     let mut later = clean.clone();
     later.checks.insert(
@@ -162,10 +163,13 @@ fn mg_req_0720_later_phase_gate_does_not_block() {
 fn mg_req_0721_secret_existence_checked_only() {
     let keychain = SimKeychain::with_entries([("mergus", "crm", VALUE)]);
     let mut given = input(vec![
-        required("secret:crm", "stg_orders"),
-        required("secret:lost", "dim_customer"),
+        required("{ secret = \"crm\" }", "stg_orders"),
+        required("{ secret = \"lost\" }", "dim_customer"),
     ]);
-    given.existence = existence_from(&keychain, &["secret:crm", "secret:lost"]);
+    given.existence = existence_from(
+        &keychain,
+        &["{ secret = \"crm\" }", "{ secret = \"lost\" }"],
+    );
     let report = evaluate(&given).unwrap();
     let GateResult::Blocked(errors) = result(&report, Gate::Credentials) else {
         panic!("the credentials gate does not block: {report}");
@@ -179,7 +183,7 @@ fn mg_req_0721_secret_existence_checked_only() {
     assert_eq!(
         error.to_string(),
         "MG-0701: gate `credentials`, model `dim_customer`, step `compute dim_customer`: \
-         the secret `secret:lost` does not resolve; fix: run `mergus secret set lost`"
+         the secret `{ secret = \"lost\" }` does not resolve; fix: run `mergus secret set lost`"
     );
     // No value appears in any output of the gates: the input, the report, its errors.
     let outputs = [
@@ -193,18 +197,18 @@ fn mg_req_0721_secret_existence_checked_only() {
         assert!(!output.contains(VALUE), "{output}");
     }
     // A required reference the existence map does not answer is an internal error.
-    let unknown = input(vec![required("secret:other", "stg_orders")]);
+    let unknown = input(vec![required("{ secret = \"other\" }", "stg_orders")]);
     assert!(matches!(
         evaluate(&unknown),
-        Err(PlanError::ExistenceNotGiven(reference)) if reference == "secret:other"
+        Err(PlanError::ExistenceNotGiven(reference)) if reference == "{ secret = \"other\" }"
     ));
 }
 
 #[test]
 fn mg_req_0722_all_gate_errors_reported() {
     let mut given = input(vec![
-        required("secret:lost", "stg_orders"),
-        required("secret:lost", "fact_sales"),
+        required("{ secret = \"lost\" }", "stg_orders"),
+        required("{ secret = \"lost\" }", "fact_sales"),
     ]);
     given.checks.insert(
         Gate::SqlSafety,

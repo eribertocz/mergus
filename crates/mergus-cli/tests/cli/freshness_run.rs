@@ -95,7 +95,7 @@ fn mg_req_0259_a_publication_writes_the_freshness() {
     // rows, and so its `data_as_of`, are the same, and it is older than its target.
     newest(&root, Some(&AGED));
     write(&models.join("marks.sql"), "SELECT 2 AS mark");
-    write(&sales, "[orders]\nfresh = \"1d\"\n");
+    write(&sales, "[orders]\nfresh = \"1 day\"\n");
     let (events, code, stderr) = run(&root, &["marks"]);
     assert_eq!(code, Some(0), "{events:?}\n{stderr}");
     let (third, table) = orders(&root);
@@ -129,7 +129,7 @@ fn mg_req_0732_a_dev_table_is_judged_with_an_earlier_load() {
     );
     let models = root.join("models");
     let sales = models.join("gold").join("sales").join("mergus.toml");
-    write(&sales, "[orders]\nfresh = \"1d\"\n");
+    write(&sales, "[orders]\nfresh = \"1 day\"\n");
     write(&models.join("marks.sql"), "SELECT 1 AS mark");
     let gold = root.join("dev-gold");
     let published = |args: &[&str]| {

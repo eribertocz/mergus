@@ -24,8 +24,7 @@ Mergus is in early development and not ready for production data. The released v
   why a model ran or waited with `mergus why`;
 - compare, promote and roll back environments with `mergus diff`, `promote` and `rollback`;
 - follow a project with `mergus status`, `lineage`, `audit --at`, `run status` and alerts;
-- move the state of a project to a new version with `mergus migrate`, which makes a backup first,
-  and check a backup with `mergus backup verify`.
+- check a backup of a project with `mergus backup verify`.
 
 The [changelog](CHANGELOG.md) lists what each release added.
 

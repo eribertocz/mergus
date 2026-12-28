@@ -1,12 +1,11 @@
 //! MG-REQ-0806: the tests of a model as the tables `checks` and `warnings` of a folder
-//! `mergus.toml`, and where the deprecated list is written.
+//! `mergus.toml`, and the refusal of a list.
 
 use std::path::Path;
 
 use mergus_ports::FileSystem;
 use mergus_project::{
-    Effective, LayoutError, ModelOptions, Origin, Section, Setting, check_lists, read_layout,
-    read_model_options,
+    Effective, LayoutError, ModelOptions, Origin, Setting, read_layout, read_model_options,
 };
 use mergus_sim::SimFileSystem;
 use serde_json::{Value, json};
@@ -99,6 +98,7 @@ fn mg_req_0806_checks_as_tables() {
     assert_eq!(items(&none, "checks"), []);
     assert!(!none.options.contains_key("warnings"));
     wrong_tables();
+    lists();
 }
 
 /// Wrong lines of `[orders.checks]`: the code and the key of the error, and the key it suggests.
@@ -167,41 +167,39 @@ fn wrong_tables() {
             assert!(message.contains(&format!("`{suggestion}`")), "{message}");
         }
     }
-    let warnings = orders("[orders]\nwarnings = [\"not_null(id)\"]\n");
-    assert!(matches!(warnings, Err(LayoutError::Invalid(found)) if found[0].code() == "MG-0305"));
 }
 
-#[test]
-fn mg_req_0806_6_lists_are_found() {
-    let text = "[orders]\nchecks = [\n  \"not_null(id)\", # why\n  'unique(id)',\n]\ntags = [\"b\"]\nowner = \"a\"\n\
-                [orders.pii]\nx = { none = true, reason = \"r\" }\n[orders.warnings]\n\
-                expect = [\"a\"]\n[all]\nchecks = []\n";
-    let found = check_lists("m.toml", text);
-    assert_eq!(found.len(), 2, "{found:?}");
-    let list = &found[0];
-    assert_eq!(
-        (list.model.as_str(), list.line, list.has_warnings),
-        ("orders", 2, true)
-    );
-    assert_eq!(list.entries, ["not_null(id)", "unique(id)"]);
-    let spans: Vec<&str> = list
-        .entry_spans
-        .iter()
-        .map(|span| &text[span.clone()])
-        .collect();
-    assert_eq!(spans, ["\"not_null(id)\"", "'unique(id)'"]);
-    assert!(text[list.span.clone()].starts_with("[\n") && text[list.span.clone()].ends_with(']'));
-    let Section::Header(end) = list.section else {
-        panic!("{:?}", list.section);
-    };
-    assert!(text[..end].ends_with("owner = \"a\""), "{}", &text[..end]);
-    assert_eq!((found[1].model.as_str(), found[1].line), ("all", 13));
-    assert!(!found[1].has_warnings);
-
-    let inline = check_lists("m.toml", "orders = { checks = [\"unique(id)\"] }\n");
-    assert_eq!(inline[0].section, Section::Inline);
-    let dotted = check_lists("m.toml", "orders.checks = [\"unique(id)\"]\n");
-    assert_eq!(dotted[0].section, Section::Dotted);
-    assert_eq!(check_lists("m.toml", TABLES), []);
-    assert_eq!(check_lists("m.toml", "[orders"), []);
+/// MG-REQ-1546.1: a list, the form of a former version, is one invalid value whose error shows
+/// the table.
+#[cfg(test)]
+fn lists() {
+    for (text, key, line) in [
+        (
+            "[orders]\nchecks = [\"not_null(id)\", \"unique(id)\"]\n",
+            "orders.checks",
+            2,
+        ),
+        ("[orders]\nchecks = []\n", "orders.checks", 2),
+        (
+            "[orders]\nowner = \"a\"\nwarnings = [\"not_null(id)\"]\n",
+            "orders.warnings",
+            3,
+        ),
+        ("all.checks = \"not_null(id)\"\n", "all.checks", 1),
+    ] {
+        let Err(LayoutError::Invalid(found)) = orders(text) else {
+            panic!("{text} is valid");
+        };
+        assert_eq!(found.len(), 1, "{text}: {found:?}");
+        let place = (found[0].code(), found[0].line(), found[0].key());
+        assert_eq!(place, ("MG-0305", Some(line), Some(key)), "{text}");
+        let message = found[0].to_string();
+        for part in [
+            "`models/mergus.toml`",
+            "`[<model>.checks]`",
+            "`not_null = [\"id\"]`",
+        ] {
+            assert!(message.contains(part), "{message}");
+        }
+    }
 }

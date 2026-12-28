@@ -158,7 +158,7 @@ fn mg_req_0652_period_model_whose_input_changed_is_computed_whole() {
     let gold = gold_model(&root);
     write(
         &gold.with_file_name("mergus.toml"),
-        "[orders]\nrefresh = \"incremental\"\npartition_by = \"sold_at:month\"\nlookback = 1\n",
+        "[orders]\nrefresh = \"incremental\"\npartition_by = \"date_trunc('month', sold_at)\"\nlookback = 1\n",
     );
     assert_eq!(actions(&succeeded(&root)), both("compute"));
     in_shop(

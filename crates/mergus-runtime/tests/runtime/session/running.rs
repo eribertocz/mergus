@@ -242,7 +242,7 @@ fn mg_req_0750_a_schedule_is_shown_paused_and_resumed() {
         "project.toml",
         "name = \"shop\"\n[environments.dev-ana.gold]\nprofile = \"local\"\nlocation = \"dev\"\n\
          [[triggers]]\nname = \"nightly\"\ncron = \"0 3 * * 1-5\"\n\
-         [[triggers]]\nname = \"sales\"\nsource = \"till\"\nevery = \"5m\"\n",
+         [[triggers]]\nname = \"sales\"\nsource = \"till\"\nevery = \"5 minutes\"\n",
     );
     machine.write(
         "sources/till.toml",
@@ -323,7 +323,7 @@ impl Listener for Watching<'_> {
 }
 
 /// The finalizer removes the lease: it is there when the run tells its diagnostics, here that
-/// of a deprecated form.
+/// of the test that blocks it.
 #[test]
 fn mg_req_1102_6_a_run_holds_its_lease_until_it_is_reported() {
     let mut machine = Machine::new(&SHOP);
@@ -332,7 +332,7 @@ fn mg_req_1102_6_a_run_holds_its_lease_until_it_is_reported() {
     }
     machine.write(
         "models/mergus.toml",
-        "[orders]\nchecks = [\"not_null(id)\"]\n",
+        "[orders.checks]\nexpect = [\"id > 5\"]\n",
     );
     let lease = Path::new(&machine.gold()).join("catalog/envs/prod/.lease");
     let mut held = None;

@@ -1,9 +1,5 @@
-//! Reading a contract document Mergus owns (MG-REQ-0206).
-//!
-//! A minor version only adds optional fields (MG-REQ-0204), and `contract-compatibility`
-//! refuses any other change that keeps the major version. So the latest schema of a major
-//! version accepts every document of its older minor versions, and [`read`] checks documents
-//! against that schema.
+//! Reading a contract document Mergus owns: [`read`] checks it against the one version of the
+//! contract this build knows (MG-REQ-1546.3).
 
 use crate::validate::listed;
 use crate::{Text, Told, displayed, text};
@@ -26,7 +22,7 @@ pub enum ReadError {
         source: SchemaError,
     },
     /// The document does not match the schema of the contract: it belongs to another
-    /// contract or major version, or to a newer minor version than this one knows.
+    /// contract or to another version of it.
     Invalid {
         /// The name of the contract.
         contract: &'static str,
@@ -63,8 +59,7 @@ impl Told for ReadError {
 
 displayed!(ReadError);
 
-/// Reads `document` as the contract `T`: any minor version of its major version up to the
-/// latest this build knows.
+/// Reads `document` as the contract `T`, in the version this build knows.
 ///
 /// # Errors
 ///

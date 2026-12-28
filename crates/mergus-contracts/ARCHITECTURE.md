@@ -27,10 +27,8 @@
    `EmitError` listing every `Violation`, emits nothing, and ends the run with an internal
    error.
 
-4. A consuming crate passes a JSON value to `read`, which validates it against the latest
-   schema of the major version and deserializes it. A minor version only adds optional
-   fields, and the `contract-compatibility` guard refuses any other in-place change of a
-   schema, so documents of older minor versions pass (MG-REQ-0206).
+4. A consuming crate passes a JSON value to `read`, which validates it against the
+   schema of the version the crate knows and deserializes it (MG-REQ-1546.3).
 5. Before hashing or signing a document, a crate takes `ValidDocument::hash_input`, or
    `canonical_json` of a value it read: RFC 8785 canonical JSON, written in-house
    (MG-REQ-0185, MG-REQ-0208). Members are sorted by UTF-16 code units, and numbers are

@@ -32,13 +32,13 @@ fn copied() -> SimFileSystem {
 fn copied_with(held: &Value) -> SimFileSystem {
     let files = project(&[
         ("project.toml", PROJECT),
-        (".mergus/state_version", "{\"state_version\":1}"),
+        (".mergus/state_version", "{\"state_version\":2}"),
     ]);
     publish_tables(&files, "12", "2026-12-01T00:00:00.000Z", held);
     write(
         &files,
         "/work/gold/catalog/state_version",
-        "{\"state_version\":1}",
+        "{\"state_version\":2}",
     );
     copy(&files, Path::new(ROOT), &Path::new(COPY).join("project"));
     copy(
@@ -92,38 +92,26 @@ fn said(problem: &Diagnostic) -> (String, String) {
 fn mg_req_1551_a_whole_copy_has_no_problem_and_a_torn_one_has() {
     assert_eq!(problems(&copied()), []);
 
-    let files = copied();
-    write(
-        &files,
-        "/copy/project/.mergus/state_version",
-        "{\"state_version\":2}",
-    );
-    write(
-        &files,
-        "/copy/gold/catalog/state_version",
-        "{\"state_version\":2}",
-    );
-    let newer = |path: &str| {
-        let message = format!(
-            "`{path}` holds state of state version 2, newer than state version 1 of this binary; \
-             use a newer binary"
-        );
-        ("MG-1501".to_owned(), message)
-    };
-    let found = problems(&files);
-    let expected = [newer("/copy/project/.mergus"), newer("/copy/gold/catalog")];
-    assert_eq!(shown(&&found[..2]), shown(&expected));
-
-    // Older state, which 0.8 did not mark, is what `mergus migrate` brings up to date.
-    let files = copied();
-    write(&files, "/copy/project/.mergus/work/kept", "");
-    for marker in [
-        "project/.mergus/state_version",
-        "gold/catalog/state_version",
-    ] {
-        files.remove_file(&Path::new(COPY).join(marker)).unwrap();
+    for (version, code) in [(1, "MG-1504"), (3, "MG-1501")] {
+        let files = copied();
+        let places = ["/copy/project/.mergus", "/copy/gold/catalog"];
+        for place in places {
+            let marker = format!("{{\"state_version\":{version}}}");
+            write(&files, &format!("{place}/state_version"), &marker);
+        }
+        let found = problems(&files);
+        for (place, (found, message)) in places.iter().zip(&found) {
+            assert_eq!(found, code);
+            let said = format!("`{place}` holds state of the state version {version}, ");
+            assert!(message.replace('\\', "/").starts_with(&said), "{message}");
+        }
     }
-    assert_eq!(problems(&files), []);
+
+    // State without its marker is older state.
+    let files = copied();
+    let marker = "/copy/gold/catalog/state_version";
+    files.remove_file(Path::new(marker)).unwrap();
+    assert_eq!(problems(&files)[0].0, "MG-1504");
 }
 
 #[test]

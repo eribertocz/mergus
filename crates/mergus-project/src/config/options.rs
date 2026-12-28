@@ -230,7 +230,7 @@ fn resolve(model: &Model, folders: &BTreeMap<&str, &FolderFile>) -> ModelOptions
     if let Some(Effective::Single(setting)) = options.get_mut(PARTITION_BY)
         && let Some(by) = setting.value.as_str().and_then(PartitionBy::parse)
     {
-        // MG-REQ-0658.3: both forms are one value, shown in the new form.
+        // MG-REQ-0658.3: any spelling of the expression is one value.
         setting.value = Value::from(by.to_string());
     }
     let warnings = union(&levels, WARNINGS);

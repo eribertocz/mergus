@@ -1,42 +1,15 @@
 //! MG-REQ-0806: the tests of a model as TOML tables, checked against a real DuckDB and its
 //! real parser.
 
-use std::collections::BTreeMap;
-
+use mergus_ports::SqlValue;
 use mergus_ports::real::RealSqlParser;
-use mergus_ports::{DatabaseConnection, SqlValue};
-use mergus_project::{Effective, LayoutError, ModelOptions, Origin, Publication, Setting};
+use mergus_project::{LayoutError, ModelOptions};
 use mergus_quality::{
-    Action, CheckContext, CheckEntry, ReadError, Relation, Rewritten, Scope, Test, TestTables,
-    compile, model_tests, named_models, read_checks, rewrite_checks,
+    Action, CheckContext, CheckEntry, ReadError, Test, model_tests, named_models, read_checks,
 };
 use serde_json::{Value, json};
 
-use crate::common;
-
-/// The model `orders` with these items of `checks` and `warnings`, each on a line of its own.
-#[cfg(test)]
-fn model(checks: &[Value], warnings: &[Value]) -> ModelOptions {
-    let list = |items: &[Value]| {
-        let settings = items.iter().enumerate().map(|(line, value)| Setting {
-            value: value.clone(),
-            origin: Origin::File {
-                path: "models/mergus.toml".to_owned(),
-                line: line + 1,
-            },
-        });
-        Effective::List(settings.collect())
-    };
-    ModelOptions {
-        name: "orders".to_owned(),
-        path: "models/orders.sql".to_owned(),
-        publication: Publication::Intermediate,
-        options: BTreeMap::from([
-            ("checks".to_owned(), list(checks)),
-            ("warnings".to_owned(), list(warnings)),
-        ]),
-    }
-}
+use crate::common::{self, model};
 
 /// Reads the tests of `model`.
 #[cfg(test)]
@@ -67,7 +40,8 @@ fn texts(checks: &[Value], warnings: &[Value]) -> Vec<String> {
 fn mg_req_0806_checks_as_tables() {
     each_item_is_one_test();
     wrong_items_are_refused();
-    both_forms_have_one_text();
+    each_test_has_one_text();
+    values_keep_their_types();
     errors_of_the_project_are_located();
 }
 
@@ -109,47 +83,41 @@ fn each_item_is_one_test() {
             ),
         ]
     );
-    // The same tests as the entries of the list form.
-    let list = [
-        "not_null(*_id)",
-        "unique(id)",
-        "unique(country, day)",
-        "accepted_values(status, ['it''s', 3, 0.5, true])",
-        "relationship(customer_id, customers.id)",
-        "freshness(sale_date, max=36h)",
-        "row_count_change(max=20%)",
-        "expr('amount >= 0 AND note <> ''a \"b\"''')",
-    ];
-    for (entry, list) in entries.iter().zip(list) {
-        assert_eq!(entry.check.test, common::test(list), "{list}");
-    }
+}
+
+/// Items that do not fit their key.
+#[cfg(test)]
+fn malformed() -> Vec<Value> {
+    vec![
+        json!({ "unique": "Order Id" }),
+        json!({ "unique": [] }),
+        json!({ "unique": ["id", 1] }),
+        json!({ "unique": "1id" }),
+        json!({ "unique": "" }),
+        json!({ "accepted_values": { "status": [["x"]] } }),
+        json!({ "relationship": { "customer_id": "customers.*" } }),
+        json!({ "freshness": { "day": "6h" } }),
+        json!({ "unique": "*_id" }),
+        json!({ "accepted_values": { "status": [] } }),
+        json!({ "accepted_values": { "a b": ["x"] } }),
+        json!({ "relationship": { "customer_id": "people.id" } }),
+        json!({ "relationship": { "customer_id": "customers" } }),
+        json!({ "freshness": { "day": "6 seconds" } }),
+        json!({ "not_null": "" }),
+        json!({ "row_count_change": -1 }),
+        json!({ "expect": "amount >=" }),
+        json!({ "expect": "amount > $limit" }),
+    ]
 }
 
 #[cfg(test)]
 fn wrong_items_are_refused() {
-    let refused = [
-        (json!({ "unique": "Order Id" }), "MG-0802"),
-        (json!({ "unique": [] }), "MG-0802"),
-        (json!({ "unique": "*_id" }), "MG-0802"),
-        (json!({ "accepted_values": { "status": [] } }), "MG-0802"),
-        (json!({ "accepted_values": { "a b": ["x"] } }), "MG-0802"),
-        (
-            json!({ "relationship": { "customer_id": "people.id" } }),
-            "MG-0802",
-        ),
-        (
-            json!({ "relationship": { "customer_id": "customers" } }),
-            "MG-0802",
-        ),
-        (json!({ "freshness": { "day": "6 seconds" } }), "MG-0802"),
-        (json!({ "not_null": "" }), "MG-0802"),
-        (json!({ "row_count_change": -1 }), "MG-0802"),
-        (json!({ "expect": "amount >=" }), "MG-0802"),
-        (json!({ "expect": "amount > $limit" }), "MG-0802"),
+    let others = [
         (json!({ "expect": "day <= current_date" }), "MG-0803"),
         (json!({ "expect": "id IN (SELECT 1)" }), "MG-0806"),
     ];
-    for (item, code) in refused {
+    let malformed = malformed().into_iter().map(|item| (item, "MG-0802"));
+    for (item, code) in malformed.chain(others) {
         let Err(ReadError::Invalid(errors)) = read(&model(std::slice::from_ref(&item), &[])) else {
             panic!("{item} is valid");
         };
@@ -173,19 +141,9 @@ fn wrong_items_are_refused() {
     );
 }
 
-/// MG-REQ-0806.8: a sorted text per item with its action, the same for both forms.
+/// MG-REQ-0806.8: a sorted text per item with its action, however its value is written.
 #[cfg(test)]
-fn both_forms_have_one_text() {
-    let list = [
-        json!("warn not_null(b, a)"),
-        json!("block unique( id )"),
-        json!("range(amount, min=0, max=10)"),
-        json!("range(rate, max=0.5)"),
-        json!("freshness(day, max=36h)"),
-        json!("row_count_change(max=20%)"),
-        json!("accepted_values(status, ['paid', 1, 0.5, true])"),
-        json!("unique(id)"),
-    ];
+fn each_test_has_one_text() {
     let checks = [
         json!({ "accepted_values": { "status": ["paid", 1, 0.5, true] } }),
         json!({ "row_count_change": 20.0 }),
@@ -193,6 +151,7 @@ fn both_forms_have_one_text() {
         json!({ "expect": "rate IS NULL OR rate <= 0.5e0" }),
         json!({ "expect": "amount IS NULL OR amount BETWEEN 0 AND 10" }),
         json!({ "unique": ["id"] }),
+        json!({ "unique": "id" }),
     ];
     let warnings = [json!({ "not_null": "a" }), json!({ "not_null": "b" })];
     let expected = [
@@ -205,16 +164,47 @@ fn both_forms_have_one_text() {
         "warn not_null = \"a\"",
         "warn not_null = \"b\"",
     ];
-    assert_eq!(texts(&list, &[]), expected);
     assert_eq!(texts(&checks, &warnings), expected);
     assert_eq!(texts(&[], &[]), Vec::<String>::new());
+}
+
+/// A number is an integer when it is one that fits, and a duration is its minutes.
+#[cfg(test)]
+fn values_keep_their_types() {
+    let values = json!([3, -7, 0.5, 1e2, 9_223_372_036_854_775_808_u64, true, "true"]);
+    assert_eq!(
+        common::test(&json!({ "accepted_values": { "status": values } })),
+        Test::AcceptedValues {
+            column: "status".to_owned(),
+            values: vec![
+                SqlValue::Integer(3),
+                SqlValue::Integer(-7),
+                SqlValue::Double(0.5),
+                SqlValue::Double(100.0),
+                SqlValue::Double(9_223_372_036_854_775_808.0),
+                SqlValue::Boolean(true),
+                SqlValue::Text("true".to_owned()),
+            ],
+        }
+    );
+    assert_eq!(
+        common::test(&json!({ "freshness": { "_Loaded": "1 day 12 hours" } })),
+        Test::Freshness {
+            column: "_Loaded".to_owned(),
+            max_minutes: 2_160,
+        }
+    );
+    assert_eq!(
+        common::test(&json!({ "row_count_change": 2.5 })),
+        Test::RowCountChange { max_percent: 2.5 }
+    );
 }
 
 /// MG-REQ-0806.7: every error of the project once, by file and line, though two models
 /// inherit it.
 #[cfg(test)]
 fn errors_of_the_project_are_located() {
-    let items = [json!("not_nul(id)"), json!({ "expect": "now() > day" })];
+    let items = [json!("not_null(id)"), json!({ "expect": "now() > day" })];
     let mut other = model(&items, &[]);
     other.name = "customers".to_owned();
     let models = [model(&items, &[]), other];
@@ -226,146 +216,17 @@ fn errors_of_the_project_are_located() {
         .map(|problem| (problem.code(), problem.line(), problem.to_string()))
         .collect();
     assert_eq!(found.len(), 2, "{found:?}");
-    assert_eq!((found[0].0, found[0].1), ("MG-0801", Some(1)));
+    assert_eq!((found[0].0, found[0].1), ("MG-0802", Some(1)));
     assert_eq!((found[1].0, found[1].1), ("MG-0803", Some(2)));
     assert!(
         found[0].2.starts_with("`models/mergus.toml` line 1: "),
         "{}",
         found[0].2
     );
-    assert!(!found[0].2.contains("MG-0801"), "{}", found[0].2);
+    assert!(!found[0].2.contains("MG-0802"), "{}", found[0].2);
 }
 
-/// What `entries` become, with the models of the tests.
-#[cfg(test)]
-fn rewrite(entries: &[&str]) -> Rewritten {
-    let parser = RealSqlParser::new();
-    let models = common::models();
-    let context = CheckContext {
-        parser: &parser,
-        models: &models,
-    };
-    rewrite_checks(entries, &context).unwrap()
-}
-
-#[test]
-fn mg_req_0806_6_list_becomes_tables() {
-    let entries = [
-        "unique(country, day)",
-        "not_null(id, *_id)",
-        "unique(id)",
-        "not_null(id)",
-        "relationship(a, customers.id)",
-        "relationship(a, orders.id)",
-        "relationship(b, orders.id)",
-        "freshness(day, max=1d)",
-        "warn freshness(day, max=6h)",
-        "range(amount, min=0)",
-        "warn row_count_change(max=5%)",
-    ];
-    let lines = |lines: &[&str]| lines.iter().map(|line| (*line).to_owned()).collect();
-    assert_eq!(
-        rewrite(&entries),
-        Rewritten::Tables(TestTables {
-            checks: lines(&[
-                "not_null = [\"id\", \"*_id\"]",
-                "unique = [[\"country\", \"day\"], \"id\"]",
-                "relationship = { a = [\"customers.id\", \"orders.id\"], b = \"orders.id\" }",
-                "freshness = { day = \"1 day\" }",
-                "expect = [\"amount IS NULL OR amount >= 0\"]",
-            ]),
-            warnings: lines(&["freshness = { day = \"6 hours\" }", "row_count_change = 5"]),
-        })
-    );
-    assert_eq!(rewrite(&[]), Rewritten::Tables(TestTables::default()));
-}
-
-#[test]
-fn mg_req_0806_6_lists_that_a_table_cannot_hold() {
-    // MG-REQ-0806.6: two tests on one column that a table cannot hold, but not the same twice.
-    let clash = [
-        "unique(id)",
-        "freshness(day, max=1d)",
-        "freshness(day, max=2d)",
-    ];
-    let refused = clash[1..].iter().map(|entry| (*entry).to_owned()).collect();
-    assert_eq!(rewrite(&clash), Rewritten::Refused(refused));
-    for entries in [
-        ["accepted_values(a, [1])", "accepted_values(a, [2])"],
-        ["row_count_change(max=1)", "row_count_change(max=2)"],
-    ] {
-        assert!(matches!(rewrite(&entries), Rewritten::Refused(found) if found == entries));
-    }
-    let same = ["freshness(day, max=1d)", "freshness(day, max=24h)"];
-    assert!(matches!(rewrite(&same), Rewritten::Tables(_)));
-    assert_eq!(rewrite(&["unique(id)", "unique()"]), Rewritten::Invalid);
-    // A long list has one item per line.
-    let long: Vec<String> = (0..12)
-        .map(|n| format!("unique(a_long_column_{n})"))
-        .collect();
-    let long: Vec<&str> = long.iter().map(String::as_str).collect();
-    let Rewritten::Tables(tables) = rewrite(&long) else {
-        panic!("a long list is refused");
-    };
-    assert_eq!(tables.checks.len(), 14);
-    assert_eq!(tables.checks[1], "  \"a_long_column_0\",");
-}
-
-/// The rows of `t` that fail `test`.
-#[cfg(test)]
-fn failing(connection: &mut Box<dyn DatabaseConnection>, test: Test) -> i64 {
-    let name = ["main".to_owned(), "t".to_owned()];
-    let columns = ["a", "b", "c", "select"].map(str::to_owned);
-    let references = BTreeMap::new();
-    let relation = Relation {
-        name: &name,
-        columns: &columns,
-        references: &references,
-    };
-    let query = compile(&relation, &[test], &Scope::Full).unwrap().unwrap();
-    let values: Vec<SqlValue> = query.bind(0, None);
-    common::counts(connection, &query, &values)[0]
-}
-
-/// MG-REQ-0806.4: the `expect` of a `range` fails the same rows, whatever the types of the
-/// column and of the bounds, and of a column that is a SQL keyword.
-#[test]
-fn mg_req_0806_4_range_and_expect_fail_the_same_rows() {
-    let mut connection = common::connection(
-        "CREATE TABLE t (a INTEGER, b DOUBLE, c DECIMAL(20, 4), \"select\" FLOAT);
-         INSERT INTO t VALUES (0, 0.1, 0.1, 0.1), (1, 0.5, 0.5, 0.5), (10, 0.3, 0.3, 0.3),
-             (NULL, NULL, NULL, NULL), (-1, -0.1, -0.0001, 1e10), (3, 0.30000000000000004, 9, 7)",
-    );
-    for column in ["a", "b", "c", "select"] {
-        for bounds in [
-            "min=0",
-            "max=10",
-            "min=0.1, max=0.3",
-            "min=0.3",
-            "max=0.5",
-            "min=-1, max=1e1",
-            "max=1e300",
-            "min=0.1e-5",
-        ] {
-            let entry = format!("range({column}, {bounds})");
-            let range = common::test(&entry);
-            let Rewritten::Tables(tables) = rewrite(&[&entry]) else {
-                panic!("{entry} is refused");
-            };
-            let line = tables.checks[0].strip_prefix("expect = [\"").unwrap();
-            let sql = line.strip_suffix("\"]").unwrap().replace("\\\"", "\"");
-            let expect = read(&model(&[json!({ "expect": sql })], &[])).unwrap();
-            let expect = expect[0].check.test.clone();
-            assert_eq!(
-                failing(&mut connection, range),
-                failing(&mut connection, expect),
-                "{entry} and {sql}"
-            );
-        }
-    }
-}
-
-/// MG-REQ-0803.4: a test names the model of its `relationship`, as a text or as a table, among
+/// MG-REQ-0803.4: a test names the model of its `relationship`, among
 /// the models of the project; the model itself, one the project lacks and a test that is not
 /// valid name none.
 #[test]
@@ -375,14 +236,11 @@ fn mg_req_0803_4_the_models_the_tests_of_a_model_name() {
         let found = named_models(&model(checks, warnings), &models);
         found.into_iter().collect::<Vec<_>>()
     };
-    let text = |other: &str| json!(format!("relationship(customer, {other}.id)"));
     let table = |other: &str| json!({ "relationship": { "customer": format!("{other}.id") } });
-    for written in [text, table] {
-        assert_eq!(named(&[written("customers")], &[]), ["customers"]);
-        assert_eq!(named(&[], &[written("customers")]), ["customers"]);
-        assert!(named(&[written("orders")], &[]).is_empty());
-        assert!(named(&[written("nothing")], &[]).is_empty());
-    }
-    let others = [json!("not_null(customer)"), json!("no("), json!(1)];
+    assert_eq!(named(&[table("customers")], &[]), ["customers"]);
+    assert_eq!(named(&[], &[table("customers")]), ["customers"]);
+    assert!(named(&[table("orders")], &[]).is_empty());
+    assert!(named(&[table("nothing")], &[]).is_empty());
+    let others = [json!("relationship(customer, customers.id)"), json!(1)];
     assert!(named(&others, &[json!({ "not_null": "customer" })]).is_empty());
 }

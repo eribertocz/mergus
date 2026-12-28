@@ -269,7 +269,7 @@ mod tests {
             let value = serde_json::json!({
                 "kind": "database",
                 "tables": { "sales": {
-                    "key": "id", "incremental": "at", "deletes": "column:gone",
+                    "key": "id", "incremental": "at", "deletes": { "column": "gone" },
                 } },
                 "pii": { (format!("sales.{masked}")): { "allow": true, "reason": "needed" } },
             });

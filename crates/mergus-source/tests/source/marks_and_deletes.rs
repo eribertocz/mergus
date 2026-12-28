@@ -1,7 +1,7 @@
 //! What an incremental read makes of the delete column (MG-REQ-0415, MG-REQ-1205.4).
 
 use mergus_source::{DeletePolicy, IncrementalReader, Start};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::incremental::{attach, declared, describe, source, source_flag};
 
@@ -11,7 +11,7 @@ use crate::incremental::{attach, declared, describe, source, source_flag};
 fn mg_req_1205_4_a_table_read_whole_compares_nothing() {
     let database = describe(&[("sale_id", "BIGINT"), ("mark", "DATE")]);
     let mut attached = attach(&database);
-    let mut deletes = |deletes: &str, window: Option<&str>| {
+    let mut deletes = |deletes: &Value, window: Option<&str>| {
         let mut table = json!({ "key": "sale_id", "incremental": "mark", "deletes": deletes });
         if let Some(window) = window {
             table["delete_window"] = json!(window);
@@ -28,9 +28,12 @@ fn mg_req_1205_4_a_table_read_whole_compares_nothing() {
             reader.options().delete_window,
         )
     };
-    assert_eq!(deletes("compare", Some("7d")), (DeletePolicy::None, None));
+    assert_eq!(
+        deletes(&json!("compare"), Some("7 days")),
+        (DeletePolicy::None, None)
+    );
     let column = DeletePolicy::Column("mark".to_owned());
-    assert_eq!(deletes("column:mark", None), (column, None));
+    assert_eq!(deletes(&json!({ "column": "mark" }), None), (column, None));
 }
 
 #[test]

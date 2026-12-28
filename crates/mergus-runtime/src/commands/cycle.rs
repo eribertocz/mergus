@@ -207,7 +207,7 @@ fn reported(
     .spoken(asked.language);
     output.hide(words);
     // MG-REQ-1541.2, MG-REQ-1541.3: state of another version stops a command that needs it.
-    let failure = failure.or_else(|| super::migrate::refused(ports, words));
+    let failure = failure.or_else(|| super::state::refused(ports, words));
     let code = match drive(ports, words, failure, &mut output) {
         Ok(code) => code,
         Err(error) => {
@@ -266,10 +266,9 @@ fn drive<'a>(
             match refused(ports, &invocation, failure)? {
                 Some(diagnostic) => vec![diagnostic],
                 None => {
-                    let (ended, mut found) = dispatch(ports, &invocation, output)
+                    let (ended, found) = dispatch(ports, &invocation, output)
                         .unwrap_or_else(|error| (exit::SUCCESS, vec![Diagnostic::from(&error)]));
                     code = ended;
-                    found.extend(super::migrate::deprecated(ports, invocation.command));
                     found
                 }
             }
@@ -300,7 +299,6 @@ fn dispatch(
         | Command::ScheduleResume
         | Command::ScheduleStatus => schedule::command(ports, invocation, output),
         Command::Fmt => super::fmt::command(ports, invocation, output),
-        Command::Migrate => super::migrate::command(ports, invocation, output),
         _ => {
             let found = match invocation.command {
                 Command::Ls => ls::command(ports, invocation, output),

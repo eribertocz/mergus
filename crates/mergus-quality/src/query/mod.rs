@@ -103,7 +103,7 @@ impl QualityQuery {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CompileError {
     /// A `relationship` names a model that [`Relation::references`] does not hold. The
-    /// project's validation refuses a model that does not exist (MG-REQ-0801.6), so this is
+    /// project's validation refuses a model that does not exist (MG-REQ-0806), so this is
     /// a fault of the caller.
     MissingReference {
         /// The model.

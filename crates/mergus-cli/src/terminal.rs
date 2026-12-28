@@ -258,7 +258,6 @@ fn prints_one_document(command: Command) -> bool {
             | Command::Diff
             | Command::Fmt
             | Command::Lineage
-            | Command::Migrate
             | Command::Rollback
             | Command::RunStatus
             | Command::Schedule
@@ -274,24 +273,6 @@ fn prints_one_document(command: Command) -> bool {
 fn object(outcome: &Outcome) -> Option<Value> {
     match outcome {
         Outcome::Formatted { changed } => Some(json!({ "changed": changed })),
-        Outcome::StateMigrated {
-            from,
-            to,
-            backup,
-            changed,
-        } => Some(json!({
-            "from": from,
-            "to": to,
-            "backup": backup.as_ref().map(|path| path.display().to_string()),
-            "changed": changed,
-        })),
-        Outcome::ProjectMigrated { changed, left, .. } => {
-            let mut object = json!({ "changed": changed });
-            if !left.is_empty() {
-                object["left"] = left.iter().map(ToString::to_string).collect();
-            }
-            Some(object)
-        }
         Outcome::Pieces(manifest) => Some(manifest.clone()),
         _ => None,
     }

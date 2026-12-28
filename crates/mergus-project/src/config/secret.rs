@@ -16,9 +16,6 @@ const SECRET_KEYS: [&str; 7] = [
 /// Returns whether the string `text`, held by `key`, is a literal secret (MG-REQ-0363). The
 /// key of an array item is the key of its array; `None` when the value has no key.
 pub(crate) fn is_literal_secret(key: Option<&str>, text: &str) -> bool {
-    if text.starts_with("secret:") {
-        return false;
-    }
     has_url_password(text) || has_private_key(text) || key.is_some_and(|key| secret_key(key, text))
 }
 

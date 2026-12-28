@@ -21,33 +21,15 @@ pub enum OpsError {
         /// The port error.
         source: PortError,
     },
-    /// The ops database is of a newer `mergus_ops` version than the binary: nothing was
-    /// written to it (MG-REQ-1547.3, MG-REQ-1541.3).
-    NewerDatabase {
+    /// The ops database is of another state version than the binary: nothing was written to it
+    /// (MG-REQ-1546.2).
+    StateVersion {
         /// The path of `ops.duckdb`.
         path: String,
-        /// The version found.
-        found: String,
-        /// The version of the binary.
-        binary: String,
-    },
-    /// The ops database is of a `mergus_ops` version no migration starts from
-    /// (MG-REQ-1547.1).
-    UnknownVersion {
-        /// The path of `ops.duckdb`.
-        path: String,
-        /// The version found.
-        found: String,
-    },
-    /// An ops table exists with another shape than its version defines: it is refused, never
-    /// left as it is (MG-REQ-1547.2).
-    Shape {
-        /// The path of `ops.duckdb`.
-        path: String,
-        /// The table.
-        table: String,
-        /// The version of the database.
-        version: String,
+        /// The state version found, `0` when it has none.
+        found: u32,
+        /// The state version of the binary.
+        binary: u32,
     },
     /// A line of a journal is not what MG-REQ-1102.2 defines.
     Journal {
@@ -70,12 +52,16 @@ pub enum OpsError {
 }
 
 impl OpsError {
-    /// The `MG-####` code of the error when it has its own: `MG-1501` for an ops database
-    /// newer than the binary (MG-REQ-1541.3); `None` for the others, which the caller reports
-    /// with its own code.
+    /// The `MG-####` code of the error when it has its own: `MG-1501` for an ops database newer
+    /// than the binary and `MG-1504` for an older one; `None` for the others, which the caller
+    /// reports with its own code.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
-        matches!(self, Self::NewerDatabase { .. }).then_some("MG-1501")
+        match self {
+            Self::StateVersion { found, binary, .. } if found > binary => Some("MG-1501"),
+            Self::StateVersion { .. } => Some("MG-1504"),
+            _ => None,
+        }
     }
 }
 
@@ -88,17 +74,11 @@ impl Told for OpsError {
             Self::Database { path, source } => {
                 text!("ops-database", path, source = source.text::<Text, _>())
             }
-            Self::NewerDatabase {
+            Self::StateVersion {
                 path,
                 found,
                 binary,
-            } => text!("ops-newer-database", path, found, binary),
-            Self::UnknownVersion { path, found } => text!("ops-unknown-version", path, found),
-            Self::Shape {
-                path,
-                table,
-                version,
-            } => text!("ops-shape", table, path, version),
+            } => text!("ops-state-version", path, found, binary),
             Self::Journal { path, line, reason } => text!("ops-journal", line, path, reason),
             Self::SecretLeak(detail) => detail.clone(),
             Self::LogValue { what, value } => text!("ops-log-value", what, value),

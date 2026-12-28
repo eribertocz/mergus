@@ -206,32 +206,6 @@ fn mg_req_0748_5_a_scheduler_shows_only_the_events_of_its_runs() {
     assert_eq!((stdout.as_str(), stderr.as_str()), ("{\"run\":1}\n", ""));
 }
 
-#[test]
-fn mg_req_1554_a_program_reads_what_migrate_project_changed_and_left() {
-    let object = |left: &[&str]| {
-        super::object(&Outcome::ProjectMigrated {
-            changed: vec!["project.toml".to_owned()],
-            left: left.iter().map(|&text| Text::verbatim(text)).collect(),
-            dry_run: false,
-        })
-    };
-    assert_eq!(object(&[]), Some(json!({"changed": ["project.toml"]})));
-    let both = json!({"changed": ["project.toml"], "left": ["why"]});
-    assert_eq!(object(&["why"]), Some(both));
-}
-
-#[test]
-fn mg_req_1541_a_program_reads_how_the_state_was_migrated() {
-    let migrated = Outcome::StateMigrated {
-        from: 1,
-        to: 2,
-        backup: Some("backup".into()),
-        changed: vec!["ops".to_owned()],
-    };
-    let object = json!({"from": 1, "to": 2, "backup": "backup", "changed": ["ops"]});
-    assert_eq!(super::object(&migrated), Some(object));
-}
-
 /// Also with `--json`: it is one line of text, not a document.
 #[test]
 fn mg_req_1354_1_every_style_shows_the_version_and_the_help_alone() {

@@ -85,7 +85,7 @@ fn mg_req_1128_warning_beside_a_document_is_a_log_line() {
         ),
         (
             "models/gold/sales/mergus.toml",
-            "[forecast]\nfresh = \"1d\"\n",
+            "[forecast]\nfresh = \"1 day\"\n",
         ),
     ]);
     let outcome = mergus(&files, &["schedule", "status", "--json"]);
