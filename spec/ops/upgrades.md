@@ -31,7 +31,7 @@ The state format MUST have its own version, separate from the version of Mergus:
 3. MG-REQ-1541.3: a binary older than the state MUST refuse to run with the error `MG-1501`,
    exit with code 1 and name both versions;
 4. MG-REQ-1541.4: from phase 0.10 the state is operations and the work folder, each with its `state_version`, one row of operations and one file. The marker of the
-   catalog root is in `published/`. A former one is `MG-1504`, which names both versions and says to begin operations again (MG-REQ-0536.4): there is no
+   catalog root is in `mergus/published/`. A former one is `MG-1504`, which names both versions and says to begin operations again (MG-REQ-0536.4): there is no
    `mergus migrate`. A former work folder is deleted and made again. The manifests follow MG-REQ-0204.
 
 - Kind: behavior
@@ -87,7 +87,7 @@ Until 1.0, and in 1.0 itself, Mergus MUST keep no compatibility with what a form
    invalid value, and the error names the file, the line and the form accepted.
 2. MG-REQ-1546.2: what Mergus keeps for itself (operations and its work folder) and was written with another state version is not read or migrated: the command
    writes nothing, deletes nothing and fails with `MG-1504` or `MG-1501` (MG-REQ-1541), which says how to begin it again. The tables of the
-   store are of the company (MG-REQ-0018): they stay, and the new version reads them as they are. A project of before the five parts of
+   store are of the company (MG-REQ-0018): they stay, and the new version reads them as they are. A project of before the four parts of
    MG-REQ-0538 is made again and its data loaded again: the former folders stay until a person deletes them.
 3. MG-REQ-1546.3: Mergus writes and reads one version of each contract of its own. A change gives it another version (MG-REQ-0204), so that
    its readers notice, and the former one is removed.

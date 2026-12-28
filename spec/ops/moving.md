@@ -22,7 +22,7 @@ its models, its data and its history, and the Mergus it came from is not touched
 `mergus backup --file <path>` MUST write one encrypted file that holds the project at one instant, as
 MG-REQ-1521 takes it:
 
-1. MG-REQ-1557.1: it holds the five parts of the project (MG-REQ-0538), also those in another place, or with `--code` only `code/`; the version of Mergus and of the state; and the SHA-256 of each part.
+1. MG-REQ-1557.1: it holds the four parts of the project (MG-REQ-0538), also those in another place, or with `--code` only `code/`; the version of Mergus and of the state; and the SHA-256 of each part.
 2. MG-REQ-1557.2: it is encrypted in the age format (age-encryption.org/v1) with a password that the person sets, asked on the terminal or
    the screen, or read from the file `--password-file` names. Mergus keeps it nowhere and says before it begins that without it nobody opens the
    copy. It is never in an argument, a log, an event or an error. A copy that stays on this computer may go without it, with `--unencrypted`.

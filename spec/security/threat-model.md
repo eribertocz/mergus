@@ -27,7 +27,7 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
 | The first address of `mergus ui`, with its token | A file of the work folder for 60 seconds at most, usable once (MG-REQ-1431.7) |
 | Failing-row samples, journals | Operations (MG-REQ-0536) |
 | The audit log | Operations (MG-REQ-1054, MG-REQ-0536.2) |
-| The manifests | `published/` (MG-REQ-0245, MG-REQ-0538.4) |
+| The manifests | `mergus/published/` (MG-REQ-0245, MG-REQ-0538.4) |
 
 ## 2. Trust boundaries
 
@@ -96,7 +96,7 @@ adds no asset, boundary or attacker. A finding against this model is filed as a
 
 ### MG-REQ-1063 · Local files are private to the running user
 
-Every file and directory Mergus creates in the work folder, in `operations/`, in the warehouse of this computer and for a local
+Every file and directory Mergus creates in the work folder, in `mergus/`, in the warehouse of this computer and for a local
 catalog MUST be readable and writable only by the running user: mode `0600` for files and
 `0700` for directories, and on Windows an access list with the user alone. A run that finds
 one of them readable by others fixes its mode and writes a warning.

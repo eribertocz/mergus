@@ -22,7 +22,7 @@ stores, and each has its own catalog, its own permissions and its own history:
 
 | The company chooses | raw, intermediate, gold | operations |
 |---|---|---|
-| SQLite | `warehouse/catalog/raw.sqlite`, `intermediate.sqlite`, `gold.sqlite` | `operations/operations.sqlite` |
+| SQLite | `warehouse/catalog/raw.sqlite`, `intermediate.sqlite`, `gold.sqlite` | `mergus/operations/operations.sqlite` |
 | PostgreSQL | One database for the project, with one schema for each | The schema `operations` of that database |
 
 ### MG-REQ-0532 · Three stores, all in SQLite or all in PostgreSQL
@@ -86,7 +86,7 @@ kind to the other without moving a data file:
 
 What ran, when, what failed and who did it (the tables of MG-REQ-0278) MUST be kept in operations, apart from the stores:
 
-1. MG-REQ-0536.1: it is the file `operations/operations.sqlite` of the project, or the schema `operations` of its PostgreSQL. Its
+1. MG-REQ-0536.1: it is the file `mergus/operations/operations.sqlite` of the project, or the schema `operations` of its PostgreSQL. Its
    contract is `mergus_operations`, and it takes the place of `ops.duckdb`, of `[ops]` and of the directory of MG-REQ-0278.1.
 2. MG-REQ-0536.2: what the rules of `observability/`, `run/` and `security/` keep in the ops directory (the journal of a run that ended, its report, the
    state of the schedule and the audit log) is kept in its tables, the audit log line by line as MG-REQ-1054 chains it. While a run lasts, its journal is a file of the work folder (MG-REQ-0540).

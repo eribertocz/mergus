@@ -129,7 +129,7 @@ phase 0.2 the schemas hold exactly:
    each with `profile` and `location`, both strings, and from phase 0.3 the optional
    `catalog` (a path, or a secret reference of MG-REQ-1001 for `cloud`) and `data_path`
    (a string) of MG-REQ-0521; from phase 0.10 the three tables are `[warehouse]`, `[files]`,
-   `[published]`, `[retention]` and `[operations]` (MG-REQ-0538.5, MG-REQ-0545.1, MG-REQ-0536);
+   `[mergus]`, `[retention]` and `[operations]` (MG-REQ-0538.5, MG-REQ-0545.1, MG-REQ-0536);
 2. MG-REQ-0362.2: folder `mergus.toml`: the table `[all]` and one table per model, each with
    the options of MG-REQ-0366;
 3. MG-REQ-0362.3: `sources/*.toml`: no key in phase 0.2, when the source schema is the one
