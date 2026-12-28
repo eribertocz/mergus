@@ -1,5 +1,6 @@
 //! The tests of a model, from its effective options (MG-REQ-0333, MG-REQ-0806).
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::collections::BTreeSet;
 
 use mergus_ports::{PortError, SqlParser};
@@ -24,12 +25,21 @@ pub struct CheckEntry {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ReadError {
     /// The SQL parser cannot be reached.
-    #[error(transparent)]
     Port(#[from] PortError),
     /// Some tests are invalid: every error, in the order of the tests.
-    #[error("{} invalid checks", .0.len())]
     Invalid(Vec<LocatedError>),
 }
+
+impl Told for ReadError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Port(error) => error.text(),
+            Self::Invalid(error) => text!("quality-invalid", value = error.len()),
+        }
+    }
+}
+
+displayed!(ReadError);
 
 /// Reads every test of `model`, those of `checks` and then those of `warnings`, each in the
 /// order of its effective option (MG-REQ-0806.1).

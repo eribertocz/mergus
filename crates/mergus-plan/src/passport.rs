@@ -4,6 +4,7 @@
 
 use crate::types::lossy;
 use crate::{Engine, Gate, GateError, PlanModel, segment};
+use mergus_contracts::text;
 
 /// The code of a column that loses information at a boundary (MG-REQ-0634.3).
 const LOSSY_BOUNDARY: &str = "MG-0702";
@@ -33,16 +34,14 @@ pub fn type_passport(models: &[PlanModel]) -> Vec<GateError> {
                     code: LOSSY_BOUNDARY,
                     model: Some(model.name.clone()),
                     step: Some(column.step.clone()),
-                    message: format!(
-                        "the column `{}` of type `{}` loses information from DuckDB to Polars \
-                         at the boundary from segment {} to segment {}",
-                        column.name, column.data_type, crossing.from, crossing.to
+                    message: text!(
+                        "plan-lossy",
+                        column = &column.name,
+                        data_type = &column.data_type,
+                        from = &crossing.from,
+                        to = &crossing.to
                     ),
-                    fix: format!(
-                        "cast `{}` in the step `{}` to a type Polars keeps, for example \
-                         `VARCHAR` or `DECIMAL(38, <scale>)`",
-                        column.name, column.step
-                    ),
+                    fix: text!("plan-fix-cast", column = &column.name, step = &column.step),
                 });
             }
         }

@@ -1,5 +1,6 @@
 //! The raw types the columns of the files of a load take (MG-REQ-0456).
 
+use mergus_contracts::text;
 use std::collections::BTreeMap;
 
 use mergus_source::{
@@ -117,7 +118,7 @@ fn declared_types(options: &FileOptions, files: &[Prepared]) -> Result<(), FileL
             .map_or_else(String::new, |file| file.planned.file.path.clone());
         return Err(FileReadError::Malformed {
             file,
-            message: format!("`{data_type}` is not a DuckDB type"),
+            message: text!("load-not-a-type", data_type),
         }
         .into());
     }

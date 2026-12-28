@@ -8,7 +8,6 @@ use std::time::Duration;
 use mergus_contracts::generated::mergus_run_status_v1::{
     CurrentStep, MergusRunStatus, MergusRunStatusStatus, RunReport,
 };
-use mergus_contracts::{Contract, ValidDocument, validate};
 use mergus_ops::{OpsError, OpsSettings, RunState, run_state};
 use mergus_ports::{Database, PortError};
 use mergus_project::parse_wall_time;
@@ -22,7 +21,7 @@ use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{RUN_ID, TIMEOUT, WAIT};
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Contract, Diagnostic, Told, ValidDocument, text, validate};
 
 /// The code of a run the ops directory does not know (MG-REQ-1316.2).
 const UNKNOWN: &str = "MG-1316";
@@ -70,7 +69,7 @@ pub(crate) fn command(
     let settings = crate::commands::ops::settings(ports, &root);
     let database = ports
         .ops_database
-        .ok_or_else(|| CommandError::Internal("no database opens `ops.duckdb`".to_owned()))?;
+        .ok_or_else(|| CommandError::Internal(text!("runtime-no-ops-database")))?;
     let wait = invocation.flag(WAIT);
     let timeout = invocation
         .value(TIMEOUT)
@@ -136,11 +135,7 @@ impl Reading<'_, '_> {
                         std::mem::take(&mut again)
                     };
                     if !more {
-                        let message = format!(
-                            "the ops database is held by another process: the status of the run \
-                             `{}` cannot be read",
-                            self.run_id
-                        );
+                        let message = text!("runtime-ops-held", run_id = self.run_id);
                         let busy = Diagnostic::of_code(BUSY, message);
                         return Ok(Read::Stop((exit::SUCCESS, vec![busy])));
                     }
@@ -153,7 +148,7 @@ impl Reading<'_, '_> {
                         return Ok(Read::Stop((exit::CANCELLED, Vec::new())));
                     }
                 }
-                Err(error) => return Err(CommandError::Unreadable(error.to_string())),
+                Err(error) => return Err(CommandError::Unreadable(error.text())),
             }
         }
     }
@@ -203,10 +198,7 @@ fn is_run_id(run_id: &str) -> bool {
 
 /// The `MG-1316` of `run_id`.
 fn unknown(run_id: &str) -> Diagnostic {
-    Diagnostic::of_code(
-        UNKNOWN,
-        format!("no run of this project has the `run_id` `{run_id}`"),
-    )
+    Diagnostic::of_code(UNKNOWN, text!("runtime-no-run", run_id))
 }
 
 /// The exit code of the run: none while it runs or when it crashed.
@@ -226,20 +218,20 @@ fn document(
     state: &RunState,
     timed_out: bool,
 ) -> Result<ValidDocument, CommandError> {
-    let internal = |message: String| CommandError::Internal(message);
+    let internal = CommandError::Internal;
     let status = match state.status.as_str() {
         "running" => MergusRunStatusStatus::Running,
         "crashed" => MergusRunStatusStatus::Crashed,
         "succeeded" => MergusRunStatusStatus::Succeeded,
         "failed" => MergusRunStatusStatus::Failed,
-        other => return Err(internal(format!("the run status `{other}` is not known"))),
+        other => return Err(internal(text!("runtime-unknown-status", status = other))),
     };
     let report = state
         .report
         .clone()
         .map(serde_json::from_value::<RunReport>)
         .transpose()
-        .map_err(|error| internal(format!("the run report is not valid: {error}")))?;
+        .map_err(|error| internal(text!("runtime-invalid-report", error)))?;
     let document = MergusRunStatus {
         contract: MergusRunStatus::NAME.to_owned(),
         contract_version: i64::from(MergusRunStatus::VERSION),
@@ -260,5 +252,5 @@ fn document(
         report,
         timed_out,
     };
-    validate(&document).map_err(|error| internal(error.to_string()))
+    validate(&document).map_err(|error| internal(error.text()))
 }

@@ -1,6 +1,7 @@
 //! The type and the value of the literal of a parameter (MG-REQ-0693).
 
 use mergus_contracts::time::days_from_civil;
+use mergus_contracts::{Text, text};
 use mergus_ports::SqlValue;
 use serde_json::{Number, Value};
 use toml::de::DeValue;
@@ -11,13 +12,9 @@ use crate::config::convert::rfc3339;
 use crate::config::reference::SecretForm;
 use crate::config::secret::is_literal_secret;
 
-/// Why a secret is refused (MG-REQ-0693.5).
-pub(super) const SECRET: &str =
-    "is a secret; a parameter is a setting that everyone reads, never a secret";
-
 /// The parameter whose value is the literal `value`, or why it cannot be one
 /// (MG-REQ-0693.1).
-pub(super) fn parameter(value: &DeValue<'_>, origin: ParameterOrigin) -> Result<Parameter, String> {
+pub(super) fn parameter(value: &DeValue<'_>, origin: ParameterOrigin) -> Result<Parameter, Text> {
     let DeValue::Array(items) = value else {
         let (scalar, json, sql) = literal(value)?;
         return Ok(Parameter {
@@ -33,15 +30,16 @@ pub(super) fn parameter(value: &DeValue<'_>, origin: ParameterOrigin) -> Result<
         let (scalar, item, bound) = literal(item.get_ref())?;
         let first = *of.get_or_insert(scalar);
         if first != scalar {
-            let (first, other) = (ParameterType::of(first), ParameterType::of(scalar));
-            return Err(format!(
-                "is an array of a `{first}` and a `{other}`; its values have one type"
-            ));
+            let (first, other) = (
+                ParameterType::of(first).to_string(),
+                ParameterType::of(scalar).to_string(),
+            );
+            return Err(text!("project-array-types", first, other));
         }
         json.push(item);
         sql.push(bound);
     }
-    let scalar = of.ok_or("is an empty array, which gives its values no type")?;
+    let scalar = of.ok_or(text!("project-array-empty"))?;
     Ok(Parameter {
         data_type: ParameterType { scalar, list: true },
         json: Value::Array(json),
@@ -51,25 +49,25 @@ pub(super) fn parameter(value: &DeValue<'_>, origin: ParameterOrigin) -> Result<
 }
 
 /// The type and the value of a literal that is not an array.
-fn literal(value: &DeValue<'_>) -> Result<(ScalarType, Value, SqlValue), String> {
+fn literal(value: &DeValue<'_>) -> Result<(ScalarType, Value, SqlValue), Text> {
     Ok(match value {
         DeValue::String(text) => {
             let json = Value::from(text.as_ref());
             if SecretForm::of_value(&json).is_some() {
-                return Err(SECRET.to_owned());
+                return Err(text!("project-secret-parameter"));
             }
             (ScalarType::Text, json, SqlValue::Text(text.to_string()))
         }
         DeValue::Integer(integer) => {
             let integer = i64::from_str_radix(integer.as_str(), integer.radix())
-                .map_err(|_| "is an integer out of the 64-bit range")?;
+                .map_err(|_| text!("project-integer-out-of-range"))?;
             let sql = SqlValue::Integer(integer);
             (ScalarType::Integer, Value::from(integer), sql)
         }
         DeValue::Float(float) => {
             let number = float.as_str().parse::<f64>().ok();
             let number = number.and_then(|value| Some((Number::from_f64(value)?, value)));
-            let (json, value) = number.ok_or("is NaN or infinite")?;
+            let (json, value) = number.ok_or(text!("project-nan"))?;
             let sql = SqlValue::Double(value);
             (ScalarType::Float, Value::Number(json), sql)
         }
@@ -82,14 +80,14 @@ fn literal(value: &DeValue<'_>) -> Result<(ScalarType, Value, SqlValue), String>
             (scalar, Value::from(rfc3339(datetime)), sql)
         }
         DeValue::Array(_) => {
-            return Err("holds an array inside an array; a parameter is one list at most".into());
+            return Err(text!("project-array-nested"));
         }
         DeValue::Table(table) => {
             let named = |key: &str| table.len() == 1 && table.get(key).is_some();
             return Err(if named("secret") || named("file") {
-                SECRET.to_owned()
+                text!("project-secret-parameter")
             } else {
-                "is a table; a parameter is one value, or an array of values of one type".into()
+                text!("project-parameter-table")
             });
         }
     })
@@ -97,13 +95,11 @@ fn literal(value: &DeValue<'_>) -> Result<(ScalarType, Value, SqlValue), String>
 
 /// The type and the value of a date or a time, whose fraction DuckDB and Python hold to the
 /// microsecond. A leap second is the next one, as DuckDB counts it.
-fn moment(datetime: &Datetime) -> Result<(ScalarType, SqlValue), String> {
-    let date = datetime
-        .date
-        .ok_or("is a local time, which is no type of a parameter; write a date with it")?;
+fn moment(datetime: &Datetime) -> Result<(ScalarType, SqlValue), Text> {
+    let date = datetime.date.ok_or(text!("project-local-time"))?;
     let days = days_from_civil(date.year.into(), date.month.into(), date.day.into());
     let Some(time) = datetime.time else {
-        let days = i32::try_from(days).map_err(|_| "is a date out of range")?;
+        let days = i32::try_from(days).map_err(|_| text!("project-date-out-of-range"))?;
         return Ok((ScalarType::Date, SqlValue::Date(days)));
     };
     let minutes = days * 1_440 + i64::from(time.hour) * 60 + i64::from(time.minute);

@@ -2,6 +2,7 @@
 //! Mergus's own copy, downloaded from the release of the pin and checked against the SHA-256
 //! recorded in Mergus before anything in it is read.
 
+use mergus_contracts::{Text, Value, text};
 use std::env::consts::{ARCH, EXE_SUFFIX, OS};
 use std::path::{Path, PathBuf};
 
@@ -53,11 +54,11 @@ pub enum Origin {
 impl Origin {
     /// The origin, as `mergus doctor` shows it.
     #[must_use]
-    pub fn describe(self) -> &'static str {
+    pub fn describe(self) -> Text {
         match self {
-            Self::Variable => "the environment variable `MERGUS_MENURA`",
-            Self::Path => "`PATH`",
-            Self::Own => "the copy Mergus downloaded",
+            Self::Variable => text!("menura-the-variable"),
+            Self::Path => Text::verbatim("`PATH`"),
+            Self::Own => text!("menura-the-download"),
         }
     }
 }
@@ -72,7 +73,7 @@ pub struct Found {
     /// Where it comes from.
     pub origin: Origin,
     /// The programs on `PATH` that were not used, and why, each in one sentence.
-    pub notices: Vec<String>,
+    pub notices: Vec<Text>,
 }
 
 /// Finds the Menura of the project at `project` on the machine of its ports.
@@ -122,10 +123,12 @@ impl Finder<'_> {
                 }
                 // The model is at fault, whatever program reads it.
                 Err(error @ MenuraError::Compile { .. }) => return Err(error),
-                Err(error) => notices.push(format!("{error}; it is not used")),
+                Err(error) => notices.push(text!("menura-not-used", error = &error)),
             }
         }
-        let program = self.own_copy().map_err(|error| told(error, &notices))?;
+        let program = self
+            .own_copy()
+            .map_err(|error| told(error, notices.clone()))?;
         let program = program.display().to_string();
         let version = self.version(&program, model)?;
         Ok(Found {
@@ -139,7 +142,7 @@ impl Finder<'_> {
     /// The program `program` that the person names, and nothing else (MG-REQ-0221.1).
     fn named(&self, program: String, model: &Path) -> Result<Found, MenuraError> {
         if !Path::new(&program).is_absolute() {
-            let program = format!("{program}` of `{VARIABLE}");
+            let program = text!("menura-program-of", program, variable = VARIABLE);
             return Err(MenuraError::Missing { program });
         }
         let version = self.version(&program, model)?;
@@ -184,19 +187,19 @@ impl Finder<'_> {
     /// that no other program is ever run from there: a project can set where the cache is.
     fn own_copy(&self) -> Result<PathBuf, MenuraError> {
         let archive = self.archive.ok_or_else(|| MenuraError::NotFound {
-            cause: format!("its release has no archive for {OS} on {ARCH}"),
+            cause: text!("menura-no-archive", os = OS, arch = ARCH),
         })?;
         let cache = self.cache.ok_or_else(|| MenuraError::NotFound {
-            cause: "there is no user cache directory to download it to".to_owned(),
+            cause: text!("menura-no-cache"),
         })?;
         let folder = cache.join(MENURA_PROGRAM).join(MENURA_VERSION);
-        let not_kept = |reason: String| MenuraError::NotKept {
+        let not_kept = |reason: Text| MenuraError::NotKept {
             folder: folder.display().to_string(),
             reason,
         };
         let bytes = self.archive(&folder, archive)?;
         let contents = program_in(archive.file, &bytes, &program_name())
-            .map_err(|error| not_kept(error.to_string()))?;
+            .map_err(|error| not_kept(error.text()))?;
         let program = folder.join(program_name());
         match self.files.read(&program) {
             Ok(found) if found == contents => return Ok(program),
@@ -206,7 +209,7 @@ impl Finder<'_> {
         }
         .and_then(|()| self.files.write_new_program(&program, &contents))
         .or_else(kept_by_another)
-        .map_err(|error| not_kept(error.to_string()))?;
+        .map_err(|error| not_kept(error.text()))?;
         Ok(program)
     }
 
@@ -215,7 +218,7 @@ impl Finder<'_> {
     fn archive(&self, folder: &Path, archive: Archive<'_>) -> Result<Vec<u8>, MenuraError> {
         let not_kept = |error: PortError| MenuraError::NotKept {
             folder: folder.display().to_string(),
-            reason: error.to_string(),
+            reason: error.text(),
         };
         let file = folder.join(archive.file);
         match self.files.read(&file) {
@@ -241,19 +244,22 @@ impl Finder<'_> {
     /// The bytes of `archive`, from the release of the pin. One that is not the archive of the
     /// release is never written.
     fn downloaded(&self, archive: Archive<'_>) -> Result<Vec<u8>, MenuraError> {
-        let not_found = |cause: String| MenuraError::NotFound { cause };
+        let not_found = |cause: Text| MenuraError::NotFound { cause };
         if self.environment.var(NO_DOWNLOAD).as_deref() == Some("1") {
-            let cause =
-                format!("none is on this machine, and `{NO_DOWNLOAD}=1` forbids its download");
+            let cause = text!("menura-none-forbidden", no_download = NO_DOWNLOAD);
             return Err(not_found(cause));
         }
         if !self.may_download {
-            return Err(not_found("none is on this machine yet".to_owned()));
+            return Err(not_found(text!("menura-none-yet")));
         }
         let file = archive.file;
         let url = format!("{MENURA_REPOSITORY}/releases/download/v{MENURA_VERSION}/{file}");
-        let bytes = download(self.network, &url)
-            .map_err(|error| not_found(format!("none is on this machine, and {error}")))?;
+        let bytes = download(self.network, &url).map_err(|error| {
+            not_found(text!(
+                "menura-none-and",
+                error = error.message().text::<Text, _>()
+            ))
+        })?;
         checked(&url, &bytes, archive).map(|()| bytes)
     }
 }
@@ -285,10 +291,14 @@ fn kept_by_another(error: PortError) -> Result<(), PortError> {
 }
 
 /// `error`, which also says why the programs of `notices` were not used.
-fn told(error: MenuraError, notices: &[String]) -> MenuraError {
+fn told(error: MenuraError, notices: Vec<Text>) -> MenuraError {
     match error {
         MenuraError::NotFound { cause } if !notices.is_empty() => MenuraError::NotFound {
-            cause: format!("{}; {cause}", notices.join("; ")),
+            cause: text!(
+                "menura-after-notices",
+                notices = Value::Listed(notices, "; "),
+                cause
+            ),
         },
         error => error,
     }

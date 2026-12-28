@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use mergus_engine_polars::{Model, PolarsError, model_dir};
 use mergus_ports::real::RealFileSystem;
-use mergus_ports::{CancelToken, FileSystem, PortError, ProcessOutput};
+use mergus_ports::{CancelToken, FileSystem, Message, PortError, ProcessOutput};
 use mergus_sim::{SimFileSystem, SimPython};
 
 use super::damaged::frame;
@@ -65,7 +65,7 @@ fn mg_req_0679_a_child_without_a_valid_report_is_a_child_error() {
     for (python, expected) in cases {
         let error = plan(&python, &files, &model, work).unwrap_err();
         assert!(
-            matches!(&error, PolarsError::Child { reason, .. } if reason.contains(expected)),
+            matches!(&error, PolarsError::Child { reason, .. } if reason.to_string().contains(expected)),
             "{expected}: {error:?}"
         );
         assert_eq!(error.code(), None);
@@ -92,7 +92,7 @@ fn mg_req_0679_a_child_that_asks_for_another_input_is_a_child_error() {
         let inputs = [("joined", &joined)];
         let error = execute(&python, &files, &model, &inputs, Path::new("/work")).unwrap_err();
         assert!(
-            matches!(&error, PolarsError::Child { reason, .. } if reason.contains(expected)),
+            matches!(&error, PolarsError::Child { reason, .. } if reason.to_string().contains(expected)),
             "{error:?}"
         );
     }
@@ -101,7 +101,7 @@ fn mg_req_0679_a_child_that_asks_for_another_input_is_a_child_error() {
 
 #[test]
 fn mg_req_0688_a_machine_that_cannot_confine_is_mg_0649() {
-    let error = PolarsError::from(PortError::Unconfined("no Landlock".to_owned()));
+    let error = PolarsError::from(PortError::Unconfined(Message::said("no Landlock")));
     assert_eq!(error.code(), Some("MG-0649"));
     assert_eq!(error.to_string(), "no Landlock");
 }

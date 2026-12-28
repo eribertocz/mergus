@@ -129,7 +129,7 @@ impl<'a> Door<'a> {
         self.ports
             .random
             .fill_secret(&mut bytes)
-            .map_err(|error| CommandError::Internal(error.to_string()))?;
+            .map_err(|error| CommandError::Internal(error.text()))?;
         Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
     }
 

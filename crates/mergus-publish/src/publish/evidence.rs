@@ -3,11 +3,11 @@
 
 use std::collections::BTreeSet;
 
-use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_manifest_v1::Table;
 use mergus_contracts::names::catalog::{
     DOCUMENT_ID, ORIGIN, PERIOD, RELATIONS, SNAPSHOT, SOURCE, VERSION,
 };
+use mergus_contracts::{canonical_json, text};
 use serde_json::Value;
 
 use super::error::PublishError;
@@ -32,7 +32,7 @@ const VERIFIED: &str = "verified";
 pub(super) fn withdraw(state: &[u8], tables: &[Table]) -> Result<Option<Vec<u8>>, PublishError> {
     let mut document: Value =
         serde_json::from_slice(state).map_err(|error| PublishError::InvalidDocument {
-            reason: format!("the catalog_state is not JSON: {error}"),
+            reason: text!("publish-state-not-json", error),
         })?;
     let reads = Reads {
         origin: document

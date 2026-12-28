@@ -1,6 +1,7 @@
 //! The raw names of the columns of a file (MG-REQ-0455): the name the file or `rename` gives,
 //! kept as it is, unless it is taken.
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::collections::BTreeMap;
 
 /// One raw column: the name the file or `rename` gave it, and its raw name.
@@ -15,7 +16,6 @@ pub struct RawColumn {
 
 /// A name given the raw name `<name>_<n>` because it was taken (MG-REQ-0455.3).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("{file}: {name} is stored as {raw}, because {taken} exists")]
 pub struct Renumbered {
     /// The file, by its path relative to the location.
     pub file: String,
@@ -27,13 +27,23 @@ pub struct Renumbered {
     pub taken: String,
 }
 
+impl Told for Renumbered {
+    fn text(&self) -> Text {
+        text!(
+            "source-renumbered",
+            file = &self.file,
+            name = &self.name,
+            raw = &self.raw,
+            taken = &self.taken
+        )
+    }
+}
+
+displayed!(Renumbered);
+
 /// A `rename` target that equals an existing raw column but for letter case (`MG-0419`,
 /// MG-REQ-0455.2).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error(
-    "`rename` maps `{name}` to `{target}`, which equals the raw column `{existing}` but for \
-     letter case; rename it to `{existing}` exactly, or to another name"
-)]
 pub struct RenameCase {
     /// The name in the file that `rename` maps.
     pub name: String,
@@ -50,6 +60,19 @@ impl RenameCase {
         "MG-0419"
     }
 }
+
+impl Told for RenameCase {
+    fn text(&self) -> Text {
+        text!(
+            "source-rename-case",
+            name = &self.name,
+            target = &self.target,
+            existing = &self.existing
+        )
+    }
+}
+
+displayed!(RenameCase);
 
 /// One name of a file with the raw column it lands in.
 #[derive(Clone, Debug, PartialEq, Eq)]

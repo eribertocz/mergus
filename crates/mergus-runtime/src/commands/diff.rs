@@ -4,7 +4,6 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use mergus_contracts::ValidDocument;
 use mergus_cycle::{DiffError, DiffPorts, DiffProject, diff};
 use mergus_ops::OpsSettings;
 use mergus_project::{read_configuration, read_layout};
@@ -17,7 +16,7 @@ use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{FROM_ENV, TO_ENV};
 use crate::commands::validate::collect;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Told, ValidDocument, text};
 
 /// The code of an environment that `project.toml` does not declare (MG-REQ-1206.3).
 const UNDECLARED: &str = "MG-1201";
@@ -48,19 +47,21 @@ pub(crate) fn document(
     let undeclared: Vec<Diagnostic> = [from, to]
         .into_iter()
         .filter_map(|environment| configuration.for_environment(environment).err())
-        .map(|error| Diagnostic::of_code(UNDECLARED, error.to_string()))
+        .map(|error| Diagnostic::of_code(UNDECLARED, error.text()))
         .collect();
     if !undeclared.is_empty() {
         return Ok(Err(undeclared));
     }
     let models = published_models(ports, &root);
-    let missing = |what: &str| CommandError::Internal(format!("no database {what}"));
+    let missing = CommandError::Internal;
     let ops_database = ports
         .ops_waiting()
-        .ok_or_else(|| missing("opens `ops.duckdb`"))?;
+        .ok_or_else(|| missing(text!("runtime-no-ops-database")))?;
     let diff_ports = DiffPorts {
         files: ports.files,
-        database: ports.database.ok_or_else(|| missing("attaches the gold"))?,
+        database: ports
+            .database
+            .ok_or_else(|| missing(text!("runtime-no-gold-database")))?,
         ops_database: &ops_database,
     };
     let ops = OpsSettings::of_project(&root, Some(&configuration.project.value));
@@ -74,11 +75,9 @@ pub(crate) fn document(
         Ok(document) => Ok(Ok(document)),
         Err(error @ DiffError::NeverPublished { .. }) => Ok(Err(vec![Diagnostic::of_code(
             NEVER_PUBLISHED,
-            error.to_string(),
+            error.text(),
         )])),
-        Err(error @ DiffError::Unreadable { .. }) => {
-            Err(CommandError::Unreadable(error.to_string()))
-        }
+        Err(error @ DiffError::Unreadable { .. }) => Err(CommandError::Unreadable(error.text())),
     }
 }
 

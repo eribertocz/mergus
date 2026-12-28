@@ -20,10 +20,11 @@ mod steps;
 mod tree;
 mod write;
 
+use mergus_contracts::{Text, text};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use mergus_ports::{FileSystem, PortError, SqlParser};
+use mergus_ports::{FileSystem, PortError, SqlParser, message};
 use serde_json::Value;
 
 use steps::Unread;
@@ -168,7 +169,7 @@ fn walk_sql(
 ) -> Result<tree::Checked, LayoutError> {
     let Ok(text) = std::str::from_utf8(bytes) else {
         let at = Position { line: 1, column: 1 };
-        let problem = forbidden(path, at, "text that is not UTF-8".to_owned());
+        let problem = forbidden(path, at, text!("project-text-not-utf8"));
         return Ok(tree::Checked::refused(vec![problem]));
     };
     let located = steps::locate(text);
@@ -204,8 +205,9 @@ fn walk_sql(
 /// The tree of `text` that `parser` gives.
 fn parse(text: &str, parser: &dyn SqlParser) -> Result<Value, LayoutError> {
     serde_json::from_str(&parser.parse(text)?).map_err(|error| {
-        LayoutError::Port(PortError::Failed(format!(
-            "the SQL parser returned a tree that is not JSON: {error}"
+        LayoutError::Port(PortError::Failed(message!(
+            "project-ports-tree",
+            error = error.to_string()
         )))
     })
 }
@@ -239,7 +241,7 @@ impl Position {
 
 /// The constructs of MG-REQ-0374 in `tree`, the tree of `text`, the body of a macro, which may
 /// call the table macros of `known`. What it names is resolved where a model calls it.
-pub(crate) fn forbidden_in(tree: &Value, text: &str, known: &KnownTables) -> Vec<String> {
+pub(crate) fn forbidden_in(tree: &Value, text: &str, known: &KnownTables) -> Vec<Text> {
     let checked = tree::check("", text, tree, known, None);
     let problems = checked.problems.into_iter();
     problems
@@ -251,7 +253,7 @@ pub(crate) fn forbidden_in(tree: &Value, text: &str, known: &KnownTables) -> Vec
 }
 
 /// The error of MG-REQ-0374 for `construct`, at `at` of `path`.
-pub(crate) fn forbidden(path: &str, at: Position, construct: String) -> ProjectError {
+pub(crate) fn forbidden(path: &str, at: Position, construct: Text) -> ProjectError {
     ProjectError::ForbiddenSql {
         path: path.to_owned(),
         line: at.line,

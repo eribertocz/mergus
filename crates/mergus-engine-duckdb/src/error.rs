@@ -1,5 +1,6 @@
 //! The failures of a segment.
 
+use mergus_contracts::{Text, Told, displayed, text};
 use mergus_ports::{PortError, RefusedAccess};
 
 /// Why a segment did not run to its end.
@@ -11,30 +12,27 @@ pub enum EngineError {
     /// digit, a changed time zone, a Parquet column of another type, or an Arrow type DuckDB
     /// has no exact type for (MG-REQ-0180). Nothing was rounded, truncated or cast, and no
     /// output was written.
-    #[error("table `{table}`, column `{column}`: {reason}")]
     Unrepresentable {
         /// The input, as the segment's SQL names it, or the output.
         table: String,
         /// The column.
         column: String,
         /// What cannot be represented, and in which type.
-        reason: String,
+        reason: Text,
     },
     /// DuckDB rejected the step's SQL when the segment ran it: a parser, catalog or binder
     /// error in its text (MG-REQ-0710.2), or an error while it computed the rows
     /// (MG-REQ-0134.1). No output was written.
-    #[error("model `{model}`: DuckDB rejected its SQL: {message}")]
     Sql {
         /// The model, the name of the segment's output.
         model: String,
         /// DuckDB's message.
-        message: String,
+        message: Text,
     },
     /// The locked session of the segment refused a text of the project: a macro, or the
     /// step's SQL, asked for a file, a URL, an attach, an install, a load or a setting
     /// (MG-REQ-0134.1). DuckDB's text, which can quote a path or a URL, is not carried. No
     /// output was written; the run ends with exit code 6.
-    #[error("model `{model}`: a project text was refused by the locked run session: {access}")]
     Locked {
         /// The model, the name of the segment's output.
         model: String,
@@ -42,7 +40,6 @@ pub enum EngineError {
         access: RefusedAccess,
     },
     /// A boundary file cannot be written or read as Arrow IPC.
-    #[error("the boundary `{path}` is not a readable Arrow IPC file: {source}")]
     Boundary {
         /// The file, in the run's work directory.
         path: String,
@@ -51,7 +48,6 @@ pub enum EngineError {
     },
     /// A scratch database of a Parquet output, its write-ahead log or its spill directory
     /// exists and cannot be removed, for example because another process holds it.
-    #[error("the scratch database `{path}` cannot be removed: {source}")]
     Scratch {
         /// The file or directory.
         path: String,
@@ -59,16 +55,12 @@ pub enum EngineError {
         source: PortError,
     },
     /// A value of a table cannot be displayed for its hash (MG-REQ-0638).
-    #[error("a value cannot be displayed for the table hash: {reason}")]
     Hash {
         /// What went wrong.
-        reason: String,
+        reason: Text,
     },
     /// A full rebuild would drop or rewrite the history table `table`, and the command does
     /// not carry `--rebuild-history` with its confirmation (MG-REQ-0665). The table is kept.
-    #[error(
-        "the history table `{table}` is not rebuilt without `--rebuild-history` and a confirmation"
-    )]
     HistoryRebuild {
         /// The history table.
         table: String,
@@ -77,10 +69,6 @@ pub enum EngineError {
     /// of its key column `column` more than once, so its rows have no order to be applied in
     /// (MG-REQ-0662). The history table is unchanged. The values themselves are row data and
     /// are never carried (MG-REQ-1103).
-    #[error(
-        "the input of the history table `{table}` has {count} {} of the key `{column}` more than once",
-        if *count == 1 { "value" } else { "values" }
-    )]
     HistoryRepeatedKey {
         /// The history table.
         table: String,
@@ -92,9 +80,6 @@ pub enum EngineError {
     /// The `by = "<column>"` column `column` of the input of the history table `table` has
     /// the DuckDB type `data_type`, not `DATE`, `TIMESTAMP` or `TIMESTAMPTZ`, so its value
     /// cannot be a version's `_valid_from` (MG-REQ-0663.6). Nothing was written.
-    #[error(
-        "the `by` column `{column}` of the history table `{table}` is `{data_type}`, not DATE, TIMESTAMP or TIMESTAMPTZ"
-    )]
     HistoryByType {
         /// The history table.
         table: String,
@@ -105,7 +90,6 @@ pub enum EngineError {
     },
     /// A row the run of the history table `table` reads has a NULL in its key column `key`,
     /// so it matches no version (MG-REQ-0663.8). Nothing was written.
-    #[error("the input of the history table `{table}` has a NULL in its key column `{key}`")]
     HistoryNullKey {
         /// The history table.
         table: String,
@@ -115,35 +99,31 @@ pub enum EngineError {
     /// The DuckDB file of a source the segment reads in place cannot be attached read-only
     /// (MG-REQ-0517.1). The caller reports it with the code attaching the file at extraction
     /// reports.
-    #[error("source {name} cannot be attached read-only: {reason}")]
     DuckDbFileNotAttached {
         /// The source, as its errors name it.
         name: String,
         /// The kind of the failure, never DuckDB's text.
-        reason: String,
+        reason: Text,
     },
     /// A PostgreSQL source the segment reads in place cannot be attached read-only
     /// (MG-REQ-0517.1). The caller reports it with the code attaching the source at
     /// extraction reports.
-    #[error("source {name} cannot be attached read-only: {reason}")]
     PostgresNotAttached {
         /// The source and the reference of its secret, never the secret's value.
         name: String,
         /// The kind of the failure, never DuckDB's text, which can hold its connection.
-        reason: String,
+        reason: Text,
     },
     /// A catalog the segment reads cannot be attached read-only.
-    #[error("{name} cannot be attached read-only: the database cannot attach it: {reason}")]
     CatalogNotAttached {
         /// The catalog, by its alias.
-        name: String,
+        name: Text,
         /// The kind of the failure, never DuckDB's text, which can hold its connection.
-        reason: String,
+        reason: Text,
         /// The code of that kind (MG-REQ-0153); `None` when it is of none.
         code: Option<&'static str>,
     },
     /// A history run failed with `error`, and its `ROLLBACK` failed too with `rollback`.
-    #[error("{error}; the rollback failed too: {rollback}")]
     RolledBack {
         /// Why the run failed.
         error: Box<EngineError>,
@@ -153,10 +133,8 @@ pub enum EngineError {
     /// The run's cancel token was set: the segment stopped before its session opened, at
     /// the next batch it streamed, or when DuckDB interrupted the statement it ran, and left
     /// no output file (MG-REQ-0708). The run ends with exit code 7.
-    #[error("the segment was cancelled")]
     Cancelled,
     /// DuckDB or the file system failed.
-    #[error(transparent)]
     Port(PortError),
 }
 
@@ -199,15 +177,85 @@ impl EngineError {
     }
 }
 
+impl Told for EngineError {
+    // size: one table: the message of each error
+    fn text(&self) -> Text {
+        match self {
+            Self::Unrepresentable {
+                table,
+                column,
+                reason,
+            } => text!("engine-duckdb-unrepresentable", table, column, reason),
+            Self::Sql { model, message } => text!("engine-duckdb-sql", model, message),
+            Self::Locked { model, access } => {
+                text!(
+                    "engine-duckdb-locked",
+                    model,
+                    access = access.message().text::<Text, _>()
+                )
+            }
+            Self::Boundary { path, source } => text!(
+                "engine-duckdb-boundary",
+                path,
+                source = source.text::<Text, _>()
+            ),
+            Self::Scratch { path, source } => text!(
+                "engine-duckdb-scratch",
+                path,
+                source = source.text::<Text, _>()
+            ),
+            Self::Hash { reason } => text!("engine-duckdb-hash", reason),
+            Self::HistoryRebuild { table } => text!("engine-duckdb-history-rebuild", table),
+            Self::HistoryRepeatedKey {
+                table,
+                column,
+                count,
+            } => text!(
+                "engine-duckdb-history-repeated-key",
+                table,
+                count,
+                values = if *count == 1 { "value" } else { "values" },
+                column
+            ),
+            Self::HistoryByType {
+                table,
+                column,
+                data_type,
+            } => text!("engine-duckdb-history-by-type", column, table, data_type),
+            Self::HistoryNullKey { table, key } => {
+                text!("engine-duckdb-history-null-key", table, key)
+            }
+            Self::DuckDbFileNotAttached { name, reason } => {
+                text!("engine-duckdb-duck-db-file-not-attached", name, reason)
+            }
+            Self::PostgresNotAttached { name, reason } => {
+                text!("engine-duckdb-postgres-not-attached", name, reason)
+            }
+            Self::CatalogNotAttached { name, reason, .. } => {
+                text!("engine-duckdb-catalog-not-attached", name, reason)
+            }
+            Self::RolledBack { error, rollback } => text!(
+                "engine-duckdb-rolled-back",
+                error,
+                rollback = rollback.text::<Text, _>()
+            ),
+            Self::Cancelled => text!("engine-duckdb-cancelled"),
+            Self::Port(error) => error.text(),
+        }
+    }
+}
+
+displayed!(EngineError);
+
 /// The failure `error` of a statement that runs the step's SQL: [`EngineError::Sql`] for
 /// `model` when DuckDB refuses its text or fails to compute its rows (MG-REQ-0710.2,
 /// MG-REQ-0134.1), else `error`.
 pub(crate) fn rejected(model: &str, error: EngineError) -> EngineError {
     match error {
-        EngineError::Port(PortError::Refused(message) | PortError::Failed(message)) => {
+        EngineError::Port(error @ (PortError::Refused(_) | PortError::Failed(_))) => {
             EngineError::Sql {
                 model: model.to_owned(),
-                message,
+                message: error.text(),
             }
         }
         other => other,

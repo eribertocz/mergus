@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use mergus_contracts::ValidDocument;
+use mergus_contracts::{Text, ValidDocument};
 
 use super::{CommandError, Outcome, Resolved};
 
@@ -16,20 +16,20 @@ pub enum Message<'m> {
     /// document or after the last event, when a [`Message::Log`] says it to a program.
     Diagnostic(&'m Resolved<'m>),
     /// An error that is not in the catalog, one line of text.
-    Unexpected(&'m str),
+    Unexpected(&'m Text),
     /// One line of the log of the command (MG-REQ-1128), without its line ending.
     Log(&'m str),
     /// What the command made.
     Outcome(&'m Outcome),
     /// One line for a person, after the diagnostics.
-    Note(&'m str),
+    Note(&'m Text),
     /// What the person who answers reads.
-    Question(&'m str),
+    Question(&'m Text),
     /// One line of the event stream of a run `schedule` started, as it is (MG-REQ-0748.5).
     Relayed(&'m str),
     /// One line of what happened while the command goes on: what a run found, or a decision of
     /// the scheduler (MG-REQ-0748.5).
-    Progress(&'m str),
+    Progress(&'m Text),
     /// The relayed events are all the command has to show: its own stay in its journal.
     OnlyRelayed,
     /// A stage of the run ended.

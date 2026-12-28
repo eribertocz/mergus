@@ -1,12 +1,12 @@
 //! A system Mergus is not released for: nothing is started.
 
-use crate::{Command, ConfinedChild, ConfinementError};
+use crate::{Command, ConfinedChild, ConfinementError, Reason};
 
 /// Always fails: no mechanism is known.
 pub(crate) fn check() -> Result<(), ConfinementError> {
     Err(ConfinementError::Missing {
-        mechanism: "a mechanism for this operating system",
-        detail: std::env::consts::OS.to_owned(),
+        mechanism: "none",
+        detail: Reason::new("confinement-said", std::env::consts::OS),
     })
 }
 
@@ -14,7 +14,7 @@ pub(crate) fn check() -> Result<(), ConfinementError> {
 pub(crate) fn spawn(_command: &Command) -> Result<ConfinedChild, ConfinementError> {
     check()?;
     Err(ConfinementError::Missing {
-        mechanism: "a mechanism for this operating system",
-        detail: std::env::consts::OS.to_owned(),
+        mechanism: "none",
+        detail: Reason::new("confinement-said", std::env::consts::OS),
     })
 }

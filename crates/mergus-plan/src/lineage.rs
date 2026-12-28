@@ -1,6 +1,7 @@
 //! The column lineage of a SQL model, from the tree DuckDB's parser gives (MG-REQ-1035.2,
 //! MG-REQ-1035.3, MG-REQ-1035.7).
 
+use mergus_contracts::Text;
 mod expression;
 mod join;
 mod members;
@@ -56,7 +57,7 @@ pub enum ColumnLineage {
     Opaque {
         /// The part of its code that is not followed, in words, when the parse can tell
         /// (MG-REQ-1036.2).
-        part: Option<&'static str>,
+        part: Option<Text>,
     },
 }
 

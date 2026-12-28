@@ -1,5 +1,6 @@
 //! The work zone across runs: scratch deleted, finished work reused, cancellation cleaned.
 
+use mergus_contracts::Text;
 use std::sync::atomic::AtomicBool;
 
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
@@ -26,7 +27,7 @@ impl ModelWork for Failing {
         Err(StepFailure {
             name: "orders_big".to_owned(),
             code: Some("MG-0101"),
-            message: "no".to_owned(),
+            message: Text::verbatim("no"),
         })
     }
 }

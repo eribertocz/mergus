@@ -2,6 +2,7 @@
 //! reads attached through their care (MG-REQ-0426), and the extractions stage 5 runs before
 //! any segment (MG-REQ-0704); and the raw tokens a plan is made from (MG-REQ-0711).
 
+use mergus_contracts::{Told, text};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -47,12 +48,12 @@ fn attached(
         Ok(None) => {
             let error = InspectError::Unreachable {
                 source_name: source.name.clone(),
-                detail: "this version of Mergus extracts files, PostgreSQL and DuckDB".to_owned(),
+                detail: text!("cycle-extracts"),
             };
             Err(StepFailure {
                 name: source.name.clone(),
                 code: Some(error.code()),
-                message: error.to_string(),
+                message: error.text(),
             })
         }
         Err(diagnostic) => Err(StepFailure {

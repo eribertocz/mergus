@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, text};
 use mergus_ports::FileSystem;
 use mergus_project::{DeprecatedPartition, deprecated_partitions};
 
@@ -22,9 +22,13 @@ pub(super) fn warnings(files: &dyn FileSystem, root: &Path) -> Vec<Diagnostic> {
         .unwrap_or_default()
         .iter()
         .map(|found| {
-            let message = format!(
-                "`{}` line {}: key `{}` holds the deprecated form `<column>:<grain>`; write `{}`",
-                found.path, found.line, found.key, found.by
+            let (path, line, key) = (&found.path, found.line, &found.key);
+            let message = text!(
+                "upkeep-old-partition",
+                path,
+                line,
+                key,
+                form = found.by.to_string()
             );
             let at = (found.path.as_str(), found.line);
             let form = format!("{} = \"{}\"", mergus_project::PARTITION_BY, found.by);
@@ -44,7 +48,7 @@ pub(super) fn rewritten(
     root: &Path,
 ) -> Result<BTreeMap<String, String>, UpkeepError> {
     let found = deprecated_partitions(files, root)
-        .map_err(|error| UpkeepError::unreadable(&root.join("models"), &error))?;
+        .map_err(|error| UpkeepError::unreadable(&root.join("models"), error.text()))?;
     let mut by_file: BTreeMap<String, Vec<DeprecatedPartition>> = BTreeMap::new();
     for partition in found {
         by_file
@@ -57,7 +61,7 @@ pub(super) fn rewritten(
         let file = root.join(&path);
         let bytes = files
             .read(&file)
-            .map_err(|error| UpkeepError::unreadable(&file, &error))?;
+            .map_err(|error| UpkeepError::unreadable(&file, error.text()))?;
         let mut text = String::from_utf8_lossy(&bytes).into_owned();
         // From the last one, so that the bytes of the others stay where they are.
         for partition in partitions.iter().rev() {

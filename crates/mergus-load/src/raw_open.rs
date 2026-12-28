@@ -1,5 +1,6 @@
 //! Opening the catalogs of raw and ops encrypted (MG-REQ-0515).
 
+use mergus_contracts::Told;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -9,8 +10,8 @@ use mergus_adapter_ducklake::{
 };
 use mergus_plan::StepFailure;
 use mergus_ports::{
-    Clock, Database, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, FileSystem, PortError,
-    verified_catalog,
+    Clock, Database, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, FileSystem, Message,
+    PortError, message, verified_catalog,
 };
 
 use crate::{RawError, RawSnapshot, SqlCatalog};
@@ -160,7 +161,7 @@ pub fn take_raw_snapshot<'a>(database: &'a dyn Database, raw: SqlCatalog) -> Raw
         let failure = |error: RawError| StepFailure {
             name: RAW_ALIAS.to_owned(),
             code: error.code(),
-            message: raw.redact(&error.to_string()),
+            message: raw.redact(&error.text()),
         };
         // DuckDB's text can hold the catalog's connection: only its kind is kept.
         let port = |error: PortError| match error {
@@ -169,10 +170,10 @@ pub fn take_raw_snapshot<'a>(database: &'a dyn Database, raw: SqlCatalog) -> Raw
                 catalog: raw.name.clone(),
             },
             other => {
-                let message = format!(
-                    "the raw catalog `{}` cannot be attached read-only: {}",
-                    raw.name,
-                    attach_kind(&other)
+                let message = message!(
+                    "load-raw-not-attached",
+                    catalog = &raw.name,
+                    kind = attach_kind(&other)
                 );
                 RawError::Storage(DuckLakeError::Port(PortError::Failed(message)).into())
             }
@@ -193,12 +194,12 @@ pub fn take_raw_snapshot<'a>(database: &'a dyn Database, raw: SqlCatalog) -> Raw
 }
 
 /// The kind of the failure `error` of an attach, without its text.
-pub fn attach_kind(error: &PortError) -> &'static str {
+pub fn attach_kind(error: &PortError) -> Message {
     match error {
-        PortError::NotFound(_) => "it was not found",
-        PortError::ExtensionUnavailable { .. } => "its DuckDB extension is unavailable",
-        PortError::UnencryptedCatalog { .. } => "it is not encrypted",
-        _ => "the connection failed",
+        PortError::NotFound(_) => message!("load-attach-not-found"),
+        PortError::ExtensionUnavailable { .. } => message!("load-attach-no-extension"),
+        PortError::UnencryptedCatalog { .. } => message!("load-attach-not-encrypted"),
+        _ => message!("load-attach-no-connection"),
     }
 }
 
@@ -259,4 +260,34 @@ fn normalize(path: &Path) -> PathBuf {
         }
     }
     normal
+}
+
+#[cfg(test)]
+mod tests {
+    use mergus_contracts::{Text, text};
+    use mergus_ports::{Message, Operation, Place, PortError, PortName};
+
+    use super::attach_kind;
+
+    #[test]
+    fn mg_req_0515_2_the_kind_of_a_failed_attach_never_holds_its_connection() {
+        let place = Place::new(PortName::Database, Operation::Open, "host=erp password=x");
+        let unavailable = PortError::ExtensionUnavailable {
+            extension: "ducklake".to_owned(),
+            host: "extensions.duckdb.org".to_owned(),
+            cache_dir: "/cache".into(),
+        };
+        let unencrypted = PortError::UnencryptedCatalog {
+            catalog: "host=erp password=x".to_owned(),
+        };
+        let other = PortError::Failed(Message::said("host=erp password=x"));
+        for (error, kind) in [
+            (PortError::NotFound(place), text!("load-attach-not-found")),
+            (unavailable, text!("load-attach-no-extension")),
+            (unencrypted, text!("load-attach-not-encrypted")),
+            (other, text!("load-attach-no-connection")),
+        ] {
+            assert_eq!(attach_kind(&error).text::<Text, _>(), kind);
+        }
+    }
 }

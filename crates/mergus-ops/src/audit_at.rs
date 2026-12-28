@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use arrow::array::{Array, Int64Array, RecordBatch, StringArray};
 use mergus_contracts::generated::mergus_audit_at_v1::{Entry, Load, MergusAuditAt, Test};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
-use mergus_contracts::{Contract, ValidDocument, validate};
+use mergus_contracts::{Contract, Text, Told, ValidDocument, text, validate};
 use mergus_ports::{Database, FileSystem, SqlText, SqlValue, sql};
 use serde_json::Value;
 
@@ -62,7 +62,7 @@ pub fn audit_at(
     audited: &Audited<'_>,
 ) -> Result<ValidDocument, OpsError> {
     let path = settings.database();
-    let invalid = |reason: String| OpsError::Journal {
+    let invalid = |reason: Text| OpsError::Journal {
         path: path.display().to_string(),
         line: 0,
         reason,
@@ -103,14 +103,14 @@ pub fn audit_at(
         quality,
         loads,
     };
-    validate(&document).map_err(|error| invalid(error.to_string()))
+    validate(&document).map_err(|error| invalid(error.text()))
 }
 
 /// The members of `entry` that MG-REQ-1123.3 names, as the `entry` of `mergus_audit_at`.
-fn audited_entry(entry: &Table) -> Result<Entry, String> {
-    let failed = |error: serde_json::Error| error.to_string();
+fn audited_entry(entry: &Table) -> Result<Entry, Text> {
+    let failed = |error: serde_json::Error| Text::verbatim(error.to_string());
     let Value::Object(mut members) = serde_json::to_value(entry).map_err(failed)? else {
-        return Err("a manifest entry is not an object".to_owned());
+        return Err(text!("ops-entry-not-an-object"));
     };
     members.retain(|name, _| ENTRY.contains(&name.as_str()));
     serde_json::from_value(Value::Object(members)).map_err(failed)

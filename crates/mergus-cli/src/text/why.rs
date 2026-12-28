@@ -1,64 +1,61 @@
 //! The lines of `why` (MG-REQ-0740.3).
 
+use mergus_contracts::{Text, Value as Variable, text};
 use serde_json::Value;
 
+use super::{list, recorded};
+
 /// The human output of the document `value`: one line per fact it has.
-pub(super) fn lines(value: &Value) -> String {
+pub(super) fn lines(value: &Value) -> Vec<Text> {
     let text = |key: &str| value.get(key).and_then(Value::as_str);
-    let list = |key: &str| {
-        value.get(key).and_then(Value::as_array).map(|items| {
-            let items: Vec<&str> = items.iter().filter_map(Value::as_str).collect();
-            if items.is_empty() {
-                "none".to_owned()
-            } else {
-                items.join(", ")
-            }
-        })
+    let items = |key: &str| {
+        let items = value.get(key).and_then(Value::as_array)?;
+        Some(items.iter().filter_map(Value::as_str).collect::<Vec<_>>())
     };
-    let mut lines = vec![format!("model: {}", text("model").unwrap_or_default())];
-    let mut push = |label: &str, found: Option<String>| {
-        if let Some(found) = found {
-            lines.push(format!("{label}: {found}"));
+    let reasons = items("reasons").map(|reasons| {
+        if reasons.is_empty() {
+            return text!("cli-none");
         }
-    };
-    push(
-        "decision",
-        Some(text("decision").unwrap_or("none").to_owned()),
-    );
-    push("run", text("run_id").map(str::to_owned));
-    push("reasons", list("reasons"));
-    push("changed inputs", list("changed_inputs"));
-    push("error", text("error_code").map(str::to_owned));
-    push("held by", text("held_by").map(str::to_owned));
-    push("due at", text("due_at").map(str::to_owned));
-    push("fresh", text("fresh").map(str::to_owned));
-    push(
-        "age",
-        value
-            .get("age_seconds")
-            .and_then(Value::as_i64)
-            .map(|age| format!("{age}s")),
-    );
-    push("data as of", text("data_as_of").map(str::to_owned));
-    lines.extend(source_lines(value));
-    let mut text = lines.join("\n");
-    text.push('\n');
-    text
+        let reasons = reasons.into_iter().map(recorded).collect();
+        text!("cli-row", parts = Variable::Listed(reasons, ", "))
+    });
+    let age = value.get("age_seconds").and_then(Value::as_i64);
+    let facts = [
+        Some(text!(
+            "cli-model",
+            model = text("model").unwrap_or_default()
+        )),
+        Some(text!(
+            "cli-why-decision",
+            decision = text("decision").unwrap_or("none")
+        )),
+        text("run_id").map(|run_id| text!("cli-why-run", run_id)),
+        reasons.map(|reasons| text!("cli-why-reasons", reasons)),
+        items("changed_inputs").map(|inputs| text!("cli-why-changed", inputs = list(&inputs))),
+        text("error_code").map(|code| text!("cli-why-error", code)),
+        text("held_by").map(|by| text!("cli-why-held", by)),
+        text("due_at").map(|at| text!("cli-why-due", at)),
+        text("fresh").map(|fresh| text!("cli-why-fresh", fresh)),
+        age.map(|age| text!("cli-why-age", age = format!("{age}s"))),
+        text("data_as_of").map(|at| text!("cli-why-data", at)),
+    ];
+    let sources = value["sources"].as_array().into_iter().flatten();
+    let facts = facts.into_iter().flatten();
+    facts.chain(sources.map(source_line)).collect()
 }
 
-/// One line per raw table of the document `value`.
-fn source_lines(value: &Value) -> Vec<String> {
-    let sources = value["sources"].as_array().into_iter().flatten();
-    sources
-        .map(|source| {
-            let field = |key: &str| source[key].as_str().unwrap_or("never");
-            format!(
-                "source {}.{}: loaded at {}, watermark after {}",
-                field("source"),
-                field("table"),
-                field("loaded_at"),
-                source["watermark_after"].as_str().unwrap_or("none"),
-            )
-        })
-        .collect()
+/// The line of the raw table `source` of the document.
+fn source_line(source: &Value) -> Text {
+    let or = |member: &str, missing: &'static str| {
+        source[member]
+            .as_str()
+            .map_or_else(|| Text::new(missing), Text::verbatim)
+    };
+    text!(
+        "cli-why-source",
+        source = or("source", "cli-never"),
+        table = or("table", "cli-never"),
+        loaded_at = or("loaded_at", "cli-never"),
+        watermark = or("watermark_after", "cli-none")
+    )
 }

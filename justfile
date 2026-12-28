@@ -104,6 +104,13 @@ doctests:
 error-catalog:
     cargo xtask error-catalog
 
+messages:
+    cargo xtask messages
+
+# Writes `locales/en/schema.ftl` from the descriptions of the schemas (MG-REQ-1318.1).
+messages-generate:
+    cargo xtask messages-generate
+
 # Fails when a workflow grants a release write permission without being triggered only by a
 # push of `v*` tags (MG-REQ-1715).
 release-trigger:

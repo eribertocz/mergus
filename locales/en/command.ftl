@@ -29,3 +29,132 @@ command-hint-time = Give an RFC 3339 time with an offset, such as `2026-11-22T10
 command-hint-port = Give a port from 1 to 65535, such as `4173`.
 command-hint-base = Give an `https` address, such as `https://mergus.example.com`.
 command-hint-positive = Give a positive integer, such as `1000`.
+command-summary-add-source = Create a source file that references its connection as a secret.
+command-summary-audit = Show the manifest, version, quality and source loads a table had at a time.
+command-summary-audit-verify = Verify the hash chains of the audit log and of the manifests of an environment.
+command-summary-backfill = Recompute the periods of a model in a date range.
+command-summary-backup-verify = Check a copy of the project and its stores made while nothing was running.
+command-summary-dev = Watch the project: after each save, check it and show the rows of the saved models; publish nothing.
+command-summary-diff = Compare the current manifests of two environments: models, schema, schema gate, rows, tests and cost.
+command-summary-doctor = Show the origin of each setting and where each secret reference resolves, never its value; with `--source`, check the indexes of that source.
+command-summary-explain = Explain an error code, or a model and its effective options.
+command-summary-fmt = Write every SQL model of the project in its one canonical form.
+command-summary-init = Create a project in the current folder.
+command-summary-lineage = Show the lineage of a model or a column, with the version each node came from.
+command-summary-ls = List the selected models and why each one is selected; with `--parameters`, the parameters a step may use.
+command-summary-migrate = Migrate the state to this binary's version, or roll it back; with `--project`, rewrite deprecated forms in the project's files.
+command-summary-new-model = Create a model file with a minimal example.
+command-summary-plan = Write the plan of the selected models; execute nothing.
+command-summary-preview = Show the rows of a step of a model, computed in work on all the rows of its inputs; publish nothing.
+command-summary-promote = Point `prod` to the current manifest of an environment that writes to the `prod` store.
+command-summary-python-install = Create the managed Python environment of the Polars steps, so that later work needs no network.
+command-summary-python-remove = Delete the managed Python environment and the downloaded `uv`.
+command-summary-python-status = Show the managed Python environment: its path, its versions, its size and the models that need it.
+command-summary-rollback = Move an environment back to its previous manifest.
+command-summary-run = Compute the selected models, test them and publish their gold tables.
+command-summary-run-status = Show how a run goes, or wait for its end.
+command-summary-schedule = Run the schedule of an environment: start its runs when data must be fresh or a trigger fires.
+command-summary-schedule-pause = Stop starting scheduled runs until `schedule resume`.
+command-summary-schedule-resume = Start scheduled runs again after a pause or the emergency brake.
+command-summary-schedule-status = Show what the schedule will do next and why.
+command-summary-schema = Print the description of a command, or of every command, in JSON.
+command-summary-secret-set = Store a secret read from standard input in the keychain.
+command-summary-status = Show each table of the current manifest as healthy, warning or failing, with why.
+command-summary-ui = Serve the interface of the project in a browser until Ctrl-C; whoever opens its address can see and do everything, as you.
+command-summary-validate = Check the layout and the configuration of the project.
+command-summary-why = Explain the last decision about a model: ran, skipped, failed or waiting, and why.
+command-purpose-target-env = The environment promoted to.
+command-purpose-add-source-name = The name of the source.
+command-purpose-new-model-name = The name of the model.
+command-purpose-secret-set-name = The name of the secret.
+command-purpose-promote-source-env = The environment whose manifest `prod` gets.
+command-purpose-rollback-source-env = The environment to move back.
+command-purpose-migrate-files = Rewrite the deprecated forms in the project's files instead of the state.
+command-purpose-migrate-restore = Restore the newest backup of the state.
+command-purpose-preview-limit = The most rows to show.
+command-purpose-ui-env = The environment to show first.
+command-purpose-ui-json = Print the address in JSON.
+command-purpose-port = The port to listen on, on this computer only; a free one by default.
+command-purpose-no-open = Open no browser.
+command-purpose-ui-lang = The language to show first.
+command-purpose-lang = The language of the text for a person.
+command-purpose-manifest = Print the pieces of the interface, for a host; needs `--base`.
+command-purpose-base = The `https` address where the host reaches the API.
+command-purpose-all = Print every command.
+command-purpose-gold = The gold schema to publish the model in.
+command-purpose-location = The folder or the prefix of gold.
+command-purpose-name = The name of the project; the folder's by default.
+command-purpose-profile = Where the zones are stored.
+command-purpose-py = Write a Polars model.
+command-purpose-sql = Write a SQL model, as without it.
+command-purpose-argument = An error code, or the name of a model.
+command-purpose-command = The name of a command.
+command-purpose-check = Fail when a file would change; write nothing.
+command-purpose-directory = The folder of the copy.
+command-purpose-dry-run = Show what would change; write nothing.
+command-purpose-env = The environment to work on.
+command-purpose-exclude = The models to leave out of the selection.
+command-purpose-force-schema = Publish despite the schema gate; needs `--reason`.
+command-purpose-from = The first date to compute, `YYYY-MM-DD`.
+command-purpose-from-env = The environment to compare from.
+command-purpose-idempotency-key = Run at most once for this key and these arguments.
+command-purpose-json = Print events in JSON.
+command-purpose-max-parallel = The most steps to run at the same time.
+command-purpose-model = The name of the model.
+command-purpose-offset = The rows to skip before the first one shown.
+command-purpose-param = Another value of a parameter of the project, `<name>=<value>`.
+command-purpose-parameters = List the parameters a step may use instead of the models.
+command-purpose-project-file = The `project.toml` to use instead of the one found from here.
+command-purpose-quiet = Show only errors.
+command-purpose-reason = Why the schema gate is forced.
+command-purpose-retries-left = The retries that follow this run.
+command-purpose-run-id = The run to show.
+command-purpose-selection = The models to select: names, `tag:<tag>`, `path:<path>`; all by default.
+command-purpose-source = The source whose indexes to check.
+command-purpose-step = The step to show; the last one by default.
+command-purpose-timeout = How long to wait, such as `30s`, `10m` or `2h`.
+command-purpose-to = The last date to compute, `YYYY-MM-DD`.
+command-purpose-to-env = The environment to compare to.
+command-purpose-verbose = Add a line per stage.
+command-purpose-wait = Wait for the end of the run.
+command-purpose-yes = Do not ask for confirmation.
+command-purpose-at = The time to audit, with its offset, such as `2026-01-31T23:59:59Z`.
+command-purpose-table = The published table, `gold.<schema>.<table>`.
+command-purpose-demo = Add a small source and models that run.
+command-purpose-downstream = Show what is computed from it.
+command-purpose-target = A model, or `<model>.<column>`.
+command-purpose-upstream = Show what it is computed from.
+command-purpose-max-wall-time = Stop the run after this time, such as `30m` or `2h`.
+command-purpose-max-rows-written = Stop the run when it writes more rows.
+command-purpose-max-bytes-scanned = Stop the run when it scans more bytes of raw.
+command-help-all =
+    Usage: { $product } <command> [<arguments>]
+    
+    Commands:
+    { $commands }
+    
+    Run `{ $product } <command> --help` for the arguments of one, or `{ $product } { $version }` for the version.
+command-help-required = { $purpose } Required.
+command-help-default = { $purpose } Default: `{ $default }`.
+command-value-number = number
+command-value-selection = selection
+command-value-text = value
+command-help-one =
+    Usage: { $usage } [<options>]
+    
+    { $summary }
+    
+    Options:
+    { $options }
+command-help-with-arguments =
+    Usage: { $usage } [<options>]
+    
+    { $summary }
+    
+    Arguments:
+    { $arguments }
+    
+    Options:
+    { $options }
+command-help-optional = [{ $argument }]
+command-help-option = { $name } <{ $value }>

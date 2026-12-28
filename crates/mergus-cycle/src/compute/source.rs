@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Told, text};
 use mergus_ports::Database;
 use mergus_project::Source;
 use mergus_security::{ExposeSecret, Reference};
@@ -45,13 +45,9 @@ pub fn attach_source(
     let Some(database) = database else {
         let error = InspectError::Unreachable {
             source_name: source.name.clone(),
-            detail: "no DuckDB is available: there is no user cache directory for its extensions"
-                .to_owned(),
+            detail: text!("cycle-no-database"),
         };
-        return Err(Box::new(Diagnostic::of_code(
-            error.code(),
-            error.to_string(),
-        )));
+        return Err(Box::new(Diagnostic::of_code(error.code(), error.text())));
     };
     let attached = if engine == Some(DUCKDB) {
         let Some(location) = text("location") else {
@@ -94,19 +90,20 @@ fn of_connect(source_name: &str, error: &ConnectError) -> Diagnostic {
         ConnectError::EngineMismatch { .. } => error.code(),
     };
     match code {
-        Some(code) => Diagnostic::of_code(code, error.to_string()),
+        Some(code) => Diagnostic::of_code(code, error.text()),
         None => {
             let error = InspectError::Unreachable {
                 source_name: source_name.to_owned(),
-                detail: error.to_string(),
+                detail: error.text(),
             };
-            Diagnostic::of_code(error.code(), error.to_string())
+            Diagnostic::of_code(error.code(), error.text())
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use mergus_ports::Operation;
     use mergus_ports::{Place, PortError, PortName};
     use mergus_source::ConnectError;
 
@@ -114,7 +111,7 @@ mod tests {
 
     #[test]
     fn mg_req_0153_2_a_source_that_cannot_be_attached_keeps_its_codes() {
-        let place = || Place::new(PortName::Database, "attach", "db.example");
+        let place = || Place::new(PortName::Database, Operation::Attach, "db.example");
         let unverified = PortError::UnverifiedTls {
             connection: "db.example".to_owned(),
             sslmode: "require".to_owned(),

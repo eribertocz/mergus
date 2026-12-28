@@ -4,13 +4,13 @@ use mergus_adapter::AdapterError;
 use mergus_engine_duckdb::EngineError;
 use mergus_engine_polars::PolarsError;
 use mergus_load::RawError;
-use mergus_ports::{Place, PortError, PortName};
+use mergus_ports::{Operation, Place, PortError, PortName};
 use mergus_publish::TargetError;
 use mergus_source::{ExtractError, FileReadError, ListingError};
 
 #[test]
 fn mg_req_0153_port_failures_keep_their_code_in_the_errors_of_a_step() {
-    let place = || Place::new(PortName::FileSystem, "read", "/data/orders.csv");
+    let place = || Place::new(PortName::FileSystem, Operation::Read, "/data/orders.csv");
     let failures = [
         (
             PortError::AccessDenied(place().because("denied")),

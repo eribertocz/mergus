@@ -2,6 +2,7 @@
 //! failing test reads (MG-REQ-0815), the profile of every column of every candidate
 //! (MG-REQ-0818) and the monitors of every published table (MG-REQ-0817).
 
+use mergus_contracts::{Text, Told, text};
 use std::collections::{BTreeMap, BTreeSet};
 
 use arrow::array::{Array, Int64Array, RecordBatch, StringArray};
@@ -59,7 +60,7 @@ impl Outputs<'_> {
             failure(
                 model,
                 INTERNAL,
-                format!("a quality output cannot be recorded: {message}"),
+                text!("publish-output-not-recorded", message),
             )
         })
     }
@@ -162,7 +163,7 @@ impl Outputs<'_> {
                 table.key,
                 self.sample,
             )
-            .map_err(|error| failure(table.model, INTERNAL, error.to_string()))?;
+            .map_err(|error| failure(table.model, INTERNAL, error.text()))?;
             let Some(query) = compiled else {
                 continue;
             };
@@ -236,11 +237,11 @@ impl Outputs<'_> {
         let query = compile_profile(&[model.to_owned()], &columns, scope);
         let batches = connection
             .query_arrow(&query.sql, &query.bind(self.run_time, None))
-            .map_err(|error| storage(model, &error.to_string()))?;
+            .map_err(|error| storage(model, error.text()))?;
         let batch = batches
             .iter()
             .find(|batch| batch.num_rows() > 0)
-            .ok_or_else(|| failure(model, INTERNAL, "the profile gave no row".to_owned()))?;
+            .ok_or_else(|| failure(model, INTERNAL, text!("publish-no-profile-row")))?;
         let row_count = integer(batch, 0, model)?;
         for (index, column) in columns.iter().enumerate() {
             let at = 1 + 4 * index;
@@ -305,15 +306,15 @@ fn run(
 ) -> Result<Vec<RecordBatch>, StepFailure> {
     connection
         .query_arrow(&query.sql, &query.bind(run_time, table.published_rows))
-        .map_err(|error| storage(table.model, &error.to_string()))
+        .map_err(|error| storage(table.model, error.text()))
 }
 
 /// The failure of the session of the tests for `model` (MG-REQ-0905.1).
-fn storage(model: &str, message: &str) -> StepFailure {
+fn storage(model: &str, message: Text) -> StepFailure {
     failure(
         model,
         GOLD_STORAGE,
-        format!("the quality outputs cannot be read: {message}"),
+        text!("publish-outputs-unreadable", message),
     )
 }
 
@@ -327,13 +328,7 @@ fn text_column<'b>(
         .columns()
         .get(index)
         .and_then(|column| column.as_any().downcast_ref::<StringArray>())
-        .ok_or_else(|| {
-            failure(
-                model,
-                INTERNAL,
-                "a quality output is not a VARCHAR".to_owned(),
-            )
-        })
+        .ok_or_else(|| failure(model, INTERNAL, text!("publish-output-not-text")))
 }
 
 /// The `BIGINT` of the first row of the column `index` of `batch`.
@@ -344,7 +339,7 @@ fn integer(batch: &RecordBatch, index: usize, model: &str) -> Result<i64, StepFa
         .and_then(|column| column.as_any().downcast_ref::<Int64Array>())
         .filter(|column| !column.is_empty() && column.is_valid(0))
         .map(|column| column.value(0))
-        .ok_or_else(|| failure(model, INTERNAL, "a count is not a BIGINT".to_owned()))
+        .ok_or_else(|| failure(model, INTERNAL, text!("publish-count-not-integer")))
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! The `freshness` of each manifest entry (MG-REQ-0259): when the data a table is built from
 //! was extracted, and its target as declared.
 
+use mergus_contracts::Told;
 use std::collections::BTreeMap;
 
 use mergus_catalog::freshness;
@@ -48,7 +49,7 @@ pub(super) fn members(
                 PublicationStep::Commit,
                 table,
                 super::INTERNAL,
-                error.to_string(),
+                error.text(),
             )
         })?;
         members.insert(table.clone(), judged.freshness);

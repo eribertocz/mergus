@@ -1,0 +1,44 @@
+# The texts of `mergus-contracts` (MG-REQ-1318).
+
+contracts-serialize = error interno: el documento `{ $contract }` no se puede serializar: { $message }
+contracts-schema = error interno: el esquema de `{ $contract }` no se puede usar: { $source }
+contracts-invalid = error interno: el documento `{ $contract }` no cumple su esquema: { $violations }
+contracts-read-schema = el esquema de `{ $contract }` no se puede usar: { $source }
+contracts-read-invalid = el documento no cumple el esquema de `{ $contract }`: { $violations }
+contracts-deserialize = el documento no se puede leer como `{ $contract }`: { $message }
+contracts-schema-error = el esquema no es compatible: { $pointer }: { $message }
+
+contracts-violation = { $pointer }: { $message }
+contracts-event-needs = falta la propiedad `{ $field }`, que exige el tipo de evento
+contracts-only-run-finished = solo `run_finished` tiene un `result`
+contracts-result-members = `result` tiene { $members } miembros, no exactamente uno
+contracts-pii-absent = `pii` se omite, nunca está vacío
+contracts-columns-sorted = las columnas van ordenadas por nombre, cada una una vez
+contracts-labels-sorted = las etiquetas son una lista no vacía, ordenada, cada una una vez
+contracts-not-json = no es JSON: { $error }
+contracts-no-definition = `$ref` no nombra ninguna definición `{ $name }`
+contracts-expected-object = se esperaba un objeto
+contracts-expected-string = se esperaba un texto
+contracts-unsupported-keyword = palabra clave `{ $keyword }` no compatible
+contracts-reference-start = `$ref` tiene que empezar por `{ $defs }`
+contracts-one-type = `type` tiene que ser un solo nombre de tipo
+contracts-enum-non-empty = `enum` tiene que ser una lista no vacía
+contracts-required-strings = `required` tiene que ser una lista de textos
+contracts-additional-false = `additionalProperties` tiene que ser `false`
+contracts-not-of-type = el valor no es de tipo `{ $kind }`
+contracts-not-the-constant = el valor no es la constante { $constant }
+contracts-not-in-enum = el valor no es uno de los valores de `enum`
+contracts-property-missing = falta la propiedad obligatoria `{ $name }`
+contracts-property-not-allowed = la propiedad no está permitida
+contracts-pin-needs = una versión fijada `{ $kind }` necesita `{ $name }`
+contracts-pin-has-no = una versión fijada `{ $kind }` no tiene `{ $name }`
+contracts-level-has-no = una tabla de nivel { $level } no tiene `{ $member }`
+contracts-not-the-pinned = el valor no es la versión que lee su `pin`
+contracts-form-trace = 32 caracteres hexadecimales en minúscula, no todos cero
+contracts-form-time = una hora UTC de la RFC 3339 con milisegundos y `Z`
+contracts-form-hash = `sha256:` y 64 dígitos hexadecimales en minúscula
+contracts-form-digits = un texto de dígitos decimales
+contracts-form-duration = un entero positivo seguido de `m`, `h` o `d`
+contracts-form-non-empty = un texto no vacío
+contracts-form-integer = un entero desde 0
+contracts-not-of-form = el valor no es { $expected }

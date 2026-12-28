@@ -6,6 +6,7 @@ use mergus_catalog::{
     CatalogError, CatalogStore, DocumentId, DocumentKind, ManifestId, Publication,
 };
 use mergus_contracts::generated::mergus_manifest_v1::Table;
+use mergus_contracts::{Text, text};
 use mergus_ports::Timestamp;
 use mergus_security::{INV_06, Witness};
 
@@ -45,7 +46,7 @@ pub(super) fn write_manifest(stage: &Stage6<'_>, body: Body<'_>) -> Result<(), P
     check_complete(&manifest, (expected, &stage.copied), version)?;
     let sealed = mergus_catalog::seal(manifest, previous.map(Previous::hash))
         .map_err(PublishError::chain(PublicationStep::Manifest))?;
-    check_secrets(stage.witness, "the manifest", sealed.bytes())?;
+    check_secrets(stage.witness, text!("publish-the-manifest"), sealed.bytes())?;
     // MG-REQ-0734.3 and .6: a run that lost its lease stops before the pointer moves.
     if let Some(lease) = stage.lease {
         lease
@@ -77,9 +78,13 @@ pub(super) fn write_documents(
     documents: &Documents,
 ) -> Result<(), PublishError> {
     if let Some(schema) = &documents.schema {
-        check_secrets(witness, "the catalog document `catalog_schema`", schema)?;
+        check_secrets(
+            witness,
+            text!("publish-the-document", document = "catalog_schema"),
+            schema,
+        )?;
     }
-    let state = "the catalog document `catalog_state`";
+    let state = text!("publish-the-document", document = "catalog_state");
     check_secrets(witness, state, &documents.state)?;
     let failed = PublishError::catalog(PublicationStep::Documents);
     if let Some(schema) = &documents.schema {
@@ -125,13 +130,13 @@ pub(super) fn fits(
 /// published.
 fn check_secrets(
     witness: Option<&Witness>,
-    output: &str,
+    output: Text,
     bytes: &[u8],
 ) -> Result<(), PublishError> {
-    match witness.map(|witness| witness.check(output, bytes)) {
+    match witness.map(|witness| witness.check(&output, bytes)) {
         Some(Err(leak)) => Err(PublishError::Invariant {
             invariant: INV_06,
-            reason: format!("{} holds a secret value", leak.output),
+            reason: text!("publish-holds-secret", output = &leak.output),
         }),
         _ => Ok(()),
     }

@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use mergus_contracts::generated::mergus_alert_v1::{MergusAlert, MergusAlertEvent, Root};
-use mergus_contracts::{Contract, canonical_json, validate};
+use mergus_contracts::{Contract, Text, canonical_json, text, validate};
 use mergus_ports::{HttpRequest, PortError, SqlText, Timestamp, sql};
 use mergus_security::{ExposeSecret, SecretString, sign};
 
@@ -63,10 +63,10 @@ impl AlertWarning {
 
     /// The message of the warning.
     #[must_use]
-    pub fn message(&self) -> String {
+    pub fn message(&self) -> Text {
         match &self.host {
-            Some(host) => format!("an alert could not be sent to `{host}`: {}", self.reason),
-            None => format!("an alert could not be sent: {}", self.reason),
+            Some(host) => text!("ops-alert-not-sent-to", host, reason = &self.reason),
+            None => text!("ops-alert-not-sent", reason = &self.reason),
         }
     }
 }

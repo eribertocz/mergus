@@ -1,6 +1,7 @@
 //! The state roots of a project and their state version: its check, and the marking of the roots
 //! that hold no state yet (MG-REQ-1541).
 
+use mergus_contracts::Told;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -83,7 +84,7 @@ impl<'a> State<'a> {
             let path = self.dir.join(entry);
             if files
                 .exists(&path)
-                .map_err(|error| UpkeepError::unreadable(&path, &error))?
+                .map_err(|error| UpkeepError::unreadable(&path, error.text()))?
             {
                 // The marker comes before any state: state another command wrote since the
                 // first look has its marker now, and state without one is of 0.8.
@@ -141,17 +142,18 @@ impl<'a> State<'a> {
     /// Fails when `.mergus/` cannot be read or a marker cannot be written.
     pub fn mark(&self, environment: &str) -> Result<(), UpkeepError> {
         if self.local()? == StateFound::Fresh {
-            create_marker(self.ports.files, &self.dir)
-                .map_err(|error| UpkeepError::unwritable(&self.dir.join(STATE_FILE), &error))?;
+            create_marker(self.ports.files, &self.dir).map_err(|error| {
+                UpkeepError::unwritable(&self.dir.join(STATE_FILE), error.text())
+            })?;
         }
         let written = self
             .catalogs
             .iter()
             .filter(|(_, environments)| environments.iter().any(|name| name == environment));
         for (catalog, _) in written {
-            catalog
-                .mark_state()
-                .map_err(|error| UpkeepError::unwritable(Path::new(&catalog.root()), &error))?;
+            catalog.mark_state().map_err(|error| {
+                UpkeepError::unwritable(Path::new(&catalog.root()), error.text())
+            })?;
         }
         Ok(())
     }

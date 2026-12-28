@@ -314,6 +314,6 @@ fn mg_req_0710_rejected_sql_names_the_model_and_duckdb_message() {
         panic!("not a SQL failure: {error}");
     };
     assert_eq!(model, "orders");
-    assert!(message.contains("Catalog Error: "), "{message}");
+    assert!(message.to_string().contains("Catalog Error: "), "{message}");
     assert!(error.to_string().contains("orders"), "{error}");
 }

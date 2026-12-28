@@ -7,7 +7,8 @@
 use std::path::{Path, PathBuf};
 
 use mergus_ports::{
-    CancelToken, Conversation, Place, PortError, PortName, ProcessOutput, Python, PythonTree,
+    CancelToken, Conversation, Message, Operation, Place, PortError, PortName, ProcessOutput,
+    Python, PythonTree,
 };
 use mergus_sim::SimPython;
 
@@ -34,7 +35,7 @@ fn mg_req_0611_sim_replays_recorded_trees() {
         python.parse("x = 1\n"),
         Err(PortError::NotFound(Place::new(
             PortName::Python,
-            "answer from",
+            Operation::AnswerFrom,
             "a recorded Python tree for the source of 6 bytes whose first line is `x = 1`"
         )))
     );
@@ -118,7 +119,7 @@ fn mg_req_0679_sim_replays_recorded_conversations() {
     let ended = python.converse(&conversation(&cancel), &mut |from, to| {
         from.read_to_string(&mut heard)
             .and_then(|_| to.write_all(b"an answer"))
-            .map_err(|error| PortError::Failed(error.to_string()))
+            .map_err(|error| PortError::Failed(Message::said(error)))
     });
     assert_eq!(heard, "hello");
     let expected = ProcessOutput {
@@ -128,7 +129,7 @@ fn mg_req_0679_sim_replays_recorded_conversations() {
     };
     assert_eq!(ended, Ok(expected));
     // The caller's error ends it.
-    let failed = PortError::Failed("enough".to_owned());
+    let failed = PortError::Failed(Message::said("enough"));
     assert_eq!(
         python.converse(&conversation(&cancel), &mut |_, _| Err(failed.clone())),
         Err(failed)
@@ -157,4 +158,19 @@ fn mg_req_0708_sim_replays_a_cancelled_conversation() {
             PathBuf::from("/work/step")
         )]
     );
+}
+
+#[test]
+fn mg_req_0688_7_a_child_that_fails_for_another_reason_is_not_allowed() {
+    let python = SimPython::new();
+    let dir = Path::new("/work/step");
+    // Nothing names a command to run: the failure is given as it is.
+    assert!(mergus_sim::allow_confined(&python, dir).is_err());
+    let ended = ProcessOutput {
+        code: Some(0),
+        stdout: Vec::new(),
+        stderr: Vec::new(),
+    };
+    python.record_conversation(dir, ended);
+    assert_eq!(mergus_sim::allow_confined(&python, dir), Ok(()));
 }

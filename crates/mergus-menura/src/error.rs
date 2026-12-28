@@ -1,6 +1,7 @@
 //! The errors of the bridge to Menura.
 
 use mergus_contracts::names::{MENURA_PROGRAM, MENURA_REPOSITORY, MENURA_VERSION};
+use mergus_contracts::{Text, Told, displayed, text};
 
 /// The code of a Menura program that the person names and Mergus cannot use: a missing one, or one
 /// of a version it does not accept (MG-REQ-0299.4, MG-REQ-0221.1).
@@ -22,20 +23,12 @@ const NOT_KEPT: &str = "MG-0217";
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum MenuraError {
     /// The program is not there (MG-REQ-0299.4, MG-REQ-0221.1).
-    #[error(
-        "Menura cannot be run from `{program}`, which is not a program there; Mergus needs Menura \
-         {MENURA_VERSION} or a later release of the same major version"
-    )]
     Missing {
         /// The program.
-        program: String,
+        program: Text,
     },
     /// The program has another major version than the pin, or is older than the pin
     /// (MG-REQ-0299.4).
-    #[error(
-        "`{program}` is Menura {found}, and Mergus needs Menura {MENURA_VERSION} or a later \
-         release of the same major version"
-    )]
     Version {
         /// The program.
         program: String,
@@ -43,21 +36,11 @@ pub enum MenuraError {
         found: String,
     },
     /// No program was found, and it could not be downloaded (MG-REQ-0221.5).
-    #[error(
-        "the project has metrics, and Mergus needs Menura {MENURA_VERSION} to check them: {cause}; \
-         connect this machine once, or put the file `{MENURA_PROGRAM}` of the release at \
-         {MENURA_REPOSITORY}/releases/tag/v{MENURA_VERSION} in place and set `MERGUS_MENURA` to \
-         its path; nothing was written"
-    )]
     NotFound {
         /// Why there is none, with the host that could not be reached.
-        cause: String,
+        cause: Text,
     },
     /// The archive is not the one of the release, by its SHA-256 (MG-REQ-0221.3).
-    #[error(
-        "`{file}` is not the archive of the release of Menura {MENURA_VERSION}: its SHA-256 is \
-         {found}, not {expected}; it was deleted, and nothing in it was run"
-    )]
     Differs {
         /// The address it was downloaded from, or its file in the cache.
         file: String,
@@ -67,29 +50,26 @@ pub enum MenuraError {
         expected: String,
     },
     /// The archive, or the program in it, cannot be kept in the cache (MG-REQ-0221.3).
-    #[error("Menura {MENURA_VERSION} cannot be kept in `{folder}`: {reason}")]
     NotKept {
         /// The folder of the cache.
         folder: String,
         /// What failed.
-        reason: String,
+        reason: Text,
     },
     /// The model does not compile: the messages of the compile error (MG-REQ-0299.5).
-    #[error("`{MENURA_PROGRAM} {command}` failed: {message}")]
     Compile {
         /// The command, such as `migrate`.
         command: String,
         /// The messages of the compile error.
-        message: String,
+        message: Text,
     },
     /// The command exited with status 2, or printed no valid document of the contract it prints
     /// (MG-REQ-0299.5).
-    #[error("`{MENURA_PROGRAM} {command}` failed: {message}")]
     Command {
         /// The command, such as `migrate`.
         command: String,
         /// Its standard error, or what its output lacks.
-        message: String,
+        message: Text,
     },
 }
 
@@ -106,3 +86,57 @@ impl MenuraError {
         }
     }
 }
+
+impl Told for MenuraError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Missing { program } => {
+                text!("menura-missing", program, menura_version = MENURA_VERSION)
+            }
+            Self::Version { program, found } => text!(
+                "menura-version",
+                program,
+                found,
+                menura_version = MENURA_VERSION
+            ),
+            Self::NotFound { cause } => text!(
+                "menura-not-found",
+                menura_version = MENURA_VERSION,
+                cause,
+                menura_program = MENURA_PROGRAM,
+                menura_repository = MENURA_REPOSITORY
+            ),
+            Self::Differs {
+                file,
+                found,
+                expected,
+            } => text!(
+                "menura-differs",
+                file,
+                menura_version = MENURA_VERSION,
+                found,
+                expected
+            ),
+            Self::NotKept { folder, reason } => text!(
+                "menura-not-kept",
+                menura_version = MENURA_VERSION,
+                folder,
+                reason
+            ),
+            Self::Compile { command, message } => text!(
+                "menura-compile",
+                menura_program = MENURA_PROGRAM,
+                command,
+                message
+            ),
+            Self::Command { command, message } => text!(
+                "menura-command",
+                menura_program = MENURA_PROGRAM,
+                command,
+                message
+            ),
+        }
+    }
+}
+
+displayed!(MenuraError);

@@ -3,8 +3,8 @@
 //! PostgreSQL sources are checked, by reading `pg_index` through `postgres_query`
 //! (MG-REQ-0431.3).
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::collections::BTreeMap;
-use std::fmt;
 
 use arrow::array::{Array, AsArray};
 use arrow::datatypes::{DataType, Int64Type};
@@ -110,23 +110,21 @@ impl IndexWarning {
     }
 }
 
-impl fmt::Display for IndexWarning {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let what = match self.unindexed {
-            Unindexed::Key => "key",
-            Unindexed::Incremental => "incremental column",
+impl Told for IndexWarning {
+    fn text(&self) -> Text {
+        let warning = match self.unindexed {
+            Unindexed::Key => text!("source-key-without-index"),
+            Unindexed::Incremental => text!("source-incremental-without-index"),
         };
-        write!(
-            formatter,
-            "the {what} ({}) of table `{}` of source `{}` has no index in the source; \
-             suggested index: {}",
-            self.columns.join(", "),
-            self.table,
-            self.source_name,
-            self.suggestion()
-        )
+        warning
+            .with("columns", self.columns.join(", "))
+            .with("table", &self.table)
+            .with("source_name", &self.source_name)
+            .with("suggestion", self.suggestion())
     }
 }
+
+displayed!(IndexWarning);
 
 /// The index warnings of every table `source` declares, in the order of their names, the
 /// key's before the incremental column's. A source that is not PostgreSQL is not checked

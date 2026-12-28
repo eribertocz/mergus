@@ -1,8 +1,8 @@
 //! The source impact `mergus plan` shows per source table (MG-REQ-0432): the estimated rows
 //! to read, the index used when known, the window and the load budget.
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::collections::BTreeMap;
-use std::fmt;
 
 use mergus_ports::{PortError, SqlText, SqlValue, sql};
 use mergus_project::Source;
@@ -60,28 +60,33 @@ pub struct TableImpact {
     pub budget: Budget,
 }
 
-impl fmt::Display for TableImpact {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let rows = self
-            .estimated_rows
-            .map_or_else(|| "unknown".to_owned(), |rows| format!("up to {rows}"));
-        let index = self.index.as_deref().unwrap_or("unknown");
-        let window = self
-            .window
-            .map_or_else(|| "none".to_owned(), |window| window.to_string());
-        write!(
-            formatter,
-            "source {}.{}: estimated rows {rows}, index {index}, window {window}, load {} \
-             ({} connections, {} rows per chunk, pause {} ms)",
-            self.source_name,
-            self.table,
-            self.load,
-            self.budget.connections,
-            self.budget.chunk_rows,
-            self.budget.pause.as_millis()
+impl Told for TableImpact {
+    fn text(&self) -> Text {
+        let unknown = || text!("source-impact-unknown-value");
+        let rows = self.estimated_rows;
+        let rows = rows.map_or_else(unknown, |rows| text!("source-impact-rows", rows));
+        let index = self.index.as_deref();
+        let index = index.map_or_else(unknown, Text::verbatim);
+        let window = self.window.map_or_else(
+            || text!("source-impact-no-window"),
+            |window| Text::verbatim(window.to_string()),
+        );
+        text!(
+            "source-impact",
+            source_name = &self.source_name,
+            table = &self.table,
+            rows,
+            index,
+            window,
+            load = self.load.to_string(),
+            connections = self.budget.connections,
+            chunk_rows = self.budget.chunk_rows.get(),
+            pause = self.budget.pause.as_millis().to_string()
         )
     }
 }
+
+displayed!(TableImpact);
 
 /// The impact of reading every table `source` declares, in the order of their names. The
 /// estimates and indexes are read from `attached` when it is given, once for the whole

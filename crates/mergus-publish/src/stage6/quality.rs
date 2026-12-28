@@ -2,6 +2,7 @@
 //! writes, on a DuckDB session where each candidate is a table named after its model
 //! (MG-REQ-0811), and the blocking `not_null` columns of each model (MG-REQ-0216.1).
 
+use mergus_contracts::{Text, text};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -80,7 +81,10 @@ pub(super) fn run_tests(
     (cancel, named): (&CancelToken, &Named<'_>),
 ) -> Result<Gate, StepFailure> {
     let failed = |name: &str, error: PortError| {
-        let message = format!("the DuckDB session of the tests cannot load the candidate: {error}");
+        let message = text!(
+            "publish-candidate-not-loaded",
+            error = error.text::<Text, _>()
+        );
         failure(name, GOLD_STORAGE, message)
     };
     let mut connection = database
@@ -188,7 +192,7 @@ pub(super) fn checks(
     parser: &dyn SqlParser,
     read: &ReadProject,
     model: &str,
-) -> Result<Vec<CheckEntry>, String> {
+) -> Result<Vec<CheckEntry>, Text> {
     let Some(options) = options(read, model) else {
         return Ok(Vec::new());
     };
@@ -198,8 +202,8 @@ pub(super) fn checks(
         models: &models,
     };
     mergus_quality::read_checks(options, &context).map_err(|error| match error {
-        ReadError::Port(error) => error.to_string(),
-        ReadError::Invalid(errors) => format!("{} invalid checks", errors.len()),
+        ReadError::Port(error) => error.text(),
+        ReadError::Invalid(errors) => text!("publish-invalid-checks", count = errors.len()),
     })
 }
 

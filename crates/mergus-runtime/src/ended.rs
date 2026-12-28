@@ -1,8 +1,7 @@
 //! How a command ended.
 
-use std::fmt;
-
 use super::{Diagnostic, Outcome};
+use mergus_contracts::{Text, Told, displayed, text};
 
 /// How a command ended.
 #[derive(Clone, Debug, Default)]
@@ -45,18 +44,20 @@ impl Stopped {
     }
 }
 
-impl fmt::Display for Stopped {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Told for Stopped {
+    fn text(&self) -> Text {
         match self.error() {
-            Some(error) => write!(formatter, "{}: {}", error.code, error.message),
-            None => write!(
-                formatter,
-                "the command ended with exit code {}",
-                self.0.exit_code
+            Some(error) => text!(
+                "runtime-stopped",
+                code = error.code,
+                message = &error.message
             ),
+            None => text!("runtime-ended", code = self.0.exit_code),
         }
     }
 }
+
+displayed!(Stopped);
 
 impl std::error::Error for Stopped {}
 

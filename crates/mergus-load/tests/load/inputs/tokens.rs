@@ -6,14 +6,16 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use mergus_adapter_ducklake::zone_storage;
+use mergus_contracts::{Text, text};
 use mergus_load::{
-    CatalogSecrets, RawError, TriggerCheck, Watermarks, load_raw, open_ops, open_raw,
+    CatalogSecrets, RawError, SourceCheck, TriggerCheck, Watermarks, check_source, load_raw,
+    open_ops, open_raw,
 };
-use mergus_ports::Environment;
-use mergus_ports::FileSystem;
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem};
+use mergus_ports::{Database, DatabaseLocation, Environment, FileSystem, SqlValue, sql};
 use mergus_project::Configuration;
 use mergus_sim::SimKeychain;
+use mergus_source::{AttachedSource, DatabaseEngine, EngineIdentity};
 use serde_json::json;
 
 use crate::raw::on_disk::{clock, extension_unavailable, orders, scratch};
@@ -127,4 +129,69 @@ fn mg_req_0711_1_a_token_is_the_last_load_that_changed_a_row() {
     // A load without a changed row keeps the token.
     load(&database, place, "l3", &[]).unwrap();
     assert_eq!(token().as_deref(), Some("l2"));
+}
+
+/// The check asks the source for its newest rows only when the registry of ops, and of no other
+/// zone, says that it was loaded.
+#[test]
+fn mg_req_0733_4_a_trigger_reads_the_registry_of_its_own_source() {
+    let Some((database, project, root)) = first_load() else {
+        return;
+    };
+    let checked = |name: &str| {
+        let mut asked = Vec::new();
+        let mut attach = |source: &mergus_project::Source| {
+            asked.push(source.name.clone());
+            Err(Text::verbatim("asked"))
+        };
+        let found = with_check(&database, &project, &root, |check| {
+            check_source(check, name, &[], &mut attach)
+        });
+        (found, asked)
+    };
+    let asked = SourceCheck::Failed(Text::verbatim("asked"));
+    assert_eq!(checked("app"), (asked, vec!["app".to_owned()]));
+    let (undeclared, _) = checked("erp");
+    let SourceCheck::Failed(message) = undeclared else {
+        panic!("{undeclared:?}");
+    };
+    assert_eq!(message, text!("load-source-undeclared", name = "erp"));
+}
+
+/// A source with an `incremental` has something new only past the last watermark.
+#[test]
+fn mg_req_0733_4_a_source_has_something_new_past_its_last_watermark() {
+    let Some((database, mut project, root)) = first_load() else {
+        return;
+    };
+    let app = &mut project.sources[0].file.value;
+    app["tables"]["orders"]["incremental"] = json!("changed");
+    let checked = |largest: &str| {
+        let mut attach = |_: &mergus_project::Source| {
+            let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
+            for statement in [
+                sql!("ATTACH ':memory:' AS app"),
+                sql!("CREATE TABLE app.orders (changed VARCHAR)"),
+            ] {
+                connection.execute(&statement, &[]).unwrap();
+            }
+            let insert = sql!("INSERT INTO app.orders VALUES (?)");
+            let largest = SqlValue::Text(largest.to_owned());
+            connection.execute(&insert, &[largest]).unwrap();
+            Ok(AttachedSource {
+                connection,
+                alias: "app".to_owned(),
+                identity: EngineIdentity {
+                    engine: DatabaseEngine::DuckDb,
+                    version: String::new(),
+                },
+            })
+        };
+        with_check(&database, &project, &root, |check| {
+            check_source(check, "app", &[], &mut attach)
+        })
+    };
+    // The last load is `l1`, whose watermark `load` gives.
+    assert_eq!(checked("after l1"), SourceCheck::Quiet);
+    assert_eq!(checked("after l2"), SourceCheck::Fired(Vec::new()));
 }

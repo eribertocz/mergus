@@ -2,6 +2,7 @@
 //! a row of its ops table before stage 6 goes on (MG-REQ-0813, MG-REQ-0815, MG-REQ-0817,
 //! MG-REQ-0818, MG-REQ-1102.2).
 
+use mergus_contracts::{Text, Told};
 use std::cell::RefCell;
 
 use mergus_contracts::generated::mergus_events_v1::MergusEventsType;
@@ -106,9 +107,9 @@ impl<'o, 'a> Recorder<'o, 'a> {
 }
 
 impl QualityRecorder for Recorder<'_, '_> {
-    fn record(&self, record: QualityRecord<'_>) -> Result<(), String> {
+    fn record(&self, record: QualityRecord<'_>) -> Result<(), Text> {
         let mut output = self.output.borrow_mut();
-        Self::report(&mut output, record).map_err(|error| error.to_string())
+        Self::report(&mut output, record).map_err(|error| error.text())
     }
 
     fn history(&self, model: &str) -> MonitorHistory {
@@ -126,11 +127,11 @@ impl QualityRecorder for Recorder<'_, '_> {
 }
 
 impl SchemaForce for Recorder<'_, '_> {
-    fn forced(&self, findings: &[GateError]) -> Result<(), String> {
+    fn forced(&self, findings: &[GateError]) -> Result<(), Text> {
         let mut output = self.output.borrow_mut();
         let reason = self.reason.unwrap_or_default();
         crate::commands::force_schema::report(&mut output, findings, reason)
-            .map_err(|e| e.to_string())
+            .map_err(|error| error.text())
     }
 }
 

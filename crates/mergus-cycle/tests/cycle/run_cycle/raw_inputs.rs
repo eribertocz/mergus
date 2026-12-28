@@ -3,6 +3,7 @@
 //! MG-REQ-0515). It runs on the real DuckDB, and returns at once when an extension is not
 //! cached and cannot be downloaded, except in CI (`CI` set), where that fails the test.
 
+use mergus_contracts::Text;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -143,7 +144,10 @@ fn segment_cannot_write_raw(files: &SimFileSystem, database: &RealDatabase, stor
     };
     // DuckDB rejects the write itself: raw is attached read-only.
     assert!(
-        failure.message.contains("attached in read-only mode"),
+        failure
+            .message
+            .to_string()
+            .contains("attached in read-only mode"),
         "{failure:?}"
     );
     let _ = run.finish(outcome);
@@ -260,7 +264,7 @@ fn failure(error: RawError) -> StepFailure {
     StepFailure {
         name: "raw".to_owned(),
         code: error.code(),
-        message: error.to_string(),
+        message: Text::verbatim(error.to_string()),
     }
 }
 
@@ -318,9 +322,15 @@ fn cloud_database() -> mergus_sim::SimDatabase {
 /// `failure` names the raw catalog by its secret reference, never by its connection.
 #[cfg(test)]
 fn hides_the_connection(failure: &StepFailure) {
-    assert!(!failure.message.contains("hunter2"), "{failure:?}");
     assert!(
-        failure.message.contains("{ secret = \"raw_catalog\" }"),
+        !failure.message.to_string().contains("hunter2"),
+        "{failure:?}"
+    );
+    assert!(
+        failure
+            .message
+            .to_string()
+            .contains("{ secret = \"raw_catalog\" }"),
         "{failure:?}"
     );
 }

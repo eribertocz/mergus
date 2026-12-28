@@ -6,6 +6,7 @@
 //! service [`KEYCHAIN_SERVICE`] read or written through [`Witness::keychain`]. A secret file
 //! is remembered when [`SecretPlaces`](crate::SecretPlaces) reads it. The values are kept as [`SecretString`], zeroized when the witness is dropped.
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
@@ -56,10 +57,10 @@ impl Witness {
     /// `inner`, named `output`, which refuses to write bytes that hold a secret value the
     /// process read: the write fails with an error of kind [`io::ErrorKind::InvalidData`]
     /// whose message is that of [`SecretLeak`], and nothing of it is written.
-    pub fn writer<W: Write>(&self, output: &str, inner: W) -> WitnessedWrite<'_, W> {
+    pub fn writer<W: Write>(&self, output: Text, inner: W) -> WitnessedWrite<'_, W> {
         WitnessedWrite {
             inner,
-            output: output.to_owned(),
+            output,
             witness: self,
         }
     }
@@ -80,10 +81,10 @@ impl Witness {
     /// # Errors
     ///
     /// Fails with [`SecretLeak`], which names `output` and never the value, when they do.
-    pub fn check(&self, output: &str, bytes: &[u8]) -> Result<(), SecretLeak> {
+    pub fn check(&self, output: &Text, bytes: &[u8]) -> Result<(), SecretLeak> {
         if self.holds(bytes) {
             return Err(SecretLeak {
-                output: output.to_owned(),
+                output: output.clone(),
             });
         }
         Ok(())
@@ -103,13 +104,22 @@ impl Witness {
 /// An output that holds a secret value: INV-06 does not hold (MG-REQ-0145). It names the
 /// output, never the value.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error(
-    "internal error: {INV_06} does not hold: {output} holds a secret value; it was not written"
-)]
 pub struct SecretLeak {
     /// The output that holds it, such as `standard error`.
-    pub output: String,
+    pub output: Text,
 }
+
+impl Told for SecretLeak {
+    fn text(&self) -> Text {
+        text!(
+            "security-secret-leak",
+            invariant = INV_06,
+            output = &self.output
+        )
+    }
+}
+
+displayed!(SecretLeak);
 
 /// An [`Environment`] whose secret values a [`Witness`] remembers.
 pub struct WitnessedEnvironment<'a> {
@@ -153,6 +163,10 @@ impl Environment for WitnessedEnvironment<'_> {
     fn host_name(&self) -> Option<String> {
         self.inner.host_name()
     }
+
+    fn display_language(&self) -> Option<String> {
+        self.inner.display_language()
+    }
 }
 
 /// A [`Keychain`] whose secret values a [`Witness`] remembers.
@@ -187,7 +201,7 @@ impl Keychain for WitnessedKeychain<'_> {
 /// A [`Write`] that refuses to write a secret value a [`Witness`] remembers.
 pub struct WitnessedWrite<'a, W> {
     inner: W,
-    output: String,
+    output: Text,
     witness: &'a Witness,
 }
 

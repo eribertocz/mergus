@@ -63,7 +63,7 @@ impl<'a> RunInputs<'a> {
                 InputError::Source(StepFailure {
                     name: "sources".to_owned(),
                     code: error.code(),
-                    message: error.to_string(),
+                    message: error.text(),
                 })
             })?;
         if let Some(problem) = problems.into_iter().next() {

@@ -1,5 +1,6 @@
 //! The failures and warnings of an incremental load (MG-REQ-0415.2, MG-REQ-0420.2).
 
+use mergus_contracts::{Text, Told, displayed, text};
 use mergus_ports::PortError;
 
 /// Why a table could not be read incrementally.
@@ -8,10 +9,6 @@ use mergus_ports::PortError;
 pub enum ExtractError {
     /// A table declares `deletes = { column = "<name>" }` and the source has no such column
     /// (MG-REQ-0415.2). Nothing of the table was read.
-    #[error(
-        "table `{table}` of source `{source_name}` declares `deletes = {{ column = {column:?} \
-         }}` but the source table has no column `{column}`"
-    )]
     MissingDeleteColumn {
         /// The source.
         source_name: String,
@@ -23,7 +20,6 @@ pub enum ExtractError {
     /// A table declares a delete detection it cannot run: `compare` without `key`, or
     /// `delete_window` without an incremental column of a date or time type
     /// (MG-REQ-0415.4). Nothing of the table was read.
-    #[error("table `{table}` of source `{source_name}` declares `{option}` but {reason}")]
     DeletesNotRunnable {
         /// The source.
         source_name: String,
@@ -32,16 +28,10 @@ pub enum ExtractError {
         /// `deletes` or `delete_window`.
         option: &'static str,
         /// Why it cannot run.
-        reason: String,
+        reason: Text,
     },
     /// Rows of a keyed table have a NULL in a key column, which keyset chunks never reach
     /// (MG-REQ-0417.1). Counted before the first chunk; nothing of the table was read.
-    #[error(
-        "table `{table}` of source `{source_name}` has {count} rows with a NULL in its key \
-         {columns}; keyset chunks never read them, so the load stops. Declare a key whose \
-         columns are never NULL, or remove `key` so that the table loads whole",
-        columns = key_list(.key)
-    )]
     NullKeys {
         /// The source.
         source_name: String,
@@ -53,7 +43,6 @@ pub enum ExtractError {
         count: u64,
     },
     /// The source or the rows read failed.
-    #[error(transparent)]
     Port(#[from] PortError),
 }
 
@@ -71,6 +60,51 @@ impl ExtractError {
     }
 }
 
+impl Told for ExtractError {
+    fn text(&self) -> Text {
+        match self {
+            Self::MissingDeleteColumn {
+                source_name,
+                table,
+                column,
+            } => text!(
+                "source-missing-delete-column",
+                table,
+                source_name,
+                column = format!("{:?}", column),
+                column2 = column
+            ),
+            Self::DeletesNotRunnable {
+                source_name,
+                table,
+                option,
+                reason,
+            } => text!(
+                "source-deletes-not-runnable",
+                table,
+                source_name,
+                option,
+                reason
+            ),
+            Self::NullKeys {
+                source_name,
+                table,
+                key,
+                count,
+            } => text!(
+                "source-null-keys",
+                table,
+                source_name,
+                count,
+                columns = key_list(key)
+            ),
+            Self::Port(error) => error.text(),
+        }
+    }
+}
+
+displayed!(ExtractError);
+
 /// The key columns, each quoted in backticks: `` `a`, `b` ``.
 fn key_list(key: &[String]) -> String {
     key.iter()
@@ -82,10 +116,6 @@ fn key_list(key: &[String]) -> String {
 /// Rows that arrived with an incremental value older than `watermark − overlap`, found by a
 /// `compare` and not loaded (MG-REQ-0420). A warning: it never changes the exit code.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error(
-    "table {source_name}.{table}: {count} rows older than {since} arrived late; run mergus \
-     backfill --source {source_name} --table {table} --from {oldest}"
-)]
 pub struct LateRows {
     /// The source.
     pub source_name: String,
@@ -106,3 +136,18 @@ impl LateRows {
         "MG-0412"
     }
 }
+
+impl Told for LateRows {
+    fn text(&self) -> Text {
+        text!(
+            "source-late-rows",
+            source_name = &self.source_name,
+            table = &self.table,
+            count = &self.count,
+            since = &self.since,
+            oldest = &self.oldest
+        )
+    }
+}
+
+displayed!(LateRows);

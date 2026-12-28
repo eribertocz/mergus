@@ -3,6 +3,7 @@
 //! (MG-REQ-0804.1), reads only the row it tests (MG-REQ-0807) and uses no parameter but
 //! `$run_date` and `$run_time` (MG-REQ-0804.2).
 
+use mergus_contracts::{Text, text};
 use mergus_ports::{SqlText, sql};
 use serde_json::{Map, Value};
 
@@ -57,21 +58,21 @@ pub(crate) fn splices(tree: &str) -> bool {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Refusal {
     /// It is malformed: the reason.
-    Malformed(String),
+    Malformed(Text),
     /// It calls this non-deterministic function, as written.
     Clock(String),
     /// It reads outside the row it tests through this construct (MG-REQ-0807).
-    OutsideRow(String),
+    OutsideRow(Text),
 }
 
 /// Checks `sql`, whose `SELECT <sql>` tree is the JSON text `tree`, and returns the run
 /// parameters it uses, in the order of the text.
 pub(crate) fn check(sql: &str, tree: &str) -> Result<Vec<ExprParameter>, Refusal> {
-    let malformed = |reason: &str| Refusal::Malformed(reason.to_owned());
+    let malformed = |reason: Text| Refusal::Malformed(reason);
     let tree: Value =
-        serde_json::from_str(tree).map_err(|_| malformed("the condition does not parse as SQL"))?;
-    let condition = condition(&tree)
-        .ok_or_else(|| malformed("the condition does not parse as one SQL expression"))?;
+        serde_json::from_str(tree).map_err(|_| malformed(text!("quality-not-sql")))?;
+    let condition =
+        condition(&tree).ok_or_else(|| malformed(text!("quality-not-one-expression")))?;
     let mut walk = Walk {
         sql,
         clock: None,
@@ -146,8 +147,8 @@ fn text<'a>(node: &'a Value, key: &str) -> &'a str {
 struct Walk<'a> {
     sql: &'a str,
     clock: Option<String>,
-    outside: Option<String>,
-    problem: Option<String>,
+    outside: Option<Text>,
+    problem: Option<Text>,
     parameters: Vec<ExprParameter>,
 }
 
@@ -230,9 +231,7 @@ impl Walk<'_> {
             }
             _ if self.problem.is_none() => {
                 let shown = written.unwrap_or(identifier);
-                self.problem = Some(format!(
-                    "the condition uses the parameter `{shown}`: only `$run_date` and `$run_time` are allowed"
-                ));
+                self.problem = Some(text!("quality-parameter-refused", shown));
             }
             _ => {}
         }

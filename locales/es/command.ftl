@@ -29,3 +29,132 @@ command-hint-time = Da una hora RFC 3339 con desfase, como `2026-11-22T10:00:00Z
 command-hint-port = Da un puerto del 1 al 65535, como `4173`.
 command-hint-base = Da una dirección `https`, como `https://mergus.example.com`.
 command-hint-positive = Da un entero positivo, como `1000`.
+command-summary-add-source = Crea un archivo de origen que hace referencia a su conexión como un secreto.
+command-summary-audit = Muestra el manifiesto, la versión, la calidad y las cargas de origen que tenía una tabla en un momento.
+command-summary-audit-verify = Verifica las cadenas de hashes del registro de auditoría y de los manifiestos de un entorno.
+command-summary-backfill = Recalcula los períodos de un modelo en un rango de fechas.
+command-summary-backup-verify = Comprueba una copia del proyecto y de sus almacenes hecha mientras nada estaba en marcha.
+command-summary-dev = Vigila el proyecto: tras cada guardado, lo comprueba y muestra las filas de los modelos guardados; no publica nada.
+command-summary-diff = Compara los manifiestos actuales de dos entornos: modelos, esquema, barrera de esquema, filas, pruebas y costo.
+command-summary-doctor = Muestra el origen de cada ajuste y dónde se resuelve cada referencia de secreto, nunca su valor; con `--source`, comprueba los índices de ese origen.
+command-summary-explain = Explica un código de error, o un modelo y sus opciones efectivas.
+command-summary-fmt = Escribe cada modelo SQL del proyecto en su única forma canónica.
+command-summary-init = Crea un proyecto en la carpeta actual.
+command-summary-lineage = Muestra el linaje de un modelo o de una columna, con la versión de la que vino cada nodo.
+command-summary-ls = Lista los modelos seleccionados y por qué se selecciona cada uno; con `--parameters`, los parámetros que puede usar un paso.
+command-summary-migrate = Migra el estado a la versión de este binario, o lo devuelve atrás; con `--project`, reescribe las formas obsoletas en los archivos del proyecto.
+command-summary-new-model = Crea un archivo de modelo con un ejemplo mínimo.
+command-summary-plan = Escribe el plan de los modelos seleccionados; no ejecuta nada.
+command-summary-preview = Muestra las filas de un paso de un modelo, calculadas en work sobre todas las filas de sus entradas; no publica nada.
+command-summary-promote = Apunta `prod` al manifiesto actual de un entorno que escribe en el almacén de `prod`.
+command-summary-python-install = Crea el entorno administrado de Python de los pasos de Polars, para que el trabajo posterior no necesite red.
+command-summary-python-remove = Borra el entorno administrado de Python y el `uv` descargado.
+command-summary-python-status = Muestra el entorno administrado de Python: su ruta, sus versiones, su tamaño y los modelos que lo necesitan.
+command-summary-rollback = Devuelve un entorno a su manifiesto anterior.
+command-summary-run = Calcula los modelos seleccionados, los prueba y publica sus tablas gold.
+command-summary-run-status = Muestra cómo va una ejecución, o espera a que termine.
+command-summary-schedule = Lleva la programación de un entorno: inicia sus ejecuciones cuando los datos deben estar frescos o se activa un disparador.
+command-summary-schedule-pause = Deja de iniciar ejecuciones programadas hasta `schedule resume`.
+command-summary-schedule-resume = Vuelve a iniciar ejecuciones programadas tras una pausa o el freno de emergencia.
+command-summary-schedule-status = Muestra qué hará después la programación y por qué.
+command-summary-schema = Muestra en JSON la descripción de un comando, o de todos.
+command-summary-secret-set = Guarda en el llavero un secreto leído de la entrada estándar.
+command-summary-status = Muestra cada tabla del manifiesto actual como sana, con advertencia o con fallos, y por qué.
+command-summary-ui = Sirve la interfaz del proyecto en un navegador hasta Ctrl-C; quien abra su dirección puede ver y hacer todo, como tú.
+command-summary-validate = Comprueba la estructura y la configuración del proyecto.
+command-summary-why = Explica la última decisión sobre un modelo: se ejecutó, se omitió, falló o espera, y por qué.
+command-purpose-target-env = El entorno al que se promueve.
+command-purpose-add-source-name = El nombre del origen.
+command-purpose-new-model-name = El nombre del modelo.
+command-purpose-secret-set-name = El nombre del secreto.
+command-purpose-promote-source-env = El entorno cuyo manifiesto recibe `prod`.
+command-purpose-rollback-source-env = El entorno que vuelve atrás.
+command-purpose-migrate-files = Reescribe las formas obsoletas en los archivos del proyecto en lugar del estado.
+command-purpose-migrate-restore = Restaura la copia de seguridad más nueva del estado.
+command-purpose-preview-limit = El máximo de filas que se muestran.
+command-purpose-ui-env = El entorno que se muestra primero.
+command-purpose-ui-json = Muestra la dirección en JSON.
+command-purpose-port = El puerto en el que escuchar, solo en este equipo; uno libre si no se da.
+command-purpose-no-open = No abre ningún navegador.
+command-purpose-ui-lang = El idioma que se muestra primero.
+command-purpose-lang = El idioma del texto para una persona.
+command-purpose-manifest = Muestra las piezas de la interfaz, para quien la aloja; necesita `--base`.
+command-purpose-base = La dirección `https` en la que quien la aloja llega a la API.
+command-purpose-all = Muestra todos los comandos.
+command-purpose-gold = El esquema gold en el que se publica el modelo.
+command-purpose-location = La carpeta o el prefijo de gold.
+command-purpose-name = El nombre del proyecto; el de la carpeta si no se da.
+command-purpose-profile = Dónde se guardan las zonas.
+command-purpose-py = Escribe un modelo de Polars.
+command-purpose-sql = Escribe un modelo SQL, igual que sin esta opción.
+command-purpose-argument = Un código de error, o el nombre de un modelo.
+command-purpose-command = El nombre de un comando.
+command-purpose-check = Falla si un archivo cambiaría; no escribe nada.
+command-purpose-directory = La carpeta de la copia.
+command-purpose-dry-run = Muestra lo que cambiaría; no escribe nada.
+command-purpose-env = El entorno en el que se trabaja.
+command-purpose-exclude = Los modelos que se dejan fuera de la selección.
+command-purpose-force-schema = Publica a pesar de la barrera de esquema; necesita `--reason`.
+command-purpose-from = La primera fecha que se calcula, `YYYY-MM-DD`.
+command-purpose-from-env = El entorno desde el que se compara.
+command-purpose-idempotency-key = Ejecuta como mucho una vez para esta clave y estos argumentos.
+command-purpose-json = Muestra los eventos en JSON.
+command-purpose-max-parallel = El máximo de pasos que se ejecutan a la vez.
+command-purpose-model = El nombre del modelo.
+command-purpose-offset = Las filas que se saltan antes de la primera que se muestra.
+command-purpose-param = Otro valor de un parámetro del proyecto, `<name>=<value>`.
+command-purpose-parameters = Lista los parámetros que puede usar un paso en lugar de los modelos.
+command-purpose-project-file = El `project.toml` que se usa en lugar del que se encuentra desde aquí.
+command-purpose-quiet = Muestra solo los errores.
+command-purpose-reason = Por qué se fuerza la barrera de esquema.
+command-purpose-retries-left = Los reintentos que siguen a esta ejecución.
+command-purpose-run-id = La ejecución que se muestra.
+command-purpose-selection = Los modelos que se seleccionan: nombres, `tag:<tag>`, `path:<path>`; todos si no se da.
+command-purpose-source = El origen cuyos índices se comprueban.
+command-purpose-step = El paso que se muestra; el último si no se da.
+command-purpose-timeout = Cuánto se espera, como `30s`, `10m` o `2h`.
+command-purpose-to = La última fecha que se calcula, `YYYY-MM-DD`.
+command-purpose-to-env = El entorno con el que se compara.
+command-purpose-verbose = Añade una línea por etapa.
+command-purpose-wait = Espera a que termine la ejecución.
+command-purpose-yes = No pide confirmación.
+command-purpose-at = La hora que se audita, con su desfase, como `2026-01-31T23:59:59Z`.
+command-purpose-table = La tabla publicada, `gold.<schema>.<table>`.
+command-purpose-demo = Añade un origen pequeño y modelos que se ejecutan.
+command-purpose-downstream = Muestra lo que se calcula a partir de él.
+command-purpose-target = Un modelo, o `<model>.<column>`.
+command-purpose-upstream = Muestra a partir de qué se calcula.
+command-purpose-max-wall-time = Detiene la ejecución tras este tiempo, como `30m` o `2h`.
+command-purpose-max-rows-written = Detiene la ejecución cuando escribe más filas.
+command-purpose-max-bytes-scanned = Detiene la ejecución cuando lee más bytes de raw.
+command-help-all =
+    Uso: { $product } <command> [<arguments>]
+    
+    Comandos:
+    { $commands }
+    
+    Ejecuta `{ $product } <command> --help` para ver los argumentos de uno, o `{ $product } { $version }` para ver la versión.
+command-help-required = { $purpose } Obligatorio.
+command-help-default = { $purpose } Predeterminado: `{ $default }`.
+command-value-number = número
+command-value-selection = selección
+command-value-text = valor
+command-help-one =
+    Uso: { $usage } [<options>]
+    
+    { $summary }
+    
+    Opciones:
+    { $options }
+command-help-with-arguments =
+    Uso: { $usage } [<options>]
+    
+    { $summary }
+    
+    Argumentos:
+    { $arguments }
+    
+    Opciones:
+    { $options }
+command-help-optional = [{ $argument }]
+command-help-option = { $name } <{ $value }>

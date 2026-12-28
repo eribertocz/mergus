@@ -5,7 +5,7 @@ use std::cell::RefCell;
 
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{
-    Connection, Database, HttpRequest, HttpResponse, Network, Place, PortError, PortName,
+    Connection, Database, HttpRequest, HttpResponse, Network, Operation, Place, PortError, PortName,
 };
 
 use mergus_runtime::{Answer, Asked, CancelToken, Person};
@@ -73,12 +73,12 @@ pub(crate) struct NoNetwork;
 
 impl Network for NoNetwork {
     fn http(&self, _: &HttpRequest) -> Result<HttpResponse, PortError> {
-        let place = Place::new(PortName::Network, "send a request to", "a host");
+        let place = Place::new(PortName::Network, Operation::SendRequestTo, "a host");
         Err(PortError::Unreachable(place.because("no network")))
     }
 
     fn tcp_connect(&self, host: &str, _: u16) -> Result<Box<dyn Connection>, PortError> {
-        let place = Place::new(PortName::Network, "connect to", host);
+        let place = Place::new(PortName::Network, Operation::ConnectTo, host);
         Err(PortError::Unreachable(place.because("no network")))
     }
 }

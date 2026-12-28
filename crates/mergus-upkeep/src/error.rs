@@ -1,11 +1,10 @@
 //! Why the upkeep of a project stops.
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::cmp::Ordering;
-use std::fmt::Display;
 use std::path::Path;
 
 use mergus_catalog::CatalogError;
-use mergus_contracts::Text;
 use mergus_ops::migrations::compare;
 use mergus_ops::tables::CONTRACT_VERSION;
 
@@ -32,13 +31,13 @@ pub enum UpkeepError {
         binary: Text,
     },
     /// A file or directory of the project cannot be read.
-    Unreadable(String),
+    Unreadable(Text),
     /// A file cannot be written.
     Unwritable {
         /// Its path.
         path: String,
         /// What the file system said.
-        message: String,
+        message: Text,
     },
 }
 
@@ -55,15 +54,15 @@ impl UpkeepError {
     }
 
     /// The file or directory `path` cannot be read.
-    pub(crate) fn unreadable(path: &Path, error: &impl Display) -> Self {
-        Self::Unreadable(format!("`{}`: {error}", path.display()))
+    pub(crate) fn unreadable(path: &Path, error: Text) -> Self {
+        Self::Unreadable(text!("upkeep-at", path = path.display(), error))
     }
 
     /// The file or directory `path` cannot be written.
-    pub(crate) fn unwritable(path: &Path, error: &impl Display) -> Self {
+    pub(crate) fn unwritable(path: &Path, message: Text) -> Self {
         Self::Unwritable {
             path: path.display().to_string(),
-            message: error.to_string(),
+            message,
         }
     }
 
@@ -81,7 +80,7 @@ impl UpkeepError {
 impl From<&CatalogError> for UpkeepError {
     fn from(error: &CatalogError) -> Self {
         let CatalogError::StateVersion { key, found, binary } = error else {
-            return Self::Unreadable(error.to_string());
+            return Self::Unreadable(error.text());
         };
         let path = key.clone();
         let newer = found > binary;
@@ -103,48 +102,33 @@ impl From<&CatalogError> for UpkeepError {
     }
 }
 
-impl UpkeepError {
-    /// What happened, for a person.
-    #[must_use]
-    pub fn text(&self) -> mergus_contracts::Text {
+impl Told for UpkeepError {
+    fn text(&self) -> Text {
         match self {
             Self::Older {
                 path,
                 found,
                 binary,
-            } => Text::new("upkeep-older")
-                .with("path", path)
-                .with("found", found.clone())
-                .with("binary", binary.clone()),
+            } => text!("upkeep-older", path, found, binary),
             Self::Newer {
                 path,
                 found,
                 binary,
-            } => Text::new("upkeep-newer")
-                .with("path", path)
-                .with("found", found.clone())
-                .with("binary", binary.clone()),
-            Self::Unreadable(detail) => Text::new("upkeep-unreadable").with("detail", detail),
-            Self::Unwritable { path, message } => Text::new("upkeep-unwritable")
-                .with("path", path)
-                .with("message", message),
+            } => text!("upkeep-newer", path, found, binary),
+            Self::Unreadable(detail) => text!("upkeep-unreadable", detail),
+            Self::Unwritable { path, message } => text!("upkeep-unwritable", path, message),
         }
     }
 }
 
-/// English, for logs and records (MG-REQ-1320.2).
-impl std::fmt::Display for UpkeepError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.text().render(mergus_contracts::Language::English))
-    }
-}
+displayed!(UpkeepError);
 
 /// The version of the state files, as a message names it.
 fn state_version(version: String) -> Text {
-    Text::new("upkeep-state-version").with("version", version)
+    text!("upkeep-state-version", version)
 }
 
 /// The version of the ops database, as a message names it.
 fn ops_version(version: &str) -> Text {
-    Text::new("upkeep-ops-version").with("version", version)
+    text!("upkeep-ops-version", version)
 }

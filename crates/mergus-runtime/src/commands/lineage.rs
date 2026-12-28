@@ -7,7 +7,6 @@ use std::path::Path;
 
 use mergus_adapter_ducklake::{Zone, zone_storage};
 use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
-use mergus_contracts::ValidDocument;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::names::catalog::{COLUMNS, NAME, RELATIONS, SOURCE};
 use mergus_ops::{Direction, OpsSettings, Traced};
@@ -23,7 +22,7 @@ use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{TARGET, UPSTREAM};
 use crate::commands::validate::collect;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Text, Told, ValidDocument, text};
 
 /// The code of an unknown model or column (MG-REQ-1122.1).
 const UNKNOWN: &str = "MG-1102";
@@ -112,11 +111,11 @@ fn target<'i>(
 fn current(read: &Read<'_>) -> Result<Result<MergusManifest, Vec<Diagnostic>>, CommandError> {
     let env = read.ports.env;
     let manifest = current_manifest(read.ports.files, read.root, read.configuration, env)
-        .map_err(|error| CommandError::Unreadable(error.to_string()))?;
+        .map_err(|error| CommandError::Unreadable(error.text()))?;
     Ok(manifest.ok_or_else(|| {
         vec![Diagnostic::of_code(
             NEVER_PUBLISHED,
-            format!("the environment `{env}` never published: it has no current manifest"),
+            text!("runtime-never-published", environment = env),
         )]
     }))
 }
@@ -182,9 +181,9 @@ fn walk(
     let database = read
         .ports
         .ops_waiting()
-        .ok_or_else(|| CommandError::Internal("no database opens `ops.duckdb`".to_owned()))?;
+        .ok_or_else(|| CommandError::Internal(text!("runtime-no-ops-database")))?;
     mergus_ops::lineage(&database, read.ports.files, &settings, &traced)
-        .map_err(|error| CommandError::Unreadable(error.to_string()))
+        .map_err(|error| CommandError::Unreadable(error.text()))
 }
 
 /// The model of each published table of `layout`, by the table's name.
@@ -206,7 +205,7 @@ fn schema_columns(
     let gold = zone_storage(read.configuration)
         .into_iter()
         .find(|storage| storage.zone == Zone::Gold)
-        .ok_or_else(|| CommandError::Internal("the project has no gold zone".to_owned()))?;
+        .ok_or_else(|| CommandError::Internal(text!("runtime-no-gold")))?;
     let location = Path::new(&gold.location);
     let location = if location.is_absolute() {
         location.to_path_buf()
@@ -217,16 +216,13 @@ fn schema_columns(
         origin: manifest.schema_document_id.origin.clone(),
         snapshot: manifest.schema_document_id.snapshot.clone(),
     };
-    let unreadable = |reason: String| {
-        CommandError::Unreadable(format!(
-            "the `catalog_schema` of the current manifest: {reason}"
-        ))
-    };
+    let unreadable =
+        |reason: Text| CommandError::Unreadable(text!("runtime-schema-unreadable", reason));
     let bytes = CatalogStore::local(read.ports.files, &location)
         .read_document(DocumentKind::Schema, &id)
-        .map_err(|error| unreadable(error.to_string()))?;
-    let schema: Value =
-        serde_json::from_slice(&bytes).map_err(|error| unreadable(error.to_string()))?;
+        .map_err(|error| unreadable(error.text()))?;
+    let schema: Value = serde_json::from_slice(&bytes)
+        .map_err(|error| unreadable(Text::verbatim(error.to_string())))?;
     Ok(schema[RELATIONS]
         .as_array()
         .into_iter()
@@ -243,11 +239,8 @@ fn schema_columns(
 /// (MG-REQ-0359).
 fn unknown(kind: &str, given: &str, names: Vec<&str>) -> Diagnostic {
     let closest = closest_name(given, names);
-    let mut message = format!("{kind} `{given}` does not exist");
-    if let Some(closest) = closest {
-        message.push_str(&format!("; did you mean `{closest}`?"));
-    }
+    let message = text!("runtime-unknown", kind, given).suggesting(closest);
     let mut diagnostic = Diagnostic::of_code(UNKNOWN, message);
-    diagnostic.hint = closest.map(|closest| format!("Use `{closest}`."));
+    diagnostic.hint = closest.map(|closest| text!("runtime-use", name = closest));
     diagnostic
 }

@@ -2,6 +2,7 @@
 //! pin differs, and the sum of its numeric columns, each read at its pinned version
 //! (MG-REQ-1221.5).
 
+use mergus_contracts::{Text, Told, text};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -158,13 +159,10 @@ impl<'a> Reader<'a> {
             return Ok(None);
         };
         let environment = &self.compared.environment;
-        let failed = |reason: String| unreadable(environment, &reason);
-        let snapshot: i64 = snapshot.parse().map_err(|_| {
-            failed(format!(
-                "the pinned snapshot `{snapshot}` of `{}` is not a DuckLake snapshot",
-                table.name
-            ))
-        })?;
+        let failed = |reason: Text| unreadable(environment, reason);
+        let snapshot: i64 = snapshot
+            .parse()
+            .map_err(|_| failed(text!("cycle-not-a-snapshot", snapshot, table = &table.name)))?;
         let session = self.session()?;
         let mut selected = vec![sql!("count(*)")];
         selected.extend(
@@ -182,10 +180,16 @@ impl<'a> Reader<'a> {
         let batches = session
             .connection()
             .query_arrow(&query, &[SqlValue::Integer(snapshot)])
-            .map_err(|error| failed(format!("`{}`: {error}", table.name)))?;
+            .map_err(|error| {
+                failed(text!(
+                    "cycle-of",
+                    name = &table.name,
+                    error = error.text::<Text, _>()
+                ))
+            })?;
         counted(&batches, summed)
             .map(Some)
-            .ok_or_else(|| failed(format!("`{}` returned no count", table.name)))
+            .ok_or_else(|| failed(text!("cycle-no-count", table = &table.name)))
     }
 
     /// The session where the gold of this side is attached, attached encrypted when its
@@ -193,19 +197,19 @@ impl<'a> Reader<'a> {
     fn session(&mut self) -> Result<&DuckLakeSession, DiffError> {
         if self.session.is_none() {
             let compared = self.compared;
-            let failed = |reason: String| unreadable(&compared.environment, &reason);
+            let failed = |reason: Text| unreadable(&compared.environment, reason);
             let catalog = gold_lake(self.root, &compared.gold).map_err(failed)?;
             let session = if compared.encrypted {
                 DuckLakeSession::open(&Encrypted(self.database), &catalog)
             } else {
                 DuckLakeSession::open(self.database, &catalog)
             }
-            .map_err(|error| failed(error.to_string()))?;
+            .map_err(|error| failed(error.text()))?;
             self.session = Some(session);
         }
         self.session
             .as_ref()
-            .ok_or_else(|| unreadable(&self.compared.environment, "the gold is not attached"))
+            .ok_or_else(|| unreadable(&self.compared.environment, text!("cycle-gold-not-attached")))
     }
 }
 

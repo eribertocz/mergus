@@ -6,7 +6,7 @@ mod permissions;
 mod process;
 
 use crate::child::ConfinedChild;
-use crate::{Command, ConfinementError};
+use crate::{Command, ConfinementError, Reason};
 
 /// The name errors give the mechanism.
 const MECHANISM: &str = "AppContainer";
@@ -37,7 +37,7 @@ pub(crate) fn spawn(command: &Command) -> Result<ConfinedChild, ConfinementError
 
 /// The value of [`LOCAL`] in this process.
 fn local() -> Result<String, ConfinementError> {
-    std::env::var(LOCAL).map_err(|error| missing(&format!("the variable `{LOCAL}`: {error}")))
+    std::env::var(LOCAL).map_err(|error| missing(Reason::new("confinement-variable", error)))
 }
 
 /// `text` as Windows takes it: UTF-16 that ends with a zero.
@@ -46,10 +46,10 @@ fn wide(text: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
     text.as_ref().encode_wide().chain([0]).collect()
 }
 
-/// The error of mechanism `detail`.
-fn missing(detail: &dyn std::fmt::Display) -> ConfinementError {
+/// The error of a mechanism that is not there because of `detail`.
+fn missing(detail: Reason) -> ConfinementError {
     ConfinementError::Missing {
         mechanism: MECHANISM,
-        detail: detail.to_string(),
+        detail,
     }
 }

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Text, text};
 use mergus_ports::FileSystem;
 use mergus_project::{Configuration, PROD};
 use serde_json::{Map, Value};
@@ -34,18 +34,15 @@ pub(crate) struct Copy {
 }
 
 /// The finding of the place `place` that is not in the copy, for `reason`.
-fn missing(place: &str, reason: &str) -> Diagnostic {
-    Diagnostic::of_code(
-        MISSING,
-        format!("the place `{place}` is missing from the copy: {reason}"),
-    )
+fn missing(place: &str, reason: Text) -> Diagnostic {
+    Diagnostic::of_code(MISSING, text!("upkeep-place-missing", place, reason))
 }
 
 /// The finding of a copy whose project directory lacks `project.toml`, at `manifest`: which
 /// other places the copy needs is written in that file.
 #[must_use]
 pub fn missing_project(manifest: &Path) -> Diagnostic {
-    missing(PROJECT, &format!("`{}` does not exist", manifest.display()))
+    missing(PROJECT, text!("upkeep-no-path", path = manifest.display()))
 }
 
 impl Copy {
@@ -134,10 +131,10 @@ impl Walk<'_> {
         let exists = self
             .files
             .exists(&place)
-            .map_err(|error| UpkeepError::Unreadable(error.to_string()))?;
+            .map_err(|error| UpkeepError::Unreadable(error.text()))?;
         if !exists {
-            let reason = format!("`{}` does not exist", place.display());
-            self.missing.push(missing(name, &reason));
+            let reason = text!("upkeep-no-path", path = place.display());
+            self.missing.push(missing(name, reason));
             return Ok(None);
         }
         Ok(Some(place))
@@ -158,8 +155,8 @@ impl Walk<'_> {
             return Ok(None);
         };
         let Some(copied) = self.copied(&original) else {
-            let reason = format!("`{key}.location` names a path outside every place");
-            self.missing.push(missing("gold", &reason));
+            let reason = text!("upkeep-location-outside", key);
+            self.missing.push(missing("gold", reason));
             return Ok(None);
         };
         self.paths(zone, "gold", (&original, &copied), &key);
@@ -177,8 +174,8 @@ impl Walk<'_> {
     ) -> Option<PathBuf> {
         let location = zone.get("location").and_then(Value::as_str)?;
         if zone.get("profile").and_then(Value::as_str) == Some("cloud") {
-            let reason = format!("`{key}.location` is not a directory");
-            self.missing.push(missing(place, &reason));
+            let reason = text!("upkeep-location-not-directory", key);
+            self.missing.push(missing(place, reason));
             return None;
         }
         Some(plain(&self.root.join(location)))
@@ -204,8 +201,8 @@ impl Walk<'_> {
                     zone.insert(path.to_owned(), inside);
                 }
                 Err(_) => {
-                    let reason = format!("`{key}.{path}` names a path outside `{key}.location`");
-                    self.missing.push(missing(place, &reason));
+                    let reason = text!("upkeep-path-outside", key, path);
+                    self.missing.push(missing(place, reason));
                     zone.remove(path);
                 }
             }

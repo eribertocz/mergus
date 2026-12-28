@@ -2,6 +2,7 @@
 //! complete and whose data was committed. A violation stops the publication before the
 //! manifest is written, and is reported as an internal error (`architecture/invariants.md`).
 
+use mergus_contracts::{Text, text};
 use std::collections::BTreeSet;
 
 use mergus_adapter::VersionRef;
@@ -33,8 +34,10 @@ pub(super) fn check_complete(
         .map(|table| table.name.as_str())
         .collect();
     if names != expected {
-        return Err(broken(format!(
-            "the manifest has the tables {names:?}, the plan {expected:?}"
+        return Err(broken(text!(
+            "publish-other-tables",
+            names = format!("{names:?}"),
+            expected = format!("{expected:?}")
         )));
     }
     let held = |table: &Table| match table.pin.snapshot_id.clone() {
@@ -43,10 +46,10 @@ pub(super) fn check_complete(
     };
     let mut tables = manifest.tables.iter();
     if let Some(table) = tables.find(|table| !read_at(table, Some(&held(table)))) {
-        return Err(broken(format!(
-            "the table `{}` is not read at the committed version `{}`",
-            table.name,
-            held(table)
+        return Err(broken(text!(
+            "publish-table-elsewhere",
+            table = &table.name,
+            version = held(table)
         )));
     }
     for catalog in &manifest.catalogs {
@@ -54,10 +57,10 @@ pub(super) fn check_complete(
         let mut tables = tables.filter(|table| table.location == catalog.location);
         let expected = tables.clone().next().map(held);
         if expected.is_none() || !tables.all(|table| held(table) == catalog.snapshot_id) {
-            return Err(broken(format!(
-                "the catalog `{}` is not read at the committed version `{}`",
-                catalog.location,
-                expected.as_deref().unwrap_or(version.as_str())
+            return Err(broken(text!(
+                "publish-catalog-elsewhere",
+                catalog = &catalog.location,
+                version = expected.as_deref().unwrap_or(version.as_str())
             )));
         }
     }
@@ -82,7 +85,7 @@ fn read_at(table: &Table, committed: Option<&str>) -> bool {
     pin_holds && table.data_version.as_deref() == committed.filter(|_| versioned)
 }
 
-fn broken(reason: String) -> PublishError {
+fn broken(reason: Text) -> PublishError {
     PublishError::Invariant {
         invariant: INV_01,
         reason,

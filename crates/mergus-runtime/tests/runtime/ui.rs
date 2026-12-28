@@ -73,7 +73,7 @@ fn mg_req_1430_1_a_port_in_use_stops_it() {
     let done = machine.ui("ui --port 4173", |_| panic!("it serves"));
     assert_eq!(done.exit_code, 1);
     assert_eq!(done.diagnostics[0].code, "MG-1401");
-    assert!(done.diagnostics[0].message.contains("4173"));
+    assert!(done.diagnostics[0].message.to_string().contains("4173"));
 }
 
 /// What an editor does is told; what Mergus writes for itself is not (MG-REQ-1432.1).
@@ -313,7 +313,12 @@ fn mg_req_1440_the_manifest_has_the_address_of_its_host() {
     let machine = Machine::new(&[]);
     let done = machine.ui(words, |_| panic!("it serves"));
     assert_eq!(done.exit_code, 1);
-    assert!(done.diagnostics[0].message.contains("no pieces"));
+    assert!(
+        done.diagnostics[0]
+            .message
+            .to_string()
+            .contains("no pieces")
+    );
 }
 
 /// The trace of who starts Mergus is in what the command says, as a CI job reads it.

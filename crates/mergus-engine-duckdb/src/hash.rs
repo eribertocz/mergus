@@ -9,8 +9,8 @@ use arrow::datatypes::{
 };
 use arrow::record_batch::RecordBatch;
 use arrow::util::display::{ArrayFormatter, FormatOptions};
-use mergus_contracts::canonical_json;
 use mergus_contracts::hash::{sha256, sha256_hex};
+use mergus_contracts::{Text, canonical_json};
 use serde_json::{Number, Value};
 
 use crate::EngineError;
@@ -131,7 +131,6 @@ fn json_value(column: &dyn Array, row: usize) -> Option<Value> {
 }
 
 fn display(error: &dyn std::error::Error) -> EngineError {
-    EngineError::Hash {
-        reason: error.to_string(),
-    }
+    let reason = Text::verbatim(error.to_string());
+    EngineError::Hash { reason }
 }

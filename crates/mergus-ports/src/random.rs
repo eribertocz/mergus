@@ -1,6 +1,6 @@
 //! The `Random` port: random numbers and identifiers.
 
-use crate::{Place, PortError, PortName};
+use crate::{Operation, Place, PortError, PortName, message};
 
 /// Random numbers and identifiers.
 pub trait Random: Send + Sync {
@@ -20,6 +20,11 @@ pub trait Random: Send + Sync {
     /// secret then.
     fn fill_secret(&self, bytes: &mut [u8]) -> Result<(), PortError> {
         let _ = bytes;
-        Err(Place::new(PortName::Random, "draw", "a secret").failed("this port has none"))
+        Err(Place::new(
+            PortName::Random,
+            Operation::Draw,
+            message!("ports-a-secret"),
+        )
+        .failed(message!("ports-why-none")))
     }
 }

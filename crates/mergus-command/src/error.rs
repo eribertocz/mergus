@@ -1,8 +1,6 @@
 //! Why a command line is refused, always with the code `MG-1301` (MG-REQ-0297).
 
-use std::fmt;
-
-use mergus_contracts::{Language, Text};
+use mergus_contracts::{Text, Told, displayed, text};
 
 use crate::table::{AT, BASE, LIMIT, LIMITS, OFFSET, PORT, RETRIES_LEFT};
 
@@ -94,49 +92,6 @@ impl UsageError {
         "MG-1301"
     }
 
-    /// What is wrong with the command line.
-    #[must_use]
-    pub fn text(&self) -> Text {
-        match self {
-            Self::UnknownCommand { given, closest } => Text::new("command-unknown-command")
-                .with("given", given)
-                .with("closest", *closest),
-            Self::UnknownOption { given, closest } => Text::new("command-unknown-option")
-                .with("given", given)
-                .with("closest", *closest),
-            Self::UnexpectedArgument { given, command } => Text::new("command-unexpected-argument")
-                .with("given", given)
-                .with("command", *command),
-            Self::ConflictingOptions { first, second } => Text::new("command-conflicting-options")
-                .with("first", *first)
-                .with("second", *second),
-            Self::MissingCommand { closest } => {
-                Text::new("command-missing-command").with("closest", *closest)
-            }
-            Self::MissingValue { option } => {
-                Text::new("command-missing-value").with("option", *option)
-            }
-            Self::RepeatedOption { option } => {
-                Text::new("command-repeated-option").with("option", *option)
-            }
-            Self::InvalidValue {
-                argument, given, ..
-            } => Text::new("command-invalid-value")
-                .with("given", given)
-                .with("argument", *argument),
-            Self::InvalidLimit { option, given } => Text::new("command-invalid-limit")
-                .with("given", given)
-                .with("option", *option),
-            Self::SecretArgument => Text::new("command-secret-argument"),
-            Self::InvalidReason { limit } => {
-                Text::new("command-invalid-reason").with("limit", *limit)
-            }
-            Self::MissingArgument { argument, command } => Text::new("command-missing-argument")
-                .with("command", *command)
-                .with("argument", *argument),
-        }
-    }
-
     /// The valid word to use, or what to give instead (MG-REQ-0297).
     #[must_use]
     pub fn hint(&self) -> Text {
@@ -145,58 +100,93 @@ impl UsageError {
             | Self::UnknownOption { closest, .. }
             | Self::MissingCommand { closest }
             | Self::InvalidValue { closest, .. } => {
-                Text::new("command-hint-use").with("closest", *closest)
+                text!("command-hint-use", closest)
             }
             Self::MissingValue { option } => {
-                Text::new("command-hint-write-value").with("option", *option)
+                text!("command-hint-write-value", option)
             }
             Self::InvalidLimit { option, .. } => limit_hint(option),
             Self::RepeatedOption { option } => {
-                Text::new("command-hint-give-once").with("option", *option)
+                text!("command-hint-give-once", option)
             }
-            Self::InvalidReason { limit } => Text::new("command-hint-reason").with("limit", *limit),
+            Self::InvalidReason { limit } => text!("command-hint-reason", limit),
             Self::MissingArgument { argument, command } => missing_hint(command, argument),
             Self::UnexpectedArgument { given, .. } => {
-                Text::new("command-hint-remove").with("given", given)
+                text!("command-hint-remove", given)
             }
-            Self::SecretArgument => Text::new("command-hint-secret"),
-            Self::ConflictingOptions { first, second } => Text::new("command-hint-remove-one")
-                .with("first", *first)
-                .with("second", *second),
+            Self::SecretArgument => text!("command-hint-secret"),
+            Self::ConflictingOptions { first, second } => {
+                text!("command-hint-remove-one", first, second)
+            }
         }
     }
 }
 
-/// English, for logs and records (MG-REQ-1320.2).
-impl fmt::Display for UsageError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.text().render(Language::English))
+impl Told for UsageError {
+    /// What is wrong with the command line.
+    fn text(&self) -> Text {
+        match self {
+            Self::UnknownCommand { given, closest } => {
+                text!("command-unknown-command", given, closest)
+            }
+            Self::UnknownOption { given, closest } => {
+                text!("command-unknown-option", given, closest)
+            }
+            Self::UnexpectedArgument { given, command } => {
+                text!("command-unexpected-argument", given, command)
+            }
+            Self::ConflictingOptions { first, second } => {
+                text!("command-conflicting-options", first, second)
+            }
+            Self::MissingCommand { closest } => {
+                text!("command-missing-command", closest)
+            }
+            Self::MissingValue { option } => {
+                text!("command-missing-value", option)
+            }
+            Self::RepeatedOption { option } => {
+                text!("command-repeated-option", option)
+            }
+            Self::InvalidValue {
+                argument, given, ..
+            } => text!("command-invalid-value", given, argument),
+            Self::InvalidLimit { option, given } => text!("command-invalid-limit", given, option),
+            Self::SecretArgument => text!("command-secret-argument"),
+            Self::InvalidReason { limit } => {
+                text!("command-invalid-reason", limit)
+            }
+            Self::MissingArgument { argument, command } => {
+                text!("command-missing-argument", command, argument)
+            }
+        }
     }
 }
+
+displayed!(UsageError);
 
 /// What to give when `command` misses `argument`: `schema` a command name or `--all`,
 /// `lineage` one direction (MG-REQ-1122.1).
 fn missing_hint(command: &str, argument: &str) -> Text {
     match command {
-        "schema" => Text::new("command-hint-schema"),
-        "lineage" => Text::new("command-hint-lineage"),
-        _ => Text::new("command-hint-give").with("argument", argument),
+        "schema" => text!("command-hint-schema"),
+        "lineage" => text!("command-hint-lineage"),
+        _ => text!("command-hint-give", argument),
     }
 }
 
 /// What to give the limit option `option` (MG-REQ-0718.1).
 fn limit_hint(option: &str) -> Text {
     if [RETRIES_LEFT, LIMIT, OFFSET].contains(&option) {
-        Text::new("command-hint-from-zero")
+        text!("command-hint-from-zero")
     } else if option == LIMITS[0] {
-        Text::new("command-hint-duration")
+        text!("command-hint-duration")
     } else if option == AT {
-        Text::new("command-hint-time")
+        text!("command-hint-time")
     } else if option == PORT {
-        Text::new("command-hint-port")
+        text!("command-hint-port")
     } else if option == BASE {
-        Text::new("command-hint-base")
+        text!("command-hint-base")
     } else {
-        Text::new("command-hint-positive")
+        text!("command-hint-positive")
     }
 }

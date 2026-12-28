@@ -51,9 +51,10 @@ mod tests {
     fn missing(event: &MergusEvents) -> Vec<String> {
         match validate_event(event) {
             Ok(_) => Vec::new(),
-            Err(EmitError::Invalid { violations, .. }) => {
-                violations.into_iter().map(|v| v.message).collect()
-            }
+            Err(EmitError::Invalid { violations, .. }) => violations
+                .into_iter()
+                .map(|v| v.message.to_string())
+                .collect(),
             Err(other) => panic!("unexpected error: {other}"),
         }
     }

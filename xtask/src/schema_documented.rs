@@ -19,7 +19,7 @@ use crate::json::Json;
 use crate::workspace;
 
 /// The schemas of the files a person writes, from the root of the repository.
-const SCHEMAS: [&str; 3] = [
+pub(crate) const SCHEMAS: [&str; 3] = [
     "crates/mergus-project/schemas/project.schema.json",
     "crates/mergus-project/schemas/folder.schema.json",
     "crates/mergus-project/schemas/source.schema.json",
@@ -66,7 +66,7 @@ fn undocumented(schema: &Json) -> Vec<String> {
 
 /// Calls `found` with the pointer and the schema of each property inside `node`, which is at
 /// `at`. The values of `default` and `examples` are not schemas.
-fn visit(node: &Json, at: &str, found: &mut dyn FnMut(&str, &Json)) {
+pub(crate) fn visit(node: &Json, at: &str, found: &mut dyn FnMut(&str, &Json)) {
     for (index, item) in node.items().iter().enumerate() {
         visit(item, &format!("{at}/{index}"), found);
     }

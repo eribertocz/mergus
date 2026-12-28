@@ -1,6 +1,7 @@
 //! The checks of a segment before it reads or writes a row: declared schemas DuckDB can hold
 //! exactly, and described columns of the declared types (MG-REQ-0180).
 
+use mergus_contracts::{Text, text};
 use std::collections::{BTreeMap, BTreeSet};
 
 use arrow::array::AsArray;
@@ -19,7 +20,7 @@ pub(crate) fn declared(table: &Table) -> Result<(), EngineError> {
         duckdb_type(field.data_type())
             .map_err(|reason| unrepresentable(&table.name, field.name(), reason))?;
         if !names.insert(field.name()) {
-            let reason = "the schema declares the column twice".to_owned();
+            let reason = text!("engine-duckdb-declared-twice");
             return Err(unrepresentable(&table.name, field.name(), reason));
         }
     }
@@ -38,13 +39,13 @@ pub(crate) fn described(
     describe: &SqlText,
     params: &[SqlValue],
     table: &Table,
-    (source, widen): (&str, bool),
+    (source, widen): (Text, bool),
 ) -> Result<BTreeMap<String, String>, EngineError> {
     let mut found = Vec::new();
     for batch in &session.query_arrow(describe, params)? {
         let text = |name: &str| batch.column_by_name(name)?.as_string_opt::<i32>().cloned();
         let (Some(names), Some(types)) = (text("column_name"), text("column_type")) else {
-            let reason = format!("DuckDB did not describe {source}");
+            let reason = text!("engine-duckdb-not-described", source);
             return Err(unrepresentable(&table.name, "", reason));
         };
         for (name, data_type) in names.iter().zip(types.iter()) {
@@ -64,8 +65,13 @@ pub(crate) fn described(
         let reason = match found.iter().find(|(name, _)| name == field.name()) {
             Some((_, actual)) if actual == declared.as_str() => continue,
             Some((_, actual)) if widen && widens(actual, declared.as_str()) => continue,
-            Some((_, actual)) => format!("{source} holds {actual}, the schema declares {declared}"),
-            None => format!("{source} has no such column"),
+            Some((_, actual)) => text!(
+                "engine-duckdb-holds-other",
+                source,
+                actual,
+                declared = declared.as_str()
+            ),
+            None => text!("engine-duckdb-no-such-column", source),
         };
         return Err(unrepresentable(&table.name, field.name(), reason));
     }

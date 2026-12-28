@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use mergus_ports::{Keychain, Place, PortError, PortName};
+use mergus_ports::{Keychain, Operation, Place, PortError, PortName};
 
 use crate::rng::lock;
 
@@ -58,7 +58,7 @@ impl Keychain for SimKeychain {
             .ok_or_else(|| {
                 let entry =
                     format!("the keychain entry of service `{service}` and account `{account}`");
-                PortError::NotFound(Place::new(PortName::Keychain, "delete", entry))
+                PortError::NotFound(Place::new(PortName::Keychain, Operation::Delete, entry))
             })
     }
 }

@@ -1,6 +1,7 @@
 //! Settings (MG-REQ-1309, MG-REQ-1351): in phase 0.2 only `max_parallel`, from the flag, the
 //! variable, the user configuration file or the default, in that order.
 
+use mergus_contracts::{Text, Told, Value, text};
 use std::num::NonZeroU32;
 use std::path::PathBuf;
 
@@ -31,12 +32,12 @@ pub(crate) enum Origin {
 
 impl Origin {
     /// How a message names the origin.
-    pub(crate) fn describe(&self) -> String {
+    pub(crate) fn describe(&self) -> Text {
         match self {
-            Self::Flag(flag) => format!("the flag `{flag}`"),
-            Self::Variable(name) => format!("the variable `{name}`"),
-            Self::UserFile(path) => format!("`{}`", path.display()),
-            Self::Default => "the default".to_owned(),
+            Self::Flag(flag) => text!("runtime-the-flag", flag),
+            Self::Variable(name) => text!("runtime-the-variable", name),
+            Self::UserFile(path) => text!("runtime-file", file = path.display()),
+            Self::Default => text!("runtime-the-default"),
         }
     }
 }
@@ -97,23 +98,28 @@ fn user_file(
     let bytes = match files.read(&path) {
         Ok(bytes) => bytes,
         Err(PortError::NotFound(_)) => return Ok(None),
-        Err(error) => return Err(CommandError::Unreadable(error.to_string())),
+        Err(error) => return Err(CommandError::Unreadable(error.text())),
     };
-    let invalid = |message: String| CommandError::InvalidUserConfig {
+    let invalid = |message: Text| CommandError::InvalidUserConfig {
         path: path.display().to_string(),
         message,
     };
-    let text = String::from_utf8(bytes).map_err(|_| invalid("it is not UTF-8".to_owned()))?;
+    let text = String::from_utf8(bytes).map_err(|_| invalid(text!("runtime-not-utf8")))?;
     let value = toml_to_json(&path.display().to_string(), &text).map_err(|problems| {
-        let messages: Vec<String> = problems.iter().map(ToString::to_string).collect();
-        invalid(messages.join("; "))
+        let problems = problems.iter().map(Told::text).collect();
+        invalid(text!(
+            "runtime-problems",
+            problems = Value::Listed(problems, "; ")
+        ))
     })?;
     let Some(table) = value.as_object() else {
-        return Err(invalid("it is not a table".to_owned()));
+        return Err(invalid(text!("runtime-not-a-table")));
     };
     if let Some(key) = table.keys().find(|key| *key != MAX_PARALLEL_KEY) {
-        return Err(invalid(format!(
-            "unknown key `{key}`; the only key is `{MAX_PARALLEL_KEY}`"
+        return Err(invalid(text!(
+            "runtime-unknown-key",
+            key,
+            only = MAX_PARALLEL_KEY
         )));
     }
     Ok(table.get(MAX_PARALLEL_KEY).map(|value| {

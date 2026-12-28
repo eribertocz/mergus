@@ -2,6 +2,7 @@
 //! `child.py` says what each frame is. What the child sends is data of the user's code: a frame
 //! that cannot be read is an error, never a panic (MG-REQ-0158).
 
+use mergus_contracts::text;
 use std::io::{self, ErrorKind, Read, Write};
 use std::sync::Arc;
 
@@ -97,9 +98,7 @@ fn exact(column: &ArrayRef, plain: &DataType) -> Result<ArrayRef, ArrowError> {
             .any(|(time, row)| times.is_valid(row) && time % NANOS_PER_MICRO != 0)
     {
         return Err(ArrowError::CastError(
-            "a time of the result has nanoseconds, which no run carries: use \
-             `dt.truncate(\"1us\")` or `cast(pl.String)`"
-                .to_owned(),
+            text!("engine-polars-nanoseconds").to_string(),
         ));
     }
     Ok(converted)

@@ -14,6 +14,7 @@
 //!
 //! Every load chains the versions of raw and ops from the one before it.
 
+use mergus_contracts::{Text, text};
 mod described;
 mod error;
 mod load;
@@ -59,7 +60,7 @@ pub struct LoadReport {
     /// The report lines, in the order of the loads: each name stored under a numbered raw
     /// name (MG-REQ-0408, MG-REQ-0455.3), and `no files match <globs>` for a file table no
     /// file matches (MG-REQ-0452.5).
-    pub lines: Vec<String>,
+    pub lines: Vec<Text>,
     /// The very late rows each `compare` found, each an `MG-0412` warning (MG-REQ-0420).
     pub late: Vec<LateRows>,
 }
@@ -252,7 +253,7 @@ impl<'a> RunInputs<'a> {
                 InputError::Source(StepFailure {
                     name: RAW_ALIAS.to_owned(),
                     code: error.code(),
-                    message: raw.redact(&error.to_string()),
+                    message: raw.redact(&error.text()),
                 })
             })?;
             inputs.columns.extend(found);
@@ -322,8 +323,7 @@ impl<'a> RunInputs<'a> {
                         None => Err(StepFailure {
                             name: item.table(),
                             code: None,
-                            message: "internal error: the stores of the run are released"
-                                .to_owned(),
+                            message: text!("load-stores-released"),
                         }),
                     };
                     if index == last {

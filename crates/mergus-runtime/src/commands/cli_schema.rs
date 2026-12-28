@@ -4,7 +4,7 @@
 use mergus_contracts::generated::mergus_cli_v1::{
     Argument, ArgumentKind, ArgumentType, Command as Described, MergusCli,
 };
-use mergus_contracts::{Contract, ValidDocument, validate};
+use mergus_contracts::{Contract, Told, ValidDocument, validate};
 
 use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
@@ -28,13 +28,13 @@ pub(crate) fn document(invocation: &Invocation) -> Result<ValidDocument, Command
         mergus_version: VERSION.to_owned(),
         commands: chosen.into_iter().map(describe).collect(),
     };
-    validate(&document).map_err(|error| CommandError::Internal(error.to_string()))
+    validate(&document).map_err(|error| CommandError::Internal(error.text()))
 }
 
 fn describe(command: Command) -> Described {
     Described {
         name: command.name().to_owned(),
-        summary: command.summary().to_owned(),
+        summary: command.summary().to_string(),
         arguments: command
             .arguments()
             .iter()

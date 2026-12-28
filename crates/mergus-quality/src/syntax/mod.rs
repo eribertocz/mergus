@@ -10,6 +10,7 @@ mod lexer;
 mod table;
 mod tables;
 
+use mergus_contracts::{Text, text};
 use std::collections::BTreeSet;
 
 use mergus_ports::{PortError, SqlParser, SqlText};
@@ -57,7 +58,7 @@ pub fn parse_check(
         Err(error) => return Ok(Err(error)),
     };
     let test_name = test;
-    let malformed = |reason: String| CheckError::Malformed {
+    let malformed = |reason: Text| CheckError::Malformed {
         entry: entry.to_owned(),
         reason,
         expected: builders::usage(test_name),
@@ -83,7 +84,7 @@ fn expression(
     entry: &str,
     sql: &str,
     context: &CheckContext<'_>,
-    malformed: &dyn Fn(String) -> CheckError,
+    malformed: &dyn Fn(Text) -> CheckError,
 ) -> Result<Result<Test, CheckError>, PortError> {
     let tree = context.parser.parse_select_list(sql)?;
     let entry = entry.to_owned();
@@ -98,9 +99,7 @@ fn expression(
                     parameters,
                 })
             } else {
-                Err(malformed(
-                    "the condition is not one SQL expression".to_owned(),
-                ))
+                Err(malformed(text!("quality-not-one-sql")))
             }
         }
         Err(Refusal::Malformed(reason)) => Err(malformed(reason)),
@@ -120,14 +119,14 @@ pub(crate) fn named(entry: &str, models: &BTreeSet<String>) -> Option<String> {
 
 /// Splits an entry into its action, its test and its arguments.
 fn tokens(entry: &str) -> Result<(Action, &'static str, Vec<arguments::Argument>), CheckError> {
-    let malformed = |reason: &str, closest: Option<&'static str>| CheckError::Malformed {
+    let malformed = |reason: Text, closest: Option<&'static str>| CheckError::Malformed {
         entry: entry.to_owned(),
-        reason: reason.to_owned(),
+        reason,
         expected: closest.map_or(FORM, builders::usage),
         closest,
     };
     let Some(tokens) = lexer::tokens(entry) else {
-        let reason = "a character outside every token, or an unterminated string";
+        let reason = text!("quality-bad-character");
         return Err(malformed(reason, leading_test(entry)));
     };
     let (action, rest) = match tokens.as_slice() {
@@ -136,8 +135,8 @@ fn tokens(entry: &str) -> Result<(Action, &'static str, Vec<arguments::Argument>
                 "block" => Action::Block,
                 "warn" => Action::Warn,
                 _ => {
-                    let reason = format!("`{prefix}` is not a prefix: write `block` or `warn`");
-                    return Err(malformed(&reason, None));
+                    let reason = text!("quality-not-a-prefix", prefix);
+                    return Err(malformed(reason, None));
                 }
             };
             (action, &tokens[1..])
@@ -145,13 +144,13 @@ fn tokens(entry: &str) -> Result<(Action, &'static str, Vec<arguments::Argument>
         _ => (Action::Block, tokens.as_slice()),
     };
     let Some((Token::Word(name), rest)) = rest.split_first() else {
-        return Err(malformed("no test name", None));
+        return Err(malformed(text!("quality-no-test-name"), None));
     };
     let Some(test) = TESTS.iter().copied().find(|test| test == name) else {
         return Err(unknown(entry, name, rest));
     };
     let arguments = arguments::parse(rest)
-        .ok_or_else(|| malformed("the arguments are not `(<argument>, ...)`", Some(test)))?;
+        .ok_or_else(|| malformed(text!("quality-bad-arguments"), Some(test)))?;
     Ok((action, test, arguments))
 }
 
@@ -168,7 +167,7 @@ fn unknown(entry: &str, name: &str, rest: &[Token]) -> CheckError {
     } else {
         CheckError::Malformed {
             entry: entry.to_owned(),
-            reason: format!("`{name}` is not followed by `(`"),
+            reason: text!("quality-no-parenthesis", name),
             expected: closest.map_or(FORM, builders::usage),
             closest,
         }

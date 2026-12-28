@@ -1,5 +1,6 @@
 //! Tests of the literal-secret check of configuration files (MG-REQ-0320, MG-REQ-0363).
 
+use mergus_contracts::Text;
 use std::path::Path;
 
 use mergus_ports::FileSystem;
@@ -43,7 +44,7 @@ fn secrets(files: &[(&str, &str)]) -> Vec<ProjectError> {
             vec![ProjectError::InvalidToml {
                 path: String::new(),
                 line: 0,
-                message: error.to_string(),
+                message: Text::verbatim(error.to_string()),
             }]
         })
 }

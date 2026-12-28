@@ -4,7 +4,7 @@ use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::{Place, PortError, PortName, Random};
+use crate::{Operation, Place, PortError, PortName, Random, message};
 
 /// Random numbers: SipHash, keyed by the operating system's randomness when the value is
 /// created, of a counter. Fit for identifiers, not for secrets, which
@@ -47,8 +47,14 @@ impl Random for RealRandom {
     }
 
     fn fill_secret(&self, bytes: &mut [u8]) -> Result<(), PortError> {
-        getrandom::fill(bytes)
-            .map_err(|error| Place::new(PortName::Random, "draw", "a secret").failed(error))
+        getrandom::fill(bytes).map_err(|error| {
+            Place::new(
+                PortName::Random,
+                Operation::Draw,
+                message!("ports-a-secret"),
+            )
+            .failed(error)
+        })
     }
 }
 

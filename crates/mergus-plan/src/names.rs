@@ -2,7 +2,8 @@
 //! name equals an earlier one, letter case aside, is stored as `<name>_<n>`.
 
 use std::collections::BTreeSet;
-use std::fmt;
+
+use mergus_contracts::{Text, Told, displayed, text};
 
 use crate::{Engine, ModelStep, PlanModel};
 
@@ -21,15 +22,20 @@ pub struct Numbered {
     pub first: String,
 }
 
-impl fmt::Display for Numbered {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "{}, step {}: {} is stored as {}, because {} exists",
-            self.model, self.step, self.name, self.stored, self.first
+impl Told for Numbered {
+    fn text(&self) -> Text {
+        text!(
+            "plan-numbered",
+            model = &self.model,
+            step = &self.step,
+            name = &self.name,
+            stored = &self.stored,
+            first = &self.first
         )
     }
 }
+
+displayed!(Numbered);
 
 /// The stored name of each of `names`, the output columns of a step in their output order
 /// (MG-REQ-0639): the first of the names equal letter case aside is kept as written, and

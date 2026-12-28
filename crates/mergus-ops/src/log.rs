@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use mergus_contracts::TraceId;
-use mergus_ports::{Clock, FileSystem, PortError};
+use mergus_ports::{Clock, FileSystem, Message, PortError};
 use serde_json::{Map, Value, json};
 
 use crate::error::OpsError;
@@ -235,7 +235,7 @@ impl<'a> Log<'a> {
         writer
             .write_all(format!("{line}\n").as_bytes())
             .and_then(|()| writer.flush())
-            .map_err(|error| failed(PortError::Failed(error.to_string()), &self.path))?;
+            .map_err(|error| failed(PortError::Failed(Message::said(error)), &self.path))?;
         self.written.push(line);
         Ok(())
     }

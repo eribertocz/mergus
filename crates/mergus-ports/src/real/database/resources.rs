@@ -6,7 +6,7 @@ use std::num::NonZeroU32;
 use duckdb::{Config, Connection};
 
 use super::{RealDatabase, failed};
-use crate::{PortError, Resources, SessionLimit, sql};
+use crate::{PortError, Resources, SessionLimit, message, sql};
 
 impl RealDatabase {
     /// The resources DuckDB finds when a session opens: its default `memory_limit` is 80 % of
@@ -27,9 +27,8 @@ impl RealDatabase {
         let (memory, threads) = connection
             .query_row(query.as_str(), [], row)
             .map_err(failed)?;
-        let limit = bytes(&memory).ok_or_else(|| {
-            PortError::Failed(format!("DuckDB gave `{memory}` as its `memory_limit`"))
-        })?;
+        let limit = bytes(&memory)
+            .ok_or_else(|| PortError::Failed(message!("ports-memory-limit", memory)))?;
         let processors = u32::try_from(threads).ok().and_then(NonZeroU32::new);
         Ok(Resources {
             memory: limit.saturating_div(4).saturating_mul(5),

@@ -264,6 +264,8 @@ fn mg_req_0249_a_recipe_other_than_mg_req_0298_is_refused() {
         r#"{"format":"ducklake","location":"s3://x","table":"t","version":"1"}"#,
         r#"{"format":"ducklake","table":"t","version":1}"#,
         r#"{"table":"t","format":"ducklake","version":"1"}"#,
+        r#"{"format":"ducklake","table":"t","version":""}"#,
+        r#"{"format":"ducklake","table":"t","version":"1a"}"#,
     ];
     for recipe in refused {
         let error = pin(&PinRecipe::new(recipe)).unwrap_err();

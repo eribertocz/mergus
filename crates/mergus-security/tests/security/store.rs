@@ -1,6 +1,6 @@
 //! MG-REQ-1007: storing a secret value in the keychain.
 
-use mergus_ports::{Keychain, PortError};
+use mergus_ports::{Keychain, Message, PortError};
 use mergus_security::{ExposeSecret, SecretRef, SecretString, StoreError, check, store};
 use mergus_sim::SimKeychain;
 
@@ -13,11 +13,11 @@ impl Keychain for Locked {
     }
 
     fn set(&self, _: &str, _: &str, _: &str) -> Result<(), PortError> {
-        Err(PortError::Failed("the keychain is locked".to_owned()))
+        Err(PortError::Failed(Message::said("the keychain is locked")))
     }
 
     fn delete(&self, _: &str, _: &str) -> Result<(), PortError> {
-        Err(PortError::Failed("the keychain is locked".to_owned()))
+        Err(PortError::Failed(Message::said("the keychain is locked")))
     }
 }
 

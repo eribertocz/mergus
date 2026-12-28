@@ -2,6 +2,7 @@
 //! earlier manifest of the environment may map a physical table this publication writes to
 //! another definition.
 
+use mergus_contracts::{Text, text};
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_catalog::{CatalogStore, ManifestId};
@@ -45,7 +46,7 @@ pub(super) fn check_definitions(
         return Ok(());
     }
     let unreadable =
-        |reason: String| failed(PublicationStep::Tests, "manifest chain", INTERNAL, reason);
+        |reason: Text| failed(PublicationStep::Tests, "manifest chain", INTERNAL, reason);
     let mut seen = BTreeSet::new();
     let mut next = catalog
         .latest(environment)
@@ -58,13 +59,14 @@ pub(super) fn check_definitions(
             .read_manifest(&id)
             .map_err(PublishError::catalog(PublicationStep::Tests))?;
         let manifest: MergusManifest = serde_json::from_slice(&bytes)
-            .map_err(|error| unreadable(format!("the manifest `{id}`: {error}")))?;
+            .map_err(|error| unreadable(text!("publish-manifest", id = id.as_str(), error)))?;
         conflict(&manifest, &written)?;
         next = match manifest.previous_manifest_id.as_deref() {
             None => None,
-            Some(text) => Some(ManifestId::parse(text).ok_or_else(|| {
-                unreadable(format!("the manifest `{id}` names no previous manifest"))
-            })?),
+            Some(text) => Some(
+                ManifestId::parse(text)
+                    .ok_or_else(|| unreadable(text!("publish-no-previous", id = id.as_str())))?,
+            ),
         };
     }
     Ok(())
@@ -88,11 +90,13 @@ fn conflict(
                 PublicationStep::Tests,
                 model,
                 DEFINITION_CONFLICT,
-                format!(
-                    "model `{model}` would write the physical table `{}` with the definition \
-                     `{definition}`, which the manifest `{}` maps to the definition `{other}`; \
-                     nothing was written",
-                    entry.physical, manifest.manifest_id
+                text!(
+                    "publish-other-definition",
+                    model,
+                    physical = &entry.physical,
+                    definition,
+                    manifest = &manifest.manifest_id,
+                    other
                 ),
             ));
         }

@@ -1,5 +1,6 @@
 //! The pinned read of a table version that a manifest references (MG-REQ-0252).
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::collections::BTreeSet;
 
 use mergus_adapter::{AdapterError, BatchStream, StorageAdapter, VersionRef};
@@ -20,7 +21,6 @@ const NEVER_EXISTED: &str = "MG-0205";
 pub enum ReadError {
     /// A manifest of the environment pinned the table at the version, which the storage no
     /// longer holds: it has expired (MG-REQ-0252.1).
-    #[error("table `{table}` cannot be read at version `{version}`: the version has expired")]
     Expired {
         /// The physical table.
         table: String,
@@ -29,7 +29,6 @@ pub enum ReadError {
     },
     /// No manifest of the environment pinned the table at the version, and the storage does
     /// not hold it: it never existed (MG-REQ-0252.1).
-    #[error("table `{table}` cannot be read at version `{version}`: the version does not exist")]
     NeverExisted {
         /// The physical table.
         table: String,
@@ -37,18 +36,15 @@ pub enum ReadError {
         version: String,
     },
     /// A manifest of the chain could not be read or parsed while classifying the failure.
-    #[error("the manifest `{manifest_id}` cannot be read: {reason}")]
     Manifest {
         /// The manifest.
         manifest_id: String,
         /// Why.
-        reason: String,
+        reason: Text,
     },
     /// The catalog store failed.
-    #[error(transparent)]
     Store(CatalogError),
     /// The storage failed for another reason.
-    #[error(transparent)]
     Adapter(AdapterError),
 }
 
@@ -66,6 +62,23 @@ impl ReadError {
         }
     }
 }
+
+impl Told for ReadError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Expired { table, version } => text!("catalog-expired", table, version),
+            Self::NeverExisted { table, version } => text!("catalog-never-existed", table, version),
+            Self::Manifest {
+                manifest_id,
+                reason,
+            } => text!("catalog-manifest", manifest_id, reason),
+            Self::Store(error) => error.text(),
+            Self::Adapter(error) => error.text(),
+        }
+    }
+}
+
+displayed!(ReadError);
 
 impl CatalogStore<'_> {
     /// Reads the physical `table` at `version` with `adapter`, the store of its catalog.
@@ -129,9 +142,10 @@ impl CatalogStore<'_> {
             }
             next = match manifest.previous_manifest_id.as_deref() {
                 None => None,
-                Some(text) => Some(ManifestId::parse(text).ok_or_else(|| {
-                    manifest_error(&id, "its `previous_manifest_id` is not an identifier")
-                })?),
+                Some(text) => Some(
+                    ManifestId::parse(text)
+                        .ok_or_else(|| manifest_error(&id, text!("catalog-previous-not-valid")))?,
+                ),
             };
         }
         Ok(false)
@@ -139,13 +153,14 @@ impl CatalogStore<'_> {
 
     fn parsed(&self, id: &ManifestId) -> Result<MergusManifest, ReadError> {
         let bytes = self.read_manifest(id).map_err(ReadError::Store)?;
-        serde_json::from_slice(&bytes).map_err(|error| manifest_error(id, &error.to_string()))
+        serde_json::from_slice(&bytes)
+            .map_err(|error| manifest_error(id, Text::verbatim(error.to_string())))
     }
 }
 
-fn manifest_error(id: &ManifestId, reason: &str) -> ReadError {
+fn manifest_error(id: &ManifestId, reason: Text) -> ReadError {
     ReadError::Manifest {
         manifest_id: id.to_string(),
-        reason: reason.to_owned(),
+        reason,
     }
 }

@@ -10,9 +10,9 @@ use mergus_catalog::{
     Partitioning, SchemaColumn, SchemaRelation, add_aggregate_builds, add_checks, aggregate_build,
     catalog_schema, catalog_state, document_id,
 };
-use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_contracts::names::catalog::{COLUMNS, NAME, NULLABLE, RELATIONS, SOURCE};
+use mergus_contracts::{Text, Told, canonical_json, text};
 use mergus_ports::{DatabaseConnection, SqlText, SqlValue, quote_identifier, sql};
 use serde_json::Value;
 
@@ -48,13 +48,12 @@ pub(super) fn schema(
     snapshot: &str,
     described: &[SchemaRelation],
     previous: Option<(DocumentId, Value)>,
-) -> Result<Schema, String> {
+) -> Result<Schema, Text> {
     let engine = EngineVersion {
         name: ENGINE.to_owned(),
         version: engine_version(connection)?,
     };
-    let id =
-        document_id(ORIGIN_ENGINE, environment, snapshot).map_err(|error| error.to_string())?;
+    let id = document_id(ORIGIN_ENGINE, environment, snapshot).map_err(|error| error.text())?;
     let document = catalog_schema(&id, &engine, described).document;
     if let Some((previous_id, previous)) = previous
         && same_structure(&previous, &document)
@@ -79,10 +78,10 @@ fn same_structure(left: &Value, right: &Value) -> bool {
 }
 
 /// The version of the DuckDB of `connection`, without its leading `v`.
-fn engine_version(connection: &mut dyn DatabaseConnection) -> Result<String, String> {
+fn engine_version(connection: &mut dyn DatabaseConnection) -> Result<String, Text> {
     let batches = connection
         .query_arrow(&sql!("SELECT version()"), &[])
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.text::<Text, _>())?;
     let text = batches
         .first()
         .and_then(|batch| {
@@ -92,7 +91,7 @@ fn engine_version(connection: &mut dyn DatabaseConnection) -> Result<String, Str
                 .flatten()
                 .map(str::to_owned)
         })
-        .ok_or_else(|| "DuckDB reports no version".to_owned())?;
+        .ok_or_else(|| text!("publish-no-duckdb-version"))?;
     Ok(text.trim_start_matches('v').to_owned())
 }
 
@@ -102,7 +101,7 @@ pub(super) fn gold_columns(
     connection: &mut dyn DatabaseConnection,
     place: Place<'_>,
     version: Option<&VersionRef>,
-) -> Result<Vec<SchemaColumn>, String> {
+) -> Result<Vec<SchemaColumn>, Text> {
     let (table, physical) = (place.relation(), place.physical);
     let version = place.pinned().or_else(|| version.cloned());
     let Some(version) = version else {
@@ -116,7 +115,7 @@ pub(super) fn gold_columns(
     let snapshot: i64 = version
         .as_str()
         .parse()
-        .map_err(|_| format!("the version `{}` is not a snapshot", version.as_str()))?;
+        .map_err(|_| text!("publish-not-a-snapshot", version = version.as_str()))?;
     let sql = sql!("SELECT * FROM {table} AT (VERSION => ?)", table);
     describe(connection, physical, &sql, &[SqlValue::Integer(snapshot)])
 }
@@ -126,7 +125,7 @@ pub(super) fn gold_columns(
 pub(super) fn local_columns(
     connection: &mut dyn DatabaseConnection,
     table: &str,
-) -> Result<Vec<SchemaColumn>, String> {
+) -> Result<Vec<SchemaColumn>, Text> {
     let sql = sql!("SELECT * FROM {name}", name = quote_identifier(table));
     describe(connection, table, &sql, &[])
 }
@@ -138,10 +137,14 @@ fn describe(
     name: &str,
     sql: &SqlText,
     params: &[SqlValue],
-) -> Result<Vec<SchemaColumn>, String> {
-    let described = connection
-        .describe(sql, params)
-        .map_err(|error| format!("`{name}` cannot be described: {error}"))?;
+) -> Result<Vec<SchemaColumn>, Text> {
+    let described = connection.describe(sql, params).map_err(|error| {
+        text!(
+            "publish-not-described",
+            name,
+            error = error.text::<Text, _>()
+        )
+    })?;
     Ok(described
         .into_iter()
         .map(|column| SchemaColumn {
@@ -255,12 +258,12 @@ pub(super) fn state(
     schema_id: &DocumentId,
     tables: &[Table],
     parts: &StateParts<'_>,
-) -> Result<(DocumentId, Vec<u8>), String> {
+) -> Result<(DocumentId, Vec<u8>), Text> {
     let results = parts.results;
-    let id = document_id(ORIGIN_ENGINE, environment, version.as_str())
-        .map_err(|error| error.to_string())?;
+    let id =
+        document_id(ORIGIN_ENGINE, environment, version.as_str()).map_err(|error| error.text())?;
     let mut state =
-        catalog_state(&id, schema_id, tables, parts.partitioned).map_err(|e| e.to_string())?;
+        catalog_state(&id, schema_id, tables, parts.partitioned).map_err(|error| error.text())?;
     let builds = aggregate_builds(&id, parts);
     add_aggregate_builds(&mut state, &builds);
     let checks: Vec<CheckState<'_>> = results
@@ -273,6 +276,6 @@ pub(super) fn state(
             sources: &result.sources,
         })
         .collect();
-    add_checks(&mut state, &id, tables, &checks).map_err(|error| error.to_string())?;
+    add_checks(&mut state, &id, tables, &checks).map_err(|error| error.text())?;
     Ok((id, canonical_json(&state).into_bytes()))
 }

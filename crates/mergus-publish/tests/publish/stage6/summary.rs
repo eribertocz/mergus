@@ -2,6 +2,7 @@
 //! the integrity checks: written with `replace`, committed in one more snapshot that the
 //! manifest pins (MG-REQ-0258.2), then verified by their checks on that snapshot.
 
+use mergus_contracts::Text;
 use mergus_contracts::generated::mergus_manifest_v1::{HealthStatus, TableLevel};
 use mergus_menura::{Check, CheckKind, SummaryRange};
 use mergus_plan::StepFailure;
@@ -115,6 +116,7 @@ fn incomplete_build_writes_nothing() {
     assert!(
         omitted
             .message()
+            .to_string()
             .contains("build of the summary `by_month`")
     );
 }
@@ -123,7 +125,7 @@ fn incomplete_build_writes_nothing() {
 fn incomplete_check_keeps_the_new_entry() {
     let mut world = World::new();
     world.checks.summaries = Ok(vec![plan(true)]);
-    world.checks.summary_check = Err(OmitCause::Error("broken".to_owned()));
+    world.checks.summary_check = Err(OmitCause::Error(Text::verbatim("broken")));
     let published = world.publish(vec![written("a"), written("b")]).unwrap();
     let manifest = world.manifest(&published.manifest_id);
     assert!(manifest.tables.iter().any(|t| t.name == "by_month"));
@@ -153,7 +155,7 @@ fn summary_planning_failure_stops_before_any_summary_commit() {
     world.checks.summaries = Err(StepFailure {
         name: "by_month".to_owned(),
         code: Some(SUMMARY_GRAIN),
-        message: "its base `a` has no partitions".to_owned(),
+        message: Text::verbatim("its base `a` has no partitions"),
     });
     let error = world.publish(vec![written("a"), written("b")]).unwrap_err();
     assert_eq!(error.step(), Some(PublicationStep::Summaries));

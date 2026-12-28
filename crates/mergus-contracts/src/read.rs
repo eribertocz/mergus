@@ -5,6 +5,8 @@
 //! version accepts every document of its older minor versions, and [`read`] checks documents
 //! against that schema.
 
+use crate::validate::listed;
+use crate::{Text, Told, displayed, text};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use thiserror::Error;
@@ -17,7 +19,6 @@ use crate::validate::{Violation, check_against};
 #[derive(Debug, Error)]
 pub enum ReadError {
     /// The schema of the contract cannot be used.
-    #[error("the schema of `{contract}` cannot be used: {source}")]
     Schema {
         /// The name of the contract.
         contract: &'static str,
@@ -26,7 +27,6 @@ pub enum ReadError {
     },
     /// The document does not match the schema of the contract: it belongs to another
     /// contract or major version, or to a newer minor version than this one knows.
-    #[error("the document does not match the schema of `{contract}`: {}", list(.violations))]
     Invalid {
         /// The name of the contract.
         contract: &'static str,
@@ -34,7 +34,6 @@ pub enum ReadError {
         violations: Vec<Violation>,
     },
     /// The document matches the schema but not the generated type.
-    #[error("the document cannot be read as `{contract}`: {message}")]
     Deserialize {
         /// The name of the contract.
         contract: &'static str,
@@ -43,13 +42,26 @@ pub enum ReadError {
     },
 }
 
-fn list(violations: &[Violation]) -> String {
-    violations
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join("; ")
+impl Told for ReadError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Schema { contract, source } => text!("contracts-read-schema", contract, source),
+            Self::Invalid {
+                contract,
+                violations,
+            } => text!(
+                "contracts-read-invalid",
+                contract,
+                violations = listed(violations)
+            ),
+            Self::Deserialize { contract, message } => {
+                text!("contracts-deserialize", contract, message)
+            }
+        }
+    }
 }
+
+displayed!(ReadError);
 
 /// Reads `document` as the contract `T`: any minor version of its major version up to the
 /// latest this build knows.

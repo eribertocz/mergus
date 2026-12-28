@@ -8,12 +8,13 @@ mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use mergus_contracts::{Text, text};
 use mergus_project::{Effective, ReadModel, ReadProject};
 
 use crate::{CycleError, named_model};
 
 /// The selected models, by name, each with the reasons it is selected, sorted.
-pub type Selected = BTreeMap<String, BTreeSet<String>>;
+pub type Selected = BTreeMap<String, BTreeSet<Text>>;
 
 /// The project and its changed models.
 type Seen<'s> = (&'s ReadProject, &'s BTreeSet<String>);
@@ -70,7 +71,7 @@ pub fn select(
             .models
             .iter()
             .map(|model| {
-                let reason = BTreeSet::from(["no selection: every model".to_owned()]);
+                let reason = BTreeSet::from([text!("cycle-select-every")]);
                 (model.options.name.clone(), reason)
             })
             .collect()
@@ -134,19 +135,19 @@ fn parse(word: &str, text: &str) -> Result<Selector, CycleError> {
         None => (false, rest),
     };
     if core.is_empty() {
-        return Err(invalid("it names no model"));
+        return Err(invalid(text!("cycle-select-no-model")));
     }
     if core.contains('+') {
-        return Err(invalid("`+` comes only first or last"));
+        return Err(invalid(text!("cycle-select-plus")));
     }
     let method = match core.split_once(':') {
         None if core == CHANGED => Method::Changed,
         None => Method::Model(core.to_owned()),
-        Some((_, "")) => return Err(invalid("the method has no value")),
+        Some((_, "")) => return Err(invalid(text!("cycle-select-no-value"))),
         Some(("tag", value)) => Method::Tag(value.to_owned()),
         Some(("source", value)) => Method::Source(value.to_owned()),
         Some(("path", value)) => Method::Path(value.trim_end_matches('/').to_owned()),
-        Some(_) => return Err(invalid("the methods are `tag:`, `source:` and `path:`")),
+        Some(_) => return Err(invalid(text!("cycle-select-methods"))),
     };
     Ok(Selector {
         upstream,
@@ -169,13 +170,13 @@ fn matches((project, changed): Seen<'_>, selector: &Selector) -> Result<Selected
     for name in base.keys() {
         if selector.upstream {
             for found in walk(&neighbors, name, Direction::Up) {
-                let reason = format!("upstream of `{name}`");
+                let reason = text!("cycle-select-upstream", name);
                 selected.entry(found.to_owned()).or_default().insert(reason);
             }
         }
         if selector.downstream {
             for found in walk(&neighbors, name, Direction::Down) {
-                let reason = format!("downstream of `{name}`");
+                let reason = text!("cycle-select-downstream", name);
                 selected.entry(found.to_owned()).or_default().insert(reason);
             }
         }
@@ -187,8 +188,8 @@ fn matches((project, changed): Seen<'_>, selector: &Selector) -> Result<Selected
 fn base(
     (project, changed): Seen<'_>,
     method: &Method,
-) -> Result<BTreeMap<String, String>, CycleError> {
-    let matching = |reason: String, matches: &dyn Fn(&ReadModel) -> bool| {
+) -> Result<BTreeMap<String, Text>, CycleError> {
+    let matching = |reason: Text, matches: &dyn Fn(&ReadModel) -> bool| {
         let found = project.models.iter().filter(|model| matches(model));
         found
             .map(|model| (model.options.name.clone(), reason.clone()))
@@ -197,9 +198,9 @@ fn base(
     Ok(match method {
         Method::Model(name) => {
             named_model(project, name)?;
-            BTreeMap::from([(name.clone(), "named".to_owned())])
+            BTreeMap::from([(name.clone(), text!("cycle-select-named"))])
         }
-        Method::Tag(tag) => matching(format!("has tag `{tag}`"), &|model| {
+        Method::Tag(tag) => matching(text!("cycle-select-tag", tag), &|model| {
             tags(model).contains(tag.as_str())
         }),
         Method::Source(source) => {
@@ -209,20 +210,18 @@ fn base(
                 return Err(CycleError::unknown("source", source, sources.into_iter()));
             }
             let prefix = format!("raw.{source}__");
-            matching(format!("reads source `{source}`"), &|model| {
+            matching(text!("cycle-select-source", source), &|model| {
                 model.inputs.iter().any(|input| input.starts_with(&prefix))
             })
         }
-        Method::Path(path) => matching(format!("is under `{path}`"), &|model| {
+        Method::Path(path) => matching(text!("cycle-select-path", path), &|model| {
             let file = &model.options.path;
             file == path || file.starts_with(&format!("{path}/"))
         }),
         Method::Changed => {
-            let reason = "changed: no result of `prod` is available";
+            let reason = text!("cycle-select-changed");
             let changed = changed.iter();
-            changed
-                .map(|name| (name.clone(), reason.to_owned()))
-                .collect()
+            changed.map(|name| (name.clone(), reason.clone())).collect()
         }
     })
 }

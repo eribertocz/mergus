@@ -1,5 +1,6 @@
 //! The extractions of stage 5, run before the plan is made again (MG-REQ-0704.3).
 
+use mergus_contracts::Text;
 use mergus_cycle::{Executed, Run, RunError};
 use mergus_load::Extraction;
 use mergus_plan::StepFailure;
@@ -19,7 +20,7 @@ fn mg_req_0704_extraction_that_does_not_end_stops_the_run() {
         Err(StepFailure {
             name: "raw.erp__sales".to_owned(),
             code: None,
-            message: "no network".to_owned(),
+            message: Text::verbatim("no network"),
         })
     });
     let error = run.extract(&cleared(), vec![fails]).unwrap_err();

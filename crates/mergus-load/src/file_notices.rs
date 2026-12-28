@@ -1,5 +1,6 @@
 //! What a person must be told of the files a load read, for its report.
 
+use mergus_contracts::{Text, text};
 use std::collections::BTreeMap;
 
 use mergus_source::{ColumnStats, FileOptions};
@@ -15,8 +16,8 @@ pub(crate) fn notices(
     files: &[Prepared],
     held: Option<&RawTypes>,
     types: &RawTypes,
-) -> Vec<String> {
-    let mut lines: Vec<String> = files
+) -> Vec<Text> {
+    let mut lines: Vec<Text> = files
         .iter()
         .filter_map(|file| file.workbook.as_ref())
         .flat_map(|(workbook, _)| workbook.notices.iter().cloned())
@@ -33,17 +34,11 @@ pub(crate) fn notices(
             continue;
         };
         if stats.rounded.count > 0 {
-            lines.push(format!(
-                "column `{raw}` holds whole numbers of more than 15 digits, which Excel had \
-                 already rounded: {}",
-                stats.rounded
-            ));
+            lines.push(text!("load-rounded", raw, cells = &stats.rounded));
         }
         let decided = known(raw) || options.columns.contains_key(raw) || hides(raw);
         if let (false, VARCHAR, Some((kind, odd))) = (decided, data_type.as_str(), stats.odd()) {
-            lines.push(format!(
-                "column `{raw}` is VARCHAR, because these cells are not {kind} as the others: {odd}"
-            ));
+            lines.push(text!("load-became-text", raw, kind, odd = &odd));
         }
     }
     lines

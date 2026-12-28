@@ -20,7 +20,7 @@ use crate::commands::project;
 use crate::commands::table::{CHECK, DRY_RUN};
 use crate::commands::validate::{collect, known_names, source_line};
 use mergus_command::UsageError;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Told, text};
 
 /// The exit code of `--check` when a file is not in its form (MG-REQ-0699.3).
 const WOULD_CHANGE: u8 = 1;
@@ -58,7 +58,7 @@ pub(crate) fn command(
             let written = ports.files.write(&file, text.as_bytes());
             written.map_err(|error| CommandError::Unwritable {
                 path: file.display().to_string(),
-                message: error.to_string(),
+                message: error.text(),
             })?;
         }
     }
@@ -108,7 +108,7 @@ fn changed(
             continue;
         }
         let read = ports.files.read(&root.join(&model.path));
-        let bytes = read.map_err(|error| CommandError::Unreadable(error.to_string()))?;
+        let bytes = read.map_err(|error| CommandError::Unreadable(error.text()))?;
         let text = String::from_utf8_lossy(&bytes).into_owned();
         let steps = read_sql_steps(&model.path, &text).map_err(internal)?;
         let written = canonical_sql(&model.path, &steps).map_err(internal)?;
@@ -117,12 +117,12 @@ fn changed(
         }
         let code = |text: &str| -> Result<String, CommandError> {
             model_code(ports.sql_parser, &model.path, text)
-                .map_err(|error: PortError| CommandError::Unreadable(error.to_string()))
+                .map_err(|error: PortError| CommandError::Unreadable(error.text()))
         };
         if code(&text)? != code(&written)? {
-            return Err(CommandError::Internal(format!(
-                "the canonical form of `{}` is not the same model; nothing was written",
-                model.path
+            return Err(CommandError::Internal(text!(
+                "runtime-not-the-same-model",
+                path = &model.path
             )));
         }
         changed.push((model.path.clone(), written));
@@ -133,5 +133,5 @@ fn changed(
 
 /// The internal error of a checked model whose steps cannot be read or do not read back.
 fn internal(error: LayoutError) -> CommandError {
-    CommandError::Internal(error.to_string())
+    CommandError::Internal(error.text())
 }

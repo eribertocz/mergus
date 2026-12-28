@@ -7,8 +7,8 @@ use std::path::PathBuf;
 
 use arrow::datatypes::SchemaRef;
 use arrow::ipc::reader::FileReader;
-use mergus_contracts::Diagnostic;
 use mergus_contracts::generated::mergus_plan_v1::{Step, StepAction};
+use mergus_contracts::{Diagnostic, Text, text};
 use mergus_plan::{Plan, PlanRequest};
 use mergus_ports::FileSystem;
 use mergus_project::ReadProject;
@@ -106,17 +106,14 @@ fn steps(plan: &Plan) -> impl Iterator<Item = &str> {
 
 /// One line per model `plan` computes that `asked` leaves out, with the model of `asked` that
 /// needs it (MG-REQ-0717.2).
-pub(crate) fn joined(project: &ReadProject, asked: &BTreeSet<String>, plan: &Plan) -> Vec<String> {
+pub(crate) fn joined(project: &ReadProject, asked: &BTreeSet<String>, plan: &Plan) -> Vec<Text> {
     let mut lines = Vec::new();
     for step in &plan.document().steps {
         if step.action == StepAction::Skip || asked.contains(&step.model) {
             continue;
         }
         if let Some(reader) = needing(project, plan, asked, &step.model) {
-            lines.push(format!(
-                "`{}` is computed too: `{reader}` needs it and it has no current result",
-                step.model
-            ));
+            lines.push(text!("cycle-computed-too", model = &step.model, reader));
         }
     }
     lines
@@ -160,11 +157,7 @@ pub(super) fn stale(
     computed
         .filter_map(|step| {
             let reader = needing(project, plan, asked, &step.model)?;
-            let message = format!(
-                "model `{}` is published and not selected, and there is no result at hand with its \
-                 current fingerprint; `{reader}` needs it: select it too, with `+{reader}`",
-                step.model
-            );
+            let message = text!("cycle-not-selected", model = &step.model, reader);
             Some(Diagnostic::of_code(NO_CURRENT_RESULT, message))
         })
         .collect()
@@ -243,14 +236,11 @@ pub(crate) fn schemas(
     results: &Left,
 ) -> Result<BTreeMap<String, SchemaRef>, CycleError> {
     let schema = |(model, path): (&String, &PathBuf)| {
-        let unreadable = |error: String| {
-            CycleError::Unreadable(format!("the result of model `{model}`: {error}"))
-        };
-        let file = files
-            .open(path)
-            .map_err(|error| unreadable(error.to_string()))?;
-        let rows =
-            FileReader::try_new(file, None).map_err(|error| unreadable(error.to_string()))?;
+        let unreadable =
+            |error: Text| CycleError::Unreadable(text!("cycle-result-of", model, error));
+        let file = files.open(path).map_err(|error| unreadable(error.text()))?;
+        let rows = FileReader::try_new(file, None)
+            .map_err(|error| unreadable(Text::verbatim(error.to_string())))?;
         Ok((model.clone(), rows.schema()))
     };
     results.files.iter().map(schema).collect()

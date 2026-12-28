@@ -369,5 +369,5 @@ fn mg_req_0734_1_a_rollback_takes_its_run_lock_first() {
     assert_ne!(refused.exit_code, 0);
     let to_lock = ".mergus/work/runs";
     let says = &refused.diagnostics[0].message;
-    assert!(says.contains(to_lock), "{says}");
+    assert!(says.to_string().contains(to_lock), "{says}");
 }

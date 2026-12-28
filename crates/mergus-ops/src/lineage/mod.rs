@@ -11,7 +11,7 @@ use mergus_contracts::generated::mergus_lineage_v1::{
     Edge, MergusLineage, MergusLineageDirection, Node, NodeKind,
 };
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_contracts::{Contract, ValidDocument, validate};
+use mergus_contracts::{Contract, Told, ValidDocument, validate};
 use mergus_ports::{Database, FileSystem};
 
 use crate::error::OpsError;
@@ -97,7 +97,7 @@ pub fn lineage(
     validate(&document).map_err(|error| OpsError::Journal {
         path: path.display().to_string(),
         line: 0,
-        reason: error.to_string(),
+        reason: error.text(),
     })
 }
 

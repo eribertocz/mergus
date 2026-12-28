@@ -14,7 +14,11 @@ use crate::failure::Failure;
 use catalog::Entry;
 
 /// The catalog directory, relative to the workspace root.
-const CATALOG: &str = "crates/mergus-cli/errors";
+pub(crate) const CATALOG: &str = "crates/mergus-cli/errors";
+
+/// The folder of [`CATALOG`] with the same files in Spanish, which the check `messages` compares
+/// with these (MG-REQ-1318.3).
+pub(crate) const TRANSLATION: &str = "es";
 
 /// One problem, printed as `error-catalog: MG-REQ-1335.<item>: <path>: <message>`.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]

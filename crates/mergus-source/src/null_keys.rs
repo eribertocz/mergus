@@ -2,7 +2,7 @@
 //! first chunk, since keyset chunks never reach them (MG-REQ-0417.1).
 
 use arrow::record_batch::RecordBatch;
-use mergus_ports::{PortError, SqlText, SqlValue, quote_identifier, quote_qualified, sql};
+use mergus_ports::{PortError, SqlText, SqlValue, message, quote_identifier, quote_qualified, sql};
 
 use crate::engine::AttachedSource;
 use crate::incremental_error::ExtractError;
@@ -50,7 +50,7 @@ pub(crate) fn refuse_null_keys(
 
 /// The count in the first column of the first row of `batches`.
 fn first_count(batches: &[RecordBatch]) -> Result<u64, PortError> {
-    let missing = || PortError::Failed("the count of NULL keys returned no row".to_owned());
+    let missing = || PortError::Failed(message!("source-no-null-count"));
     let batch = batches
         .iter()
         .find(|batch| batch.num_rows() > 0)

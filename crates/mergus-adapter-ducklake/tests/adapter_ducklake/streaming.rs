@@ -11,7 +11,7 @@ use mergus_adapter_ducklake::DuckLakeAdapter;
 use mergus_ports::real::RealClock;
 use mergus_ports::{
     Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension,
-    LoadedExtension, PortError, SqlText, SqlValue, Timestamp,
+    LoadedExtension, Message, PortError, SqlText, SqlValue, Timestamp,
 };
 use mergus_sim::{ClockFaults, DatabaseFaults, SimClock, SimDatabase};
 
@@ -101,7 +101,7 @@ impl DatabaseConnection for CountingConnection {
                 if counting.panics.load(Ordering::SeqCst) {
                     std::panic::resume_unwind(Box::new("a defect of the driver"));
                 }
-                return Err(PortError::Failed("the disk is gone".to_owned()));
+                return Err(PortError::Failed(Message::said("the disk is gone")));
             }
             each(batch)
         })

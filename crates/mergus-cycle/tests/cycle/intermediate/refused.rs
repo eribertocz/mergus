@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use mergus_plan::{StoredTable, physical_name};
-use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, Place, PortError, PortName};
+use mergus_ports::{
+    Database, DatabaseConnection, DatabaseLocation, Operation, Place, PortError, PortName,
+};
 
 use super::store::Store;
 
@@ -23,7 +25,7 @@ impl Database for Refusing {
 
 /// Each failure of an attach, with a part of the message it gives.
 fn failures() -> [(PortError, &'static str); 8] {
-    let place = || Place::new(PortName::Database, "open", SECRET);
+    let place = || Place::new(PortName::Database, Operation::Open, SECRET);
     let after = Some(Duration::from_secs(5));
     let connection = SECRET.to_owned();
     [
@@ -77,8 +79,11 @@ fn mg_req_0153_a_raw_catalog_not_attached_keeps_the_kind_of_its_failure() {
         let database = Refusing(error);
         let raw = store.open_on(&database, "prod").unwrap();
         let message = raw.mark_used(&plan, &stored).unwrap_err().message;
-        assert!(message.contains(part), "{part}: {message}");
-        assert!(message.contains("catalog.ducklake"), "{message}");
-        assert!(!message.contains(SECRET), "{message}");
+        assert!(message.to_string().contains(part), "{part}: {message}");
+        assert!(
+            message.to_string().contains("catalog.ducklake"),
+            "{message}"
+        );
+        assert!(!message.to_string().contains(SECRET), "{message}");
     }
 }

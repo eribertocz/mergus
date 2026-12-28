@@ -14,7 +14,7 @@ use mergus_ports::real::RealSqlParser;
 use mergus_project::{ReadProject, read_configuration};
 use mergus_publish::{
     ManifestChain, ManifestChainError, TestPlan, current_manifest, manifest_chain, prod_gold,
-    publication_target, publish,
+    publication_target, publish, semantic_model,
 };
 use mergus_sim::{SimFileSystem, SimRandom};
 
@@ -87,11 +87,27 @@ fn mg_req_1229_the_current_manifest_and_its_chain_are_read_from_the_declared_gol
     assert_eq!(chain("prod").unwrap(), ManifestChain::default());
 
     let random = SimRandom::new(7);
-    publish_orders(&files, &random, "sha256:1");
+    let first = publish_orders(&files, &random, "sha256:1");
     let last = publish_orders(&files, &random, "sha256:2");
     assert_eq!(current("prod").unwrap(), Some(last));
     let walked = chain("prod").unwrap();
     assert_eq!((walked.length, walked.broken), (2, Vec::new()));
+
+    // A manifest that changed, then one that is not there.
+    let manifest = Path::new("/gold/catalog/manifests").join(format!("{first}.json"));
+    let mut bytes = files.read(&manifest).unwrap();
+    bytes.push(b' ');
+    files.write(&manifest, &bytes).unwrap();
+    for length in [2, 1] {
+        let walked = chain("prod").unwrap();
+        let broken: Vec<&str> = walked
+            .broken
+            .iter()
+            .map(|broken| broken.manifest_id.as_str())
+            .collect();
+        assert_eq!((walked.length, broken), (length, vec![first.as_str()]));
+        let _ = files.remove_file(&manifest);
+    }
 
     let latest = Path::new("/gold/catalog/envs/prod/latest");
     files.write(latest, b"?").unwrap();
@@ -123,4 +139,28 @@ fn mg_req_0712_a_result_is_tested_until_it_is_published() {
     assert!(tested());
     publish_orders(&files, &random, &fingerprint);
     assert!(!tested());
+}
+
+#[test]
+fn mg_req_0719_4_the_ossie_model_is_a_file_beside_the_name_of_the_last_one() {
+    let files = SimFileSystem::new();
+    project(&files);
+    let root = Path::new(ROOT);
+    let model = |latest: &str| {
+        let path = root.join("ossie/latest");
+        files.write(&path, latest.as_bytes()).unwrap();
+        semantic_model(&files, root)
+    };
+    let expected = root.join("ossie/model.yaml");
+    assert_eq!(model(" model.yaml\n").unwrap(), Some(expected));
+    for latest in [
+        "",
+        " \n",
+        "../project.toml",
+        "model.yaml\nother.yaml",
+        "latest",
+    ] {
+        let refused = model(latest).unwrap_err().to_string();
+        assert!(refused.contains("names no file of `ossie/`"), "{refused}");
+    }
 }

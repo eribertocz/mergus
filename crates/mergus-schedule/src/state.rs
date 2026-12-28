@@ -2,6 +2,7 @@
 //! a restarted scheduler continues from. Every writer reads, changes and renames it while it
 //! holds the lock `schedule/<environment>.state.lock`. Its layout is internal.
 
+use mergus_contracts::{Text, text};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -149,8 +150,8 @@ impl ScheduleFiles {
         files: &dyn FileSystem,
         clock: &dyn Clock,
         change: impl FnOnce(&mut ScheduleState) -> R,
-    ) -> Result<(R, Option<String>), ScheduleError> {
-        let failed = |error: PortError| ScheduleError::State(error.to_string());
+    ) -> Result<(R, Option<Text>), ScheduleError> {
+        let failed = |error: PortError| ScheduleError::State(error.text());
         files.create_dir_all(&self.dir).map_err(failed)?;
         let lock = self.state_lock();
         let mut held = None;
@@ -162,9 +163,9 @@ impl ScheduleFiles {
             clock.sleep(LOCK_PAUSE);
         }
         let Some(_held) = held else {
-            return Err(ScheduleError::State(format!(
-                "`{}` stays locked by another writer",
-                lock.display()
+            return Err(ScheduleError::State(text!(
+                "schedule-locked",
+                path = lock.display()
             )));
         };
         let (mut state, warning) = self.read_unlocked(files)?;
@@ -186,19 +187,19 @@ impl ScheduleFiles {
         match files.read(&self.state()) {
             Ok(bytes) => Ok(ScheduleState::parse(&bytes).unwrap_or_default()),
             Err(PortError::NotFound(_)) => Ok(ScheduleState::default()),
-            Err(error) => Err(ScheduleError::State(error.to_string())),
+            Err(error) => Err(ScheduleError::State(error.text())),
         }
     }
 
     fn read_unlocked(
         &self,
         files: &dyn FileSystem,
-    ) -> Result<(ScheduleState, Option<String>), ScheduleError> {
+    ) -> Result<(ScheduleState, Option<Text>), ScheduleError> {
         let path = self.state();
         let bytes = match files.read(&path) {
             Ok(bytes) => bytes,
             Err(PortError::NotFound(_)) => return Ok((ScheduleState::default(), None)),
-            Err(error) => return Err(ScheduleError::State(error.to_string())),
+            Err(error) => return Err(ScheduleError::State(error.text())),
         };
         if let Some(state) = ScheduleState::parse(&bytes) {
             return Ok((state, None));
@@ -206,14 +207,13 @@ impl ScheduleFiles {
         let broken = self.dir.join(format!("{}.json.broken", self.environment));
         files
             .rename(&path, &broken)
-            .map_err(|error| ScheduleError::State(error.to_string()))?;
+            .map_err(|error| ScheduleError::State(error.text()))?;
         Ok((
             ScheduleState::default(),
-            Some(format!(
-                "the schedule state `{}` could not be read; it was renamed `{}` and the \
-                 schedule starts from an empty state",
-                path.display(),
-                broken.display()
+            Some(text!(
+                "schedule-broken",
+                path = path.display(),
+                broken = broken.display()
             )),
         ))
     }

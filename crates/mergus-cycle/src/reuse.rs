@@ -3,6 +3,7 @@
 //! entry there, reads that entry's pinned version for the models it computes, and never
 //! writes a physical table that manifest names.
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -48,7 +49,7 @@ pub struct MixedRun {
 impl MixedRun {
     /// The message of the `MG-1205` warning, naming the reused and the computed models.
     #[must_use]
-    pub fn message(&self) -> String {
+    pub fn message(&self) -> Text {
         let names = |models: &[String]| {
             models
                 .iter()
@@ -56,11 +57,10 @@ impl MixedRun {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        format!(
-            "the run reuses the `prod` entries of {} and computes {}; until phase 0.13 such a run \
-             publishes nothing: its results stay as candidates in work",
-            names(&self.reused),
-            names(&self.computed)
+        text!(
+            "cycle-mixed-run",
+            reused = names(&self.reused),
+            computed = names(&self.computed)
         )
     }
 }
@@ -85,14 +85,9 @@ pub fn mixed_run(plan: &Plan) -> Option<MixedRun> {
 #[derive(Debug, thiserror::Error)]
 pub enum ReuseError {
     /// `prod` cannot be read.
-    #[error(transparent)]
     ProdUnreadable(#[from] ProdUnreadable),
     /// The plan would write a physical table of the current `prod` manifest
     /// (MG-REQ-1202.2).
-    #[error(
-        "model `{model}` would write the physical table `{physical}`, which the current \
-         `prod` manifest names; only `prod` writes it"
-    )]
     SharedTable {
         /// The model.
         model: String,
@@ -111,6 +106,17 @@ impl ReuseError {
         }
     }
 }
+
+impl Told for ReuseError {
+    fn text(&self) -> Text {
+        match self {
+            Self::ProdUnreadable(error) => error.text(),
+            Self::SharedTable { model, physical } => text!("cycle-shared-table", model, physical),
+        }
+    }
+}
+
+displayed!(ReuseError);
 
 /// Whether the gold of `environment` of `configuration` is `prod`'s (MG-REQ-1206.2): an
 /// environment other than `prod` that then publishes into the `prod` store (MG-REQ-1209).
@@ -149,7 +155,7 @@ pub fn prod_manifest(
     let catalog = CatalogStore::local(files, &directory);
     let previous = Previous::read(&catalog, PROD).map_err(|error| ProdUnreadable {
         location: gold.location.clone(),
-        reason: error.to_string(),
+        reason: error.text(),
     })?;
     let manifest = previous.map(|previous| previous.manifest().clone());
     // MG-REQ-0530.2: its folder may have moved since it was published.
@@ -310,7 +316,7 @@ pub fn read_reused(
     let (Some(gold), false) = (prod_gold(project.configuration), wanted.is_empty()) else {
         return Ok(BTreeMap::new());
     };
-    let unreadable = |reason: String| {
+    let unreadable = |reason: Text| {
         ReuseError::from(ProdUnreadable {
             location: gold.location.clone(),
             reason,
@@ -322,19 +328,19 @@ pub fn read_reused(
     ports
         .files
         .create_dir_all(&directory)
-        .map_err(|error| unreadable(error.to_string()))?;
+        .map_err(|error| unreadable(error.text()))?;
     let mut results = BTreeMap::new();
     for model in wanted {
         let entry = reused_entry(project.layout, prod, model)
-            .ok_or_else(|| unreadable(format!("the manifest has no entry for `{model}`")))?;
+            .ok_or_else(|| unreadable(text!("cycle-no-entry", model)))?;
         let version = entry
             .pin
             .snapshot_id
             .clone()
-            .ok_or_else(|| unreadable(format!("`{}` has no pinned snapshot", entry.name)))?;
+            .ok_or_else(|| unreadable(text!("cycle-no-pin", name = &entry.name)))?;
         let stream = store
             .read_pinned(&adapter, PROD, &entry.physical, &VersionRef::new(version))
-            .map_err(|error| unreadable(error.to_string()))?;
+            .map_err(|error| unreadable(error.text()))?;
         let path = directory.join(format!("{model}.arrow"));
         write_ipc(ports.files, &path, stream).map_err(unreadable)?;
         results.insert(model.to_owned(), path);
@@ -348,7 +354,7 @@ fn prod_adapter(
     ports: &ReusePorts<'_>,
     project: ProdProject<'_>,
     gold: &ZoneStorage,
-) -> Result<DuckLakeAdapter, String> {
+) -> Result<DuckLakeAdapter, Text> {
     let catalog = gold_lake(project.root, gold)?;
     let prod = project.configuration.for_environment(PROD).ok();
     let session = if prod.is_some_and(|config| config.gold_encrypted()) {
@@ -356,7 +362,7 @@ fn prod_adapter(
     } else {
         DuckLakeSession::open(ports.database, &catalog)
     }
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| error.text())?;
     Ok(DuckLakeAdapter::on(session, Arc::clone(&ports.clock)))
 }
 
@@ -365,13 +371,20 @@ fn write_ipc(
     files: &dyn FileSystem,
     path: &Path,
     stream: mergus_adapter::BatchStream,
-) -> Result<(), String> {
+) -> Result<(), Text> {
     let schema = stream.schema();
-    let target = files.create(path).map_err(|error| error.to_string())?;
-    let mut writer = FileWriter::try_new(target, &schema).map_err(|error| error.to_string())?;
+    let target = files
+        .create(path)
+        .map_err(|error| error.text::<Text, _>())?;
+    let mut writer =
+        FileWriter::try_new(target, &schema).map_err(|error| Text::verbatim(error.to_string()))?;
     for batch in stream {
-        let batch = batch.map_err(|error| error.to_string())?;
-        writer.write(&batch).map_err(|error| error.to_string())?;
+        let batch = batch.map_err(|error| Text::verbatim(error.to_string()))?;
+        writer
+            .write(&batch)
+            .map_err(|error| Text::verbatim(error.to_string()))?;
     }
-    writer.finish().map_err(|error| error.to_string())
+    writer
+        .finish()
+        .map_err(|error| Text::verbatim(error.to_string()))
 }

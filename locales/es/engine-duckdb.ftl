@@ -1,0 +1,42 @@
+# The texts of `mergus-engine-duckdb` (MG-REQ-1318).
+
+engine-duckdb-unrepresentable = tabla `{ $table }`, columna `{ $column }`: { $reason }
+engine-duckdb-sql = modelo `{ $model }`: DuckDB rechazó su SQL: { $message }
+engine-duckdb-locked = modelo `{ $model }`: la sesión bloqueada de la ejecución rechazó un texto del proyecto: { $access }
+engine-duckdb-boundary = la frontera `{ $path }` no es un archivo Arrow IPC legible: { $source }
+engine-duckdb-scratch = la base de datos temporal `{ $path }` no se puede eliminar: { $source }
+engine-duckdb-hash = un valor no se puede mostrar para el hash de la tabla: { $reason }
+engine-duckdb-history-rebuild = la tabla de historial `{ $table }` no se reconstruye sin `--rebuild-history` y una confirmación
+engine-duckdb-history-repeated-key = la entrada de la tabla de historial `{ $table }` tiene más de una vez { $count } { $values } de la clave `{ $column }`
+engine-duckdb-history-by-type = la columna `by` `{ $column }` de la tabla de historial `{ $table }` es `{ $data_type }`, no DATE, TIMESTAMP ni TIMESTAMPTZ
+engine-duckdb-history-null-key = la entrada de la tabla de historial `{ $table }` tiene un NULL en su columna clave `{ $key }`
+engine-duckdb-duck-db-file-not-attached = el origen { $name } no se puede conectar en modo de solo lectura: { $reason }
+engine-duckdb-postgres-not-attached = el origen { $name } no se puede conectar en modo de solo lectura: { $reason }
+engine-duckdb-catalog-not-attached = { $name } no se puede conectar en modo de solo lectura: la base de datos no puede conectarlo: { $reason }
+engine-duckdb-rolled-back = { $error }; también falló la reversión: { $rollback }
+engine-duckdb-cancelled = se canceló el segmento
+
+engine-duckdb-declared-twice = el esquema declara la columna dos veces
+engine-duckdb-not-described = DuckDB no describió { $source }
+engine-duckdb-holds-other = { $source } contiene { $actual }, y el esquema declara { $declared }
+engine-duckdb-no-such-column = { $source } no tiene esa columna
+engine-duckdb-no-exact-type = DuckDB no tiene un tipo exacto para el tipo de Arrow { $data_type }
+engine-duckdb-too-many-digits = el valor { $actual } { $shown } tiene más de { $digits } dígitos, el máximo que admite una ejecución
+engine-duckdb-rows-lack-column = las filas no tienen esa columna
+engine-duckdb-loses-zone = un valor { $source } perdería su zona horaria como { $target }
+engine-duckdb-not-exact = un valor { $source } no se puede representar de forma exacta como { $target }
+engine-duckdb-row-not-exact = el valor { $source } de la fila { $row } no se puede representar de forma exacta como { $target }
+engine-duckdb-the-file = el archivo Parquet
+engine-duckdb-segment-stopped = el segmento se detuvo
+engine-duckdb-reader-stopped = el lector se detuvo
+engine-duckdb-no-thread = no hay un hilo con el que leer: { $error }
+engine-duckdb-query-stopped = la consulta de un segmento se detuvo
+engine-duckdb-the-catalog = el catálogo `{ $catalog }`
+engine-duckdb-the-result = el resultado del paso
+engine-duckdb-file-not-unicode = el archivo DuckDB `{ $path }` no es Unicode válido
+engine-duckdb-not-found = no se encontró
+engine-duckdb-access-denied = se denegó el acceso
+engine-duckdb-no-extension = su extensión de DuckDB no está disponible
+engine-duckdb-not-encrypted = no está cifrado
+engine-duckdb-connection-failed = falló la conexión
+engine-duckdb-path-not-unicode = la ruta no es Unicode válido

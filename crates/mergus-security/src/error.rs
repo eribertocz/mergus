@@ -1,5 +1,6 @@
 //! The error of secret resolution.
 
+use mergus_contracts::{Text, Told, displayed, text};
 use mergus_ports::PortError;
 
 use crate::{KEYCHAIN_SERVICE, SecretRef};
@@ -47,39 +48,27 @@ impl SecretError {
     }
 }
 
-impl SecretError {
-    /// What happened, for a person.
-    #[must_use]
-    pub fn text(&self) -> mergus_contracts::Text {
-        use mergus_contracts::Text;
+impl Told for SecretError {
+    fn text(&self) -> Text {
         match self {
             Self::NotFound {
                 reference,
                 keychain,
-            } => Text::new("security-secret-not-found")
-                .with("reference", reference.to_string())
-                .with("variable", reference.variable())
-                .with("service", KEYCHAIN_SERVICE)
-                .with("account", reference.name())
-                .with("failed", if keychain.is_some() { "yes" } else { "no" })
-                .with(
-                    "keychain",
-                    keychain
-                        .as_ref()
-                        .map(ToString::to_string)
-                        .unwrap_or_default(),
-                ),
-            Self::File { key, path, problem } => Text::new("security-secret-file")
-                .with("path", path)
-                .with("key", key)
-                .with("problem", problem.clone()),
+            } => text!(
+                "security-secret-not-found",
+                reference = reference.to_string(),
+                variable = reference.variable(),
+                service = KEYCHAIN_SERVICE,
+                account = reference.name(),
+                failed = if keychain.is_some() { "yes" } else { "no" },
+                keychain = keychain
+                    .as_ref()
+                    .map(ToString::to_string)
+                    .unwrap_or_default()
+            ),
+            Self::File { key, path, problem } => text!("security-secret-file", path, key, problem),
         }
     }
 }
 
-/// English, for logs and records (MG-REQ-1320.2).
-impl std::fmt::Display for SecretError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.text().render(mergus_contracts::Language::English))
-    }
-}
+displayed!(SecretError);

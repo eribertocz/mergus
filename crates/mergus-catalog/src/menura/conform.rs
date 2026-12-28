@@ -1,6 +1,7 @@
 //! The check of a catalog document against the JSON Schema of the pinned Menura release
 //! (MG-REQ-0210.1), chosen by `contract` and `contract_version`, never by `$id`.
 
+use mergus_contracts::Text;
 use mergus_contracts::names::catalog::{CONTRACT, CONTRACT_VERSION};
 use mergus_contracts::names::{
     MENURA_CATALOG_SCHEMA, MENURA_CATALOG_SCHEMA_VERSION, MENURA_CATALOG_STATE,
@@ -57,19 +58,20 @@ pub fn check_document(document: &Value) -> Result<(), DocumentError> {
     else {
         return Err(DocumentError::UnknownContract { contract, version });
     };
-    let vendored = |reason: String| DocumentError::VendoredSchema {
+    let vendored = |reason: Text| DocumentError::VendoredSchema {
         contract: contract.clone(),
         reason,
     };
-    let schema: Value = serde_json::from_str(text).map_err(|error| vendored(error.to_string()))?;
-    let validator =
-        jsonschema::draft202012::new(&schema).map_err(|error| vendored(error.to_string()))?;
+    let schema: Value =
+        serde_json::from_str(text).map_err(|error| vendored(Text::verbatim(error.to_string())))?;
+    let validator = jsonschema::draft202012::new(&schema)
+        .map_err(|error| vendored(Text::verbatim(error.to_string())))?;
     match validator.iter_errors(document).next() {
         None => Ok(()),
         Some(error) => Err(DocumentError::SchemaViolation {
             contract: contract.clone(),
             pointer: error.instance_path().to_string(),
-            message: error.to_string(),
+            message: Text::verbatim(error.to_string()),
         }),
     }
 }

@@ -1,5 +1,7 @@
 //! What a command tells about an error or a warning it found.
 
+use crate::Text;
+
 /// Where the cause of a diagnostic is: a file relative to the project root, with `/`, then a
 /// line and a column from 1 when they are known (MG-REQ-0296.4).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,11 +22,11 @@ pub struct Diagnostic {
     /// Whether it is a warning, which does not fail the command (MG-REQ-0416).
     pub warning: bool,
     /// What was found.
-    pub message: String,
+    pub message: Text,
     /// Where its cause is.
     pub location: Option<Location>,
     /// What to do, when it is more precise than the catalog of errors.
-    pub hint: Option<String>,
+    pub hint: Option<Text>,
     /// The commands that fix it.
     pub next: Vec<Vec<String>>,
     /// The text of the line of the location, when the file could be read (MG-REQ-1346.1).
@@ -58,13 +60,14 @@ impl Diagnostic {
     /// # Examples
     ///
     /// ```
-    /// use mergus_contracts::Diagnostic;
+    /// use mergus_contracts::{Diagnostic, text};
     ///
-    /// let missing = Diagnostic::of_code("MG-0601", "`raw.erp__orders` was never loaded".into());
+    /// let unknown = text!("command-unknown-command", given = "rnu", closest = "run");
+    /// let missing = Diagnostic::of_code("MG-1302", unknown);
     /// assert!(!missing.warning);
     /// ```
     #[must_use]
-    pub fn of_code(code: &'static str, message: String) -> Self {
+    pub fn of_code(code: &'static str, message: Text) -> Self {
         Self {
             code,
             warning: false,
@@ -81,13 +84,14 @@ impl Diagnostic {
     /// # Examples
     ///
     /// ```
-    /// use mergus_contracts::Diagnostic;
+    /// use mergus_contracts::{Diagnostic, Text};
     ///
-    /// let held = Diagnostic::warning_of_code("MG-1008", "the column `email` is held".into());
+    /// let found = Text::verbatim("the column `email` is held");
+    /// let held = Diagnostic::warning_of_code("MG-1008", found);
     /// assert!(held.warning);
     /// ```
     #[must_use]
-    pub fn warning_of_code(code: &'static str, message: String) -> Self {
+    pub fn warning_of_code(code: &'static str, message: Text) -> Self {
         Self {
             warning: true,
             ..Self::of_code(code, message)
@@ -98,10 +102,11 @@ impl Diagnostic {
 #[cfg(test)]
 mod tests {
     use super::Diagnostic;
+    use crate::Text;
 
     #[test]
     fn mg_req_1324_a_warning_is_no_error() {
-        let message = || "the column `email` is held".to_owned();
+        let message = || Text::verbatim("the column `email` is held");
         let warning = Diagnostic::warning_of_code("MG-1008", message());
         assert!(warning.warning);
         let error = Diagnostic::of_code("MG-1008", message());

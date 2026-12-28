@@ -1,6 +1,7 @@
 //! The `data_token` of a table entry (MG-REQ-0251).
 
 use mergus_contracts::generated::mergus_manifest_v1::TableLevel;
+use mergus_contracts::{Text, Told, displayed, text};
 
 use crate::id::ManifestId;
 
@@ -23,14 +24,23 @@ pub enum TableData<'a> {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum TokenError {
     /// What is known about the data does not fit the level of the table.
-    #[error("the data of a table at level {level} is not described by {data}")]
     Mismatch {
         /// The level, as the manifest writes it.
         level: &'static str,
         /// The kind of [`TableData`] given.
-        data: &'static str,
+        data: Text,
     },
 }
+
+impl Told for TokenError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Mismatch { level, data } => text!("catalog-mismatch", level, data),
+        }
+    }
+}
+
+displayed!(TokenError);
 
 /// Returns the `data_token` of a table at `level` published by the manifest `publication`
 /// (MG-REQ-0251): for levels A, A-ext and B the native version at which it last changed
@@ -73,11 +83,11 @@ fn level_name(level: TableLevel) -> &'static str {
     }
 }
 
-fn data_name(data: TableData<'_>) -> &'static str {
+fn data_name(data: TableData<'_>) -> Text {
     match data {
-        TableData::ChangedAt(_) => "a native version",
-        TableData::Written => "a write of this publication",
-        TableData::Kept(_) => "a previous token",
-        TableData::Live => "live data",
+        TableData::ChangedAt(_) => text!("catalog-native-version"),
+        TableData::Written => text!("catalog-this-write"),
+        TableData::Kept(_) => text!("catalog-previous-token"),
+        TableData::Live => text!("catalog-live-data"),
     }
 }

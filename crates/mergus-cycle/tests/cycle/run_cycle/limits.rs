@@ -1,6 +1,7 @@
 //! Run limits: wall time, rows written and bytes scanned stop the run before they are
 //! exceeded, with nothing published, through the finalizer (MG-REQ-0718).
 
+use mergus_contracts::Text;
 use std::time::Duration;
 
 use arrow::datatypes::{DataType, Field, Schema};
@@ -318,7 +319,7 @@ impl ModelWork for Hung<'_> {
         Err(StepFailure {
             name: context.model.to_owned(),
             code: None,
-            message: message.to_owned(),
+            message: Text::verbatim(message),
         })
     }
 }

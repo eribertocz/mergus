@@ -1,82 +1,90 @@
 //! The human output of `schedule status`: one line per fact (MG-REQ-0750.1).
 
+use mergus_contracts::{Text, Value as Variable, text};
 use serde_json::Value;
 
+use super::recorded;
+
 /// The text of `value`, `-` when it has none.
-fn text(value: &Value) -> String {
-    value.as_str().unwrap_or("-").to_owned()
+fn text(value: &Value) -> &str {
+    value.as_str().unwrap_or("-")
 }
 
 /// The lines of the `mergus_schedule` document `document`; a trigger with no next time
 /// within a year shows `never`.
-pub(super) fn lines(document: &Value) -> String {
+pub(super) fn lines(document: &Value) -> Vec<Text> {
     let mut lines = state(document);
     for trigger in document["triggers"].as_array().into_iter().flatten() {
-        lines.push(format!(
-            "trigger {} ({}): next {}, last fired {}",
-            text(&trigger["name"]),
-            text(&trigger["kind"]),
-            trigger["next_at"].as_str().unwrap_or("never"),
-            text(&trigger["last_fired_at"])
+        let next = trigger["next_at"].as_str();
+        lines.push(text!(
+            "cli-schedule-trigger",
+            name = text(&trigger["name"]),
+            kind = text(&trigger["kind"]),
+            next = next.map_or_else(|| text!("cli-never"), Text::verbatim),
+            last = text(&trigger["last_fired_at"])
         ));
     }
     for table in document["tables"].as_array().into_iter().flatten() {
         let age = table["age_seconds"]
             .as_i64()
             .map_or_else(|| "-".to_owned(), |age| format!("{age}s"));
-        lines.push(format!(
-            "table {} (fresh {}): age {age}, due at {}",
-            text(&table["model"]),
-            text(&table["fresh"]),
-            text(&table["due_at"])
+        lines.push(text!(
+            "cli-schedule-table",
+            model = text(&table["model"]),
+            fresh = text(&table["fresh"]),
+            age,
+            due_at = text(&table["due_at"])
         ));
     }
-    lines.iter().map(|line| format!("{line}\n")).collect()
+    lines
 }
 
 /// The lines of the scheduler, the pause, the failures, the lease and the runs.
-fn state(document: &Value) -> Vec<String> {
-    let running = if document["scheduler_running"] == true {
-        "running"
-    } else {
-        "not running"
-    };
+fn state(document: &Value) -> Vec<Text> {
     let mut lines = vec![
-        format!("scheduler: {running}"),
-        match document["paused"].as_bool() {
-            Some(true) => format!("paused: {}", text(&document["paused_reason"])),
-            _ => "paused: no".to_owned(),
+        if document["scheduler_running"] == true {
+            text!("cli-scheduler-running")
+        } else {
+            text!("cli-scheduler-not-running")
         },
-        format!("failed runs: {}", document["failed_runs"]),
+        match document["paused"].as_bool() {
+            Some(true) => {
+                let reason = recorded(text(&document["paused_reason"]));
+                text!("cli-schedule-is-paused", reason)
+            }
+            _ => text!("cli-schedule-not-paused"),
+        },
+        text!(
+            "cli-schedule-failed-runs",
+            count = document["failed_runs"].to_string()
+        ),
     ];
     if let Some(lease) = document.get("lease") {
-        lines.push(format!(
-            "lease: `{}` run {} on `{}` until {}",
-            text(&lease["command"]),
-            text(&lease["run_id"]),
-            text(&lease["host"]),
-            text(&lease["expires_at"])
+        lines.push(text!(
+            "cli-schedule-lease",
+            command = text(&lease["command"]),
+            run_id = text(&lease["run_id"]),
+            host = text(&lease["host"]),
+            until = text(&lease["expires_at"])
         ));
     }
     if let Some(run) = document.get("run_in_progress") {
-        lines.push(format!("run in progress: {}", text(&run["run_id"])));
+        lines.push(text!("cli-schedule-run", run_id = text(&run["run_id"])));
     }
     if let Some(pending) = document.get("pending") {
-        let reasons: Vec<String> = pending["reasons"]
-            .as_array()
-            .map(|reasons| reasons.iter().map(text).collect())
-            .unwrap_or_default();
-        lines.push(format!(
-            "pending since {}: {}",
-            text(&pending["since"]),
-            reasons.join("; ")
+        let reasons = pending["reasons"].as_array().into_iter().flatten();
+        let reasons = reasons.map(|reason| recorded(text(reason))).collect();
+        lines.push(text!(
+            "cli-schedule-pending",
+            since = text(&pending["since"]),
+            reasons = Variable::Listed(reasons, "; ")
         ));
     }
     if let Some(retry) = document.get("retry") {
-        lines.push(format!(
-            "retry at {}, {} left",
-            text(&retry["at"]),
-            retry["retries_left"]
+        lines.push(text!(
+            "cli-schedule-retry",
+            at = text(&retry["at"]),
+            left = retry["retries_left"].to_string()
         ));
     }
     lines

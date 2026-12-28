@@ -1,6 +1,7 @@
 //! MG-REQ-0803.3 and MG-REQ-0803.4: stage 5 tests a result before any reader of it runs, and
 //! the models its tests name go first, or its last tests wait for those that read it.
 
+use mergus_contracts::Text;
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_cycle::{Executed, Run, RunError};
@@ -39,7 +40,7 @@ impl ResultTests for Named {
         let blocked = (self.blocks == Some(model)).then(|| StepFailure {
             name: model.to_owned(),
             code: Some("MG-0804"),
-            message: "blocked".to_owned(),
+            message: Text::verbatim("blocked"),
         });
         Ok(ResultVerdict {
             records: Vec::new(),

@@ -1,6 +1,8 @@
 //! A table location names where a table is read from, never how to log in to it
 //! (MG-REQ-0254).
 
+use mergus_contracts::{Text, Told, displayed, text};
+
 /// The text of a secret reference (MG-REQ-1001), compared in ASCII lower case.
 const SECRET: &str = "secret:";
 
@@ -40,15 +42,24 @@ const CREDENTIAL_KEYS: [&str; 24] = [
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum LocationError {
     /// The location contains `secret:`, in any letter case (MG-REQ-0254.2).
-    #[error("a location must not contain a secret reference `secret:`")]
     SecretReference,
     /// An authority of the location holds user information before `@` (MG-REQ-0254.3).
-    #[error("a location must not contain user information before `@`")]
     UserInfo,
     /// A parameter of the location carries a credential (MG-REQ-0254.4, MG-REQ-0254.5).
-    #[error("a location must not carry a credential in its parameter `{0}`")]
     CredentialParameter(String),
 }
+
+impl Told for LocationError {
+    fn text(&self) -> Text {
+        match self {
+            Self::SecretReference => text!("catalog-secret-reference"),
+            Self::UserInfo => text!("catalog-user-info"),
+            Self::CredentialParameter(detail) => text!("catalog-credential-parameter", detail),
+        }
+    }
+}
+
+displayed!(LocationError);
 
 /// Checks that the table or catalog location `location` contains no credential, no secret
 /// reference and no parameter that carries one, with the checks of MG-REQ-0254.2 to

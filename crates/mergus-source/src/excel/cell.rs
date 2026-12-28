@@ -2,6 +2,7 @@
 //! it (MG-REQ-0461.7), and the name Excel gives it.
 
 use mergus_contracts::time::{clock_text, date_text, days_from_civil};
+use mergus_contracts::{Text, Told, displayed, text};
 
 use crate::temporal::Temporal;
 
@@ -184,22 +185,23 @@ pub struct CellRef {
     pub file: String,
     /// The sheet; empty for a file that has none, such as a CSV file.
     pub sheet: String,
-    /// The name of the cell, such as `B2`.
-    pub cell: String,
+    /// The name of the cell, such as `B2`, or its record and column.
+    pub cell: Text,
     /// What it holds, as text; `None` when a decision on personal data hides it.
     pub shown: Option<String>,
 }
 
-impl std::fmt::Display for CellRef {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}, ", self.file)?;
+impl Told for CellRef {
+    fn text(&self) -> Text {
+        let mut place = self.file.clone();
         if !self.sheet.is_empty() {
-            write!(f, "{}, ", self.sheet)?;
+            place.push_str(", ");
+            place.push_str(&self.sheet);
         }
-        write!(f, "{}", self.cell)?;
+        let cell = &self.cell;
         match &self.shown {
-            Some(shown) => write!(f, ": \"{shown}\""),
-            None => Ok(()),
+            Some(shown) => text!("source-cell-holding", place, cell, shown),
+            None => text!("source-cell", place, cell),
         }
     }
 }
@@ -242,19 +244,21 @@ impl Cells {
     }
 }
 
-impl std::fmt::Display for Cells {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for (index, cell) in self.first.iter().enumerate() {
-            let between = if index == 0 { "" } else { "; " };
-            write!(f, "{between}{cell}")?;
-        }
+impl Told for Cells {
+    fn text(&self) -> Text {
+        let mut cells: Vec<Text> = self.first.iter().map(Told::text).collect();
         let more = self.count - self.first.len() as u64;
         if more > 0 {
-            write!(f, "; and {more} more")?;
+            cells.push(text!("source-more-cells", more));
         }
-        Ok(())
+        text!(
+            "source-listed",
+            items = mergus_contracts::Value::Listed(cells, "; ")
+        )
     }
 }
+
+displayed!(CellRef, Cells);
 
 #[cfg(test)]
 mod tests {

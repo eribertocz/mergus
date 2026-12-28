@@ -1,6 +1,7 @@
 //! `mergus dev` (MG-REQ-1308) on simulated ports: each look of the command at the files is
 //! one step of a script that saves files, and ends with Ctrl-C.
 
+use mergus_contracts::Text;
 use std::cell::RefCell;
 use std::path::Path;
 use std::sync::Mutex;
@@ -120,7 +121,7 @@ impl Refresh for Asked {
             self.asked.borrow_mut().extend(ended);
             return Ok(None);
         }
-        output.progress(&format!("preview of {model}"))?;
+        output.progress(&Text::verbatim(format!("preview of {model}")))?;
         Ok(Some(Vec::new()))
     }
 }
@@ -197,7 +198,7 @@ impl Listener for Lines {
             _ => {}
         }
         if self.stdout.len() + self.stderr.len() > SAID {
-            return Err(CommandError::Internal("`dev` has no end".to_owned()));
+            return Err(CommandError::Internal(Text::verbatim("`dev` has no end")));
         }
         Ok(())
     }

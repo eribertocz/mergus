@@ -7,7 +7,7 @@ use duckdb::Config;
 
 use super::resources::limited;
 use super::{RealDatabase, failed};
-use crate::{Extension, PortError};
+use crate::{Extension, PortError, message};
 
 #[cfg(test)]
 mod tests;
@@ -45,9 +45,9 @@ fn spilling(config: Config, dir: Option<&Path>) -> Result<Config, PortError> {
         return Ok(config);
     };
     let text = dir.to_str().ok_or_else(|| {
-        PortError::Failed(format!(
-            "the temporary directory `{}` is not valid Unicode",
-            dir.display()
+        PortError::Failed(message!(
+            "ports-temporary-not-unicode",
+            path = dir.display()
         ))
     })?;
     config.with("temp_directory", text).map_err(failed)
@@ -57,9 +57,9 @@ impl RealDatabase {
     /// Returns the configuration of every connection.
     pub(super) fn config(&self) -> Result<Config, PortError> {
         let dir = self.extension_dir.to_str().ok_or_else(|| {
-            PortError::Failed(format!(
-                "the extension directory `{}` is not valid Unicode",
-                self.extension_dir.display()
+            PortError::Failed(message!(
+                "ports-extensions-not-unicode",
+                path = self.extension_dir.display()
             ))
         })?;
         let mut config = Config::default()

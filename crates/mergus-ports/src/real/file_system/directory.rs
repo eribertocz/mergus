@@ -5,7 +5,7 @@ use std::io;
 use std::path::Path;
 
 use super::{at, place, shown};
-use crate::PortError;
+use crate::{Operation, PortError, message};
 
 /// Moves the directory `from` to `to`, where nothing may exist, in one rename of the
 /// operating system, then on Unix flushes the directories of `to` and `from`, so the move
@@ -13,9 +13,9 @@ use crate::PortError;
 pub(super) fn rename(from: &Path, to: &Path) -> Result<(), PortError> {
     if !from.is_dir() {
         return Err(match from.try_exists() {
-            Ok(true) => place("rename", from).failed("it is not a directory"),
-            Ok(false) => PortError::NotFound(place("rename", from)),
-            Err(error) => at("rename", from)(error),
+            Ok(true) => place(Operation::Rename, from).failed(message!("ports-why-no-directory")),
+            Ok(false) => PortError::NotFound(place(Operation::Rename, from)),
+            Err(error) => at(Operation::Rename, from)(error),
         });
     }
     // A rename onto an empty directory succeeds on Unix: refuse anything at `to` first. A
@@ -33,7 +33,7 @@ pub(super) fn rename(from: &Path, to: &Path) -> Result<(), PortError> {
         {
             return Err(PortError::Conflict(shown(to)));
         }
-        Err(error) => return Err(at("rename", from)(error)),
+        Err(error) => return Err(at(Operation::Rename, from)(error)),
     }
     sync_directory(to)?;
     sync_directory(from)
@@ -48,7 +48,7 @@ pub(super) fn sync_directory(path: &Path) -> Result<(), PortError> {
     {
         fs::File::open(parent)
             .and_then(|directory| directory.sync_all())
-            .map_err(at("flush", parent))?;
+            .map_err(at(Operation::Flush, parent))?;
     }
     #[cfg(not(unix))]
     let _ = path;

@@ -3,6 +3,7 @@
 use jsonschema::ValidationError;
 use jsonschema::error::ValidationErrorKind;
 use jsonschema::paths::LocationSegment;
+use mergus_contracts::{Text, text};
 use serde_json::Value;
 
 use super::ConfigKind;
@@ -56,8 +57,8 @@ fn scheduled(problem: &mut ProjectError) {
             line,
             key,
             match suggestion {
-                Some(name) => format!("is not a key of the schedule; did you mean `{name}`?"),
-                None => "is not a key of the schedule; remove it".to_owned(),
+                Some(name) => text!("project-schedule-key-meant", name = &*name),
+                None => text!("project-schedule-key"),
             },
         ),
         ProjectError::InvalidValue {
@@ -132,9 +133,9 @@ impl Report<'_> {
                 line: self.line(&at, false),
                 key: dotted(&at),
                 message: if at.len() == 1 {
-                    "is not a table of `webhook` and `signing_key`"
+                    text!("project-not-webhook")
                 } else {
-                    "is not a secret reference"
+                    text!("project-not-a-secret-reference")
                 }
                 .to_owned(),
                 suggestion: None,
@@ -252,7 +253,7 @@ impl Report<'_> {
             path: self.path.to_owned(),
             line,
             key: dotted(at),
-            message: error.to_string(),
+            message: Text::verbatim(error.to_string()),
             suggestion,
         }
     }

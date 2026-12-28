@@ -26,6 +26,9 @@
 //! - `error-catalog`: every error code has a complete file in `crates/mergus-cli/errors/`, in
 //!   the range of its rules and emitted by a test, and the codes of an area have no gap
 //!   (MG-REQ-1335).
+//! - `messages`: every text for a person comes from the message files of `locales/`, with the
+//!   same keys and variables in each language, and the error catalog is in Spanish too;
+//!   `messages-generate` writes the descriptions of the schemas there (MG-REQ-1318).
 //! - `doctests`: every public function and trait of the command API and of the contracts has
 //!   an example that runs (MG-REQ-0106).
 //! - `license-headers`: every member declares its license in `Cargo.toml` (MG-REQ-1747).
@@ -96,6 +99,7 @@ mod guards;
 mod levels;
 mod license;
 mod lints;
+mod messages;
 mod mutation;
 mod release_notices;
 mod release_sheet;
@@ -126,7 +130,8 @@ use failure::Failure;
 
 const USAGE: &str = "usage: cargo xtask <clippy|unsafe|missing-docs|reproducible-build|\
      check-boundaries|language|size|secrets|sql-concatenation|typed-sql|crate-docs|crate-size|\
-     doctests|error-catalog|license-headers|governance-files|release-trigger|test-levels|\
+     doctests|error-catalog|messages|messages-generate|license-headers|governance-files|\
+     release-trigger|test-levels|\
      property-tests|fuzz-targets|nightly|release-notices|release-licenses|release-sheet|contracts-generate|\
      contracts-generated|schema-documented|scope|commit-format|contract-compatibility|\
      session-identity|independent-review|issue-format|pr-format|deny-rules|repository-settings|\
@@ -209,6 +214,8 @@ fn check(command: &str) -> Result<(), Failure> {
         "crate-size" => crate_size::check(&root),
         "doctests" => content::check(&root, doctests::DOCTESTS),
         "error-catalog" => error_catalog::check(&root),
+        "messages" => messages::check(&root),
+        "messages-generate" => messages::generate(&root),
         "license-headers" => license::check(&root),
         "governance-files" => governance_files::check(&root),
         "release-trigger" => release_trigger::check(&root),

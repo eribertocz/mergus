@@ -2,6 +2,7 @@
 //! written (MG-REQ-0210.1, MG-REQ-0210.3).
 
 use mergus_catalog::{CatalogStore, DocumentKind, check_document, check_state_rules};
+use mergus_contracts::{Told, text};
 use serde_json::Value;
 
 use super::error::{PublicationStep, PublishError};
@@ -32,7 +33,7 @@ pub(super) fn conform(
     let new_schema = documents.schema.is_some().then_some(&schema);
     for document in new_schema.into_iter().chain([&state]) {
         check_document(document).map_err(|error| PublishError::InvalidDocument {
-            reason: error.to_string(),
+            reason: error.text(),
         })?;
     }
     check_state_rules(&state, &schema).map_err(PublishError::StateRule)
@@ -40,6 +41,6 @@ pub(super) fn conform(
 
 fn parse(bytes: &[u8]) -> Result<Value, PublishError> {
     serde_json::from_slice(bytes).map_err(|error| PublishError::InvalidDocument {
-        reason: format!("a catalog document is not JSON: {error}"),
+        reason: text!("publish-document-not-json", error),
     })
 }

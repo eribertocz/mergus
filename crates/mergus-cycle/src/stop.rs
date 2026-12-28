@@ -1,7 +1,7 @@
 //! Why the cycle stops before it ends, and the diagnostics of what it found.
 
 use mergus_contracts::names::BINARY;
-use mergus_contracts::{Diagnostic, Location};
+use mergus_contracts::{Diagnostic, Location, Text, Told, displayed, text};
 use mergus_load::InputError;
 use mergus_plan::StepFailure;
 use mergus_ports::PortError;
@@ -17,15 +17,13 @@ use crate::{ReadError, RunError};
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CycleError {
     /// A selection holds a word that is not a selector (MG-REQ-1305).
-    #[error("`{given}` is not a selector: {reason}")]
     InvalidSelector {
         /// The word given.
         given: String,
         /// Why it is not a selector.
-        reason: &'static str,
+        reason: Text,
     },
     /// Something named does not exist in the project (MG-REQ-1305, MG-REQ-1310).
-    #[error("{kind} `{given}` does not exist{}", did_you_mean(.closest.as_deref()))]
     UnknownName {
         /// What was named: `model`, `source` or `step`.
         kind: &'static str,
@@ -35,17 +33,13 @@ pub enum CycleError {
         closest: Option<String>,
     },
     /// There is no DuckDB, whose extensions need a user cache directory (MG-REQ-0710).
-    #[error("no DuckDB is available: there is no user cache directory for its extensions")]
     NoDatabase,
     /// A file or directory of the project cannot be read.
-    #[error("the project cannot be read: {0}")]
-    Unreadable(String),
+    Unreadable(Text),
     /// A port failed with a code of its own (MG-REQ-0153).
-    #[error(transparent)]
     Port(PortError),
     /// A defect of Mergus.
-    #[error("internal error: {0}")]
-    Internal(String),
+    Internal(Text),
 }
 
 impl CycleError {
@@ -78,30 +72,44 @@ impl CycleError {
 
     /// What to do, when it is more precise than the catalog of errors.
     #[must_use]
-    pub fn hint(&self) -> Option<String> {
+    pub fn hint(&self) -> Option<Text> {
         match self {
             Self::UnknownName {
                 closest: Some(closest),
                 ..
-            } => Some(format!("Use `{closest}`.")),
+            } => Some(text!("cycle-use", closest)),
             _ => None,
         }
     }
 }
 
-/// `; did you mean ...?` when there is a `closest` name (MG-REQ-0359).
-fn did_you_mean(closest: Option<&str>) -> String {
-    closest.map_or_else(String::new, |closest| {
-        format!("; did you mean `{closest}`?")
-    })
-}
-
 impl From<UndeclaredEnvironment> for CycleError {
     /// The environment of a command is checked before it starts (MG-REQ-1206.3).
     fn from(error: UndeclaredEnvironment) -> Self {
-        Self::Internal(error.to_string())
+        Self::Internal(error.text())
     }
 }
+
+impl Told for CycleError {
+    fn text(&self) -> Text {
+        match self {
+            Self::InvalidSelector { given, reason } => {
+                text!("cycle-invalid-selector", given, reason)
+            }
+            Self::UnknownName {
+                kind,
+                given,
+                closest,
+            } => text!("cycle-unknown-name", kind, given).suggesting(closest.as_deref()),
+            Self::NoDatabase => text!("cycle-no-database"),
+            Self::Unreadable(detail) => text!("cycle-cycle-unreadable", detail),
+            Self::Port(error) => error.text(),
+            Self::Internal(detail) => text!("cycle-internal", detail),
+        }
+    }
+}
+
+displayed!(CycleError);
 
 /// Why a part of the cycle gives nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -138,8 +146,8 @@ impl From<LayoutError> for Stop {
             LayoutError::Invalid(errors) => {
                 Self::Refused(errors.iter().map(project_diagnostic).collect())
             }
-            LayoutError::Port(error) => CycleError::Unreadable(error.to_string()).into(),
-            error @ LayoutError::Schema(_) => CycleError::Internal(error.to_string()).into(),
+            LayoutError::Port(error) => CycleError::Unreadable(error.text()).into(),
+            error @ LayoutError::Schema(_) => CycleError::Internal(error.text()).into(),
         }
     }
 }
@@ -172,14 +180,14 @@ impl From<StepFailure> for Stop {
 
 impl From<InputError> for Stop {
     fn from(error: InputError) -> Self {
-        Self::of_coded(error.code(), error.to_string())
+        Self::of_coded(error.code(), error.text())
     }
 }
 
 impl Stop {
     /// The failure `message` of another crate: a refusal with its `code`, a defect of Mergus
     /// without one.
-    pub(crate) fn of_coded(code: Option<&'static str>, message: String) -> Self {
+    pub(crate) fn of_coded(code: Option<&'static str>, message: Text) -> Self {
         match code {
             Some(code) => Diagnostic::of_code(code, message).into(),
             None => CycleError::Internal(message).into(),
@@ -196,21 +204,18 @@ pub fn project_diagnostic(error: &ProjectError) -> Diagnostic {
             column: error.column(),
             ..Location::at(error.path(), error.line())
         }),
-        hint: project_hint(error.code()).map(str::to_owned),
-        ..Diagnostic::of_code(error.code(), error.to_string())
+        hint: project_hint(error.code()),
+        ..Diagnostic::of_code(error.code(), error.text())
     }
 }
 
 /// The hint of a project problem whose catalog `Fix` starts with an example, which would
 /// read as if it named the file at fault.
-fn project_hint(code: &str) -> Option<&'static str> {
+fn project_hint(code: &str) -> Option<Text> {
     match code {
-        "MG-0301" => Some("Rename one of the two files so that every model name is unique."),
-        "MG-0302" => Some("Rename it to the valid name the message suggests."),
-        "MG-0309" => Some(
-            "Store the value in a secret backend and reference it as \
-                 `{ secret = \"<name>\" }`.",
-        ),
+        "MG-0301" => Some(text!("cycle-hint-unique")),
+        "MG-0302" => Some(text!("cycle-hint-rename")),
+        "MG-0309" => Some(text!("cycle-hint-secret")),
         _ => None,
     }
 }
@@ -224,7 +229,7 @@ pub fn warning_diagnostic(warning: &ProjectWarning) -> Diagnostic {
             column: warning.column(),
             ..Location::at(warning.path(), warning.line())
         }),
-        ..Diagnostic::warning_of_code(warning.code(), warning.to_string())
+        ..Diagnostic::warning_of_code(warning.code(), warning.text())
     }
 }
 
@@ -235,23 +240,23 @@ pub fn publication_diagnostics(error: &PublishError) -> Vec<Diagnostic> {
     if let PublishError::SchemaGate(errors) = error {
         return errors
             .iter()
-            .map(|error| Diagnostic::of_code(error.code, error.to_string()))
+            .map(|error| Diagnostic::of_code(error.code, error.text()))
             .collect();
     }
-    vec![Diagnostic::of_code(error.code(), error.to_string())]
+    vec![Diagnostic::of_code(error.code(), error.text())]
 }
 
 /// The diagnostic of a secret reference that does not resolve: the fix of a name is
 /// `mergus secret set <name>` (MG-REQ-1004.3), the fix of a file that of the catalog.
 #[must_use]
 pub fn secret_diagnostic(error: &SecretError) -> Diagnostic {
-    let found = Diagnostic::of_code(error.code(), error.to_string());
+    let found = Diagnostic::of_code(error.code(), error.text());
     let Some(reference) = error.reference() else {
         return found;
     };
     let command = [BINARY, "secret", "set", reference.name()].map(str::to_owned);
     Diagnostic {
-        hint: Some(format!("Run `{}`.", command.join(" "))),
+        hint: Some(text!("cycle-hint-run", command = command.join(" "))),
         next: vec![command.to_vec()],
         ..found
     }

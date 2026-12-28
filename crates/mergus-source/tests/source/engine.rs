@@ -135,7 +135,7 @@ fn mismatch(error: &ConnectError) -> Option<(&str, DatabaseEngine, Option<&str>)
             declared,
             detected,
             ..
-        } => Some((source_name.as_str(), *declared, detected.as_deref())),
+        } => Some((source_name.as_str(), *declared, detected.as_deref().ok())),
         ConnectError::Port(_) => None,
     }
 }

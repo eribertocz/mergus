@@ -9,7 +9,7 @@ use arrow::datatypes::SchemaRef;
 use arrow::ipc::reader::FileReader;
 use mergus_adapter::BatchStream;
 use mergus_ports::types::duckdb_type;
-use mergus_ports::{DatabaseConnection, FileSystem, PortError, ResultColumn};
+use mergus_ports::{DatabaseConnection, FileSystem, PortError, ResultColumn, message};
 
 use crate::{CANDIDATES, RESULT};
 
@@ -73,12 +73,10 @@ pub(super) fn read(
 /// Fails with [`PortError::Failed`] when the file cannot be read or is not Arrow IPC.
 pub(super) fn read_file(files: &dyn FileSystem, path: &Path) -> Result<Rows, PortError> {
     let failed =
-        |reason: String| PortError::Failed(format!("the candidate `{}`: {reason}", path.display()));
-    let reader = FileReader::try_new(files.open(path)?, None).map_err(|e| failed(e.to_string()))?;
+        |reason| PortError::Failed(message!("publish-candidate", path = path.display(), reason));
+    let reader = FileReader::try_new(files.open(path)?, None).map_err(failed)?;
     let schema = reader.schema();
-    let batches = reader
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| failed(e.to_string()))?;
+    let batches = reader.collect::<Result<Vec<_>, _>>().map_err(failed)?;
     Ok(Rows { schema, batches })
 }
 
@@ -94,7 +92,11 @@ pub(super) fn columns(
 ) -> Result<Vec<String>, PortError> {
     let path = result(root, fingerprint);
     let reader = FileReader::try_new(files.open(&path)?, None).map_err(|error| {
-        PortError::Failed(format!("the candidate `{}`: {error}", path.display()))
+        PortError::Failed(message!(
+            "publish-candidate",
+            path = path.display(),
+            reason = error
+        ))
     })?;
     Ok(reader
         .schema()

@@ -3,11 +3,11 @@
 
 use std::path::Path;
 
-use mergus_contracts::Diagnostic;
 use mergus_contracts::generated::mergus_events_v1::{
     CommandResult, Planned, SourceImpact, Step as EventStep,
 };
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
+use mergus_contracts::{Diagnostic, Told, text};
 use mergus_cycle::{PlannedRun, attach_source, plan_run, warning_diagnostic};
 use mergus_load::{raw_off_sources, raw_retention, show_retention};
 use mergus_plan::Plan;
@@ -21,7 +21,6 @@ use crate::commands::args::Invocation;
 use crate::commands::asked::asked;
 use crate::commands::error::CommandError;
 use crate::commands::halt::Halt;
-use crate::commands::metrics;
 use crate::commands::models::{self, Opened};
 use crate::commands::output::{Output, no_result};
 use crate::commands::ports::Ports;
@@ -61,7 +60,7 @@ pub(crate) fn command(
     let (impacts, warnings) = all_impacts(ports, &read.root, configuration);
     let target = publication_target(ports.files, &read);
     if matches!(target, Ok(Some(target)) if target.model.is_none()) {
-        output.progress(metrics::NONE)?;
+        output.progress(&text!("runtime-no-metrics"))?;
     }
     let result = result(plan, relative, configuration, &impacts);
     // `promote --dry-run` plans too, and has no result of its own (MG-REQ-0265.1).
@@ -167,7 +166,11 @@ fn impacts(
             Ok(attached) => (attached, None),
             Err(diagnostic) => (
                 None,
-                Some(format!("{} {}", diagnostic.code, diagnostic.message)),
+                Some(text!(
+                    "runtime-coded",
+                    code = diagnostic.code,
+                    message = &diagnostic.message
+                )),
             ),
         };
     let known = source_impact(attached.as_mut(), source, &care);
@@ -176,7 +179,7 @@ fn impacts(
         attached.connection.detach(&attached.alias).ok();
     }
     let impacts = known.unwrap_or_else(|error| {
-        reason = Some(error.to_string());
+        reason = Some(error.text());
         source_impact(None, source, &care).unwrap_or_default()
     });
     let warning = reason.map(|reason| {
@@ -184,7 +187,7 @@ fn impacts(
             source_name: source.name.clone(),
             reason,
         };
-        Diagnostic::warning_of_code(unknown.code(), unknown.to_string())
+        Diagnostic::warning_of_code(unknown.code(), unknown.text())
     });
     (impacts, warning)
 }
@@ -196,7 +199,7 @@ fn write(files: &dyn FileSystem, root: &Path, plan: &Plan) -> Result<String, Com
     let path = root.join(&relative);
     let unwritable = |error: PortError| CommandError::Unwritable {
         path: relative.clone(),
-        message: error.to_string(),
+        message: error.text(),
     };
     if !files.exists(&path).map_err(unwritable)? {
         files

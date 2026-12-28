@@ -13,7 +13,7 @@ use crate::failure::Failure;
 use crate::{cargo, ci_parts, simulation, traceability, workspace};
 
 /// The steps, in the order they run.
-pub(crate) const STEPS: [&str; 28] = [
+pub(crate) const STEPS: [&str; 29] = [
     "fmt",
     "contracts-generated",
     "schema-documented",
@@ -32,6 +32,7 @@ pub(crate) const STEPS: [&str; 28] = [
     "doctests",
     "crate-docs",
     "error-catalog",
+    "messages",
     "license-headers",
     "governance-files",
     "release-trigger",
@@ -244,6 +245,14 @@ mod tests {
         let root = workspace::root().unwrap();
         let justfile = workspace::read(&root.join("justfile")).unwrap();
         assert!(justfile.contains("\nerror-catalog:\n    cargo xtask error-catalog\n"));
+    }
+
+    #[test]
+    fn mg_req_1318_ci_runs_the_messages_check() {
+        assert!(STEPS.contains(&"messages"));
+        let root = workspace::root().unwrap();
+        let justfile = workspace::read(&root.join("justfile")).unwrap();
+        assert!(justfile.contains("\nmessages:\n    cargo xtask messages\n"));
     }
 
     #[test]

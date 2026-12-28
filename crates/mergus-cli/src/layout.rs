@@ -3,6 +3,7 @@
 use std::fmt::Write;
 
 use mergus_contracts::names::BINARY;
+use mergus_contracts::{Language, Text, text};
 use mergus_runtime::Resolved;
 
 /// The ANSI sequences of the colored layout.
@@ -27,8 +28,9 @@ impl Paint {
 }
 
 /// Renders `resolved` as a block of lines that ends with an empty line: title, location,
-/// source excerpt, then `why`, `fix` and `more`. A warning is titled `warning` in yellow.
-pub(crate) fn render(resolved: &Resolved<'_>, color: bool) -> String {
+/// source excerpt, then `why`, `fix` and `more`, in `language`. A warning is titled `warning`
+/// in yellow.
+pub(crate) fn render(resolved: &Resolved<'_>, language: Language, color: bool) -> String {
     let paint = Paint(color);
     let diagnostic = resolved.diagnostic;
     let location = diagnostic.location.as_ref();
@@ -37,14 +39,15 @@ pub(crate) fn render(resolved: &Resolved<'_>, color: bool) -> String {
     let pad = " ".repeat(width);
     let bar = paint.on(BLUE, &format!("{pad} |"));
     let (title, accent) = if diagnostic.warning {
-        ("warning", YELLOW)
+        ("cli-warning", YELLOW)
     } else {
-        ("error", RED)
+        ("cli-error", RED)
     };
+    let title = Text::new(title).render(language);
     let mut text = format!(
         "{}{}\n",
         paint.on(accent, &format!("{title}[{}]", diagnostic.code)),
-        paint.on(BOLD, &format!(": {}", diagnostic.message)),
+        paint.on(BOLD, &format!(": {}", diagnostic.message.render(language))),
     );
     if let Some(at) = location {
         let mut place = at.file.clone();
@@ -60,9 +63,14 @@ pub(crate) fn render(resolved: &Resolved<'_>, color: bool) -> String {
         }
     }
     let equals = paint.on(BLUE, &format!("{pad} ="));
-    let _ = writeln!(text, "{equals} why: {}", resolved.why);
-    let _ = writeln!(text, "{equals} fix: {}", resolved.hint);
-    let _ = writeln!(text, "{equals} more: {BINARY} explain {}", diagnostic.code);
+    let command = format!("{BINARY} explain {}", diagnostic.code);
+    for line in [
+        text!("cli-why", why = resolved.why(language)),
+        text!("cli-fix", fix = resolved.hint(language)),
+        text!("cli-more", command),
+    ] {
+        let _ = writeln!(text, "{equals} {}", line.render(language));
+    }
     text.push('\n');
     text
 }

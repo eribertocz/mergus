@@ -170,7 +170,11 @@ fn mg_req_0806_a_test_that_cannot_be_computed_is_mg_0808() {
         assert_eq!(failure.code, Some("MG-0808"), "{check}: {failure:?}");
         assert_eq!(failure.name, "a");
         for part in ["model `a`", "Conversion Error: ", "'open'"] {
-            assert!(failure.message.contains(part), "{}", failure.message);
+            assert!(
+                failure.message.to_string().contains(part),
+                "{}",
+                failure.message
+            );
         }
     }
 }
@@ -224,7 +228,7 @@ fn mg_req_0816_failure_message_contents() {
     ];
     for (gate, expected) in cases {
         let message = gate.message(None).unwrap();
-        assert!(message.starts_with(expected), "{message}");
+        assert!(message.to_string().starts_with(expected), "{message}");
     }
 }
 

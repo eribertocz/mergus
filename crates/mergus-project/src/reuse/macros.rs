@@ -1,11 +1,14 @@
 //! Macros: DuckDB macros only (MG-REQ-0641), with unique names that shadow no built-in
 //! (MG-REQ-0642), fingerprinted by use (MG-REQ-0644).
 
+use mergus_contracts::{Text, text};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use mergus_contracts::hash::sha256_hex;
-use mergus_ports::{CatalogMacro, Database, FileSystem, MacroRun, PortError, SqlParser, SqlText};
+use mergus_ports::{
+    CatalogMacro, Database, FileSystem, MacroRun, PortError, SqlParser, SqlText, message,
+};
 use serde_json::Value;
 
 use super::statement::Statements;
@@ -97,13 +100,12 @@ pub fn sql_calls(parser: &dyn SqlParser, sql: &str) -> Result<BTreeSet<String>, 
 /// Returns `tree`, the parser's tree of `text`, read.
 fn read_tree(tree: &str, text: &str) -> Result<Value, LayoutError> {
     let tree: Value = serde_json::from_str(tree).map_err(|error| {
-        PortError::Failed(format!(
-            "the SQL parser returned a tree that is not JSON: {error}"
-        ))
+        PortError::Failed(message!("project-ports-tree", error = error.to_string()))
     })?;
     if tree.get("error").and_then(Value::as_bool) != Some(false) {
-        return Err(LayoutError::Port(PortError::Failed(format!(
-            "the SQL parser does not read `{text}`"
+        return Err(LayoutError::Port(PortError::Failed(message!(
+            "project-ports-not-read",
+            text
         ))));
     }
     Ok(tree)
@@ -187,28 +189,28 @@ struct Read {
 impl Read {
     /// Runs the macro file at `path`, holding `bytes`, and records its macros or problems.
     fn file(&mut self, path: &str, bytes: &[u8], database: &dyn Database) -> Result<(), PortError> {
-        let forbidden = |reason: String| ProjectError::ForbiddenMacroFile {
+        let forbidden = |reason: Text| ProjectError::ForbiddenMacroFile {
             path: path.to_owned(),
             reason,
         };
         let Ok(text) = std::str::from_utf8(bytes) else {
             self.problems
-                .push(forbidden("its text is not UTF-8".to_owned()));
+                .push(forbidden(text!("project-macro-not-utf8")));
             return Ok(());
         };
         let run = database.run_macros(&SqlText::external(text))?;
         if let Some(message) = &run.refused {
             let message = message.split("\n\nLINE ").next().unwrap_or(message);
-            self.problems.push(forbidden(format!(
-                "DuckDB refuses a statement ({})",
-                message.trim_end()
+            self.problems.push(forbidden(text!(
+                "project-macro-refused",
+                message = message.trim_end()
             )));
             return Ok(());
         }
         if !run.changed.is_empty() {
-            self.problems.push(forbidden(format!(
-                "it creates objects other than macros, seen in {}",
-                changed_functions(&run)
+            self.problems.push(forbidden(text!(
+                "project-macro-other-objects",
+                functions = changed_functions(&run)
             )));
             return Ok(());
         }
@@ -231,7 +233,7 @@ impl Read {
                 let at = found.text.to_ascii_lowercase().find(&found.name);
                 let at = Position::of(&found.text, at.unwrap_or(0));
                 for construct in forbidden_in(&tree, &overload.definition, &known) {
-                    let construct = format!("{construct} in the macro `{}`", found.name);
+                    let construct = text!("project-in-the-macro", construct, name = &found.name);
                     self.problems.push(forbidden(&found.path, at, construct));
                 }
             }

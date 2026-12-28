@@ -2,16 +2,16 @@
 //! has nothing, and never seems to have done the work.
 
 use std::num::NonZeroU32;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use arrow::datatypes::Schema;
 use arrow::record_batch::RecordBatch;
-use mergus_ports::Random;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, ObjectStore, PortError, PostgresSource, SessionLimit, SqlText, SqlValue, sql,
+    FileSystem, LoadedExtension, Message, ObjectStore, PortError, PostgresSource, Process,
+    ProcessCommand, ProcessOutput, Random, SessionLimit, SqlParser, SqlText, SqlValue, sql,
 };
 
 /// Implements only what each port requires.
@@ -19,7 +19,7 @@ struct Bare;
 
 impl ObjectStore for Bare {
     fn get(&self, key: &str) -> Result<Vec<u8>, PortError> {
-        Err(PortError::Failed(key.to_owned()))
+        Err(PortError::Failed(mergus_ports::Message::said(key)))
     }
 
     fn put(&self, _: &str, _: &[u8]) -> Result<(), PortError> {
@@ -37,7 +37,45 @@ impl ObjectStore for Bare {
 
 impl Database for Bare {
     fn connect(&self, _: &DatabaseLocation) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        Err(PortError::Failed("no connection".to_owned()))
+        Err(PortError::Failed(Message::said("no connection")))
+    }
+}
+
+impl FileSystem for Bare {
+    fn read(&self, _: &Path) -> Result<Vec<u8>, PortError> {
+        Ok(Vec::new())
+    }
+
+    fn write(&self, _: &Path, _: &[u8]) -> Result<(), PortError> {
+        Ok(())
+    }
+
+    fn remove_file(&self, _: &Path) -> Result<(), PortError> {
+        Ok(())
+    }
+
+    fn create_dir_all(&self, _: &Path) -> Result<(), PortError> {
+        Ok(())
+    }
+
+    fn list_dir(&self, _: &Path) -> Result<Vec<PathBuf>, PortError> {
+        Ok(Vec::new())
+    }
+
+    fn exists(&self, _: &Path) -> Result<bool, PortError> {
+        Ok(false)
+    }
+}
+
+impl Process for Bare {
+    fn run(&self, _: &ProcessCommand) -> Result<ProcessOutput, PortError> {
+        Err(PortError::Failed(Message::said("no program")))
+    }
+}
+
+impl SqlParser for Bare {
+    fn parse(&self, sql: &str) -> Result<String, PortError> {
+        Ok(sql.to_owned())
     }
 }
 
@@ -53,10 +91,10 @@ impl Recorder {
         let refused = what.contains(self.refused);
         self.asked
             .lock()
-            .map_err(|error| PortError::Failed(error.to_string()))?
+            .map_err(|error| PortError::Failed(Message::said(error)))?
             .push(what);
         if refused {
-            return Err(PortError::Failed("refused".to_owned()));
+            return Err(PortError::Failed(Message::said("refused")));
         }
         Ok(())
     }
@@ -115,7 +153,7 @@ fn asked(
 fn failure<T>(result: Result<T, PortError>) -> String {
     match result {
         Ok(_) => "it was done".to_owned(),
-        Err(error) => error.to_string(),
+        Err(error) => crate::said(&error),
     }
 }
 
@@ -126,6 +164,27 @@ fn mg_req_0248_a_store_that_cannot_write_conditionally_says_so() {
         error.contains("cannot write `prod/current` conditionally"),
         "{error}"
     );
+}
+
+#[test]
+fn mg_req_0118_a_file_system_never_seems_to_have_done_what_it_cannot() {
+    let (from, to) = (Path::new("/project/a"), Path::new("/project/b"));
+    for (done, name) in [
+        (Bare.write_new(from, b"x"), "/project/a"),
+        (Bare.remove_dir_all(from), "/project/a"),
+        (Bare.rename(from, to), "/project/b"),
+        (Bare.rename_dir(from, to), "/project/b"),
+    ] {
+        let said = failure(done);
+        assert!(said.contains(name), "{said}");
+    }
+}
+
+#[test]
+fn mg_req_0688_5_a_process_and_a_parser_say_what_they_cannot_do() {
+    let unconfined = Process::confinement(&Bare).unwrap_err();
+    assert!(matches!(unconfined, PortError::Unconfined(_)));
+    assert!(Bare.parse_select_list("a + b").is_err());
 }
 
 #[test]
@@ -232,7 +291,7 @@ fn mg_req_0279_a_connection_that_does_not_stream_gives_each_batch_too() {
     assert_eq!((given, done), (2, true));
     let (_, done) = asked("nothing", |connection| {
         connection.query_arrow_each(&sql!("SELECT 1"), &[], &mut |_| {
-            Err(PortError::Failed("full".to_owned()))
+            Err(PortError::Failed(Message::said("full")))
         })
     });
     assert!(!done);

@@ -1,6 +1,7 @@
 //! What the report of a run says of the columns and the sheets of its files that nothing gives or
 //! reads (MG-REQ-0456.4, MG-REQ-0462.5).
 
+use mergus_contracts::{Text, Told, text};
 use std::path::{Component, Path, PathBuf};
 
 use mergus_project::Source;
@@ -15,9 +16,9 @@ pub(crate) fn lines(
     (root, sources): (&Path, &[Source]),
     (source, table): (&Source, &DeclaredTable),
     outcome: &FileOutcome,
-) -> Vec<String> {
-    let mut lines: Vec<String> = outcome.no_match.iter().cloned().collect();
-    lines.extend(outcome.renumbered.iter().map(ToString::to_string));
+) -> Vec<Text> {
+    let mut lines: Vec<Text> = outcome.no_match.iter().cloned().collect();
+    lines.extend(outcome.renumbered.iter().map(Told::text));
     lines.extend(outcome.notices.iter().cloned());
     lines.extend(outcome.missing_columns.iter().map(lacks));
     let found = &outcome.unread_sheets;
@@ -26,11 +27,8 @@ pub(crate) fn lines(
 }
 
 /// The report line of a file that lacks raw columns (MG-REQ-0456.4).
-fn lacks((file, columns): &(String, Vec<String>)) -> String {
-    format!(
-        "{file}: has no column `{}`; its rows hold NULL there",
-        columns.join("`, `")
-    )
+fn lacks((file, columns): &(String, Vec<String>)) -> Text {
+    text!("load-lacks-columns", file, columns = columns.join("`, `"))
 }
 
 /// The report lines of the sheets `found`, each with its file, that `table` of `source` leaves
@@ -40,7 +38,7 @@ fn unread(
     sources: &[Source],
     (source, table): (&Source, &DeclaredTable),
     found: &[(String, String)],
-) -> Vec<String> {
+) -> Vec<Text> {
     let place = |source: &Source, file: &str| {
         let location = file_location(source).unwrap_or_default();
         plain(&root.join(location).join(file))
@@ -70,12 +68,8 @@ fn unread(
         .map(|(file, sheet)| {
             let every: Vec<&String> = chosen.iter().chain([sheet]).collect();
             // A JSON list of strings is a TOML one.
-            let line = serde_json::json!(every);
-            format!(
-                "{file}: sheet `{sheet}` holds a table that nothing reads; to add it to `{}`, set \
-                 `sheet = {line}`",
-                table.name
-            )
+            let line = serde_json::json!(every).to_string();
+            text!("load-unread-sheet", file, sheet, table = &table.name, line)
         })
         .collect()
 }
@@ -97,6 +91,7 @@ fn plain(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use mergus_contracts::Text;
     use std::path::Path;
 
     use mergus_adapter::VersionRef;
@@ -134,11 +129,11 @@ mod tests {
             files: Vec::new(),
             duplicates: Vec::new(),
             missing_columns: vec![("a.xlsx".to_owned(), vec!["b".to_owned(), "c".to_owned()])],
-            no_match: Some("no files match `x`".to_owned()),
+            no_match: Some(Text::verbatim("no files match `x`")),
             renumbered: Vec::new(),
             held: Vec::new(),
             passed: Vec::new(),
-            notices: vec!["a notice".to_owned()],
+            notices: vec![Text::verbatim("a notice")],
             unread_sheets: vec![("2026/a.xlsx".to_owned(), "Feb".to_owned())],
         }
     }

@@ -7,7 +7,7 @@ use std::thread::{Builder, JoinHandle};
 use arrow::array::{RecordBatch, RecordBatchReader};
 use arrow::datatypes::SchemaRef;
 use arrow::error::ArrowError;
-use mergus_ports::{DatabaseConnection, PortError, SqlText, SqlValue};
+use mergus_ports::{DatabaseConnection, PortError, SqlText, SqlValue, message};
 
 use crate::DuckLakeError;
 
@@ -46,7 +46,7 @@ impl Rows {
                 let mut give = |batch| {
                     sender
                         .send(Ok(batch))
-                        .map_err(|_| PortError::Failed("the reader stopped".to_owned()))
+                        .map_err(|_| PortError::Failed(message!("adapter-ducklake-reader-stopped")))
                 };
                 let read = connection.query_arrow_each(&sql, &params, &mut give);
                 // Best effort: what it drops lives in the memory of the session.
@@ -56,7 +56,7 @@ impl Rows {
                     let _ = sender.send(Err(error));
                 }
             })
-            .map_err(|error| PortError::Failed(format!("no thread to read with: {error}")))?;
+            .map_err(|error| PortError::Failed(message!("adapter-ducklake-no-thread", error)))?;
         let mut rows = Self {
             first: None,
             rest: Some(receiver),
@@ -92,7 +92,7 @@ impl Rows {
             // The thread ended. One that panicked did not give every row.
             Err(_) => {
                 let ended = self.close();
-                (!ended).then(|| Err(PortError::Failed("the read of a table stopped".to_owned())))
+                (!ended).then(|| Err(PortError::Failed(message!("adapter-ducklake-read-stopped"))))
             }
         }
     }

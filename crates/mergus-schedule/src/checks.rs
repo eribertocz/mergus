@@ -1,6 +1,7 @@
 //! The checks of a tick that write to the ops database (MG-REQ-0748.7): the freshness
 //! breaches (MG-REQ-0732.1) and the emergency brake (MG-REQ-0737).
 
+use mergus_contracts::text;
 use mergus_ports::Timestamp;
 use mergus_project::Schedule;
 use mergus_publish::{FreshTable, Judged};
@@ -18,9 +19,7 @@ impl Scheduler<'_> {
         out: &mut dyn ScheduleOutput,
     ) -> Vec<(FreshTable, Judged)> {
         self.world.freshness(now).unwrap_or_else(|message| {
-            out.decision(&format!(
-                "the freshness of the gold tables cannot be read: {message}"
-            ));
+            out.decision(&text!("schedule-no-freshness", message));
             Vec::new()
         })
     }
@@ -28,7 +27,7 @@ impl Scheduler<'_> {
     /// The gold tables of the project; none, with a line, when they cannot be read.
     pub(super) fn gold(&self, out: &mut dyn ScheduleOutput) -> Vec<ScheduledTable> {
         self.world.gold_tables().unwrap_or_else(|message| {
-            out.decision(&format!("the gold tables cannot be read: {message}"));
+            out.decision(&text!("schedule-no-tables", message));
             Vec::new()
         })
     }
@@ -55,9 +54,7 @@ impl Scheduler<'_> {
             Ok(()) => {
                 self.update(|state| state.brake_unrecorded = false)?;
             }
-            Err(message) => out.decision(&format!(
-                "the incident of the emergency brake is recorded at the next tick: {message}"
-            )),
+            Err(message) => out.decision(&text!("schedule-incident-later", message)),
         }
         Ok(())
     }
@@ -76,9 +73,7 @@ impl Scheduler<'_> {
             .map(|(table, _)| table)
             .collect();
         if let Err(message) = self.world.record_breaches(&breached, &fresh_again) {
-            out.decision(&format!(
-                "the breaches are checked again at the next tick: {message}"
-            ));
+            out.decision(&text!("schedule-breaches-later", message));
         }
     }
 }

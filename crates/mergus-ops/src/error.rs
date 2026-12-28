@@ -1,5 +1,6 @@
 //! The errors of `mergus-ops`.
 
+use mergus_contracts::{Text, Told, displayed, text};
 use mergus_ports::PortError;
 use thiserror::Error;
 
@@ -7,7 +8,6 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum OpsError {
     /// A file or directory of the ops directory cannot be written, read or removed.
-    #[error("`{path}` cannot be used: {source}")]
     File {
         /// The path.
         path: String,
@@ -15,7 +15,6 @@ pub enum OpsError {
         source: PortError,
     },
     /// The ops database cannot be opened, read or written.
-    #[error("the ops database `{path}` cannot be written: {source}")]
     Database {
         /// The path of `ops.duckdb`.
         path: String,
@@ -24,9 +23,6 @@ pub enum OpsError {
     },
     /// The ops database is of a newer `mergus_ops` version than the binary: nothing was
     /// written to it (MG-REQ-1547.3, MG-REQ-1541.3).
-    #[error(
-        "the ops database `{path}` is of mergus_ops {found}, newer than mergus_ops {binary} of this binary"
-    )]
     NewerDatabase {
         /// The path of `ops.duckdb`.
         path: String,
@@ -37,7 +33,6 @@ pub enum OpsError {
     },
     /// The ops database is of a `mergus_ops` version no migration starts from
     /// (MG-REQ-1547.1).
-    #[error("the ops database `{path}` is of mergus_ops {found}, which no migration reads")]
     UnknownVersion {
         /// The path of `ops.duckdb`.
         path: String,
@@ -46,9 +41,6 @@ pub enum OpsError {
     },
     /// An ops table exists with another shape than its version defines: it is refused, never
     /// left as it is (MG-REQ-1547.2).
-    #[error(
-        "the table `ops.{table}` of the ops database `{path}` does not have the shape of mergus_ops {version}"
-    )]
     Shape {
         /// The path of `ops.duckdb`.
         path: String,
@@ -58,20 +50,17 @@ pub enum OpsError {
         version: String,
     },
     /// A line of a journal is not what MG-REQ-1102.2 defines.
-    #[error("line {line} of the journal `{path}` is invalid: {reason}")]
     Journal {
         /// The path of the journal.
         path: String,
         /// The line, from 1.
         line: usize,
         /// What is wrong with it.
-        reason: String,
+        reason: Text,
     },
     /// A line about to be written holds a secret value the process read (MG-REQ-0145).
-    #[error("{0}")]
-    SecretLeak(String),
+    SecretLeak(Text),
     /// A log name or code does not match its form (MG-REQ-1103.2).
-    #[error("the log {what} `{value}` does not match its form")]
     LogValue {
         /// `name` or `code`.
         what: &'static str,
@@ -89,3 +78,32 @@ impl OpsError {
         matches!(self, Self::NewerDatabase { .. }).then_some("MG-1501")
     }
 }
+
+impl Told for OpsError {
+    fn text(&self) -> Text {
+        match self {
+            Self::File { path, source } => {
+                text!("ops-file", path, source = source.text::<Text, _>())
+            }
+            Self::Database { path, source } => {
+                text!("ops-database", path, source = source.text::<Text, _>())
+            }
+            Self::NewerDatabase {
+                path,
+                found,
+                binary,
+            } => text!("ops-newer-database", path, found, binary),
+            Self::UnknownVersion { path, found } => text!("ops-unknown-version", path, found),
+            Self::Shape {
+                path,
+                table,
+                version,
+            } => text!("ops-shape", table, path, version),
+            Self::Journal { path, line, reason } => text!("ops-journal", line, path, reason),
+            Self::SecretLeak(detail) => detail.clone(),
+            Self::LogValue { what, value } => text!("ops-log-value", what, value),
+        }
+    }
+}
+
+displayed!(OpsError);

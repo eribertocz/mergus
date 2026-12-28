@@ -118,8 +118,16 @@ fn mg_req_0517_in_place_errors_name_the_source() {
         ..InPlace::default()
     };
     let failed = failure(&world, in_place);
-    assert!(!failed.message.contains(ALIAS), "{}", failed.message);
-    assert!(failed.message.contains("erp"), "{}", failed.message);
+    assert!(
+        !failed.message.to_string().contains(ALIAS),
+        "{}",
+        failed.message
+    );
+    assert!(
+        failed.message.to_string().contains("erp"),
+        "{}",
+        failed.message
+    );
 
     // MG-0410: a connection value that sets a parameter Mergus sets.
     let connection = "postgresql://erp:hunter2@db.internal/erp?application_name=mine";
@@ -155,5 +163,9 @@ fn a_postgres_source_that_cannot_be_attached_is_mg_0408() {
         failed.message,
         "source `erp` (`secret:erp`) cannot be attached read-only: the connection failed"
     );
-    assert!(!failed.message.contains("hunter2"), "{}", failed.message);
+    assert!(
+        !failed.message.to_string().contains("hunter2"),
+        "{}",
+        failed.message
+    );
 }

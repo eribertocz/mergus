@@ -24,7 +24,7 @@ use crate::commands::error::CommandError;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
-use mergus_contracts::{Diagnostic, Location};
+use mergus_contracts::{Diagnostic, Location, Text, Told, text};
 
 /// Runs stage 1 on the project found from the current directory and returns every
 /// diagnostic: those of the layout, then of the configuration, then of the folder options
@@ -80,7 +80,7 @@ fn uncarried(ports: &Ports<'_>, read: ReadProject) -> Result<Vec<Diagnostic>, Co
     let ports = &ports.cycle();
     // The environment was checked before the command started (MG-REQ-1206.3).
     let view =
-        ProjectView::of(ports, read).map_err(|error| CommandError::Internal(error.to_string()))?;
+        ProjectView::of(ports, read).map_err(|error| CommandError::Internal(error.text()))?;
     Ok(uncarried_columns(ports, &view.read, false))
 }
 
@@ -131,10 +131,10 @@ pub(crate) fn stage_1(
     }
     if let Some(configuration) = &configuration {
         let problems = check_storage(ports.files, root, configuration)
-            .map_err(|error| CommandError::Unreadable(error.to_string()))?;
+            .map_err(|error| CommandError::Unreadable(error.text()))?;
         diagnostics.extend(problems.iter().map(storage_diagnostic));
         let problems = check_sources(ports.files, root, configuration)
-            .map_err(|error| CommandError::Unreadable(error.to_string()))?;
+            .map_err(|error| CommandError::Unreadable(error.text()))?;
         diagnostics.extend(problems.iter().map(source_diagnostic));
     }
     if let (Some(layout), Some(configuration)) = (&layout, &configuration) {
@@ -239,10 +239,7 @@ fn fresh_without_raw(read: &ReadProject) -> impl Iterator<Item = Diagnostic> {
             }),
             ..Diagnostic::warning_of_code(
                 mergus_publish::FRESH_WITHOUT_RAW,
-                format!(
-                    "model `{model}` has `fresh` and reads no raw table, so the target has no \
-                     effect: it is never due and never in breach"
-                ),
+                text!("runtime-fresh-without-raw", model),
             )
         })
 }
@@ -296,16 +293,16 @@ impl GoldGuarantee {
 
     /// `guarantee <table>: <Guarantee> (level <level>)`, and `: <reason>` when it is not
     /// Verified (MG-REQ-0522.2, MG-REQ-0522.3).
-    pub(crate) fn line(&self) -> String {
-        let line = format!(
-            "guarantee {}: {} (level {})",
-            self.table,
-            self.guarantee,
-            level_name(self.level)
+    pub(crate) fn line(&self) -> Text {
+        let guarantee = text!(
+            "runtime-guarantee",
+            table = &self.table,
+            guarantee = self.guarantee.to_string(),
+            level = level_name(self.level)
         );
         match self.guarantee.reason() {
-            Some(reason) => format!("{line}: {reason}"),
-            None => line,
+            Some(reason) => text!("runtime-guarantee-because", guarantee, reason),
+            None => guarantee,
         }
     }
 
@@ -377,7 +374,7 @@ pub(crate) fn collect<T>(
             diagnostics.extend(problems.iter().map(project_diagnostic));
             Ok(None)
         }
-        Err(LayoutError::Port(error)) => Err(CommandError::Unreadable(error.to_string())),
-        Err(error @ LayoutError::Schema(_)) => Err(CommandError::Internal(error.to_string())),
+        Err(LayoutError::Port(error)) => Err(CommandError::Unreadable(error.text())),
+        Err(error @ LayoutError::Schema(_)) => Err(CommandError::Internal(error.text())),
     }
 }

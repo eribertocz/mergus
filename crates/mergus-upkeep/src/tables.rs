@@ -6,11 +6,11 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use mergus_adapter_ducklake::{Catalog, Zone, ZoneStorage, zone_storage};
-use mergus_contracts::Diagnostic;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, PinKind, Table};
+use mergus_contracts::{Diagnostic, Text, text};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, Extension, FileSystem, PortError, SqlValue,
-    quote_qualified, sql,
+    message, quote_qualified, sql,
 };
 use mergus_project::Configuration;
 
@@ -22,19 +22,15 @@ const UNREADABLE: &str = "MG-1503";
 /// The name the gold catalog is attached as.
 const GOLD: &str = "gold";
 
-/// The fix when no table can be read because the cache lacks an extension.
-const FETCH: &str = "Run any command that reads the gold once on this machine, which fetches the \
-                     extension into the cache, then verify the copy again.";
-
 /// Why the catalog of a copy cannot be read.
 struct Unread {
-    reason: String,
+    reason: Text,
     /// Whether it is the cache that lacks something, and not the copy.
     cache: bool,
 }
 
-impl From<String> for Unread {
-    fn from(reason: String) -> Self {
+impl From<Text> for Unread {
+    fn from(reason: Text) -> Self {
         Self {
             reason,
             cache: false,
@@ -62,13 +58,14 @@ pub(crate) fn unreadable(
     if pinned.is_empty() {
         return Vec::new();
     }
-    let finding = |table: &Table, reason: &str| {
+    let finding = |table: &Table, reason: Text| {
         Diagnostic::of_code(
             UNREADABLE,
-            format!(
-                "the manifest `{}` pins a version of the table `{}` that the copy cannot \
-                 read: {reason}",
-                manifest.manifest_id, table.name
+            text!(
+                "upkeep-version-unreadable",
+                manifest = &manifest.manifest_id,
+                table = &table.name,
+                reason
             ),
         )
     };
@@ -78,15 +75,16 @@ pub(crate) fn unreadable(
             .iter()
             .filter_map(|(table, snapshot)| {
                 let read = rows(connection.as_mut(), &table.physical, snapshot);
-                read.err().map(|reason| finding(table, &reason))
+                read.err().map(|reason| finding(table, reason))
             })
             .collect(),
         Err(unread) => pinned
             .iter()
             .map(|(table, _)| {
-                let mut found = finding(table, &unread.reason);
+                let mut found = finding(table, unread.reason.clone());
                 if unread.cache {
-                    found.hint = Some(FETCH.to_owned());
+                    // Some command reads the gold: it fetches the extension.
+                    found.hint = Some(text!("upkeep-fetch-extension"));
                 }
                 found
             })
@@ -99,15 +97,15 @@ fn rows(
     connection: &mut dyn DatabaseConnection,
     physical: &str,
     snapshot: &str,
-) -> Result<(), String> {
+) -> Result<(), Text> {
     let version: i64 = snapshot
         .parse()
-        .map_err(|_| format!("`{snapshot}` is not a DuckLake snapshot"))?;
+        .map_err(|_| text!("upkeep-not-a-snapshot", snapshot))?;
     let table = quote_qualified(&[GOLD, physical]);
     let sql = sql!("SELECT * FROM {table} AT (VERSION => ?)", table);
     connection
         .query_arrow_each(&sql, &[SqlValue::Integer(version)], &mut |_| Ok(()))
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.text())
 }
 
 /// A connection where the gold catalog of `seen` is attached, from a copy of its file in
@@ -121,13 +119,12 @@ fn attached(
     let gold = zone_storage(seen)
         .into_iter()
         .find(|storage| storage.zone == Zone::Gold)
-        .ok_or_else(|| "the project has no gold".to_owned())?;
+        .ok_or_else(|| text!("upkeep-no-gold"))?;
     let database = ports.database.ok_or_else(|| Unread {
-        reason: "there is no cache directory to load the DuckDB extension `ducklake` from"
-            .to_owned(),
+        reason: text!("upkeep-no-cache"),
         cache: true,
     })?;
-    let said = |error: PortError| error.to_string();
+    let said = |error: PortError| error.text::<Text, _>();
     let spilling = database.spilling_to(scratch);
     let database: &dyn Database = spilling.as_deref().unwrap_or(database);
     let mut connection = database
@@ -145,13 +142,13 @@ fn attached(
         Catalog::DuckDb { file } => (file, |path| Catalog::DuckDb { file: shown(&path) }),
         Catalog::Sqlite { file } => (file, |path| Catalog::Sqlite { file: shown(&path) }),
         Catalog::Postgres { .. } => {
-            return Err("its catalog is not in the copy".to_owned().into());
+            return Err(text!("upkeep-no-catalog").into());
         }
     };
     let copied = duplicate(ports.files, Path::new(file), scratch).map_err(said)?;
     let metadata = metadata(copied)
         .attach(None)
-        .ok_or_else(|| "the gold catalog has no attach string".to_owned())?;
+        .ok_or_else(|| text!("upkeep-no-attach-string"))?;
     attach(connection.as_mut(), metadata, &gold).map_err(said)?;
     Ok(connection)
 }
@@ -184,16 +181,16 @@ fn load_cached(
             &sql!("SELECT 1 FROM duckdb_extensions() WHERE extension_name = ? AND installed"),
             &[SqlValue::Text(name.to_owned())],
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.text::<Text, _>())?;
     if installed.iter().all(|batch| batch.num_rows() == 0) {
         return Err(Unread {
-            reason: format!("the DuckDB extension `{name}` is not in the cache"),
+            reason: text!("upkeep-extension-not-cached", name),
             cache: true,
         });
     }
     connection
         .load_extension(extension)
-        .map_err(|error| error.to_string().into())
+        .map_err(|error| error.text::<Text, _>().into())
 }
 
 /// Copies the database file `path`, with the file of its latest changes when it has one, into
@@ -225,7 +222,7 @@ fn copy_file(files: &dyn FileSystem, from: &Path, to: &Path) -> Result<(), PortE
     std::io::copy(&mut read, &mut write)
         .and_then(|_| write.flush())
         .map_err(|error| {
-            PortError::Failed(format!("`{}` cannot be copied: {error}", from.display()))
+            PortError::Failed(message!("upkeep-not-copied", path = from.display(), error))
         })
 }
 

@@ -6,7 +6,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::{RawQuery, State};
 use axum::http::header::{HeaderName, HeaderValue, SET_COOKIE};
 use axum::http::{HeaderMap, Response, StatusCode};
-use mergus_contracts::TraceId;
+use mergus_contracts::{TraceId, text};
 use mergus_runtime::{Action, ActionRequest, Problem};
 use serde_json::json;
 use tokio::sync::oneshot;
@@ -59,14 +59,8 @@ pub(crate) async fn run(
     body: Bytes,
 ) -> Response<Body> {
     if !read_run(&body) {
-        let options = Problem {
-            code: "MG-1301".to_owned(),
-            title: "Invalid command line".to_owned(),
-            message: "the body of this action is not the empty object".to_owned(),
-            hint: "Send `{}`: a run started here takes no option.".to_owned(),
-            location: None,
-            internal: false,
-        };
+        let (message, hint) = (text!("http-not-empty"), text!("http-send-empty"));
+        let options = Problem::of_request("MG-1301", &message, &hint);
         return refusal(StatusCode::BAD_REQUEST, &options);
     }
     let (sender, receiver) = oneshot::channel();

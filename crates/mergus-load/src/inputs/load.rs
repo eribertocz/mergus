@@ -1,6 +1,7 @@
 //! Running the extractions of a run, each from the versions of raw and ops the one before it
 //! left.
 
+use mergus_contracts::{Text, Told, text};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -90,12 +91,12 @@ impl<'a> Loader<'a> {
         last: bool,
     ) -> Result<(), StepFailure> {
         let name = item.table();
-        let failure = |code: Option<&'static str>, message: String| StepFailure {
+        let failure = |code: Option<&'static str>, message: Text| StepFailure {
             name: name.clone(),
             code,
             message,
         };
-        let raw = |error: RawError| failure(error.code(), error.to_string());
+        let raw = |error: RawError| failure(error.code(), error.text());
         let before = self.stores.raw_version.clone();
         self.stores.resumed = false;
         let loaded = match item {
@@ -143,7 +144,7 @@ impl<'a> Loader<'a> {
         source: &'a Source,
         table: &DeclaredTable,
         cancel: &CancelToken,
-        failure: &dyn Fn(Option<&'static str>, String) -> StepFailure,
+        failure: &dyn Fn(Option<&'static str>, Text) -> StepFailure,
     ) -> Result<(), StepFailure> {
         let care = SourceCare::of(source, self.ports.environment);
         let load = TableLoad {
@@ -155,7 +156,7 @@ impl<'a> Loader<'a> {
             pii_key: self.stores.pii_key.as_ref(),
         };
         let Some(attached) = self.attached.get_mut(&source.name) else {
-            let message = format!("internal error: source `{}` is not attached", source.name);
+            let message = text!("load-source-not-attached", source_name = &source.name);
             return Err(failure(None, message));
         };
         let mut stores = Stores {
@@ -167,14 +168,14 @@ impl<'a> Loader<'a> {
             witness: self.stores.witness,
         };
         let outcome = load_table(&mut stores, attached, &load)
-            .map_err(|error| failure(error.code(), error.to_string()))?;
+            .map_err(|error| failure(error.code(), error.text()))?;
         let mut detected = self.detected.borrow_mut();
         detected.held.extend(outcome.held);
         detected.passed.extend(outcome.passed);
         let mut report = self.report.borrow_mut();
         report
             .lines
-            .extend(outcome.renumbered.iter().map(ToString::to_string));
+            .extend(outcome.renumbered.iter().map(Told::text));
         report.late.extend(outcome.late);
         self.stores.raw_version = outcome.raw_version;
         self.stores.resumed = outcome.resumed;
@@ -188,7 +189,7 @@ impl<'a> Loader<'a> {
         source: &'a Source,
         table: &DeclaredTable,
         cancel: &CancelToken,
-        failure: &dyn Fn(Option<&'static str>, String) -> StepFailure,
+        failure: &dyn Fn(Option<&'static str>, Text) -> StepFailure,
     ) -> Result<(), StepFailure> {
         let location = file_location(source).unwrap_or_default();
         let directory = self.root.join(location);
@@ -215,7 +216,7 @@ impl<'a> Loader<'a> {
             database: self.ports.database,
         };
         let outcome = load_files(&mut stores, ports, &load)
-            .map_err(|error| failure(error.code(), error.to_string()))?;
+            .map_err(|error| failure(error.code(), error.text()))?;
         let project = (self.root, self.sources);
         let lines = lines(project, (source, table), &outcome);
         self.report.borrow_mut().lines.extend(lines);
@@ -253,9 +254,9 @@ impl<'a> Loader<'a> {
     fn load_seed(
         &mut self,
         found: &Seed,
-        failure: &dyn Fn(Option<&'static str>, String) -> StepFailure,
+        failure: &dyn Fn(Option<&'static str>, Text) -> StepFailure,
     ) -> Result<(), StepFailure> {
-        let raw = |error: RawError| failure(error.code(), error.to_string());
+        let raw = |error: RawError| failure(error.code(), error.text());
         let table = seed_table(found);
         let before = self
             .recorded(&table.name)
@@ -269,7 +270,7 @@ impl<'a> Loader<'a> {
             .ports
             .files
             .read(&self.root.join(&found.path))
-            .map_err(|error| failure(error.code(), error.to_string()))?;
+            .map_err(|error| failure(error.code(), error.text()))?;
         let mut load = RawLoad {
             source: SEED.to_owned(),
             table,

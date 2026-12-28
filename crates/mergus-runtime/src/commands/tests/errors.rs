@@ -1,6 +1,7 @@
 //! Every error of the commands has a code of the catalog.
 
 use mergus_command::UsageError;
+use mergus_contracts::Text;
 use mergus_project::ProjectError;
 
 use crate::CommandError;
@@ -33,8 +34,8 @@ fn cli_errors_have_codes() {
         CommandError::ProjectNotFound {
             start: "/tmp".to_owned(),
         },
-        CommandError::Unreadable("`models` was not found".to_owned()),
-        CommandError::Internal("broken".to_owned()),
+        CommandError::Unreadable(Text::verbatim("`models` was not found")),
+        CommandError::Internal(Text::verbatim("broken")),
     ];
     let codes: Vec<&str> = errors.iter().map(CommandError::code).collect();
     assert_eq!(
@@ -65,7 +66,7 @@ fn scaffolding_errors_have_codes() {
         },
         CommandError::Unwritable {
             path: "models".to_owned(),
-            message: "read only".to_owned(),
+            message: Text::verbatim("read only"),
         },
     ];
     let codes: Vec<&str> = errors.iter().map(CommandError::code).collect();

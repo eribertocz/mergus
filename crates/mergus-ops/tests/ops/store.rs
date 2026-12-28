@@ -7,8 +7,7 @@ use std::path::Path;
 
 use common::{FILES, database, query, settings, strings, temp_root};
 use mergus_ops::{OpsSettings, OpsStore};
-use mergus_ports::SqlValue;
-use mergus_ports::{FileSystem, sql};
+use mergus_ports::{FileSystem, SqlValue, sql};
 use serde_json::json;
 
 /// The columns of section 2 of the contract `mergus_ops` 1.1.0, as DuckDB describes them:

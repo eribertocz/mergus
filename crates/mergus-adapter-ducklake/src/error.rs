@@ -2,6 +2,7 @@
 
 use arrow::datatypes::DataType;
 use mergus_adapter::{AdapterError, VersionRef, WriteMode};
+use mergus_contracts::{Text, Told, displayed, text};
 use mergus_ports::PortError;
 
 /// Why the DuckLake storage failed. Returned inside [`AdapterError::Storage`].
@@ -9,13 +10,10 @@ use mergus_ports::PortError;
 #[non_exhaustive]
 pub enum DuckLakeError {
     /// The `Database` port failed.
-    #[error("DuckLake storage failed: {0}")]
     Port(#[from] PortError),
     /// The write mode is not one the adapter declares.
-    #[error("the DuckLake adapter does not implement write mode `{0}`")]
     UnsupportedMode(WriteMode),
     /// A column has an Arrow type the adapter does not store.
-    #[error("the DuckLake adapter does not store column `{column}` of type `{data_type}`")]
     UnsupportedType {
         /// The column.
         column: String,
@@ -23,16 +21,37 @@ pub enum DuckLakeError {
         data_type: DataType,
     },
     /// The version is not a snapshot of the catalog.
-    #[error("the DuckLake catalog has no snapshot `{}`", .0.as_str())]
     UnknownVersion(VersionRef),
     /// DuckDB answered a query with rows of an unexpected shape.
-    #[error("DuckDB answered `{0}` with rows of an unexpected shape")]
     UnexpectedRows(String),
 }
 
+impl Told for DuckLakeError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Port(error) => text!("adapter-ducklake-port", error = error.text::<Text, _>()),
+            Self::UnsupportedMode(detail) => text!(
+                "adapter-ducklake-unsupported-mode",
+                detail = detail.to_string()
+            ),
+            Self::UnsupportedType { column, data_type } => text!(
+                "adapter-ducklake-unsupported-type",
+                column,
+                data_type = data_type.to_string()
+            ),
+            Self::UnknownVersion(detail) => {
+                text!("adapter-ducklake-unknown-version", value = detail.as_str())
+            }
+            Self::UnexpectedRows(detail) => text!("adapter-ducklake-unexpected-rows", detail),
+        }
+    }
+}
+
+displayed!(DuckLakeError);
+
 impl From<DuckLakeError> for AdapterError {
     fn from(error: DuckLakeError) -> Self {
-        Self::Storage(Box::new(error))
+        Self::storage(error.text(), error)
     }
 }
 

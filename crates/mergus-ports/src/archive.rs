@@ -2,9 +2,13 @@
 //! caller checks that the archive has the recorded SHA-256 before it is read (MG-REQ-0681.2,
 //! MG-REQ-0221.3).
 
-use std::io::{Error, ErrorKind, Read, Result};
+use crate::{Message, message};
+use std::io::Read;
 
 use flate2::read::{DeflateDecoder, GzDecoder};
+
+/// What an archive gives, or why it gives nothing.
+type Result<T> = std::result::Result<T, Message>;
 
 /// The signature of the end of the central directory of a zip archive.
 const ZIP_END: [u8; 4] = *b"PK\x05\x06";
@@ -96,15 +100,12 @@ fn number(archive: &[u8], at: usize, size: usize) -> Result<usize> {
         .fold(0, |number, byte| (number << 8) | usize::from(*byte)))
 }
 
-fn broken() -> Error {
-    Error::new(ErrorKind::InvalidData, "the archive is not readable")
+fn broken() -> Message {
+    message!("ports-why-archive-unreadable")
 }
 
-fn absent(program: &str) -> Error {
-    Error::new(
-        ErrorKind::NotFound,
-        format!("the archive has no `{program}`"),
-    )
+fn absent(program: &str) -> Message {
+    message!("ports-why-archive-lacks", program)
 }
 
 #[cfg(test)]

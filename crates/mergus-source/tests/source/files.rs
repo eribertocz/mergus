@@ -171,8 +171,9 @@ fn missing_location_and_no_match() -> Checked {
     let empty = files(&[("orders/a.json", "{}")])?;
     let listing = list_files(&empty, table(), &globs(&["orders/*.csv", "x/*.csv"]))?;
     assert!(listing.files.is_empty());
+    let report = listing.report().map(|text| text.to_string());
     assert_eq!(
-        listing.report().as_deref(),
+        report.as_deref(),
         Some("no files match orders/*.csv, x/*.csv")
     );
     Ok(())

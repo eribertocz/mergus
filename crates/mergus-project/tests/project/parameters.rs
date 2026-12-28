@@ -345,3 +345,18 @@ fn mg_req_0693_nothing_is_named_like_a_parameter() {
     let message = found[4].to_string();
     assert!(message.contains("step `helper`"), "{message}");
 }
+
+#[test]
+fn mg_req_0603_each_run_parameter_says_what_its_value_is() {
+    let said = mergus_project::RUN_PARAMETERS
+        .map(|parameter| format!("{}: {}", parameter.name, parameter.description()));
+    assert_eq!(
+        said,
+        [
+            "run_date: The date of the run's start time in UTC",
+            "run_time: The run's start time in UTC",
+            "period_start: Start of the period recomputed, incremental models only",
+            "period_end: End of that period, excluded",
+        ]
+    );
+}

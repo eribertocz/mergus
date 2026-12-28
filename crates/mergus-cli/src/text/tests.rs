@@ -6,11 +6,24 @@ use mergus_contracts::generated::mergus_events_v1::DeclaredParameter;
 use mergus_runtime::Outcome;
 use serde_json::{Value, json};
 
-use super::{of_document, of_outcome, removed};
+use mergus_contracts::{Language, Text};
+
+use super::shown;
 
 /// The text of `outcome`, whatever the command.
 fn text(outcome: &Outcome) -> String {
-    of_outcome(None, outcome)
+    super::of_outcome(None, outcome, Language::English)
+}
+
+/// The text of `document`.
+fn of_document(document: &Value) -> String {
+    shown(&super::of_document(document), Language::English)
+}
+
+/// What removing Python means for `models` models.
+fn removed(models: i64) -> String {
+    let removed: Vec<Text> = super::removed(models).into_iter().collect();
+    shown(&removed, Language::English)
 }
 
 #[test]
@@ -209,7 +222,10 @@ fn mg_req_0698_a_parameter_says_its_value_and_its_readers() {
         .unwrap()
     };
     assert_eq!(
-        super::listing::parameters(&[declared(Some("1"), &["a", "b"]), declared(None, &[])]),
+        shown(
+            &super::listing::parameters(&[declared(Some("1"), &["a", "b"]), declared(None, &[])]),
+            Language::English
+        ),
         "min BIGINT = 1 (project.toml); read by a, b\n\
          min BIGINT: the least (project.toml); read by no model\n"
     );
@@ -262,7 +278,7 @@ fn mg_req_0750_2_a_changed_schedule_says_its_state_after_what_was_wrong() {
         text(&Outcome::ScheduleChanged {
             environment: "prod".to_owned(),
             paused,
-            warning: warning.map(str::to_owned),
+            warning: warning.map(Text::verbatim),
         })
     };
     assert_eq!(changed(true, None), "the schedule of `prod` is paused\n");

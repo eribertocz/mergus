@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, MacroRun, PortError, PostgresSource, ResultColumn, SqlText, SqlValue,
+    LoadedExtension, MacroRun, Message, PortError, PostgresSource, ResultColumn, SqlText, SqlValue,
 };
 
 use crate::rng::{Rate, SimRng, lock};
@@ -108,9 +108,9 @@ impl DuckLakeConnection {
         if hits && (attaching || !self.attached.is_empty()) {
             let mut injected = lock(&self.injected);
             *injected = injected.saturating_add(1);
-            return Err(PortError::Failed(format!(
+            return Err(PortError::Failed(Message::said(format!(
                 "simulated DuckLake catalog error on {what}"
-            )));
+            ))));
         }
         Ok(())
     }

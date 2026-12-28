@@ -153,7 +153,7 @@ pub(super) fn of_models(
     let mut found = Rows::new();
     for model in models.filter(|model| written.contains(model.options.name.as_str())) {
         let rows = rows(parser, model, columns);
-        found.extend(rows.map_err(|error| CycleError::Internal(error.to_string()))?);
+        found.extend(rows.map_err(|error| CycleError::Internal(error.text()))?);
     }
     Ok(found)
 }

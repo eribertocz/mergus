@@ -1,16 +1,13 @@
 //! The problems of a `.py` model (MG-REQ-0612 to MG-REQ-0616, MG-REQ-0687).
 
-use super::format::{cycle_names, hint};
+use super::format::cycle_names;
+use mergus_contracts::{Text, Told, displayed, text};
 
 /// A problem of a `.py` model. Paths are relative to the project root, separated by `/`;
 /// lines and columns start at 1, a column counting characters.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PythonModelError {
     /// A public top-level function is an `async def` (MG-REQ-0612.1).
-    #[error(
-        "`{path}` line {line}: step `{step}` is an `async def`; a step is a plain `def`, or \
-         rename it `_{step}` to make it a private helper"
-    )]
     AsyncStep {
         /// The path of the model.
         path: String,
@@ -20,10 +17,6 @@ pub enum PythonModelError {
         line: usize,
     },
     /// A step returns SQL as a string literal (MG-REQ-0687.1).
-    #[error(
-        "`{path}` line {line}: step `{step}` returns SQL, and a `.py` model is Polars only; \
-         write that query as a `.sql` model, and read that model here"
-    )]
     SqlStep {
         /// The path of the model.
         path: String,
@@ -34,10 +27,6 @@ pub enum PythonModelError {
     },
     /// A model or `lib` module imports something that is not `polars`, the standard library
     /// or a `lib` module (MG-REQ-0687.2).
-    #[error(
-        "`{path}` line {line} column {column}: module `{module}` cannot be imported; {}",
-        import_fix(.instead.as_deref())
-    )]
     ForeignImport {
         /// The path of the file.
         path: String,
@@ -52,7 +41,6 @@ pub enum PythonModelError {
     },
     /// A step returns no Polars expression, has no `return`, or mixes SQL and Polars
     /// (MG-REQ-0613.2).
-    #[error("`{path}` line {line}: step `{step}` {problem}")]
     InvalidReturn {
         /// The path of the model.
         path: String,
@@ -61,14 +49,9 @@ pub enum PythonModelError {
         /// The line of the `return`, or of the `def` of a step with no `return`.
         line: usize,
         /// What the step returns, and what it should return instead.
-        problem: String,
+        problem: Text,
     },
     /// A parameter names no parameter of the project, step of the file, model, raw table or seed (MG-REQ-0614.1).
-    #[error(
-        "`{path}` line {line} column {column}: parameter `{parameter}` of step `{step}` is not \
-         a parameter, a step of this file, a model, a raw table or a seed{}",
-        hint(suggestion.as_deref())
-    )]
     UnresolvedParameter {
         /// The path of the model.
         path: String,
@@ -84,10 +67,6 @@ pub enum PythonModelError {
         suggestion: Option<String>,
     },
     /// A parameter is `*args` or `**kwargs` (MG-REQ-0614.2).
-    #[error(
-        "`{path}` line {line} column {column}: parameter `{parameter}` of step `{step}` takes \
-         any number of inputs; name each input as its own parameter"
-    )]
     VariadicParameter {
         /// The path of the model.
         path: String,
@@ -102,10 +81,6 @@ pub enum PythonModelError {
     },
     /// A parameter is positional-only, before `/`: inputs are passed by keyword
     /// (MG-REQ-0614.2).
-    #[error(
-        "`{path}` line {line} column {column}: parameter `{parameter}` of step `{step}` is \
-         positional-only; Mergus passes every input by keyword, so move it after the `/`"
-    )]
     PositionalOnlyParameter {
         /// The path of the model.
         path: String,
@@ -119,7 +94,6 @@ pub enum PythonModelError {
         column: usize,
     },
     /// The steps of one file read each other in a cycle (MG-REQ-0614.2).
-    #[error("`{path}` line {line}: steps {} form a cycle", cycle_names(steps))]
     StepCycle {
         /// The path of the model.
         path: String,
@@ -129,7 +103,6 @@ pub enum PythonModelError {
         line: usize,
     },
     /// No step is named like the file (MG-REQ-0615).
-    #[error("`{path}` has no function `{stem}`; define `def {stem}(...)` for the model's result")]
     MissingResult {
         /// The path of the model.
         path: String,
@@ -137,7 +110,6 @@ pub enum PythonModelError {
         stem: String,
     },
     /// A model or `lib` file is not valid Python (MG-REQ-0611.1).
-    #[error("`{path}`{}: not valid Python: {message}", location(*line, *column))]
     PythonSyntax {
         /// The path of the file.
         path: String,
@@ -149,10 +121,6 @@ pub enum PythonModelError {
         message: String,
     },
     /// A model file makes data eager (MG-REQ-0616).
-    #[error(
-        "`{path}` line {line} column {column}: `{call}` makes the data eager; return the \
-         LazyFrame"
-    )]
     EagerCall {
         /// The path of the model.
         path: String,
@@ -235,22 +203,114 @@ impl PythonModelError {
     }
 }
 
-/// What to write in place of an import that is not allowed: `instead`, a module of `lib/`, when
-/// the statement means one.
-fn import_fix(instead: Option<&str>) -> String {
-    match instead {
-        Some(module) => format!("a module of `lib/` is imported by name: write `import {module}`"),
-        None => "import only `polars`, the standard library of Python and the modules of `lib/`, \
-                 by name"
-            .to_owned(),
+impl Told for PythonModelError {
+    // size: one table: the message of each error
+    fn text(&self) -> Text {
+        match self {
+            Self::AsyncStep { path, step, line } => text!("project-async-step", path, line, step),
+            Self::SqlStep { path, step, line } => text!("project-sql-step", path, line, step),
+            Self::ForeignImport {
+                path,
+                line,
+                column,
+                module,
+                instead,
+            } => text!(
+                "project-foreign-import",
+                path,
+                line,
+                column,
+                module,
+                fix = import_fix(instead.as_deref())
+            ),
+            Self::InvalidReturn {
+                path,
+                step,
+                line,
+                problem,
+            } => text!("project-invalid-return", path, line, step, problem),
+            Self::UnresolvedParameter {
+                path,
+                step,
+                parameter,
+                line,
+                column,
+                suggestion,
+            } => text!(
+                "project-unresolved-parameter",
+                path,
+                line,
+                column,
+                parameter,
+                step
+            )
+            .suggesting(suggestion.as_deref()),
+            Self::VariadicParameter {
+                path,
+                step,
+                parameter,
+                line,
+                column,
+            } => text!(
+                "project-variadic-parameter",
+                path,
+                line,
+                column,
+                parameter,
+                step
+            ),
+            Self::PositionalOnlyParameter {
+                path,
+                step,
+                parameter,
+                line,
+                column,
+            } => text!(
+                "project-positional-only-parameter",
+                path,
+                line,
+                column,
+                parameter,
+                step
+            ),
+            Self::StepCycle { path, steps, line } => {
+                text!("project-step-cycle", path, line, steps = cycle_names(steps))
+            }
+            Self::MissingResult { path, stem } => text!("project-missing-result", path, stem),
+            Self::PythonSyntax {
+                path,
+                line,
+                column,
+                message,
+            } => text!(
+                "project-python-syntax",
+                path,
+                located = match (line, column) {
+                    (Some(_), Some(_)) => "column",
+                    (Some(_), None) => "line",
+                    _ => "no",
+                },
+                line = line.unwrap_or_default(),
+                column = column.unwrap_or_default(),
+                message
+            ),
+            Self::EagerCall {
+                path,
+                line,
+                column,
+                call,
+            } => text!("project-eager-call", path, line, column, call),
+        }
     }
 }
 
-/// Formats the line and column of a syntax error, as far as Python gives them.
-fn location(line: Option<usize>, column: Option<usize>) -> String {
-    match (line, column) {
-        (Some(line), Some(column)) => format!(" line {line} column {column}"),
-        (Some(line), None) => format!(" line {line}"),
-        _ => String::new(),
+displayed!(PythonModelError);
+
+/// What to write in place of an import that is not allowed: `instead`, a module of `lib/`, when
+/// the statement means one.
+fn import_fix(instead: Option<&str>) -> Text {
+    match instead {
+        Some(module) => text!("project-import-instead", module),
+        None => text!("project-import-only"),
     }
 }

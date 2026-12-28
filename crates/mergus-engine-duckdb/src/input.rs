@@ -2,6 +2,7 @@
 //! One that does not fit in the memory of the session is read from a DuckDB file, never
 //! copied into memory whole (MG-REQ-0716).
 
+use mergus_contracts::text;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -170,7 +171,13 @@ fn view_parquet(
         name = quote_literal(&variable)
     );
     let describe = sql!("DESCRIBE SELECT * FROM {file}", file);
-    described(session, &describe, &[], input, ("the Parquet file", false))?;
+    described(
+        session,
+        &describe,
+        &[],
+        input,
+        (text!("engine-duckdb-the-file"), false),
+    )?;
     let name = quote_identifier(&input.name);
     let fields = input.schema.fields().iter();
     let columns = fields.map(|field| quote_identifier(field.name()));

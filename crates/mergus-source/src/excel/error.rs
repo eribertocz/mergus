@@ -1,51 +1,38 @@
 //! Why a workbook, or a table of files, cannot be read, each with what to do.
 
 use super::cell::Cells;
+use mergus_contracts::{Text, Told, displayed, text};
 
 /// Why a workbook cannot be read (`MG-0421` to `MG-0428`).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ExcelError {
     /// The file has a password (`MG-0421`, MG-REQ-0461.1).
-    #[error(
-        "the workbook `{file}` has a password; open it in Excel, remove the password and save it"
-    )]
     Password {
         /// The file, relative to the location.
         file: String,
     },
     /// The file is not a workbook (`MG-0421`, MG-REQ-0461.1).
-    #[error(
-        "the file `{file}` is not an Excel workbook: it holds {holds}; save it from Excel as \
-         `.xlsx`, or leave it out of `path`"
-    )]
     NotAWorkbook {
         /// The file, relative to the location.
         file: String,
         /// What its content is.
-        holds: &'static str,
+        holds: Text,
     },
     /// Cells hold an error, or a formula without a stored value (`MG-0422`, MG-REQ-0461.5,
     /// MG-REQ-0461.6).
-    #[error("{} no value: {cells}; {fix}", holds(cells.count, "holds", "hold"))]
     NoValue {
         /// The cells.
         cells: Cells,
         /// What to do.
-        fix: &'static str,
+        fix: Text,
     },
     /// Cells do not fit the type of their column (`MG-0423`, MG-REQ-0461.4).
-    #[error("{} not fit the type of the column: {cells}; no row of the file was loaded",
-        holds(cells.count, "does", "do"))]
     Unfit {
         /// The cells.
         cells: Cells,
     },
     /// Several sheets hold a table and `sheet` is not set (`MG-0424`, MG-REQ-0462.1).
-    #[error(
-        "several sheets of `{file}` hold a table; choose with one of these lines: {}",
-        lines(sheets)
-    )]
     SeveralSheets {
         /// The file, relative to the location.
         file: String,
@@ -53,7 +40,6 @@ pub enum ExcelError {
         sheets: Vec<String>,
     },
     /// A sheet named without a glob is not in the file (`MG-0425`, MG-REQ-0462.3).
-    #[error("`{file}` has no sheet `{sheet}`; it has {}", quoted(sheets))]
     MissingSheet {
         /// The file, relative to the location.
         file: String,
@@ -63,10 +49,6 @@ pub enum ExcelError {
         sheets: Vec<String>,
     },
     /// No row is the header of the sheet (`MG-0426`, MG-REQ-0463.2).
-    #[error(
-        "no row of sheet `{sheet}` of `{file}` is the header of a table; set `header_row` or \
-         `range`. Its first rows:{}", rows.iter().map(|row| format!("\n  {row}")).collect::<String>()
-    )]
     NoHeader {
         /// The file, relative to the location.
         file: String,
@@ -76,11 +58,6 @@ pub enum ExcelError {
         rows: Vec<String>,
     },
     /// A column of `required` is not in the sheet (`MG-0427`, MG-REQ-0463.5).
-    #[error(
-        "sheet `{sheet}` of `{file}` has no column `{column}`, which `required` names; it \
-        has {}",
-        quoted(columns)
-    )]
     MissingRequired {
         /// The file, relative to the location.
         file: String,
@@ -92,12 +69,6 @@ pub enum ExcelError {
         columns: Vec<String>,
     },
     /// A file shares no column with its table (`MG-0428`, MG-REQ-0464.5).
-    #[error(
-        "`{file}` shares no column with its table, which has {}; it has {}. Move it out of \
-         `path`, or give it a table of its own",
-        quoted(table),
-        quoted(columns)
-    )]
     NothingShared {
         /// The file, relative to the location.
         file: String,
@@ -125,12 +96,59 @@ impl ExcelError {
     }
 }
 
-/// `count` cells and the verb in its number.
-fn holds(count: u64, one: &str, many: &str) -> String {
-    match count {
-        1 => format!("1 cell {one}"),
-        count => format!("{count} cells {many}"),
+impl Told for ExcelError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Password { file } => text!("source-password", file),
+            Self::NotAWorkbook { file, holds } => text!("source-not-a-workbook", file, holds),
+            Self::NoValue { cells, fix } => {
+                text!("source-no-value", count = cells.count, cells, fix)
+            }
+            Self::Unfit { cells } => {
+                text!("source-unfit", count = cells.count, cells)
+            }
+            Self::SeveralSheets { file, sheets } => {
+                text!("source-several-sheets", file, sheets = lines(sheets))
+            }
+            Self::MissingSheet {
+                file,
+                sheet,
+                sheets,
+            } => text!("source-missing-sheet", file, sheet, sheets = quoted(sheets)),
+            Self::NoHeader { file, sheet, rows } => {
+                text!("source-no-header", sheet, file, rows = lines_of(rows))
+            }
+            Self::MissingRequired {
+                file,
+                sheet,
+                column,
+                columns,
+            } => text!(
+                "source-missing-required",
+                sheet,
+                file,
+                column,
+                columns = quoted(columns)
+            ),
+            Self::NothingShared {
+                file,
+                columns,
+                table,
+            } => text!(
+                "source-nothing-shared",
+                file,
+                table = quoted(table),
+                columns = quoted(columns)
+            ),
+        }
     }
+}
+
+displayed!(ExcelError);
+
+/// `rows`, each on a line of its own after the message.
+fn lines_of(rows: &[String]) -> String {
+    rows.iter().map(|row| format!("\n  {row}")).collect()
 }
 
 /// `names`, each in backquotes.

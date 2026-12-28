@@ -1,5 +1,6 @@
 //! The arguments each test takes (MG-REQ-0801.4).
 
+use mergus_contracts::{Text, text};
 use std::collections::BTreeSet;
 
 use mergus_contracts::time::{Interval, Unit};
@@ -24,7 +25,7 @@ pub(crate) fn usage(test: &str) -> &'static str {
 }
 
 /// What is wrong with the arguments of an entry.
-type Wrong = String;
+type Wrong = Text;
 
 /// The positional values, then the named ones.
 type Split<'a> = (Vec<&'a Value>, Vec<(&'a str, &'a Value)>);
@@ -47,7 +48,7 @@ pub(crate) fn build(
         _ => &[],
     };
     if let Some((name, _)) = named.iter().find(|(name, _)| !allowed.contains(name)) {
-        return Err(format!("unknown argument `{name}`"));
+        return Err(text!("quality-unknown-argument", name));
     }
     match test {
         "not_null" => Ok(Test::NotNull {
@@ -64,7 +65,7 @@ pub(crate) fn build(
                 sql: sql.clone(),
                 parameters: Vec::new(),
             }),
-            _ => Err("the condition is not a string in single quotes".to_owned()),
+            _ => Err(text!("quality-condition-not-quoted")),
         },
         "row_count_change" => {
             exactly(&positional, 0)?;
@@ -82,7 +83,7 @@ fn max<'a>(named: &[(&str, &'a Value)]) -> Result<&'a Value, Wrong> {
         .iter()
         .find(|(name, _)| *name == "max")
         .map(|(_, value)| *value)
-        .ok_or_else(|| "missing argument `max`".to_owned())
+        .ok_or_else(|| text!("quality-missing-max"))
 }
 
 /// One or more positional values, each read by `read`.
@@ -91,14 +92,14 @@ fn each(
     read: fn(&Value) -> Result<String, Wrong>,
 ) -> Result<Vec<String>, Wrong> {
     if values.is_empty() {
-        return Err("missing argument".to_owned());
+        return Err(text!("quality-missing-argument"));
     }
     values.iter().map(|value| read(value)).collect()
 }
 
 fn freshness(positional: &[&Value], named: &[(&str, &Value)]) -> Result<Test, Wrong> {
     let [name] = exactly(positional, 1)? else {
-        return Err("missing argument".to_owned());
+        return Err(text!("quality-missing-argument"));
     };
     Ok(Test::Freshness {
         column: column(name)?,
@@ -113,9 +114,9 @@ fn split(arguments: &[Argument]) -> Result<Split<'_>, Wrong> {
     for argument in arguments {
         match &argument.name {
             None if named.is_empty() => positional.push(&argument.value),
-            None => return Err("a positional argument after a keyword argument".to_owned()),
+            None => return Err(text!("quality-positional-after-keyword")),
             Some(name) if named.iter().any(|(seen, _)| seen == name) => {
-                return Err(format!("repeated argument `{name}`"));
+                return Err(text!("quality-repeated-argument", name));
             }
             Some(name) => named.push((name.as_str(), &argument.value)),
         }
@@ -125,8 +126,8 @@ fn split(arguments: &[Argument]) -> Result<Split<'_>, Wrong> {
 
 fn exactly<'a, 'b>(values: &'b [&'a Value], count: usize) -> Result<&'b [&'a Value], Wrong> {
     match values.len() {
-        n if n < count => Err("missing argument".to_owned()),
-        n if n > count => Err("extra argument".to_owned()),
+        n if n < count => Err(text!("quality-missing-argument")),
+        n if n > count => Err(text!("quality-extra-argument")),
         _ => Ok(values),
     }
 }
@@ -137,29 +138,29 @@ fn accepted_values(positional: &[&Value]) -> Result<Test, Wrong> {
             column: column(name)?,
             values: values.iter().map(literal).collect::<Result<_, _>>()?,
         }),
-        _ => Err("the values are not a list `[<literal>, ...]` of one or more literals".to_owned()),
+        _ => Err(text!("quality-values-not-a-list")),
     }
 }
 
 fn range(positional: &[&Value], named: &[(&str, &Value)]) -> Result<Test, Wrong> {
     let [name] = exactly(positional, 1)? else {
-        return Err("missing argument".to_owned());
+        return Err(text!("quality-missing-argument"));
     };
     let bound = |key: &str| -> Result<Option<(SqlValue, f64)>, Wrong> {
         named
             .iter()
             .find(|(name, _)| *name == key)
-            .map(|(_, value)| number(value).ok_or_else(|| format!("`{key}` is not a number")))
+            .map(|(_, value)| number(value).ok_or_else(|| text!("quality-not-a-number", key)))
             .transpose()
     };
     let (min, max) = (bound("min")?, bound("max")?);
     if min.is_none() && max.is_none() {
-        return Err("missing argument `min` or `max`".to_owned());
+        return Err(text!("quality-missing-bound"));
     }
     if let (Some(low), Some(high)) = (&min, &max)
         && exceeds(low, high)
     {
-        return Err("`min` exceeds `max`".to_owned());
+        return Err(text!("quality-min-exceeds-max"));
     }
     Ok(Test::Range {
         column: column(name)?,
@@ -179,19 +180,19 @@ fn exceeds(low: &(SqlValue, f64), high: &(SqlValue, f64)) -> bool {
 
 fn relationship(positional: &[&Value], models: &BTreeSet<String>) -> Result<Test, Wrong> {
     let [name, target] = exactly(positional, 2)? else {
-        return Err("missing argument".to_owned());
+        return Err(text!("quality-missing-argument"));
     };
     let Value::Word(target) = target else {
-        return Err("the second argument is not `<model>.<column>`".to_owned());
+        return Err(text!("quality-not-model-column"));
     };
     let Some((model, model_column)) = target.split_once('.') else {
-        return Err("the second argument is not `<model>.<column>`".to_owned());
+        return Err(text!("quality-not-model-column"));
     };
     if !is_valid_name(model) {
-        return Err(format!("`{model}` is not a model name"));
+        return Err(text!("quality-not-a-model", model));
     }
     if !models.contains(model) {
-        return Err(format!("model `{model}` does not exist"));
+        return Err(text!("quality-no-model", model));
     }
     Ok(Test::Relationship {
         column: column(name)?,
@@ -214,17 +215,17 @@ fn column_name(name: &str) -> Result<String, Wrong> {
     if is_column(name, false) {
         Ok(name.to_owned())
     } else if is_column(name, true) {
-        Err(format!("a wildcard outside `not_null`: `{name}`"))
+        Err(text!("quality-wildcard", name))
     } else {
-        Err(format!("`{name}` is not a column"))
+        Err(text!("quality-not-a-column", name))
     }
 }
 
 fn column(value: &Value) -> Result<String, Wrong> {
     match value {
         Value::Word(word) => column_name(word),
-        Value::Number(text) => Err(format!("`{text}` is not a column")),
-        _ => Err("a column is not a bare name".to_owned()),
+        Value::Number(name) => Err(text!("quality-not-a-column", name)),
+        _ => Err(text!("quality-column-not-bare")),
     }
 }
 
@@ -232,10 +233,8 @@ fn column(value: &Value) -> Result<String, Wrong> {
 fn pattern(value: &Value) -> Result<String, Wrong> {
     match value {
         Value::Word(word) if is_column(word, true) => Ok(word.clone()),
-        Value::Word(word) | Value::Number(word) => {
-            Err(format!("`{word}` is not a column or pattern"))
-        }
-        _ => Err("a pattern is not a bare name".to_owned()),
+        Value::Word(word) | Value::Number(word) => Err(text!("quality-not-a-pattern", word)),
+        _ => Err(text!("quality-pattern-not-bare")),
     }
 }
 
@@ -247,7 +246,7 @@ fn literal(value: &Value) -> Result<SqlValue, Wrong> {
         Value::Word(word) if word.eq_ignore_ascii_case("false") => Ok(SqlValue::Boolean(false)),
         other => number(other)
             .map(|(value, _)| value)
-            .ok_or_else(|| "a value is not a literal".to_owned()),
+            .ok_or_else(|| text!("quality-value-not-literal")),
     }
 }
 
@@ -299,7 +298,7 @@ fn percent(value: &Value) -> Result<f64, Wrong> {
     number
         .map(|(_, value)| value)
         .filter(|value| *value >= 0.0)
-        .ok_or_else(|| "`max` is not a number from 0".to_owned())
+        .ok_or_else(|| text!("quality-max-not-a-number"))
 }
 
 /// A duration in minutes, hours or days, in minutes (MG-REQ-0384.1): a DuckDB interval as a
@@ -314,5 +313,5 @@ fn duration(value: &Value) -> Result<i64, Wrong> {
     };
     read.filter(|read| read.shortest_unit() >= Unit::Minute)
         .and_then(|read| i64::try_from(read.duration().as_secs() / Unit::Minute.seconds()).ok())
-        .ok_or_else(|| "`max` is not a duration such as `6 hours`".to_owned())
+        .ok_or_else(|| text!("quality-max-not-a-duration"))
 }

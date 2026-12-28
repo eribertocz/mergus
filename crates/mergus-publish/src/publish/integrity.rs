@@ -2,7 +2,7 @@
 //! zero rows, and only the number of rows it returns is reported (MG-REQ-0234); a check that
 //! errors or runs past the time limit is omitted and reported as a warning (MG-REQ-0235).
 
-use std::fmt::Write as _;
+use mergus_contracts::{Text, text};
 use std::thread;
 use std::time::Duration;
 
@@ -78,7 +78,7 @@ pub struct CheckResult {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OmitCause {
     /// Its query failed, with the database's message.
-    Error(String),
+    Error(Text),
     /// Its query did not finish in time.
     Timeout,
 }
@@ -113,23 +113,19 @@ impl OmittedCheck {
 
     /// Its message, naming the check, its relation and the cause.
     #[must_use]
-    pub fn message(&self) -> String {
-        let (cause, detail) = match &self.cause {
-            OmitCause::Error(message) => ("error", message.as_str()),
-            OmitCause::Timeout => ("timeout", "its query ran longer than 10 minutes"),
-        };
+    pub fn message(&self) -> Text {
         let what = if self.build {
-            format!(
-                "the build of the summary `{}` (check `{}`)",
-                self.target, self.check_id
-            )
+            text!("publish-summary-build")
         } else {
-            format!(
-                "the integrity check `{}` of `{}`",
-                self.check_id, self.target
-            )
+            text!("publish-integrity-check")
         };
-        format!("{what} could not run ({cause}): {detail}; it is omitted and the rest publishes")
+        let what = what
+            .with("check", &self.check_id)
+            .with("target", &self.target);
+        match &self.cause {
+            OmitCause::Error(error) => text!("publish-omitted-error", what, error),
+            OmitCause::Timeout => text!("publish-omitted-timeout", what),
+        }
     }
 }
 
@@ -163,19 +159,19 @@ impl Integrity {
             .filter(|result| result.status == CheckStatus::Failed)
             .collect();
         let first = failed.first()?;
-        let mut message = String::new();
-        for result in &failed {
-            let _ = writeln!(
-                message,
-                "the integrity check `{}` of `{}` returned {} rows",
-                result.check_id, result.target, result.failing_rows
-            );
-        }
-        message.push_str("nothing was published: strict_integrity is true");
+        let checks = failed.iter().map(|result| {
+            text!(
+                "publish-check-returned",
+                check = &result.check_id,
+                target = &result.target,
+                rows = result.failing_rows
+            )
+        });
+        let checks: Vec<Text> = checks.collect();
         Some(StepFailure {
             name: first.check_id.clone(),
             code: Some(INTEGRITY_BLOCKED),
-            message,
+            message: text!("publish-strict-integrity", checks),
         })
     }
 }
@@ -211,13 +207,13 @@ pub fn run_checks(
     for check in checks.iter().filter(|check| !check.is_summary()) {
         // A cancelled run ends as cancelled, not with this failure (MG-REQ-0905.4); a
         // parameter Mergus cannot bind is a defect of Mergus.
-        let failed = |message: String| StepFailure {
+        let failed = |message: Text| StepFailure {
             name: check.check_id.clone(),
             code: Some(INTERNAL),
             message,
         };
         let params = bind(&check.parameters)
-            .map_err(|error| failed(format!("internal error: the check {error}")))?;
+            .map_err(|error| failed(text!("publish-check-unbound", error = &error)))?;
         let counted = timed(session, |db| {
             count_rows(db, &SqlText::external(&check.sql), &params)
         });
@@ -235,7 +231,7 @@ pub fn run_checks(
                 report(CheckEvent::Result(&result));
                 integrity.results.push(result);
             }
-            Err(Ended::Cancelled) => return Err(failed(PortError::Cancelled.to_string())),
+            Err(Ended::Cancelled) => return Err(failed(PortError::Cancelled.text())),
             Err(Ended::Omitted(cause)) => {
                 let omitted = OmittedCheck {
                     check_id: check.check_id.clone(),
@@ -300,7 +296,7 @@ pub(crate) fn timed<T>(
         Err(_) if timed_out.is_cancelled() => Err(Ended::Omitted(OmitCause::Timeout)),
         Err(PortError::Cancelled) if run.is_cancelled() => Err(Ended::Cancelled),
         Err(PortError::TimedOut { .. }) => Err(Ended::Omitted(OmitCause::Timeout)),
-        Err(error) => Err(Ended::Omitted(OmitCause::Error(error.to_string()))),
+        Err(error) => Err(Ended::Omitted(OmitCause::Error(error.text()))),
     }
 }
 

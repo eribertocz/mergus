@@ -2242,6 +2242,7 @@ name = "mergus-adapter"
 version = "0.9.1"
 dependencies = [
  "arrow",
+ "mergus-contracts",
  "thiserror",
 ]
 
@@ -2338,7 +2339,6 @@ version = "0.9.1"
 dependencies = [
  "landlock",
  "libc",
- "thiserror",
  "windows-sys 0.61.2",
 ]
 
@@ -2399,6 +2399,7 @@ name = "mergus-engine-polars"
 version = "0.9.1"
 dependencies = [
  "arrow",
+ "mergus-contracts",
  "mergus-ports",
  "mergus-security",
  "mergus-sim",
@@ -2494,6 +2495,7 @@ dependencies = [
  "getrandom 0.4.3",
  "keyring",
  "mergus-confinement",
+ "mergus-contracts",
  "mergus-ports",
  "nix 0.31.4",
  "reqwest",
@@ -2501,6 +2503,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "signal-hook",
+ "sys-locale",
  "sysinfo",
  "tar",
  "thiserror",
@@ -2667,6 +2670,7 @@ dependencies = [
 name = "mergus-upkeep"
 version = "0.9.1"
 dependencies = [
+ "arrow",
  "insta",
  "mergus-adapter-ducklake",
  "mergus-catalog",
@@ -3905,6 +3909,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sys-locale"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "sysinfo"
 version = "0.40.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4771,6 +4784,7 @@ dependencies = [
 name = "xtask"
 version = "0.9.1"
 dependencies = [
+ "fluent-syntax",
  "jsonschema",
  "mergus-contracts",
  "mergus-repo",

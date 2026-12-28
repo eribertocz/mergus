@@ -2,6 +2,7 @@
 //! retried, a run and its retries count as one run, and repeated failed runs pause the
 //! schedule.
 
+use mergus_contracts::{Text, text};
 use std::time::Duration;
 
 use mergus_catalog::rfc3339;
@@ -25,24 +26,23 @@ pub(super) fn ended(
     code: Option<i32>,
     now: Timestamp,
     random: &dyn Random,
-) -> Vec<String> {
+) -> Vec<Text> {
     let run = state.run_in_progress.take();
     if let Some(run_id) = run.as_ref().and_then(|run| run.run_id.clone()) {
         state.last_run_id = Some(run_id);
     }
-    let shown = code.map_or_else(
-        || "none: a signal ended it".to_owned(),
-        |code| code.to_string(),
-    );
-    let mut lines = vec![format!("run ended with exit code {shown}")];
+    let mut lines = vec![match code {
+        Some(code) => text!("schedule-ended", code),
+        None => text!("schedule-ended-by-signal"),
+    }];
     match (code, run) {
         (Some(3 | 4), Some(run)) if run.retries_left > 0 => {
             let attempt = super::tick::RETRIES.saturating_sub(run.retries_left).min(2);
             let at = add(now, wait(attempt, random));
-            lines.push(format!(
-                "retry planned at {} with {} retries left after it",
-                rfc3339(at),
-                run.retries_left - 1
+            lines.push(text!(
+                "schedule-retry-planned",
+                at = rfc3339(at),
+                left = run.retries_left - 1
             ));
             state.retry = Some(Retry {
                 at,
@@ -67,17 +67,13 @@ fn wait(attempt: u32, random: &dyn Random) -> Duration {
 
 /// Pauses the schedule of `state` once its consecutive failed runs reach `pause_after`, and
 /// marks the brake's incident to record; returns the line of the decision (MG-REQ-0737).
-pub(super) fn brake(state: &mut ScheduleState, pause_after: u32) -> Option<String> {
+pub(super) fn brake(state: &mut ScheduleState, pause_after: u32) -> Option<Text> {
     if state.paused || pause_after == 0 || state.failed_runs < pause_after {
         return None;
     }
-    let reason = format!(
-        "paused by the emergency brake after {} consecutive failed runs; run `mergus schedule \
-         resume` once their cause is fixed",
-        state.failed_runs
-    );
+    let reason = text!("schedule-braked", count = state.failed_runs);
     state.paused = true;
-    state.paused_reason = Some(reason.clone());
+    state.paused_reason = Some(reason.to_string());
     state.brake_unrecorded = true;
-    Some(format!("the schedule is {reason}"))
+    Some(text!("schedule-is", reason))
 }

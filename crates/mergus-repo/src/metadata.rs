@@ -3,10 +3,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::cargo;
 use crate::failure::Failure;
 use crate::json::Json;
-use crate::workspace;
+use crate::{cargo, workspace};
 
 /// A workspace as `cargo metadata --no-deps` describes it.
 pub struct Workspace {

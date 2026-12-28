@@ -3,13 +3,14 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use mergus_contracts::Text;
 use mergus_contracts::generated::mergus_lineage_v1::{Node, NodeKind, Version};
 
 use super::read::{RAW, Reader, Reading};
 use super::{Direction, Traced};
 
 /// The note of a column of a model built by a Polars step (MG-REQ-1122.4).
-const POLARS_NOTE: &str = "column lineage not available for Polars steps";
+const POLARS_NOTE: &str = "ops-no-polars-columns";
 
 /// A table, model or raw, and one of its columns or `None` for the whole table.
 type Key = (String, Option<String>);
@@ -183,7 +184,7 @@ impl<'a> Walk<'a> {
                 name: model.to_owned(),
                 column: column.map(str::to_owned),
                 version,
-                note: note.then(|| POLARS_NOTE.to_owned()),
+                note: note.then(|| Text::new(POLARS_NOTE).to_string()),
             },
         );
         key

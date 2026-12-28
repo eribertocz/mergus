@@ -5,8 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::FileSystem;
-use mergus_ports::real::RealFileSystem;
+use mergus_ports::real::{RealClock, RealFileSystem};
+use mergus_ports::{Clock, FileSystem};
 use serde_json::{Value, json};
 
 use crate::macros_run::{differ, planned};
@@ -100,6 +100,23 @@ pub(crate) fn computed(events: &[Value]) -> Vec<String> {
     found
 }
 
+/// The UTC day of now, which is the `run_date` of a run that starts now.
+#[cfg(test)]
+pub(crate) fn today() -> String {
+    mergus_ops::day(RealClock::new().now())
+}
+
+/// `models`, found by comparing runs of which the first started on `day`: when midnight UTC
+/// passed since, `dated`, which reads `run_date`, may be among them for that alone, and is left
+/// out. On the same day every model counts, `dated` too.
+#[cfg(test)]
+pub(crate) fn of_day(day: &str, mut models: Vec<String>) -> Vec<String> {
+    if today() != day {
+        models.retain(|model| model != "dated");
+    }
+    models
+}
+
 /// The texts of the first column of `preview`.
 #[cfg(test)]
 fn ids(preview: &Value) -> Vec<String> {
@@ -114,14 +131,17 @@ fn mg_req_0696_a_changed_parameter_recomputes_its_readers_and_no_other() {
         return;
     }
     let root = project("parameters-changed");
+    let day = today();
     let every = ["dated", "doubled", "kept", "other"];
     assert_eq!(computed(&succeeded(&root)), every);
-    assert!(computed(&succeeded(&root)).is_empty());
+    let run = || of_day(&day, computed(&succeeded(&root)));
+    assert!(run().is_empty());
     let before = planned(&root);
     change(&root, "min_id = 8", "min_id = 7");
-    assert_eq!(differ(&before, &planned(&root)), ["doubled", "kept"]);
-    assert_eq!(computed(&succeeded(&root)), ["doubled", "kept"]);
-    assert!(computed(&succeeded(&root)).is_empty());
+    let changed = of_day(&day, differ(&before, &planned(&root)));
+    assert_eq!(changed, ["doubled", "kept"]);
+    assert_eq!(run(), ["doubled", "kept"]);
+    assert!(run().is_empty());
     let shown = result(&root, &["preview", "doubled"]);
     assert_eq!(ids(&shown["preview"]), ["14", "16"]);
 }

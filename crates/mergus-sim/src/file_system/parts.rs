@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use mergus_ports::{Place, PortError, PortName};
+use mergus_ports::{Operation, Place, PortError, PortName};
 
 use super::FileSystemFaults;
 use super::disk::{Disk, Id, Name};
@@ -26,10 +26,10 @@ impl State {
         let (directory, name) = state
             .disk
             .parent(path)
-            .ok_or_else(|| missing("write", path))?;
+            .ok_or_else(|| missing(Operation::Write, path))?;
         let found = state.disk.find(path);
         if matches!(found, Some(Name::Directory(_))) {
-            return Err(is_a_directory("write", path));
+            return Err(is_a_directory(Operation::Write, path));
         }
         state.full(path)?;
         if let Some(Name::File(id)) = found {
@@ -44,7 +44,7 @@ impl State {
     /// Draws whether a write of `path` finds the disk full.
     pub(super) fn full(&mut self, path: &Path) -> Result<(), PortError> {
         self.space()
-            .map_err(|error| place("write", path).io(&error))
+            .map_err(|error| place(Operation::Write, path).io(&error))
     }
 
     /// Draws whether a write finds the disk full.
@@ -119,22 +119,22 @@ pub(super) fn shown(path: &Path) -> String {
 }
 
 /// The place of `operation` on `path`.
-pub(super) fn place(operation: &'static str, path: &Path) -> Place {
+pub(super) fn place(operation: Operation, path: &Path) -> Place {
     Place::new(PortName::FileSystem, operation, shown(path))
 }
 
 /// The failure of `operation` on `path`, where nothing exists.
-pub(super) fn missing(operation: &'static str, path: &Path) -> PortError {
+pub(super) fn missing(operation: Operation, path: &Path) -> PortError {
     PortError::NotFound(place(operation, path))
 }
 
 /// The failure of `operation`, which works on a file, on the directory `path`.
-pub(super) fn is_a_directory(operation: &'static str, path: &Path) -> PortError {
+pub(super) fn is_a_directory(operation: Operation, path: &Path) -> PortError {
     place(operation, path).failed("it is a directory")
 }
 
 pub(super) fn crashed(from: &Path) -> PortError {
-    place("rename", from).failed("simulated crash while it is renamed")
+    place(Operation::Rename, from).failed("simulated crash while it is renamed")
 }
 
 /// Syncs the directory that holds `path`, if it exists.

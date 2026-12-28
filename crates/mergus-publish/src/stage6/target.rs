@@ -2,6 +2,7 @@
 //! the gold zone, at least one gold model and the project's Ossie model, when it has one
 //! (MG-REQ-0751).
 
+use mergus_contracts::{Text, Told, displayed, text};
 use std::path::{Path, PathBuf};
 
 use mergus_adapter_ducklake::{Profile, Zone, ZoneStorage, zone_storage};
@@ -42,22 +43,13 @@ pub struct PublishTarget {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum TargetError {
     /// The project has files under `ossie/` and no `ossie/latest`, or it names no file.
-    #[error(
-        "the run would publish and the semantic model of the project is half set up: {reason}; \
-         nothing was executed"
-    )]
     NoOssieModel {
         /// What is missing.
-        reason: String,
+        reason: Text,
     },
     /// `[gold]` is of profile `cloud`.
-    #[error(
-        "the run would publish to a `cloud` gold, and this release does not publish to it; \
-         nothing was executed"
-    )]
     CloudGold,
     /// The files of the project cannot be read.
-    #[error("the Ossie model cannot be read: {0}")]
     Port(#[from] PortError),
 }
 
@@ -73,6 +65,18 @@ impl TargetError {
         }
     }
 }
+
+impl Told for TargetError {
+    fn text(&self) -> Text {
+        match self {
+            Self::NoOssieModel { reason } => text!("publish-no-ossie-model", reason),
+            Self::CloudGold => text!("publish-target-cloud-gold"),
+            Self::Port(error) => text!("publish-target-port", error = error.text::<Text, _>()),
+        }
+    }
+}
+
+displayed!(TargetError);
 
 /// Where the run of `read` publishes, or `None` when stage 6 is skipped: the project declares
 /// no `[gold]` or has no gold model (MG-REQ-0719.5).
@@ -133,22 +137,20 @@ pub fn semantic_model(files: &dyn FileSystem, root: &Path) -> Result<Option<Path
 fn ossie_model(files: &dyn FileSystem, root: &Path) -> Result<PathBuf, TargetError> {
     let folder = root.join(OSSIE);
     let latest = folder.join(LATEST);
-    let missing = |reason: &str| TargetError::NoOssieModel {
-        reason: reason.to_owned(),
-    };
+    let missing = |reason: Text| TargetError::NoOssieModel { reason };
     if !files.exists(&latest)? {
-        return Err(missing("`ossie/latest` does not exist"));
+        return Err(missing(text!("publish-ossie-missing")));
     }
     let text = String::from_utf8(files.read(&latest)?)
-        .map_err(|_| missing("`ossie/latest` is not UTF-8"))?;
+        .map_err(|_| missing(text!("publish-ossie-not-utf8")))?;
     let name = text.trim();
     if name.is_empty() || name.contains(['/', '\\', '\n']) || name == LATEST {
-        return Err(missing("`ossie/latest` names no file of `ossie/`"));
+        return Err(missing(text!("publish-ossie-names-none")));
     }
     let model = folder.join(name);
     if !files.exists(&model)? {
         return Err(TargetError::NoOssieModel {
-            reason: format!("`ossie/latest` names `ossie/{name}`, which does not exist"),
+            reason: text!("publish-ossie-names-missing", name),
         });
     }
     Ok(model)

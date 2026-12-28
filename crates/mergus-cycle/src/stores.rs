@@ -5,8 +5,8 @@ use std::path::Path;
 
 use mergus_adapter_ducklake::{Catalog, Zone, ZoneStorage, resolve_location, zone_storage};
 use mergus_catalog::{CatalogStore, ManifestId};
-use mergus_contracts::Diagnostic;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, PinKind};
+use mergus_contracts::{Diagnostic, Text, text};
 use mergus_load::raw_catalog;
 use mergus_ports::{
     Database, DatabaseLocation, DuckLakeCatalog, FileSystem, PortError, check_place,
@@ -64,23 +64,24 @@ fn lake(files: &dyn FileSystem, root: &Path, storage: &ZoneStorage) -> Option<Du
 fn refusal(storage: &ZoneStorage, error: &PortError) -> Option<Diagnostic> {
     let zone = storage.zone.name();
     let (code, hint) = match error {
-        PortError::MovedWithoutData { folder, .. } => (
-            error.code()?,
-            format!("Bring the whole folder of the {zone} store to `{folder}` again."),
-        ),
+        PortError::MovedWithoutData { folder, .. } => {
+            (error.code()?, text!("cycle-bring-back", zone, folder))
+        }
         PortError::OtherDataPath { remembered, .. } => (
             if storage.zone == Zone::Gold {
                 GOLD_REFUSED
             } else {
                 RAW_REFUSED
             },
-            format!("Put the data of the {zone} store back in `{remembered}`."),
+            text!("cycle-put-back", zone, remembered),
         ),
         _ => return None,
     };
-    let message = format!(
-        "the {zone} store `{}` cannot be used: {error}",
-        storage.location
+    let message = text!(
+        "cycle-store-refused",
+        zone,
+        location = &storage.location,
+        error = error.text::<Text, _>()
     );
     Some(Diagnostic {
         hint: Some(hint),

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use common::{Recording, manifest_id, objects};
 use mergus_catalog::{CatalogError, CatalogStore, Pending};
-use mergus_ports::{FileLock, FileSystem, ObjectStore, PortError};
+use mergus_ports::{FileLock, FileSystem, Message, ObjectStore, PortError};
 use mergus_sim::SimFileSystem;
 
 const RUN: &str = "0af7651916cd43dd8448eb211c80319c";
@@ -138,7 +138,7 @@ struct Vanishing<'a> {
 impl FileSystem for Vanishing<'_> {
     fn read(&self, path: &Path) -> Result<Vec<u8>, PortError> {
         if self.broken.as_deref() == Some(path) {
-            return Err(PortError::Failed("disk error".to_owned()));
+            return Err(PortError::Failed(Message::said("disk error")));
         }
         self.inner.read(path)
     }

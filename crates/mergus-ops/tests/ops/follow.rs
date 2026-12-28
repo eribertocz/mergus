@@ -17,8 +17,8 @@ use mergus_ops::{
 use mergus_ops::{OpsStore, Waiting};
 use mergus_ports::real::RealClock;
 use mergus_ports::{
-    Clock as _, Database, DatabaseConnection, DatabaseLocation, FileSystem as _, Place, PortError,
-    PortName, Timestamp,
+    Clock as _, Database, DatabaseConnection, DatabaseLocation, FileSystem as _, Operation, Place,
+    PortError, PortName, Timestamp,
 };
 use serde_json::Value;
 
@@ -172,7 +172,7 @@ impl Database for Held<'_> {
     ) -> Result<Box<dyn DatabaseConnection>, PortError> {
         *self.asked.lock().unwrap() += 1;
         if self.clock.now() < self.until {
-            let place = Place::new(PortName::Database, "open", "ops.duckdb");
+            let place = Place::new(PortName::Database, Operation::Open, "ops.duckdb");
             return Err((self.error)(place));
         }
         self.inner.connect(location)
@@ -185,11 +185,16 @@ fn mg_req_1430_3_a_busy_ops_database_is_waited_for() {
     let database = database(&root);
     // The seconds it is held, and those it is waited for: ten at most.
     let cases: [(u64, Failing, u64, bool); 4] = [
-        (3, |place| PortError::Conflict(place.to_string()), 3, true),
+        (
+            3,
+            |place| PortError::Conflict(format!("{place:?}")),
+            3,
+            true,
+        ),
         (3, |place| place.failed("Could not set lock"), 3, true),
         (
             30,
-            |place| PortError::Conflict(place.to_string()),
+            |place| PortError::Conflict(format!("{place:?}")),
             10,
             false,
         ),

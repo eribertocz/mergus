@@ -91,3 +91,29 @@ fn mg_req_1554_a_project_that_cannot_be_read_or_written_is_refused() {
     assert_eq!(references(&nothing, root).unwrap_err(), error);
     assert!(deprecated(&nothing, &parser, root).is_empty());
 }
+
+/// A list is moved beside a table of warnings unless it has warnings of its own.
+#[test]
+fn mg_req_1554_a_table_of_warnings_that_exists_is_not_written_over() {
+    let left = |entry: &str| {
+        let models =
+            format!("[orders]\nchecks = [\"{entry}\"]\n[orders.warnings]\nnot_null = \"id\"\n");
+        let files = project(&[
+            ("project.toml", "name = \"shop\"\n"),
+            ("models/mergus.toml", &models),
+            ("models/orders.sql", "SELECT 1 AS id\n"),
+        ]);
+        let done = rewrite(&files, &RealSqlParser::new(), Path::new(ROOT), false).unwrap();
+        let left: Vec<String> = done
+            .left
+            .iter()
+            .map(|left| left.message.to_string())
+            .collect();
+        (done.changed.len(), left.concat())
+    };
+    assert_eq!(left("unique(id)"), (1, String::new()));
+    let (changed, reason) = left("warn unique(id)");
+    assert_eq!(changed, 0);
+    let said = "`orders.warnings` is a table already";
+    assert!(reason.contains(said), "{reason}");
+}

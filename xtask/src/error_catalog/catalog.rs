@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use super::{Code, Finding, spec};
+use super::{Code, Finding, TRANSLATION, spec};
 use crate::failure::Failure;
 use crate::workspace;
 
@@ -49,6 +49,9 @@ pub(super) fn read(
     };
     let mut entries = Vec::new();
     for path in files(dir)? {
+        if path.starts_with(dir.join(TRANSLATION)) {
+            continue;
+        }
         let shown = workspace::show(root, &path);
         let code = path
             .parent()

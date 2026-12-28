@@ -1,7 +1,7 @@
 //! Run limits on wall time, rows written and bytes scanned (MG-REQ-0718), and the wall time
 //! of a model's step (MG-REQ-0739.2).
 
-use std::fmt;
+use mergus_contracts::{Text, Told, displayed, text};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -67,18 +67,19 @@ pub struct LimitStop {
     pub reached: u64,
 }
 
-impl fmt::Display for LimitStop {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let unit = self.limit.unit();
-        write!(
-            formatter,
-            "the run stopped at its limit `{}` of {} {unit}: it reached {} {unit}",
-            self.limit.key(),
-            self.value,
-            self.reached
+impl Told for LimitStop {
+    fn text(&self) -> Text {
+        text!(
+            "cycle-limit",
+            limit = self.limit.key(),
+            value = self.value,
+            unit = self.limit.unit(),
+            reached = self.reached
         )
     }
 }
+
+displayed!(LimitStop);
 
 /// A step stopped by its model's `wall_time` (MG-REQ-0739.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,15 +92,18 @@ pub struct ModelTimeStop {
     pub reached: u64,
 }
 
-impl fmt::Display for ModelTimeStop {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "the step of `{}` stopped at its limit `wall_time` of {} ms: it reached {} ms",
-            self.model, self.value, self.reached
+impl Told for ModelTimeStop {
+    fn text(&self) -> Text {
+        text!(
+            "cycle-model-time",
+            model = &self.model,
+            value = self.value,
+            reached = self.reached
         )
     }
 }
+
+displayed!(ModelTimeStop);
 
 /// The `wall_time` of each model of `read` that declares one, by model (MG-REQ-0739.2).
 #[must_use]
