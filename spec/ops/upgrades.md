@@ -32,7 +32,8 @@ The state format MUST have its own version, separate from the version of Mergus:
    exit with code 1 and name both versions;
 4. MG-REQ-1541.4: from phase 0.10 the state is operations and the work folder, each with its `state_version`, one row of operations and one file. The marker of the
    catalog root is in `mergus/published/`. A former one is `MG-1504`, which names both versions and says to begin operations again (MG-REQ-0536.4): there is no
-   `mergus migrate`. A former work folder is deleted and made again. The manifests follow MG-REQ-0204.
+   `mergus migrate`. Operations carries it in the row `state_version` of its contract table, `2` in 0.10, beside the row of the contract. One without that row is a former
+   one, and a higher one is `MG-1501`. `MG-1504` names the path to move away and says that no table of the store is touched. A former work folder is deleted and made again. The manifests follow MG-REQ-0204.
 
 - Kind: behavior
 - Phase: 0.9

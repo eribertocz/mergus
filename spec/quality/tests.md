@@ -68,6 +68,7 @@ table. An unknown test or a malformed entry MUST be a validation error with the 
 7. MG-REQ-0801.7: both errors are raised when the project is validated, before any stage
    runs, with exit code 1, not retryable, and the origin of the entry (MG-REQ-0367).
 
+- Until: 0.10 (replaced by MG-REQ-0806, decision 0198: the form goes, `MG-0801` included, and an unknown test is an unknown key of the tables)
 - Kind: behavior
 - Verify: test `mg_req_0801_check_syntax`
 - Depends: MG-REQ-0193, MG-REQ-0305, MG-REQ-0359, MG-REQ-0366, MG-REQ-0367
