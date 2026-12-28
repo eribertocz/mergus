@@ -9,7 +9,7 @@ depends_on: [architecture-overview]
 
 # Project layout
 
-From phase 0.10 a project has the four parts of `storage/places.md`, and this is the one that people write:
+From phase 0.10 a project has the five parts of `storage/places.md`, and this is the one that people write:
 
 ```text
 code/

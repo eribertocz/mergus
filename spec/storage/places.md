@@ -1,13 +1,13 @@
 ---
 id: storage-places
-title: The four parts of a project and where each one is
+title: The five parts of a project and where each one is
 crate: mergus-project
 phase: "0.10"
 status: draft
 depends_on: [project-layout]
 ---
 
-# The four parts of a project
+# The five parts of a project
 
 ```text
 <project>/
@@ -29,7 +29,7 @@ depends_on: [project-layout]
       raw/                       Parquet
       intermediate/              Parquet
       gold/                      Parquet
-      published/                 which version of each table of gold is in use (contracts/manifest.md)
+  published/                     which version of each table of gold is in use, in JSON (contracts/manifest.md)
   files/                         what is no table: a trained model, a PDF, an image; optional
   operations/
     operations.sqlite            the history of Mergus
@@ -37,16 +37,17 @@ depends_on: [project-layout]
 
 With PostgreSQL, `warehouse/catalog/` and `operations/` do not exist: they are inside the database.
 
-### MG-REQ-0538 · A project has four parts
+### MG-REQ-0538 · A project has five parts
 
-A project MUST be one folder with `code`, `warehouse`, `files` and `operations`, as above:
+A project MUST be one folder with `code`, `warehouse`, `published`, `files` and `operations`, as above:
 
 1. MG-REQ-0538.1: only `code` goes to Git. Mergus makes the repository's `.gitignore` for none of the others, because they are outside `code`.
 2. MG-REQ-0538.2: what is optional is not there until it is used: `files/`, `functions/`, a group of models, and each store (MG-REQ-0532.6).
 3. MG-REQ-0538.3: `mergus` runs from the folder of the project, from `code/` or from any folder inside them. Paths in messages are relative to the
    folder of the project, and with it in another one `--project <folder>` names it.
 4. MG-REQ-0538.4: the warehouse, its data and `files` may each be in another place. A place is refused, with what to do, when Mergus cannot
-   write there, when another project uses it or when it is inside `code/`.
+   write there, when another project uses it or when it is inside `code/`. `published/` is
+   where who reads gold finds it: when `data` names another place it is in it, beside `gold/`, and otherwise in the project.
 5. MG-REQ-0538.5: `project.toml` says it, and holds only what differs from the default. A relative path starts at the folder of the project:
 
    ```toml
@@ -64,10 +65,10 @@ A project MUST be one folder with `code`, `warehouse`, `files` and `operations`,
 6. MG-REQ-0538.6: `mergus init` asks for the name, the kind of catalog with the place of the data, and whether the data is encrypted (MG-REQ-0543.1), each with
    its default proposed, and writes the rest. `--catalog-secret <name>`, `--data <place>`, `--files <folder>` and `--encrypted <true|false>` answer it.
 7. MG-REQ-0538.7: an installation that sets the places (MG-REQ-1550.4) sets the same keys, and
-   `[operations] location`, which only an installer needs. `mergus config` says who set each.
+   `[operations] location` and `[published] location`, which only an installer needs. `mergus config` says who set each.
 
 - Kind: behavior
-- Verify: test `mg_req_0538_project_has_four_parts`
+- Verify: test `mg_req_0538_project_has_five_parts`
 - Decision: 0200
 
 ### MG-REQ-0539 · The data moves to another place

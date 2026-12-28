@@ -20,7 +20,7 @@ depends_on: [contracts-manifest, environments-promotion]
 
 `mergus backup` MUST pause the writer briefly, record each environment's current manifest,
 back up the DuckLake catalog, reference immutable data files (incremental copy), and back up
-the Mergus catalog and journal, `code/`, `files/` and operations, writing a backup manifest with hashes. Catalog and data MUST
+the Mergus catalog and journal, `code/`, `files/`, `published/` and operations, writing a backup manifest with hashes. Catalog and data MUST
 come from the same point.
 
 - Kind: behavior
@@ -82,6 +82,7 @@ From phase 0.9, Mergus MUST write only in these places, each set by one key of
 |---|---|---|---|---|
 | `code` | `code/` of the project | `null` (.4) | `durable` | `directory` |
 | `warehouse` | The catalogs in SQLite and the data (MG-REQ-0538) | `warehouse.location` | `durable` | `directory` |
+| `published` | The published documents (MG-REQ-0245) | `published.location` | `durable` | `directory` |
 | `files` | The files that are no table (MG-REQ-0628) | `files.location` | `durable` | `directory` |
 | `operations` | `operations/` of the project (MG-REQ-0536) | `operations.location` | `durable` | `directory` |
 | `cache` | The cache directory of .2, with the work folder (MG-REQ-0540) | `cache.location` | `cache` | `directory` |

@@ -56,7 +56,7 @@ Implementers never use this map: they use `just spec-context`.
 | Raw layer | storage | [raw](storage/raw.md) |
 | Storage profiles and guarantee levels | storage | [profiles](storage/profiles.md) |
 | The three stores in SQLite or PostgreSQL, operations, encryption, reading without Mergus (phase 0.10) | storage | [catalogs](storage/catalogs.md) |
-| The four parts of a project and where each one is; the work folder (phase 0.10) | storage | [places](storage/places.md) |
+| The five parts of a project and where each one is; the work folder (phase 0.10) | storage | [places](storage/places.md) |
 | How long versions are kept, who deletes what, updates (phase 0.10) | storage | [deletion](storage/deletion.md) |
 | SQL models | model | [sql](model/sql.md) |
 | File layout of published tables: partitions and order | model | [layout](model/layout.md) |

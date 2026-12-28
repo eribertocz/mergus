@@ -27,7 +27,7 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
 | The first address of `mergus ui`, with its token | A file of the work folder for 60 seconds at most, usable once (MG-REQ-1431.7) |
 | Failing-row samples, journals | Operations (MG-REQ-0536) |
 | The audit log | Operations (MG-REQ-1054, MG-REQ-0536.2) |
-| The manifests | `published/` in the data folder (MG-REQ-0245) |
+| The manifests | `published/` (MG-REQ-0245, MG-REQ-0538.4) |
 
 ## 2. Trust boundaries
 

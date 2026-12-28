@@ -11,7 +11,7 @@ depends_on: [contracts-overview, MG-REQ-0140]
 
 ## 1. Layout
 
-The catalog root is `published/` in the data folder of the project (MG-REQ-0245.1); until phase 0.10, `<gold location>/catalog/`.
+The catalog root is `published/` of the project (MG-REQ-0245.1); until phase 0.10, `<gold location>/catalog/`.
 
 ```
 published/
@@ -37,7 +37,7 @@ They MUST NOT be deleted while referenced by a pointer or inside the rollback wi
 1. MG-REQ-0245.1: the catalog root is the directory or object-store prefix `catalog/` under
    the `location` of the environment's `[gold]` (MG-REQ-0521), whatever its `catalog` and
    `data_path`. Until environments exist, the environment is `prod` (MG-REQ-0296.5) and its gold
-   is the `[gold]` of `project.toml`. From phase 0.10 it is `published/` beside `gold/` in the place of the data (MG-REQ-0538), in
+   is the `[gold]` of `project.toml`. From phase 0.10 it is `published/` of the project, or beside `gold/` when the data is in another place (MG-REQ-0538.4), in
    a folder or in an object store, so that who may read gold reads both, and the attach string of a catalog is that of MG-REQ-0532.
 2. MG-REQ-0245.2: a catalog document whose `document_id` is {`origin`, `snapshot`}
    (MG-REQ-0211) is stored at `<encoded origin>/schema/<encoded snapshot>.json` or

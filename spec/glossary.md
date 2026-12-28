@@ -14,7 +14,7 @@ documentation. Synonyms in the right column are forbidden in user-facing text.
 
 | Term | Meaning | Do not say |
 |---|---|---|
-| **project** | A folder with the four parts `code`, `warehouse`, `files` and `operations` (MG-REQ-0538) | repo, workspace |
+| **project** | A folder with the five parts `code`, `warehouse`, `published`, `files` and `operations` (MG-REQ-0538) | repo, workspace |
 | **source** | A declared origin of data: a database, a set of files, an API or Python | connector, input |
 | **adapter** | Code that implements the storage contract for one storage format | driver, plugin |
 | **extraction** | Copying data from a source into raw | ingestion, sync |

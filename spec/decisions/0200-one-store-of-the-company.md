@@ -16,7 +16,7 @@ their own. On 2026-12-27 and 28 the owner went through the whole of it from noth
 2. Store: three DuckLake stores, raw, intermediate and gold, all in SQLite or all in PostgreSQL. Moving between them moves no data. Operations is the history of Mergus, apart.
 3. Data enters by a connection, also a free one in Python, and always lands in raw. A model is SQL or Python and makes one table. SQL is held by two locks. The Python of a model has no
    internet and reads no file that holds a table. Lineage is complete, partial or none, and is shown and never blocks.
-4. A project has four parts: code, warehouse, files and operations. The path of a model is the name of its table.
+4. A project has five parts: code, warehouse, published, files and operations. The path of a model is the name of its table.
 5. The company decides whether the data is encrypted. Mergus has no key.
 6. Only a person deletes a table of raw or gold. Versions expire by store: 1 year, 1 day and 90 days.
 7. The base goes in 0.10, the screens in 0.11, and one version more is added before 1.0, so that a screen is built once, on what stays.
@@ -39,6 +39,7 @@ their own. On 2026-12-27 and 28 the owner went through the whole of it from noth
 ## Consequences
 - Projects of 0.9 are made again (MG-REQ-1546). Mergus has no users to lose.
 - The rules that change what is written today hold `Until: 0.10`. The keeper, the profiles, the seeds, the modes `connect` and `live`, the option `raw = false` and the written models for predictions go.
-- The published documents go to `published/`, beside the data: who reads gold needs both. The manifest gains three optional members: the state of the lineage, its cause and `updated`, false for a table whose model is gone.
+- The published documents go to `published/`, a part of its own, because they are notes about tables and no tables, and because who reads gold needs them and not the history of
+  Mergus. With the data in another place they go with it. The manifest gains three optional members: the state of the lineage, its cause and `updated`, false for a table whose model is gone.
 - Accipiter reads SQLite today and not PostgreSQL: a company that wants both waits for it.
 - Who can open a catalog can read its data. It is said where encryption is chosen.
