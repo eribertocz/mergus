@@ -7,3 +7,4 @@ tag v0.2.2
 commit a5c73f3e670c38a64d998d97e56a09874b61be44
 file b45d9168f309643b73bc5fd46e6d591cdfc7b0bcb8cc09116fb15de47b9a0934 release-sheet-1.schema.json spec/contracts/schemas/release-sheet-1.schema.json
 file cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 LICENSE LICENSE
+archive 963c9d3e81cac762aca97eafd38d303710856b3c89ccbbde7aa56f742ccf51d6 ornis-0.2.2-linux-x86-64.tar.gz
