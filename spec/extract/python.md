@@ -87,9 +87,11 @@ It MAY use the internet, start programs and read and write any file that the per
    credentials of the store, in the environment or in the files of a cloud SDK that Mergus uses for it, are taken from its environment and denied. Where a platform cannot deny a
    folder and allow the rest, Mergus says so in `doctor`, compares each catalog before and after, and fails the load, publishing nothing, when one changed. That notices a
    write and not a read, and `doctor` says so.
-3. MG-REQ-0468.3: before the Python of the connections of a project runs for the first time on a computer, a person allows it there, once for the
-   project: on a terminal Mergus asks and shows the files; without one, `--allow-python` or `MERGUS_ALLOW_PYTHON=<project>` says it, and otherwise the load
-   stops with the next free `MG-10xx` code and exit code 1. The answer is kept on the computer, never in the project.
+3. MG-REQ-0468.3: a project that was not made on this computer and has connections in Python is allowed once there, before any of them runs. The screen asks when the project is
+   opened, and a terminal at the first command that would run one: it says that the project has connections with code that uses the internet and can read the files of
+   the person, names those files, and offers "Allow" and "Leave". "Allow" holds for the project on that computer, for what is added or changed later too. "Leave" opens nothing, runs nothing
+   and changes nothing, and it is asked again the next time. Without a terminal, `--allow-python` or `MERGUS_ALLOW_PYTHON=<project>` says it, and otherwise the command
+   stops with the next free `MG-10xx` code and exit code 1. The answer is kept on the computer, never in the project. A command that runs no such code asks nothing.
 4. MG-REQ-0468.4: its time and its memory have the limits of the run, and it ends with the run, with every program it started.
 
 - Kind: behavior
