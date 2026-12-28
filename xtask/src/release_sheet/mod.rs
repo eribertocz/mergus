@@ -1,10 +1,11 @@
-//! `release-sheet`: writes the release sheet of the Ornis delivery contract C6 1.0
+//! `release-sheet`: writes the release sheet of the Ornis delivery contract C6 1.1
 //! (MG-REQ-1629).
 //!
 //! `cargo xtask release-sheet --directory <dir> --version <version> --commit <sha>
 //! --previous-schema <file>` reads the archives and SBOMs of `<dir>`, and writes
 //! `mergus-<version>-release.json` next to them. `<file>` is the `project.toml` schema of the
-//! previous minor version: the command fails when one of its keys is gone.
+//! previous minor version: the command fails when one of its keys is gone and
+//! `release/sheet.toml` does not list it.
 
 mod canonical;
 mod keys;
@@ -24,9 +25,12 @@ use crate::failure::Failure;
 use crate::json::Json;
 use crate::workspace;
 use canonical::{object, text, texts};
+use sources::Own;
 
 const REPOSITORY: &str = "https://github.com/eribertocz/mergus";
 const WORKFLOW: &str = ".github/workflows/release.yml";
+/// What the sheet says that no other file of the repository holds.
+const SHEET: &str = "release/sheet.toml";
 const PROJECT_SCHEMA: &str = "crates/mergus-project/schemas/project.schema.json";
 
 /// The platforms of MG-REQ-1601, by their names in C6, with the extension of their archive.
@@ -94,19 +98,21 @@ pub(crate) fn run(args: &[String]) -> Result<(), Failure> {
     let root = workspace::root()?;
     let previous = Json::parse(&workspace::read(Path::new(previous))?)?;
     let current = Json::parse(&workspace::read(&root.join(PROJECT_SCHEMA))?)?;
-    check_keys(&previous, &current)?;
+    let own = sources::sheet_toml(&workspace::read(&root.join(SHEET))?)?;
+    check_keys(&previous, &current, &own)?;
     let directory = Path::new(directory);
-    let sheet = sheet(&root, directory, &Release { version, commit })?;
+    let sheet = sheet(&root, directory, &Release { version, commit }, own)?;
     let path = directory.join(format!("mergus-{version}-release.json"));
     fs::write(&path, canonical::write(&sheet)).map_err(|error| Failure::io(&path, &error))
 }
 
-/// Checks that `current` still has every key of `previous` (MG-REQ-1629.6).
+/// Checks that `current` still has every key of `previous` that `own` does not list as renamed
+/// or removed (MG-REQ-1629.6).
 ///
 /// # Errors
 ///
 /// Fails, listing the keys that are gone, or when `previous` has no key at all.
-fn check_keys(previous: &Json, current: &Json) -> Result<(), Failure> {
+fn check_keys(previous: &Json, current: &Json, own: &Own) -> Result<(), Failure> {
     let (previous, current) = (keys::keys(previous), keys::keys(current));
     if previous.is_empty() {
         return Err(Failure::new(
@@ -115,19 +121,23 @@ fn check_keys(previous: &Json, current: &Json) -> Result<(), Failure> {
     }
     let gone: Vec<String> = previous
         .difference(&current)
-        .map(|key| format!("`{key}` of `project.toml` is gone (MG-REQ-1546)"))
+        .filter(|key| !own.changes(key))
+        .map(|key| {
+            format!(
+                "`{key}` of `project.toml` is gone and `configuration_changes` of `{SHEET}` does \
+                 not list it (MG-REQ-1629.6)"
+            )
+        })
         .collect();
     Failure::from_problems("release-sheet", &gone)
 }
 
 /// Builds the sheet of `release`, whose files are in `directory`.
-fn sheet(root: &Path, directory: &Path, release: &Release<'_>) -> Result<Json, Failure> {
+fn sheet(root: &Path, directory: &Path, release: &Release<'_>, own: Own) -> Result<Json, Failure> {
     let events = workspace::read(&root.join("spec/contracts/events.md"))?;
-    let own = workspace::read(&root.join("release/sheet.toml"))?;
-    let (resources, fixes_advisories) = sources::sheet_toml(&own)?;
     let platforms = PLATFORMS.map(|(platform, _)| platform);
     Ok(object([
-        ("delivery_contract", text("1.0")),
+        ("delivery_contract", text("1.1")),
         ("module", text("mergus")),
         ("version", text(release.version)),
         ("kind", text("tool")),
@@ -146,16 +156,19 @@ fn sheet(root: &Path, directory: &Path, release: &Release<'_>) -> Result<Json, F
         ("exit_codes", sources::exit_codes(&events)?),
         ("state", state()),
         ("backup", object([("method", text("stopped_copy"))])),
-        ("upgrade", upgrade(release.version)?),
+        (
+            "upgrade",
+            upgrade(release.version, own.configuration_changes)?,
+        ),
         ("accepts", sources::accepts(root)?),
         ("provides", sources::provides(root)?),
-        ("resources", resources),
+        ("resources", own.resources),
         ("identity", Json::Null),
         (
             "advisories",
             text(format!("{REPOSITORY}/security/advisories")),
         ),
-        ("fixes_advisories", fixes_advisories),
+        ("fixes_advisories", own.fixes_advisories),
     ]))
 }
 
@@ -215,7 +228,6 @@ fn commands() -> Json {
             "verify_backup",
             texts(&["backup", "verify", "{source}", json]),
         ),
-        ("migrate", texts(&["migrate", flag, file, json])),
     ])
 }
 
@@ -250,26 +262,21 @@ fn state() -> Json {
     Json::Array(STATE.into_iter().map(place).collect())
 }
 
-/// `upgrade` (MG-REQ-1629.6).
+/// `upgrade`, with the keys `changes` (MG-REQ-1629.6). A version reads only the state of its own
+/// minor version and migrates none (MG-REQ-1546.2).
 ///
 /// # Errors
 ///
-/// Fails when the version is not `MAJOR.MINOR.PATCH`, or is the first of a major version:
-/// the rule reads the state of the previous minor version, which such a version has not.
-fn upgrade(version: &str) -> Result<Json, Failure> {
+/// Fails when the version is not `MAJOR.MINOR.PATCH`.
+fn upgrade(version: &str, changes: Json) -> Result<Json, Failure> {
     let parsed = Semver::parse(version)
         .ok_or_else(|| Failure::new(format!("`{version}` is not MAJOR.MINOR.PATCH")))?;
     let (major, minor) = (parsed.major, parsed.minor);
-    let Some(previous) = minor.checked_sub(1) else {
-        return Err(Failure::new(format!(
-            "MG-REQ-1629.6 gives no range for {version}, which has no previous minor version"
-        )));
-    };
-    let range = format!(">={major}.{previous}.0, <{major}.{}.0", minor + 1);
+    let range = format!(">={major}.{minor}.0, <{major}.{}.0", minor + 1);
     Ok(object([
         ("reads_state_from", text(range)),
-        ("migration", text("command")),
+        ("migration", text("none")),
         ("downgrade", text("restore_only")),
-        ("configuration_changes", Json::Array(Vec::new())),
+        ("configuration_changes", changes),
     ]))
 }
