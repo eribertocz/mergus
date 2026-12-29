@@ -77,7 +77,8 @@ What a load needs to go on, and what tells a finished load from a stopped one, M
 
 1. MG-REQ-0542.1: it has one row for each load, with `load_id`, `connection`, `table`, `mode` (`full` or `incremental`), `rows`, `watermark_before`, `watermark_after`, `started_at`, `duration_ms`, `result` (`ok` or `failed`),
    `error_code` and `deletes_checked_at`, with the types and meaning they had in `ops.loads`. A failed load is a commit of its own. The row that says that a load ended well is written in the same
-   transaction as its last rows, so that no moment has one without the other.
+   transaction as its last rows, so that no moment has one without the other. When a load has several commits, that is the last one, with the current
+   table and the deletes; the parts of `<table>__changes` committed before it are of a load that is not finished.
 2. MG-REQ-0542.2: readers of `<table>__changes` ignore the rows of a load without that row (MG-REQ-0518.1).
 3. MG-REQ-0542.3: the schema `mergus` is of Mergus alone. No command or screen lists its tables as tables of the company.
 4. MG-REQ-0542.4: operations keeps a copy for its reports. When they differ, the store is right.
