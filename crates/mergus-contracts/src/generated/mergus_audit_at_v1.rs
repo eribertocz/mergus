@@ -153,6 +153,6 @@ pub struct Load {
 impl crate::Contract for MergusAuditAt {
     const NAME: &'static str = "mergus_audit_at";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.0.0";
+    const SEMANTIC_VERSION: &'static str = "1.0.1";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_audit_at/v1/schema.json");
 }

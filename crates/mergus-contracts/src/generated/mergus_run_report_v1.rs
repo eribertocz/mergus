@@ -206,7 +206,7 @@ pub struct Sample {
 impl crate::Contract for MergusRunReport {
     const NAME: &'static str = "mergus_run_report";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.0.0";
+    const SEMANTIC_VERSION: &'static str = "1.0.1";
     const SCHEMA: &'static str =
         include_str!("../../../../schemas/mergus_run_report/v1/schema.json");
 }

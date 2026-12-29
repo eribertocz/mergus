@@ -26,7 +26,7 @@ pub struct MergusRunStatus {
     pub exit_code: Option<i64>,
     /// Each `step_started` of the journal with no `step_finished` yet, by `started_at` then `step_id`; empty unless the run is `running`.
     pub current_steps: Vec<CurrentStep>,
-    /// The run report of the run (`mergus_run_report` 1.0.0); absent when the run has no report.
+    /// The run report of the run (`mergus_run_report` 1.0.1); absent when the run has no report.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report: Option<RunReport>,
     /// Whether `--wait` reached its timeout before the run ended.
@@ -265,7 +265,7 @@ pub struct Sample {
 impl crate::Contract for MergusRunStatus {
     const NAME: &'static str = "mergus_run_status";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.0.0";
+    const SEMANTIC_VERSION: &'static str = "1.0.1";
     const SCHEMA: &'static str =
         include_str!("../../../../schemas/mergus_run_status/v1/schema.json");
 }

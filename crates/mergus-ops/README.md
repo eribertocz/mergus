@@ -21,7 +21,7 @@ Journal, ops tables, logs, OpenTelemetry, OpenLineage.
   `daily_summary`, deletes its detail except open incidents and unresolved alerts, and
   deletes summary rows older than `summary_months` (MG-REQ-1104).
 - Builds the run report from the journal and the plan, and writes it to
-  `reports`: the canonical JSON of a `mergus_run_report` 1.0.0 document; retention deletes it with the
+  `reports`: the canonical JSON of a `mergus_run_report` 1.0.1 document; retention deletes it with the
   run's log file (MG-REQ-1106).
 - Builds the row of `incidents` `MG-1101` of a journal that could not be loaded
   (MG-REQ-0277.2).

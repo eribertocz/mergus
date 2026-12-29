@@ -186,6 +186,6 @@ pub struct Cost {
 impl crate::Contract for MergusDiff {
     const NAME: &'static str = "mergus_diff";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.0.0";
+    const SEMANTIC_VERSION: &'static str = "1.0.1";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_diff/v1/schema.json");
 }
