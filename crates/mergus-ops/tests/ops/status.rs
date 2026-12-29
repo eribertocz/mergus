@@ -252,7 +252,7 @@ fn mg_req_1121_status_combines_three_signals() {
         breaches: &breaches,
         now: Timestamp::from_unix_nanos(NOW),
     };
-    let document = status(&database(&root), &FILES, &settings(&root), &checked).unwrap();
+    let document = status(&database(), &FILES, &settings(&root), &checked).unwrap();
     assert_eq!(document.value(), &expected());
 }
 
@@ -267,7 +267,7 @@ fn mg_req_1121_status_without_ops_database_changes_nothing() {
         breaches: &BTreeMap::new(),
         now: Timestamp::from_unix_nanos(NOW),
     };
-    let document = status(&database(&root), &FILES, &settings, &checked).unwrap();
+    let document = status(&database(), &FILES, &settings, &checked).unwrap();
     assert_eq!(
         document.value()["tables"],
         json!([{"name": "gold.sales.shops", "state": "healthy", "reasons": []}])

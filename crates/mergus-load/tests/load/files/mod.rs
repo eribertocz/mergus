@@ -235,3 +235,33 @@ fn mg_req_1355_a_crash_before_the_last_commit_loses_no_row() {
     assert_eq!(world.store.writes[writes..].len(), 1);
     assert_eq!(world.store.writes[writes].0, LOADS);
 }
+
+/// MG-REQ-0514.1 and MG-REQ-0453.4: a load that failed after a file was committed is not recorded,
+/// and neither is one that a person cancelled: the next one goes on with it.
+#[test]
+fn mg_req_0514_1_a_load_to_go_on_with_is_not_recorded_as_failed() {
+    let mut world = World::new("unrecorded");
+    world.clock.advance(Duration::from_secs(20 * 365 * 86_400));
+    let orders = source(json!({ "path": "*.csv", "format": "csv" }));
+    world.write("a.csv", b"id,amount\n1,10\n");
+    world.load(&orders).unwrap();
+    let recorded = world.loads().num_rows();
+    world.write("b.csv", b"id,amount\n2,20\n");
+    world.is_cancelled = true;
+    let error = world.load(&orders).unwrap_err();
+    assert!(matches!(error, FileLoadError::Cancelled), "{error}");
+    world.is_cancelled = false;
+    assert_eq!(world.loads().num_rows(), recorded);
+
+    world.write("f.csv", b"id,amount\n6,60\n");
+    let shifting = Shifting {
+        path: world.location().join("f.csv"),
+        seen: Mutex::new(0),
+    };
+    let error = world.load_with(&shifting, &orders, None).unwrap_err();
+    assert!(matches!(error, FileLoadError::Changed { .. }), "{error}");
+    assert_eq!(sorted(&world.changes(), "id"), ["1", "2"]);
+    assert_eq!(world.loads().num_rows(), recorded);
+    assert!(world.load(&orders).unwrap().resumed);
+    assert_eq!(sorted(&world.current(), "id"), ["1", "2", "6"]);
+}

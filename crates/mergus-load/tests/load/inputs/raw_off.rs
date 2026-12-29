@@ -89,6 +89,10 @@ fn mg_req_0517_raw_off_source_read_in_same_run() {
         panic!("not finished: {executed:?}");
     };
     assert_eq!(rows["sales"], 2);
+    // Its load gave a token of its own (MG-REQ-0711.1).
+    let tokens = inputs.direct_tokens();
+    assert_eq!(tokens.keys().collect::<Vec<_>>(), ["raw.erp__sales"]);
+    assert!(!tokens["raw.erp__sales"].is_empty());
     recorded_raw_off(&world, &inputs);
 }
 

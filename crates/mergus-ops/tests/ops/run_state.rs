@@ -42,7 +42,7 @@ fn step_started(step_id: &str, model: &str, at: &str) -> serde_json::Value {
 fn mg_req_1316_run_state_reads_lock_journal_and_runs() {
     let root = temp_root("run-state");
     let settings = settings(&root);
-    let db = database(&root);
+    let db = database();
     // An unknown run creates nothing.
     assert_eq!(run_state(&FILES, &db, &settings, RUN).unwrap(), None);
     assert!(!FILES.exists(&settings.work).unwrap());
@@ -86,12 +86,12 @@ fn mg_req_1316_run_state_reads_lock_journal_and_runs() {
 /// Loaded and deleted, with no report: the `runs` row of the run at `root`, read-only, or
 /// `MG-REQ-1316.3`'s busy one; `path` is its crashed journal.
 fn loaded(root: &Path, path: &Path) {
-    let (settings, db) = (settings(root), database(root));
+    let (settings, db) = (settings(root), database());
     FILES.write(path, b"").unwrap();
     let mut journal = Journal::create(&FILES, &settings, RUN, None).unwrap();
     journal.append(LineKind::Event, &started(RUN, AT)).unwrap();
     let now = Timestamp::from_unix_nanos(common::NOW);
-    finalize(root, &settings, journal, &finished(RUN, AT, 1), now);
+    finalize(&settings, journal, &finished(RUN, AT, 1), now);
     let row = run_state(&FILES, &db, &settings, RUN).unwrap().unwrap();
     assert_eq!((row.status.as_str(), row.exit_code), ("failed", Some(1)));
     assert_eq!(row.environment.as_deref(), Some("prod"));
@@ -127,7 +127,7 @@ fn mg_req_1316_report_comes_before_the_journal() {
     FILES.create_dir_all(&settings.journal(RUN)).unwrap();
     let report = json!({"run_id": RUN, "status": "failed", "exit_code": 2, "command": "run"});
     common::keep_report(&root, RUN, &report);
-    let state = run_state(&FILES, &database(&root), &settings, RUN)
+    let state = run_state(&FILES, &database(), &settings, RUN)
         .unwrap()
         .unwrap();
     assert_eq!(

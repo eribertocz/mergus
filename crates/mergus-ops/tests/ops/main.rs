@@ -21,6 +21,11 @@ mod run_state;
 #[cfg(test)]
 #[path = "../../../mergus-ports/tests/scratch/mod.rs"]
 mod scratch;
+#[cfg(test)]
+mod served;
+#[cfg(test)]
+#[path = "../../../mergus-ports/tests/server/mod.rs"]
+mod server;
 mod state_version;
 mod status;
 mod store;

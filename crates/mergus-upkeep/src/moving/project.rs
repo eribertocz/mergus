@@ -102,7 +102,12 @@ impl ProjectMove<'_> {
         match retired {
             Ok(kept) => (kept.iter().map(|place| self.shown(place)).collect(), None),
             Err(error) => {
-                let warning = Diagnostic::warning_of_code(NOT_MOVED, error.text());
+                let reason: Text = match &error {
+                    MoveError::Failed { source, .. } => source.text(),
+                    other => other.text(),
+                };
+                let text = text!("upkeep-move-former-stays", reason);
+                let warning = Diagnostic::warning_of_code(NOT_MOVED, text);
                 (Vec::new(), Some(warning))
             }
         }

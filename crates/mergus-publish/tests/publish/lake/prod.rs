@@ -4,9 +4,11 @@ use std::collections::BTreeSet;
 
 use mergus_cycle::{Run, publishes};
 use mergus_ports::FileSystem;
+use mergus_publish::move_names;
 
 use super::{Computed, Lake, OWN, PROD, SHARED, orphans, published};
 use crate::small_project::{end, fingerprint, read, work};
+use crate::stores::own_store;
 
 /// `a` has a column that is never null; `b` names rows of `a`.
 const FILES: [(&str, &str); 3] = [
@@ -131,4 +133,34 @@ fn mg_req_1209_1_the_same_store_keeps_the_tables_of_prod() {
         assert_eq!(now.data_token, of_prod.data_token);
     }
     assert_eq!(lake.never_null(SHARED, "a"), ["id"]);
+    // The names of the store are those of `prod`, which this environment does not move
+    // (MG-REQ-0544.1).
+    lake.write("code/models/gold/sales/a.sql", TWO);
+    lake.publish("dev2", SHARED, &[]);
+    assert_eq!(lake.named("a"), [1]);
+    lake.publish("prod3", PROD, &[]);
+    assert_eq!(lake.named("a"), [2]);
+}
+
+/// MG-REQ-0544.1: the names go to the tables that a manifest pins in this store, and those that it
+/// pins in another one move nothing.
+#[test]
+fn mg_req_0544_1_the_names_go_back_to_a_manifest() {
+    let Some(lake) = with_prod("named-back") else {
+        return;
+    };
+    let mut before = lake.manifest(PROD);
+    lake.write("code/models/gold/sales/a.sql", TWO);
+    lake.publish("prod2", PROD, &[]);
+    assert_eq!(lake.named("a"), [2]);
+    let store = own_store(&lake.read(PROD)).own.catalog;
+    let mut elsewhere = before.clone();
+    for table in &mut elsewhere.tables {
+        table.location = "another store".to_owned();
+    }
+    move_names(&lake.database, &store, &elsewhere).unwrap();
+    assert_eq!(lake.named("a"), [2]);
+    before.tables.retain(|table| table.name.ends_with(".a"));
+    move_names(&lake.database, &store, &before).unwrap();
+    assert_eq!(lake.named("a"), [1]);
 }

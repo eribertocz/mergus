@@ -23,14 +23,14 @@ fn ago(days: i128) -> String {
 
 #[cfg(test)]
 /// Opens the operations of `settings` again.
-fn reopen(root: &std::path::Path, settings: &OpsSettings) -> OpsStore {
-    OpsStore::open(&database(root), &FILES, settings, &clock()).unwrap()
+fn reopen(settings: &OpsSettings) -> OpsStore {
+    OpsStore::open(&database(), &FILES, settings, &clock()).unwrap()
 }
 
 #[cfg(test)]
 /// A run 40 days ago, with a step, a passed, a failed and a warned test, an open and a resolved
 /// incident, and its log file; loaded as a journal left behind.
-fn old_run(root: &std::path::Path, settings: &OpsSettings) {
+fn old_run(settings: &OpsSettings) {
     let at = ago(40);
     let mut old = Journal::create(&FILES, settings, OLD, None).unwrap();
     old.append(LineKind::Event, &started(OLD, &at)).unwrap();
@@ -57,9 +57,9 @@ fn old_run(root: &std::path::Path, settings: &OpsSettings) {
         .create_dir_all(settings.log(OLD).parent().unwrap())
         .unwrap();
     FILES.write(&settings.log(OLD), b"{}\n").unwrap();
-    recover(&database(root), &FILES, settings, RUN, &clock()).unwrap();
+    recover(&database(), &FILES, settings, RUN, &clock()).unwrap();
     // Two summary rows of the whole project: 14 months old, and 12 months old.
-    let mut store = reopen(root, settings);
+    let mut store = reopen(settings);
     let sql = sql!(
         "INSERT INTO {into} VALUES \
                (CAST(? AS DATE), '*', 1, 1, 1, 1, 0, 0, 0), (CAST(? AS DATE), '*', 1, 1, 1, 1, 0, 0, 0)",
@@ -85,7 +85,7 @@ fn mg_req_1104_ops_retention_tiers() {
             summary_months: 13
         }
     );
-    old_run(&root, &settings);
+    old_run(&settings);
 
     // A run today: its finalizer applies retention.
     let mut journal = Journal::create(&FILES, &settings, RUN, None).unwrap();
@@ -96,11 +96,11 @@ fn mg_req_1104_ops_retention_tiers() {
         .append(LineKind::Step, &step(RUN, "orders", 1, &ago(0)))
         .unwrap();
     let now = Timestamp::from_unix_nanos(NOW);
-    let expired = finalize(&root, &settings, journal, &finished(RUN, &ago(0), 0), now);
+    let expired = finalize(&settings, journal, &finished(RUN, &ago(0), 0), now);
     assert_eq!(expired, [OLD]);
     assert!(!FILES.exists(&settings.log(OLD)).unwrap());
 
-    let mut store = reopen(&root, &settings);
+    let mut store = reopen(&settings);
     let summary = sql!(
         "SELECT model || ' ' || runs || ' ' || succeeded || ' ' || duration_ms || ' ' \
                    || \"rows\" || ' ' || tests_passed || ' ' || tests_warned || ' ' || tests_failed \
@@ -127,20 +127,20 @@ fn mg_req_1104_ops_retention_tiers() {
 #[cfg(test)]
 /// Leaves the journal of a run of 10 days ago, then finalizes a run today with `settings`;
 /// returns the runs retention removed.
-fn ten_days_later(root: &std::path::Path, settings: &OpsSettings) -> Vec<String> {
+fn ten_days_later(settings: &OpsSettings) -> Vec<String> {
     let mut old = Journal::create(&FILES, settings, OLD, None).unwrap();
     old.append(LineKind::Event, &started(OLD, &ago(10)))
         .unwrap();
     old.append(LineKind::Event, &finished(OLD, &ago(10), 1))
         .unwrap();
     drop(old.close());
-    recover(&database(root), &FILES, settings, RUN, &clock()).unwrap();
+    recover(&database(), &FILES, settings, RUN, &clock()).unwrap();
     let mut journal = Journal::create(&FILES, settings, RUN, None).unwrap();
     journal
         .append(LineKind::Event, &started(RUN, &ago(0)))
         .unwrap();
     let now = Timestamp::from_unix_nanos(NOW);
-    finalize(root, settings, journal, &finished(RUN, &ago(0), 0), now)
+    finalize(settings, journal, &finished(RUN, &ago(0), 0), now)
 }
 
 #[test]
@@ -154,8 +154,8 @@ fn mg_req_1104_retention_is_configurable() {
     };
     assert_eq!(custom.retention, Some(expected));
     // A run 10 days ago is detail no longer after 7 days.
-    assert_eq!(ten_days_later(&root, &custom), [OLD]);
-    let mut store = reopen(&root, &custom);
+    assert_eq!(ten_days_later(&custom), [OLD]);
+    let mut store = reopen(&custom);
     let summary = sql!("SELECT model || ' ' || runs || ' ' || succeeded FROM daily_summary");
     assert_eq!(strings(&mut store, &summary), ["* 1 0"]);
 }
@@ -168,8 +168,8 @@ fn mg_req_1104_invalid_retention_expires_nothing() {
         let invalid = settings_with(&root, Some(&keys));
         assert_eq!(invalid.retention, None, "{value}");
         // The journals are loaded, and nothing is expired or summarized.
-        assert_eq!(ten_days_later(&root, &invalid), Vec::<String>::new());
-        let mut store = reopen(&root, &invalid);
+        assert_eq!(ten_days_later(&invalid), Vec::<String>::new());
+        let mut store = reopen(&invalid);
         assert_eq!(
             strings(&mut store, &sql!("SELECT count(*) FROM runs")),
             ["2"]

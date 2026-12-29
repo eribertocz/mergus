@@ -90,7 +90,7 @@ fn mg_req_0740_changed_inputs_since_the_earlier_run() {
     run_with_step(&mut store, ("r1", "2026-11-22T08:00:00Z"), ("kpi", "f1"));
     drop(store);
     // No earlier run computed `kpi`: the caller lists every input.
-    let first = newest_run(&database(&root), &FILES, &settings(&root), "prod", "kpi")
+    let first = newest_run(&database(), &FILES, &settings(&root), "prod", "kpi")
         .unwrap()
         .unwrap();
     assert_eq!(first.run_id, "r1");
@@ -122,7 +122,7 @@ fn mg_req_0740_changed_inputs_since_the_earlier_run() {
     );
     run_with_step(&mut store, ("r2", "2026-11-22T09:00:00Z"), ("kpi", "f2"));
     drop(store);
-    let second = newest_run(&database(&root), &FILES, &settings(&root), "prod", "kpi")
+    let second = newest_run(&database(), &FILES, &settings(&root), "prod", "kpi")
         .unwrap()
         .unwrap();
     assert_eq!(second.run_id, "r2");

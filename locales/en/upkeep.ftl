@@ -33,6 +33,7 @@ upkeep-move-may-not-create = the user of the connection `{ $place }` may not mak
 upkeep-move-differs = the copy is not the same: `{ $what }`; the project goes on with the catalog it had
 upkeep-move-busy = another command of this project is running
 upkeep-move-failed = the catalog was not moved, and the project goes on with the one it had: to { $doing }: { $error }
+upkeep-move-former-stays = the project uses its new catalog, but the former one could not be renamed: { $reason }; the same command tries it again
 upkeep-move-to-connect = connect
 upkeep-move-to-flush = write to data files the rows that the catalog keeps
 upkeep-move-to-make = make the new tables

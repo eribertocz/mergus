@@ -174,6 +174,50 @@ mod system {
             fs::create_dir_all(&under).unwrap();
             fs::write(under.join("uuid"), "CRYPT-LUKS2-abc\n").unwrap();
             assert_eq!(told("/home"), Some(true));
+
+            // One of two that hold it is not.
+            fs::create_dir_all(home.join("slaves/dm-1")).unwrap();
+            assert_eq!(told("/home"), Some(false));
+        }
+
+        /// MG-REQ-0543.4: the disk of a virtual machine can be encrypted by its host.
+        #[test]
+        fn mg_req_0543_the_disk_of_a_virtual_machine_cannot_be_told() {
+            let blocks = crate::real::scratch::new_in(std::env::temp_dir(), "mergus-virtual");
+            let told = |blocks: &Path| of_mounts(MOUNTS, Path::new("/home"), blocks).unwrap();
+            for (bus, encrypted) in [("pci0", Some(false)), ("virtio0", None)] {
+                let bus = blocks.join(bus);
+                fs::create_dir_all(bus.join("253:1")).unwrap();
+                assert_eq!(told(&bus).encrypted, encrypted);
+            }
+        }
+
+        /// MG-REQ-0543.4: a disk over eight others is still looked at, and one over more is not.
+        #[test]
+        fn mg_req_0543_a_disk_over_others_is_followed() {
+            let blocks = crate::real::scratch::new_in(std::env::temp_dir(), "mergus-deep");
+            let mut device = blocks.join("253:1");
+            for depth in 1..=9 {
+                device = device.join("slaves").join("over");
+                fs::create_dir_all(device.join("dm")).unwrap();
+                fs::write(device.join("dm/uuid"), "CRYPT-LUKS2-abc\n").unwrap();
+                let expected = (depth <= 8).then_some(true);
+                assert_eq!(encrypted(&blocks.join("253:1"), 0), expected, "{depth}");
+                fs::remove_file(device.join("dm/uuid")).unwrap();
+            }
+        }
+
+        /// MG-REQ-0528: a folder that is not there yet has the disk of the one that will hold it.
+        #[test]
+        fn mg_req_0528_the_disk_of_a_folder_to_make_is_told() {
+            use crate::FileSystem as _;
+            let mounts = fs::read_to_string("/proc/self/mountinfo").unwrap();
+            let there = of_mounts(&mounts, Path::new("/"), Path::new("/sys/dev/block"));
+            let files = crate::real::RealFileSystem;
+            for path in ["/", "/not-there/data"] {
+                let told = files.disk(Path::new(path));
+                assert_eq!(Some(told), there, "{path}");
+            }
         }
     }
 }

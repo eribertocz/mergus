@@ -11,8 +11,10 @@ use arrow::util::display::array_value_to_string;
 use mergus_ops::{
     Journal, JournalLines, LineKind, OpsPlace, OpsSettings, OpsStore, clean, prepare,
 };
-use mergus_ports::real::{RealDatabase, RealFileSystem};
-use mergus_ports::{FileSystem, SqlText, SqlValue, Timestamp, quote_qualified, sql};
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
+use mergus_ports::{
+    Environment as _, FileSystem, SqlText, SqlValue, Timestamp, quote_qualified, sql,
+};
 use mergus_sim::{ClockFaults, SimClock};
 use serde_json::{Value, json};
 
@@ -51,9 +53,10 @@ pub fn table(name: &str) -> SqlText {
     quote_qualified(&["operations", "main", name])
 }
 
-/// A real database whose extension cache is under `root`.
-pub fn database(root: &Path) -> RealDatabase {
-    RealDatabase::new(&root.join("cache"))
+/// A real database, with the extensions of the cache of the user: Windows cannot delete one that
+/// is loaded, so none is in the folder of a test.
+pub fn database() -> RealDatabase {
+    RealDatabase::new(&RealEnvironment.cache_dir().unwrap())
 }
 
 /// The clock at `NOW`.
@@ -146,13 +149,12 @@ pub fn query(store: &mut OpsStore, sql: &SqlText, params: &[SqlValue]) -> Vec<St
 
 /// Opens the operations of `root` again.
 pub fn reopen(root: &Path) -> OpsStore {
-    OpsStore::open(&database(root), &FILES, &settings(root), &clock()).unwrap()
+    OpsStore::open(&database(), &FILES, &settings(root), &clock()).unwrap()
 }
 
 /// Runs the finalizer of `journal` at `now`, `end` being its `run_finished` event, then
 /// deletes the journal; returns the runs retention removed.
 pub fn finalize(
-    root: &Path,
     settings: &OpsSettings,
     mut journal: Journal<'_>,
     end: &Value,
@@ -160,7 +162,7 @@ pub fn finalize(
 ) -> Vec<String> {
     let pending = [(LineKind::Event, end.clone())];
     let prepared = prepare(
-        &database(root),
+        &database(),
         &FILES,
         settings,
         journal.path(),

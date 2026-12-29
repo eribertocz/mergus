@@ -13,10 +13,10 @@ use mergus_cycle::{ReadPorts, plan_project, read_project};
 use mergus_plan::PlanRequest;
 use mergus_ports::FileSystem;
 use mergus_ports::real::RealSqlParser;
-use mergus_project::ReadProject;
+use mergus_project::{ReadProject, read_configuration};
 use mergus_publish::{
     ManifestChain, ManifestChainError, TestPlan, chain_from, current_manifest, manifest_chain,
-    prod_warehouse, publication_target, publish, semantic_model,
+    prod_warehouse, publication_target, publish, semantic_model, writable,
 };
 use mergus_sim::{SimFileSystem, SimRandom};
 use serde_json::Value;
@@ -218,4 +218,24 @@ fn mg_req_0719_4_the_ossie_model_is_a_file_beside_the_name_of_the_last_one() {
         let refused = model(latest).unwrap_err().to_string();
         assert!(refused.contains("names no file of `ossie/`"), "{refused}");
     }
+}
+
+/// MG-REQ-0538.6: data in an object store is refused by its code, and named.
+#[test]
+fn mg_req_0538_6_data_in_an_object_store_is_not_written() {
+    let files = SimFileSystem::new();
+    let root = Path::new(ROOT);
+    let configuration = project(&files).configuration;
+    assert_eq!(
+        writable(&configuration, root).unwrap(),
+        configuration.warehouse(root)
+    );
+    let far = "name = \"sales\"\n[warehouse]\ndata = \"s3://company/sales\"\n";
+    files
+        .write(&root.join("code/project.toml"), far.as_bytes())
+        .unwrap();
+    let configuration = read_configuration(&files, root).unwrap();
+    let error = writable(&configuration, root).unwrap_err();
+    assert_eq!(error.code(), Some("MG-0711"));
+    assert!(error.to_string().contains("s3://company/sales"), "{error}");
 }

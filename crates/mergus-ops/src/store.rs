@@ -22,8 +22,8 @@ use crate::{apart, audit};
 /// The name operations is attached by, and its schema in PostgreSQL (MG-REQ-0532.3).
 pub(crate) const OPERATIONS: &str = "operations";
 
-/// How many times a transaction that met another writer is tried (MG-REQ-0536.5): each time it
-/// is, another one ended.
+/// How many times a transaction that met another writer in PostgreSQL is tried (MG-REQ-0536.5):
+/// each time it is, another one ended.
 const TRIES: u32 = 200;
 
 /// An open connection to operations. Only `mergus-ops` writes it (MG-REQ-0536).
@@ -223,8 +223,8 @@ impl OpsStore {
         &self.name
     }
 
-    /// Runs `work` in one transaction, rolled back when it fails. When it meets another writer it
-    /// is run again, from what that one wrote (MG-REQ-0536.5).
+    /// Runs `work` in one transaction, rolled back when it fails. It waits for another writer, or is
+    /// run again when it met one, from what that one wrote (MG-REQ-0536.5).
     ///
     /// # Errors
     ///
@@ -235,7 +235,7 @@ impl OpsStore {
         mut work: impl FnMut(&mut Self) -> Result<R, OpsError>,
     ) -> Result<R, OpsError> {
         self.retried(|store| {
-            store.execute(&sql!("BEGIN TRANSACTION"), &[])?;
+            store.begin()?;
             let made = work(store)?;
             store.commit()?;
             Ok(made)
@@ -248,9 +248,21 @@ impl OpsStore {
         mut work: impl FnMut(&mut Self) -> Result<R, OpsError>,
     ) -> Result<R, OpsError> {
         self.retried(|store| {
-            store.execute(&sql!("BEGIN TRANSACTION"), &[])?;
+            store.begin()?;
             work(store)
         })
+    }
+
+    /// Begins a transaction. In SQLite it writes first, which waits for the writer before it: one
+    /// that reads and then writes fails at once instead (MG-REQ-0536.5).
+    fn begin(&mut self) -> Result<(), OpsError> {
+        self.execute(&sql!("BEGIN TRANSACTION"), &[])?;
+        if !self.in_postgres() {
+            // Mergus reads this number nowhere, and it needs no table.
+            let first = sql!("FROM sqlite_query('operations', 'PRAGMA user_version = 0')");
+            self.query(&first, &[])?;
+        }
+        Ok(())
     }
 
     /// Commits the transaction [`OpsStore::begun`] left open.
@@ -258,7 +270,8 @@ impl OpsStore {
         self.execute(&sql!("COMMIT"), &[]).map(|_| ())
     }
 
-    /// Runs `attempt`, which begins a transaction, until it does not meet another writer.
+    /// Runs `attempt`, which begins a transaction, until it does not meet another writer. One in
+    /// SQLite has already waited for it.
     fn retried<R>(
         &mut self,
         mut attempt: impl FnMut(&mut Self) -> Result<R, OpsError>,
@@ -271,7 +284,7 @@ impl OpsStore {
             };
             // A transaction that already ended has nothing to roll back.
             let _ = self.execute(&sql!("ROLLBACK"), &[]);
-            if !error.met_another_writer() || tries == TRIES {
+            if !self.in_postgres() || !error.met_another_writer() || tries == TRIES {
                 return Err(error);
             }
             tries += 1;

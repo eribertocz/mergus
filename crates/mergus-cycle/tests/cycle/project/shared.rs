@@ -3,7 +3,7 @@
 use mergus_adapter_ducklake::{manifest_location, qualified_table, store_catalog};
 use mergus_catalog::{CatalogStore, Publication, seal};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_cycle::{Asked, StepRequest, check_run, plan_run};
+use mergus_cycle::{Asked, StepRequest, check_run, plan_run, publishes};
 use mergus_plan::{Backfill, physical_name};
 use mergus_ports::{
     Database as _, DatabaseLocation, FileSystem as _, SqlText, Timestamp, quote_qualified, sql,
@@ -15,7 +15,7 @@ use super::{Machine, START, assert_story};
 
 /// A project of two published tables, one read by the other, and one by day, whose environment
 /// `staging` has a store of its own.
-const SHOP: [(&str, &str); 6] = [
+pub(super) const SHOP: [(&str, &str); 6] = [
     (
         "code/project.toml",
         "name = \"shop\"\n[warehouse]\nlocation = \"<directory>/gold\"\n\
@@ -42,7 +42,7 @@ const SHOP: [(&str, &str); 6] = [
 impl Machine {
     /// Publishes to `prod` a manifest of `tables`, each a model as the project defines it now and
     /// the query of its rows, in the store of `prod` when it has DuckLake.
-    fn publish(&self, tables: &[(&str, &str)]) {
+    pub(super) fn publish(&self, tables: &[(&str, &str)]) {
         let view = self.view().unwrap();
         let asked = Asked::of(&self.ports(), &view, &[], None).unwrap();
         let plan = plan_run(&self.ports(), &view, asked).unwrap().plan;
@@ -118,6 +118,14 @@ impl Machine {
         catalog.publish(&publication).unwrap();
     }
 
+    /// Whether a run of every model in its environment publishes.
+    fn publishes(&self) -> bool {
+        let (view, ports) = (self.view().unwrap(), self.ports());
+        let asked = Asked::of(&ports, &view, &[], None).unwrap();
+        let planned = plan_run(&ports, &view, asked).unwrap();
+        publishes(&view.every, self.env, &planned.plan)
+    }
+
     /// The check of a backfill of `daily`.
     fn check_backfill(&self) {
         let given = self.view().and_then(|view| {
@@ -164,6 +172,7 @@ fn mg_req_1203_2_a_run_reads_what_prod_published() {
     ]);
     machine.env = "staging";
     machine.run(&[]);
+    assert!(machine.publishes());
     machine.write(
         "code/models/gold/trade/large.sql",
         "SELECT id FROM orders WHERE id > 1\n",
@@ -180,14 +189,13 @@ fn mg_req_1203_2_a_run_reads_what_prod_published() {
         offset: 0,
         limit: 10,
     });
+    assert!(!machine.publishes());
     machine.run(&[]);
     // It publishes nothing: what it would have published is not read.
     machine.damage_results();
     machine.run(&[]);
-    machine.write(
-        "code/models/gold/trade/large.sql",
-        "SELECT id FROM orders\n",
-    );
+    let large = "code/models/gold/trade/large.sql";
+    machine.write(large, "SELECT id FROM orders\n");
     machine.run(&["large"]);
     machine.write("code/models/gold/trade/apart.sql", "SELECT 8 AS id\n");
     machine.run(&["apart"]);
@@ -197,7 +205,7 @@ fn mg_req_1203_2_a_run_reads_what_prod_published() {
         "SELECT id + 1 AS id FROM orders\n",
         "SELECT id FROM apart\n",
     ] {
-        machine.write("code/models/gold/trade/large.sql", rows);
+        machine.write(large, rows);
         machine.run(&[]);
     }
     assert_story!(machine, "reused");

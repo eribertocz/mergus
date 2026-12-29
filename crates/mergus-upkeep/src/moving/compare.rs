@@ -149,7 +149,7 @@ fn read(database: &dyn Database, side: &Side) -> Result<Vec<String>, MoveError> 
 #[cfg(test)]
 mod tests {
     use mergus_ports::real::RealDatabase;
-    use mergus_ports::{Database as _, DatabaseLocation, SqlText, sql};
+    use mergus_ports::{Database as _, DatabaseLocation, SqlText, quote_literal, sql};
 
     use super::super::MoveError;
     use super::super::place::Part;
@@ -194,5 +194,41 @@ mod tests {
         assert_eq!(then(sql!("INSERT INTO two.t SELECT * FROM two.t")), named);
         assert_eq!(then(sql!("DELETE FROM two.t")), named);
         assert_eq!(then(sql!("DROP TABLE two.t")), named);
+    }
+
+    /// Each kind of database keeps a value its own way: it is the same one, and another one is not.
+    #[test]
+    fn mg_req_0535_2_a_value_is_the_same_in_the_type_of_each_kind() {
+        for (kept, kind, value) in [
+            ("1", "BOOLEAN", "true"),
+            ("1.50", "DOUBLE", "1.5"),
+            ("2026-1-2", "DATE", "2026-01-02"),
+            ("007", "BIGINT", "7"),
+            ("007", "INTEGER", "7"),
+            (
+                "2026-01-02T03:04:05+05",
+                "TIMESTAMP WITH TIME ZONE",
+                "2026-01-01 22:04:05+00",
+            ),
+            ("2026-01-02T03:04:05", "TIMESTAMP", "2026-01-02 03:04:05"),
+            ("one", "VARCHAR", "one"),
+        ] {
+            let (kept, value) = (quote_literal(kept), quote_literal(value));
+            let made = [
+                sql!("CREATE SCHEMA one"),
+                sql!("CREATE SCHEMA two"),
+                sql!("CREATE TABLE one.t (a VARCHAR)"),
+                sql!(
+                    "CREATE TABLE two.t (a {kind})",
+                    kind = SqlText::external(kind)
+                ),
+                sql!("INSERT INTO one.t VALUES ({kept})", kept),
+                sql!("INSERT INTO two.t VALUES ({value})", value),
+            ];
+            assert_eq!(differs(&made), None, "{kind}");
+            let mut other = made.to_vec();
+            other.push(sql!("UPDATE two.t SET a = NULL"));
+            assert_eq!(differs(&other), Some("warehouse.t".to_owned()), "{kind}");
+        }
     }
 }

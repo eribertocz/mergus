@@ -45,3 +45,30 @@ pub(super) fn settled<T>(operation: impl Fn() -> io::Result<T>) -> io::Result<T>
 fn passes(error: &io::Error) -> bool {
     cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32 | 33))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::io;
+
+    use super::settled;
+
+    /// How many times an operation that fails with `code` is asked, and that failure.
+    fn asked(code: i32) -> (usize, Option<i32>) {
+        let times = Cell::new(0);
+        let failed = settled(|| -> io::Result<()> {
+            times.set(times.get() + 1);
+            Err(io::Error::from_raw_os_error(code))
+        });
+        (times.get(), failed.unwrap_err().raw_os_error())
+    }
+
+    /// Only Windows refuses for a moment what it then gives.
+    #[test]
+    fn mg_req_0153_a_refusal_that_lasts_is_the_answer() {
+        let again = if cfg!(windows) { 51 } else { 1 };
+        assert_eq!(asked(5), (again, Some(5)));
+        assert_eq!(asked(32), (again, Some(32)));
+        assert_eq!(asked(2), (1, Some(2)));
+    }
+}

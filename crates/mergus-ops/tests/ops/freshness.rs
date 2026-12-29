@@ -66,7 +66,7 @@ fn load(
 #[test]
 fn mg_req_0731_raw_tables_last_checked_by_the_environment() {
     let root = temp_root("freshness");
-    let empty = freshness_facts(&database(&root), &FILES, &settings(&root), "prod").unwrap();
+    let empty = freshness_facts(&database(), &FILES, &settings(&root), "prod").unwrap();
     assert!(empty.last_checked.is_empty() && empty.expected.is_none());
     let mut store = reopen(&root);
     for row in [
@@ -87,7 +87,7 @@ fn mg_req_0731_raw_tables_last_checked_by_the_environment() {
         load(&mut store, row);
     }
     drop(store);
-    let facts = freshness_facts(&database(&root), &FILES, &settings(&root), "prod").unwrap();
+    let facts = freshness_facts(&database(), &FILES, &settings(&root), "prod").unwrap();
     // The newest succeeded load of a run of `prod`; a failed one and another environment's
     // do not count.
     let key = |table: &str| ("erp".to_owned(), table.to_owned());
@@ -107,6 +107,6 @@ fn mg_req_0731_raw_tables_last_checked_by_the_environment() {
         ("a4", "prod", "2026-11-22T12:00:00Z", "succeeded", 2_000),
     );
     drop(store);
-    let facts = freshness_facts(&database(&root), &FILES, &settings(&root), "prod").unwrap();
+    let facts = freshness_facts(&database(), &FILES, &settings(&root), "prod").unwrap();
     assert_eq!(facts.expected, Some(Duration::from_millis(2_000)));
 }

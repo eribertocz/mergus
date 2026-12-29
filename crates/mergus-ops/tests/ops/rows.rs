@@ -46,16 +46,10 @@ fn mg_req_0817_the_monitor_history_is_read_from_the_ops_tables() {
         journal.append(kind, &data).unwrap();
     }
     let end = finished(RUN, AT, 0);
-    finalize(
-        &root,
-        &settings,
-        journal,
-        &end,
-        Timestamp::from_unix_nanos(NOW),
-    );
+    finalize(&settings, journal, &end, Timestamp::from_unix_nanos(NOW));
     let read = |model: &str| {
         let at = "2026-11-22T10:01:30.000Z";
-        monitor_history(&database(&root), &FILES, &settings, model, at).unwrap()
+        monitor_history(&database(), &FILES, &settings, model, at).unwrap()
     };
     let expected = MonitorHistory {
         volume: vec![40],
@@ -93,7 +87,7 @@ fn mg_req_1102_a_row_without_a_required_value_is_refused() {
         journal.append(kind, &row).unwrap();
         let pending = [(LineKind::Event, finished(RUN, AT, 0))];
         let refused = prepare(
-            &database(&root),
+            &database(),
             &FILES,
             &settings,
             journal.path(),

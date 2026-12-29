@@ -221,7 +221,7 @@ impl Bench {
         findings: Findings,
         webhook: Option<&Webhook>,
     ) -> Vec<AlertWarning> {
-        let database = database(&self.root);
+        let database = database();
         let ports = AlertPorts {
             database: &database,
             files: &FILES,

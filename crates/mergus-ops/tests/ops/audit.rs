@@ -34,7 +34,7 @@ pub fn entry<'a>(
 #[test]
 fn mg_req_1054_audit_log_is_chained_canonical_json() {
     let root = temp_root("audit");
-    let (settings, database) = (settings(&root), database(&root));
+    let (settings, database) = (settings(&root), database());
     let clock = clock();
     let append =
         |entry: &AuditEntry<'_>| append_audit((&database, &FILES, &clock), &settings, entry, None);
@@ -78,7 +78,7 @@ fn mg_req_1054_audit_log_is_chained_canonical_json() {
 #[test]
 fn mg_req_0145_audit_entry_never_holds_a_secret() {
     let root = temp_root("audit-secret");
-    let (settings, database) = (settings(&root), database(&root));
+    let (settings, database) = (settings(&root), database());
     let witness = mergus_security::Witness::new();
     let keychain = SimKeychain::with_entries([(KEYCHAIN_SERVICE, "shop", "hunter2-hunter2")]);
     let read = witness.keychain(&keychain).get(KEYCHAIN_SERVICE, "shop");
@@ -91,6 +91,8 @@ fn mg_req_0145_audit_entry_never_holds_a_secret() {
     )
     .unwrap_err();
     assert!(matches!(error, OpsError::SecretLeak(_)), "{error}");
+    let place = file(&settings).display().to_string();
+    assert!(error.to_string().contains(&place), "{error}");
     assert_eq!(audit_log(&database, &FILES, &settings).unwrap(), "");
 }
 

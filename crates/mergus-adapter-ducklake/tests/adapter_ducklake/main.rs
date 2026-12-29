@@ -5,6 +5,8 @@ mod ducklake;
 mod file_sizes;
 mod intermediate;
 mod latest;
+#[cfg(test)]
+mod named;
 mod real;
 mod restore;
 mod row_forms;

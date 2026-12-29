@@ -157,7 +157,7 @@ fn mg_req_1106_run_report_contents() {
     let root = temp_root("report");
     let settings = settings(&root);
     let report = run_report(&published_run(), &three_steps()).unwrap();
-    let database = database(&root);
+    let database = database();
     write_report((&database, &FILES, &clock()), &settings, &report).unwrap();
     let read = |run: &str| read_report(&database, &FILES, &settings, run).unwrap();
     assert_eq!(read(RUN), Some(expected()));

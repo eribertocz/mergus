@@ -108,5 +108,10 @@ mod tests {
         assert_eq!(with_catalog(inline, Some("pg"), "warehouse/data"), None);
         let own = "name = \"shop\"\n[environments.prod]\nwarehouse = { location = \"/srv\" }\n";
         assert_eq!(with_catalog(own, Some("pg"), "warehouse/data"), None);
+        // One that names no catalog has none to take away.
+        assert_eq!(
+            with_catalog("name = \"shop\"\n", None, "warehouse/data"),
+            None
+        );
     }
 }

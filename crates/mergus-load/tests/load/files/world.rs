@@ -13,7 +13,9 @@ use arrow::datatypes::DataType;
 use mergus_adapter::VersionRef;
 use mergus_load::{FileLoad, FileLoadError, FileOutcome, FilePorts, LOADS, Stores, load_files};
 use mergus_ports::real::{RealClock, RealDatabase, RealFileSystem};
-use mergus_ports::{Clock, Database, DatabaseLocation, FileSystem, SqlText, SqlValue, Timestamp};
+use mergus_ports::{
+    CancelToken, Clock, Database, DatabaseLocation, FileSystem, SqlText, SqlValue, Timestamp,
+};
 use mergus_project::{ConfigFile, Source};
 use mergus_security::PiiKey;
 use mergus_sim::{ClockFaults, SimClock, SimRandom};
@@ -37,6 +39,8 @@ pub struct World {
     pub database: RealDatabase,
     /// The key of the pseudonyms of the loads; `None` resolves none.
     pub pii_key: Option<PiiKey>,
+    /// Whether its loads are cancelled before they read a file.
+    pub is_cancelled: bool,
 }
 
 #[cfg(test)]
@@ -58,6 +62,7 @@ impl World {
             ),
             random: SimRandom::new(7),
             pii_key: None,
+            is_cancelled: false,
         }
     }
 
@@ -139,11 +144,15 @@ impl World {
             version: version(self.store.commits()),
             pii_key: self.pii_key.as_ref(),
         };
+        let cancel = CancelToken::new();
+        if self.is_cancelled {
+            cancel.cancel();
+        }
         let mut stores = Stores {
             store: &mut self.store,
             clock: &self.clock,
             random: &self.random,
-            cancel: None,
+            cancel: Some(&cancel),
             witness: None,
         };
         let ports = FilePorts {

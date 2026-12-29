@@ -105,7 +105,7 @@ fn mg_req_0278_operations_is_made_when_it_is_missing() {
     let settings = settings(&root);
     let expected = root.join("mergus/operations/operations.sqlite");
     assert_eq!(file(&settings), expected);
-    let read = OpsStore::read(&database(&root), &FILES, &settings).unwrap();
+    let read = OpsStore::read(&database(), &FILES, &settings).unwrap();
     assert!(read.is_none() && !FILES.exists(&expected).unwrap());
 
     for _ in 0..2 {
@@ -128,7 +128,7 @@ fn mg_req_0278_operations_without_its_connection() {
         reason: mergus_contracts::Text::verbatim("it has no value"),
     };
     let settings = OpsSettings::new(place, root.join("work"), Some(&json!({})));
-    let opened = OpsStore::open(&database(&root), &FILES, &settings, &clock());
+    let opened = OpsStore::open(&database(), &FILES, &settings, &clock());
     let error = opened.err().unwrap().to_string();
     assert!(
         error.contains("{ secret = \"pg\" }") && error.contains("it has no value"),
@@ -158,7 +158,7 @@ fn mg_req_0536_no_row_of_the_company_is_in_operations() {
             journal.append(*kind, row).unwrap();
         }
         let end = finished(RUN, at, 0);
-        finalize(&root, &settings, journal, &end, clock().now());
+        finalize(&settings, journal, &end, clock().now());
     };
     let row = json!({"run_id": RUN, "model": "orders", "test": "unique(id)", "row_number": 1,
         "row": {"customer": "of the company"}, "recorded_at": at});
@@ -184,4 +184,20 @@ fn mg_req_0536_no_row_of_the_company_is_in_operations() {
 
     run(&[(LineKind::Quality, quality("passed"))]);
     assert!(kept().is_empty());
+}
+
+/// A file that is no database is told as DuckDB says it.
+#[test]
+fn mg_req_0536_a_file_that_is_no_database_is_told() {
+    let root = temp_root("no-database");
+    let settings = settings(&root);
+    let file = file(&settings);
+    FILES.create_dir_all(file.parent().unwrap()).unwrap();
+    FILES.write(file, &[b'x'; 4096]).unwrap();
+    let read = OpsStore::read(&database(), &FILES, &settings).err();
+    let written = OpsStore::open(&database(), &FILES, &settings, &clock()).err();
+    for error in [read.unwrap(), written.unwrap()] {
+        let told = error.to_string();
+        assert!(told.contains("not a database"), "{told}");
+    }
 }

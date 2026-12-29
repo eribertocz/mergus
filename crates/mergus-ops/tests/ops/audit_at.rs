@@ -123,7 +123,7 @@ fn audited(root: &std::path::Path, withdrawn: bool) -> Value {
         model: "orders",
         models: &models,
     };
-    audit_at(&database(root), &FILES, &settings(root), &audited)
+    audit_at(&database(), &FILES, &settings(root), &audited)
         .unwrap()
         .value()
         .clone()

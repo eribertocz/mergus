@@ -126,7 +126,6 @@ fn run_stores<'a>(stores: InputStores<'a>, items: &[Item<'_>]) -> RunStores<'a> 
         direct: load::Direct::default(),
         pii_key: stores.pii_key,
         witness: stores.witness,
-        resumed: false,
     }
 }
 

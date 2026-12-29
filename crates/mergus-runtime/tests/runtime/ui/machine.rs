@@ -32,8 +32,8 @@ pub fn place() -> PathBuf {
 
 /// The place `part` has in the work folder of the project (MG-REQ-0540.1).
 pub fn work(part: &str) -> PathBuf {
-    let cache = Path::new("/home/ana/.cache/mergus");
-    mergus_project::work_folder(cache, Path::new(ROOT)).join(part)
+    let cache = Path::new("/home/ana/.cache").join("mergus");
+    mergus_project::work_folder(&cache, Path::new(ROOT)).join(part)
 }
 
 /// 2026-11-22T23:15:14Z, when the machine starts.

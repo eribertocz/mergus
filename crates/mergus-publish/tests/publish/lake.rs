@@ -20,7 +20,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use arrow::datatypes::SchemaRef;
+use arrow::array::AsArray as _;
+use arrow::datatypes::{Int32Type, SchemaRef};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_contracts::generated::mergus_plan_v1::Step;
 use mergus_cycle::{
@@ -174,6 +175,22 @@ impl Lake {
         lake.write("code/ossie/latest", "shop.yaml");
         lake.write("code/ossie/shop.yaml", "model: shop\n");
         Some(lake)
+    }
+
+    /// The ids that a reader finds in the store of `prod` by the name of `model`.
+    fn named(&self, model: &str) -> Vec<i32> {
+        let mut session = self.database.connect(&DatabaseLocation::InMemory).unwrap();
+        let store = own_store(&self.read(PROD)).own.catalog;
+        let access = mergus_ports::DuckLakeAccess::default();
+        session.attach_ducklake(&store, &access).unwrap();
+        let name = format!("sales.{model}");
+        let table = mergus_ports::quote_qualified(&[&store.alias, "gold", &name]);
+        let query = mergus_ports::sql!("SELECT id FROM {table}", table);
+        let rows = session.query_arrow(&query, &[]).unwrap();
+        let ids = rows
+            .iter()
+            .map(|batch| batch.column(0).as_primitive::<Int32Type>().values());
+        ids.flat_map(|ids| ids.iter().copied()).collect()
     }
 
     fn write(&self, path: &str, text: &str) {

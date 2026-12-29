@@ -32,8 +32,8 @@ use crate::{
 pub(crate) struct RunStores<'a> {
     /// The store. The marks of a load that changed something are in the commit of its rows;
     /// those of a load that changed nothing wait for the next commit, and [`Loader::load`]
-    /// makes one after an interrupted load it ended, a failed one and the last one: a crash
-    /// loses only the marks of loads that changed nothing, which the next run does again.
+    /// makes one after a failed one and the last one: a crash loses only the marks of loads that
+    /// changed nothing, which the next run does again.
     pub(crate) store: Deferred<'a>,
     /// The rows of the loads this run recorded.
     pub(crate) committed: Committed,
@@ -44,8 +44,6 @@ pub(crate) struct RunStores<'a> {
     pub(crate) pii_key: Option<PiiKey>,
     /// The witness of the secret values the process read (MG-REQ-0145).
     pub(crate) witness: Option<&'a Witness>,
-    /// Whether the last load ended an interrupted one.
-    pub(crate) resumed: bool,
 }
 
 /// The load ids of [`RunStores::direct`].
@@ -83,10 +81,10 @@ impl<'a> Loader<'a> {
         }
     }
 
-    /// Extracts `item`; a table load checks `cancel` between its chunks. The registry rows of
-    /// a load that changed raw, ended an interrupted load or failed are committed with it;
-    /// those of a load that changed nothing wait for the next commit, and `last` makes one
-    /// (MG-REQ-1355.2).
+    /// Extracts `item`; a table load checks `cancel` between its chunks. The registry rows of a
+    /// load that changed raw are in the commit of its rows, and those of one that failed are
+    /// committed here; those of a load that changed nothing wait for the next commit, and `last`
+    /// makes one (MG-REQ-1355.2).
     pub(crate) fn load(
         &mut self,
         item: &Item<'a>,
@@ -100,8 +98,6 @@ impl<'a> Loader<'a> {
             message,
         };
         let raw = |error: RawError| failure(error.code(), error.text());
-        let before = self.stores.store.version();
-        self.stores.resumed = false;
         let loaded = match item {
             Item::Table { source, table, .. } if file_location(source).is_some() => {
                 self.load_file_table(source, table, cancel, &failure)
@@ -114,9 +110,8 @@ impl<'a> Loader<'a> {
             Item::Table { source, table, .. } => self.record_raw_off(source, table).map_err(raw),
             Item::Seed(found) => self.load_seed(found, &failure),
         };
-        let changed = self.stores.resumed || self.stores.store.version() != before;
         // The failure of the load is the error reported; its rows are a best effort.
-        let flushed = if last || changed || loaded.is_err() {
+        let flushed = if last || loaded.is_err() {
             self.flush()
         } else {
             self.keep();
@@ -178,7 +173,6 @@ impl<'a> Loader<'a> {
             .lines
             .extend(outcome.renumbered.iter().map(Told::text));
         report.late.extend(outcome.late);
-        self.stores.resumed = outcome.resumed;
         Ok(())
     }
 
@@ -221,7 +215,6 @@ impl<'a> Loader<'a> {
         let mut detected = self.detected.borrow_mut();
         detected.held.extend(outcome.held);
         detected.passed.extend(outcome.passed);
-        self.stores.resumed = outcome.resumed;
         Ok(())
     }
 

@@ -1,7 +1,7 @@
 //! The stores of a project whose folders moved, checked before a run writes (MG-REQ-0530).
 
 use mergus_adapter_ducklake::STORE;
-use mergus_cycle::check_stores;
+use mergus_cycle::{check_stores, stores};
 use mergus_ports::{Database as _, DatabaseLocation, DuckLakeCatalog, FileSystem as _, sql};
 
 use super::Machine;
@@ -42,7 +42,7 @@ impl Machine {
     }
 
     /// The code and the message of each store that is refused, with its hint.
-    fn refused(&self) -> Vec<(String, String)> {
+    pub(super) fn refused(&self) -> Vec<(String, String)> {
         let found = check_stores(&self.ports(), &self.database, &self.view().unwrap());
         let found = found.into_iter();
         found
@@ -105,4 +105,35 @@ fn mg_req_0530_a_store_set_elsewhere_is_refused() {
         text.contains("old-prod") && text.contains("Put the data"),
         "{text}"
     );
+}
+
+/// MG-REQ-0543.3: a store that was made without encryption is refused once the project asks for it.
+#[test]
+fn mg_req_0543_3_a_store_of_the_other_encryption_is_refused() {
+    let set = SHOP[0].1.replace("/prod\"", "/prod\"\nencrypted = true");
+    let machine = Machine::new(&[("code/project.toml", &set)]);
+    if !machine.has_ducklake() {
+        return;
+    }
+    machine.moved_store("prod", "prod-made");
+    let made = machine.directory.join("prod-made");
+    let prod = machine.directory.join("prod");
+    machine.files.rename_dir(&made, &prod).unwrap();
+    let [(code, text)] = machine.refused().try_into().unwrap();
+    assert_eq!(code, "MG-0512", "{text}");
+    assert!(text.contains("encrypted = false"), "{text}");
+}
+
+/// MG-REQ-0530: a run of `prod` uses one store, and one of another environment that of `prod` too.
+#[test]
+fn mg_req_0530_a_run_has_the_store_of_prod_once() {
+    let mut machine = Machine::new(&SHOP);
+    let mut others = |env| {
+        machine.env = env;
+        let found = stores(&machine.ports(), &machine.view().unwrap()).unwrap();
+        found.prod.map(|prod| prod.name)
+    };
+    assert_eq!(others("prod"), None);
+    let prod = others("staging").unwrap();
+    assert!(prod.contains("prod"), "{prod}");
 }

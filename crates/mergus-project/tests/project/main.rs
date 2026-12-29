@@ -30,4 +30,6 @@ mod sql;
 mod standard_values;
 #[cfg(test)]
 mod steps;
+#[cfg(test)]
+mod stores;
 mod strict_integrity;

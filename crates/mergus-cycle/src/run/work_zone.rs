@@ -250,7 +250,7 @@ mod tests {
     use mergus_ports::FileSystem;
     use mergus_sim::SimFileSystem;
 
-    use super::open_scratch;
+    use super::{RunLock, open_scratch};
     use crate::RunError;
 
     #[test]
@@ -280,5 +280,30 @@ mod tests {
         };
         assert_eq!(failed.code(), Some("MG-0508"));
         assert!(failed.to_string().contains("runs`"), "{failed}");
+    }
+
+    /// MG-REQ-0503: a lock that cannot be deleted is told by the command that releases it.
+    #[test]
+    fn mg_req_0503_a_lock_that_stays_is_told() {
+        let files = SimFileSystem::new();
+        let work = Path::new("/p/work");
+        let held = RunLock::take(&files, work, "0193a").unwrap();
+        held.release().unwrap();
+        let lock = work.join("runs/0193a.lock");
+        assert!(!files.exists(&lock).unwrap());
+
+        let held = RunLock::take(&files, work, "0193a").unwrap();
+        files.remove_file(&lock).unwrap();
+        files.create_dir_all(&lock).unwrap();
+        let failed = held.release().unwrap_err();
+        assert_eq!(failed.code(), Some("MG-0508"));
+        // The finalizer that it was handed to says so too.
+        files.remove_dir_all(&lock).unwrap();
+        let held = RunLock::take(&files, work, "0193a").unwrap();
+        files.remove_file(&lock).unwrap();
+        files.create_dir_all(&lock).unwrap();
+        let failed = held.hand_over().finish(&files);
+        let codes: Vec<_> = failed.iter().map(RunError::code).collect();
+        assert_eq!(codes, [Some("MG-0508")]);
     }
 }

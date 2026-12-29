@@ -206,7 +206,7 @@ impl RealConnection {
         if (found > 0) == catalog.encrypted {
             Ok(())
         } else {
-            Err(other_encryption(catalog, found > 0))
+            Err(other_encryption(catalog, !catalog.encrypted))
         }
     }
 }

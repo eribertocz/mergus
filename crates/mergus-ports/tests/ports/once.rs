@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use mergus_ports::real::{RealClock, RealFileSystem};
 use mergus_ports::{
-    Clock, FileSystem, Message, ParseOnce, PortError, ReadOnce, SeekRead, SqlParser,
+    Clock, Disk, FileSystem, Message, ParseOnce, PortError, ReadOnce, SeekRead, SqlParser,
 };
 #[cfg(unix)]
 use mergus_ports::{Process, ProcessCommand, real::RealProcess};
@@ -72,6 +72,12 @@ impl FileSystem for Recorded {
     }
     fn exists(&self, path: &Path) -> Result<bool, PortError> {
         RealFileSystem.exists(path)
+    }
+    fn disk(&self, _: &Path) -> Disk {
+        Disk {
+            network: Some("nfs4".to_owned()),
+            encrypted: Some(true),
+        }
     }
 }
 
@@ -320,4 +326,14 @@ fn mg_req_1355_a_text_is_parsed_once() {
     parser.parse("a").unwrap();
     parser.parse_select_list("a").unwrap();
     assert_eq!(counted.0.load(Ordering::Relaxed), 7);
+}
+
+/// MG-REQ-0528: the disk of a folder is asked of the file system.
+#[test]
+fn mg_req_0528_files_read_once_tell_their_disk() {
+    let recorded = Recorded::default();
+    let folder = Path::new("/share");
+    let told = ReadOnce::new(&recorded, is_sql).disk(folder);
+    assert_eq!(told, recorded.disk(folder));
+    assert_eq!(told.encrypted, Some(true));
 }

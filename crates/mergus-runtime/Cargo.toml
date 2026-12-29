@@ -32,5 +32,7 @@ thiserror = "2.0.21"
 workspace = true
 
 [dev-dependencies]
+# The rows of the PostgreSQL that needs no server; the version of the engines.
+arrow = { version = "60.2.0", default-features = false }
 insta = { version = "1.49.0", default-features = false }
 mergus-sim = { path = "../mergus-sim" }

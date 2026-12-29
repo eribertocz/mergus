@@ -33,6 +33,7 @@ upkeep-move-may-not-create = el usuario de la conexión `{ $place }` no puede cr
 upkeep-move-differs = la copia no es igual: `{ $what }`; el proyecto sigue con el catálogo que tenía
 upkeep-move-busy = otro comando de este proyecto está en marcha
 upkeep-move-failed = el catálogo no se movió, y el proyecto sigue con el que tenía: al { $doing }: { $error }
+upkeep-move-former-stays = el proyecto usa su catálogo nuevo, pero el anterior no se pudo renombrar: { $reason }; el mismo comando lo intenta de nuevo
 upkeep-move-to-connect = conectar
 upkeep-move-to-flush = escribir en archivos de datos las filas que guarda el catálogo
 upkeep-move-to-make = crear las tablas nuevas

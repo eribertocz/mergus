@@ -1,11 +1,20 @@
 //! The runs of a project that loads a source, and what they write down.
 
+use std::path::Path;
+
+use arrow::array::{Array as _, Int64Array};
+use mergus_ops::{Changed, OpsPlace, OpsSettings, read_schedule, update_schedule};
 use mergus_ports::{
-    Clock as _, Database as _, DatabaseLocation, Extension, SqlText, SqlValue, sql,
+    Clock as _, Database as _, DatabaseConnection, DatabaseLocation, Extension, FileSystem as _,
+    SqlText, SqlValue, sql,
 };
+use mergus_runtime::{
+    CancelToken, CommandError, Listener, Message, Request, ScheduleRequest, Transcript,
+};
+use serde_json::{Value, json};
 
 use super::running::SHOP;
-use super::{Machine, ask, assert_story, flag, option, word};
+use super::{Machine, ROOT, Written, ask, assert_story, flag, option, word, work};
 
 /// The project of [`SHOP`] whose orders are the sales of a till, a database; `None` without
 /// DuckLake.
@@ -49,6 +58,12 @@ fn sell(machine: &Machine, statements: &[&'static str]) {
 /// Runs `statement`, which fails when it does not find what it looks for, on the operations of
 /// `machine`.
 fn operations_say(machine: &Machine, statement: &'static str) {
+    let mut session = operations(machine);
+    session.execute(&SqlText::external(statement), &[]).unwrap();
+}
+
+/// A session that reads the operations of `machine`.
+fn operations(machine: &Machine) -> Box<dyn DatabaseConnection> {
     let mut session = machine
         .database
         .connect(&DatabaseLocation::InMemory)
@@ -57,7 +72,7 @@ fn operations_say(machine: &Machine, statement: &'static str) {
     session.load_extension(Extension::Sqlite).unwrap();
     let attach = sql!("ATTACH ? AS operations (TYPE sqlite, READ_ONLY)");
     session.execute(&attach, &[SqlValue::Text(file)]).unwrap();
-    session.execute(&SqlText::external(statement), &[]).unwrap();
+    session
 }
 
 #[test]
@@ -157,4 +172,130 @@ fn mg_req_1102_2_a_run_writes_down_what_it_loads_and_checks() {
     ] {
         operations_say(&machine, statement);
     }
+}
+
+/// Stops the scheduler once it says a decision.
+struct Stopping<'a, 'w>(&'a mut Written<'w>, CancelToken);
+
+impl Listener for Stopping<'_, '_> {
+    fn hear(&mut self, message: Message<'_>) -> Result<(), CommandError> {
+        if matches!(message, Message::Progress(_)) {
+            self.1.cancel();
+        }
+        self.0.hear(message)
+    }
+
+    fn transcript(&mut self) -> Transcript {
+        self.0.transcript()
+    }
+
+    fn replay(&mut self, transcript: &Transcript) -> Result<(), CommandError> {
+        self.0.replay(transcript)
+    }
+}
+
+/// How many incidents of `kind` the operations of `machine` hold.
+fn incidents(machine: &Machine, kind: &str) -> i64 {
+    let mut session = operations(machine);
+    let count = sql!("SELECT count(*) FROM operations.main.alerts WHERE kind = ?");
+    let kind = SqlValue::Text(kind.to_owned());
+    let found = session.query_arrow(&count, &[kind]).unwrap();
+    let column = found[0].column(0).as_any().downcast_ref::<Int64Array>();
+    column.unwrap().value(0)
+}
+
+/// Runs the scheduler of `machine`, whose state is `state`, until its first decision, and returns
+/// the state it leaves.
+fn schedules(machine: &mut Machine, state: &Value) -> Value {
+    let place = OpsPlace::in_project(Path::new(ROOT));
+    let settings = OpsSettings::new(place, work(""), None);
+    let ports = (&machine.ops as _, &machine.files as _, &machine.clock as _);
+    let mut change = |_: Option<&str>| Changed {
+        state: state.to_string(),
+        broken: false,
+    };
+    update_schedule(ports, &settings, "prod", &mut change).unwrap();
+    let words = ["schedule".to_owned()];
+    machine.call(&words, |ports, call, listener| {
+        let request = <ScheduleRequest as Request>::new([]).unwrap();
+        let mut stopping = Stopping(listener, call.cancel.clone());
+        mergus_runtime::schedule(ports, call, &request, &mut stopping)
+    });
+    let left = read_schedule(&machine.ops, &machine.files, &settings, "prod");
+    serde_json::from_str(&left.unwrap().unwrap()).unwrap()
+}
+
+/// A project whose schedule stops at the first run that fails.
+const BRAKED: (&str, &str) = (
+    "code/project.toml",
+    "name = \"shop\"\n[schedule]\npause_after = 1\n\
+     [[triggers]]\nname = \"often\"\ncron = \"* * * * *\"\n",
+);
+
+/// MG-REQ-0749.3: a run that no longer holds its lock counts as failed; one that holds it is waited
+/// for.
+#[test]
+fn mg_req_0749_3_a_run_that_is_not_alive_failed() {
+    let state = json!({
+        "paused": false,
+        "failed_runs": 0,
+        "run_in_progress": {
+            "pid": 7,
+            "started_at": "2026-11-22T23:00:00.000Z",
+            "run_id": "r1",
+            "reasons": ["trigger `often` fired at its time"],
+            "selection": [],
+            "retries_left": 0,
+        },
+        "triggers": {},
+    });
+    for is_alive in [true, false] {
+        let mut machine = Machine::new(&[BRAKED]);
+        machine.files.create_dir_all(&work("runs")).unwrap();
+        let lock = work("runs").join("r1.lock");
+        machine.files.write(&lock, b"").unwrap();
+        // It ends before its first turn.
+        machine.cancelled = true;
+        let held = is_alive.then(|| machine.files.lock(&lock).unwrap().unwrap());
+        let left = schedules(&mut machine, &state);
+        drop(held);
+        let failed = i32::from(!is_alive);
+        assert_eq!(left["failed_runs"], json!(failed), "{left}");
+        assert_eq!(left["run_in_progress"].is_null(), !is_alive, "{left}");
+    }
+}
+
+/// MG-REQ-0737.2: the brake opens an incident.
+#[test]
+fn mg_req_0737_2_the_brake_opens_an_incident() {
+    let mut machine = Machine::new(&[BRAKED]);
+    let state = json!({"paused": false, "failed_runs": 1, "triggers": {}});
+    let left = schedules(&mut machine, &state);
+    assert_eq!(left["paused"], json!(true), "{left}");
+    assert_eq!(incidents(&machine, "emergency_brake"), 1);
+}
+
+/// MG-REQ-0732.1: a tick of the scheduler opens the incident of a table that is not fresh.
+#[test]
+fn mg_req_0732_1_the_scheduler_opens_the_incident_of_a_breach() {
+    let Some(mut machine) = till() else {
+        return;
+    };
+    machine.write(
+        "code/models/gold/trade/mergus.toml",
+        "[sales]\nfresh = \"1 hour\"\n",
+    );
+    ask!(machine, run, RunRequest);
+    machine
+        .clock
+        .sleep(std::time::Duration::from_secs(3 * 3600));
+    assert_eq!(incidents(&machine, "freshness_breach"), 0);
+    machine.write(
+        "code/project.toml",
+        "name = \"shop\"\n[warehouse]\nlocation = \"<gold>\"\n\
+         [[triggers]]\nname = \"often\"\ncron = \"* * * * *\"\n",
+    );
+    let state = json!({"paused": false, "failed_runs": 0, "triggers": {}});
+    schedules(&mut machine, &state);
+    assert_eq!(incidents(&machine, "freshness_breach"), 1);
 }

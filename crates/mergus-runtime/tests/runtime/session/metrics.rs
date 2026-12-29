@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use mergus_ports::FileSystem as _;
 use mergus_ports::real::RealFileSystem;
+use mergus_ports::{Disk, FileSystem as _};
 use mergus_runtime::Done;
 use mergus_sim::SimEnvironment;
 
@@ -148,4 +148,47 @@ fn mg_req_0530_5_a_rollback_past_a_move_is_refused() {
     let yes = flag("--yes");
     let done = ask!(machine, rollback, RollbackRequest, word("prod"), yes);
     assert_eq!((done.exit_code, codes(&done)), (0, Vec::new()));
+}
+
+/// MG-REQ-0751.5: a project that publishes nothing lacks no metrics.
+#[test]
+fn mg_req_0751_5_a_plan_that_publishes_nothing_says_nothing_of_metrics() {
+    let mut machine = Machine::new(&[
+        ("code/project.toml", "name = \"shop\"\n"),
+        ("code/models/orders.sql", "SELECT 1 AS id\n"),
+    ]);
+    assert_eq!(ask!(machine, plan, PlanRequest).exit_code, 0);
+    machine.says(NONE, false);
+    machine.write("code/models/gold/trade/sales.sql", "SELECT 1 AS id\n");
+    assert_eq!(ask!(machine, plan, PlanRequest).exit_code, 0);
+    machine.says(NONE, true);
+}
+
+/// MG-REQ-0538.4: what writes in an environment is refused by the places of that one alone, and a
+/// warning of them refuses nothing.
+#[test]
+fn mg_req_0538_4_the_places_of_the_environment_written_are_checked() {
+    let mut machine = Machine::new(&[
+        (
+            "code/project.toml",
+            "name = \"shop\"\n[files]\nlocation = \"/share/files\"\n\
+             [environments.qa]\nwarehouse = { location = \"code/store\" }\n\
+             [environments.staging]\n",
+        ),
+        ("code/models/orders.sql", "SELECT 1 AS id\n"),
+    ]);
+    let network = Some("nfs4".to_owned());
+    let disk = Disk {
+        network,
+        encrypted: None,
+    };
+    machine.files.set_disk(Path::new("/share"), disk);
+    let mut promoted = |from: &str, to: &str| {
+        let to = option("--to", to);
+        let yes = flag("--yes");
+        let done = ask!(machine, promote, PromoteRequest, word(from), to, yes);
+        codes(&done).contains(&"MG-0514")
+    };
+    assert!(promoted("staging", "qa"));
+    assert!(!promoted("qa", "staging"));
 }

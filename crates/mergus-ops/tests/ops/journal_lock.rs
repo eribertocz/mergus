@@ -64,7 +64,7 @@ fn mg_req_1102_journal_loaded_meanwhile_is_not_kept() {
     let files = Finishing {
         journal: path.clone(),
     };
-    let recovery = recover(&database(&root), &files, &settings, RUN, &clock()).unwrap();
+    let recovery = recover(&database(), &files, &settings, RUN, &clock()).unwrap();
     assert!(recovery.loaded.is_empty() && recovery.skipped.is_empty());
     assert!(recovery.kept.is_empty(), "{:?}", recovery.kept);
     assert!(!FILES.exists(&settings.journal_lock(OTHER)).unwrap());

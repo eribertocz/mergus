@@ -1,10 +1,14 @@
 //! The one store of a project (MG-REQ-0532), from its `code/project.toml` to the catalog a session
 //! attaches.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use mergus_adapter_ducklake::{STORE, manifest_location, opening_statements, store_catalog};
-use mergus_ports::{DuckLakeCatalog, FileSystem};
+use mergus_adapter::AdapterError;
+use mergus_adapter_ducklake::{
+    DuckLakeError, STORE, manifest_location, opening, opening_statements, reads_own, store_catalog,
+    store_code,
+};
+use mergus_ports::{DuckLakeCatalog, FileSystem, Message, PortError, quote_qualified, sql};
 use mergus_project::{Catalog, LayoutError, Warehouse, read_configuration};
 use mergus_sim::SimFileSystem;
 
@@ -38,19 +42,16 @@ fn catalog(keys: &str, connection: Option<&str>) -> Option<DuckLakeCatalog> {
 
 #[test]
 fn mg_req_0532_1_the_store_is_in_sqlite_by_default() {
-    let expected = DuckLakeCatalog {
-        alias: STORE.to_owned(),
-        metadata: "sqlite:/project/warehouse/catalog.sqlite".to_owned(),
-        data_path: "/project/warehouse/data/".to_owned(),
-        encrypted: false,
-    };
     for keys in ["", "[warehouse]\ncatalog = \"sqlite\"\n"] {
-        assert_eq!(catalog(keys, None).as_ref(), Some(&expected), "{keys}");
+        let found = catalog(keys, None).unwrap();
+        assert_eq!((found.alias.as_str(), found.encrypted), (STORE, false));
+        // The file as this system writes it, and the folder of the data as DuckLake does.
+        let file = Path::new("/project/warehouse/catalog.sqlite");
+        assert_eq!(found.sqlite().map(Path::new), Some(file), "{keys}");
+        assert_eq!(found.data_path, "/project/warehouse/data/", "{keys}");
+        let location = ["ducklake:", &found.metadata].concat();
+        assert_eq!(manifest_location(&found), location);
     }
-    assert_eq!(
-        manifest_location(&expected),
-        "ducklake:sqlite:/project/warehouse/catalog.sqlite"
-    );
 }
 
 #[test]
@@ -75,7 +76,7 @@ fn mg_req_0532_1_a_secret_names_a_catalog_in_postgresql() {
 fn mg_req_0538_4_the_store_and_its_data_can_be_elsewhere() {
     let place = |keys: &str| {
         let store = warehouse(keys).unwrap();
-        [store.location, store.data, store.published].map(|path| path.display().to_string())
+        [store.location, store.data, store.published]
     };
     assert_eq!(
         place("[warehouse]\nlocation = \"stores/sales\"\n"),
@@ -84,6 +85,7 @@ fn mg_req_0538_4_the_store_and_its_data_can_be_elsewhere() {
             "/project/stores/sales/data",
             "/project/mergus/published"
         ]
+        .map(PathBuf::from)
     );
     // Who reads gold finds the documents beside it.
     assert_eq!(
@@ -93,6 +95,7 @@ fn mg_req_0538_4_the_store_and_its_data_can_be_elsewhere() {
             "/big disk/sales",
             "/big disk/sales/published"
         ]
+        .map(PathBuf::from)
     );
 }
 
@@ -142,4 +145,45 @@ fn mg_req_0544_4_the_lines_of_a_server_ask_for_tls() {
     }
     let lines = opening_statements(&catalog("", None).unwrap()).concat();
     assert!(!lines.contains("sslmode"), "{lines}");
+}
+
+#[test]
+fn mg_req_0544_4_python_runs_the_lines_of_duckdb() {
+    let opens = opening(&catalog("[warehouse]\nencrypted = true\n", None).unwrap());
+    assert!(!opens.server);
+    assert_eq!(opens.duckdb[2], "INSTALL httpfs; LOAD httpfs;");
+    assert_eq!(
+        opens.python[..2],
+        ["import duckdb", "store = duckdb.connect()"]
+    );
+    assert_eq!(opens.python.len(), opens.duckdb.len() + 2);
+    for (python, line) in opens.python[2..].iter().zip(&opens.duckdb) {
+        let line = line.replace('\\', "\\\\").replace('"', "\\\"");
+        assert_eq!(python, &format!("store.execute(\"{line}\")"));
+    }
+}
+
+/// MG-REQ-0532.4: only what the person can put right has a code of its own.
+#[test]
+fn mg_req_0532_4_a_store_tells_the_code_of_its_failure() {
+    let code = |error| store_code(&AdapterError::Storage(DuckLakeError::Port(error).into()));
+    let detail = "another writer".to_owned();
+    assert_eq!(code(PortError::Contended { detail }), Some("MG-0515"));
+    let catalog = "store".to_owned();
+    let encrypted = true;
+    let other = PortError::OtherEncryption { catalog, encrypted };
+    assert_eq!(code(other), Some("MG-0512"));
+    assert_eq!(code(PortError::Failed(Message::said("full"))), None);
+}
+
+#[test]
+fn mg_req_0532_5_a_view_of_mergus_reads_the_table_of_its_name() {
+    let reads = |name: &str, table: &str| {
+        let table = quote_qualified(&["gold", table]);
+        let made = sql!("CREATE VIEW x AS SELECT * FROM {table};", table);
+        reads_own(name, made.as_str())
+    };
+    assert!(reads("gold.shop.Sales", "shop.sales__0a1b"));
+    assert!(!reads("gold.shop.sales", "shop.sales_2__0a1b"));
+    assert!(!reads("gold.shop.sales", "shop.sales"));
 }

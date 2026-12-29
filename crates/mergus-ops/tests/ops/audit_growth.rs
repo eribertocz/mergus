@@ -4,12 +4,12 @@
 use std::path::Path;
 
 use mergus_ops::{append_audit, audit_log};
-use mergus_ports::real::{RealClock, RealFileSystem};
-use mergus_ports::{SqlValue, sql};
+use mergus_ports::real::{RealClock, RealDatabase, RealFileSystem};
+use mergus_ports::{Clock as _, SqlValue, sql};
 use mergus_security::{FIRST_PREVIOUS, link_after, verify_audit};
 
 use crate::audit::{clock, entry};
-use crate::common::{self, FILES, database, reopen, settings, strings, temp_root};
+use crate::common::{self, FILES, database, reopen, settings, strings, table, temp_root};
 
 /// A log of `entries` chained entries, none of them read back.
 #[cfg(test)]
@@ -50,7 +50,7 @@ fn keep(root: &Path, text: &str) {
 fn mg_req_1355_work_grows_with_the_change_in_the_audit_log() {
     for entries in [10, 10_000] {
         let root = temp_root("audit-growth");
-        let (settings, database) = (settings(&root), database(&root));
+        let (settings, database) = (settings(&root), database());
         let before = log(entries);
         keep(&root, &before);
         let entry = entry("run", None, None);
@@ -78,7 +78,7 @@ fn mg_req_1355_work_grows_with_the_change_in_the_audit_log() {
 fn mg_req_1355_lines_that_are_no_entries_are_counted() {
     for (before, foreign) in [(0, 1), (3, 1), (3, 60), (60, 3)] {
         let root = temp_root("audit-foreign");
-        let (settings, database) = (settings(&root), database(&root));
+        let (settings, database) = (settings(&root), database());
         let text = log(before) + &"an edited line that is not JSON\n".repeat(foreign);
         keep(&root, &text);
         let entry = entry("run", None, None);
@@ -102,7 +102,7 @@ fn mg_req_0536_writers_at_once_keep_one_chain() {
     std::thread::scope(|scope| {
         for _ in 0..4 {
             scope.spawn(|| {
-                let database = database(&root);
+                let database = database();
                 for _ in 0..10 {
                     let ports = (&database as _, &RealFileSystem as _, &RealClock::new() as _);
                     append_audit(ports, &settings, &entry("run", None, None), None).unwrap();
@@ -110,7 +110,42 @@ fn mg_req_0536_writers_at_once_keep_one_chain() {
             });
         }
     });
-    let text = audit_log(&database(&root), &FILES, &settings).unwrap();
+    let text = audit_log(&database(), &FILES, &settings).unwrap();
     let check = verify_audit(&text);
     assert_eq!((check.entries, check.findings), (40, Vec::new()));
+}
+
+/// MG-REQ-0536.5: a writer waits for one that is slow to end, as on a disk under load.
+#[test]
+fn mg_req_0536_5_a_writer_waits_for_a_slow_one() {
+    let root = temp_root("audit-slow");
+    let settings = settings(&root);
+    let log = |database: &RealDatabase| {
+        let ports = (database as _, &RealFileSystem as _, &RealClock::new() as _);
+        append_audit(ports, &settings, &entry("run", None, None), None)
+    };
+    log(&database()).unwrap();
+    let mut slow = reopen(&root);
+    let (writing, written) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        let log = &log;
+        let other = scope.spawn(move || {
+            written.recv().unwrap();
+            log(&database())
+        });
+        let mark = sql!(
+            "INSERT INTO {into} VALUES ('slow', '1')",
+            into = table("contract")
+        );
+        slow.transaction(|store| {
+            store.execute(&mark, &[])?;
+            writing.send(()).unwrap();
+            RealClock::new().sleep(std::time::Duration::from_secs(3));
+            Ok(())
+        })
+        .unwrap();
+        other.join().unwrap().unwrap();
+    });
+    let check = verify_audit(&audit_log(&database(), &FILES, &settings).unwrap());
+    assert_eq!((check.entries, check.findings), (2, Vec::new()));
 }

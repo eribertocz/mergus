@@ -21,7 +21,7 @@ use mergus_upkeep::{MoveError, Moving, ProjectMove, Side, hold_writers, set_cata
 use crate::ending::Ending;
 
 /// The database, or `None` where its extensions cannot be had.
-fn database() -> Option<RealDatabase> {
+pub(crate) fn database() -> Option<RealDatabase> {
     let ci = RealEnvironment.var("CI").is_some();
     let database = RealDatabase::new(&RealEnvironment.cache_dir()?);
     let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
@@ -36,11 +36,14 @@ fn database() -> Option<RealDatabase> {
 }
 
 /// The store in the folder `name` of `root`, whose data is always in `data/`, with its operations.
-fn side(root: &Path, name: &str) -> Side {
+pub(crate) fn side(root: &Path, name: &str) -> Side {
     let store = SqlCatalog {
         catalog: DuckLakeCatalog {
             alias: "mergus_store".to_owned(),
-            metadata: format!("sqlite:{}", root.join(name).join("lake.sqlite").display()),
+            metadata: format!(
+                "sqlite:{}",
+                root.join(name).join("catalog.sqlite").display()
+            ),
             data_path: format!("{}/", root.join("data").display()),
             encrypted: false,
         },
@@ -60,13 +63,13 @@ fn opened(database: &dyn Database, side: &Side) -> Box<dyn DatabaseConnection> {
 }
 
 /// The number that `query` gives.
-fn number(session: &mut dyn DatabaseConnection, query: &SqlText) -> i64 {
+pub(crate) fn number(session: &mut dyn DatabaseConnection, query: &SqlText) -> i64 {
     let rows = session.query_arrow(query, &[]).unwrap();
     rows[0].column(0).as_primitive::<Int64Type>().value(0)
 }
 
 /// Every row that a reader finds: those of today, those of an earlier version, and the versions.
-fn content(database: &dyn Database, side: &Side) -> [i64; 4] {
+pub(crate) fn content(database: &dyn Database, side: &Side) -> [i64; 4] {
     let mut session = opened(database, side);
     [
         sql!("SELECT sum(id)::BIGINT FROM mergus_store.raw.sales"),
@@ -77,9 +80,9 @@ fn content(database: &dyn Database, side: &Side) -> [i64; 4] {
     .map(|query| number(session.as_mut(), &query))
 }
 
-/// A project in a new folder whose catalog is `old/lake.sqlite`: a table in data files, with rows
+/// A project in a new folder whose catalog is `old/catalog.sqlite`: a table in data files, with rows
 /// deleted and updated, one whose rows DuckLake keeps in the catalog, and operations.
-fn project(database: &dyn Database, name: &str) -> PathBuf {
+pub(crate) fn project(database: &dyn Database, name: &str) -> PathBuf {
     let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), &format!("moving-{name}"));
     for folder in ["code", "old", "data"] {
         RealFileSystem.create_dir_all(&root.join(folder)).unwrap();
@@ -114,11 +117,11 @@ fn project(database: &dyn Database, name: &str) -> PathBuf {
     root
 }
 
-const OLD: &str = "name = \"shop\" # old\n";
+pub(crate) const OLD: &str = "name = \"shop\" # old\n";
 const NEW: &str = "name = \"shop\" # new\n";
 
 /// The data files of `root`, with their bytes.
-fn data(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+pub(crate) fn data(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut found = BTreeMap::new();
     let mut folders = vec![root.join("data")];
     while let Some(folder) = folders.pop() {
@@ -136,7 +139,7 @@ fn data(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 }
 
 /// The names in the folder `name` of `root`, sorted, without what SQLite leaves beside a file.
-fn names(root: &Path, name: &str) -> Vec<String> {
+pub(crate) fn names(root: &Path, name: &str) -> Vec<String> {
     let paths = RealFileSystem
         .list_dir(&root.join(name))
         .unwrap_or_default();
@@ -204,8 +207,8 @@ fn moved(
 }
 
 /// The former catalog and operations, once retired.
-const FORMER: [&str; 2] = [
-    "lake.before-postgresql.sqlite",
+pub(crate) const FORMER: [&str; 2] = [
+    "catalog.before-postgresql.sqlite",
     "operations.before-postgresql.sqlite",
 ];
 
@@ -223,12 +226,12 @@ fn mg_req_0535_catalogs_moved_without_moving_data() {
     assert_eq!((copied.tables, copied.versions), (2, before.0[3] + 1));
     assert_eq!(copied.operations, 3);
     assert_eq!(names(&root, "new"), [""; 0]);
-    assert_eq!(names(&root, "old"), ["lake.sqlite", "operations.sqlite"]);
+    assert_eq!(names(&root, "old"), ["catalog.sqlite", "operations.sqlite"]);
 
     let kept = moved(&moving, (&root, &both(&root))).unwrap();
     assert_eq!(kept.len(), 2, "{kept:?}");
     assert_eq!(names(&root, "old"), FORMER);
-    assert_eq!(names(&root, "new"), ["lake.sqlite", "operations.sqlite"]);
+    assert_eq!(names(&root, "new"), ["catalog.sqlite", "operations.sqlite"]);
     // Writing the rows that the catalog kept is a version of its own (MG-REQ-0535.4).
     let after = content(&database, &moving.to);
     assert_eq!(after[..3], before.0[..3]);
@@ -244,7 +247,7 @@ fn mg_req_0535_catalogs_moved_without_moving_data() {
         .connect(&DatabaseLocation::File(root.join("in-the-catalog.duckdb")))
         .unwrap();
     session.load_extension(Extension::Sqlite).unwrap();
-    let file = root.join("new/lake.sqlite").display().to_string();
+    let file = root.join("new/catalog.sqlite").display().to_string();
     let attach = sql!("ATTACH ? AS lake (TYPE sqlite, READ_ONLY)");
     session.execute(&attach, &[SqlValue::Text(file)]).unwrap();
     let kept = sql!("SELECT coalesce(sum(record_count), 0)::BIGINT FROM lake.ducklake_data_file");
@@ -322,7 +325,7 @@ fn mg_req_0535_3_a_move_stopped_at_any_step_begins_again() {
         assert_eq!(names(&root, "old"), FORMER, "step {steps}");
         assert_eq!(
             names(&root, "new"),
-            ["lake.sqlite", "operations.sqlite"],
+            ["catalog.sqlite", "operations.sqlite"],
             "step {steps}"
         );
         if stopped.is_ok() {

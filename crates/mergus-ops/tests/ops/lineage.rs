@@ -281,7 +281,7 @@ fn traced(root: &Path, model: &str, column: Option<&str>, direction: Direction) 
         column,
         direction,
     };
-    lineage(&database(root), &FILES, &settings(root), &traced)
+    lineage(&database(), &FILES, &settings(root), &traced)
         .unwrap()
         .value()
         .clone()

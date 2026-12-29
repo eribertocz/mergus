@@ -338,7 +338,11 @@ impl DatabaseConnection for RealConnection {
             std::fs::create_dir_all(&self.extension_dir)
                 .map_err(|error| files::place(Operation::Create, &self.extension_dir).io(&error))?;
             let install = sql!("INSTALL {quoted}", quoted);
-            let download = || self.connection.execute_batch(install.as_str()).is_ok();
+            // Another command that installs it at once may leave it there, which fails this one.
+            let download = || {
+                self.connection.execute_batch(install.as_str()).is_ok()
+                    || self.status(extension).is_ok_and(|(installed, _)| installed)
+            };
             if !self.missing.get(extension, download) {
                 return Err(PortError::ExtensionUnavailable {
                     extension: name.to_owned(),

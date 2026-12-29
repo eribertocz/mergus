@@ -43,7 +43,7 @@ fn mg_req_0536_operations_of_another_state_version_is_kept_apart() {
     ];
     for (version, change) in changes {
         let root = temp_root("other-version");
-        let (settings, database) = (settings(&root), database(&root));
+        let (settings, database) = (settings(&root), database());
         let append = |action| {
             let entry = entry(action, None, None);
             append_audit((&database, &FILES, &clock()), &settings, &entry, None).unwrap();
@@ -93,7 +93,7 @@ fn mg_req_1541_operations_that_holds_nothing_yet_is_made() {
     let root = temp_root("empty");
     let clear = sql!("DELETE FROM {into}", into = common::table("contract"));
     reopen(&root).execute(&clear, &[]).unwrap();
-    let read = OpsStore::read(&database(&root), &FILES, &settings(&root)).unwrap();
+    let read = OpsStore::read(&database(), &FILES, &settings(&root)).unwrap();
     assert!(read.is_none());
     let count = sql!("SELECT count(*) FROM contract");
     assert_eq!(strings(&mut reopen(&root), &count), ["2"]);

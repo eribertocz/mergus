@@ -1,6 +1,8 @@
 //! The one store of a project (MG-REQ-0532): its DuckLake catalog, which every connection
 //! attaches under one name.
 
+use std::path::MAIN_SEPARATOR;
+
 use mergus_adapter::AdapterError;
 use mergus_ports::{DuckLakeCatalog, PortError, without_credentials};
 use mergus_project::{Catalog, Warehouse};
@@ -17,7 +19,9 @@ pub fn store_catalog(warehouse: &Warehouse, connection: Option<&str>) -> Option<
         Catalog::Sqlite { file } => format!("sqlite:{}", file.display()),
         Catalog::Postgres { .. } => format!("postgres:{}", connection?),
     };
+    // DuckLake compares the folder with the one that it remembers as texts, and remembers it with `/`.
     let mut data_path = warehouse.data.display().to_string();
+    data_path = data_path.replace(MAIN_SEPARATOR, "/");
     if !data_path.ends_with('/') {
         data_path.push('/');
     }

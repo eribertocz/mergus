@@ -120,10 +120,14 @@ fn doctor(args: &[&str], vars: &[(&str, &str)], config: Option<&str>) -> Vec<Str
 #[test]
 fn mg_req_1309_doctor_shows_each_value_and_its_origin() {
     let project = "(`code/project.toml`)";
+    let inside = |store: &str, part: &str| Path::new(store).join(part).display().to_string();
     let written = [
         format!("warehouse.location: lake {project}"),
-        "warehouse.catalog: lake/catalog.sqlite (the default)".to_owned(),
-        "warehouse.data: lake/data (the default)".to_owned(),
+        format!(
+            "warehouse.catalog: {} (the default)",
+            inside("lake", "catalog.sqlite")
+        ),
+        format!("warehouse.data: {} (the default)", inside("lake", "data")),
         format!("warehouse.encrypted: true {project}"),
         "files.location: files (the default)".to_owned(),
     ];
@@ -148,8 +152,14 @@ fn mg_req_1309_doctor_shows_each_value_and_its_origin() {
     let mut staging = first("staging (the flag `--env`)", "4 (the default)");
     let own = "(`[environments.staging]` of `code/project.toml`)";
     staging[2] = format!("warehouse.location: staging {own}");
-    staging[3] = "warehouse.catalog: staging/catalog.sqlite (the default)".to_owned();
-    staging[4] = "warehouse.data: staging/data (the default)".to_owned();
+    staging[3] = format!(
+        "warehouse.catalog: {} (the default)",
+        inside("staging", "catalog.sqlite")
+    );
+    staging[4] = format!(
+        "warehouse.data: {} (the default)",
+        inside("staging", "data")
+    );
     staging[5] = "warehouse.encrypted: false (the default)".to_owned();
     assert_eq!(doctor(&["--env", "staging"], &[], None), staging);
 }

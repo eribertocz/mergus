@@ -227,3 +227,20 @@ fn mg_req_0363_the_secrets_of_an_argument() {
     let key = ["-----BEGIN RSA ", "PRIVATE KEY-----"].concat();
     assert_eq!(of(None, &key), [key.clone(), key]);
 }
+
+/// MG-REQ-0532.1: a catalog that is neither the word `sqlite` nor a secret is told as any wrong
+/// value is.
+#[test]
+fn mg_req_0532_1_a_wrong_word_for_a_catalog_is_not_a_wrong_secret() {
+    let text = "name = \"shop\"\n[warehouse]\ncatalog = \"sqlit\"\n";
+    let files = project(&[("code/project.toml", text)]).unwrap();
+    let Err(LayoutError::Invalid(problems)) = read_configuration(&files, Path::new(ROOT)) else {
+        panic!("the catalog is read");
+    };
+    assert!(!problems.is_empty());
+    for problem in &problems {
+        assert_eq!(problem.code(), "MG-0305");
+        let told = problem.to_string();
+        assert!(!told.contains("is not a secret reference"), "{told}");
+    }
+}

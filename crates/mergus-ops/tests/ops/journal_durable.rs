@@ -34,7 +34,7 @@ fn mg_req_1102_torn_last_line_loads() {
     bytes.extend_from_slice(br#"{"kind":"step","data":{"run_id":"0af76"#);
     FILES.write(&path, &bytes).unwrap();
 
-    let recovery = recover(&database(&root), &FILES, &settings, RUN, &clock()).unwrap();
+    let recovery = recover(&database(), &FILES, &settings, RUN, &clock()).unwrap();
     assert_eq!(recovery.loaded, std::slice::from_ref(&path));
     assert!(recovery.kept.is_empty());
     let mut store = reopen(&root);

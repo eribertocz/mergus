@@ -5,8 +5,11 @@
 mod computed;
 mod in_place;
 mod moved;
+mod named;
+mod places;
 mod planned;
 mod polars;
+mod served;
 mod shared;
 mod shown;
 mod story;

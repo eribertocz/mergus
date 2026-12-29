@@ -84,11 +84,8 @@ pub(crate) const CACHE_DIR: &str = "/home/ana/.cache";
 pub(crate) fn work(part: &str) -> PathBuf {
     let cache = Path::new(CACHE_DIR).join("mergus");
     let folder = mergus_project::work_folder(&cache, Path::new(ROOT));
-    if part.is_empty() {
-        folder
-    } else {
-        folder.join(part)
-    }
+    let parts = part.split('/').filter(|part| !part.is_empty());
+    parts.fold(folder, |path, part| path.join(part))
 }
 
 /// [`work`] as messages show it.

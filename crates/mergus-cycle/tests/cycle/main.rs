@@ -15,5 +15,8 @@ mod run_cycle;
 #[cfg(test)]
 #[path = "../../../mergus-ports/tests/scratch/mod.rs"]
 mod scratch;
+#[cfg(test)]
+#[path = "../../../mergus-ports/tests/server/mod.rs"]
+mod server;
 mod spill;
 mod steps;

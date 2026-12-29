@@ -239,3 +239,17 @@ fn mg_req_0750_2_a_changed_schedule_says_its_state_after_what_was_wrong() {
         "odd\nthe schedule of `prod` is resumed\n"
     );
 }
+
+#[test]
+fn mg_req_0535_5_a_move_says_what_it_kept_and_a_trial_does_not() {
+    let moved = |kept: Option<Vec<String>>| {
+        let lines = vec![Text::verbatim("2 tables".to_owned())];
+        text(&Outcome::CatalogMoved { lines, kept })
+    };
+    assert_eq!(moved(None), "2 tables\n");
+    let told = moved(Some(vec!["old.sqlite".to_owned()]));
+    let lines: Vec<&str> = told.lines().collect();
+    assert_eq!(lines.len(), 3, "{told}");
+    assert!(lines[1].starts_with("The former one is kept as old.sqlite."));
+    assert!(lines[2].starts_with("The project uses the new catalog."));
+}
