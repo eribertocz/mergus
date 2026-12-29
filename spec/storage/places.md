@@ -63,6 +63,8 @@ A project MUST be one folder with `code`, `warehouse`, `files` and `mergus`, as 
    its default proposed, and writes the rest. `--catalog-secret <name>`, `--data <place>`, `--files <folder>` and `--encrypted <true|false>` answer it.
 7. MG-REQ-0538.7: an installation that sets the places (MG-REQ-1550.4) sets the same keys, and
    `[mergus] location`, which only an installer needs. `mergus config` says who set each.
+8. MG-REQ-0538.8: a place outside the folder of the project, and a store in PostgreSQL, keep the `name` of the project that uses them: in the table `mergus.project` of the store, or in the file `mergus-project.json` of the place. Another
+   name is refused with both, and with the way on: to put the former one back. A place inside the folder is of that project, whatever its name.
 
 - Kind: behavior
 - Verify: test `mg_req_0538_project_has_four_parts`

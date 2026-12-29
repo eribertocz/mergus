@@ -13,6 +13,10 @@ Mergus describes its own work in tables of the `ops` schema, readable with SQL b
 tools and Menura's monitoring. Their columns are listed in section 2; this file is the
 contract `mergus_ops`, version `1.0.0`.
 
+From phase 0.10 it is the contract `mergus_operations`, version `1.0.0` (MG-REQ-0536): the same tables and columns without the prefix `ops`, and without `failing_rows` (MG-REQ-0536.3). It has four more, that hold
+the exact text of what was a file: `journal` (`run_id`, `line_number`, `line`), `reports` (`run_id`, `environment`, `report`), `schedule` (`environment`, `state`) and `audit_log` (`line_number`, `line`). In SQLite a
+`TIMESTAMP` or a `DATE` is text, such as `2026-01-01 00:00:00.123456`, because SQLite has neither type.
+
 ## 1. Tables
 
 | Table | One row per |

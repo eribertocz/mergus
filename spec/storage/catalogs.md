@@ -36,7 +36,7 @@ PostgreSQL database:
 2. MG-REQ-0532.2: with SQLite the files are those of the table above. The folder that holds them MUST NOT be on a network file system: the
    project is refused, with the next free `MG-05xx` code and exit code 1, and the error says to keep the catalog on this computer or to use
    PostgreSQL. The data may be on the network.
-3. MG-REQ-0532.3: with PostgreSQL the schemas are `warehouse` and `operations`, made by Mergus when they are missing. A database that holds another project is refused with its name.
+3. MG-REQ-0532.3: with PostgreSQL the schemas are `warehouse` and `operations`, made by Mergus when they are missing. A database that holds another project is refused with its name (MG-REQ-0538.8).
 4. MG-REQ-0532.4: several commands of Mergus, and readers outside it, use the store at once: a load does not wait for a publication, nor a reader for either. Two writers that meet are tried again by
    Mergus, up to a limit; past it the command ends with exit code 3, retryable, and nothing was written.
 5. MG-REQ-0532.5: a table that Mergus did not make is never changed, expired or deleted by it, and its name is refused to a model until a person accepts to replace it (MG-REQ-0668).
@@ -89,7 +89,7 @@ What ran, when, what failed and who did it (the tables of MG-REQ-0278) MUST be k
 1. MG-REQ-0536.1: it is the file `mergus/operations/operations.sqlite` of the project, or the schema `operations` of its PostgreSQL. Its
    contract is `mergus_operations`, and it takes the place of `ops.duckdb`, of `[ops]` and of the directory of MG-REQ-0278.1.
 2. MG-REQ-0536.2: what the rules of `observability/`, `run/` and `security/` keep in the ops directory (the journal of a run that ended, its report, the
-   state of the schedule and the audit log) is kept in its tables, the audit log line by line as MG-REQ-1054 chains it. While a run lasts, its journal is a file of the work folder (MG-REQ-0540).
+   state of the schedule and the audit log) is kept in its tables, the audit log line by line as MG-REQ-1054 chains it. While a run lasts, its journal is a file of the work folder (MG-REQ-0540), and so are the logs of MG-REQ-1103.
 3. MG-REQ-0536.3: no row of a table of the company is in it. The few rows of a failed test that MG-REQ-0815 keeps are in the work folder (MG-REQ-0540),
    until that test passes or its detail expires (MG-REQ-1104).
 4. MG-REQ-0536.4: when it is lost or belongs to another state version, the store still opens, loads go on from the mark that raw holds
