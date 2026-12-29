@@ -53,7 +53,7 @@ The schema of a model MUST decide whether it is published, and no option says it
 
 1. MG-REQ-0389.1: `gold` is published, all of it, and nothing else is. `intermediate` holds the steps in between.
 2. MG-REQ-0389.2: a model of any other schema is computed and stored as those of `intermediate`, and gives a warning that says that no report sees it.
-3. MG-REQ-0389.3: a model may read tables of every schema, `gold` included, that form no cycle (MG-REQ-0375).
+3. MG-REQ-0389.3: a model may read tables of every schema, `gold` included, that form no cycle (MG-REQ-0375). One of `intermediate` that reads gold gives the warning of MG-REQ-0392.
 4. MG-REQ-0389.4: a model whose `name` changes computes its table there. The former table of gold stays, marked as MG-REQ-0547 says.
 
 - Kind: behavior

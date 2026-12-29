@@ -41,7 +41,9 @@ version (hash of canonical code and configuration, without data versions), for e
    with neither keeps its hash. Raw tokens, data versions, run parameters and engine versions
    never enter it.
 2. MG-REQ-1201.2: the physical table of a gold model is `<logical>__<h>`, where `<h>` is the
-   first 8 characters of its definition hash. Summary tables keep their names of
+   first 8 characters of its definition hash. From phase 0.10 the text before the first dot of `physical`
+   is the schema of the store that holds the table, and the rest its name: `gold.sales__a3f9c2d1` is
+   `"gold"."sales__a3f9c2d1"`, never one identifier with a dot. The schema of the manifest says it. Summary tables keep their names of
    MG-REQ-0237.7 in this phase.
 3. MG-REQ-1201.3: the manifest's table entry keeps `name` (logical) and `physical`, and gains
    the optional member `definition`, the full hash (`mergus_manifest` 1.2.0). The data version
