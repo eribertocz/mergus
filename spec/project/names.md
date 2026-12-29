@@ -76,3 +76,19 @@ The schema of a model MUST decide whether it is published, and no option says it
 - Verify: test `mg_req_0390_loaded_table_renamed_whole_or_not_at_all`
 - Depends: MG-REQ-0388, MG-REQ-0542
 - Decision: 0196, 0200, 0201
+
+### MG-REQ-0392 · Tables go from raw to gold
+
+`raw` holds data as it came, `intermediate` what cleans, joins and computes, and `gold` the final tables that people read; metrics are of the semantic layer. A model of `intermediate` that reads a table of gold MUST
+be a warning, and never an error, because Pauta accepts it (owner, 2026-12-29):
+
+1. MG-REQ-0392.1: it has the next free `MG-06xx` code and names the model, the table of gold and the line of `inputs`. Its hint gives both ways out: move what they share to a model of `intermediate` that both
+   read, or make the reader a model of gold. It blocks neither a run nor a publication.
+2. MG-REQ-0392.2: gold that reads gold, `intermediate` or raw gives no warning. A circle is still an error (MG-REQ-0375).
+3. MG-REQ-0392.3: `README.md` tells who comes from another tool where its layers go: of dbt, sources to `raw`, staging and intermediate to `intermediate`, and marts to `gold`; of Databricks, bronze, silver and
+   gold to `raw`, `intermediate` and `gold`.
+
+- Kind: behavior
+- Verify: test `mg_req_0392_intermediate_that_reads_gold_warns`
+- Depends: MG-REQ-0375, MG-REQ-0600
+- Decision: 0201
