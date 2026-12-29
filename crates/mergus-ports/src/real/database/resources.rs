@@ -47,9 +47,16 @@ pub(super) fn limited(config: Config, limit: Option<SessionLimit>) -> Result<Con
         return Ok(config);
     };
     config
-        .with("memory_limit", format!("{}B", limit.memory))
+        .with("memory_limit", limit.memory())
         .and_then(|config| config.with("threads", limit.threads.to_string()))
         .map_err(failed)
+}
+
+impl SessionLimit {
+    /// The memory, as DuckDB reads it.
+    pub(super) fn memory(self) -> String {
+        format!("{}B", self.memory)
+    }
 }
 
 /// The bytes of `text`, a size as DuckDB writes it, such as `12.4 GiB`: its digits are cut,

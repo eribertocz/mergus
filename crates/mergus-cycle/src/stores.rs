@@ -8,9 +8,7 @@ use mergus_catalog::ManifestId;
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, PinKind};
 use mergus_contracts::{Diagnostic, Text, Told as _, text};
 use mergus_load::{SqlCatalog, store_of, written};
-use mergus_ports::{
-    Database, DatabaseLocation, DuckLakeCatalog, FileSystem, PortError, check_place,
-};
+use mergus_ports::{Database, DuckLakeCatalog, FileSystem, PortError, check_place};
 use mergus_project::{Configuration, PROD, Warehouse};
 use mergus_publish::{Stores, prod_warehouse, published_in};
 
@@ -62,11 +60,9 @@ pub fn check_stores(
             refused.push(other);
             continue;
         }
-        let checked = database
-            .connect(&DatabaseLocation::InMemory)
-            .and_then(|mut connection| {
-                check_place(connection.as_mut(), ports.files, &store.catalog)
-            });
+        let checked = database.connect_own().and_then(|mut connection| {
+            check_place(connection.as_mut(), ports.files, &store.catalog)
+        });
         match checked {
             // The run writes in its own store alone, and changes no table of a person there.
             Ok(()) if at == 0 => {

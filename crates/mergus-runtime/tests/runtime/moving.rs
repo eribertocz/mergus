@@ -248,3 +248,21 @@ fn mg_req_0535_1_a_run_does_not_go_on_while_the_catalog_moves() {
     drop(held);
     machine.runs("run");
 }
+
+/// MG-REQ-0194: DuckDB reads the whole file of an extension to check it at each load, so a command
+/// loads each one as few times as the databases that it has open at once.
+#[test]
+fn mg_req_0194_a_run_loads_an_extension_a_few_times() {
+    let Some(mut machine) = Machine::new("runtime-loads") else {
+        return;
+    };
+    let mut loads = Vec::new();
+    for _ in 0..2 {
+        machine.server.next_command();
+        machine.runs("run");
+        loads.push(machine.server.loads());
+    }
+    // The store needs `sqlite` and `ducklake`, and operations, open at the same time, `sqlite`. The
+    // first run here never has both open.
+    assert_eq!(loads, [2, 3]);
+}

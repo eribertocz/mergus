@@ -1,7 +1,7 @@
 //! The one store of a project (MG-REQ-0532), from its `code/project.toml` to the catalog a session
 //! attaches.
 
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 
 use mergus_adapter::AdapterError;
 use mergus_adapter_ducklake::{
@@ -45,10 +45,12 @@ fn mg_req_0532_1_the_store_is_in_sqlite_by_default() {
     for keys in ["", "[warehouse]\ncatalog = \"sqlite\"\n"] {
         let found = catalog(keys, None).unwrap();
         assert_eq!((found.alias.as_str(), found.encrypted), (STORE, false));
-        // The file as this system writes it, and the folder of the data as DuckLake does.
+        // Both as this system writes them: DuckLake keeps the whole path of a data file whose folder
+        // does not begin with the text of `data_path`, and such a store cannot move.
         let file = Path::new("/project/warehouse/catalog.sqlite");
         assert_eq!(found.sqlite().map(Path::new), Some(file), "{keys}");
-        assert_eq!(found.data_path, "/project/warehouse/data/", "{keys}");
+        let data = ["", "project", "warehouse", "data", ""].join(MAIN_SEPARATOR_STR);
+        assert_eq!(found.data_path, data, "{keys}");
         let location = ["ducklake:", &found.metadata].concat();
         assert_eq!(manifest_location(&found), location);
     }

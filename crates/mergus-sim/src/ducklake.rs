@@ -81,6 +81,10 @@ impl Database for SimDuckLake {
         Ok(self.connection(self.database.connect(location)?))
     }
 
+    fn connect_own(&self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(self.connection(self.database.connect_own()?))
+    }
+
     fn connect_files(&self, location: &Path) -> Result<Box<dyn DatabaseConnection>, PortError> {
         Ok(self.connection(self.database.connect_files(location)?))
     }

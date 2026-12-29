@@ -48,6 +48,11 @@ impl Database for CrashingDatabase {
         Ok(self.wrap(self.inner.connect(location)?))
     }
 
+    fn connect_own(&self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        self.crash.enter("connect")?;
+        Ok(self.wrap(self.inner.connect_own()?))
+    }
+
     fn connect_files(&self, location: &Path) -> Result<Box<dyn DatabaseConnection>, PortError> {
         self.crash.enter("connect")?;
         Ok(self.wrap(self.inner.connect_files(location)?))

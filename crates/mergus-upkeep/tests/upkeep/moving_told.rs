@@ -57,8 +57,12 @@ fn mg_req_0535_1_what_is_copied_is_said_with_its_places() {
     let lines = project.lines(copied);
     let said: Vec<String> = lines.iter().map(ToString::to_string).collect();
     assert_eq!(said.len(), 2);
+    let old = Path::new("old")
+        .join("catalog.sqlite")
+        .display()
+        .to_string();
     assert!(
-        said[0].contains("old/catalog.sqlite") && said[0].contains("lake"),
+        said[0].contains(&old) && said[0].contains("lake"),
         "{said:?}"
     );
     assert!(
@@ -72,7 +76,7 @@ fn mg_req_0535_1_what_is_copied_is_said_with_its_places() {
     );
     let result = project.result(copied, None);
     assert_eq!((result.moved, result.kept.len()), (false, 0));
-    assert_eq!(result.from, "old/catalog.sqlite");
+    assert_eq!(result.from, old);
     let result = project.result(copied, Some(&["kept".to_owned()]));
     assert_eq!((result.moved, result.kept), (true, vec!["kept".to_owned()]));
 }

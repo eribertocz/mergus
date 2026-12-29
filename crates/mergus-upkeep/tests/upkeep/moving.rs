@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::thread;
 
 use arrow::array::AsArray;
 use arrow::datatypes::Int64Type;
@@ -55,7 +56,7 @@ pub(crate) fn side(root: &Path, name: &str) -> Side {
 
 /// A session with the store of `side`.
 fn opened(database: &dyn Database, side: &Side) -> Box<dyn DatabaseConnection> {
-    let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
+    let mut session = database.connect_own().unwrap();
     session
         .attach_ducklake(&side.store.catalog, &DuckLakeAccess::default())
         .unwrap();
@@ -293,46 +294,68 @@ fn ended(
 #[test]
 fn mg_req_0535_3_a_move_stopped_at_any_step_begins_again() {
     let Some(database) = database() else { return };
-    let clock = RealClock::new();
     let mut named = [0, 0];
-    for steps in 0.. {
-        let root = project(&database, &format!("stopped-{steps}"));
-        let configurations = both(&root);
-        let ending = Ending::after(steps);
-        let whole = content(&database, &side(&root, "old"));
-        let stopped = moved(
-            &moving(&database, (&ending, &clock), &root),
-            (&root, &configurations),
-        );
-        let text = RealFileSystem
-            .read(&root.join("code/project.toml"))
-            .unwrap();
-        let is_new = text == NEW.as_bytes();
-        assert!(is_new || text == OLD.as_bytes(), "step {steps}: {text:?}");
-        named[usize::from(is_new)] += 1;
-        let again = moving(&database, (&RealFileSystem, &clock), &root);
-        if !is_new {
-            let old = content(&database, &again.from);
-            assert_eq!(old[..3], whole[..3], "step {steps}");
-        }
-        ended(&again, (&root, &configurations), is_new)
-            .unwrap_or_else(|error| panic!("step {steps}: {error}"));
-        assert_eq!(
-            content(&database, &again.to)[..3],
-            whole[..3],
-            "step {steps}"
-        );
-        assert_eq!(names(&root, "old"), FORMER, "step {steps}");
-        assert_eq!(
-            names(&root, "new"),
-            ["catalog.sqlite", "operations.sqlite"],
-            "step {steps}"
-        );
-        if stopped.is_ok() {
+    let mut whole = false;
+    let database = &database;
+    // Several steps at once, each in a project of its own.
+    for first in (0..).step_by(AT_ONCE) {
+        thread::scope(|scope| {
+            let steps = first..first + AT_ONCE;
+            let stops: Vec<_> = steps
+                .map(|steps| scope.spawn(move || stopped_after(database, steps)))
+                .collect();
+            for stop in stops {
+                let (is_new, ended) = stop.join().unwrap();
+                named[usize::from(is_new)] += usize::from(!ended);
+                whole |= ended;
+            }
+        });
+        if whole {
             break;
         }
     }
     assert!(named[0] > 5 && named[1] > 2, "{named:?}");
+}
+
+/// How many moves are stopped at once.
+pub(crate) const AT_ONCE: usize = 4;
+
+/// Stops a move after `steps` changes to its files and begins it again; whether `project.toml`
+/// named the new catalog when it stopped, and whether the move ended before.
+fn stopped_after(database: &RealDatabase, steps: usize) -> (bool, bool) {
+    let clock = RealClock::new();
+    let root = project(database, &format!("stopped-{steps}"));
+    let configurations = both(&root);
+    let ending = Ending::after(steps);
+    let whole = content(database, &side(&root, "old"));
+    let stopped = moved(
+        &moving(database, (&ending, &clock), &root),
+        (&root, &configurations),
+    );
+    let text = RealFileSystem
+        .read(&root.join("code/project.toml"))
+        .unwrap();
+    let is_new = text == NEW.as_bytes();
+    assert!(is_new || text == OLD.as_bytes(), "step {steps}: {text:?}");
+    let again = moving(database, (&RealFileSystem, &clock), &root);
+    if !is_new {
+        let old = content(database, &again.from);
+        assert_eq!(old[..3], whole[..3], "step {steps}");
+    }
+    ended(&again, (&root, &configurations), is_new)
+        .unwrap_or_else(|error| panic!("step {steps}: {error}"));
+    assert_eq!(
+        content(database, &again.to)[..3],
+        whole[..3],
+        "step {steps}"
+    );
+    assert_eq!(names(&root, "old"), FORMER, "step {steps}");
+    assert_eq!(
+        names(&root, "new"),
+        ["catalog.sqlite", "operations.sqlite"],
+        "step {steps}"
+    );
+    (is_new, stopped.is_ok())
 }
 
 /// MG-REQ-0535.1: while one command moves the catalog no other one does.

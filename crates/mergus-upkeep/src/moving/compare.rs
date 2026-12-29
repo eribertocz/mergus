@@ -3,8 +3,7 @@
 
 use mergus_contracts::text;
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, SqlText, quote_identifier,
-    quote_qualified, sql,
+    Database, DatabaseConnection, DuckLakeAccess, SqlText, quote_identifier, quote_qualified, sql,
 };
 
 use super::place::{Part, Side};
@@ -102,9 +101,7 @@ pub(super) fn stores(database: &dyn Database, (from, to): (&Side, &Side)) -> Res
 fn read(database: &dyn Database, side: &Side) -> Result<Vec<String>, MoveError> {
     let doing = || text!("upkeep-move-to-read-back");
     let catalog = &side.store.catalog;
-    let mut session = database
-        .connect(&DatabaseLocation::InMemory)
-        .map_err(failed(doing()))?;
+    let mut session = database.connect_own().map_err(failed(doing()))?;
     let access = DuckLakeAccess {
         read_only: true,
         snapshot: None,
@@ -149,7 +146,7 @@ fn read(database: &dyn Database, side: &Side) -> Result<Vec<String>, MoveError> 
 #[cfg(test)]
 mod tests {
     use mergus_ports::real::RealDatabase;
-    use mergus_ports::{Database as _, DatabaseLocation, SqlText, quote_literal, sql};
+    use mergus_ports::{Database as _, SqlText, quote_literal, sql};
 
     use super::super::MoveError;
     use super::super::place::Part;
@@ -158,7 +155,7 @@ mod tests {
     /// The table that `parts` says is not the same, for tables made in schemas `one` and `two`.
     fn differs(statements: &[SqlText]) -> Option<String> {
         let database = RealDatabase::new(std::path::Path::new("unused"));
-        let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
+        let mut session = database.connect_own().unwrap();
         for statement in statements {
             session.execute(statement, &[]).unwrap();
         }

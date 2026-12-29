@@ -71,6 +71,17 @@ pub trait Database: Send + Sync {
         location: &DatabaseLocation,
     ) -> Result<Box<dyn DatabaseConnection>, PortError>;
 
+    /// Opens an in-memory connection for a session that runs only SQL of Mergus. It finds nothing
+    /// of the sessions before it, but an extension that one of them loaded can be there. The
+    /// default is [`Database::connect`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with a [`PortError`] of its kind when the connection cannot be opened.
+    fn connect_own(&self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        self.connect(&DatabaseLocation::InMemory)
+    }
+
     /// Opens an in-memory connection that reads files only under `location`, its
     /// configuration locked (MG-REQ-0454). The default fails.
     ///

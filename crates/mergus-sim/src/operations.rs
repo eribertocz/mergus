@@ -48,6 +48,14 @@ impl SimOperations {
     pub fn file(&self) -> Option<&Path> {
         self.file.as_deref()
     }
+
+    /// `inner`, which attaches these operations whatever place it is given.
+    fn attaching(&self, inner: Box<dyn DatabaseConnection>) -> Box<dyn DatabaseConnection> {
+        let file = self.file.as_ref().map(|file| file.display().to_string());
+        let place = file.unwrap_or_else(|| IN_MEMORY.to_owned());
+        let moved = Moved::To(place);
+        Box::new(Attaching { inner, moved })
+    }
 }
 
 impl Database for SimOperations {
@@ -55,12 +63,11 @@ impl Database for SimOperations {
         &self,
         location: &DatabaseLocation,
     ) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        let file = self.file.as_ref().map(|file| file.display().to_string());
-        let place = file.unwrap_or_else(|| IN_MEMORY.to_owned());
-        Ok(Box::new(Attaching {
-            inner: self.database.connect(location)?,
-            moved: Moved::To(place),
-        }))
+        Ok(self.attaching(self.database.connect(location)?))
+    }
+
+    fn connect_own(&self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(self.attaching(self.database.connect_own()?))
     }
 }
 
@@ -118,6 +125,11 @@ impl Database for SeenDatabase<'_> {
         Ok(told(self.database.connect(location)?, &self.made))
     }
 
+    fn connect_own(&self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        self.leave();
+        Ok(told(self.database.connect_own()?, &self.made))
+    }
+
     fn connect_files(&self, location: &Path) -> Result<Box<dyn DatabaseConnection>, PortError> {
         self.database.connect_files(location)
     }
@@ -162,6 +174,10 @@ impl Database for Telling {
         location: &DatabaseLocation,
     ) -> Result<Box<dyn DatabaseConnection>, PortError> {
         Ok(told(self.database.connect(location)?, &self.made))
+    }
+
+    fn connect_own(&self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(told(self.database.connect_own()?, &self.made))
     }
 
     fn connect_files(&self, location: &Path) -> Result<Box<dyn DatabaseConnection>, PortError> {

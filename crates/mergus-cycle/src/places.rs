@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use mergus_contracts::{Diagnostic, Text, text};
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, EntryKind,
-    FileSystem, PortError, SqlValue, message, quote_identifier, sql,
+    Database, DatabaseConnection, DuckLakeAccess, DuckLakeCatalog, EntryKind, FileSystem,
+    PortError, SqlValue, message, quote_identifier, sql,
 };
 use mergus_project::{CODE, Catalog, Configuration, plain};
 use serde_json::{Value, json};
@@ -220,7 +220,7 @@ pub(crate) fn claim_store(
     catalog: &DuckLakeCatalog,
     configuration: &Configuration,
 ) -> Result<Option<Diagnostic>, PortError> {
-    let mut connection = database.connect(&DatabaseLocation::InMemory)?;
+    let mut connection = database.connect_own()?;
     let access = DuckLakeAccess {
         read_only: false,
         snapshot: None,

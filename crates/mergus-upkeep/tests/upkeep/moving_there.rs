@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::thread;
 
 use mergus_adapter_ducklake::SqlCatalog;
 use mergus_contracts::Told as _;
@@ -16,7 +17,7 @@ use mergus_upkeep::{
     used,
 };
 
-use crate::moving::{FORMER, content, database, names, project, side};
+use crate::moving::{AT_ONCE, FORMER, content, database, names, project, side};
 use crate::server::{CONNECTION, PASSWORD, Server};
 
 /// The reference of the secret of the server, as a configuration holds it.
@@ -254,7 +255,7 @@ fn mg_req_0535_1_a_server_that_cannot_be_used_is_refused_before_anything_is_writ
 /// MG-REQ-0535.3: each statement of the server fails in turn, and the same move ends then.
 #[test]
 fn mg_req_0535_3_a_move_that_the_server_stops_begins_again() {
-    for statement in [
+    let statements = [
         "DROP SCHEMA",
         "CREATE SCHEMA \"operations\"",
         "COMMENT ON SCHEMA \"warehouse\" IS 'mergus",
@@ -263,27 +264,38 @@ fn mg_req_0535_3_a_move_that_the_server_stops_begins_again() {
         "SELECT count(*) FROM ((",
         "ducklake_snapshots",
         "CREATE TABLE IF NOT EXISTS \"operations\"",
-    ] {
-        let Some(world) = World::new("stopped-there") else {
-            return;
-        };
-        let before = content(&world.server, &side(&world.root, "old"));
-        world.server.refuse(statement);
-        let Err(error) = world.goes(Some("lake")) else {
-            panic!("{statement} did not fail");
-        };
-        assert!(
-            matches!(error, MoveError::Failed { .. }),
-            "{statement}: {error}"
-        );
-        assert!(!RealFileSystem.exists(&world.root.join(NAMING)).unwrap());
-        assert_ne!(world.read().warehouse(&world.root).catalog.name(), LAKE);
-        world.server.allow_all();
-        let (copied, _) = world.goes(Some("lake")).unwrap();
-        assert_eq!(copied.tables, 2, "{statement}");
-        let there = content(&world.server, &world.there());
-        assert_eq!(there[..3], before[..3], "{statement}");
+    ];
+    // Several at once, each with a project and a server of its own.
+    for some in statements.chunks(AT_ONCE) {
+        thread::scope(|scope| {
+            for statement in some {
+                scope.spawn(|| stopped_by(statement));
+            }
+        });
     }
+}
+
+/// Makes `statement` fail in the server while a move goes there, and moves again.
+fn stopped_by(statement: &str) {
+    let Some(world) = World::new("stopped-there") else {
+        return;
+    };
+    let before = content(&world.server, &side(&world.root, "old"));
+    world.server.refuse(statement);
+    let Err(error) = world.goes(Some("lake")) else {
+        panic!("{statement} did not fail");
+    };
+    assert!(
+        matches!(error, MoveError::Failed { .. }),
+        "{statement}: {error}"
+    );
+    assert!(!RealFileSystem.exists(&world.root.join(NAMING)).unwrap());
+    assert_ne!(world.read().warehouse(&world.root).catalog.name(), LAKE);
+    world.server.allow_all();
+    let (copied, _) = world.goes(Some("lake")).unwrap();
+    assert_eq!(copied.tables, 2, "{statement}");
+    let there = content(&world.server, &world.there());
+    assert_eq!(there[..3], before[..3], "{statement}");
 }
 
 /// MG-REQ-0535.3: `project.toml` names the server, and the move stopped before it took off its mark

@@ -25,8 +25,7 @@ use mergus_load::{
 };
 use mergus_plan::{Plan, StepFailure, Storage, StoredTable, physical_name};
 use mergus_ports::{
-    Clock, Database, DatabaseLocation, DuckLakeAccess, FileSystem, Operation, Place, PortError,
-    PortName,
+    Clock, Database, DuckLakeAccess, FileSystem, Operation, Place, PortError, PortName,
 };
 use mergus_project::{Catalog, Configuration, PROD};
 
@@ -288,9 +287,7 @@ impl<'a> Intermediates<'a> {
     ) -> Result<IntermediateTables, RawError> {
         // DuckDB's text can hold the catalog's connection: only its kind is kept.
         let refused = |error: PortError| port(not_attached(&self.store.name, &error));
-        let mut connection = database
-            .connect(&DatabaseLocation::InMemory)
-            .map_err(refused)?;
+        let mut connection = database.connect_own().map_err(refused)?;
         connection
             .attach_ducklake(&self.store.catalog, access)
             .map_err(refused)?;

@@ -8,7 +8,7 @@ use mergus_ports::{
     quote_identifier, quote_qualified, sql,
 };
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 
 use arrow::datatypes::SchemaRef;
 
@@ -165,7 +165,12 @@ pub(crate) fn locked_session(
     lock.allowed_directories = segment
         .catalogs
         .iter()
-        .map(|catalog| format!("{}/", catalog.data_path.trim_end_matches('/')))
+        .map(|catalog| {
+            format!(
+                "{}/",
+                catalog.data_path.trim_end_matches(['/', MAIN_SEPARATOR])
+            )
+        })
         .collect();
     session.lock(&lock)?;
     Ok(session)

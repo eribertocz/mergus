@@ -1,7 +1,7 @@
 //! A DuckLake store whose folder was moved or copied (MG-REQ-0530): its catalog remembers the
 //! folder its data had, and its data is the one beside it today.
 
-use std::path::Path;
+use std::path::{MAIN_SEPARATOR, Path};
 
 use arrow::array::{Array, AsArray};
 
@@ -189,10 +189,11 @@ fn current_files(metadata: &SqlText) -> SqlText {
     )
 }
 
-/// `path`, which a relative path can follow.
-fn with_slash(path: &str) -> String {
-    let slash = if path.ends_with('/') { "" } else { "/" };
-    [path, slash].concat()
+/// `folder` as DuckLake writes it in a catalog, whatever the computer: with `/`, also at its end.
+fn with_slash(folder: &str) -> String {
+    let folder = folder.replace(MAIN_SEPARATOR, "/");
+    let slash = if folder.ends_with('/') { "" } else { "/" };
+    [folder.as_str(), slash].concat()
 }
 
 /// The texts of the first column that `query` gives.

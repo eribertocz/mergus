@@ -7,8 +7,7 @@ use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeError, latest_snapshot, s
 use mergus_contracts::Told;
 use mergus_plan::StepFailure;
 use mergus_ports::{
-    Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, FileSystem, Message,
-    PortError, message,
+    Clock, Database, DatabaseConnection, DuckLakeAccess, FileSystem, Message, PortError, message,
 };
 use mergus_project::{Catalog, Configuration, Warehouse};
 use mergus_security::{ExposeSecret, Reference, SecretPlaces, SecretString};
@@ -116,12 +115,10 @@ pub fn read_store(
         read_only: true,
         snapshot: None,
     };
-    let attached = database
-        .connect(&DatabaseLocation::InMemory)
-        .and_then(|mut session| {
-            session.attach_ducklake(&store.catalog, &access)?;
-            Ok(session)
-        });
+    let attached = database.connect_own().and_then(|mut session| {
+        session.attach_ducklake(&store.catalog, &access)?;
+        Ok(session)
+    });
     attached.map_err(|error| {
         let told = match error {
             PortError::OtherEncryption { encrypted, .. } => PortError::OtherEncryption {

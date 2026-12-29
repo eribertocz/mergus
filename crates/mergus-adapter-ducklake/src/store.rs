@@ -19,11 +19,16 @@ pub fn store_catalog(warehouse: &Warehouse, connection: Option<&str>) -> Option<
         Catalog::Sqlite { file } => format!("sqlite:{}", file.display()),
         Catalog::Postgres { .. } => format!("postgres:{}", connection?),
     };
-    // DuckLake compares the folder with the one that it remembers as texts, and remembers it with `/`.
+    // DuckLake names each file from the folder, in the form of this computer, and keeps the whole
+    // path of one that does not begin with the text of the folder: the store could not move then.
+    let end = if warehouse.in_object_store() {
+        '/'
+    } else {
+        MAIN_SEPARATOR
+    };
     let mut data_path = warehouse.data.display().to_string();
-    data_path = data_path.replace(MAIN_SEPARATOR, "/");
-    if !data_path.ends_with('/') {
-        data_path.push('/');
+    if !data_path.ends_with(end) {
+        data_path.push(end);
     }
     Some(DuckLakeCatalog {
         alias: STORE.to_owned(),

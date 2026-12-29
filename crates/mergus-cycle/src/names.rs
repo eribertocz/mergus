@@ -7,8 +7,7 @@ use arrow::array::AsArray as _;
 use mergus_adapter_ducklake::{STORE, reads_own};
 use mergus_contracts::{Diagnostic, text};
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, PortError,
-    SqlValue, sql,
+    Database, DatabaseConnection, DuckLakeAccess, DuckLakeCatalog, PortError, SqlValue, sql,
 };
 use mergus_project::KnownTables;
 
@@ -28,7 +27,7 @@ pub(crate) fn taken(
     catalog: &DuckLakeCatalog,
     view: &ProjectView,
 ) -> Result<Vec<Diagnostic>, PortError> {
-    let mut connection = database.connect(&DatabaseLocation::InMemory)?;
+    let mut connection = database.connect_own()?;
     let access = DuckLakeAccess {
         read_only: true,
         snapshot: None,

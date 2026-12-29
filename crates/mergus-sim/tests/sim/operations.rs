@@ -7,7 +7,8 @@ use arrow::array::{ArrayRef, Int64Array, RecordBatch};
 use mergus_ports::real::{RealDatabase, RealEnvironment};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, Disk, DuckLakeAccess, DuckLakeCatalog,
-    Environment as _, Extension, FileSystem as _, SessionLimit, SqlValue, sql,
+    Environment as _, Extension, FileSystem as _, PortError, SessionLimit, SessionLock, SqlValue,
+    sql,
 };
 use mergus_sim::{CrashingDatabase, SeenDatabase, SimCrash, SimFileSystem, SimOperations};
 
@@ -221,6 +222,15 @@ fn mg_req_0536_what_the_engine_says_goes_through_as_it_is() {
         assert_eq!(columns.len(), 1);
         assert_eq!(columns[0].name, "id");
     }
+    // A session that is locked is locked in the engine.
+    let mut locked = connected(&seen);
+    locked.lock(&SessionLock::default()).unwrap();
+    let set = sql!("SET threads = 1");
+    let refused = locked.execute(&set, &[]).unwrap_err();
+    assert!(
+        matches!(refused, PortError::LockRefused { .. }),
+        "{refused:?}"
+    );
 }
 
 /// MG-REQ-0128: attaching the store is a step at which the process can die, and it is done when

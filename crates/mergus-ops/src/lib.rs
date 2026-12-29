@@ -64,6 +64,7 @@ mod status;
 mod store;
 pub mod tables;
 mod time;
+mod views;
 mod why;
 
 pub use audit::{AuditEntry, append_audit, audit_log};

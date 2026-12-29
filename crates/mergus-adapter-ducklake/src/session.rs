@@ -5,8 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use mergus_adapter::AdapterError;
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, PortError,
-    SqlText,
+    Database, DatabaseConnection, DuckLakeAccess, DuckLakeCatalog, PortError, SqlText,
 };
 
 use crate::adapter::Named;
@@ -37,9 +36,7 @@ impl DuckLakeSession {
         catalog: &DuckLakeCatalog,
         access: &DuckLakeAccess,
     ) -> Result<Self, AdapterError> {
-        let mut connection = database
-            .connect(&DatabaseLocation::InMemory)
-            .map_err(port)?;
+        let mut connection = database.connect_own().map_err(port)?;
         connection.attach_ducklake(catalog, access).map_err(port)?;
         Ok(Self::on(connection, catalog))
     }

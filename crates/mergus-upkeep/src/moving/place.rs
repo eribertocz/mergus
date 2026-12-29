@@ -7,8 +7,8 @@ use mergus_contracts::text;
 use mergus_load::SqlCatalog;
 use mergus_ops::OpsSettings;
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, Extension, FileSystem, PortError, SqlText,
-    SqlValue, quote_qualified, sql, verified_secret,
+    Database, DatabaseConnection, Extension, FileSystem, PortError, SqlText, SqlValue,
+    quote_qualified, sql, verified_secret,
 };
 
 use super::query::{asked, has_mark, holds, texts};
@@ -187,16 +187,14 @@ impl Side {
         let doing = || text!("upkeep-move-to-connect");
         let connection = self.connection()?.unwrap_or_default();
         let alias = schema(SERVER);
-        let opened = database
-            .connect(&DatabaseLocation::InMemory)
-            .and_then(|mut session| {
-                session.load_extension(Extension::Postgres)?;
-                session.execute(
-                    &sql!("ATTACH ? AS {alias} (TYPE postgres)", alias),
-                    &[SqlValue::Text(connection)],
-                )?;
-                Ok(session)
-            });
+        let opened = database.connect_own().and_then(|mut session| {
+            session.load_extension(Extension::Postgres)?;
+            session.execute(
+                &sql!("ATTACH ? AS {alias} (TYPE postgres)", alias),
+                &[SqlValue::Text(connection)],
+            )?;
+            Ok(session)
+        });
         opened.map_err(failed(doing()))
     }
 }

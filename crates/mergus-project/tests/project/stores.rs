@@ -35,7 +35,7 @@ fn mg_req_0538_a_project_has_its_parts_in_its_folder() {
     assert_eq!(store.data, root.join("warehouse/data"));
     assert_eq!(store.published, root.join("mergus/published"));
     let file = root.join("warehouse").join("catalog.sqlite");
-    assert_eq!(store.catalog.name(), file.display().to_string());
+    assert_eq!(Path::new(&store.catalog.name()), file);
     assert_eq!(store.catalog, Catalog::Sqlite { file });
     assert!(!store.encrypted && !store.in_object_store());
     // The kind of the catalog can be said, and it is the same store.

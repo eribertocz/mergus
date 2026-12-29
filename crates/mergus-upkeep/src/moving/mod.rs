@@ -16,8 +16,8 @@ use mergus_contracts::{Text, Told, displayed, text};
 use mergus_load::SqlCatalog;
 use mergus_ops::{OpsSettings, OpsStore};
 use mergus_ports::{
-    Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, FileLock, FileSystem,
-    PortError, SqlValue, message, quote_identifier, sql,
+    Clock, Database, DatabaseConnection, DuckLakeAccess, FileLock, FileSystem, PortError, SqlValue,
+    message, quote_identifier, sql,
 };
 
 pub use place::Side;
@@ -218,7 +218,7 @@ impl Moving<'_> {
 
     fn session(&self) -> Result<Box<dyn DatabaseConnection>, MoveError> {
         self.database
-            .connect(&DatabaseLocation::InMemory)
+            .connect_own()
             .map_err(failed(text!("upkeep-move-to-connect")))
     }
 

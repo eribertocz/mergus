@@ -1,7 +1,7 @@
 //! Where the parts of a project may be (MG-REQ-0538.4, MG-REQ-0532.2, MG-REQ-0528), and what is
 //! told of their disks (MG-REQ-0543.4).
 
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 
 use mergus_cycle::{CyclePorts, check_places, check_stores, disks_to_tell};
 use mergus_ports::{Disk, FileSystem};
@@ -70,8 +70,9 @@ fn mg_req_0538_4_a_part_is_not_in_the_code_nor_where_a_file_is() {
     files.write(Path::new("/notes"), b"a file").unwrap();
     let [(code, warning, told)] = problems(&files, &configuration).try_into().unwrap();
     assert_eq!((code.as_str(), warning), ("MG-0514", false));
+    let file = ["", "notes"].join(MAIN_SEPARATOR_STR);
     assert!(
-        told.contains("files.location") && told.contains("/notes"),
+        told.contains("files.location") && told.contains(&file),
         "{told}"
     );
 }
@@ -92,7 +93,7 @@ fn mg_req_0532_2_only_a_catalog_in_sqlite_is_refused_in_the_network() {
     let expected = [("MG-0511", false), ("MG-0510", true), ("MG-0510", true)];
     assert_eq!(codes, expected);
     for ((_, _, told), place) in found.iter().zip(["store", "data", "files"]) {
-        let place = Path::new(SHARE).join(place).display().to_string();
+        let place = ["", "share", place].join(MAIN_SEPARATOR_STR);
         assert!(told.contains(&place) && told.contains("nfs4"), "{told}");
     }
     let (files, configuration) = project(
@@ -214,6 +215,8 @@ fn mg_req_0538_4_a_warning_of_a_place_stops_no_run() {
     };
     let found = check_stores(&ports, &machine.database, &machine.view().unwrap());
     assert!(found.is_empty(), "{found:?}");
+    // On Windows it is on the disk of the project.
     let marker = Path::new("/share/files/mergus-project.json");
-    assert!(files.exists(marker).unwrap());
+    let marker = machine.root().join(marker);
+    assert!(files.exists(&marker).unwrap());
 }

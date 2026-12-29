@@ -97,6 +97,10 @@ impl Database for FileOps {
     ) -> Result<Box<dyn DatabaseConnection>, PortError> {
         self.engine.connect(location)
     }
+
+    fn connect_own(&self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        self.engine.connect_own()
+    }
 }
 
 /// The operations of the project at `root`, and its work folder in the cache of [`environment`].

@@ -78,6 +78,16 @@ impl Server {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The same server for the next command, which is another process and has a DuckDB of its own.
+    pub fn next_command(&mut self) {
+        self.engine = RealDatabase::new(&RealEnvironment.cache_dir().unwrap());
+    }
+
+    /// How many times the DuckDB of this command loaded an extension.
+    pub fn loads(&self) -> usize {
+        self.engine.loads()
+    }
+
     /// The names of its schemas, sorted.
     pub fn schemas(&self) -> Vec<String> {
         self.state().schemas.keys().cloned().collect()
@@ -162,7 +172,7 @@ impl Server {
         let Some(file) = self.file(name) else {
             return Ok(false);
         };
-        let mut session = self.engine.connect(&DatabaseLocation::InMemory)?;
+        let mut session = self.engine.connect_own()?;
         session.load_extension(Extension::Sqlite)?;
         let attach = sql!("ATTACH ? AS looked (TYPE sqlite)");
         let place = SqlValue::Text(file.display().to_string());
@@ -219,6 +229,11 @@ impl Database for Server {
         location: &DatabaseLocation,
     ) -> Result<Box<dyn DatabaseConnection>, PortError> {
         let inner = self.engine.connect(location)?;
+        Ok(Box::new(Session::new(self.clone(), inner)))
+    }
+
+    fn connect_own(&self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        let inner = self.engine.connect_own()?;
         Ok(Box::new(Session::new(self.clone(), inner)))
     }
 }

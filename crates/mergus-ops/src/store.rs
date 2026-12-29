@@ -5,8 +5,8 @@
 use arrow::array::{Array, RecordBatch, StringArray};
 use mergus_contracts::names::STATE_VERSION;
 use mergus_ports::{
-    Clock, Database, DatabaseConnection, DatabaseLocation, Extension, FileSystem, PortError,
-    SqlText, SqlValue, message, quote_qualified, sql, verified_secret,
+    Clock, Database, DatabaseConnection, Extension, FileSystem, PortError, SqlText, SqlValue,
+    message, quote_qualified, sql, verified_secret,
 };
 use mergus_security::ExposeSecret;
 
@@ -17,6 +17,7 @@ use crate::tables::{
     CONTRACT, CONTRACT_TABLE, CONTRACT_VERSION, STATE, TABLES, Table, create_statement,
     view_statement,
 };
+use crate::views::Views;
 use crate::{apart, audit};
 
 /// The name operations is attached by, and its schema in PostgreSQL (MG-REQ-0532.3).
@@ -32,6 +33,7 @@ pub struct OpsStore {
     /// The schema of its tables in the database attached as [`OPERATIONS`].
     schema: &'static str,
     connection: Box<dyn DatabaseConnection>,
+    views: Views,
 }
 
 impl OpsStore {
@@ -69,7 +71,7 @@ impl OpsStore {
         if state.is_none() {
             store.create(former.as_ref(), clock)?;
         }
-        store.typed()?;
+        store.views.open();
         Ok(store)
     }
 
@@ -99,7 +101,7 @@ impl OpsStore {
         if store.state()? != Some(STATE_VERSION) {
             return Ok(None);
         }
-        store.typed()?;
+        store.views.open();
         Ok(Some(store))
     }
 
@@ -114,17 +116,16 @@ impl OpsStore {
             OpsPlace::Sqlite(_) => "main",
             OpsPlace::Postgres { .. } | OpsPlace::Unknown { .. } => OPERATIONS,
         };
-        let connected = database
-            .connect(&DatabaseLocation::InMemory)
-            .and_then(|mut connection| {
-                attach(connection.as_mut(), &settings.place, read_only)?;
-                Ok(connection)
-            });
+        let connected = database.connect_own().and_then(|mut connection| {
+            attach(connection.as_mut(), &settings.place, read_only)?;
+            Ok(connection)
+        });
         match connected {
             Ok(connection) => Ok(Self {
                 name,
                 schema,
                 connection,
+                views: Views::default(),
             }),
             Err(source) => Err(OpsError::Database { name, source }),
         }
@@ -196,12 +197,12 @@ impl OpsStore {
         })
     }
 
-    /// Makes the views that every query reads: each table under its own name, with the types of
-    /// the contract.
-    fn typed(&mut self) -> Result<(), OpsError> {
-        for table in &TABLES {
+    /// Makes each view that `sql` reads and the session lacks.
+    fn typed(&mut self, sql: &SqlText) -> Result<(), PortError> {
+        for table in self.views.lacking(sql.as_str()) {
             let view = view_statement(table, &self.table(table));
-            self.execute(&view, &[])?;
+            self.connection.execute(&view, &[])?;
+            self.views.add(table);
         }
         Ok(())
     }
@@ -284,6 +285,7 @@ impl OpsStore {
             };
             // A transaction that already ended has nothing to roll back.
             let _ = self.execute(&sql!("ROLLBACK"), &[]);
+            self.views.forget();
             if !self.in_postgres() || !error.met_another_writer() || tries == TRIES {
                 return Err(error);
             }
@@ -297,7 +299,9 @@ impl OpsStore {
     ///
     /// Fails with [`OpsError::Database`] when the statement fails.
     pub fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, OpsError> {
-        let done = self.connection.execute(sql, params);
+        let done = self
+            .typed(sql)
+            .and_then(|()| self.connection.execute(sql, params));
         done.map_err(|source| self.failed(source))
     }
 
@@ -311,7 +315,9 @@ impl OpsStore {
         sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, OpsError> {
-        let rows = self.connection.query_arrow(sql, params);
+        let rows = self
+            .typed(sql)
+            .and_then(|()| self.connection.query_arrow(sql, params));
         rows.map_err(|source| self.failed(source))
     }
 

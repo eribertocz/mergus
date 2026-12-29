@@ -45,6 +45,8 @@ fn old_run(settings: &OpsSettings) {
             "status": status, "failing_rows": null, "measured": null, "recorded_at": at});
         old.append(LineKind::Quality, &row).unwrap();
     }
+    let failing = json!({"run_id": OLD, "model": "orders", "test": "unique", "row": {"id": 1}});
+    old.append(LineKind::FailingRow, &failing).unwrap();
     let open = load_incident(OLD, "disk full", &["runs".to_owned()], &at);
     old.append(LineKind::Incident, &open).unwrap();
     let mut resolved = open.clone();
@@ -70,6 +72,22 @@ fn old_run(settings: &OpsSettings) {
         SqlValue::Text(ago(12 * 30)[..10].to_owned()),
     ];
     store.execute(&sql, &days).unwrap();
+}
+
+/// The failing rows of a run are detail, which goes with it.
+#[test]
+fn mg_req_1104_failing_rows_expire_with_their_run() {
+    let root = temp_root("retention-failing");
+    let settings = settings_with(&root, Some(&json!({"operations": {}})));
+    old_run(&settings);
+    let failing = || FILES.list_dir(&settings.failing_rows()).unwrap().len();
+    assert_eq!(failing(), 1);
+    let mut journal = Journal::create(&FILES, &settings, RUN, None).unwrap();
+    let start = started(RUN, &ago(0));
+    journal.append(LineKind::Event, &start).unwrap();
+    let now = Timestamp::from_unix_nanos(NOW);
+    let expired = finalize(&settings, journal, &finished(RUN, &ago(0), 0), now);
+    assert_eq!((expired, failing()), (vec![OLD.to_owned()], 0));
 }
 
 #[test]

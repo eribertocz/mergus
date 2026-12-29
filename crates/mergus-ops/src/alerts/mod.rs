@@ -247,7 +247,7 @@ pub fn is_silent(environment: &str) -> bool {
 /// # Errors
 ///
 /// Fails with the error of the operations when the first step cannot be written, after
-/// trying again for 10 seconds while it fails (MG-REQ-1124.6); nothing is recorded then.
+/// trying again for 10 seconds while another command writes there (MG-REQ-1124.6); nothing is recorded then.
 pub fn check(
     ports: AlertPorts<'_>,
     settings: &OpsSettings,
@@ -263,7 +263,7 @@ pub fn check(
     Ok(send::send(&mut store, ports, check, webhook))
 }
 
-/// The first step, tried again while the operations fails, for at most [`BUSY`]; the store
+/// The first step, tried again while operations are busy, for at most [`BUSY`]; the store
 /// it wrote.
 fn recorded(
     ports: AlertPorts<'_>,
@@ -277,8 +277,10 @@ fn recorded(
             |mut store| record::record(&mut store, ports.random, check, &now).map(|()| store),
         );
         match attempt {
-            Err(OpsError::Database { .. })
-                if ports.clock.monotonic().elapsed().saturating_sub(start) < BUSY =>
+            // A wait changes only what another command does: any other error is told at once.
+            Err(error)
+                if error.met_another_writer()
+                    && ports.clock.monotonic().elapsed().saturating_sub(start) < BUSY =>
             {
                 ports.clock.sleep(BUSY_PAUSE);
             }

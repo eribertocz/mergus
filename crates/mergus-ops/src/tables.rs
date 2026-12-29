@@ -340,7 +340,7 @@ pub(crate) fn view_statement(table: &Table, name: &SqlText) -> SqlText {
         )
     });
     sql!(
-        "CREATE VIEW {view} AS SELECT {columns} FROM {name}",
+        "CREATE OR REPLACE TEMP VIEW {view} AS SELECT {columns} FROM {name}",
         view = quote_identifier(table.name),
         columns = SqlText::join(columns, &sql!(", ")),
         name
