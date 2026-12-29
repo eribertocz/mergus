@@ -262,7 +262,7 @@ name a person it does not know:
 "Run" in the editor MUST read the last complete raw (MG-REQ-0757.2) and the last publication of gold, and MAY read an earlier version, which is
 never published:
 
-1. MG-REQ-1484.1: "Data from", above the editor, offers the versions that are still kept, each by its date, and the
+1. MG-REQ-1484.1: "Data from", above the editor, offers the versions that are still kept, each by its date and its number (MG-REQ-0552), and the
    latest is chosen. `AT` in the code is refused, because the code reads its inputs as they are given (MG-REQ-0388).
 2. MG-REQ-1484.2: with "Data from", every table is read as it was at that time, and the result says the date. A version that is
    gone is an error that gives the oldest one kept.

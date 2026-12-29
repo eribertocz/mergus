@@ -277,6 +277,7 @@ same for a gold model and an intermediate one, in either language. It MUST never
    0.10 the option is `--part` (MG-REQ-0625), and a preview reads the last complete raw (MG-REQ-0757.2).
 4. MG-REQ-0680.4: with `--json` the command emits the same content in its `run_finished`
    (MG-REQ-0010, MG-REQ-0265).
+5. MG-REQ-0680.5: from phase 0.10, `--at <version>` (MG-REQ-0552.3) computes the model as its code is now with every table it reads as it was in that version. The output says its number and its date. A table that was not there yet is an error that names it.
 
 - Kind: behavior
 - Verify: test `mg_req_0680_preview_step_on_all_rows`

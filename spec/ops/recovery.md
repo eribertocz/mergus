@@ -44,7 +44,7 @@ fingerprints, and MAY be scheduled.
 
 ### MG-REQ-1524 · restore-table
 
-`mergus restore-table <table> --at <time>` MUST publish the table's version valid at that
+`mergus restore-table <table> --at <time>` (from phase 0.10 `--at <version>`, MG-REQ-0552.3) MUST publish the table's version valid at that
 time, within storage retention, through the normal publication sequence.
 
 - Kind: behavior
