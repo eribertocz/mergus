@@ -140,7 +140,7 @@ files and from data in the repository, never by hand:
 
 1. MG-REQ-1629.1: it is valid against `release-sheet-1.schema.json` of the pinned Ornis release
    (MG-REQ-1630.1) and has no member the schema does not define. `delivery_contract` is
-   `"1.0"`, `module` `"mergus"`, `version` the release version, `kind` `"tool"`, and `source`
+   `"1.0"`, from phase 0.10 `"1.1"` (#783), `module` `"mergus"`, `version` the release version, `kind` `"tool"`, and `source`
    the repository `https://github.com/eribertocz/mergus`, the tag `v<version>`, its commit
    and `.github/workflows/release.yml`;
 2. MG-REQ-1629.2: `platforms` are the five of MG-REQ-1601. `files` lists each archive (role
@@ -162,7 +162,8 @@ files and from data in the repository, never by hand:
    2, each code of 10–19 on its own, with the table's meaning; `state` lists the places of
    MG-REQ-1550 and `backup` is `{"method": "stopped_copy"}`;
 6. MG-REQ-1629.6: `upgrade` has `reads_state_from` `">=<previous minor>.0, <<next minor>.0"`
-   (for 0.9.0, `">=0.8.0, <0.10.0"`), `migration` `"command"`, `downgrade` `"restore_only"`
+   (for 0.9.0, `">=0.8.0, <0.10.0"`), from phase 0.10 and until 1.0 `">=<this minor>.0, <<next minor>.0"`
+   (for 0.10.0, `">=0.10.0, <0.11.0"`), because no state of a former minor version is read (MG-REQ-1546.2), `migration` `"command"`, from phase 0.10 `"none"`, `downgrade` `"restore_only"`
    (MG-REQ-1541.3) and `configuration_changes` with each key of the `project.toml` schema that this
    minor version renames or removes (MG-REQ-1546), in the form of Ornis's schema, `[]` when none;
    the workflow fails when a key of the previous minor version is missing from the current one and is not in that list;

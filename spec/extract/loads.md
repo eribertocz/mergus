@@ -210,8 +210,8 @@ however long the load takes and however often it is interrupted:
 2. MG-REQ-0465.2: `watermark_after` is that bound, whatever values its rows hold. A source with no
    non-NULL value keeps the previous watermark. The bound comes from the source, never from a
    clock, so it is right for dates and for numbers alike;
-3. MG-REQ-0465.3: a resumed load (MG-REQ-0418.2) keeps the bound of its beginning. A load that an
-   earlier version left unfinished has none: it ends with the previous watermark;
+3. MG-REQ-0465.3: a resumed load (MG-REQ-0418.2) keeps the bound of its beginning.
+   One whose source had no value has none, and ends with the previous watermark;
 4. MG-REQ-0465.4: a row read above the bound is kept, and the next load reads it again without
    duplicating it (MG-REQ-0412.3);
 5. MG-REQ-0465.5: the bounds are in the table `raw._load_bounds`, with one row for each source and table:
