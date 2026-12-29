@@ -221,3 +221,15 @@ fn init_defaults_files_and_next_steps_3() {
     assert_eq!(next_steps(&json.stdout), [""; 0]);
     assert_eq!(json.stderr, "");
 }
+
+/// MG-REQ-0535: a move to where the catalog already is says so.
+#[test]
+fn mg_req_0535_a_catalog_that_is_already_there_stays() {
+    let files = project(&[("code/project.toml", PROJECT)]);
+    let outcome = mergus(&files, &["catalog", "move", "--to", "sqlite", "--yes"]);
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+    assert_eq!(
+        outcome.stdout,
+        "The catalog of this project is of that kind already.\n"
+    );
+}

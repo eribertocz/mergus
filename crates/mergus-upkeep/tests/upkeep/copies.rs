@@ -251,3 +251,17 @@ fn mg_req_1551_3_a_pinned_table_that_cannot_be_read_is_named() {
     database.record_query(read, params, Vec::new());
     assert_eq!(found(), None);
 }
+
+/// MG-REQ-0540.3: the published documents of one person are in no copy, so nothing asks for them.
+#[test]
+fn mg_req_0540_3_the_environment_of_one_person_is_not_verified() {
+    let broken = |environment: &str| {
+        let files = copied();
+        let declared = format!("{PROJECT}[environments.{environment}]\n");
+        write(&files, "/copy/project/code/project.toml", &declared);
+        let pointer = format!("/copy/project/mergus/published/catalog/envs/{environment}/latest");
+        write(&files, &pointer, "no pointer");
+        problems(&files).len()
+    };
+    assert_eq!((broken("staging") > 0, broken("dev")), (true, 0));
+}

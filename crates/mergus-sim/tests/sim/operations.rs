@@ -6,9 +6,9 @@ use std::sync::Arc;
 use arrow::array::{ArrayRef, Int64Array, RecordBatch};
 use mergus_ports::real::{RealDatabase, RealEnvironment};
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, Disk, DuckLakeAccess, DuckLakeCatalog,
-    Environment as _, Extension, FileSystem as _, PortError, SessionLimit, SessionLock, SqlValue,
-    sql,
+    CancelToken, Database, DatabaseConnection, DatabaseLocation, Disk, DuckLakeAccess,
+    DuckLakeCatalog, Environment as _, Extension, FileSystem as _, PortError, SessionLimit,
+    SessionLock, SqlValue, sql,
 };
 use mergus_sim::{CrashingDatabase, SeenDatabase, SimCrash, SimFileSystem, SimOperations};
 
@@ -252,4 +252,25 @@ fn mg_req_0128_attaching_the_store_is_a_step() {
     };
     assert!(attached(SimCrash::at(1)).is_err());
     attached(SimCrash::never()).unwrap();
+}
+
+/// What the engine is told goes through too: when to stop, and what a session may use.
+#[test]
+fn mg_req_0536_what_the_engine_is_told_goes_through_as_it_is() {
+    let limit = SessionLimit {
+        memory: 256 * 1024 * 1024,
+        threads: std::num::NonZeroU32::MIN,
+    };
+    let limited = engine().limited_to(limit).unwrap();
+    let files = SimFileSystem::new();
+    let seen = SeenDatabase::new(limited.as_ref(), &files);
+    assert_eq!(seen.session_limit(), Some(limit));
+    let mut session = connected(&seen);
+    let cancel = CancelToken::new();
+    session.interrupt_on(&cancel);
+    let query = sql!("SELECT 1");
+    session.query_arrow(&query, &[]).unwrap();
+    cancel.cancel();
+    let stopped = session.query_arrow(&query, &[]).unwrap_err();
+    assert_eq!(stopped, PortError::Cancelled);
 }

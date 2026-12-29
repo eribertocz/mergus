@@ -51,3 +51,20 @@ impl WorkZone {
         &self.work
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::WorkZone;
+
+    #[test]
+    fn mg_req_1102_6_a_work_zone_shows_the_run_it_belongs_to() {
+        let zone = WorkZone {
+            work: "/work".into(),
+            scratch: None,
+            run_id: "0af7".to_owned(),
+            lock: None,
+        };
+        let shown = format!("{zone:?}");
+        assert!(shown.contains("/work") && shown.contains("0af7"), "{shown}");
+    }
+}

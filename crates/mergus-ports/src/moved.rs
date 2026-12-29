@@ -29,6 +29,15 @@ impl DuckLakeCatalog {
         })
     }
 
+    /// The folder of the data as DuckLake writes it in a catalog and compares it, whatever the
+    /// computer: with `/`, also at its end.
+    #[must_use]
+    pub fn written_data_path(&self) -> String {
+        let folder = self.data_path.replace(MAIN_SEPARATOR, "/");
+        let slash = if folder.ends_with('/') { "" } else { "/" };
+        [folder.as_str(), slash].concat()
+    }
+
     /// The options of an `ATTACH` that give the data of this catalog its place, bound to
     /// [`DuckLakeCatalog::data_path`].
     #[must_use]
@@ -53,7 +62,7 @@ pub fn placed_elsewhere(catalog: &DuckLakeCatalog, error: PortError) -> PortErro
     match remembered {
         Some((remembered, _)) => PortError::OtherDataPath {
             remembered: remembered.to_owned(),
-            given: catalog.data_path.clone(),
+            given: catalog.written_data_path(),
         },
         None => error,
     }
@@ -81,7 +90,7 @@ pub fn name_new_place(
         "UPDATE {metadata}.ducklake_metadata SET value = ? WHERE key = 'data_path'",
         metadata
     );
-    let place = [SqlValue::Text(with_slash(&catalog.data_path))];
+    let place = [SqlValue::Text(catalog.written_data_path())];
     connection.execute(&update, &place).map(|_| ())
 }
 
@@ -156,7 +165,7 @@ fn check_files(
 ) -> Result<(), PortError> {
     let metadata = catalog.tables();
     let here = Path::new(&catalog.data_path);
-    let place = SqlValue::Text(with_slash(&catalog.data_path));
+    let place = SqlValue::Text(catalog.written_data_path());
     for file in texts(connection, &current_files(&metadata), &[place])? {
         let path = Path::new(&file);
         if !path.starts_with(here) || !files.exists(path)? {
@@ -187,13 +196,6 @@ fn current_files(metadata: &SqlText) -> SqlText {
          AND s.end_snapshot IS NULL ORDER BY path",
         metadata
     )
-}
-
-/// `folder` as DuckLake writes it in a catalog, whatever the computer: with `/`, also at its end.
-fn with_slash(folder: &str) -> String {
-    let folder = folder.replace(MAIN_SEPARATOR, "/");
-    let slash = if folder.ends_with('/') { "" } else { "/" };
-    [folder.as_str(), slash].concat()
 }
 
 /// The texts of the first column that `query` gives.

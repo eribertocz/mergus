@@ -262,7 +262,24 @@ fn mg_req_0194_a_run_loads_an_extension_a_few_times() {
         machine.runs("run");
         loads.push(machine.server.loads());
     }
-    // The store needs `sqlite` and `ducklake`, and operations, open at the same time, `sqlite`. The
-    // first run here never has both open.
+    // The store needs `sqlite` and `ducklake`, and operations, when they are open at the same time,
+    // `sqlite` once more. Here the first run has them open one after the other.
     assert_eq!(loads, [2, 3]);
+}
+
+/// MG-REQ-1541.1: a command that only reads marks no state, nor one that says what it would do.
+#[test]
+fn mg_req_1541_1_a_command_that_writes_nothing_marks_no_state() {
+    let Some(mut machine) = Machine::new("runtime-unmarked") else {
+        return;
+    };
+    let marker = machine
+        .folder
+        .join("shop/mergus/published/catalog/state_version");
+    for words in ["status", "run --dry-run", "clean --dry-run"] {
+        machine.does(words);
+        assert!(!RealFileSystem.exists(&marker).unwrap(), "{words}");
+    }
+    machine.runs("run");
+    assert!(RealFileSystem.exists(&marker).unwrap());
 }

@@ -62,6 +62,10 @@ const LOADED: &str = "loaded";
 fn named(
     connection: &mut dyn DatabaseConnection,
 ) -> Result<Vec<(String, Option<String>)>, PortError> {
+    // DuckLake reads its catalog at the first use of it, and the parts of a query are used at the
+    // same time: without this one it reads all of it three times.
+    let first = sql!("SELECT count(*) FROM duckdb_tables() WHERE database_name = ?");
+    connection.query_arrow(&first, &[SqlValue::Text(STORE.to_owned())])?;
     let query = sql!(
         "SELECT schema_name || '.' || table_name, \
          CASE WHEN count(*) FILTER (column_name IN ('_load_id', '_extracted_at')) = 2 THEN ? END \

@@ -146,7 +146,11 @@ fn mg_req_0530_a_place_that_is_set_is_kept() {
             panic!("{error}");
         };
         assert_eq!(Path::new(remembered), Path::new(&before.data_path));
-        assert_eq!(given, &elsewhere.data_path);
+        assert_eq!(Path::new(given), Path::new(&elsewhere.data_path));
+        // Both are as a catalog has them, on every system.
+        for place in [remembered, given] {
+            assert!(place.ends_with('/') && !place.contains('\\'), "{place}");
+        }
     }
     // A failure that says nothing of a place stays as it is.
     let missing = lake(&home.join("nowhere"));

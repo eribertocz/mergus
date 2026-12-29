@@ -220,3 +220,13 @@ fn mg_req_0538_4_a_warning_of_a_place_stops_no_run() {
     let marker = machine.root().join(marker);
     assert!(files.exists(&marker).unwrap());
 }
+
+/// MG-REQ-0538.4: the place of the store says whose it is in its catalog, and not in a file.
+#[test]
+fn mg_req_0538_4_a_store_outside_the_project_has_no_file_of_a_name() {
+    let text = "name = \"shop\"\n[warehouse]\nlocation = \"<directory>/store\"\n";
+    let machine = Machine::new(&[("code/project.toml", text)]);
+    assert_eq!(machine.refused(), []);
+    let places = ["store", "store/mergus-project.json", "store/.mergus-probe"];
+    assert_eq!(machine.there(&places), [true, false, false]);
+}

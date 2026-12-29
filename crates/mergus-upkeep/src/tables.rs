@@ -162,7 +162,7 @@ fn placed_here(
 ) -> Result<(), PortError> {
     let file = quote_literal(catalog.sqlite().unwrap_or_default());
     connection.execute(&sql!("ATTACH {file} AS copied (TYPE sqlite)", file), &[])?;
-    let place = [SqlValue::Text(catalog.data_path.clone())];
+    let place = [SqlValue::Text(catalog.written_data_path())];
     connection.execute(
         &sql!("UPDATE copied.ducklake_metadata SET value = ? WHERE key = 'data_path'"),
         &place,
