@@ -7,7 +7,7 @@ use mergus_security::SecretRef;
 use mergus_sim::{SimKeychain, SimRandom};
 use serde_json::{Value, json};
 
-use super::{NoInput, Outcome, PROJECT, ROOT, Setup, mergus, project, shop};
+use super::{NoInput, Outcome, PROJECT, ROOT, Setup, mergus, project, shop, worked};
 
 /// The `result` of the `run_finished` of `outcome`, which no other event has.
 fn result(outcome: &Outcome) -> Value {
@@ -54,7 +54,7 @@ fn models_of_ls() {
         }
     }
     // An empty list is `[]`.
-    let empty = project(&[("project.toml", PROJECT)]);
+    let empty = project(&[("code/project.toml", PROJECT)]);
     assert_eq!(
         result(&mergus(&empty, &["ls", "--json"])),
         json!({"models": []})
@@ -79,7 +79,7 @@ fn explained_model() {
     );
     assert_eq!(model["name"], "stg_customers");
     assert!(model["identifier"].as_str().unwrap().starts_with("mdl_"));
-    assert_eq!(model["file"], "models/staging/stg_customers.sql");
+    assert_eq!(model["file"], "code/models/staging/stg_customers.sql");
     assert_eq!(model["inputs"], json!(["raw.crm__customers"]));
     assert_eq!(model["read_by"], json!(["dim_customer", "fact_sales"]));
     let options = model["options"].as_array().unwrap();
@@ -92,7 +92,7 @@ fn explained_model() {
         json!({"name": "tags", "list": true, "values": [{
             "value": "\"staging\"",
             "origin": "file",
-            "location": {"file": "models/staging/mergus.toml", "line": 2},
+            "location": {"file": "code/models/staging/mergus.toml", "line": 2},
         }]})
     );
     assert_eq!(
@@ -124,14 +124,14 @@ fn secrets_of_doctor() {
         format!("kind = \"database\"\nengine = \"postgresql\"\nconnection = {connection}\n")
     };
     let files = project(&[
-        ("project.toml", PROJECT),
+        ("code/project.toml", PROJECT),
         (
-            "sources/billing.toml",
+            "code/sources/billing.toml",
             &source("{ file = \"billing.txt\" }"),
         ),
-        ("sources/crm.toml", &source("{ secret = \"crm\" }")),
-        ("sources/erp.toml", &source("{ secret = \"erp\" }")),
-        ("sources/web.toml", &source("{ secret = \"web\" }")),
+        ("code/sources/crm.toml", &source("{ secret = \"crm\" }")),
+        ("code/sources/erp.toml", &source("{ secret = \"erp\" }")),
+        ("code/sources/web.toml", &source("{ secret = \"web\" }")),
         ("billing.txt", "file-value-Tw5n"),
     ]);
     let keychain = SimKeychain::with_entries([("mergus", "crm", "keychain-value-Hb3k")]);
@@ -170,7 +170,7 @@ fn planned() {
     let outcome = mergus(&files, &["plan", "--json"]);
     let plan = member(&outcome, "plan");
     let plan_id = plan["plan_id"].as_str().unwrap();
-    assert_eq!(plan["file"], format!(".mergus/plans/{plan_id}.json"));
+    assert_eq!(plan["file"], worked(&format!("plans/{plan_id}.json")));
     for list in ["impacts", "numbered", "raw_off"] {
         assert!(plan[list].is_array(), "{plan}");
     }
@@ -178,7 +178,7 @@ fn planned() {
 
     let crm = "kind = \"database\"\nengine = \"postgresql\"\n\
                connection = { secret = \"crm\" }\nraw = false\n[tables.customers]\n";
-    let path = Path::new(ROOT).join("sources/crm.toml");
+    let path = Path::new(ROOT).join("code/sources/crm.toml");
     files.write(&path, crm.as_bytes()).unwrap();
     let plan = member(&mergus(&files, &["plan", "--json"]), "plan");
     assert_eq!(plan["raw_off"], json!(["crm"]), "{plan}");

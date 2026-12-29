@@ -1,4 +1,4 @@
-//! MG-REQ-0458: the file registry, `ops.load_files`.
+//! MG-REQ-0458: the file registry, `mergus.load_files`.
 
 #![cfg(test)]
 
@@ -25,7 +25,7 @@ fn mg_req_0458_file_registry() {
 }
 
 #[cfg(test)]
-/// The columns of `ops.load_files` and their types.
+/// The columns of `mergus.load_files` and their types.
 fn columns_and_types(world: &World) {
     let files = world.load_files();
     let schema = files.schema();
@@ -41,7 +41,7 @@ fn columns_and_types(world: &World) {
         types,
         [
             text("load_id"),
-            text("source"),
+            text("connection"),
             text("table"),
             text("path"),
             number("size_bytes"),
@@ -66,7 +66,7 @@ fn first_values(world: &World, first: &mergus_load::FileOutcome, bytes: &[u8]) {
     let value = |name: &str| column(&files, name)[row].clone();
     assert_eq!(value("load_id"), Some(first.load_id.clone()));
     assert_eq!(
-        (value("source"), value("table")),
+        (value("connection"), value("table")),
         (Some("exports".into()), Some("orders".into()))
     );
     assert_eq!(value("size_bytes"), Some(bytes.len().to_string()));

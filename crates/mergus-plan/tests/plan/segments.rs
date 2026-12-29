@@ -137,7 +137,7 @@ fn mg_req_0635_polars_level_fallback() {
 fn mg_req_0631_sql_model_is_one_segment() {
     let options = ModelOptions {
         name: "stg_orders".to_owned(),
-        path: "models/silver/stg_orders.sql".to_owned(),
+        path: "code/models/silver/stg_orders.sql".to_owned(),
         publication: Publication::Intermediate,
         options: BTreeMap::new(),
     };

@@ -21,6 +21,16 @@ pub const DOWNSTREAM: &str = "--downstream";
 
 /// The flag that adds the demo's sample project (MG-REQ-1302).
 pub const DEMO: &str = "--demo";
+/// The kinds of catalog (MG-REQ-0532.1).
+pub const KINDS: [&str; 2] = ["postgres", "sqlite"];
+/// The secret of the PostgreSQL that keeps the catalogs (MG-REQ-0538.6).
+pub const CATALOG_SECRET: &str = "--catalog-secret";
+/// The place of the data (MG-REQ-0538.6).
+pub const DATA_PLACE: &str = "--data";
+/// The place of what is no table (MG-REQ-0538.6).
+pub const FILES_PLACE: &str = "--files";
+/// Whether the data is encrypted (MG-REQ-0543).
+pub const ENCRYPTED: &str = "--encrypted";
 
 /// The option that asks for events on standard output.
 pub const JSON: &str = "--json";
@@ -51,7 +61,7 @@ pub const SOURCE: &str = "--source";
 pub const ENV: &str = "--env";
 
 /// The option that names the `project.toml` of the project a command reads (MG-REQ-1354.2).
-pub const PROJECT_FILE: &str = "--project-file";
+pub const PROJECT_FOLDER: &str = "--project";
 
 /// The copy `backup verify` checks (MG-REQ-1551).
 pub const DIRECTORY: &str = "directory";
@@ -93,7 +103,8 @@ pub const PARAMETERS: &str = "--parameters";
 pub const LISTED_ALONE: [(&str, &str); 2] = [(PARAMETERS, SELECTION), (PARAMETERS, EXCLUDE)];
 /// The first date of a backfill.
 pub const FROM: &str = "--from";
-/// The last date of a backfill.
+/// The last date of a backfill, and the kind of catalog that `catalog move` goes to
+/// (MG-REQ-0535).
 pub const TO: &str = "--to";
 
 /// The environment `diff` compares from, and the one it compares to (MG-REQ-1221.1).
@@ -149,7 +160,7 @@ const PROMOTE_EXIT_CODES: [u8; 7] = [0, 1, 3, 4, 6, 7, 10];
 /// during it (4) (MG-REQ-1226.6).
 const ROLLBACK_EXIT_CODES: [u8; 5] = [0, 1, 3, 4, 10];
 
-/// The exit codes of `run status`: the ops database busy (3) and Ctrl-C while waiting (7)
+/// The exit codes of `run status`: operations busy (3) and Ctrl-C while waiting (7)
 /// (MG-REQ-1316.1).
 const RUN_STATUS_EXIT_CODES: [u8; 5] = [0, 1, 3, 7, 10];
 
@@ -174,6 +185,10 @@ pub enum Command {
     Backfill,
     /// `mergus backup verify` (MG-REQ-1551).
     BackupVerify,
+    /// `mergus catalog move` (MG-REQ-0535).
+    CatalogMove,
+    /// `mergus catalog open` (MG-REQ-0544.4).
+    CatalogOpen,
     /// `mergus dev` (MG-REQ-1308).
     Dev,
     /// `mergus diff` (MG-REQ-1221).
@@ -233,12 +248,14 @@ pub enum Command {
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub const ALL: [Command; 33] = [
+pub const ALL: [Command; 35] = [
     Command::AddSource,
     Command::Audit,
     Command::AuditVerify,
     Command::Backfill,
     Command::BackupVerify,
+    Command::CatalogMove,
+    Command::CatalogOpen,
     Command::Dev,
     Command::Diff,
     Command::Doctor,
@@ -270,12 +287,14 @@ pub const ALL: [Command; 33] = [
 ];
 
 /// The names of every command, sorted.
-pub const NAMES: [&str; 33] = [
+pub const NAMES: [&str; 35] = [
     "add source",
     "audit",
     "audit verify",
     "backfill",
     "backup verify",
+    "catalog move",
+    "catalog open",
     "dev",
     "diff",
     "doctor",
@@ -400,10 +419,11 @@ const GLOBAL: [Argument; 4] = [
 const ENVIRONMENT: Argument = option(ENV, Some(mergus_project::PROD));
 
 /// The `project.toml` to read instead of finding one (MG-REQ-1354.2).
-const PROJECT: Argument = option(PROJECT_FILE, None);
+const PROJECT: Argument = option(PROJECT_FOLDER, None);
 
-/// The profiles `init` offers in phase 0.2 (MG-REQ-1349.1).
-pub const PROFILES: [&str; 1] = ["local"];
+/// The values of `--encrypted`: the one proposed for data and catalogs in different places, then
+/// the one for both together (MG-REQ-0543.1).
+pub const BOOLEANS: [&str; 2] = ["true", "false"];
 
 /// The idempotency key of a command that changes state (MG-REQ-1313).
 const KEY: Argument = option(IDEMPOTENCY_KEY, None);
@@ -505,6 +525,31 @@ const LS: [Argument; 9] = [
     SELECTED,
     EXCLUDED,
     flag(PARAMETERS),
+    ENVIRONMENT,
+    PROJECT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+    GLOBAL[3],
+];
+
+const CATALOG_MOVE: [Argument; 9] = [
+    Argument {
+        values: &KINDS,
+        required: true,
+        ..option(TO, None)
+    },
+    option(CATALOG_SECRET, None),
+    flag(DRY_RUN),
+    flag(YES),
+    PROJECT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+    GLOBAL[3],
+];
+
+const CATALOG_OPEN: [Argument; 6] = [
     ENVIRONMENT,
     PROJECT,
     GLOBAL[0],
@@ -660,13 +705,15 @@ const RUN_STATUS: [Argument; 9] = [
     GLOBAL[3],
 ];
 
-const INIT: [Argument; 11] = [
+const INIT: [Argument; 13] = [
     option("--name", None),
+    option(CATALOG_SECRET, None),
+    option(DATA_PLACE, Some("warehouse/data")),
+    option(FILES_PLACE, Some("files")),
     Argument {
-        values: &PROFILES,
-        ..option("--profile", Some(PROFILES[0]))
+        values: &BOOLEANS,
+        ..option(ENCRYPTED, None)
     },
-    option("--location", Some("gold")),
     flag(DEMO),
     flag(YES),
     flag(DRY_RUN),
@@ -849,6 +896,8 @@ impl Command {
             Self::AuditVerify => "command-summary-audit-verify",
             Self::Backfill => "command-summary-backfill",
             Self::BackupVerify => "command-summary-backup-verify",
+            Self::CatalogMove => "command-summary-catalog-move",
+            Self::CatalogOpen => "command-summary-catalog-open",
             Self::Dev => "command-summary-dev",
             Self::Diff => "command-summary-diff",
             Self::Doctor => "command-summary-doctor",
@@ -890,6 +939,7 @@ impl Command {
             _ if name == rows => "command-purpose-max-rows-written",
             _ if name == bytes => "command-purpose-max-bytes-scanned",
             (Self::Promote, TARGET_ENV) => "command-purpose-target-env",
+            (Self::CatalogMove, TO) => "command-purpose-catalog-to",
             (Self::AddSource, "name") => "command-purpose-add-source-name",
             (Self::NewModel, "name") => "command-purpose-new-model-name",
             (Self::SecretSet, "name") => "command-purpose-secret-set-name",
@@ -906,9 +956,11 @@ impl Command {
             (_, BASE) => "command-purpose-base",
             (_, "--all") => "command-purpose-all",
             (_, "--gold") => "command-purpose-gold",
-            (_, "--location") => "command-purpose-location",
+            (_, DATA_PLACE) => "command-purpose-data",
             (_, "--name") => "command-purpose-name",
-            (_, "--profile") => "command-purpose-profile",
+            (_, CATALOG_SECRET) => "command-purpose-catalog-secret",
+            (_, FILES_PLACE) => "command-purpose-files",
+            (_, ENCRYPTED) => "command-purpose-encrypted",
             (_, "--py") => "command-purpose-py",
             (_, "--sql") => "command-purpose-sql",
             (_, "argument") => "command-purpose-argument",
@@ -928,7 +980,7 @@ impl Command {
             (_, OFFSET) => "command-purpose-offset",
             (_, PARAM) => "command-purpose-param",
             (_, PARAMETERS) => "command-purpose-parameters",
-            (_, PROJECT_FILE) => "command-purpose-project-file",
+            (_, PROJECT_FOLDER) => "command-purpose-project",
             (_, QUIET) => "command-purpose-quiet",
             (_, REASON) => "command-purpose-reason",
             (_, RETRIES_LEFT) => "command-purpose-retries-left",
@@ -968,6 +1020,8 @@ impl Command {
             Self::Lineage => &LINEAGE,
             Self::Ls => &LS,
             Self::BackupVerify => &BACKUP_VERIFY,
+            Self::CatalogMove => &CATALOG_MOVE,
+            Self::CatalogOpen => &CATALOG_OPEN,
             Self::NewModel => &NEW_MODEL,
             Self::Plan => &PLAN,
             Self::Preview => &PREVIEW,
@@ -1006,7 +1060,7 @@ impl Command {
         self != Self::Schema
     }
 
-    /// Whether the command writes a journal and is in `ops.runs`: `run`, `backfill`
+    /// Whether the command writes a journal and is in `runs`: `run`, `backfill`
     /// (MG-REQ-1102.1), `promote` (MG-REQ-1222.4) and `rollback` (MG-REQ-1226.6).
     pub fn journals(self) -> bool {
         matches!(
@@ -1021,7 +1075,7 @@ impl Command {
         matches!(self, Self::Validate | Self::Ls | Self::Plan)
     }
 
-    /// Whether the command opens the ops database, a pending record or a catalog store, so
+    /// Whether the command opens operations, a pending record or a catalog store, so
     /// that the state version is checked before it runs (MG-REQ-1541.2); `schema`,
     /// `validate`, `explain` and the commands that only read or write project
     /// files do not check it.
@@ -1031,6 +1085,8 @@ impl Command {
             Self::Audit
                 | Self::AuditVerify
                 | Self::Backfill
+                | Self::CatalogMove
+                | Self::CatalogOpen
                 | Self::Dev
                 | Self::Diff
                 | Self::Lineage
@@ -1046,8 +1102,8 @@ impl Command {
         ) || self.schedules()
     }
 
-    /// Whether the command may write to `.mergus/work/` or a catalog root, which it marks
-    /// with the state version when they hold no state yet (MG-REQ-1541.1).
+    /// Whether the command may publish, which marks the published documents
+    /// with the state version when there are none yet (MG-REQ-1541.1).
     pub fn writes_catalog(self) -> bool {
         matches!(
             self,

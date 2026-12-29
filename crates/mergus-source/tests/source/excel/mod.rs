@@ -162,7 +162,7 @@ fn declared(table: serde_json::Value) -> FileOptions {
     let source = Source {
         name: "books".to_owned(),
         file: ConfigFile {
-            path: "sources/books.toml".to_owned(),
+            path: "code/sources/books.toml".to_owned(),
             canonical: value.to_string(),
             value,
         },

@@ -79,7 +79,7 @@ fn known(parameters: Parameters) -> KnownTables {
             .into_iter()
             .map(|name| Model {
                 name: name.to_owned(),
-                path: format!("models/{name}.py"),
+                path: format!("code/models/{name}.py"),
                 language: ModelLanguage::Python,
                 publication: Publication::Intermediate,
             })
@@ -87,27 +87,29 @@ fn known(parameters: Parameters) -> KnownTables {
     };
     let configuration = Configuration {
         project: config(
-            "project.toml",
+            "code/project.toml",
             json!({"name": "shop", "seeds": {"countries": {}}}),
         ),
         sources: vec![Source {
             name: "erp".to_owned(),
             file: config(
-                "sources/erp.toml",
+                "code/sources/erp.toml",
                 json!({"tables": {"orders": {}, "rates": {}}}),
             ),
         }],
         parameters,
+        own_store: None,
+        environment: None,
     };
     KnownTables::new(&layout, &configuration)
 }
 
-/// Reads the model fixture `name` as `models/<name>.py`, with no `lib` module.
+/// Reads the model fixture `name` as `code/models/<name>.py`, with no `lib` module.
 fn read(name: &str) -> Result<PythonModel, LayoutError> {
     let found = MODELS.iter().find(|(fixture, _, _)| *fixture == name);
     assert!(found.is_some(), "no fixture `{name}`");
     let text = found.map_or("", |(_, text, _)| *text);
-    let path = format!("models/{name}.py");
+    let path = format!("code/models/{name}.py");
     read_python_model(
         &path,
         text.as_bytes(),

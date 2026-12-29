@@ -123,7 +123,7 @@ pub(crate) fn check(
     sources: &[Source],
     problems: &mut Vec<ProjectError>,
 ) {
-    let converted = convert::convert("project.toml", text, &mut Vec::new());
+    let converted = convert::convert("code/project.toml", text, &mut Vec::new());
     let line = |path: &[Segment]| {
         converted
             .as_ref()
@@ -132,7 +132,7 @@ pub(crate) fn check(
     };
     let mut push = |path: Vec<Segment>, message: Text| {
         problems.push(ProjectError::InvalidSchedule {
-            path: "project.toml".to_owned(),
+            path: "code/project.toml".to_owned(),
             line: line(&path),
             key: convert::dotted(&path),
             message,

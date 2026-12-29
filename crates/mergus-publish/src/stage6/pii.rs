@@ -4,12 +4,13 @@
 
 use mergus_contracts::{Text, Told};
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use mergus_plan::{Plan, StepFailure, Storage};
-use mergus_ports::{FileSystem, PortError, SqlParser};
+use mergus_ports::{FileSystem, PortError};
 use mergus_project::ReadProject;
 
-use super::candidate;
+use super::{RunPublication, candidate};
 use crate::{GoldTable, ProjectPii, PublicationStep, PublishError};
 
 /// The labels of the project of `read`, with the real output columns of each model of `plan`,
@@ -22,13 +23,13 @@ use crate::{GoldTable, ProjectPii, PublicationStep, PublishError};
 /// of the models that are not resolved, before any commit; when the columns of a gold
 /// model cannot be read; and with an internal error when the parser cannot be reached.
 pub(super) fn labels(
-    files: &dyn FileSystem,
-    parser: &dyn SqlParser,
+    ports: &RunPublication<'_>,
     read: &ReadProject,
     plan: &Plan,
 ) -> Result<ProjectPii, PublishError> {
-    let columns = columns(files, read, plan).map_err(|error| super::unusable(error.text()))?;
-    let pii = ProjectPii::of_read(read, parser, &columns).map_err(|error| {
+    let columns =
+        columns((ports.files, ports.work), plan).map_err(|error| super::unusable(error.text()))?;
+    let pii = ProjectPii::of_read(read, ports.parser, &columns).map_err(|error| {
         super::failed(PublicationStep::Tests, "pii", super::INTERNAL, error.text())
     })?;
     let pii = match pii {
@@ -61,16 +62,15 @@ pub(super) fn labels(
 ///
 /// Fails when those of a gold model cannot be read: it could not be checked.
 fn columns(
-    files: &dyn FileSystem,
-    read: &ReadProject,
+    (files, work): (&dyn FileSystem, &Path),
     plan: &Plan,
 ) -> Result<BTreeMap<String, Vec<String>>, PortError> {
     let mut columns = BTreeMap::new();
     for step in &plan.document().steps {
         let model = &step.model;
-        // A model reused from `prod` has no candidate, nor has an intermediate the raw store holds.
+        // A model reused from `prod` has no candidate, nor has an intermediate the store holds.
         let is_gold = plan.storage(model) == Some(Storage::Published) && !plan.reused(model);
-        match candidate::columns(files, &read.root, &step.fingerprint) {
+        match candidate::columns(files, work, &step.fingerprint) {
             Ok(found) => {
                 columns.insert(model.clone(), found);
             }

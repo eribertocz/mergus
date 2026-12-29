@@ -1,12 +1,12 @@
-//! The places of a copy: each location of `project.toml` replaced by its directory in the
-//! copy, and the places the copy lacks (MG-REQ-1551.1, MG-REQ-1551.2, MG-REQ-1551.6).
+//! The places of a copy: each place of `project.toml` outside the folder of the project replaced
+//! by its directory in the copy, and the places the copy lacks (MG-REQ-1551.1, MG-REQ-1551.2,
+//! MG-REQ-1551.6).
 
-use std::collections::BTreeMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use mergus_contracts::{Diagnostic, Text, text};
 use mergus_ports::FileSystem;
-use mergus_project::{Configuration, PROD};
+use mergus_project::{Configuration, plain};
 use serde_json::{Map, Value};
 
 use crate::UpkeepError;
@@ -14,21 +14,13 @@ use crate::UpkeepError;
 /// The name of the place of the project directory (MG-REQ-1550).
 pub const PROJECT: &str = "project";
 
-/// The zones that are places, by name, each set by its `location`.
-const ZONES: [&str; 3] = ["raw", "gold", "ops"];
-
-/// The keys of a zone that name a path inside its `location`, which they default to.
-const PATHS: [&str; 2] = ["catalog", "data_path"];
-
 /// The code of a missing place (MG-REQ-1551.4).
 const MISSING: &str = "MG-1502";
 
 /// A copy whose configuration names only paths of the copy.
 pub(crate) struct Copy {
-    /// The configuration, each location its directory in the copy.
+    /// The configuration, each place its directory in the copy.
     pub(crate) configuration: Configuration,
-    /// The gold of each environment that has one in the copy.
-    pub(crate) golds: BTreeMap<String, PathBuf>,
     /// The finding of each place that is not in the copy.
     pub(crate) missing: Vec<Diagnostic>,
 }
@@ -46,7 +38,8 @@ pub fn missing_project(manifest: &Path) -> Diagnostic {
 }
 
 impl Copy {
-    /// The copy in `directory` of the project of `configuration`.
+    /// The copy in `directory` of the project of `configuration`: its folder is `project`, and
+    /// each place that it has elsewhere is `warehouse`, `data` or `files`.
     ///
     /// # Errors
     ///
@@ -65,44 +58,44 @@ impl Copy {
             missing: Vec::new(),
         };
         let mut configuration = configuration.clone();
-        let mut golds = BTreeMap::new();
         if let Value::Object(project) = &mut configuration.project.value {
-            for zone in ZONES {
-                if let Some(location) = walk.zone(project, zone)?
-                    && zone == "gold"
-                {
-                    golds.insert(PROD.to_owned(), location);
+            for (table, place) in [("warehouse", "warehouse"), ("files", "files")] {
+                if let Some(table) = project.get_mut(table).and_then(Value::as_object_mut) {
+                    walk.replace(table, ("location", place), place)?;
                 }
+            }
+            if let Some(warehouse) = project.get_mut("warehouse").and_then(Value::as_object_mut) {
+                walk.replace(warehouse, ("data", "warehouse"), "data")?;
+                walk.catalog(warehouse, "warehouse");
             }
             let environments = project
                 .get_mut("environments")
                 .and_then(Value::as_object_mut);
             for (name, environment) in environments.into_iter().flatten() {
-                let Some(environment) = environment.as_object_mut() else {
-                    continue;
-                };
-                if environment.contains_key("gold") {
-                    golds.remove(name);
-                }
-                if let Some(location) = walk.environment_gold(name, environment)? {
-                    golds.insert(name.clone(), location);
+                let own = environment
+                    .get_mut("warehouse")
+                    .and_then(Value::as_object_mut);
+                if let Some(warehouse) = own {
+                    let table = format!("environments.{name}.warehouse");
+                    walk.within(warehouse, "location", &table);
+                    walk.within(warehouse, "data", &table);
+                    walk.catalog(warehouse, &table);
                 }
             }
         }
         Ok(Self {
             configuration,
-            golds,
             missing: walk.missing,
         })
     }
 }
 
-/// The replacement of the locations of one configuration.
+/// The replacement of the places of one configuration.
 struct Walk<'a> {
     files: &'a dyn FileSystem,
     /// The directory of the copy.
     directory: &'a Path,
-    /// The project in the copy, which stands for the directory a relative path starts at.
+    /// The project in the copy, which stands for the folder a relative path starts at.
     root: PathBuf,
     /// The original path of each place, and its directory in the copy.
     places: Vec<(PathBuf, PathBuf)>,
@@ -110,103 +103,81 @@ struct Walk<'a> {
 }
 
 impl Walk<'_> {
-    /// Replaces the paths of the zone `name` of `project` by those of its place, and returns
-    /// the directory of the place when the copy holds it. A zone the project does not set is
-    /// not needed.
-    fn zone(
+    /// Replaces the path that `table`, named `named`, has at `key` by where the copy has it: in
+    /// the project, inside a place already found, or in the directory `place` of the copy. A path
+    /// the project does not set is in the project, and an optional place may not be there.
+    fn replace(
         &mut self,
-        project: &mut Map<String, Value>,
-        name: &str,
-    ) -> Result<Option<PathBuf>, UpkeepError> {
-        let Some(zone) = project.get_mut(name).and_then(Value::as_object_mut) else {
-            return Ok(None);
+        table: &mut Map<String, Value>,
+        (key, named): (&str, &str),
+        place: &str,
+    ) -> Result<(), UpkeepError> {
+        let Some(original) = self.original(table, key, named) else {
+            return Ok(());
         };
-        let Some(original) = self.directory_of(zone, name, name) else {
-            return Ok(None);
-        };
-        let place = self.directory.join(name);
-        self.places.push((original.clone(), place.clone()));
-        self.paths(zone, name, (&original, &place), name);
-        zone.insert("location".to_owned(), text(&place));
+        if let Some(copied) = self.copied(&original) {
+            table.insert(key.to_owned(), text(&copied));
+            return Ok(());
+        }
+        let copied = self.directory.join(place);
+        table.insert(key.to_owned(), text(&copied));
         let exists = self
             .files
-            .exists(&place)
+            .exists(&copied)
             .map_err(|error| UpkeepError::Unreadable(error.text()))?;
         if !exists {
-            let reason = text!("upkeep-no-path", path = place.display());
-            self.missing.push(missing(name, reason));
-            return Ok(None);
+            let reason = text!("upkeep-no-path", path = copied.display());
+            self.missing.push(missing(place, reason));
         }
-        Ok(Some(place))
+        self.places.push((original, copied));
+        Ok(())
     }
 
-    /// Does the same for the gold of the environment `name`, which is no place of its own: it
+    /// Does the same for a path of the store of an environment, which is no place of its own: it
     /// is in the copy when it lies inside one.
-    fn environment_gold(
-        &mut self,
-        name: &str,
-        environment: &mut Map<String, Value>,
-    ) -> Result<Option<PathBuf>, UpkeepError> {
-        let Some(zone) = environment.get_mut("gold").and_then(Value::as_object_mut) else {
-            return Ok(None);
+    fn within(&mut self, table: &mut Map<String, Value>, key: &str, named: &str) {
+        let Some(original) = self.original(table, key, named) else {
+            return;
         };
-        let key = format!("environments.{name}.gold");
-        let Some(original) = self.directory_of(zone, "gold", &key) else {
-            return Ok(None);
-        };
-        let Some(copied) = self.copied(&original) else {
-            let reason = text!("upkeep-location-outside", key);
-            self.missing.push(missing("gold", reason));
-            return Ok(None);
-        };
-        self.paths(zone, "gold", (&original, &copied), &key);
-        zone.insert("location".to_owned(), text(&copied));
-        Ok(Some(copied))
+        match self.copied(&original) {
+            Some(copied) => {
+                table.insert(key.to_owned(), text(&copied));
+            }
+            None => {
+                let reason = text!("upkeep-place-outside", key = format!("{named}.{key}"));
+                self.missing.push(missing("warehouse", reason));
+            }
+        }
     }
 
-    /// The original directory of `zone`, at the key `key`; `None`, with the missing place
-    /// `place`, for a `cloud` zone, whose location is no directory (MG-REQ-1550.3).
-    fn directory_of(
-        &mut self,
-        zone: &Map<String, Value>,
-        place: &str,
-        key: &str,
-    ) -> Option<PathBuf> {
-        let location = zone.get("location").and_then(Value::as_str)?;
-        if zone.get("profile").and_then(Value::as_str) == Some("cloud") {
-            let reason = text!("upkeep-location-not-directory", key);
+    /// Finds that the copy lacks the catalog of `table`, named `named`, when it is in PostgreSQL:
+    /// its own backup keeps it.
+    fn catalog(&mut self, table: &Map<String, Value>, named: &str) {
+        let catalog = table.get("catalog").and_then(Value::as_str);
+        if catalog.is_some_and(|catalog| catalog != "sqlite") {
+            let reason = text!(
+                "upkeep-catalog-in-postgres",
+                key = format!("{named}.catalog")
+            );
+            self.missing.push(missing("warehouse", reason));
+        }
+    }
+
+    /// The original path that `table`, named `named`, has at `key`; `None` when it has none, and,
+    /// with the missing place, when it is no directory.
+    fn original(&mut self, table: &Map<String, Value>, key: &str, named: &str) -> Option<PathBuf> {
+        let given = table.get(key).and_then(Value::as_str)?;
+        if given.contains("://") {
+            let reason = text!("upkeep-not-directory", key = format!("{named}.{key}"));
+            let place = if key == "data" {
+                key
+            } else {
+                named.rsplit('.').next().unwrap_or(named)
+            };
             self.missing.push(missing(place, reason));
             return None;
         }
-        Some(plain(&self.root.join(location)))
-    }
-
-    /// Replaces each path `zone` sets inside `original` by its path inside `copied`; one
-    /// outside is the missing place `place`, and its default is read instead.
-    fn paths(
-        &mut self,
-        zone: &mut Map<String, Value>,
-        place: &str,
-        (original, copied): (&Path, &Path),
-        key: &str,
-    ) {
-        for path in PATHS {
-            let Some(given) = zone.get(path).and_then(Value::as_str) else {
-                continue;
-            };
-            let full = plain(&self.root.join(given));
-            match full.strip_prefix(original) {
-                Ok(rest) => {
-                    let inside = text(&copied.join(rest));
-                    zone.insert(path.to_owned(), inside);
-                }
-                Err(_) => {
-                    let reason = text!("upkeep-path-outside", key, path);
-                    self.missing.push(missing(place, reason));
-                    zone.remove(path);
-                }
-            }
-        }
+        Some(plain(&self.root.join(given)))
     }
 
     /// Where the copy holds the original path `original`: in the innermost place it lies in.
@@ -226,20 +197,4 @@ impl Walk<'_> {
 
 fn text(path: &Path) -> Value {
     Value::from(path.display().to_string())
-}
-
-/// `path` without its `.` and `..` parts.
-#[must_use]
-pub fn plain(path: &Path) -> PathBuf {
-    let mut plain = PathBuf::new();
-    for part in path.components() {
-        match part {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                plain.pop();
-            }
-            part => plain.push(part),
-        }
-    }
-    plain
 }

@@ -3,6 +3,9 @@
 //! the variable the tests are skipped. `psql` fills the database, as its owner would, and the
 //! real binary extracts it.
 
+#[cfg(test)]
+mod store;
+
 use std::path::Path;
 
 use mergus_ports::real::{RealEnvironment, RealProcess};
@@ -60,9 +63,9 @@ fn mg_req_0107_postgresql_container_to_model() {
         return;
     };
     let root = new_project("containers");
-    write(&root.join("sources").join("shop.toml"), SOURCE);
+    write(&root.join("code/sources").join("shop.toml"), SOURCE);
     let model = |least: &str| {
-        let path = root.join("models").join("orders.sql");
+        let path = root.join("code/models").join("orders.sql");
         write(&path, &format!("{MODEL}{least}"));
     };
     model("1");

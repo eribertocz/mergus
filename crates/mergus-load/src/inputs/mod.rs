@@ -1,18 +1,18 @@
 //! The inputs of a run: the raw tables and seeds its plan reads, extracted before any
 //! segment runs (MG-REQ-0704), with the columns each one gives the models that read it.
 //!
-//! [`RunInputs::open`] is the one entry point: it opens raw and ops encrypted, attaches each
+//! [`RunInputs::open`] is the one entry point: it opens the store, attaches each
 //! source the plan reads, and gives the [`Extraction`]s of stage 5, in order:
 //!
 //! - each copied table of a source that keeps raw, loaded by chunks with [`crate::load_table`];
 //! - each table of a `files` source, loaded file by file with [`crate::load_files`];
-//! - each table of a source with `raw = false`, recorded `raw_off` with
-//!   [`crate::load_raw_off`]; nothing is written to raw (MG-REQ-0517.1);
+//! - each table of a source with `raw = false`, recorded `raw_off` in operations;
+//!   nothing is written to the store (MG-REQ-0517.1);
 //! - each seed, cast to its declared types and loaded as `raw.seed__<name>`, source `seed`,
 //!   with its hash as `watermark_after`; a seed whose hash is the one of its last load is not
 //!   loaded again (MG-REQ-0645).
 //!
-//! Every load chains the versions of raw and ops from the one before it.
+//! Every load chains the version of the store from the one before it.
 
 use mergus_contracts::{Text, text};
 mod described;
@@ -33,18 +33,18 @@ use std::collections::btree_map::Entry;
 use std::rc::Rc;
 
 use mergus_adapter::{Deferred, StorageAdapter, VersionRef};
-use mergus_adapter_ducklake::{Zone, zone_storage};
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Plan, StepFailure};
 use mergus_ports::{Clock, Database, FileSystem, Random, ResultColumn};
 use mergus_project::{ReadProject, Source};
 use mergus_security::{PiiKey, Witness};
-use mergus_source::{AttachedSource, LateRows, SourceCare};
+use mergus_source::{AttachedSource, DeclaredTable, LateRows, SourceCare};
 
-use crate::{Detected, Extraction, RAW_ALIAS, SqlCatalog};
+use crate::store_open::raw_failure;
+use crate::{Detected, Extraction, SqlCatalog};
 
 pub use error::InputError;
-pub use open::{CatalogSecrets, catalog_connection, create_catalog_directory};
+pub use open::CatalogSecrets;
 
 use described::{described, described_files, raw_columns};
 use load::{Loader, RunStores};
@@ -52,7 +52,6 @@ pub(crate) use planned::file_location;
 use planned::{Item, planned};
 pub(crate) use registries::Registries;
 use registries::registries;
-pub use tokens::written;
 
 /// What the loads of a run report besides the PII detector.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -83,19 +82,15 @@ pub struct InputPorts<'a> {
 
 /// The stores the loads write through, with their latest versions.
 pub struct InputStores<'a> {
-    /// The storage adapter of raw.
-    pub raw: Box<dyn StorageAdapter + 'a>,
-    /// The storage adapter of ops, which holds `ops.loads`.
-    pub ops: Box<dyn StorageAdapter + 'a>,
-    /// The latest version of raw; `None` before its first commit.
-    pub raw_version: Option<VersionRef>,
-    /// The latest version of ops; `None` before its first commit.
-    pub ops_version: Option<VersionRef>,
+    /// The storage adapter of the store.
+    pub store: Box<dyn StorageAdapter + 'a>,
+    /// Its latest version; `None` before its first commit.
+    pub version: Option<VersionRef>,
     /// The key of pseudonyms, resolved once before any source is read; `None` when no
     /// decision pseudonymizes (MG-REQ-1033.1).
     pub pii_key: Option<PiiKey>,
-    /// The witness of the secret values the process read, which checks every row written to
-    /// ops (MG-REQ-0145); `None` checks nothing.
+    /// The witness of the secret values the process read, which checks every mark written
+    /// (MG-REQ-0145); `None` checks nothing.
     pub witness: Option<&'a Witness>,
 }
 
@@ -111,14 +106,24 @@ pub struct RawOffTable {
     pub source_table: String,
 }
 
+impl RawOffTable {
+    /// `table` of `source`, which the models read as `name`.
+    fn of(name: String, source: &Source, table: &DeclaredTable) -> Self {
+        Self {
+            table: name,
+            source: source.name.clone(),
+            source_table: table.name.clone(),
+        }
+    }
+}
+
 /// `stores` as the loads of `items` use them.
 fn run_stores<'a>(stores: InputStores<'a>, items: &[Item<'_>]) -> RunStores<'a> {
     let registries = registries(items.iter().map(Item::recorded).collect());
     RunStores {
-        raw: stores.raw,
-        ops: Deferred::new(stores.ops, stores.ops_version, registries),
+        store: Deferred::new(stores.store, stores.version, registries),
         committed: recording::Committed::default(),
-        raw_version: stores.raw_version,
+        direct: load::Direct::default(),
         pii_key: stores.pii_key,
         witness: stores.witness,
         resumed: false,
@@ -140,8 +145,10 @@ pub struct RunInputs<'a> {
     detected: Rc<RefCell<Detected>>,
     /// What the other report lines of the extractions run so far say.
     report: Rc<RefCell<LoadReport>>,
-    /// The `ops.loads` rows of the registry rows the extractions committed (MG-REQ-1102.2).
+    /// The rows of the loads the extractions recorded (MG-REQ-1102.2).
     committed: recording::Committed,
+    /// The load id of each table read from a source with `raw = false`.
+    direct: load::Direct,
 }
 
 impl<'a> RunInputs<'a> {
@@ -161,6 +168,7 @@ impl<'a> RunInputs<'a> {
         let items = planned(project, plan);
         let mut stores = run_stores(stores, &items);
         let committed = recording::Committed::clone(&stores.committed);
+        let direct = load::Direct::clone(&stores.direct);
         let mut attached: BTreeMap<String, AttachedSource> = BTreeMap::new();
         let (mut columns, mut raw_off) = (BTreeMap::new(), Vec::new());
         for item in &items {
@@ -179,11 +187,7 @@ impl<'a> RunInputs<'a> {
                     };
                     let found = described(connected, item, *raw, stores.pii_key.as_ref())?;
                     if !raw {
-                        raw_off.push(RawOffTable {
-                            table: item.table(),
-                            source: source.name.clone(),
-                            source_table: table.name.clone(),
-                        });
+                        raw_off.push(RawOffTable::of(item.table(), source, table));
                     }
                     found
                 }
@@ -196,6 +200,7 @@ impl<'a> RunInputs<'a> {
             columns,
             raw_off,
             committed,
+            direct,
             detected: Rc::clone(&loader.detected),
             report: Rc::clone(&loader.report),
             loader: Some(Rc::new(RefCell::new(Some(loader)))),
@@ -203,7 +208,7 @@ impl<'a> RunInputs<'a> {
     }
 
     /// The inputs of `plan` for a preview (MG-REQ-0680), which loads nothing: the tables and
-    /// seeds of raw as the last loads left them in the catalog `raw`, `None` without a raw zone,
+    /// seeds of raw as the last loads left them in `store`, `None` when it was never written,
     /// and those of a source with `raw = false` as `attach` finds them. A table that
     /// was never loaded has no [`RunInputs::columns`].
     ///
@@ -215,7 +220,7 @@ impl<'a> RunInputs<'a> {
         ports: &InputPorts<'a>,
         project: &'a ReadProject,
         plan: &Plan,
-        raw: Option<&SqlCatalog>,
+        store: Option<&SqlCatalog>,
         attach: &mut Attach<'_>,
     ) -> Result<Self, InputError> {
         let mut inputs = Self::none();
@@ -235,27 +240,12 @@ impl<'a> RunInputs<'a> {
             let mut attached = attach(source, &care).map_err(InputError::Source)?;
             let found = described(&mut attached, item, false, None)?;
             inputs.columns.insert(item.table(), found);
-            inputs.raw_off.push(RawOffTable {
-                table: item.table(),
-                source: source.name.clone(),
-                source_table: table.name.clone(),
-            });
+            let table = RawOffTable::of(item.table(), source, table);
+            inputs.raw_off.push(table);
         }
-        let raw = raw.filter(|_| {
-            // A catalog that was never written has no table, and nothing of it is created.
-            zone_storage(&project.configuration)
-                .iter()
-                .filter(|storage| storage.zone == Zone::Raw)
-                .any(|storage| written(ports.files, &project.root, &storage.catalog))
-        });
-        if let (Some(raw), false) = (raw, loaded.is_empty()) {
-            let found = raw_columns(ports.database, raw, &loaded).map_err(|error| {
-                InputError::Source(StepFailure {
-                    name: RAW_ALIAS.to_owned(),
-                    code: error.code(),
-                    message: raw.redact(&error.text()),
-                })
-            })?;
+        if let (Some(store), false) = (store, loaded.is_empty()) {
+            let found = raw_columns(ports.database, store, &loaded)
+                .map_err(|error| InputError::Source(raw_failure(store, &error)))?;
             inputs.columns.extend(found);
         }
         Ok(inputs)
@@ -274,6 +264,14 @@ impl<'a> RunInputs<'a> {
     #[must_use]
     pub fn raw_off(&self) -> &[RawOffTable] {
         &self.raw_off
+    }
+
+    /// The raw token of each table the extractions run so far read from a source with
+    /// `raw = false`, by its lowercase name `raw.<table>`: the store keeps no mark of such a
+    /// load, and each one gives a new token (MG-REQ-0711.1).
+    #[must_use]
+    pub fn direct_tokens(&self) -> BTreeMap<String, String> {
+        self.direct.borrow().clone()
     }
 
     /// The raw tables the computed steps of `plan` read from DuckLake, each `raw.<table>`,
@@ -300,9 +298,9 @@ impl<'a> RunInputs<'a> {
     /// The extractions of stage 5, one per table and seed the plan reads, in order: the
     /// tables of each source, in the order of the configuration, then the seeds.
     ///
-    /// The last one, once it ran, releases raw, ops and the sources attached for the
-    /// extractions, so that no file of theirs is still open when the snapshot of raw is taken
-    /// and the segments attach raw and the sources read-only: Windows keeps a file a session
+    /// The last one, once it ran, releases the store and the sources attached for the
+    /// extractions, so that no file of theirs is still open when the snapshot of the store is
+    /// taken and the segments attach it and the sources read-only: Windows keeps a file a session
     /// opened for writing locked against any other.
     #[must_use]
     pub fn extractions(&self) -> Vec<Extraction<'a>> {
@@ -350,7 +348,7 @@ impl<'a> RunInputs<'a> {
         self.report.borrow().clone()
     }
 
-    /// The `ops.loads` row of each load registry row the extractions committed so far, in
+    /// The `mergus.loads` row of each load registry row the extractions committed so far, in
     /// order, without its `run_id` (MG-REQ-1102.2). When the extractions stopped before the last
     /// one, the rows of the loads that changed nothing are committed first (MG-REQ-1355.2); they
     /// are left out when they cannot be.
@@ -377,6 +375,7 @@ impl<'a> RunInputs<'a> {
             detected: Rc::default(),
             report: Rc::default(),
             committed: recording::Committed::default(),
+            direct: load::Direct::default(),
         }
     }
 }

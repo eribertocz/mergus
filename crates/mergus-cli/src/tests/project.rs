@@ -27,20 +27,23 @@ fn in_dir(files: &dyn FileSystem, cwd: &str) -> super::Outcome {
 fn mg_req_1344_project_found_upwards() {
     let files = broken();
     files
-        .create_dir_all(&Path::new(ROOT).join("models/staging/deep"))
+        .create_dir_all(&Path::new(ROOT).join("code/models/staging/deep"))
         .unwrap();
-    let below = in_dir(&files, &format!("{ROOT}/models/staging/deep"));
+    files
+        .create_dir_all(&Path::new(ROOT).join("code/models/staging/code"))
+        .unwrap();
+    let below = in_dir(&files, &format!("{ROOT}/code/models/staging/deep"));
     let at_root = in_dir(&files, ROOT);
     assert_eq!(below.exit, 1);
     assert_eq!(below.of("diagnostic"), at_root.of("diagnostic"));
 
     files
         .write(
-            &Path::new(ROOT).join("models/staging/project.toml"),
+            &Path::new(ROOT).join("code/models/staging/code/project.toml"),
             PROJECT.as_bytes(),
         )
         .unwrap();
-    let nearest = in_dir(&files, &format!("{ROOT}/models/staging/deep"));
+    let nearest = in_dir(&files, &format!("{ROOT}/code/models/staging/deep"));
     assert_eq!(nearest.exit, 0, "the nearest project wins: {nearest:?}");
 
     let empty = SimFileSystem::new();
@@ -98,11 +101,11 @@ impl FileSystem for ReadOnly {
 fn mg_req_1345_validate_reports_all_and_writes_nothing() {
     let files = ReadOnly {
         inner: project(&[
-            ("project.toml", "name = \"sales\"\nnmae = 1\n"),
-            ("sources/crm.toml", "kind = \n"),
-            ("models/Orders.sql", "select 1"),
-            ("models/a/dup.sql", "select 1"),
-            ("models/b/dup.sql", "select 1"),
+            ("code/project.toml", "name = \"sales\"\nnmae = 1\n"),
+            ("code/sources/crm.toml", "kind = \n"),
+            ("code/models/Orders.sql", "select 1"),
+            ("code/models/a/dup.sql", "select 1"),
+            ("code/models/b/dup.sql", "select 1"),
         ]),
         changes: Mutex::new(Vec::new()),
     };
@@ -122,7 +125,10 @@ fn mg_req_1345_validate_reports_all_and_writes_nothing() {
 
     sql_models_checked_by_the_real_parser();
 
-    let valid = project(&[("project.toml", PROJECT), ("models/orders.sql", "select 1")]);
+    let valid = project(&[
+        ("code/project.toml", PROJECT),
+        ("code/models/orders.sql", "select 1"),
+    ]);
     let ok = mergus(&valid, &["validate", "--json"]);
     assert_eq!(ok.exit, 0);
     assert!(ok.of("diagnostic").is_empty());
@@ -136,9 +142,12 @@ fn mg_req_1345_validate_reports_all_and_writes_nothing() {
 fn sql_models_checked_by_the_real_parser() {
     let unknown = ReadOnly {
         inner: project(&[
-            ("project.toml", PROJECT),
-            ("models/orders.sql", "SELECT *\nFROM stg_order\n"),
-            ("models/stg_orders.sql", "SELECT * FROM raw.erp__orders"),
+            ("code/project.toml", PROJECT),
+            ("code/models/orders.sql", "SELECT *\nFROM stg_order\n"),
+            (
+                "code/models/stg_orders.sql",
+                "SELECT * FROM raw.erp__orders",
+            ),
         ]),
         changes: Mutex::new(Vec::new()),
     };
@@ -155,8 +164,8 @@ fn sql_models_checked_by_the_real_parser() {
         })
         .collect();
     let expected = [
-        ("MG-0313", "models/orders.sql", 2),
-        ("MG-0313", "models/stg_orders.sql", 1),
+        ("MG-0313", "code/models/orders.sql", 2),
+        ("MG-0313", "code/models/stg_orders.sql", 1),
     ]
     .map(|(code, file, line)| (code.to_owned(), file.to_owned(), line));
     assert_eq!(found, expected, "{sql:?}");

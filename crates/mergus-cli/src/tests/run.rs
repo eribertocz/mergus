@@ -6,7 +6,7 @@ use mergus_ports::FileSystem;
 use mergus_ports::real::RealDatabase;
 use mergus_sim::{SimFileSystem, SimKeychain, SimRandom};
 
-use super::{NoInput, Outcome, PROJECT, ROOT, Setup, exists, mergus, project};
+use super::{NoInput, Outcome, PROJECT, ROOT, Setup, mergus, project, work};
 
 const STG: &str = "SELECT 1 AS id UNION ALL SELECT 2 AS id UNION ALL SELECT 3 AS id";
 const BIG: &str = "SELECT id FROM stg_orders WHERE id > 1";
@@ -15,10 +15,10 @@ const COUNT: &str = "SELECT count(*) AS n FROM stg_orders";
 /// Three `.sql` models: `stg_orders`, then `orders_big` and `orders_count`, which read it.
 pub(crate) fn orders() -> SimFileSystem {
     project(&[
-        ("project.toml", PROJECT),
-        ("models/stg_orders.sql", STG),
-        ("models/orders_big.sql", BIG),
-        ("models/orders_count.sql", COUNT),
+        ("code/project.toml", PROJECT),
+        ("code/models/stg_orders.sql", STG),
+        ("code/models/orders_big.sql", BIG),
+        ("code/models/orders_count.sql", COUNT),
     ])
 }
 
@@ -41,7 +41,7 @@ pub(crate) fn run_on_duckdb(files: &dyn FileSystem, args: &[&str]) -> Outcome {
 
 /// The complete candidates of `files`.
 fn complete(files: &SimFileSystem) -> usize {
-    let folder = Path::new(ROOT).join(".mergus/work/candidates");
+    let folder = work("candidates");
     files.list_dir(&folder).map_or(0, |entries| {
         entries
             .iter()
@@ -61,7 +61,7 @@ fn mg_req_0710_run_executes_into_candidates() {
     assert_eq!(ready.len(), 1);
     assert_eq!(ready[0]["steps"].as_array().unwrap().len(), 3);
     assert_eq!(complete(&files), 3);
-    let runs = Path::new(ROOT).join(".mergus/work/runs");
+    let runs = work("runs");
     assert!(files.list_dir(&runs).map_or(true, |runs| runs.is_empty()));
     let finished = outcome.of("run_finished");
     assert_eq!(finished.len(), 1);
@@ -73,13 +73,12 @@ fn mg_req_0710_run_executes_into_candidates() {
 
     step_events(&files, &outcome);
 
-    // Every step succeeded, so the run ends with stage 6, which is skipped: the project
-    // declares no `[gold]` and has no gold model, and needs no Ossie model (MG-REQ-0710.3,
-    // MG-REQ-0719.5).
-    let toml = "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"/srv/gold\"\n";
+    // Every step succeeded, so the run ends with stage 6, which is skipped: the project has no
+    // gold model, and needs no Ossie model (MG-REQ-0710.3, MG-REQ-0719.5).
+    let toml = "name = \"sales\"\n[warehouse]\nlocation = \"/srv/gold\"\n";
     let declared = orders();
     declared
-        .write(&Path::new(ROOT).join("project.toml"), toml.as_bytes())
+        .write(&Path::new(ROOT).join("code/project.toml"), toml.as_bytes())
         .unwrap();
     let skipped = run_on_duckdb(&declared, &["run", "--json"]);
     assert_eq!(skipped.exit, 0, "{skipped:?}");
@@ -113,10 +112,7 @@ fn step_events(files: &SimFileSystem, outcome: &Outcome) {
         assert!(start["sequence"].as_i64() < end["sequence"].as_i64());
         assert_eq!(end["status"], "succeeded");
         assert_eq!(end["rows"], count);
-        let result = Path::new(ROOT)
-            .join(".mergus/work/candidates")
-            .join(id)
-            .join("result.arrow");
+        let result = work("candidates").join(id).join("result.arrow");
         let size = files.read(&result).unwrap().len();
         assert_eq!(end["bytes"], size, "{model}");
         assert!(end["duration_ms"].is_i64());
@@ -129,22 +125,22 @@ fn step_events(files: &SimFileSystem, outcome: &Outcome) {
 #[test]
 fn mg_req_0710_project_error_executes_nothing() {
     let files = project(&[
-        ("project.toml", "name = \"sales\"\nnmae = \"x\"\n"),
-        ("models/stg_orders.sql", STG),
+        ("code/project.toml", "name = \"sales\"\nnmae = \"x\"\n"),
+        ("code/models/stg_orders.sql", STG),
     ]);
     let outcome = run_on_duckdb(&files, &["run", "--json"]);
     assert_eq!(outcome.exit, 1, "{outcome:?}");
     assert!(outcome.of("plan_ready").is_empty());
-    assert!(!exists(&files, ".mergus/work"));
+    super::nothing_executed(&files);
 }
 
 #[test]
 fn mg_req_0710_failing_step_exits_with_its_code() {
     let files = project(&[
-        ("project.toml", PROJECT),
-        ("models/stg_orders.sql", STG),
+        ("code/project.toml", PROJECT),
+        ("code/models/stg_orders.sql", STG),
         (
-            "models/orders_bad.sql",
+            "code/models/orders_bad.sql",
             "SELECT CAST('x' AS INTEGER) AS n FROM stg_orders",
         ),
     ]);
@@ -160,37 +156,14 @@ fn mg_req_0710_failing_step_exits_with_its_code() {
 /// A source of `erp` with one copied table.
 const ERP: &str = "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n";
 
+/// MG-REQ-0526.1: a run that stores nothing does not open the store, which here cannot be opened.
 #[test]
-fn mg_req_0704_raw_without_a_zone_is_a_validation_error() {
-    let raw_only = "name = \"sales\"\n[raw]\nprofile = \"local\"\nlocation = \"/srv/raw\"\n";
-    let cases = [(PROJECT, "`[raw]`"), (raw_only, "`[ops]`")];
-    for (project_toml, missing) in cases {
-        let files = project(&[
-            ("project.toml", project_toml),
-            ("sources/erp.toml", ERP),
-            ("models/stg_orders.sql", "SELECT * FROM raw.erp__orders"),
-        ]);
-        let outcome = run_on_duckdb(&files, &["run", "--json"]);
-        assert_eq!(outcome.exit, 1, "{missing}: {outcome:?}");
-        let diagnostics = outcome.of("diagnostic");
-        assert_eq!(diagnostics.len(), 1, "{missing}: {outcome:?}");
-        assert_eq!(diagnostics[0]["code"], "MG-0709", "{missing}: {outcome:?}");
-        let message = diagnostics[0]["message"].as_str().unwrap();
-        assert!(message.contains(missing), "{missing}: {message}");
-        assert!(outcome.of("step_started").is_empty(), "{outcome:?}");
-        assert_eq!(complete(&files), 0);
-    }
-}
-
-#[test]
-fn mg_req_0526_a_run_that_stores_no_intermediate_leaves_raw_alone() {
-    // A raw catalog inside the project is refused when it is opened (MG-REQ-0515.2).
-    let refused = "name = \"sales\"\n[raw]\nprofile = \"local\"\nlocation = \"/work/sales/raw\"\n";
+fn mg_req_0526_a_run_that_stores_no_intermediate_leaves_the_store_alone() {
     let run = |options: &str| {
         let files = project(&[
-            ("project.toml", refused),
-            ("models/one.sql", "SELECT 1 AS id"),
-            ("models/mergus.toml", options),
+            ("code/project.toml", PROJECT),
+            ("code/models/one.sql", "SELECT 1 AS id"),
+            ("code/models/mergus.toml", options),
         ]);
         run_on_duckdb(&files, &["run", "--json"])
     };
@@ -198,15 +171,14 @@ fn mg_req_0526_a_run_that_stores_no_intermediate_leaves_raw_alone() {
     assert_eq!(outcome.exit, 0, "{outcome:?}");
     let stored = run("[one]\nmaterialize = true\n");
     assert_eq!(stored.exit, 1, "{stored:?}");
-    assert_eq!(stored.of("diagnostic")[0]["code"], "MG-0502", "{stored:?}");
+    assert_eq!(stored.of("diagnostic")[0]["code"], "MG-0506", "{stored:?}");
 }
 
 #[test]
-fn mg_req_0680_a_preview_needs_no_raw_zone_when_nothing_reads_it() {
-    let ops_only = "name = \"sales\"\n[ops]\nprofile = \"local\"\nlocation = \"/srv/ops\"\n";
+fn mg_req_0680_a_preview_needs_no_store_when_nothing_reads_it() {
     let files = project(&[
-        ("project.toml", ops_only),
-        ("models/one.sql", "SELECT 1 AS id"),
+        ("code/project.toml", PROJECT),
+        ("code/models/one.sql", "SELECT 1 AS id"),
     ]);
     let outcome = run_on_duckdb(&files, &["preview", "one", "--json"]);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
@@ -216,9 +188,9 @@ fn mg_req_0680_a_preview_needs_no_raw_zone_when_nothing_reads_it() {
 fn mg_req_0704_a_source_no_model_reads_is_not_extracted() {
     // A source no selected model reads needs no extraction: the run executes.
     let files = project(&[
-        ("project.toml", PROJECT),
-        ("sources/erp.toml", ERP),
-        ("models/stg_orders.sql", STG),
+        ("code/project.toml", PROJECT),
+        ("code/sources/erp.toml", ERP),
+        ("code/models/stg_orders.sql", STG),
     ]);
     let outcome = run_on_duckdb(&files, &["run", "--json"]);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
@@ -230,7 +202,10 @@ fn mg_req_0617_no_interpreter_is_mg_0629() {
     let polars = "import polars as pl\n\n\ndef orders() -> pl.DataFrame:\n    \
                   return pl.DataFrame({\"id\": [1]})\n";
     let toml = format!("{PROJECT}[python]\ninterpreter = \"tools/python\"\n");
-    let files = project(&[("project.toml", &toml), ("models/orders.py", polars)]);
+    let files = project(&[
+        ("code/project.toml", &toml),
+        ("code/models/orders.py", polars),
+    ]);
     let outcome = run_on_duckdb(&files, &["run", "--json"]);
     assert_eq!(outcome.exit, 1, "{outcome:?}");
     let diagnostics = outcome.of("diagnostic");
@@ -272,7 +247,7 @@ fn mg_req_0710_run_without_duckdb_executes_nothing() {
     let outcome = mergus(&files, &["run"]);
     assert_eq!(outcome.exit, 1, "{outcome:?}");
     assert!(outcome.stderr.contains("MG-0707"), "{outcome:?}");
-    assert!(!exists(&files, ".mergus/work"));
+    super::nothing_executed(&files);
 }
 
 #[test]
@@ -285,7 +260,7 @@ fn mg_req_0718_run_stops_at_limit_without_publishing() {
     assert_eq!(diagnostics[0]["code"], "MG-0705");
     assert!(outcome.of("published").is_empty());
     // The finalizer ran: nothing is left in scratch, and the stopped step left no candidate.
-    let runs = Path::new(ROOT).join(".mergus/work/runs");
+    let runs = work("runs");
     assert!(files.list_dir(&runs).map_or(true, |runs| runs.is_empty()));
     assert!(complete(&files) < 3);
 }
@@ -318,7 +293,7 @@ fn mg_req_0718_project_limit_and_flag_take_the_smaller() {
     let files = orders();
     let toml = "name = \"sales\"\n[limits]\nrows_written = 2\n";
     files
-        .write(&Path::new(ROOT).join("project.toml"), toml.as_bytes())
+        .write(&Path::new(ROOT).join("code/project.toml"), toml.as_bytes())
         .unwrap();
     let stopped = run_on_duckdb(&files, &["run", "--json", "--max-rows-written", "1000"]);
     assert_eq!(stopped.exit, 1, "{stopped:?}");
@@ -326,7 +301,7 @@ fn mg_req_0718_project_limit_and_flag_take_the_smaller() {
 
     let toml = "name = \"sales\"\n[limits]\nrows_written = 1000\nwall_time = \"2 hours\"\n";
     files
-        .write(&Path::new(ROOT).join("project.toml"), toml.as_bytes())
+        .write(&Path::new(ROOT).join("code/project.toml"), toml.as_bytes())
         .unwrap();
     let ran = run_on_duckdb(&files, &["run", "--json"]);
     assert_eq!(ran.exit, 0, "{ran:?}");

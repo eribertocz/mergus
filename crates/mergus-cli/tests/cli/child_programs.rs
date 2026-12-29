@@ -79,14 +79,14 @@ fn mg_req_1067_child_programs_get_no_secret() {
     }
     let root = new_project("child-programs").join("shop");
     RealFileSystem.create_dir_all(&root).unwrap();
-    let staging = "\n[environments.staging]\ngold = { profile = \"local\", location = \"gold\" }\n";
+    let staging = "\n[environments.staging]\nwarehouse = { location = \"gold\" }\n";
     let folder = root.join("..").join("bin");
     let path = RealEnvironment.var("PATH").unwrap();
     for name in ["menura", "git"] {
         noting(&folder, name, &path);
     }
     mergus(&root, &folder, &path, &["init", "--demo", "--yes"]);
-    let toml = root.join("project.toml");
+    let toml = root.join("code/project.toml");
     let text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
     write(&toml, &(text + staging));
     mergus(&root, &folder, &path, &["run"]);

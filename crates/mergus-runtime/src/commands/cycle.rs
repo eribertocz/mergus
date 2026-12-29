@@ -21,11 +21,11 @@ use super::ports::Ports;
 use super::project::{self, ProjectEnvironment};
 use super::scaffold::{add_source, new_model};
 use super::secret::secret_set;
-use super::table::{Command, DRY_RUN, ENV, IDEMPOTENCY_KEY, PROJECT_FILE};
+use super::table::{Command, DRY_RUN, ENV, IDEMPOTENCY_KEY, PROJECT_FOLDER};
 use super::validate::validate_command;
 use super::{
-    backup, cli_schema, dev, diff, exit, explain, language, ls, plan, preview, promote, python,
-    rollback, run, run_id, run_status, schedule, status, trace, ui, why,
+    backup, cli_schema, dev, diff, exit, explain, language, ls, moving, plan, preview, promote,
+    python, rollback, run, run_id, run_status, schedule, status, trace, ui, why,
 };
 use mergus_contracts::{Diagnostic, text};
 
@@ -58,7 +58,7 @@ impl Ended {
 /// Performs the command of `words`, heard by `listener`, and returns how it ended
 /// (MG-REQ-0262). A command given `--idempotency-key` runs at most once per key and
 /// arguments (MG-REQ-1313). The journal lock of the command is released last, after its
-/// idempotency result (MG-REQ-1102.6). With `--project-file` it works on the project of that
+/// idempotency result (MG-REQ-1102.6). With `--project` it works on the project of that
 /// file, or stops with `MG-1320` (MG-REQ-1354.2). `--version` alone says the version
 /// (MG-REQ-1354.1), and `--help` what the binary or a command accepts (MG-REQ-1356).
 pub(crate) fn perform(ports: &Ports<'_>, words: &[String], listener: &mut dyn Listener) -> Done {
@@ -71,11 +71,11 @@ pub(crate) fn perform(ports: &Ports<'_>, words: &[String], listener: &mut dyn Li
         return only(asked, listener);
     }
     let parsed = args::parse(words).ok();
-    let given = parsed.as_ref().and_then(|it| it.value(PROJECT_FILE));
+    let given = parsed.as_ref().and_then(|it| it.value(PROJECT_FOLDER));
     let Some(given) = given else {
         return in_project(ports, (words, parsed), listener);
     };
-    let (root, refused) = match project::of_file(ports.environment, ports.files, given) {
+    let (root, refused) = match project::of_folder(ports.environment, ports.files, given) {
         Ok(root) => (Some(root), None),
         Err(error) => (None, Some(error)),
     };
@@ -293,6 +293,7 @@ fn dispatch(
         Command::Promote => promote::command(ports, invocation, output),
         Command::Run | Command::Backfill => run::command(ports, invocation, output),
         Command::Rollback => rollback::command(ports, invocation, output),
+        Command::CatalogMove => moving::command(ports, invocation, output),
         Command::RunStatus => run_status::command(ports, invocation, output),
         Command::Schedule
         | Command::SchedulePause
@@ -341,6 +342,7 @@ fn execute(
         Command::Validate => return validate_command(ports, output),
         Command::AuditVerify => return audit_verify(ports, output),
         Command::BackupVerify => return backup::verify(ports, invocation, output),
+        Command::CatalogOpen => return moving::open(ports, output),
         Command::Doctor => return doctor(ports, invocation, output),
         Command::SecretSet => return secret_set(ports, invocation, output),
         Command::Status | Command::Lineage | Command::Audit => {

@@ -1,84 +1,100 @@
-//! MG-REQ-1541.4, MG-REQ-1546.2: the ops database carries its state version in a row of
-//! `ops.contract`; one of another version is refused and left as it is.
+//! MG-REQ-1541.4, MG-REQ-0536.4: operations carries its state version in a row of `contract`; one
+//! of another version is kept beside a new one, whose audit log follows it.
 
 #![cfg(test)]
 
+use crate::audit::entry;
 use crate::common;
 
-use common::{FILES, database, settings, temp_root};
-use mergus_ops::{OpsError, OpsStore, ops_state};
+use common::{FILES, clock, database, file, reopen, settings, strings, temp_root};
+use mergus_ops::{OpsStore, append_audit, audit_log};
 use mergus_ports::{FileSystem, SqlText, sql};
+use mergus_security::{line_hash, verify_audit};
+use serde_json::{Value, json};
 
-/// A database whose `ops.contract` was changed by `sql`: the state version read, and the error
-/// of its opening, which changes no byte of it.
-fn refused(name: &str, sql: &SqlText) -> (Option<u32>, OpsError) {
-    let root = temp_root(name);
-    let settings = settings(&root);
-    let mut store = OpsStore::open(&database(&root), &FILES, &settings).unwrap();
-    for statement in [sql, &sql!("CHECKPOINT")] {
-        store.connection().execute(statement, &[]).unwrap();
-    }
-    drop(store);
-    let before = FILES.read(&settings.database()).unwrap();
-    let found = ops_state(&database(&root), &FILES, &settings).unwrap();
-    let error = OpsStore::open(&database(&root), &FILES, &settings)
-        .err()
-        .unwrap();
-    assert_eq!(FILES.read(&settings.database()).unwrap(), before);
-    (found, error)
-}
-
+// size: one table: each version found, what is made, and what is kept apart
+/// MG-REQ-0536.4: whoever deleted what can still be read, and the new log begins with the hash of
+/// the last line of the former one. Reading leaves everything as it is.
 #[test]
-fn mg_req_1541_ops_database_of_another_state_version_is_refused_untouched() {
-    for (name, sql, version, code, said) in [
+fn mg_req_0536_operations_of_another_state_version_is_kept_apart() {
+    let contract = || common::table("contract");
+    let changes: [(u32, SqlText); 3] = [
         (
-            "unmarked",
-            sql!("DELETE FROM contract WHERE contract = 'state_version'"),
             0,
-            "MG-1504",
-            "older than the state version 2",
+            sql!(
+                "DELETE FROM {into} WHERE contract = 'state_version'",
+                into = contract()
+            ),
         ),
         (
-            "older",
-            sql!("UPDATE contract SET version = '1' WHERE contract = 'state_version'"),
             1,
-            "MG-1504",
-            "older than the state version 2",
+            sql!(
+                "UPDATE {into} SET version = '1' WHERE contract = 'state_version'",
+                into = contract()
+            ),
         ),
         (
-            "newer",
-            sql!("UPDATE contract SET version = '3' WHERE contract = 'state_version'"),
             3,
-            "MG-1501",
-            "newer than the state version 2 of this binary; use a newer binary",
+            sql!(
+                "UPDATE {into} SET version = '3' WHERE contract = 'state_version'",
+                into = contract()
+            ),
         ),
-    ] {
-        let (found, error) = refused(name, &sql);
-        assert_eq!(found, Some(version), "{name}");
-        assert_eq!(error.code(), Some(code), "{error}");
-        let told = error.to_string();
-        assert!(
-            told.contains(&format!("version {version}, {said}"))
-                && told.ends_with("No table of the store is touched"),
-            "{told}"
-        );
+    ];
+    for (version, change) in changes {
+        let root = temp_root("other-version");
+        let (settings, database) = (settings(&root), database(&root));
+        let append = |action| {
+            let entry = entry(action, None, None);
+            append_audit((&database, &FILES, &clock()), &settings, &entry, None).unwrap();
+        };
+        append("run");
+        let former = audit_log(&database, &FILES, &settings).unwrap();
+        reopen(&root).execute(&change, &[]).unwrap();
+        let read = OpsStore::read(&database, &FILES, &settings).unwrap();
+        assert!(read.is_none(), "{version}: its history is not read");
+        let kept = file(&settings).with_file_name(format!("operations.before-{version}.sqlite"));
+        assert!(!FILES.exists(&kept).unwrap(), "reading moves nothing");
+
+        append("backfill");
+        assert!(FILES.exists(&kept).unwrap(), "{version}");
+        let text = audit_log(&database, &FILES, &settings).unwrap();
+        let first: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+        assert_eq!(first["action"], "operations_replaced");
+        assert_eq!(first["former_state_version"], json!(version));
+        let last = former.lines().last().unwrap();
+        assert_eq!(first["former_last_line"], line_hash(last).as_str());
+        let check = verify_audit(&text);
+        assert_eq!((check.entries, check.findings), (2, Vec::new()));
     }
 }
 
+/// A second one of the same version does not take the place of the first.
 #[test]
-fn mg_req_1541_ops_database_that_holds_nothing_yet_is_created() {
+fn mg_req_0536_a_former_operations_is_never_replaced() {
+    let root = temp_root("other-version-twice");
+    for _ in 0..2 {
+        let older = sql!(
+            "UPDATE {into} SET version = '1' WHERE contract = 'state_version'",
+            into = common::table("contract")
+        );
+        reopen(&root).execute(&older, &[]).unwrap();
+    }
+    drop(reopen(&root));
+    let folder = root.join("mergus/operations");
+    for name in ["operations.before-1.sqlite", "operations.before-1-2.sqlite"] {
+        assert!(FILES.exists(&folder.join(name)).unwrap(), "{name}");
+    }
+}
+
+/// MG-REQ-1541.4: a creation cut short before its rows is taken up again.
+#[test]
+fn mg_req_1541_operations_that_holds_nothing_yet_is_made() {
     let root = temp_root("empty");
-    let settings = settings(&root);
-    let found = || ops_state(&database(&root), &FILES, &settings).unwrap();
-    assert_eq!(found(), None);
-    let mut store = OpsStore::open(&database(&root), &FILES, &settings).unwrap();
-    store
-        .connection()
-        .execute(&sql!("DELETE FROM contract"), &[])
-        .unwrap();
-    drop(store);
-    // A creation cut short before its rows is taken up again.
-    assert_eq!(found(), None);
-    drop(OpsStore::open(&database(&root), &FILES, &settings).unwrap());
-    assert_eq!(found(), Some(2));
+    let clear = sql!("DELETE FROM {into}", into = common::table("contract"));
+    reopen(&root).execute(&clear, &[]).unwrap();
+    let read = OpsStore::read(&database(&root), &FILES, &settings(&root)).unwrap();
+    assert!(read.is_none());
+    let count = sql!("SELECT count(*) FROM contract");
+    assert_eq!(strings(&mut reopen(&root), &count), ["2"]);
 }

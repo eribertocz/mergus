@@ -4,40 +4,53 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use mergus_adapter::AdapterError;
-use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog};
+use mergus_ports::{
+    Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, PortError,
+    SqlText,
+};
 
+use crate::adapter::Named;
 use crate::error::port;
+use crate::sql;
+use crate::views::move_names;
 
 /// An in-memory DuckDB connection where one DuckLake catalog is attached, once. Its clones
 /// share the connection, so the adapter and the readers that borrow it never attach the same
-/// catalog twice (a DuckDB catalog file cannot be opened twice at once on every platform).
+/// catalog twice (each attach of an encrypted store or of one in PostgreSQL costs a connection).
 #[derive(Clone)]
 pub struct DuckLakeSession {
     connection: Arc<Mutex<Box<dyn DatabaseConnection>>>,
     alias: String,
+    tables: SqlText,
 }
 
 impl DuckLakeSession {
-    /// Opens an in-memory connection of `database` and attaches `catalog` to it.
+    /// Opens an in-memory connection of `database` and attaches `catalog` to it as `access`
+    /// says.
     ///
     /// # Errors
     ///
     /// Returns [`AdapterError::Storage`] when the connection cannot be opened or the catalog
     /// cannot be attached.
-    pub fn open(database: &dyn Database, catalog: &DuckLakeCatalog) -> Result<Self, AdapterError> {
+    pub fn open(
+        database: &dyn Database,
+        catalog: &DuckLakeCatalog,
+        access: &DuckLakeAccess,
+    ) -> Result<Self, AdapterError> {
         let mut connection = database
             .connect(&DatabaseLocation::InMemory)
             .map_err(port)?;
-        connection.attach_ducklake(catalog).map_err(port)?;
-        Ok(Self::on(connection, &catalog.alias))
+        connection.attach_ducklake(catalog, access).map_err(port)?;
+        Ok(Self::on(connection, catalog))
     }
 
-    /// The session of `connection`, where a catalog is already attached as `alias`.
+    /// The session of `connection`, where `catalog` is already attached.
     #[must_use]
-    pub fn on(connection: Box<dyn DatabaseConnection>, alias: &str) -> Self {
+    pub fn on(connection: Box<dyn DatabaseConnection>, catalog: &DuckLakeCatalog) -> Self {
         Self {
             connection: Arc::new(Mutex::new(connection)),
-            alias: alias.to_owned(),
+            alias: catalog.alias.clone(),
+            tables: catalog.tables(),
         }
     }
 
@@ -53,4 +66,73 @@ impl DuckLakeSession {
     pub fn alias(&self) -> &str {
         &self.alias
     }
+
+    /// Gives each physical table of `names` its name, at the version beside it, in one transaction
+    /// (MG-REQ-0544.1).
+    ///
+    /// # Errors
+    ///
+    /// Fails as the database does; then no name moved.
+    pub fn name_tables<'n>(
+        &self,
+        names: impl IntoIterator<Item = (&'n str, &'n str, &'n str)>,
+    ) -> Result<(), AdapterError> {
+        let names: Vec<Named> = names
+            .into_iter()
+            .map(|(name, physical, version)| Named {
+                name: name.to_owned(),
+                physical: physical.to_owned(),
+                version: version.parse().ok(),
+            })
+            .collect();
+        transaction(self.connection().as_mut(), |connection| {
+            move_names(connection, &self.alias, &names, &[])
+        })
+    }
+
+    /// The tables of the catalog itself, quoted.
+    pub(crate) fn tables(&self) -> &SqlText {
+        &self.tables
+    }
+}
+
+/// How many times a transaction that other writers stopped is tried (MG-REQ-0532.4). Each try
+/// already waits for them inside the database.
+const TRIES: usize = 5;
+
+/// Runs `work` in a transaction of `connection`, committed when it succeeds and rolled back
+/// when it fails. One that met other writers is run again whole, up to [`TRIES`] times.
+///
+/// # Errors
+///
+/// Returns the failure of the last try; nothing of it was written.
+pub(crate) fn transaction<T>(
+    connection: &mut dyn DatabaseConnection,
+    mut work: impl FnMut(&mut dyn DatabaseConnection) -> Result<T, AdapterError>,
+) -> Result<T, AdapterError> {
+    let mut left = TRIES;
+    loop {
+        left -= 1;
+        connection.execute(&sql::BEGIN, &[]).map_err(port)?;
+        let done = work(connection).and_then(|done| {
+            connection.execute(&sql::COMMIT, &[]).map_err(port)?;
+            Ok(done)
+        });
+        let Err(error) = done else {
+            return done;
+        };
+        // The transaction already failed; the rollback only releases it.
+        let _ = connection.execute(&sql::ROLLBACK, &[]);
+        if left == 0 || !met(&error) {
+            return Err(error);
+        }
+    }
+}
+
+/// Whether other writers of the store caused `error`.
+fn met(error: &AdapterError) -> bool {
+    matches!(
+        error.cause::<PortError>(),
+        Some(PortError::Contended { .. })
+    )
 }

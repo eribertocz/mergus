@@ -278,41 +278,24 @@ pub trait DatabaseConnection: Send {
     /// batch.
     fn append_arrow(&mut self, table: &str, batch: &RecordBatch) -> Result<(), PortError>;
 
-    /// Attaches the DuckLake catalog `catalog`, loading the `ducklake` extension first.
+    /// Attaches the DuckLake catalog `catalog` as `access` says, loading the extensions it needs
+    /// first. A catalog that does not exist is made, unless `access` is read-only, and its data
+    /// files are encrypted when `catalog` says so (MG-REQ-0543). No row is ever kept in the
+    /// catalog instead of in a data file.
     ///
     /// # Errors
     ///
     /// Fails with [`PortError::UnverifiedTls`] for a PostgreSQL catalog whose connection is
     /// not local and sets an `sslmode` other than `verify-full` (MG-REQ-1052), before any
-    /// statement; with [`PortError::ExtensionUnavailable`] when the extension is not cached
-    /// and cannot be downloaded; and with [`PortError::Failed`] when the catalog cannot be
-    /// attached.
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError>;
-
-    /// Attaches the DuckLake catalog `catalog` with the `ENCRYPTED` option, so that DuckLake
-    /// encrypts every data and delete file it writes with a key of its own, kept in the
-    /// catalog (MG-REQ-0515.1). It loads `httpfs`, whose crypto module DuckDB needs to write
-    /// encrypted files, and `ducklake` first. A new catalog is created encrypted. `access`
-    /// attaches it `READ_ONLY`, at a `SNAPSHOT_VERSION`, or both.
-    ///
-    /// The default fails: a connection that does not implement it never writes encrypted.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`PortError::UnencryptedCatalog`] when `catalog` exists and is not
-    /// encrypted (MG-REQ-0515.3), with [`PortError::ExtensionUnavailable`] when an extension
-    /// is not cached and cannot be downloaded, and with [`PortError::Failed`] when the
-    /// catalog cannot be attached.
-    fn attach_ducklake_encrypted(
+    /// statement; with [`PortError::ExtensionUnavailable`] when an extension is not cached
+    /// and cannot be downloaded; with [`PortError::OtherEncryption`] when `catalog` exists and
+    /// is encrypted and should not be, or the other way (MG-REQ-0543.3); and with
+    /// [`PortError::Failed`] when the catalog cannot be attached. Nothing is attached then.
+    fn attach_ducklake(
         &mut self,
         catalog: &DuckLakeCatalog,
-        _access: &DuckLakeAccess,
-    ) -> Result<(), PortError> {
-        Err(PortError::Failed(message!(
-            "ports-no-encrypted-attach",
-            catalog = &catalog.metadata
-        )))
-    }
+        access: &DuckLakeAccess,
+    ) -> Result<(), PortError>;
 
     /// Loads `extension`, installing it first when it is not cached, and records the version
     /// DuckDB reports for it in [`DatabaseConnection::loaded_extensions`].

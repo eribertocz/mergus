@@ -1,4 +1,4 @@
-//! The sample of the rows that fail a test, which the ops zone stores (MG-REQ-0815).
+//! The sample of the rows that fail a test, which operations stores (MG-REQ-0815).
 
 use mergus_ports::{SqlText, SqlValue, quote_identifier, sql};
 
@@ -6,7 +6,7 @@ use super::measure::{Measures, column_of};
 use super::{CompileError, Parameter, QualityQuery, Relation, Scope, changed, source};
 use crate::Test;
 
-/// The number of failing rows sampled per test when `[ops]` sets none (MG-REQ-0815.1).
+/// The number of failing rows sampled per test when `[operations]` sets none (MG-REQ-0815.1).
 pub const DEFAULT_FAILING_ROWS_SAMPLE: u32 = 100;
 
 /// Compiles the query of the first `limit` rows of `relation` that fail `test` in `scope`,

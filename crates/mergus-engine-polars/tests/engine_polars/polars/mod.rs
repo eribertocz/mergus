@@ -80,14 +80,14 @@ fn python(root: &Path, work_dir: &Path) -> Option<RealPython> {
     python_with(root, work_dir, &RealEnvironment)
 }
 
-/// The model `name` in the file `models/<file>.py` of `root`, made of one step, `step`, whose
+/// The model `name` in the file `code/models/<file>.py` of `root`, made of one step, `step`, whose
 /// parameter `joined` reads the input `joined`.
 #[cfg(test)]
 fn model(root: &Path, name: &str, file: &str, step: &str) -> Model {
     Model {
         name: name.to_owned(),
-        module: root.join("models").join(format!("{file}.py")),
-        lib: root.join("lib"),
+        module: root.join("code/models").join(format!("{file}.py")),
+        lib: root.join("code/lib"),
         steps: vec![reads(step, "joined", Source::Input("joined".to_owned()))],
     }
 }

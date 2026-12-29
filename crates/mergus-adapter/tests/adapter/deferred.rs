@@ -59,6 +59,11 @@ impl StorageAdapter for Store {
         Ok(VersionRef::new(state.version.to_string()))
     }
 
+    fn discard(&mut self) -> Result<(), AdapterError> {
+        self.state().staged.clear();
+        Ok(())
+    }
+
     fn pin_recipe(&self, table: &str, _: &VersionRef) -> Result<PinRecipe, AdapterError> {
         Err(AdapterError::Storage(
             format!("no recipe of {table}").into(),
@@ -299,9 +304,7 @@ fn mg_req_1355_deferred_commits_at_once_without_a_version() {
     let mut ops = Deferred::new(Box::new(empty.clone()), None, held());
     assert_eq!(ops.commit().unwrap(), first);
     assert_eq!(empty.state().commits, [0]);
-    // Only an append waits; the other operations are those of the store.
-    let refused = ops.write("loads", WriteMode::Replace, stream(row));
-    assert!(matches!(refused, Err(AdapterError::Storage(_))));
+    // The other operations are those of the store.
     assert_eq!(ops.capabilities(), store.capabilities());
     assert!(ops.pin_recipe("loads", &first).is_err());
     assert_eq!(

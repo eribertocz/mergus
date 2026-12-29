@@ -1,6 +1,6 @@
-//! The stored intermediates of a raw catalog (MG-REQ-0526): their tables, in the schema
-//! `intermediate` apart from the raw tables, and `intermediate.mergus_stored`, one row per
-//! table. A table's rows and its row are written in one transaction of the catalog.
+//! The stored intermediates of a store: their tables, in the schema `intermediate`, and
+//! `mergus.stored`, one row for each table. A table's rows and its row are written in one
+//! transaction of the store.
 
 use arrow::array::{AsArray, RecordBatch};
 use arrow::datatypes::SchemaRef;
@@ -9,7 +9,7 @@ use mergus_ports::{CancelToken, DatabaseConnection, PortError, SqlText, SqlValue
 
 use crate::adapter::described;
 use crate::error::port;
-use crate::session::DuckLakeSession;
+use crate::session::{DuckLakeSession, transaction};
 use crate::snapshots::{int_column, single_int};
 use crate::{DuckLakeError, sql};
 
@@ -19,7 +19,7 @@ const STAGE: &str = "mergus_stage_intermediate";
 /// The nanoseconds of a microsecond, the unit of the times of the catalog.
 const NANOS: i128 = 1_000;
 
-/// One row of `intermediate.mergus_stored`: one stored table (MG-REQ-0526.2).
+/// One row of `mergus.stored`: one stored table.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredRow {
     /// Its table, in the schema `intermediate`: `<model>__<h>`.
@@ -36,7 +36,7 @@ pub struct StoredRow {
     pub used_at: Timestamp,
 }
 
-/// The stored intermediates of the catalog a [`DuckLakeSession`] attached.
+/// The stored intermediates of the store a [`DuckLakeSession`] attached.
 pub struct IntermediateTables {
     session: DuckLakeSession,
 }
@@ -53,7 +53,7 @@ impl IntermediateTables {
         self.session.connection().interrupt_on(cancel);
     }
 
-    /// Every row of `mergus_stored`, by table name; none when the catalog has never stored an
+    /// Every row of `mergus.stored`, by table name; none when the catalog has never stored an
     /// intermediate. Creates nothing, so a catalog attached read-only is enough.
     ///
     /// # Errors
@@ -91,8 +91,8 @@ impl IntermediateTables {
     }
 
     /// Replaces the table and the row of `row` with `data`, in one transaction, creating the
-    /// schema and `mergus_stored` the first time (MG-REQ-0526.2). Writes nothing and returns
-    /// `false` when the table has a row whose environment `replaces` refuses (MG-REQ-0526.4),
+    /// schema and `mergus.stored` the first time. Writes nothing and returns
+    /// `false` when the table has a row whose environment `replaces` refuses,
     /// read in that same transaction.
     ///
     /// # Errors
@@ -161,7 +161,6 @@ impl IntermediateTables {
     }
 
     /// Sets `used_at` to `at` in the row of each of `tables`, in one transaction
-    /// (MG-REQ-0526.3).
     ///
     /// # Errors
     ///
@@ -204,68 +203,15 @@ impl IntermediateTables {
         }
     }
 
-    /// Drops every table whose `used_at` is before `before`, with its row, in one transaction,
-    /// and returns their names in order (MG-REQ-0526.5). Creates nothing in a catalog that has
-    /// never stored an intermediate.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`AdapterError::Storage`] when a statement fails; nothing is then dropped.
-    pub fn drop_unused(&self, before: Timestamp) -> Result<Vec<String>, AdapterError> {
-        let rows = self.rows()?;
-        let unused: Vec<String> = rows
-            .into_iter()
-            .filter(|row| row.used_at < before)
-            .map(|row| row.physical)
-            .collect();
-        if unused.is_empty() {
-            return Ok(unused);
-        }
-        let alias = self.session.alias();
-        let mut connection = self.session.connection();
-        transaction(connection.as_mut(), |connection| {
-            for table in &unused {
-                run(
-                    connection,
-                    &sql::drop_table(&sql::intermediate(alias, table)),
-                    &[],
-                )?;
-                let physical = [SqlValue::Text(table.clone())];
-                run(connection, &sql::delete_stored(alias), &physical)?;
-            }
-            Ok(())
-        })?;
-        Ok(unused)
-    }
-
-    /// Whether the catalog has the table `mergus_stored`.
+    /// Whether the catalog has the table `mergus.stored`.
     fn has_rows(&self, connection: &mut dyn DatabaseConnection) -> Result<bool, AdapterError> {
-        let params = [
-            self.session.alias(),
-            sql::INTERMEDIATE_SCHEMA,
-            sql::STORED_TABLE,
-        ]
-        .map(|text| SqlValue::Text(text.to_owned()));
+        let params = [self.session.alias(), sql::MERGUS_SCHEMA, sql::STORED_TABLE]
+            .map(|text| SqlValue::Text(text.to_owned()));
         let batches = connection
             .query_arrow(&sql::HAS_TABLE, &params)
             .map_err(port)?;
         Ok(single_int(&batches, &sql::HAS_TABLE)?.unwrap_or(0) > 0)
     }
-}
-
-/// Runs `work` in a transaction of `connection`, committed when it succeeds and rolled back
-/// when it fails.
-fn transaction<T>(
-    connection: &mut dyn DatabaseConnection,
-    work: impl FnOnce(&mut dyn DatabaseConnection) -> Result<T, AdapterError>,
-) -> Result<T, AdapterError> {
-    run(connection, &sql::BEGIN, &[])?;
-    let done = work(connection).and_then(|done| run(connection, &sql::COMMIT, &[]).map(|()| done));
-    if done.is_err() {
-        // The transaction already failed; the rollback only releases it.
-        let _ = run(connection, &sql::ROLLBACK, &[]);
-    }
-    done
 }
 
 /// Runs the statement `sql` with `params`.

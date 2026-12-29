@@ -1,15 +1,19 @@
 //! MG-REQ-0748: the schedule process.
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use mergus_contracts::Text;
+use mergus_ops::Changed;
 use mergus_ports::{FileSystem, Timestamp};
 use mergus_publish::{FreshTable, Judged};
 use mergus_schedule::{
     SCHEDULER_RUNNING, ScheduleError, ScheduleFiles, ScheduleOutput, Scheduler, SchedulerPorts,
-    Signals,
+    Signals, StateStore,
 };
 use mergus_sim::{ClockFaults, SimChildScript, SimClock, SimFileSystem, SimRandom, SimSpawner};
 
@@ -26,7 +30,7 @@ pub struct Printed {
 
 #[cfg(test)]
 impl ScheduleOutput for Printed {
-    fn decision(&mut self, line: &mergus_contracts::Text) {
+    fn decision(&mut self, line: &Text) {
         self.decisions.push(line.to_string());
     }
 
@@ -41,18 +45,57 @@ pub fn clock() -> SimClock {
 }
 
 #[cfg(test)]
-pub fn files() -> ScheduleFiles {
-    ScheduleFiles::new(Path::new("/p/.mergus/ops"), "prod")
+pub fn files(states: &States) -> ScheduleFiles<'_> {
+    ScheduleFiles::new(Path::new("/work"), "prod", states)
+}
+
+/// The state of each schedule, in memory: that of an environment that was broken is that of
+/// `<environment>.broken`.
+#[cfg(test)]
+#[derive(Default)]
+pub struct States(RefCell<BTreeMap<String, String>>);
+
+#[cfg(test)]
+impl States {
+    pub fn put(&self, environment: &str, state: &str) {
+        let mut states = self.0.borrow_mut();
+        states.insert(environment.to_owned(), state.to_owned());
+    }
+}
+
+#[cfg(test)]
+impl StateStore for States {
+    fn read(&self, environment: &str) -> Result<Option<String>, Text> {
+        Ok(self.0.borrow().get(environment).cloned())
+    }
+
+    fn update(
+        &self,
+        environment: &str,
+        change: &mut dyn FnMut(Option<&str>) -> Changed,
+    ) -> Result<(), Text> {
+        let former = self.read(environment)?;
+        let changed = change(former.as_deref());
+        if let (true, Some(former)) = (changed.broken, former) {
+            self.put(&format!("{environment}.broken"), &former);
+        }
+        self.put(environment, &changed.state);
+        Ok(())
+    }
 }
 
 const STARTED: &str = "{\"type\":\"run_started\",\"run_id\":\"0af7651916cd43dd8448eb211c80319c\"}\n{\"type\":\"run_finished\"}\n";
 
 #[cfg(test)]
-fn scheduler<'a>(ports: SchedulerPorts<'a>, world: &'a World, json: bool) -> Scheduler<'a> {
+fn scheduler<'a>(
+    ports: SchedulerPorts<'a>,
+    (world, states): (&'a World, &'a States),
+    json: bool,
+) -> Scheduler<'a> {
     Scheduler {
         ports,
         world,
-        files: files(),
+        files: files(states),
         root: PathBuf::from("/p"),
         host: "alpha".to_owned(),
         json,
@@ -63,7 +106,7 @@ fn scheduler<'a>(ports: SchedulerPorts<'a>, world: &'a World, json: bool) -> Sch
 // size: one scheduler run over four ticks, checked tick by tick
 #[test]
 fn mg_req_0748_schedule_ticks_and_starts_one_run() {
-    let fs = SimFileSystem::new();
+    let (fs, states) = (SimFileSystem::new(), States::default());
     let clock = clock();
     let spawner = Rc::new(SimSpawner::default());
     spawner.push(SimChildScript {
@@ -92,7 +135,7 @@ fn mg_req_0748_schedule_ticks_and_starts_one_run() {
         random: &SimRandom::new(1),
     };
     let mut printed = Printed::default();
-    let code = scheduler(ports, &world, true)
+    let code = scheduler(ports, (&world, &states), true)
         .run(&signals, &mut printed)
         .unwrap();
     assert_eq!(code, 0);
@@ -110,7 +153,7 @@ fn mg_req_0748_schedule_ticks_and_starts_one_run() {
         printed.events,
         STARTED.lines().map(str::to_owned).collect::<Vec<_>>()
     );
-    let state = files().read(&fs).unwrap();
+    let state = files(&states).read().unwrap();
     assert_eq!(state.run_in_progress, None);
     assert_eq!(state.failed_runs, 0);
     let pending = state.pending.unwrap();
@@ -137,18 +180,18 @@ fn mg_req_0748_schedule_ticks_and_starts_one_run() {
 
 #[test]
 fn mg_req_0750_pause_while_a_source_is_checked() {
-    let fs = Rc::new(SimFileSystem::new());
+    let states = Rc::new(States::default());
     let clock = clock();
     let spawner = SimSpawner::default();
     let signals = Signals::default();
     let stop = signals.interrupt.clone();
     let paused = Rc::new(std::cell::Cell::new(None));
-    let (pausing, seen) = (Rc::clone(&fs), Rc::clone(&paused));
+    let (pausing, seen) = (Rc::clone(&states), Rc::clone(&paused));
     let world = World {
         triggers: vec![source("new_orders", "orders", 5)],
         // A source check can take long: `pause` does not wait for it (MG-REQ-0750.2).
         on_check: Some(Box::new(move || {
-            let changed = files().update(&*pausing, &super::driver::clock(), |state| {
+            let changed = files(&pausing).update(|state| {
                 state.paused = true;
             });
             seen.set(Some(changed.is_ok()));
@@ -161,28 +204,29 @@ fn mg_req_0750_pause_while_a_source_is_checked() {
         ..World::default()
     };
     let ports = SchedulerPorts {
-        files: &*fs,
+        files: &SimFileSystem::new(),
         clock: &clock,
         spawner: &spawner,
         random: &SimRandom::new(1),
     };
-    let code = scheduler(ports, &world, false)
+    let code = scheduler(ports, (&world, &states), false)
         .run(&signals, &mut Printed::default())
         .unwrap();
     assert_eq!(code, 0);
     assert_eq!(paused.get(), Some(true));
-    assert!(files().read(&*fs).unwrap().paused);
+    assert!(files(&states).read().unwrap().paused);
     assert!(spawner.spawned().is_empty());
 }
 
 #[test]
 fn mg_req_0748_one_scheduler_per_environment() {
-    let fs = SimFileSystem::new();
+    let (fs, states) = (SimFileSystem::new(), States::default());
     let clock = clock();
     let spawner = SimSpawner::default();
-    fs.create_dir_all(&files().dir).unwrap();
-    let held = fs.lock(&files().scheduler_lock()).unwrap().unwrap();
-    fs.write(&files().scheduler_lock(), b"beta 99\n").unwrap();
+    fs.create_dir_all(&files(&states).dir).unwrap();
+    let held = fs.lock(&files(&states).scheduler_lock()).unwrap().unwrap();
+    fs.write(&files(&states).scheduler_lock(), b"beta 99\n")
+        .unwrap();
     let world = World::default();
     let ports = SchedulerPorts {
         files: &fs,
@@ -190,7 +234,7 @@ fn mg_req_0748_one_scheduler_per_environment() {
         spawner: &spawner,
         random: &SimRandom::new(1),
     };
-    let error = scheduler(ports, &world, false)
+    let error = scheduler(ports, (&world, &states), false)
         .run(&Signals::default(), &mut Printed::default())
         .unwrap_err();
     assert_eq!(error.code(), Some(SCHEDULER_RUNNING));
@@ -201,17 +245,20 @@ fn mg_req_0748_one_scheduler_per_environment() {
     // Its lock taken, it writes its host and process id there.
     let signals = Signals::default();
     signals.interrupt.cancel();
-    let code = scheduler(ports, &world, false)
+    let code = scheduler(ports, (&world, &states), false)
         .run(&signals, &mut Printed::default())
         .unwrap();
     assert_eq!(code, 0);
-    assert_eq!(fs.read(&files().scheduler_lock()).unwrap(), b"alpha 4242\n");
+    assert_eq!(
+        fs.read(&files(&states).scheduler_lock()).unwrap(),
+        b"alpha 4242\n"
+    );
 }
 
 #[test]
 fn mg_req_0748_signals_stop_the_scheduler() {
     for (again, terminate) in [(true, false), (false, true)] {
-        let fs = SimFileSystem::new();
+        let (fs, states) = (SimFileSystem::new(), States::default());
         let clock = clock();
         let spawner = Rc::new(SimSpawner::default());
         spawner.push(SimChildScript {
@@ -243,14 +290,14 @@ fn mg_req_0748_signals_stop_the_scheduler() {
             spawner: &*spawner,
             random: &SimRandom::new(1),
         };
-        let code = scheduler(ports, &world, false)
+        let code = scheduler(ports, (&world, &states), false)
             .run(&signals, &mut Printed::default())
             .unwrap();
         assert_eq!(code, 7);
         // The child was interrupted once, never killed, and its end recorded; a cancelled
         // run is not a failed one (MG-REQ-0737.1).
         assert_eq!(spawner.signals(0), (1, false));
-        let state = files().read(&fs).unwrap();
+        let state = files(&states).read().unwrap();
         assert_eq!(state.run_in_progress, None);
         assert_eq!(state.failed_runs, 0);
     }
@@ -282,7 +329,7 @@ fn judged(model: &str, breach: bool) -> (FreshTable, Judged) {
 
 #[test]
 fn mg_req_0732_1_a_tick_records_the_tables_in_breach_and_those_out_of_it() {
-    let (fs, clock) = (SimFileSystem::new(), clock());
+    let (fs, clock, states) = (SimFileSystem::new(), clock(), States::default());
     let signals = Signals::default();
     let stop = signals.interrupt.clone();
     let world = World {
@@ -297,7 +344,7 @@ fn mg_req_0732_1_a_tick_records_the_tables_in_breach_and_those_out_of_it() {
         random: &SimRandom::new(1),
     };
     let mut printed = Printed::default();
-    scheduler(ports, &world, false)
+    scheduler(ports, (&world, &states), false)
         .run(&signals, &mut printed)
         .unwrap();
     let tables = |model: &str| vec![format!("gold.sales.{model}")];

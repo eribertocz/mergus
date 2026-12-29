@@ -1,5 +1,5 @@
 //! The check of alerts at the end of a run (MG-REQ-1124, MG-REQ-1125): what the run opens
-//! and resolves, recorded in the ops tables, and the events sent to the webhook of
+//! and resolves, recorded in operations, and the events sent to the webhook of
 //! `[alerts]`, before `run_finished` (MG-REQ-1124.6).
 
 use std::collections::BTreeMap;
@@ -97,8 +97,7 @@ impl Ops<'_> {
             return Vec::new();
         };
         let place = Place {
-            // The check tries again for 10 seconds by itself (MG-REQ-1124.6).
-            database: database.at_once(),
+            database,
             files: self.files,
             clock: self.clock,
             settings: &self.settings,
@@ -170,7 +169,7 @@ impl<'a> Alerts<'a> {
 
     /// The check at the end of the run of `lines` in `place`, which ends with exit `code`
     /// after `duration_ms`: the warnings `MG-1104` of the events not sent, or the warning
-    /// `MG-1101` when the ops database could not record the run's decisions
+    /// `MG-1101` when operations could not record the run's decisions
     /// (MG-REQ-1124.4, MG-REQ-1124.6).
     fn check(
         &self,
@@ -268,13 +267,13 @@ impl<'a> Alerts<'a> {
         }
     }
 
-    /// Records `findings` of a check that is not the end of a run in the ops database of
+    /// Records `findings` of a check that is not the end of a run in operations of
     /// `settings`, for the environment of `ports`, the incidents opened with `run_id`, and
     /// sends their events (MG-REQ-0748.7, MG-REQ-1124.5): the messages of the events not sent.
     ///
     /// # Errors
     ///
-    /// Fails with what is wrong when the ops database cannot record them; nothing is recorded
+    /// Fails with what is wrong when operations cannot record them; nothing is recorded
     /// then, and the next check tries again.
     pub(crate) fn record(
         &self,
@@ -337,7 +336,7 @@ impl<'a> Alerts<'a> {
 }
 
 /// The tables of `tables` in breach and those out of it at the end of the run of `lines`,
-/// judged from the ops tables of `place` and the run's own `load` lines (MG-REQ-0731.1).
+/// judged from operations of `place` and the run's own `load` lines (MG-REQ-0731.1).
 fn judged<'t>(
     place: &Place<'_>,
     tables: &'t [FreshTable],

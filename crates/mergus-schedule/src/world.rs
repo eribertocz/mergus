@@ -26,21 +26,21 @@ pub trait ScheduleWorld {
     fn freshness(&self, now: Timestamp) -> Result<Vec<(FreshTable, Judged)>, Text>;
 
     /// Opens a `freshness_breach` incident for each table of `breached` and resolves those
-    /// of `fresh`, in one transaction of the ops database (MG-REQ-0732.1, MG-REQ-0748.7).
+    /// of `fresh`, in one transaction of operations (MG-REQ-0732.1, MG-REQ-0748.7).
     ///
     /// # Errors
     ///
-    /// Fails with what is wrong when the ops database is busy or cannot be written; the
+    /// Fails with what is wrong when operations is busy or cannot be written; the
     /// check is tried again at the next tick.
     fn record_breaches(&self, breached: &[&FreshTable], fresh: &[&FreshTable]) -> Result<(), Text>;
 
     /// Opens the `emergency_brake` incident of the environment, with `run_id` the last
-    /// scheduled run's when one is known, in one transaction of the ops database
+    /// scheduled run's when one is known, in one transaction of operations
     /// (MG-REQ-0737.2, MG-REQ-0748.7).
     ///
     /// # Errors
     ///
-    /// Fails with what is wrong when the ops database is busy or cannot be written; the
+    /// Fails with what is wrong when operations is busy or cannot be written; the
     /// brake's incident is tried again at the next tick.
     fn record_brake(&self, run_id: Option<&str>) -> Result<(), Text>;
 

@@ -170,7 +170,7 @@ fn source(pii: Value) -> Source {
     Source {
         name: "erp".to_owned(),
         file: ConfigFile {
-            path: "sources/erp.toml".to_owned(),
+            path: "code/sources/erp.toml".to_owned(),
             canonical: value.to_string(),
             value,
         },

@@ -36,8 +36,8 @@ fn holding(files: &dyn FileSystem, text: &str) -> Vec<PathBuf> {
 /// Runs `args` for a person, then with `--json`, and checks that neither shows the password.
 fn never_shown(args: &[&str]) -> Outcome {
     let files = project(&[
-        ("project.toml", PROJECT),
-        ("models/orders.sql", "SELECT 1 AS id\n"),
+        ("code/project.toml", PROJECT),
+        ("code/models/orders.sql", "SELECT 1 AS id\n"),
     ]);
     let mut json = args.to_vec();
     json.push("--json");
@@ -125,7 +125,7 @@ fn mg_req_1002_only_the_secret_is_hidden() {
     // A longer word is not the secret, whatever part of it the secret is.
     for part in ["select", "elect", "lector"] {
         let url = format!("a://u:{part}@h");
-        let longer = mergus(&project(&[("project.toml", PROJECT)]), &["ls", &url]);
+        let longer = mergus(&project(&[("code/project.toml", PROJECT)]), &["ls", &url]);
         assert!(
             longer.stderr.contains("is not a selector:"),
             "{part}: {longer:?}"
@@ -168,7 +168,7 @@ fn mg_req_1002_an_event_hides_the_secret_of_a_parameter() {
 /// What does not look like a secret is written as it was given.
 #[test]
 fn mg_req_1002_an_event_keeps_every_other_argument() {
-    let files = project(&[("project.toml", PROJECT)]);
+    let files = project(&[("code/project.toml", PROJECT)]);
     for given in [
         "country=\"PE\"",
         "url=\"https://example.com/a?b=c@d\"",

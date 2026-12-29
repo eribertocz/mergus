@@ -13,7 +13,7 @@ use super::edit::{ONE, add};
 use super::{ROOT, project};
 
 /// The path of a `.py` model, and its text.
-const PYTHON: &str = "models/marts/dim_day.py";
+const PYTHON: &str = "code/models/marts/dim_day.py";
 const DAYS: &str = "# Days\r\ndef dim_day():\n    return pl.DataFrame()  \n\n\n";
 
 /// A project with an empty `.py` model, and a Python that reads [`DAYS`] and rejects `def (`.

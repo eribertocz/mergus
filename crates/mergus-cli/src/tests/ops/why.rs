@@ -3,8 +3,7 @@
 
 use std::path::Path;
 
-use mergus_ops::OpsSettings;
-use mergus_ports::{Database, DatabaseLocation, FileSystem, sql};
+use mergus_ports::{FileSystem, SqlValue, sql};
 use mergus_sim::SimFileSystem;
 use serde_json::{Value, json};
 
@@ -22,31 +21,32 @@ fn document(outcome: &Outcome) -> Value {
     document
 }
 
-/// `mergus why <model> --json` on the ops database `ops`.
+/// `mergus why <model> --json` on the operations `ops`.
 fn why(files: &dyn FileSystem, model: &str, ops: &FileOps) -> Value {
     document(&run(files, &["why", model, "--json"], ops))
 }
 
 /// Moves every run of `ops` one hour back, so that the next run is the newest.
 fn age_runs(ops: &FileOps) {
-    let mut connection = ops.connect(&DatabaseLocation::InMemory).unwrap();
-    connection.execute(&sql!("USE ops.ops"), &[]).unwrap();
-    connection
-        .execute(
-            &sql!("UPDATE runs SET started_at = started_at - INTERVAL 1 HOUR"),
-            &[],
-        )
-        .unwrap();
+    let mut store = ops.store();
+    let aged = sql!(
+        "UPDATE {runs} SET started_at = \
+         strftime(CAST(started_at AS TIMESTAMP) - INTERVAL 1 HOUR, '%Y-%m-%d %H:%M:%S.%f')",
+        runs = store.table(&mergus_ops::tables::RUNS)
+    );
+    store.execute(&aged, &[]).unwrap();
 }
 
 /// Writes the schedule state of `prod` with `decisions`.
-fn state(files: &dyn FileSystem, decisions: Value) {
-    let path = OpsSettings::of_project(Path::new(ROOT), None)
-        .dir
-        .join("schedule/prod.json");
-    files.create_dir_all(path.parent().unwrap()).unwrap();
+fn state(ops: &FileOps, decisions: Value) {
     let state = json!({"paused": true, "failed_runs": 0, "triggers": {}, "decisions": decisions});
-    files.write(&path, state.to_string().as_bytes()).unwrap();
+    let mut store = ops.store();
+    let schedule = store.table(&mergus_ops::tables::SCHEDULE);
+    let forget = sql!("DELETE FROM {schedule}", schedule);
+    store.execute(&forget, &[]).unwrap();
+    let insert = sql!("INSERT INTO {schedule} VALUES ('prod', ?)", schedule);
+    let row = [SqlValue::Text(state.to_string())];
+    store.execute(&insert, &row).unwrap();
 }
 
 // size: one scenario: a manual run, a failed run, then the schedule state's decisions
@@ -66,9 +66,6 @@ fn mg_req_0740_why_explains_decision() {
     let first = run(&files, &["run", "--json"], &ops);
     assert_eq!(first.exit, 0, "{first:?}");
     let first_id = first.events()[0]["run_id"].as_str().unwrap().to_owned();
-    // `ops.duckdb` is a real file of `ops`; the project's ops directory names it.
-    let settings = OpsSettings::of_project(Path::new(ROOT), None);
-    files.write(&settings.database(), b"ops").unwrap();
     let ran = why(&files, "orders_big", &ops);
     assert_eq!(ran["decision"], "ran");
     assert_eq!(ran["run_id"], first_id.as_str());
@@ -77,7 +74,7 @@ fn mg_req_0740_why_explains_decision() {
     // The state's decision about a run it started and saw gives its reasons.
     let reason = "trigger `nightly` fired at its time";
     state(
-        &files,
+        &ops,
         json!({"orders_big": {"at": "2026-11-22T23:15:00.000Z", "decision": "ran",
             "reasons": [reason], "run_id": first_id}}),
     );
@@ -88,7 +85,7 @@ fn mg_req_0740_why_explains_decision() {
     age_runs(&ops);
     files
         .write(
-            &Path::new(ROOT).join("models/boom.sql"),
+            &Path::new(ROOT).join("code/models/boom.sql"),
             b"SELECT error('boom') AS x FROM stg_orders",
         )
         .unwrap();
@@ -109,7 +106,7 @@ fn mg_req_0740_why_explains_decision() {
     assert_eq!(stg["decision"], "skipped");
     assert_eq!(stg["run_id"], second_id.as_str());
     state(
-        &files,
+        &ops,
         json!({"orders_big": {"at": "2026-11-23T01:00:00.000Z", "decision": "waiting",
             "held_by": "pause", "due_at": "2026-11-23T02:00:00.000Z", "run_id": null}}),
     );
@@ -141,19 +138,19 @@ fn mg_req_0740_why_explains_decision() {
 fn fresh_project() -> SimFileSystem {
     project(&[
         (
-            "project.toml",
-            "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"/srv/gold\"\n",
+            "code/project.toml",
+            "name = \"sales\"\n[warehouse]\nlocation = \"/srv/gold\"\n",
         ),
         (
-            "sources/erp.toml",
+            "code/sources/erp.toml",
             "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\nincremental = \"at\"\n",
         ),
         (
-            "models/gold/sales/mergus.toml",
+            "code/models/gold/sales/mergus.toml",
             "[orders]\nfresh = \"1 hour\"\n",
         ),
         (
-            "models/gold/sales/orders.sql",
+            "code/models/gold/sales/orders.sql",
             "SELECT id FROM raw.erp__orders",
         ),
     ])

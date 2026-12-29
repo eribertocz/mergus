@@ -59,7 +59,7 @@ pub fn agree(real: &Real, seed: u64) {
     let Some(python) = real.python(&root, &work) else {
         return;
     };
-    write(&root.join("models").join("model.py"), MODEL);
+    write(&root.join("code/models").join("model.py"), MODEL);
     let input = root.join("orders.arrow");
     write_ipc(&input, &orders_schema(), &orders(&Draw::new(seed, 2)));
     let planned = segment(&steps());

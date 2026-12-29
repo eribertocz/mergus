@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 /// The path of the model `name`: a `.py` model when its name starts with `py_`.
 fn path(name: &str) -> String {
     let extension = if name.starts_with("py_") { "py" } else { "sql" };
-    format!("models/staging/{name}.{extension}")
+    format!("code/models/staging/{name}.{extension}")
 }
 
 /// The `.py` model `name` of one step named like it, whose parameters are `inputs`: each a
@@ -116,12 +116,14 @@ fn read_with(models: &[(&str, &str)], python: &[PythonModel]) -> Result<Vec<Stri
     let value = json!({"name": "shop"});
     let configuration = Configuration {
         project: ConfigFile {
-            path: "project.toml".to_owned(),
+            path: "code/project.toml".to_owned(),
             canonical: mergus_contracts::canonical_json(&value),
             value,
         },
         sources: Vec::new(),
         parameters: Parameters::default(),
+        own_store: None,
+        environment: None,
     };
     let root = Path::new("/project");
     let known = KnownTables::new(&layout, &configuration);
@@ -151,13 +153,13 @@ fn mg_req_0375_model_cycle_rejected() {
     let expected = cycle(&[("stg_a", 2), ("stg_b", 4)]);
     assert_eq!(found, Err(LayoutError::Invalid(vec![expected.clone()])));
     assert_eq!(expected.code(), "MG-0315");
-    assert_eq!(expected.path(), "models/staging/stg_a.sql");
+    assert_eq!(expected.path(), "code/models/staging/stg_a.sql");
     assert_eq!(expected.line(), Some(2));
     assert_eq!(
         expected.to_string(),
         "models `stg_a` -> `stg_b` -> `stg_a` form a cycle: \
-         `models/staging/stg_a.sql` line 2 reads `stg_b`; \
-         `models/staging/stg_b.sql` line 4 reads `stg_a`"
+         `code/models/staging/stg_a.sql` line 2 reads `stg_b`; \
+         `code/models/staging/stg_b.sql` line 4 reads `stg_a`"
     );
 
     // A longer cycle, in reference order, with a model that reads into it from outside.

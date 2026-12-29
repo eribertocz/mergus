@@ -10,7 +10,7 @@ use crate::small_project::at;
 /// its publication; without metrics nothing asks Menura, and no model is in the manifest.
 #[test]
 fn mg_req_0751_1_only_a_project_with_metrics_asks_menura() {
-    let table = [("models/gold/sales/a.sql", "SELECT 1 AS id")];
+    let table = [("code/models/gold/sales/a.sql", "SELECT 1 AS id")];
     let Some(mut lake) = Lake::new("metrics", &table) else {
         return;
     };
@@ -21,7 +21,7 @@ fn mg_req_0751_1_only_a_project_with_metrics_asks_menura() {
     let error = published.unwrap_err().to_string();
     assert!(error.contains("no such column"), "{error}");
 
-    lake.files.remove_dir_all(&at("ossie")).unwrap();
+    lake.files.remove_dir_all(&at("code/ossie")).unwrap();
     lake.publish("2", PROD, &["a"]);
     let manifest = lake.manifest(PROD);
     assert_eq!((manifest.contract_version, manifest.model_hash), (2, None));

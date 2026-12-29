@@ -15,15 +15,15 @@ use crate::files::world::{World, source};
 fn check(world: &World, previous: &[mergus_load::ListedFile]) -> SourceCheck {
     let orders = source(json!({ "path": "*.csv", "format": "csv", "key": "id" }));
     let version =
-        (world.ops.commits() > 0).then(|| VersionRef::new(world.ops.commits().to_string()));
-    let registry = TriggerRegistry {
-        ops: &world.ops,
-        version: version.as_ref(),
-    };
+        (world.store.commits() > 0).then(|| VersionRef::new(world.store.commits().to_string()));
+    let registry = version.as_ref().map(|version| TriggerRegistry {
+        store: &world.store,
+        version,
+    });
     let mut attach =
         |_: &mergus_project::Source| Err(mergus_contracts::Text::verbatim("not a database"));
     check_source_in(
-        &registry,
+        registry.as_ref(),
         &RealFileSystem,
         &world.root,
         &orders,

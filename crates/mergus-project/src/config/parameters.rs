@@ -151,7 +151,7 @@ pub enum ParameterOrigin {
 impl fmt::Display for ParameterOrigin {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Project => formatter.write_str("project.toml"),
+            Self::Project => formatter.write_str("code/project.toml"),
             Self::Environment(name) => write!(formatter, "environment {name}"),
             Self::Option => formatter.write_str("--param"),
         }

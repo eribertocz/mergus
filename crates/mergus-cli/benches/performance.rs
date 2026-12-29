@@ -74,9 +74,9 @@ fn succeeds(root: &Path, argument: &str) {
 /// Writes a project of [`MODELS`] models in layers: the first holds its rows, and each model of
 /// the others joins two models of the layer before.
 fn write_project(root: &Path) -> Result<(), PortError> {
-    let models = root.join("models");
+    let models = root.join("code/models");
     RealFileSystem.create_dir_all(&models)?;
-    RealFileSystem.write(&root.join("project.toml"), b"name = \"benchmark\"\n")?;
+    RealFileSystem.write(&root.join("code/project.toml"), b"name = \"benchmark\"\n")?;
     for model in 0..MODELS {
         let path = models.join(format!("{}.sql", name(model)));
         RealFileSystem.write(&path, sql(model).as_str().as_bytes())?;
@@ -86,9 +86,9 @@ fn write_project(root: &Path) -> Result<(), PortError> {
 
 /// Writes a project of 3,000 models, each of which reads the one before.
 fn write_chain(root: &Path) -> Result<(), PortError> {
-    let models = root.join("models");
+    let models = root.join("code/models");
     RealFileSystem.create_dir_all(&models)?;
-    RealFileSystem.write(&root.join("project.toml"), b"name = \"benchmark\"\n")?;
+    RealFileSystem.write(&root.join("code/project.toml"), b"name = \"benchmark\"\n")?;
     for model in 0..3_000_usize {
         let sql = match model.checked_sub(1) {
             Some(before) => sql!(
@@ -106,13 +106,13 @@ fn write_chain(root: &Path) -> Result<(), PortError> {
 /// Writes a project of 10 silver models in a chain that starts at raw, and 1,000 gold tables
 /// with `fresh` that read the last one.
 fn write_fresh(root: &Path) -> Result<(), PortError> {
-    let gold = root.join("models/gold/shop");
+    let gold = root.join("code/models/gold/shop");
     RealFileSystem.create_dir_all(&gold)?;
-    RealFileSystem.create_dir_all(&root.join("sources"))?;
-    RealFileSystem.write(&root.join("project.toml"), b"name = \"benchmark\"\n")?;
+    RealFileSystem.create_dir_all(&root.join("code/sources"))?;
+    RealFileSystem.write(&root.join("code/project.toml"), b"name = \"benchmark\"\n")?;
     let source = "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"erp\" }\n\
                   [tables.orders]\nkey = \"id\"\nincremental = \"at\"\n";
-    RealFileSystem.write(&root.join("sources/erp.toml"), source.as_bytes())?;
+    RealFileSystem.write(&root.join("code/sources/erp.toml"), source.as_bytes())?;
     for model in 0..10_usize {
         let sql = match model.checked_sub(1) {
             Some(before) => sql!(
@@ -121,7 +121,7 @@ fn write_fresh(root: &Path) -> Result<(), PortError> {
             ),
             None => sql!("SELECT id FROM raw.erp__orders\n"),
         };
-        let path = root.join(format!("models/stg_{model}.sql"));
+        let path = root.join(format!("code/models/stg_{model}.sql"));
         RealFileSystem.write(&path, sql.as_str().as_bytes())?;
     }
     let mut options = String::new();

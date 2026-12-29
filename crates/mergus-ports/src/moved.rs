@@ -6,34 +6,26 @@ use std::path::Path;
 use arrow::array::{Array, AsArray};
 
 use crate::{
-    DatabaseConnection, DuckLakeCatalog, Extension, FileSystem, PortError, SqlText, SqlValue,
+    DatabaseConnection, DuckLakeAccess, DuckLakeCatalog, FileSystem, PortError, SqlText, SqlValue,
     message, quote_identifier, sql,
 };
-
-/// The prefix DuckLake gives the alias of the metadata of the catalog it attaches.
-const METADATA_PREFIX: &str = "__ducklake_metadata_";
 
 /// The words of DuckLake's refusal of a data path other than the one the catalog remembers.
 const OTHER_PATH: &str = "does not match existing data path in the catalog \"";
 
-/// The catalog file of each profile and the folder of the data, under the `location` of a zone
-/// (MG-REQ-0521).
-const CATALOGS: [(&str, &str); 2] = [("", "catalog.ducklake"), ("sqlite:", "catalog.sqlite")];
+/// The catalog file and the folder of the data, in the folder of a store (MG-REQ-0532).
+const CATALOG: &str = "catalog.sqlite";
 const DATA: &str = "data";
 
 impl DuckLakeCatalog {
-    /// Whether its data is where the `location` of its zone gives it: the catalog file and the
-    /// folder `data` of a `local` or `shared` profile, side by side (MG-REQ-0530.1). The place
-    /// of the data is then the one of today. A catalog that `catalog` or `data_path` puts
-    /// elsewhere, and one of a `cloud` profile, keep the place they remember (MG-REQ-0530.6).
+    /// Whether its data is in the folder of the store, beside its catalog (MG-REQ-0530.1). The
+    /// place of the data is then the one of today. A catalog in PostgreSQL, and data that the
+    /// project puts elsewhere, keep the place they remember (MG-REQ-0530.6).
     #[must_use]
     pub fn moves_with_its_data(&self) -> bool {
-        CATALOGS.iter().any(|(kind, name)| {
-            self.metadata.strip_prefix(kind).is_some_and(|file| {
-                let file = Path::new(file);
-                file.file_name().is_some_and(|found| found == *name)
-                    && file.with_file_name(DATA) == Path::new(&self.data_path)
-            })
+        self.sqlite().map(Path::new).is_some_and(|file| {
+            file.file_name().is_some_and(|found| found == CATALOG)
+                && file.with_file_name(DATA) == Path::new(&self.data_path)
         })
     }
 
@@ -84,7 +76,7 @@ pub fn name_new_place(
         return Ok(());
     }
     check_files(connection, files, catalog)?;
-    let metadata = metadata(catalog);
+    let metadata = catalog.tables();
     let update = sql!(
         "UPDATE {metadata}.ducklake_metadata SET value = ? WHERE key = 'data_path'",
         metadata
@@ -106,20 +98,16 @@ pub fn check_place(
     files: &dyn FileSystem,
     catalog: &DuckLakeCatalog,
 ) -> Result<(), PortError> {
-    connection.load_extension(Extension::DuckLake)?;
-    let (alias, placed) = (quote_identifier(&catalog.alias), catalog.placed());
-    let attach = sql!("ATTACH ? AS {alias} ({placed}, READ_ONLY)", alias, placed);
-    let params = [
-        SqlValue::Text(["ducklake:", catalog.metadata.as_str()].concat()),
-        SqlValue::Text(catalog.data_path.clone()),
-    ];
-    connection
-        .execute(&attach, &params)
-        .map_err(|error| placed_elsewhere(catalog, error))?;
+    let access = DuckLakeAccess {
+        read_only: true,
+        snapshot: None,
+    };
+    connection.attach_ducklake(catalog, &access)?;
     let checked = place_of(connection, catalog).and_then(|place| match place {
         Place::Here => Ok(()),
         Place::Elsewhere | Place::Relative => check_files(connection, files, catalog),
     });
+    let alias = quote_identifier(&catalog.alias);
     connection.execute(&sql!("DETACH {alias}", alias), &[])?;
     checked
 }
@@ -143,7 +131,7 @@ fn place_of(
     if !catalog.moves_with_its_data() {
         return Ok(Place::Here);
     }
-    let metadata = metadata(catalog);
+    let metadata = catalog.tables();
     let remembered = sql!(
         "SELECT value FROM {metadata}.ducklake_metadata WHERE key = 'data_path'",
         metadata
@@ -166,7 +154,7 @@ fn check_files(
     files: &dyn FileSystem,
     catalog: &DuckLakeCatalog,
 ) -> Result<(), PortError> {
-    let metadata = metadata(catalog);
+    let metadata = catalog.tables();
     let here = Path::new(&catalog.data_path);
     let place = SqlValue::Text(with_slash(&catalog.data_path));
     for file in texts(connection, &current_files(&metadata), &[place])? {
@@ -199,11 +187,6 @@ fn current_files(metadata: &SqlText) -> SqlText {
          AND s.end_snapshot IS NULL ORDER BY path",
         metadata
     )
-}
-
-/// The metadata of `catalog`, quoted, as DuckLake attaches it.
-fn metadata(catalog: &DuckLakeCatalog) -> SqlText {
-    quote_identifier(&[METADATA_PREFIX, catalog.alias.as_str()].concat())
 }
 
 /// `path`, which a relative path can follow.

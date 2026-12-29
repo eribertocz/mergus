@@ -29,7 +29,7 @@ const CANCELLED: u8 = 7;
 /// The ports of the scheduler.
 #[derive(Clone, Copy)]
 pub struct SchedulerPorts<'a> {
-    /// The ops directory.
+    /// The work folder, with the lock of the scheduler.
     pub files: &'a dyn FileSystem,
     /// The `Clock` port, whose minutes the ticks follow.
     pub clock: &'a dyn Clock,
@@ -64,8 +64,8 @@ pub struct Scheduler<'a> {
     pub ports: SchedulerPorts<'a>,
     /// What it asks of the project.
     pub world: &'a dyn ScheduleWorld,
-    /// The files of its schedule.
-    pub files: ScheduleFiles,
+    /// Its schedule.
+    pub files: ScheduleFiles<'a>,
     /// The project root, where its runs start.
     pub root: PathBuf,
     /// This machine.
@@ -196,10 +196,9 @@ impl Scheduler<'_> {
 
     pub(super) fn update<R>(
         &self,
-        change: impl FnOnce(&mut ScheduleState) -> R,
+        change: impl FnMut(&mut ScheduleState) -> R,
     ) -> Result<(R, Option<Text>), ScheduleError> {
-        self.files
-            .update(self.ports.files, self.ports.clock, change)
+        self.files.update(change)
     }
 
     /// One tick at `now`; returns the run it started.
@@ -258,7 +257,7 @@ impl Scheduler<'_> {
         schedule: &mergus_project::Schedule,
         now: Timestamp,
     ) -> Result<BTreeMap<String, SourceCheck>, ScheduleError> {
-        let read = self.files.read(self.ports.files)?;
+        let read = self.files.read()?;
         Ok(due_checks(&read, schedule, now)
             .into_iter()
             .map(|(name, source, previous)| (name, self.world.check_source(&source, &previous)))
@@ -310,7 +309,7 @@ impl Scheduler<'_> {
                 pid,
                 started_at: now,
                 run_id: None,
-                reasons,
+                reasons: reasons.clone(),
                 selection: selection.clone(),
                 retries_left,
             });

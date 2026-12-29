@@ -11,17 +11,20 @@ use crate::support::{ROOT, project};
 fn mg_req_1008_the_references_of_a_project_are_listed() {
     let files = project(&[
         (
-            "project.toml",
+            "code/project.toml",
             "name = \"shop\"\n[alerts]\nwebhook = { secret = \"hook\" }\n",
         ),
         (
-            "sources/crm.toml",
+            "code/sources/crm.toml",
             "# connection = { secret = \"old\" }\nkind = \"database\"\nengine = \"postgresql\"\n\
              connection = { file = \"keys/crm\" }\n[tables.orders]\n",
         ),
-        ("sources/notes.md", "connection = { secret = \"notes\" }\n"),
         (
-            "sources/till.toml",
+            "code/sources/notes.md",
+            "connection = { secret = \"notes\" }\n",
+        ),
+        (
+            "code/sources/till.toml",
             "kind = \"database\"\nconnection = { secret = \"till\" }\n",
         ),
     ]);
@@ -41,9 +44,9 @@ fn mg_req_1008_the_references_of_a_project_are_listed() {
     assert_eq!(
         found,
         [
-            "project.toml:3 alerts.webhook { secret = \"hook\" }",
-            "sources/crm.toml:4 connection { file = \"keys/crm\" }",
-            "sources/till.toml:2 connection { secret = \"till\" }",
+            "code/project.toml:3 alerts.webhook { secret = \"hook\" }",
+            "code/sources/crm.toml:4 connection { file = \"keys/crm\" }",
+            "code/sources/till.toml:2 connection { secret = \"till\" }",
         ]
     );
     let error = references(&SimFileSystem::new(), Path::new(ROOT)).unwrap_err();

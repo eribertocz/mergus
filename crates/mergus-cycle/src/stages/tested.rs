@@ -48,7 +48,7 @@ pub(super) fn published(stage: &Stage<'_, '_>, plan: &Plan) -> BTreeSet<String> 
     match stage.target {
         Some(target) if publishes(stage, plan) => {
             let shares_prod = shares_prod_gold(stage.every, ports.env);
-            let start = (stage.reuse.map(Reuse::prod), shares_prod, Some(stage.every));
+            let start = (stage.reuse.map(Reuse::prod), shares_prod);
             published_results(ports.files, (stage.read, plan), target, ports.env, start)
         }
         _ => BTreeSet::new(),

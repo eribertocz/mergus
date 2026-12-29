@@ -1,4 +1,4 @@
-//! Helpers of the tests: a temporary project, a real `ops.duckdb` and readers of its rows.
+//! Helpers of the tests: a temporary project, a real `operations.sqlite` and readers of its rows.
 
 #![allow(dead_code, reason = "each test file uses a part of the helpers")]
 
@@ -8,9 +8,11 @@ use std::path::{Path, PathBuf};
 
 use arrow::array::Array;
 use arrow::util::display::array_value_to_string;
-use mergus_ops::{Journal, LineKind, OpsSettings, OpsStore, clean, prepare};
+use mergus_ops::{
+    Journal, JournalLines, LineKind, OpsPlace, OpsSettings, OpsStore, clean, prepare,
+};
 use mergus_ports::real::{RealDatabase, RealFileSystem};
-use mergus_ports::{FileSystem, SqlText, SqlValue, Timestamp};
+use mergus_ports::{FileSystem, SqlText, SqlValue, Timestamp, quote_qualified, sql};
 use mergus_sim::{ClockFaults, SimClock};
 use serde_json::{Value, json};
 
@@ -30,7 +32,23 @@ pub fn temp_root(name: &str) -> PathBuf {
 
 /// The default settings of the project at `root`.
 pub fn settings(root: &Path) -> OpsSettings {
-    OpsSettings::of_project(root, None)
+    settings_with(root, None)
+}
+
+/// The settings of the project at `root` whose `code/project.toml` is `project`: its operations in its
+/// folder and its work beside it.
+pub fn settings_with(root: &Path, project: Option<&Value>) -> OpsSettings {
+    OpsSettings::new(OpsPlace::in_project(root), root.join("work"), project)
+}
+
+/// The file of the operations of `settings`.
+pub fn file(settings: &OpsSettings) -> &Path {
+    settings.place.file().unwrap()
+}
+
+/// The name that a statement writes the table `name` by: a query reads the view of its name.
+pub fn table(name: &str) -> SqlText {
+    quote_qualified(&["operations", "main", name])
 }
 
 /// A real database whose extension cache is under `root`.
@@ -41,6 +59,11 @@ pub fn database(root: &Path) -> RealDatabase {
 /// The clock at `NOW`.
 pub fn clock() -> SimClock {
     SimClock::new(1, Timestamp::from_unix_nanos(NOW), ClockFaults::default())
+}
+
+/// The clock at `now`.
+pub fn clock_at(now: Timestamp) -> SimClock {
+    SimClock::new(1, now, ClockFaults::default())
 }
 
 /// The real file system.
@@ -89,7 +112,7 @@ pub fn finished(run: &str, timestamp: &str, exit_code: i64) -> Value {
     )
 }
 
-/// An `ops.steps` row of `run` for `model`.
+/// A `steps` row of `run` for `model`.
 pub fn step(run: &str, model: &str, rows: i64, timestamp: &str) -> Value {
     json!({
         "run_id": run, "step_id": format!("s_{model}"), "model": model, "engine": "duckdb",
@@ -106,7 +129,7 @@ pub fn strings(store: &mut OpsStore, sql: &SqlText) -> Vec<String> {
 
 /// Every value of the first column of `sql` with `params` on `store`, as text.
 pub fn query(store: &mut OpsStore, sql: &SqlText, params: &[SqlValue]) -> Vec<String> {
-    let batches = store.connection().query_arrow(sql, params).unwrap();
+    let batches = store.query(sql, params).unwrap();
     let mut values = Vec::new();
     for batch in &batches {
         let column = batch.column(0);
@@ -121,9 +144,9 @@ pub fn query(store: &mut OpsStore, sql: &SqlText, params: &[SqlValue]) -> Vec<St
     values
 }
 
-/// Opens the ops database of `root` again.
+/// Opens the operations of `root` again.
 pub fn reopen(root: &Path) -> OpsStore {
-    OpsStore::open(&database(root), &FILES, &settings(root)).unwrap()
+    OpsStore::open(&database(root), &FILES, &settings(root), &clock()).unwrap()
 }
 
 /// Runs the finalizer of `journal` at `now`, `end` being its `run_finished` event, then
@@ -142,13 +165,37 @@ pub fn finalize(
         settings,
         journal.path(),
         &pending,
-        now,
+        &clock_at(now),
     )
     .unwrap();
     journal.append(LineKind::Event, end).unwrap();
-    let expired = prepared.commit().unwrap();
+    let expired = prepared.commit(&FILES, settings).unwrap();
     let path = journal.close();
     clean(&FILES, settings, &path, &expired);
     assert!(!FILES.exists(&path).unwrap());
     expired
+}
+
+/// Keeps `report` as the report of `run`, whatever it holds.
+pub fn keep_report(root: &Path, run: &str, report: &Value) {
+    let insert = sql!(
+        "INSERT INTO {into} VALUES (?, 'prod', ?)",
+        into = table("reports")
+    );
+    let row = [
+        SqlValue::Text(run.to_owned()),
+        SqlValue::Text(report.to_string()),
+    ];
+    reopen(root).execute(&insert, &row).unwrap();
+}
+
+/// The journal of the run `run` with `lines`, as it is read from its file.
+pub fn journal_of(run: &str, lines: &[(LineKind, Value)]) -> JournalLines {
+    let text: String = lines
+        .iter()
+        .map(|(kind, data)| format!("{}\n", json!({"kind": kind.name(), "data": data})))
+        .collect();
+    let read = JournalLines::parse("journal", &text).unwrap();
+    assert_eq!(read.run_id, run);
+    read
 }

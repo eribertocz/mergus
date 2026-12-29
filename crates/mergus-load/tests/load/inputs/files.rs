@@ -16,14 +16,14 @@ use crate::inputs::world::{World, column_names, plan};
 fn written() -> PathBuf {
     let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "files-seen");
     for (path, text) in [
-        ("project.toml", "name = \"sales\"\n"),
+        ("code/project.toml", "name = \"sales\"\n"),
         (
-            "sources/exports.toml",
+            "code/sources/exports.toml",
             "kind = \"files\"\nlocation = \"exports\"\n[tables.orders]\npath = \"*.csv\"\n\
              format = \"csv\"\n[pii]\n\"orders.phone\" = \"block\"\n",
         ),
         ("exports/a.csv", "id,city,phone\n1,Lima,555\n"),
-        ("models/o.sql", "SELECT id FROM raw.exports__orders"),
+        ("code/models/o.sql", "SELECT id FROM raw.exports__orders"),
     ] {
         let path = root.join(path);
         RealFileSystem
@@ -55,10 +55,8 @@ fn mg_req_0704_the_columns_of_files_are_known_before_their_load() {
         environment: "dev",
     };
     let stores = InputStores {
-        raw: Box::new(Shared::default()),
-        ops: Box::new(Shared::default()),
-        raw_version: None,
-        ops_version: None,
+        store: Box::new(Shared::default()),
+        version: None,
         pii_key: None,
         witness: None,
     };

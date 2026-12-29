@@ -1,51 +1,98 @@
-//! What a command that writes a journal does with the ops directory before its journal
+//! What a command that writes a journal does with operations and its work folder before its journal
 //! exists: its settings, its lock, and the journals other runs left (MG-REQ-1102.4, MG-REQ-1104.1).
 
 use std::path::Path;
+use std::sync::Arc;
 
-use mergus_ops::{JournalLock, OpsError, OpsSettings, recover};
-use mergus_ports::{Database, FileSystem, PortError, Timestamp, message};
+use mergus_ops::{JournalLock, OpsError, OpsPlace, OpsSettings, recover};
+use mergus_ports::{Clock, Database, FileSystem, PortError, message};
+use mergus_project::{SecretForm, catalog_of};
+use mergus_security::{Reference, SecretPlaces};
 use serde_json::Value;
 
 use super::{shown, warning};
-use crate::commands::ports::Ports;
-use mergus_contracts::{Diagnostic, text};
+use crate::commands::error::CommandError;
+use crate::commands::project;
+use mergus_contracts::{Diagnostic, Told, text};
 
-/// The ops settings of the project at `root`; a project whose configuration is not valid gets
-/// no retention (MG-REQ-1104.1).
-pub(crate) fn settings(ports: &Ports<'_>, root: &Path) -> OpsSettings {
-    settings_of(ports.files, root)
+/// The operations of the project at `root`, of the kind of the catalog of its store, for every
+/// environment (MG-REQ-0536.1), with its work folder. A project whose configuration is not valid
+/// gets no retention (MG-REQ-1104.1).
+///
+/// # Errors
+///
+/// Fails with [`CycleError::NoDatabase`] when the user has no cache directory for the work folder.
+pub(crate) fn settings(ports: &crate::Ports<'_>, root: &Path) -> Result<OpsSettings, CommandError> {
+    let project = project_toml(ports.files, root);
+    let settings = settings_of(ports, root, project.as_ref())?;
+    if mergus_project::read_configuration(ports.files, root).is_err() {
+        return Ok(settings.without_retention());
+    }
+    Ok(settings)
 }
 
-/// The same, read with `files`.
-pub(crate) fn settings_of(files: &dyn FileSystem, root: &Path) -> OpsSettings {
-    let project = project_toml(files, root);
-    let settings = OpsSettings::of_project(root, project.as_ref());
-    if mergus_project::read_configuration(files, root).is_err() {
-        return settings.without_retention();
+/// The operations of the project at `root` whose `project.toml` is `project`.
+///
+/// # Errors
+///
+/// Fails as [`settings`] does.
+pub(crate) fn settings_of(
+    ports: &crate::Ports<'_>,
+    root: &Path,
+    project: Option<&Value>,
+) -> Result<OpsSettings, CommandError> {
+    let work = project::work_of(ports.environment, ports.files, root)?;
+    Ok(OpsSettings::new(place(ports, root, project), work, project))
+}
+
+/// Where the operations of the project at `root`, whose `project.toml` is `project`, are kept.
+fn place(ports: &crate::Ports<'_>, root: &Path, project: Option<&Value>) -> OpsPlace {
+    let catalog = project.and_then(catalog_of);
+    let Some(form) = catalog.and_then(SecretForm::of_value) else {
+        return OpsPlace::in_project(root);
+    };
+    let name = form.text();
+    let Some(reference) = Reference::parse(&name) else {
+        return OpsPlace::in_project(root);
+    };
+    let places = SecretPlaces {
+        environment: ports.environment,
+        keychain: ports.keychain,
+        files: ports.files,
+        root,
+        witness: ports.witness,
+    };
+    match places.resolve(&reference, "warehouse.catalog") {
+        Ok(connection) => OpsPlace::Postgres {
+            connection: Arc::new(connection),
+            name,
+        },
+        Err(error) => OpsPlace::Unknown {
+            name,
+            reason: error.text(),
+        },
     }
-    settings
 }
 
 /// `project.toml` of the project at `root` as JSON, or `None` when it cannot be read.
 pub(super) fn project_toml(files: &dyn FileSystem, root: &Path) -> Option<Value> {
     files
-        .read(&root.join("project.toml"))
+        .read(&root.join("code/project.toml"))
         .ok()
         .and_then(|bytes| String::from_utf8(bytes).ok())
-        .and_then(|text| mergus_project::toml_to_json("project.toml", &text).ok())
+        .and_then(|text| mergus_project::toml_to_json("code/project.toml", &text).ok())
 }
 
-/// Loads the journals other runs left, at `now`; the warning `MG-1101` of each one kept
+/// Loads the journals other runs left; the warning `MG-1101` of each one kept
 /// (MG-REQ-0277.1).
 pub(super) fn recovered(
     database: &dyn Database,
     files: &dyn FileSystem,
     settings: &OpsSettings,
     run_id: &str,
-    now: Timestamp,
+    clock: &dyn Clock,
 ) -> Vec<Diagnostic> {
-    match recover(database, files, settings, run_id, now) {
+    match recover(database, files, settings, run_id, clock) {
         Ok(recovery) => recovery
             .kept
             .iter()
@@ -79,17 +126,20 @@ pub(super) fn take_lock(
     None
 }
 
-/// The warning `MG-1101` of a journal the ops directory cannot hold (MG-REQ-1102.5).
+/// The warning `MG-1101` of a journal the work folder cannot hold (MG-REQ-1102.5).
 pub(super) fn not_created(settings: &OpsSettings, error: &OpsError) -> Diagnostic {
     warning(text!(
         "runtime-no-journal",
-        path = shown(&settings.dir),
+        path = shown(&settings.journals()),
         error
     ))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
+    use mergus_ports::real::RealClock;
     use mergus_ports::{DatabaseConnection, DatabaseLocation};
     use mergus_sim::SimFileSystem;
 
@@ -107,11 +157,13 @@ mod tests {
     #[test]
     fn mg_req_0277_1_the_journals_that_cannot_be_loaded_are_told() {
         let files = SimFileSystem::new();
-        let settings = OpsSettings::of_project(Path::new("/work/sales"), None);
-        let told = |files: &SimFileSystem| {
-            let now = Timestamp::from_unix_nanos(0);
-            recovered(&Closed, files, &settings, "own", now)
-        };
+        let settings = OpsSettings::new(
+            OpsPlace::in_project(Path::new("/work/sales")),
+            PathBuf::from("/cache/work/sales"),
+            None,
+        );
+        let clock = RealClock::new();
+        let told = |files: &SimFileSystem| recovered(&Closed, files, &settings, "own", &clock);
         // Without a journal nothing is loaded.
         assert_eq!(told(&files).len(), 0);
         files.create_dir_all(&settings.journals()).unwrap();

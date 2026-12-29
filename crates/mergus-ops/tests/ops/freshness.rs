@@ -16,7 +16,7 @@ fn text(value: &str) -> SqlValue {
 }
 
 #[cfg(test)]
-/// Inserts the `ops.runs` row of `run`, of command `run` and `duration_ms`.
+/// Inserts the `runs` row of `run`, of command `run` and `duration_ms`.
 fn run(
     store: &mut OpsStore,
     (run, environment, started_at, status, duration): (&str, &str, &str, &str, i64),
@@ -24,9 +24,8 @@ fn run(
     store
         .execute(
             &sql!(
-                "INSERT INTO runs (run_id, command, environment, started_at, status, duration_ms) \
-             VALUES (?, 'run', ?, CAST(? AS TIMESTAMP), ?, ?)"
-            ),
+                "INSERT INTO {into} (run_id, command, environment, started_at, status, duration_ms) \
+             VALUES (?, 'run', ?, CAST(? AS TIMESTAMP), ?, ?)", into = common::table("runs")),
             &[
                 text(run),
                 text(environment),
@@ -40,7 +39,7 @@ fn run(
 }
 
 #[cfg(test)]
-/// Inserts the `ops.loads` row of a load of `run`.
+/// Inserts the `loads` row of a load of `run`.
 fn load(
     store: &mut OpsStore,
     (run, source, table, started_at, status): (&str, &str, &str, &str, &str),
@@ -48,8 +47,9 @@ fn load(
     store
         .execute(
             &sql!(
-                "INSERT INTO loads (run_id, source, table_name, mode, rows, status, started_at) \
-             VALUES (?, ?, ?, 'incremental', 0, ?, CAST(? AS TIMESTAMP))"
+                "INSERT INTO {into} (run_id, source, table_name, mode, rows, status, started_at) \
+             VALUES (?, ?, ?, 'incremental', 0, ?, CAST(? AS TIMESTAMP))",
+                into = common::table("loads")
             ),
             &[
                 text(run),

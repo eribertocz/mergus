@@ -157,8 +157,9 @@ impl DatabaseConnection for Faulty {
     fn attach_ducklake(
         &mut self,
         catalog: &mergus_ports::DuckLakeCatalog,
+        access: &mergus_ports::DuckLakeAccess,
     ) -> Result<(), PortError> {
-        self.inner.attach_ducklake(catalog)
+        self.inner.attach_ducklake(catalog, access)
     }
 
     fn load_extension(&mut self, extension: mergus_ports::Extension) -> Result<(), PortError> {

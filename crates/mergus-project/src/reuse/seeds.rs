@@ -1,4 +1,4 @@
-//! Seeds: each `seeds/<name>.csv` declared in `project.toml` with its column types, hashed
+//! Seeds: each `code/seeds/<name>.csv` declared in `project.toml` with its column types, hashed
 //! for the fingerprints of its readers (MG-REQ-0645), and small (MG-REQ-0646).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,12 +15,12 @@ use crate::{Configuration, LayoutError, ProjectError, ProjectWarning, key_line};
 pub const LARGE_SEED_BYTES: u64 = 10_000_000;
 
 /// The path of the file that declares the seeds.
-const PROJECT: &str = "project.toml";
+const PROJECT: &str = "code/project.toml";
 
 /// A declared seed whose CSV file exists (MG-REQ-0645).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Seed {
-    /// The seed name: the stem of `seeds/<name>.csv`.
+    /// The seed name: the stem of `code/seeds/<name>.csv`.
     pub name: String,
     /// The path of the CSV file, relative to the project root.
     pub path: String,
@@ -85,8 +85,8 @@ pub fn read_seeds(
     let project = String::from_utf8_lossy(&files.read(&root.join(PROJECT))?).into_owned();
     let mut read = Seeds::default();
     let mut found = BTreeSet::new();
-    for name in csv_stems(files, &root.join("seeds"))? {
-        let path = format!("seeds/{name}.csv");
+    for name in csv_stems(files, &root.join("code/seeds"))? {
+        let path = format!("code/seeds/{name}.csv");
         let Some(declaration) = declared.get(&name) else {
             read.problems
                 .push(ProjectError::UndeclaredSeed { name, path });

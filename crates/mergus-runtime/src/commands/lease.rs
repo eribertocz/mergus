@@ -3,21 +3,24 @@
 
 use std::path::Path;
 
-use mergus_adapter_ducklake::{Zone, zone_storage};
-use mergus_cycle::RunLock;
-use mergus_project::Configuration;
-use mergus_publish::{Held, LeaseError, Taker, acquire, gold_catalog};
+use mergus_cycle::{RunLock, SharedLock, ended, shared_lock, shared_store};
+use mergus_project::{Configuration, Warehouse};
+use mergus_publish::{Held, LeaseError, PointerLease as _, Taker, acquire, published_in};
 
 use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
+use crate::commands::moving;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
+use crate::commands::project;
 use mergus_contracts::{Diagnostic, Told};
 
+/// The code of a store that failed, when the failure has none of its own.
+const STORE_FAILED: &str = "MG-0506";
+
 /// The lease the command `invocation` of the run `run_id` takes on the environment of `ports`,
-/// in the gold at `gold` of the project at `root`; `None` without a `[gold]`
-/// (MG-REQ-0734.1), or the `MG-0713` diagnostic of a live lease of another command
-/// (MG-REQ-0734.5).
+/// beside the pointer of `warehouse`, the store of the project at `root` (MG-REQ-0734.1), or the
+/// `MG-0713` diagnostic of a live lease of another command (MG-REQ-0734.5).
 ///
 /// # Errors
 ///
@@ -26,23 +29,25 @@ pub(crate) fn take<'a>(
     ports: &'a Ports<'_>,
     invocation: &Invocation,
     root: &Path,
-    gold: Option<&str>,
+    warehouse: &Warehouse,
     run_id: &str,
-) -> Result<Result<Option<Held<'a>>, Box<Diagnostic>>, CommandError> {
+) -> Result<Result<Taken<'a>, Box<Diagnostic>>, CommandError> {
     let command = invocation.command.name();
-    take_on(ports, (command, ports.env, run_id), root, gold)
+    take_on(ports, (command, ports.env, run_id), root, warehouse)
 }
 
-/// The run lock of a command, `None` when it holds it already, and its lease, `None` without
-/// a `[gold]`.
-pub(crate) type Locked<'a> = (Option<RunLock<'a>>, Option<Held<'a>>);
+/// The lease of a command, and the lock of its run where another computer sees it, when the store
+/// is in PostgreSQL (MG-REQ-0540.4).
+pub(crate) type Taken<'a> = (Held<'a>, Option<SharedLock>);
+
+/// The run lock of a command, `None` when it holds it already, and its lease.
+pub(crate) type Locked<'a> = (Option<RunLock<'a>>, Taken<'a>);
 
 /// The run lock and the lease of `command`, run `run_id`, which moves the pointer of
-/// `environment`, whose configuration is `configuration` (MG-REQ-0734.1): `promote` and
-/// `rollback` take the run lock of MG-REQ-0503.3 first, then the lease; the lease is `None`
-/// without a `[gold]`. A command that ran a run already, as `promote` that runs its source
-/// again, holds the lock of that run until its finalizer (`locked`). Or the diagnostic of a
-/// lock or lease another command holds.
+/// `environment` in `warehouse` (MG-REQ-0734.1): `promote` and `rollback` take the run lock of
+/// MG-REQ-0503.3 first, then the lease. A command that ran a run already, as `promote` that runs
+/// its source again, holds the lock of that run until its finalizer (`locked`). Or the diagnostic
+/// of a lock or lease another command holds.
 ///
 /// # Errors
 ///
@@ -51,12 +56,13 @@ pub(crate) fn lock_and_take<'a>(
     ports: &'a Ports<'_>,
     (command, environment, run_id): (&str, &str, &str),
     (root, locked): (&Path, bool),
-    configuration: &Configuration,
+    warehouse: &Warehouse,
 ) -> Result<Result<Locked<'a>, Box<Diagnostic>>, CommandError> {
     let lock = if locked {
         None
     } else {
-        match RunLock::take(ports.files, root, run_id) {
+        let work = project::work_of(ports.environment, ports.files, root)?;
+        match RunLock::take(ports.files, &work, run_id) {
             Ok(lock) => Some(lock),
             Err(error) => {
                 let code = error
@@ -66,38 +72,43 @@ pub(crate) fn lock_and_take<'a>(
             }
         }
     };
-    let gold = gold_of(configuration);
-    let held = take_on(ports, (command, environment, run_id), root, gold.as_deref())?;
+    let held = take_on(ports, (command, environment, run_id), root, warehouse)?;
     Ok(held.map(|held| (lock, held)))
-}
-
-/// The location of the gold of `configuration`, if it has one.
-fn gold_of(configuration: &Configuration) -> Option<String> {
-    zone_storage(configuration)
-        .into_iter()
-        .find(|storage| storage.zone == Zone::Gold)
-        .map(|storage| storage.location)
 }
 
 fn take_on<'a>(
     ports: &'a Ports<'_>,
     (command, environment, run_id): (&str, &str, &str),
     root: &Path,
-    gold: Option<&str>,
-) -> Result<Result<Option<Held<'a>>, Box<Diagnostic>>, CommandError> {
-    let Some(gold) = gold else {
-        return Ok(Ok(None));
-    };
+    warehouse: &Warehouse,
+) -> Result<Result<Taken<'a>, Box<Diagnostic>>, CommandError> {
     let taker = Taker {
         run_id: run_id.to_owned(),
         command: command.to_owned(),
         host: ports.environment.host_name().unwrap_or_default(),
         project: root.to_path_buf(),
+        work: project::work_of(ports.environment, ports.files, root)?,
         pid: ports.spawner.own_id(),
     };
-    let catalog = gold_catalog(ports.files, root, gold);
-    match acquire(catalog, ports.files, ports.clock, environment, taker) {
-        Ok(held) => Ok(Ok(Some(held))),
+    let shared = shared_store(&ports.cycle(), root, warehouse)
+        .map_err(|error| CommandError::Unreadable(error.text()))?
+        .zip(ports.database);
+    let lock = shared
+        .as_ref()
+        .map(|(store, database)| shared_lock(*database, store, run_id));
+    let lock = match lock.transpose() {
+        Ok(lock) => lock.flatten(),
+        Err(error) => {
+            let code = error.code().unwrap_or(STORE_FAILED);
+            return Ok(Err(Box::new(Diagnostic::of_code(code, error.text()))));
+        }
+    };
+    let ended =
+        |run: &str| matches!(&shared, Some((store, database)) if ended(*database, store, run));
+    let catalog = published_in(ports.files, warehouse);
+    let looked = (ports.files, &ended as &dyn Fn(&str) -> bool);
+    match acquire(catalog, looked, ports.clock, environment, taker) {
+        Ok(held) => Ok(Ok((held, lock))),
         Err(error) => diagnostic(&error).map(|diagnostic| Err(Box::new(diagnostic))),
     }
 }
@@ -152,21 +163,21 @@ pub(crate) fn under_lease<T>(
     action: impl FnOnce() -> T,
 ) -> Result<Result<T, Box<Diagnostic>>, CommandError> {
     let locked = output.holds_run_lock();
-    let (lock, held) = match lock_and_take(ports, holder, (root, locked), configuration)? {
+    let warehouse = configuration.warehouse(root);
+    let (lock, (held, shared)) = match lock_and_take(ports, holder, (root, locked), &warehouse)? {
         Ok(taken) => taken,
         Err(diagnostic) => return Ok(Err(diagnostic)),
     };
     if let Some(lock) = lock {
         output.keep_zone(lock.hand_over());
     }
-    let renewed = held
-        .as_ref()
-        .map(mergus_publish::PointerLease::renew_before_move);
-    let gold = gold_of(configuration);
-    if let (Some(held), Some(gold)) = (held, gold) {
-        output.keep_lease((root.to_path_buf(), gold), held.detach());
+    if let Some(moved) = moving::moved_meanwhile(ports, root, configuration)? {
+        output.keep_lease(warehouse, (held.detach(), shared));
+        return Ok(Err(Box::new(moved)));
     }
-    if let Some(Err(error)) = renewed {
+    let renewed = held.renew_before_move();
+    output.keep_lease(warehouse, (held.detach(), shared));
+    if let Err(error) = renewed {
         return Ok(Err(Box::new(diagnostic(&error)?)));
     }
     Ok(Ok(action()))

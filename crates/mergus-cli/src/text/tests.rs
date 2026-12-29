@@ -168,7 +168,7 @@ fn mg_req_0740_3_a_decision_says_only_the_facts_it_has() {
 fn mg_req_0698_a_parameter_says_its_value_and_its_readers() {
     let declared = |value: Option<&str>, read_by: &[&str]| -> DeclaredParameter {
         serde_json::from_value(json!({
-            "name": "min", "type": "BIGINT", "value": value, "origin": "project.toml",
+            "name": "min", "type": "BIGINT", "value": value, "origin": "code/project.toml",
             "description": "the least", "read_by": read_by,
         }))
         .unwrap()
@@ -178,8 +178,8 @@ fn mg_req_0698_a_parameter_says_its_value_and_its_readers() {
             &super::listing::parameters(&[declared(Some("1"), &["a", "b"]), declared(None, &[])]),
             Language::English
         ),
-        "min BIGINT = 1 (project.toml); read by a, b\n\
-         min BIGINT: the least (project.toml); read by no model\n"
+        "min BIGINT = 1 (code/project.toml); read by a, b\n\
+         min BIGINT: the least (code/project.toml); read by no model\n"
     );
 }
 

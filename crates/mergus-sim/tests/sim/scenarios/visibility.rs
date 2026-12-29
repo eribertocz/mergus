@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
 use mergus_adapter::WriteMode;
-use mergus_catalog::{ManifestId, verify_chain};
+use mergus_catalog::ManifestId;
 use mergus_contracts::generated::mergus_manifest_v1::TableLevel;
 use mergus_contracts::validate_manifest;
 use mergus_publish::PublicationStep;
@@ -21,7 +21,7 @@ use crate::scenarios::files::{AroundPointer, RunFiles};
 use crate::scenarios::lake::GoldFaults;
 use crate::scenarios::pointer::{Fault, gold_faults};
 use crate::scenarios::turns::{Seat, Turns};
-use crate::scenarios::world::{Checks, View, World, Write, catalog, visible};
+use crate::scenarios::world::{Checks, View, World, Write, catalog, visible, whole_chain};
 
 /// How many reader orders each failure is tried with.
 const ORDERS: u64 = 4;
@@ -140,7 +140,7 @@ fn nothing() -> String {
 /// Checks that `view` is a complete manifest: its chain verifies, it is valid against its
 /// schema and it names every table of the world.
 fn complete(world: &World, view: &View) -> Result<(), String> {
-    verify_chain(&catalog(&*world.files), &view.id).map_err(|error| error.to_string())?;
+    whole_chain(&catalog(&*world.files), &view.id)?;
     validate_manifest(&view.manifest).map_err(|error| error.to_string())?;
     let names: Vec<&String> = view.manifest.tables.iter().map(|t| &t.name).collect();
     if names.iter().copied().eq(world.levels.keys()) {

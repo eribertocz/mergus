@@ -126,7 +126,7 @@ mod tests {
     /// MG-REQ-0230.1, .2: the three commands, and no other, spelled exactly.
     #[test]
     fn mg_req_0230_three_command_lines() {
-        let model = Path::new("ossie/abc.yaml");
+        let model = Path::new("code/ossie/abc.yaml");
         let schema = Path::new("schema.json");
         let lines: Vec<String> = [
             Command::Migrate { model },
@@ -145,9 +145,9 @@ mod tests {
         assert_eq!(
             lines,
             [
-                "menura migrate --model ossie/abc.yaml",
-                "menura validate --model ossie/abc.yaml --catalog-schema schema.json",
-                "menura integrity-checks --model ossie/abc.yaml --catalog-schema schema.json \
+                "menura migrate --model code/ossie/abc.yaml",
+                "menura validate --model code/ossie/abc.yaml --catalog-schema schema.json",
+                "menura integrity-checks --model code/ossie/abc.yaml --catalog-schema schema.json \
                  --dialect duckdb",
             ]
         );

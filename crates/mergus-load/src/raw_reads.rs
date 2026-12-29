@@ -28,10 +28,10 @@ pub(crate) fn after_load(load_id: &str) -> RowFilter {
     }
 }
 
-/// The rows of a table of ops of the table `table` of `source`.
+/// The marks of the table `table` of `source`.
 pub(crate) fn of_table(source: &str, table: &str) -> Result<RowFilter, ArrowError> {
     let one = |value: &str| Arc::new(StringArray::from(vec![value])) as ArrayRef;
-    let key = RecordBatch::try_from_iter([("source", one(source)), ("table", one(table))])?;
+    let key = RecordBatch::try_from_iter([("connection", one(source)), ("table", one(table))])?;
     Ok(RowFilter::Keys(key))
 }
 

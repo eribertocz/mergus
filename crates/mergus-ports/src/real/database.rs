@@ -12,13 +12,11 @@ use std::time::Duration;
 use arrow::record_batch::RecordBatch;
 use duckdb::Connection;
 
-use super::RealFileSystem;
 use crate::quote::quote_identifier;
 use crate::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
     Extension, LoadedExtension, MacroRun, Message, Operation, PortError, Resources, ResultColumn,
-    SessionLimit, SessionLock, SqlText, SqlValue, message, name_new_place, placed_elsewhere, sql,
-    verified_catalog,
+    SessionLimit, SessionLock, SqlText, SqlValue, message, sql,
 };
 use locked::checked;
 use protection::not_loaded;
@@ -29,11 +27,13 @@ mod files;
 #[cfg(test)]
 mod interrupt_tests;
 mod locked;
+mod missing;
 mod protection;
 mod resources;
 mod sandbox;
 #[cfg(test)]
 mod sandbox_tests;
+mod store;
 #[cfg(test)]
 mod tests;
 mod zones;
@@ -65,6 +65,8 @@ pub struct RealDatabase {
     /// The memory and threads of each connection; DuckDB's defaults when `None`
     /// (MG-REQ-0716).
     limit: Option<SessionLimit>,
+    /// The extensions that could not be downloaded a moment ago.
+    missing: missing::Missing,
 }
 
 impl RealDatabase {
@@ -97,6 +99,7 @@ impl RealDatabase {
             repository: None,
             temp_directory: None,
             limit: None,
+            missing: missing::Missing::default(),
         }
     }
 
@@ -136,6 +139,7 @@ impl Database for RealDatabase {
             connection,
             extension_dir: self.extension_dir.clone(),
             host: self.host().to_owned(),
+            missing: self.missing.clone(),
             loaded: Vec::new(),
             cancel: None,
             spill: self.temp_directory.clone(),
@@ -150,6 +154,7 @@ impl Database for RealDatabase {
             connection,
             extension_dir: self.extension_dir.clone(),
             host: self.host().to_owned(),
+            missing: self.missing.clone(),
             loaded: Vec::new(),
             cancel: None,
             spill: self.temp_directory.clone(),
@@ -189,6 +194,8 @@ struct RealConnection {
     connection: Connection,
     extension_dir: PathBuf,
     host: String,
+    /// The extensions that could not be downloaded a moment ago.
+    missing: missing::Missing,
     /// The load registry: every extension loaded, with the version DuckDB reports.
     loaded: Vec<LoadedExtension>,
     /// The token every statement watches, once [`DatabaseConnection::interrupt_on`] set it.
@@ -208,16 +215,6 @@ impl RealConnection {
                 Ok((row.get::<_, bool>(0)?, row.get::<_, String>(1)?))
             })
             .map_err(failed)
-    }
-
-    /// Makes `catalog`, just attached read-write, name the place its data has today
-    /// (MG-REQ-0530.2). A store without all its data is not left attached (MG-REQ-0530.3).
-    fn settle(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
-        name_new_place(self, &RealFileSystem, catalog).inspect_err(|_| {
-            let alias = quote_identifier(&catalog.alias);
-            // The store is unusable either way: the first failure is the one to tell.
-            let _ = self.execute(&sql!("DETACH {alias}", alias), &[]);
-        })
     }
 }
 
@@ -285,6 +282,7 @@ impl DatabaseConnection for RealConnection {
             connection: self.connection.try_clone().map_err(failed)?,
             extension_dir: self.extension_dir.clone(),
             host: self.host.clone(),
+            missing: self.missing.clone(),
             loaded: self.loaded.clone(),
             cancel: self.cancel.clone(),
             spill: self.spill.clone(),
@@ -337,13 +335,15 @@ impl DatabaseConnection for RealConnection {
             // Made here, so that a cache that cannot be written keeps its kind.
             std::fs::create_dir_all(&self.extension_dir)
                 .map_err(|error| files::place(Operation::Create, &self.extension_dir).io(&error))?;
-            self.connection
-                .execute_batch(sql!("INSTALL {quoted}", quoted).as_str())
-                .map_err(|_| PortError::ExtensionUnavailable {
+            let install = sql!("INSTALL {quoted}", quoted);
+            let download = || self.connection.execute_batch(install.as_str()).is_ok();
+            if !self.missing.get(extension, download) {
+                return Err(PortError::ExtensionUnavailable {
                     extension: name.to_owned(),
                     host: self.host.clone(),
                     cache_dir: self.extension_dir.clone(),
-                })?;
+                });
+            }
         }
         self.connection
             .execute_batch(sql!("LOAD {quoted}", quoted).as_str())
@@ -358,62 +358,12 @@ impl DatabaseConnection for RealConnection {
         self.loaded.clone()
     }
 
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
-        let metadata = format!("ducklake:{}", verified_catalog(&catalog.metadata)?);
-        self.load_extension(Extension::DuckLake)?;
-        let alias = quote_identifier(&catalog.alias);
-        let placed = catalog.placed();
-        let attach = sql!("ATTACH ? AS {alias} ({placed})", alias, placed);
-        self.connection
-            .execute(
-                attach.as_str(),
-                [metadata.as_str(), catalog.data_path.as_str()],
-            )
-            .map_err(|error| placed_elsewhere(catalog, failed(error)))?;
-        self.settle(catalog)
-    }
-
-    fn attach_ducklake_encrypted(
+    fn attach_ducklake(
         &mut self,
         catalog: &DuckLakeCatalog,
         access: &DuckLakeAccess,
     ) -> Result<(), PortError> {
-        let metadata = format!("ducklake:{}", verified_catalog(&catalog.metadata)?);
-        self.load_extension(Extension::Httpfs)?;
-        self.load_extension(Extension::DuckLake)?;
-        let alias = quote_identifier(&catalog.alias);
-        let mut params = vec![
-            duckdb::types::Value::Text(metadata),
-            duckdb::types::Value::Text(catalog.data_path.clone()),
-        ];
-        // Data inlining stays off, so that no row is kept in the catalog instead of in an
-        // encrypted data file.
-        let mut options = catalog.placed();
-        options.push(&sql!(", ENCRYPTED, DATA_INLINING_ROW_LIMIT 0"));
-        if access.read_only {
-            options.push(&sql!(", READ_ONLY"));
-        }
-        if let Some(snapshot) = access.snapshot {
-            options.push(&sql!(", SNAPSHOT_VERSION ?"));
-            params.push(duckdb::types::Value::BigInt(snapshot));
-        }
-        let attach = sql!("ATTACH ? AS {alias} ({options})", alias, options);
-        self.connection
-            .execute(attach.as_str(), duckdb::params_from_iter(params))
-            .map_err(|error| {
-                if error.to_string().contains(NOT_ENCRYPTED) {
-                    PortError::UnencryptedCatalog {
-                        catalog: catalog.metadata.clone(),
-                    }
-                } else {
-                    placed_elsewhere(catalog, failed(error))
-                }
-            })?;
-        if access.read_only {
-            Ok(())
-        } else {
-            self.settle(catalog)
-        }
+        self.attach_store(catalog, access)
     }
 }
 
@@ -453,9 +403,6 @@ fn watched<T>(
         result => result,
     }
 }
-
-/// The words of DuckLake's refusal to attach an unencrypted catalog with `ENCRYPTED`.
-const NOT_ENCRYPTED: &str = "the database is not encrypted but we requested an encrypted database";
 
 /// Converts a bound value into DuckDB's.
 fn value(value: &SqlValue) -> duckdb::types::Value {
@@ -510,5 +457,9 @@ fn unprepared(error: duckdb::Error) -> PortError {
 
 /// Converts a DuckDB error into a [`PortError`].
 fn failed(error: duckdb::Error) -> PortError {
+    let detail = error.to_string();
+    if store::MET.iter().any(|words| detail.contains(words)) {
+        return PortError::Contended { detail };
+    }
     PortError::Failed(message!("ports-duckdb-cannot-run", error))
 }

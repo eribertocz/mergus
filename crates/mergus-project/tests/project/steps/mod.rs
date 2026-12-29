@@ -22,7 +22,7 @@ use serde_json::Value;
 pub const ROOT: &str = "/project";
 
 /// The model under test.
-pub const PATH: &str = "models/marts/fact_sales.sql";
+pub const PATH: &str = "code/models/marts/fact_sales.sql";
 
 /// The parser of these tests: it knows the tree of every text of `sql/steps.json`, recorded from
 /// the real one (MG-REQ-0193), so that no test of this crate links DuckDB.
@@ -42,17 +42,17 @@ pub fn project(text: &str) -> SimFileSystem {
     let files = SimFileSystem::new();
     for (path, text) in [
         (
-            "project.toml",
+            "code/project.toml",
             "name = \"sales\"\n[seeds.countries.columns]\nid = \"BIGINT\"\n",
         ),
-        ("seeds/countries.csv", "id\n1\n"),
+        ("code/seeds/countries.csv", "id\n1\n"),
         (
-            "sources/erp.toml",
+            "code/sources/erp.toml",
             "kind = \"database\"\nengine = \"postgresql\"\n\
              connection = { secret = \"erp\" }\n[tables.sales]\n[tables.stores]\n",
         ),
-        ("models/staging/stg_orders.sql", "SELECT 1 AS id\n"),
-        ("models/marts/dim_store.sql", "SELECT 1 AS id\n"),
+        ("code/models/staging/stg_orders.sql", "SELECT 1 AS id\n"),
+        ("code/models/marts/dim_store.sql", "SELECT 1 AS id\n"),
         (PATH, text),
     ] {
         let path = Path::new(ROOT).join(path);

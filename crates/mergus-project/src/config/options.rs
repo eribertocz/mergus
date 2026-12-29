@@ -263,7 +263,7 @@ fn levels<'a>(model: &'a Model, folders: &BTreeMap<&str, &'a FolderFile>) -> Vec
     let mut folder = own;
     loop {
         levels.extend(level(folders, folder, ALL));
-        if !inherit || folder == "models" || folder.is_empty() {
+        if !inherit || folder == "code/models" || folder.is_empty() {
             break;
         }
         folder = parent(folder);

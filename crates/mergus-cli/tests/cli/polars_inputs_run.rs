@@ -22,7 +22,7 @@ use crate::new_rows_run::{
 use crate::parameters_run::computed;
 use crate::polars_run::polars_python;
 use crate::raw_off_run::raw_off_source;
-use crate::support::{has_extensions, mergus, new_project, write};
+use crate::support::{has_extensions, mergus, new_project, work_of, write};
 
 /// Appends `text` to the file at `path`.
 #[cfg(test)]
@@ -37,7 +37,7 @@ pub(crate) fn append(path: &Path, text: &str) {
 fn with_polars(root: PathBuf) -> Option<PathBuf> {
     let interpreter = polars_python(&root)?;
     let python = format!("\n[python]\ninterpreter = '{interpreter}'\n");
-    append(&root.join("project.toml"), &python);
+    append(&root.join("code/project.toml"), &python);
     Some(root)
 }
 
@@ -50,7 +50,7 @@ pub(crate) fn project(name: &str) -> Option<PathBuf> {
 /// Writes the model `name` of `root`, a file under `models/`.
 #[cfg(test)]
 pub(crate) fn model(root: &Path, name: &str, text: &str) {
-    write(&root.join("models").join(name), text);
+    write(&root.join("code/models").join(name), text);
 }
 
 /// The rows of the result of `model` that the run of `events` in `root` left in work, each value
@@ -62,7 +62,7 @@ pub(crate) fn rows(root: &Path, events: &[Value], model: &str) -> Vec<Vec<String
         .find(|event| event["type"] == "step_finished" && event["model"] == model)
         .unwrap_or_else(|| panic!("no step of `{model}`: {events:?}"));
     assert_eq!(finished["status"], "succeeded", "{finished}");
-    let candidates = root.join(".mergus").join("work").join("candidates");
+    let candidates = work_of(root).join("candidates");
     let id = finished["step_id"].as_str().unwrap();
     let bytes = RealFileSystem.read(&candidates.join(id).join("result.arrow"));
     let options = FormatOptions::new().with_null("NULL");
@@ -164,7 +164,7 @@ fn mg_req_0676_a_gold_sql_model_reads_a_polars_model() {
     assert_eq!(rows(&root, &succeeded(&root), "orders"), expected);
 }
 
-/// A `.py` model of types the raw store holds.
+/// A `.py` model of types the store holds.
 const STORED: &str = r#"import polars as pl
 
 
@@ -191,7 +191,7 @@ fn mg_req_0676_a_sql_model_reads_a_polars_result_kept_in_raw() {
     ];
     assert_eq!(rows(&root, &succeeded(&root), "reads"), expected);
     // Without the results in work, the kept one alone is not computed again.
-    let work = root.join(".mergus").join("work");
+    let work = work_of(&root);
     RealFileSystem
         .remove_dir_all(&work.join("candidates"))
         .unwrap();
@@ -320,7 +320,7 @@ fn mg_req_0679_rows_of_raw_reach_the_child_in_no_file() {
     assert_eq!(rows(&root, &events, "looking").len(), 200_000);
     // What is left in clear is the result file every model has (MG-REQ-0705), and nothing of
     // the column no plan reads.
-    let work = root.join(".mergus");
+    let work = work_of(&root);
     let left = holding(&work, b"a private text");
     let names: Vec<_> = left.iter().filter_map(|path| path.file_name()).collect();
     assert_eq!(names, ["result.arrow"], "{left:?}");
@@ -345,7 +345,7 @@ fn mg_req_0676_rows_through_a_polars_model_reach_gold() {
         ],
     );
     RealFileSystem
-        .remove_file(&root.join("models").join("stg_orders.sql"))
+        .remove_file(&root.join("code/models").join("stg_orders.sql"))
         .unwrap();
     let stg = "import polars as pl\n\n\ndef stg_orders(shop__orders):\n    \
                return shop__orders.select(\"order_id\", pl.col(\"amount\") + 1)\n";

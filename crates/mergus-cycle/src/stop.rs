@@ -172,7 +172,7 @@ impl From<RunError> for Stop {
 }
 
 impl From<StepFailure> for Stop {
-    /// A raw store that cannot be read or written.
+    /// A store that cannot be read or written.
     fn from(failure: StepFailure) -> Self {
         RunError::RawSnapshot(failure).into()
     }
@@ -272,7 +272,7 @@ mod tests {
 
     #[test]
     fn mg_req_0689_a_warning_says_where_it_is() {
-        let path = "models/rated.py".to_owned();
+        let path = "code/models/rated.py".to_owned();
         let warning = warning_diagnostic(&ProjectWarning::RowFunction {
             path: path.clone(),
             line: 3,

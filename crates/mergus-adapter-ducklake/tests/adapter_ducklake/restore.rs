@@ -28,6 +28,7 @@ fn mg_req_0902_an_empty_table_is_restored_from_its_version() {
         alias: "lake".to_owned(),
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
+        encrypted: false,
     };
     let Some(mut adapter) = open(&catalog) else {
         return;

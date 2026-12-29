@@ -1,4 +1,4 @@
-//! MG-REQ-0455: raw keeps the names of the file; `ops.raw_columns` holds the name of each raw
+//! MG-REQ-0455: raw keeps the names of the file; `mergus.raw_columns` holds the name of each raw
 //! column a load gives a name to.
 
 #![cfg(test)]
@@ -21,9 +21,9 @@ fn raw_columns(world: &World) -> Vec<String> {
         .collect()
 }
 
-/// The rows of `ops.raw_columns` of the load `load_id`, as `raw_name <- file_name`.
+/// The rows of `mergus.raw_columns` of the load `load_id`, as `raw_name <- file_name`.
 fn recorded(world: &World, load_id: &str) -> Vec<String> {
-    let rows = world.ops.latest("raw_columns");
+    let rows = world.store.latest("mergus.raw_columns");
     let ids = column(&rows, "load_id");
     let raw = column(&rows, "raw_name");
     let file = column(&rows, "file_name");
@@ -64,7 +64,7 @@ fn mg_req_0455_raw_keeps_file_names() {
 }
 
 /// MG-REQ-0455.3 and .4: a name taken by a raw column holding another name is numbered and
-/// reported; its name is recorded in `ops.raw_columns`, and a later load lands the same
+/// reported; its name is recorded in `mergus.raw_columns`, and a later load lands the same
 /// name in the same raw column.
 #[test]
 fn mg_req_0455_4_names_held_across_loads() {

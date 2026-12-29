@@ -19,6 +19,6 @@ Decide when the models run, and keep the state of the schedule.
 
 - It does not run a cycle: the run it starts is a process of the binary, and `mergus-cycle` is
   not among its dependencies.
-- It does not read the project, the ops tables, the sources or gold: the caller gives them
+- It does not read the project, operations, the sources or gold: the caller gives them
   through `ScheduleWorld`.
 - It does not check a source or judge freshness: `mergus-load` and `mergus-publish` do.

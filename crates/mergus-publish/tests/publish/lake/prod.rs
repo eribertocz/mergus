@@ -6,14 +6,14 @@ use mergus_cycle::{Run, publishes};
 use mergus_ports::FileSystem;
 
 use super::{Computed, Lake, OWN, PROD, SHARED, orphans, published};
-use crate::small_project::{at, end, fingerprint, project, read, root};
+use crate::small_project::{end, fingerprint, read, work};
 
 /// `a` has a column that is never null; `b` names rows of `a`.
 const FILES: [(&str, &str); 3] = [
-    ("models/gold/sales/a.sql", ONE),
-    ("models/gold/sales/b.sql", "SELECT 10 AS id, 1 AS a_id"),
+    ("code/models/gold/sales/a.sql", ONE),
+    ("code/models/gold/sales/b.sql", "SELECT 10 AS id, 1 AS a_id"),
     (
-        "models/gold/sales/mergus.toml",
+        "code/models/gold/sales/mergus.toml",
         "[a]\nchecks = { not_null = [\"id\"] }\npartition_by = \"date_trunc('day', at)\"\n",
     ),
 ];
@@ -34,11 +34,11 @@ fn days(lake: &Lake, environment: &str) -> Vec<String> {
     periods.map(|(day, _)| day).collect()
 }
 
-/// An environment with a gold of its own copies the entries, reads them in the gold of `prod` and
-/// keeps the nullability they have there; a model it computed is read in its own gold, also by a
+/// An environment with a store of its own copies the entries, reads them in the store of `prod` and
+/// keeps the nullability they have there; a model it computed is read in its own, also by a
 /// run that writes none.
 #[test]
-fn mg_req_1202_1_another_gold_reads_the_tables_of_prod() {
+fn mg_req_1202_1_another_store_reads_the_tables_of_prod() {
     let Some(lake) = with_prod("copied") else {
         return;
     };
@@ -51,7 +51,7 @@ fn mg_req_1202_1_another_gold_reads_the_tables_of_prod() {
     assert!(catalog.data_path.is_some());
     assert!(lake.manifest(OWN).catalogs.contains(catalog));
 
-    lake.write("models/gold/sales/a.sql", TWO);
+    lake.write("code/models/gold/sales/a.sql", TWO);
     let recorded = lake.publish("dev2", OWN, &[]);
     assert_eq!(recorded, ["a not_null = \"id\" 0", "orphans failed 1"]);
     let own = lake.entry(OWN, "a");
@@ -78,9 +78,9 @@ fn mg_req_1202_1_a_table_left_out_follows_prod() {
     let Some(lake) = with_prod("left-out") else {
         return;
     };
-    mixed_runs_publish_in_the_gold_of_prod_only(&lake);
+    mixed_runs_publish_in_the_store_of_prod_only(&lake);
     lake.publish("dev1", OWN, &[]);
-    lake.write("models/gold/sales/a.sql", TWO);
+    lake.write("code/models/gold/sales/a.sql", TWO);
     lake.publish("prod2", PROD, &[]);
     assert_eq!(lake.publish("dev2", OWN, &["b"]), ["orphans failed 1"]);
     assert_eq!(lake.names(OWN), ["a", "b"].map(published));
@@ -89,8 +89,8 @@ fn mg_req_1202_1_a_table_left_out_follows_prod() {
 }
 
 /// MG-REQ-1203.5: a run that reuses some gold models and computes others publishes only in the
-/// gold of `prod`; one of another environment that reuses them all publishes.
-fn mixed_runs_publish_in_the_gold_of_prod_only(lake: &Lake) {
+/// store of `prod`; one of another environment that reuses them all publishes.
+fn mixed_runs_publish_in_the_store_of_prod_only(lake: &Lake) {
     let every = read(&lake.files).configuration;
     let prod = lake.prod(OWN);
     let plan = |environment: &str| {
@@ -100,27 +100,23 @@ fn mixed_runs_publish_in_the_gold_of_prod_only(lake: &Lake) {
     };
     let all = || [PROD, OWN, SHARED].map(|it| publishes(&every, it, &plan(it)));
     assert_eq!(all(), [true, true, true]);
-    lake.write("models/gold/sales/a.sql", TWO);
+    lake.write("code/models/gold/sales/a.sql", TWO);
     assert_eq!(all(), [true, false, true]);
-    assert!(!publishes(&every, "dev-unknown/", &plan(PROD)));
-    lake.write("models/gold/sales/a.sql", ONE);
-    // Without a gold.
-    let files = project(&[("project.toml", "name = \"shop\"\n")]);
-    assert!(!publishes(&read(&files).configuration, PROD, &plan(PROD)));
+    lake.write("code/models/gold/sales/a.sql", ONE);
 }
 
-/// MG-REQ-1209.1: an environment in the gold of `prod` pins its tables at a snapshot of its own.
+/// MG-REQ-1209.1: an environment in the store of `prod` pins its tables at a snapshot of its own.
 /// It did not test them, so a result of one of their models that waits for its tests goes on
 /// waiting (MG-REQ-0803.3).
 #[test]
-fn mg_req_1209_1_the_same_gold_keeps_the_tables_of_prod() {
+fn mg_req_1209_1_the_same_store_keeps_the_tables_of_prod() {
     let Some(lake) = with_prod("reused") else {
         return;
     };
-    let unproved = || Run::results(&lake.files, root()).unwrap().unproved;
+    let unproved = || Run::results(&lake.files, work()).unwrap().unproved;
     assert_eq!(unproved(), BTreeSet::new());
-    let work = at(".mergus/work/candidates");
-    lake.files.remove_dir_all(&work).unwrap();
+    let candidates = work().join("candidates");
+    lake.files.remove_dir_all(&candidates).unwrap();
     // A run of `prod` that computes both and ends before its stage 6.
     let Computed { run, plan, .. } = lake.compute("prod2", PROD, &[]);
     end(run);

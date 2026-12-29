@@ -1,15 +1,14 @@
-//! The raw token of a table (MG-REQ-0711.1), read from raw and ops on the real DuckDB; the
+//! The raw token of a table (MG-REQ-0711.1), read from the store on the real DuckDB; the
 //! test returns at once when an extension is not cached and cannot be downloaded, except in
 //! CI.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use mergus_adapter_ducklake::zone_storage;
 use mergus_contracts::{Text, text};
 use mergus_load::{
-    CatalogSecrets, RawError, SourceCheck, TriggerCheck, Watermarks, check_source, load_raw,
-    open_ops, open_raw,
+    CatalogSecrets, InputError, RawError, SourceCheck, TriggerCheck, Watermarks, check_source,
+    load_raw, open_store, store_of,
 };
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{Database, DatabaseLocation, Environment, FileSystem, SqlValue, sql};
@@ -21,22 +20,28 @@ use serde_json::json;
 use crate::raw::on_disk::{clock, extension_unavailable, orders, scratch};
 use crate::raw::retention::configuration;
 
-/// The configuration of a project whose raw and ops lie under `dir`, with the source `app`.
+/// The configuration of a project whose store lies under `dir`, with the source `app`.
 #[cfg(test)]
 fn stored(dir: &Path) -> Configuration {
     let orders = json!({"orders": {"key": "id"}});
     let app = json!({"kind": "database", "engine": "duckdb", "location": "app.duckdb",
         "tables": orders});
-    let place = |zone: &str| {
-        let location = dir.join(zone);
-        RealFileSystem
-            .create_dir_all(&location.join("data"))
-            .unwrap();
-        json!({"profile": "local", "location": location.display().to_string()})
-    };
     let mut project = configuration(&[("app", app)]);
-    project.project.value = json!({"raw": place("raw"), "ops": place("ops")});
+    let location = dir.join("store").display().to_string();
+    project.project.value = json!({"warehouse": {"location": location}});
     project
+}
+
+/// Runs `read` with the ports a secret of the catalog is resolved through.
+#[cfg(test)]
+fn with_secrets<T>(read: impl FnOnce(&CatalogSecrets<'_>) -> T) -> T {
+    let keychain = SimKeychain::new();
+    read(&CatalogSecrets {
+        environment: &RealEnvironment,
+        keychain: &keychain,
+        clock: clock(),
+        witness: None,
+    })
 }
 
 /// Loads `rows` of `app.orders` as the load `id`, up to the watermark `after <id>`, of the project `project` at `root`.
@@ -47,11 +52,10 @@ pub(super) fn load(
     id: &str,
     rows: &[(i64, &str)],
 ) -> Result<(), RawError> {
-    let zones = zone_storage(project);
     let files = &RealFileSystem;
-    let mut raw = open_raw(database, files, &zones[0], root, None, clock())?;
-    let mut ops = open_ops(database, files, &zones[1], root, None, clock())?;
-    let previous = raw.latest().unwrap();
+    let store = with_secrets(|secrets| store_of(project, root, secrets, files));
+    let mut store = open_store(database, files, &store.map_err(raw)?, clock())?;
+    let previous = store.latest().unwrap();
     let marks = Watermarks {
         before: None,
         after: Some(format!("after {id}")),
@@ -60,8 +64,17 @@ pub(super) fn load(
     let mut load = orders(rows);
     id.clone_into(&mut load.load_id);
     let clock = RealClock::new();
-    load_raw(&mut raw, &mut ops, &clock, &load, previous.as_ref(), &marks)?;
+    load_raw((&mut store, None), &clock, &load, previous.as_ref(), &marks)?;
     Ok(())
+}
+
+/// The failure of the store behind `error`; a secret is never one here.
+#[cfg(test)]
+fn raw(error: InputError) -> RawError {
+    let InputError::Raw(error) = error else {
+        panic!("{error}");
+    };
+    error
 }
 
 /// A new project after its load `l1`, with its database and its root; `None` outside CI when an
@@ -86,7 +99,7 @@ pub(super) fn first_load() -> Option<(RealDatabase, Configuration, PathBuf)> {
     }
 }
 
-/// What `read` finds in ops, through `database`, of the project `configuration` at `root`.
+/// What `read` finds in the store, through `database`, of the project `configuration` at `root`.
 #[cfg(test)]
 pub(super) fn with_check<T>(
     database: &RealDatabase,
@@ -94,19 +107,14 @@ pub(super) fn with_check<T>(
     root: &Path,
     read: impl FnOnce(&TriggerCheck<'_>) -> T,
 ) -> T {
-    let keychain = SimKeychain::new();
-    let secrets = CatalogSecrets {
-        environment: &RealEnvironment,
-        keychain: &keychain,
-        clock: clock(),
-        witness: None,
-    };
-    read(&TriggerCheck {
-        database,
-        files: &RealFileSystem,
-        secrets: &secrets,
-        root,
-        configuration,
+    with_secrets(|secrets| {
+        read(&TriggerCheck {
+            database,
+            files: &RealFileSystem,
+            secrets,
+            root,
+            configuration,
+        })
     })
 }
 
@@ -131,8 +139,8 @@ fn mg_req_0711_1_a_token_is_the_last_load_that_changed_a_row() {
     assert_eq!(token().as_deref(), Some("l2"));
 }
 
-/// The check asks the source for its newest rows only when the registry of ops, and of no other
-/// zone, says that it was loaded.
+/// The check asks the source for its newest rows only when `mergus.loads` says that it was
+/// loaded.
 #[test]
 fn mg_req_0733_4_a_trigger_reads_the_registry_of_its_own_source() {
     let Some((database, project, root)) = first_load() else {

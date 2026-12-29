@@ -15,6 +15,7 @@ use serde_json::Value;
 
 use crate::run_cycle::fixture::{
     COUNT, Log, at, cleared, database, end, fingerprint, models, orders, plan, read, root, tree,
+    work as folder,
 };
 
 #[test]
@@ -22,7 +23,7 @@ fn mg_req_0704_execution_matches_plan() {
     let files = orders(COUNT);
     let database = database();
     let project = read(&files);
-    let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run1", CancelToken::new()).unwrap();
     let planned = plan(&project, run.available(), 2);
     let adopted = run.adopt(&planned).unwrap();
     let log = Log::default();
@@ -71,15 +72,15 @@ fn one_at_a_time(
     project: &ReadProject,
     planned: &Plan,
 ) {
-    let run = Run::begin(files, root(), "run2", CancelToken::new()).unwrap();
+    let run = Run::begin(files, folder(), "run2", CancelToken::new()).unwrap();
     let mut available = run.available().clone();
     available.remove(&fingerprint(planned, "orders_big"));
     available.remove(&fingerprint(planned, "orders_count"));
     files
-        .remove_dir_all(&at(".mergus/work/candidates").join(fingerprint(planned, "orders_big")))
+        .remove_dir_all(&at("work/candidates").join(fingerprint(planned, "orders_big")))
         .unwrap();
     files
-        .remove_dir_all(&at(".mergus/work/candidates").join(fingerprint(planned, "orders_count")))
+        .remove_dir_all(&at("work/candidates").join(fingerprint(planned, "orders_count")))
         .unwrap();
     let planned = plan(project, &available, 1);
     let stg = &planned.document().steps[0];
@@ -112,7 +113,7 @@ fn mg_req_0705_candidates_invisible() {
     let database = database();
     let project = read(&files);
     let before: BTreeSet<String> = tree(&files, root()).into_iter().collect();
-    let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run1", CancelToken::new()).unwrap();
     let planned = plan(&project, run.available(), 4);
     let log = Log::default();
     let mut work = models(&files, &database, &project, &log, None);
@@ -121,7 +122,7 @@ fn mg_req_0705_candidates_invisible() {
     let failed = run.execute(&run.adopt(&planned).unwrap(), &cleared(), &mut work);
     assert_eq!(failed.unwrap_err().code(), Some("MG-0704"));
     // The incomplete candidate is in the run's scratch directory, not among the others.
-    let stg = at(".mergus/work/candidates").join(fingerprint(&planned, "stg_orders"));
+    let stg = at("work/candidates").join(fingerprint(&planned, "stg_orders"));
     assert!(
         !files.exists(&stg).unwrap(),
         "an incomplete candidate is among the others"
@@ -134,7 +135,7 @@ fn mg_req_0705_candidates_invisible() {
         "an incomplete candidate is kept"
     );
 
-    let run = Run::begin(&files, root(), "run2", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run2", CancelToken::new()).unwrap();
     assert!(run.available().is_empty());
     let mut work = models(&files, &database, &project, &log, None);
     run.execute(&run.adopt(&planned).unwrap(), &cleared(), &mut work)
@@ -144,10 +145,7 @@ fn mg_req_0705_candidates_invisible() {
     let after: BTreeSet<String> = tree(&files, root()).into_iter().collect();
     for added in after.difference(&before) {
         assert!(
-            added.starts_with(".mergus/work/candidates")
-                || added == ".mergus"
-                || added == ".mergus/work"
-                || added == ".mergus/work/runs",
+            added.starts_with("work/candidates") || added == "work" || added == "work/runs",
             "`{added}` is outside the candidates"
         );
     }
@@ -158,7 +156,7 @@ fn mg_req_0705_candidates_invisible() {
 #[cfg(test)]
 fn assert_complete(files: &SimFileSystem, planned: &Plan) {
     for step in &planned.document().steps {
-        let dir = at(".mergus/work/candidates").join(&step.fingerprint);
+        let dir = at("work/candidates").join(&step.fingerprint);
         let entries: Vec<String> = files
             .list_dir(&dir)
             .unwrap()
@@ -198,7 +196,7 @@ fn mg_req_0704_a_panicking_step_fails_the_run() {
     let files = orders(COUNT);
     let database = database();
     let project = read(&files);
-    let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run1", CancelToken::new()).unwrap();
     let planned = plan(&project, run.available(), 4);
     let mut work = models(&files, &database, &project, &Log::default(), None);
     work.models
@@ -215,7 +213,7 @@ fn mg_req_0704_first_failure_in_plan_order() {
         let files = orders(COUNT);
         let database = database();
         let project = read(&files);
-        let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+        let run = Run::begin(&files, folder(), "run1", CancelToken::new()).unwrap();
         let planned = plan(&project, run.available(), 2);
         let mut work = models(&files, &database, &project, &Log::default(), None);
         work.models
@@ -235,7 +233,7 @@ fn an_extraction_stopped_by_the_token_cancels_the_run() {
     let database = database();
     let project = read(&files);
     let token = CancelToken::new();
-    let run = Run::begin(&files, root(), "run1", token.clone()).unwrap();
+    let run = Run::begin(&files, folder(), "run1", token.clone()).unwrap();
     let planned = plan(&project, run.available(), 2);
     let adopted = run.adopt(&planned).unwrap();
     let log = Log::default();

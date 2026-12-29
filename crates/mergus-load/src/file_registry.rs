@@ -1,5 +1,5 @@
-//! The file registry, `ops.load_files` (MG-REQ-0458): one row per file a load considers,
-//! except unchanged ones, written with the load's `ops.loads` row.
+//! The file registry, `mergus.load_files` (MG-REQ-0458): one row per file a load considers,
+//! except unchanged ones, written with the load's `mergus.loads` row.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -16,14 +16,14 @@ use mergus_adapter::{AdapterError, BatchStream, StorageAdapter, VersionRef, Writ
 use mergus_security::Witness;
 
 use crate::RawError;
-use crate::leak::check_ops_rows;
+use crate::leak::check_marks;
 use crate::raw_reads::of_table;
 use crate::registry::utc;
 
-/// The table of the file registry inside the ops catalog: `ops.load_files`.
-pub const LOAD_FILES: &str = "load_files";
+/// The table of the file registry.
+pub const LOAD_FILES: &str = "mergus.load_files";
 
-/// What a load did with a file: the `status` of `ops.load_files`.
+/// What a load did with a file: the `status` of `mergus.load_files`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FileStatus {
     /// New or changed content, read.
@@ -37,7 +37,7 @@ pub enum FileStatus {
 }
 
 impl FileStatus {
-    /// The value of the status in `ops.load_files`.
+    /// The value of the status in `mergus.load_files`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -55,7 +55,7 @@ impl FileStatus {
     }
 }
 
-/// One row of `ops.load_files`, without the load's `load_id`, `source` and `table`.
+/// One row of `mergus.load_files`, without the load's `load_id`, `connection` and `table`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileRecord {
     /// The path relative to `location`.
@@ -86,12 +86,12 @@ pub(crate) struct PathState {
     pub(crate) hash: Option<String>,
 }
 
-/// The schema of `ops.load_files`, in the order of MG-REQ-0458.
+/// The schema of `mergus.load_files`, in the order of MG-REQ-0458.
 fn schema() -> SchemaRef {
     let text = |name: &str, nullable: bool| Field::new(name, DataType::Utf8, nullable);
     Arc::new(Schema::new(vec![
         text("load_id", false),
-        text("source", false),
+        text("connection", false),
         text("table", false),
         text("path", false),
         Field::new("size_bytes", DataType::Int64, false),
@@ -105,9 +105,9 @@ fn schema() -> SchemaRef {
 }
 
 /// Stages the rows of `records` of the load `load_id` of `table` of `source` in
-/// `ops.load_files` through `ops`, for the commit of the load's `ops.loads` row.
+/// `mergus.load_files` through `store`, for the commit of the load's `mergus.loads` row.
 pub(crate) fn stage_files(
-    (ops, witness): (&mut dyn StorageAdapter, Option<&Witness>),
+    (store, witness): (&mut dyn StorageAdapter, Option<&Witness>),
     load: [&str; 3],
     records: &[FileRecord],
 ) -> Result<(), AdapterError> {
@@ -115,16 +115,16 @@ pub(crate) fn stage_files(
         return Ok(());
     }
     let batch = rows(load, records).map_err(|error| AdapterError::Storage(Box::new(error)))?;
-    check_ops_rows(witness, LOAD_FILES, &batch)?;
+    check_marks(witness, LOAD_FILES, &batch)?;
     let schema = batch.schema();
-    ops.write(
+    store.write(
         LOAD_FILES,
         WriteMode::Append,
         Box::new(RecordBatchIterator::new([Ok(batch)], schema)),
     )
 }
 
-/// `records` as rows of `ops.load_files`.
+/// `records` as rows of `mergus.load_files`.
 fn rows(load: [&str; 3], records: &[FileRecord]) -> Result<RecordBatch, ArrowError> {
     let count = records.len();
     let same = |value: &str| Arc::new(StringArray::from(vec![value; count])) as ArrayRef;
@@ -156,11 +156,11 @@ fn rows(load: [&str; 3], records: &[FileRecord]) -> Result<RecordBatch, ArrowErr
     )
 }
 
-/// The state of each path of `table` of `source` in `ops.load_files` at `version`, from the
+/// The state of each path of `table` of `source` in `mergus.load_files` at `version`, from the
 /// rows of the loads of `order`, the loads recorded `ok` in their order; empty when the
 /// table does not exist yet.
 pub(crate) fn recorded_files(
-    ops: &dyn StorageAdapter,
+    store: &dyn StorageAdapter,
     version: Option<&VersionRef>,
     load: [&str; 2],
     order: &[(i64, String)],
@@ -169,7 +169,7 @@ pub(crate) fn recorded_files(
         return Ok(BTreeMap::new());
     };
     let of_table = of_table(load[0], load[1]).map_err(unreadable)?;
-    let stream = match ops.read_rows_at(LOAD_FILES, version, &of_table) {
+    let stream = match store.read_rows_at(LOAD_FILES, version, &of_table) {
         Ok(stream) => stream,
         Err(AdapterError::VersionUnavailable { .. }) => return Ok(BTreeMap::new()),
         Err(error) => return Err(RawError::Registry(error)),
@@ -177,7 +177,7 @@ pub(crate) fn recorded_files(
     file_states(stream, order)
 }
 
-/// The state of each path of the one table whose rows of `ops.load_files` are `stream`, from
+/// The state of each path of the one table whose rows of `mergus.load_files` are `stream`, from
 /// those of the loads of `order`.
 pub(crate) fn file_states(
     stream: BatchStream,
@@ -264,14 +264,14 @@ fn number(batch: &RecordBatch, name: &str) -> Result<Vec<i64>, RawError> {
     Ok(column.as_primitive::<Int64Type>().values().to_vec())
 }
 
-/// A failure to read `ops.load_files`.
+/// A failure to read `mergus.load_files`.
 fn unreadable(error: ArrowError) -> RawError {
     RawError::Registry(AdapterError::Storage(Box::new(error)))
 }
 
-/// `ops.load_files` read without the column `name`, or with a value it never holds.
+/// `mergus.load_files` read without the column `name`, or with a value it never holds.
 fn missing(name: &str) -> RawError {
     unreadable(ArrowError::SchemaError(format!(
-        "`ops.load_files` has no valid column `{name}`"
+        "`mergus.load_files` has no valid column `{name}`"
     )))
 }

@@ -15,15 +15,15 @@ const DATABASE: &str =
 /// A database source without `engine`, for the checks of the engine.
 const NO_ENGINE: &str = "kind = \"database\"\nconnection = { secret = \"erp\" }\n";
 
-/// Reads a project whose one source `sources/erp.toml` holds `source`, then checks it. A
+/// Reads a project whose one source `code/sources/erp.toml` holds `source`, then checks it. A
 /// problem of `mergus-project` is returned as its code, any other failure as its message.
 fn check(source: &str) -> Result<Vec<SourceProblem>, Vec<String>> {
     let fs = SimFileSystem::new();
     let root = Path::new(ROOT);
     let written = fs
-        .create_dir_all(&root.join("sources"))
-        .and_then(|()| fs.write(&root.join("project.toml"), b"name = \"sales\"\n"))
-        .and_then(|()| fs.write(&root.join("sources/erp.toml"), source.as_bytes()));
+        .create_dir_all(&root.join("code/sources"))
+        .and_then(|()| fs.write(&root.join("code/project.toml"), b"name = \"sales\"\n"))
+        .and_then(|()| fs.write(&root.join("code/sources/erp.toml"), source.as_bytes()));
     let failed = |message: String| vec![message];
     written.map_err(|error| failed(error.to_string()))?;
     match read_configuration(&fs, root) {
@@ -93,7 +93,7 @@ fn mg_req_0414_incremental_requires_key() {
     assert_eq!(problems[0].severity(), Severity::Error);
     assert_eq!(
         (problems[0].path(), problems[0].line()),
-        ("sources/erp.toml", 5)
+        ("code/sources/erp.toml", 5)
     );
     assert_eq!(problems[0].key(), "tables.sales.incremental");
     assert!(
@@ -267,7 +267,10 @@ fn anything_else_is_an_error() {
     for (source, expected) in messages {
         let message = first_message(&source).unwrap_or_default();
         assert!(message.contains(expected), "{message}");
-        assert!(message.starts_with("`sources/erp.toml` line "), "{message}");
+        assert!(
+            message.starts_with("`code/sources/erp.toml` line "),
+            "{message}"
+        );
     }
 }
 
@@ -335,7 +338,7 @@ fn mg_req_0415_unrunnable_deletes_refused() {
     );
     assert_eq!(
         problems[0].to_string(),
-        "`sources/erp.toml` line 5: table `sales` of source `erp` declares `deletes` but no \
+        "`code/sources/erp.toml` line 5: table `sales` of source `erp` declares `deletes` but no \
          `key`; `compare` compares the keys of the source with raw"
     );
     let runnable = format!(

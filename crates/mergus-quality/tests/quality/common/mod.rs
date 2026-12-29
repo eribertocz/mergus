@@ -28,7 +28,7 @@ pub fn model(checks: &[Value], warnings: &[Value]) -> ModelOptions {
         let settings = items.iter().enumerate().map(|(line, value)| Setting {
             value: value.clone(),
             origin: Origin::File {
-                path: "models/mergus.toml".to_owned(),
+                path: "code/models/mergus.toml".to_owned(),
                 line: line + 1,
             },
         });
@@ -36,7 +36,7 @@ pub fn model(checks: &[Value], warnings: &[Value]) -> ModelOptions {
     };
     ModelOptions {
         name: "orders".to_owned(),
-        path: "models/orders.sql".to_owned(),
+        path: "code/models/orders.sql".to_owned(),
         publication: Publication::Intermediate,
         options: BTreeMap::from([
             ("checks".to_owned(), list(checks)),

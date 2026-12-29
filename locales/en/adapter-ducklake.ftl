@@ -9,3 +9,4 @@ adapter-ducklake-unexpected-rows = DuckDB answered `{ $detail }` with rows of an
 adapter-ducklake-reader-stopped = the reader stopped
 adapter-ducklake-no-thread = no thread to read with: { $error }
 adapter-ducklake-read-stopped = the read of a table stopped
+adapter-ducklake-view-of-a-person = the view `{ $name }` of the store was not made by Mergus, which leaves it as it is: { $said }

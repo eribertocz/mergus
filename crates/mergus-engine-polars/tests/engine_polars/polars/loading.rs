@@ -38,7 +38,7 @@ def helpers(joined):
 #[test]
 fn mg_req_0679_a_step_is_called_once_and_computed_once() {
     let root = scratch("counted");
-    write(&root.join("models").join("counted.py"), COUNTED);
+    write(&root.join("code/models").join("counted.py"), COUNTED);
     let work = root.join("work");
     let Some(python) = python(&root, &work) else {
         return;
@@ -66,10 +66,10 @@ fn mg_req_0679_a_step_is_called_once_and_computed_once() {
 #[test]
 fn mg_req_0619_model_never_shadows_a_module() {
     let root = scratch("shadowing");
-    write(&root.join("models").join("datetime.py"), DATETIME);
-    write(&root.join("models").join("helpers.py"), HELPERS);
+    write(&root.join("code/models").join("datetime.py"), DATETIME);
+    write(&root.join("code/models").join("helpers.py"), HELPERS);
     write(
-        &root.join("lib").join("helpers.py"),
+        &root.join("code/lib").join("helpers.py"),
         "import polars as pl\nusd = (pl.col('amount') * pl.col('rate')).alias('amount_usd')\n",
     );
     let work = root.join("work");

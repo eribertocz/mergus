@@ -1,13 +1,14 @@
-//! The finalizer's part of ops: loading the run's journal and applying retention in one
+//! The finalizer's part of operations: loading the run's journal and applying retention in one
 //! transaction (MG-REQ-1102.3, MG-REQ-1104.2), and loading the journals other runs left
 //! (MG-REQ-1102.4), each under its lock (MG-REQ-1102.6).
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::{Database, FileSystem, PortError, Timestamp, sql};
+use mergus_ports::{Clock, Database, FileSystem, PortError, Timestamp};
 use serde_json::Value;
 
 use crate::error::OpsError;
+use crate::failing;
 use crate::journal::LineKind;
 use crate::load::{JournalLines, insert};
 use crate::lock::{lock_of, sweep};
@@ -26,23 +27,23 @@ pub struct Recovery {
     pub skipped: Vec<PathBuf>,
 }
 
-/// Loads every journal of the ops directory of `settings` but that of `own_run_id`, oldest
+/// Loads every journal of the work folder of `settings` but that of `own_run_id`, oldest
 /// first by modification time, each in its own transaction, and deletes each one loaded
 /// (MG-REQ-1102.4). It takes the lock of each journal before loading it, skips a journal
 /// whose lock is held, and keeps the lock until the journal is deleted; it then deletes the
-/// free lock files that have no journal and are more than 24 hours old at `now`
+/// free lock files that have no journal and are more than 24 hours old
 /// (MG-REQ-1102.6). A journal that fails to load is kept.
 ///
 /// # Errors
 ///
 /// Fails with [`OpsError::File`] when the directory cannot be listed, and with the error of
-/// [`OpsStore::open`] when the ops database cannot be opened; every journal is then kept.
+/// [`OpsStore::open`] when operations cannot be opened; every journal is then kept.
 pub fn recover(
     database: &dyn Database,
     files: &dyn FileSystem,
     settings: &OpsSettings,
     own_run_id: &str,
-    now: Timestamp,
+    clock: &dyn Clock,
 ) -> Result<Recovery, OpsError> {
     let dir = settings.journals();
     let listed = match files.list_dir(&dir) {
@@ -61,7 +62,7 @@ pub fn recover(
         .into_iter()
         .filter(|path| *path != own_lock)
         .collect();
-    sweep(files, &others, now);
+    sweep(files, &others, clock.now());
     let mut journals: Vec<(Timestamp, PathBuf)> = others
         .into_iter()
         .filter(|path| *path != own && path.extension().is_some_and(|ext| ext == "jsonl"))
@@ -79,9 +80,9 @@ pub fn recover(
     if journals.is_empty() {
         return Ok(recovery);
     }
-    let mut store = OpsStore::open(database, files, settings)?;
+    let mut store = OpsStore::open(database, files, settings, clock)?;
     for (_, path) in journals {
-        load_locked(files, &mut store, path, &mut recovery);
+        load_locked((files, settings), &mut store, path, &mut recovery);
     }
     Ok(recovery)
 }
@@ -91,7 +92,7 @@ pub fn recover(
 /// journal gone once the lock is taken was loaded by its owner meanwhile: it is not recorded,
 /// and the lock file this call created is deleted.
 fn load_locked(
-    files: &dyn FileSystem,
+    (files, settings): (&dyn FileSystem, &OpsSettings),
     store: &mut OpsStore,
     path: PathBuf,
     recovery: &mut Recovery,
@@ -114,7 +115,11 @@ fn load_locked(
         let _ = files.remove_file(&lock_path);
         return;
     }
-    let loaded = read(files, &path).and_then(|journal| transaction(store, &journal));
+    let loaded = read(files, &path).and_then(|journal| {
+        store.transaction(|store| insert(store, &journal))?;
+        failing::keep(files, settings, &journal);
+        Ok(())
+    });
     match loaded {
         Ok(()) => {
             let _ = files.remove_file(&path);
@@ -135,33 +140,22 @@ fn read(files: &dyn FileSystem, path: &Path) -> Result<JournalLines, OpsError> {
     JournalLines::parse(&shown, &String::from_utf8_lossy(&bytes))
 }
 
-/// Loads `journal` in one transaction, rolled back when it fails.
-fn transaction(store: &mut OpsStore, journal: &JournalLines) -> Result<(), OpsError> {
-    store.execute(&sql!("BEGIN TRANSACTION"), &[])?;
-    match insert(store, journal) {
-        Ok(()) => store.execute(&sql!("COMMIT"), &[]).map(|_| ()),
-        Err(error) => {
-            let _ = store.execute(&sql!("ROLLBACK"), &[]);
-            Err(error)
-        }
-    }
-}
-
-/// The run's journal loaded into the ops tables and retention applied, in a transaction not
+/// The run's journal loaded into operations and retention applied, in a transaction not
 /// yet committed.
 pub struct Prepared {
     store: OpsStore,
+    lines: JournalLines,
     expired: Vec<String>,
 }
 
-/// Opens the ops database and, in one transaction, loads the journal at `journal` with the
+/// Opens operations and, in one transaction, loads the journal at `journal` with the
 /// lines `pending` the caller is about to append to it, then applies the retention of
-/// `settings` at `now`, when it has one (MG-REQ-1102.3, MG-REQ-1104.2). The caller appends `pending`, then
+/// `settings`, when it has one (MG-REQ-1102.3, MG-REQ-1104.2). The caller appends `pending`, then
 /// commits with [`Prepared::commit`].
 ///
 /// # Errors
 ///
-/// Fails when the journal cannot be read or loaded, or the ops database cannot be opened or
+/// Fails when the journal cannot be read or loaded, or operations cannot be opened or
 /// written; nothing is written then (MG-REQ-0277.1).
 pub fn prepare(
     database: &dyn Database,
@@ -169,44 +163,52 @@ pub fn prepare(
     settings: &OpsSettings,
     journal: &Path,
     pending: &[(LineKind, Value)],
-    now: Timestamp,
+    clock: &dyn Clock,
 ) -> Result<Prepared, OpsError> {
     let mut lines = read(files, journal)?;
-    lines.lines.extend(pending.iter().cloned());
-    let mut store = OpsStore::open(database, files, settings)?;
-    store.execute(&sql!("BEGIN TRANSACTION"), &[])?;
-    let loaded = insert(&mut store, &lines).and_then(|()| match settings.retention {
-        Some(retention) => retention::apply(&mut store, retention, now),
-        None => Ok(Vec::new()),
-    });
-    match loaded {
-        Ok(expired) => Ok(Prepared { store, expired }),
-        Err(error) => {
-            let _ = store.execute(&sql!("ROLLBACK"), &[]);
-            Err(error)
-        }
+    for (kind, data) in pending {
+        lines.push(*kind, data);
     }
+    let mut store = OpsStore::open(database, files, settings, clock)?;
+    let expired = store.begun(|store| {
+        insert(store, &lines)?;
+        match settings.retention {
+            Some(retention) => retention::apply(store, retention, clock.now()),
+            None => Ok(Vec::new()),
+        }
+    })?;
+    Ok(Prepared {
+        store,
+        lines,
+        expired,
+    })
 }
 
 impl Prepared {
-    /// Commits the transaction and returns the runs whose detail retention removed.
+    /// Commits the transaction, keeps the failing rows of the run in the work folder, and returns
+    /// the runs whose detail retention removed.
     ///
     /// # Errors
     ///
     /// Fails with [`OpsError::Database`] when the commit fails; nothing is written then.
-    pub fn commit(mut self) -> Result<Vec<String>, OpsError> {
-        self.store.execute(&sql!("COMMIT"), &[])?;
+    pub fn commit(
+        mut self,
+        files: &dyn FileSystem,
+        settings: &OpsSettings,
+    ) -> Result<Vec<String>, OpsError> {
+        self.store.commit()?;
+        failing::keep(files, settings, &self.lines);
         Ok(self.expired)
     }
 }
 
-/// Deletes the journal at `journal`, once loaded, and the log files and run reports of
-/// `expired` (MG-REQ-1102.3, MG-REQ-1103.3, MG-REQ-1106.5). A file that cannot be deleted is left: a journal loaded
+/// Deletes the journal at `journal`, once loaded, and the log files and failing rows of
+/// `expired` (MG-REQ-1102.3, MG-REQ-1103.3, MG-REQ-0536.3). A file that cannot be deleted is left: a journal loaded
 /// again replaces its rows (MG-REQ-1102.4).
 pub fn clean(files: &dyn FileSystem, settings: &OpsSettings, journal: &Path, expired: &[String]) {
     let _ = files.remove_file(journal);
     for run_id in expired {
         let _ = files.remove_file(&settings.log(run_id));
-        let _ = files.remove_file(&settings.report(run_id));
+        failing::expire(files, settings, run_id);
     }
 }

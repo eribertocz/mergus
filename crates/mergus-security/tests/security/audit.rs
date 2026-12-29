@@ -1,17 +1,15 @@
 //! MG-REQ-1054.2, MG-REQ-1054.4: the hash chain of the audit log.
 
-use mergus_security::{
-    FIRST_PREVIOUS, is_whole_line, last_link, line_hash, next_link, verify_audit,
-};
+use mergus_security::{FIRST_PREVIOUS, line_hash, link_after, verify_audit};
 use serde_json::json;
 
 #[cfg(test)]
 /// A log of `count` chained lines.
 fn log(count: u64) -> Vec<String> {
-    let mut lines = Vec::new();
-    for _ in 0..count {
-        let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
-        let (sequence, previous) = next_link(&text);
+    let mut lines: Vec<String> = Vec::new();
+    for number in 0..count {
+        let first = (1, FIRST_PREVIOUS.to_owned());
+        let (sequence, previous) = lines.last().map_or(first, |last| link_after(last, number));
         lines
             .push(json!({"sequence": sequence, "previous": previous, "action": "run"}).to_string());
     }
@@ -25,7 +23,6 @@ fn text(lines: &[&str]) -> String {
 
 #[test]
 fn mg_req_1054_chain_links_each_line_to_the_one_before() {
-    assert_eq!(next_link(""), (1, FIRST_PREVIOUS.to_owned()));
     assert_eq!(FIRST_PREVIOUS, format!("sha256:{}", "0".repeat(64)));
     let lines = log(3);
     // The SHA-256 of `abc`, from FIPS 180-2.
@@ -73,27 +70,9 @@ fn mg_req_1054_audit_verify_finds_every_break() {
 }
 
 #[test]
-fn mg_req_1355_the_end_of_a_log_gives_its_next_link() {
-    let lines = log(5);
-    let all: Vec<&str> = lines.iter().map(String::as_str).collect();
-    let link = next_link(&text(&all));
-    assert_eq!(link.0, 6);
-    for from in 0..5 {
-        assert_eq!(last_link(&text(&all[from..])), Some(link.clone()));
-    }
-    // A line without a sequence counts, and needs one before it that has one.
+fn mg_req_1054_a_line_that_is_no_entry_counts_as_its_number() {
     let bare = "not an entry";
-    let link = Some((6, line_hash(bare)));
-    assert_eq!(last_link(&text(&[all[2], all[3], bare])), link);
-    assert_eq!(last_link(&text(&[bare])), None);
-    assert_eq!(last_link(""), None);
-}
-
-#[test]
-fn mg_req_1355_a_cut_line_is_not_whole() {
-    let line = &log(1)[0];
-    assert!(is_whole_line(line));
-    for end in 0..line.len() {
-        assert!(!is_whole_line(&line[..end]), "{end}");
-    }
+    assert_eq!(link_after(bare, 6), (7, line_hash(bare)));
+    let entry = &log(3)[2];
+    assert_eq!(link_after(entry, 9), (4, line_hash(entry)));
 }

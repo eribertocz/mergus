@@ -110,8 +110,8 @@ impl Listener for Messages {
 #[test]
 fn mg_req_1320_1_the_events_are_in_the_language_of_the_command_line() {
     let files = project(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("models/orders.sql", "SELECT id FROM nothing\n"),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/models/orders.sql", "SELECT id FROM nothing\n"),
     ]);
     on_a_project(|machine, call, _| {
         let said = |line: &str| {

@@ -48,13 +48,13 @@ pub struct Traced<'a> {
 }
 
 /// The lineage of `traced`, against the ops tables of `settings` (MG-REQ-1122). Without an
-/// ops database, which is then not created, the root has no input and no output. The caller
+/// operations, which is then not created, the root has no input and no output. The caller
 /// checks that the model and the column exist (MG-REQ-1122.1).
 ///
 /// # Errors
 ///
 /// Fails with [`OpsError::File`] when the ops directory cannot be read, with
-/// [`OpsError::Database`] when the ops database cannot be opened or queried, and with
+/// [`OpsError::Database`] when operations cannot be opened or queried, and with
 /// [`OpsError::Journal`] when the document does not match its contract.
 pub fn lineage(
     database: &dyn Database,
@@ -62,8 +62,7 @@ pub fn lineage(
     settings: &OpsSettings,
     traced: &Traced<'_>,
 ) -> Result<ValidDocument, OpsError> {
-    let path = settings.database();
-    let mut store = existing(database, files, settings)?;
+    let mut store = OpsStore::read(database, files, settings)?;
     let readings = match store.as_mut() {
         Some(store) => readings(store, traced.manifest)?,
         None => BTreeMap::new(),
@@ -95,7 +94,7 @@ pub fn lineage(
             .collect(),
     };
     validate(&document).map_err(|error| OpsError::Journal {
-        path: path.display().to_string(),
+        path: settings.place.name(),
         line: 0,
         reason: error.text(),
     })
@@ -144,23 +143,4 @@ fn versioned(
         }
     }
     Ok(())
-}
-
-/// The ops database of `settings`, or `None` when it does not exist, which is then not
-/// created.
-pub(crate) fn existing(
-    database: &dyn Database,
-    files: &dyn FileSystem,
-    settings: &OpsSettings,
-) -> Result<Option<OpsStore>, OpsError> {
-    let path = settings.database();
-    let exists = files.exists(&path).map_err(|source| OpsError::File {
-        path: path.display().to_string(),
-        source,
-    })?;
-    if exists {
-        OpsStore::open(database, files, settings).map(Some)
-    } else {
-        Ok(None)
-    }
 }

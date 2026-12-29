@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use mergus_cycle::{ReadPorts, read_project};
-use mergus_ops::{Checked, OpsSettings};
+use mergus_ops::Checked;
 use mergus_project::{Configuration, read_configuration, read_layout};
 use mergus_publish::current_manifest;
 
@@ -13,6 +13,7 @@ use crate::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
 use crate::commands::metrics;
+use crate::commands::ops::settings;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -31,7 +32,7 @@ const NEVER_PUBLISHED: &str = "MG-1206";
 /// # Errors
 ///
 /// Fails with [`CommandError::Unreadable`] when the project, the manifest or the ops tables cannot
-/// be read, and with [`CommandError::Internal`] without an ops database.
+/// be read, and with [`CommandError::Internal`] without operations.
 pub(crate) fn document(
     ports: &Ports<'_>,
     run_id: &str,
@@ -66,19 +67,17 @@ pub(crate) fn document(
                 .collect()
         })
         .unwrap_or_default();
-    let settings = OpsSettings::of_project(&root, Some(&configuration.project.value));
-    let database = ports
-        .ops_waiting()
-        .ok_or_else(|| CommandError::Internal(text!("runtime-no-ops-database")))?;
+    let settings = settings(ports, &root)?;
+    let database = ports.operations()?;
     let now = ports.clock.now();
-    let breaches = breaches(ports, (&root, run_id), (&seen, &configuration), warnings);
+    let breaches = breaches(ports, (&root, run_id), &seen, warnings);
     let checked = Checked {
         manifest: &manifest,
         models: &models,
         breaches: &breaches,
         now,
     };
-    mergus_ops::status(&database, ports.files, &settings, &checked)
+    mergus_ops::status(database, ports.files, &settings, &checked)
         .map(Ok)
         .map_err(|error| CommandError::Unreadable(error.text()))
 }
@@ -90,7 +89,7 @@ pub(crate) fn document(
 fn breaches(
     ports: &Ports<'_>,
     (root, run_id): (&std::path::Path, &str),
-    (seen, every): (&Configuration, &Configuration),
+    seen: &Configuration,
     warnings: &mut Vec<Diagnostic>,
 ) -> BTreeMap<String, String> {
     let python = crate::commands::freshness::project_python(ports, root, run_id)
@@ -106,7 +105,7 @@ fn breaches(
     read_project(&read_ports, root)
         .map(|mut read| {
             read.configuration = seen.clone();
-            let facts = crate::commands::freshness::facts(ports, (root, every), &[]);
+            let facts = crate::commands::freshness::facts(ports, root, &[]);
             crate::commands::freshness::breaches(ports, &read, &facts)
         })
         .unwrap_or_default()

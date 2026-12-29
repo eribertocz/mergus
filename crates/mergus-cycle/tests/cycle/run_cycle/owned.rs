@@ -6,7 +6,7 @@ use mergus_ports::{FileSystem, Timestamp};
 use crate::run_cycle::fixture::{at, fingerprint};
 use crate::run_cycle::same_result::{BOTH, adopt, finished};
 
-const CANDIDATES: &str = ".mergus/work/candidates";
+const CANDIDATES: &str = "work/candidates";
 
 /// A model added with the SQL of another one takes its result, which then stays without it.
 #[test]

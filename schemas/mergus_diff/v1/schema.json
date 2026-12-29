@@ -264,7 +264,7 @@
       }
     },
     "test": {
-      "description": "A test of a model and its status on each side, from the `ops.quality` rows of the run that published each manifest (MG-REQ-1221.6).",
+      "description": "A test of a model and its status on each side, from the `quality` rows of the run that published each manifest (MG-REQ-1221.6).",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -309,7 +309,7 @@
           "type": "integer"
         },
         "duration_ms": {
-          "description": "The sum of the `duration_ms` of the `ops.steps` rows of those others in the run that published `to`. An integer from 0.",
+          "description": "The sum of the `duration_ms` of the `steps` rows of those others in the run that published `to`. An integer from 0.",
           "type": "integer"
         }
       }

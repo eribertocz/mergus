@@ -15,7 +15,8 @@ use mergus_ports::{
 use mergus_publish::CANDIDATES;
 
 use crate::run_cycle::fixture::{
-    COUNT, Log, at, cleared, database, end, fingerprint, models, orders, plan, read, root, tree,
+    COUNT, Log, at, cleared, database, end, fingerprint, models, orders, plan, read, tree,
+    work as folder,
 };
 
 /// An interpreter whose child runs until Ctrl-C, then is killed, as the real port does.
@@ -46,7 +47,7 @@ impl Python for CtrlC {
 /// [`CtrlC`].
 #[cfg(test)]
 fn polars_big(files: &dyn FileSystem) -> PolarsWork<'_> {
-    let module = at("models/orders_big.py");
+    let module = at("code/models/orders_big.py");
     files.write(&module, b"").unwrap();
     PolarsWork {
         python: &CtrlC,
@@ -74,7 +75,7 @@ fn mg_req_0708_cancel_kills_polars_child_and_exits_7() {
     let database = database();
     let project = read(&files);
     let cancel = CancelToken::new();
-    let run = Run::begin(&files, root(), "run1", cancel.clone()).unwrap();
+    let run = Run::begin(&files, folder(), "run1", cancel.clone()).unwrap();
     let planned = plan(&project, run.available(), 1);
     let log = Log::default();
     let mut work = models(&files, &database, &project, &log, None);
@@ -97,10 +98,10 @@ fn mg_req_0708_cancel_kills_polars_child_and_exits_7() {
             .iter()
             .any(|path| path.contains("polars"))
     );
-    assert!(tree(&files, &at(".mergus/work/runs")).is_empty());
-    let stg = format!("{CANDIDATES}/{}", fingerprint(&planned, "stg_orders"));
+    assert!(tree(&files, &at("work/runs")).is_empty());
+    let stg = format!("work/{CANDIDATES}/{}", fingerprint(&planned, "stg_orders"));
     assert_eq!(
-        tree(&files, &at(CANDIDATES)),
+        tree(&files, &folder().join(CANDIDATES)),
         [
             stg.clone(),
             format!("{stg}/complete.json"),

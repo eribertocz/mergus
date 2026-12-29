@@ -95,4 +95,4 @@ planned
 gated 8
 $ run []
 refused:
-Diagnostic { code: "MG-0203", warning: false, message: "publication stopped at the tests: the pointer `<directory>/gold/catalog/envs/prod/latest` is malformed", location: None, hint: None, next: [], source: None }
+Diagnostic { code: "MG-0203", warning: false, message: "publication stopped at the tests: the pointer `<directory>/shop/mergus/published/catalog/envs/prod/latest` is malformed", location: None, hint: None, next: [], source: None }

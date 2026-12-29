@@ -125,6 +125,29 @@ fn of_change(command: Option<Command>, outcome: &Outcome) -> Vec<Text> {
         Outcome::BackupWhole { directory } => {
             vec![text!("cli-copy-whole", directory = directory.display())]
         }
+        Outcome::CatalogStays => vec![text!("cli-catalog-stays")],
+        Outcome::CatalogMoved { lines, kept } => {
+            let mut lines = lines.clone();
+            if let Some(kept) = kept {
+                lines.extend(kept.iter().map(|place| text!("cli-former-catalog", place)));
+                lines.push(text!("cli-catalog-moved"));
+            }
+            lines
+        }
+        Outcome::StoreOpens {
+            duckdb,
+            python,
+            server,
+        } => {
+            let mut lines = vec![Text::verbatim("-- DuckDB")];
+            lines.extend(verbatim(duckdb));
+            lines.push(Text::verbatim("\n# Python"));
+            lines.extend(verbatim(python));
+            if *server {
+                lines.push(text!("cli-store-of-a-server"));
+            }
+            lines
+        }
         Outcome::ScheduleChanged {
             environment,
             paused,

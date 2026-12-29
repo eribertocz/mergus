@@ -11,14 +11,17 @@ use mergus_publish::{
 };
 
 use super::{Lake, PROD, results};
-use crate::small_project::{cleared, end, fingerprint, root};
+use crate::small_project::{cleared, end, fingerprint, root, work};
 
 /// `orders`, of no zone, and the gold model `sold`, whose tests name `customers`.
 const FILES: [(&str, &str); 4] = [
-    ("models/customers.sql", "SELECT 1 AS id"),
-    ("models/orders.sql", "SELECT unnest([1, 2, 3]) AS customer"),
-    ("models/gold/sales/sold.sql", "SELECT 1 AS customer"),
-    ("models/mergus.toml", TESTS),
+    ("code/models/customers.sql", "SELECT 1 AS id"),
+    (
+        "code/models/orders.sql",
+        "SELECT unnest([1, 2, 3]) AS customer",
+    ),
+    ("code/models/gold/sales/sold.sql", "SELECT 1 AS customer"),
+    ("code/models/mergus.toml", TESTS),
 ];
 const TESTS: &str = "[orders]\nchecks = { relationship = { customer = \"customers.id\" } }\n";
 const SOLD: &str = "[sold]\nchecks = { relationship = { customer = \"customers.id\" } }\n";
@@ -27,7 +30,7 @@ const SOLD: &str = "[sold]\nchecks = { relationship = { customer = \"customers.i
 fn planned(lake: &Lake, available: &BTreeSet<String>) -> (ReadProject, Plan, TestPlan) {
     let read = lake.read(PROD);
     let plan = lake.plan(&read, available, (PROD, &[]), None);
-    let target = publication_target(&lake.files, &read).unwrap();
+    let target = publication_target(&lake.files, &read, lake.stores(&read)).unwrap();
     let tests = TestPlan::read(&lake.files, &read, target.as_ref(), PROD).unwrap();
     (read, plan, tests)
 }
@@ -48,8 +51,8 @@ fn mg_req_0803_4_a_run_tests_what_it_computes_or_publishes() {
     let Some(lake) = Lake::new("test-plan", &FILES) else {
         return;
     };
-    lake.write("models/mergus.toml", "");
-    lake.write("models/gold/sales/mergus.toml", SOLD);
+    lake.write("code/models/mergus.toml", "");
+    lake.write("code/models/gold/sales/mergus.toml", SOLD);
     let (_, plan, tests) = planned(&lake, &BTreeSet::new());
     let customers = BTreeSet::from(["customers".to_owned()]);
     assert_eq!(tested(&plan, &tests), ["customers", "orders", "sold"]);
@@ -74,10 +77,8 @@ fn mg_req_0803_4_a_run_tests_what_it_computes_or_publishes() {
     // The table published holds another result of the same definition.
     let entry = lake.entry(PROD, "sold");
     let id = lake.manifest(PROD).manifest_id;
-    let path = lake
-        .gold
-        .join("catalog")
-        .join("manifests")
+    let path = root()
+        .join("mergus/published/catalog/manifests")
         .join([&id, ".json"].concat());
     let print = fingerprint(&plan, "sold");
     let text = String::from_utf8(lake.files.read(&path).unwrap()).unwrap();
@@ -100,9 +101,9 @@ fn mg_req_0803_3_stage_5_tests_what_is_not_published() {
     let Some(lake) = Lake::new("stage-5", &FILES) else {
         return;
     };
-    lake.write("models/gold/sales/mergus.toml", SOLD);
+    lake.write("code/models/gold/sales/mergus.toml", SOLD);
     // The run whose results are tested.
-    let run = Run::begin(&lake.files, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(&lake.files, work(), "run1", CancelToken::new()).unwrap();
     let (read, plan, tests) = planned(&lake, run.available());
     let adopted = run.adopt(&plan).unwrap();
     let ended = run.execute(&adopted, &cleared(), &mut lake.work(&read));
@@ -151,9 +152,9 @@ fn mg_req_0803_3_only_the_failed_result_is_discarded() {
     let tests = "[a]\nchecks = { not_null = [\"id\"] }\n[b]\nchecks = { not_null = [\"id\"] }\n";
     let rows = "SELECT NULL::INTEGER AS id FROM range(150)";
     let files = [
-        ("models/gold/sales/a.sql", rows),
-        ("models/gold/sales/b.sql", "SELECT 1 AS id"),
-        ("models/gold/sales/mergus.toml", tests),
+        ("code/models/gold/sales/a.sql", rows),
+        ("code/models/gold/sales/b.sql", "SELECT 1 AS id"),
+        ("code/models/gold/sales/mergus.toml", tests),
     ];
     let Some(lake) = Lake::new("discarded", &files) else {
         return;
@@ -168,7 +169,7 @@ fn mg_req_0803_3_only_the_failed_result_is_discarded() {
     assert_eq!(recorded, expected);
     assert!(lake.catalog(PROD).latest(PROD).unwrap().is_none());
     let (_, plan, _) = planned(&lake, &BTreeSet::new());
-    let found = Run::results(&lake.files, root()).unwrap();
+    let found = Run::results(&lake.files, work()).unwrap();
     assert_eq!(found.proved, BTreeSet::from([fingerprint(&plan, "b")]));
     assert_eq!(found.unproved, BTreeSet::new());
 }
@@ -178,14 +179,14 @@ fn mg_req_0803_3_only_the_failed_result_is_discarded() {
 fn mg_req_0804_2_an_old_table_is_not_fresh() {
     let sql = "SELECT TIMESTAMP '2020-01-01 00:00:00' AS at";
     let files = [
-        ("models/old.sql", sql),
-        ("models/gold/sales/a.sql", sql),
+        ("code/models/old.sql", sql),
+        ("code/models/gold/sales/a.sql", sql),
         (
-            "models/mergus.toml",
+            "code/models/mergus.toml",
             "[old]\nchecks = { freshness = { at = \"1 day\" } }\n",
         ),
         (
-            "models/gold/sales/mergus.toml",
+            "code/models/gold/sales/mergus.toml",
             "[a]\nwarnings = { freshness = { at = \"1 day\" } }\n",
         ),
     ];
@@ -199,7 +200,7 @@ fn mg_req_0804_2_an_old_table_is_not_fresh() {
     let ended = run.execute(&adopted, &cleared(), &mut lake.work(&read));
     assert_eq!(ended.unwrap_err().code(), Some("MG-0804"));
     end(run);
-    lake.write("models/mergus.toml", "");
+    lake.write("code/models/mergus.toml", "");
     let recorded = lake.publish("run2", PROD, &[]);
     assert_eq!(recorded, ["a freshness.at = \"1 day\" 1"]);
 }

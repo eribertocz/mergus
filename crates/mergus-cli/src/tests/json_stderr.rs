@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::ops::{FileOps, run_full};
 use super::ops_failures::Failing;
-use super::{Outcome, PROJECT, ROOT, Setup, mergus, mergus_in, project, shop};
+use super::{Outcome, PROJECT, ROOT, Setup, mergus, mergus_in, project, shop, work};
 use mergus_runtime::{Answer, Asked, CancelToken, Person};
 
 /// The lines of standard error, each checked to be one log line of MG-REQ-1103.1.
@@ -44,18 +44,19 @@ fn log_lines(outcome: &Outcome) -> Vec<Value> {
 fn mg_req_1128_json_stderr_holds_only_log_lines() {
     let ops = FileOps::new();
     let files = project(&[
-        ("project.toml", PROJECT),
-        ("models/stg_orders.sql", "SELECT 1 AS id"),
+        ("code/project.toml", PROJECT),
+        ("code/models/stg_orders.sql", "SELECT 1 AS id"),
     ]);
     // A statement of Mergus itself fails in the step's session: exit code 10 (MG-REQ-0153.3).
-    let database = Failing(RealDatabase::new(Path::new("/nonexistent")), "MACRO as_of");
+    let engine = RealDatabase::new(Path::new("/nonexistent"));
+    let database = Failing(Box::new(engine), "MACRO as_of");
     let outcome = run_full(&files, &["run", "--json"], (&ops, &database), 7);
     assert_eq!(outcome.exit, 10, "{outcome:?}");
     let run_id = outcome.events()[0]["run_id"].as_str().unwrap().to_owned();
     let lines = log_lines(&outcome);
     assert!(lines.iter().all(|line| line["run_id"] == run_id.as_str()));
     // MG-REQ-1128.1: each line of the log file, as the same object on one line.
-    let log = Path::new(ROOT).join(format!(".mergus/ops/logs/{run_id}.jsonl"));
+    let log = work(&format!("logs/{run_id}.jsonl"));
     let log = String::from_utf8(files.read(&log).unwrap()).unwrap();
     assert!(!log.is_empty());
     let (last, logged) = lines.split_last().unwrap();
@@ -74,17 +75,17 @@ fn mg_req_1128_json_stderr_holds_only_log_lines() {
 #[test]
 fn mg_req_1128_warning_beside_a_document_is_a_log_line() {
     let files = project(&[
-        ("project.toml", PROJECT),
+        ("code/project.toml", PROJECT),
         (
-            "models/stg_forecast.py",
+            "code/models/stg_forecast.py",
             "def model(ctx):\n    return ctx\n",
         ),
         (
-            "models/gold/sales/forecast.sql",
+            "code/models/gold/sales/forecast.sql",
             "SELECT * FROM stg_forecast",
         ),
         (
-            "models/gold/sales/mergus.toml",
+            "code/models/gold/sales/mergus.toml",
             "[forecast]\nfresh = \"1 day\"\n",
         ),
     ]);
@@ -125,7 +126,7 @@ fn mg_req_1128_no_text_for_a_person() {
         (0, ""),
         "{outcome:?}"
     );
-    let project = super::text(&empty, "project.toml").unwrap();
+    let project = super::text(&empty, "code/project.toml").unwrap();
     assert!(project.contains("name = \"sales\""), "{project}");
 }
 

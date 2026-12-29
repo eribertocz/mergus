@@ -31,14 +31,14 @@ fn capabilities(versioning: Versioning, multi_table_transactions: bool) -> Capab
 fn project() -> SimFileSystem {
     let files = SimFileSystem::new();
     for (path, text) in [
-        ("/p/project.toml", "name = \"sales\"\n"),
-        ("/p/models/stg_orders.sql", "SELECT 1 AS id"),
+        ("/p/code/project.toml", "name = \"sales\"\n"),
+        ("/p/code/models/stg_orders.sql", "SELECT 1 AS id"),
         (
-            "/p/models/gold/sales/orders.sql",
+            "/p/code/models/gold/sales/orders.sql",
             "SELECT id FROM stg_orders",
         ),
         (
-            "/p/models/gold/sales/totals.sql",
+            "/p/code/models/gold/sales/totals.sql",
             "SELECT count(*) AS n FROM stg_orders",
         ),
     ] {

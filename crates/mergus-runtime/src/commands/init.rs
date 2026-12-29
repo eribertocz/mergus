@@ -1,10 +1,13 @@
-//! `mergus init`: three questions with defaults, a valid project, three next steps
+//! `mergus init`: four questions with defaults, a valid project, three next steps
 //! (MG-REQ-1301, MG-REQ-1349); with `--demo`, a project with sample data that a run
 //! extracts, transforms, publishes and validates against Menura (MG-REQ-1302).
 
+use std::path::Path;
+
 use mergus_contracts::{Text, text};
 use mergus_ports::{SqlText, sql};
-use mergus_project::ConfigKind;
+use mergus_project::{ConfigKind, SecretForm, plain};
+use serde_json::json;
 
 use crate::Asked;
 use crate::commands::args::Invocation;
@@ -13,25 +16,25 @@ use crate::commands::files::{Entry, Plan, toml_string};
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::scaffold::valid;
-use crate::commands::table::{DEMO, PROFILES};
+use crate::commands::table::{BOOLEANS, CATALOG_SECRET, DATA_PLACE, DEMO, ENCRYPTED, FILES_PLACE};
 use mergus_command::UsageError;
 
-/// The default gold location (MG-REQ-1349.1).
-const LOCATION: &str = "gold";
+/// The answer that keeps the catalog in SQLite (MG-REQ-0532.1).
+const SQLITE: &str = "sqlite";
 
-/// The text of `.gitignore` (MG-REQ-1349.2).
-const GITIGNORE: &str = ".mergus/\n";
+/// The place of the data that `init` proposes (MG-REQ-0538.5).
+const DATA: &str = "warehouse/data";
 
-/// The plan of `mergus init` in the current folder: `project.toml`, `models/`, `sources/`
-/// and `.gitignore`, and with `--demo` the sample project of [`DEMO_FILES`] and its DuckDB
-/// source. Each question whose option is not given is asked when standard input is
+/// The plan of `mergus init` in the current folder: `project.toml`, `models/` and `sources/` in
+/// `code/`, and with `--demo` the sample project of [`DEMO_FILES`] and its DuckDB source. Each
+/// question whose option is not given is asked when standard input is
 /// a terminal and neither `--yes` nor `--json` is given (MG-REQ-1128.4); otherwise its
 /// default answers it.
 ///
 /// # Errors
 ///
 /// Fails when the current folder cannot be known, when an answer is not valid, and when
-/// `project.toml` or `.gitignore` exists.
+/// `project.toml` exists.
 pub(crate) fn init(
     ports: &Ports<'_>,
     invocation: &Invocation,
@@ -41,10 +44,7 @@ pub(crate) fn init(
         .environment
         .current_dir()
         .map_err(|error| CommandError::Unreadable(error.text()))?;
-    let folder = root
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let folder = root.file_name().unwrap_or_default().to_string_lossy();
     let asks = !invocation.flag("--yes") && !output.json();
     let person = ports.who_answers(Asked::Choice).filter(|_| asks);
     let mut answer =
@@ -60,40 +60,84 @@ pub(crate) fn init(
             let typed = typed.trim();
             Ok(if typed.is_empty() { default } else { typed }.to_owned())
         };
-    let name = answer(
-        "--name",
-        text!("runtime-project-name"),
-        &default_name(&folder),
-    )?;
-    let profile = answer("--profile", text!("runtime-storage-profile"), PROFILES[0])?;
-    let location = answer("--location", text!("runtime-gold-location"), LOCATION)?;
+    let proposed = default_name(&folder);
+    let name = answer("--name", text!("runtime-project-name"), &proposed)?;
     valid("project", &name)?;
-    if !PROFILES.contains(&profile.as_str()) {
-        return Err(UsageError::InvalidValue {
-            argument: "--profile",
-            given: profile,
-            closest: PROFILES[0],
-        }
-        .into());
+    let catalog = answer(CATALOG_SECRET, text!("runtime-catalog-kind"), SQLITE)?;
+    let secret = secret_of(&catalog)?;
+    let data = answer(DATA_PLACE, text!("runtime-data-place"), DATA)?;
+    // MG-REQ-0543.1: together on this computer, the disk protects both.
+    let together = secret.is_none() && plain(&root.join(&data)).starts_with(&root);
+    let proposed = BOOLEANS[usize::from(together)];
+    let encrypted = answer(ENCRYPTED, text!("runtime-encrypt-data"), proposed)?;
+    if !BOOLEANS.contains(&encrypted.as_str()) {
+        return Err(wrong(ENCRYPTED, &encrypted, proposed));
     }
-    let entries = entries(&name, &profile, &location, invocation.flag(DEMO));
+    say_who_reads(ports, &root, output)?;
+    let places = Places {
+        secret,
+        data,
+        encrypted,
+        files: invocation.value(FILES_PLACE).map(str::to_owned),
+    };
+    let entries = entries(&project_toml(&name, &places), invocation.flag(DEMO));
     let plan = Plan { root, entries };
     plan.check(ports.files)?;
     Ok(plan)
 }
 
-/// The entries of a project `name`: `project.toml`, `models/`, `sources/` and `.gitignore`,
-/// and with `demo` the demo's zones, sample data and files.
-fn entries(name: &str, profile: &str, location: &str, demo: bool) -> Vec<Entry> {
-    let mut project = project_toml(name, profile, location);
-    if demo {
-        project.push_str(&demo_zones(name));
+/// Says who can read the store, where it is chosen (MG-REQ-0532.6, MG-REQ-0543.2), and that the
+/// disk of `root` is not known to be encrypted, which blocks nothing (MG-REQ-0543.4).
+fn say_who_reads(
+    ports: &Ports<'_>,
+    root: &Path,
+    output: &mut Output<'_>,
+) -> Result<(), CommandError> {
+    output.progress(&text!("runtime-who-reads-the-store"))?;
+    if ports.files.disk(root).encrypted != Some(true) {
+        output.progress(&text!("runtime-disk-not-encrypted"))?;
     }
+    Ok(())
+}
+
+/// The error of the answer `given` to `argument`, with a valid one.
+fn wrong(argument: &'static str, given: &str, closest: &'static str) -> CommandError {
+    let given = given.to_owned();
+    let error = UsageError::InvalidValue {
+        argument,
+        given,
+        closest,
+    };
+    error.into()
+}
+
+/// The answers that say where the parts of a project are, and whether its data is encrypted.
+struct Places {
+    /// The secret of the PostgreSQL connection; `None` for SQLite.
+    secret: Option<String>,
+    data: String,
+    encrypted: String,
+    files: Option<String>,
+}
+
+/// The secret that `catalog` answers, `None` for SQLite.
+fn secret_of(catalog: &str) -> Result<Option<String>, CommandError> {
+    if catalog == SQLITE {
+        return Ok(None);
+    }
+    if SecretForm::of_value(&json!({ "secret": catalog })).is_none() {
+        return Err(wrong(CATALOG_SECRET, catalog, "warehouse"));
+    }
+    Ok(Some(catalog.to_owned()))
+}
+
+/// The entries of a project whose `project.toml` is `project`: that file, `models/` and
+/// `sources/`, and with `demo` the demo's sample data and files.
+fn entries(project: &str, demo: bool) -> Vec<Entry> {
     let mut entries = vec![
-        Entry::File("project.toml".to_owned(), project),
-        Entry::Folder("models".to_owned()),
-        Entry::Folder("sources".to_owned()),
-        Entry::File(".gitignore".to_owned(), GITIGNORE.to_owned()),
+        Entry::File("code/project.toml".to_owned(), project.to_owned()),
+        Entry::Folder("code/models".to_owned()),
+        Entry::Folder("code/sources".to_owned()),
     ];
     if demo {
         entries.extend(demo_entries());
@@ -102,7 +146,7 @@ fn entries(name: &str, profile: &str, location: &str, demo: bool) -> Vec<Entry> 
 }
 
 /// The DuckDB file the demo's source reads, under the project.
-const DEMO_DATABASE: &str = "data/shop.duckdb";
+const DEMO_DATABASE: &str = "files/shop.duckdb";
 
 /// The sample data: the table `orders` of the demo's source, 1000 rows over 90 days.
 const DEMO_DATA: [SqlText; 2] = [
@@ -116,23 +160,23 @@ const DEMO_DATA: [SqlText; 2] = [
 ];
 
 /// The files of the demo: the source, a transformation, a gold model and the Ossie model
-/// over it, named by `ossie/latest` (MG-REQ-0719.4).
+/// over it, named by `code/ossie/latest` (MG-REQ-0719.4).
 const DEMO_FILES: [(&str, &str); 5] = [
     (
-        "sources/shop.toml",
-        "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"data/shop.duckdb\"\n\n\
+        "code/sources/shop.toml",
+        "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"files/shop.duckdb\"\n\n\
          [tables.orders]\nkey = \"id\"\ndeletes = \"none\"\n",
     ),
     (
-        "models/stg_orders.sql",
+        "code/models/stg_orders.sql",
         "SELECT id, ordered_on, amount FROM raw.shop__orders\n",
     ),
     (
-        "models/gold/sales/orders.sql",
+        "code/models/gold/sales/orders.sql",
         "SELECT id, ordered_on, amount FROM stg_orders WHERE amount > 0\n",
     ),
-    ("ossie/latest", "shop.yaml\n"),
-    ("ossie/shop.yaml", include_str!("demo/shop.yaml")),
+    ("code/ossie/latest", "shop.yaml\n"),
+    ("code/ossie/shop.yaml", include_str!("demo/shop.yaml")),
 ];
 
 /// The entries `--demo` adds: the sample data and [`DEMO_FILES`].
@@ -147,26 +191,29 @@ fn demo_entries() -> Vec<Entry> {
         .collect()
 }
 
-/// The raw and ops zones of the demo's `project.toml`: local, next to the project folder and
-/// not in it, because the raw catalog holds the encryption keys (MG-REQ-1550.3).
-fn demo_zones(name: &str) -> String {
-    ["raw", "ops"].iter().fold(String::new(), |text, zone| {
-        format!(
-            "{text}\n[{zone}]\nprofile = \"local\"\nlocation = {}\n",
-            toml_string(&format!("../{name}-{zone}")),
-        )
-    })
-}
-
-/// The text of `project.toml`, with its `#:schema` line (MG-REQ-0321, MG-REQ-1349.2).
-fn project_toml(name: &str, profile: &str, location: &str) -> String {
-    format!(
-        "#:schema {}\nname = {}\n\n[gold]\nprofile = {}\nlocation = {}\n",
+/// The text of `project.toml`, with its `#:schema` line (MG-REQ-0321, MG-REQ-1349.2): the name,
+/// whether the data is encrypted, and what differs from the default (MG-REQ-0538.5). With
+/// PostgreSQL the place of the data is always written.
+fn project_toml(name: &str, places: &Places) -> String {
+    let mut text = format!(
+        "#:schema {}\nname = {}\n\n[warehouse]\n",
         ConfigKind::Project.schema_id(),
         toml_string(name),
-        toml_string(profile),
-        toml_string(location),
-    )
+    );
+    if let Some(secret) = &places.secret {
+        text.push_str(&format!(
+            "catalog = {{ secret = {} }}\n",
+            toml_string(secret)
+        ));
+    }
+    if places.secret.is_some() || places.data != DATA {
+        text.push_str(&format!("data = {}\n", toml_string(&places.data)));
+    }
+    text.push_str(&format!("encrypted = {}\n", places.encrypted));
+    if let Some(files) = &places.files {
+        text.push_str(&format!("\n[files]\nlocation = {}\n", toml_string(files)));
+    }
+    text
 }
 
 /// The default project name: the folder name, lowercased, every character outside

@@ -1,15 +1,14 @@
 //! The columns no run can carry, found before anything runs (MG-REQ-0604.3).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use mergus_adapter_ducklake::{Catalog, Zone, zone_storage};
 use mergus_contracts::Diagnostic;
 use mergus_load::raw_off_sources;
 use mergus_plan::PlanRequest;
 use mergus_ports::ResultColumn;
 use mergus_project::{
-    Configuration, ReadModel, ReadProject, RunParameters, SchemaSession, read_sql_step,
+    Catalog, Configuration, ReadModel, ReadProject, RunParameters, SchemaSession, read_sql_step,
 };
 
 use super::{WorkContext, carried, loaded_inputs, stored_columns};
@@ -127,9 +126,8 @@ fn last_loaded(
 /// Whether the raw of `configuration` is read: it has a source, and its catalog is not on a
 /// server unless `on_server`.
 fn reads_raw(configuration: &Configuration, on_server: bool) -> bool {
-    let storages = zone_storage(configuration);
-    let raw = storages.iter().find(|storage| storage.zone == Zone::Raw);
-    let served = raw.is_some_and(|raw| matches!(raw.catalog, Catalog::Postgres { .. }));
+    let catalog = configuration.warehouse(Path::new("")).catalog;
+    let served = matches!(catalog, Catalog::Postgres { .. });
     !configuration.sources.is_empty() && (on_server || !served)
 }
 
@@ -146,15 +144,15 @@ mod tests {
     /// `validate` connects to no server, and a project without a source has no raw.
     #[test]
     fn mg_req_0604_3_raw_on_a_server_is_read_only_by_the_commands_that_connect() {
-        let read = |raw: &str, source: Option<&str>| {
+        let read = |warehouse: &str, source: Option<&str>| {
             let files = SimFileSystem::new();
             let root = Path::new("/shop");
-            files.create_dir_all(&root.join("sources")).unwrap();
-            let project = format!("name = \"shop\"\n\n[raw]\nprofile = {raw}\n");
-            let path = root.join("project.toml");
+            files.create_dir_all(&root.join("code/sources")).unwrap();
+            let project = format!("name = \"shop\"\n\n[warehouse]\n{warehouse}\n");
+            let path = root.join("code/project.toml");
             files.write(&path, project.as_bytes()).unwrap();
             if let Some(source) = source {
-                let path = root.join("sources/erp.toml");
+                let path = root.join("code/sources/erp.toml");
                 files.write(&path, source.as_bytes()).unwrap();
             }
             let configuration = read_configuration(&files, root).unwrap();
@@ -162,9 +160,8 @@ mod tests {
         };
         let erp = "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"erp.duckdb\"\n\n\
                    [tables.customers]\nkey = \"id\"\n";
-        let local = "\"local\"\nlocation = \"lake/raw\"\ncatalog = \"lake/raw.ducklake\"";
-        let served =
-            "\"cloud\"\nlocation = \"s3://lake/raw\"\ncatalog = { secret = \"raw_catalog\" }";
+        let local = "catalog = \"sqlite\"";
+        let served = "catalog = { secret = \"warehouse\" }\ndata = \"/data/shop\"";
         assert_eq!(read(local, Some(erp)), [true, true]);
         assert_eq!(read(served, Some(erp)), [false, true]);
         assert_eq!(read(local, None), [false, false]);

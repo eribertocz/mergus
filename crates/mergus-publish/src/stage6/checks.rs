@@ -8,19 +8,20 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use mergus_adapter::VersionRef;
+use mergus_adapter_ducklake::STORE;
 use mergus_catalog::{CatalogStore, DocumentId, SchemaRelation, copy_hash};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
-use mergus_contracts::names::MENURA_PROGRAM;
 use mergus_menura::Check;
 use mergus_plan::{GateError, StepFailure};
 use mergus_ports::{DatabaseConnection, PortError};
-use mergus_project::ReadProject;
+use mergus_project::{ReadProject, Warehouse};
 use mergus_quality::Gate;
 use serde_json::Value;
 
+use super::PublishTarget;
 use super::candidate::Rows;
 use super::documents::{self, Schema};
-use super::gold::{GOLD_ALIAS, GoldLake};
+use super::gold::GoldLake;
 use super::integrity::unverified;
 use super::outputs::Outputs;
 use super::place::{PROD_ALIAS, Place};
@@ -30,7 +31,7 @@ use super::tables::Tables;
 use super::{INTERNAL, JudgedResults, MENURA, RunPublication, failure};
 use crate::{
     CheckEvent, CheckSession, Documents, GOLD_STORAGE, OmitCause, ProjectPii, PublicationChecks,
-    Summaries, SummaryPlan, SummaryRows, Verified, pin_sources, prod_catalog, run_checks,
+    Summaries, SummaryPlan, SummaryRows, Verified, pin_sources, published_in, run_checks,
 };
 
 /// One gold table as the `catalog_schema` describes it.
@@ -63,19 +64,21 @@ pub(super) struct ProjectChecks<'a> {
     /// (MG-REQ-0815.4) and which keep the bounds of a labelled column out of its profile
     /// (MG-REQ-0818.3).
     pub(super) labels: Option<&'a ProjectPii>,
+    /// Where the store of `prod` is.
+    pub(super) prod_warehouse: &'a Warehouse,
     /// The program Menura is (MG-REQ-0221).
     pub(super) menura: &'a str,
 }
 
 impl<'a> ProjectChecks<'a> {
-    /// The checks of the run of `read`, publishing `tables` to `gold` with the Ossie
-    /// `model`.
+    /// The checks of the run of `read`, publishing `tables` to `gold` as
+    /// `target` says.
     pub(super) fn new(
         ports: &'a RunPublication<'a>,
         read: &'a ReadProject,
         tables: &'a Tables,
         gold: &'a GoldLake,
-        model: Option<&'a Path>,
+        target: &'a PublishTarget,
         catalog: &'a CatalogStore<'a>,
         previous: Option<&'a MergusManifest>,
     ) -> Self {
@@ -84,15 +87,16 @@ impl<'a> ProjectChecks<'a> {
             read,
             tables,
             gold,
-            model,
+            model: target.model.as_deref(),
             catalog,
             previous,
             labels: None,
-            menura: MENURA_PROGRAM,
+            prod_warehouse: &target.stores.prod_warehouse,
+            menura: &target.menura,
         }
     }
 
-    /// A failure of the gold storage, asked to `operation` for `name` (MG-REQ-0905.1).
+    /// A failure of the store, asked to `operation` for `name` (MG-REQ-0905.1).
     pub(super) fn storage(&self, name: &str, operation: Text, message: Text) -> StepFailure {
         let location = &self.gold.location;
         failure(
@@ -145,8 +149,7 @@ impl<'a> ProjectChecks<'a> {
     fn prod_schema(&self) -> Option<(DocumentId, Value)> {
         let mut planned = self.tables.planned.iter();
         planned.find(|table| table.copied || table.reused)?;
-        let every = self.ports.every?;
-        let catalog = prod_catalog(self.ports.files, &self.read.root, every)?;
+        let catalog = published_in(self.ports.files, self.prod_warehouse);
         documents::previous_schema(&catalog, self.ports.prod)
     }
 
@@ -221,12 +224,14 @@ impl<'a> ProjectChecks<'a> {
         if let Some(name) = extra {
             places.entry(name).or_insert_with(|| Place::own(name));
         }
-        let (own, of_prod) = places
-            .into_iter()
-            .map(|(name, place)| place.table(name, version))
-            .partition::<Vec<_>, _>(|table| table.location == GOLD_ALIAS);
-        pin_sources(connection, GOLD_ALIAS, &own)?;
-        pin_sources(connection, PROD_ALIAS, &of_prod)
+        for alias in [STORE, PROD_ALIAS] {
+            let of_store = places.iter().filter(|(_, place)| place.alias == alias);
+            let pinned: Vec<_> = of_store
+                .map(|(name, place)| place.table(name, version))
+                .collect();
+            pin_sources(connection, alias, &pinned)?;
+        }
+        Ok(())
     }
 }
 

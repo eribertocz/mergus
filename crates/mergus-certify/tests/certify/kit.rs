@@ -1,3 +1,4 @@
+// size: one adapter in memory with a flaw for each check, and the test of each check
 //! MG-REQ-0289: the kit passes a conforming in-memory adapter, and fails adapters that break
 //! one rule each: the check named in the report is the one that breaks.
 
@@ -161,6 +162,11 @@ impl StorageAdapter for Memory {
         Ok(VersionRef::new((lake.len() - 1).to_string()))
     }
 
+    fn discard(&mut self) -> Result<(), AdapterError> {
+        self.staged.clear();
+        Ok(())
+    }
+
     fn pin_recipe(&self, _: &str, version: &VersionRef) -> Result<PinRecipe, AdapterError> {
         self.call()?;
         let known =
@@ -246,6 +252,10 @@ impl StorageAdapter for OtherRows {
 
     fn commit(&mut self) -> Result<VersionRef, AdapterError> {
         self.0.commit()
+    }
+
+    fn discard(&mut self) -> Result<(), AdapterError> {
+        self.0.discard()
     }
 
     fn pin_recipe(&self, table: &str, version: &VersionRef) -> Result<PinRecipe, AdapterError> {

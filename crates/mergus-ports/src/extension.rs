@@ -5,10 +5,13 @@
 pub enum Extension {
     /// `ducklake`, for DuckLake catalogs.
     DuckLake,
-    /// `postgres`, for PostgreSQL sources (MG-REQ-0196.2).
+    /// `postgres`, for PostgreSQL sources (MG-REQ-0196.2), and for a store and its operations
+    /// in PostgreSQL (MG-REQ-0532.3).
     Postgres,
-    /// `httpfs`, whose crypto module DuckDB needs to write the files of an encrypted DuckLake
-    /// catalog (MG-REQ-0515).
+    /// `sqlite`, for the catalog of a store in SQLite and for its operations (MG-REQ-0532.2).
+    Sqlite,
+    /// `httpfs`, whose crypto module DuckDB needs to write the files of an encrypted store
+    /// (MG-REQ-0543).
     Httpfs,
 }
 
@@ -19,6 +22,7 @@ impl Extension {
         match self {
             Self::DuckLake => "ducklake",
             Self::Postgres => "postgres",
+            Self::Sqlite => "sqlite",
             Self::Httpfs => "httpfs",
         }
     }

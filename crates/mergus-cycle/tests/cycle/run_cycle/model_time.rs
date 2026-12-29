@@ -15,19 +15,19 @@ use mergus_sim::{ClockFaults, SimClock, SimFileSystem};
 
 use crate::run_cycle::finalizer::only_stg_kept;
 use crate::run_cycle::fixture::{
-    BIG, COUNT, Log, STG, cleared, database, fingerprint, models, project, read, root,
+    BIG, COUNT, Log, STG, cleared, database, fingerprint, models, project, read, work as folder,
 };
 
 /// The three models of the fixture, `orders_big` with `wall_time = "10 seconds"`.
 #[cfg(test)]
 fn limited_project() -> SimFileSystem {
     project(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("models/stg_orders.sql", STG),
-        ("models/orders_big.sql", BIG),
-        ("models/orders_count.sql", COUNT),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/models/stg_orders.sql", STG),
+        ("code/models/orders_big.sql", BIG),
+        ("code/models/orders_count.sql", COUNT),
         (
-            "models/mergus.toml",
+            "code/models/mergus.toml",
             "[orders_big]\nwall_time = \"10 seconds\"\n",
         ),
     ])
@@ -45,7 +45,7 @@ fn ran(
     let clock = SimClock::new(7, Timestamp::from_unix_nanos(0), ClockFaults::default());
     let database = database();
     let project = read(files);
-    let run = Run::begin_with_limits(files, root(), "run1", CancelToken::new(), limits, &clock)
+    let run = Run::begin_with_limits(files, folder(), "run1", CancelToken::new(), limits, &clock)
         .unwrap()
         .with_model_wall_times(model_wall_times(&project));
     let planned = crate::run_cycle::fixture::plan(&project, run.available(), 1);

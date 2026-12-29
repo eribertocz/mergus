@@ -55,24 +55,27 @@ fn execute(store: &mut OpsStore, sql: &SqlText, params: &[&str]) {
     store.execute(sql, &params).unwrap();
 }
 
+// size: one history: the rows of each table that the audit joins
 #[cfg(test)]
-/// The history of the publishing run: its `ops.runs` row, its lineage, the quality of
+/// The history of the publishing run: its `runs` row, its lineage, the quality of
 /// `orders` and of another model, and the loads of `erp.orders`.
 fn history(store: &mut OpsStore) {
     execute(
         store,
         &sql!(
-            "INSERT INTO runs (run_id, command, environment, started_at, status, manifest_id) \
+            "INSERT INTO {into} (run_id, command, environment, started_at, status, manifest_id) \
          VALUES (?, 'run', 'prod', CAST('2026-11-22 10:00:00' AS TIMESTAMP), 'succeeded', \
-         '00f067aa0ba902b7a3ce929d0e0e4736')"
+         '00f067aa0ba902b7a3ce929d0e0e4736')",
+            into = common::table("runs")
         ),
         &[PUBLISHER],
     );
     execute(
         store,
         &sql!(
-            "INSERT INTO lineage VALUES (?, 'orders', NULL, 'raw.erp__orders', NULL, \
-         CAST('2026-11-22 10:00:00' AS TIMESTAMP))"
+            "INSERT INTO {into} VALUES (?, 'orders', NULL, 'raw.erp__orders', NULL, \
+         CAST('2026-11-22 10:00:00' AS TIMESTAMP))",
+            into = common::table("lineage")
         ),
         &[PUBLISHER],
     );
@@ -84,8 +87,9 @@ fn history(store: &mut OpsStore) {
         execute(
             store,
             &sql!(
-                "INSERT INTO quality VALUES (?, ?, ?, 'builtin', ?, CAST(? AS BIGINT), NULL, \
-             CAST('2026-11-22 10:00:03' AS TIMESTAMP))"
+                "INSERT INTO {into} VALUES (?, ?, ?, 'builtin', ?, CAST(? AS BIGINT), NULL, \
+             CAST('2026-11-22 10:00:03' AS TIMESTAMP))",
+                into = common::table("quality")
             ),
             &[PUBLISHER, model, test, status, failing],
         );
@@ -97,9 +101,10 @@ fn history(store: &mut OpsStore) {
         execute(
             store,
             &sql!(
-                "INSERT INTO loads (run_id, source, table_name, mode, rows, status, started_at, \
+                "INSERT INTO {into} (run_id, source, table_name, mode, rows, status, started_at, \
              finished_at) SELECT ?, 'erp', 'orders', 'full', CAST(? AS BIGINT), 'succeeded', \
-             f, f FROM (SELECT CAST(? AS TIMESTAMP) AS f)"
+             f, f FROM (SELECT CAST(? AS TIMESTAMP) AS f)",
+                into = common::table("loads")
             ),
             &[run, rows, finished],
         );
@@ -166,7 +171,10 @@ fn mg_req_1123_audit_at_time_does_not_invent_what_retention_removed() {
     history(&mut store);
     execute(
         &mut store,
-        &sql!("DELETE FROM runs WHERE run_id = ?"),
+        &sql!(
+            "DELETE FROM {into} WHERE run_id = ?",
+            into = common::table("runs")
+        ),
         &[PUBLISHER],
     );
     drop(store);

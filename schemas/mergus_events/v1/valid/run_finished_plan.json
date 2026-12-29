@@ -12,7 +12,7 @@
   "result": {
     "plan": {
       "plan_id": "0f343b0931126a20f133d67c2b018a3b",
-      "file": ".mergus/plans/0f343b0931126a20f133d67c2b018a3b.json",
+      "file": "/home/ana/.cache/mergus/work/5f2c81d09a7be346/plans/0f343b0931126a20f133d67c2b018a3b.json",
       "impacts": [
         {
           "source": "erp",

@@ -156,6 +156,16 @@ fn mg_req_0285_2_replaces_only_the_rows_of_the_keys() {
     assert_eq!(amounts(table.read_at("t", &version).unwrap()), [10, 21, 50]);
 }
 
+/// MG-REQ-1549: an adapter written before `discard` says that it forgets nothing.
+#[test]
+fn mg_req_1549_an_adapter_without_discard_says_so() {
+    let mut table = Table::default();
+    let data = rows(&[(Some(1), "a", 10)]);
+    table.write("t", WriteMode::Append, stream(data)).unwrap();
+    let error = table.discard().unwrap_err().to_string();
+    assert!(error.contains("did not commit"), "{error}");
+}
+
 #[test]
 fn mg_req_0285_2_the_first_rows_make_the_table() {
     let mut table = Table::default();

@@ -1,6 +1,6 @@
 //! MG-REQ-0693 to MG-REQ-0698: the parameters of a project with the real binary on real DuckDB
 //! and, when an interpreter with `polars` is found, on Polars: a run computes with the value of
-//! `project.toml`, a changed one computes again only what reads it, `preview` takes another
+//! `code/project.toml`, a changed one computes again only what reads it, `preview` takes another
 //! value, and `ls` lists them.
 
 use std::path::{Path, PathBuf};
@@ -40,23 +40,23 @@ fn project(name: &str) -> PathBuf {
         ),
         ("other", "SELECT id FROM raw.seed__codes"),
     ] {
-        write(&root.join("models").join(format!("{model}.sql")), sql);
+        write(&root.join("code/models").join(format!("{model}.sql")), sql);
     }
     root
 }
 
-/// Adds `toml` to the `project.toml` of `root`.
+/// Adds `toml` to the `code/project.toml` of `root`.
 #[cfg(test)]
 fn declare(root: &Path, toml: &str) {
-    let file = root.join("project.toml");
+    let file = root.join("code/project.toml");
     let text = String::from_utf8(RealFileSystem.read(&file).unwrap()).unwrap();
     write(&file, &format!("{text}{toml}"));
 }
 
-/// Replaces `from` by `to` in the `project.toml` of `root`.
+/// Replaces `from` by `to` in the `code/project.toml` of `root`.
 #[cfg(test)]
 fn change(root: &Path, from: &str, to: &str) {
-    let file = root.join("project.toml");
+    let file = root.join("code/project.toml");
     let text = String::from_utf8(RealFileSystem.read(&file).unwrap()).unwrap();
     assert!(text.contains(from), "{text}");
     write(&file, &text.replacen(from, to, 1));
@@ -164,7 +164,7 @@ fn mg_req_0697_3_preview_says_the_value_and_its_origin() {
     // 3. Each value says where it comes from, and no earlier result is shown for another one.
     let declared = shown(&[]);
     assert_eq!(ids(&declared), ["8"]);
-    assert_eq!(declared["parameters"], used("8", "project.toml"));
+    assert_eq!(declared["parameters"], used("8", "code/project.toml"));
     let given = shown(&["--param", "min_id=1"]);
     assert_eq!(ids(&given), ["7", "8"]);
     assert_eq!(given["parameters"], used("1", "--param"));
@@ -302,14 +302,14 @@ fn mg_req_0698_parameters_listed() {
             "value": value,
         })
     };
-    assert_eq!(prod[5], min_id("8", "project.toml"));
+    assert_eq!(prod[5], min_id("8", "code/project.toml"));
     assert_eq!(
         listed(&["--env", "staging"])[5],
         min_id("7", "environment staging")
     );
 
     // A `.py` model reads them too.
-    write(&root.join("models").join("lazy.py"), POLARS);
+    write(&root.join("code/models").join("lazy.py"), POLARS);
     if with_polars(&root) {
         assert_eq!(listed(&[])[5]["read_by"], json!(["kept", "lazy"]));
     }
@@ -319,7 +319,7 @@ fn mg_req_0698_parameters_listed() {
 fn mg_req_0698_parameters_listed_without_the_python() {
     let root = project("parameters-no-python");
     declare(&root, "\n[python]\ninterpreter = '/no/python'\n");
-    write(&root.join("models").join("lazy.py"), POLARS);
+    write(&root.join("code/models").join("lazy.py"), POLARS);
     // The Python that would read `lazy` is not there: a warning says it, and the parameters are
     // listed with the SQL models that read them.
     let (events, code, stderr) = mergus(&root, &["ls", "--parameters", "--json"]);
@@ -350,7 +350,7 @@ fn mg_req_0698_parameters_listed_for_a_person() {
     let text = String::from_utf8(output.stdout).unwrap();
     for line in [
         "run_date DATE: The date of the run's start time in UTC (mergus); read by dated\n",
-        "countries VARCHAR[] = [\"PE\",\"BO\"] (project.toml); read by dated\n",
+        "countries VARCHAR[] = [\"PE\",\"BO\"] (code/project.toml); read by dated\n",
         "period_end TIMESTAMPTZ: End of that period, excluded (mergus); read by no model\n",
     ] {
         assert!(text.contains(line), "{line}: {text}");
@@ -364,7 +364,7 @@ fn mg_req_0695_polars_steps_compute_with_the_parameters() {
         return;
     }
     let root = project("parameters-polars");
-    write(&root.join("models").join("lazy.py"), POLARS);
+    write(&root.join("code/models").join("lazy.py"), POLARS);
     if !with_polars(&root) {
         return;
     }
@@ -377,8 +377,8 @@ fn mg_req_0695_polars_steps_compute_with_the_parameters() {
     assert_eq!(
         shown["parameters"],
         json!([
-            {"name": "min_id", "value": "8", "origin": "project.toml"},
-            {"name": "since", "value": "\"2026-04-01\"", "origin": "project.toml"},
+            {"name": "min_id", "value": "8", "origin": "code/project.toml"},
+            {"name": "since", "value": "\"2026-04-01\"", "origin": "code/project.toml"},
         ])
     );
     let args = ["preview", "lazy", "--step", "big", "--param", "min_id=1"];

@@ -1,7 +1,7 @@
 # The texts of `mergus-project` (MG-REQ-1318).
 
 project-undeclared-environment = el entorno `{ $name }` no está declarado; el declarado más parecido es `{ $closest }`
-project-unknown = `--param`: `[parameters]` de `project.toml` no declara `{ $name }`{ terms-did-you-mean }
+project-unknown = `--param`: `[parameters]` de `code/project.toml` no declara `{ $name }`{ terms-did-you-mean }
 project-invalid = `--param`: el valor de `{ $name }`, un `{ $declared }`, { $reason }
 project-other-type = `--param`: `{ $name }` es un `{ $declared }`, pero el valor es un `{ $given }`
 project-step-edit-error = `{ $path }`: { $reason }; no se escribió nada
@@ -43,8 +43,8 @@ project-positional-parameter = `{ $path }` línea { $line } columna { $column }:
 project-forbidden-macro-file = `{ $path }`: { $reason }; un archivo de macros solo contiene instrucciones CREATE MACRO
 project-duplicate-macro = la macro `{ $name }` está definida dos veces: `{ $first }` y `{ $path }`
 project-macro-shadows-builtin = `{ $path }`: la macro `{ $name }` oculta la función propia de DuckDB `{ $builtin }`
-project-undeclared-seed = la semilla `{ $path }` no está declarada; añade `[seeds.{ $name }]` con los tipos de sus columnas a `project.toml`
-project-seed-without-file = `{ $path }` línea { $line }: la semilla `{ $name }` está declarada, pero falta `seeds/{ $name }.csv`
+project-undeclared-seed = la semilla `{ $path }` no está declarada; añade `[seeds.{ $name }]` con los tipos de sus columnas a `code/project.toml`
+project-seed-without-file = `{ $path }` línea { $line }: la semilla `{ $name }` está declarada, pero falta `code/seeds/{ $name }.csv`
 project-unknown-seed-key = `{ $path }` línea { $line }: clave de semilla desconocida `{ $key }`{ terms-did-you-mean }
 project-unknown-seed-type = `{ $path }` línea { $line }: clave `{ $key }`: `{ $type_name }` no es un tipo de columna de DuckDB como lo escribe DESCRIBE, por ejemplo `BIGINT` o `VARCHAR`
 project-schema = el esquema de configuración `{ $detail }` no es válido
@@ -66,11 +66,11 @@ project-name-taken = `{ $path }`{ $located ->
    *[seed] la semilla
   } `{ $name }` se llama como el { $like ->
     [run] parámetro de ejecución
-   *[project] parámetro de `project.toml`
+   *[project] parámetro de `code/project.toml`
   } `{ $name }`; cambia el nombre de uno de los dos
 project-parameter-unknown = `{ $path }` línea { $line } columna { $column }: el paso `{ $step }` nombra el parámetro `{ $name }`, que { $period ->
     [yes] solo tiene un modelo incremental con `partition_by`
-   *[no] no da ni una ejecución ni `project.toml`
+   *[no] no da ni una ejecución ni `code/project.toml`
   }{ terms-did-you-mean }; puede usar { $usable }
 project-annotation = `{ $path }` línea { $line } columna { $column }: el argumento `{ $argument }` del paso `{ $step }` está anotado `{ $annotation }`, pero recibe un `{ $received }`
 project-async-step = `{ $path }` línea { $line }: el paso `{ $step }` es un `async def`; un paso es un `def` simple, o llámalo `_{ $step }` para que sea una función auxiliar privada

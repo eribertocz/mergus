@@ -9,7 +9,7 @@ use mergus_ports::CancelToken;
 pub type Extraction<'a> = Box<dyn FnMut(&CancelToken) -> Result<(), StepFailure> + 'a>;
 
 /// Takes the snapshot of raw that the segments read, once, after every extraction ran:
-/// typically [`crate::raw_snapshot`] of the raw adapter, which is closed then, so that the
+/// typically [`crate::take_raw_snapshot`] of the store, which is closed then, so that the
 /// segments attach raw read-only without it.
 pub type RawSnapshot<'a> = Box<dyn FnOnce() -> Result<Option<i64>, StepFailure> + 'a>;
 

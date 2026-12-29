@@ -154,9 +154,7 @@ mod tests {
             read_only: false,
             snapshot: None,
         };
-        session
-            .attach_ducklake_encrypted(&catalog.catalog, &access)
-            .unwrap();
+        session.attach_ducklake(&catalog.catalog, &access).unwrap();
         run(session.as_mut())
     }
 
@@ -187,6 +185,7 @@ mod tests {
             alias: "raw".to_owned(),
             metadata: root.join("raw.ducklake").display().to_string(),
             data_path: format!("{}/", root.join("data").display()),
+            encrypted: false,
         };
         drop(session);
         let named = SqlCatalog {

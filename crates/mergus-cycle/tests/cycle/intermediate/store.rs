@@ -10,6 +10,7 @@ use arrow::array::{ArrayRef, AsArray, Int64Array, RecordBatch};
 use arrow::datatypes::Int64Type;
 use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
+use mergus_adapter_ducklake::STORE;
 use mergus_cycle::{
     Executed, IntermediatePorts, Intermediates, ModelWork, ReadPorts, Run, RunError, StepContext,
     Work, plan_project, read_project,
@@ -26,7 +27,7 @@ use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimKeychain};
 
 use crate::run_cycle::fixture::{ERP, cleared};
 
-/// A project with a raw store outside it, and what its runs read and write through.
+/// A project with a store outside it, and what its runs read and write through.
 pub struct Store {
     pub dir: PathBuf,
     pub database: RealDatabase,
@@ -74,7 +75,7 @@ pub fn works(values: &[(&str, &[i64])]) -> BTreeMap<String, Box<dyn ModelWork>> 
 #[cfg(test)]
 impl Store {
     /// A project of `base`, the stored `codes` that reads it and `doubled` that reads `codes`,
-    /// with `raw` as its raw store; `None` when the `ducklake` extension is missing.
+    /// with `store` as its store; `None` when the `ducklake` extension is missing.
     pub fn new() -> Option<Self> {
         let in_ci = RealEnvironment.var("CI").is_some();
         let database = RealDatabase::new(&RealEnvironment.cache_dir()?);
@@ -85,17 +86,17 @@ impl Store {
             clock: SimClock::new(1, Timestamp::from_unix_nanos(1_000), ClockFaults::default()),
             loads: Cell::new(0),
         };
-        let raw = store.dir.join("raw").display().to_string();
-        let toml = format!("name = \"sales\"\n[raw]\nprofile = \"local\"\nlocation = '{raw}'\n");
-        store.write("project.toml", &toml);
+        let own = store.dir.join("store").display().to_string();
+        let toml = format!("name = \"sales\"\n[warehouse]\nlocation = '{own}'\n");
+        store.write("code/project.toml", &toml);
         store.write(
-            "models/base.sql",
+            "code/models/base.sql",
             "SELECT sale_id AS id FROM raw.erp__sales",
         );
-        store.write("models/codes.sql", "SELECT id FROM base");
-        store.write("models/doubled.sql", "SELECT id * 2 AS id FROM codes");
-        store.write("models/mergus.toml", "[codes]\nmaterialize = true\n");
-        store.write("sources/erp.toml", ERP);
+        store.write("code/models/codes.sql", "SELECT id FROM base");
+        store.write("code/models/doubled.sql", "SELECT id * 2 AS id FROM codes");
+        store.write("code/models/mergus.toml", "[codes]\nmaterialize = true\n");
+        store.write("code/sources/erp.toml", ERP);
         RealFileSystem
             .create_dir_all(&store.dir.join("try"))
             .unwrap();
@@ -124,16 +125,17 @@ impl Store {
         RealFileSystem.write(&path, text.as_bytes()).unwrap();
     }
 
-    /// The catalog of a raw store in `directory`.
+    /// The catalog of a store in `directory`.
     pub fn catalog(directory: &Path) -> DuckLakeCatalog {
         DuckLakeCatalog {
-            alias: "raw".to_owned(),
-            metadata: directory.join("catalog.ducklake").display().to_string(),
+            alias: STORE.to_owned(),
+            metadata: format!("sqlite:{}", directory.join("catalog.sqlite").display()),
             data_path: format!("{}/", directory.join("data").display()),
+            encrypted: false,
         }
     }
 
-    /// A session on the catalog of the raw store in `directory`.
+    /// A session on the catalog of the store in `directory`.
     pub fn attach(
         &self,
         directory: &Path,
@@ -144,7 +146,7 @@ impl Store {
             read_only,
             snapshot: None,
         };
-        session.attach_ducklake_encrypted(&Self::catalog(directory), &access)?;
+        session.attach_ducklake(&Self::catalog(directory), &access)?;
         Ok(session)
     }
 
@@ -159,8 +161,8 @@ impl Store {
         read_project(&ports, &self.root()).unwrap()
     }
 
-    /// The raw store of the project, seen from `environment`.
-    pub fn open(&self, environment: &str) -> Option<Intermediates<'_>> {
+    /// The store of the project, seen from `environment`.
+    pub fn open(&self, environment: &str) -> Intermediates<'_> {
         self.open_on(&self.database, environment)
     }
 
@@ -169,7 +171,7 @@ impl Store {
         &'a self,
         database: &'a dyn Database,
         environment: &str,
-    ) -> Option<Intermediates<'a>> {
+    ) -> Intermediates<'a> {
         let (variables, keychain) = (
             SimEnvironment::new([] as [(&str, &str); 0], None),
             SimKeychain::new(),
@@ -194,9 +196,9 @@ impl Store {
         Intermediates::open(ports, &secrets, place, environment).unwrap()
     }
 
-    /// The tables the raw store holds, as `environment` sees them.
+    /// The tables the store holds, as `environment` sees them.
     pub fn stored(&self, environment: &str) -> BTreeMap<String, StoredTable> {
-        self.open(environment).unwrap().stored().unwrap()
+        self.open(environment).stored().unwrap()
     }
 
     /// The plan of every model in `environment`, made from the tables `stored`.
@@ -217,13 +219,13 @@ impl Store {
         plan: &Plan,
         works: BTreeMap<String, Box<dyn ModelWork>>,
     ) -> Result<Executed, RunError> {
-        let root = self.root();
-        let run = Run::begin(&RealFileSystem, &root, "run1", CancelToken::new()).unwrap();
+        let work = self.dir.join("work");
+        let run = Run::begin(&RealFileSystem, &work, "run1", CancelToken::new()).unwrap();
         let adopted = run.adopt(plan).unwrap();
         let mut work = Work {
             extractions: Vec::new(),
             raw_snapshot: None,
-            models: self.open(environment).unwrap().storing(plan, works),
+            models: self.open(environment).storing(plan, works),
             bytes_scanned: None,
         };
         let result = run.execute(&adopted, &cleared(), &mut work);
@@ -234,10 +236,10 @@ impl Store {
 
     /// The model, the environment and the use, in microseconds, of each stored table.
     pub fn rows(&self) -> Vec<(String, String, i64)> {
-        let mut session = self.attach(&self.dir.join("raw"), true).unwrap();
+        let mut session = self.attach(&self.dir.join("store"), true).unwrap();
         let query = sql!(
             "SELECT model, environment, epoch_us(used_at) \
-                     FROM raw.intermediate.mergus_stored ORDER BY model"
+                     FROM mergus_store.mergus.stored ORDER BY model"
         );
         let mut rows = Vec::new();
         for batch in session.query_arrow(&query, &[]).unwrap() {

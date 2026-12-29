@@ -4,22 +4,25 @@ use super::{Machine, assert_story};
 
 /// A project of four models, one of them gold.
 const SHOP: [(&str, &str); 6] = [
-    ("project.toml", "name = \"shop\"\n[parameters]\nleast = 2\n"),
     (
-        "models/orders.sql",
+        "code/project.toml",
+        "name = \"shop\"\n[parameters]\nleast = 2\n",
+    ),
+    (
+        "code/models/orders.sql",
         "SELECT 1 AS id UNION ALL SELECT 2 UNION ALL SELECT 3\n",
     ),
     (
-        "models/large.sql",
+        "code/models/large.sql",
         "SELECT id FROM orders WHERE id >= $least\n",
     ),
     (
-        "models/gold/trade/best.sql",
+        "code/models/gold/trade/best.sql",
         "SELECT count(*) AS n FROM large\n",
     ),
-    ("models/other.sql", "SELECT 7 AS id\n"),
+    ("code/models/other.sql", "SELECT 7 AS id\n"),
     (
-        "models/mergus.toml",
+        "code/models/mergus.toml",
         "[orders]\ntags = [\"daily\", \"base\"]\n[other]\ntags = [\"daily\"]\n",
     ),
 ];
@@ -40,16 +43,16 @@ fn mg_req_1305_words_select_the_models_and_say_why() {
     machine.select(&["odrers"], None);
     machine.select(&["tag:dayly"], None);
     machine.select(&["tag:"], None);
-    machine.select(&["path:models/orders.sql"], None);
-    machine.select(&["path:models/gold/"], None);
-    machine.select(&["path:models/gol"], None);
+    machine.select(&["path:code/models/orders.sql"], None);
+    machine.select(&["path:code/models/gold/"], None);
+    machine.select(&["path:code/models/gol"], None);
     machine.select(&["source:erp"], None);
     machine.write(
-        "sources/erp.toml",
+        "code/sources/erp.toml",
         "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"<directory>/erp.duckdb\"\n\
          [tables.sales]\nkey = \"id\"\n",
     );
-    machine.write("models/other.sql", "SELECT id FROM raw.erp__sales\n");
+    machine.write("code/models/other.sql", "SELECT id FROM raw.erp__sales\n");
     machine.select(&["source:erp"], None);
     machine.select(&["source:erq"], None);
     machine.select(&["+"], None);
@@ -63,7 +66,7 @@ fn mg_req_0717_a_plan_joins_what_a_model_needs() {
     machine.check();
     machine.run(&["+best"]);
     machine.plan(&["best"]);
-    machine.write("models/orders.sql", "SELECT 5 AS id\n");
+    machine.write("code/models/orders.sql", "SELECT 5 AS id\n");
     machine.plan(&["large"]);
     machine.plan(&["best"]);
     assert_story!(machine, "planned");
@@ -73,37 +76,40 @@ fn mg_req_0717_a_plan_joins_what_a_model_needs() {
 fn mg_req_0702_a_project_that_cannot_run_is_refused_before_it_starts() {
     let mut machine = Machine::new(&SHOP);
     // A type no run carries.
-    machine.write("models/other.sql", "SELECT {'a': 1}::VARIANT AS odd\n");
+    machine.write("code/models/other.sql", "SELECT {'a': 1}::VARIANT AS odd\n");
     machine.plan(&["other"]);
     machine.check();
     machine.run(&["other"]);
     // A refresh that cannot be planned.
-    machine.write("models/other.sql", "SELECT 7 AS id\n");
+    machine.write("code/models/other.sql", "SELECT 7 AS id\n");
     machine.write(
-        "models/mergus.toml",
+        "code/models/mergus.toml",
         "[orders]\nrefresh = \"incremental\"\n[other]\nrefresh = \"incremental\"\n",
     );
     machine.plan(&["orders"]);
     machine.check();
     // An environment that is not declared.
-    machine.write("models/mergus.toml", "");
+    machine.write("code/models/mergus.toml", "");
     machine.env = "staging";
     machine.check();
     // A secret written where its name goes.
     machine.env = "prod";
     machine.write(
-        "sources/crm.toml",
+        "code/sources/crm.toml",
         "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"crm\", kind = 1 }\n\
          [tables.customers]\n",
     );
     machine.check();
-    machine.write("sources/crm.toml", "kind = \"files\"\nlocation = \".\"\n");
+    machine.write(
+        "code/sources/crm.toml",
+        "kind = \"files\"\nlocation = \".\"\n",
+    );
     // Problems of the files, all at once.
-    machine.write("models/mergus.toml", "[others]\ntags = [\"daily\"]\n");
-    machine.write("models/other.sql", "SELECT id FROM odrers\n");
+    machine.write("code/models/mergus.toml", "[others]\ntags = [\"daily\"]\n");
+    machine.write("code/models/other.sql", "SELECT id FROM odrers\n");
     machine.check();
-    machine.write("models/sub/orders.sql", "SELECT 1 AS id\n");
-    machine.write("models/Bad Name.sql", "SELECT 1 AS id\n");
+    machine.write("code/models/sub/orders.sql", "SELECT 1 AS id\n");
+    machine.write("code/models/Bad Name.sql", "SELECT 1 AS id\n");
     machine.check();
     assert_story!(machine, "refused");
 }
@@ -113,25 +119,25 @@ fn mg_req_0702_a_project_that_cannot_run_is_refused_before_it_starts() {
 #[test]
 fn mg_req_1036_a_plan_stops_at_personal_data() {
     let mut machine = Machine::new(&SHOP);
-    machine.write("models/report.sql", "SELECT n FROM best\n");
+    machine.write("code/models/report.sql", "SELECT n FROM best\n");
     machine.plan(&["report"]);
     machine.run(&["+report"]);
     machine.plan(&["report"]);
     // So is one that only a test of what it computes names.
     machine.write(
-        "models/mergus.toml",
+        "code/models/mergus.toml",
         "[other]\nchecks = { relationship = { id = \"best.n\" } }\n",
     );
-    machine.write("models/large.sql", "SELECT id FROM orders\n");
+    machine.write("code/models/large.sql", "SELECT id FROM orders\n");
     machine.plan(&["other"]);
     machine.write(
-        "sources/erp.toml",
+        "code/sources/erp.toml",
         "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"<directory>/erp.duckdb\"\n\
          [tables.customers]\nkey = \"id\"\n[pii]\n\
          \"customers.email\" = { allow = true, reason = \"support\" }\n",
     );
     machine.write(
-        "models/gold/trade/best.sql",
+        "code/models/gold/trade/best.sql",
         "SELECT email AS n FROM raw.erp__customers\n",
     );
     machine.plan(&["best"]);

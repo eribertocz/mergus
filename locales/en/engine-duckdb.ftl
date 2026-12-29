@@ -37,6 +37,6 @@ engine-duckdb-file-not-unicode = the DuckDB file `{ $path }` is not valid Unicod
 engine-duckdb-not-found = it was not found
 engine-duckdb-access-denied = access to it was denied
 engine-duckdb-no-extension = its DuckDB extension is unavailable
-engine-duckdb-not-encrypted = it is not encrypted
+engine-duckdb-other-encryption = whether its data is encrypted is not what `code/project.toml` says
 engine-duckdb-connection-failed = the connection failed
 engine-duckdb-path-not-unicode = the path is not valid Unicode

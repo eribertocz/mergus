@@ -175,20 +175,13 @@ impl DatabaseConnection for DuckLakeConnection {
         self.inner.append_arrow(table, batch)
     }
 
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
-        self.catalog(&format!("catalog attach `{}`", catalog.alias), true)?;
-        self.inner.attach_ducklake(catalog)?;
-        self.attached.insert(catalog.alias.clone());
-        Ok(())
-    }
-
-    fn attach_ducklake_encrypted(
+    fn attach_ducklake(
         &mut self,
         catalog: &DuckLakeCatalog,
         access: &DuckLakeAccess,
     ) -> Result<(), PortError> {
         self.catalog(&format!("catalog attach `{}`", catalog.alias), true)?;
-        self.inner.attach_ducklake_encrypted(catalog, access)?;
+        self.inner.attach_ducklake(catalog, access)?;
         self.attached.insert(catalog.alias.clone());
         Ok(())
     }

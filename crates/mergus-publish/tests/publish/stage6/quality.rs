@@ -52,7 +52,7 @@ fn connection() -> Box<dyn DatabaseConnection> {
 /// The tests of `a` in `checks`, the text of its folder file, read with DuckDB's parser.
 pub(super) fn entries(checks: &str) -> Vec<CheckEntry> {
     let (files, root) = (SimFileSystem::new(), Path::new("/project"));
-    let models = root.join("models");
+    let models = root.join("code/models");
     files.create_dir_all(&models).unwrap();
     files.write(&models.join("a.sql"), b"SELECT 1").unwrap();
     files

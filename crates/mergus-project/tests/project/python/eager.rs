@@ -9,7 +9,7 @@ fn mg_req_0616_collect_rejected() {
             "MG-0624",
             Some(line),
             format!(
-                "`models/eager.py` line {line} column {column}: `{call}` makes the data eager; \
+                "`code/models/eager.py` line {line} column {column}: `{call}` makes the data eager; \
                  return the LazyFrame"
             ),
         )

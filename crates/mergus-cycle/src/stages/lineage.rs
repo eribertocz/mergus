@@ -1,4 +1,4 @@
-//! The `ops.lineage` rows of a run: what each model it computed reads (MG-REQ-1122.6).
+//! The `lineage` rows of a run: what each model it computed reads (MG-REQ-1122.6).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -138,7 +138,7 @@ pub(super) fn written<'r>(
     written
 }
 
-/// The `ops.lineage` rows of each model of `written`, whose results have `columns`
+/// The `lineage` rows of each model of `written`, whose results have `columns`
 /// (MG-REQ-1122.6).
 ///
 /// # Errors

@@ -244,7 +244,8 @@ mod tests {
         assert!(python.contains("  python install  "), "{python}");
         assert!(!python.contains("validate"), "{python}");
         let init = help(&args(&["init", "--help"])).unwrap();
-        assert!(init.contains("--profile <local>"), "{init}");
-        assert!(init.contains(" Default: `gold`."), "{init}");
+        assert!(init.contains("--catalog-secret <value>"), "{init}");
+        let catalog = help(&args(&["catalog", "move", "--help"])).unwrap();
+        assert!(catalog.contains("--to <postgres|sqlite>"), "{catalog}");
     }
 }

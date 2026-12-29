@@ -6,7 +6,7 @@ use mergus_ports::FileSystem;
 use mergus_ports::real::RealDatabase;
 
 use super::super::publish::run_on;
-use super::super::{PROJECT, ROOT, project};
+use super::super::{PROJECT, ROOT, project, worked};
 use super::{Step, dev_showing, everything, two_models};
 
 /// MG-REQ-1308: a saved model shows its rows as `mergus preview` does, what the engine rejects
@@ -18,9 +18,12 @@ fn mg_req_1308_a_saved_model_shows_its_rows() {
         &files,
         &[],
         &[
-            Step::Save("models/orders.sql", "SELECT 10 AS id"),
-            Step::Save("models/orders.sql", "SELECT CAST('ten' AS INTEGER) AS id"),
-            Step::Save("models/orders.sql", "SELECT id + 5 AS id FROM slow"),
+            Step::Save("code/models/orders.sql", "SELECT 10 AS id"),
+            Step::Save(
+                "code/models/orders.sql",
+                "SELECT CAST('ten' AS INTEGER) AS id",
+            ),
+            Step::Save("code/models/orders.sql", "SELECT id + 5 AS id FROM slow"),
             Step::Interrupt,
         ],
     );
@@ -32,9 +35,11 @@ fn mg_req_1308_a_saved_model_shows_its_rows() {
     let mut left = Vec::new();
     everything(&files, Path::new(ROOT), &mut left);
     let made = left.iter().map(|(name, _)| name.as_str());
-    let made: Vec<&str> = made.filter(|name| name.contains(".mergus")).collect();
-    let previews = "/work/sales/.mergus/work/previews/";
-    let version = "/work/sales/.mergus/state_version";
+    let made: Vec<&str> = made
+        .filter(|name| name.contains("mergus") && !name.ends_with("mergus.toml"))
+        .collect();
+    let previews = &worked("previews/");
+    let version = &format!("{ROOT}/mergus/published/catalog/state_version");
     assert!(
         made.iter()
             .all(|name| name.starts_with(previews) || *name == version),
@@ -42,29 +47,29 @@ fn mg_req_1308_a_saved_model_shows_its_rows() {
     );
 }
 
-/// MG-REQ-0697: `dev` computes with the value of `--param`, also after `project.toml` gives the
+/// MG-REQ-0697: `dev` computes with the value of `--param`, also after `code/project.toml` gives the
 /// parameter another one, and says when that value no longer fits.
 #[test]
 fn mg_req_0697_dev_computes_with_another_value() {
     let files = two_models();
     let toml = "name = \"sales\"\n[parameters]\nmin_id = 2\n";
     files
-        .write(&Path::new(ROOT).join("project.toml"), toml.as_bytes())
+        .write(&Path::new(ROOT).join("code/project.toml"), toml.as_bytes())
         .unwrap();
     let (stdout, stderr) = dev_showing(
         &files,
         &["--param", "min_id=30"],
         &[
             Step::Save(
-                "project.toml",
+                "code/project.toml",
                 "name = \"sales\"\n[parameters]\nmin_id = 1\n",
             ),
-            Step::Save("models/orders.sql", "SELECT $min_id AS id"),
+            Step::Save("code/models/orders.sql", "SELECT $min_id AS id"),
             Step::Save(
-                "project.toml",
+                "code/project.toml",
                 "name = \"sales\"\n[parameters]\nmin_id = \"a\"\n",
             ),
-            Step::Save("models/orders.sql", "SELECT $min_id AS other"),
+            Step::Save("code/models/orders.sql", "SELECT $min_id AS other"),
             Step::Interrupt,
         ],
     );
@@ -79,8 +84,8 @@ fn mg_req_0697_dev_computes_with_another_value() {
 fn mg_req_0697_1_dev_refuses_a_wrong_parameter() {
     let toml = "name = \"sales\"\n[parameters]\nmin_id = 1\n";
     let files = project(&[
-        ("project.toml", toml),
-        ("models/orders.sql", "SELECT 1 AS id"),
+        ("code/project.toml", toml),
+        ("code/models/orders.sql", "SELECT 1 AS id"),
     ]);
     for (given, code) in [
         ("min_id", "MG-1301"),
@@ -109,9 +114,9 @@ fn mg_req_0604_3_dev_refuses_the_types_validate_refuses() {
         &files,
         &[],
         &[
-            Step::Save("models/orders.sql", LIST),
-            Step::Save("models/orders.sql", "SELECT to_json(['a']) AS tags"),
-            Step::Save("models/orders.sql", zoned),
+            Step::Save("code/models/orders.sql", LIST),
+            Step::Save("code/models/orders.sql", "SELECT to_json(['a']) AS tags"),
+            Step::Save("code/models/orders.sql", zoned),
             Step::Interrupt,
         ],
     );
@@ -121,9 +126,9 @@ fn mg_req_0604_3_dev_refuses_the_types_validate_refuses() {
     assert!(stdout.contains("[\"a\"]"), "{stdout}");
     assert!(stdout.contains("2026-07-01 09:00:00"), "{stdout}");
     let files = project(&[
-        ("project.toml", PROJECT),
-        ("models/orders.sql", LIST),
-        ("models/slow.sql", "SELECT 2 AS id"),
+        ("code/project.toml", PROJECT),
+        ("code/models/orders.sql", LIST),
+        ("code/models/slow.sql", "SELECT 2 AS id"),
     ]);
     let database = RealDatabase::new(Path::new(""));
     let validated = run_on(&files, &database, 7, &["validate"]);
@@ -132,7 +137,7 @@ fn mg_req_0604_3_dev_refuses_the_types_validate_refuses() {
         validated.stderr.starts_with("error[MG-0657]"),
         "{validated:?}"
     );
-    let file = "\n  --> models/orders.sql\n";
+    let file = "\n  --> code/models/orders.sql\n";
     assert!(validated.stderr.contains(file), "{validated:?}");
     assert_eq!(stderr, validated.stderr);
 }

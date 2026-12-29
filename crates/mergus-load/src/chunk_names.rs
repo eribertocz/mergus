@@ -1,7 +1,7 @@
 //! The raw names of the columns of a database table (MG-REQ-0408): a column equal to an
 //! earlier one but for letter case is numbered as MG-REQ-0455.3 numbers the names of a file,
 //! read by its exact quoted name under its raw name, and the name it holds is recorded in
-//! `ops.raw_columns` with the load's `ops.loads` row (MG-REQ-0455.4).
+//! `mergus.raw_columns` with the load's `mergus.loads` row (MG-REQ-0455.4).
 
 use std::collections::BTreeMap;
 
@@ -14,7 +14,7 @@ use crate::raw_rows::METADATA;
 /// report lines of the names it numbered.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Named {
-    /// The raw columns the load adds: its rows of `ops.raw_columns`.
+    /// The raw columns the load adds: its rows of `mergus.raw_columns`.
     pub(crate) given: Vec<RawColumn>,
     /// The names stored under another raw name.
     pub(crate) renumbered: Vec<Renumbered>,

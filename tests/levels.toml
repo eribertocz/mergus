@@ -291,9 +291,9 @@ file = "crates/mergus-cli/tests/cli/properties.rs"
 test = "mg_req_0157_previous_manifests_round_trip"
 
 [[parser]]
-function = "mergus_adapter_ducklake::Profile::parse"
-file = "crates/mergus-cli/tests/cli/properties_values.rs"
-test = "mg_req_0157_names_round_trip"
+function = "mergus_schedule::ScheduleFiles::read"
+file = "crates/mergus-cli/tests/cli/properties.rs"
+test = "mg_req_0157_schedule_states_round_trip"
 
 [[parser]]
 function = "mergus_security::Reference::parse"

@@ -12,10 +12,10 @@ use mergus_sim::SimFileSystem;
 
 use crate::run_cycle::fixture::{
     COUNT, CrashAfter, Log, at, cleared, database, end, fingerprint, models, orders, plan, read,
-    root, tree,
+    tree, work as folder,
 };
 
-const CANDIDATES: &str = ".mergus/work/candidates";
+const CANDIDATES: &str = "work/candidates";
 
 /// A work that fails with `MG-0101`.
 #[cfg(test)]
@@ -38,17 +38,17 @@ fn mg_req_0503_work_zone_cleaned() {
     let database = database();
     let project = read(&files);
     files
-        .create_dir_all(&at(".mergus/work/runs/crashed/steps"))
+        .create_dir_all(&at("work/runs/crashed/steps"))
         .unwrap();
     files
-        .write(&at(".mergus/work/runs/crashed/steps/spill"), b"x")
+        .write(&at("work/runs/crashed/steps/spill"), b"x")
         .unwrap();
-    files.write(&at(".mergus/work/runs/stray"), b"x").unwrap();
+    files.write(&at("work/runs/stray"), b"x").unwrap();
 
-    let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run1", CancelToken::new()).unwrap();
     assert_eq!(
-        tree(&files, &at(".mergus/work/runs")),
-        [".mergus/work/runs/run1", ".mergus/work/runs/run1.lock"]
+        tree(&files, &at("work/runs")),
+        ["work/runs/run1", "work/runs/run1.lock"]
     );
     let planned = plan(&project, run.available(), 4);
     let mut work = models(&files, &database, &project, &Log::default(), None);
@@ -56,12 +56,12 @@ fn mg_req_0503_work_zone_cleaned() {
         .unwrap();
     assert!(!tree(&files, run.scratch()).is_empty());
     end(run);
-    assert!(tree(&files, &at(".mergus/work/runs")).is_empty());
+    assert!(tree(&files, &at("work/runs")).is_empty());
     assert_eq!(tree(&files, &at(CANDIDATES)).len(), 9);
 
     // A failed run deletes its scratch directory too.
     let files = orders(COUNT);
-    let run = Run::begin(&files, root(), "run2", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run2", CancelToken::new()).unwrap();
     let mut work = models(&files, &database, &project, &Log::default(), None);
     work.models
         .insert("orders_big".to_owned(), Box::new(Failing));
@@ -70,7 +70,7 @@ fn mg_req_0503_work_zone_cleaned() {
         .unwrap_err();
     assert_eq!(failed.code(), Some("MG-0101"));
     end(run);
-    assert!(tree(&files, &at(".mergus/work/runs")).is_empty());
+    assert!(tree(&files, &at("work/runs")).is_empty());
 
     // Two runs at once: neither deletes what the other uses.
     crate::run_cycle::live::work_zone_spares_a_live_run();
@@ -81,7 +81,7 @@ fn mg_req_0707_retry_reuses_finished_work() {
     let files = orders(COUNT);
     let database = database();
     let project = read(&files);
-    let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run1", CancelToken::new()).unwrap();
     let first = plan(&project, run.available(), 4);
     let mut work = models(&files, &database, &project, &Log::default(), None);
     run.execute(&run.adopt(&first).unwrap(), &cleared(), &mut work)
@@ -94,7 +94,7 @@ fn mg_req_0707_retry_reuses_finished_work() {
         .unwrap();
 
     // The retried run reuses every result: nothing runs.
-    let run = Run::begin(&files, root(), "run2", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run2", CancelToken::new()).unwrap();
     assert!(!files.exists(&at(CANDIDATES).join("half")).unwrap());
     assert_eq!(run.available().len(), 3);
     let retried = plan(&project, run.available(), 4);
@@ -120,7 +120,7 @@ fn mg_req_0707_truncated_candidate_not_reused() {
     let files = orders(COUNT);
     let database = database();
     let project = read(&files);
-    let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run1", CancelToken::new()).unwrap();
     let first = plan(&project, run.available(), 4);
     let mut work = models(&files, &database, &project, &Log::default(), None);
     run.execute(&run.adopt(&first).unwrap(), &cleared(), &mut work)
@@ -136,7 +136,7 @@ fn mg_req_0707_truncated_candidate_not_reused() {
     assert!(files.exists(&big.join("complete.json")).unwrap());
 
     // The retried run does not reuse it: it is deleted and `orders_big` is computed again.
-    let run = Run::begin(&files, root(), "run2", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run2", CancelToken::new()).unwrap();
     assert!(!files.exists(&big).unwrap());
     assert_eq!(run.available().len(), 2);
     let retried = plan(&project, run.available(), 4);
@@ -166,7 +166,7 @@ fn changed_model(files: &SimFileSystem, database: &RealDatabase, first: &Plan) {
         }
     }
     let changed = read(&files_changed);
-    let run = Run::begin(&files_changed, root(), "run3", CancelToken::new()).unwrap();
+    let run = Run::begin(&files_changed, folder(), "run3", CancelToken::new()).unwrap();
     let third = plan(&changed, run.available(), 4);
     let adopted = run.adopt(&third).unwrap();
     let old = at(CANDIDATES).join(fingerprint(first, "orders_count"));
@@ -184,7 +184,7 @@ fn changed_model(files: &SimFileSystem, database: &RealDatabase, first: &Plan) {
     let new = at(CANDIDATES).join(fingerprint(&third, "orders_count"));
     let later = Timestamp::from_unix_nanos(1);
     files_changed.set_modified(&new.join("complete.json"), later);
-    let run = Run::begin(&files_changed, root(), "run4", CancelToken::new()).unwrap();
+    let run = Run::begin(&files_changed, folder(), "run4", CancelToken::new()).unwrap();
     run.adopt(&third).unwrap();
     end(run);
     assert!(!files_changed.exists(&old).unwrap());
@@ -205,7 +205,7 @@ fn crash_then_retry(file: &'static str) -> (Vec<String>, Vec<String>) {
     };
     let database = database();
     let project = read(&files);
-    let run = Run::begin(&crashing, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(&crashing, folder(), "run1", CancelToken::new()).unwrap();
     let planned = plan(&project, run.available(), 1);
     let adopted = run.adopt(&planned).unwrap();
     let mut work = models(&files, &database, &project, &Log::default(), None);
@@ -213,7 +213,7 @@ fn crash_then_retry(file: &'static str) -> (Vec<String>, Vec<String>) {
     assert_eq!(crashed.unwrap_err().code(), Some("MG-0704"));
     end(run);
 
-    let run = Run::begin(&files, root(), "run2", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run2", CancelToken::new()).unwrap();
     let available = run
         .available()
         .iter()
@@ -273,7 +273,7 @@ fn mg_req_0708_cancel_cleans_and_exits_7() {
     let database = database();
     let project = read(&files);
     let cancel = CancelToken::new();
-    let run = Run::begin(&files, root(), "run1", cancel.clone()).unwrap();
+    let run = Run::begin(&files, folder(), "run1", cancel.clone()).unwrap();
     let planned = plan(&project, run.available(), 1);
     let log = Log::default();
     // `orders_big` sets the token while it runs: its rows are not copied, `orders_count`
@@ -317,7 +317,7 @@ fn mg_req_0708_token_set_before_stage_5_starts_nothing() {
     let project = read(&files);
     let cancel = CancelToken::new();
     cancel.cancel();
-    let run = Run::begin(&files, root(), "run2", cancel).unwrap();
+    let run = Run::begin(&files, folder(), "run2", cancel).unwrap();
     let planned = plan(&project, run.available(), 1);
     let log = Log::default();
     let mut work = models(&files, &database, &project, &log, None);

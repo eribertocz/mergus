@@ -30,11 +30,11 @@ pub enum NameKind {
     Model,
     /// A folder: a directory under `models/`, other than a schema.
     Folder,
-    /// A schema: a directory directly under `models/gold/`.
+    /// A schema: a directory directly under `code/models/gold/`.
     Schema,
-    /// A source: the stem of a `sources/*.toml` file.
+    /// A source: the stem of a `code/sources/*.toml` file.
     Source,
-    /// A seed: the stem of a `seeds/*.csv` file.
+    /// A seed: the stem of a `code/seeds/*.csv` file.
     Seed,
 }
 
@@ -310,14 +310,14 @@ pub enum ProjectError {
         /// The name of the built-in, as DuckDB or Mergus gives it.
         builtin: String,
     },
-    /// A `seeds/<name>.csv` has no `[seeds.<name>]` in `project.toml` (MG-REQ-0645.2).
+    /// A `code/seeds/<name>.csv` has no `[seeds.<name>]` in `project.toml` (MG-REQ-0645.2).
     UndeclaredSeed {
         /// The seed name.
         name: String,
         /// The path of the CSV file.
         path: String,
     },
-    /// A `[seeds.<name>]` of `project.toml` has no `seeds/<name>.csv` (MG-REQ-0645.2).
+    /// A `[seeds.<name>]` of `project.toml` has no `code/seeds/<name>.csv` (MG-REQ-0645.2).
     SeedWithoutFile {
         /// The seed name.
         name: String,

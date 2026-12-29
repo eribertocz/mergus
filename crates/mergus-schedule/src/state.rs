@@ -5,18 +5,13 @@
 use mergus_contracts::{Text, text};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use mergus_load::ListedFile;
-use mergus_ports::{Clock, FileSystem, PortError, Timestamp};
+use mergus_ops::Changed;
+use mergus_ports::Timestamp;
 
 use super::ScheduleError;
 use super::decision::TableDecision;
-
-/// How many times a writer tries the state lock before it gives up.
-const LOCK_ATTEMPTS: u32 = 500;
-/// How long it waits between two tries.
-const LOCK_PAUSE: Duration = Duration::from_millis(10);
 
 /// The run the scheduler started and has not seen end (MG-REQ-0748.4).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,35 +95,49 @@ pub struct ScheduleState {
     pub decisions: BTreeMap<String, TableDecision>,
 }
 
-/// The files of the schedule of one environment in the ops directory.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ScheduleFiles {
-    /// `schedule/` of the ops directory.
+/// Where the state of each schedule is kept: a row of operations (MG-REQ-0536.2).
+pub trait StateStore {
+    /// The text of the state of `environment`; `None` before it has one.
+    ///
+    /// # Errors
+    ///
+    /// Fails when it cannot be read.
+    fn read(&self, environment: &str) -> Result<Option<String>, Text>;
+
+    /// Replaces the state of `environment` with what `change` makes of it, called again when
+    /// another command changed it meanwhile (MG-REQ-0749.2).
+    ///
+    /// # Errors
+    ///
+    /// Fails when it cannot be read or written.
+    fn update(
+        &self,
+        environment: &str,
+        change: &mut dyn FnMut(Option<&str>) -> Changed,
+    ) -> Result<(), Text>;
+}
+
+/// The schedule of one environment: its state, and the lock of its one scheduler.
+#[derive(Clone)]
+pub struct ScheduleFiles<'a> {
+    /// The folder of the lock.
     pub dir: PathBuf,
     /// The environment.
     pub environment: String,
+    /// Where its state is kept.
+    pub states: &'a dyn StateStore,
 }
 
-impl ScheduleFiles {
-    /// The files of `environment` under the ops directory `ops_dir`.
+impl<'a> ScheduleFiles<'a> {
+    /// The schedule of `environment`, whose state is in `states`, of the project with the work
+    /// folder `work`.
     #[must_use]
-    pub fn new(ops_dir: &Path, environment: &str) -> Self {
+    pub fn new(work: &Path, environment: &str, states: &'a dyn StateStore) -> Self {
         Self {
-            dir: ops_dir.join("schedule"),
+            dir: work.join("schedule"),
             environment: environment.to_owned(),
+            states,
         }
-    }
-
-    /// `schedule/<environment>.json`.
-    #[must_use]
-    pub fn state(&self) -> PathBuf {
-        self.dir.join(format!("{}.json", self.environment))
-    }
-
-    /// `schedule/<environment>.state.lock`.
-    #[must_use]
-    pub fn state_lock(&self) -> PathBuf {
-        self.dir.join(format!("{}.state.lock", self.environment))
     }
 
     /// `schedule/<environment>.lock`, which the one scheduler holds (MG-REQ-0748.2).
@@ -137,85 +146,51 @@ impl ScheduleFiles {
         self.dir.join(format!("{}.lock", self.environment))
     }
 
-    /// Reads the state, changes it with `change` and writes it, under the state lock
-    /// (MG-REQ-0749.2). An unreadable file is renamed with the suffix `.broken` and the state
-    /// starts empty; the warning says so (MG-REQ-0749.4).
+    /// Reads the state, changes it with `change` and writes it, in one transaction
+    /// (MG-REQ-0749.2). An unreadable state is kept as that of `<environment>.broken` and the
+    /// state starts empty; the warning says so (MG-REQ-0749.4).
     ///
     /// # Errors
     ///
-    /// Fails with [`ScheduleError::State`] when the lock stays held or a file cannot be read
-    /// or written.
+    /// Fails with [`ScheduleError::State`] when it cannot be read or written.
     pub fn update<R>(
         &self,
-        files: &dyn FileSystem,
-        clock: &dyn Clock,
-        change: impl FnOnce(&mut ScheduleState) -> R,
+        mut change: impl FnMut(&mut ScheduleState) -> R,
     ) -> Result<(R, Option<Text>), ScheduleError> {
-        let failed = |error: PortError| ScheduleError::State(error.text());
-        files.create_dir_all(&self.dir).map_err(failed)?;
-        let lock = self.state_lock();
-        let mut held = None;
-        for attempt in 0..LOCK_ATTEMPTS {
-            held = files.lock(&lock).map_err(failed)?;
-            if held.is_some() || attempt + 1 == LOCK_ATTEMPTS {
-                break;
+        let mut result = None;
+        let mut broken = false;
+        let changed = self.states.update(&self.environment, &mut |former| {
+            let read = former.map(|text| ScheduleState::parse(text.as_bytes()));
+            broken = matches!(read, Some(None));
+            let mut state = read.flatten().unwrap_or_default();
+            result = Some(change(&mut state));
+            Changed {
+                state: state.to_json().to_string(),
+                broken,
             }
-            clock.sleep(LOCK_PAUSE);
-        }
-        let Some(_held) = held else {
-            return Err(ScheduleError::State(text!(
-                "schedule-locked",
-                path = lock.display()
-            )));
-        };
-        let (mut state, warning) = self.read_unlocked(files)?;
-        let result = change(&mut state);
-        let temporary = self.dir.join(format!(".{}.json.tmp", self.environment));
-        files
-            .write(&temporary, state.to_json().to_string().as_bytes())
-            .map_err(failed)?;
-        files.rename(&temporary, &self.state()).map_err(failed)?;
-        Ok((result, warning))
+        });
+        changed.map_err(ScheduleError::State)?;
+        let result = result.ok_or_else(|| ScheduleError::State(text!("schedule-not-changed")))?;
+        let environment = &self.environment;
+        Ok((
+            result,
+            broken.then(|| text!("schedule-broken", environment)),
+        ))
     }
 
-    /// Reads the state without the lock, for `schedule status`: an unreadable file is empty.
+    /// Reads the state, for `schedule status`: an unreadable one is empty.
     ///
     /// # Errors
     ///
-    /// Fails with [`ScheduleError::State`] when the file cannot be read.
-    pub fn read(&self, files: &dyn FileSystem) -> Result<ScheduleState, ScheduleError> {
-        match files.read(&self.state()) {
-            Ok(bytes) => Ok(ScheduleState::parse(&bytes).unwrap_or_default()),
-            Err(PortError::NotFound(_)) => Ok(ScheduleState::default()),
-            Err(error) => Err(ScheduleError::State(error.text())),
-        }
-    }
-
-    fn read_unlocked(
-        &self,
-        files: &dyn FileSystem,
-    ) -> Result<(ScheduleState, Option<Text>), ScheduleError> {
-        let path = self.state();
-        let bytes = match files.read(&path) {
-            Ok(bytes) => bytes,
-            Err(PortError::NotFound(_)) => return Ok((ScheduleState::default(), None)),
-            Err(error) => return Err(ScheduleError::State(error.text())),
-        };
-        if let Some(state) = ScheduleState::parse(&bytes) {
-            return Ok((state, None));
-        }
-        let broken = self.dir.join(format!("{}.json.broken", self.environment));
-        files
-            .rename(&path, &broken)
-            .map_err(|error| ScheduleError::State(error.text()))?;
-        Ok((
-            ScheduleState::default(),
-            Some(text!(
-                "schedule-broken",
-                path = path.display(),
-                broken = broken.display()
-            )),
-        ))
+    /// Fails with [`ScheduleError::State`] when it cannot be read.
+    pub fn read(&self) -> Result<ScheduleState, ScheduleError> {
+        let state = self
+            .states
+            .read(&self.environment)
+            .map_err(ScheduleError::State)?;
+        Ok(state
+            .and_then(|text| ScheduleState::parse(text.as_bytes()))
+            .unwrap_or_default())
     }
 }
 

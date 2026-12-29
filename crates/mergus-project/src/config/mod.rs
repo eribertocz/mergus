@@ -1,9 +1,10 @@
-//! The configuration files `project.toml`, `sources/*.toml` and folder `mergus.toml`: TOML 1.0
+//! The configuration files `project.toml`, `code/sources/*.toml` and folder `mergus.toml`: TOML 1.0
 //! validated by their JSON Schemas (MG-REQ-0316), literal values only (MG-REQ-0364), secrets
 //! by reference only (MG-REQ-0320), canonical
 //! JSON (MG-REQ-0318), the effective options of each model (MG-REQ-0332), the project's
 //! parameters (MG-REQ-0693), and the configuration each environment sees (MG-REQ-1206).
 
+mod cache;
 mod convert;
 mod cron;
 mod duration;
@@ -16,9 +17,11 @@ mod reference;
 mod schedule;
 mod schema;
 mod secret;
+mod warehouse;
 
+pub use cache::{dev_folder, work_folder};
 pub use cron::Cron;
-pub use environments::{DEFAULT_PROMOTION_BRANCH, PROD, UndeclaredEnvironment, is_dev};
+pub use environments::{DEFAULT_PROMOTION_BRANCH, PROD, UndeclaredEnvironment, catalog_of, is_dev};
 pub use limits::{ProjectLimits, parse_positive, parse_wall_time};
 use mergus_contracts::text;
 pub use options::{Effective, ModelOptions, Origin, Setting, read_model_options};
@@ -31,10 +34,11 @@ pub use schedule::{
     DEFAULT_EVERY, DEFAULT_PAUSE_AFTER, DEFAULT_TIME_ZONE, Schedule, Trigger, TriggerKind,
 };
 pub use secret::secrets_of;
+pub use warehouse::{CODE, Catalog, MERGUS, Warehouse, plain};
 
 pub(crate) use convert::key_order;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use mergus_ports::FileSystem;
 use serde_json::Value;
@@ -46,7 +50,7 @@ use crate::{LayoutError, ProjectError};
 pub enum ConfigKind {
     /// `project.toml`.
     Project,
-    /// A `sources/<source>.toml` file.
+    /// A `code/sources/<source>.toml` file.
     Source,
     /// A folder `mergus.toml` under `models/`.
     Folder,
@@ -99,7 +103,7 @@ pub struct ConfigFile {
 /// A source, declared in its own file (MG-REQ-0306).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Source {
-    /// The source name: the stem of `sources/<source>.toml`.
+    /// The source name: the stem of `code/sources/<source>.toml`.
     pub name: String,
     /// Its configuration file.
     pub file: ConfigFile,
@@ -114,6 +118,12 @@ pub struct Configuration {
     pub sources: Vec<Source>,
     /// The parameters of `[parameters]` of `project.toml` (MG-REQ-0693).
     pub parameters: Parameters,
+    /// The folder of the store that an environment of one person has for itself, outside the
+    /// project (MG-REQ-1205.1); `None` in every other environment.
+    pub own_store: Option<PathBuf>,
+    /// The environment that sees it, whose `[warehouse]` is the one in use (MG-REQ-1206.2); `None`
+    /// before one is selected.
+    pub environment: Option<String>,
 }
 
 impl Configuration {
@@ -129,7 +139,7 @@ impl Configuration {
     }
 }
 
-/// Reads and validates `project.toml` and every `sources/*.toml` of the project at `root`.
+/// Reads and validates `project.toml` and every `code/sources/*.toml` of the project at `root`.
 ///
 /// # Errors
 ///
@@ -144,18 +154,18 @@ pub fn read_configuration(
     let project = read_file(
         files,
         root,
-        "project.toml",
+        "code/project.toml",
         ConfigKind::Project,
         &mut problems,
     )?;
     let mut sources = Vec::new();
-    let directory = root.join("sources");
+    let directory = root.join("code/sources");
     if files.exists(&directory)? {
         for entry in files.list_dir(&directory)? {
             let Some(name) = source_name(&entry) else {
                 continue;
             };
-            let path = format!("sources/{name}.toml");
+            let path = format!("code/sources/{name}.toml");
             if let Some(file) = read_file(files, root, &path, ConfigKind::Source, &mut problems)? {
                 sources.push(Source { name, file });
             }
@@ -163,7 +173,7 @@ pub fn read_configuration(
     }
     let mut parameters = Parameters::default();
     if let Some(project) = &project {
-        let text = files.read(&root.join("project.toml"))?;
+        let text = files.read(&root.join("code/project.toml"))?;
         let text = String::from_utf8_lossy(&text);
         let mut found = Vec::new();
         schedule::check(&text, &project.value, &sources, &mut found);
@@ -176,6 +186,8 @@ pub fn read_configuration(
             project,
             sources,
             parameters,
+            own_store: None,
+            environment: None,
         }),
         _ => Err(LayoutError::Invalid(problems)),
     }

@@ -7,7 +7,7 @@ use mergus_ports::real::{RealFileSystem, RealProcess};
 use mergus_ports::{FileSystem, Process, ProcessCommand};
 use serde_json::Value;
 
-use crate::support::{new_project, write};
+use crate::support::{new_project, work_of, write};
 
 /// What `mergus <args>` printed in `root`, one JSON value per line, and its exit code.
 #[cfg(test)]
@@ -70,7 +70,7 @@ pub fn fingerprints(root: &Path) -> Vec<Value> {
     let (events, code) = mergus(root, &["plan", "--json"]);
     assert_eq!(code, Some(0), "{events:?}");
     let plans = RealFileSystem
-        .list_dir(&root.join(".mergus").join("plans"))
+        .list_dir(&work_of(root).join("plans"))
         .unwrap();
     assert_eq!(plans.len(), 1, "{plans:?}");
     let plan: Value = serde_json::from_str(&read(&plans[0])).unwrap();
@@ -87,14 +87,14 @@ pub fn fingerprints(root: &Path) -> Vec<Value> {
 /// The folder file of the models of `root`.
 #[cfg(test)]
 pub fn folder(root: &Path) -> PathBuf {
-    root.join("models").join("mergus.toml")
+    root.join("code/models").join("mergus.toml")
 }
 
 /// A project with the model `orders`, a source and `text` in its folder file.
 #[cfg(test)]
 pub fn project(name: &str, text: &str) -> PathBuf {
     let root = new_project(name);
-    let models = root.join("models");
+    let models = root.join("code/models");
     write(&models.join("orders.sql"), "SELECT 1 AS id, 1 AS amount");
     write(&folder(&root), text);
     root
@@ -130,14 +130,14 @@ fn mg_req_0384_standard_values() {
         "standard-values",
         "[orders]\nfresh = \"36 hours\"\nwall_time = \"30 minutes\"\n",
     );
-    let source = root.join("sources").join("shop.toml");
+    let source = root.join("code/sources").join("shop.toml");
     write(&source, SOURCE);
     assert_eq!(validated(&root), (Vec::new(), Some(0)));
 
     // MG-REQ-1546.1: a value of a former version is an error at its line, with the form.
     for (value, line, former, form) in FORMER {
         write(&source, &SOURCE.replace(value, former));
-        refuses(&root, ("sources/shop.toml", line), form);
+        refuses(&root, ("code/sources/shop.toml", line), form);
     }
     write(&source, SOURCE);
     let (fresh, wall_time) = ("`\"1 day 12 hours\"`", "`\"1 hour 30 minutes\"`");
@@ -150,7 +150,7 @@ fn mg_req_0384_standard_values() {
             &folder(&root),
             &format!("[orders]\n{option} = \"{value}\"\n"),
         );
-        refuses(&root, ("models/mergus.toml", 2), form);
+        refuses(&root, ("code/models/mergus.toml", 2), form);
     }
 }
 

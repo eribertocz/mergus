@@ -46,9 +46,9 @@ fn model(name: &str, path: &str, language: ModelLanguage, publication: Publicati
 #[test]
 fn mg_req_0301_comments_have_no_meaning() {
     let names = [
-        "models/gold/sales/orders.sql",
-        "models/staging/stg_orders.sql",
-        "models/staging/clean.py",
+        "code/models/gold/sales/orders.sql",
+        "code/models/staging/stg_orders.sql",
+        "code/models/staging/clean.py",
     ];
     let plain: Vec<_> = names.iter().map(|name| (*name, "select 1")).collect();
     let annotated: Vec<_> = names
@@ -72,11 +72,11 @@ fn mg_req_0301_comments_have_no_meaning() {
 #[test]
 fn mg_req_0302_one_file_defines_one_model() {
     let layout = read(&[
-        ("models/staging/stg_orders.sql", "select 1"),
-        ("models/staging/mergus.toml", ""),
-        ("models/clean.py", "x = 1"),
-        ("models/README.md", "notes"),
-        ("project.toml", ""),
+        ("code/models/staging/stg_orders.sql", "select 1"),
+        ("code/models/staging/mergus.toml", ""),
+        ("code/models/clean.py", "x = 1"),
+        ("code/models/README.md", "notes"),
+        ("code/project.toml", ""),
     ])
     .unwrap();
     assert_eq!(
@@ -84,13 +84,13 @@ fn mg_req_0302_one_file_defines_one_model() {
         vec![
             model(
                 "clean",
-                "models/clean.py",
+                "code/models/clean.py",
                 ModelLanguage::Python,
                 Publication::Intermediate
             ),
             model(
                 "stg_orders",
-                "models/staging/stg_orders.sql",
+                "code/models/staging/stg_orders.sql",
                 ModelLanguage::Sql,
                 Publication::Intermediate
             ),
@@ -101,32 +101,32 @@ fn mg_req_0302_one_file_defines_one_model() {
 #[test]
 fn mg_req_0303_duplicate_model_names_rejected() {
     let problems = problems!(&[
-        ("models/a/customers.sql", ""),
-        ("models/b/customers.py", ""),
-        ("models/c/orders.sql", ""),
+        ("code/models/a/customers.sql", ""),
+        ("code/models/b/customers.py", ""),
+        ("code/models/c/orders.sql", ""),
     ]);
     assert_eq!(
         problems,
         vec![ProjectError::DuplicateModel {
             name: "customers".to_owned(),
-            first: "models/a/customers.sql".to_owned(),
-            second: "models/b/customers.py".to_owned(),
+            first: "code/models/a/customers.sql".to_owned(),
+            second: "code/models/b/customers.py".to_owned(),
         }]
     );
     assert_eq!(problems[0].code(), "MG-0301");
-    assert_eq!(problems[0].path(), "models/b/customers.py");
+    assert_eq!(problems[0].path(), "code/models/b/customers.py");
     let message = problems[0].to_string();
-    assert!(message.contains("models/a/customers.sql"), "{message}");
-    assert!(message.contains("models/b/customers.py"), "{message}");
+    assert!(message.contains("code/models/a/customers.sql"), "{message}");
+    assert!(message.contains("code/models/b/customers.py"), "{message}");
 }
 
 #[test]
 fn mg_req_0304_gold_path_defines_published_name() {
     let layout = read(&[
-        ("models/gold/sales/orders.sql", ""),
-        ("models/gold/sales/deep/lines.sql", ""),
-        ("models/gold/top.sql", ""),
-        ("models/silver/sales/returns.py", ""),
+        ("code/models/gold/sales/orders.sql", ""),
+        ("code/models/gold/sales/deep/lines.sql", ""),
+        ("code/models/gold/top.sql", ""),
+        ("code/models/silver/sales/returns.py", ""),
     ])
     .unwrap();
     let published: Vec<_> = layout
@@ -163,14 +163,14 @@ fn invalid(kind: NameKind, name: &str, path: &str, suggestion: &str) -> ProjectE
 
 /// A project with an invalid model, folder, schema, source and seed name.
 const INVALID_NAMES: &[(&str, &str)] = &[
-    ("models/Customers.sql", ""),
-    ("models/My Folder/ok.sql", ""),
-    ("models/gold/Sales-EU/orders.sql", ""),
-    ("models/gold/sales/orders.sql", ""),
-    ("sources/CRM.toml", ""),
-    ("sources/erp.toml", ""),
-    ("seeds/Country Codes.csv", ""),
-    ("seeds/currencies.csv", ""),
+    ("code/models/Customers.sql", ""),
+    ("code/models/My Folder/ok.sql", ""),
+    ("code/models/gold/Sales-EU/orders.sql", ""),
+    ("code/models/gold/sales/orders.sql", ""),
+    ("code/sources/CRM.toml", ""),
+    ("code/sources/erp.toml", ""),
+    ("code/seeds/Country Codes.csv", ""),
+    ("code/seeds/currencies.csv", ""),
 ];
 
 /// The problems of [`INVALID_NAMES`], in walking order.
@@ -179,32 +179,32 @@ fn invalid_names_problems() -> Vec<ProjectError> {
         invalid(
             NameKind::Model,
             "Customers",
-            "models/Customers.sql",
+            "code/models/Customers.sql",
             "customers",
         ),
         invalid(
             NameKind::Folder,
             "My Folder",
-            "models/My Folder",
+            "code/models/My Folder",
             "my_folder",
         ),
         invalid(
             NameKind::Schema,
             "Sales-EU",
-            "models/gold/Sales-EU",
+            "code/models/gold/Sales-EU",
             "sales_eu",
         ),
-        invalid(NameKind::Source, "CRM", "sources/CRM.toml", "crm"),
+        invalid(NameKind::Source, "CRM", "code/sources/CRM.toml", "crm"),
         invalid(
             NameKind::Seed,
             "Country Codes",
-            "seeds/Country Codes.csv",
+            "code/seeds/Country Codes.csv",
             "country_codes",
         ),
         ProjectError::DuplicateModel {
             name: "orders".to_owned(),
-            first: "models/gold/Sales-EU/orders.sql".to_owned(),
-            second: "models/gold/sales/orders.sql".to_owned(),
+            first: "code/models/gold/Sales-EU/orders.sql".to_owned(),
+            second: "code/models/gold/sales/orders.sql".to_owned(),
         },
     ]
 }
@@ -218,11 +218,14 @@ fn mg_req_0305_invalid_names_rejected_with_suggestion() {
             .iter()
             .all(|problem| problem.code() == "MG-0302")
     );
-    assert_eq!(problems[2].path(), "models/gold/Sales-EU");
+    assert_eq!(problems[2].path(), "code/models/gold/Sales-EU");
     assert!(problems[3].to_string().contains("`crm`"));
 }
 
 #[test]
 fn missing_folders_give_an_empty_layout() {
-    assert_eq!(read(&[("project.toml", "")]).unwrap(), Layout::default());
+    assert_eq!(
+        read(&[("code/project.toml", "")]).unwrap(),
+        Layout::default()
+    );
 }

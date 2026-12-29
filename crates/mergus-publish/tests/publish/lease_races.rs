@@ -100,6 +100,7 @@ fn taker() -> Taker {
         command: "run".to_owned(),
         host: "alpha".to_owned(),
         project: PathBuf::from("/project"),
+        work: PathBuf::from("/work"),
         pid: 77,
     }
 }
@@ -125,7 +126,7 @@ fn mg_req_0734_a_raced_lease_is_tried_once_more_then_refused() {
     let clock = clock();
     let store = CatalogStore::local(&racing, Path::new("/gold"));
     // Each attempt finds no lease, has its write refused, and finds none again.
-    let refused = acquire(store, &racing, &clock, "prod", taker());
+    let refused = acquire(store, (&racing, &|_| false), &clock, "prod", taker());
     let Err(error @ LeaseError::Contended { .. }) = refused else {
         panic!("taken: {refused:?}", refused = refused.is_ok());
     };
@@ -139,7 +140,7 @@ fn mg_req_0734_a_lease_that_cannot_be_removed_keeps_the_catalog_error() {
     let clock = clock();
     let held = acquire(
         CatalogStore::local(&files, Path::new("/gold")),
-        &files,
+        (&files, &|_| false),
         &clock,
         "prod",
         taker(),
@@ -173,7 +174,7 @@ fn mg_req_0734_5_the_writer_that_wins_the_race_is_named() {
         ..taker()
     };
     let gold = CatalogStore::local(&files, Path::new("/gold"));
-    let held = acquire(gold, &files, &clock, "prod", winner).unwrap();
+    let held = acquire(gold, (&files, &|_| false), &clock, "prod", winner).unwrap();
     let left = files.read(Path::new("/gold/catalog/envs/prod/.lease"));
     drop(held);
     let racing = Racing {
@@ -183,7 +184,7 @@ fn mg_req_0734_5_the_writer_that_wins_the_race_is_named() {
         reads: AtomicUsize::new(0),
     };
     let store = CatalogStore::local(&racing, Path::new("/gold"));
-    let refused = acquire(store, &racing, &clock, "prod", taker());
+    let refused = acquire(store, (&racing, &|_| false), &clock, "prod", taker());
     let Err(LeaseError::Held { run_id, .. }) = refused else {
         panic!("taken: {refused:?}", refused = refused.is_ok());
     };

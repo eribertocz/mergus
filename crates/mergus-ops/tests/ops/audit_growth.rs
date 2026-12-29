@@ -1,181 +1,89 @@
 //! MG-REQ-1355.3: an entry of the audit log reads and writes a bounded part of it, and the
 //! chain still verifies.
 
-use std::io::{self, Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::Path;
 
-use mergus_ops::{OpsSettings, append_audit};
+use mergus_ops::{append_audit, audit_log};
 use mergus_ports::real::{RealClock, RealFileSystem};
-use mergus_ports::{FileLock, FileSystem, PortError, SeekRead};
-use mergus_security::{next_link, verify_audit};
-use mergus_sim::SimFileSystem;
+use mergus_ports::{SqlValue, sql};
+use mergus_security::{FIRST_PREVIOUS, link_after, verify_audit};
 
 use crate::audit::{clock, entry};
-
-/// A file system that counts the bytes read and written, and the files opened.
-#[derive(Default)]
-struct Counted {
-    inner: SimFileSystem,
-    read: Arc<AtomicUsize>,
-    written: AtomicUsize,
-}
-
-/// A stream whose reads are counted.
-struct Stream(Box<dyn SeekRead>, Arc<AtomicUsize>);
-
-#[cfg(test)]
-impl Read for Stream {
-    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        let read = self.0.read(bytes)?;
-        self.1.fetch_add(read, Ordering::Relaxed);
-        Ok(read)
-    }
-}
-
-#[cfg(test)]
-impl Seek for Stream {
-    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
-        self.0.seek(to)
-    }
-}
-
-#[cfg(test)]
-impl FileSystem for Counted {
-    fn read(&self, path: &Path) -> Result<Vec<u8>, PortError> {
-        let bytes = self.inner.read(path)?;
-        self.read.fetch_add(bytes.len(), Ordering::Relaxed);
-        Ok(bytes)
-    }
-
-    fn open(&self, path: &Path) -> Result<Box<dyn SeekRead>, PortError> {
-        let stream = self.inner.open(path)?;
-        Ok(Box::new(Stream(stream, Arc::clone(&self.read))))
-    }
-
-    fn append(&self, path: &Path, length: u64, contents: &[u8]) -> Result<(), PortError> {
-        self.written.fetch_add(contents.len(), Ordering::Relaxed);
-        self.inner.append(path, length, contents)
-    }
-
-    fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
-        self.written.fetch_add(contents.len(), Ordering::Relaxed);
-        self.inner.write(path, contents)
-    }
-
-    fn rename(&self, from: &Path, to: &Path) -> Result<(), PortError> {
-        self.inner.rename(from, to)
-    }
-
-    fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
-        self.inner.lock(path)
-    }
-
-    fn remove_file(&self, path: &Path) -> Result<(), PortError> {
-        self.inner.remove_file(path)
-    }
-
-    fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
-        self.inner.create_dir_all(path)
-    }
-
-    fn list_dir(&self, path: &Path) -> Result<Vec<PathBuf>, PortError> {
-        self.inner.list_dir(path)
-    }
-
-    fn exists(&self, path: &Path) -> Result<bool, PortError> {
-        self.inner.exists(path)
-    }
-}
+use crate::common::{self, FILES, database, reopen, settings, strings, temp_root};
 
 /// A log of `entries` chained entries, none of them read back.
 #[cfg(test)]
 fn log(entries: usize) -> String {
     let mut log = String::new();
-    let mut last = String::new();
+    let mut last: Option<String> = None;
     for sequence in 1..=entries {
-        let (_, previous) = next_link(&last);
-        last = format!(
+        let previous = last
+            .as_ref()
+            .map_or_else(|| FIRST_PREVIOUS.to_owned(), |last| link_after(last, 0).1);
+        let line = format!(
             "{{\"action\":\"run\",\"environment\":\"prod\",\"exit_code\":0,\
              \"previous\":\"{previous}\",\"run_id\":\"4bf92f3577b34da6a3ce929d0e0e4736\",\
              \"sequence\":{sequence},\"time\":\"2026-11-22T23:15:14.000Z\"}}"
         );
-        log.push_str(&last);
+        log.push_str(&line);
         log.push('\n');
+        last = Some(line);
     }
     log
 }
 
-#[test]
-fn mg_req_1355_work_grows_with_the_change_in_the_audit_log() {
-    let settings = OpsSettings::of_project(Path::new("/project"), None);
-    let work = |entries: usize| {
-        let files = Counted::default();
-        files.inner.create_dir_all(&settings.dir).unwrap();
-        let log = log(entries);
-        files
-            .inner
-            .write(&settings.audit(), log.as_bytes())
-            .unwrap();
-        append_audit(&files, &settings, &entry("run", None, None), None, &clock()).unwrap();
-        let text = String::from_utf8(files.inner.read(&settings.audit()).unwrap()).unwrap();
-        assert!(text.starts_with(&log));
-        let check = verify_audit(&text);
-        assert_eq!((check.entries, check.findings), (entries + 1, Vec::new()));
-        let read = files.read.load(Ordering::Relaxed);
-        (read, files.written.load(Ordering::Relaxed))
-    };
-    let (small, large) = (work(10), work(10_000));
-    assert_eq!(small.0, large.0);
-    // `sequence` alone has more digits.
-    assert_eq!(small.1 + "10001".len() - "11".len(), large.1);
+/// Writes the lines of `text` as the audit log of the project at `root`.
+#[cfg(test)]
+fn keep(root: &Path, text: &str) {
+    let numbers = sql!(
+        "INSERT INTO {into} SELECT row_number() OVER (), line \
+         FROM unnest(string_split(rtrim(?, chr(10)), chr(10))) AS lines(line)",
+        into = common::table("audit_log")
+    );
+    let written = reopen(root).execute(&numbers, &[SqlValue::Text(text.to_owned())]);
+    written.unwrap();
 }
 
-/// What a write that was cut left of its line, at any byte, is no entry: the next one takes
-/// its place. A whole line keeps its place, with or without its line feed.
+/// The next entry follows a log of any size, and SQLite finds its last line by the key, without
+/// reading or sorting the others.
 #[test]
-fn mg_req_1355_a_cut_line_is_replaced_by_the_next_entry() {
-    let settings = OpsSettings::of_project(Path::new("/project"), None);
-    for entries in [1, 2, 9] {
-        let whole = log(entries);
-        let before = log(entries - 1);
-        for cut in before.len()..=whole.len() {
-            let files = SimFileSystem::new();
-            files.create_dir_all(&settings.dir).unwrap();
-            files
-                .write(&settings.audit(), &whole.as_bytes()[..cut])
-                .unwrap();
-            append_audit(&files, &settings, &entry("run", None, None), None, &clock()).unwrap();
-            let text = String::from_utf8(files.read(&settings.audit()).unwrap()).unwrap();
-            let kept = if cut + 1 >= whole.len() {
-                &whole
-            } else {
-                &before
-            };
-            assert!(text.starts_with(kept), "cut at {cut}: {text}");
-            let check = verify_audit(&text);
-            let expected = kept.lines().count() + 1;
-            assert_eq!(
-                (check.entries, check.findings),
-                (expected, Vec::new()),
-                "cut at {cut}"
-            );
-        }
+fn mg_req_1355_work_grows_with_the_change_in_the_audit_log() {
+    for entries in [10, 10_000] {
+        let root = temp_root("audit-growth");
+        let (settings, database) = (settings(&root), database(&root));
+        let before = log(entries);
+        keep(&root, &before);
+        let entry = entry("run", None, None);
+        append_audit((&database, &FILES, &clock()), &settings, &entry, None).unwrap();
+        let text = audit_log(&database, &FILES, &settings).unwrap();
+        assert!(text.starts_with(&before));
+        let check = verify_audit(&text);
+        assert_eq!((check.entries, check.findings), (entries + 1, Vec::new()));
+        let plan = strings(
+            &mut reopen(&root),
+            &sql!(
+                "SELECT detail FROM sqlite_query('operations', 'EXPLAIN QUERY PLAN \
+                 SELECT line_number, line FROM audit_log ORDER BY line_number DESC LIMIT 1')"
+            ),
+        );
+        assert!(
+            !plan.is_empty() && !plan.concat().contains("TEMP B-TREE"),
+            "{plan:?}"
+        );
     }
 }
 
 /// Lines that are no entries, which only a hand can leave, are kept and still counted.
 #[test]
 fn mg_req_1355_lines_that_are_no_entries_are_counted() {
-    let settings = OpsSettings::of_project(Path::new("/project"), None);
     for (before, foreign) in [(0, 1), (3, 1), (3, 60), (60, 3)] {
-        let files = SimFileSystem::new();
-        files.create_dir_all(&settings.dir).unwrap();
+        let root = temp_root("audit-foreign");
+        let (settings, database) = (settings(&root), database(&root));
         let text = log(before) + &"an edited line that is not JSON\n".repeat(foreign);
-        files.write(&settings.audit(), text.as_bytes()).unwrap();
-        append_audit(&files, &settings, &entry("run", None, None), None, &clock()).unwrap();
-        let after = String::from_utf8(files.read(&settings.audit()).unwrap()).unwrap();
+        keep(&root, &text);
+        let entry = entry("run", None, None);
+        append_audit((&database, &FILES, &clock()), &settings, &entry, None).unwrap();
+        let after = audit_log(&database, &FILES, &settings).unwrap();
         let check = verify_audit(&after);
         assert!(after.starts_with(&text));
         assert_eq!(check.entries, before + foreign + 1);
@@ -186,23 +94,23 @@ fn mg_req_1355_lines_that_are_no_entries_are_counted() {
     }
 }
 
-/// Writers at once wait for each other: every entry is in the log, in one chain.
+/// MG-REQ-0536.5: writers at once are all kept, in one chain, also when they are the first ones.
 #[test]
-fn mg_req_1355_two_writers_at_once_keep_one_chain() {
-    let dir = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-audit-writers");
-    let settings = OpsSettings::of_project(&dir, None);
+fn mg_req_0536_writers_at_once_keep_one_chain() {
+    let root = temp_root("audit-writers");
+    let settings = settings(&root);
     std::thread::scope(|scope| {
-        for _ in 0..2 {
+        for _ in 0..4 {
             scope.spawn(|| {
-                for _ in 0..25 {
-                    let entry = entry("run", None, None);
-                    append_audit(&RealFileSystem, &settings, &entry, None, &RealClock::new())
-                        .unwrap();
+                let database = database(&root);
+                for _ in 0..10 {
+                    let ports = (&database as _, &RealFileSystem as _, &RealClock::new() as _);
+                    append_audit(ports, &settings, &entry("run", None, None), None).unwrap();
                 }
             });
         }
     });
-    let text = String::from_utf8(RealFileSystem.read(&settings.audit()).unwrap()).unwrap();
+    let text = audit_log(&database(&root), &FILES, &settings).unwrap();
     let check = verify_audit(&text);
-    assert_eq!((check.entries, check.findings), (50, Vec::new()));
+    assert_eq!((check.entries, check.findings), (40, Vec::new()));
 }

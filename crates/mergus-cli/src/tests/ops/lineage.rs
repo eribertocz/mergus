@@ -1,8 +1,6 @@
 //! MG-REQ-1122: `mergus lineage` on the command line.
 
-use std::path::Path;
-
-use mergus_catalog::{CatalogStore, Publication, seal};
+use mergus_catalog::{Publication, seal};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ports::Timestamp;
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom};
@@ -28,13 +26,13 @@ const SCHEMA: &str = r#"{"relations": [
 fn files() -> SimFileSystem {
     let files = project(&[
         (
-            "project.toml",
-            "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"/srv/gold\"\n",
+            "code/project.toml",
+            "name = \"sales\"\n[warehouse]\nlocation = \"/srv/gold\"\n",
         ),
-        ("models/gold/sales/orders.sql", "SELECT 1 AS amount"),
-        ("models/revenue.sql", "SELECT amount FROM orders"),
+        ("code/models/gold/sales/orders.sql", "SELECT 1 AS amount"),
+        ("code/models/revenue.sql", "SELECT amount FROM orders"),
         (
-            "models/gold/sales/scores.py",
+            "code/models/gold/sales/scores.py",
             "def model(orders):\n    return orders\n",
         ),
     ]);
@@ -67,7 +65,7 @@ fn files() -> SimFileSystem {
         clock: &clock,
     };
     // A catalog written by this binary carries its state version (MG-REQ-1541.1).
-    let catalog = CatalogStore::local(&files, Path::new(GOLD));
+    let catalog = crate::tests::store_of(&files);
     catalog.mark_state().unwrap();
     catalog.publish(&publication).unwrap();
     files

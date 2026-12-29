@@ -266,7 +266,7 @@ const CHANGES: [Change; 9] = [
 #[test]
 fn mg_req_1355_a_changed_file_is_read_again() {
     for (at, (change, of_a, of_b)) in CHANGES.iter().enumerate() {
-        let dir = empty("once-change").join("models");
+        let dir = empty("once-change").join("code/models");
         RealFileSystem.create_dir_all(&dir).unwrap();
         let (a, b) = (dir.join("a.sql"), dir.join("b.sql"));
         RealFileSystem.write(&a, b"a").unwrap();

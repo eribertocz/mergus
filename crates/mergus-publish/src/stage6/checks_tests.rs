@@ -81,7 +81,7 @@ fn mg_req_1209_1_a_table_written_since_a_version_is_not_unchanged() {
     let next: u64 = written.as_str().parse().unwrap();
     let next = VersionRef::new((next + 1).to_string());
     with_checks(&lake, &tables, &|_| Ok(()), |checks| {
-        let mut unchanged = |version| checks.unchanged_since("sales__1", &written, version);
+        let mut unchanged = |version| checks.unchanged_since("gold.sales__1", &written, version);
         assert!(unchanged(&written).unwrap());
         assert!(!unchanged(&next).unwrap());
     });

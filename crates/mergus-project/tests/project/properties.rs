@@ -232,7 +232,7 @@ proptest! {
             let _ = write!(text, "[{}]\n{}", quoted(&name), lines(&table));
             entries.insert(name, object(table));
         }
-        prop_assert_eq!(toml_to_json("project.toml", &text), Ok(expected), "{}", text);
+        prop_assert_eq!(toml_to_json("code/project.toml", &text), Ok(expected), "{}", text);
     }
 
     #[test]
@@ -259,7 +259,7 @@ proptest! {
                 let _ = writeln!(text, "{} = \"{id}\"", quoted(name));
             }
         }
-        let read = Renames::parse("ids.toml", &text).unwrap();
+        let read = Renames::parse("code/ids.toml", &text).unwrap();
         for (name, id) in &models {
             let found = read.model(name).map(ToString::to_string);
             prop_assert_eq!(found.as_ref(), Some(id));
@@ -324,19 +324,19 @@ proptest! {
     /// its own canonical text.
     #[test]
     fn mg_req_0157_sql_steps_round_trip((text, names) in models()) {
-        let steps = read_sql_steps("models/m.sql", &text).unwrap();
+        let steps = read_sql_steps("code/models/m.sql", &text).unwrap();
         let read: Vec<&str> = steps.iter().map(|step| step.name.as_str()).collect();
         prop_assert_eq!(read, names);
-        let canonical = canonical_sql("models/m.sql", &steps).unwrap();
-        let again = read_sql_steps("models/m.sql", &canonical).unwrap();
+        let canonical = canonical_sql("code/models/m.sql", &steps).unwrap();
+        let again = read_sql_steps("code/models/m.sql", &canonical).unwrap();
         prop_assert_eq!(&again, &steps);
-        prop_assert_eq!(canonical_sql("models/m.sql", &again).unwrap(), canonical);
+        prop_assert_eq!(canonical_sql("code/models/m.sql", &again).unwrap(), canonical);
     }
 }
 
 /// The date forms the generator above writes are those of MG-REQ-0365.
 #[test]
 fn mg_req_0157_dates_are_read_as_text() {
-    let read = toml_to_json("project.toml", "at = 2026-01-02T03:04:05.06-05:00").unwrap();
+    let read = toml_to_json("code/project.toml", "at = 2026-01-02T03:04:05.06-05:00").unwrap();
     assert_eq!(read, json!({ "at": "2026-01-02T03:04:05.06-05:00" }));
 }

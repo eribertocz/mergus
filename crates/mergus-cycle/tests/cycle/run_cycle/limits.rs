@@ -15,7 +15,7 @@ use mergus_sim::{ClockFaults, SimClock, SimFileSystem};
 
 use crate::run_cycle::finalizer::only_stg_kept;
 use crate::run_cycle::fixture::{
-    COUNT, Log, at, cleared, database, fingerprint, models, orders, read, root, tree,
+    COUNT, Log, at, cleared, database, fingerprint, models, orders, read, tree, work as folder,
 };
 
 #[cfg(test)]
@@ -37,7 +37,7 @@ fn limited(
     let database = database();
     let project = read(&files);
     let cancel = CancelToken::new();
-    let run = Run::begin_with_limits(&files, root(), "run1", cancel, limits, &clock).unwrap();
+    let run = Run::begin_with_limits(&files, folder(), "run1", cancel, limits, &clock).unwrap();
     let planned = crate::run_cycle::fixture::plan(&project, run.available(), 1);
     let adopted = run.adopt(&planned).unwrap();
     let log = Log::default();
@@ -98,7 +98,7 @@ fn mg_req_0718_run_stops_at_limit_without_publishing() {
     assert_eq!(started, ["stg_orders", "orders_big"]);
     // Only the candidate written before the stop is complete; nothing else is kept.
     only_stg_kept(&files, &stg);
-    assert!(files.list_dir(&at(".mergus/work/runs")).unwrap().is_empty());
+    assert!(files.list_dir(&at("work/runs")).unwrap().is_empty());
 }
 
 #[test]
@@ -129,7 +129,7 @@ fn mg_req_0718_bytes_scanned_checked_before_the_first_segment() {
         }
     );
     assert!(started.is_empty(), "{started:?}");
-    assert!(tree(&files, &at(CANDIDATES)).is_empty());
+    assert!(tree(&files, &folder().join(CANDIDATES)).is_empty());
 
     let (report, _, _, _) = limited(bytes, 100, None);
     assert_eq!(report.error_code(), None, "{:?}", report.outcome);
@@ -212,7 +212,7 @@ fn mg_req_0718_wall_time_checked_before_each_segment() {
         ..Limits::default()
     };
     let run =
-        Run::begin_with_limits(&files, root(), "run1", CancelToken::new(), wall, &clock).unwrap();
+        Run::begin_with_limits(&files, folder(), "run1", CancelToken::new(), wall, &clock).unwrap();
     let planned = crate::run_cycle::fixture::plan(&project, run.available(), 1);
     let adopted = run.adopt(&planned).unwrap();
     let log = Log::default();
@@ -265,7 +265,8 @@ fn mg_req_0718_long_statement_stopped_at_deadline() {
         ..Limits::default()
     };
     let cancel = CancelToken::new();
-    let run = Run::begin_with_limits(&files, root(), "run1", cancel.clone(), wall, &clock).unwrap();
+    let run =
+        Run::begin_with_limits(&files, folder(), "run1", cancel.clone(), wall, &clock).unwrap();
     let planned = crate::run_cycle::fixture::plan(&project, run.available(), 1);
     let adopted = run.adopt(&planned).unwrap();
     let log = Log::default();
@@ -284,7 +285,7 @@ fn mg_req_0718_long_statement_stopped_at_deadline() {
     assert!(stopped.reached > 10_000, "{stopped:?}");
     // A limit stop is not a cancellation: the run's own token stays as the caller left it.
     assert!(!cancel.is_cancelled());
-    assert!(files.list_dir(&at(".mergus/work/runs")).unwrap().is_empty());
+    assert!(files.list_dir(&at("work/runs")).unwrap().is_empty());
 }
 
 /// A statement that passes the wall time, then runs until its token is set, as a DuckDB

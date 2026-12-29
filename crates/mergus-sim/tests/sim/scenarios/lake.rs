@@ -1,3 +1,4 @@
+// size: one port: the real store of a world and the adapter that takes its turns and faults
 //! Gold on the real database (MG-REQ-0128): the DuckLake adapter on DuckDB and its DuckLake
 //! extension, in a scratch directory of the world.
 //!
@@ -143,9 +144,12 @@ impl Lake {
             alias: format!("gold_lake_{number}"),
             metadata: dir.join("metadata.ducklake").display().to_string(),
             data_path: dir.join("data").display().to_string(),
+            encrypted: false,
         };
         let shared = take();
-        locked(&shared).attach_ducklake(&catalog).unwrap();
+        locked(&shared)
+            .attach_ducklake(&catalog, &mergus_ports::DuckLakeAccess::default())
+            .unwrap();
         let inner = Inner {
             shared,
             catalog,
@@ -333,6 +337,10 @@ impl StorageAdapter for Gold {
             self.inner.record(&version);
         }
         Ok(version)
+    }
+
+    fn discard(&mut self) -> Result<(), AdapterError> {
+        self.adapter_mut().discard()
     }
 
     fn pin_recipe(&self, table: &str, version: &VersionRef) -> Result<PinRecipe, AdapterError> {

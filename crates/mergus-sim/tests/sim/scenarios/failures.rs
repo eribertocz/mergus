@@ -103,15 +103,15 @@ impl Scenario for FailureAtEachStage {
         let random = SimRandom::new(seed);
         let names: Vec<String> = MODELS.iter().map(|name| (*name).to_owned()).collect();
         let world = World::named(&names, &World::draw_levels(&random, MODELS.len()));
-        world.files.create_dir_all(&at("models")).unwrap();
+        world.files.create_dir_all(&at("code/models")).unwrap();
         world
-            .save(&at("project.toml"), b"name = \"sales\"\n")
+            .save(&at("code/project.toml"), b"name = \"sales\"\n")
             .unwrap();
         for (model, sql) in [
             ("orders_big", "SELECT id FROM stg_orders WHERE id > 1"),
             ("orders_count", "SELECT count(*) AS n FROM stg_orders"),
         ] {
-            let path = at(&format!("models/{model}.sql"));
+            let path = at(&format!("code/models/{model}.sql"));
             world.save(&path, sql.as_bytes()).unwrap();
         }
         Project {
@@ -149,7 +149,7 @@ fn apply(state: &mut Project, attempt: &Attempt) -> Result<(), Violation> {
     let sql = ["SELECT 0 AS id", "SELECT 1 AS id", "SELECT 2 AS id"];
     let sql = sql[usize::try_from(attempt.value).unwrap()];
     world
-        .save(&at("models/stg_orders.sql"), sql.as_bytes())
+        .save(&at("code/models/stg_orders.sql"), sql.as_bytes())
         .map_err(|error| Violation::new(error.text::<mergus_contracts::Text, _>().to_string()))?;
     let before = snapshot(world)?;
     let unchanged = |stage: &str, expected: Fault| {

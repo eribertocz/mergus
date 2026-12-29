@@ -4,6 +4,7 @@
 //! and every other gold table the current manifest names, kept while the project has its model.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use mergus_adapter::WriteMode;
 use mergus_contracts::generated::mergus_manifest_v1::{
@@ -42,7 +43,7 @@ pub(super) struct PlanTable {
     pub(super) previous: Option<Table>,
     /// Whether its entry is the `prod` one, copied unchanged (MG-REQ-1202.1).
     pub(super) copied: bool,
-    /// Whether its entry is the `prod` one of the same gold store, pinned at the new
+    /// Whether its entry is the `prod` one of the same store, pinned at the new
     /// snapshot (MG-REQ-1209.1).
     pub(super) reused: bool,
     /// Whether its table is in the gold of `prod`, not in the one published to.
@@ -83,13 +84,13 @@ pub(super) type Start<'m> = (Manifests<'m>, bool, Option<&'m ProdGold>);
 ///
 /// Fails when a candidate cannot be read.
 pub(super) fn tables(
-    files: &dyn FileSystem,
+    (files, work): (&dyn FileSystem, &Path),
     read: &ReadProject,
     plan: &Plan,
     start: Start<'_>,
 ) -> Result<Tables, PortError> {
     let ((previous, _), _, gold) = start;
-    let mut planned = planned(files, read, plan, start)?;
+    let mut planned = planned((files, work), read, plan, start)?;
     let left = left_out(read, &planned, start);
     planned.extend(left);
     let names: BTreeSet<&str> = planned.iter().map(|t| t.name.as_str()).collect();
@@ -151,14 +152,14 @@ pub(super) struct Chosen {
 ///
 /// Fails when a candidate cannot be read.
 fn planned(
-    files: &dyn FileSystem,
+    (files, work): (&dyn FileSystem, &Path),
     read: &ReadProject,
     plan: &Plan,
     start: Start<'_>,
 ) -> Result<Vec<PlanTable>, PortError> {
     let with_rows = |mut chosen: Chosen| {
         if chosen.write {
-            let rows = candidate::read(files, &read.root, &chosen.table.fingerprint)?;
+            let rows = candidate::read(files, work, &chosen.table.fingerprint)?;
             chosen.table.rows = Some(rows);
         }
         Ok(chosen.table)
@@ -280,7 +281,7 @@ impl Tables {
     }
 
     /// The names of the tables whose entry is copied from the `prod` manifest of the same
-    /// gold store (MG-REQ-1209.1).
+    /// store (MG-REQ-1209.1).
     pub(super) fn reused(&self) -> BTreeSet<String> {
         self.planned
             .iter()
@@ -351,7 +352,7 @@ impl Tables {
     }
 }
 
-/// The manifest entry of the gold table `name`, in the gold catalog at `location`, before
+/// The manifest entry of the gold table `name`, in the store at `location`, before
 /// stage 6 fills its level, version, token, pin and quality.
 fn new_entry(name: &str, location: &str) -> Table {
     Table {

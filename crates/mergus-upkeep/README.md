@@ -4,10 +4,12 @@ Check, mark, verify and roll back the state of a project.
 
 ## What it does
 
-- Checks the version of the state of a project with `State::check`: a newer state is
+- Checks the version of the published documents of a project with `State::check`: a newer one is
   `MG-1501`, an older one or one without a version `MG-1504`. Neither is read, changed or
   deleted: the error says how to begin again (MG-REQ-1541, MG-REQ-1546.2). `State::mark` writes
-  the version of a new state root.
+  the version of new ones. Operations carries its own (MG-REQ-0536.4).
+- Moves the catalog of a store between SQLite and PostgreSQL with `Moving`, and operations with it,
+  without moving a data file; both sides are compared before the project changes (MG-REQ-0535).
 - Lists the secret references of the files of a project with `references` (MG-REQ-1008).
 - Walks the hash chains: `audit_chain` the audit lines, `environment_chain` the manifests of
   one environment (MG-REQ-1054).

@@ -30,7 +30,7 @@ pub struct Ports<'a> {
     /// The DuckDB that computes and reads sources; `None` without a user cache directory for
     /// its extensions.
     pub database: Option<&'a dyn Database>,
-    /// The DuckDB that opens the ops database (MG-REQ-0278); `None` keeps every journal.
+    /// The DuckDB that opens operations (MG-REQ-0278); `None` keeps every journal.
     pub ops_database: Option<&'a dyn Database>,
     /// Starts the runs of the scheduler (MG-REQ-0748.4).
     pub spawner: &'a dyn Spawner,

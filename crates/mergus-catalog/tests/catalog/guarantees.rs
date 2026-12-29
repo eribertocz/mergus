@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use mergus_catalog::{
     CheckState, DocumentError, DocumentId, EngineVersion, Grain, Partitioning, PeriodRows,
     PeriodVersion, SchemaColumn, SchemaRelation, add_checks, catalog_schema, catalog_state,
-    check_data_token, check_document, document_id, period_tokens,
+    check_document, document_id, period_tokens,
 };
 use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
 use serde_json::{Value, json};
@@ -126,11 +126,10 @@ fn sales_tokens(history: &mut History, step: &Step) -> (Vec<PeriodVersion>, Stri
     } else {
         step.snapshot.to_owned()
     };
-    let previous = history
-        .sales_token
-        .as_deref()
-        .map(|token| (token, history.versions.as_slice()));
-    check_data_token("sales", previous, &sales_token, &versions).unwrap();
+    // The token of the table changes when that of a period does, and only then (MG-REQ-0218.2).
+    if let Some(former) = &history.sales_token {
+        assert_eq!(*former == sales_token, history.versions == versions);
+    }
     (versions, sales_token)
 }
 

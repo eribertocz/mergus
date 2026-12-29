@@ -42,12 +42,6 @@ pub enum DocumentError {
         /// The relation.
         relation: String,
     },
-    /// The `data_token` of a partitioned table changed without a period token changing, or
-    /// the other way round (MG-REQ-0218.2).
-    DataTokenMismatch {
-        /// The relation.
-        relation: String,
-    },
     /// A relation of the schema is listed in the state although its table is `live`, or is
     /// missing from the state although its table is not (MG-REQ-0219).
     LiveMismatch {
@@ -119,7 +113,6 @@ impl DocumentError {
             | Self::TokenReused { .. }
             | Self::UnversionedPeriod { .. }
             | Self::MissingToken { .. }
-            | Self::DataTokenMismatch { .. }
             | Self::UnknownContract { .. }
             | Self::SchemaViolation { .. }
             | Self::VendoredSchema { .. } => None,
@@ -136,7 +129,6 @@ impl Told for DocumentError {
             Self::TokenReused { period } => text!("catalog-token-reused", period),
             Self::UnversionedPeriod { period } => text!("catalog-unversioned-period", period),
             Self::MissingToken { relation } => text!("catalog-missing-token", relation),
-            Self::DataTokenMismatch { relation } => text!("catalog-data-token-mismatch", relation),
             Self::LiveMismatch { relation, live } => text!(
                 "catalog-live-mismatch",
                 relation,

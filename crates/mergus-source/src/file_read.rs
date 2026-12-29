@@ -64,7 +64,7 @@ pub struct Dialect {
 }
 
 impl Dialect {
-    /// The JSON `{delimiter, quote, escape, header, encoding}` of `ops.load_files.dialect`.
+    /// The JSON `{delimiter, quote, escape, header, encoding}` of `mergus.load_files.dialect`.
     #[must_use]
     pub fn to_json(&self) -> String {
         serde_json::json!({

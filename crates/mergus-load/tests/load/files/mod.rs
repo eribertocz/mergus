@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use mergus_load::{FileLoadError, LoadMode};
+use mergus_load::{FileLoadError, LOADS, LoadMode};
 use mergus_ports::real::RealFileSystem;
 use mergus_ports::{Entry, FileSystem, Message, PortError, SeekRead};
 use serde_json::json;
@@ -155,8 +155,8 @@ fn duplicates_and_moves(world: &mut World, orders: &mergus_project::Source) {
     );
     assert_eq!(
         world
-            .raw
-            .at("exports__orders", world.raw.commits())
+            .store
+            .at("raw.exports__orders", world.store.commits())
             .num_rows(),
         3
     );
@@ -168,9 +168,9 @@ fn duplicates_and_moves(world: &mut World, orders: &mergus_project::Source) {
 fn resume_skips_committed_files(world: &mut World, orders: &mergus_project::Source) {
     world.write("d.csv", b"id,amount\n4,40\n");
     world.write("e.csv", b"id,amount\n5,50\n");
-    let commits = world.raw.commits();
+    let commits = world.store.commits();
     assert!(world.load_with(&RealFileSystem, orders, Some(1)).is_err());
-    assert_eq!(world.raw.commits(), commits + 1);
+    assert_eq!(world.store.commits(), commits + 1);
     // `d.csv` changed after its rows were committed: it is read again, its old rows dropped.
     world.write("d.csv", b"id,amount\n4,41\n");
     let resumed = world.load(orders).unwrap();
@@ -220,17 +220,18 @@ fn mg_req_1355_a_crash_before_the_last_commit_loses_no_row() {
     world.write("a.csv", b"id,amount\n1,10\n");
     world.load(&orders).unwrap();
     world.write("b.csv", b"id,amount\n2,20\n");
-    let commits = world.raw.commits();
+    let commits = world.store.commits();
     assert!(world.load_with(&RealFileSystem, &orders, Some(1)).is_err());
-    assert_eq!(world.raw.commits(), commits + 1);
+    assert_eq!(world.store.commits(), commits + 1);
     assert_eq!(sorted(&world.current(), "id"), ["1"]);
 
     let resumed = world.load(&orders).unwrap();
     assert!(resumed.resumed);
     assert_eq!(sorted(&world.current(), "id"), ["1", "2"]);
     assert_eq!(sorted(&world.changes(), "id"), ["1", "2"]);
-    // The next load finds nothing to do, and commits nothing.
-    let commits = world.raw.commits();
+    // The next load finds nothing to do, and commits its mark only.
+    let writes = world.store.writes.len();
     world.load(&orders).unwrap();
-    assert_eq!(world.raw.commits(), commits);
+    assert_eq!(world.store.writes[writes..].len(), 1);
+    assert_eq!(world.store.writes[writes].0, LOADS);
 }

@@ -33,8 +33,8 @@ pub(crate) fn commit_file(
         .collect();
     let table = (ctx.load.source.name.as_str(), ctx.load.table.name.as_str());
     check_classified(table, &held, &rows.schema())?;
-    stage_changes(stores.raw, ctx, read, rows)?;
-    ctx.raw_version = Some(stores.raw.commit().map_err(RawError::Storage)?);
+    stage_changes(stores.store, ctx, read, rows)?;
+    ctx.version = Some(stores.store.commit().map_err(RawError::Storage)?);
     ctx.committed = true;
     Ok(count)
 }
@@ -76,7 +76,7 @@ pub(crate) fn replace(
     replaced: RecordBatch,
     rows: RecordBatch,
 ) -> Result<(), FileLoadError> {
-    let version = ctx.raw_version.as_ref();
+    let version = ctx.version.as_ref();
     raw.write_rows(table, version, key, stream(replaced), stream(rows))
         .map_err(RawError::Storage)?;
     Ok(())

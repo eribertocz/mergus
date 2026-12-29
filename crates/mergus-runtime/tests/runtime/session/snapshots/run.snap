@@ -74,10 +74,20 @@ document {
   "contract": "mergus_lineage",
   "contract_version": 1,
   "direction": "upstream",
-  "edges": [],
+  "edges": [
+    {
+      "from": "orders",
+      "to": "sales"
+    }
+  ],
   "environment": "prod",
   "manifest_id": "f6d0c233a1c4cb77febe023d51d6fc53",
   "nodes": [
+    {
+      "id": "orders",
+      "kind": "model",
+      "name": "orders"
+    },
     {
       "id": "sales",
       "kind": "model",
@@ -98,7 +108,12 @@ document {
   "contract": "mergus_lineage",
   "contract_version": 1,
   "direction": "downstream",
-  "edges": [],
+  "edges": [
+    {
+      "from": "sales.id",
+      "to": "totals"
+    }
+  ],
   "environment": "prod",
   "manifest_id": "f6d0c233a1c4cb77febe023d51d6fc53",
   "nodes": [
@@ -107,6 +122,14 @@ document {
       "id": "sales.id",
       "kind": "model",
       "name": "sales",
+      "version": {
+        "data_version": "1"
+      }
+    },
+    {
+      "id": "totals",
+      "kind": "model",
+      "name": "totals",
       "version": {
         "data_version": "1"
       }
@@ -153,7 +176,7 @@ document {
   "manifest_id": "f6d0c233a1c4cb77febe023d51d6fc53",
   "published_at": "2026-11-22T23:15:14.000Z",
   "quality": [],
-  "retained": false,
+  "retained": true,
   "table": "gold.trade.sales",
   "withdrawn": false
 }

@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use arrow::array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use mergus_adapter::VersionRef;
-use mergus_adapter_ducklake::DuckLakeSession;
+use mergus_adapter_ducklake::{DuckLakeSession, STORE, SqlCatalog, store_catalog};
 use mergus_catalog::{CatalogStore, SchemaColumn};
 use mergus_cycle::{ReadPorts, read_project};
 use mergus_menura::{Check, CheckKind};
@@ -17,8 +17,8 @@ use mergus_ports::real::{
     RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealRandom, RealSqlParser,
 };
 use mergus_ports::{
-    CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Environment,
-    FileSystem, PortError, SqlText, sql,
+    CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
+    Environment, FileSystem, PortError, SqlText, sql,
 };
 use mergus_project::ReadProject;
 use mergus_quality::Scope;
@@ -27,12 +27,12 @@ use mergus_sim::{SimFileSystem, SimProcess};
 use super::candidate::{Rows, load};
 use super::checks::ProjectChecks;
 use super::documents::{gold_columns, local_columns, schema};
-use super::gold::{GOLD_ALIAS, GoldLake};
+use super::gold::GoldLake;
 use super::outputs::Outputs;
 use super::place::Place;
 use super::record::{MonitorHistory, NoRecorder, QualityRecord, QualityRecorder};
 use super::tables::{PlanTable, Tables};
-use super::{JudgedResults, RunPublication};
+use super::{JudgedResults, PublishTarget, RunPublication, Stores};
 use crate::SummaryPlan;
 
 /// The rows of a candidate: three identifiers and two different notes, one missing.
@@ -63,6 +63,7 @@ fn memory() -> Box<dyn DatabaseConnection> {
         .unwrap()
 }
 
+// size: one store: the versions of a table that the queries under test compare
 /// The gold `name`, holding `sales` with two orders at the version returned and a third
 /// later; `None` outside CI when the `ducklake` extension cannot be downloaded.
 pub(super) fn gold(name: &str) -> Option<(GoldLake, VersionRef)> {
@@ -70,13 +71,14 @@ pub(super) fn gold(name: &str) -> Option<(GoldLake, VersionRef)> {
     let cache = RealEnvironment.cache_dir()?;
     let dir = scratch(name);
     let catalog = DuckLakeCatalog {
-        alias: GOLD_ALIAS.to_owned(),
-        metadata: dir.join("catalog.ducklake").display().to_string(),
+        alias: STORE.to_owned(),
+        metadata: format!("sqlite:{}", dir.join("catalog.sqlite").display()),
         data_path: format!("{}/", dir.join("data").display()),
+        encrypted: false,
     };
     let database = RealDatabase::new(&cache);
     let mut probe = database.connect(&DatabaseLocation::InMemory).unwrap();
-    match probe.attach_ducklake(&catalog) {
+    match probe.attach_ducklake(&catalog, &DuckLakeAccess::default()) {
         Ok(()) => drop(probe),
         Err(error @ PortError::ExtensionUnavailable { .. }) => {
             assert!(!in_ci, "{error}");
@@ -84,25 +86,28 @@ pub(super) fn gold(name: &str) -> Option<(GoldLake, VersionRef)> {
         }
         Err(error) => panic!("{error}"),
     }
-    let session = DuckLakeSession::open(&database, &catalog).unwrap();
+    let session = DuckLakeSession::open(&database, &catalog, &DuckLakeAccess::default()).unwrap();
     let run = |sql: SqlText| session.connection().execute(&sql, &[]).unwrap();
+    run(sql!("CREATE SCHEMA mergus_store.gold"));
     run(sql!(
-        "CREATE TABLE mergus_gold.\"sales__1\" AS SELECT CAST(range AS BIGINT) AS id FROM range(2)"
+        "CREATE TABLE mergus_store.gold.\"sales__1\" AS SELECT CAST(range AS BIGINT) AS id FROM range(2)"
     ));
     let batches = session
         .connection()
         .query_arrow(
             &sql!(
-                "SELECT CAST(max(snapshot_id) AS VARCHAR) FROM ducklake_snapshots('mergus_gold')"
+                "SELECT CAST(max(snapshot_id) AS VARCHAR) FROM ducklake_snapshots('mergus_store')"
             ),
             &[],
         )
         .unwrap();
     let version = arrow::array::cast::as_string_array(batches[0].column(0)).value(0);
     let version = VersionRef::new(version);
-    run(sql!("INSERT INTO mergus_gold.\"sales__1\" VALUES (7)"));
     run(sql!(
-        "ALTER TABLE mergus_gold.\"sales__1\" ADD COLUMN late DATE"
+        "INSERT INTO mergus_store.gold.\"sales__1\" VALUES (7)"
+    ));
+    run(sql!(
+        "ALTER TABLE mergus_store.gold.\"sales__1\" ADD COLUMN late DATE"
     ));
     let lake = GoldLake {
         location: dir.display().to_string(),
@@ -145,11 +150,11 @@ fn mg_req_0719_2_the_schema_describes_candidates_and_gold() {
     };
     let mut gold = lake.session.connection();
     assert_eq!(
-        gold_columns(gold.as_mut(), Place::own("sales__1"), Some(&version)).unwrap(),
+        gold_columns(gold.as_mut(), Place::own("gold.sales__1"), Some(&version)).unwrap(),
         [column("id", "BIGINT")]
     );
     assert_eq!(
-        gold_columns(gold.as_mut(), Place::own("sales__1"), None).unwrap(),
+        gold_columns(gold.as_mut(), Place::own("gold.sales__1"), None).unwrap(),
         [column("id", "BIGINT"), column("late", "DATE")]
     );
 }
@@ -208,9 +213,9 @@ fn mg_req_0818_every_column_of_a_candidate_is_profiled() {
 pub(super) fn project() -> ReadProject {
     let files = SimFileSystem::new();
     let root = Path::new("/p");
-    files.create_dir_all(root).unwrap();
+    files.create_dir_all(&root.join("code")).unwrap();
     files
-        .write(&root.join("project.toml"), b"name = \"sales\"\n")
+        .write(&root.join("code/project.toml"), b"name = \"sales\"\n")
         .unwrap();
     let ports = ReadPorts {
         files: &files,
@@ -243,9 +248,9 @@ pub(super) fn with_ports<T>(
         environment: "dev",
         prod: None,
         shares_prod: false,
-        every: None,
         source_commit: None,
         mergus_version: "0.8.0",
+        work: Path::new("/p-work"),
         scratch: Path::new("unused"),
         witness: None,
         quality: &NoRecorder,
@@ -260,6 +265,26 @@ pub(super) fn with_ports<T>(
     run(&ports)
 }
 
+/// Where the empty project publishes, with an Ossie model.
+pub(super) fn target() -> PublishTarget {
+    let read = project();
+    let warehouse = read.configuration.warehouse(&read.root);
+    let own = SqlCatalog {
+        catalog: store_catalog(&warehouse, None).unwrap(),
+        name: warehouse.catalog.name(),
+    };
+    PublishTarget {
+        stores: Stores {
+            own,
+            prod: None,
+            prod_warehouse: warehouse.clone(),
+        },
+        warehouse,
+        model: Some(PathBuf::from("unused")),
+        menura: "menura".to_owned(),
+    }
+}
+
 /// The checks of an empty project of `tables` in `lake`, which `judge` takes the results of,
 /// given to `check`.
 pub(super) fn with_checks<T>(
@@ -269,7 +294,7 @@ pub(super) fn with_checks<T>(
     check: impl FnOnce(&mut ProjectChecks<'_>) -> T,
 ) -> T {
     let database = RealDatabase::new(Path::new("unused"));
-    let (read, model) = (project(), Path::new("unused"));
+    let read = project();
     let catalog = CatalogStore::local(&RealFileSystem, Path::new(&lake.location));
     with_ports((&RealFileSystem, &database), judge, |ports| {
         check(&mut ProjectChecks::new(
@@ -277,7 +302,7 @@ pub(super) fn with_checks<T>(
             &read,
             tables,
             lake,
-            Some(model),
+            &target(),
             &catalog,
             None,
         ))
@@ -289,7 +314,7 @@ pub(super) fn planned(name: &str) -> PlanTable {
     PlanTable {
         model: name.to_owned(),
         name: name.to_owned(),
-        physical: format!("{name}__1"),
+        physical: format!("gold.{name}__1"),
         definition: "1".to_owned(),
         rows: Some(rows()),
         previous: None,

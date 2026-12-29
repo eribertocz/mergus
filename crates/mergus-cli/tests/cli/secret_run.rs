@@ -8,31 +8,14 @@
 
 #![cfg(test)]
 
+use crate::new_rows_run::can_publish;
 use std::path::{Path, PathBuf};
 
-use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess, RealRandom};
+use mergus_ports::real::{RealDatabase, RealFileSystem, RealProcess, RealRandom};
 use mergus_ports::{
-    Database, DatabaseLocation, EntryKind, Environment, Extension, FileSystem, PortError, Process,
-    ProcessCommand, Random, SqlText,
+    Database, DatabaseLocation, EntryKind, FileSystem, Process, ProcessCommand, Random, SqlText,
 };
 use mergus_security::{PII_KEY, SecretRef};
-
-/// Whether the DuckDB extensions a run loads are cached or can be downloaded. `false` skips
-/// the test, unless `CI` is set: then it fails.
-fn ready() -> bool {
-    let ci = RealEnvironment.var("CI").is_some();
-    let Some(cache_dir) = RealEnvironment.cache_dir() else {
-        assert!(!ci, "no user cache directory in CI");
-        return false;
-    };
-    let database = RealDatabase::new(&cache_dir);
-    let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
-    match session.load_extension(Extension::DuckLake) {
-        Ok(()) => true,
-        Err(PortError::ExtensionUnavailable { .. }) if !ci => false,
-        Err(error) => panic!("the DuckDB extension `ducklake`: {error}"),
-    }
-}
 
 /// Runs the real binary with `args` in `root`, the secret `pii_key` set to `key`: its exit
 /// code, and its standard output and error together.
@@ -74,25 +57,18 @@ fn secret(prefix: &str, len: usize) -> String {
     value[..len].to_owned()
 }
 
-/// The demo project in a new directory, without its gold zone, so stage 6 needs no Menura,
-/// and whose source gains `contact`, a column of emails decided `pseudonymize`.
+/// The demo project in a new directory, whose source gains `contact`, a column of emails decided `pseudonymize`.
 fn demo() -> PathBuf {
     let dir = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-cli-secret");
     let root = dir.join("demo");
     RealFileSystem.create_dir_all(&root).unwrap();
     let (code, text) = mergus(&root, &["init", "--demo", "--yes"], "");
     assert_eq!(code, Some(0), "{text}");
-    let project = String::from_utf8(RealFileSystem.read(&root.join("project.toml")).unwrap())
-        .unwrap()
-        .replace("[gold]\nprofile = \"local\"\nlocation = \"gold\"\n", "");
-    RealFileSystem
-        .write(&root.join("project.toml"), project.as_bytes())
-        .unwrap();
-    let source = root.join("sources").join("shop.toml");
+    let source = root.join("code/sources").join("shop.toml");
     let mut text = String::from_utf8(RealFileSystem.read(&source).unwrap()).unwrap();
     text.push_str("\n[pii]\n\"orders.contact\" = \"pseudonymize\"\n");
     RealFileSystem.write(&source, text.as_bytes()).unwrap();
-    let data = root.join("data").join("shop.duckdb");
+    let data = root.join("files").join("shop.duckdb");
     let database = RealDatabase::new(&root.join("cache"));
     let mut shop = database.connect(&DatabaseLocation::File(data)).unwrap();
     for sql in [
@@ -106,7 +82,7 @@ fn demo() -> PathBuf {
 
 #[test]
 fn mg_req_0145_no_secret_in_any_output() {
-    if !ready() {
+    if !can_publish() {
         return;
     }
     let root = demo();

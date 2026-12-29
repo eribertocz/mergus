@@ -7,15 +7,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arrow::datatypes::{DataType, Field, Schema};
-use mergus_adapter::StorageAdapter;
 use mergus_cycle::{Executed, InPlace, InPlaceFile, InPlaceTable, ModelWork, Run, SqlWork, Work};
-use mergus_load::{LOADS, RunInputs, table_loads};
+use mergus_load::RunInputs;
 use mergus_plan::StepFailure;
 use mergus_ports::{CancelToken, Database, DatabaseLocation, FileSystem, sql};
 use mergus_project::Source;
 use mergus_source::{SourceCare, attach_duckdb_file};
 
-use crate::inputs::world::{self, ERP, World, column_names, modes};
+use crate::inputs::world::{self, ERP, World, column_names};
 
 /// A DuckDB file holding `sales` with three rows, in a new directory of the test target.
 #[cfg(test)]
@@ -38,6 +37,7 @@ fn erp_file(database: &dyn Database) -> PathBuf {
     path
 }
 
+// size: one run: its project, its sources, and what the store and operations keep of it
 #[test]
 fn mg_req_0517_raw_off_source_read_in_same_run() {
     let erp = ERP.replace(
@@ -45,9 +45,12 @@ fn mg_req_0517_raw_off_source_read_in_same_run() {
         "kind = \"database\"\nraw = false\n",
     );
     let world = World::new(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("sources/erp.toml", &erp),
-        ("models/sales.sql", "SELECT sale_id FROM raw.erp__sales"),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/sources/erp.toml", &erp),
+        (
+            "code/models/sales.sql",
+            "SELECT sale_id FROM raw.erp__sales",
+        ),
     ]);
     let path = erp_file(&world.database);
     let project = world.read();
@@ -86,7 +89,7 @@ fn mg_req_0517_raw_off_source_read_in_same_run() {
         panic!("not finished: {executed:?}");
     };
     assert_eq!(rows["sales"], 2);
-    recorded_raw_off(&world);
+    recorded_raw_off(&world, &inputs);
 }
 
 /// The model reads the source under the name of its raw table, with its columns only.
@@ -121,8 +124,7 @@ fn read_in_place<'a>(world: &'a World, path: &Path, source_table: String) -> Sql
         postgres: Vec::new(),
         tables: vec![InPlaceTable {
             name: "erp__sales".to_owned(),
-            alias: "mergus_source_erp".to_owned(),
-            table: source_table,
+            place: vec!["mergus_source_erp".to_owned(), source_table],
         }],
     };
     SqlWork {
@@ -142,21 +144,24 @@ fn read_in_place<'a>(world: &'a World, path: &Path, source_table: String) -> Sql
     }
 }
 
-/// MG-REQ-0517.1: the extraction recorded a `raw_off` row and wrote nothing to raw.
+/// MG-REQ-0517.1: the extraction is recorded as `raw_off`, and nothing is written to the store.
 #[cfg(test)]
-fn recorded_raw_off(world: &World) {
-    assert_eq!(world.raw.version(), None);
-    let ops = world.ops.version().unwrap();
-    let loads = world.ops.0.lock().unwrap().read_at(LOADS, &ops).unwrap();
-    let loads: Vec<_> = loads.map(Result::unwrap).collect();
-    assert_eq!(modes(&loads), [("sales".to_owned(), "raw_off".to_owned())]);
-    let recorded = table_loads(&world.ops, &ops, "erp", "sales").unwrap();
-    assert_eq!(recorded.ok.len(), 1);
+fn recorded_raw_off(world: &World, inputs: &RunInputs<'_>) {
+    assert_eq!(world.store.version(), None);
+    let recorded = inputs.committed_loads();
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0]["source"], "erp");
+    assert_eq!(recorded[0]["table_name"], "sales");
+    assert_eq!(recorded[0]["mode"], "raw_off");
+    assert_eq!(recorded[0]["status"], "succeeded");
+    // Neither rows nor marks, since nothing is loaded.
+    assert_eq!(recorded[0]["rows"], 0);
+    assert_eq!(recorded[0]["watermark"], serde_json::Value::Null);
 }
 
 #[test]
 fn a_source_that_cannot_be_attached_is_named_without_its_text() {
-    let world = World::new(&[("project.toml", "name = \"sales\"\n")]);
+    let world = World::new(&[("code/project.toml", "name = \"sales\"\n")]);
     let in_place = InPlace {
         duckdb_files: vec![InPlaceFile {
             source: "erp".to_owned(),

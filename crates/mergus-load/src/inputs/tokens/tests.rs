@@ -20,9 +20,9 @@ fn told(sources: &[(&str, &str)]) -> Vec<(String, &'static str)> {
         files.create_dir_all(path.parent().unwrap()).unwrap();
         files.write(&path, text.as_bytes()).unwrap();
     };
-    write("project.toml", "name = \"sales\"\n");
+    write("code/project.toml", "name = \"sales\"\n");
     for (name, text) in sources {
-        write(&format!("sources/{name}.toml"), text);
+        write(&format!("code/sources/{name}.toml"), text);
     }
     let configuration = read_configuration(&files, Path::new("/p")).unwrap();
     declared(&configuration)

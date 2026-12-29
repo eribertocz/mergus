@@ -1,13 +1,12 @@
 //! Two-tier retention: detail kept `detail_days`, the daily summary `summary_months`
 //! (MG-REQ-1104.2, MG-REQ-1104.3, MG-REQ-1104.4).
 
-use arrow::array::{Array, StringArray};
 use mergus_ports::{SqlText, SqlValue, Timestamp, sql};
 
 use crate::error::OpsError;
 use crate::settings::Retention;
 use crate::store::OpsStore;
-use crate::tables::{ALERTS, INCIDENTS, TABLES, qualified};
+use crate::tables::{ALERTS, DAILY_SUMMARY, INCIDENTS, TABLES};
 use crate::time::{day, rfc3339};
 
 /// Nanoseconds in a day.
@@ -16,9 +15,8 @@ const DAY_NANOS: i128 = 86_400_000_000_000;
 /// The summary of each UTC day with runs started before the cutoff and no summary yet: one
 /// row per model with steps that day, and one row `*` (MG-REQ-1104.2). The day of a step or
 /// a test is the day its run started.
-const SUMMARIZE: SqlText = sql!(
-    "INSERT INTO daily_summary \
-WITH days AS (\
+const SUMMARY: SqlText = sql!(
+    "WITH days AS (\
  SELECT DISTINCT CAST(started_at AS DATE) AS day FROM runs \
  WHERE started_at < CAST(? AS TIMESTAMP) \
  AND CAST(started_at AS DATE) NOT IN (SELECT day FROM daily_summary)), \
@@ -50,10 +48,8 @@ const EXPIRED_RUNS: SqlText =
     sql!("SELECT run_id FROM runs WHERE started_at < CAST(? AS TIMESTAMP) ORDER BY run_id");
 
 /// The summary rows older than `summary_months` calendar months before today.
-const PRUNE_SUMMARY: SqlText = sql!(
-    "DELETE FROM daily_summary \
-WHERE day < CAST(? AS DATE) - to_months(CAST(? AS INTEGER))"
-);
+const OLD_SUMMARY: SqlText =
+    sql!("CAST(day AS DATE) < CAST(? AS DATE) - to_months(CAST(? AS INTEGER))");
 
 /// Applies `retention` at `now`, inside the caller's transaction, and
 /// returns the runs whose detail it removed, whose log files the caller removes.
@@ -69,8 +65,10 @@ pub(crate) fn apply(
     let days = i128::from(retention.detail_days);
     let cutoff = Timestamp::from_unix_nanos(now.unix_nanos() - days * DAY_NANOS);
     let cutoff = [SqlValue::Text(rfc3339(cutoff))];
-    store.execute(&SUMMARIZE, &cutoff)?;
-    let expired = expired_runs(store, &cutoff)?;
+    let summary = store.table(&DAILY_SUMMARY);
+    let summarize = sql!("INSERT INTO {summary} {rows}", summary, rows = SUMMARY);
+    store.execute(&summarize, &cutoff)?;
+    let expired = store.texts(&EXPIRED_RUNS, &cutoff)?;
     let removed =
         sql!("run_id IN (SELECT run_id FROM runs WHERE started_at < CAST(? AS TIMESTAMP))");
     for table in TABLES.iter().rev().filter(|table| table.has_run_id()) {
@@ -81,7 +79,7 @@ pub(crate) fn apply(
         } else {
             sql!("")
         };
-        let name = qualified(table);
+        let name = store.table(table);
         let sql = sql!(
             "DELETE FROM {name} WHERE {removed}{keep}",
             name,
@@ -92,25 +90,11 @@ pub(crate) fn apply(
     }
     let today = SqlValue::Text(day(now));
     let months = SqlValue::Integer(i64::from(retention.summary_months));
-    store.execute(&PRUNE_SUMMARY, &[today, months])?;
+    let prune = sql!(
+        "DELETE FROM {summary} WHERE {old}",
+        summary,
+        old = OLD_SUMMARY
+    );
+    store.execute(&prune, &[today, months])?;
     Ok(expired)
-}
-
-/// The run ids of the runs started before `cutoff`.
-fn expired_runs(store: &mut OpsStore, cutoff: &[SqlValue]) -> Result<Vec<String>, OpsError> {
-    let batches = store
-        .connection()
-        .query_arrow(&EXPIRED_RUNS, cutoff)
-        .map_err(|source| store.failed(source))?;
-    let mut runs = Vec::new();
-    for batch in &batches {
-        if let Some(column) = batch.column(0).as_any().downcast_ref::<StringArray>() {
-            runs.extend(
-                (0..column.len())
-                    .filter(|row| column.is_valid(*row))
-                    .map(|row| column.value(row).to_owned()),
-            );
-        }
-    }
-    Ok(runs)
 }

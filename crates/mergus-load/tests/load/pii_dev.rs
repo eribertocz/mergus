@@ -33,7 +33,10 @@ fn loaded_twice(source: &Source, key: &PiiKey, changes: &[&str]) -> World {
         let (outcome, _) = world.load(source, Some(key), changes, (Some(2), None));
         outcome.unwrap();
     }
-    assert_eq!(world.raw.latest("erp__customers__changes").num_rows(), 3);
+    assert_eq!(
+        world.store.latest("raw.erp__customers__changes").num_rows(),
+        3
+    );
     world
 }
 

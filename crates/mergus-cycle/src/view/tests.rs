@@ -1,5 +1,4 @@
-//! MG-REQ-1205.1 and MG-REQ-1203.6: the raw of a `dev-*` environment, its registry of loads and
-//! what it reuses.
+//! MG-REQ-1205.1 and MG-REQ-1203.6: the store of a `dev-*` environment and what it reuses.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -15,7 +14,7 @@ use mergus_project::{PROD, read_configuration};
 use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimRandom};
 use serde_json::{Value, json};
 
-use super::{prepare_own_raw, seen};
+use super::{prepare_own_store, seen};
 use crate::{CyclePorts, ProjectView, ReadPorts, read_project, reused};
 
 /// The root of the simulated project.
@@ -24,8 +23,8 @@ const ROOT: &str = "/work/sales";
 /// The user cache directory.
 const CACHE_DIR: &str = "/home/ana/.cache";
 
-/// The gold of the simulated project.
-const GOLD: &str = "/srv/gold";
+/// The published documents of the simulated project.
+const PUBLISHED: &str = "/work/sales/mergus/published";
 
 /// Returns a simulated file system holding `entries`, given relative to [`ROOT`].
 fn project(entries: &[(&str, &str)]) -> SimFileSystem {
@@ -69,8 +68,8 @@ fn in_environment<T>(
 /// The entry of the table `name`, whose definition is `definition`.
 fn table(name: &str, definition: &str) -> Value {
     json!({
-        "name": name, "physical": format!("{name}__1"), "level": "A", "engine": "ducklake",
-        "location": GOLD, "encrypted": false, "live": false,
+        "name": name, "physical": format!("gold.{name}__1"), "level": "A", "engine": "ducklake",
+        "location": "ducklake:sqlite:/work/sales/warehouse/catalog.sqlite", "encrypted": false, "live": false,
         "freshness": {"data_as_of": "2026-11-22T20:00:00.000Z", "fresh": "1h"},
         "pin": {"kind": "live"},
         "quality": {"status": "passed", "passed": 1, "warned": 0, "failed": 0},
@@ -102,7 +101,7 @@ fn publish_tables(files: &SimFileSystem, tables: &[Value]) {
         clock: &clock,
     };
     // A catalog written by this binary carries its state version (MG-REQ-1541.1).
-    let catalog = CatalogStore::local(files, Path::new(GOLD));
+    let catalog = CatalogStore::local(files, Path::new(PUBLISHED));
     catalog.mark_state().unwrap();
     catalog.publish(&publication).unwrap();
 }
@@ -110,8 +109,8 @@ fn publish_tables(files: &SimFileSystem, tables: &[Value]) {
 /// A project with the environments `dev-ana` and `staging`.
 fn environments() -> SimFileSystem {
     project(&[(
-        "project.toml",
-        "name = \"sales\"\n[raw]\nprofile = \"local\"\nlocation = \"/srv/raw\"\n\
+        "code/project.toml",
+        "name = \"sales\"\n[warehouse]\nlocation = \"/srv/store\"\n\
          [environments.dev-ana]\n[environments.staging]\n",
     )])
 }
@@ -126,59 +125,29 @@ fn own() -> PathBuf {
 /// Makes the directory of `env` ready for a run on `files`.
 fn prepare(files: &SimFileSystem, env: &str) {
     in_environment(files, env, |ports| {
-        prepare_own_raw(ports, Path::new(ROOT)).unwrap();
+        let every = read_configuration(ports.files, Path::new(ROOT)).unwrap();
+        prepare_own_store(ports, Path::new(ROOT), &every).unwrap();
     });
 }
 
 #[test]
-fn mg_req_1205_1_the_raw_of_dev_is_in_the_user_cache() {
+fn mg_req_1205_1_the_store_of_dev_is_in_the_user_cache() {
     let files = environments();
-    let raw = |env: &str| {
+    let store = |env: &str| {
         in_environment(&files, env, |ports| {
             let every = read_configuration(ports.files, Path::new(ROOT)).unwrap();
             let seen = seen(ports, Path::new(ROOT), &every).unwrap();
-            seen.project.value["raw"]["location"]
-                .as_str()
-                .map(PathBuf::from)
+            seen.warehouse(Path::new(ROOT)).location
         })
     };
-    assert_eq!(raw("dev-ana"), Some(own().join("raw")));
+    assert_eq!(store("dev-ana"), own());
     for env in ["staging", PROD] {
-        assert_eq!(raw(env), Some(PathBuf::from("/srv/raw")), "{env}");
+        assert_eq!(store(env), PathBuf::from("/srv/store"), "{env}");
         prepare(&files, env);
         assert!(!files.exists(Path::new(CACHE_DIR)).unwrap(), "{env}");
     }
-}
-
-/// Raw and the registry of loads live and go together: without one of the two catalogs, a run
-/// starts from none.
-#[test]
-fn mg_req_1205_1_raw_and_its_registry_go_together() {
-    let files = environments();
     prepare(&files, "dev-ana");
-    let zones = ["raw", "ops"].map(|zone| own().join(zone));
-    let catalogs = zones.clone().map(|zone| zone.join("catalog.ducklake"));
-    let kept = zones.clone().map(|zone| zone.join("data"));
-    let held = |paths: &[PathBuf]| {
-        let there = paths.iter().filter(|path| files.exists(path).unwrap());
-        there.count()
-    };
-    assert_eq!(held(&zones), 2);
-    let fill = || {
-        for path in catalogs.iter().chain(&kept) {
-            files.write(path, b"held").unwrap();
-        }
-    };
-    // Both are there: a run keeps them.
-    fill();
-    prepare(&files, "dev-ana");
-    assert_eq!((held(&catalogs), held(&kept)), (2, 2));
-    for missing in &catalogs {
-        fill();
-        files.remove_file(missing).unwrap();
-        prepare(&files, "dev-ana");
-        assert_eq!((held(&zones), held(&catalogs), held(&kept)), (2, 0, 0));
-    }
+    assert!(files.exists(&own()).unwrap());
 }
 
 /// MG-REQ-1203.6: `dev-ana` computes the model that reads its own raw and what reads that
@@ -187,24 +156,24 @@ fn mg_req_1205_1_raw_and_its_registry_go_together() {
 fn mg_req_1203_6_dev_reuses_all_but_what_reads_its_raw() {
     let files = project(&[
         (
-            "project.toml",
-            "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"/srv/gold\"\n\
+            "code/project.toml",
+            "name = \"sales\"\n[warehouse]\nlocation = \"/srv/store\"\n\
              [environments.dev-ana]\n[environments.staging]\n",
         ),
         (
-            "sources/erp.toml",
+            "code/sources/erp.toml",
             "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n\
              [pii]\n\"orders.email\" = \"pseudonymize\"\n",
         ),
         (
-            "models/gold/sales/orders.sql",
+            "code/models/gold/sales/orders.sql",
             "SELECT email FROM raw.erp__orders",
         ),
         (
-            "models/gold/sales/emails.sql",
+            "code/models/gold/sales/emails.sql",
             "SELECT count(email) AS n FROM orders",
         ),
-        ("models/gold/sales/shops.sql", "SELECT 1 AS id"),
+        ("code/models/gold/sales/shops.sql", "SELECT 1 AS id"),
     ]);
     let names = ["emails", "orders", "shops"];
     let tables = names.map(|name| table(&format!("gold.sales.{name}"), &name.repeat(2)));

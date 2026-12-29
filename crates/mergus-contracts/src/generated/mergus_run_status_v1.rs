@@ -258,7 +258,7 @@ pub struct Sample {
     pub model: String,
     /// The test.
     pub test: String,
-    /// The number of rows stored in `ops.failing_rows`.
+    /// The number of rows stored in `failing_rows`.
     pub rows: i64,
 }
 

@@ -1,7 +1,7 @@
 # The texts of `mergus-project` (MG-REQ-1318).
 
 project-undeclared-environment = the environment `{ $name }` is not declared; the closest declared one is `{ $closest }`
-project-unknown = `--param`: `[parameters]` of `project.toml` declares no `{ $name }`{ terms-did-you-mean }
+project-unknown = `--param`: `[parameters]` of `code/project.toml` declares no `{ $name }`{ terms-did-you-mean }
 project-invalid = `--param`: the value of `{ $name }`, a `{ $declared }`, { $reason }
 project-other-type = `--param`: `{ $name }` is a `{ $declared }`, but the value is a `{ $given }`
 project-step-edit-error = `{ $path }`: { $reason }; nothing was written
@@ -43,8 +43,8 @@ project-positional-parameter = `{ $path }` line { $line } column { $column }: pa
 project-forbidden-macro-file = `{ $path }`: { $reason }; a macro file holds only CREATE MACRO statements
 project-duplicate-macro = macro `{ $name }` is defined twice: `{ $first }` and `{ $path }`
 project-macro-shadows-builtin = `{ $path }`: macro `{ $name }` shadows the built-in function `{ $builtin }`
-project-undeclared-seed = seed `{ $path }` is not declared; add `[seeds.{ $name }]` with its column types to `project.toml`
-project-seed-without-file = `{ $path }` line { $line }: seed `{ $name }` is declared but `seeds/{ $name }.csv` is missing
+project-undeclared-seed = seed `{ $path }` is not declared; add `[seeds.{ $name }]` with its column types to `code/project.toml`
+project-seed-without-file = `{ $path }` line { $line }: seed `{ $name }` is declared but `code/seeds/{ $name }.csv` is missing
 project-unknown-seed-key = `{ $path }` line { $line }: unknown seed key `{ $key }`{ terms-did-you-mean }
 project-unknown-seed-type = `{ $path }` line { $line }: key `{ $key }`: `{ $type_name }` is not a DuckDB column type as DESCRIBE writes it, such as `BIGINT` or `VARCHAR`
 project-schema = configuration schema `{ $detail }` is invalid
@@ -63,11 +63,11 @@ project-name-taken = `{ $path }`{ $located ->
    *[seed] seed
   } `{ $name }` is named like the { $like ->
     [run] run parameter
-   *[project] parameter of `project.toml`
+   *[project] parameter of `code/project.toml`
   } `{ $name }`; rename one of them
 project-parameter-unknown = `{ $path }` line { $line } column { $column }: step `{ $step }` names the parameter `{ $name }`, which { $period ->
     [yes] only an incremental model with `partition_by` has
-   *[no] neither a run nor `project.toml` gives
+   *[no] neither a run nor `code/project.toml` gives
   }{ terms-did-you-mean }; it may use { $usable }
 project-annotation = `{ $path }` line { $line } column { $column }: argument `{ $argument }` of step `{ $step }` is annotated `{ $annotation }`, but it receives a `{ $received }`
 project-async-step = `{ $path }` line { $line }: step `{ $step }` is an `async def`; a step is a plain `def`, or rename it `_{ $step }` to make it a private helper

@@ -1,4 +1,4 @@
-//! What `mergus diff` reads from the ops tables: the status of each test in the run that
+//! What `mergus diff` reads from operations: the status of each test in the run that
 //! published each manifest (MG-REQ-1221.6), and the duration of each model's steps in the run
 //! that published `to` (MG-REQ-1221.7).
 
@@ -25,7 +25,7 @@ const DURATIONS: SqlText = sql!(
  WHERE run_id = ? AND duration_ms IS NOT NULL GROUP BY model ORDER BY model"
 );
 
-/// The ops rows of the runs that published the two manifests.
+/// The rows of the runs that published the two manifests.
 #[derive(Debug, Default)]
 pub(super) struct OpsRuns {
     /// The status of each test in the run that published `from`, by model and test.
@@ -38,8 +38,8 @@ pub(super) struct OpsRuns {
 }
 
 impl OpsRuns {
-    /// Reads the rows of the runs of `older` and `newer`; none without an ops database,
-    /// which is then not created.
+    /// Reads the rows of the runs of `older` and `newer`; none without
+    /// operations, which is then not made.
     pub(super) fn read(
         ports: &DiffPorts<'_>,
         project: &DiffProject<'_>,
@@ -47,20 +47,14 @@ impl OpsRuns {
         newer: &Compared,
     ) -> Result<Self, DiffError> {
         let failed = |reason: Text| unreadable(&newer.environment, reason);
-        let path = project.ops.database();
-        if !ports
-            .files
-            .exists(&path)
-            .map_err(|error| failed(error.text()))?
-        {
-            return Ok(Self::default());
-        }
-        let mut store = OpsStore::open(ports.ops_database, ports.files, project.ops)
+        let store = OpsStore::read(ports.ops_database, ports.files, project.ops)
             .map_err(|error| failed(error.text()))?;
+        let Some(mut store) = store else {
+            return Ok(Self::default());
+        };
         let mut query = |sql: &SqlText, run_id: &str| {
             store
-                .connection()
-                .query_arrow(sql, &[SqlValue::Text(run_id.to_owned())])
+                .query(sql, &[SqlValue::Text(run_id.to_owned())])
                 .map_err(|error| failed(error.text()))
         };
         let from_quality = statuses(&query(&QUALITY, &older.manifest.run_id)?);

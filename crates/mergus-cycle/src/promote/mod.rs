@@ -8,15 +8,15 @@ mod git;
 use mergus_contracts::{Text, Told, displayed, text};
 use std::path::Path;
 
-use mergus_adapter_ducklake::{DuckLakeSession, Encrypted, Zone, resolve_location, zone_storage};
+use mergus_adapter_ducklake::{DuckLakeSession, store_catalog};
 use mergus_catalog::{
     CatalogError, CatalogStore, DEFAULT_ROLLBACK_WINDOW, DocumentKind, ManifestId, Publication,
     readable_until, rfc3339, seal,
 };
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ports::{Clock, Database, FileSystem, Random, Timestamp};
+use mergus_ports::{Clock, Database, DuckLakeAccess, FileSystem, Random, Timestamp};
 use mergus_project::{Configuration, PROD};
-use mergus_publish::{Previous, gold_lake, placed_today, prod_gold};
+use mergus_publish::{Previous, placed_today, prod_warehouse, published_in};
 
 pub use git::{Git, on_branch, source_commit};
 
@@ -159,19 +159,9 @@ pub struct Promoted {
     pub tables: usize,
 }
 
-/// The catalog of the `prod` store of `project`; `None` when `prod` has no local gold.
-fn prod_store<'f>(
-    files: &'f dyn FileSystem,
-    project: PromoteProject<'_>,
-) -> Option<CatalogStore<'f>> {
-    let prod = project.configuration.for_environment(PROD).ok()?;
-    let gold = zone_storage(&prod)
-        .into_iter()
-        .find(|storage| storage.zone == Zone::Gold)?;
-    Some(CatalogStore::local(
-        files,
-        &resolve_location(project.root, &gold.location),
-    ))
+/// The published documents of the store of `prod` of `project`.
+fn prod_store<'f>(files: &'f dyn FileSystem, project: PromoteProject<'_>) -> CatalogStore<'f> {
+    published_in(files, &prod_warehouse(project.configuration, project.root))
 }
 
 /// Reads the source `environment` of a promotion: it must not be `prod` and its gold must be
@@ -186,13 +176,12 @@ pub fn read_source(
     project: PromoteProject<'_>,
     environment: &str,
 ) -> Result<Source, PromoteError> {
-    let not_prod_store = || PromoteError::NotProdStore {
-        environment: environment.to_owned(),
-    };
     if !shares_prod_gold(project.configuration, environment) {
-        return Err(not_prod_store());
+        return Err(PromoteError::NotProdStore {
+            environment: environment.to_owned(),
+        });
     }
-    let store = prod_store(files, project).ok_or_else(not_prod_store)?;
+    let store = prod_store(files, project);
     let read = |environment: &str| {
         Previous::read(&store, environment).map_err(|error| PromoteError::Unreadable(error.text()))
     };
@@ -282,12 +271,12 @@ fn placed(
     source: &Source,
 ) -> Result<Source, PromoteError> {
     let mut placed = source.clone();
-    let prod = project.configuration.for_environment(PROD).ok();
-    let gold = prod.as_ref().and_then(|_| prod_gold(project.configuration));
-    let Some(lake) = gold.and_then(|gold| gold_lake(project.root, &gold).ok()) else {
+    // A store in PostgreSQL does not move with a folder.
+    let warehouse = prod_warehouse(project.configuration, project.root);
+    let Some(store) = store_catalog(&warehouse, None) else {
         return Ok(placed);
     };
-    placed.manifest = placed_today(placed.manifest, &lake);
+    placed.manifest = placed_today(placed.manifest, &store);
     if placed.manifest == source.manifest {
         return Ok(placed);
     }
@@ -295,12 +284,8 @@ fn placed(
     let database = ports
         .database
         .ok_or_else(|| unusable(&CycleError::NoDatabase))?;
-    if prod.is_some_and(|prod| prod.gold_encrypted()) {
-        DuckLakeSession::open(&Encrypted(database), &lake)
-    } else {
-        DuckLakeSession::open(database, &lake)
-    }
-    .map_err(|error| unusable(&error))?;
+    DuckLakeSession::open(database, &store, &DuckLakeAccess::default())
+        .map_err(|error| unusable(&error))?;
     Ok(placed)
 }
 
@@ -332,8 +317,7 @@ pub fn promote(
     }
     let source = &placed(ports, project, source)?;
     let unusable = |error: &dyn Told| PromoteError::Unreadable(error.text());
-    let store = prod_store(ports.files, project)
-        .ok_or_else(|| PromoteError::Unreadable(text!("cycle-prod-no-gold")))?;
+    let store = prod_store(ports.files, project);
     let now = ports.clock.now();
     let manifest = promoted_manifest(source, &promotion, ManifestId::draw(ports.random), now);
     let previous_hash = source

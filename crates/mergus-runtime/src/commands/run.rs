@@ -6,12 +6,14 @@
 use crate::commands::cycle::Ending;
 use mergus_contracts::{Diagnostic, Told, text};
 use mergus_cycle::{
-    Asked, ProjectView, Ran, Reuse, Run, RunError, Stage, Stop, WorkContext, check_stores, reused,
-    run_parameters, run_stages, sharing, warning_diagnostic, with_share,
+    Asked, ProjectView, Ran, Reuse, Run, RunError, SharedLock, Stage, Stop, WorkContext,
+    check_stores, reused, run_parameters, run_stages, sharing, warning_diagnostic, with_share,
 };
 use mergus_ports::{Database, Python};
 use mergus_project::ReadProject;
 use mergus_publish::{Held, PublishTarget};
+
+use std::path::Path;
 
 mod check;
 mod finish;
@@ -34,6 +36,7 @@ use crate::commands::lease;
 use crate::commands::limits;
 use crate::commands::metrics;
 use crate::commands::models::{self, Opened};
+use crate::commands::moving::moved_meanwhile;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use publication::{Origin, RunContext, Stage6};
@@ -64,20 +67,15 @@ pub(crate) fn command(
         .or_else(Halt::ending)
 }
 
-/// Checks what the run of `stage1` needs before it writes anything: that each of its stores is
-/// where it is given (MG-REQ-0530), and, when it publishes, the Menura that checks its metrics,
-/// found or downloaded (MG-REQ-0221), or that it may publish without any (MG-REQ-0751).
+/// Finds what the run of `stage1` publishes with, before it writes anything: the Menura that checks
+/// its metrics, found or downloaded (MG-REQ-0221), or that it may publish without any
+/// (MG-REQ-0751).
 fn ready(
     ports: &Ports<'_>,
     invocation: &Invocation,
     stage1: &mut Stage1<'_>,
     output: &mut Output<'_>,
 ) -> Result<(), Halt> {
-    // MG-REQ-0530.3: a store that moved is whole, or the run stops before it writes anything.
-    let misplaced = check_stores(ports.files, stage1.database, &stage1.view);
-    if !misplaced.is_empty() {
-        return Err(misplaced.into());
-    }
     let Some(target) = &mut stage1.target else {
         return Ok(());
     };
@@ -103,22 +101,43 @@ fn begun(
 ) -> Result<Ending, Halt> {
     let ProjectView { read, every } = &stage1.view;
     let reuse = reused(&ports.cycle(), &stage1.view)?;
-    let mut cycle = begin(ports, invocation, read, output.run_id()).map_err(Stop::from)?;
+    let zone = ports.cycle().work(&read.root, &read.configuration)?;
+    let mut cycle = begin(ports, invocation, (read, &zone), output.run_id()).map_err(Stop::from)?;
     // MG-REQ-1102.6: the finalizer removes the scratch directory and the run lock after the
     // journal load, the report and the lease; the run keeps its lock until then.
     output.keep_zone(cycle.hand_over());
+    if let Some(moved) = moved_meanwhile(ports, &read.root, &read.configuration)? {
+        return Err(moved.into());
+    }
     // MG-REQ-0734.1: the lease is taken after the run lock and before anything is extracted
     // or changed.
-    let gold = stage1.target.as_ref();
-    let gold = gold.map(|target| target.gold.location.as_str());
-    let held = lease::take(ports, invocation, &read.root, gold, output.run_id())?
-        .map_err(|diagnostic| *diagnostic)?;
+    let taken = match &stage1.target {
+        Some(target) => Some(
+            lease::take(
+                ports,
+                invocation,
+                &read.root,
+                &target.warehouse,
+                output.run_id(),
+            )?
+            .map_err(|diagnostic| *diagnostic)?,
+        ),
+        None => None,
+    };
+    // MG-REQ-0530.3: a store that moved is whole, or the run stops before it writes anything. It
+    // is opened under the run lock and the lease, so never while another run commits to it.
+    let misplaced = check_stores(&ports.cycle(), stage1.database, &stage1.view);
+    if !misplaced.is_empty() {
+        return Err(misplaced.into());
+    }
+    let (held, shared) = taken.unzip();
     let begun = Begun {
         stage1,
         reuse: reuse.as_ref(),
         origin: Origin::of(ports, every, &read.root),
         held,
-        gold,
+        shared: shared.flatten(),
+        work: &zone,
     };
     let (code, mut diagnostics) = execute(ports, invocation, (begun, cycle), output)?;
     diagnostics.extend(read.warnings.iter().map(warning_diagnostic));
@@ -149,8 +168,10 @@ struct Begun<'s> {
     reuse: Option<&'s Reuse<'s>>,
     origin: Origin,
     held: Option<Held<'s>>,
-    /// Where its gold is.
-    gold: Option<&'s str>,
+    /// The lock of the run that another computer sees (MG-REQ-0540.4).
+    shared: Option<SharedLock>,
+    /// The work folder of the project.
+    work: &'s Path,
 }
 
 /// Stages 2 to 6 of `begun` in its run cycle `cycle`, under its lease renewed every 30
@@ -196,9 +217,9 @@ fn execute<'s>(
     // MG-REQ-1102.6: the finalizer removes the lease after the journal load and the report,
     // and it expires when the run could not be reported.
     if !matches!(renewed, Err(Halt::Failed(_)))
-        && let (Some(held), Some(gold)) = (begun.held, begun.gold)
+        && let (Some(held), Some(target)) = (begun.held, &begun.stage1.target)
     {
-        output.keep_lease((read.root.clone(), gold.to_owned()), held.detach());
+        output.keep_lease(target.warehouse.clone(), (held.detach(), begun.shared));
     }
     let (ran, stage6) = renewed?;
     let held = (stage6, ran.warnings);
@@ -218,7 +239,7 @@ fn stages(
     let run_id = output.run_id().to_owned();
     let mut run = RunContext::new(
         &run_id,
-        cycle.scratch(),
+        (begun.work, cycle.scratch()),
         stage.context.database,
         begun.reuse,
     );
@@ -227,29 +248,27 @@ fn stages(
     let held = begun.held.as_ref();
     run.lease = held.map(|held| held as &dyn mergus_publish::PointerLease);
     // MG-REQ-0259.3 and MG-REQ-0732.2: the tables in breach at publication are `stale`.
-    let every = &begun.stage1.view.every;
-    let facts = freshness::facts(ports, (&read.root, every), &ran.loads);
+    let facts = freshness::facts(ports, &read.root, &ran.loads);
     let breaches = freshness::breaches(ports, read, &facts);
     run.breaches = Some(&breaches);
     run.extracted = facts.last_checked;
-    run.every = Some(every);
     run.named = ran.named.clone();
     let (plan, outcome) = (&ran.plan, &ran.outcome);
     let stage6 = publication::after_stage5(ports, &run, read, plan, stage.target, outcome, output);
     Ok((ran, stage6))
 }
 
-/// Begins the run `run_id` of `read` with its limits (MG-REQ-0718) and the
+/// Begins the run `run_id` of `read` in the work folder `work` with its limits (MG-REQ-0718) and the
 /// `wall_time` of its models (MG-REQ-0739.2).
 fn begin<'a>(
     ports: &'a Ports<'_>,
     invocation: &Invocation,
-    read: &'a ReadProject,
+    (read, work): (&'a ReadProject, &'a Path),
     run_id: &str,
 ) -> Result<Run<'a>, RunError> {
     Run::begin_with_limits(
         ports.files,
-        &read.root,
+        work,
         run_id,
         ports.cancel.clone(),
         limits::of(invocation, limits::of_project(&read.configuration)),
@@ -289,7 +308,7 @@ fn stage1<'p>(
         let asked = asked(ports, invocation, view)?;
         Ok((asked, ports.cycle().needed_database()?))
     })?;
-    let target = publication::target(ports, &view.read)?;
+    let target = publication::target(ports, &view)?;
     Ok(Stage1 {
         view,
         asked,

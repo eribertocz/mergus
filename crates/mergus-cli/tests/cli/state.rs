@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use mergus_ports::real::{RealFileSystem, RealProcess};
 use mergus_ports::{EntryKind, FileSystem, Process, ProcessCommand};
 
-/// A project whose gold is local, in `gold/`.
-const PROJECT: &str = "name = \"sales\"\n\n[gold]\nprofile = \"local\"\nlocation = \"gold\"\n";
+/// A project whose places are the default ones.
+const PROJECT: &str = "name = \"sales\"\n";
 
 /// A pending record as 0.8 wrote it: no `state_version`.
 const RECORD_0_8: &str =
@@ -92,17 +92,17 @@ pub fn write(path: &Path, bytes: &[u8]) {
     RealFileSystem.write(path, bytes).unwrap();
 }
 
-/// A project with state as 0.8 left it: `.mergus/work/`, a manifest and a pending record in
-/// its catalog, and no `state_version` file anywhere.
+/// A project whose published documents are as 0.8 left them: a manifest, a pending record and
+/// no `state_version` file.
 fn project_0_8(name: &str) -> PathBuf {
     let root = scratch(name);
-    write(&root.join("project.toml"), PROJECT.as_bytes());
-    RealFileSystem
-        .create_dir_all(&at(&root, ".mergus/work/candidates"))
-        .unwrap();
-    write(&at(&root, "gold/catalog/manifests/m.json"), b"{}");
+    write(&root.join("code/project.toml"), PROJECT.as_bytes());
     write(
-        &at(&root, "gold/catalog/envs/prod/pending/r08.json"),
+        &at(&root, "mergus/published/catalog/manifests/m.json"),
+        b"{}",
+    );
+    write(
+        &at(&root, "mergus/published/catalog/envs/prod/pending/r08.json"),
         RECORD_0_8.as_bytes(),
     );
     root
@@ -130,7 +130,7 @@ fn mg_req_1541_state_version_checked() {
 
     // MG-REQ-1541.3: state of a newer version stops it with MG-1501, naming both versions.
     write(
-        &at(&root, ".mergus/state_version"),
+        &at(&root, "mergus/published/catalog/state_version"),
         br#"{"state_version":3}"#,
     );
     let before = snapshot(&root, &[]);
@@ -147,19 +147,19 @@ fn mg_req_1541_state_version_checked() {
 /// nothing, and the first that writes state marks it.
 fn fresh_state_is_marked() {
     let fresh = scratch("state-fresh");
-    write(&fresh.join("project.toml"), PROJECT.as_bytes());
+    write(&fresh.join("code/project.toml"), PROJECT.as_bytes());
     let ran = mergus(&fresh, &["status"]);
     assert!(!ran.stderr.contains("MG-1504"), "{}", ran.stderr);
     assert!(
         !RealFileSystem
-            .exists(&at(&fresh, ".mergus/state_version"))
+            .exists(&at(&fresh, "mergus/published/catalog/state_version"))
             .unwrap()
     );
     let ran = mergus(&fresh, &["run"]);
     assert!(!ran.stderr.contains("MG-1504"), "{}", ran.stderr);
     assert_eq!(
         RealFileSystem
-            .read(&at(&fresh, ".mergus/state_version"))
+            .read(&at(&fresh, "mergus/published/catalog/state_version"))
             .unwrap(),
         br#"{"state_version":2}"#
     );

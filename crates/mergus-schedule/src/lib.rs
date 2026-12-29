@@ -30,7 +30,9 @@ mod world;
 pub use decision::{HeldBy, ScheduledTable, TableDecision};
 pub use driver::{ScheduleOutput, Scheduler, SchedulerPorts, Signals};
 pub use error::{NOT_SCHEDULED, SCHEDULED, SCHEDULER_RUNNING, ScheduleError};
-pub use state::{InProgress, Pending, Retry, ScheduleFiles, ScheduleState, TriggerState};
+pub use state::{
+    InProgress, Pending, Retry, ScheduleFiles, ScheduleState, StateStore, TriggerState,
+};
 pub use status::{StatusFacts, schedule_status};
 pub use tick::{Decision, DueCheck, Tick, due_checks, recorded, tick};
 pub use why::{WhyFacts, WhyRun, why_document};

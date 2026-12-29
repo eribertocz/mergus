@@ -4,10 +4,9 @@
 use arrow::array::AsArray;
 use arrow::datatypes::Int64Type;
 use mergus_adapter::VersionRef;
+use mergus_adapter_ducklake::{STORE, schema_and_name};
 use mergus_contracts::{Text, text};
 use mergus_ports::{DatabaseConnection, SqlText, SqlValue, sql};
-
-use super::gold::GOLD_ALIAS;
 
 /// The count, at most one, of the rows of the table of the catalog bound first, in its schema
 /// bound second, named third, that the snapshots from the fourth to the fifth changed.
@@ -15,9 +14,6 @@ const CHANGES: SqlText = sql!(
     "SELECT count(*) AS changes FROM (SELECT 1 FROM \
                        ducklake_table_changes(?, ?, ?, ?, ?) LIMIT 1)"
 );
-
-/// The schema of every gold table.
-const SCHEMA: &str = "main";
 
 /// Whether the gold table `physical` holds at `version` the data it held at `since`.
 ///
@@ -40,10 +36,11 @@ pub(super) fn unchanged(
     if at <= since {
         return Ok(true);
     }
+    let (schema, name) = schema_and_name(physical);
     let params = [
-        SqlValue::Text(GOLD_ALIAS.to_owned()),
-        SqlValue::Text(SCHEMA.to_owned()),
-        SqlValue::Text(physical.to_owned()),
+        SqlValue::Text(STORE.to_owned()),
+        SqlValue::Text(schema.to_owned()),
+        SqlValue::Text(name.to_owned()),
         SqlValue::Integer(since + 1),
         SqlValue::Integer(at),
     ];
@@ -75,13 +72,13 @@ mod tests {
         FileSystem, PortError, SqlText, sql,
     };
 
-    use super::unchanged;
+    use super::{STORE, unchanged};
 
-    /// The newest snapshot of the gold catalog.
+    /// The newest snapshot of the store.
     fn snapshot(connection: &mut dyn DatabaseConnection) -> VersionRef {
         let batches = connection
             .query_arrow(
-                &sql!("SELECT max(snapshot_id) FROM ducklake_snapshots('mergus_gold')"),
+                &sql!("SELECT max(snapshot_id) FROM ducklake_snapshots('mergus_store')"),
                 &[],
             )
             .unwrap();
@@ -89,6 +86,7 @@ mod tests {
         VersionRef::new(id.to_string())
     }
 
+    // size: one table through its versions: unchanged, changed and expired
     /// MG-REQ-1209.1: a table holds at a later snapshot the data it held at an earlier one
     /// until a commit writes it; a commit that writes another table does not change it.
     #[test]
@@ -114,11 +112,14 @@ mod tests {
             Err(error) => panic!("{error}"),
         }
         let lake = DuckLakeCatalog {
-            alias: "mergus_gold".to_owned(),
+            alias: STORE.to_owned(),
             metadata: root.join("catalog.ducklake").display().to_string(),
             data_path: format!("{}/", root.join("data").display()),
+            encrypted: false,
         };
-        connection.attach_ducklake(&lake).unwrap();
+        connection
+            .attach_ducklake(&lake, &mergus_ports::DuckLakeAccess::default())
+            .unwrap();
         // The snapshot that `sql` makes.
         let after = |connection: &mut dyn DatabaseConnection, sql: SqlText| {
             connection.execute(&sql, &[]).unwrap();
@@ -127,17 +128,17 @@ mod tests {
         let connection = connection.as_mut();
         let written = after(
             connection,
-            sql!("CREATE TABLE mergus_gold.t AS SELECT * FROM range(3) AS r(n)"),
+            sql!("CREATE TABLE mergus_store.t AS SELECT * FROM range(3) AS r(n)"),
         );
         let other = after(
             connection,
-            sql!("CREATE TABLE mergus_gold.other AS SELECT 1 AS n"),
+            sql!("CREATE TABLE mergus_store.other AS SELECT 1 AS n"),
         );
         assert!(unchanged(connection, "t", &written, &other).unwrap());
-        let rewritten = after(connection, sql!("INSERT INTO mergus_gold.t VALUES (9)"));
+        let rewritten = after(connection, sql!("INSERT INTO mergus_store.t VALUES (9)"));
         assert!(!unchanged(connection, "t", &written, &rewritten).unwrap());
         assert!(unchanged(connection, "t", &rewritten, &rewritten).unwrap());
-        let deleted = after(connection, sql!("DELETE FROM mergus_gold.t WHERE n = 0"));
+        let deleted = after(connection, sql!("DELETE FROM mergus_store.t WHERE n = 0"));
         assert!(!unchanged(connection, "t", &rewritten, &deleted).unwrap());
     }
 }

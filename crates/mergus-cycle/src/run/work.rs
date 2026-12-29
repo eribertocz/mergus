@@ -83,16 +83,16 @@ pub struct Work<'a> {
     pub bytes_scanned: Option<BytesScanned<'a>>,
 }
 
-/// The scratch directory of the step of `model` under the run's scratch directory `scratch`
-/// of the project at `root`, created.
+/// The scratch directory of the step of `model` under the run's scratch directory `scratch`,
+/// created.
 pub(super) fn step_scratch(
     files: &dyn FileSystem,
-    (root, scratch): (&Path, &Path),
+    scratch: &Path,
     model: &str,
 ) -> Result<PathBuf, RunError> {
     let step = scratch.join("steps").join(model);
     files
         .create_dir_all(&step)
-        .map_err(|error| RunError::scratch(root, &step, &error))?;
+        .map_err(|error| RunError::scratch(&step, &error))?;
     Ok(step)
 }

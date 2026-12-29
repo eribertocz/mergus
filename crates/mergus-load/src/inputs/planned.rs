@@ -10,7 +10,7 @@ use mergus_source::{DeclaredTable, copied_tables};
 
 use crate::keeps_raw;
 
-/// The source of every seed in `ops.loads`, so that a seed loads as `raw.seed__<name>`.
+/// The source of every seed in `mergus.loads`, so that a seed loads as `raw.seed__<name>`.
 pub(crate) const SEED: &str = "seed";
 
 /// One table the plan reads before its segments.
@@ -126,7 +126,7 @@ mod tests {
         Source {
             name: "ERP".to_owned(),
             file: ConfigFile {
-                path: "sources/ERP.toml".to_owned(),
+                path: "code/sources/ERP.toml".to_owned(),
                 canonical: String::new(),
                 value: serde_json::Value::Null,
             },

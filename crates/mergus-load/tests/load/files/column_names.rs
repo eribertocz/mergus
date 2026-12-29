@@ -95,12 +95,15 @@ fn resumes(world: &mut World, orders: &Source, header: &str) {
 fn validated() -> Source {
     let files = SimFileSystem::new();
     let root = Path::new("/project");
-    files.create_dir_all(&root.join("sources")).unwrap();
+    files.create_dir_all(&root.join("code/sources")).unwrap();
     files
-        .write(&root.join("project.toml"), b"name = \"sales\"\n")
+        .write(&root.join("code/project.toml"), b"name = \"sales\"\n")
         .unwrap();
     files
-        .write(&root.join("sources/exports.toml"), source_file().as_bytes())
+        .write(
+            &root.join("code/sources/exports.toml"),
+            source_file().as_bytes(),
+        )
         .unwrap();
     let configuration = read_configuration(&files, root).unwrap();
     let problems = check_sources(&files, root, &configuration).unwrap();

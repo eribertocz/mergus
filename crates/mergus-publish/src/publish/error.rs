@@ -3,6 +3,7 @@
 use mergus_contracts::{Text, Told, displayed, text};
 
 use mergus_adapter::AdapterError;
+use mergus_adapter_ducklake::store_code;
 use mergus_catalog::{CatalogError, ChainError, DocumentError, PinError, TokenError};
 use mergus_plan::{GateError, StepFailure};
 use mergus_ports::PortError;
@@ -11,10 +12,7 @@ use mergus_ports::PortError;
 /// document Mergus built that does not match Menura's schema (MG-1304).
 const INTERNAL: &str = "MG-1304";
 
-/// The code of a gold catalog that exists unencrypted (MG-REQ-1053.1).
-const UNENCRYPTED: &str = "MG-0503";
-
-/// The code of gold storage that cannot be opened, read or written: exit code 3, retryable
+/// The code of a store that cannot be opened, read or written: exit code 3, retryable
 /// (MG-REQ-0905.1).
 pub const GOLD_STORAGE: &str = "MG-0902";
 
@@ -84,7 +82,7 @@ pub enum PublishError {
     Gold {
         /// The step.
         step: PublicationStep,
-        /// The gold location.
+        /// The store.
         location: String,
         /// What stage 6 asked of it.
         operation: Text,
@@ -96,7 +94,7 @@ pub enum PublishError {
     Storage {
         /// The step.
         step: PublicationStep,
-        /// The gold location.
+        /// The store.
         location: String,
         /// What stage 6 asked of it.
         operation: Text,
@@ -112,12 +110,6 @@ pub enum PublishError {
         column: String,
         /// Its Arrow type.
         data_type: String,
-    },
-    /// `[gold]` sets `encrypted = true` and the gold catalog exists unencrypted: it is
-    /// refused as raw is (MG-REQ-1053.1).
-    Unencrypted {
-        /// The catalog: its file, or the secret reference of its connection.
-        catalog: String,
     },
     /// A pin recipe or the catalogs of the tables were refused.
     Pin(#[from] PinError),
@@ -220,7 +212,6 @@ impl PublishError {
             | Self::Storage { step, .. }
             | Self::Chain { step, .. }
             | Self::Catalog { step, .. } => Some(*step),
-            Self::Unencrypted { .. } => Some(PublicationStep::Commit),
             Self::Lease(_) => Some(PublicationStep::Pointer),
             Self::Pin(_) | Self::Token(_) | Self::NoToken { .. } => Some(PublicationStep::Tokens),
             Self::Invariant { .. } => Some(PublicationStep::Manifest),
@@ -242,9 +233,9 @@ impl PublishError {
                 .first()
                 .and_then(|failure| failure.code)
                 .unwrap_or(INTERNAL),
-            Self::Gold { .. } | Self::Storage { .. } => GOLD_STORAGE,
+            Self::Gold { source, .. } => store_code(source).unwrap_or(GOLD_STORAGE),
+            Self::Storage { .. } => GOLD_STORAGE,
             Self::UnstorableType { .. } => UNSTORABLE_TYPE,
-            Self::Unencrypted { .. } => UNENCRYPTED,
             Self::Chain { source, .. } => chain_code(source),
             Self::StateRule(source) => source.code().unwrap_or(INTERNAL),
             Self::Catalog { source, .. } => catalog_code(source),
@@ -305,7 +296,6 @@ impl Told for PublishError {
                 column,
                 data_type,
             } => text!("publish-unstorable-type", column, model, data_type),
-            Self::Unencrypted { catalog } => text!("publish-unencrypted", catalog),
             Self::Pin(error) => text!("publish-pin", error),
             Self::Token(error) => text!("publish-token", error),
             Self::NoToken { table } => text!("publish-no-token", table),

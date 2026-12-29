@@ -10,7 +10,7 @@ use mergus_ports::real::RealProcess;
 use mergus_ports::{Process, ProcessCommand};
 use serde_json::Value;
 
-use crate::support::{new_project, write};
+use crate::support::{new_project, work_of, write};
 
 /// The members of an event that hold another value in each run or on each system.
 const CHANGING: [&str; 5] = ["actor", "bytes", "duration_ms", "run_id", "timestamp"];
@@ -18,22 +18,22 @@ const CHANGING: [&str; 5] = ["actor", "bytes", "duration_ms", "run_id", "timesta
 /// A project with an error in its layout and two in its configuration.
 const BROKEN: [(&str, &str); 3] = [
     (
-        "project.toml",
+        "code/project.toml",
         "name = \"shop\"\nnmae = 1\n\n[limits]\nwall_time = \"soon\"\n",
     ),
-    ("models/2orders.sql", "SELECT 1 AS id\n"),
-    ("models/totals.sql", "SELECT id FROM ordres\n"),
+    ("code/models/2orders.sql", "SELECT 1 AS id\n"),
+    ("code/models/totals.sql", "SELECT id FROM ordres\n"),
 ];
 
 /// A project of two models, one reading the other.
 const SHOP: [(&str, &str); 3] = [
-    ("project.toml", "name = \"shop\"\n"),
+    ("code/project.toml", "name = \"shop\"\n"),
     (
-        "models/orders.sql",
+        "code/models/orders.sql",
         "SELECT 1::BIGINT AS id, 2.5::DOUBLE AS amount\n",
     ),
     (
-        "models/totals.sql",
+        "code/models/totals.sql",
         "SELECT sum(amount) AS total FROM orders\n",
     ),
 ];
@@ -115,7 +115,9 @@ fn mergus(root: &Path, args: &[&str]) -> (i32, String, String) {
         clear_env: false,
     };
     let output = RealProcess.run(&command).unwrap();
-    let text = |bytes| String::from_utf8(bytes).unwrap();
+    // The work folder is in the cache of who runs the tests (MG-REQ-0540).
+    let work = work_of(root).display().to_string();
+    let text = |bytes| String::from_utf8(bytes).unwrap().replace(&work, "<work>");
     (
         output.code.unwrap(),
         text(output.stdout),

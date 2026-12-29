@@ -4,9 +4,14 @@
 #[cfg(test)]
 mod copies;
 #[cfg(test)]
+mod moving;
+#[cfg(test)]
 mod references;
 #[cfg(test)]
 mod rollback;
+#[cfg(test)]
+#[path = "../../../mergus-ports/tests/scratch/mod.rs"]
+mod scratch;
 #[cfg(test)]
 mod state;
 #[cfg(test)]

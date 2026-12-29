@@ -15,8 +15,8 @@
 | `Work`, `ModelWork`, `StepContext`, `SqlWork`, `SqlInput` | What stage 5 runs beyond the plan |
 | `RunError` | Why a cycle failed, with its code |
 | `Limits`, `Limit`, `LimitStop`, `RunReport` | Run limits and their stop; the finalizer's report |
-| `check_storage` | The `StorageProblem`s of raw and gold (MG-REQ-0501) |
-| `StorageProblem` | One problem: code, file, line, key and message |
+| `check_places`, `disks_to_tell` | Where the parts of a project may be (MG-REQ-0538.4), and what only its disk protects |
+| `check_stores`, `stores` | The store of an environment and that of `prod`, where the project gives them (MG-REQ-0530) |
 | `Intermediates`, `IntermediatePorts` | The stored intermediates (MG-REQ-0526) |
 | `StepModels`, `Page` | The steps of a model as models, and the pages of a preview (MG-REQ-0680) |
 | `diff`, `promote` | What compares the manifests of environments, and points `prod` to one |
@@ -27,7 +27,7 @@
 1. `read_project` runs every pass whose inputs are valid, identifiers included. Errors are
    grouped by path in layout order, each group by line. Cycles through a `.py` model are
    found on every model's inputs; a `.sql` reference's line is found by its word (#300).
-2. `Run::begin` empties `.mergus/work/runs/` and deletes candidates without `complete.json`
+2. `Run::begin` empties `runs/` of the work folder and deletes candidates without `complete.json`
    or a result that opens, reading no rows. Stage 5, on scoped threads, starts the first
    pending step whose inputs finished, while its share is free and none failed. Its work writes into `steps/<model>/`,
    copied batch by batch into a fresh candidate's `result.arrow.tmp`, renamed, then
@@ -37,17 +37,17 @@
 4. The tables read from raw come from the extractions of `mergus-load`; a finished run is
    given to `mergus-publish`, which reads its candidates.
 
-`check_storage` compares raw and gold. Locations are compared by their parts between `/` or
-`\`, ignoring empty and `.` parts, so `lake` and `./lake/` are the same location and
-`lake/raw` lies inside `lake` but `lake/rawgold` does not. Locations are compared when both
-zones are `local` or `shared`, or both `cloud`; catalog secrets when both are `cloud`.
+`check_places` compares places by the parts of their paths, links followed. A place shared by several
+computers holds the name of its project, in the table `mergus.project` or the file
+`mergus-project.json`; another name is `MG-0513`. The stores are checked once the run holds its lock
+and the lease of its environment, since only one process attaches a SQLite catalog to write it.
 
 ## Dependencies
 
-- `mergus-load`: the extractions and raw's catalog.
+- `mergus-load`: the extractions and the store.
 - `mergus-publish`: the previous manifest and the layout of the work zone.
 - `mergus-engine-duckdb`, `mergus-engine-polars`: the steps.
-- `mergus-adapter`, `mergus-adapter-ducklake`: the zones and the stored intermediates.
+- `mergus-adapter`, `mergus-adapter-ducklake`: the store and the stored intermediates.
 - `mergus-catalog`: manifests, pointer and leases; `mergus-quality`: the tests of the models.
 - `mergus-plan`, `mergus-project`, `mergus-contracts`: the plan, the project, the documents.
 - `mergus-ops`, `mergus-security`, `mergus-source`: load rows, secrets and source tables.

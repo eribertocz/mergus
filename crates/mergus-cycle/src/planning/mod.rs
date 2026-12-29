@@ -110,7 +110,7 @@ fn publishing(ports: &CyclePorts<'_>, view: &ProjectView) -> impl Fn(&Plan) -> b
 }
 
 /// `request` with what a run of `view` that starts now would plan with: the results in work, in
-/// the raw store and in `prod` (MG-REQ-0712), and the raw tokens of the last loads, since nothing
+/// the store and in `prod` (MG-REQ-0712), and the raw tokens of the last loads, since nothing
 /// is extracted (MG-REQ-0711.2).
 fn basis(
     ports: &CyclePorts<'_>,
@@ -128,7 +128,7 @@ fn basis(
     }
     Ok(Basis::new(
         request,
-        Run::results(ports.files, &view.read.root)?,
+        Run::results(ports.files, &ports.work(&view.read.root, &view.every)?)?,
     ))
 }
 

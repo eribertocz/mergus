@@ -3,13 +3,14 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_catalog::{CatalogStore, DocumentKind, Pending, pinned_tables};
+use mergus_catalog::{CatalogStore, DocumentKind, Pending, check_catalogs};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_ports::real::RealFileSystem;
 use mergus_ports::{FileSystem, quote_integer, sql};
 use serde_json::Value;
 
 use super::{OSSIE, diagnosed, gold_project, manifest, model, passes};
+use crate::dev_raw_run::own;
 use crate::new_rows_run::{actions, can_publish};
 use crate::support::{mergus, write};
 
@@ -50,11 +51,14 @@ fn project(name: &str) -> PathBuf {
         ("reader.sql", "SELECT id FROM a"),
     ];
     let root = gold_project(name, &files);
-    let toml = root.join("project.toml");
+    let toml = root.join("code/project.toml");
     let mut text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
-    text.push_str("\n[environments.dev-ana]\ngold = { profile = \"local\", location = \"dev\" }\n");
+    text.push_str("\n[environments.dev-ana]\n");
     write(&toml, &text);
-    write(&root.join("ossie").join("shop.yaml"), &[OSSIE, B].concat());
+    write(
+        &root.join("code/ossie").join("shop.yaml"),
+        &[OSSIE, B].concat(),
+    );
     root
 }
 
@@ -73,18 +77,18 @@ fn orphans(events: &[Value]) -> (&str, i64) {
 /// The current manifest of `dev-ana`, whose tables a reader finds from it alone.
 #[cfg(test)]
 fn of_dev(root: &Path) -> MergusManifest {
-    let catalog = CatalogStore::local(&RealFileSystem, &root.join("dev"));
+    let catalog = CatalogStore::local(&RealFileSystem, &own(root).join("published"));
     let id = catalog.latest("dev-ana").unwrap().expect("a manifest");
     let found: MergusManifest =
         serde_json::from_slice(&catalog.read_manifest(&id).unwrap()).unwrap();
-    pinned_tables(&found).unwrap();
+    check_catalogs(&found).unwrap();
     found
 }
 
 /// The catalog document of `kind` of the current manifest of `dev-ana`.
 #[cfg(test)]
 fn document(root: &Path, kind: DocumentKind) -> Value {
-    let catalog = CatalogStore::local(&RealFileSystem, &root.join("dev"));
+    let catalog = CatalogStore::local(&RealFileSystem, &own(root).join("published"));
     let found = of_dev(root);
     let id = match kind {
         DocumentKind::State => &found.state_document_id,
@@ -188,7 +192,7 @@ fn mg_req_1202_1_a_copied_table_left_out_follows_prod() {
         .unwrap();
     write(&options, "");
     write(
-        &root.join("ossie").join("shop.yaml"),
+        &root.join("code/ossie").join("shop.yaml"),
         &OSSIE.replace("sales.a", "sales.b"),
     );
     passes(&root, PROD);
@@ -206,12 +210,11 @@ fn mg_req_1202_1_an_encrypted_gold_of_prod_is_read() {
         return;
     }
     let root = project("dev-gold-encrypted");
-    let toml = root.join("project.toml");
+    let toml = root.join("code/project.toml");
     let text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
-    let gold = "location = \"gold\"\n";
     write(
         &toml,
-        &text.replacen(gold, &[gold, "encrypted = true\n"].concat(), 1),
+        &[&text, "\n[warehouse]\nencrypted = true\n"].concat(),
     );
     passes(&root, PROD);
     assert!(manifest(&root).tables.iter().all(|table| table.encrypted));
@@ -267,7 +270,7 @@ fn mg_req_1202_1_an_older_copy_becomes_its_own_table() {
     // version of it to restore (MG-REQ-0902.3).
     let older = entry(&of_dev(&root), "a").physical.clone();
     let failed = Pending::new(&"a".repeat(32), None, [older]);
-    let catalog = CatalogStore::local(&RealFileSystem, &root.join("dev"));
+    let catalog = CatalogStore::local(&RealFileSystem, &own(&root).join("published"));
     catalog.write_pending("dev-ana", &failed).unwrap();
     for _ in 0..2 {
         let events = passes(&root, DEV);
@@ -306,10 +309,7 @@ fn mg_req_1203_3_a_prod_gold_that_cannot_be_read_stops_the_run() {
     }
     let root = project("dev-gold-unreadable");
     passes(&root, PROD);
-    let gold = root.join("gold");
-    let files = RealFileSystem.list_dir(&gold).unwrap();
-    let lake = files.iter().find(|path| RealFileSystem.read(path).is_ok());
-    write(lake.unwrap(), "not a catalog");
+    write(&root.join("warehouse/catalog.sqlite"), "not a catalog");
     let (events, code, _) = mergus(&root, DEV);
     assert_eq!(code, Some(3), "{events:#?}");
     assert_eq!(diagnosed(&events, "error")[0].0, "MG-1203", "{events:#?}");

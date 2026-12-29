@@ -11,8 +11,8 @@ use mergus_ports::{
 };
 
 use super::{
-    GOLD_ALIAS, MergusManifest, PROD_ALIAS, Place, ProdGold, Table, crossed, manifest_location,
-    placed_today,
+    MergusManifest, PROD_ALIAS, Place, ProdGold, STORE, SqlCatalog, Table, crossed,
+    manifest_location, placed_today,
 };
 use crate::stage6::tables::{PlanTable, Tables};
 
@@ -28,6 +28,14 @@ fn entry(name: &str, physical: &str, location: &str) -> Table {
         "health": {"status": "healthy"},
     }))
     .unwrap()
+}
+
+/// The gold of `prod` in `catalog`, which errors call `gold`.
+fn named(catalog: DuckLakeCatalog) -> ProdGold {
+    let name = "gold".to_owned();
+    ProdGold {
+        store: SqlCatalog { catalog, name },
+    }
 }
 
 /// The table `name` of a plan that does not write it, which keeps `previous`.
@@ -49,14 +57,12 @@ fn kept(name: &str, previous: Option<Table>, elsewhere: bool) -> PlanTable {
 /// MG-REQ-1202.1: the tokens of a table are compared only while it stays in one gold.
 #[test]
 fn mg_req_1202_1_a_table_that_changes_gold_is_told() {
-    let prod = ProdGold {
-        location: "gold".to_owned(),
-        catalog: DuckLakeCatalog {
-            alias: PROD_ALIAS.to_owned(),
-            metadata: "/prod.ducklake".to_owned(),
-            data_path: "/data/".to_owned(),
-        },
-    };
+    let prod = named(DuckLakeCatalog {
+        alias: PROD_ALIAS.to_owned(),
+        metadata: "/prod.ducklake".to_owned(),
+        data_path: "/data/".to_owned(),
+        encrypted: false,
+    });
     let at = prod.at();
     let before = [
         entry("a", "a", "/own"),
@@ -91,10 +97,10 @@ fn mg_req_0234_3_a_table_is_read_where_its_entry_is() {
         let place = tables.place(name);
         (place.alias, place.physical, place.pin)
     };
-    assert_eq!(place("new"), (GOLD_ALIAS, "new__new", None));
-    assert_eq!(place("own"), (GOLD_ALIAS, "own__old", None));
+    assert_eq!(place("new"), (STORE, "new__new", None));
+    assert_eq!(place("own"), (STORE, "own__old", None));
     assert_eq!(place("copy"), (PROD_ALIAS, "copy__old", Some("7")));
-    assert_eq!(place("summary"), (GOLD_ALIAS, "summary", None));
+    assert_eq!(place("summary"), (STORE, "summary", None));
 }
 
 /// The database of the tests, and a gold of `prod` in `root` that holds the table `t` at its
@@ -111,14 +117,16 @@ fn gold_of_prod(root: &Path) -> Option<(RealDatabase, ProdGold)> {
     }
     let catalog = DuckLakeCatalog {
         alias: PROD_ALIAS.to_owned(),
-        metadata: root.join("catalog.ducklake").display().to_string(),
+        metadata: root.join("catalog.sqlite").display().to_string(),
         data_path: [root.join("data").to_str().unwrap(), "/"].concat(),
+        encrypted: false,
     };
-    writer.attach_ducklake(&catalog).unwrap();
+    writer
+        .attach_ducklake(&catalog, &mergus_ports::DuckLakeAccess::default())
+        .unwrap();
     let create = sql!("CREATE TABLE mergus_prod_gold.t AS SELECT 1 AS n");
     writer.execute(&create, &[]).unwrap();
-    let location = "gold".to_owned();
-    Some((database, ProdGold { location, catalog }))
+    Some((database, named(catalog)))
 }
 
 /// MG-REQ-1202.1: nothing of a run of another environment writes to the gold of `prod`.
@@ -129,7 +137,7 @@ fn mg_req_1202_1_the_gold_of_prod_is_attached_read_only() {
         return;
     };
     let connection = database.connect(&DatabaseLocation::InMemory).unwrap();
-    let session = DuckLakeSession::on(connection, "gold");
+    let session = DuckLakeSession::on(connection, prod.catalog());
     session
         .connection()
         .load_extension(Extension::DuckLake)
@@ -157,7 +165,10 @@ fn mg_req_1202_1_the_gold_of_prod_is_attached_read_only() {
         .unwrap();
     let missing = prod.attach(&session, [place(Some("0"))].into_iter());
     let error = missing.unwrap_err().to_string();
-    assert!(error.contains("the `prod` gold location `gold`"), "{error}");
+    assert!(
+        error.contains("`prod`") && error.contains("version 0"),
+        "{error}"
+    );
     assert_eq!(place(Some("0")).at(&VersionRef::new("5")).as_str(), "0");
     assert_eq!(Place::own("t").at(&VersionRef::new("5")).as_str(), "5");
 }
@@ -187,14 +198,12 @@ fn manifest(places: &[&str]) -> MergusManifest {
 fn mg_req_0530_2_each_table_is_placed_in_its_gold() {
     let lake = |folder: &str| DuckLakeCatalog {
         alias: PROD_ALIAS.to_owned(),
-        metadata: ["/now/", folder, "/catalog.ducklake"].concat(),
+        metadata: ["/now/", folder, "/catalog.sqlite"].concat(),
         data_path: ["/now/", folder, "/data/"].concat(),
+        encrypted: false,
     };
     let own = lake("dev");
-    let gold = ProdGold {
-        location: "gold".to_owned(),
-        catalog: lake("gold"),
-    };
+    let gold = named(lake("gold"));
     let (at_prod, at_own) = (gold.at(), manifest_location(&own));
     let old = |folder: &str| at_prod.replace("/now/gold", &["/old/", folder].concat());
     let named = old("named");
@@ -215,11 +224,15 @@ fn mg_req_0530_2_each_table_is_placed_in_its_gold() {
 #[test]
 fn mg_req_0530_2_the_catalogs_of_a_manifest_are_placed() {
     let lake = DuckLakeCatalog {
-        alias: GOLD_ALIAS.to_owned(),
-        metadata: "/now/catalog.ducklake".to_owned(),
+        alias: STORE.to_owned(),
+        metadata: "/now/catalog.sqlite".to_owned(),
         data_path: "/now/data/".to_owned(),
+        encrypted: false,
     };
-    let (here, old) = (manifest_location(&lake), "ducklake:/old/catalog.ducklake");
+    let (here, old) = (
+        manifest_location(&lake),
+        "ducklake:sqlite:/old/catalog.sqlite",
+    );
     let data = |location: &str, data_path: Option<&str>| {
         let mut manifest = manifest(&[old]);
         manifest.catalogs = serde_json::from_value(serde_json::json!([{

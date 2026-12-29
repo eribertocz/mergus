@@ -180,7 +180,7 @@ impl Run {
         run
     }
 
-    /// Keeps the `ops.quality` row `data`.
+    /// Keeps the `quality` row `data`.
     fn quality(&mut self, data: &Value) {
         let text = |key: &str| data.get(key).and_then(Value::as_str).unwrap_or_default();
         let (model, test, kind, status) =

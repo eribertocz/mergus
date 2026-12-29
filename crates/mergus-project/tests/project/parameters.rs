@@ -15,17 +15,17 @@ use serde_json::json;
 
 const ROOT: &str = "/project";
 
-/// Reads the configuration of a project with the source `erp`, whose `project.toml` is `name`
+/// Reads the configuration of a project with the source `erp`, whose `code/project.toml` is `name`
 /// and then `toml`.
 fn read(toml: &str) -> Result<Configuration, LayoutError> {
     let fs = SimFileSystem::new();
     let root = Path::new(ROOT);
-    fs.create_dir_all(&root.join("sources"))?;
+    fs.create_dir_all(&root.join("code/sources"))?;
     let text = format!("name = \"shop\"\n{toml}");
-    fs.write(&root.join("project.toml"), text.as_bytes())?;
+    fs.write(&root.join("code/project.toml"), text.as_bytes())?;
     let erp = "kind = \"database\"\nengine = \"postgres\"\nconnection = { secret = \"erp\" }\n\
                [tables.orders]\nkey = \"id\"\n";
-    fs.write(&root.join("sources/erp.toml"), erp.as_bytes())?;
+    fs.write(&root.join("code/sources/erp.toml"), erp.as_bytes())?;
     read_configuration(&fs, root)
 }
 
@@ -48,7 +48,7 @@ pub(crate) fn typed() -> Parameters {
     read(TYPED).unwrap().parameters
 }
 
-/// The code, line and key of each problem of a project whose `project.toml` has `toml`.
+/// The code, line and key of each problem of a project whose `code/project.toml` has `toml`.
 #[cfg(test)]
 fn problems(toml: &str) -> Vec<(&'static str, Option<usize>, String)> {
     let Err(LayoutError::Invalid(problems)) = read(toml) else {
@@ -61,7 +61,7 @@ fn problems(toml: &str) -> Vec<(&'static str, Option<usize>, String)> {
     problems.iter().map(of).collect()
 }
 
-/// The message of the only problem of a project whose `project.toml` has `toml`.
+/// The message of the only problem of a project whose `code/project.toml` has `toml`.
 #[cfg(test)]
 fn message(toml: &str) -> String {
     let Err(LayoutError::Invalid(problems)) = read(toml) else {
@@ -151,7 +151,7 @@ fn mg_req_0693_project_parameters_typed() {
         assert_eq!(found.data_type.python(), python, "{name}");
         assert_eq!(found.sql, sql, "{name}");
         assert_eq!(found.json, value, "{name}");
-        assert_eq!(found.origin.to_string(), "project.toml");
+        assert_eq!(found.origin.to_string(), "code/project.toml");
     }
 }
 
@@ -174,7 +174,7 @@ fn mg_req_0693_environment_gives_its_values() {
         ("qa", "country", json!("PE")),
         ("prod", "country", json!("PE")),
     ] {
-        let expected = (json, "project.toml".to_owned());
+        let expected = (json, "code/project.toml".to_owned());
         assert_eq!(value(environment, name), expected, "{environment}");
     }
 
@@ -282,11 +282,11 @@ fn mg_req_0697_param_value_is_a_toml_literal_of_the_type() {
     assert_eq!(run.code(), "MG-0656");
 }
 
-/// A model of the project, `models/<name>.py`.
+/// A model of the project, `code/models/<name>.py`.
 fn model(name: &str) -> Model {
     Model {
         name: name.to_owned(),
-        path: format!("models/{name}.py"),
+        path: format!("code/models/{name}.py"),
         language: ModelLanguage::Python,
         publication: Publication::Intermediate,
     }
@@ -313,14 +313,14 @@ fn mg_req_0693_nothing_is_named_like_a_parameter() {
     };
     let python = [PythonModel {
         name: "sales".to_owned(),
-        path: "models/sales.py".to_owned(),
+        path: "code/models/sales.py".to_owned(),
         warnings: Vec::new(),
         steps: vec![step("helper", 7), step("sales", 11)],
         lib_inputs: BTreeMap::new(),
     }];
     let net = Macro {
         name: "net".to_owned(),
-        path: "macros/net.sql".to_owned(),
+        path: "code/macros/net.sql".to_owned(),
         text: String::new(),
         table: false,
         definition: String::new(),
@@ -334,12 +334,12 @@ fn mg_req_0693_nothing_is_named_like_a_parameter() {
     let found = parameter_name_problems(&layout, &configuration, &python, &macros);
     let of = |problem: &ProjectError| (problem.code(), problem.path().to_owned(), problem.line());
     let expected = [
-        ("models/margin.py", None),
-        ("models/run_time.py", None),
-        ("sources/erp.toml", None),
-        ("seeds/countries.csv", None),
-        ("models/sales.py", Some(7)),
-        ("macros/net.sql", None),
+        ("code/models/margin.py", None),
+        ("code/models/run_time.py", None),
+        ("code/sources/erp.toml", None),
+        ("code/seeds/countries.csv", None),
+        ("code/models/sales.py", Some(7)),
+        ("code/macros/net.sql", None),
     ];
     let expected = expected.map(|(path, line)| ("MG-0653", path.to_owned(), line));
     assert_eq!(found.iter().map(of).collect::<Vec<_>>(), expected);

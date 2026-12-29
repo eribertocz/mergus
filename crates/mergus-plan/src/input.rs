@@ -130,7 +130,7 @@ pub struct PlanRequest {
     /// The definition hash of each model whose result the environment reads from `prod`, by
     /// model name: a model whose own definition equals it is skipped (MG-REQ-1203.2).
     pub reuse: BTreeMap<String, String>,
-    /// The stored intermediates of the raw store, by the name of their table, which is the
+    /// The stored intermediates of the store, by the name of their table, which is the
     /// [`crate::physical_name`] of the model (MG-REQ-0526.1).
     pub stored: BTreeMap<String, StoredTable>,
     /// Whether the steps computed store their intermediates; `mergus preview` stores none, so a

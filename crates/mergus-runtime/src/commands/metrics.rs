@@ -9,7 +9,7 @@ use mergus_project::{Configuration, PROD};
 use mergus_publish::{Finder, Found, MenuraArchive, MenuraError, current_manifest, semantic_model};
 
 use crate::commands::ports::Ports;
-use crate::commands::project::cache_of;
+use crate::commands::project::cache_folder;
 
 /// The code of a project that lost the semantic model its environment was published with
 /// (MG-REQ-0751.4).
@@ -66,8 +66,7 @@ pub(crate) fn menura(
     model: &Path,
     may_download: bool,
 ) -> Result<Found, MenuraError> {
-    let cache =
-        cache_of(ports.files, root).or_else(|| Some(ports.environment.cache_dir()?.join("mergus")));
+    let cache = cache_folder(ports.environment, ports.files, root);
     Finder {
         process: ports.process,
         environment: ports.environment,

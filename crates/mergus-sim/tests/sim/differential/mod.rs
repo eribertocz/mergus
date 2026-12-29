@@ -16,7 +16,6 @@
 #[cfg(test)]
 mod draw;
 #[cfg(test)]
-mod encrypted;
 #[cfg(test)]
 mod engines;
 #[cfg(test)]

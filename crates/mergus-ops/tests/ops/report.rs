@@ -3,16 +3,15 @@
 #[cfg(test)]
 use crate::common;
 
-use common::{FILES, RUN, event, finished, settings, temp_root};
+use common::{FILES, RUN, clock, database, event, finished, reopen, settings, strings, temp_root};
 use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_run_report_v1::{
     Boundary, BoundaryTransport, Gate, GateStatus, Model, ModelAction, Period,
 };
 use mergus_ops::{
-    CANCELLED, JournalLines, LineKind, NO_GOLD, Planned, REPORTS_DIR, clean, run_report,
-    write_report,
+    CANCELLED, JournalLines, LineKind, NO_GOLD, Planned, read_report, run_report, write_report,
 };
-use mergus_ports::FileSystem;
+use mergus_ports::sql;
 use serde_json::{Value, json};
 
 const T0: &str = "2026-11-22T10:00:00Z";
@@ -35,11 +34,7 @@ fn journal(lines: Vec<(LineKind, Value)>, exit_code: i64) -> JournalLines {
     let mut all = vec![(LineKind::Event, started())];
     all.extend(lines);
     all.push((LineKind::Event, finished(RUN, T1, exit_code)));
-    JournalLines {
-        path: "journal".to_owned(),
-        run_id: RUN.to_owned(),
-        lines: all,
-    }
+    common::journal_of(RUN, &all)
 }
 
 /// The step of `model` the plan decided as `action`.
@@ -162,25 +157,14 @@ fn mg_req_1106_run_report_contents() {
     let root = temp_root("report");
     let settings = settings(&root);
     let report = run_report(&published_run(), &three_steps()).unwrap();
-    write_report(&FILES, &settings, &report).unwrap();
-    let path = settings.report(RUN);
-    assert_eq!(
-        path,
-        settings.dir.join(REPORTS_DIR).join(format!("{RUN}.json"))
-    );
-    let bytes = FILES.read(&path).unwrap();
-    let written: Value = serde_json::from_slice(&bytes).unwrap();
+    let database = database(&root);
+    write_report((&database, &FILES, &clock()), &settings, &report).unwrap();
+    let read = |run: &str| read_report(&database, &FILES, &settings, run).unwrap();
+    assert_eq!(read(RUN), Some(expected()));
+    assert_eq!(read("another"), None);
     // MG-REQ-1106.1: the canonical JSON of the document.
-    assert_eq!(String::from_utf8(bytes).unwrap(), canonical_json(&written));
-    assert_eq!(written, expected());
-    // MG-REQ-1106.5: the report follows the detail retention, like the log file.
-    clean(
-        &FILES,
-        &settings,
-        &root.join("none.jsonl"),
-        &[RUN.to_owned()],
-    );
-    assert!(!FILES.exists(&path).unwrap());
+    let text = strings(&mut reopen(&root), &sql!("SELECT report FROM reports"));
+    assert_eq!(text, [canonical_json(&expected())]);
 }
 
 #[test]

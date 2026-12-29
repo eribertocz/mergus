@@ -185,15 +185,15 @@ impl Left {
 /// another project in it that is not valid.
 fn failing() -> SimFileSystem {
     project(&[
-        ("project.toml", PROJECT),
-        ("other/project.toml", "name = \"sales\"\nnone = 1\n"),
-        ("models/orders.sql", "SELECT 1 AS id"),
+        ("code/project.toml", PROJECT),
+        ("other/code/project.toml", "name = \"sales\"\nnone = 1\n"),
+        ("code/models/orders.sql", "SELECT 1 AS id"),
         (
-            "models/mergus.toml",
+            "code/models/mergus.toml",
             "[orders.warnings]\nexpect = [\"id BETWEEN 2 AND 9\"]\n",
         ),
         (
-            "models/totals.sql",
+            "code/models/totals.sql",
             "SELECT error('no totals') AS id FROM orders",
         ),
     ])
@@ -236,7 +236,7 @@ fn mg_req_1320_language_changes_only_human_text() {
         &["run"],
         // `plan` says in words that `orders` is computed too.
         &["plan", "totals"],
-        &["validate", "--project-file", "other/project.toml"],
+        &["validate", "--project", "other"],
         &["ls"],
         &["explain", "MG-0304"],
         &["explain", "orders"],

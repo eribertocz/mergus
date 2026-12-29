@@ -15,6 +15,7 @@ mod archive;
 mod clock;
 mod column;
 mod database;
+mod disk;
 mod download;
 mod ducklake;
 mod environment;
@@ -56,8 +57,9 @@ pub use archive::program_in;
 pub use clock::{Clock, MonotonicTime, Timestamp};
 pub use column::{ResultColumn, is_column_type};
 pub use database::{Database, DatabaseConnection, DatabaseLocation, SqlValue};
+pub use disk::Disk;
 pub use download::{Undownloaded, download, host_of};
-pub use ducklake::{DuckLakeAccess, DuckLakeCatalog};
+pub use ducklake::{DuckLakeAccess, DuckLakeCatalog, catalog_tables};
 pub use environment::Environment;
 pub use error::PortError;
 pub use extension::{Extension, LoadedExtension};
@@ -90,7 +92,7 @@ pub use sql_parser::SqlParser;
 pub use sql_text::SqlText;
 #[doc(hidden)]
 pub use sql_text::check_placeholders;
-pub use tls::{verified_catalog, verified_connection};
+pub use tls::{verified_catalog, verified_connection, verified_secret, without_credentials};
 
 /// Whether a run is cancelled (MG-REQ-0708.1). Every clone shares one flag: it is set once,
 /// by the CLI on Ctrl-C, and read anywhere, so the run cycle and the engines it calls see the

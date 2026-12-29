@@ -10,9 +10,9 @@ use mergus_plan::{PlanModel, PlanRequest, plan};
 use mergus_ports::real::RealSqlParser;
 use serde_json::{Value, json};
 
-/// The code a `.sql` model at `models/orders.sql` holding `text` enters its hashes with.
+/// The code a `.sql` model at `code/models/orders.sql` holding `text` enters its hashes with.
 fn sql(parser: &RealSqlParser, text: &str) -> String {
-    model_code(parser, "models/orders.sql", text).unwrap()
+    model_code(parser, "code/models/orders.sql", text).unwrap()
 }
 
 /// The fingerprint and the definition hash of the one model `orders` whose code is `code`.
@@ -96,7 +96,7 @@ fn assert_form_only(parser: &RealSqlParser) {
 
 /// MG-REQ-1204.2: a `.py` model's code is its text, CRLF turned into LF.
 fn assert_python_text(parser: &RealSqlParser) {
-    let python = |text: &str| model_code(parser, "models/orders.py", text).unwrap();
+    let python = |text: &str| model_code(parser, "code/models/orders.py", text).unwrap();
     assert_eq!(python("df = 1\r\n"), "df = 1\n");
     assert_ne!(python("df = 1\n"), python("df = 1 # one\n"));
 }

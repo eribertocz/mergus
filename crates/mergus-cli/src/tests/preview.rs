@@ -7,7 +7,7 @@ use mergus_sim::SimFileSystem;
 use serde_json::Value;
 
 use super::run::{orders, run_on_duckdb};
-use super::{Outcome, PROJECT, ROOT, project};
+use super::{Outcome, PROJECT, ROOT, project, work};
 
 /// The text of the first value of the result of `outcome`.
 fn first(outcome: &Outcome) -> Value {
@@ -18,7 +18,7 @@ fn first(outcome: &Outcome) -> Value {
 
 /// The steps of the model `one` whose results the previews keep.
 fn kept_steps(files: &SimFileSystem) -> Vec<String> {
-    let path = Path::new(ROOT).join(".mergus/work/previews/one.json");
+    let path = work("previews/one.json");
     let kept: Value = serde_json::from_slice(&files.read(&path).unwrap()).unwrap();
     kept.as_object().unwrap().keys().cloned().collect()
 }
@@ -26,17 +26,17 @@ fn kept_steps(files: &SimFileSystem) -> Vec<String> {
 #[test]
 fn mg_req_0680_3_a_changed_macro_is_a_change_of_the_steps_that_call_it() {
     let files = project(&[
-        ("project.toml", PROJECT),
-        ("macros/grown.sql", "CREATE MACRO grown(a) AS a + 1;"),
-        ("models/one.sql", "SELECT grown(1) AS id"),
+        ("code/project.toml", PROJECT),
+        ("code/macros/grown.sql", "CREATE MACRO grown(a) AS a + 1;"),
+        ("code/models/one.sql", "SELECT grown(1) AS id"),
     ]);
     // The preview of the model, and the fingerprint of the result kept for its step.
     let previewed = || {
         let value = first(&run_on_duckdb(&files, &["preview", "one", "--json"]));
-        let path = Path::new(ROOT).join(".mergus/work/previews/one.json");
+        let path = work("previews/one.json");
         (value, files.read(&path).unwrap())
     };
-    let macros = Path::new(ROOT).join("macros");
+    let macros = Path::new(ROOT).join("code/macros");
     let before = previewed();
     assert_eq!(before.0, "2");
     // A macro no step calls is not a change of any.
@@ -53,7 +53,10 @@ fn mg_req_0680_3_a_changed_macro_is_a_change_of_the_steps_that_call_it() {
 #[test]
 fn mg_req_0680_1_the_result_of_the_model_has_the_types_of_a_run() {
     let list = "WITH ids AS (SELECT [1, 2] AS found) SELECT found FROM ids";
-    let files = project(&[("project.toml", PROJECT), ("models/one.sql", list)]);
+    let files = project(&[
+        ("code/project.toml", PROJECT),
+        ("code/models/one.sql", list),
+    ]);
     let step = run_on_duckdb(&files, &["preview", "one", "--step", "ids", "--json"]);
     assert_eq!(first(&step), "[1, 2]");
     // A run refuses a list as a column of a model, and so does the preview of the last step.
@@ -75,7 +78,7 @@ fn mg_req_0680_a_preview_reads_the_result_a_run_left() {
         }
         let outcome = run_on_duckdb(&files, &["preview", "orders_count", "--json"]);
         assert_eq!(first(&outcome), "3");
-        let folder = Path::new(ROOT).join(".mergus/work/previews/orders_count");
+        let folder = work("previews/orders_count");
         files.list_dir(&folder).unwrap().len()
     };
     // The model and the one it reads; after a run, only the model.
@@ -86,7 +89,7 @@ fn mg_req_0680_a_preview_reads_the_result_a_run_left() {
 fn mg_req_0680_3_a_result_shown_as_text_is_not_kept() {
     let sql = "WITH base AS (SELECT 1 AS id), ids AS (SELECT [id] AS found FROM base) \
                SELECT len(found) AS n FROM ids";
-    let files = project(&[("project.toml", PROJECT), ("models/one.sql", sql)]);
+    let files = project(&[("code/project.toml", PROJECT), ("code/models/one.sql", sql)]);
     let step = run_on_duckdb(&files, &["preview", "one", "--step", "ids", "--json"]);
     assert_eq!(first(&step), "[1]");
     assert_eq!(kept_steps(&files), ["base"]);
@@ -96,7 +99,7 @@ fn mg_req_0680_3_a_result_shown_as_text_is_not_kept() {
 fn mg_req_0680_3_the_results_of_the_other_steps_stay() {
     let sql = "WITH base AS (SELECT 1 AS id), more AS (SELECT id + 1 AS id FROM base) \
                SELECT id + 1 AS id FROM more";
-    let files = project(&[("project.toml", PROJECT), ("models/one.sql", sql)]);
+    let files = project(&[("code/project.toml", PROJECT), ("code/models/one.sql", sql)]);
     let kept = |step: &str| {
         let outcome = run_on_duckdb(&files, &["preview", "one", "--step", step, "--json"]);
         assert_eq!(outcome.exit, 0, "{outcome:?}");
@@ -105,7 +108,7 @@ fn mg_req_0680_3_the_results_of_the_other_steps_stay() {
     assert_eq!(kept("_step3"), ["base", "more", "one"]);
     assert_eq!(kept("base"), ["base", "more", "one"]);
     // A step the model no longer has is not kept.
-    let path = Path::new(ROOT).join("models/one.sql");
+    let path = Path::new(ROOT).join("code/models/one.sql");
     let renamed = sql.replace("more", "other");
     files.write(&path, renamed.as_bytes()).unwrap();
     assert_eq!(kept("base"), ["base", "one"]);

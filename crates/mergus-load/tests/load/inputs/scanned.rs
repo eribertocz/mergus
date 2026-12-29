@@ -13,12 +13,18 @@ use crate::inputs::{COUNTRIES, PROJECT};
 #[test]
 fn mg_req_0718_bytes_scanned_are_of_the_computed_steps_only() {
     let world = World::new(&[
-        ("project.toml", PROJECT),
-        ("sources/erp.toml", ERP),
-        ("seeds/countries.csv", COUNTRIES),
-        ("models/sales.sql", "SELECT sale_id FROM raw.erp__sales"),
-        ("models/codes.sql", "SELECT code FROM raw.seed__countries"),
-        ("models/fixed.sql", "SELECT 1 AS id"),
+        ("code/project.toml", PROJECT),
+        ("code/sources/erp.toml", ERP),
+        ("code/seeds/countries.csv", COUNTRIES),
+        (
+            "code/models/sales.sql",
+            "SELECT sale_id FROM raw.erp__sales",
+        ),
+        (
+            "code/models/codes.sql",
+            "SELECT code FROM raw.seed__countries",
+        ),
+        ("code/models/fixed.sql", "SELECT 1 AS id"),
     ]);
     let project = world.read();
     let run = Run::begin(&world.files, world::root(), "run1", CancelToken::new()).unwrap();

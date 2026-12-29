@@ -110,7 +110,7 @@ mod tests {
         Source {
             name: name.to_owned(),
             file: ConfigFile {
-                path: format!("sources/{name}.toml"),
+                path: format!("code/sources/{name}.toml"),
                 canonical: value.to_string(),
                 value,
             },
@@ -123,8 +123,7 @@ mod tests {
             load_id: "load".to_owned(),
             resumed: false,
             mode: LoadMode::Full,
-            raw_version: None,
-            ops_version: VersionRef::new("1"),
+            version: VersionRef::new("1"),
             rows: 1,
             files: Vec::new(),
             duplicates: Vec::new(),

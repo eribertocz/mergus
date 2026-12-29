@@ -1,4 +1,4 @@
-//! The run report: `reports/<run_id>.json` in the ops directory, the canonical JSON of a
+//! The run report: a row of the table `reports` of operations, the canonical JSON of a
 //! `mergus_run_report` document built from the run's journal and its plan (MG-REQ-1106).
 
 use std::collections::BTreeMap;
@@ -7,13 +7,15 @@ use mergus_contracts::generated::mergus_run_report_v1::{
     Actor, Gate, MergusRunReport, MergusRunReportStatus, Model, ModelAction, Sample, Test,
 };
 use mergus_contracts::{Contract, Text, Told, ValidDocument, canonical_json, text, validate};
-use mergus_ports::FileSystem;
+use mergus_ports::{Clock, Database, FileSystem, SqlValue, sql};
 use serde_json::Value;
 
 use crate::error::OpsError;
 use crate::journal::LineKind;
 use crate::load::JournalLines;
 use crate::settings::OpsSettings;
+use crate::store::OpsStore;
+use crate::tables::REPORTS;
 
 /// The cause of a run that published nothing because every step was skipped
 /// (MG-REQ-1106.2).
@@ -185,7 +187,7 @@ fn models(lines: &JournalLines, planned: &Planned) -> Vec<Model> {
         .collect()
 }
 
-/// One sample per test with `ops.failing_rows` lines, in the order of their first line, with
+/// One sample per test with failing rows, in the order of their first line, with
 /// the number of its lines; never a row value (MG-REQ-1106.4).
 fn samples(lines: &JournalLines) -> Vec<Sample> {
     let mut samples: Vec<Sample> = Vec::new();
@@ -215,32 +217,63 @@ fn text(value: &Value, key: &str) -> Option<String> {
     value.get(key).and_then(Value::as_str).map(str::to_owned)
 }
 
-/// Writes `report` as `reports/<run_id>.json` in the ops directory of `settings`, its
-/// canonical JSON (MG-REQ-1106.1), creating the directory when it is missing.
+/// Writes `report` in the table `reports` of the operations of `settings`, as its canonical JSON,
+/// in place of a former one of the same run (MG-REQ-1106.1).
 ///
 /// # Errors
 ///
-/// Fails with [`OpsError::File`] when the directory or the file cannot be written.
+/// Fails with the error of [`OpsStore::open`], and with [`OpsError::Database`] when it cannot be
+/// written.
 pub fn write_report(
-    files: &dyn FileSystem,
+    (database, files, clock): (&dyn Database, &dyn FileSystem, &dyn Clock),
     settings: &OpsSettings,
     report: &ValidDocument,
 ) -> Result<(), OpsError> {
-    let run_id = report.value()["run_id"].as_str().unwrap_or_default();
-    let path = settings.report(run_id);
-    let failed = |source| OpsError::File {
-        path: path.display().to_string(),
-        source,
+    let mut store = OpsStore::open(database, files, settings, clock)?;
+    let member = |key: &str| {
+        let value = report.value()[key].as_str();
+        SqlValue::Text(value.unwrap_or_default().to_owned())
     };
-    files.create_dir_all(&settings.reports()).map_err(failed)?;
-    // Written to a temporary file whose name begins with `.`, then renamed onto the report,
-    // so a reader sees no report or a whole one (MG-REQ-1106.1).
-    let temporary = settings.reports().join(format!(".{run_id}.json"));
-    files
-        .write(&temporary, canonical_json(report.value()).as_bytes())
-        .map_err(failed)?;
-    files.rename(&temporary, &path).map_err(|source| {
-        let _ = files.remove_file(&temporary);
-        failed(source)
+    let row = [
+        member("run_id"),
+        member("environment"),
+        SqlValue::Text(canonical_json(report.value())),
+    ];
+    store.transaction(|store| {
+        let reports = store.table(&REPORTS);
+        let former = sql!("DELETE FROM {reports} WHERE run_id = ?", reports);
+        store.execute(&former, &row[..1])?;
+        let insert = sql!("INSERT INTO {reports} VALUES (?, ?, ?)", reports);
+        store.execute(&insert, &row).map(|_| ())
     })
+}
+
+/// The report of the run `run_id` in the operations of `settings`, `None` when there is none.
+///
+/// # Errors
+///
+/// Fails with [`OpsError::Database`] when they cannot be opened or read.
+pub fn read_report(
+    database: &dyn Database,
+    files: &dyn FileSystem,
+    settings: &OpsSettings,
+    run_id: &str,
+) -> Result<Option<Value>, OpsError> {
+    match OpsStore::read(database, files, settings)? {
+        Some(mut store) => report_of(&mut store, run_id),
+        None => Ok(None),
+    }
+}
+
+/// The report of the run `run_id`, `None` when there is none.
+///
+/// # Errors
+///
+/// Fails with [`OpsError::Database`] when it cannot be read.
+pub(crate) fn report_of(store: &mut OpsStore, run_id: &str) -> Result<Option<Value>, OpsError> {
+    let query = sql!("SELECT report FROM reports WHERE run_id = ?");
+    let found = store.texts(&query, &[SqlValue::Text(run_id.to_owned())])?;
+    Ok(found
+        .first()
+        .and_then(|report| serde_json::from_str(report).ok()))
 }

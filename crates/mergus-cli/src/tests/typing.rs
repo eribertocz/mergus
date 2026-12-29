@@ -1,11 +1,10 @@
 //! What the user types at the question of an irreversible command (MG-REQ-1307), and the
-//! standard input, network and ops database of a machine that has none.
+//! standard input, network and operations of a machine that has none.
 
 use std::cell::RefCell;
 
-use mergus_ports::real::RealDatabase;
 use mergus_ports::{
-    Connection, Database, HttpRequest, HttpResponse, Network, Operation, Place, PortError, PortName,
+    Connection, HttpRequest, HttpResponse, Network, Operation, Place, PortError, PortName,
 };
 
 use mergus_runtime::{Answer, Asked, CancelToken, Person};
@@ -80,18 +79,5 @@ impl Network for NoNetwork {
     fn tcp_connect(&self, host: &str, _: u16) -> Result<Box<dyn Connection>, PortError> {
         let place = Place::new(PortName::Network, Operation::ConnectTo, host);
         Err(PortError::Unreachable(place.because("no network")))
-    }
-}
-
-/// The ops database of the simulated ports: `ops.duckdb` cannot be a real file on the
-/// simulated file system, so each connection is a real DuckDB in memory.
-pub(crate) struct MemoryOps(pub(crate) RealDatabase);
-
-impl Database for MemoryOps {
-    fn connect(
-        &self,
-        _location: &mergus_ports::DatabaseLocation,
-    ) -> Result<Box<dyn mergus_ports::DatabaseConnection>, mergus_ports::PortError> {
-        self.0.connect(&mergus_ports::DatabaseLocation::InMemory)
     }
 }

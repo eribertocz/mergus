@@ -18,7 +18,7 @@ pub(crate) const ALL: &str = "all";
 
 /// A valid folder `mergus.toml`.
 pub(crate) struct FolderFile {
-    /// The folder, relative to the project root, separated by `/`: `models/gold/sales`.
+    /// The folder, relative to the project root, separated by `/`: `code/models/gold/sales`.
     pub(crate) folder: String,
     /// The path of the file, relative to the project root.
     pub(crate) path: String,
@@ -41,7 +41,7 @@ pub(crate) fn read_folders(
     problems: &mut Vec<ProjectError>,
 ) -> Result<Vec<FolderFile>, LayoutError> {
     let mut read = Vec::new();
-    let models = root.join("models");
+    let models = root.join("code/models");
     if files.exists(&models)? {
         let mut walk = Walk {
             files,
@@ -50,7 +50,7 @@ pub(crate) fn read_folders(
             read: &mut read,
             problems,
         };
-        walk.folder(&models, "models")?;
+        walk.folder(&models, "code/models")?;
     }
     Ok(read)
 }

@@ -3,17 +3,16 @@
 
 use arrow::array::{RecordBatch, RecordBatchIterator};
 use arrow::compute::concat_batches;
-use mergus_contracts::text;
 
 use crate::{
     AdapterError, BatchStream, Capabilities, HeldRows, PinRecipe, Retention, RowFilter,
     StorageAdapter, VersionRef, WriteMode,
 };
 
-/// `adapter`, with every row appended kept in memory until [`Deferred::flush`]. A `commit`
-/// writes nothing and returns the version before, unless there is none yet; the rows not
-/// flushed are read back with those of `held` as committed ones, and a crash loses them. Only
-/// appends wait: any other mode of `write` fails.
+/// `adapter`, with the rows appended to the tables of `held` kept in memory until a commit
+/// writes something else, which takes them along, or until [`Deferred::flush`]. A `commit` of
+/// such rows alone writes nothing and returns the version before, unless there is none yet;
+/// they are read back with those of `held` as committed ones, and a crash loses them.
 pub struct Deferred<'a> {
     adapter: Box<dyn StorageAdapter + 'a>,
     held: HeldRows,
@@ -21,6 +20,10 @@ pub struct Deferred<'a> {
     version: Option<VersionRef>,
     /// The rows written and not flushed, each batch with its table, in order.
     pending: Vec<(String, RecordBatch)>,
+    /// How many of `pending` a `commit` was already asked for.
+    kept: usize,
+    /// Whether something else was written since the last commit.
+    written: bool,
     /// The rows flushed since [`Deferred::take_committed`], one batch per table of a commit.
     committed: Vec<(String, RecordBatch)>,
 }
@@ -47,6 +50,8 @@ impl<'a> Deferred<'a> {
             held,
             version,
             pending: Vec::new(),
+            kept: 0,
+            written: false,
             committed: Vec::new(),
         }
     }
@@ -86,12 +91,13 @@ impl<'a> Deferred<'a> {
         std::mem::take(&mut self.committed)
     }
 
-    /// Writes the rows kept in one commit, those of each table as one batch; does nothing when
-    /// there is none.
+    /// Writes the rows kept, those of each table as one batch, in one commit with what else was
+    /// written; does nothing when there is none.
     ///
     /// # Errors
     ///
-    /// Fails when they cannot be written or committed; they are not tried again.
+    /// Fails when they cannot be written or committed. The rows of earlier commits wait for the
+    /// next one; the others are forgotten.
     ///
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/adapter/example.rs"));
@@ -109,12 +115,29 @@ impl<'a> Deferred<'a> {
     /// # }
     /// ```
     pub fn flush(&mut self) -> Result<(), AdapterError> {
-        let pending = std::mem::take(&mut self.pending);
-        if pending.is_empty() {
+        if self.pending.is_empty() && !self.written {
             return Ok(());
         }
-        let mut tables: Vec<(String, Vec<RecordBatch>)> = Vec::new();
-        for (table, batch) in pending {
+        match self.commit_all() {
+            Ok(mut written) => {
+                self.pending.clear();
+                self.kept = 0;
+                self.written = false;
+                self.committed.append(&mut written);
+                Ok(())
+            }
+            Err(error) => {
+                // The failure of the commit is the one to report.
+                self.discard().ok();
+                Err(error)
+            }
+        }
+    }
+
+    /// Writes the rows kept and commits; returns them, one batch for each table.
+    fn commit_all(&mut self) -> Result<Vec<(String, RecordBatch)>, AdapterError> {
+        let mut tables: Vec<(&String, Vec<&RecordBatch>)> = Vec::new();
+        for (table, batch) in &self.pending {
             match tables.iter_mut().find(|(name, _)| *name == table) {
                 Some((_, batches)) => batches.push(batch),
                 None => tables.push((table, vec![batch])),
@@ -122,21 +145,20 @@ impl<'a> Deferred<'a> {
         }
         let mut written = Vec::new();
         for (table, batches) in tables {
-            let Some(schema) = batches.first().map(RecordBatch::schema) else {
+            let Some(schema) = batches.first().map(|batch| batch.schema()) else {
                 continue;
             };
-            let rows = concat_batches(&schema, &batches)?;
+            let rows = concat_batches(&schema, batches)?;
             let stream = Box::new(RecordBatchIterator::new([Ok(rows.clone())], schema));
-            self.adapter.write(&table, WriteMode::Append, stream)?;
-            written.push((table, rows));
+            self.adapter.write(table, WriteMode::Append, stream)?;
+            written.push((table.clone(), rows));
         }
         let version = self.adapter.commit()?;
         if !follows(self.version.as_ref(), &version) {
             self.held.forget();
         }
         self.version = Some(version);
-        self.committed.append(&mut written);
-        Ok(())
+        Ok(written)
     }
 }
 
@@ -161,10 +183,9 @@ impl StorageAdapter for Deferred<'_> {
         mode: WriteMode,
         data: BatchStream,
     ) -> Result<(), AdapterError> {
-        if mode != WriteMode::Append {
-            return Err(AdapterError::Storage(Box::new(text!(
-                "adapter-only-append"
-            ))));
+        if mode != WriteMode::Append || !self.held.holds(table) {
+            self.written = true;
+            return self.adapter.write(table, mode, data);
         }
         for batch in data {
             let batch = batch?;
@@ -175,7 +196,8 @@ impl StorageAdapter for Deferred<'_> {
     }
 
     fn commit(&mut self) -> Result<VersionRef, AdapterError> {
-        if let Some(version) = &self.version {
+        if let (Some(version), false) = (&self.version, self.written) {
+            self.kept = self.pending.len();
             return Ok(version.clone());
         }
         // There is no version to give before the first commit.
@@ -184,6 +206,25 @@ impl StorageAdapter for Deferred<'_> {
             Some(version) => Ok(version.clone()),
             None => self.adapter.commit(),
         }
+    }
+
+    fn write_rows(
+        &mut self,
+        table: &str,
+        version: Option<&VersionRef>,
+        key: &[String],
+        replaced: BatchStream,
+        data: BatchStream,
+    ) -> Result<(), AdapterError> {
+        self.written = true;
+        self.adapter.write_rows(table, version, key, replaced, data)
+    }
+
+    fn discard(&mut self) -> Result<(), AdapterError> {
+        self.pending.truncate(self.kept);
+        self.held.forget();
+        self.written = false;
+        self.adapter.discard()
     }
 
     fn pin_recipe(&self, table: &str, version: &VersionRef) -> Result<PinRecipe, AdapterError> {

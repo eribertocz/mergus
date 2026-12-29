@@ -1,4 +1,4 @@
-//! Running the extractions of a run, each from the versions of raw and ops the one before it
+//! Running the extractions of a run, each from the version of the store the one before it
 //! left.
 
 use mergus_contracts::{Text, Told, text};
@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use arrow::array::RecordBatch;
 use arrow::datatypes::Schema;
-use mergus_adapter::{AdapterError, Deferred, StorageAdapter, VersionRef};
+use mergus_adapter::{AdapterError, Deferred};
 use mergus_plan::StepFailure;
 use mergus_ports::CancelToken;
 use mergus_project::{ReadProject, Seed, Source};
@@ -18,11 +18,11 @@ use mergus_security::{PiiKey, Witness};
 use mergus_source::{AttachedSource, DeclaredTable, SourceCare};
 
 use super::planned::{Item, SEED, file_location, seed_table};
-use super::recording::{Committed, keep};
+use super::recording::{Committed, keep, keep_record};
 use super::sheets::lines;
 use super::{InputPorts, LoadReport, seed};
-use crate::raw_load::{Outcome, load_raw_recorded, raw_off, record};
-use crate::registry::{LOADS, checked_record_load};
+use crate::raw_load::{Outcome, load_raw, record};
+use crate::registry::{LOADS, record_load};
 use crate::{
     Detected, FileLoad, FilePorts, LoadMode, RawError, RawLoad, Stores, TableLoad, TableLoads,
     Watermarks, load_files, load_table, new_load_id, table_loads,
@@ -30,16 +30,16 @@ use crate::{
 
 /// The stores the loads of a run write through, with what the last load left.
 pub(crate) struct RunStores<'a> {
-    /// The storage adapter of raw.
-    pub(crate) raw: Box<dyn StorageAdapter + 'a>,
-    /// The ops store, which holds the registries. [`Loader::load`] flushes it after a load that
-    /// changed raw, ended an interrupted load or failed, and after the last one: a crash loses
-    /// only the rows of loads that changed nothing, which the next run does again.
-    pub(crate) ops: Deferred<'a>,
-    /// The `ops.loads` rows this run committed.
+    /// The store. The marks of a load that changed something are in the commit of its rows;
+    /// those of a load that changed nothing wait for the next commit, and [`Loader::load`]
+    /// makes one after an interrupted load it ended, a failed one and the last one: a crash
+    /// loses only the marks of loads that changed nothing, which the next run does again.
+    pub(crate) store: Deferred<'a>,
+    /// The rows of the loads this run recorded.
     pub(crate) committed: Committed,
-    /// The latest version of raw; `None` before its first commit.
-    pub(crate) raw_version: Option<VersionRef>,
+    /// The load id of each table read from a source with `raw = false`, by the name its
+    /// readers give it.
+    pub(crate) direct: Direct,
     /// The key of pseudonyms.
     pub(crate) pii_key: Option<PiiKey>,
     /// The witness of the secret values the process read (MG-REQ-0145).
@@ -48,7 +48,10 @@ pub(crate) struct RunStores<'a> {
     pub(crate) resumed: bool,
 }
 
-/// The stores, the attached sources and the versions the extractions share.
+/// The load ids of [`RunStores::direct`].
+pub(crate) type Direct = Rc<RefCell<BTreeMap<String, String>>>;
+
+/// The store and the attached sources the extractions share.
 pub(crate) struct Loader<'a> {
     ports: InputPorts<'a>,
     root: &'a Path,
@@ -97,7 +100,7 @@ impl<'a> Loader<'a> {
             message,
         };
         let raw = |error: RawError| failure(error.code(), error.text());
-        let before = self.stores.raw_version.clone();
+        let before = self.stores.store.version();
         self.stores.resumed = false;
         let loaded = match item {
             Item::Table { source, table, .. } if file_location(source).is_some() => {
@@ -111,7 +114,7 @@ impl<'a> Loader<'a> {
             Item::Table { source, table, .. } => self.record_raw_off(source, table).map_err(raw),
             Item::Seed(found) => self.load_seed(found, &failure),
         };
-        let changed = self.stores.resumed || self.stores.raw_version != before;
+        let changed = self.stores.resumed || self.stores.store.version() != before;
         // The failure of the load is the error reported; its rows are a best effort.
         let flushed = if last || changed || loaded.is_err() {
             self.flush()
@@ -125,14 +128,14 @@ impl<'a> Loader<'a> {
 
     /// Commits the registry rows of the loads that changed nothing.
     pub(crate) fn flush(&mut self) -> Result<(), AdapterError> {
-        let flushed = self.stores.ops.flush();
+        let flushed = self.stores.store.flush();
         self.keep();
         flushed
     }
 
-    /// Reports the rows of `ops.loads` committed since the last call (MG-REQ-1102.2).
+    /// Reports the rows of `mergus.loads` committed since the last call (MG-REQ-1102.2).
     fn keep(&mut self) {
-        let mut rows = self.stores.ops.take_committed();
+        let mut rows = self.stores.store.take_committed();
         rows.retain(|(table, _)| table == LOADS);
         let rows: Vec<RecordBatch> = rows.into_iter().map(|(_, rows)| rows).collect();
         keep(&self.stores.committed, &rows);
@@ -151,8 +154,7 @@ impl<'a> Loader<'a> {
             source,
             table,
             chunk_rows: Some(care.budget().chunk_rows),
-            raw_version: self.stores.raw_version.clone(),
-            ops_version: self.stores.ops.version(),
+            version: self.stores.store.version(),
             pii_key: self.stores.pii_key.as_ref(),
         };
         let Some(attached) = self.attached.get_mut(&source.name) else {
@@ -160,8 +162,7 @@ impl<'a> Loader<'a> {
             return Err(failure(None, message));
         };
         let mut stores = Stores {
-            raw: self.stores.raw.as_mut(),
-            ops: &mut self.stores.ops,
+            store: &mut self.stores.store,
             clock: self.ports.clock,
             random: self.ports.random,
             cancel: Some(cancel),
@@ -177,7 +178,6 @@ impl<'a> Loader<'a> {
             .lines
             .extend(outcome.renumbered.iter().map(Told::text));
         report.late.extend(outcome.late);
-        self.stores.raw_version = outcome.raw_version;
         self.stores.resumed = outcome.resumed;
         Ok(())
     }
@@ -199,13 +199,11 @@ impl<'a> Loader<'a> {
             location,
             directory: &directory,
             projection: None,
-            raw_version: self.stores.raw_version.clone(),
-            ops_version: self.stores.ops.version(),
+            version: self.stores.store.version(),
             pii_key: self.stores.pii_key.as_ref(),
         };
         let mut stores = Stores {
-            raw: self.stores.raw.as_mut(),
-            ops: &mut self.stores.ops,
+            store: &mut self.stores.store,
             clock: self.ports.clock,
             random: self.ports.random,
             cancel: Some(cancel),
@@ -223,13 +221,13 @@ impl<'a> Loader<'a> {
         let mut detected = self.detected.borrow_mut();
         detected.held.extend(outcome.held);
         detected.passed.extend(outcome.passed);
-        self.stores.raw_version = outcome.raw_version;
         self.stores.resumed = outcome.resumed;
         Ok(())
     }
 
-    /// Records the extraction of `table` of `source`, which has `raw = false`: a row of
-    /// `ops.loads` with `mode = 'raw_off'`, nothing written to raw (MG-REQ-0517.1).
+    /// Records the extraction of `table` of `source`, which has `raw = false`: nothing is
+    /// written to the store, and operations gets its row, with `mode = 'raw_off'`
+    /// (MG-REQ-0517.1).
     fn record_raw_off(&mut self, source: &Source, table: &DeclaredTable) -> Result<(), RawError> {
         let load = RawLoad {
             source: source.name.clone(),
@@ -240,13 +238,34 @@ impl<'a> Loader<'a> {
             rows: Vec::new(),
             deleted: Vec::new(),
         };
-        raw_off(
-            (&mut self.stores.ops, self.stores.witness),
+        let watermarks = Watermarks::default();
+        let row = record(
             self.ports.clock,
             &load,
-            &Watermarks::default(),
-        )
-        .map(drop)
+            LoadMode::RawOff,
+            &watermarks,
+            Outcome::Ok,
+        );
+        keep_record(&self.stores.committed, &row).map_err(|error| RawError::Rows {
+            table: table.name.clone(),
+            error,
+        })?;
+        let name = table.raw(&source.name).current.to_lowercase();
+        self.stores.direct.borrow_mut().insert(name, load.load_id);
+        Ok(())
+    }
+
+    /// The load of `table` of `source` that begins now, still without rows.
+    fn begun(&self, source: &str, table: DeclaredTable) -> RawLoad {
+        RawLoad {
+            source: source.to_owned(),
+            table,
+            load_id: new_load_id(self.ports.clock, self.ports.random),
+            extracted_at: self.ports.clock.now(),
+            schema: Arc::new(Schema::empty()),
+            rows: Vec::new(),
+            deleted: Vec::new(),
+        }
     }
 
     /// Loads `seed` as `raw.seed__<name>`, unless its hash is the `watermark_after` of its
@@ -271,15 +290,7 @@ impl<'a> Loader<'a> {
             .files
             .read(&self.root.join(&found.path))
             .map_err(|error| failure(error.code(), error.text()))?;
-        let mut load = RawLoad {
-            source: SEED.to_owned(),
-            table,
-            load_id: new_load_id(self.ports.clock, self.ports.random),
-            extracted_at: self.ports.clock.now(),
-            schema: Arc::new(Schema::empty()),
-            rows: Vec::new(),
-            deleted: Vec::new(),
-        };
+        let mut load = self.begun(SEED, table);
         let watermarks = Watermarks {
             before,
             after: Some(found.hash.clone()),
@@ -294,39 +305,34 @@ impl<'a> Loader<'a> {
         };
         load.schema = rows.schema();
         load.rows = vec![rows];
-        self.write_seed(&load, &watermarks).map_err(raw)
-    }
-
-    /// Writes the seed load `load` into raw and records it, chaining both versions.
-    fn write_seed(&mut self, load: &RawLoad, watermarks: &Watermarks) -> Result<(), RawError> {
-        let (written, _) = load_raw_recorded(
-            self.stores.raw.as_mut(),
-            (&mut self.stores.ops, self.stores.witness),
+        let previous = self.stores.store.version();
+        load_raw(
+            (&mut self.stores.store, self.stores.witness),
             self.ports.clock,
-            load,
-            self.stores.raw_version.as_ref(),
-            watermarks,
-        )?;
-        self.stores.raw_version = Some(written);
-        Ok(())
+            &load,
+            previous.as_ref(),
+            &watermarks,
+        )
+        .map(drop)
+        .map_err(raw)
     }
 
-    /// Records the seed load `load`, which failed, in `ops.loads` with the code of a seed that
+    /// Records the seed load `load`, which failed, in `mergus.loads` with the code of a seed that
     /// cannot be loaded, 0 rows and its `watermark_before` (MG-REQ-0645.4, MG-REQ-0514.1).
     fn record_failed(&mut self, load: &RawLoad, watermarks: &Watermarks) -> Result<(), RawError> {
         let outcome = Outcome::Failed(Some(seed::SEED_FAILED));
         let row = record(self.ports.clock, load, LoadMode::Full, watermarks, outcome);
-        checked_record_load(&mut self.stores.ops, self.stores.witness, &row)
+        record_load(&mut self.stores.store, self.stores.witness, &row)
             .map(drop)
             .map_err(RawError::Registry)
     }
 
-    /// The loads of the seed table `table` recorded in `ops.loads`; none before its first.
+    /// The loads of the seed table `table` recorded in `mergus.loads`; none before its first.
     fn recorded(&self, table: &str) -> Result<TableLoads, RawError> {
-        let Some(version) = self.stores.ops.version() else {
+        let Some(version) = self.stores.store.version() else {
             return Ok(TableLoads::default());
         };
-        match table_loads(&self.stores.ops, &version, SEED, table) {
+        match table_loads(&self.stores.store, &version, SEED, table) {
             Err(RawError::Registry(AdapterError::VersionUnavailable { .. })) => {
                 Ok(TableLoads::default())
             }

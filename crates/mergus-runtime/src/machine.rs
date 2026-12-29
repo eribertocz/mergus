@@ -1,7 +1,5 @@
 //! The machine the process runs on.
 
-use std::path::Path;
-
 use mergus_ports::real::{
     RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealKeychain, RealNetwork,
     RealProcess, RealPythonInstaller, RealRandom, RealSpawner, RealSqlParser,
@@ -32,10 +30,6 @@ pub fn on_this_machine<T>(work: impl FnOnce(&Ports<'_>) -> T) -> T {
         root: RealEnvironment.current_dir().ok(),
     };
     let database = database(&started);
-    // MG-REQ-0278: `ops.duckdb` loads no extension, so it opens without a user cache too.
-    let ops_database = database
-        .clone()
-        .unwrap_or_else(|| RealDatabase::new(Path::new("")));
     let witness = Witness::new();
     let environment = witness.environment(&started);
     let keychain = witness.keychain(&RealKeychain);
@@ -47,7 +41,7 @@ pub fn on_this_machine<T>(work: impl FnOnce(&Ports<'_>) -> T) -> T {
         sql_parser: &RealSqlParser::new(),
         keychain: &keychain,
         database: database.as_ref().map(|database| database as &dyn Database),
-        ops_database: Some(&ops_database),
+        ops_database: database.as_ref().map(|database| database as &dyn Database),
         spawner: &RealSpawner,
         python: &RealPythonInstaller,
         process: &RealProcess,

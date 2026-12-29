@@ -5,8 +5,8 @@
 use crate::common;
 
 use common::{
-    FILES, NOW, RUN, database, event, finalize, finished, reopen, settings, started, strings,
-    temp_root,
+    FILES, NOW, RUN, clock, database, event, finalize, finished, reopen, settings, started,
+    strings, temp_root,
 };
 use mergus_ops::{Journal, LineKind, MonitorHistory, OpsError, monitor_history, prepare};
 use mergus_ports::{Timestamp, sql};
@@ -14,14 +14,14 @@ use serde_json::{Value, json};
 
 const AT: &str = "2026-11-22T10:00:00.000Z";
 
-/// The row of `ops.quality` of the monitor `test` of `model`.
+/// The row of `quality` of the monitor `test` of `model`.
 #[cfg(test)]
 fn monitor(model: &str, test: &str, measured: i64) -> Value {
     json!({"run_id": RUN, "model": model, "test": test, "kind": "monitor", "status": "passed",
         "failing_rows": null, "measured": measured, "recorded_at": AT})
 }
 
-/// The row of `ops.profiles` of a column with one null in four rows.
+/// The row of `profiles` of a column with one null in four rows.
 #[cfg(test)]
 fn profile() -> Value {
     json!({"run_id": RUN, "model": "orders", "column_name": "note", "scope": "full",
@@ -70,20 +70,20 @@ fn mg_req_0817_the_monitor_history_is_read_from_the_ops_tables() {
 
 #[test]
 fn mg_req_1102_a_row_without_a_required_value_is_refused() {
-    let failing = json!({"run_id": RUN, "model": "orders", "test": "unique(id)",
-        "row_number": 1, "row": null, "recorded_at": AT});
     let mut unnamed = profile();
     unnamed["model"] = Value::Null;
+    let mut uncounted = profile();
+    uncounted["column_name"] = Value::Null;
     for (kind, row, missing) in [
         (
             LineKind::Profile,
             unnamed,
-            "`ops.profiles` has no valid `model`",
+            "`operations.profiles` has no valid `model`",
         ),
         (
-            LineKind::FailingRow,
-            failing,
-            "`ops.failing_rows` has no valid `row`",
+            LineKind::Profile,
+            uncounted,
+            "`operations.profiles` has no valid `column_name`",
         ),
     ] {
         let root = temp_root("required");
@@ -98,7 +98,7 @@ fn mg_req_1102_a_row_without_a_required_value_is_refused() {
             &settings,
             journal.path(),
             &pending,
-            Timestamp::from_unix_nanos(NOW),
+            &clock(),
         );
         let Err(OpsError::Journal { reason, .. }) = refused.map(|_| ()) else {
             panic!("{missing}: the row was written");

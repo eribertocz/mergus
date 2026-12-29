@@ -79,7 +79,11 @@ impl DatabaseConnection for ScriptedConnection {
         Ok(())
     }
 
-    fn attach_ducklake(&mut self, _catalog: &DuckLakeCatalog) -> Result<(), PortError> {
+    fn attach_ducklake(
+        &mut self,
+        _catalog: &DuckLakeCatalog,
+        _access: &mergus_ports::DuckLakeAccess,
+    ) -> Result<(), PortError> {
         Ok(())
     }
 

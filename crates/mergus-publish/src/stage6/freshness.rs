@@ -87,20 +87,20 @@ mod tests {
     fn mg_req_0259_a_table_has_the_time_of_its_newest_raw_table() {
         let files = SimFileSystem::new();
         for (path, text) in [
-            ("project.toml", "name = \"sales\"\n"),
+            ("code/project.toml", "name = \"sales\"\n"),
             (
-                "sources/erp.toml",
+                "code/sources/erp.toml",
                 "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n\
                  [tables.items]\n",
             ),
-            ("models/lines.sql", "SELECT * FROM raw.erp__items"),
+            ("code/models/lines.sql", "SELECT * FROM raw.erp__items"),
             (
-                "models/gold/sales/orders.sql",
+                "code/models/gold/sales/orders.sql",
                 "SELECT o.* FROM raw.erp__orders o JOIN lines i ON true",
             ),
-            ("models/gold/sales/days.sql", "SELECT 1 AS day"),
+            ("code/models/gold/sales/days.sql", "SELECT 1 AS day"),
             (
-                "models/gold/sales/mergus.toml",
+                "code/models/gold/sales/mergus.toml",
                 "[orders]\nfresh = \"6 hours\"\n",
             ),
         ] {

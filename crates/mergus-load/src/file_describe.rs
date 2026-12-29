@@ -10,7 +10,7 @@ use mergus_source::{FileOptions, FileTable, file_options, list_files};
 use crate::Stores;
 use crate::file_error::FileLoadError;
 use crate::file_load::{
-    FileLoad, FilePorts, in_catalog, raw_columns, raw_names, recorded, registry, rows_error,
+    FileLoad, FilePorts, raw_columns, raw_names, recorded, registry, rows_error,
 };
 use crate::file_pii::FilePii;
 use crate::file_plan::{Action, Planned, plan};
@@ -38,13 +38,13 @@ pub(crate) fn file_columns(
             source_name: load.source.name.clone(),
             table: load.table.name.clone(),
         })?;
-    let loads = match &load.ops_version {
-        Some(version) => registry(stores.ops, version, load)?,
+    let loads = match &load.version {
+        Some(version) => registry(stores.store, version, load)?,
         None => TableLoads::default(),
     };
     let (states, recorded) = recorded(stores, load, &loads)?;
-    let changes = in_catalog(&load.table.raw(&load.source.name).changes);
-    let history = columns_at(stores.raw, &changes, load.raw_version.as_ref())?;
+    let changes = load.table.raw(&load.source.name).changes;
+    let history = columns_at(stores.store, &changes, load.version.as_ref())?;
     let pii = FilePii::of(load)?.with_existing(history.as_ref().map(raw_columns));
     let read = to_read(ports.fs, load, &options, &states)?;
     let held = history

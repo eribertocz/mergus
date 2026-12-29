@@ -9,7 +9,7 @@ use mergus_ports::{CancelToken, FileLock, FileSystem, PortError, SeekRead};
 use mergus_sim::SimFileSystem;
 
 use crate::run_cycle::fixture::{
-    COUNT, Log, at, cleared, database, end, models, orders, plan, read, root,
+    COUNT, Log, at, cleared, database, end, models, orders, plan, read, work as folder,
 };
 
 /// What the other run's `complete.json` holds.
@@ -73,7 +73,7 @@ impl FileSystem for Overtaken<'_> {
     }
 
     fn exists(&self, path: &Path) -> Result<bool, PortError> {
-        if path.parent() == Some(at(".mergus/work/candidates").as_path()) {
+        if path.parent() == Some(at("work/candidates").as_path()) {
             self.overtake(path)?;
         }
         self.inner.exists(path)
@@ -89,7 +89,7 @@ impl Overtaken<'_> {
             return Ok(());
         }
         // The run computes one model at a time, each in a folder of its own.
-        let staged = at(".mergus/work/runs/run1/candidates");
+        let staged = at("work/runs/run1/candidates");
         let staged = self.inner.list_dir(&staged)?.remove(0);
         let rows = self.inner.read(&staged.join("result.arrow"))?;
         self.inner.create_dir_all(to)?;
@@ -110,7 +110,7 @@ fn mg_req_0503_another_runs_candidate_survives_the_move() {
     };
     let database = database();
     let project = read(&files);
-    let run = Run::begin(&overtaken, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(&overtaken, folder(), "run1", CancelToken::new()).unwrap();
     let planned = plan(&project, run.available(), 1);
     let mut work = models(&files, &database, &project, &Log::default(), None);
     let executed = run
@@ -125,6 +125,6 @@ fn mg_req_0503_another_runs_candidate_survives_the_move() {
     end(run);
 
     let target = overtaken.target.lock().unwrap().clone().unwrap();
-    assert!(target.starts_with(at(".mergus/work/candidates")));
+    assert!(target.starts_with(at("work/candidates")));
     assert_eq!(files.read(&target.join("complete.json")).unwrap(), OTHER);
 }

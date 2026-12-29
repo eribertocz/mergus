@@ -49,8 +49,8 @@ def fails():
 #[cfg(test)]
 fn project(name: &str) -> Option<(std::path::PathBuf, std::path::PathBuf, RealPython)> {
     let root = scratch(name);
-    write(&root.join("models").join("model.py"), MODEL);
-    let lib = root.join("lib");
+    write(&root.join("code/models").join("model.py"), MODEL);
+    let lib = root.join("code/lib");
     write(
         &lib.join("helpers.py"),
         "def usd(a, r):\n    return a * r\n",
@@ -148,7 +148,7 @@ fn failures_name_the_files_of_the_project(python: &RealPython, root: &Path, work
     );
     let deep = model(root, "sales", "model", "deep");
     let (_, message) = raised(plan(python, &RealFileSystem, &deep, work).unwrap_err());
-    let this = root.join("lib").join("this.py");
+    let this = root.join("code/lib").join("this.py");
     let named: Vec<&str> = message.split('|').collect();
     assert_eq!(
         named,
@@ -173,7 +173,7 @@ fn failures_of_the_file(python: &RealPython, root: &Path, work: &Path) {
         "{error:?}"
     );
     write(
-        &root.join("models").join("broken.py"),
+        &root.join("code/models").join("broken.py"),
         "import polars as pl\nraise RuntimeError('broken at import')\n",
     );
     let broken: Model = model(root, "broken", "broken", "broken");
@@ -209,7 +209,7 @@ fn missing_polars(python: &RealPython, root: &Path, work: &Path) {
     mergus_sim::allow_confined(&empty, root).unwrap();
     let in_usd = model(root, "sales", "model", "in_usd");
     // A file of `lib` named like it does not stand in for the one of the interpreter.
-    write(&root.join("lib").join("polars.py"), "");
+    write(&root.join("code/lib").join("polars.py"), "");
     for (kind, message) in [
         ("ImportError", "no polars here"),
         ("RuntimeError", "broken"),

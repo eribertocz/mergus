@@ -1,7 +1,8 @@
 //! The session of the integrity checks: each source name reads the version of its table that
 //! the manifest being built pins (MG-REQ-0234.3).
 
-use mergus_catalog::PinnedTable;
+use mergus_adapter::VersionRef;
+use mergus_adapter_ducklake::qualified_table;
 use mergus_ports::{
     DatabaseConnection, PortError, SqlText, SqlValue, message, quote_identifier, quote_literal, sql,
 };
@@ -11,6 +12,17 @@ const PIN_VARIABLE: &str = "mergus_pin_";
 
 /// The schema of a database that a name without one reads.
 const MAIN: &str = "main";
+
+/// A table of a store, and the version it is read at (MG-REQ-0249).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PinnedTable {
+    /// The logical name of the table.
+    pub name: String,
+    /// The physical table the store reads.
+    pub table: String,
+    /// The version it is read at.
+    pub version: VersionRef,
+}
 
 /// Makes each table of `tables` readable on `connection` by its logical `name`, at its pinned
 /// `version`, from the DuckLake catalog attached as `alias` (MG-REQ-0234.3, MG-REQ-0249): a
@@ -45,14 +57,12 @@ pub fn pin_sources(
         let set = sql!("SET VARIABLE {name} = ?", name);
         connection.execute(&set, &[SqlValue::Integer(snapshot)])?;
         let view = place_of(connection, &table.name)?;
-        let catalog = quote_identifier(alias);
-        let physical = quote_identifier(&table.table);
+        let physical = qualified_table(alias, &table.table);
         let pinned = quote_literal(&variable);
         let create = sql!(
-            "CREATE OR REPLACE {view} AS SELECT * FROM {catalog}.{physical} \
+            "CREATE OR REPLACE {view} AS SELECT * FROM {physical} \
              AT (VERSION => getvariable({pinned}))",
             view,
-            catalog,
             physical,
             pinned
         );

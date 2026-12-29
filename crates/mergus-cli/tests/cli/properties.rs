@@ -4,21 +4,24 @@
 
 #![cfg(test)]
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use mergus_catalog::{CatalogStore, ManifestId};
+use mergus_contracts::Text;
 use mergus_contracts::generated::mergus_manifest_v1::{DocumentId, MergusManifest};
 use mergus_load::ListedFile;
 use mergus_menura::{Document, Finding, ValidationReport, read_output};
-use mergus_ops::{JournalLines, LineKind};
+use mergus_ops::{Changed, JournalLines, LineKind};
 use mergus_ports::{
     FileSystem as _, ProcessOutput, PythonCall, PythonFunction, PythonImport, PythonParameter,
     PythonParameterKind, PythonReturn, PythonReturned, PythonSegment, PythonTree, Timestamp,
 };
 use mergus_publish::Previous;
 use mergus_schedule::{
-    HeldBy, InProgress, Pending, Retry, ScheduleState, TableDecision, TriggerState,
+    HeldBy, InProgress, Pending, Retry, ScheduleFiles, ScheduleState, StateStore, TableDecision,
+    TriggerState,
 };
 use mergus_sim::SimFileSystem;
 use proptest::collection::{btree_map, btree_set, vec};
@@ -280,11 +283,32 @@ fn manifest(texts: &[String], optional: &[Option<String>]) -> MergusManifest {
     }
 }
 
+/// The state of one environment, as operations keep it.
+#[derive(Default)]
+struct Kept(RefCell<Option<String>>);
+
+impl StateStore for Kept {
+    fn read(&self, _: &str) -> Result<Option<String>, Text> {
+        Ok(self.0.borrow().clone())
+    }
+
+    fn update(&self, _: &str, change: &mut dyn FnMut(Option<&str>) -> Changed) -> Result<(), Text> {
+        let changed = change(self.0.borrow().as_deref());
+        self.0.replace(Some(changed.state));
+        Ok(())
+    }
+}
+
 proptest! {
     #[test]
     fn mg_req_0157_schedule_states_round_trip(state in schedule_states()) {
         let written = state.to_json().to_string();
-        prop_assert_eq!(ScheduleState::parse(written.as_bytes()), Some(state));
+        prop_assert_eq!(ScheduleState::parse(written.as_bytes()), Some(state.clone()));
+        // What one command keeps in operations is what the next one reads.
+        let kept = Kept::default();
+        let files = ScheduleFiles::new(Path::new("/work"), "prod", &kept);
+        files.update(|former| former.clone_from(&state)).unwrap();
+        prop_assert_eq!(files.read().unwrap(), state);
     }
 
     #[test]
@@ -318,7 +342,7 @@ proptest! {
             text.push_str("{\"kind\": \"ev");
         }
         let read = JournalLines::parse("run.jsonl", &text).unwrap();
-        prop_assert_eq!(read, JournalLines { path: "run.jsonl".to_owned(), run_id, lines });
+        prop_assert_eq!((read.run_id, read.lines), (run_id, lines));
     }
 
     #[test]

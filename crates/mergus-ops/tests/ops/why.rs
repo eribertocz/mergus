@@ -25,22 +25,24 @@ fn insert(store: &mut OpsStore, sql: &SqlText, params: &[SqlValue]) {
 }
 
 #[cfg(test)]
-/// The `ops.runs` row of the run `run` of `prod`, started at `at`, and its succeeded step of
+/// The `runs` row of the run `run` of `prod`, started at `at`, and its succeeded step of
 /// `model` with `step_id`.
 fn run_with_step(store: &mut OpsStore, (run, at): (&str, &str), (model, step_id): (&str, &str)) {
     insert(
         store,
         &sql!(
-            "INSERT INTO runs (run_id, command, environment, started_at, status) \
-         VALUES (?, 'run', 'prod', CAST(? AS TIMESTAMP), 'succeeded')"
+            "INSERT INTO {into} (run_id, command, environment, started_at, status) \
+         VALUES (?, 'run', 'prod', CAST(? AS TIMESTAMP), 'succeeded')",
+            into = common::table("runs")
         ),
         &[text(run), text(at)],
     );
     insert(
         store,
         &sql!(
-            "INSERT INTO steps (run_id, step_id, model, engine, status, started_at) \
-         VALUES (?, ?, ?, 'duckdb', 'succeeded', CAST(? AS TIMESTAMP))"
+            "INSERT INTO {into} (run_id, step_id, model, engine, status, started_at) \
+         VALUES (?, ?, ?, 'duckdb', 'succeeded', CAST(? AS TIMESTAMP))",
+            into = common::table("steps")
         ),
         &[text(run), text(step_id), text(model), text(at)],
     );
@@ -57,17 +59,19 @@ fn load(
     insert(
         store,
         &sql!(
-            "INSERT INTO runs (run_id, command, environment, started_at, status) \
-         VALUES (?, 'load', ?, CAST(? AS TIMESTAMP), 'succeeded')"
+            "INSERT INTO {into} (run_id, command, environment, started_at, status) \
+         VALUES (?, 'load', ?, CAST(? AS TIMESTAMP), 'succeeded')",
+            into = common::table("runs")
         ),
         &[text(run), text(environment), text(at)],
     );
     insert(
         store,
         &sql!(
-            "INSERT INTO loads (run_id, source, table_name, mode, rows, status, started_at, \
+            "INSERT INTO {into} (run_id, source, table_name, mode, rows, status, started_at, \
          finished_at) VALUES (?, 'erp', ?, 'incremental', ?, 'succeeded', \
-         CAST(? AS TIMESTAMP), CAST(? AS TIMESTAMP))"
+         CAST(? AS TIMESTAMP), CAST(? AS TIMESTAMP))",
+            into = common::table("loads")
         ),
         &[
             text(run),

@@ -72,7 +72,7 @@ pub(crate) fn read_chunks(
             let version = append(stores, step, (changes, committed), &progress, appended);
             let version =
                 version.map_err(|error| record_failed(stores, step, committed, error.into()))?;
-            progress.raw_version = Some(version);
+            progress.version = Some(version);
             committed = true;
         }
         reader.committed();
@@ -190,7 +190,7 @@ fn start(load: &TableLoad<'_>, already: i64) -> Progress {
     Progress {
         shape: None,
         held: false,
-        raw_version: load.raw_version.clone(),
+        version: load.version.clone(),
         read: already,
         seen: BTreeSet::new(),
     }
@@ -274,9 +274,9 @@ fn matched(
         let read = chunk.rows.iter().chain(&chunk.deleted);
         let keys = keys.batch(read).map_err(failed)?;
         if keys.num_rows() != 0 {
-            let version = load.raw_version.as_ref();
+            let version = load.version.as_ref();
             let keys = RowFilter::Keys(keys);
-            let found = rows_at(stores.raw, current, version, Some(&keys))?;
+            let found = rows_at(stores.store, current, version, Some(&keys))?;
             for batch in found.into_iter().flatten() {
                 rows.push(conform_added(&read_back(batch)?, schema).map_err(failed)?);
             }
@@ -318,9 +318,9 @@ fn append(
 ) -> Result<VersionRef, RawError> {
     let schema = rows.schema();
     let rows = Box::new(RecordBatchIterator::new([Ok(rows)], schema));
-    stores.raw.write(table, WriteMode::Append, rows)?;
+    stores.store.write(table, WriteMode::Append, rows)?;
     if !committed {
-        chunk_bound::write(stores.raw, progress.raw_version.as_ref(), step)?;
+        chunk_bound::write(stores.store, progress.version.as_ref(), step)?;
     }
-    Ok(stores.raw.commit()?)
+    Ok(stores.store.commit()?)
 }

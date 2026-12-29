@@ -14,7 +14,7 @@ use mergus_ports::FileSystem as _;
 use mergus_runtime::{Action, ActionRequest, Offer, Outcome, Problem, Served};
 use serde_json::{Value, json};
 
-use machine::{Machine, PLACE, ROOT};
+use machine::{Machine, ROOT, place, work};
 
 #[test]
 fn mg_req_1430_5_the_address_is_said_as_soon_as_it_listens() {
@@ -81,38 +81,44 @@ fn mg_req_1430_1_a_port_in_use_stops_it() {
 fn mg_req_1432_1_the_files_that_change_are_told() {
     let machine = Machine::new(&[]);
     machine.ui("ui --no-open", |site| {
-        machine.write("models/daily.sql", "SELECT 2 AS id\n");
+        machine.write("code/models/daily.sql", "SELECT 2 AS id\n");
         machine.until(|| site.told("project_changed").len() == 1);
-        let deleted = Path::new(ROOT).join("models/daily.sql");
+        let deleted = Path::new(ROOT).join("code/models/daily.sql");
         machine.files.remove_file(&deleted).unwrap();
         machine.until(|| site.told("project_changed").len() == 2);
-        machine.write(".mergus/work/other.txt", "none");
-        machine.write("models/orders.sql", "SELECT 30 AS id\n");
+        machine.write(work("other.txt"), "none");
+        machine.write("code/models/orders.sql", "SELECT 30 AS id\n");
         machine.until(|| site.told("project_changed").len() == 3);
         false
     });
     let paths = |path: &str| json!({ "paths": [path] });
-    let expected = ["models/daily.sql", "models/daily.sql", "models/orders.sql"].map(paths);
+    let expected = [
+        "code/models/daily.sql",
+        "code/models/daily.sql",
+        "code/models/orders.sql",
+    ]
+    .map(paths);
     assert_eq!(machine.site.told("project_changed"), expected);
 }
 
-/// The ops directory of the project is that of its `project.toml`, whenever it changes.
+/// The work folder of the project is where its `code/project.toml` says, whenever it changes.
 #[test]
 fn mg_req_1432_1_the_runs_are_followed_where_the_project_says() {
     let machine = Machine::new(&[]);
-    let path = Path::new(ROOT).join("project.toml");
+    let path = Path::new(ROOT).join("code/project.toml");
     let before = String::from_utf8(machine.files.read(&path).unwrap()).unwrap();
     machine.ui("ui --no-open", |site| {
         // Another setting moves nothing.
-        machine.write("project.toml", &format!("{before}\n"));
+        machine.write("code/project.toml", &format!("{before}\n"));
         machine.until(|| site.told("project_changed").len() == 1);
         assert!(site.told("resync").is_empty());
-        let ops = "[ops]\nprofile = \"local\"\nlocation = \"there\"\n";
-        machine.write("project.toml", &format!("{before}\n{ops}"));
+        let cache = "[cache]\nlocation = \"there\"\n";
+        machine.write("code/project.toml", &format!("{before}\n{cache}"));
         machine.until(|| site.told("project_changed").len() == 2);
         assert_eq!(site.told("resync"), [json!({})]);
         let event = json!({ "kind": "event", "data": { "type": "run_started" } });
-        machine.write("there/journal/a.jsonl", &format!("{event}\n"));
+        let there = mergus_project::work_folder(&Path::new(ROOT).join("there"), Path::new(ROOT));
+        machine.write(there.join("journal/a.jsonl"), &format!("{event}\n"));
         machine.until(|| !site.told("mergus_events").is_empty());
         false
     });
@@ -129,7 +135,7 @@ fn mg_req_1432_1_the_events_of_a_run_are_told() {
     });
     let line = format!("{}\n", json!({ "kind": "event", "data": event }));
     machine.ui("ui --no-open", |site| {
-        let journal = ".mergus/ops/journal/4bf92f3577b34da6a3ce929d0e0e4736.jsonl";
+        let journal = work("journal/4bf92f3577b34da6a3ce929d0e0e4736.jsonl");
         machine.write(journal, &line);
         machine.until(|| !site.told("published").is_empty());
         false
@@ -167,16 +173,11 @@ fn asked(
     });
     let started = machine.spawner.started();
     let (command, written) = &started[0];
-    let project = Path::new(ROOT).join("project.toml").display().to_string();
-    let words = ["run", "--env", "dev", "--json", "--project-file", &project];
+    let project = Path::new(ROOT).display().to_string();
+    let words = ["run", "--env", "dev", "--json", "--project", &project];
     assert_eq!(command.args, words);
     assert_eq!(command.current_dir.as_deref(), Some(Path::new(ROOT)));
-    assert!(
-        written
-            .as_ref()
-            .unwrap()
-            .starts_with(Path::new(ROOT).join(PLACE))
-    );
+    assert!(written.as_ref().unwrap().starts_with(place()));
     let given = &command.env[0];
     assert_eq!(given.0, "TRACEPARENT");
     assert_eq!(TraceId::parse(&given.1), trace);
@@ -227,10 +228,7 @@ fn mg_req_1409_a_page_waits_for_its_run_to_start() {
         };
         let answered = ask();
         let output = machine.private("run-").remove(0).0;
-        machine.write(
-            &format!("{PLACE}/{output}"),
-            &format!("{warning}\n{started}\n"),
-        );
+        machine.write(place().join(output), &format!("{warning}\n{started}\n"));
         let answer = answered.recv_timeout(Duration::from_secs(20)).unwrap();
         assert_eq!(answer.unwrap(), "the-run");
         let answered = ask();
@@ -249,7 +247,7 @@ fn mg_req_1409_a_page_waits_for_its_run_to_start() {
 fn mg_req_1409_a_run_that_does_not_start_says_why() {
     let diagnostic = json!({
         "type": "diagnostic", "severity": "error", "code": "MG-1501", "message": "too new",
-        "hint": "Use it.", "location": {"file": "project.toml", "line": 2},
+        "hint": "Use it.", "location": {"file": "code/project.toml", "line": 2},
     });
     let (answer, _) = asked(&format!("{diagnostic}\n"), Some(1), None);
     let problem = answer.unwrap_err();
@@ -259,7 +257,7 @@ fn mg_req_1409_a_run_that_does_not_start_says_why() {
     );
     assert_eq!(problem.title, "State newer than the binary");
     assert_eq!(problem.message, "too new");
-    assert_eq!(problem.location.as_deref(), Some("project.toml:2"));
+    assert_eq!(problem.location.as_deref(), Some("code/project.toml:2"));
     let (answer, _) = asked("not an event\n", None, None);
     let problem = answer.unwrap_err();
     assert_eq!((problem.code.as_str(), problem.internal), ("MG-1304", true));
@@ -279,7 +277,7 @@ fn mg_req_1430_4_the_next_server_removes_what_is_left() {
     ] {
         let end = code.map(|code| json!({ "type": "run_finished", "exit_code": code }));
         let text = end.map_or_else(|| "{}\n".to_owned(), |end| format!("{{}}\n{end}\n"));
-        machine.write(&format!("{PLACE}/run-{name}.jsonl"), &text);
+        machine.write(place().join(format!("run-{name}.jsonl")), &text);
     }
     let done = machine.ui("ui --no-open", |_| false);
     assert_eq!(done.exit_code, 0, "{:?}", done.diagnostics);
@@ -326,7 +324,7 @@ fn mg_req_1440_the_manifest_has_the_address_of_its_host() {
 fn mg_req_1458_1_a_command_says_the_trace_of_its_caller() {
     let header = format!("00-{TRACE}-b7ad6b7169203331-01");
     let machine = Machine::new(&[("TRACEPARENT", &header)]);
-    machine.write("models/broken.sql", "SELEC 1\n");
+    machine.write("code/models/broken.sql", "SELEC 1\n");
     let done = machine.ui("validate", |_| panic!("it serves"));
     assert_eq!(done.exit_code, 1);
     let events = machine.site.events();

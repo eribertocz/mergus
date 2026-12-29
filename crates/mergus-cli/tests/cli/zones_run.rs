@@ -86,9 +86,11 @@ fn mergus(
 /// A new project without any zone, whose model `instants` is [`SQL`], and an empty cache.
 fn project(name: &str) -> (PathBuf, PathBuf) {
     let root = new_project(name);
-    write(&root.join("project.toml"), "name = \"sales\"\n");
-    RealFileSystem.remove_dir_all(&root.join("seeds")).unwrap();
-    write(&root.join("models").join("instants.sql"), SQL);
+    write(&root.join("code/project.toml"), "name = \"sales\"\n");
+    RealFileSystem
+        .remove_dir_all(&root.join("code/seeds"))
+        .unwrap();
+    write(&root.join("code/models").join("instants.sql"), SQL);
     let cache = root.join("..").join("cache");
     RealFileSystem.create_dir_all(&cache).unwrap();
     (root, cache)
@@ -136,7 +138,7 @@ fn mg_req_0605_the_tests_of_a_model_work_in_utc() {
         "SELECT id AS order_id, 1 AS amount, TIMESTAMPTZ '2026-03-29 01:30:00+00' AS moment FROM raw.seed__codes",
     );
     RealFileSystem
-        .remove_file(&root.join("models").join("stg_orders.sql"))
+        .remove_file(&root.join("code/models").join("stg_orders.sql"))
         .unwrap();
     write(
         &gold.with_file_name("mergus.toml"),
@@ -164,7 +166,7 @@ fn mg_req_0605_the_tests_of_a_model_work_in_utc() {
 #[test]
 fn mg_req_0605_a_query_duckdb_cannot_prepare_is_an_error_of_the_model() {
     let (root, cache) = project("zones-unprepared");
-    let model = root.join("models").join("instants.sql");
+    let model = root.join("code/models").join("instants.sql");
     for sql in [
         "SELECT TIMESTAMP '2026-01-01 00:00:00' AT TIME ZONE 'Europe/Madrit' AS moment",
         "SELECT CAST('x' AS TIMESTAMPTZ) AS moment",
@@ -185,7 +187,7 @@ fn mg_req_0605_a_query_duckdb_cannot_prepare_is_an_error_of_the_model() {
         assert!(["MG-0601", "MG-0708"].contains(&code), "{sql}: {events:?}");
         let message = errors[0]["message"].as_str().unwrap();
         let place = match code {
-            "MG-0601" => "`models/instants.sql`",
+            "MG-0601" => "`code/models/instants.sql`",
             _ => "`instants`",
         };
         assert!(message.contains(place), "{sql}: {message}");
@@ -198,8 +200,8 @@ fn mg_req_0605_the_text_of_a_project_cannot_change_the_zone() {
     let (root, cache) = project("zones-set");
     let on = (HOSTS[1], Some(cache.as_path()));
     let (model, macros) = (
-        root.join("models").join("instants.sql"),
-        root.join("macros").join("zone.sql"),
+        root.join("code/models").join("instants.sql"),
+        root.join("code/macros").join("zone.sql"),
     );
     let set = "SET TimeZone = 'Asia/Tokyo'";
     write(&model, &format!("{set}; {SQL}"));

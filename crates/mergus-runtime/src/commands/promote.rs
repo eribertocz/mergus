@@ -12,7 +12,7 @@ use mergus_project::{PROD, read_configuration};
 
 use crate::Outcome;
 use crate::commands::args::{self, Invocation};
-use crate::commands::confirm::{confirm, current_line};
+use crate::commands::confirm::{confirm, current_line, refused};
 use crate::commands::error::CommandError;
 use crate::commands::exit;
 use crate::commands::halt::Halt;
@@ -62,7 +62,7 @@ pub(crate) fn command(
     };
     // MG-REQ-0751.4: `prod` never loses the metrics it was published with.
     if let Some(lost) = metrics::lost_by_prod(ports.files, &root, &configuration) {
-        return Ok((exit::SUCCESS, vec![lost]));
+        return Ok(refused(lost));
     }
     let source = match invocation.value(TARGET_ENV) {
         Some(PROD) => read_source(ports.files, project, environment),
@@ -182,7 +182,7 @@ fn replanned(ports: &Ports<'_>, environment: &str, run_id: &str) -> Result<usize
 /// Fails with [`CommandError::Unreadable`] when the `prod` store cannot be used.
 fn stopped(error: &PromoteError) -> Result<Ended, CommandError> {
     match error.code() {
-        Some(code) => Ok((exit::SUCCESS, vec![Diagnostic::of_code(code, error.text())])),
+        Some(code) => Ok(refused(Diagnostic::of_code(code, error.text()))),
         None => Err(CommandError::Unreadable(error.text())),
     }
 }
@@ -219,8 +219,14 @@ fn instant(
         .map_err(|error| CommandError::Internal(error.text()))?;
     let holder = ("promote", PROD, run_id.as_str());
     let promoted = lease::under_lease(ports, holder, (project.root, &prod), output, || {
-        promote(promote_ports, project, source, promotion)
+        let of = (project.root, &prod);
+        mergus_cycle::move_names(&ports.cycle(), ports.database, of, source.manifest())?;
+        Ok::<_, CommandError>(promote(promote_ports, project, source, promotion))
     })?;
+    let promoted = match promoted {
+        Ok(promoted) => Ok(promoted?),
+        Err(refused) => Err(refused),
+    };
     match promoted {
         Ok(Ok(promoted)) => {
             output.published(&promoted.manifest_id)?;
@@ -229,7 +235,7 @@ fn instant(
             Ok((exit::SUCCESS, Vec::new()))
         }
         Ok(Err(error)) => stopped(&error),
-        Err(diagnostic) => Ok((exit::SUCCESS, vec![*diagnostic])),
+        Err(diagnostic) => Ok(refused(*diagnostic)),
     }
 }
 

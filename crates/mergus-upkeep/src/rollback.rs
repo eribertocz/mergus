@@ -6,12 +6,11 @@
 use mergus_contracts::{Text, Told, displayed, text};
 use std::path::Path;
 
-use mergus_adapter_ducklake::{Profile, Zone, resolve_location, zone_storage};
 use mergus_catalog::{CatalogError, CatalogStore, ManifestId, Rollback, parse_rfc3339};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ports::{Clock, FileSystem, Timestamp};
 use mergus_project::Configuration;
-use mergus_publish::Previous;
+use mergus_publish::{Previous, published_in};
 
 /// The code of an environment without a current manifest (MG-REQ-1229).
 const NEVER_PUBLISHED: &str = "MG-1206";
@@ -144,6 +143,12 @@ impl RollbackPlan {
         self.target.as_str()
     }
 
+    /// The previous manifest.
+    #[must_use]
+    pub fn manifest(&self) -> &MergusManifest {
+        &self.manifest
+    }
+
     /// When the previous manifest was published.
     #[must_use]
     pub fn published_at(&self) -> &str {
@@ -151,27 +156,19 @@ impl RollbackPlan {
     }
 }
 
-/// The catalog of the gold of `environment`, its relative location resolved against `root`.
+/// The published documents of the store of `configuration`, that of the project at `root` which
+/// `environment` sees.
 fn gold_store<'f>(
     files: &'f dyn FileSystem,
     root: &Path,
     configuration: &Configuration,
     environment: &str,
 ) -> Result<CatalogStore<'f>, RollbackError> {
-    let never = || RollbackError::NeverPublished {
-        environment: environment.to_owned(),
-    };
-    let gold = zone_storage(configuration)
-        .into_iter()
-        .find(|storage| storage.zone == Zone::Gold)
-        .ok_or_else(never)?;
-    if gold.profile == Profile::Cloud {
-        return Err(unreadable(environment, text!("upkeep-cloud-gold")));
+    let warehouse = configuration.warehouse(root);
+    if warehouse.in_object_store() {
+        return Err(unreadable(environment, text!("upkeep-object-store")));
     }
-    Ok(CatalogStore::local(
-        files,
-        &resolve_location(root, &gold.location),
-    ))
+    Ok(published_in(files, &warehouse))
 }
 
 /// A store that cannot be used.

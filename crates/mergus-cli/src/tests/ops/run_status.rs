@@ -1,33 +1,26 @@
 //! MG-REQ-1316: `mergus run status <run_id>` shows how a run goes, or waits for its end,
-//! reading the ops directory without changing it.
+//! reading its work folder and operations without changing them.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use mergus_ops::{JournalLock, OpsSettings};
-use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, FileLock, FileSystem, PortError,
-};
+use mergus_ops::JournalLock;
+use mergus_ports::{FileLock, FileSystem, PortError};
 use mergus_sim::SimFileSystem;
 use serde_json::{Value, json};
 
 use super::super::run::orders;
 use super::super::{Outcome, ROOT};
-use super::{FileOps, run, run_seeded};
+use super::{FileOps, run, run_seeded, settings};
 
-/// A run that is not in the ops directory, until a test writes it.
+/// A run that there is not, until a test writes it.
 const OTHER: &str = "0af7651916cd43dd8448eb211c80319c";
 
-/// The ops settings of the project at [`ROOT`].
-fn settings() -> OpsSettings {
-    OpsSettings::of_project(Path::new(ROOT), None)
-}
-
-/// Every path under the ops directory of `files`.
+/// Every path of the project and of its work folder.
 fn listing(files: &dyn FileSystem) -> Vec<PathBuf> {
     let mut found = Vec::new();
-    let mut pending = vec![settings().dir];
+    let mut pending = vec![settings().work, PathBuf::from(ROOT)];
     while let Some(dir) = pending.pop() {
         for path in files.list_dir(&dir).unwrap_or_default() {
             pending.push(path.clone());
@@ -112,20 +105,12 @@ fn mg_req_1316_run_status_waits_until_end_or_timeout() {
     assert_eq!(ran.exit, 0, "{ran:?}");
     let run_id = ran.events()[0]["run_id"].as_str().unwrap().to_owned();
     let before = listing(&files);
-    // MG-REQ-1102.6 and MG-REQ-1106.1: the owner deleted its journal lock, and the report was
-    // renamed from its temporary name.
-    let dirs = [settings().journals(), settings().reports()];
-    for path in before
-        .iter()
-        .filter(|path| dirs.iter().any(|dir| path.starts_with(dir)))
-    {
+    // MG-REQ-1102.6: the owner deleted its journal lock.
+    let journals = settings().journals();
+    for path in before.iter().filter(|path| path.starts_with(&journals)) {
         let name = path.file_name().unwrap().to_string_lossy();
-        assert!(
-            !name.starts_with('.') && !name.ends_with(".lock"),
-            "{before:?}"
-        );
+        assert!(!name.ends_with(".lock"), "{before:?}");
     }
-    assert!(before.contains(&settings().report(&run_id)), "{before:?}");
 
     // MG-REQ-1316.5: an ended run, with its report; nothing is created.
     let ended = document(&run(&files, &["run", "status", &run_id, "--json"], &ops));
@@ -137,11 +122,7 @@ fn mg_req_1316_run_status_waits_until_end_or_timeout() {
     );
     assert_eq!(ended["current_steps"], json!([]));
     assert_eq!(ended["timed_out"], false);
-    let report = files.read(&settings().report(&run_id)).unwrap();
-    assert_eq!(
-        ended["report"],
-        serde_json::from_slice::<Value>(&report).unwrap()
-    );
+    assert_eq!(ended["report"], ops.report(&run_id).unwrap());
     let human = run(&files, &["run", "--env", "prod", "status", &run_id], &ops);
     let expected = format!("Run: {run_id}\nStatus: succeeded\nExit code: 0\n");
     assert_eq!((human.exit, human.stdout.as_str()), (0, expected.as_str()));
@@ -149,8 +130,7 @@ fn mg_req_1316_run_status_waits_until_end_or_timeout() {
 
     command_line(&files, &ops);
     running(&files, &ops);
-    released(&files);
-    busy(&files);
+    released(&files, &ops);
 }
 
 /// MG-REQ-1316.1, .2 and .6: what the command line selects, and what it refuses.
@@ -306,7 +286,7 @@ impl FileSystem for Releasing<'_> {
 }
 
 /// MG-REQ-1316.6: `--wait` returns as soon as the journal lock is free.
-fn released(files: &SimFileSystem) {
+fn released(files: &SimFileSystem, ops: &FileOps) {
     let held = files.lock(&settings().journal_lock(OTHER)).unwrap();
     let releasing = Releasing {
         files,
@@ -315,36 +295,10 @@ fn released(files: &SimFileSystem) {
         release_at: 4,
     };
     let args = ["run", "status", OTHER, "--wait", "--json"];
-    let ended = document(&run(&releasing, &args, &FileOps::new()));
+    let ended = document(&run(&releasing, &args, ops));
     assert_eq!(
         (&ended["status"], &ended["timed_out"]),
         (&json!("crashed"), &json!(false))
     );
     assert_eq!(releasing.tested.load(Ordering::SeqCst), 4);
-}
-
-/// An ops database another process holds.
-struct Busy;
-
-impl Database for Busy {
-    fn connect(
-        &self,
-        location: &DatabaseLocation,
-    ) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        Err(PortError::Conflict(format!("{location:?}")))
-    }
-}
-
-/// MG-REQ-1316.3: a run known only to a busy `ops.duckdb` stops with `MG-1319`, exit code 3,
-/// with or without `--wait`.
-fn busy(files: &SimFileSystem) {
-    let id = "1bf92f3577b34da6a3ce929d0e0e4736";
-    files.write(&settings().database(), b"held").unwrap();
-    stopped(
-        &run(files, &["run", "status", id, "--json"], &Busy),
-        "MG-1319",
-        3,
-    );
-    let args = ["run", "status", id, "--wait", "--timeout", "3s", "--json"];
-    stopped(&run(files, &args, &Busy), "MG-1319", 3);
 }

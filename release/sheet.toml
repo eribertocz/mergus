@@ -6,7 +6,40 @@ fixes_advisories = []
 
 # The keys of `project.toml` this minor version renames or removes, by their dotted path:
 # `{ renamed = "<key>", to = "<key>" }` or `{ removed = "<key>" }`.
-configuration_changes = []
+configuration_changes = [
+    { removed = "environments.*.gold" },
+    { removed = "environments.*.gold.catalog" },
+    { removed = "environments.*.gold.catalog.file" },
+    { removed = "environments.*.gold.catalog.secret" },
+    { removed = "environments.*.gold.data_path" },
+    { removed = "environments.*.gold.location" },
+    { removed = "environments.*.gold.profile" },
+    { removed = "gold" },
+    { removed = "gold.catalog" },
+    { removed = "gold.catalog.file" },
+    { removed = "gold.catalog.secret" },
+    { removed = "gold.data_path" },
+    { renamed = "gold.encrypted", to = "warehouse.encrypted" },
+    { removed = "gold.location" },
+    { removed = "gold.profile" },
+    { renamed = "ops", to = "operations" },
+    { removed = "ops.catalog" },
+    { removed = "ops.catalog.file" },
+    { removed = "ops.catalog.secret" },
+    { removed = "ops.data_path" },
+    { renamed = "ops.detail_days", to = "operations.detail_days" },
+    { renamed = "ops.failing_rows_sample", to = "operations.failing_rows_sample" },
+    { removed = "ops.location" },
+    { removed = "ops.profile" },
+    { renamed = "ops.summary_months", to = "operations.summary_months" },
+    { removed = "raw" },
+    { removed = "raw.catalog" },
+    { removed = "raw.catalog.file" },
+    { removed = "raw.catalog.secret" },
+    { removed = "raw.data_path" },
+    { removed = "raw.location" },
+    { removed = "raw.profile" },
+]
 
 # What one installation needs, in MiB.
 [resources]

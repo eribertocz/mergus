@@ -54,7 +54,7 @@ const MIDNIGHT: i64 = 20_544 * 86_400_000_000;
 #[test]
 fn mg_req_0695_polars_parameters_as_arguments() {
     let root = scratch("parameters");
-    write(&root.join("models").join("big.py"), MODEL);
+    write(&root.join("code/models").join("big.py"), MODEL);
     let work = root.join("work");
     let Some(python) = python(&root, &work) else {
         return;

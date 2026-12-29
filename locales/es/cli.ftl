@@ -131,3 +131,7 @@ cli-why-fresh = fresh: { $fresh }
 cli-why-age = antigüedad: { $age }
 cli-why-data = datos a: { $at }
 cli-why-source = origen { $source }.{ $table }: cargado { $loaded_at }, marca de avance tras { $watermark }
+cli-catalog-stays = El catálogo de este proyecto ya es de ese tipo.
+cli-former-catalog = El anterior se guarda como { $place }. Mergus no lo lee; bórralo cuando quieras.
+cli-catalog-moved = El proyecto usa el catálogo nuevo. Ejecuta `mergus run` para escribir su lugar en los documentos publicados, y reinicia `mergus schedule` y `mergus ui` si están abiertos.
+cli-store-of-a-server = Cada lector se conecta con su propio usuario: define PGUSER y PGPASSWORD, o usa un archivo de contraseñas.

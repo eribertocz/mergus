@@ -19,28 +19,31 @@ const T: i128 = 1_800_000_000_000_000_000;
 fn project() -> SimFileSystem {
     let files = SimFileSystem::new();
     for (path, text) in [
-        ("project.toml", "name = \"sales\"\n"),
+        ("code/project.toml", "name = \"sales\"\n"),
         (
-            "sources/erp.toml",
+            "code/sources/erp.toml",
             "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\nincremental = \"at\"\n[tables.items]\n",
         ),
         (
-            "sources/crm.toml",
+            "code/sources/crm.toml",
             "kind = \"database\"\nmode = \"connect\"\nengine = \"postgresql\"\nconnection = { secret = \"crm\" }\n[tables.leads]\n",
         ),
-        ("models/stg_orders.sql", "SELECT * FROM raw.erp__orders"),
-        ("models/stg_items.sql", "SELECT * FROM raw.erp__items"),
         (
-            "models/gold/sales/orders.sql",
+            "code/models/stg_orders.sql",
+            "SELECT * FROM raw.erp__orders",
+        ),
+        ("code/models/stg_items.sql", "SELECT * FROM raw.erp__items"),
+        (
+            "code/models/gold/sales/orders.sql",
             "SELECT o.* FROM stg_orders o JOIN stg_items i ON true",
         ),
         (
-            "models/gold/sales/totals.sql",
+            "code/models/gold/sales/totals.sql",
             "SELECT count(*) AS n FROM orders",
         ),
-        ("models/gold/sales/calendar.sql", "SELECT 1 AS day"),
+        ("code/models/gold/sales/calendar.sql", "SELECT 1 AS day"),
         (
-            "models/gold/sales/mergus.toml",
+            "code/models/gold/sales/mergus.toml",
             "[orders]\nfresh = \"6 hours\"\nowner = \"ana\"\n[calendar]\nfresh = \"1 day\"\n",
         ),
     ] {
@@ -100,7 +103,7 @@ fn mg_req_0731_fresh_runs_only_with_new_data() {
         fresh_without_raw(&read),
         [(
             "calendar".to_owned(),
-            "models/gold/sales/calendar.sql".to_owned()
+            "code/models/gold/sales/calendar.sql".to_owned()
         )]
     );
     // MG-REQ-0731.2: a raw table never checked makes it due at once.

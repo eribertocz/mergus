@@ -2672,6 +2672,7 @@ dependencies = [
  "mergus-adapter-ducklake",
  "mergus-catalog",
  "mergus-contracts",
+ "mergus-load",
  "mergus-ops",
  "mergus-ports",
  "mergus-project",

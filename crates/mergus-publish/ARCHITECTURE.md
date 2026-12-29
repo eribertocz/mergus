@@ -17,7 +17,7 @@
 | `acquire`, `Held`, `Detached`, `PointerLease`, `LeaseError` | The publisher lease of an environment (MG-REQ-0734) |
 | `FreshTable`, `Judged`, `judge` | The freshness of a gold table (MG-REQ-0731) |
 | `ProjectPii`, `PiiModel` | The PII labels of the columns of the project |
-| `scratch_dir`, `work_path`, `RUNS`, `CANDIDATES`, `RESULT` | The layout of the work zone the cycle writes and stage 6 reads |
+| `scratch_dir`, `RUNS`, `CANDIDATES`, `RESULT` | The layout of the work zone the cycle writes and stage 6 reads |
 
 ## Data flow
 
@@ -33,7 +33,7 @@
 ## Dependencies
 
 - `mergus-catalog`: the documents, the manifest, the pointer and the file of the lease.
-- `mergus-adapter`, `mergus-adapter-ducklake`: the contract gold is written through, its zone
+- `mergus-adapter`, `mergus-adapter-ducklake`: the contract gold is written through, its store
   and its session.
 - `mergus-quality`: the tests, the monitors and the `Gate`; `mergus-menura`: `validate` and the
   integrity checks.

@@ -15,7 +15,7 @@ use arrow::error::ArrowError;
 use arrow::ipc::reader::FileReader;
 use mergus_contracts::hash::sha256_hex;
 use mergus_engine_duckdb::column_type;
-use mergus_load::RAW_ALIAS;
+use mergus_load::RAW;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, FileSystem, Operation, Place, PortError,
     PortName, ResultColumn, SqlParser, SqlText, message, quote_identifier, sql,
@@ -230,7 +230,7 @@ fn resolved(
             reads.steps.insert(step);
             continue;
         }
-        let raw = format!("{RAW_ALIAS}.{table}");
+        let raw = format!("{RAW}.{table}");
         let input = model.inputs.iter().find(|input| {
             let input = input.to_lowercase();
             input == raw || (schema.is_empty() && input == *table)

@@ -18,12 +18,12 @@ use crate::chunk_rows::Unfinished;
 use crate::chunk_step::Step;
 use crate::raw_reads::{of_table, read, rows_at};
 
-/// The table of the bounds inside the raw catalog: one row for each source and table
+/// The table of the bounds inside the store: one row for each source and table
 /// (MG-REQ-0465.5).
-const LOAD_BOUNDS: &str = "_load_bounds";
+const LOAD_BOUNDS: &str = "mergus.load_bounds";
 
 /// The columns that name the row of a table.
-const KEY: [&str; 2] = ["source", "table"];
+const KEY: [&str; 2] = ["connection", "table"];
 
 /// The largest non-NULL value of the incremental column `table` has in `attached`, in the text
 /// DuckDB gives for `CAST(value AS VARCHAR)` (MG-REQ-0413); `None` without a value, or for a
@@ -62,7 +62,7 @@ pub(crate) fn recorded(
     };
     let failed = |error| rows_error(load, error);
     let of_table = of_table(&load.source.name, &load.table.name).map_err(failed)?;
-    let version = load.raw_version.as_ref();
+    let version = load.version.as_ref();
     let rows = rows_at(raw, LOAD_BOUNDS, version, Some(&of_table))?;
     for batch in rows.into_iter().flatten() {
         let batch = read(batch)?;

@@ -27,7 +27,7 @@ fn ran(program: &str, args: &[&str], directory: &Path) -> ProcessOutput {
 #[test]
 fn mg_req_0710_4_an_interrupted_command_still_says_its_end() {
     let root = new_project("interrupt");
-    write(&root.join("models").join("one.sql"), "SELECT 1 AS id");
+    write(&root.join("code/models").join("one.sql"), "SELECT 1 AS id");
     // The signal goes to the binary alone, and a binary that does not answer it is killed.
     let words = "--foreground --preserve-status --signal INT --kill-after 60 3";
     let words = words.split(' ').chain([MERGUS, "dev", "--json"]);
@@ -45,15 +45,17 @@ fn mg_req_1349_1_a_person_at_a_terminal_is_asked() {
     let empty = new_project("asked").with_file_name("empty");
     write(&empty.join("notes.txt"), "none");
     let init = format!("script -qec '{MERGUS} init' /dev/null");
-    let asked = format!("printf 'shop\\n\\nmy_gold\\n' | {init}");
+    let asked = format!("printf 'shop\\n\\nmy_data\\n' | {init}");
     let output = ran("sh", &["-c", &asked], &empty);
     let text = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.code, Some(0), "{text}");
-    assert!(text.contains("Gold location ["), "{text}");
-    let project = RealFileSystem.read(&empty.join("project.toml")).unwrap();
+    assert!(text.contains("Place of the data files ["), "{text}");
+    let project = RealFileSystem
+        .read(&empty.join("code/project.toml"))
+        .unwrap();
     let project = String::from_utf8(project).unwrap();
     assert!(project.contains("name = \"shop\""), "{project}");
-    assert!(project.contains("location = \"my_gold\""), "{project}");
+    assert!(project.contains("data = \"my_data\""), "{project}");
 }
 
 /// Lines that no person types answer no question: every default is taken.
@@ -61,12 +63,14 @@ fn mg_req_1349_1_a_person_at_a_terminal_is_asked() {
 fn mg_req_1349_1_without_a_terminal_nothing_is_asked() {
     let empty = new_project("unasked").with_file_name("empty");
     write(&empty.join("notes.txt"), "none");
-    let init = format!("printf 'shop\\n\\nmy_gold\\n' | '{MERGUS}' init 2>&1");
+    let init = format!("printf 'shop\\n\\nmy_data\\n' | '{MERGUS}' init 2>&1");
     let output = ran("sh", &["-c", &init], &empty);
     let text = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.code, Some(0), "{text}");
     assert!(!text.contains("Project name"), "{text}");
-    let project = RealFileSystem.read(&empty.join("project.toml")).unwrap();
+    let project = RealFileSystem
+        .read(&empty.join("code/project.toml"))
+        .unwrap();
     let project = String::from_utf8(project).unwrap();
     assert!(project.contains("name = \"empty\""), "{project}");
 }

@@ -8,42 +8,12 @@ use arrow::compute::{cast, concat_batches, filter_record_batch};
 use arrow::datatypes::{DataType, SchemaRef, TimeUnit, TimestampMicrosecondType};
 use arrow::error::ArrowError;
 use arrow::row::{OwnedRow, RowConverter, SortField};
-use mergus_adapter::{AdapterError, BatchStream, RowFilter, StorageAdapter, VersionRef};
+use mergus_adapter::BatchStream;
 use mergus_ports::Timestamp;
 
 use crate::RawError;
-use crate::raw_reads::{of_load, read, rows_at};
+use crate::raw_reads::read;
 use crate::raw_rows::{Keys, METADATA, Metadata, conform, with_metadata};
-
-/// The rows of `table` at `version`, `None` when there is no version or no such table yet.
-pub(crate) fn read_or_none(
-    adapter: &dyn StorageAdapter,
-    table: &str,
-    version: Option<&VersionRef>,
-) -> Result<Option<RecordBatch>, RawError> {
-    let Some(version) = version else {
-        return Ok(None);
-    };
-    let stream = match adapter.read_at(table, version) {
-        Ok(stream) => stream,
-        Err(AdapterError::VersionUnavailable { .. }) => return Ok(None),
-        Err(error) => return Err(RawError::Storage(error)),
-    };
-    let rows = |error: ArrowError| RawError::Rows {
-        table: table.to_owned(),
-        error,
-    };
-    // The stream fails where the storage does, as it reads (MG-REQ-0279).
-    let batches = stream
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| RawError::Storage(AdapterError::Arrow(error)))?;
-    let Some(first) = batches.first() else {
-        return Ok(None);
-    };
-    Ok(Some(
-        concat_batches(&first.schema(), &batches).map_err(rows)?,
-    ))
-}
 
 /// The `_load_id` of each row of `batch`.
 pub(crate) fn load_ids(batch: &RecordBatch) -> Result<Vec<String>, ArrowError> {
@@ -58,19 +28,6 @@ pub(crate) fn load_ids(batch: &RecordBatch) -> Result<Vec<String>, ArrowError> {
         .collect())
 }
 
-/// The rows of `history` whose `_load_id` is in `recorded`: what readers see of `__changes`
-/// (MG-REQ-0518.1).
-pub(crate) fn finished(
-    history: &RecordBatch,
-    recorded: &BTreeSet<String>,
-) -> Result<RecordBatch, ArrowError> {
-    let mask: BooleanArray = load_ids(history)?
-        .iter()
-        .map(|id| Some(recorded.contains(id)))
-        .collect();
-    filter_record_batch(history, &mask)
-}
-
 /// The load of `__changes` to resume (MG-REQ-0418.2).
 #[derive(Clone, Debug)]
 pub(crate) struct Unfinished {
@@ -80,15 +37,12 @@ pub(crate) struct Unfinished {
     pub(crate) extracted_at: Timestamp,
     /// A batch whose one row holds its largest key.
     pub(crate) last: RecordBatch,
-    /// Whether it has a row that is not a delete.
-    pub(crate) live: bool,
 }
 
 /// What is known of one unfinished load while the rows of `__changes` are read.
 struct Known {
     largest: OwnedRow,
     last: RecordBatch,
-    live: bool,
 }
 
 /// The latest unfinished load among `rows`, those of `__changes` after the last recorded
@@ -111,7 +65,6 @@ pub(crate) fn unfinished(
             continue;
         }
         let at = extracted_at(&batch).map_err(failed)?;
-        let deleted = deleted_flags(&batch).map_err(failed)?;
         let keys = Keys::new(&batch.schema(), key).map_err(failed)?;
         let keys = keys.of(&batch).map_err(failed)?;
         for (row, (id, key)) in ids.into_iter().zip(keys).enumerate() {
@@ -121,9 +74,7 @@ pub(crate) fn unfinished(
             let known = loads.entry((at[row], id)).or_insert_with(|| Known {
                 largest: key.clone(),
                 last: batch.slice(row, 1),
-                live: false,
             });
-            known.live |= !deleted[row];
             if key.cmp(&known.largest).is_gt() {
                 known.last = batch.slice(row, 1);
                 known.largest = key;
@@ -136,7 +87,6 @@ pub(crate) fn unfinished(
             load_id,
             extracted_at: Timestamp::from_unix_nanos(i128::from(micros) * 1_000),
             last: known.last,
-            live: known.live,
         }))
 }
 
@@ -149,40 +99,6 @@ pub(crate) fn extracted_at(batch: &RecordBatch) -> Result<Vec<i64>, ArrowError> 
     let at = cast(at, &utc)?;
     let at = at.as_primitive::<TimestampMicrosecondType>();
     Ok(at.values().to_vec())
-}
-
-/// Whether the last commit of the unfinished load `load`, of a table keyed by `key`, was
-/// made: `current`, at `version`, holds rows of it or, when the load only deletes, no longer
-/// holds the key of one of its deletes (MG-REQ-0418.2). Before that commit none of its rows
-/// is current, and the keys it deletes still are.
-pub(crate) fn finalized(
-    raw: &dyn StorageAdapter,
-    current: &str,
-    version: Option<&VersionRef>,
-    load: &Unfinished,
-    key: &[String],
-) -> Result<bool, RawError> {
-    let failed = |error| RawError::Rows {
-        table: current.to_owned(),
-        error,
-    };
-    let rows = if load.live {
-        of_load(&load.load_id)
-    } else {
-        let keys = Keys::new(&load.last.schema(), key).map_err(failed)?;
-        RowFilter::Keys(keys.batch([&load.last]).map_err(failed)?)
-    };
-    let Some(rows) = rows_at(raw, current, version, Some(&rows))? else {
-        return Ok(false);
-    };
-    let mut found = false;
-    for batch in rows {
-        found |= read(batch)?.num_rows() != 0;
-        if found {
-            break;
-        }
-    }
-    Ok(found == load.live)
 }
 
 /// The current rows of the keys of one chunk, by key, with the comparable form of their

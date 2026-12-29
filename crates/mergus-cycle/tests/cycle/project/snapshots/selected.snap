@@ -122,19 +122,19 @@ $ words ["tag:dayly"] without None
 $ words ["tag:"] without None
 failed MG-1309: `tag:` is not a selector: the method has no value
   hint None
-$ words ["path:models/orders.sql"] without None
+$ words ["path:code/models/orders.sql"] without None
 {
     "orders": {
-        "is under `models/orders.sql`",
+        "is under `code/models/orders.sql`",
     },
 }
-$ words ["path:models/gold/"] without None
+$ words ["path:code/models/gold/"] without None
 {
     "best": {
-        "is under `models/gold`",
+        "is under `code/models/gold`",
     },
 }
-$ words ["path:models/gol"] without None
+$ words ["path:code/models/gol"] without None
 {}
 $ words ["source:erp"] without None
 failed MG-1310: source `erp` does not exist

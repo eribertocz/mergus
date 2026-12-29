@@ -41,7 +41,7 @@ fn mg_req_0751_4_a_run_never_loses_its_metrics_unsaid() {
     }
     assert_eq!(ask!(machine, run, RunRequest).exit_code, 0);
     machine.says(NONE, false);
-    let ossie = Path::new(ROOT).join("ossie");
+    let ossie = Path::new(ROOT).join("code/ossie");
     machine.files.remove_dir_all(&ossie).unwrap();
     let lost = ask!(machine, run, RunRequest);
     assert_eq!((lost.exit_code, codes(&lost)), (1, vec!["MG-0721"]));
@@ -94,7 +94,7 @@ fn mg_req_0221_6_doctor_says_which_menura() {
     assert_eq!(codes(&done), ["MG-0206"]);
 
     // A project without metrics needs none.
-    let ossie = Path::new(ROOT).join("ossie");
+    let ossie = Path::new(ROOT).join("code/ossie");
     machine.files.remove_dir_all(&ossie).unwrap();
     machine.anew();
     assert_eq!(codes(&ask!(machine, doctor, DoctorRequest)), [""; 0]);
@@ -125,18 +125,26 @@ fn mg_req_0530_5_a_rollback_past_a_move_is_refused() {
         "SELECT count(*) AS n, 1 AS one FROM sales\n",
         "SELECT count(*) AS n, 2 AS one FROM sales\n",
     ] {
-        machine.write("models/gold/trade/totals.sql", totals);
+        machine.write("code/models/gold/trade/totals.sql", totals);
         assert_eq!(ask!(machine, run, RunRequest).exit_code, 0);
     }
     let (old, new) = (machine.gold(), [machine.gold().as_str(), "-new"].concat());
     machine.copy(Path::new(&old), Path::new(&new));
-    machine.write("project.toml", &SHOP[0].1.replace("<gold>", &new));
+    let (from, to) = (Path::new(&old), Path::new(&new));
+    for name in ["catalog.sqlite", "catalog.sqlite-wal"] {
+        if RealFileSystem.exists(&from.join(name)).unwrap() {
+            RealFileSystem.create_dir_all(to).unwrap();
+            let bytes = RealFileSystem.read(&from.join(name)).unwrap();
+            RealFileSystem.write(&to.join(name), &bytes).unwrap();
+        }
+    }
+    machine.write("code/project.toml", &SHOP[0].1.replace("<gold>", &new));
     let (dry, yes) = (flag("--dry-run"), flag("--yes"));
     for how in [dry, yes] {
         let done = ask!(machine, rollback, RollbackRequest, word("prod"), how);
         assert_eq!((done.exit_code, codes(&done)), (1, vec!["MG-1214"]));
     }
-    machine.write("project.toml", SHOP[0].1);
+    machine.write("code/project.toml", SHOP[0].1);
     let yes = flag("--yes");
     let done = ask!(machine, rollback, RollbackRequest, word("prod"), yes);
     assert_eq!((done.exit_code, codes(&done)), (0, Vec::new()));

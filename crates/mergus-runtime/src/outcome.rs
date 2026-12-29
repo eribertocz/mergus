@@ -104,6 +104,24 @@ pub enum Outcome {
         /// The directory of the copy.
         directory: PathBuf,
     },
+    /// What `catalog move` copied, or with `--dry-run` would (MG-REQ-0535).
+    CatalogMoved {
+        /// From where to where, and what.
+        lines: Vec<Text>,
+        /// Where the former catalog and operations are kept; `None` when nothing was moved.
+        kept: Option<Vec<String>>,
+    },
+    /// The catalog `catalog move` was asked for is the one of the project.
+    CatalogStays,
+    /// How other programs open the store (MG-REQ-0544.4).
+    StoreOpens {
+        /// The statements for DuckDB.
+        duckdb: Vec<String>,
+        /// The lines for Python.
+        python: Vec<String>,
+        /// Whether the catalog is on a server, whose user and password each reader gives.
+        server: bool,
+    },
     /// The `ceyx.ui_manifest` document of the pieces of the interface, whose API is where
     /// `ui --manifest` was told (MG-REQ-1440).
     Pieces(Value),

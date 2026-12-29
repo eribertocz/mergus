@@ -1,4 +1,4 @@
-//! MG-REQ-0682: the `[python]` table of `project.toml`.
+//! MG-REQ-0682: the `[python]` table of `code/project.toml`.
 
 use std::path::Path;
 
@@ -10,8 +10,11 @@ const ROOT: &str = "/project";
 
 fn read(project: &str) -> Result<Configuration, LayoutError> {
     let files = SimFileSystem::new();
-    files.create_dir_all(Path::new(ROOT))?;
-    files.write(&Path::new(ROOT).join("project.toml"), project.as_bytes())?;
+    files.create_dir_all(&Path::new(ROOT).join("code"))?;
+    files.write(
+        &Path::new(ROOT).join("code/project.toml"),
+        project.as_bytes(),
+    )?;
     read_configuration(&files, Path::new(ROOT))
 }
 

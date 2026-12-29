@@ -31,8 +31,8 @@ RunReport {
 }
 $ plan ["apart"]
 refused:
-Diagnostic { code: "MG-0657", warning: false, message: "`models/apart.sql`: column `odd` of model `apart` has type `VARIANT`, which the result of a model cannot have; select `to_json(odd) AS odd` to keep it whole, as text", location: Some(Location { file: "models/apart.sql", line: None, column: None }), hint: None, next: [], source: None }
+Diagnostic { code: "MG-0657", warning: false, message: "`code/models/apart.sql`: column `odd` of model `apart` has type `VARIANT`, which the result of a model cannot have; select `to_json(odd) AS odd` to keep it whole, as text", location: Some(Location { file: "code/models/apart.sql", line: None, column: None }), hint: None, next: [], source: None }
 
 $ check
 refused:
-Diagnostic { code: "MG-0657", warning: false, message: "`models/apart.sql`: column `odd` of model `apart` has type `VARIANT`, which the result of a model cannot have; select `to_json(odd) AS odd` to keep it whole, as text", location: Some(Location { file: "models/apart.sql", line: None, column: None }), hint: None, next: [], source: None }
+Diagnostic { code: "MG-0657", warning: false, message: "`code/models/apart.sql`: column `odd` of model `apart` has type `VARIANT`, which the result of a model cannot have; select `to_json(odd) AS odd` to keep it whole, as text", location: Some(Location { file: "code/models/apart.sql", line: None, column: None }), hint: None, next: [], source: None }

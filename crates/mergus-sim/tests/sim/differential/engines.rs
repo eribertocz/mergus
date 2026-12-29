@@ -73,7 +73,7 @@ pub fn agree(real: &Real, seed: u64) {
     let Some(python) = real.python(&root, &work) else {
         return;
     };
-    let module = root.join("models").join("orders.py");
+    let module = root.join("code/models").join("orders.py");
     write(&module, MODEL);
     let input = root.join("orders.arrow");
     let batches = orders(&Draw::new(seed, 1));
@@ -120,7 +120,7 @@ fn in_duckdb(real: &Real, step: &Sql, input: &Path, output: &Path) -> Rows {
     Rows::of(&schema, &batches)
 }
 
-/// The result of the Polars step `name` of the file `models/<file>.py` of `root`, whose
+/// The result of the Polars step `name` of the file `code/models/<file>.py` of `root`, whose
 /// parameter `reads` reads `frame`. Both cross between the processes as streams.
 pub fn in_polars(
     python: &RealPython,
@@ -131,8 +131,8 @@ pub fn in_polars(
     mergus_sim::allow_confined(python, root).unwrap();
     let model = Model {
         name: file.to_owned(),
-        module: root.join("models").join(format!("{file}.py")),
-        lib: root.join("lib"),
+        module: root.join("code/models").join(format!("{file}.py")),
+        lib: root.join("code/lib"),
         steps: vec![Step {
             name: name.to_owned(),
             parameters: vec![Parameter {

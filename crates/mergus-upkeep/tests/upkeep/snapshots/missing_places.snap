@@ -4,18 +4,22 @@ source: crates/mergus-upkeep/tests/upkeep/copies.rs
 [
     (
         "MG-1502",
-        "the place `gold` is missing from the copy: `gold.data_path` names a path outside `gold.location`",
+        "the place `files` is missing from the copy: `/copy/files` does not exist",
     ),
     (
         "MG-1502",
-        "the place `ops` is missing from the copy: `/copy/ops` does not exist",
+        "the place `data` is missing from the copy: `/copy/data` does not exist",
     ),
     (
         "MG-1502",
-        "the place `gold` is missing from the copy: `environments.dev.gold.location` names a path outside every place",
+        "the place `data` is missing from the copy: `environments.far.warehouse.data` is not a directory",
     ),
     (
         "MG-1502",
-        "the place `gold` is missing from the copy: `environments.far.gold.location` is not a directory",
+        "the place `warehouse` is missing from the copy: `environments.far.warehouse.catalog` is in PostgreSQL, whose own backup keeps it",
+    ),
+    (
+        "MG-1502",
+        "the place `warehouse` is missing from the copy: `environments.other.warehouse.location` names a path outside every place",
     ),
 ]

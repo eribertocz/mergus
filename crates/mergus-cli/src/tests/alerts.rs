@@ -1,5 +1,5 @@
 //! MG-REQ-1124, MG-REQ-1125: the check of alerts at the end of a run, before
-//! `run_finished`, and `[alerts]` in `project.toml`.
+//! `run_finished`, and `[alerts]` in `code/project.toml`.
 
 use mergus_ports::sql;
 use std::path::Path;
@@ -16,9 +16,9 @@ const BAD: &str = "SELECT CAST('x' AS INTEGER) AS n FROM stg_orders";
 fn mg_req_1124_alert_check_ends_the_run_before_run_finished() {
     let project_toml = "name = \"sales\"\n[alerts]\nwebhook = { secret = \"hook\" }\n";
     let files = project(&[
-        ("project.toml", project_toml),
-        ("models/stg_orders.sql", STG),
-        ("models/orders_bad.sql", BAD),
+        ("code/project.toml", project_toml),
+        ("code/models/stg_orders.sql", STG),
+        ("code/models/orders_bad.sql", BAD),
     ]);
     let ops = FileOps::new();
     let database = RealDatabase::new(Path::new("/nonexistent"));
@@ -65,8 +65,8 @@ fn mg_req_1124_alerts_table_is_validated_without_printing_its_value() {
     for (alerts, code) in cases {
         let project_toml = format!("name = \"sales\"\n{alerts}");
         let files = project(&[
-            ("project.toml", project_toml.as_str()),
-            ("models/stg_orders.sql", STG),
+            ("code/project.toml", project_toml.as_str()),
+            ("code/models/stg_orders.sql", STG),
         ]);
         let ops = FileOps::new();
         let database = RealDatabase::new(Path::new("/nonexistent"));
@@ -86,11 +86,11 @@ fn mg_req_1124_alerts_table_is_validated_without_printing_its_value() {
 fn mg_req_0183_owner_shown_on_incident() {
     let project_toml = "name = \"sales\"\n[alerts]\nwebhook = { secret = \"hook\" }\n";
     let files = project(&[
-        ("project.toml", project_toml),
-        ("models/stg_orders.sql", STG),
-        ("models/orders_bad.sql", BAD),
+        ("code/project.toml", project_toml),
+        ("code/models/stg_orders.sql", STG),
+        ("code/models/orders_bad.sql", BAD),
         (
-            "models/mergus.toml",
+            "code/models/mergus.toml",
             "[orders_bad]\nowner = \"sales-data\"\n",
         ),
     ]);
@@ -107,11 +107,11 @@ fn mg_req_0183_owner_shown_on_incident() {
 fn mg_req_0183_no_owner_when_none_declared() {
     let project_toml = "name = \"sales\"\n[alerts]\nwebhook = { secret = \"hook\" }\n";
     let files = project(&[
-        ("project.toml", project_toml),
-        ("models/stg_orders.sql", STG),
-        ("models/orders_bad.sql", BAD),
+        ("code/project.toml", project_toml),
+        ("code/models/stg_orders.sql", STG),
+        ("code/models/orders_bad.sql", BAD),
         (
-            "models/mergus.toml",
+            "code/models/mergus.toml",
             "[stg_orders]\nowner = \"staging-team\"\n",
         ),
     ]);

@@ -13,15 +13,15 @@ const ROOT: &str = "/project";
 const DATABASE: &str =
     "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"erp\" }\n";
 
-/// Reads a project whose one source `sources/erp.toml` holds `source`, then checks it. A
+/// Reads a project whose one source `code/sources/erp.toml` holds `source`, then checks it. A
 /// problem of `mergus-project` is returned as its code, any other failure as its message.
 fn check(source: &str) -> Result<Vec<SourceProblem>, Vec<String>> {
     let fs = SimFileSystem::new();
     let root = Path::new(ROOT);
     let written = fs
-        .create_dir_all(&root.join("sources"))
-        .and_then(|()| fs.write(&root.join("project.toml"), b"name = \"sales\"\n"))
-        .and_then(|()| fs.write(&root.join("sources/erp.toml"), source.as_bytes()));
+        .create_dir_all(&root.join("code/sources"))
+        .and_then(|()| fs.write(&root.join("code/project.toml"), b"name = \"sales\"\n"))
+        .and_then(|()| fs.write(&root.join("code/sources/erp.toml"), source.as_bytes()));
     let failed = |message: String| vec![message];
     written.map_err(|error| failed(error.to_string()))?;
     match read_configuration(&fs, root) {

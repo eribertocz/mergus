@@ -1,4 +1,4 @@
-//! What `mergus lineage` reads from the ops tables: the `ops.lineage` rows of the run that
+//! What `mergus lineage` reads from the ops tables: the `lineage` rows of the run that
 //! published each model's entry, and the newest succeeded load of a raw table before a run
 //! (MG-REQ-1122.2, MG-REQ-1122.3).
 
@@ -12,7 +12,7 @@ use mergus_ports::{SqlText, SqlValue, sql};
 use crate::error::OpsError;
 use crate::store::OpsStore;
 
-/// The `ops.lineage` rows of the newest run of an environment that published, not started
+/// The `lineage` rows of the newest run of an environment that published, not started
 /// after the run of a manifest, and recorded lineage for each model (MG-REQ-1122.2): its
 /// model, its run and when it started, then each row. A run the ops tables no longer hold is
 /// replaced by the given instant.
@@ -30,7 +30,7 @@ const READINGS: SqlText = sql!(
  ORDER BY l.model, l.column_name, l.input_table, l.input_column"
 );
 
-/// The newest `ops.loads` row with status `succeeded` of the raw table `<source>__<table>`
+/// The newest `loads` row with status `succeeded` of the raw table `<source>__<table>`
 /// that a run wrote or that finished before that run started: its run, when it finished, its
 /// rows (MG-REQ-1122.3).
 const NEWEST_LOAD: SqlText = sql!(
@@ -43,7 +43,7 @@ const NEWEST_LOAD: SqlText = sql!(
 /// The prefix of a raw table, as a model's references name it.
 pub(super) const RAW: &str = "raw.";
 
-/// One `ops.lineage` row: a column of the model, or the whole model, reads an input table or
+/// One `lineage` row: a column of the model, or the whole model, reads an input table or
 /// one of its columns.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Row {
@@ -83,10 +83,7 @@ pub(super) fn readings(
         SqlValue::Text(manifest.run_id.clone()),
         SqlValue::Text(manifest.published_at.clone()),
     ];
-    let batches = store
-        .connection()
-        .query_arrow(&READINGS, &params)
-        .map_err(|source| store.failed(source))?;
+    let batches = store.query(&READINGS, &params)?;
     let mut readings: BTreeMap<String, Reading> = BTreeMap::new();
     for batch in &batches {
         let columns: Vec<&StringArray> = (0..6).filter_map(|index| text(batch, index)).collect();
@@ -121,10 +118,7 @@ pub(super) fn raw_version(
         SqlValue::Text(reader.run_id.clone()),
         SqlValue::Text(reader.started_at.clone()),
     ];
-    let batches = store
-        .connection()
-        .query_arrow(&NEWEST_LOAD, &params)
-        .map_err(|source| store.failed(source))?;
+    let batches = store.query(&NEWEST_LOAD, &params)?;
     for batch in &batches {
         let rows = batch
             .columns()

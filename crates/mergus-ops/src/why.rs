@@ -55,7 +55,7 @@ pub struct RunStep {
     pub status: String,
 }
 
-/// The newest run of an environment, as `ops.runs` and `ops.steps` hold it.
+/// The newest run of an environment, as `runs` and `steps` hold it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewestRun {
     /// Its `run_id`.
@@ -85,7 +85,7 @@ pub struct EarlierRun {
     pub steps: BTreeMap<String, String>,
 }
 
-/// The newest run of `environment` in the ops database of `settings`, with the newest earlier
+/// The newest run of `environment` in operations of `settings`, with the newest earlier
 /// run that computed `model` and the raw tables loaded between them; `None` without an ops
 /// database, which is then not created, or without a run.
 ///
@@ -100,21 +100,15 @@ pub fn newest_run(
     environment: &str,
     model: &str,
 ) -> Result<Option<NewestRun>, OpsError> {
-    let path = settings.database();
-    let exists = files.exists(&path).map_err(|source| OpsError::File {
-        path: path.display().to_string(),
-        source,
-    })?;
-    if !exists {
+    let Some(mut store) = OpsStore::read(database, files, settings)? else {
         return Ok(None);
-    }
-    let mut store = OpsStore::open(database, files, settings)?;
+    };
     let text = |value: &str| SqlValue::Text(value.to_owned());
-    let found = query(&mut store, &NEWEST, &[text(environment)])?;
+    let found = store.query(&NEWEST, &[text(environment)])?;
     let Some(mut run) = found.iter().find_map(newest) else {
         return Ok(None);
     };
-    for batch in query(&mut store, &STEPS, &[text(&run.run_id)])? {
+    for batch in store.query(&STEPS, &[text(&run.run_id)])? {
         for (model, step_id, status) in rows3(&batch) {
             run.steps.insert(model, RunStep { step_id, status });
         }
@@ -125,7 +119,8 @@ pub fn newest_run(
         text(model),
         text(&run.run_id),
     ];
-    let earlier = query(&mut store, &EARLIER, &params)?
+    let earlier = store
+        .query(&EARLIER, &params)?
         .iter()
         .find_map(|batch| rows1(batch).into_iter().next());
     if let Some(earlier_id) = earlier {
@@ -144,13 +139,13 @@ fn earlier_facts(
 ) -> Result<(), OpsError> {
     let text = |value: &str| SqlValue::Text(value.to_owned());
     let mut steps = BTreeMap::new();
-    for batch in query(store, &STEPS, &[text(&earlier_id)])? {
+    for batch in store.query(&STEPS, &[text(&earlier_id)])? {
         for (model, step_id, _) in rows3(&batch) {
             steps.insert(model, step_id);
         }
     }
     let params = [text(environment), text(&earlier_id), text(&run.run_id)];
-    for batch in query(store, &LOADED, &params)? {
+    for batch in store.query(&LOADED, &params)? {
         run.loaded.extend(rows2(&batch));
     }
     run.earlier = Some(EarlierRun {
@@ -224,15 +219,4 @@ fn rows3(batch: &RecordBatch) -> Vec<(String, String, String)> {
             )
         })
         .collect()
-}
-
-fn query(
-    store: &mut OpsStore,
-    sql: &SqlText,
-    params: &[SqlValue],
-) -> Result<Vec<RecordBatch>, OpsError> {
-    store
-        .connection()
-        .query_arrow(sql, params)
-        .map_err(|source| store.failed(source))
 }

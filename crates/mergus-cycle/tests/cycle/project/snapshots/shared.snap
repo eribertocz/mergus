@@ -3,18 +3,18 @@ source: crates/mergus-cycle/tests/cycle/project/shared.rs
 ---
 $ check a backfill
 {
-    "models/gold/trade/daily.sql": "daily",
-    "models/gold/trade/orders.sql": "orders",
+    "code/models/gold/trade/daily.sql": "daily",
+    "code/models/gold/trade/orders.sql": "orders",
 }
 $ check a backfill
 {
-    "models/gold/trade/daily.sql": "daily",
-    "models/gold/trade/orders.sql": "orders",
+    "code/models/gold/trade/daily.sql": "daily",
+    "code/models/gold/trade/orders.sql": "orders",
 }
 $ check
 {
-    "models/gold/trade/daily.sql": "daily",
-    "models/gold/trade/orders.sql": "orders",
+    "code/models/gold/trade/daily.sql": "daily",
+    "code/models/gold/trade/orders.sql": "orders",
 }
 $ check a backfill
 refused:
@@ -22,6 +22,6 @@ Diagnostic { code: "MG-1202", warning: false, message: "model `daily` would writ
 
 $ check a backfill
 {
-    "models/gold/trade/daily.sql": "daily",
-    "models/gold/trade/orders.sql": "orders",
+    "code/models/gold/trade/daily.sql": "daily",
+    "code/models/gold/trade/orders.sql": "orders",
 }

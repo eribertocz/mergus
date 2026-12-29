@@ -103,7 +103,7 @@ pub fn save_python_model(
 /// The model `name` of `models`.
 fn find<'a>(models: &'a [Model], name: &str) -> Result<&'a Model, LayoutError> {
     let found = models.iter().find(|model| model.name == name);
-    found.ok_or_else(|| refused("models", StepEditRefusal::NoModel(name.to_owned())))
+    found.ok_or_else(|| refused("code/models", StepEditRefusal::NoModel(name.to_owned())))
 }
 
 /// The error of an operation on the model at `path` that cannot be done (MG-REQ-0377.8).

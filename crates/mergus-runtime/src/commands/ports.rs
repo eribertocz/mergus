@@ -5,13 +5,13 @@ use std::ops::Deref;
 use std::path::Path;
 use std::sync::Arc;
 
-use mergus_cycle::CyclePorts;
-use mergus_ops::Waiting;
+use mergus_cycle::{CycleError, CyclePorts};
 use mergus_ports::real::RealClock;
-use mergus_ports::{CancelToken, Environment, FileSystem, SqlParser};
+use mergus_ports::{CancelToken, Database, Environment, FileSystem, SqlParser};
 use mergus_security::SecretPlaces;
 use mergus_upkeep::UpkeepPorts;
 
+use crate::commands::error::CommandError;
 use crate::{Asked, Call, Interface, Person};
 
 /// The machine of one command, read through it, and who called the command.
@@ -66,11 +66,14 @@ impl<'a> Ports<'a> {
         self.machine
     }
 
-    /// What opens the ops database, waiting up to 10 seconds while another process holds it for
-    /// a moment: the finalizer of a run, or `mergus ui`, which reads it (MG-REQ-1430.3).
-    pub(crate) fn ops_waiting(&self) -> Option<Waiting<'a>> {
-        let database = self.machine.ops_database?;
-        Some(Waiting::new(database, self.machine.clock))
+    /// The DuckDB that opens operations.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`CycleError::NoDatabase`] without a cache directory for its extensions.
+    pub(crate) fn operations(&self) -> Result<&'a dyn Database, CommandError> {
+        let database = self.machine.ops_database;
+        database.ok_or_else(|| CycleError::NoDatabase.into())
     }
 
     /// The person who reads and answers the question `asked`, when there is one.

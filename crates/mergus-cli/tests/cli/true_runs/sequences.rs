@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use super::{gold_project, manifest, model, passes, schema_of};
 use crate::new_rows_run::can_publish;
-use crate::support::{mergus, write};
+use crate::support::{mergus, published_in, write};
 
 /// The sequences tried: each runs the binary about ten times.
 const CASES: u32 = 6;
@@ -116,7 +116,7 @@ const VERSIONED: [&str; 8] = [
 #[cfg(test)]
 fn published(root: &Path) -> Value {
     let current = manifest(root);
-    let catalog = CatalogStore::local(&RealFileSystem, &root.join("gold"));
+    let catalog = CatalogStore::local(&RealFileSystem, &published_in(root));
     let state = catalog
         .read_document(DocumentKind::State, &current.state_document_id)
         .unwrap();

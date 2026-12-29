@@ -8,15 +8,15 @@ use std::path::Path;
 
 use arrow::array::{Array, Int64Array, StringArray};
 use arrow::record_batch::RecordBatch;
-use mergus_adapter_ducklake::{DuckLakeSession, Encrypted};
+use mergus_adapter_ducklake::{DuckLakeSession, qualified_table};
 use mergus_contracts::generated::mergus_diff_v1::{Rows, Sum, TableRows};
 use mergus_contracts::generated::mergus_manifest_v1::{PinKind, Table};
 use mergus_contracts::names::catalog::{KIND, LOGICAL_TYPE, NAME, kind};
-use mergus_ports::{Database, SqlText, SqlValue, quote_identifier, quote_qualified, sql};
-use mergus_publish::gold_lake;
+use mergus_load::store_of;
+use mergus_ports::{DuckLakeAccess, SqlText, SqlValue, quote_identifier, sql};
 use serde_json::Value;
 
-use super::{Compared, DiffError, unreadable};
+use super::{Compared, DiffError, DiffPorts, unreadable};
 use crate::change::columns;
 
 /// The kinds of logical type whose columns are summed.
@@ -30,20 +30,18 @@ const NUMERIC: [&str; 3] = [kind::INTEGER, kind::DECIMAL, kind::FLOAT];
 /// Fails with [`DiffError::Unreadable`] when a gold cannot be attached or a pinned version
 /// cannot be read.
 pub(super) fn rows(
-    database: &dyn Database,
+    ports: &DiffPorts<'_>,
     root: &Path,
     older: &Compared,
     newer: &Compared,
 ) -> Result<Vec<TableRows>, DiffError> {
     let pairs = differing(older, newer);
-    // One side at a time: both may attach the same gold, which DuckDB cannot open twice.
-    let mut from = Reader::new(database, root, older);
+    let mut from = Reader::new(ports, root, older);
     let before = pairs
         .iter()
         .map(|(_, before, _, summed)| from.read(before.as_ref(), summed))
         .collect::<Result<Vec<_>, _>>()?;
-    drop(from);
-    let mut to = Reader::new(database, root, newer);
+    let mut to = Reader::new(ports, root, newer);
     let mut found = Vec::with_capacity(pairs.len());
     for ((table, _, after, summed), from) in pairs.into_iter().zip(before) {
         found.push(TableRows {
@@ -126,18 +124,18 @@ fn summed(older: &Compared, newer: &Compared, before: &Table, after: &Table) -> 
         .collect()
 }
 
-/// The gold of one side, attached the first time a table of it is read.
+/// The store of one side, attached the first time a table of it is read.
 struct Reader<'a> {
-    database: &'a dyn Database,
+    ports: &'a DiffPorts<'a>,
     root: &'a Path,
     compared: &'a Compared,
     session: Option<DuckLakeSession>,
 }
 
 impl<'a> Reader<'a> {
-    fn new(database: &'a dyn Database, root: &'a Path, compared: &'a Compared) -> Self {
+    fn new(ports: &'a DiffPorts<'a>, root: &'a Path, compared: &'a Compared) -> Self {
         Self {
-            database,
+            ports,
             root,
             compared,
             session: None,
@@ -171,7 +169,7 @@ impl<'a> Reader<'a> {
                 .map(|column| quote_identifier(column))
                 .map(|column| sql!("CAST(sum({column}) AS VARCHAR)", column)),
         );
-        let target = quote_qualified(&[session.alias(), &table.physical]);
+        let target = qualified_table(session.alias(), &table.physical);
         let query = sql!(
             "SELECT {selected} FROM {target} AT (VERSION => ?)",
             target,
@@ -192,19 +190,25 @@ impl<'a> Reader<'a> {
             .ok_or_else(|| failed(text!("cycle-no-count", table = &table.name)))
     }
 
-    /// The session where the gold of this side is attached, attached encrypted when its
-    /// configuration says so (MG-REQ-1053.1).
+    /// The session where the store of this side is attached, only to read it.
     fn session(&mut self) -> Result<&DuckLakeSession, DiffError> {
         if self.session.is_none() {
             let compared = self.compared;
             let failed = |reason: Text| unreadable(&compared.environment, reason);
-            let catalog = gold_lake(self.root, &compared.gold).map_err(failed)?;
-            let session = if compared.encrypted {
-                DuckLakeSession::open(&Encrypted(self.database), &catalog)
-            } else {
-                DuckLakeSession::open(self.database, &catalog)
-            }
+            let ports = self.ports;
+            let store = store_of(
+                &compared.configuration,
+                self.root,
+                ports.secrets,
+                ports.files,
+            )
             .map_err(|error| failed(error.text()))?;
+            let access = DuckLakeAccess {
+                read_only: true,
+                snapshot: None,
+            };
+            let session = DuckLakeSession::open(ports.database, &store.catalog, &access)
+                .map_err(|error| failed(store.redact(&error.text())))?;
             self.session = Some(session);
         }
         self.session

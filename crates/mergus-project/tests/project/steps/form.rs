@@ -116,7 +116,7 @@ fn mg_req_0677_4_two_files_of_one_model_rejected() {
     let files = project("SELECT 1 AS id\n");
     let root = Path::new(ROOT);
     files
-        .write(&root.join("models/marts/fact_sales.py"), b"")
+        .write(&root.join("code/models/marts/fact_sales.py"), b"")
         .unwrap();
     let error = read_layout(&files, root).unwrap_err().to_string();
     let Err(mergus_project::LayoutError::Invalid(problems)) = read_layout(&files, root) else {
@@ -126,7 +126,7 @@ fn mg_req_0677_4_two_files_of_one_model_rejected() {
         problems,
         [ProjectError::TwoLanguages {
             name: "fact_sales".to_owned(),
-            first: "models/marts/fact_sales.py".to_owned(),
+            first: "code/models/marts/fact_sales.py".to_owned(),
             second: PATH.to_owned(),
         }]
     );

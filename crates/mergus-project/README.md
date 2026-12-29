@@ -6,14 +6,14 @@ Read and validate the project: files, `project.toml`, folder `mergus.toml`.
 
 - Walks `models/` through the `FileSystem` port given by the caller and returns one `Model`
   per `.sql` or `.py` file, named after the file stem (MG-REQ-0302).
-- Publishes a model at `models/gold/<schema>/<table>` as `gold.<schema>.<table>`; every
+- Publishes a model at `code/models/gold/<schema>/<table>` as `gold.<schema>.<table>`; every
   other model is intermediate (MG-REQ-0304).
 - Never reads a model file, so no comment, decorator or import has meaning (MG-REQ-0301).
 - Rejects duplicate model names with both paths, `MG-0301` (MG-REQ-0303).
 - Rejects model, folder, schema, source and seed names that are not lowercase identifiers,
   `MG-0302`, with the suggestion of MG-REQ-0360 (MG-REQ-0305).
 - Finds the closest known name for later errors (MG-REQ-0359).
-- Reads `project.toml` and each `sources/<source>.toml`, the source named after the file stem
+- Reads `project.toml` and each `code/sources/<source>.toml`, the source named after the file stem
   (MG-REQ-0306), as TOML 1.0 validated by the schemas of `schemas/` of this crate (MG-REQ-0316):
   `MG-0303` to `MG-0305`, with file, line and the closest allowed key.
 - Reads a secret reference as the table `{ secret = "<name>" }` or `{ file = "<path>" }`;
@@ -37,13 +37,13 @@ Read and validate the project: files, `project.toml`, folder `mergus.toml`.
   `MG-0310`, an identifier twice in it `MG-0311`, two objects with one identifier `MG-0312`
   (MG-REQ-0371).
 - Returns the resolved references of each `.sql` model, lowercase, a model bare and a raw
-  table as `raw.<table>`, sorted (`read_sql_references`, MG-REQ-0373).
-- Runs each `macros/*.sql` through the `Database` port in a sandboxed session: a refused
+  table as `raw.<table>`, sorted (`read_model_reads`, MG-REQ-0373).
+- Runs each `code/macros/*.sql` through the `Database` port in a sandboxed session: a refused
   statement or any object other than a macro is `MG-0611` (MG-REQ-0641); two macros of one name
   or a macro named like a DuckDB built-in, without case, is `MG-0612` (MG-REQ-0642). Gives each
   model the macros it calls, directly or through another macro, as fingerprint inputs
   `macro:<name>` = `sha256:<hex>` (MG-REQ-0644).
-- Checks each `seeds/<name>.csv` against its `[seeds.<name>]`: `MG-0613` to `MG-0616`
+- Checks each `code/seeds/<name>.csv` against its `[seeds.<name>]`: `MG-0613` to `MG-0616`
   (MG-REQ-0645); hashes it for the fingerprints of its readers, and warns with `MG-0617` above
   10,000,000 bytes (MG-REQ-0646).
 - Reads each `.py` model through the `Python` port, parsed and never imported (MG-REQ-0611).
@@ -57,7 +57,7 @@ Read and validate the project: files, `project.toml`, folder `mergus.toml`.
   result, else `MG-0623` (MG-REQ-0615). An eager call anywhere in the file is `MG-0624`
   (MG-REQ-0616). A model or `lib` file that is not valid Python is `MG-0626` (MG-REQ-0611.1).
   A public `async def` is reported once: its readers and a missing result do not repeat it.
-- Reads each `lib/*.py` the same way and gives each `.py` model the `lib` modules it imports,
+- Reads each `code/lib/*.py` the same way and gives each `.py` model the `lib` modules it imports,
   directly or through each other, as fingerprint inputs `lib:<module>` = `sha256:<hex>`
   (MG-REQ-0618).
 - Collects every problem, not only the first, each file's problems ordered by line, code and
@@ -66,7 +66,7 @@ Read and validate the project: files, `project.toml`, folder `mergus.toml`.
 ## What it does not
 
 - It performs no I/O itself: it calls the port only (MG-REQ-0004).
-- It checks no key of `sources/*.toml` yet (MG-REQ-0362.3), and does not know `pii`, `by`,
+- It checks no key of `code/sources/*.toml` yet (MG-REQ-0362.3), and does not know `pii`, `by`,
   `deletes` nor `inputs` yet (MG-REQ-0366).
 - It does not run Python models. A parameter's default value is allowed and never used.
 - It does not load seeds, nor compute fingerprints: it gives their inputs to the caller.

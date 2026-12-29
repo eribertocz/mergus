@@ -10,14 +10,14 @@ use std::path::{Path, PathBuf};
 use arrow::array::AsArray;
 use arrow::compute::cast;
 use arrow::datatypes::{DataType, Int64Type};
-use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess};
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealProcess};
 use mergus_ports::{
-    Database, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem, PortError, Process,
-    ProcessCommand, SqlText, quote_identifier, sql,
+    Database, DatabaseLocation, Environment, PortError, Process, ProcessCommand, SqlText, SqlValue,
+    quote_qualified, sql,
 };
 use serde_json::{Value, json};
 
-use crate::support::{has_extensions, new_project, run, write};
+use crate::support::{has_extensions, new_project, run, store_of, write};
 
 /// The Ossie model of `gold.sales.orders`.
 const OSSIE: &str = r#"version: "0.1.1"
@@ -71,14 +71,10 @@ pub fn can_publish() -> bool {
 #[cfg(test)]
 pub fn orders_project(name: &str) -> PathBuf {
     let root = new_project(name);
-    let toml = root.join("project.toml");
-    let mut text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
-    text.push_str("\n[gold]\nprofile = \"local\"\nlocation = \"gold\"\n");
-    write(&toml, &text);
-    write(&root.join("ossie").join("shop.yaml"), OSSIE);
-    write(&root.join("ossie").join("latest"), "shop.yaml\n");
+    write(&root.join("code/ossie").join("shop.yaml"), OSSIE);
+    write(&root.join("code/ossie").join("latest"), "shop.yaml\n");
     write(
-        &root.join("models").join("stg_orders.sql"),
+        &root.join("code/models").join("stg_orders.sql"),
         "SELECT order_id, amount FROM raw.shop__orders",
     );
     write(
@@ -91,7 +87,7 @@ pub fn orders_project(name: &str) -> PathBuf {
 /// The file of the gold model `orders` of `root`.
 #[cfg(test)]
 pub fn gold_model(root: &Path) -> PathBuf {
-    ["models", "gold", "sales", "orders.sql"]
+    ["code", "models", "gold", "sales", "orders.sql"]
         .iter()
         .fold(root.to_path_buf(), |path, part| path.join(part))
 }
@@ -109,41 +105,33 @@ pub fn in_shop(root: &Path, statements: &[&str]) {
     }
 }
 
-/// `sources/shop.toml`: the database `shop.duckdb`, its table `orders` with `options`.
+/// `code/sources/shop.toml`: the database `shop.duckdb`, its table `orders` with `options`.
 #[cfg(test)]
 pub fn shop_source(root: &Path, options: &str) {
     let source = format!(
         "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"shop.duckdb\"\n\
          \n[tables.orders]\n{options}"
     );
-    write(&root.join("sources").join("shop.toml"), &source);
+    write(&root.join("code/sources").join("shop.toml"), &source);
 }
 
 /// The rows `(order_id, amount)` of the published `gold.sales.orders` of `root`, by id.
 #[cfg(test)]
 pub fn gold_rows(root: &Path) -> Vec<(i64, i64)> {
-    let database = RealDatabase::new(&RealEnvironment.cache_dir().unwrap());
-    let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
-    let gold = root.join("gold");
-    let catalog = DuckLakeCatalog {
-        alias: "lake".to_owned(),
-        metadata: gold.join("catalog.ducklake").display().to_string(),
-        data_path: format!("{}/", gold.join("data").display()),
-    };
-    session.attach_ducklake(&catalog).unwrap();
+    let (mut session, store) = store_of(root);
     let tables = session
         .query_arrow(
             &sql!(
-                "SELECT table_name FROM duckdb_tables() WHERE database_name = 'lake' \
-             AND table_name LIKE 'gold.sales.orders%'"
+                "SELECT table_name FROM duckdb_tables() WHERE database_name = ? \
+                 AND schema_name = 'gold' AND table_name LIKE 'sales.orders%'"
             ),
-            &[],
+            &[SqlValue::Text(store.clone())],
         )
         .unwrap();
     let table = tables[0].column(0).as_string::<i32>().value(0).to_owned();
     let sql = sql!(
-        "SELECT order_id, amount FROM lake.{table} ORDER BY order_id",
-        table = quote_identifier(&table)
+        "SELECT order_id, amount FROM {table} ORDER BY order_id",
+        table = quote_qualified(&[&store, "gold", &table])
     );
     let batches = session.query_arrow(&sql, &[]).unwrap();
     let mut rows = Vec::new();
@@ -204,7 +192,7 @@ fn mg_req_0711_new_source_rows_reach_gold() {
         shop_source(&root, "key = \"order_id\"\n");
         if stored {
             let options = "[stg_orders]\nmaterialize = true\n";
-            write(&root.join("models").join("mergus.toml"), options);
+            write(&root.join("code/models").join("mergus.toml"), options);
         }
         in_shop(
             &root,
@@ -231,7 +219,7 @@ fn mg_req_0711_new_file_rows_reach_gold() {
     let root = orders_project("new-file-rows");
     let source = "kind = \"files\"\nlocation = \"data\"\n\n[tables.orders]\n\
                   path = \"orders.csv\"\nformat = \"csv\"\nkey = \"order_id\"\n";
-    write(&root.join("sources").join("shop.toml"), source);
+    write(&root.join("code/sources").join("shop.toml"), source);
     let file = root.join("data").join("orders.csv");
     write(&file, "order_id,amount\n1,10\n2,20\n");
     new_rows_reach_gold(&root, &|| {
@@ -324,7 +312,7 @@ fn mg_req_0512_timestamptz_source_column_is_loaded() {
         ],
     );
     write(
-        &root.join("models").join("stg_orders.sql"),
+        &root.join("code/models").join("stg_orders.sql"),
         "SELECT order_id, \
          CAST(epoch(CAST(coalesce(paid_at, updated_at) AS TIMESTAMP)) AS BIGINT) AS amount \
          FROM raw.shop__orders",

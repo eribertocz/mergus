@@ -3,11 +3,11 @@
 
 use std::path::Path;
 
-use crate::commands::diagnostic::{source_diagnostic, storage_diagnostic};
+use crate::commands::diagnostic::source_diagnostic;
 use mergus_contracts::generated::mergus_manifest_v1::TableLevel;
 use mergus_cycle::{
-    ProjectView, ReadError, check_storage, project_diagnostic, secret_diagnostic,
-    uncarried_columns, warning_diagnostic,
+    ProjectView, ReadError, check_places, project_diagnostic, secret_diagnostic, uncarried_columns,
+    warning_diagnostic,
 };
 use mergus_ports::FileSystem;
 use mergus_project::{
@@ -29,12 +29,12 @@ use mergus_contracts::{Diagnostic, Location, Text, Told, text};
 /// Runs stage 1 on the project found from the current directory and returns every
 /// diagnostic: those of the layout, then of the configuration, then of the folder options
 /// and of the tests of the models (MG-REQ-0806.7),
-/// then of the storage of the zones by `mergus-cycle` (MG-REQ-0501), then of the sources by
+/// then of the sources by
 /// `mergus-source` (MG-REQ-0409, MG-REQ-0414, MG-REQ-0416), then of the
 /// `.sql` models, parsed by DuckDB through `ports.sql_parser` (MG-REQ-0193), then of the secret
 /// files (MG-REQ-1354.3), then those of the project read as a run reads it, its `.py` models
 /// included. The folder options
-/// are checked only when the layout is valid, since they name its models; the storage and the
+/// are checked only when the layout is valid, since they name its models; the
 /// sources only when the configuration is valid; the `.sql` models only when both are, since the
 /// configuration declares the tables they may read.
 /// When none of them is an error, the columns no run carries are looked for (MG-REQ-0604.3).
@@ -130,9 +130,8 @@ pub(crate) fn stage_1(
         }
     }
     if let Some(configuration) = &configuration {
-        let problems = check_storage(ports.files, root, configuration)
-            .map_err(|error| CommandError::Unreadable(error.text()))?;
-        diagnostics.extend(problems.iter().map(storage_diagnostic));
+        // MG-REQ-0528, MG-REQ-0532.2, MG-REQ-0538.4: where the parts of the project are.
+        diagnostics.extend(check_places(ports.files, root, configuration));
         let problems = check_sources(ports.files, root, configuration)
             .map_err(|error| CommandError::Unreadable(error.text()))?;
         diagnostics.extend(problems.iter().map(source_diagnostic));
@@ -322,7 +321,7 @@ impl GoldGuarantee {
 }
 
 /// The guarantee of every gold model of `layout`, in model order. Every gold table is a copy
-/// written by the adapter of the `[gold]` profile (MG-REQ-0522.1).
+/// written by the DuckLake adapter (MG-REQ-0522.1).
 fn gold_guarantees(layout: &Layout) -> Vec<GoldGuarantee> {
     let level = table_level(&gold_capabilities(), TableMode::Copy);
     layout

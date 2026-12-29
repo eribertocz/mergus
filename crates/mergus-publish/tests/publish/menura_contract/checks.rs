@@ -5,16 +5,14 @@
 use std::path::{Path, PathBuf};
 
 use mergus_adapter::VersionRef;
-use mergus_catalog::{
-    EngineVersion, PinnedTable, SchemaColumn, SchemaRelation, catalog_schema, document_id,
-};
+use mergus_catalog::{EngineVersion, SchemaColumn, SchemaRelation, catalog_schema, document_id};
 use mergus_menura::{IntegrityChecks, IntegrityInputs, Menura};
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem, RealProcess};
 use mergus_ports::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Environment,
     FileSystem, PortError, SqlText, quote_identifier, quote_qualified, sql,
 };
-use mergus_publish::{CheckEvent, CheckSession, CheckStatus, pin_sources, run_checks};
+use mergus_publish::{CheckEvent, CheckSession, CheckStatus, PinnedTable, pin_sources, run_checks};
 use serde_json::Value;
 
 use super::kinds::{Kind, Relation, kinds};
@@ -41,8 +39,9 @@ fn lake(dir: &Path) -> Option<Box<dyn DatabaseConnection>> {
         alias: LAKE.to_owned(),
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
+        encrypted: false,
     };
-    match connection.attach_ducklake(&catalog) {
+    match connection.attach_ducklake(&catalog, &mergus_ports::DuckLakeAccess::default()) {
         Ok(()) => Some(connection),
         Err(error @ PortError::ExtensionUnavailable { .. }) => {
             assert!(RealEnvironment.var("CI").is_none(), "{error}");
@@ -134,7 +133,6 @@ fn runs(test: &str, kind: &Kind, document: &Value) {
         let pinned = kind.relations.iter().zip(tables());
         let pinned = pinned.map(|(relation, table)| PinnedTable {
             name: relation.source.to_owned(),
-            location: LAKE.to_owned(),
             table,
             version: version.clone(),
         });

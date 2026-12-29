@@ -33,7 +33,7 @@ const APPLIED: &str = "import polars as pl\n\n\ndef rates(numbers):\n    \
 fn found(events: &[Value]) -> Vec<(String, String, i64)> {
     let mut found: Vec<_> = events
         .iter()
-        .filter(|event| event["location"]["file"] == "models/rates.py")
+        .filter(|event| event["location"]["file"] == "code/models/rates.py")
         .map(|event| {
             let text = |key: &str| event[key].as_str().unwrap().to_owned();
             let line = event["location"]["line"].as_i64().unwrap();
@@ -50,7 +50,7 @@ fn with_polars(root: &Path) -> bool {
     let Some(interpreter) = polars_python(root) else {
         return false;
     };
-    let toml = root.join("project.toml");
+    let toml = root.join("code/project.toml");
     let text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
     write(
         &toml,
@@ -62,7 +62,7 @@ fn with_polars(root: &Path) -> bool {
 #[test]
 fn mg_req_0687_every_command_says_what_a_py_model_may_not_do() {
     let root = new_project("polars-only");
-    let models = root.join("models");
+    let models = root.join("code/models");
     write(&models.join("numbers.sql"), "SELECT 1::BIGINT AS id");
     write(&models.join("rates.py"), REFUSED);
     if !with_polars(&root) {

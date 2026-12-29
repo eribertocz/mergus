@@ -33,9 +33,9 @@ fn project(count: usize, inputs: impl Fn(usize) -> Vec<String>) -> ReadProject {
         files.create_dir_all(path.parent().unwrap()).unwrap();
         files.write(&path, text.as_bytes()).unwrap();
     };
-    write("project.toml", "name = \"sales\"\n");
+    write("code/project.toml", "name = \"sales\"\n");
     write(
-        "sources/erp.toml",
+        "code/sources/erp.toml",
         "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n[tables.items]\n",
     );
     let mut options = String::new();
@@ -49,9 +49,9 @@ fn project(count: usize, inputs: impl Fn(usize) -> Vec<String>) -> ReadProject {
         });
         let reads = SqlText::join(reads, &sql!(" + "));
         let folder = if at % 2 == 0 {
-            "models/gold/sales"
+            "code/models/gold/sales"
         } else {
-            "models"
+            "code/models"
         };
         write(
             &format!("{folder}/{}.sql", name(at)),
@@ -61,7 +61,7 @@ fn project(count: usize, inputs: impl Fn(usize) -> Vec<String>) -> ReadProject {
             writeln!(options, "[{}]\nfresh = \"6 hours\"", name(at)).unwrap();
         }
     }
-    write("models/gold/sales/mergus.toml", &options);
+    write("code/models/gold/sales/mergus.toml", &options);
     let parser = RealSqlParser::new();
     let ports = ReadPorts {
         files: &files,

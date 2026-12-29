@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use super::{counted, diagnosed, gold_project, manifest, model, passes};
 use crate::new_rows_run::{actions, can_publish};
-use crate::support::{has_extensions, mergus, new_project, write};
+use crate::support::{has_extensions, mergus, new_project, published_in, work_of, write};
 
 const CHECKS: &str = "[clean]\nchecks = { not_null = [\"id\"] }\n";
 const WARNINGS: &str = "[clean]\nwarnings = { not_null = [\"id\"] }\n";
@@ -53,11 +53,11 @@ pub(super) fn started(events: &[Value]) -> Vec<&str> {
     steps.map(|it| it["model"].as_str().unwrap()).collect()
 }
 
-/// The `ops.quality` rows of `root` of the model `clean`: the status and the failing rows.
+/// The rows of `quality` of `root` of the model `clean`: the status and the failing rows.
 #[cfg(test)]
 fn journaled(root: &Path) -> usize {
     let query = sql!(
-        "SELECT count(*) AS found FROM ops.ops.quality WHERE model = 'clean' \
+        "SELECT count(*) AS found FROM operations.main.quality WHERE model = 'clean' \
          AND kind = 'test' AND failing_rows = 1"
     );
     counted(root, &query)
@@ -86,7 +86,7 @@ fn mg_req_0803_3_a_blocking_test_of_an_intermediate_stops_the_run_before_its_rea
             );
             assert_eq!(journaled(&root), run, "{gold}");
         }
-        let catalog = CatalogStore::local(&RealFileSystem, &root.join("gold"));
+        let catalog = CatalogStore::local(&RealFileSystem, &published_in(&root));
         assert!(catalog.latest("prod").unwrap().is_none(), "{gold}");
         write(&model(&root, "clean.sql"), "SELECT 1 AS id");
         let events = passes(&root, &["run", "--json"]);
@@ -304,12 +304,12 @@ fn mg_req_0803_4_a_withheld_run_tests_against_the_model_a_test_names() {
         ),
     ];
     let root = gold_project("named-withheld", &files);
-    let toml = root.join("project.toml");
+    let toml = root.join("code/project.toml");
     let mut text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
-    text.push_str("\n[environments.dev-ana]\ngold = { profile = \"local\", location = \"dev\" }\n");
+    text.push_str("\n[environments.dev-ana]\n");
     write(&toml, &text);
     passes(&root, &["run", "--json"]);
-    let work = root.join(".mergus").join("work").join("candidates");
+    let work = work_of(&root).join("candidates");
     RealFileSystem.remove_dir_all(&work).unwrap();
     for (sql, code, status) in [
         ("SELECT 3 + 4 AS id", 0, "passed"),
@@ -326,7 +326,7 @@ fn mg_req_0803_4_a_withheld_run_tests_against_the_model_a_test_names() {
 }
 
 /// The unpublished model a gold test names is read from the result this run computed, then, once
-/// that one left the work zone, from the raw store.
+/// that one left the work zone, from the store.
 #[test]
 fn mg_req_0803_4_a_gold_test_reads_the_unpublished_model_it_names() {
     if !can_publish() || !has_extensions() {
@@ -347,7 +347,7 @@ fn mg_req_0803_4_a_gold_test_reads_the_unpublished_model_it_names() {
     assert_eq!(results(&events), passed);
     assert!(started(&events).contains(&"customers"), "{events:#?}");
 
-    let work = root.join(".mergus").join("work").join("candidates");
+    let work = work_of(&root).join("candidates");
     RealFileSystem.remove_dir_all(&work).unwrap();
     write(&model(&root, "gold/sales/a.sql"), "SELECT 3 + 4 AS id");
     let events = passes(&root, &["run", "--json"]);
@@ -355,8 +355,7 @@ fn mg_req_0803_4_a_gold_test_reads_the_unpublished_model_it_names() {
     assert_eq!(started(&events), ["a"]);
 }
 
-/// The result of a gold model stays in work, where a run without a gold, which tests it in
-/// stage 5, would take it: one whose tests failed in stage 6 is no result.
+/// The result of a gold model stays in work, where the next run would take it: one whose tests failed in stage 6 is no result.
 #[test]
 fn mg_req_0803_3_a_result_that_failed_in_stage_6_is_never_available() {
     if !can_publish() {
@@ -374,18 +373,14 @@ fn mg_req_0803_3_a_result_that_failed_in_stage_6_is_never_available() {
         write(&model(&root, "gold/sales/a.sql"), "SELECT 1 AS id");
         passes(&root, &["run", "--json"]);
         write(&model(&root, "gold/sales/a.sql"), FAILING);
-        let runs = root.join(".mergus").join("work").join("runs");
+        let runs = work_of(&root).join("runs");
         RealFileSystem.create_dir_all(&runs).unwrap();
         let lock = || RealFileSystem.lock(&runs.join("live.lock")).unwrap();
         let _held = beside.then(lock);
-        let toml = root.join("project.toml");
-        let text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
-        let plain = &text[..text.find("[gold]").unwrap()];
-        for text in [text.as_str(), plain, plain] {
-            write(&toml, text);
+        for run in 1..=3 {
             let (events, code, stderr) = mergus(&root, &["run", "--json"]);
             assert_eq!(code, Some(2), "{beside} {events:#?} {stderr}");
-            assert_eq!(started(&events), ["a"], "{beside} {text}");
+            assert_eq!(started(&events), ["a"], "{beside} {run}");
             assert_eq!(results(&events), [("a".to_owned(), "failed".to_owned())]);
         }
     }

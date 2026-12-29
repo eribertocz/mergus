@@ -48,7 +48,7 @@ fn mg_req_1226_rollback_previous_manifest() {
     world.changed("prod", 1, 10);
     let third = world.manifest("prod");
     // `second` is withdrawn already: the rollback skips it.
-    let gold = CatalogStore::local(&world.files, &world.gold);
+    let gold = crate::tests::store_of(&world.files);
     let clock = SimClock::new(1, Timestamp::from_unix_nanos(0), ClockFaults::default());
     let rollback = Rollback {
         environment: "prod",
@@ -143,7 +143,7 @@ fn window_and_swap(world: &World) {
 impl World {
     /// The manifest `manifest` names as its predecessor.
     fn previous(&self, manifest: &MergusManifest) -> MergusManifest {
-        let gold = CatalogStore::local(&self.files, &self.gold);
+        let gold = crate::tests::store_of(&self.files);
         let previous = manifest.previous_manifest_id.as_deref().unwrap();
         let bytes = gold
             .read_manifest(&ManifestId::parse(previous).unwrap())

@@ -1,4 +1,4 @@
-//! MG-REQ-1316.2 to .5: how a run goes, read from the ops directory without changing it.
+//! MG-REQ-1316.2 to .5: how a run goes, read from the work folder and operations without changing them.
 
 #[cfg(test)]
 use crate::common;
@@ -14,7 +14,7 @@ use serde_json::json;
 
 const AT: &str = "2026-11-22T23:15:14.000Z";
 
-/// A database another process holds.
+/// A database that others write all the time.
 struct Held;
 
 impl Database for Held {
@@ -45,7 +45,7 @@ fn mg_req_1316_run_state_reads_lock_journal_and_runs() {
     let db = database(&root);
     // An unknown run creates nothing.
     assert_eq!(run_state(&FILES, &db, &settings, RUN).unwrap(), None);
-    assert!(!FILES.exists(&settings.dir).unwrap());
+    assert!(!FILES.exists(&settings.work).unwrap());
 
     // Running: its lock is held; an incomplete last line is ignored.
     let lock = JournalLock::take(&FILES, &settings, RUN).unwrap().unwrap();
@@ -78,13 +78,13 @@ fn mg_req_1316_run_state_reads_lock_journal_and_runs() {
         ("crashed", None)
     );
     assert!(crashed.current_steps.is_empty());
-    assert!(!FILES.exists(&settings.database()).unwrap());
+    assert!(!FILES.exists(common::file(&settings)).unwrap());
     loaded(&root, &path);
 }
 
 #[cfg(test)]
-/// Loaded and deleted, with no report: the `ops.runs` row of the run at `root`, read-only, or
-/// `MG-REQ-1316.3`'s busy database; `path` is its crashed journal.
+/// Loaded and deleted, with no report: the `runs` row of the run at `root`, read-only, or
+/// `MG-REQ-1316.3`'s busy one; `path` is its crashed journal.
 fn loaded(root: &Path, path: &Path) {
     let (settings, db) = (settings(root), database(root));
     FILES.write(path, b"").unwrap();
@@ -96,7 +96,7 @@ fn loaded(root: &Path, path: &Path) {
     assert_eq!((row.status.as_str(), row.exit_code), ("failed", Some(1)));
     assert_eq!(row.environment.as_deref(), Some("prod"));
 
-    // MG-REQ-1316.3: another process holds `ops.duckdb`.
+    // MG-REQ-1316.3: others write in it all the time.
     let busy = run_state(&FILES, &Held, &settings, RUN).unwrap_err();
     assert!(
         matches!(
@@ -125,11 +125,8 @@ fn mg_req_1316_report_comes_before_the_journal() {
     let root = temp_root("run-state-report");
     let settings = settings(&root);
     FILES.create_dir_all(&settings.journal(RUN)).unwrap();
-    FILES.create_dir_all(&settings.reports()).unwrap();
     let report = json!({"run_id": RUN, "status": "failed", "exit_code": 2, "command": "run"});
-    FILES
-        .write(&settings.report(RUN), report.to_string().as_bytes())
-        .unwrap();
+    common::keep_report(&root, RUN, &report);
     let state = run_state(&FILES, &database(&root), &settings, RUN)
         .unwrap()
         .unwrap();

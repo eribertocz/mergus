@@ -12,32 +12,32 @@ use mergus_sim::{SimFileSystem, SimRandom};
 use serde_json::Value;
 
 use super::run::{orders, run_on_duckdb};
-use super::{PROJECT, ROOT, Setup, exists, mergus, project, text};
+use super::{PROJECT, ROOT, Setup, exists, mergus, project, text, work, worked};
 use crate::idempotency::Tee;
 
 #[test]
 fn mg_req_1313_same_key_has_no_second_effect() {
-    let files = project(&[("project.toml", PROJECT)]);
+    let files = project(&[("code/project.toml", PROJECT)]);
     let first = mergus(
         &files,
         &["new", "model", "orders", "--idempotency-key", "k1"],
     );
     assert_eq!(first.exit, 0, "{first:?}");
-    assert!(exists(&files, "models/orders.sql"));
-    let record = format!(".mergus/idempotency/{}.json", sha256_hex(b"k1"));
+    assert!(exists(&files, "code/models/orders.sql"));
+    let record = worked(&format!("idempotency/{}.json", sha256_hex(b"k1")));
     let stored: Value = serde_json::from_str(&text(&files, &record).unwrap()).unwrap();
     assert_eq!(stored["exit_code"], 0);
 
     // The same key and arguments: the first result again, and no new file.
     files
-        .remove_file(&Path::new(ROOT).join("models/orders.sql"))
+        .remove_file(&Path::new(ROOT).join("code/models/orders.sql"))
         .unwrap();
     let second = mergus(
         &files,
         &["new", "model", "orders", "--idempotency-key", "k1"],
     );
     assert_eq!(second, first);
-    assert!(!exists(&files, "models/orders.sql"));
+    assert!(!exists(&files, "code/models/orders.sql"));
 
     // The same key with other arguments fails and does nothing.
     let other = mergus(
@@ -46,7 +46,7 @@ fn mg_req_1313_same_key_has_no_second_effect() {
     );
     assert_eq!(other.exit, 1, "{other:?}");
     assert!(other.stderr.contains("MG-1314"), "{other:?}");
-    assert!(!exists(&files, "models/customers.sql"));
+    assert!(!exists(&files, "code/models/customers.sql"));
 
     claimed_key_has_no_effect();
     cancelled_call_runs_again();
@@ -124,24 +124,24 @@ impl FileSystem for Locking {
 /// exit code 3, and does nothing; once the holder ends, the key runs, then replays.
 fn claimed_key_has_no_effect() {
     let files = Locking {
-        files: project(&[("project.toml", PROJECT)]),
+        files: project(&[("code/project.toml", PROJECT)]),
         held: Arc::default(),
     };
     let args = ["new", "model", "orders", "--idempotency-key", "c1"];
-    let lock = Path::new(ROOT).join(format!(".mergus/idempotency/{}.lock", sha256_hex(b"c1")));
+    let lock = work(&format!("idempotency/{}.lock", sha256_hex(b"c1")));
     let running = files.lock(&lock).unwrap().unwrap();
     let claimed = mergus(&files, &args);
     assert_eq!(claimed.exit, 3, "{claimed:?}");
     assert!(claimed.stderr.contains("MG-1315"), "{claimed:?}");
-    assert!(!exists(&files, "models/orders.sql"));
-    let record = format!(".mergus/idempotency/{}.json", sha256_hex(b"c1"));
+    assert!(!exists(&files, "code/models/orders.sql"));
+    let record = worked(&format!("idempotency/{}.json", sha256_hex(b"c1")));
     assert!(!exists(&files, &record));
 
     // The holder ends: the key runs, and the next call replays its result.
     drop(running);
     let ran = mergus(&files, &args);
     assert_eq!(ran.exit, 0, "{ran:?}");
-    assert!(exists(&files, "models/orders.sql"));
+    assert!(exists(&files, "code/models/orders.sql"));
     assert!(files.held.lock().unwrap().is_empty());
     assert_eq!(mergus(&files, &args), ran);
 }
@@ -164,7 +164,7 @@ fn cancelled_call_runs_again() {
     }
     .run_cancelled(&database);
     assert_eq!(cancelled.exit, 7, "{cancelled:?}");
-    let record = format!(".mergus/idempotency/{}.json", sha256_hex(b"x1"));
+    let record = worked(&format!("idempotency/{}.json", sha256_hex(b"x1")));
     assert!(!exists(&files, &record), "{cancelled:?}");
 
     let retried = run_on_duckdb(&files, &args);
@@ -176,8 +176,8 @@ fn cancelled_call_runs_again() {
 
 #[test]
 fn mg_req_1313_record_is_written_whole_or_not_at_all() {
-    let files = project(&[("project.toml", PROJECT)]);
-    let record = format!(".mergus/idempotency/{}.json", sha256_hex(b"k1"));
+    let files = project(&[("code/project.toml", PROJECT)]);
+    let record = worked(&format!("idempotency/{}.json", sha256_hex(b"k1")));
     // The process dies just before the record is moved into place: no record, not a
     // truncated one, is left.
     files.crash_before_next_rename();
@@ -185,7 +185,7 @@ fn mg_req_1313_record_is_written_whole_or_not_at_all() {
         &files,
         &["new", "model", "orders", "--idempotency-key", "k1"],
     );
-    assert!(exists(&files, "models/orders.sql"), "{crashed:?}");
+    assert!(exists(&files, "code/models/orders.sql"), "{crashed:?}");
     // What is left is the claim, whole: valid JSON with no result.
     let claim: Value = serde_json::from_str(&text(&files, &record).unwrap()).unwrap();
     assert!(claim.get("exit_code").is_none(), "{claim}");
@@ -195,28 +195,28 @@ fn mg_req_1313_record_is_written_whole_or_not_at_all() {
         &["new", "model", "customers", "--idempotency-key", "k2"],
     );
     assert_eq!(kept.exit, 0, "{kept:?}");
-    let record = format!(".mergus/idempotency/{}.json", sha256_hex(b"k2"));
+    let record = worked(&format!("idempotency/{}.json", sha256_hex(b"k2")));
     let stored: Value = serde_json::from_str(&text(&files, &record).unwrap()).unwrap();
     assert_eq!(stored["exit_code"], 0);
 }
 
 #[test]
 fn mg_req_1313_crash_after_effect_does_not_repeat() {
-    let files = project(&[("project.toml", PROJECT)]);
+    let files = project(&[("code/project.toml", PROJECT)]);
     let args = ["new", "model", "orders", "--idempotency-key", "k1"];
     // The command has its effect, then the process dies before its result is kept.
     files.crash_before_next_rename();
     let crashed = mergus(&files, &args);
-    assert!(exists(&files, "models/orders.sql"), "{crashed:?}");
+    assert!(exists(&files, "code/models/orders.sql"), "{crashed:?}");
     files
-        .remove_file(&Path::new(ROOT).join("models/orders.sql"))
+        .remove_file(&Path::new(ROOT).join("code/models/orders.sql"))
         .unwrap();
 
     // The key is still claimed: a retry fails with MG-1315, exit code 3, and has no effect.
     let retried = mergus(&files, &args);
     assert_eq!(retried.exit, 3, "{retried:?}");
     assert!(retried.stderr.contains("MG-1315"), "{retried:?}");
-    assert!(!exists(&files, "models/orders.sql"), "{retried:?}");
+    assert!(!exists(&files, "code/models/orders.sql"), "{retried:?}");
 
     // The same key with other arguments is still refused with MG-1314.
     let other = mergus(
@@ -225,7 +225,7 @@ fn mg_req_1313_crash_after_effect_does_not_repeat() {
     );
     assert_eq!(other.exit, 1, "{other:?}");
     assert!(other.stderr.contains("MG-1314"), "{other:?}");
-    assert!(!exists(&files, "models/customers.sql"));
+    assert!(!exists(&files, "code/models/customers.sql"));
 }
 
 #[test]
@@ -243,7 +243,7 @@ fn mg_req_1313_run_streams_its_events_with_a_key() {
     let keyed = run_on_duckdb(&files, &["run", "--json", "--idempotency-key", "s1"]);
     assert_eq!(keyed.exit, 0, "{keyed:?}");
     // The events were written as the run went: the output is the stored one, whole.
-    let record = format!(".mergus/idempotency/{}.json", sha256_hex(b"s1"));
+    let record = worked(&format!("idempotency/{}.json", sha256_hex(b"s1")));
     let stored: Value = serde_json::from_str(&text(&files, &record).unwrap()).unwrap();
     assert_eq!(stored["stdout"], keyed.stdout);
     assert_eq!(keyed.of("run_finished").len(), 1);
@@ -254,7 +254,7 @@ fn mg_req_1313_run_replays_without_running() {
     let files = orders();
     let first = run_on_duckdb(&files, &["run", "--json", "--idempotency-key", "r1"]);
     assert_eq!(first.exit, 0, "{first:?}");
-    let candidates = Path::new(ROOT).join(".mergus/work/candidates");
+    let candidates = work("candidates");
     files.remove_dir_all(&candidates).unwrap();
     let second = run_on_duckdb(&files, &["run", "--json", "--idempotency-key", "r1"]);
     assert_eq!(second, first);
@@ -263,32 +263,32 @@ fn mg_req_1313_run_replays_without_running() {
 
 #[test]
 fn mg_req_1313_key_expires_after_24_hours() {
-    let files = project(&[("project.toml", PROJECT)]);
+    let files = project(&[("code/project.toml", PROJECT)]);
     let args = ["new", "model", "orders", "--idempotency-key", "k2"];
     assert_eq!(mergus(&files, &args).exit, 0);
-    let record = Path::new(ROOT).join(format!(".mergus/idempotency/{}.json", sha256_hex(b"k2")));
+    let record = work(&format!("idempotency/{}.json", sha256_hex(b"k2")));
     let mut stored: Value = serde_json::from_slice(&files.read(&record).unwrap()).unwrap();
     let created = stored["created_unix_seconds"].as_i64().unwrap();
     stored["created_unix_seconds"] = Value::from(created - 24 * 3600 - 1);
     files.write(&record, stored.to_string().as_bytes()).unwrap();
     files
-        .remove_file(&Path::new(ROOT).join("models/orders.sql"))
+        .remove_file(&Path::new(ROOT).join("code/models/orders.sql"))
         .unwrap();
 
     // An expired key is a new key: the command runs again.
     assert_eq!(mergus(&files, &args).exit, 0);
-    assert!(exists(&files, "models/orders.sql"));
+    assert!(exists(&files, "code/models/orders.sql"));
 }
 
 #[test]
 fn mg_req_1313_a_claim_that_cannot_be_written_names_its_file() {
     // A file is where the folder of the records goes.
-    let files = project(&[("project.toml", PROJECT), (".mergus/idempotency", "")]);
+    let files = project(&[("code/project.toml", PROJECT), (&worked("idempotency"), "")]);
     let args = ["new", "model", "orders", "--idempotency-key", "k1"];
     let stopped = mergus(&files, &args);
     assert_eq!(stopped.exit, 1, "{stopped:?}");
     assert!(stopped.stderr.contains("MG-1308"), "{stopped:?}");
-    let lock = format!(".mergus/idempotency/{}.lock", sha256_hex(b"k1"));
+    let lock = worked(&format!("idempotency/{}.lock", sha256_hex(b"k1")));
     assert!(stopped.stderr.contains(&lock), "{stopped:?}");
-    assert!(!exists(&files, "models/orders.sql"));
+    assert!(!exists(&files, "code/models/orders.sql"));
 }

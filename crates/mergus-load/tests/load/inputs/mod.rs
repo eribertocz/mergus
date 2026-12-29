@@ -22,29 +22,36 @@ use std::sync::{Arc, Mutex};
 use arrow::array::AsArray;
 use arrow::datatypes::{DataType, Int64Type};
 use mergus_cycle::{Run, Work};
-use mergus_load::{RunInputs, table_loads};
+use mergus_load::{LOADS, RunInputs, table_loads};
 use mergus_plan::Plan;
 use mergus_ports::{CancelToken, FileSystem};
 
 use world::{ERP, Probe, World, column_names, texts};
 
-/// `project.toml`, with the seed `countries`.
+/// `code/project.toml`, with the seed `countries`.
 pub const PROJECT: &str = "name = \"sales\"\n\
 \n\
 [seeds.countries]\n\
 columns = { code = \"VARCHAR\", population = \"BIGINT\" }\n";
 
-/// `seeds/countries.csv`, two rows.
+/// `code/seeds/countries.csv`, two rows.
 pub const COUNTRIES: &str = "code,population\nPE,34000000\n\"B,O\",12000000\n";
 
+// size: one run: its project, its plan, its stores and the order of its steps
 #[test]
 fn mg_req_0704_extraction_runs_before_segments() {
     let world = World::new(&[
-        ("project.toml", PROJECT),
-        ("sources/erp.toml", ERP),
-        ("seeds/countries.csv", COUNTRIES),
-        ("models/sales.sql", "SELECT sale_id FROM raw.erp__sales"),
-        ("models/codes.sql", "SELECT code FROM raw.seed__countries"),
+        ("code/project.toml", PROJECT),
+        ("code/sources/erp.toml", ERP),
+        ("code/seeds/countries.csv", COUNTRIES),
+        (
+            "code/models/sales.sql",
+            "SELECT sale_id FROM raw.erp__sales",
+        ),
+        (
+            "code/models/codes.sql",
+            "SELECT code FROM raw.seed__countries",
+        ),
     ]);
     let project = world.read();
     let run = Run::begin(&world.files, world::root(), "run1", CancelToken::new()).unwrap();
@@ -54,7 +61,7 @@ fn mg_req_0704_extraction_runs_before_segments() {
 
     columns_before_anything_runs(&inputs);
     // Nothing is extracted before stage 5.
-    assert!(!world.raw.has("erp__sales"));
+    assert!(!world.store.has("raw.erp__sales"));
 
     let seen = Arc::new(Mutex::new(Vec::new()));
     let mut work = Work {
@@ -73,14 +80,14 @@ fn mg_req_0704_extraction_runs_before_segments() {
     assert_eq!(
         seen,
         [
-            Probe::saw("codes", &["erp__sales", "seed__countries"]),
-            Probe::saw("sales", &["erp__sales", "seed__countries"]),
+            Probe::saw("codes", &["raw.erp__sales", "raw.seed__countries"]),
+            Probe::saw("sales", &["raw.erp__sales", "raw.seed__countries"]),
         ]
     );
-    let ops = world.ops.version().unwrap();
-    let loads = table_loads(&world.ops, &ops, "erp", "sales").unwrap();
+    let ops = world.store.version().unwrap();
+    let loads = table_loads(&world.store, &ops, "erp", "sales").unwrap();
     assert_eq!(loads.ok.len(), 1);
-    let sales = world.raw.latest("erp__sales");
+    let sales = world.store.latest("raw.erp__sales");
     assert_eq!(sales.num_rows(), 2);
 }
 
@@ -89,9 +96,12 @@ fn mg_req_0704_extraction_runs_before_segments() {
 #[test]
 fn mg_req_0704_execution_matches_plan_made_after_extractions() {
     let world = World::new(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("sources/erp.toml", ERP),
-        ("models/sales.sql", "SELECT sale_id FROM raw.erp__sales"),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/sources/erp.toml", ERP),
+        (
+            "code/models/sales.sql",
+            "SELECT sale_id FROM raw.erp__sales",
+        ),
     ]);
     let project = world.read();
     let run = Run::begin(&world.files, world::root(), "run1", CancelToken::new()).unwrap();
@@ -100,11 +110,11 @@ fn mg_req_0704_execution_matches_plan_made_after_extractions() {
     let cleared = world::cleared();
     let ended = run.extract(&cleared, inputs.extractions()).unwrap();
     assert!(ended.is_none(), "{ended:?}");
-    assert!(world.raw.has("erp__sales"));
+    assert!(world.store.has("raw.erp__sales"));
     let commits = world.commits();
 
-    let ops = world.ops.version().unwrap();
-    let loads = table_loads(&world.ops, &ops, "erp", "sales").unwrap();
+    let ops = world.store.version().unwrap();
+    let loads = table_loads(&world.store, &ops, "erp", "sales").unwrap();
     let token = loads.last.unwrap().load_id;
     let second = world::plan_with(&project, run.available(), Some(&token));
     let print = |plan: &Plan| plan.document().steps[0].fingerprint.clone();
@@ -153,18 +163,22 @@ fn columns_before_anything_runs(inputs: &RunInputs<'_>) {
     );
 }
 
+// size: one seed through its runs, in order: loaded, unchanged, changed
 #[test]
 fn mg_req_0645_unchanged_seed_not_loaded_again() {
     let world = World::new(&[
-        ("project.toml", PROJECT),
-        ("seeds/countries.csv", COUNTRIES),
-        ("models/codes.sql", "SELECT code FROM raw.seed__countries"),
+        ("code/project.toml", PROJECT),
+        ("code/seeds/countries.csv", COUNTRIES),
+        (
+            "code/models/codes.sql",
+            "SELECT code FROM raw.seed__countries",
+        ),
     ]);
     world.extract();
 
     // The CSV is cast to the declared types and loaded as `raw.seed__countries`, source
     // `seed`, with its hash as `watermark_after`.
-    let countries = world.raw.latest("seed__countries");
+    let countries = world.store.latest("raw.seed__countries");
     let schema = countries.schema();
     assert_eq!(
         schema.field_with_name("population").unwrap().data_type(),
@@ -175,40 +189,46 @@ fn mg_req_0645_unchanged_seed_not_loaded_again() {
     let population = population.as_primitive::<Int64Type>();
     assert_eq!(population.values().to_vec(), [34_000_000, 12_000_000]);
     let hash = world.read().seeds.seeds[0].hash.clone();
-    let ops = world.ops.version().unwrap();
-    let loads = table_loads(&world.ops, &ops, "seed", "countries").unwrap();
+    let ops = world.store.version().unwrap();
+    let loads = table_loads(&world.store, &ops, "seed", "countries").unwrap();
     assert_eq!(loads.ok.len(), 1);
     assert_eq!(loads.last.unwrap().watermark_after, Some(hash));
 
     // The same file again: nothing is loaded nor recorded.
-    let (raw_commits, ops_commits) = world.commits();
+    let commits = world.commits();
     world.extract();
-    assert_eq!(world.commits(), (raw_commits, ops_commits));
+    assert_eq!(world.commits(), commits);
 
     // A changed file is loaded again.
     world
         .files
         .write(
-            &world::at("seeds/countries.csv"),
+            &world::at("code/seeds/countries.csv"),
             b"code,population\nCL,19000000\n",
         )
         .unwrap();
     world.extract();
-    assert_eq!(texts(&world.raw.latest("seed__countries"), "code"), ["CL"]);
-    let ops = world.ops.version().unwrap();
-    let loads = table_loads(&world.ops, &ops, "seed", "countries").unwrap();
+    assert_eq!(
+        texts(&world.store.latest("raw.seed__countries"), "code"),
+        ["CL"]
+    );
+    let ops = world.store.version().unwrap();
+    let loads = table_loads(&world.store, &ops, "seed", "countries").unwrap();
     assert_eq!(loads.ok.len(), 2);
 }
 
 #[test]
 fn a_seed_of_a_header_only_loads_no_rows() {
     let world = World::new(&[
-        ("project.toml", PROJECT),
-        ("seeds/countries.csv", "code,population\n"),
-        ("models/codes.sql", "SELECT code FROM raw.seed__countries"),
+        ("code/project.toml", PROJECT),
+        ("code/seeds/countries.csv", "code,population\n"),
+        (
+            "code/models/codes.sql",
+            "SELECT code FROM raw.seed__countries",
+        ),
     ]);
     world.extract();
-    let countries = world.raw.latest("seed__countries");
+    let countries = world.store.latest("raw.seed__countries");
     assert_eq!(countries.num_rows(), 0);
     let schema = countries.schema();
     assert_eq!(
@@ -220,9 +240,12 @@ fn a_seed_of_a_header_only_loads_no_rows() {
 #[test]
 fn a_cancelled_load_stops_between_chunks_and_resumes() {
     let world = World::new(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("sources/erp.toml", ERP),
-        ("models/sales.sql", "SELECT sale_id FROM raw.erp__sales"),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/sources/erp.toml", ERP),
+        (
+            "code/models/sales.sql",
+            "SELECT sale_id FROM raw.erp__sales",
+        ),
     ]);
     let project = world.read();
     let plan = world::plan(&project, &Default::default());
@@ -232,26 +255,32 @@ fn a_cancelled_load_stops_between_chunks_and_resumes() {
     assert!(extractions[0](&cancelled).is_err());
 
     // The first chunk is committed to `__changes`, and the load is not recorded.
-    assert!(world.raw.has("erp__sales__changes"));
-    assert!(!world.raw.has("erp__sales"));
-    assert_eq!(world.ops.version(), None);
+    assert!(world.store.has("raw.erp__sales__changes"));
+    assert!(!world.store.has("raw.erp__sales"));
+    assert!(!world.store.has(LOADS));
 
     // The next run resumes it and records it.
     world.extract();
-    let ops = world.ops.version().unwrap();
-    let loads = table_loads(&world.ops, &ops, "erp", "sales").unwrap();
+    let ops = world.store.version().unwrap();
+    let loads = table_loads(&world.store, &ops, "erp", "sales").unwrap();
     assert_eq!(loads.ok.len(), 1);
-    assert_eq!(world.raw.latest("erp__sales").num_rows(), 2);
+    assert_eq!(world.store.latest("raw.erp__sales").num_rows(), 2);
 }
 
 #[test]
 fn the_last_extraction_releases_the_stores() {
     let world = World::new(&[
-        ("project.toml", PROJECT),
-        ("sources/erp.toml", ERP),
-        ("seeds/countries.csv", COUNTRIES),
-        ("models/sales.sql", "SELECT sale_id FROM raw.erp__sales"),
-        ("models/codes.sql", "SELECT code FROM raw.seed__countries"),
+        ("code/project.toml", PROJECT),
+        ("code/sources/erp.toml", ERP),
+        ("code/seeds/countries.csv", COUNTRIES),
+        (
+            "code/models/sales.sql",
+            "SELECT sale_id FROM raw.erp__sales",
+        ),
+        (
+            "code/models/codes.sql",
+            "SELECT code FROM raw.seed__countries",
+        ),
     ]);
     let project = world.read();
     let plan = world::plan(&project, &Default::default());
@@ -260,11 +289,10 @@ fn the_last_extraction_releases_the_stores() {
     assert_eq!(extractions.len(), 2);
     extractions[0](&CancelToken::new()).unwrap();
     // The stores stay open while an extraction is left.
-    assert_eq!(Arc::strong_count(&world.raw.0), 2);
+    assert_eq!(Arc::strong_count(&world.store.0), 2);
     extractions[1](&CancelToken::new()).unwrap();
-    // Raw and ops are closed before any segment attaches them, though the inputs live on.
-    assert_eq!(Arc::strong_count(&world.raw.0), 1);
-    assert_eq!(Arc::strong_count(&world.ops.0), 1);
+    // The store is closed before any segment attaches it, though the inputs live on.
+    assert_eq!(Arc::strong_count(&world.store.0), 1);
     assert!(extractions[0](&CancelToken::new()).is_err());
     drop(inputs);
 }

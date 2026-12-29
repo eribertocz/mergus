@@ -98,7 +98,11 @@ fn repository(name: &str, more: &str) -> PathBuf {
         "tests/slt/shop/shop.slt",
         "\nquery I\nSELECT 1\n----\n1\n",
     );
-    write(&root, "tests/slt/shop/project.toml", "name = \"shop\"\n");
+    write(
+        &root,
+        "tests/slt/shop/code/project.toml",
+        "name = \"shop\"\n",
+    );
     write(&root, "crates/mergus-demo/Cargo.toml", "");
     write(&root, "crates/mergus-demo/src/lib.rs", SOURCE);
     write(&root, "fuzz/Cargo.toml", "[[bin]]\nname = \"words\"\n");

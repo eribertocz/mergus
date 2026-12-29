@@ -229,7 +229,7 @@ impl RawNames {
     }
 
     /// The raw columns the load added, in order, each with the name it holds: the rows of
-    /// `ops.raw_columns` (MG-REQ-0455.4).
+    /// `mergus.raw_columns` (MG-REQ-0455.4).
     #[must_use]
     pub fn given(&self) -> &[RawColumn] {
         &self.given

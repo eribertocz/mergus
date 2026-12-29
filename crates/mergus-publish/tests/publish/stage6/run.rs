@@ -15,6 +15,7 @@ use mergus_publish::{
 use mergus_sim::{SimEnvironment, SimFileSystem, SimProcess, SimRandom};
 
 use super::fixture::clock;
+use crate::stores::own_store;
 
 const ROOT: &str = "/p";
 
@@ -48,22 +49,25 @@ fn plan(project: &ReadProject) -> Plan {
     plan_project(project, &request, &BTreeSet::new()).unwrap()
 }
 
+// size: one run: its project, its plan and its ports, without the candidate
 /// A gold model whose candidate is not in the work zone stops the publication: a run that
 /// publishes nothing never looks like one that was cancelled.
 #[test]
 fn mg_req_0719_a_run_without_its_candidate_fails() {
     let files = project(&[
         (
-            "project.toml",
-            "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"/gold\"\n",
+            "code/project.toml",
+            "name = \"sales\"\n[warehouse]\nlocation = \"/gold\"\n",
         ),
-        ("models/gold/sales/orders.sql", "SELECT 1 AS id"),
-        ("ossie/latest", "sales.yaml"),
-        ("ossie/sales.yaml", ""),
+        ("code/models/gold/sales/orders.sql", "SELECT 1 AS id"),
+        ("code/ossie/latest", "sales.yaml"),
+        ("code/ossie/sales.yaml", ""),
     ]);
     let read = read(&files);
     let plan = plan(&read);
-    let target = publication_target(&files, &read).unwrap().unwrap();
+    let target = publication_target(&files, &read, own_store(&read))
+        .unwrap()
+        .unwrap();
     let cancel = CancelToken::new();
     let publication = RunPublication {
         files: &files,
@@ -79,9 +83,9 @@ fn mg_req_0719_a_run_without_its_candidate_fails() {
         environment: "prod",
         prod: None,
         shares_prod: false,
-        every: None,
         source_commit: None,
         mergus_version: "0.0.0",
+        work: Path::new("/work"),
         scratch: Path::new(ROOT),
         witness: None,
         quality: &NoRecorder,

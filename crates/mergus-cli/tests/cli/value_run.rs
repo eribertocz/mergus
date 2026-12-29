@@ -13,7 +13,7 @@ fn mg_req_0134_a_value_the_sql_cannot_convert_is_mg_0708() {
     }
     let root = new_project("value-run");
     let sql = "SELECT value::BIGINT AS id FROM (VALUES ('1'), ('x')) AS v (value)";
-    write(&root.join("models").join("amounts.sql"), sql);
+    write(&root.join("code/models").join("amounts.sql"), sql);
     let (events, code, stderr) = run(&root, &[]);
     assert_eq!(code, Some(1), "{events:?}\n{stderr}");
     let diagnostic = events

@@ -1,23 +1,21 @@
 //! MG-REQ-0658: `partition_by` in DuckDB syntax.
 
-use std::path::Path;
-
 use mergus_ports::FileSystem;
 use mergus_sim::SimFileSystem;
 use serde_json::Value;
 
-use super::{Outcome, PROJECT, ROOT, mergus, project};
+use super::{Outcome, PROJECT, mergus, project, work};
 
 /// A project whose model `orders` has `value` as its `partition_by`.
 fn orders(value: &str) -> SimFileSystem {
     project(&[
-        ("project.toml", PROJECT),
+        ("code/project.toml", PROJECT),
         (
-            "models/orders.sql",
+            "code/models/orders.sql",
             "SELECT 1 AS id, TIMESTAMP '2026-01-01' AS sold_at\n",
         ),
         (
-            "models/mergus.toml",
+            "code/models/mergus.toml",
             &format!(
                 "# periods\n[orders]\nrefresh = \"incremental\"\nlookback = 1\npartition_by = {value}\n"
             ),
@@ -29,9 +27,7 @@ fn orders(value: &str) -> SimFileSystem {
 fn plan(files: &SimFileSystem) -> Value {
     let outcome = mergus(files, &["plan", "--json"]);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
-    let plans = files
-        .list_dir(&Path::new(ROOT).join(".mergus/plans"))
-        .unwrap();
+    let plans = files.list_dir(&work("plans")).unwrap();
     serde_json::from_slice(&files.read(&plans[0]).unwrap()).unwrap()
 }
 
@@ -83,7 +79,11 @@ fn mg_req_0658_partition_by_in_duckdb_syntax() {
         let errors = found(&outcome, "MG-0640");
         assert_eq!(errors.len(), 1, "{value}: {outcome:?}");
         let (file, line, message) = &errors[0];
-        assert_eq!((file.as_str(), *line), ("models/mergus.toml", 5), "{value}");
+        assert_eq!(
+            (file.as_str(), *line),
+            ("code/models/mergus.toml", 5),
+            "{value}"
+        );
         assert!(
             message.contains("`date_trunc('<grain>', <column>)`"),
             "{message}"

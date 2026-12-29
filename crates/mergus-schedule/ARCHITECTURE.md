@@ -5,7 +5,7 @@
 | Item | Role |
 |---|---|
 | `Scheduler`, `SchedulerPorts` | The schedule process: one tick a minute, one child process at a time |
-| `ScheduleWorld` | What it asks of the project, the ops tables, the sources and gold |
+| `ScheduleWorld` | What it asks of the project, operations, the sources and gold |
 | `ScheduleOutput`, `Signals` | Where the lines of its runs go, and how it is told to stop |
 | `tick`, `Tick`, `Decision` | What one tick sees and decides, without a port |
 | `due_checks`, `DueCheck` | The sources whose triggers are due for a check |

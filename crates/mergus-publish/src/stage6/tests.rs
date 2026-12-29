@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use arrow::array::{Int64Array, RecordBatch};
 use arrow::ipc::writer::FileWriter;
-use mergus_adapter_ducklake::{Zone, zone_storage};
+use mergus_adapter_ducklake::{SqlCatalog, manifest_location, store_catalog};
 use mergus_catalog::{CatalogStore, ManifestId};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_cycle::{ReadPorts, plan_project, read_project};
@@ -14,18 +14,22 @@ use mergus_plan::{Plan, PlanRequest};
 use mergus_ports::real::{RealClock, RealDatabase, RealSqlParser};
 use mergus_ports::{CancelToken, FileSystem as _, Timestamp};
 use mergus_project::ReadProject;
-use mergus_sim::{SimEnvironment, SimFileSystem, SimProcess, SimRandom};
+use mergus_sim::SimFileSystem;
 use serde_json::{Value, json};
 
+use super::duckdb_tests::with_ports;
 use super::freshness::members;
 use super::pii::labels;
 use super::place::ProdGold;
 use super::tables::tables;
 use super::{
-    NoRecorder, PublishTarget, ResultPorts, RunPublication, StageTests, TestPlan, gold,
-    publish_run, published_results, written_results,
+    PublishTarget, ResultPorts, StageTests, Stores, TestPlan, publish_run, published_results,
+    written_results,
 };
 use crate::{PublishError, ResultTests as _, TestedResult};
+
+/// The work folder of the project.
+const WORK: &str = "/p-work";
 
 /// The project of two gold models that read `raw.erp__orders` and nothing.
 fn project(files: &SimFileSystem) -> ReadProject {
@@ -34,16 +38,15 @@ fn project(files: &SimFileSystem) -> ReadProject {
         files.create_dir_all(path.parent().unwrap()).unwrap();
         files.write(&path, text.as_bytes()).unwrap();
     };
-    let gold = "[gold]\nprofile = \"local\"\nlocation = \"gold\"\n[environments.dev]\n\
-                gold = { profile = \"local\", location = \"dev\" }\n";
-    write("project.toml", &["name = \"sales\"\n", gold].concat());
+    let gold = "[environments.dev]\nwarehouse = { location = \"dev\" }\n";
+    write("code/project.toml", &["name = \"sales\"\n", gold].concat());
     let source = "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n";
-    write("sources/erp.toml", source);
+    write("code/sources/erp.toml", source);
     let one = "SELECT count(*) AS n FROM raw.erp__orders";
-    write("models/gold/sales/one.sql", one);
-    write("models/gold/sales/two.sql", "SELECT 2 AS n");
+    write("code/models/gold/sales/one.sql", one);
+    write("code/models/gold/sales/two.sql", "SELECT 2 AS n");
     let options = "[one]\nfresh = \"6 hours\"\nchecks = { not_null = [\"n\"] }\n";
-    write("models/gold/sales/mergus.toml", options);
+    write("code/models/gold/sales/mergus.toml", options);
     let parser = RealSqlParser::new();
     let ports = ReadPorts {
         files,
@@ -135,7 +138,7 @@ fn mg_req_1201_a_publication_reads_the_kept_results_it_writes() {
     // Both are kept and published: both are in the publication, and neither has rows.
     let skips = plan(&read, &["one", "two"], &[]);
     let found = tables(
-        &files,
+        (&files, Path::new(WORK)),
         &read,
         &skips,
         ((Some(&published), None), false, None),
@@ -168,9 +171,11 @@ fn mg_req_1201_a_publication_reads_no_result_of_a_reused_model() {
 fn mg_req_1036_2_a_gold_model_is_checked_by_its_columns() {
     let files = SimFileSystem::new();
     let read = project(&files);
-    let parser = RealSqlParser::new();
+    let none = RealDatabase::new(Path::new("/none"));
     let error = |plan: &Plan| {
-        let labels = labels(&files, &parser, &read, plan);
+        let labels = with_ports((&files, &none), &|_| Ok(()), |ports| {
+            labels(ports, &read, plan)
+        });
         labels.err().map(|error| error.to_string())
     };
     // No result is there.
@@ -238,20 +243,31 @@ fn mg_req_0803_3_a_result_of_stage_5_is_tested_on_its_rows() {
 
 /// Where the run of `read` publishes in `environment`.
 fn target(read: &ReadProject, environment: &str) -> PublishTarget {
-    let selected = read.configuration.for_environment(environment).unwrap();
-    let mut zones = zone_storage(&selected).into_iter();
+    let store = |environment: &str| {
+        let selected = read.configuration.for_environment(environment).unwrap();
+        let warehouse = selected.warehouse(&read.root);
+        let catalog = SqlCatalog {
+            catalog: store_catalog(&warehouse, None).unwrap(),
+            name: warehouse.catalog.name(),
+        };
+        (warehouse, catalog)
+    };
+    let ((warehouse, own), (prod_warehouse, prod)) = (store(environment), store("prod"));
     PublishTarget {
-        gold: zones.find(|storage| storage.zone == Zone::Gold).unwrap(),
+        stores: Stores {
+            prod: (warehouse != prod_warehouse).then_some(prod),
+            own,
+            prod_warehouse,
+        },
+        warehouse,
         model: Some(Path::new("/p/ossie/sales.yaml").to_path_buf()),
         menura: "menura".to_owned(),
-        encrypted: false,
     }
 }
 
 /// The location of the gold of `environment` in a manifest.
 fn located(read: &ReadProject, environment: &str) -> String {
-    let catalog = gold::catalog(&read.root, &target(read, environment).gold).unwrap();
-    gold::manifest_location(&catalog)
+    manifest_location(&target(read, environment).stores.own.catalog)
 }
 
 /// A table copied from another gold than the one published to is written there, once its result
@@ -262,7 +278,7 @@ fn mg_req_1201_a_publication_reads_the_result_of_a_table_of_another_gold() {
     let read = project(&files);
     let skips = plan(&read, &["one", "two"], &[]);
     let id = ManifestId::parse(&"1".repeat(32)).unwrap();
-    let pointer = Path::new("/p/dev/catalog/envs/dev/latest");
+    let pointer = Path::new("/p/mergus/published/catalog/envs/dev/latest");
     files.create_dir_all(pointer.parent().unwrap()).unwrap();
     let named = json!({"manifest_id": id.as_str(), "moved_at": "2026-01-01T00:00:00.000Z"});
     let named = named.to_string();
@@ -279,14 +295,14 @@ fn mg_req_1201_a_publication_reads_the_result_of_a_table_of_another_gold() {
         let mut copied = entry(&read, &skips, "one");
         copied["location"] = json!(located(&read, environment));
         let current = serde_json::to_vec(&manifest(&[copied, two.clone()])).unwrap();
-        let catalog = CatalogStore::local(&files, Path::new("/p/dev"));
+        let catalog = CatalogStore::local(&files, Path::new("/p/mergus/published"));
         catalog.write_manifest(&id, &current).unwrap();
-        let start = (prod, false, Some(&read.configuration));
+        let start = (prod, false);
         let of = (&read, &skips);
         let found = published_results(&files, of, &target(&read, "dev"), "dev", start);
         assert_eq!(found, expected, "{environment}");
         files
-            .remove_dir_all(Path::new("/p/dev/catalog/manifests"))
+            .remove_dir_all(Path::new("/p/mergus/published/catalog/manifests"))
             .unwrap();
     }
 }
@@ -298,9 +314,7 @@ fn mg_req_1202_1_only_a_table_copied_from_another_gold_is_read_elsewhere() {
     let read = project(&files);
     let skips = plan(&read, &["one", "two"], &["one"]);
     let prod = manifest(&[entry(&read, &skips, "one")]);
-    let own = gold::catalog(&read.root, &target(&read, "dev").gold).unwrap();
-    let every = (Some(&read.configuration), Some(&prod));
-    let other = ProdGold::of(every, &read.root, &own);
+    let other = ProdGold::of(Some(&prod), &target(&read, "dev").stores);
     assert!(other.is_some());
     let published = manifest(&[entry(&read, &skips, "two")]);
     for (gold, shares_prod, expected) in [
@@ -309,7 +323,9 @@ fn mg_req_1202_1_only_a_table_copied_from_another_gold_is_read_elsewhere() {
         (None, false, [false, false]),
     ] {
         let start = ((Some(&published), Some(&prod)), shares_prod, gold);
-        let found = tables(&files, &read, &skips, start).unwrap().planned;
+        let found = tables((&files, Path::new(WORK)), &read, &skips, start)
+            .unwrap()
+            .planned;
         let elsewhere: Vec<bool> = found.iter().map(|table| table.elsewhere).collect();
         assert_eq!(elsewhere, expected, "{shares_prod}");
     }
@@ -320,41 +336,11 @@ fn mg_req_1202_1_only_a_table_copied_from_another_gold_is_read_elsewhere() {
 fn mg_req_0719_a_publication_without_a_result_fails() {
     let files = SimFileSystem::new();
     let read = project(&files);
-    let (none, extracted) = (BTreeMap::new(), BTreeMap::new());
-    let ports = RunPublication {
-        files: &files,
-        database: &RealDatabase::new(Path::new("/none")),
-        parser: &RealSqlParser::new(),
-        process: &SimProcess::new(),
-        environment_variables: &SimEnvironment::new(Vec::<(String, String)>::new(), None),
-        clock: &RealClock::new(),
-        adapter_clock: Arc::new(RealClock::new()),
-        random: &SimRandom::new(1),
-        cancel: &CancelToken::new(),
-        run_id: "run1",
-        environment: "dev",
-        prod: None,
-        shares_prod: false,
-        every: None,
-        source_commit: None,
-        mergus_version: "0.8.0",
-        scratch: Path::new("/p/scratch"),
-        witness: None,
-        quality: &NoRecorder,
-        pii_key: None,
-        force_schema: None,
-        lease: None,
-        breaches: &none,
-        extracted: &extracted,
-        named: &BTreeMap::new(),
-        judge: &|_| Ok(()),
-    };
-    let ended = publish_run(
-        &ports,
-        &read,
-        &plan(&read, &["one"], &[]),
-        &target(&read, "dev"),
-    );
+    let database = RealDatabase::new(Path::new("/none"));
+    let ended = with_ports((&files, &database), &|_| Ok(()), |ports| {
+        let plan = plan(&read, &["one"], &[]);
+        publish_run(ports, &read, &plan, &target(&read, "dev"))
+    });
     let Err(PublishError::Check { failure, .. }) = ended else {
         panic!("{:?}", ended.err());
     };

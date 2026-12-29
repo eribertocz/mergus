@@ -69,7 +69,7 @@ $ run []
   Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
   Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
   Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 3>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-named {"orders": "<directory>/shop/.mergus/work/runs/00000000000000000000000000000002/pinned/orders.arrow"}
+named {"orders": "<work>/runs/00000000000000000000000000000002/pinned/orders.arrow"}
 withheld Some(Some(MixedRun { reused: ["daily", "orders"], computed: ["apart", "large"] }))
 RunReport {
     outcome: Ok(
@@ -108,7 +108,7 @@ $ run []
   Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
   Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
   Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 3>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-named {"orders": "<directory>/shop/.mergus/work/runs/00000000000000000000000000000003/pinned/orders.arrow"}
+named {"orders": "<work>/runs/00000000000000000000000000000003/pinned/orders.arrow"}
 withheld Some(Some(MixedRun { reused: ["daily", "orders"], computed: ["apart", "large"] }))
 RunReport {
     outcome: Ok(
@@ -154,7 +154,7 @@ executed
 loaded []
 $ run ["apart"]
   Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 5>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-named {"orders": "<directory>/shop/.mergus/work/runs/00000000000000000000000000000005/pinned/orders.arrow"}
+named {"orders": "<work>/runs/00000000000000000000000000000005/pinned/orders.arrow"}
 withheld Some(None)
 RunReport {
     outcome: Ok(
@@ -221,7 +221,7 @@ $ run []
   Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
   Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
   Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 7>", inputs: ["apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-named {"orders": "<directory>/shop/.mergus/work/runs/00000000000000000000000000000007/pinned/orders.arrow"}
+named {"orders": "<work>/runs/00000000000000000000000000000007/pinned/orders.arrow"}
 withheld Some(Some(MixedRun { reused: ["daily", "orders"], computed: ["apart", "large"] }))
 RunReport {
     outcome: Ok(

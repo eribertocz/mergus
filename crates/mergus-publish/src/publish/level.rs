@@ -39,7 +39,7 @@ pub fn table_level(capabilities: &Capabilities, mode: TableMode) -> TableLevel {
 }
 
 /// The capabilities of the gold adapter that decide a level, known without opening the
-/// storage (MG-REQ-0522.1): every profile of the MVP names the DuckLake adapter, which keeps
+/// storage (MG-REQ-0522.1): the store is always written by the DuckLake adapter, which keeps
 /// native versions and commits several tables at once.
 #[must_use]
 pub fn gold_capabilities() -> Capabilities {

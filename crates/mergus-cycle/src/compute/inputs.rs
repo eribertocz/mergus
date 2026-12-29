@@ -1,4 +1,4 @@
-//! The inputs of a run through `mergus-load`: raw and ops opened, the sources the plan
+//! The inputs of a run through `mergus-load`: the store opened, the sources the plan
 //! reads attached through their care (MG-REQ-0426), and the extractions stage 5 runs before
 //! any segment (MG-REQ-0704); and the raw tokens a plan is made from (MG-REQ-0711).
 
@@ -6,8 +6,7 @@ use mergus_contracts::{Told, text};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use mergus_adapter_ducklake::{Zone, zone_storage};
-use mergus_load::{InputPorts, RunInputs, TriggerCheck};
+use mergus_load::{InputPorts, RunInputs, TriggerCheck, written};
 use mergus_plan::{Plan, StepFailure};
 use mergus_project::{ReadProject, Source};
 use mergus_source::{AttachedSource, InspectError, SourceCare};
@@ -75,9 +74,9 @@ pub(crate) fn loaded_inputs<'a>(
     project: &'a ReadProject,
     plan: &Plan,
 ) -> Result<RunInputs<'a>, Stop> {
-    let has_raw = zone_storage(&project.configuration)
-        .iter()
-        .any(|storage| storage.zone == Zone::Raw);
+    // A store that was never written has no table to describe.
+    let warehouse = project.configuration.warehouse(&project.root);
+    let has_raw = written(context.ports.files, &warehouse.catalog);
     let raw = has_raw.then(|| raw_input(context, project)).transpose()?;
     let input_ports = input_ports(context);
     let root = project.root.as_path();
@@ -107,7 +106,7 @@ pub(crate) type Tokens = BTreeMap<String, Option<String>>;
 ///
 /// # Errors
 ///
-/// Stops with the diagnostic of why raw or ops cannot be read, and with
+/// Stops with the diagnostic of why the store cannot be read, and with
 /// [`CycleError::NoDatabase`] without a DuckDB, unless nothing was ever loaded.
 pub(crate) fn raw_tokens<'i>(
     ports: &CyclePorts<'_>,

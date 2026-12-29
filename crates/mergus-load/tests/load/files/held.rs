@@ -19,7 +19,7 @@ fn source() -> Source {
     Source {
         name: "exports".to_owned(),
         file: ConfigFile {
-            path: "sources/exports.toml".to_owned(),
+            path: "code/sources/exports.toml".to_owned(),
             canonical: value.to_string(),
             value,
         },
@@ -31,7 +31,7 @@ fn source() -> Source {
 fn incident(column: &str, kind: &str) -> String {
     format!(
         "table exports.orders: column {column} looks personal ({kind}) and was not loaded; add \
-         one of these lines under [pii] in sources/exports.toml:\n\
+         one of these lines under [pii] in code/sources/exports.toml:\n\
          \"orders.{column}\" = \"block\"\n\
          \"orders.{column}\" = \"pseudonymize\"\n\
          \"orders.{column}\" = {{ allow = true, reason = \"<why>\" }}\n\
@@ -109,7 +109,7 @@ fn mg_req_0406_6_flagged_key_stops_the_table_files() {
     let keyed = Source {
         name: "exports".to_owned(),
         file: ConfigFile {
-            path: "sources/exports.toml".to_owned(),
+            path: "code/sources/exports.toml".to_owned(),
             canonical: value.to_string(),
             value,
         },
@@ -122,5 +122,5 @@ fn mg_req_0406_6_flagged_key_stops_the_table_files() {
             && message.contains("\"orders.email\" = { none = true, reason = \"<why>\" }"),
         "{message}"
     );
-    assert_eq!(world.raw.commits(), 0);
+    assert_eq!(world.store.failed_loads(), ["MG-1009"]);
 }

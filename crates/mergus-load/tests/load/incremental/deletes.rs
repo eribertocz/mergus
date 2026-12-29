@@ -176,10 +176,7 @@ fn mg_req_0415_missing_delete_column_fails() {
          source table has no column `removed`"
     );
     // Nothing is read; the load is recorded as failed with its code.
-    assert_eq!(world.raw.commits(), 0);
-    let registry = world.registry();
-    assert_eq!(texts(&registry, "result"), [Some("failed".to_owned())]);
-    assert_eq!(texts(&registry, "error_code"), [Some("MG-0411".to_owned())]);
+    assert_eq!(world.store.failed_loads(), ["MG-0411"]);
 }
 
 #[test]

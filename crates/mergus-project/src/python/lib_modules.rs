@@ -11,12 +11,12 @@ use super::{imports, parse, row_functions};
 use crate::{LayoutError, ProjectError, ProjectWarning, PythonModelError};
 
 /// The folder of the shared modules.
-const LIB: &str = "lib";
+const LIB: &str = "code/lib";
 
 /// The prefix of the fingerprint input of a `lib` module (MG-REQ-0618.2).
 const INPUT_PREFIX: &str = "lib:";
 
-/// One `lib/<module>.py`.
+/// One `code/lib/<module>.py`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PythonLibModule {
     /// The path of the file, relative to the project root.
@@ -97,7 +97,7 @@ impl PythonLib {
 /// A module of `lib/`: its name, what is kept of it and what it imports.
 type Imported = (String, PythonLibModule, Vec<PythonImport>);
 
-/// Reads every `lib/*.py` of the project at `root` through `python`, which parses each
+/// Reads every `code/lib/*.py` of the project at `root` through `python`, which parses each
 /// without importing it (MG-REQ-0618.1). A project without `lib/` has no module.
 ///
 /// # Errors

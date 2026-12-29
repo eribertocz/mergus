@@ -12,9 +12,9 @@ use mergus_ports::{
     CancelToken, Entry, FileLock, FileSystem, PortError, SqlParser, SqlText, quote_identifier,
     quote_integer, quote_qualified, sql,
 };
-use mergus_sim::{SimFileSystem, SimKeychain, SimRandom};
+use mergus_sim::{SimFileSystem, SimKeychain, SimPythonInstaller, SimRandom};
 
-use crate::tests::{NoInput, ROOT, Setup, mergus, project};
+use crate::tests::{NoInput, ROOT, Setup, project};
 
 thread_local! {
     /// How many times each text was parsed on this thread.
@@ -59,7 +59,7 @@ impl FileSystem for Counted {
         let mut reads = self.reads.lock().unwrap();
         let times = reads.entry(path.to_path_buf()).or_default();
         *times += 1;
-        if *times == self.turns && path.starts_with(Path::new(ROOT).join("models/gold")) {
+        if *times == self.turns && path.starts_with(Path::new(ROOT).join("code/models/gold")) {
             self.stop.cancel();
         }
         self.files.read(path)
@@ -104,15 +104,15 @@ impl FileSystem for Counted {
 /// read the last one, half of them with `fresh`.
 fn shop(count: usize) -> SimFileSystem {
     let mut files = vec![
-        ("project.toml".to_owned(), "name = \"sales\"\n".to_owned()),
+        ("code/project.toml".to_owned(), "name = \"sales\"\n".to_owned()),
         (
-            "sources/erp.toml".to_owned(),
+            "code/sources/erp.toml".to_owned(),
             "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n\
              key = \"id\"\nincremental = \"at\"\n"
                 .to_owned(),
         ),
         (
-            "macros/net.sql".to_owned(),
+            "code/macros/net.sql".to_owned(),
             "CREATE MACRO net(x) AS x * 2;\n".to_owned(),
         ),
     ];
@@ -122,11 +122,11 @@ fn shop(count: usize) -> SimFileSystem {
             _ => quote_identifier(&format!("m{:03}", at - 1)),
         };
         files.push((
-            format!("models/m{at:03}.sql"),
+            format!("code/models/m{at:03}.sql"),
             sql!("SELECT * FROM {from}\n", from).into(),
         ));
         files.push((
-            format!("models/gold/sales/g{at:03}.sql"),
+            format!("code/models/gold/sales/g{at:03}.sql"),
             sql!(
                 "SELECT *, {at} AS g FROM {last}\n",
                 at = quote_integer(at),
@@ -138,9 +138,24 @@ fn shop(count: usize) -> SimFileSystem {
     let fresh: String = (0..count / 2)
         .map(|at| format!("[g{at:03}]\nfresh = \"1 day\"\n"))
         .collect();
-    files.push(("models/gold/sales/mergus.toml".to_owned(), fresh));
+    files.push(("code/models/gold/sales/mergus.toml".to_owned(), fresh));
     let files: Vec<(&str, &str)> = files.iter().map(|(a, b)| (&**a, &**b)).collect();
     project(&files)
+}
+
+/// Pauses the schedule of the project in `files`.
+fn pause(files: &SimFileSystem, operations: &super::ops::FileOps) -> super::Outcome {
+    let setup = Setup {
+        files,
+        cwd: ROOT,
+        args: &["schedule", "pause"],
+        vars: &[],
+        random: &SimRandom::new(6),
+        seed: 6,
+        input: None,
+        terminal: false,
+    };
+    setup.run_with_ops_and_database(operations, &RealDatabase::new(Path::new("/nonexistent")))
 }
 
 /// Runs `args` on a project of `count` models of each kind until `turns` turns of the scheduler end, and
@@ -157,9 +172,10 @@ fn counted(
         writes: AtomicUsize::new(0),
         stop: CancelToken::new(),
     };
+    let operations = super::ops::FileOps::new();
     if args == ["schedule"] {
         // A turn of a paused schedule reads what any other does, and starts no run.
-        let paused = mergus(&files.files, &["schedule", "pause"]);
+        let paused = pause(&files.files, &operations);
         assert_eq!(paused.exit, 0, "{paused:?}");
     }
     PARSED.take();
@@ -175,16 +191,18 @@ fn counted(
         terminal: false,
     };
     let database = RealDatabase::new(Path::new("/nonexistent"));
-    let outcome = setup.run_with(
+    let python = SimPythonInstaller::new(&files);
+    let outcome = setup.run_all_ports(
         None,
-        &SimKeychain::new(),
-        &NoInput,
+        (&SimKeychain::new(), &NoInput),
         Some(&database),
         files.stop.clone(),
+        (&super::publish::FakeMenura, &python),
+        &operations,
     );
     assert_eq!(outcome.exit, 0, "{outcome:?}");
     let mut reads = files.reads.into_inner().unwrap();
-    reads.retain(|path, _| !path.starts_with(Path::new(ROOT).join(".mergus")));
+    reads.retain(|path, _| path.starts_with(Path::new(ROOT).join("code")));
     (reads, PARSED.take())
 }
 
@@ -195,7 +213,7 @@ fn mg_req_1355_work_grows_with_the_change_in_the_files_of_a_project() {
             let (reads, parsed) = counted(count, args, 1);
             let models = reads
                 .keys()
-                .filter(|path| path.extension().unwrap() == "sql");
+                .filter(|path| path.extension().is_some_and(|it| it == "sql"));
             assert!(models.count() >= 2 * count, "{args:?}: {reads:?}");
             let again: Vec<_> = reads.iter().filter(|(_, n)| **n > 1).collect();
             assert!(again.is_empty(), "{args:?} reads {again:?}");

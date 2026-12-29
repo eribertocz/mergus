@@ -35,7 +35,10 @@ fn layered(at: usize) -> Vec<usize> {
 
 /// The files of a project of `count` models, the model `at` reading those of `inputs`.
 fn files(count: usize, inputs: fn(usize) -> Vec<usize>) -> Vec<(String, String)> {
-    let mut files = vec![("project.toml".to_owned(), "name = \"shop\"\n".to_owned())];
+    let mut files = vec![(
+        "code/project.toml".to_owned(),
+        "name = \"shop\"\n".to_owned(),
+    )];
     for at in 0..count {
         let mut sum = sql!("1");
         for input in inputs(at) {
@@ -43,7 +46,7 @@ fn files(count: usize, inputs: fn(usize) -> Vec<usize>) -> Vec<(String, String)>
             sum.push(&sql!(" + (SELECT max(n) FROM {input})", input));
         }
         let query = sql!("SELECT {sum} AS n\n", sum);
-        files.push((format!("models/{}.sql", name(at)), query.into()));
+        files.push((format!("code/models/{}.sql", name(at)), query.into()));
     }
     files
 }

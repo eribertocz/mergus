@@ -24,7 +24,7 @@ fn source() -> Source {
     Source {
         name: "erp".to_owned(),
         file: ConfigFile {
-            path: "sources/erp.toml".to_owned(),
+            path: "code/sources/erp.toml".to_owned(),
             canonical: value.to_string(),
             value,
         },
@@ -113,7 +113,7 @@ fn mg_req_0407_3_added_column_loads() {
     world
         .load(&mut second, &source, &table, None, None)
         .unwrap();
-    let current = by_id(&world.raw.latest("erp__stock"));
+    let current = by_id(&world.store.latest("raw.erp__stock"));
     assert_eq!(values(&current, "id"), [Some(1), Some(2), Some(3)]);
     assert_eq!(values(&current, "units"), [Some(10), Some(21), Some(30)]);
     assert_eq!(values(&current, "shelf")[1..], [Some(8), Some(9)]);
@@ -132,7 +132,7 @@ fn mg_req_1355_a_new_column_is_written_though_no_row_changed() {
     world
         .load(&mut second, &source, &table, None, None)
         .unwrap();
-    let current = world.raw.latest("erp__stock");
+    let current = world.store.latest("raw.erp__stock");
     assert!(current.column_by_name("shelf").is_some(), "{current:?}");
     assert_eq!(values(&by_id(&current), "units"), [Some(10), Some(20)]);
 }

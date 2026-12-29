@@ -6,7 +6,7 @@ use mergus_ports::FileSystem;
 use mergus_sim::SimFileSystem;
 use serde_json::Value;
 
-use super::{ROOT, mergus, shop};
+use super::{ROOT, mergus, nothing_kept, shop, work, worked};
 
 /// The paths of every file under `folder` of `files`, relative to [`ROOT`], sorted.
 fn tree(files: &SimFileSystem, folder: &Path) -> Vec<String> {
@@ -30,15 +30,16 @@ fn mg_req_0746_plan_command_writes_artifact() {
     let outcome = mergus(&files, &["plan", "+fact_sales", "--json"]);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
 
-    // The plan is written to `.mergus/plans/<plan_id>.json`, and nothing else is written.
+    // The plan is written to `plans/<plan_id>.json` of the work folder, and nothing else is written.
     let after = tree(&files, Path::new(ROOT));
-    let added: Vec<&String> = after.iter().filter(|path| !before.contains(path)).collect();
-    assert_eq!(added.len(), 1, "{added:?}");
-    let path = Path::new(ROOT).join(added[0]);
+    assert_eq!(after, before);
+    let plans = files.list_dir(&work("plans")).unwrap();
+    assert_eq!(plans.len(), 1, "{plans:?}");
+    let path = plans[0].clone();
     let bytes = files.read(&path).unwrap();
     let plan: Value = serde_json::from_slice(&bytes).unwrap();
     let plan_id = plan["plan_id"].as_str().unwrap();
-    assert_eq!(*added[0], format!(".mergus/plans/{plan_id}.json"));
+    assert_eq!(path, work(&format!("plans/{plan_id}.json")));
     assert_eq!(plan["contract"], "mergus_plan");
     assert_eq!(plan["environment"], "prod");
     assert_eq!(
@@ -60,12 +61,12 @@ fn mg_req_0746_plan_command_writes_artifact() {
     files.write(&path, b"kept").unwrap();
     let again = mergus(&files, &["plan", "+fact_sales"]);
     assert_eq!(again.exit, 0, "{again:?}");
-    assert_eq!(files.read(&path).unwrap(), b"kept");
-    assert!(
-        again
-            .stdout
-            .starts_with(&format!("plan {plan_id}: .mergus/plans/{plan_id}.json\n"))
+    assert_eq!(files.read(&plans[0]).unwrap(), b"kept");
+    let told = format!(
+        "plan {plan_id}: {}\n",
+        worked(&format!("plans/{plan_id}.json"))
     );
+    assert!(again.stdout.contains(&told), "{told}\n{again:?}");
     assert!(
         again.stdout.contains("compute stg_orders (no_result)\n"),
         "{}",
@@ -78,7 +79,7 @@ fn mg_req_0746_plan_reports_stale_upstream() {
     // A stale published model left out is reported with the selector that includes it, and
     // the unpublished ones are planned, with who needs them (MG-REQ-0717).
     let files = shop();
-    let path = Path::new(ROOT).join("models/top.sql");
+    let path = Path::new(ROOT).join("code/models/top.sql");
     files.write(&path, b"select id from fact_sales\n").unwrap();
     let partial = mergus(&files, &["plan", "top"]);
     assert_eq!(partial.exit, 0, "{partial:?}");
@@ -127,11 +128,7 @@ fn mg_req_0746_plan_without_selection_plans_every_model() {
     // The same project gives the same plan file (MG-REQ-0715).
     let again = shop();
     mergus(&again, &["plan"]);
-    let plans = |files: &SimFileSystem| {
-        files
-            .list_dir(&Path::new(ROOT).join(".mergus/plans"))
-            .unwrap()
-    };
+    let plans = |files: &SimFileSystem| files.list_dir(&work("plans")).unwrap();
     assert_eq!(plans(&files), plans(&again));
 }
 
@@ -141,13 +138,13 @@ fn mg_req_0746_invalid_project_writes_no_plan() {
     let outcome = mergus(&files, &["plan", "--json"]);
     assert_eq!(outcome.exit, 1);
     assert!(outcome.of("plan_ready").is_empty());
-    assert!(!files.exists(&Path::new(ROOT).join(".mergus")).unwrap());
+    nothing_kept(&files);
 }
 
 #[test]
 fn mg_req_0517_plan_shows_raw_off_sources() {
     let files = shop();
-    let crm = Path::new(ROOT).join("sources/crm.toml");
+    let crm = Path::new(ROOT).join("code/sources/crm.toml");
     files
         .write(
             &crm,
@@ -181,18 +178,18 @@ fn mg_req_0517_plan_shows_raw_off_sources() {
 #[test]
 fn mg_req_0654_0661_plan_reports_refresh_errors() {
     let files = super::project(&[
-        ("project.toml", super::PROJECT),
-        ("models/orders.sql", "select 1 as id\n"),
-        ("models/customers.sql", "select 1 as id\n"),
+        ("code/project.toml", super::PROJECT),
+        ("code/models/orders.sql", "select 1 as id\n"),
+        ("code/models/customers.sql", "select 1 as id\n"),
         (
-            "models/mergus.toml",
+            "code/models/mergus.toml",
             "[orders]\nrefresh = \"incremental\"\n[customers]\nrefresh = \"history\"\nkey = \"id\"\n",
         ),
     ]);
     let outcome = mergus(&files, &["plan", "--json"]);
     assert_eq!(outcome.exit, 1, "{outcome:?}");
     assert!(outcome.of("plan_ready").is_empty());
-    assert!(!files.exists(&Path::new(ROOT).join(".mergus")).unwrap());
+    nothing_kept(&files);
     let diagnostics = outcome.of("diagnostic");
     let codes: Vec<&str> = diagnostics
         .iter()
@@ -221,8 +218,8 @@ fn mg_req_0654_0661_plan_reports_refresh_errors() {
     let human = mergus(&files, &["plan"]);
     assert_eq!(human.exit, 1);
     for (code, file) in [
-        ("MG-0605", "models/customers.sql"),
-        ("MG-0604", "models/orders.sql"),
+        ("MG-0605", "code/models/customers.sql"),
+        ("MG-0604", "code/models/orders.sql"),
     ] {
         assert!(human.stderr.contains(code), "{}", human.stderr);
         assert!(human.stderr.contains(file), "{}", human.stderr);
@@ -232,21 +229,19 @@ fn mg_req_0654_0661_plan_reports_refresh_errors() {
 #[test]
 fn mg_req_0652_plan_names_no_period_until_they_are_known() {
     let files = super::project(&[
-        ("project.toml", super::PROJECT),
+        ("code/project.toml", super::PROJECT),
         (
-            "models/orders.sql",
+            "code/models/orders.sql",
             "select 1 as id, timestamp '2026-01-01' as sold_at\n",
         ),
         (
-            "models/mergus.toml",
+            "code/models/mergus.toml",
             "[orders]\nrefresh = \"incremental\"\npartition_by = \"date_trunc('day', sold_at)\"\nlookback = 2\n",
         ),
     ]);
     let outcome = mergus(&files, &["plan", "--json"]);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
-    let plans = files
-        .list_dir(&Path::new(ROOT).join(".mergus/plans"))
-        .unwrap();
+    let plans = files.list_dir(&work("plans")).unwrap();
     let path = &plans[0];
     let plan: Value = serde_json::from_slice(&files.read(path).unwrap()).unwrap();
     // A run gives no affected periods, so the model is computed whole, `lookback` or not

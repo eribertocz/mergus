@@ -3,7 +3,7 @@
 
 use crate::commands::name::PRODUCT;
 use mergus_command::UsageError;
-use mergus_contracts::{Text, Told, displayed, text};
+use mergus_contracts::{Diagnostic, Text, Told, displayed, text};
 use mergus_cycle::CycleError;
 
 /// A failure of the binary, outside the checks of the crates it calls.
@@ -46,9 +46,9 @@ pub enum CommandError {
         /// The directory the search started in.
         start: String,
     },
-    /// The path of `--project-file` is not an existing file named `project.toml`
+    /// The path of `--project` is not an existing file named `project.toml`
     /// (MG-REQ-1354.2).
-    NotAProjectFile {
+    NotAProject {
         /// The path given.
         given: String,
     },
@@ -110,6 +110,8 @@ pub enum CommandError {
     /// The upkeep of the project stopped: its state is of another version (MG-REQ-1541), or a
     /// file of it cannot be read or written.
     Upkeep(#[from] mergus_upkeep::UpkeepError),
+    /// A part of the project is where it cannot be (MG-REQ-0538.4).
+    Misplaced(Box<Diagnostic>),
     /// The Python of the Polars steps cannot be used (MG-REQ-0681.5, MG-REQ-0682).
     Python(#[from] crate::commands::python::PythonError),
     /// A file or directory of the project cannot be read.
@@ -148,13 +150,14 @@ impl CommandError {
             Self::InvalidUserConfig { .. } => "MG-1313",
             Self::IdempotencyConflict { .. } => "MG-1314",
             Self::IdempotencyClaimed { .. } => "MG-1315",
-            Self::NotAProjectFile { .. } => "MG-1320",
+            Self::NotAProject { .. } => "MG-1320",
             Self::PortInUse { .. } => "MG-1401",
             // The words are not ones this program takes.
             Self::NoPieces => "MG-1301",
             Self::InvalidDate { .. } | Self::InvertedBackfill { .. } => "MG-0706",
             Self::Cycle(error) => error.code(),
             Self::Upkeep(error) => error.code(),
+            Self::Misplaced(problem) => problem.code,
             Self::Python(error) => error.code(),
         }
     }
@@ -166,13 +169,14 @@ impl CommandError {
             Self::Usage(error) => Some(error.hint()),
             Self::InvalidName { suggestion, .. } => Some(text!("runtime-use", name = suggestion)),
             Self::Cycle(error) => error.hint(),
+            Self::Misplaced(problem) => problem.hint.clone(),
             Self::NoPieces => Some(text!("runtime-hint-released")),
             Self::UnknownCode {
                 closest: Some(closest),
                 ..
             } => Some(text!("runtime-use", name = closest)),
             Self::ProjectNotFound { .. }
-            | Self::NotAProjectFile { .. }
+            | Self::NotAProject { .. }
             | Self::Unreadable(_)
             | Self::Port(_)
             | Self::Internal(_)
@@ -216,7 +220,7 @@ impl Told for CommandError {
             Self::FileExists { path } => text!("runtime-file-exists", path),
             Self::Unwritable { path, message } => text!("runtime-unwritable", path, message),
             Self::ProjectNotFound { start } => text!("runtime-project-not-found", start),
-            Self::NotAProjectFile { given } => text!("runtime-not-a-project-file", given),
+            Self::NotAProject { given } => text!("runtime-not-a-project", given),
             Self::UnknownCode { given, closest } => {
                 text!("runtime-unknown-code", given).suggesting(*closest)
             }
@@ -234,6 +238,7 @@ impl Told for CommandError {
             Self::InvertedBackfill { from, to } => text!("runtime-inverted-backfill", to, from),
             Self::Cycle(error) => error.text(),
             Self::Upkeep(error) => error.text(),
+            Self::Misplaced(problem) => problem.message.clone(),
             Self::Python(error) => error.text(),
             Self::Unreadable(detail) => text!("runtime-unreadable", detail),
             Self::Port(error) => error.text(),

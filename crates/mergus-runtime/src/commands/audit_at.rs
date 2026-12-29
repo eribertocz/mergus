@@ -3,18 +3,19 @@
 //! nothing.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use mergus_adapter_ducklake::{Profile, Zone, zone_storage};
-use mergus_catalog::{CatalogStore, ManifestAt};
+use mergus_catalog::ManifestAt;
 use mergus_command::values::instant;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ops::{Audited, OpsSettings};
+use mergus_ops::Audited;
 use mergus_ports::Timestamp;
 use mergus_project::{Configuration, closest_name, read_configuration, read_layout};
+use mergus_publish::{published_in, writable};
 
 use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
+use crate::commands::ops::settings;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{AT, TABLE};
@@ -72,11 +73,9 @@ pub(crate) fn document(
         model,
         models: &models,
     };
-    let settings = OpsSettings::of_project(&root, Some(&configuration.project.value));
-    let database = ports
-        .ops_waiting()
-        .ok_or_else(|| CommandError::Internal(text!("runtime-no-ops-database")))?;
-    mergus_ops::audit_at(&database, ports.files, &settings, &audited)
+    let settings = settings(ports, &root)?;
+    let database = ports.operations()?;
+    mergus_ops::audit_at(database, ports.files, &settings, &audited)
         .map(Ok)
         .map_err(|error| CommandError::Unreadable(error.text()))
 }
@@ -134,16 +133,8 @@ fn manifest_at(
     configuration: &Configuration,
     at: Timestamp,
 ) -> Result<Option<(MergusManifest, bool)>, CommandError> {
-    let Some(gold) = zone_storage(configuration)
-        .into_iter()
-        .find(|storage| storage.zone == Zone::Gold)
-    else {
-        return Ok(None);
-    };
-    if gold.profile == Profile::Cloud {
-        return Err(unreadable(text!("runtime-cloud-gold")));
-    }
-    let catalog = CatalogStore::local(ports.files, &absolute(root, &gold.location));
+    let warehouse = writable(configuration, root).map_err(|error| unreadable(error.text()))?;
+    let catalog = published_in(ports.files, &warehouse);
     let named = catalog
         .manifest_at(ports.env, at)
         .map_err(|error| unreadable(error.text()))?;
@@ -158,16 +149,6 @@ fn manifest_at(
     let manifest: MergusManifest = serde_json::from_slice(&bytes)
         .map_err(|error| unreadable(text!("runtime-of", name = id.as_str(), error)))?;
     Ok(Some((manifest, withdrawn_later)))
-}
-
-/// `location` resolved against `root` when it is relative.
-fn absolute(root: &Path, location: &str) -> PathBuf {
-    let location = Path::new(location);
-    if location.is_absolute() {
-        location.to_path_buf()
-    } else {
-        root.join(location)
-    }
 }
 
 /// The error of manifests that cannot be read.

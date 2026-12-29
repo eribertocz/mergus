@@ -177,6 +177,7 @@ fn stage6<'a>(
         random,
         strict_integrity: false,
         lineage: Box::leak(Box::new(BTreeMap::new())),
+        names: true,
         location: "/gold",
         previous,
         cancel: Box::leak(Box::new(CancelToken::new())),

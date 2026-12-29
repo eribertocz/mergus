@@ -17,4 +17,3 @@ mod run_cycle;
 mod scratch;
 mod spill;
 mod steps;
-mod storage;

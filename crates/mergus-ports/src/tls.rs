@@ -4,6 +4,7 @@
 use std::net::IpAddr;
 
 use crate::PortError;
+use crate::quote::quote_keyword_value;
 
 /// The one `sslmode` that verifies the server's certificate and host name.
 const VERIFY_FULL: &str = "verify-full";
@@ -32,16 +33,82 @@ pub fn verified_connection(connection: &str) -> Result<String, PortError> {
     })
 }
 
-/// [`verified_connection`] for the metadata of a DuckLake catalog, as attached without its
+/// [`verified_connection`] for a `connection` that is a secret as a whole.
+///
+/// # Errors
+///
+/// Fails as [`verified_connection`] fails, with an error that names only the server and the
+/// database.
+pub fn verified_secret(connection: &str) -> Result<String, PortError> {
+    verified_connection(connection).map_err(|error| match error {
+        PortError::UnverifiedTls { sslmode, .. } => PortError::UnverifiedTls {
+            connection: without_credentials(connection),
+            sslmode,
+        },
+        error => error,
+    })
+}
+
+/// [`verified_secret`] for the metadata of a DuckLake catalog, as attached without its
 /// `ducklake:` prefix: only a `postgres:<connection>` catalog is a PostgreSQL connection.
 ///
 /// # Errors
 ///
-/// Fails as [`verified_connection`] fails.
+/// Fails as [`verified_secret`] fails.
 pub fn verified_catalog(metadata: &str) -> Result<String, PortError> {
     match metadata.strip_prefix("postgres:") {
-        Some(connection) => Ok(format!("postgres:{}", verified_connection(connection)?)),
+        Some(connection) => Ok(format!("postgres:{}", verified_secret(connection)?)),
         None => Ok(metadata.to_owned()),
+    }
+}
+
+/// Where `connection`, to PostgreSQL, leads: `host=<host> port=<port> dbname=<database>`, those of
+/// them it names, and nothing else of it, so that no user, password nor file is told.
+#[must_use]
+pub fn without_credentials(connection: &str) -> String {
+    let parameters = Parameters::of(connection);
+    let named = |keyword: &str, of_uri: Vec<String>| {
+        let of_uri = Some(of_uri.join(",")).filter(|text| !text.trim_matches(',').is_empty());
+        let value = parameters.last(keyword).map(str::to_owned).or(of_uri)?;
+        Some(format!("{keyword}={}", quote_keyword_value(&value)))
+    };
+    let authority = parameters.uri.then(|| UriPlace::of(connection));
+    let place = authority.unwrap_or_default();
+    let host = named("host", parameters.hosts.clone());
+    let hostaddr = named("hostaddr", Vec::new()).filter(|_| host.is_none());
+    let parts = [
+        host.or(hostaddr),
+        named("port", place.ports),
+        named("dbname", vec![place.database]),
+    ];
+    parts.into_iter().flatten().collect::<Vec<_>>().join(" ")
+}
+
+/// The ports and the database of a URI.
+#[derive(Default)]
+struct UriPlace {
+    ports: Vec<String>,
+    database: String,
+}
+
+impl UriPlace {
+    /// Those of the URI `connection`.
+    fn of(connection: &str) -> Self {
+        let rest = connection
+            .split_once("://")
+            .map_or(connection, |(_, rest)| rest);
+        let rest = rest.split('?').next().unwrap_or_default();
+        let (authority, database) = rest.split_once('/').unwrap_or((rest, ""));
+        let hosts = authority.rsplit('@').next().unwrap_or_default();
+        let port = |host: &str| {
+            let after = host.rsplit(']').next().unwrap_or_default();
+            let port = after.rsplit_once(':').map(|(_, port)| port);
+            port.unwrap_or_default().to_owned()
+        };
+        Self {
+            ports: hosts.split(',').map(port).collect(),
+            database: percent_decode(database),
+        }
     }
 }
 

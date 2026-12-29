@@ -10,9 +10,9 @@ use crate::commands::ports::Ports;
 #[test]
 fn mg_req_1221_a_published_table_is_of_its_model() {
     let files = project(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("models/gold/sales/orders.sql", "SELECT 1 AS id"),
-        ("models/stg_orders.sql", "SELECT 1 AS id"),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/models/gold/sales/orders.sql", "SELECT 1 AS id"),
+        ("code/models/stg_orders.sql", "SELECT 1 AS id"),
     ]);
     on_a_project(|machine, call, _| {
         let files = &files;

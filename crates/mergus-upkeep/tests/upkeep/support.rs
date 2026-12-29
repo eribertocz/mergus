@@ -1,26 +1,29 @@
-//! A project whose gold is `/work/gold`, and the manifests its environments published.
+//! A project whose store is `/work/store`, and the manifests its environments published.
 
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 
 use mergus_catalog::{CatalogStore, ManifestId, Publication, Sealed, seal};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ops::{OpsSettings, OpsStore};
-use mergus_ports::real::{RealDatabase, RealFileSystem, RealRandom};
+use mergus_ops::tables::AUDIT_LOG;
+use mergus_ops::{OpsPlace, OpsSettings, OpsStore};
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealRandom};
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, Random as _, SqlText,
-    Timestamp,
+    Database, DatabaseConnection, DatabaseLocation, Environment as _, FileSystem, PortError,
+    Random as _, SqlValue, Timestamp, sql,
 };
 use mergus_project::{Configuration, read_configuration};
-use mergus_sim::{ClockFaults, SimClock, SimFileSystem};
+use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimOperations};
 use serde_json::{Value, json};
 
 /// The root of the project.
 pub(crate) const ROOT: &str = "/work/shop";
 
-/// The `project.toml` of the project.
-pub(crate) const PROJECT: &str =
-    "name = \"shop\"\n[gold]\nprofile = \"local\"\nlocation = \"/work/gold\"\n";
+/// The `code/project.toml` of the project.
+pub(crate) const PROJECT: &str = "name = \"shop\"\n[warehouse]\nlocation = \"/work/store\"\n";
+
+/// The folder of its published documents.
+pub(crate) const PUBLISHED: &str = "/work/shop/mergus/published";
 
 /// 2026-11-22T23:15:14Z.
 pub(crate) const NOW: Timestamp = Timestamp::from_unix_nanos(1_795_389_314_000_000_000);
@@ -81,7 +84,7 @@ pub(crate) fn publish_tables(
     until: &str,
     held: &Value,
 ) -> Vec<Sealed> {
-    let store = CatalogStore::local(files, Path::new("/work/gold"));
+    let store = CatalogStore::local(files, Path::new(PUBLISHED));
     let mut chain: Vec<Sealed> = Vec::new();
     for digit in digits.chars() {
         let mut manifest: MergusManifest = serde_json::from_value(json!({
@@ -121,24 +124,24 @@ pub(crate) fn publish_tables(
 
 /// Points `prod` to the manifest `id`, whatever it names now.
 pub(crate) fn point(files: &SimFileSystem, id: &ManifestId) {
-    let pointer = "/work/gold/catalog/envs/prod/latest";
+    let pointer = "mergus/published/catalog/envs/prod/latest";
     let mut value: Value = serde_json::from_str(&text(files, pointer).unwrap()).unwrap();
     assert!(value["manifest_id"].is_string(), "{value}");
     value["manifest_id"] = id.as_str().into();
     write(files, pointer, &value.to_string());
 }
 
-/// The ops database, in one real file, whatever path is asked for.
+/// Operations of a project, in one real SQLite file, whatever path is asked for.
 pub(crate) struct Ops {
-    file: PathBuf,
-    database: RealDatabase,
+    folder: PathBuf,
+    engine: SimOperations,
 }
 
 impl Drop for Ops {
     /// A failing test leaves its files to look at.
     fn drop(&mut self) {
         if !std::thread::panicking() {
-            let _ = RealFileSystem.remove_dir_all(self.file.parent().unwrap());
+            let _ = RealFileSystem.remove_dir_all(&self.folder);
         }
     }
 }
@@ -146,28 +149,36 @@ impl Drop for Ops {
 impl Ops {
     pub(crate) fn new() -> Self {
         // The temporary directory of the workspace's target directory.
-        let directory = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        let folder = Path::new(env!("CARGO_TARGET_TMPDIR"))
             .join(format!("upkeep-{:016x}", RealRandom::new().next_u64()));
-        RealFileSystem.create_dir_all(&directory).unwrap();
-        Self {
-            file: directory.join("ops.duckdb"),
-            database: RealDatabase::new(&directory),
-        }
+        RealFileSystem.create_dir_all(&folder).unwrap();
+        // The extension of SQLite comes from the cache of the user.
+        let cache = RealEnvironment.cache_dir();
+        let database = RealDatabase::new(&cache.unwrap_or_else(|| folder.clone()));
+        let engine = SimOperations::in_file(Box::new(database), &folder.join("operations.sqlite"));
+        Self { folder, engine }
     }
 
-    /// Creates the ops tables when they are missing, then runs `statements` on them.
-    pub(crate) fn alter(&self, statements: &[SqlText]) {
-        let settings = OpsSettings::of_project(Path::new(ROOT), None);
-        let mut store = OpsStore::open(self, &SimFileSystem::new(), &settings).unwrap();
-        for statement in statements {
-            store.connection().execute(statement, &[]).unwrap();
-        }
+    /// Creates the tables of operations when they are missing, and adds `line` to the audit log.
+    pub(crate) fn audited(&self, line: &str) {
+        let place = OpsPlace::in_project(Path::new(ROOT));
+        let settings = OpsSettings::new(place, PathBuf::from("/scratch"), None);
+        let files = SimFileSystem::new();
+        let mut store = OpsStore::open(self, &files, &settings, &clock()).unwrap();
+        let insert = sql!(
+            "INSERT INTO {log} VALUES (1, ?)",
+            log = store.table(&AUDIT_LOG)
+        );
+        let line = [SqlValue::Text(line.to_owned())];
+        store.execute(&insert, &line).unwrap();
     }
 }
 
 impl Database for Ops {
-    fn connect(&self, _: &DatabaseLocation) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        let file = DatabaseLocation::File(self.file.clone());
-        self.database.connect(&file)
+    fn connect(
+        &self,
+        location: &DatabaseLocation,
+    ) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        self.engine.connect(location)
     }
 }

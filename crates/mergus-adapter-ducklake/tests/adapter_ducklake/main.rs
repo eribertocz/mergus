@@ -11,5 +11,5 @@ mod row_forms;
 #[cfg(test)]
 #[path = "../../../mergus-ports/tests/scratch/mod.rs"]
 mod scratch;
+mod stores;
 mod streaming;
-mod zones;

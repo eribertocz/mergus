@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mergus_adapter::{VersionRef, WriteMode};
-use mergus_catalog::{CatalogStore, DocumentId, ManifestId, verify_chain};
+use mergus_catalog::{CatalogStore, DocumentId, ManifestId};
 use mergus_contracts::generated::mergus_manifest_v1::{
     Freshness, Health, HealthStatus, MergusManifest, Pin, PinKind, Quality, QualityStatus, Table,
     TableLevel,
@@ -24,8 +24,8 @@ use mergus_sim::{ClockFaults, SimClock, SimCrash, SimFileSystem, SimRandom, Viol
 
 use crate::scenarios::lake::{Lake, stream};
 
-/// The gold location; the catalog is under it.
-pub const GOLD: &str = "/gold";
+/// The folder of the published documents of the project at `/project` (MG-REQ-0538.4).
+pub const GOLD: &str = "/project/mergus/published";
 /// The environment every run publishes.
 pub const ENVIRONMENT: &str = "prod";
 /// The levels a table can be drawn at.
@@ -52,6 +52,16 @@ pub struct World {
     pub levels: BTreeMap<String, TableLevel>,
     /// The witness of the secret values the next run read, if any (MG-REQ-0145).
     pub witness: Option<mergus_security::Witness>,
+}
+
+/// Checks that the chain of manifests of `catalog` that ends at `head` breaks nowhere.
+pub fn whole_chain(catalog: &CatalogStore<'_>, head: &ManifestId) -> Result<(), String> {
+    let chain = mergus_publish::chain_from(catalog, Some(head.clone()));
+    let chain = chain.map_err(|error| error.to_string())?;
+    match chain.broken.first() {
+        Some(broken) => Err(broken.reason.to_string()),
+        None => Ok(()),
+    }
 }
 
 impl World {
@@ -149,6 +159,7 @@ impl World {
             random: &random,
             strict_integrity: false,
             lineage: &BTreeMap::new(),
+            names: true,
             location: GOLD,
             previous: previous.as_ref(),
             cancel: &CancelToken::new(),
@@ -189,7 +200,7 @@ impl World {
         let Some(view) = visible_in(catalog).map_err(broken)? else {
             return Ok(None);
         };
-        verify_chain(catalog, &view.id).map_err(|error| broken(error.to_string()))?;
+        whole_chain(catalog, &view.id).map_err(broken)?;
         validate_manifest(&view.manifest).map_err(|error| broken(error.to_string()))?;
         let names: Vec<&String> = view.manifest.tables.iter().map(|t| &t.name).collect();
         if !names.iter().copied().eq(self.levels.keys()) {

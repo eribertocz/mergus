@@ -69,9 +69,10 @@ fn data_type(world: &World, name: &str) -> String {
         .to_string()
 }
 
-/// The code and the message of a load that failed, which committed nothing.
+/// The code and the message of a load that failed, of which only its mark was committed.
 fn failed(world: &World, load: Result<FileOutcome, FileLoadError>) -> (String, String) {
     let error = load.err().unwrap();
-    assert_eq!(world.raw.commits(), 0);
-    (error.code().unwrap().to_owned(), error.to_string())
+    let code = error.code().unwrap().to_owned();
+    assert_eq!(world.store.failed_loads(), [code.as_str()]);
+    (code, error.to_string())
 }

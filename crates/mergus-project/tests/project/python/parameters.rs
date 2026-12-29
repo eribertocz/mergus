@@ -16,7 +16,7 @@ use crate::parameters::typed;
 fn read(name: &str) -> Result<PythonModel, LayoutError> {
     let found = MODELS.iter().find(|(fixture, _, _)| *fixture == name);
     let text = found.map_or("", |(_, text, _)| *text);
-    let path = format!("models/{name}.py");
+    let path = format!("code/models/{name}.py");
     let known: KnownTables = known(typed());
     let lib = PythonLib::default();
     read_python_model(&path, text.as_bytes(), &known, &lib, &python(MODELS))

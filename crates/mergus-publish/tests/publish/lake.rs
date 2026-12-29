@@ -1,3 +1,4 @@
+// size: one harness: a whole project on a real store, and what its publications share
 //! MG-REQ-0719: whole publications of a small project through [`publish_run`], from its files to
 //! its manifest, in a real DuckLake. The tests return at once when the extension cannot be
 //! downloaded, except in CI (`CI` set), where that fails them.
@@ -37,18 +38,19 @@ use mergus_ports::{
 use mergus_project::{Configuration, ReadProject};
 use mergus_publish::{
     MonitorHistory, PublishError, PublishTarget, Published, QualityRecord, QualityRecorder,
-    ResultPorts, RunPublication, StageTests, TestPlan, publication_target, publish_run,
+    ResultPorts, RunPublication, StageTests, Stores, TestPlan, publication_target, publish_run,
 };
 use mergus_sim::{SimEnvironment, SimFileSystem, SimKeychain};
 use serde_json::{Value, json};
 
-use crate::small_project::{at, cleared, end, project, read, root};
+use crate::small_project::{at, cleared, end, project, read, work};
+use crate::stores::own_store;
 
 const PROD: &str = "prod";
-/// An environment whose gold is its own.
+/// An environment whose store is its own.
 const OWN: &str = "dev-own";
-/// An environment that publishes to the gold of `prod`.
-const SHARED: &str = "dev-shared";
+/// An environment that publishes in the store of `prod`.
+const SHARED: &str = "staging";
 
 /// The Menura of the tests: it prints these integrity checks, and finds these errors in a
 /// schema.
@@ -104,10 +106,9 @@ impl QualityRecorder for Recorded {
     }
 }
 
-/// A project, the gold of `prod`, the one of [`OWN`], and what Menura generates.
+/// A project, the folder of the store of `prod`, and what Menura generates.
 struct Lake {
     gold: PathBuf,
-    own: PathBuf,
     database: RealDatabase,
     files: SimFileSystem,
     menura: Menura,
@@ -142,10 +143,11 @@ impl Lake {
         let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
         let probe = DuckLakeCatalog {
             alias: "probe".to_owned(),
-            metadata: dir.join("probe.ducklake").display().to_string(),
+            metadata: format!("sqlite:{}", dir.join("probe.sqlite").display()),
             data_path: format!("{}/", dir.display()),
+            encrypted: false,
         };
-        match connection.attach_ducklake(&probe) {
+        match connection.attach_ducklake(&probe, &mergus_ports::DuckLakeAccess::default()) {
             Ok(()) => {}
             Err(error @ PortError::ExtensionUnavailable { .. }) => {
                 assert!(!in_ci, "an extension is unavailable in CI: {error}");
@@ -155,23 +157,22 @@ impl Lake {
         }
         let place = |path: &Path| path.display().to_string().replace('\\', "/");
         let toml = format!(
-            "name = \"shop\"\n[gold]\nprofile = \"local\"\nlocation = \"{0}\"\n\
-             [environments.{OWN}]\ngold = {{ profile = \"local\", location = \"{1}\" }}\n\
-             [environments.{SHARED}]\ngold = {{ profile = \"local\", location = \"{0}\" }}\n",
+            "name = \"shop\"\n[warehouse]\nlocation = \"{0}\"\n\
+             [environments.{OWN}]\nwarehouse = {{ location = \"{1}\" }}\n\
+             [environments.{SHARED}]\nwarehouse = {{ location = \"{0}\" }}\n",
             place(&gold),
             place(&own)
         );
         let system = project(files);
         let lake = Self {
             gold,
-            own,
             database,
             files: system,
             menura: Menura(Vec::new(), Vec::new()),
         };
-        lake.write("project.toml", &toml);
-        lake.write("ossie/latest", "shop.yaml");
-        lake.write("ossie/shop.yaml", "model: shop\n");
+        lake.write("code/project.toml", &toml);
+        lake.write("code/ossie/latest", "shop.yaml");
+        lake.write("code/ossie/shop.yaml", "model: shop\n");
         Some(lake)
     }
 
@@ -190,6 +191,15 @@ impl Lake {
         let mut project = read(&self.files);
         project.configuration = project.configuration.for_environment(environment).unwrap();
         project
+    }
+
+    /// The stores of a run of `read`: its own and, when it is another, that of `prod`.
+    fn stores(&self, read: &ReadProject) -> Stores {
+        let mut stores = own_store(read);
+        let prod = own_store(&self.read(PROD));
+        stores.prod = (stores.own != prod.own).then_some(prod.own);
+        stores.prod_warehouse = prod.prod_warehouse;
+        stores
     }
 
     /// The manifest of `prod` that a run in `environment` reuses.
@@ -267,10 +277,12 @@ impl Lake {
         let every = read(&self.files).configuration;
         let read = self.read(environment);
         let prod = self.prod(environment);
-        let run = Run::begin(&self.files, root(), id, CancelToken::new()).unwrap();
+        let run = Run::begin(&self.files, work(), id, CancelToken::new()).unwrap();
         let of = (environment, selected);
         let plan = self.plan(&read, run.available(), of, prod.as_ref());
-        let target = publication_target(&self.files, &read).unwrap().unwrap();
+        let target = publication_target(&self.files, &read, self.stores(&read))
+            .unwrap()
+            .unwrap();
         let tests = TestPlan::read(&self.files, &read, Some(&target), environment).unwrap();
         let tests = StageTests::new(self.ports(), &read, &plan, &tests).unwrap();
         let adopted = run.adopt(&plan).unwrap().with_tests(&tests);
@@ -310,9 +322,9 @@ impl Lake {
             environment,
             prod: of.prod.as_ref(),
             shares_prod: shares_prod_gold(&of.every, environment),
-            every: Some(&of.every),
             source_commit: None,
             mergus_version: "0.4.0",
+            work: work(),
             scratch: of.run.scratch(),
             witness: None,
             quality: &recorded,
@@ -323,7 +335,7 @@ impl Lake {
             extracted: &BTreeMap::new(),
             named: &results(&of.run, &of.plan),
             judge: &|judged| {
-                judge_results(&self.files, root(), (id, of.run.scratch()), judged)
+                judge_results(&self.files, work(), (id, of.run.scratch()), judged)
                     .map_err(|error| error.text())
             },
         };

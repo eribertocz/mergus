@@ -81,7 +81,7 @@ impl Stage<'_> {
         self.meter.check_time().map_err(RunError::Limit)?;
         let limit = self.model_wall_times.get(&step.model).copied();
         let watch = self.meter.step_watch(&step.model, limit);
-        let scratch = step_scratch(self.files, (self.root, self.scratch), &step.model)?;
+        let scratch = step_scratch(self.files, self.scratch, &step.model)?;
         let output = scratch.join(mergus_publish::RESULT);
         let context = self.context(step, given, (&scratch, &output));
         if let Err(failure) = work.run(&context) {
@@ -91,7 +91,7 @@ impl Stage<'_> {
         }
         self.candidates.start(&step.model)?;
         let target = self.candidates.result_temporary(&step.model);
-        let failed = |error| RunError::work(self.root, &target, &error);
+        let failed = |error| RunError::work(&target, &error);
         let copied = copy_result(
             self.files,
             &output,
@@ -125,7 +125,7 @@ impl Stage<'_> {
         (given, copied): (&JobInputs<'_>, &Copied),
         records: &mut Vec<ResultRecord>,
     ) -> Result<Option<Ran>, RunError> {
-        let scratch = step_scratch(self.files, (self.root, self.scratch), &step.model)?;
+        let scratch = step_scratch(self.files, self.scratch, &step.model)?;
         let output = scratch.join(mergus_publish::RESULT);
         let context = self.context(step, given, (&scratch, &output));
         if let Err(failure) = self.test((given, true), &context, records) {

@@ -1,4 +1,4 @@
-//! Reading the load registry, `ops.loads` (MG-REQ-0514): the last load of a table and the
+//! Reading the load registry, `mergus.loads` (MG-REQ-0514): the last load of a table and the
 //! loads recorded, which tell finished loads from unfinished ones (MG-REQ-0418.2).
 
 use std::collections::BTreeSet;
@@ -25,7 +25,7 @@ pub struct LastLoad {
     pub deletes_checked_at: Option<Timestamp>,
 }
 
-/// The loads of one table recorded in `ops.loads`.
+/// The loads of one table recorded in `mergus.loads`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TableLoads {
     /// The row with the greatest `started_at`, then the greatest `load_id`; `None` when no
@@ -59,24 +59,24 @@ impl TableLoads {
     }
 }
 
-/// The loads of `table` of `source` recorded in `ops.loads` at `version`, whatever order the
+/// The loads of `table` of `source` recorded in `mergus.loads` at `version`, whatever order the
 /// rows are read in.
 ///
 /// # Errors
 ///
-/// Returns [`RawError::Registry`] when `ops.loads` cannot be read at `version`.
+/// Returns [`RawError::Registry`] when `mergus.loads` cannot be read at `version`.
 pub fn table_loads(
-    ops: &dyn StorageAdapter,
+    store: &dyn StorageAdapter,
     version: &VersionRef,
     source: &str,
     table: &str,
 ) -> Result<TableLoads, RawError> {
     let of_table = of_table(source, table).map_err(unreadable)?;
-    let rows = ops.read_rows_at(LOADS, version, &of_table);
+    let rows = store.read_rows_at(LOADS, version, &of_table);
     loads_in(rows.map_err(RawError::Registry)?)
 }
 
-/// The loads of the one table whose rows of `ops.loads` are `rows`.
+/// The loads of the one table whose rows of `mergus.loads` are `rows`.
 ///
 /// # Errors
 ///
@@ -130,12 +130,12 @@ fn times(
         .collect())
 }
 
-/// A failure to read `ops.loads`.
+/// A failure to read `mergus.loads`.
 pub(crate) fn unreadable(error: ArrowError) -> RawError {
     RawError::Registry(AdapterError::Storage(Box::new(error)))
 }
 
-/// `ops.loads` read without the column `name`.
+/// `mergus.loads` read without the column `name`.
 fn missing(name: &str) -> RawError {
     unreadable(ArrowError::SchemaError(format!("no column `{name}`")))
 }

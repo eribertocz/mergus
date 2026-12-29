@@ -20,7 +20,7 @@ use mergus_ports::{
 };
 use sqllogictest::{DB, DBOutput, DefaultColumnType, Runner};
 
-use crate::support::{has_extensions, new_project, run, write};
+use crate::support::{has_extensions, new_project, run, work_of, write};
 
 /// The results of a run, as tables of an in-memory DuckDB.
 struct Results(Box<dyn DatabaseConnection>);
@@ -120,7 +120,7 @@ fn results(root: &Path) -> Results {
     assert_eq!(code, Some(0), "{events:?}\n{stderr}");
     let database = RealDatabase::new(&root.join("cache"));
     let mut tables = database.connect(&DatabaseLocation::InMemory).unwrap();
-    let candidates = root.join(".mergus").join("work").join("candidates");
+    let candidates = work_of(root).join("candidates");
     for step in events
         .iter()
         .filter(|event| event["type"] == "step_finished")
@@ -174,7 +174,9 @@ fn case(name: &str) {
     let root = scratch.with_file_name(name);
     copy(&source, &root);
     let uses = |path: &str| RealFileSystem.exists(&root.join(path)).unwrap();
-    if uses("seeds") && !has_extensions() || uses("models/regions.py") && !has_polars(&root) {
+    if uses("code/seeds") && !has_extensions()
+        || uses("code/models/regions.py") && !has_polars(&root)
+    {
         return;
     }
     let mut runner = Runner::new(|| {

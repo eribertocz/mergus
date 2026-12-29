@@ -43,7 +43,7 @@ impl ColumnProfile {
 /// One quality output of stage 6, in the order the checks end.
 #[derive(Clone, Copy, Debug)]
 pub enum QualityRecord<'r> {
-    /// A test ended: its `quality_result` event, then its `ops.quality` row (MG-REQ-0813).
+    /// A test ended: its `quality_result` event, then its `quality` row (MG-REQ-0813).
     Test(&'r TestResult),
     /// A Menura integrity check ended (MG-REQ-0813.3).
     Integrity(&'r CheckResult),

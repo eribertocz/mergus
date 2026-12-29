@@ -108,7 +108,8 @@ pub fn preview_step(
     if let Some(reuse) = &reuse {
         reuse.give(&mut request);
     }
-    let cycle = Run::begin_preview(ports.files, &read.root, run.0, run.1.clone(), asked.model)?;
+    let work = ports.work(&read.root, &read.configuration)?;
+    let cycle = Run::begin_preview(ports.files, &work, run.0, run.1.clone(), asked.model)?;
     // MG-REQ-1053.2: DuckDB spills into the private scratch directory, removed with it.
     let spilling = database.spilling_to(cycle.scratch());
     let database = spilling.as_deref().unwrap_or(database);

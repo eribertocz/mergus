@@ -16,7 +16,7 @@ const ROOT: &str = "/project";
 #[cfg(test)]
 fn orders(text: &str) -> Result<ModelOptions, LayoutError> {
     let fs = SimFileSystem::new();
-    let models = Path::new(ROOT).join("models");
+    let models = Path::new(ROOT).join("code/models");
     fs.create_dir_all(&models)?;
     fs.write(&models.join("orders.sql"), b"")?;
     fs.write(&models.join("mergus.toml"), text.as_bytes())?;
@@ -195,7 +195,7 @@ fn lists() {
         assert_eq!(place, ("MG-0305", Some(line), Some(key)), "{text}");
         let message = found[0].to_string();
         for part in [
-            "`models/mergus.toml`",
+            "`code/models/mergus.toml`",
             "`[<model>.checks]`",
             "`not_null = [\"id\"]`",
         ] {
