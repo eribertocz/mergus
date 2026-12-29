@@ -208,7 +208,7 @@ impl<'a> Reader<'a> {
                 snapshot: None,
             };
             let session = DuckLakeSession::open(ports.database, &store.catalog, &access)
-                .map_err(|error| failed(store.redact(&error.text())))?;
+                .map_err(|error| failed(error.text()))?;
             self.session = Some(session);
         }
         self.session

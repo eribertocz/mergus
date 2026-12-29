@@ -1,0 +1,29 @@
+{
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "run_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "timestamp": "2026-11-22T23:15:14.123Z",
+  "type": "run_finished",
+  "sequence": 3,
+  "status": "succeeded",
+  "exit_code": 0,
+  "retryable": false,
+  "duration_ms": 12,
+  "result": {
+    "catalog_move": {
+      "from": "warehouse/catalog.sqlite",
+      "to": "{ secret = \"lake\" }",
+      "copied": {
+        "tables": 12,
+        "versions": 340,
+        "files": 512,
+        "operations": 2048
+      },
+      "kept": [
+        "warehouse/catalog.before-postgresql.sqlite",
+        "mergus/operations/operations.before-postgresql.sqlite"
+      ],
+      "moved": true
+    }
+  }
+}

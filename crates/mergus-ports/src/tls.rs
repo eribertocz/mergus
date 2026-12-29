@@ -62,8 +62,16 @@ pub fn verified_catalog(metadata: &str) -> Result<String, PortError> {
     }
 }
 
+/// Whether `connection`, to PostgreSQL, stays on this computer, where no TLS is needed
+/// (MG-REQ-1052.2).
+#[must_use]
+pub fn is_local(connection: &str) -> bool {
+    Parameters::of(connection).is_local()
+}
+
 /// Where `connection`, to PostgreSQL, leads: `host=<host> port=<port> dbname=<database>`, those of
-/// them it names, and nothing else of it, so that no user, password nor file is told.
+/// them it names, and nothing else of it, so that no user, password nor file is told. Empty for a
+/// URI that cannot be read for sure, whose password can seem another part of it.
 #[must_use]
 pub fn without_credentials(connection: &str) -> String {
     let parameters = Parameters::of(connection);
@@ -72,8 +80,14 @@ pub fn without_credentials(connection: &str) -> String {
         let value = parameters.last(keyword).map(str::to_owned).or(of_uri)?;
         Some(format!("{keyword}={}", quote_keyword_value(&value)))
     };
-    let authority = parameters.uri.then(|| UriPlace::of(connection));
-    let place = authority.unwrap_or_default();
+    let place = if parameters.uri {
+        let Some(place) = UriPlace::of(connection) else {
+            return String::new();
+        };
+        place
+    } else {
+        UriPlace::default()
+    };
     let host = named("host", parameters.hosts.clone());
     let hostaddr = named("hostaddr", Vec::new()).filter(|_| host.is_none());
     let parts = [
@@ -92,11 +106,16 @@ struct UriPlace {
 }
 
 impl UriPlace {
-    /// Those of the URI `connection`.
-    fn of(connection: &str) -> Self {
+    /// Those of the URI `connection`; `None` when a `/`, `?` or `#` before its `@`, or a port that
+    /// is no number, says that a password was not encoded.
+    fn of(connection: &str) -> Option<Self> {
         let rest = connection
             .split_once("://")
             .map_or(connection, |(_, rest)| rest);
+        let after = rest.split_once(['/', '?', '#']).map(|(_, after)| after);
+        if after.is_some_and(|after| after.contains('@')) {
+            return None;
+        }
         let rest = rest.split('?').next().unwrap_or_default();
         let (authority, database) = rest.split_once('/').unwrap_or((rest, ""));
         let hosts = authority.rsplit('@').next().unwrap_or_default();
@@ -105,10 +124,12 @@ impl UriPlace {
             let port = after.rsplit_once(':').map(|(_, port)| port);
             port.unwrap_or_default().to_owned()
         };
-        Self {
-            ports: hosts.split(',').map(port).collect(),
+        let ports: Vec<_> = hosts.split(',').map(port).collect();
+        let digits = |port: &String| port.chars().all(|digit| digit.is_ascii_digit());
+        ports.iter().all(digits).then(|| Self {
+            ports,
             database: percent_decode(database),
-        }
+        })
     }
 }
 

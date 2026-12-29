@@ -34,7 +34,7 @@ pub use adapter::{DuckLakeAdapter, latest_snapshot};
 pub use error::DuckLakeError;
 pub use files::file_bytes;
 pub use intermediate::{IntermediateTables, StoredRow};
-pub use opening::{opening_in_python, opening_statements};
+pub use opening::{opening, opening_statements};
 pub use session::DuckLakeSession;
 pub use sql::{in_utc, parts as schema_and_name, qualified as qualified_table, storage_type};
 pub use sql_catalog::SqlCatalog;

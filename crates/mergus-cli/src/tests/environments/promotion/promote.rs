@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use mergus_adapter_ducklake::store_catalog;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_cycle::{PromotePorts, PromoteProject, Promotion, promote, read_source};
 use mergus_ports::Timestamp;
@@ -92,11 +93,13 @@ fn lost_swap(world: &World) {
     world.ran(29, &["run", "--json"]);
     let moved = world.manifest("prod");
     let clock = SimClock::new(1, Timestamp::from_unix_nanos(0), ClockFaults::default());
+    let store = store_catalog(&configuration.warehouse(root), None).unwrap();
     let ports = PromotePorts {
         files: &world.files,
         clock: &clock,
         random: &SimRandom::new(30),
         database: None,
+        store: &store,
     };
     let promotion = Promotion {
         run_id: "0af7651916cd43dd8448eb211c80319c",

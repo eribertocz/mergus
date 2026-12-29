@@ -2,11 +2,11 @@
 
 use duckdb::types::Value;
 
-use super::{RealConnection, failed};
+use super::{RealConnection, failed, told};
 use crate::quote::quote_identifier;
 use crate::{
     DatabaseConnection, DuckLakeAccess, DuckLakeCatalog, Extension, PortError, SqlText, SqlValue,
-    name_new_place, placed_elsewhere, sql, verified_catalog,
+    message, name_new_place, placed_elsewhere, sql, verified_catalog, without_credentials,
 };
 
 /// The words of a database whose other writers kept this one from writing: those of SQLite, of
@@ -22,6 +22,60 @@ pub(super) const MET: [&str; 6] = [
 
 /// The words of DuckLake's refusal to attach an unencrypted catalog with `ENCRYPTED`.
 const NOT_ENCRYPTED: &str = "the database is not encrypted but we requested an encrypted database";
+
+/// The words of the `postgres` extension for a connection that did not open, which it then repeats,
+/// and for one that it cannot read, of which it repeats a part.
+const NOT_OPENED: &str = "Unable to connect to Postgres";
+const NOT_READ: &str = "Failed to parse connection string";
+
+/// The words before the server of a connection that did not open, and those before why it did not,
+/// which can name the user.
+const SERVER: &str = "\": connection to server ";
+const WHY: &str = " failed: ";
+
+/// `detail`, a text of DuckDB, without the connection of PostgreSQL that it holds when that one did
+/// not open (MG-REQ-1002).
+pub(super) fn without_connection(detail: &str) -> String {
+    let kind = detail.split_once(": ").map_or("", |(kind, _)| kind);
+    if detail.contains(NOT_READ) {
+        return format!("{kind}: {NOT_READ}");
+    }
+    // One whose connection is in a secret of DuckDB repeats none.
+    if !detail.contains(NOT_OPENED) || detail.contains(&format!("{NOT_OPENED} at \"\"")) {
+        return detail.to_owned();
+    }
+    // The last ones: a password can hold these words too.
+    let server = detail.rfind(SERVER).map(|at| &detail[at + 1..]);
+    let server = server.and_then(|server| server.split_once(WHY));
+    let server = server.map_or_else(String::new, |(server, _)| format!("{server} failed"));
+    format!("{kind}: {NOT_OPENED}{server}")
+}
+
+/// The failure of the `ATTACH` of `catalog`, whose verified metadata is `metadata`, that DuckDB
+/// tells with `detail`. It names a PostgreSQL by its server and its database, and by nothing else.
+fn not_attached(catalog: &DuckLakeCatalog, metadata: &str, detail: &str) -> PortError {
+    if detail.contains(NOT_ENCRYPTED) {
+        return other_encryption(catalog, false);
+    }
+    let Some(connection) = metadata.strip_prefix("postgres:") else {
+        return placed_elsewhere(catalog, told(detail));
+    };
+    if [NOT_OPENED, NOT_READ]
+        .iter()
+        .any(|words| detail.contains(words))
+    {
+        return not_connected(connection);
+    }
+    let detail = detail.replace(connection, &without_credentials(connection));
+    placed_elsewhere(catalog, told(&detail))
+}
+
+/// The failure of a PostgreSQL that did not open `connection`.
+fn not_connected(connection: &str) -> PortError {
+    let place = Some(without_credentials(connection)).filter(|place| !place.is_empty());
+    let place = place.unwrap_or_else(|| "none".to_owned());
+    PortError::Failed(message!("ports-store-not-connected", place))
+}
 
 /// What a SQLite catalog is opened with, so that readers and writers use it at once
 /// (MG-REQ-0532.4): its journal apart, and the milliseconds a writer waits for another one.
@@ -84,13 +138,7 @@ impl RealConnection {
         let attach = sql!("ATTACH ? AS {alias} ({options})", alias, options);
         self.connection
             .execute(attach.as_str(), duckdb::params_from_iter(params))
-            .map_err(|error| {
-                if error.to_string().contains(NOT_ENCRYPTED) {
-                    other_encryption(catalog, false)
-                } else {
-                    placed_elsewhere(catalog, failed(error))
-                }
-            })?;
+            .map_err(|error| not_attached(catalog, &metadata, &error.to_string()))?;
         let settled = self.same_encryption(catalog).and_then(|()| {
             if access.read_only {
                 Ok(())
@@ -126,7 +174,8 @@ impl RealConnection {
             return Ok(());
         };
         let attach = sql!("ATTACH ? AS {alias} (TYPE postgres)", alias = MAKING);
-        self.execute(&attach, &[SqlValue::Text(connection.to_owned())])?;
+        self.execute(&attach, &[SqlValue::Text(connection.to_owned())])
+            .map_err(|_| not_connected(connection))?;
         let schema = quote_identifier(catalog.schema());
         let create = sql!(
             "CREATE SCHEMA IF NOT EXISTS {alias}.{schema}",

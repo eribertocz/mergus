@@ -4,6 +4,8 @@
 #[cfg(test)]
 mod copies;
 #[cfg(test)]
+mod ending;
+#[cfg(test)]
 mod moving;
 #[cfg(test)]
 mod references;

@@ -146,6 +146,32 @@ fn init_defaults_files_and_next_steps_1_refused() {
     assert!(!exists(&files, "code/project.toml"));
 }
 
+/// MG-REQ-1002: a connection typed where the name of its secret is asked is not repeated.
+#[test]
+fn mg_req_1002_a_connection_is_no_name_of_a_secret() {
+    let connection = "host=db user=ana password=hunter2";
+    let typed = format!("shop\n{connection}\n");
+    let secret = ["--catalog-secret", connection];
+    let to = ["catalog", "move", "--to", "postgres"];
+    let there = project(&[("code/project.toml", PROJECT)]);
+    let new = project(&[]);
+    for outcome in [
+        mergus_in(&new, ROOT, &["init"], Some(&typed)),
+        mergus(&new, &[&["init"][..], &secret].concat()),
+        mergus(&new, &[&["init", "--json"][..], &secret].concat()),
+        mergus(&there, &[&to[..], &secret].concat()),
+        mergus(&there, &[&to[..], &["--json"], &secret].concat()),
+    ] {
+        assert_eq!(outcome.exit, 1, "{outcome:?}");
+        let shown = [outcome.stdout.as_str(), outcome.stderr.as_str()].concat();
+        assert!(shown.contains("MG-1301"), "{shown}");
+        assert!(shown.contains("mergus secret set"), "{shown}");
+        for secret in ["hunter2", "ana"] {
+            assert!(!shown.contains(secret), "{shown}");
+        }
+    }
+}
+
 /// MG-REQ-1349.2: the files written, and a folder that already has a project.
 fn init_defaults_files_and_next_steps_2() {
     let files = project(&[]);

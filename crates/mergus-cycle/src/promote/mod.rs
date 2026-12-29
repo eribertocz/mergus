@@ -8,13 +8,15 @@ mod git;
 use mergus_contracts::{Text, Told, displayed, text};
 use std::path::Path;
 
-use mergus_adapter_ducklake::{DuckLakeSession, store_catalog};
+use mergus_adapter_ducklake::DuckLakeSession;
 use mergus_catalog::{
     CatalogError, CatalogStore, DEFAULT_ROLLBACK_WINDOW, DocumentKind, ManifestId, Publication,
     readable_until, rfc3339, seal,
 };
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ports::{Clock, Database, DuckLakeAccess, FileSystem, Random, Timestamp};
+use mergus_ports::{
+    Clock, Database, DuckLakeAccess, DuckLakeCatalog, FileSystem, Random, Timestamp,
+};
 use mergus_project::{Configuration, PROD};
 use mergus_publish::{Previous, placed_today, prod_warehouse, published_in};
 
@@ -228,6 +230,8 @@ pub struct PromotePorts<'a> {
     pub random: &'a dyn Random,
     /// The DuckDB that makes the catalog of a gold that moved name its new place.
     pub database: Option<&'a dyn Database>,
+    /// The store of `prod`, with its connection when it has one.
+    pub store: &'a DuckLakeCatalog,
 }
 
 /// The new `prod` manifest and who made it.
@@ -264,19 +268,11 @@ fn promoted_manifest(
 }
 
 /// `source` with the place the gold of `prod` has today, once the catalog of that gold names it
-/// too when it moved since `source` was published (MG-REQ-0530.2, MG-REQ-0530.3).
-fn placed(
-    ports: PromotePorts<'_>,
-    project: PromoteProject<'_>,
-    source: &Source,
-) -> Result<Source, PromoteError> {
+/// too when it moved since `source` was published (MG-REQ-0530.2, MG-REQ-0530.3): with its folder,
+/// or to another kind of catalog (MG-REQ-0535).
+fn placed(ports: PromotePorts<'_>, source: &Source) -> Result<Source, PromoteError> {
     let mut placed = source.clone();
-    // A store in PostgreSQL does not move with a folder.
-    let warehouse = prod_warehouse(project.configuration, project.root);
-    let Some(store) = store_catalog(&warehouse, None) else {
-        return Ok(placed);
-    };
-    placed.manifest = placed_today(placed.manifest, &store);
+    placed.manifest = placed_today(placed.manifest, ports.store);
     if placed.manifest == source.manifest {
         return Ok(placed);
     }
@@ -284,7 +280,7 @@ fn placed(
     let database = ports
         .database
         .ok_or_else(|| unusable(&CycleError::NoDatabase))?;
-    DuckLakeSession::open(database, &store, &DuckLakeAccess::default())
+    DuckLakeSession::open(database, ports.store, &DuckLakeAccess::default())
         .map_err(|error| unusable(&error))?;
     Ok(placed)
 }
@@ -315,7 +311,7 @@ pub fn promote(
     if !source.instant() {
         return Err(moved());
     }
-    let source = &placed(ports, project, source)?;
+    let source = &placed(ports, source)?;
     let unusable = |error: &dyn Told| PromoteError::Unreadable(error.text());
     let store = prod_store(ports.files, project);
     let now = ports.clock.now();

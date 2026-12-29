@@ -73,7 +73,7 @@ pub use run::{
     WorkZone, add_uses, judge_results, model_wall_times, plan_project, publishes, read_project,
     sharing, with_macros, with_share,
 };
-pub use run::{SharedLock, ended, hold_store, other_run_alive, shared_lock, shared_store};
+pub use run::{SharedLock, ended, shared_lock, shared_store, store_alone};
 pub use selection::{Selected, select};
 pub use stages::{Ran, Rows, RunProgress, Stage, run_stages};
 pub use steps::{EditedModel, edit_model_steps, save_python_model};

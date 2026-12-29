@@ -40,7 +40,6 @@ upkeep-move-to-copy = copy `{ $table }`
 upkeep-move-to-read-back = read the copy back
 upkeep-move-to-rename = rename the former files
 upkeep-move-to-lock = hold the other commands
-upkeep-not-connected = the server did not accept the connection `{ $place }`
 upkeep-of-operations = operations: { $error }
 upkeep-move-from-to = Catalog: from `{ $from }` to `{ $to }`; the data files stay where they are
 upkeep-move-copies = Copied and compared: { $tables } tables, { $versions } versions and { $files } data files of the store, and { $operations } rows of the history of Mergus

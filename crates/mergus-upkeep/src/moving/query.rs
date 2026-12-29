@@ -20,6 +20,33 @@ pub(super) fn has_schema(
     Ok(asked(server, &query)? > 0)
 }
 
+/// Whether the schema `name` has the comment `mark` of a move.
+pub(super) fn has_mark(
+    server: &mut dyn DatabaseConnection,
+    name: &str,
+    mark: &str,
+) -> Result<bool, MoveError> {
+    let (name, mark) = (quote_literal(name), quote_literal(mark));
+    let query = sql!(
+        "SELECT count(*) FROM pg_namespace WHERE nspname = {name} \
+         AND obj_description(oid, 'pg_namespace') = {mark}",
+        name,
+        mark
+    );
+    Ok(asked(server, &query)? > 0)
+}
+
+/// Whether anything is in the schema `name`: what PostgreSQL would drop with it.
+pub(super) fn holds(server: &mut dyn DatabaseConnection, name: &str) -> Result<bool, MoveError> {
+    let name = quote_literal(name);
+    let query = sql!(
+        "SELECT count(*) FROM pg_depend d JOIN pg_namespace n ON n.oid = d.refobjid \
+         WHERE d.refclassid = 'pg_namespace'::regclass AND n.nspname = {name}",
+        name
+    );
+    Ok(asked(server, &query)? > 0)
+}
+
 /// Runs `statement` in PostgreSQL itself.
 pub(super) fn run(
     server: &mut dyn DatabaseConnection,

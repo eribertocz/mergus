@@ -218,6 +218,54 @@ pub struct CommandResult {
     /// `ls --parameters`: the parameters of the project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameters: Option<Vec<DeclaredParameter>>,
+    /// `catalog open`: how other programs open the store.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub store_open: Option<StoreOpen>,
+    /// `catalog move`: the catalog and operations moved, or with `--dry-run` what would be.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog_move: Option<CatalogMove>,
+}
+
+/// The lines that open the store in other programs, with no secret in them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StoreOpen {
+    /// The statements for DuckDB, in order.
+    pub duckdb: Vec<String>,
+    /// The lines for Python, in order.
+    pub python: Vec<String>,
+    /// Whether the catalog is on a server, whose user and password each reader gives.
+    pub server: bool,
+}
+
+/// A move of the catalog and operations of the project between SQLite and PostgreSQL.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CatalogMove {
+    /// The catalog the project had: its file, or the reference of its secret.
+    pub from: String,
+    /// The catalog asked for, named like `from`; the same one when the project has it already.
+    pub to: String,
+    /// What is copied; all zero when the project has the catalog already.
+    pub copied: Copied,
+    /// Where the former catalog and operations are kept.
+    pub kept: Vec<String>,
+    /// Whether the project has the catalog because of this command: `false` with `--dry-run`, and when it had it already.
+    pub moved: bool,
+}
+
+/// What a move of the catalog copies.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Copied {
+    /// The tables of the store.
+    pub tables: i64,
+    /// The versions of the store.
+    pub versions: i64,
+    /// The data files the catalog names, which stay where they are.
+    pub files: i64,
+    /// The rows of the history of Mergus.
+    pub operations: i64,
 }
 
 /// A selected model.
@@ -442,6 +490,6 @@ pub struct DeclaredParameter {
 impl crate::Contract for MergusEvents {
     const NAME: &'static str = "mergus_events";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.2.0";
+    const SEMANTIC_VERSION: &'static str = "1.3.0";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_events/v1/schema.json");
 }

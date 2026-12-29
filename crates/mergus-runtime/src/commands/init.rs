@@ -126,7 +126,10 @@ fn secret_of(catalog: &str) -> Result<Option<String>, CommandError> {
         return Ok(None);
     }
     if SecretForm::of_value(&json!({ "secret": catalog })).is_none() {
-        return Err(wrong(CATALOG_SECRET, catalog, "warehouse"));
+        return Err(UsageError::NotASecretName {
+            argument: CATALOG_SECRET,
+        }
+        .into());
     }
     Ok(Some(catalog.to_owned()))
 }

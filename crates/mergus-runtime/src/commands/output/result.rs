@@ -15,6 +15,8 @@ pub(crate) fn no_result() -> CommandResult {
         python: None,
         preview: None,
         parameters: None,
+        store_open: None,
+        catalog_move: None,
     }
 }
 

@@ -42,6 +42,8 @@ Result(
         python: None,
         preview: None,
         parameters: None,
+        store_open: None,
+        catalog_move: None,
     },
 )
 exit code 0
@@ -95,6 +97,8 @@ Result(
         python: None,
         preview: None,
         parameters: None,
+        store_open: None,
+        catalog_move: None,
     },
 )
 exit code 0
@@ -121,6 +125,8 @@ Result(
         ),
         preview: None,
         parameters: None,
+        store_open: None,
+        catalog_move: None,
     },
 )
 exit code 0
@@ -153,6 +159,8 @@ Result(
         ),
         preview: None,
         parameters: None,
+        store_open: None,
+        catalog_move: None,
     },
 )
 exit code 0
@@ -185,6 +193,8 @@ Result(
         ),
         preview: None,
         parameters: None,
+        store_open: None,
+        catalog_move: None,
     },
 )
 exit code 0
@@ -211,6 +221,8 @@ Result(
         ),
         preview: None,
         parameters: None,
+        store_open: None,
+        catalog_move: None,
     },
 )
 exit code 0
@@ -237,6 +249,8 @@ Result(
         ),
         preview: None,
         parameters: None,
+        store_open: None,
+        catalog_move: None,
     },
 )
 exit code 0

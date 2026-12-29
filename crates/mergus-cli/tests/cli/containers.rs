@@ -4,6 +4,8 @@
 //! real binary extracts it.
 
 #[cfg(test)]
+mod refused;
+#[cfg(test)]
 mod store;
 
 use std::path::Path;

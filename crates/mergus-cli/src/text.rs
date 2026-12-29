@@ -13,7 +13,7 @@ mod status;
 mod why;
 
 use mergus_contracts::generated::mergus_events_v1::{
-    CommandResult, PythonEnvironment, SecretReference,
+    CommandResult, PythonEnvironment, SecretReference, StoreOpen,
 };
 use serde_json::Value;
 
@@ -134,11 +134,11 @@ fn of_change(command: Option<Command>, outcome: &Outcome) -> Vec<Text> {
             }
             lines
         }
-        Outcome::StoreOpens {
+        Outcome::StoreOpens(StoreOpen {
             duckdb,
             python,
             server,
-        } => {
+        }) => {
             let mut lines = vec![Text::verbatim("-- DuckDB")];
             lines.extend(verbatim(duckdb));
             lines.push(Text::verbatim("\n# Python"));

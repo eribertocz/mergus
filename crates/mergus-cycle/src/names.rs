@@ -15,7 +15,7 @@ use mergus_project::KnownTables;
 use crate::ProjectView;
 
 /// The code of a name taken by a table that Mergus did not make.
-const TAKEN: &str = "MG-0904";
+const TAKEN: &str = "MG-0517";
 
 /// The refusal of each name that the project of `view` gives to a table, and that a table or a view
 /// of a person has already in the store `catalog`. The store is attached read-only.

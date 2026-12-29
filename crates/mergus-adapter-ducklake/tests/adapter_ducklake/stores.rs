@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use mergus_adapter_ducklake::{STORE, manifest_location, store_catalog};
+use mergus_adapter_ducklake::{STORE, manifest_location, opening_statements, store_catalog};
 use mergus_ports::{DuckLakeCatalog, FileSystem};
 use mergus_project::{Catalog, LayoutError, Warehouse, read_configuration};
 use mergus_sim::SimFileSystem;
@@ -111,4 +111,35 @@ fn mg_req_0532_1_no_other_kind_of_store_is_read() {
         let keys = format!("[{former}]\nlocation = \"x\"\n");
         assert_eq!(refused(&keys), [format!("MG-0304 {former}")]);
     }
+}
+
+/// MG-REQ-0544.4 and MG-REQ-1052: who copies the lines asks PostgreSQL for a verified server, unless
+/// it is on the same computer.
+#[test]
+fn mg_req_0544_4_the_lines_of_a_server_ask_for_tls() {
+    let keys = "[warehouse]\ncatalog = { secret = \"store\" }\ndata = \"/mnt/d\"\n";
+    let attach = |connection: &str| {
+        let lines = opening_statements(&catalog(keys, Some(connection)).unwrap());
+        let mut attach = lines.into_iter().filter(|line| line.starts_with("ATTACH"));
+        attach.next().unwrap()
+    };
+    for (given, expected) in [
+        (
+            "host=pg dbname=sales user=mergus password=hunter2",
+            "'ducklake:postgres:host=pg dbname=sales sslmode=verify-full'",
+        ),
+        (
+            "postgresql://mergus:hunter2@pg:5433/sales?sslmode=verify-full",
+            "'ducklake:postgres:host=pg port=5433 dbname=sales sslmode=verify-full'",
+        ),
+        (
+            "host=localhost dbname=sales sslmode=disable",
+            "'ducklake:postgres:host=localhost dbname=sales'",
+        ),
+    ] {
+        let attach = attach(given);
+        assert!(attach.contains(expected), "{given}: {attach}");
+    }
+    let lines = opening_statements(&catalog("", None).unwrap()).concat();
+    assert!(!lines.contains("sslmode"), "{lines}");
 }

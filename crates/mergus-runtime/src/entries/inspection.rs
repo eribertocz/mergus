@@ -154,8 +154,8 @@ commands! {
     /// # fn main() { on_a_project(|ports, call, listener| {
     /// let request = CatalogOpenRequest::new([]).unwrap();
     /// let done = catalog_open(ports, call, &request, listener).unwrap();
-    /// let Some(Outcome::StoreOpens { duckdb, .. }) = done.outcome else { panic!() };
-    /// assert_eq!(duckdb.last().unwrap(), "USE store.gold;");
+    /// let Some(Outcome::StoreOpens(opens)) = done.outcome else { panic!() };
+    /// assert_eq!(opens.duckdb.last().unwrap(), "USE store.gold;");
     /// # }) }
     /// ```
     pub fn catalog_open(CatalogOpenRequest) is CatalogOpen;

@@ -8,7 +8,7 @@ use mergus_ops::OpsPlace;
 use mergus_ports::{Database, FileSystem, PortError, quote_literal, sql};
 
 use super::place::{OPERATIONS, STORE, Side};
-use super::query::{has_schema, run, texts};
+use super::query::{has_mark, has_schema, holds, run, texts};
 use super::{MoveError, failed, schema};
 
 /// The end of the name of a file that a move is writing.
@@ -32,12 +32,26 @@ impl Side {
     fn begin_in_postgresql(&self, database: &dyn Database, mark: &str) -> Result<Self, MoveError> {
         let mut server = self.server(database)?;
         for name in [STORE, OPERATIONS] {
-            let (name, mark) = (schema(name), quote_literal(mark));
-            // Only the copy of a stopped move or an empty schema is here: `empty` looked.
+            let marked = has_mark(server.as_mut(), name, mark)?;
+            let (of, comment) = (schema(name), quote_literal(mark));
+            // Only what a move of this project left is dropped with all it holds. PostgreSQL
+            // refuses to drop another schema that holds something (MG-REQ-0018.3).
+            let drop = if marked {
+                sql!("DROP SCHEMA IF EXISTS {of} CASCADE", of)
+            } else {
+                sql!("DROP SCHEMA IF EXISTS {of} RESTRICT", of)
+            };
+            if let Err(error) = run(server.as_mut(), &drop) {
+                if !marked && holds(server.as_mut(), name)? {
+                    return Err(MoveError::NotEmpty {
+                        place: self.store.name.clone(),
+                    });
+                }
+                return Err(error);
+            }
             for statement in [
-                sql!("DROP SCHEMA IF EXISTS {name} CASCADE", name),
-                sql!("CREATE SCHEMA {name}", name),
-                sql!("COMMENT ON SCHEMA {name} IS {mark}", name, mark),
+                sql!("CREATE SCHEMA {of}", of),
+                sql!("COMMENT ON SCHEMA {of} IS {comment}", of, comment),
             ] {
                 run(server.as_mut(), &statement)?;
             }

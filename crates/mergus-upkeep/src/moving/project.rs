@@ -3,17 +3,25 @@
 
 use std::path::Path;
 
+use mergus_contracts::generated::mergus_events_v1::{self, CatalogMove};
 use mergus_contracts::hash::sha256_hex;
 use mergus_contracts::{Diagnostic, Text, Told, text};
+use mergus_load::written;
 use mergus_ports::{Clock, Database, FileSystem, PortError};
 use mergus_project::{Catalog, Configuration, SecretForm, catalog_of, toml_to_json};
 use serde_json::{Value, json};
 
-use super::{Copied, Moving, NOT_MOVED, Side, former_files, wait_for_move, with_catalog};
+use super::{
+    Copied, MoveError, Moving, NOT_MOVED, Side, failed, former_files, wait_for_move, with_catalog,
+};
 use crate::UpkeepError;
 
 /// The file that says which secret opens the PostgreSQL that holds a former catalog, for `doctor`.
 const FORMER: &str = "mergus/operations/former-postgresql.json";
+
+/// The file that says which catalog `project.toml` was about to name: from then on that one is in
+/// use, and it still has the mark of a copy that no project uses (MG-REQ-0535.3).
+const NAMING: &str = "mergus/operations/moving";
 
 /// A project between two catalogs.
 #[derive(Clone, Copy)]
@@ -41,12 +49,14 @@ impl ProjectMove<'_> {
         )
     }
 
-    /// Writes `project.toml`, whole or not at all.
+    /// Writes `project.toml`, whole or not at all, once a file of the project says which catalog
+    /// it is about to name.
     ///
     /// # Errors
     ///
     /// Fails when it cannot be written: the project has the catalog it had.
     pub fn write(&self) -> Result<(), UpkeepError> {
+        self.keep(NAMING, &self.to.warehouse(self.root).catalog.name())?;
         let file = &self.from.project.path;
         let path = self.root.join(file);
         let new = path.with_extension("toml.new");
@@ -67,19 +77,29 @@ impl ProjectMove<'_> {
         let Catalog::Postgres { secret } = self.from.warehouse(self.root).catalog else {
             return Ok(());
         };
-        let path = self.root.join(FORMER);
         let text = json!({ "catalog": secret, "renamed": renamed }).to_string();
+        self.keep(FORMER, &text)
+    }
+
+    /// Writes `text` in the file `name` of the project.
+    fn keep(&self, name: &str, text: &str) -> Result<(), UpkeepError> {
+        let path = self.root.join(name);
         self.files
             .create_dir_all(path.parent().unwrap_or(self.root))
             .and_then(|()| self.files.write(&path, text.as_bytes()))
-            .map_err(|error| UpkeepError::unwritable(Path::new(FORMER), error.text()))
+            .map_err(|error| UpkeepError::unwritable(Path::new(name), error.text()))
     }
 
     /// Renames the former side of `moving`, and returns where it is kept. The new one is in use:
     /// one that keeps its name is only told.
     #[must_use]
     pub fn retire(&self, moving: &Moving<'_>) -> (Vec<String>, Option<Diagnostic>) {
-        match moving.retire() {
+        let retired = moving
+            .to
+            .used(moving.database, self.files)
+            .and_then(|()| named(self.files, self.root))
+            .and_then(|()| moving.retire());
+        match retired {
             Ok(kept) => (kept.iter().map(|place| self.shown(place)).collect(), None),
             Err(error) => {
                 let warning = Diagnostic::warning_of_code(NOT_MOVED, error.text());
@@ -88,18 +108,58 @@ impl ProjectMove<'_> {
         }
     }
 
+    /// The move of the two catalogs, each opened by `side`.
+    ///
+    /// # Errors
+    ///
+    /// Fails as `side` does.
+    pub fn moving<'b, E>(
+        &'b self,
+        database: &'b dyn Database,
+        clock: &'b dyn Clock,
+        side: impl Fn(&Configuration) -> Result<Side, E>,
+    ) -> Result<Moving<'b>, E> {
+        Ok(Moving {
+            database,
+            files: self.files,
+            clock,
+            from: side(self.from)?,
+            to: side(self.to)?,
+            mark: self.mark(),
+        })
+    }
+
+    /// The move as data (MG-REQ-0192): what it copied, and where the former catalog is `kept`;
+    /// `None` when nothing was moved.
+    #[must_use]
+    pub fn result(&self, copied: Copied, kept: Option<&[String]>) -> CatalogMove {
+        let [from, to] = self.places();
+        CatalogMove {
+            from,
+            to,
+            copied: mergus_events_v1::Copied {
+                tables: copied.tables,
+                versions: copied.versions,
+                files: copied.files,
+                operations: copied.operations,
+            },
+            kept: kept.unwrap_or_default().to_vec(),
+            moved: kept.is_some(),
+        }
+    }
+
+    /// The names of the catalog the project had and of the new one.
+    fn places(&self) -> [String; 2] {
+        [self.from, self.to]
+            .map(|configuration| self.shown(&configuration.warehouse(self.root).catalog.name()))
+    }
+
     /// What is copied and where.
     #[must_use]
     pub fn lines(&self, copied: Copied) -> Vec<Text> {
-        let name = |configuration: &Configuration| {
-            self.shown(&configuration.warehouse(self.root).catalog.name())
-        };
+        let [from, to] = self.places();
         vec![
-            text!(
-                "upkeep-move-from-to",
-                from = name(self.from),
-                to = name(self.to)
-            ),
+            text!("upkeep-move-from-to", from, to),
             text!(
                 "upkeep-move-copies",
                 tables = copied.tables,
@@ -115,6 +175,40 @@ impl ProjectMove<'_> {
         let path = Path::new(place);
         path.strip_prefix(self.root)
             .map_or_else(|_| place.to_owned(), |path| path.display().to_string())
+    }
+}
+
+/// Takes the mark of a copy off the catalog of the project at `root`, read as `configuration`, when
+/// the move that made it stopped after `project.toml` named it: a move that begins again must not
+/// take what the project wrote since for its own copy (MG-REQ-0535.3). `side` gives the side of
+/// that catalog. Called before the project writes in it.
+///
+/// # Errors
+///
+/// Fails when the mark cannot be taken off, and as `side` does.
+pub fn used<E: From<MoveError>>(
+    (files, database): (&dyn FileSystem, Option<&dyn Database>),
+    root: &Path,
+    configuration: &Configuration,
+    side: impl FnOnce() -> Result<Side, E>,
+) -> Result<(), E> {
+    let named_now = configuration.warehouse(root).catalog.name();
+    let (Ok(name), Some(database)) = (files.read(&root.join(NAMING)), database) else {
+        return Ok(());
+    };
+    // `project.toml` names the former one: the copy is not in use.
+    if name != named_now.as_bytes() {
+        return Ok(());
+    }
+    side()?.used(database, files)?;
+    Ok(named(files, root)?)
+}
+
+/// Forgets which catalog was being named: it has no mark.
+fn named(files: &dyn FileSystem, root: &Path) -> Result<(), MoveError> {
+    match files.remove_file(&root.join(NAMING)) {
+        Ok(()) | Err(PortError::NotFound(_)) => Ok(()),
+        Err(error) => Err(failed(text!("upkeep-move-to-make"))(error)),
     }
 }
 
@@ -143,6 +237,30 @@ pub fn remembered(files: &dyn FileSystem, root: &Path) -> Option<(String, bool)>
     let value: Value = serde_json::from_slice(&bytes).ok()?;
     let renamed = value["renamed"].as_bool().unwrap_or(true);
     Some((value["catalog"].as_str()?.to_owned(), renamed))
+}
+
+/// The project at `root` with the catalog that it had before the one of `configuration`, when the
+/// move that changed it stopped before it renamed the former one (MG-REQ-0535.3).
+#[must_use]
+pub fn left_behind(
+    files: &dyn FileSystem,
+    root: &Path,
+    configuration: &Configuration,
+) -> Option<Configuration> {
+    let mut former = configuration.clone();
+    let is_left = match configuration.warehouse(root).catalog {
+        Catalog::Postgres { .. } => {
+            set_catalog(&mut former, None);
+            written(files, &former.warehouse(root).catalog)
+        }
+        Catalog::Sqlite { .. } => {
+            let left = remembered(files, root).filter(|(_, renamed)| !renamed);
+            let secret = left.map(|(secret, _)| secret);
+            set_catalog(&mut former, secret.as_deref());
+            secret.is_some()
+        }
+    };
+    is_left.then_some(former)
 }
 
 /// The text of `project.toml` with the catalog of `secret`, and the configuration it gives; `None`

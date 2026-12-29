@@ -38,7 +38,7 @@ fn mg_req_1222_an_environment_of_the_prod_store_is_promoted_into_it() {
     assert!(matches!(never, PromoteError::NeverPublished { .. }));
 
     // The place the store has today: one that moved needs a DuckDB (MG-REQ-0530.3).
-    let (_, here) = store(&root);
+    let (catalog, here) = store(&root);
     publish_both(&root, &here, "1");
     let staging = source("staging").unwrap();
     assert_eq!(staging.prod_id(), Some(PROD_MANIFEST));
@@ -49,6 +49,7 @@ fn mg_req_1222_an_environment_of_the_prod_store_is_promoted_into_it() {
         clock: &clock,
         random: &RealRandom::new(),
         database: None,
+        store: &catalog,
     };
     let promotion = Promotion {
         run_id: "2cf7651916cd43dd8448eb211c80319c",

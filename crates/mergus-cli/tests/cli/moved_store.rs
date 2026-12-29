@@ -153,7 +153,7 @@ fn served(root: &Path, model: &str) -> Vec<i64> {
 
 /// Commits the files of the project `root` to a new repository, on the branch `main`, which a
 /// promotion asks for.
-fn committed(root: &Path) {
+pub fn committed(root: &Path) {
     write(&root.join(".gitignore"), "mergus/\nwarehouse/\n");
     for args in [
         &["init", "--quiet", "--initial-branch", "main"][..],

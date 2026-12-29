@@ -10,9 +10,10 @@ use std::sync::Arc;
 
 use arrow::ipc::writer::FileWriter;
 use mergus_adapter::{AdapterError, VersionRef};
-use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeSession, SqlCatalog, store_catalog};
+use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeSession, SqlCatalog};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
+use mergus_load::store_of;
 use mergus_plan::{Plan, Storage, physical_name};
 use mergus_ports::{Clock, Database, DuckLakeAccess, FileSystem};
 use mergus_project::{Configuration, Layout, PROD, Source, is_dev};
@@ -21,6 +22,8 @@ use mergus_publish::{
 };
 use mergus_security::PiiDecisions;
 use mergus_source::declared_tables;
+
+use crate::CyclePorts;
 
 mod reused;
 
@@ -140,24 +143,26 @@ pub fn shares_prod_gold(configuration: &Configuration, environment: &str) -> boo
 /// Fails with [`ReuseError::ProdUnreadable`] when the pointer or the manifest cannot be
 /// read (MG-REQ-1203.3).
 pub fn prod_manifest(
-    files: &dyn FileSystem,
+    ports: &CyclePorts<'_>,
     root: &Path,
     configuration: &Configuration,
 ) -> Result<Option<MergusManifest>, ReuseError> {
     let warehouse = prod_warehouse(configuration, root);
-    let catalog = published_in(files, &warehouse);
+    let catalog = published_in(ports.files, &warehouse);
     let previous = Previous::read(&catalog, PROD).map_err(|error| ProdUnreadable {
         location: warehouse.location.display().to_string(),
         reason: error.text(),
     })?;
     let manifest = previous.map(|previous| previous.manifest().clone());
-    // MG-REQ-0530.2: the folder of a store in files may have moved since it was published.
-    Ok(
-        manifest.map(|manifest| match store_catalog(&warehouse, None) {
-            Some(store) => placed_today(manifest, &store),
-            None => manifest,
-        }),
-    )
+    // MG-REQ-0530.2, MG-REQ-0535: the store may have moved since it was published. Without the value
+    // of its secret nothing of it is read, and what reads it says so.
+    let prod = configuration.for_environment(PROD).ok();
+    let secrets = ports.catalog_secrets();
+    let store = prod.and_then(|prod| store_of(&prod, root, &secrets, ports.files).ok());
+    Ok(manifest.map(|manifest| match &store {
+        Some(store) => placed_today(manifest, &store.catalog),
+        None => manifest,
+    }))
 }
 
 /// The published name of each gold model of `layout`, by model name.
@@ -316,7 +321,7 @@ pub fn read_reused(
     let unreadable = |reason: Text| {
         ReuseError::from(ProdUnreadable {
             location: ports.store.name.clone(),
-            reason: ports.store.redact(&reason),
+            reason,
         })
     };
     let adapter = prod_adapter(ports).map_err(|error| unreadable(error.text()))?;

@@ -14,7 +14,6 @@ load-load-no-pii-key = a `[pii]` decision pseudonymizes, and the secret `{ "{" }
 load-load-missing-pii-column = `[pii]` key `{ $table }.{ $column }` of source `{ $source_name }` names column `{ $column }`, which table `{ $table }` does not have in the source
 load-repeated-key = table `{ $table }` of source `{ $source_name }` returned the key `{ $key }` twice; nothing was written to raw
 load-missing-connection = the warehouse catalog `{ $secret }` was opened without the value of its secret
-load-store-not-attached = the warehouse `{ $catalog }` cannot be opened: { $kind }
 load-rows = the rows of table `{ $table }` cannot be written to raw: { $error }
 load-storage = raw storage failed: { $error }
 load-registry = the marks of the loads `mergus.loads` failed: { $error }

@@ -8,10 +8,10 @@ use mergus_load::SqlCatalog;
 use mergus_ops::OpsSettings;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, Extension, FileSystem, PortError, SqlText,
-    SqlValue, message, quote_literal, quote_qualified, sql, verified_connection,
+    SqlValue, quote_qualified, sql, verified_secret,
 };
 
-use super::query::{asked, texts};
+use super::query::{asked, has_mark, holds, texts};
 use super::{MoveError, failed, schema};
 
 /// The schema of the catalog in PostgreSQL (MG-REQ-0532.3).
@@ -72,22 +72,9 @@ impl Side {
         self.store
             .catalog
             .postgres()
-            .map(verified_connection)
+            .map(verified_secret)
             .transpose()
             .map_err(failed(text!("upkeep-move-to-connect")))
-    }
-
-    /// `error` without the connection it may hold.
-    pub(super) fn hidden(&self, error: PortError) -> PortError {
-        match error {
-            error @ (PortError::Contended { .. }
-            | PortError::UnverifiedTls { .. }
-            | PortError::OtherEncryption { .. }) => error,
-            _ if self.store.catalog.postgres().is_some() => {
-                PortError::Failed(message!("upkeep-not-connected", place = &self.store.name))
-            }
-            error => error,
-        }
     }
 
     /// Attaches its catalog and its operations to `session`, under names that begin with `name`.
@@ -101,7 +88,6 @@ impl Side {
         let connection = self.connection()?;
         let mut one = |place: String, of: &'static str, extension| {
             attach_part(session, (name, of), (extension, read_only), place)
-                .map_err(|error| self.hidden(error))
                 .map_err(failed(text!("upkeep-move-to-connect")))
         };
         if let Some(connection) = connection {
@@ -150,7 +136,8 @@ impl Side {
         }
     }
 
-    /// Checks that no store but the copy `mark` of a stopped move is here (MG-REQ-0535.1).
+    /// Checks that nothing but the copy `mark` of a stopped move is here (MG-REQ-0535.1): a table, a
+    /// function or anything else that a person made (MG-REQ-0018.3).
     pub(super) fn empty(
         &self,
         database: &dyn Database,
@@ -161,16 +148,7 @@ impl Side {
         if self.connection()?.is_some() {
             let mut server = self.server(database)?;
             for name in [STORE, OPERATIONS] {
-                let of = quote_literal(name);
-                let mark = quote_literal(mark);
-                let tables = sql!(
-                    "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
-                     WHERE n.nspname = {of} \
-                     AND coalesce(obj_description(n.oid, 'pg_namespace'), '') <> {mark}",
-                    of,
-                    mark
-                );
-                held |= asked(server.as_mut(), &tables)? > 0;
+                held |= !has_mark(server.as_mut(), name, mark)? && holds(server.as_mut(), name)?;
             }
         } else if !self.is_marked(files)? {
             for file in self.sqlite_files() {
@@ -219,9 +197,7 @@ impl Side {
                 )?;
                 Ok(session)
             });
-        opened
-            .map_err(|error| self.hidden(error))
-            .map_err(failed(doing()))
+        opened.map_err(failed(doing()))
     }
 }
 

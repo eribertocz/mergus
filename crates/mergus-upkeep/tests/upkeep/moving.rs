@@ -5,7 +5,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use arrow::array::AsArray;
 use arrow::datatypes::Int64Type;
@@ -13,12 +12,13 @@ use mergus_adapter_ducklake::SqlCatalog;
 use mergus_ops::{OpsPlace, OpsSettings, OpsStore};
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Entry,
-    Environment, Extension, FileLock, FileSystem, Message, PortError, SeekRead, SqlText, SqlValue,
-    sql,
+    Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Environment,
+    Extension, FileSystem, PortError, SqlText, SqlValue, sql,
 };
 use mergus_project::{Configuration, read_configuration};
-use mergus_upkeep::{MoveError, Moving, ProjectMove, Side, hold_writers};
+use mergus_upkeep::{MoveError, Moving, ProjectMove, Side, hold_writers, set_catalog, used};
+
+use crate::ending::Ending;
 
 /// The database, or `None` where its extensions cannot be had.
 fn database() -> Option<RealDatabase> {
@@ -166,21 +166,41 @@ fn moving<'a>(
     }
 }
 
+/// The configuration of the project at `root`, and the one it has once its catalog moved.
+fn both(root: &Path) -> [Configuration; 2] {
+    let old = read_configuration(&RealFileSystem, root).unwrap();
+    let mut new = old.clone();
+    set_catalog(&mut new, Some("{ secret = \"lake\" }"));
+    [old, new]
+}
+
+/// The project at `root` between the two of `configurations`.
+fn between<'a>(
+    files: &'a dyn FileSystem,
+    root: &'a Path,
+    [from, to]: &'a [Configuration; 2],
+) -> ProjectMove<'a> {
+    ProjectMove {
+        files,
+        root,
+        from,
+        to,
+        text: NEW,
+    }
+}
+
 /// What `mergus catalog move` does with `moving`, once a person confirmed.
 fn moved(
     moving: &Moving<'_>,
-    (root, configuration): (&Path, &Configuration),
+    (root, configurations): (&Path, &[Configuration; 2]),
 ) -> Result<Vec<String>, String> {
-    let project = ProjectMove {
-        files: moving.files,
-        root,
-        from: configuration,
-        to: configuration,
-        text: NEW,
-    };
+    let project = between(moving.files, root, configurations);
     moving.copy().map_err(|error| error.to_string())?;
     project.write().map_err(|error| error.to_string())?;
-    moving.retire().map_err(|error| error.to_string())
+    match project.retire(moving) {
+        (kept, None) => Ok(kept),
+        (_, Some(warning)) => Err(warning.message.to_string()),
+    }
 }
 
 /// The former catalog and operations, once retired.
@@ -205,8 +225,7 @@ fn mg_req_0535_catalogs_moved_without_moving_data() {
     assert_eq!(names(&root, "new"), [""; 0]);
     assert_eq!(names(&root, "old"), ["lake.sqlite", "operations.sqlite"]);
 
-    let configuration = read_configuration(&RealFileSystem, &root).unwrap();
-    let kept = moved(&moving, (&root, &configuration)).unwrap();
+    let kept = moved(&moving, (&root, &both(&root))).unwrap();
     assert_eq!(kept.len(), 2, "{kept:?}");
     assert_eq!(names(&root, "old"), FORMER);
     assert_eq!(names(&root, "new"), ["lake.sqlite", "operations.sqlite"]);
@@ -243,6 +262,29 @@ fn mg_req_0535_catalogs_moved_without_moving_data() {
     assert_eq!(content(&database, &moving.to), after);
 }
 
+/// Ends the move `again`, which was stopped before `project.toml` named the new catalog, or after it
+/// when `is_new`: then it is in use, and what the project writes there is no copy that a move may
+/// begin again.
+fn ended(
+    again: &Moving<'_>,
+    (root, configurations): (&Path, &[Configuration; 2]),
+    is_new: bool,
+) -> Result<(), String> {
+    let in_use = &configurations[usize::from(is_new)];
+    let side = || Ok::<_, MoveError>(again.to.clone());
+    let ports = (again.files, Some(again.database));
+    used(ports, root, in_use, side).map_err(|error| error.to_string())?;
+    if !is_new {
+        return moved(again, (root, configurations)).map(|_| ());
+    }
+    match again.check() {
+        Err(MoveError::NotEmpty { .. }) => {}
+        other => return Err(format!("the catalog in use can be written over: {other:?}")),
+    }
+    let (_, warning) = between(again.files, root, configurations).retire(again);
+    warning.map_or(Ok(()), |warning| Err(warning.message.to_string()))
+}
+
 /// MG-REQ-0535.3: the program that moves the catalog ends at each step of its files in turn, and at
 /// each the catalog that `project.toml` names is whole, and the same command ends the move.
 #[test]
@@ -252,12 +294,12 @@ fn mg_req_0535_3_a_move_stopped_at_any_step_begins_again() {
     let mut named = [0, 0];
     for steps in 0.. {
         let root = project(&database, &format!("stopped-{steps}"));
-        let configuration = read_configuration(&RealFileSystem, &root).unwrap();
+        let configurations = both(&root);
         let ending = Ending::after(steps);
         let whole = content(&database, &side(&root, "old"));
         let stopped = moved(
             &moving(&database, (&ending, &clock), &root),
-            (&root, &configuration),
+            (&root, &configurations),
         );
         let text = RealFileSystem
             .read(&root.join("code/project.toml"))
@@ -266,19 +308,12 @@ fn mg_req_0535_3_a_move_stopped_at_any_step_begins_again() {
         assert!(is_new || text == OLD.as_bytes(), "step {steps}: {text:?}");
         named[usize::from(is_new)] += 1;
         let again = moving(&database, (&RealFileSystem, &clock), &root);
-        if is_new {
-            again
-                .retire()
-                .unwrap_or_else(|error| panic!("step {steps}: {error}"));
-        } else {
-            assert_eq!(
-                content(&database, &again.from)[..3],
-                whole[..3],
-                "step {steps}"
-            );
-            moved(&again, (&root, &configuration))
-                .unwrap_or_else(|error| panic!("step {steps}: {error}"));
+        if !is_new {
+            let old = content(&database, &again.from);
+            assert_eq!(old[..3], whole[..3], "step {steps}");
         }
+        ended(&again, (&root, &configurations), is_new)
+            .unwrap_or_else(|error| panic!("step {steps}: {error}"));
         assert_eq!(
             content(&database, &again.to)[..3],
             whole[..3],
@@ -306,85 +341,4 @@ fn mg_req_0535_1_one_move_at_a_time() {
     assert!(hold_writers(&RealFileSystem, &root).unwrap().is_none());
     drop(held);
     assert!(hold_writers(&RealFileSystem, &root).unwrap().is_some());
-}
-
-/// The files of this computer for a program that ends after some changes: it changes nothing more.
-struct Ending {
-    left: AtomicUsize,
-}
-
-impl Ending {
-    fn after(steps: usize) -> Self {
-        Self {
-            left: AtomicUsize::new(steps),
-        }
-    }
-
-    /// Whether the program is still there for one change more.
-    fn step(&self) -> Result<(), PortError> {
-        self.left
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
-                left.checked_sub(1)
-            })
-            .map(|_| ())
-            .map_err(|_| PortError::Failed(Message::said("the program ended")))
-    }
-}
-
-impl FileSystem for Ending {
-    fn read(&self, path: &Path) -> Result<Vec<u8>, PortError> {
-        RealFileSystem.read(path)
-    }
-
-    fn open(&self, path: &Path) -> Result<Box<dyn SeekRead>, PortError> {
-        RealFileSystem.open(path)
-    }
-
-    fn create(&self, path: &Path) -> Result<Box<dyn std::io::Write + Send>, PortError> {
-        self.step().and_then(|()| RealFileSystem.create(path))
-    }
-
-    fn write(&self, path: &Path, contents: &[u8]) -> Result<(), PortError> {
-        self.step()
-            .and_then(|()| RealFileSystem.write(path, contents))
-    }
-
-    fn lock(&self, path: &Path) -> Result<Option<FileLock>, PortError> {
-        RealFileSystem.lock(path)
-    }
-
-    fn remove_file(&self, path: &Path) -> Result<(), PortError> {
-        self.step().and_then(|()| RealFileSystem.remove_file(path))
-    }
-
-    fn remove_dir_all(&self, path: &Path) -> Result<(), PortError> {
-        self.step()
-            .and_then(|()| RealFileSystem.remove_dir_all(path))
-    }
-
-    fn rename(&self, from: &Path, to: &Path) -> Result<(), PortError> {
-        self.step().and_then(|()| RealFileSystem.rename(from, to))
-    }
-
-    fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), PortError> {
-        self.step()
-            .and_then(|()| RealFileSystem.rename_dir(from, to))
-    }
-
-    fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
-        self.step()
-            .and_then(|()| RealFileSystem.create_dir_all(path))
-    }
-
-    fn list_dir(&self, path: &Path) -> Result<Vec<PathBuf>, PortError> {
-        RealFileSystem.list_dir(path)
-    }
-
-    fn entry(&self, path: &Path) -> Result<Entry, PortError> {
-        RealFileSystem.entry(path)
-    }
-
-    fn exists(&self, path: &Path) -> Result<bool, PortError> {
-        RealFileSystem.exists(path)
-    }
 }

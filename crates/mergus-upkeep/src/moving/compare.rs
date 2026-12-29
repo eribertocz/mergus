@@ -111,7 +111,6 @@ fn read(database: &dyn Database, side: &Side) -> Result<Vec<String>, MoveError> 
     };
     session
         .attach_ducklake(catalog, &access)
-        .map_err(|error| side.hidden(error))
         .map_err(failed(doing()))?;
     let session = session.as_mut();
     let alias = [catalog.alias.as_str()];

@@ -22,7 +22,7 @@ pub fn measure_raw<'a>(
         let Some(snapshot) = snapshot.filter(|_| !tables.is_empty()) else {
             return Ok(0);
         };
-        let failure = |error: RawError| raw_failure(&store, &error);
+        let failure = |error: RawError| raw_failure(&error);
         let mut session = read_store(database, &store).map_err(failure)?;
         let mut total: u64 = 0;
         for table in &tables {

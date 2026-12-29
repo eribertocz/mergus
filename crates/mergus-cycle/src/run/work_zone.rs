@@ -2,8 +2,9 @@
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
-use mergus_ports::{FileLock, FileSystem, PortError, message};
+use mergus_ports::{Clock, FileLock, FileSystem, PortError, message};
 use mergus_publish::{RUNS, scratch_dir};
 
 use super::RunError;
@@ -92,7 +93,7 @@ fn sweep(files: &dyn FileSystem, runs: &Path, run_id: &str) -> Result<(), PortEr
 /// # Errors
 ///
 /// Fails when the locks cannot be read.
-pub fn other_run_alive(
+pub(crate) fn other_run_alive(
     files: &dyn FileSystem,
     work: &Path,
     run_id: &str,
@@ -109,6 +110,29 @@ pub fn other_run_alive(
         {
             return Ok(true);
         }
+    }
+    Ok(false)
+}
+
+/// How many times [`runs_ended`] looks, and the pause between two looks.
+const LOOKS: u32 = 600;
+const PAUSE: Duration = Duration::from_millis(100);
+
+/// Waits for the runs of the work folder `work` to end, up to a minute. Returns whether they did.
+///
+/// # Errors
+///
+/// Fails as [`other_run_alive`] does.
+pub(crate) fn runs_ended(
+    files: &dyn FileSystem,
+    clock: &dyn Clock,
+    work: &Path,
+) -> Result<bool, RunError> {
+    for _ in 0..LOOKS {
+        if !other_run_alive(files, work, "")? {
+            return Ok(true);
+        }
+        clock.sleep(PAUSE);
     }
     Ok(false)
 }

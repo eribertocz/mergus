@@ -35,6 +35,8 @@ mod sandbox;
 mod sandbox_tests;
 mod store;
 #[cfg(test)]
+mod store_tests;
+#[cfg(test)]
 mod tests;
 mod zones;
 
@@ -457,9 +459,14 @@ fn unprepared(error: duckdb::Error) -> PortError {
 
 /// Converts a DuckDB error into a [`PortError`].
 fn failed(error: duckdb::Error) -> PortError {
-    let detail = error.to_string();
+    told(&error.to_string())
+}
+
+/// The failure that DuckDB tells with `detail`, without the connection it may hold.
+fn told(detail: &str) -> PortError {
+    let detail = store::without_connection(detail);
     if store::MET.iter().any(|words| detail.contains(words)) {
         return PortError::Contended { detail };
     }
-    PortError::Failed(message!("ports-duckdb-cannot-run", error))
+    PortError::Failed(message!("ports-duckdb-cannot-run", error = detail))
 }

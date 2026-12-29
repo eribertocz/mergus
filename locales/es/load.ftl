@@ -14,7 +14,6 @@ load-load-no-pii-key = una decisión de `[pii]` seudonimiza, y no se resolvió e
 load-load-missing-pii-column = la clave `{ $table }.{ $column }` de `[pii]` del origen `{ $source_name }` nombra la columna `{ $column }`, que la tabla `{ $table }` no tiene en el origen
 load-repeated-key = la tabla `{ $table }` del origen `{ $source_name }` devolvió la clave `{ $key }` dos veces; no se escribió nada en raw
 load-missing-connection = el catálogo del almacén `{ $secret }` se abrió sin el valor de su secreto
-load-store-not-attached = el almacén `{ $catalog }` no se puede abrir: { $kind }
 load-rows = las filas de la tabla `{ $table }` no se pueden escribir en raw: { $error }
 load-storage = falló el almacenamiento de raw: { $error }
 load-registry = falló el registro de cargas `mergus.loads`: { $error }

@@ -107,8 +107,7 @@ pub fn open_store(
 ///
 /// # Errors
 ///
-/// Returns [`RawError::Storage`] when it cannot be attached. The text of a failure that can hold
-/// the connection of a catalog in PostgreSQL is not kept, only its kind.
+/// Returns [`RawError::Storage`] when it cannot be attached.
 pub fn read_store(
     database: &dyn Database,
     store: &SqlCatalog,
@@ -129,11 +128,6 @@ pub fn read_store(
                 catalog: store.name.clone(),
                 encrypted,
             },
-            error if store.catalog.postgres().is_some() => PortError::Failed(message!(
-                "load-store-not-attached",
-                catalog = &store.name,
-                kind = attach_kind(&error)
-            )),
             error => error,
         };
         RawError::Storage(DuckLakeError::Port(told).into())
@@ -141,24 +135,23 @@ pub fn read_store(
 }
 
 /// Takes the snapshot of the store for stage 5 (MG-REQ-0704): once the extractions are done, a
-/// session of `database` attaches it read-only and reads its latest snapshot. A failure names
-/// the catalog by [`SqlCatalog::name`], never by its resolved connection.
+/// session of `database` attaches it read-only and reads its latest snapshot.
 #[must_use]
 pub fn take_raw_snapshot<'a>(database: &'a dyn Database, store: SqlCatalog) -> RawSnapshot<'a> {
     Box::new(move || {
         let read = read_store(database, &store).and_then(|mut session| {
             latest_snapshot(session.as_mut(), &store.catalog.alias).map_err(RawError::Storage)
         });
-        read.map_err(|error| raw_failure(&store, &error))
+        read.map_err(|error| raw_failure(&error))
     })
 }
 
-/// The failure `error` of a read of raw in `store`, without its resolved connection.
-pub(crate) fn raw_failure(store: &SqlCatalog, error: &RawError) -> StepFailure {
+/// The failure `error` of a read of raw.
+pub(crate) fn raw_failure(error: &RawError) -> StepFailure {
     StepFailure {
         name: RAW.to_owned(),
         code: error.code(),
-        message: store.redact(&error.text()),
+        message: error.text(),
     }
 }
 

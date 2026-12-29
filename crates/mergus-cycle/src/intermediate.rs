@@ -303,7 +303,7 @@ impl<'a> Intermediates<'a> {
         StepFailure {
             name: name.to_owned(),
             code: error.code(),
-            message: self.store.redact(&error.text()),
+            message: error.text(),
         }
     }
 }

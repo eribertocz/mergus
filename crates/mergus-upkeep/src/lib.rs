@@ -26,8 +26,8 @@ pub use chains::{audit_chain, environment_chain};
 pub use copy::{PROJECT, missing_project};
 pub use error::UpkeepError;
 pub use moving::{
-    Copied, MoveError, Moving, NOT_MOVED, ProjectMove, Side, former, hold_writers, moved_project,
-    moved_since, remembered, set_catalog,
+    Copied, MoveError, Moving, NOT_MOVED, ProjectMove, Side, former, hold_writers, left_behind,
+    moved_project, moved_since, remembered, set_catalog, used,
 };
 pub use references::references;
 pub use rollback::{RollbackError, RollbackPlan, find_rollback, roll_back};

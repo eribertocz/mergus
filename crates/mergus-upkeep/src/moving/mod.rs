@@ -22,7 +22,9 @@ use mergus_ports::{
 
 pub use place::Side;
 use place::{Part, STORE, TABLES_OF};
-pub use project::{ProjectMove, former, moved_project, moved_since, remembered, set_catalog};
+pub use project::{
+    ProjectMove, former, left_behind, moved_project, moved_since, remembered, set_catalog, used,
+};
 use toml::with_catalog;
 
 /// The code of a move that cannot be done, or whose copy differs from what it copied.
@@ -203,15 +205,14 @@ impl Moving<'_> {
         copying.settle(&self.to, self.files)
     }
 
-    /// Ends a move once `project.toml` names the new side, also one that was stopped there: renames
-    /// the former side, which no command reads any more (MG-REQ-0535.5), and returns
+    /// Ends a move once `project.toml` names the new side, also one that was stopped there, and that
+    /// one has no mark ([`used`]): renames the former side, which no command reads any more (MG-REQ-0535.5), and returns
     /// where it is kept.
     ///
     /// # Errors
     ///
     /// Fails when it cannot be renamed: it stays under its name, and is not read either.
     pub fn retire(&self) -> Result<Vec<String>, MoveError> {
-        self.to.used(self.database, self.files)?;
         self.from.retire(self.database, self.files)
     }
 
@@ -229,7 +230,6 @@ impl Moving<'_> {
         let store = &self.from.store;
         session
             .attach_ducklake(&store.catalog, &DuckLakeAccess::default())
-            .map_err(|error| self.from.hidden(error))
             .map_err(failed(doing()))?;
         session
             .execute(
@@ -245,7 +245,6 @@ impl Moving<'_> {
         let mut session = self.session()?;
         session
             .attach_ducklake(&side.store.catalog, &DuckLakeAccess::default())
-            .map_err(|error| side.hidden(error))
             .map_err(failed(text!("upkeep-move-to-make")))?;
         OpsStore::open(self.database, self.files, &side.operations, self.clock)
             .map(|_| ())

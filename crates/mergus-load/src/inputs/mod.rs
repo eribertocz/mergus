@@ -245,7 +245,7 @@ impl<'a> RunInputs<'a> {
         }
         if let (Some(store), false) = (store, loaded.is_empty()) {
             let found = raw_columns(ports.database, store, &loaded)
-                .map_err(|error| InputError::Source(raw_failure(store, &error)))?;
+                .map_err(|error| InputError::Source(raw_failure(&error)))?;
             inputs.columns.extend(found);
         }
         Ok(inputs)

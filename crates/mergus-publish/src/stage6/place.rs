@@ -150,7 +150,6 @@ impl ProdGold {
     ) -> Result<(), PublishError> {
         let unreadable = |reason: Text| {
             let location = self.store.name.clone();
-            let reason = self.store.redact(&reason);
             let message = ProdUnreadable { location, reason }.text();
             failed(PublicationStep::Tests, "gold", PROD_UNREADABLE, message)
         };

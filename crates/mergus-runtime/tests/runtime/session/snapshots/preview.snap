@@ -65,6 +65,8 @@ Result(
             },
         ),
         parameters: None,
+        store_open: None,
+        catalog_move: None,
     },
 )
 exit code 0
@@ -120,6 +122,8 @@ Result(
             },
         ),
         parameters: None,
+        store_open: None,
+        catalog_move: None,
     },
 )
 exit code 0

@@ -10,7 +10,7 @@
 | `IntermediateTables`, `StoredRow` | The stored intermediates, in the schema `intermediate` of the store |
 | `SqlCatalog` | The catalog of a store and the name it has in messages, which holds no secret |
 | `STORE`, `store_catalog`, `manifest_location` | The store of a project as every connection attaches it, and its place as a manifest gives it |
-| `opening_statements`, `opening_in_python` | How another program opens the store (MG-REQ-0544.4) |
+| `opening`, `opening_statements` | How another program opens the store (MG-REQ-0544.4) |
 
 ## Data flow
 

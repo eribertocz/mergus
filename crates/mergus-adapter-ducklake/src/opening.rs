@@ -1,6 +1,7 @@
 //! The statements that open a store in other programs (MG-REQ-0544.4).
 
-use mergus_ports::{DuckLakeCatalog, quote_literal, sql};
+use mergus_contracts::generated::mergus_events_v1::StoreOpen;
+use mergus_ports::{DuckLakeCatalog, is_local, quote_literal, sql};
 use serde_json::Value;
 
 use crate::manifest_location;
@@ -33,16 +34,31 @@ pub fn opening_statements(catalog: &DuckLakeCatalog) -> Vec<String> {
         let schema = quote_literal(catalog.schema());
         options.push(&sql!(", META_SCHEMA {schema}", schema));
     }
-    let place = quote_literal(&manifest_location(catalog));
+    let mut place = manifest_location(catalog);
+    // MG-REQ-1052: who copies the lines asks for a verified server too.
+    if catalog.postgres().is_some_and(|given| !is_local(given)) {
+        place.push_str(" sslmode=verify-full");
+    }
+    let place = quote_literal(&place);
     let attach = sql!("ATTACH {place} AS store ({options});", place, options);
     lines.push(attach.as_str().to_owned());
     lines.push("USE store.gold;".to_owned());
     lines
 }
 
-/// The lines of Python that run `statements`.
+/// How other programs open `catalog`, for DuckDB and for Python.
 #[must_use]
-pub fn opening_in_python(statements: &[String]) -> Vec<String> {
+pub fn opening(catalog: &DuckLakeCatalog) -> StoreOpen {
+    let duckdb = opening_statements(catalog);
+    StoreOpen {
+        python: opening_in_python(&duckdb),
+        duckdb,
+        server: catalog.postgres().is_some(),
+    }
+}
+
+/// The lines of Python that run `statements`.
+fn opening_in_python(statements: &[String]) -> Vec<String> {
     let mut lines = vec![
         "import duckdb".to_owned(),
         "store = duckdb.connect()".to_owned(),

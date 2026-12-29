@@ -226,18 +226,13 @@ impl SqlWork<'_> {
         self.inputs.iter().map(table).collect()
     }
 
-    /// `message` with the resolved connection of each of its catalogs replaced by the
-    /// catalog's name (MG-REQ-0515.2), and each catalog the segment could not attach named
-    /// by that name rather than its alias; then with the connection of each PostgreSQL
+    /// `message` with each catalog the segment could not attach named by the catalog's name
+    /// rather than its alias (MG-REQ-0515.2); then with the connection of each PostgreSQL
     /// source it reads in place replaced by the source's name; last with the alias each
     /// source it reads in place is attached as replaced by the source's name, and the schema
     /// raw of the store by `raw`, the name its SQL reads it by (MG-REQ-0517.1).
     /// An alias is replaced only as a whole word, never inside a longer name.
     fn redact(&self, message: &Text) -> Text {
-        let message = self
-            .catalogs
-            .iter()
-            .fold(message.clone(), |message, raw| raw.redact(&message));
         message.rewritten(&|name, text| {
             let not_attached = self.catalogs.iter().find(|raw| raw.catalog.alias == text);
             match not_attached {

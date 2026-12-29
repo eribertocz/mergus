@@ -8,12 +8,14 @@ use mergus_adapter_ducklake::store_catalog;
 use mergus_contracts::hash::sha256_hex;
 use mergus_load::{InputError, catalog_connection};
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension, PortError, SqlText,
-    SqlValue, message, quote_literal, sql, verified_catalog,
+    Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension, FileSystem,
+    PortError, SqlText, SqlValue, message, quote_literal, sql, verified_catalog,
 };
 use mergus_project::Warehouse;
 use mergus_security::ExposeSecret as _;
 
+use super::RunError;
+use super::work_zone::runs_ended;
 use crate::CyclePorts;
 
 /// The lock of a run, held while this value lives.
@@ -64,6 +66,25 @@ pub fn shared_lock(
     lock(database, catalog, Asked::Run(run_id))
 }
 
+/// Waits for the runs of the work folder `work` to end, and then holds the PostgreSQL of `catalog`
+/// alone, while its catalog moves (MG-REQ-0535.1). `None` when a run is still under way, or the store is not free.
+///
+/// # Errors
+///
+/// Fails when the locks of the runs cannot be read.
+pub fn store_alone(
+    (files, clock): (&dyn FileSystem, &dyn Clock),
+    work: &Path,
+    database: Option<&dyn Database>,
+    catalog: &DuckLakeCatalog,
+) -> Result<Option<Option<SharedLock>>, RunError> {
+    if !runs_ended(files, clock, work)? {
+        return Ok(None);
+    }
+    let shared = database.map(|database| hold_store(database, catalog));
+    Ok(shared.transpose().ok().map(Option::flatten))
+}
+
 /// Holds the PostgreSQL of `catalog` alone, while its catalog moves (MG-REQ-0535.1); `None` when it
 /// is in SQLite.
 ///
@@ -71,7 +92,7 @@ pub fn shared_lock(
 ///
 /// Fails with [`PortError::Contended`] while a run of any computer writes in it, and as the
 /// database does; the connection is in no error.
-pub fn hold_store(
+fn hold_store(
     database: &dyn Database,
     catalog: &DuckLakeCatalog,
 ) -> Result<Option<SharedLock>, PortError> {

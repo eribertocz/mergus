@@ -10,6 +10,7 @@ command-repeated-option = option `{ $option }` is given more than once
 command-invalid-value = `{ $given }` is not a value of `{ $argument }`
 command-invalid-limit = `{ $given }` is not a value of `{ $option }`
 command-secret-argument = `secret set` takes only the name of the secret; the value is read from standard input
+command-not-a-secret-name = `{ $argument }` takes the name of a secret, not the connection that it keeps
 command-invalid-reason = the reason of `--reason` must hold text of at most { $limit } characters
 command-missing-argument = `{ $command }` needs the argument `{ $argument }`
 
@@ -20,6 +21,7 @@ command-hint-reason = Give `--reason` a text of 1 to { $limit } characters that 
 command-hint-remove = Remove `{ $given }`.
 command-hint-remove-one = Remove `{ $first }` or `{ $second }`.
 command-hint-secret = Give only the name, and write the value on standard input.
+command-hint-secret-name = Store the connection with `mergus secret set <name>`, which reads it from standard input, and give that name.
 command-hint-schema = Name a command, or give `--all`.
 command-hint-lineage = Give `--upstream` or `--downstream`.
 command-hint-give = Give `{ $argument }`.

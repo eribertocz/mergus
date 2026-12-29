@@ -92,7 +92,9 @@ pub use sql_parser::SqlParser;
 pub use sql_text::SqlText;
 #[doc(hidden)]
 pub use sql_text::check_placeholders;
-pub use tls::{verified_catalog, verified_connection, verified_secret, without_credentials};
+pub use tls::{
+    is_local, verified_catalog, verified_connection, verified_secret, without_credentials,
+};
 
 /// Whether a run is cancelled (MG-REQ-0708.1). Every clone shares one flag: it is set once,
 /// by the CLI on Ctrl-C, and read anywhere, so the run cycle and the engines it calls see the

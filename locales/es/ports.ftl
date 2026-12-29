@@ -13,6 +13,10 @@ ports-stopped = `{ $target }` no terminó en { $after } y se detuvo: { ports-can
 ports-conflict = `{ $target }` ya existe o cambió desde que se leyó
 ports-refused = { $detail }
 ports-unsupported-type = `{ $name }` no es un tipo de columna de DuckDB que Mergus pueda crear
+ports-store-not-connected = PostgreSQL no abrió el almacén con la conexión de su secreto{ $place ->
+    [none] { "" }
+   *[other] {" "}(`{ $place }`)
+  }
 ports-extension-unavailable = la extensión de DuckDB `{ $extension }` no está en `{ $directory }` y no se puede descargar de `{ $host }`
 ports-extension-rejected = la extensión de DuckDB `{ $extension }` en `{ $directory }` no pasó la comprobación de firma de DuckDB: { $detail }; elimina su archivo de la caché para que se descargue de nuevo
 ports-unverified-tls = la conexión de PostgreSQL `{ $connection }` pone `sslmode={ $sslmode }`, que no verifica el certificado del servidor ni su nombre; solo puede hacerlo una conexión local, así que usa `sslmode=verify-full`

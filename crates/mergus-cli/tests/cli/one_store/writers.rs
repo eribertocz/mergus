@@ -109,7 +109,7 @@ fn mg_req_0532_5_a_table_of_a_person_is_not_touched() {
         }
         let errors = refused(&root, &["run"]);
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert_eq!(errors[0].0, "MG-0904", "{errors:?}");
+        assert_eq!(errors[0].0, "MG-0517", "{errors:?}");
         let refused_name = format!("{schema}.{name}");
         assert!(errors[0].1.contains(&refused_name), "{errors:?}");
         assert_kept(&root, &["store", schema, name]);

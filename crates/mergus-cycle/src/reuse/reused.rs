@@ -43,7 +43,7 @@ pub fn reused<'v>(
         return Ok(None);
     }
     let read = &view.read;
-    let Some(prod) = prod_manifest(ports.files, &read.root, &view.every)? else {
+    let Some(prod) = prod_manifest(ports, &read.root, &view.every)? else {
         return Ok(None);
     };
     let mut definitions = reused_definitions(&read.layout, &prod);

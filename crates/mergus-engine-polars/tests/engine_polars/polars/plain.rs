@@ -45,7 +45,7 @@ fn mg_req_0619_step_callable_in_pytest() {
     let Some(python) = python(&root, &work) else {
         return;
     };
-    let tests = root.join("tests");
+    let tests = root.join("code/tests");
     write(&tests.join("test_model.py"), TEST);
     run_script(&python, TEST, &tests);
     let by_hand = read_ipc(&tests.join("by_hand.arrow"));
