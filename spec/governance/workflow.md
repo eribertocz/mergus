@@ -248,3 +248,19 @@ write` and is triggered by anything other than `push` of tags matching `v*`.
 - Kind: process
 - Verify: check `release-trigger`
 - Decision: 0009, 0124
+
+### MG-REQ-1756 · The specifier masters DuckLake and DuckDB
+
+Before it writes or changes a rule, files an issue or answers a doubt, each specifier MUST master the documentation of DuckLake and of DuckDB, of the pinned versions (owner, 2026-12-29):
+
+1. MG-REQ-1756.1: of DuckLake all of it is read, from the first page to the last: the folder `docs/stable` of `https://github.com/duckdb/ducklake-web`. A summary, a search or memory does not take its place.
+2. MG-REQ-1756.2: of DuckDB, the folder of the pinned version under `docs/` of `https://github.com/duckdb/duckdb-web`, whole for what Mergus is built on: `sql`, `data`, `configuration`, `operations_manual`, `internals`, `guides/performance`, `clients/rust`, the
+   Python client less its generated reference, and the extensions that MG-REQ-0194 allows. Any other page, such as another client or extension, is read before the first rule or answer that touches it.
+3. MG-REQ-1756.3: `.claude/handoff.md` says which commit and which folders of each were read, and when. When either has a new version, its changes are read before that version is pinned.
+4. MG-REQ-1756.4: what DuckLake or DuckDB already does is used and never written again in Mergus, and a rule about the store names what it uses of them.
+5. MG-REQ-1756.5: a claim about either is tried with the pinned version before it becomes a rule or is told to the owner.
+
+- Kind: process
+- Verify: review `release-policy`
+- Phase: 0.10
+- Decision: 0201

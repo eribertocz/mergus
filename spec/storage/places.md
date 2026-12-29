@@ -105,3 +105,21 @@ project, and never in the project:
 - Verify: test `mg_req_0540_work_outside_the_project`
 - Depends: MG-REQ-0503, MG-REQ-0538
 - Decision: 0200, 0201
+
+### MG-REQ-0551 · The data in an object store
+
+`[warehouse] data` MAY be `s3://<bucket>/<prefix>`, in any service that speaks S3 (Amazon S3, Cloudflare R2, MinIO, Google Cloud Storage with its S3 keys), and everything works as in a folder:
+
+1. MG-REQ-0551.1: `data_secret = { secret = "<name>" }` gives its credentials: a text of pairs `key_id=… secret=… region=… endpoint=…`, the last two optional. It is resolved as any other secret (MG-REQ-1001) and given to DuckDB in
+   a secret of the session, for that prefix alone. It is in no file, message or manifest. Without it the project is refused, with the text that is missing.
+2. MG-REQ-0551.2: the catalog is in SQLite or in PostgreSQL. Operations and the catalog are never in the object store.
+3. MG-REQ-0551.3: `published/` is beside the data (MG-REQ-0538.4), and the pointer moves with a conditional write. A service that has none is refused at the first use, before anything is written, because two runs could
+   undo each other.
+4. MG-REQ-0551.4: a cut of the network is tried again as DuckDB does, and then ends the run with exit code 3, retryable, and nothing published. What was left without a table is tidied by MG-REQ-0549.
+5. MG-REQ-0551.5: any other address, such as `gs://` or `az://`, is a validation error that says which ones are taken.
+6. MG-REQ-0551.6: it is tried in CI against a server that runs on the machine, with a load, a run, a cut in the middle, an expiry and a reader without Mergus (MG-REQ-0544).
+
+- Kind: behavior
+- Verify: test `mg_req_0551_data_in_an_object_store`
+- Depends: MG-REQ-0538, MG-REQ-0549, MG-REQ-0906, MG-REQ-1001
+- Decision: 0201

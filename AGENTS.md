@@ -45,7 +45,8 @@ reads: it never writes code, pushes or comments, and at most two work at once (M
 2. **Implementer:** run `just spec-context <issue-number>` and read its output.
    It contains every rule you need. Do not open other files under `spec/`.
 3. **Specifier:** `.claude/handoff.md` and `.claude/lessons.md` first: where the previous
-   specifier stopped, and the recipe of how to work. Then `spec/README.md`, `spec/MAP.md`, then only the area you change. When
+   specifier stopped, and the recipe of how to work. **Then the documentation of DuckLake,
+   whole, and that of DuckDB as MG-REQ-1756 says: mandatory, before any rule or answer.** Then `spec/README.md`, `spec/MAP.md`, then only the area you change. When
    reviewing a pull request, start from `just spec-context <issue-number>`.
 4. You may read any code and test in the repository, and other modules' public contracts.
 5. Never read `spec/decisions/`, `spec/roadmap.md` or the output of `just spec-status` unless you are the

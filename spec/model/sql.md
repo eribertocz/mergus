@@ -121,7 +121,8 @@ locks hold it, each enough by itself for what it covers, and both are tried with
    cannot read one.
 3. MG-REQ-0606.3: `FROM "orders.csv"` and a table look the same in the tree, so what decides is that the name is one of its inputs, never its form.
 4. MG-REQ-0606.4: while it runs, the session of DuckDB has the store attached read only, access to anything outside them off (`enable_external_access = false`, with the data folder alone in
-   `allowed_directories`) and its settings locked (`lock_configuration = true`). So a file, an address, an extension or a secret that got past the first lock still does not open.
+   `allowed_directories`) and its settings locked (`lock_configuration = true`). So a file, an address, an extension or a secret that got past the first lock still does not open. The folder of `allowed_directories` opens for
+   writing too, so what stops a `COPY` into it is the first lock.
 5. MG-REQ-0606.5: what is refused: `CREATE`, `INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `COPY`, `ATTACH`, `INSTALL`, `LOAD`, `SET`, `PRAGMA`, `CALL`, permissions, `read_csv` and all
    that opens a file or an address, `duckdb_secrets`, `getenv` and the like. The error, with exit code 1, carries the rule of Pauta (`T202` or `T203`) and names the file, the line, the construct and what to do: only Mergus creates and changes tables, and data from outside come in by a connection.
 

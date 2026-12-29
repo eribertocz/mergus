@@ -200,7 +200,7 @@ credential, a secret reference or a query parameter that carries one. Every `loc
    configuration.
 8. MG-REQ-0254.8: a DuckLake `catalogs[].location` is the metadata catalog attach string of
    the store (MG-REQ-0532): `ducklake:<file>`, `ducklake:sqlite:<file>` or
-   `ducklake:postgres:<keyword string>` less the parameters of MG-REQ-0254.5; `data_path` is
+   `ducklake:postgres:<keyword string>` less the parameters of MG-REQ-0254.5, whose catalog is always in the schema `warehouse` (`META_SCHEMA`); `data_path` is
    the data files' directory or prefix; its table entries have its `location`. A DuckDB older
    than the pinned `duckdb` crate may not read it.
 

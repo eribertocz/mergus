@@ -152,7 +152,8 @@ Any program that the company allows MUST read the store with DuckLake, while Mer
 2. MG-REQ-0544.2: only open formats are used, and no row needs a key, a file or a program of Mergus to be read.
 3. MG-REQ-0544.3: with SQLite any program of this computer opens the catalog read only while Mergus writes. From another computer people use
    Mergus in the browser, and never open that file over the network. With PostgreSQL each reader has a user of the company with its permissions.
-4. MG-REQ-0544.4: `mergus catalog open` writes the lines that open the store with DuckDB and with Python, with no secret in them.
+4. MG-REQ-0544.4: `mergus catalog open` writes the lines that open the store with DuckDB and with Python, with no secret in them. The name they give the store is
+   never that of one of its schemas, because its views would then be ambiguous and fail.
 5. MG-REQ-0544.5: a test loads, transforms and publishes, removes Mergus and everything outside `warehouse/`, and reads every table with DuckDB
    alone, encrypted and not.
 

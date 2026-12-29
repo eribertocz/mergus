@@ -89,6 +89,7 @@ one can need, and nothing else:
    use (MG-REQ-0469.4, MG-REQ-0707.2); and files of the data folders that no version of a catalog names and that are older than a day.
 2. MG-REQ-0549.2: it never deletes the version in force, that of the last complete raw, a table with `history`, one that a manifest inside the window names (MG-REQ-0904), one that is being read, nor a
    file it did not write.
+   It also joins the small files of a table, as `ducklake_merge_adjacent_files` does, and writes again those with many deleted rows. No version is lost by it: each one inside the term is read as before.
 3. MG-REQ-0549.3: stopped at any point, the next one finishes it. A failure after a run is a warning, and never changes its result.
 4. MG-REQ-0549.4: with `--dry-run` it says what would go, its size and why. What it removed is in operations.
 
@@ -110,3 +111,19 @@ Updating Mergus MUST change and delete no row of the store:
 - Verify: test `mg_req_0550_update_keeps_every_table`
 - Depends: MG-REQ-0018, MG-REQ-0536, MG-REQ-1546
 - Decision: 0200, 0201
+
+### MG-REQ-0552 · Each version of the store has a number, a date and a reason
+
+Each change of the store is one version of DuckLake, with the number and the time that DuckLake gives it. Mergus MUST say why each one was made, and let a person name one by its number or by its date:
+
+1. MG-REQ-0552.1: every transaction of Mergus writes with `set_commit_message` who asked for it, as the audit log names them, what it did ("load of raw.sales", "publication", "maintenance") and the id of its run. No secret and no value of a row is in it.
+2. MG-REQ-0552.2: `mergus versions [<table>] [--limit <n>] [--json]` lists the versions that are kept, the newest first, 20 by default, each with its number, its time, its reason and who. With a table, only those that changed it. A version that another program
+   made is listed as such.
+3. MG-REQ-0552.3: `--at <version>` takes a number, a date or a time of RFC 3339. A time means the version in force then, and a date the last one of that day, in the time zone of the project. It opens the whole store as it was (`SNAPSHOT_VERSION`), so
+   that no two tables are of different moments.
+4. MG-REQ-0552.4: a version that is gone, or a number or a time that never had one, is an error with the next free `MG-05xx` code and exit code 1, which gives the oldest one kept and says `mergus versions`. Another version is never taken in its place.
+
+- Kind: behavior
+- Verify: test `mg_req_0552_versions_named_by_number_or_date`
+- Depends: MG-REQ-0532, MG-REQ-0545
+- Decision: 0201

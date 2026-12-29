@@ -160,3 +160,21 @@ never downloaded unverified at run time.
 - Kind: behavior
 - Verify: test `mg_req_1058_unverified_extension_refused`
 - Decision: 0089
+
+### MG-REQ-1074 · Only the secrets that Mergus gives
+
+DuckDB MUST use no credential but those that Mergus gave it for this session. By itself it also takes the persistent secrets of the user's home and, from any
+PostgreSQL that it attaches, those of a table `duckdb_secrets`; one with a longer prefix wins over the one of Mergus, so that whoever writes there chooses the account that receives the data:
+
+1. MG-REQ-1074.1: `secret_directory` is an empty folder of the session in the work folder, set before the first secret. `allow_persistent_secrets = false` is not used: with it, DuckDB 2.0.1 attaches no PostgreSQL.
+2. MG-REQ-1074.2: every PostgreSQL is attached with its table of secrets turned off: `SECRET_STORAGE_TABLE ''` in a source (MG-REQ-0196.2) and `META_SECRET_STORAGE_TABLE ''` in the catalog of the store (MG-REQ-0544.4).
+3. MG-REQ-1074.3: `allow_community_extensions` is `false` and `allow_extension_repositories` is `'forbidden'`, so only what the DuckDB team signs is loaded (MG-REQ-1058).
+4. MG-REQ-1074.4: with the data in an object store, a session that is closed to the outside (MG-REQ-0606.4) loads `httpfs`, makes its secret and names the prefix in `allowed_directories` and the certificates in `allowed_paths`
+   before `enable_external_access = false`: afterwards DuckDB refuses each of these.
+5. MG-REQ-1074.5: it is tried with a persistent secret in the home and another in the table, both for the prefix of the data: neither is listed nor used.
+
+- Kind: behavior
+- Verify: test `mg_req_1074_only_the_secrets_mergus_gives`
+- Phase: 0.10
+- Depends: MG-REQ-0194, MG-REQ-0551, MG-REQ-1001, MG-REQ-1058
+- Decision: 0201
