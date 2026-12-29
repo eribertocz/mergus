@@ -91,7 +91,10 @@ fn mg_req_1121_2_a_table_that_is_not_fresh_is_in_breach() {
         "models/gold/trade/sales.sql",
         "SELECT same(id) AS id FROM orders\n",
     );
-    machine.write("models/gold/trade/mergus.toml", "[sales]\nfresh = \"1h\"\n");
+    machine.write(
+        "models/gold/trade/mergus.toml",
+        "[sales]\nfresh = \"1 hour\"\n",
+    );
     ask!(machine, run, RunRequest);
     show_catalogs(&machine);
     machine
@@ -146,7 +149,7 @@ fn mg_req_1102_2_a_run_writes_down_what_it_loads_and_checks() {
     };
     machine.write(
         "models/mergus.toml",
-        "[orders]\nchecks = [\"warn not_null(id)\"]\n",
+        "[orders.warnings]\nnot_null = [\"id\"]\n",
     );
     ask!(machine, run, RunRequest);
     show_catalogs(&machine);

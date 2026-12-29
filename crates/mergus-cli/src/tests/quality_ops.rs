@@ -18,11 +18,9 @@ fn write(files: &SimFileSystem, path: &str, text: &str) {
         .unwrap();
 }
 
-/// The `checks` of the gold model `orders`.
-fn checks(files: &SimFileSystem, checks: &[&str]) {
-    let entries: Vec<String> = checks.iter().map(|check| format!("{check:?}")).collect();
-    let text = format!("[orders]\nchecks = [{}]\n", entries.join(", "));
-    write(files, "models/gold/sales/mergus.toml", &text);
+/// Writes `text`, the tables of tests of the gold model `orders`, in its folder file.
+fn checks(files: &SimFileSystem, text: &str) {
+    write(files, "models/gold/sales/mergus.toml", text);
 }
 
 /// Adds `keys` to the `project.toml` of the publishing project at `gold`.
@@ -89,11 +87,8 @@ fn mg_req_0813_metrics_stored_when_blocked() {
     let files = publishing(&gold);
     checks(
         &files,
-        &[
-            "accepted_values(id, [1, 2])",
-            "warn range(id, min=2, max=9)",
-            "not_null(id)",
-        ],
+        "[orders.checks]\naccepted_values = { id = [1, 2] }\nnot_null = [\"id\"]\n\
+         [orders.warnings]\nexpect = [\"id BETWEEN 2 AND 9\"]\n",
     );
     let ops = FileOps::new();
     let outcome = run_full(&files, &["run", "--json"], (&ops, &database), 7);
@@ -103,9 +98,9 @@ fn mg_req_0813_metrics_stored_when_blocked() {
     assert_eq!(
         results(&events),
         [
-            "orders|accepted_values(id, [1, 2])|failed|1",
-            "orders|warn range(id, min=2, max=9)|warned|1",
-            "orders|not_null(id)|passed|0",
+            "orders|accepted_values.id = [1, 2]|failed|1",
+            "orders|not_null = \"id\"|passed|0",
+            "orders|expect = \"id BETWEEN 2 AND 9\"|warned|1",
         ]
     );
     let last = events
@@ -122,9 +117,9 @@ fn mg_req_0813_metrics_stored_when_blocked() {
     assert_eq!(
         ops.strings(&QUALITY),
         [
-            format!("{run_id}|orders|accepted_values(id, [1, 2])|test|failed|1|null"),
-            format!("{run_id}|orders|not_null(id)|test|passed|0|null"),
-            format!("{run_id}|orders|warn range(id, min=2, max=9)|test|warned|1|null"),
+            format!("{run_id}|orders|accepted_values.id = [1, 2]|test|failed|1|null"),
+            format!("{run_id}|orders|expect = \"id BETWEEN 2 AND 9\"|test|warned|1|null"),
+            format!("{run_id}|orders|not_null = \"id\"|test|passed|0|null"),
         ]
     );
     // A blocked run publishes nothing, so no monitor runs (MG-REQ-0817.1).
@@ -144,11 +139,8 @@ fn mg_req_0815_failing_rows_sampled_in_ops() {
     );
     checks(
         &files,
-        &[
-            "warn accepted_values(id, [1])",
-            "warn row_count_change(max=1%)",
-            "warn not_null(label)",
-        ],
+        "[orders.warnings]\naccepted_values = { id = [1] }\nrow_count_change = 1\n\
+         not_null = [\"label\"]\n",
     );
     with_ops(&files, &gold, "failing_rows_sample = 1\n");
     let ops = FileOps::new();
@@ -159,10 +151,10 @@ fn mg_req_0815_failing_rows_sampled_in_ops() {
     let row = json!({"id": "2", "label": "n2"});
     assert_eq!(
         ops.strings(&FAILING_ROWS),
-        [format!("orders|warn accepted_values(id, [1])|1|{row}")]
+        [format!("orders|accepted_values.id = [1]|1|{row}")]
     );
     // The default is 100; 0 stores no sample (MG-REQ-0815.1).
-    let test = "warn accepted_values(id, [1])";
+    let test = "accepted_values.id = [1]";
     assert_eq!(
         sample_with(&files, (&gold, &database), "", (M_LABELS, 8)),
         [

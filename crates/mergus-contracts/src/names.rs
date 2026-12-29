@@ -77,6 +77,10 @@ pub const MENURA_CATALOG_SCHEMA_VERSION: &str = "1.1.0";
 /// release, as Menura's specification gives it (CAT-2.1 of Menura 1.7.0).
 pub const MENURA_CATALOG_STATE_VERSION: &str = "1.2.0";
 
+/// The version of the state this binary reads and writes (MG-REQ-1541): state of any other
+/// version is refused, never migrated (MG-REQ-1546.2).
+pub const STATE_VERSION: u32 = 2;
+
 /// The field and value names of Menura's `catalog_schema` and `catalog_state` documents, and
 /// of the members Mergus copies from Menura's other documents.
 pub mod catalog {

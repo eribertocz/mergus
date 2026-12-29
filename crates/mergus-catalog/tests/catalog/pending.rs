@@ -41,7 +41,7 @@ fn mg_req_0902_pending_record_is_written_atomically() {
     assert_eq!(
         String::from_utf8(bytes).unwrap(),
         format!(
-            r#"{{"manifest_id":null,"run_id":"{RUN}","state_version":1,"tables":["gold.a","gold.b"]}}"#
+            r#"{{"manifest_id":null,"run_id":"{RUN}","state_version":2,"tables":["gold.a","gold.b"]}}"#
         )
     );
     // A temporary file of its own, starting with `.`, renamed onto the record.
@@ -111,10 +111,10 @@ fn mg_req_0902_malformed_pending_record_is_refused() {
     fs.create_dir_all(path.parent().unwrap()).unwrap();
     for bytes in [
         "[]",
-        r#"{"run_id":"r","tables":[]}"#,
-        r#"{"run_id":"r","manifest_id":"x","tables":[]}"#,
-        r#"{"run_id":"r","manifest_id":null,"tables":[1]}"#,
-        r#"{"run_id":"r","manifest_id":null,"tables":[],"more":1}"#,
+        r#"{"state_version":2,"run_id":"r","tables":[]}"#,
+        r#"{"state_version":2,"run_id":"r","manifest_id":"x","tables":[]}"#,
+        r#"{"state_version":2,"run_id":"r","manifest_id":null,"tables":[1]}"#,
+        r#"{"state_version":2,"run_id":"r","manifest_id":null,"tables":[],"more":1}"#,
     ] {
         fs.write(&path, bytes.as_bytes()).unwrap();
         let error = store.pending("prod").unwrap_err();

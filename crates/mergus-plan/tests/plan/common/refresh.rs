@@ -25,7 +25,7 @@ pub fn daily() -> PlanModel {
         &["dim_customer", "stg_orders"],
         &[
             ("refresh", json!("incremental")),
-            ("partition_by", json!("sold_at:day")),
+            ("partition_by", json!("date_trunc('day', sold_at)")),
         ],
     )
 }

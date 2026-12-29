@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 
 use mergus_adapter_ducklake::{Profile, Zone, zone_storage};
 use mergus_catalog::{
-    CatalogError, CatalogStore, STATE_FILE, StateFound, create_marker, read_marker,
+    CatalogError, CatalogStore, STATE_FILE, StateFound, check_version, create_marker, read_marker,
 };
-use mergus_ops::{OpsSettings, ops_version};
+use mergus_ops::{OpsSettings, ops_state};
 use mergus_project::read_configuration;
 
 use crate::{UpkeepError, UpkeepPorts};
@@ -18,20 +18,20 @@ use crate::{UpkeepError, UpkeepPorts};
 const STATE_DIR: &str = ".mergus";
 
 /// The directories of `.mergus/` that only a run writes: a `.mergus/` that holds one of them
-/// and no marker holds state of version `0` (MG-REQ-1552.1). The ops database, which may lie
-/// in `.mergus/ops/`, carries its own version (MG-REQ-1547).
+/// and no marker holds state of version `0`. The ops database, which may lie in `.mergus/ops/`,
+/// carries its own version (MG-REQ-1541.4).
 const STATE_ENTRIES: [&str; 1] = ["work"];
 
 /// The state roots of a project: `.mergus/`, the ops database and each local catalog root
-/// (MG-REQ-1553.1). A `cloud` gold cannot be read by this release.
+/// (MG-REQ-1541.1). A `cloud` gold cannot be read by this release.
 pub struct State<'a> {
-    pub(crate) ports: UpkeepPorts<'a>,
+    ports: UpkeepPorts<'a>,
     /// `.mergus/` under the project root.
-    pub(crate) dir: PathBuf,
+    dir: PathBuf,
     /// The ops directory and its database.
-    pub(crate) ops: OpsSettings,
+    ops: OpsSettings,
     /// Each local catalog root, with the environments whose gold it is.
-    pub(crate) catalogs: Vec<(CatalogStore<'a>, Vec<String>)>,
+    catalogs: Vec<(CatalogStore<'a>, Vec<String>)>,
 }
 
 impl<'a> State<'a> {
@@ -73,7 +73,7 @@ impl<'a> State<'a> {
     }
 
     /// The state version of `.mergus/`.
-    pub(crate) fn local(&self) -> Result<StateFound, UpkeepError> {
+    fn local(&self) -> Result<StateFound, UpkeepError> {
         let files = self.ports.files;
         if let Some(version) =
             read_marker(files, &self.dir).map_err(|error| UpkeepError::from(&error))?
@@ -87,7 +87,7 @@ impl<'a> State<'a> {
                 .map_err(|error| UpkeepError::unreadable(&path, error.text()))?
             {
                 // The marker comes before any state: state another command wrote since the
-                // first look has its marker now, and state without one is of 0.8.
+                // first look has its marker now.
                 let marked =
                     read_marker(files, &self.dir).map_err(|error| UpkeepError::from(&error))?;
                 return Ok(StateFound::Version(marked.unwrap_or(0)));
@@ -96,11 +96,11 @@ impl<'a> State<'a> {
         Ok(StateFound::Fresh)
     }
 
-    /// The `mergus_ops` version of the ops database, `None` when it does not exist or cannot
-    /// be opened now, which the command itself reports.
-    pub(crate) fn ops_version(&self) -> Option<String> {
+    /// The state version of the ops database, `None` when it holds nothing yet or cannot be
+    /// opened now, which the command itself reports.
+    fn operations(&self) -> Option<u32> {
         let database = self.ports.ops_database?;
-        ops_version(database, self.ports.files, &self.ops)
+        ops_state(database, self.ports.files, &self.ops)
             .ok()
             .flatten()
     }
@@ -110,17 +110,14 @@ impl<'a> State<'a> {
     ///
     /// # Errors
     ///
-    /// Fails with [`UpkeepError::Older`] or [`UpkeepError::Newer`] when one is not, and with
+    /// Fails with [`UpkeepError::Version`] when one is not, and with
     /// [`UpkeepError::Unreadable`] when `.mergus/` cannot be read.
     pub fn check(&self) -> Result<(), UpkeepError> {
         self.local()?
             .check(&self.dir.display().to_string())
             .map_err(|error| UpkeepError::from(&error))?;
-        if let Some(error) = self
-            .ops_version()
-            .and_then(|found| UpkeepError::newer_ops(&self.ops.database(), &found))
-        {
-            return Err(error);
+        if let Some(found) = self.operations() {
+            of_binary(&self.ops.database(), found)?;
         }
         for (catalog, _) in &self.catalogs {
             if let Err(
@@ -159,10 +156,7 @@ impl<'a> State<'a> {
     }
 }
 
-/// Lets older state pass, which a migration migrates, and refuses newer state.
-pub(crate) fn older_only(error: &CatalogError) -> Result<(), UpkeepError> {
-    match error {
-        CatalogError::StateVersion { found, binary, .. } if found < binary => Ok(()),
-        error => Err(error.into()),
-    }
+/// Checks that `found`, the state version of the state at `path`, is that of the binary.
+pub(crate) fn of_binary(path: &Path, found: u32) -> Result<(), UpkeepError> {
+    check_version(&path.display().to_string(), found).map_err(|error| UpkeepError::from(&error))
 }

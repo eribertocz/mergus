@@ -13,7 +13,6 @@ fn mg_req_1541_2_the_commands_that_open_the_state_check_it() {
         (Command::Schedule, true, true),
         (Command::Status, true, false),
         (Command::Validate, false, false),
-        (Command::Migrate, false, false),
     ] {
         let found = (command.needs_state(), command.writes_catalog());
         assert_eq!(found, (needs, writes), "{}", command.name());

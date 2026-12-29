@@ -15,7 +15,7 @@ const FILES: [(&str, &str); 3] = [
     ("models/gold/sales/b.sql", "SELECT 10 AS id, 1 AS a_id"),
     (
         "models/gold/sales/mergus.toml",
-        "[a]\nchecks = [\"not_null(id)\"]\npartition_by = \"date_trunc('day', at)\"\n",
+        "[a]\nchecks = { not_null = [\"id\"] }\npartition_by = \"date_trunc('day', at)\"\n",
     ),
 ];
 
@@ -73,7 +73,7 @@ fn mg_req_0719_a_run_publishes_and_the_next_ones_keep_its_tables() {
     };
     lake.menura.0 = vec![orphans(), summary()];
     let recorded = lake.publish("run1", PROD, &[]);
-    assert_eq!(recorded, ["a not_null(id) 0", "orphans passed 0"]);
+    assert_eq!(recorded, ["a not_null = \"id\" 0", "orphans passed 0"]);
     let names = ["a", "a_daily", "b"];
     assert_eq!(lake.names(PROD), names.map(published));
     let first = names.map(|name| lake.entry(PROD, name));
@@ -122,7 +122,7 @@ fn mg_req_0211_2_documents_without_a_table_take_their_own_snapshot() {
     lake.menura.0.push(orphans());
     lake.write("models/gold/sales/b.sql", "SELECT 10 AS id, 7 AS a_id");
     let recorded = lake.publish("run1", PROD, &[]);
-    assert_eq!(recorded, ["a not_null(id) 0", "orphans failed 1"]);
+    assert_eq!(recorded, ["a not_null = \"id\" 0", "orphans failed 1"]);
     let first = lake.manifest(PROD);
     lake.menura.0.clear();
     lake.remove("models/gold/sales/b.sql");

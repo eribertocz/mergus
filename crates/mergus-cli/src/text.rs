@@ -12,8 +12,6 @@ mod schedule;
 mod status;
 mod why;
 
-use std::path::Path;
-
 use mergus_contracts::generated::mergus_events_v1::{
     CommandResult, PythonEnvironment, SecretReference,
 };
@@ -119,18 +117,6 @@ fn of_change(command: Option<Command>, outcome: &Outcome) -> Vec<Text> {
             (false, _) => Vec::new(),
         },
         Outcome::Formatted { changed } => verbatim(changed),
-        Outcome::StateMigrated {
-            from,
-            to,
-            backup,
-            changed,
-        } => with_paths(
-            state_line((*from, *to), backup.as_deref(), changed),
-            changed,
-        ),
-        Outcome::ProjectMigrated {
-            changed, dry_run, ..
-        } => with_paths(project_line(changed, *dry_run), changed),
         Outcome::ChainsWhole {
             entries,
             environment,
@@ -288,32 +274,6 @@ fn next_steps() -> Vec<Text> {
     std::iter::once(text!("cli-next-steps"))
         .chain(steps)
         .collect()
-}
-
-/// The first line of a migration of the state from a version to another (MG-REQ-1553.4).
-fn state_line((from, to): (u32, u32), backup: Option<&Path>, changed: &[String]) -> Text {
-    if changed.is_empty() {
-        return text!("cli-state-nothing", to);
-    }
-    match backup {
-        Some(backup) => text!("cli-state-went", from, to, backup = backup.display()),
-        None => text!("cli-state-would-go", from, to),
-    }
-}
-
-/// The first line of a rewrite of the project's files (MG-REQ-1554).
-fn project_line(changed: &[String], dry_run: bool) -> Text {
-    match (changed.is_empty(), dry_run) {
-        (true, _) => text!("cli-files-nothing"),
-        (false, true) => text!("cli-files-would-change"),
-        (false, false) => text!("cli-files-changed"),
-    }
-}
-
-/// `line`, then each of `paths` on a line of its own.
-fn with_paths(line: Text, paths: &[String]) -> Vec<Text> {
-    let paths = paths.iter().map(|path| Text::verbatim(format!("  {path}")));
-    std::iter::once(line).chain(paths).collect()
 }
 
 /// What a rollback did: the withdrawn and the current manifest and when the current one was

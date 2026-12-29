@@ -150,7 +150,7 @@ fn fresh_project() -> SimFileSystem {
         ),
         (
             "models/gold/sales/mergus.toml",
-            "[orders]\nfresh = \"1h\"\n",
+            "[orders]\nfresh = \"1 hour\"\n",
         ),
         (
             "models/gold/sales/orders.sql",

@@ -9,7 +9,7 @@ use mergus_ports::FileSystem as _;
 use super::{PROJECT, mergus, project};
 
 /// Every command of the binary, sorted by name.
-const COMMANDS: [&str; 34] = [
+const COMMANDS: [&str; 33] = [
     "add source",
     "audit",
     "audit verify",
@@ -23,7 +23,6 @@ const COMMANDS: [&str; 34] = [
     "init",
     "lineage",
     "ls",
-    "migrate",
     "new model",
     "plan",
     "preview",
@@ -91,7 +90,7 @@ fn mg_req_0263_schema_describes_every_command() {
             assert_eq!(argument(command, global)["kind"], "flag", "{name}");
         }
     }
-    let new_model = &all["commands"][14];
+    let new_model = &all["commands"][13];
     assert_eq!(argument(new_model, "name")["kind"], "positional");
     assert_eq!(argument(new_model, "name")["required"], true);
     assert_eq!(argument(new_model, "--gold")["kind"], "option");
@@ -103,7 +102,7 @@ fn mg_req_0263_schema_describes_every_command() {
     );
     assert_eq!(argument(init, "--profile")["default"], "local");
     assert_eq!(argument(init, "--location")["default"], "gold");
-    let schema = &all["commands"][28];
+    let schema = &all["commands"][27];
     assert_eq!(
         argument(schema, "command")["values"],
         serde_json::json!(COMMANDS.as_slice())
@@ -123,14 +122,14 @@ fn mg_req_0263_schema_describes_every_command() {
 #[test]
 fn mg_req_0263_schema_describes_selections_and_settings() {
     let all = document(&["schema", "--all"]);
-    let plan = &all["commands"][15];
+    let plan = &all["commands"][14];
     assert_eq!(argument(plan, "selection")["type"], "selection");
     assert_eq!(argument(plan, "selection")["repeatable"], true);
     assert_eq!(argument(plan, "--exclude")["type"], "selection");
     assert_eq!(argument(plan, "--max-parallel")["type"], "integer");
     assert_eq!(argument(plan, "--max-parallel")["default"], "4");
     // MG-REQ-0680: the step is optional, and the rows shown have a default.
-    let preview = &all["commands"][16];
+    let preview = &all["commands"][15];
     assert_eq!(argument(preview, "model")["required"], true);
     assert_eq!(argument(preview, "--step")["required"], false);
     assert_eq!(argument(preview, "--limit")["type"], "integer");
@@ -143,7 +142,7 @@ fn mg_req_0263_schema_describes_selections_and_settings() {
 #[test]
 fn mg_req_0710_schema_describes_run_and_backfill() {
     let all = document(&["schema", "--all"]);
-    let run = &all["commands"][22];
+    let run = &all["commands"][21];
     let backfill = &all["commands"][3];
     for command in [run, backfill] {
         for option in [
@@ -163,7 +162,7 @@ fn mg_req_0710_schema_describes_run_and_backfill() {
     assert_eq!(argument(backfill, "--from")["required"], true);
     assert_eq!(argument(backfill, "--to")["required"], false);
     // MG-REQ-1316.1: `run status` is a command of its own.
-    let status = &all["commands"][23];
+    let status = &all["commands"][22];
     assert_eq!(
         status["summary"],
         "Show how a run goes, or wait for its end."
@@ -177,7 +176,7 @@ fn mg_req_0710_schema_describes_run_and_backfill() {
     assert_eq!(argument(status, "--wait")["kind"], "flag");
     assert_eq!(argument(status, "--timeout")["default"], "10m");
     assert_eq!(argument(status, "--env")["kind"], "option");
-    for keyed in [0, 10, 14, 17, 21, 25] {
+    for keyed in [0, 10, 13, 16, 20, 24] {
         let command = &all["commands"][keyed];
         assert_eq!(argument(command, "--idempotency-key")["kind"], "option");
     }
@@ -186,7 +185,7 @@ fn mg_req_0710_schema_describes_run_and_backfill() {
 #[test]
 fn mg_req_1430_schema_describes_ui() {
     let all = document(&["schema", "--all"]);
-    let ui = &all["commands"][31];
+    let ui = &all["commands"][30];
     assert_eq!(ui["name"], "ui");
     assert_eq!(argument(ui, "--port")["type"], "integer");
     assert_eq!(argument(ui, "--no-open")["type"], "boolean");
@@ -207,7 +206,7 @@ fn mg_req_1348_cli_schema_document() {
     let all = document(&["schema", "--all"]);
     assert_eq!(all, document(&["schema", "--all", "--json"]));
     let one = document(&["--json", "schema", "new", "model"]);
-    assert_eq!(one["commands"][0], all["commands"][14]);
+    assert_eq!(one["commands"][0], all["commands"][13]);
     assert_eq!(one["mergus_version"], all["mergus_version"]);
     let typed: MergusCli = serde_json::from_value(all.clone()).unwrap();
     assert_eq!(validate(&typed).unwrap().value(), &all);
@@ -226,7 +225,6 @@ fn mg_req_1348_cli_schema_document() {
                 "add source",
                 "fmt",
                 "init",
-                "migrate",
                 "new model",
                 "promote",
                 "rollback",

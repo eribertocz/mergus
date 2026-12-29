@@ -95,7 +95,7 @@ event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"fa
 Diagnostic { code: "MG-0716", warning: false, message: "`dev-ana` is not scheduled: `mergus schedule` runs only `prod` and `staging`", location: None, hint: None, next: [], source: None }
 exit code 1
 --- /work/shop/dev/catalog/state_version
-{"state_version":1}
+{"state_version":2}
 
 $ schedule
 event {"arguments":["schedule"],"command":"schedule","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}

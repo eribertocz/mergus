@@ -10,10 +10,10 @@ use mergus_source::{Mode, Severity, SourceKind, SourceProblem, check_sources};
 const ROOT: &str = "/project";
 
 const DATABASE: &str =
-    "kind = \"database\"\nengine = \"postgresql\"\nconnection = \"secret:erp\"\n";
+    "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"erp\" }\n";
 
 /// A database source without `engine`, for the checks of the engine.
-const NO_ENGINE: &str = "kind = \"database\"\nconnection = \"secret:erp\"\n";
+const NO_ENGINE: &str = "kind = \"database\"\nconnection = { secret = \"erp\" }\n";
 
 /// Reads a project whose one source `sources/erp.toml` holds `source`, then checks it. A
 /// problem of `mergus-project` is returned as its code, any other failure as its message.
@@ -74,11 +74,11 @@ fn mg_req_0401_source_kind_required() {
     }
     for other in ["ftp", "Database", ""] {
         assert_eq!(SourceKind::parse(other), None);
-        let source = format!("kind = \"{other}\"\nconnection = \"secret:erp\"\n");
+        let source = format!("kind = \"{other}\"\nconnection = {{ secret = \"erp\" }}\n");
         assert_eq!(check(&source), Err(vec!["MG-0305".to_owned()]), "{other}");
     }
     assert_eq!(
-        check("connection = \"secret:erp\"\n"),
+        check("connection = { secret = \"erp\" }\n"),
         Err(vec!["MG-0305".to_owned()])
     );
 }
@@ -163,9 +163,9 @@ fn mg_req_0416_missing_delete_policy_warns() {
         "{}",
         problems[0]
     );
-    for deletes in ["column:deleted", "compare", "none"] {
+    for deletes in ["{ column = \"deleted\" }", "\"compare\"", "\"none\""] {
         let source = format!(
-            "{DATABASE}[tables.sales]\nkey = \"id\"\nincremental = \"at\"\ndeletes = \"{deletes}\"\n"
+            "{DATABASE}[tables.sales]\nkey = \"id\"\nincremental = \"at\"\ndeletes = {deletes}\n"
         );
         assert_eq!(found(&source), [], "{deletes}");
     }
@@ -309,7 +309,7 @@ fn copy_reads_postgresql_or_duckdb() {
 fn mg_req_0415_unrunnable_deletes_refused() {
     let source = format!(
         "{DATABASE}[tables.sales]\ndeletes = \"compare\"\n\
-         [tables.lines]\nkey = \"id\"\ndelete_window = \"7d\"\n"
+         [tables.lines]\nkey = \"id\"\ndelete_window = \"7 days\"\n"
     );
     let problems = check(&source).unwrap();
     let summary: Vec<_> = problems
@@ -340,7 +340,7 @@ fn mg_req_0415_unrunnable_deletes_refused() {
     );
     let runnable = format!(
         "{DATABASE}[tables.sales]\nkey = \"id\"\nincremental = \"at\"\ndeletes = \"compare\"\n\
-         delete_window = \"7d\"\n"
+         delete_window = \"7 days\"\n"
     );
     assert_eq!(found(&runnable), []);
 }

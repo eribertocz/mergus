@@ -122,24 +122,6 @@ commands! {
     /// ```
     pub fn backup_verify(BackupVerifyRequest) is BackupVerify;
 
-    /// Brings the state, or the files, of a project to this version (MG-REQ-1553, MG-REQ-1554).
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`Stopped`] when its exit code is not 0.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
-    /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = MigrateRequest::new([Argument::Flag("--dry-run")]).unwrap();
-    /// let done = migrate(ports, call, &request, listener).unwrap();
-    /// assert!(matches!(done.outcome, Some(Outcome::StateMigrated { .. })));
-    /// # }) }
-    /// ```
-    pub fn migrate(MigrateRequest) is Migrate;
-
     /// Says why the scheduler ran a model, or did not (MG-REQ-0740).
     ///
     /// # Errors

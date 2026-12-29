@@ -64,7 +64,7 @@ fn with_source(root: &Path) {
     write(
         &root.join("project.toml"),
         "name = \"sales\"\n\n[raw]\nprofile = \"local\"\nlocation = \"lake/raw\"\n\
-         catalog = \"secret:raw_catalog\"\n\n[seeds.codes]\ncolumns = { id = \"BIGINT\" }\n\n\
+         catalog = \"lake/raw.ducklake\"\n\n[seeds.codes]\ncolumns = { id = \"BIGINT\" }\n\n\
          [environments.dev-ana]\n",
     );
 }

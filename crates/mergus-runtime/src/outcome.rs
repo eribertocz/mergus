@@ -90,27 +90,6 @@ pub enum Outcome {
         /// Their paths, sorted.
         changed: Vec<String>,
     },
-    /// The state `migrate` brought to the version of this binary, or restored
-    /// (MG-REQ-1553.4).
-    StateMigrated {
-        /// The state version it started from.
-        from: u32,
-        /// The state version it ended at.
-        to: u32,
-        /// Where the backup is; `None` with `--dry-run` or when nothing changes.
-        backup: Option<PathBuf>,
-        /// The paths it changed, sorted.
-        changed: Vec<String>,
-    },
-    /// The files `migrate --project` rewrote (MG-REQ-1554).
-    ProjectMigrated {
-        /// Their paths, sorted.
-        changed: Vec<String>,
-        /// Why each list of `checks` stays as it is (MG-REQ-0806.6).
-        left: Vec<Text>,
-        /// Whether nothing was written.
-        dry_run: bool,
-    },
     /// The hash chains `audit verify` found whole (MG-REQ-1054.5).
     ChainsWhole {
         /// The entries of the audit log.

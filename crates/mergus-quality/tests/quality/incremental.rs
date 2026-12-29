@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use mergus_ports::SqlValue;
 use mergus_quality::{Relation, Scope, Test, compile};
+use serde_json::json;
 
 const SETUP: &str = "
 CREATE TABLE customers (id INTEGER);
@@ -31,17 +32,16 @@ const NOV_30: i32 = 20_787;
 /// 2026-11-30 00:00 UTC, the run's start time.
 const RUN_TIME: i64 = 1_795_996_800_000_000;
 
-const CHECKS: [&str; 5] = [
-    "not_null(id)",
-    "unique(id)",
-    "relationship(customer_id, customers.id)",
-    "range(amount, min=0)",
-    "row_count_change(max=50)",
-];
-
 #[cfg(test)]
 fn tests() -> Vec<Test> {
-    CHECKS.iter().map(|entry| common::test(entry)).collect()
+    let checks = [
+        json!({ "not_null": "id" }),
+        json!({ "unique": "id" }),
+        json!({ "relationship": { "customer_id": "customers.id" } }),
+        common::expect("amount IS NULL OR amount >= 0"),
+        json!({ "row_count_change": 50 }),
+    ];
+    checks.iter().map(common::test).collect()
 }
 
 #[cfg(test)]

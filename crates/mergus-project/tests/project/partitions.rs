@@ -1,86 +1,53 @@
-//! Tests of the deprecated `partition_by` of folder `mergus.toml` files.
+//! Tests of `partition_by`, the period of each row (MG-REQ-0658).
 
 use std::path::Path;
 
 use mergus_ports::FileSystem;
-use mergus_project::{DeprecatedPartition, PartitionBy, deprecated_partitions};
+use mergus_project::{Effective, LayoutError, PartitionBy, read_layout, read_model_options};
 use mergus_sim::SimFileSystem;
 
-/// The deprecated forms of a simulated project holding `files`, relative to the root.
+/// The effective `partition_by` of the model `orders` whose folder file gives it `value`.
 #[cfg(test)]
-fn found(files: &[(&str, &str)]) -> Vec<DeprecatedPartition> {
-    let (files_of, root) = (SimFileSystem::new(), Path::new("/project"));
-    for (path, contents) in files {
-        let path = root.join(path);
-        files_of.create_dir_all(path.parent().unwrap()).unwrap();
-        files_of.write(&path, contents.as_bytes()).unwrap();
-    }
-    deprecated_partitions(&files_of, root).unwrap()
-}
-
-/// The deprecated form `written` of `text`, the file at `path`, whose place is `line` and `key`.
-#[cfg(test)]
-fn at((path, text): (&str, &str), line: usize, key: &str, written: &str) -> DeprecatedPartition {
-    let start = text.find(written).unwrap();
-    let (column, grain) = written[1..written.len() - 1].split_once(':').unwrap();
-    DeprecatedPartition {
-        path: path.to_owned(),
-        line,
-        key: key.to_owned(),
-        span: start..start + written.len(),
-        by: PartitionBy {
-            column: column.to_owned(),
-            grain: grain.to_owned(),
-        },
+fn effective(value: &str) -> Result<serde_json::Value, LayoutError> {
+    let (files, root) = (SimFileSystem::new(), Path::new("/project"));
+    let models = root.join("models");
+    files.create_dir_all(&models)?;
+    files.write(&models.join("orders.sql"), b"")?;
+    let text = format!("[orders]\npartition_by = {value}\n");
+    files.write(&models.join("mergus.toml"), text.as_bytes())?;
+    let model = read_model_options(&files, root, &read_layout(&files, root)?)?.remove(0);
+    match model.options.get("partition_by") {
+        Some(Effective::Single(setting)) => Ok(setting.value.clone()),
+        other => panic!("{other:?}"),
     }
 }
 
-/// Each deprecated `partition_by` is found where it is written: the file of a folder before
-/// those of its subfolders, those of a file in the order of its text.
+/// Only `date_trunc` of a grain and a column is a period; any other value, the form of a former
+/// version among them (MG-REQ-1546.1), is one error that shows it.
 #[test]
-fn mg_req_0658_2_the_deprecated_partitions_are_found_where_they_are() {
-    let root = (
-        "models/mergus.toml",
-        "[zebra]\npartition_by = \"day:month\"\n\n[ant]\npartition_by = 'sold:day'\n\
-         [new]\npartition_by = \"date_trunc('day', sold)\"\n[none]\nchecks = {}\n",
-    );
-    let inner = (
-        "models/a/mergus.toml",
-        "[deep]\npartition_by = \"at:year\"\n",
-    );
-    let files = [
-        inner,
-        ("models/a/other.toml", inner.1),
-        ("models/b/mergus.toml", "not TOML"),
-        root,
-    ];
-    assert_eq!(
-        found(&files),
-        [
-            at(root, 2, "zebra.partition_by", "\"day:month\""),
-            at(root, 5, "ant.partition_by", "'sold:day'"),
-            at(inner, 2, "deep.partition_by", "\"at:year\""),
-        ]
-    );
-    // A project without models has none.
-    assert_eq!(found(&[("project.toml", "name = \"shop\"\n")]), []);
-}
-
-/// Any other expression, column or grain is no period.
-#[test]
-fn mg_req_0658_1_only_a_column_and_a_grain_make_a_period() {
+fn mg_req_0658_partition_by_in_duckdb_syntax() {
     let sold = PartitionBy::parse(" DATE_TRUNC ( 'day' , sold ) ").unwrap();
     assert_eq!(sold.to_string(), "date_trunc('day', sold)");
-    assert_eq!(PartitionBy::parse("sold:day"), Some(sold));
+    let read = effective("\" DATE_TRUNC ( 'day' , sold ) \"").unwrap();
+    assert_eq!(read, "date_trunc('day', sold)");
     for other in [
+        "sold:day",
         "date_trunc('hour', sold)",
         "date_trunc('day', Sold At)",
         "date_trunc(day, sold)",
         "date_part('day', sold)",
-        "sold:hour",
         "Sold At:day",
         "sold",
     ] {
         assert_eq!(PartitionBy::parse(other), None, "{other}");
+        let Err(LayoutError::Invalid(found)) = effective(&format!("\"{other}\"")) else {
+            panic!("{other} is valid");
+        };
+        assert_eq!(found.len(), 1, "{other}: {found:?}");
+        assert_eq!((found[0].code(), found[0].line()), ("MG-0640", Some(2)));
+        let message = found[0].to_string();
+        for part in ["`models/mergus.toml`", "`date_trunc('<grain>', <column>)`"] {
+            assert!(message.contains(part), "{message}");
+        }
     }
 }

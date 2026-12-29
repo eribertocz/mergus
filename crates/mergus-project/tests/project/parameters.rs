@@ -23,7 +23,7 @@ fn read(toml: &str) -> Result<Configuration, LayoutError> {
     fs.create_dir_all(&root.join("sources"))?;
     let text = format!("name = \"shop\"\n{toml}");
     fs.write(&root.join("project.toml"), text.as_bytes())?;
-    let erp = "kind = \"database\"\nengine = \"postgres\"\nconnection = \"secret:erp\"\n\
+    let erp = "kind = \"database\"\nengine = \"postgres\"\nconnection = { secret = \"erp\" }\n\
                [tables.orders]\nkey = \"id\"\n";
     fs.write(&root.join("sources/erp.toml"), erp.as_bytes())?;
     read_configuration(&fs, root)
@@ -218,8 +218,7 @@ fn mg_req_0693_invalid_parameter_names_its_line_and_key() {
         ("mixed = [1, \"a\"]", "`BIGINT` and a `VARCHAR`"),
         ("deep = [[1]]", "array inside an array"),
         ("table = { a = 1 }", "is a table"),
-        // MG-REQ-0693.5: a secret is no parameter, however it is written.
-        ("reference = \"secret:erp\"", "never a secret"),
+        // MG-REQ-0693.5: a secret is no parameter.
         ("reference = { secret = \"erp\" }", "never a secret"),
     ] {
         let toml = format!("[parameters]\nok = 1\n{written}\n");
@@ -229,6 +228,10 @@ fn mg_req_0693_invalid_parameter_names_its_line_and_key() {
         let found = message(&toml);
         assert!(found.contains(part), "{written}: {found}");
     }
+    // MG-REQ-1546.1: the text of a former reference refers to nothing: it is a text.
+    let former = read("[parameters]\nreference = \"secret:erp\"\n").unwrap();
+    let reference = former.parameters.get("reference").unwrap();
+    assert_eq!(reference.json, json!("secret:erp"));
     let not_a_table = problems("parameters = 1\n");
     assert_eq!(not_a_table, [("MG-0650", Some(2), "parameters".to_owned())]);
 }

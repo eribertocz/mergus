@@ -84,7 +84,7 @@ fn mg_req_0412_read_starts_at_watermark_minus_overlap() {
         // `TIMESTAMP`, read as UTC, with the source's overlap.
         (
             "TIMESTAMP",
-            Some("2h"),
+            Some("2 hours"),
             "2026-01-02 03:04:05.5",
             "2026-01-02 01:04:05.5",
         ),
@@ -98,7 +98,7 @@ fn mg_req_0412_read_starts_at_watermark_minus_overlap() {
         // `DATE`: the overlap in whole days, `1h` rounded up to one day.
         ("DATE", None, "2026-01-02", "2026-01-01"),
         // Any other type is read from the watermark itself (MG-REQ-0412.2).
-        ("BIGINT", Some("2h"), "42", "42"),
+        ("BIGINT", Some("2 hours"), "42", "42"),
     ];
     for (column_type, overlap, watermark, since) in cases {
         let source = source(json!({ "key": "sale_id", "incremental": "mark" }), overlap);
@@ -124,7 +124,10 @@ fn mg_req_0412_read_starts_at_watermark_minus_overlap() {
 
 #[test]
 fn mg_req_0412_table_overlap_wins() {
-    let table = source(json!({ "key": "id", "overlap": "30m" }), Some("2h"));
+    let table = source(
+        json!({ "key": "id", "overlap": "30 minutes" }),
+        Some("2 hours"),
+    );
     assert_eq!(
         load_options(&table, &declared(&table)).overlap,
         Duration::from_secs(1_800)
@@ -164,7 +167,7 @@ fn mg_req_0413_temporal_text_round_trips() {
 #[test]
 fn mg_req_0415_window_needs_a_date_or_time_incremental() {
     let table = json!({ "key": "sale_id", "incremental": "mark", "deletes": "compare",
-                        "delete_window": "7d" });
+                        "delete_window": "7 days" });
     let source = source(table, None);
     let database = describe(&[("sale_id", "BIGINT"), ("mark", "BIGINT")]);
     let mut attached = attach(&database);
@@ -182,7 +185,7 @@ fn mg_req_0415_window_needs_a_date_or_time_incremental() {
 #[test]
 fn mg_req_0415_delete_column_splits_rows() {
     let source = source(
-        json!({ "key": "sale_id", "deletes": "column:removed_at", "delete_check": "every_run" }),
+        json!({ "key": "sale_id", "deletes": { "column": "removed_at" }, "delete_check": "every_run" }),
         None,
     );
     let table = declared(&source);
@@ -230,7 +233,7 @@ fn mg_req_0415_delete_column_splits_rows() {
 #[cfg(test)]
 pub(crate) fn source_flag() -> Source {
     source(
-        json!({ "key": "sale_id", "deletes": "column:removed" }),
+        json!({ "key": "sale_id", "deletes": { "column": "removed" } }),
         None,
     )
 }

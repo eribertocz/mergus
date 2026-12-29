@@ -7,7 +7,7 @@ location = "s3://lake/gold/"
 catalog = { secret = "gold_catalog" }
 
 [limits]
-wall_time = "30m"
+wall_time = "30 minutes"
 rows_written = 1000
 
 [schedule]

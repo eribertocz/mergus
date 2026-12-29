@@ -151,13 +151,32 @@ fn code_range(cell: &str) -> Option<(u64, u64)> {
     Some((first.parse().ok()?, last.parse().ok()?))
 }
 
-/// `resources` and `fixes_advisories` of `release/sheet.toml` (MG-REQ-1629.8).
+/// What `release/sheet.toml` says (MG-REQ-1629.6 and .8).
+#[derive(Debug)]
+pub(super) struct Own {
+    pub(super) resources: Json,
+    pub(super) fixes_advisories: Json,
+    /// The keys of `project.toml` this minor version renames or removes.
+    pub(super) configuration_changes: Json,
+}
+
+impl Own {
+    /// Whether the key `key` of `project.toml` is listed as renamed or removed.
+    pub(super) fn changes(&self, key: &str) -> bool {
+        let changes = self.configuration_changes.items().iter();
+        changes
+            .filter_map(|change| change.get("key"))
+            .any(|listed| listed.as_str() == Some(key))
+    }
+}
+
+/// Reads `release/sheet.toml`, whose text is `content` (MG-REQ-1629.6 and .8).
 ///
 /// # Errors
 ///
 /// Fails when the file is not TOML, a key is missing or has the wrong type, or there is a
 /// key the sheet does not use.
-pub(super) fn sheet_toml(content: &str) -> Result<(Json, Json), Failure> {
+pub(super) fn sheet_toml(content: &str) -> Result<Own, Failure> {
     let wrong = |what: &str| Failure::new(format!("release/sheet.toml: {what}"));
     let table: toml::Table = content
         .parse()
@@ -166,9 +185,10 @@ pub(super) fn sheet_toml(content: &str) -> Result<(Json, Json), Failure> {
         .get("resources")
         .and_then(toml::Value::as_table)
         .ok_or_else(|| wrong("has no table `resources`"))?;
-    if table.len() != 2 || resources.len() != 2 {
+    if table.len() != 3 || resources.len() != 2 {
         return Err(wrong(
-            "holds only `fixes_advisories`, `resources.memory_mib` and `resources.disk_mib`",
+            "holds only `configuration_changes`, `fixes_advisories`, `resources.memory_mib` and \
+             `resources.disk_mib`",
         ));
     }
     let size = |key: &str| {
@@ -180,17 +200,45 @@ pub(super) fn sheet_toml(content: &str) -> Result<(Json, Json), Failure> {
             .map(integer)
             .ok_or_else(|| wrong(&format!("`resources.{key}` is not a positive integer")))
     };
-    let advisories = table
-        .get("fixes_advisories")
-        .and_then(toml::Value::as_array)
-        .and_then(|items| {
-            let texts = items.iter().map(|item| item.as_str().map(text));
-            texts.collect::<Option<Vec<Json>>>()
-        })
-        .ok_or_else(|| wrong("`fixes_advisories` is not a list of strings"))?;
-    let resources = object([
-        ("memory_mib", size("memory_mib")?),
-        ("disk_mib", size("disk_mib")?),
-    ]);
-    Ok((resources, Json::Array(advisories)))
+    let list = |key: &str, item: fn(&toml::Value) -> Option<Json>, form: &str| {
+        table
+            .get(key)
+            .and_then(toml::Value::as_array)
+            .and_then(|items| items.iter().map(item).collect::<Option<Vec<Json>>>())
+            .map(Json::Array)
+            .ok_or_else(|| wrong(&format!("`{key}` is not {form}")))
+    };
+    Ok(Own {
+        resources: object([
+            ("memory_mib", size("memory_mib")?),
+            ("disk_mib", size("disk_mib")?),
+        ]),
+        fixes_advisories: list(
+            "fixes_advisories",
+            |item| item.as_str().map(text),
+            "a list of strings",
+        )?,
+        configuration_changes: list(
+            "configuration_changes",
+            change,
+            "a list of `{ renamed = \"<key>\", to = \"<key>\" }` and `{ removed = \"<key>\" }`",
+        )?,
+    })
+}
+
+/// One entry of `configuration_changes` in the form of Ornis's schema; `None` when `item` is
+/// neither `{ renamed, to }` nor `{ removed }`.
+fn change(item: &toml::Value) -> Option<Json> {
+    let entry = item.as_table()?;
+    let key = |name: &str| entry.get(name)?.as_str().filter(|key| !key.is_empty());
+    let (change, replacement) = match (entry.len(), key("renamed"), key("to")) {
+        (2, Some(_), Some(to)) => ("renamed", text(to)),
+        (1, None, None) => ("removed", Json::Null),
+        _ => return None,
+    };
+    Some(object([
+        ("key", text(key(change)?)),
+        ("change", text(change)),
+        ("replacement", replacement),
+    ]))
 }

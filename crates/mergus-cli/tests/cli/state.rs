@@ -1,6 +1,5 @@
-//! MG-REQ-1541, MG-REQ-1552, MG-REQ-1553: the real binary checks the state version before a
-//! command that needs state, and `mergus migrate` brings 0.8 state to it after a backup, again
-//! and again, and restores it with `--rollback`.
+//! MG-REQ-1541, MG-REQ-1546.2: the real binary checks the state version before a command that
+//! needs state, and leaves state of another version as it is.
 
 #![cfg(test)]
 
@@ -9,7 +8,6 @@ use std::path::{Path, PathBuf};
 
 use mergus_ports::real::{RealFileSystem, RealProcess};
 use mergus_ports::{EntryKind, FileSystem, Process, ProcessCommand};
-use serde_json::Value;
 
 /// A project whose gold is local, in `gold/`.
 const PROJECT: &str = "name = \"sales\"\n\n[gold]\nprofile = \"local\"\nlocation = \"gold\"\n";
@@ -45,17 +43,6 @@ pub fn mergus_with(root: &Path, args: &[&str], env: Vec<(String, String)>) -> Ra
         stdout: String::from_utf8(output.stdout).unwrap(),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
     }
-}
-
-/// The one JSON object `migrate --json` with `args` printed alone, after checking it ended
-/// with 0.
-pub fn migrate(root: &Path, args: &[&str]) -> Value {
-    let mut all = vec!["migrate", "--json"];
-    all.extend(args);
-    let ran = mergus(root, &all);
-    assert_eq!(ran.code, Some(0), "{all:?}: {}{}", ran.stdout, ran.stderr);
-    assert_eq!(ran.stdout.lines().count(), 1, "{}", ran.stdout);
-    serde_json::from_str(&ran.stdout).unwrap()
 }
 
 /// Every file under `root` and its bytes, by path relative to `root`, except `skip`.
@@ -123,16 +110,16 @@ fn project_0_8(name: &str) -> PathBuf {
 
 #[test]
 fn mg_req_1541_state_version_checked() {
-    // MG-REQ-1541.2: state of version 0 stops a command that needs state with MG-1504, which
-    // names both versions and `mergus migrate`; nothing is written.
+    // MG-REQ-1541.2, MG-REQ-1546.2: state of version 0 stops a command that needs state with
+    // MG-1504, which names both versions and how to begin again; nothing is written.
     let root = project_0_8("state-older");
     let before = snapshot(&root, &[]);
     let ran = mergus(&root, &["status"]);
     assert_eq!(ran.code, Some(1), "{}", ran.stderr);
     assert!(ran.stderr.contains("MG-1504"), "{}", ran.stderr);
     assert!(ran.stderr.contains("state version 0"), "{}", ran.stderr);
-    assert!(ran.stderr.contains("state version 1"), "{}", ran.stderr);
-    assert!(ran.stderr.contains("mergus migrate"), "{}", ran.stderr);
+    assert!(ran.stderr.contains("state version 2"), "{}", ran.stderr);
+    assert!(ran.stderr.contains("to begin again"), "{}", ran.stderr);
     let ran = mergus(&root, &["run"]);
     assert_eq!(ran.code, Some(1), "{}", ran.stderr);
     assert!(ran.stderr.contains("MG-1504"), "{}", ran.stderr);
@@ -144,16 +131,21 @@ fn mg_req_1541_state_version_checked() {
     // MG-REQ-1541.3: state of a newer version stops it with MG-1501, naming both versions.
     write(
         &at(&root, ".mergus/state_version"),
-        br#"{"state_version":2}"#,
+        br#"{"state_version":3}"#,
     );
+    let before = snapshot(&root, &[]);
     let ran = mergus(&root, &["status"]);
     assert_eq!(ran.code, Some(1), "{}", ran.stderr);
     assert!(ran.stderr.contains("MG-1501"), "{}", ran.stderr);
+    assert!(ran.stderr.contains("state version 3"), "{}", ran.stderr);
     assert!(ran.stderr.contains("state version 2"), "{}", ran.stderr);
-    assert!(ran.stderr.contains("state version 1"), "{}", ran.stderr);
+    assert_eq!(snapshot(&root, &[]), before);
+    fresh_state_is_marked();
+}
 
-    // MG-REQ-1541.1: a project with no state yet is not refused; a command that only reads
-    // marks nothing, and the first that writes state marks it.
+/// MG-REQ-1541.1: a project with no state yet is not refused; a command that only reads marks
+/// nothing, and the first that writes state marks it.
+fn fresh_state_is_marked() {
     let fresh = scratch("state-fresh");
     write(&fresh.join("project.toml"), PROJECT.as_bytes());
     let ran = mergus(&fresh, &["status"]);
@@ -169,131 +161,6 @@ fn mg_req_1541_state_version_checked() {
         RealFileSystem
             .read(&at(&fresh, ".mergus/state_version"))
             .unwrap(),
-        br#"{"state_version":1}"#
+        br#"{"state_version":2}"#
     );
-}
-
-#[test]
-fn mg_req_1553_migrate_command() {
-    let root = project_0_8("migrate");
-    let before = snapshot(&root, &[]);
-    let changed = [
-        at(&root, ".mergus/state_version"),
-        at(&root, "gold/catalog/envs/prod/pending/r08.json"),
-        at(&root, "gold/catalog/state_version"),
-    ];
-    let mut expected: Vec<String> = changed.iter().map(|p| p.display().to_string()).collect();
-    expected.sort();
-
-    // MG-REQ-1553.2: `--dry-run` lists the files and writes nothing.
-    let dry = migrate(&root, &["--dry-run"]);
-    assert_eq!(dry["from"], 0);
-    assert_eq!(dry["to"], 1);
-    assert_eq!(dry["backup"], Value::Null);
-    assert_eq!(dry["changed"], serde_json::json!(expected));
-    assert_eq!(snapshot(&root, &[]), before);
-
-    // MG-REQ-1553.1, .2, .4: it backs up, then migrates; manifests are never rewritten.
-    let done = migrate(&root, &[]);
-    let backup = at(&root, ".mergus/backup/state-0");
-    assert_eq!(done["from"], 0);
-    assert_eq!(done["to"], 1);
-    assert_eq!(done["backup"], backup.display().to_string());
-    assert_eq!(done["changed"], serde_json::json!(expected));
-    assert!(RealFileSystem.exists(&backup.join("index.json")).unwrap());
-    let record = RealFileSystem
-        .read(&at(&root, "gold/catalog/envs/prod/pending/r08.json"))
-        .unwrap();
-    assert!(
-        String::from_utf8(record)
-            .unwrap()
-            .contains(r#""state_version":1"#)
-    );
-    assert_eq!(
-        RealFileSystem
-            .read(&at(&root, "gold/catalog/manifests/m.json"))
-            .unwrap(),
-        b"{}"
-    );
-    let ran = mergus(&root, &["status"]);
-    assert!(!ran.stderr.contains("MG-1504"), "{}", ran.stderr);
-
-    check_rollback(&root, before, &backup);
-}
-
-/// MG-REQ-1553.3: `--rollback` restores the backup and removes the files the migration
-/// created: the state of `root` is `before` again, at version 0.
-fn check_rollback(root: &Path, before: BTreeMap<String, Vec<u8>>, backup: &Path) {
-    let restored = migrate(root, &["--rollback"]);
-    assert_eq!(restored["from"], 1);
-    assert_eq!(restored["to"], 0);
-    assert_eq!(restored["backup"], backup.display().to_string());
-    let after = snapshot(root, &[".mergus/backup", ".mergus/ops"]);
-    for (path, bytes) in &before {
-        assert_eq!(after.get(path), Some(bytes), "{path}");
-    }
-    assert!(!after.contains_key(".mergus/state_version"));
-    assert!(!after.contains_key("gold/catalog/state_version"));
-    let ran = mergus(root, &["status"]);
-    assert!(ran.stderr.contains("MG-1504"), "{}", ran.stderr);
-}
-
-#[test]
-fn mg_req_1552_migrate_resumes_and_is_idempotent() {
-    // MG-REQ-1552.2: a migration interrupted after it rewrote the pending record, before it
-    // wrote the markers, is completed by the next run.
-    let root = project_0_8("migrate-again");
-    let record = at(&root, "gold/catalog/envs/prod/pending/r08.json");
-    let migrated = RECORD_0_8.replace(r#""run_id""#, r#""state_version":1,"run_id""#);
-    write(&record, migrated.as_bytes());
-    let done = migrate(&root, &[]);
-    let mut markers = vec![
-        at(&root, ".mergus/state_version").display().to_string(),
-        at(&root, "gold/catalog/state_version")
-            .display()
-            .to_string(),
-    ];
-    markers.sort();
-    assert_eq!(done["changed"], serde_json::json!(markers));
-
-    // Run again on migrated state, it changes nothing and ends with 0.
-    let state = snapshot(&root, &[]);
-    let again = migrate(&root, &[]);
-    assert_eq!(again["from"], 1);
-    assert_eq!(again["to"], 1);
-    assert_eq!(again["backup"], Value::Null);
-    assert_eq!(again["changed"], serde_json::json!([]));
-    assert_eq!(snapshot(&root, &[]), state);
-}
-
-#[test]
-fn mg_req_1553_backup_keeps_the_ops_write_ahead_log() {
-    // MG-REQ-1553.2, .3: the ops database is copied with the write-ahead log DuckDB keeps
-    // beside it, and restored with it; a log written since is not left beside the restored
-    // database.
-    let root = project_0_8("migrate-wal");
-    let database = at(&root, ".mergus/ops/ops.duckdb");
-    let log = at(&root, ".mergus/ops/ops.duckdb.wal");
-    write(&database, b"database");
-    write(&log, b"committed");
-    let done = migrate(&root, &[]);
-    let backup = PathBuf::from(done["backup"].as_str().unwrap());
-    assert_eq!(
-        RealFileSystem.read(&backup.join("ops.duckdb.wal")).unwrap(),
-        b"committed"
-    );
-    write(&log, b"later");
-    migrate(&root, &["--rollback"]);
-    assert_eq!(RealFileSystem.read(&database).unwrap(), b"database");
-    assert_eq!(RealFileSystem.read(&log).unwrap(), b"committed");
-
-    // A backup taken without a log leaves none beside the restored database.
-    let root = project_0_8("migrate-no-wal");
-    let database = at(&root, ".mergus/ops/ops.duckdb");
-    let log = at(&root, ".mergus/ops/ops.duckdb.wal");
-    write(&database, b"database");
-    migrate(&root, &[]);
-    write(&log, b"later");
-    migrate(&root, &["--rollback"]);
-    assert!(!RealFileSystem.exists(&log).unwrap());
 }

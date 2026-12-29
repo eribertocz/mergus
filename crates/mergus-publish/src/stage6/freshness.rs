@@ -90,7 +90,7 @@ mod tests {
             ("project.toml", "name = \"sales\"\n"),
             (
                 "sources/erp.toml",
-                "kind = \"database\"\nconnection = \"secret:erp\"\n[tables.orders]\n\
+                "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n\
                  [tables.items]\n",
             ),
             ("models/lines.sql", "SELECT * FROM raw.erp__items"),
@@ -101,7 +101,7 @@ mod tests {
             ("models/gold/sales/days.sql", "SELECT 1 AS day"),
             (
                 "models/gold/sales/mergus.toml",
-                "[orders]\nfresh = \"6h\"\n",
+                "[orders]\nfresh = \"6 hours\"\n",
             ),
         ] {
             let path = Path::new("/p").join(path);

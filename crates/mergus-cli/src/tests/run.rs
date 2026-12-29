@@ -324,7 +324,7 @@ fn mg_req_0718_project_limit_and_flag_take_the_smaller() {
     assert_eq!(stopped.exit, 1, "{stopped:?}");
     assert_eq!(stopped.of("diagnostic")[0]["code"], "MG-0705");
 
-    let toml = "name = \"sales\"\n[limits]\nrows_written = 1000\nwall_time = \"2h\"\n";
+    let toml = "name = \"sales\"\n[limits]\nrows_written = 1000\nwall_time = \"2 hours\"\n";
     files
         .write(&Path::new(ROOT).join("project.toml"), toml.as_bytes())
         .unwrap();

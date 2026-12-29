@@ -47,7 +47,7 @@ fn postgres(connection: &str) -> InPlacePostgres {
             max_connections: 1,
             query_timeout: Duration::from_secs(1),
         },
-        shown: "`erp` (`secret:erp`)".to_owned(),
+        shown: "`erp` (`{ secret = \"erp\" }`)".to_owned(),
     }
 }
 
@@ -161,7 +161,7 @@ fn a_postgres_source_that_cannot_be_attached_is_mg_0408() {
     assert_eq!(failed.code, Some("MG-0408"), "{}", failed.message);
     assert_eq!(
         failed.message,
-        "source `erp` (`secret:erp`) cannot be attached read-only: the connection failed"
+        "source `erp` (`{ secret = \"erp\" }`) cannot be attached read-only: the connection failed"
     );
     assert!(
         !failed.message.to_string().contains("hunter2"),

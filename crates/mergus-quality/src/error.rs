@@ -1,34 +1,21 @@
-//! The validation errors of tests, in both forms (MG-REQ-0801, MG-REQ-0804, MG-REQ-0806,
-//! MG-REQ-0807).
+//! The validation errors of tests (MG-REQ-0804, MG-REQ-0806, MG-REQ-0807).
 
 use mergus_contracts::{Text, Told, text};
 use std::fmt;
 
 use mergus_project::{Origin, ProjectError};
 
-/// Why a test is refused. Its entry is the TOML of an item of the tables alone, or the entry
-/// of the list.
+/// Why a test is refused. Its entry is the TOML of an item of the tables alone.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CheckError {
-    /// `MG-0801`: the test is not one of `quality/tests.md`.
-    UnknownTest {
-        /// The entry, as written.
-        entry: String,
-        /// The test name, as written.
-        test: String,
-        /// The closest test by MG-REQ-0359, when one is close enough.
-        closest: Option<&'static str>,
-    },
-    /// `MG-0802`: the entry does not parse as `[block|warn] <test>(<arguments>)`.
+    /// `MG-0802`: the item does not fit its key.
     Malformed {
         /// The entry, as written.
         entry: String,
-        /// What is wrong (MG-REQ-0801.6).
+        /// What is wrong.
         reason: Text,
-        /// The form expected: the usage of the closest test, or the general form.
+        /// The form expected: that of the key.
         expected: &'static str,
-        /// The closest test, when the entry names one.
-        closest: Option<&'static str>,
     },
     /// `MG-0803`: the entry uses a non-deterministic function.
     NonDeterministic {
@@ -51,19 +38,9 @@ impl CheckError {
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
-            Self::UnknownTest { .. } => "MG-0801",
             Self::Malformed { .. } => "MG-0802",
             Self::NonDeterministic { .. } => "MG-0803",
             Self::OutsideRow { .. } => "MG-0806",
-        }
-    }
-
-    /// Returns the closest test, when the error has one.
-    #[must_use]
-    pub fn closest(&self) -> Option<&'static str> {
-        match self {
-            Self::UnknownTest { closest, .. } | Self::Malformed { closest, .. } => *closest,
-            Self::NonDeterministic { .. } | Self::OutsideRow { .. } => None,
         }
     }
 }
@@ -71,16 +48,10 @@ impl CheckError {
 impl Told for CheckError {
     fn text(&self) -> Text {
         match self {
-            Self::UnknownTest {
-                entry,
-                test,
-                closest,
-            } => text!("quality-unknown-test", test, entry).suggesting(*closest),
             Self::Malformed {
                 entry,
                 reason,
                 expected,
-                ..
             } => text!("quality-malformed", entry, reason, expected),
             Self::NonDeterministic { entry, function } => {
                 text!("quality-non-deterministic", entry, function)

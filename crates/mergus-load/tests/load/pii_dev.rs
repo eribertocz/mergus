@@ -148,7 +148,7 @@ fn mg_req_1205_4_a_masked_key_reads_the_table_whole() {
     }));
     let table = &mut source.file.value["tables"]["customers"];
     table["incremental"] = json!("joined");
-    table["deletes"] = json!("column:notes");
+    table["deletes"] = json!({ "column": "notes" });
     let mut world = World::default();
     // `notes` marks rows 1 and 3 deleted.
     let (outcome, _) = world.load(&source, Some(&key), &[], (Some(2), None));

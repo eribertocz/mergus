@@ -214,26 +214,30 @@ fn excel_keys() {
 }
 
 /// MG-REQ-0451.4: the incremental keys are refused, and `deletes` is `none` or
-/// `column:<name>`.
+/// `{ column = "<name>" }`.
 fn no_incremental_keys() {
     let base = "path = \"o/*\"\nformat = \"parquet\"\n";
     for key in ["incremental", "overlap", "delete_check", "delete_window"] {
-        let value = if key == "delete_check" { "daily" } else { "1h" };
+        let value = if key == "delete_check" {
+            "daily"
+        } else {
+            "1 hour"
+        };
         let source = format!("{base}{key} = \"{value}\"\n");
         assert_eq!(table(&source), unknown(key), "{key}");
     }
     // MG-REQ-0455.5: the column is a raw name as the file gives it.
     for deletes in [
-        "none",
-        "column:deleted",
-        "column:Deleted",
-        "column:Is Deleted",
+        "\"none\"",
+        "{ column = \"deleted\" }",
+        "{ column = \"Deleted\" }",
+        "{ column = \"Is Deleted\" }",
     ] {
-        let source = format!("{base}deletes = \"{deletes}\"\n");
+        let source = format!("{base}deletes = {deletes}\n");
         assert_eq!(table(&source), [], "{deletes}");
     }
-    for deletes in ["compare", "column:"] {
-        let source = format!("{base}deletes = \"{deletes}\"\n");
+    for deletes in ["\"compare\"", "\"column:deleted\"", "{ column = \"\" }"] {
+        let source = format!("{base}deletes = {deletes}\n");
         assert_eq!(table(&source), invalid("deletes"), "{deletes}");
     }
 }

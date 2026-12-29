@@ -22,11 +22,11 @@ fn project() -> SimFileSystem {
         ("project.toml", "name = \"sales\"\n"),
         (
             "sources/erp.toml",
-            "kind = \"database\"\nconnection = \"secret:erp\"\n[tables.orders]\nincremental = \"at\"\n[tables.items]\n",
+            "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\nincremental = \"at\"\n[tables.items]\n",
         ),
         (
             "sources/crm.toml",
-            "kind = \"database\"\nmode = \"connect\"\nengine = \"postgresql\"\nconnection = \"secret:crm\"\n[tables.leads]\n",
+            "kind = \"database\"\nmode = \"connect\"\nengine = \"postgresql\"\nconnection = { secret = \"crm\" }\n[tables.leads]\n",
         ),
         ("models/stg_orders.sql", "SELECT * FROM raw.erp__orders"),
         ("models/stg_items.sql", "SELECT * FROM raw.erp__items"),
@@ -41,7 +41,7 @@ fn project() -> SimFileSystem {
         ("models/gold/sales/calendar.sql", "SELECT 1 AS day"),
         (
             "models/gold/sales/mergus.toml",
-            "[orders]\nfresh = \"6h\"\nowner = \"ana\"\n[calendar]\nfresh = \"1d\"\n",
+            "[orders]\nfresh = \"6 hours\"\nowner = \"ana\"\n[calendar]\nfresh = \"1 day\"\n",
         ),
     ] {
         let path = Path::new("/p").join(path);
@@ -129,9 +129,12 @@ fn mg_req_0731_fresh_runs_only_with_new_data() {
     // A new check that brought no rows still makes the data fresh: nothing is due.
     let rechecked = checked(&[("orders", 5), ("items", 5)]);
     assert!(!judge(orders, &rechecked, at(6)).due);
-    assert_eq!(fresh_duration("90m"), Some(Duration::from_secs(5400)));
-    assert_eq!(fresh_duration("2d"), Some(Duration::from_secs(172_800)));
-    assert_eq!(fresh_duration("6s"), None);
+    assert_eq!(
+        fresh_duration("90 minutes"),
+        Some(Duration::from_secs(5400))
+    );
+    assert_eq!(fresh_duration("2 days"), Some(Duration::from_secs(172_800)));
+    assert_eq!(fresh_duration("6 seconds"), None);
 }
 
 #[test]

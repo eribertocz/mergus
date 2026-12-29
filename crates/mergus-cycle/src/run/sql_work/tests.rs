@@ -47,14 +47,14 @@ fn a_query_over_a_postgres_source_does_not_show_its_connection() {
         postgres: vec![InPlacePostgres {
             source: "erp".to_owned(),
             postgres: source,
-            shown: "`erp` (`secret:erp`)".to_owned(),
+            shown: "`erp` (`{ secret = \"erp\" }`)".to_owned(),
         }],
         ..InPlace::default()
     };
     let message = format!("IO Error: Unable to connect to {connection}: timeout");
     assert_eq!(
         redacted(Vec::new(), in_place, &message),
-        "IO Error: Unable to connect to `erp` (`secret:erp`): timeout"
+        "IO Error: Unable to connect to `erp` (`{ secret = \"erp\" }`): timeout"
     );
 }
 

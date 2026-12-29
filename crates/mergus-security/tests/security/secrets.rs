@@ -30,30 +30,33 @@ fn mg_req_1001_resolution_chain_order() {
     // MG-REQ-1001.1: the variable answers first, even when the keychain has the entry.
     let env = [("MERGUS_SECRET_TOKEN", "from-env")];
     assert_eq!(
-        resolved(&env, &keychain, "secret:token").as_deref(),
+        resolved(&env, &keychain, "{ secret = \"token\" }").as_deref(),
         Some("from-env")
     );
     // A variable set to an empty value answers.
     let empty = [("MERGUS_SECRET_TOKEN", "")];
     assert_eq!(
-        resolved(&empty, &keychain, "secret:token").as_deref(),
+        resolved(&empty, &keychain, "{ secret = \"token\" }").as_deref(),
         Some("")
     );
     // `<NAME>` is the name in ASCII upper case.
     let upper = [("MERGUS_SECRET_API_KEY_2", "upper")];
     assert_eq!(
-        resolved(&upper, &keychain, "secret:api_key_2").as_deref(),
+        resolved(&upper, &keychain, "{ secret = \"api_key_2\" }").as_deref(),
         Some("upper")
     );
     let lower = [("MERGUS_SECRET_api_key_2", "lower")];
-    assert_eq!(resolved(&lower, &keychain, "secret:api_key_2"), None);
+    assert_eq!(
+        resolved(&lower, &keychain, "{ secret = \"api_key_2\" }"),
+        None
+    );
     // MG-REQ-1001.2: then the keychain, under the service `mergus` and the account `<name>`.
     assert_eq!(KEYCHAIN_SERVICE, "mergus");
     assert_eq!(
-        resolved(&[], &keychain, "secret:token").as_deref(),
+        resolved(&[], &keychain, "{ secret = \"token\" }").as_deref(),
         Some("from-keychain")
     );
-    assert_eq!(resolved(&[], &keychain, "secret:api_key"), None);
+    assert_eq!(resolved(&[], &keychain, "{ secret = \"api_key\" }"), None);
 }
 
 #[test]
@@ -67,8 +70,16 @@ fn mg_req_1001_unresolved_reference_names_both_places() {
     // MG-REQ-1001.3: when neither answers, a typed error names the reference and both
     // places, and never a value.
     let environment = SimEnvironment::new([("MERGUS_SECRET_TOKEN", "from-env")], None);
-    let error = resolve(&reference("secret:api_key"), &environment, &keychain).unwrap_err();
-    assert_eq!(error.reference(), Some(&reference("secret:api_key")));
+    let error = resolve(
+        &reference("{ secret = \"api_key\" }"),
+        &environment,
+        &keychain,
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.reference(),
+        Some(&reference("{ secret = \"api_key\" }"))
+    );
     let message = error.to_string();
     for expected in [
         "{ secret = \"api_key\" }",
@@ -92,29 +103,26 @@ fn mg_req_1001_unresolved_reference_names_both_places() {
 #[test]
 fn mg_req_1001_references_are_secret_and_a_valid_name() {
     let reference = |text: &str| SecretRef::parse(text).unwrap();
-    assert_eq!(reference("secret:token").name(), "token");
+    assert_eq!(reference("{ secret = \"token\" }").name(), "token");
     assert_eq!(
-        reference("{ secret = \"token\" }"),
-        reference("secret:token")
-    );
-    assert_eq!(
-        reference("secret:token").to_string(),
+        reference("{ secret = \"token\" }").to_string(),
         "{ secret = \"token\" }"
     );
     // A file is a reference, but not the name of a secret.
     assert_eq!(SecretRef::parse("{ file = \"token\" }"), None);
     for invalid in [
         "token",
-        "secret:",
-        "secret:Token",
-        "secret:1st",
-        "secret:a-b",
+        "secret:token",
+        "{ secret = \"\" }",
+        "{ secret = \"Token\" }",
+        "{ secret = \"1st\" }",
+        "{ secret = \"a-b\" }",
         "env:token",
     ] {
         assert_eq!(SecretRef::parse(invalid), None, "{invalid}");
     }
     assert_eq!(
-        SecretRef::parse(&format!("secret:{}", "a".repeat(64))),
+        SecretRef::parse(&format!("{{ secret = \"{}\" }}", "a".repeat(64))),
         None
     );
 }
@@ -202,7 +210,12 @@ fn mg_req_1002_secret_type_never_displays() {
     // Its `Debug` form, which logs and `{:?}` use, never shows the value.
     let keychain = SimKeychain::new();
     let environment = SimEnvironment::new([("MERGUS_SECRET_PASSWORD", "hunter2")], None);
-    let value = resolve(&reference("secret:password"), &environment, &keychain).unwrap();
+    let value = resolve(
+        &reference("{ secret = \"password\" }"),
+        &environment,
+        &keychain,
+    )
+    .unwrap();
     assert_eq!(value.expose_secret(), "hunter2");
     let debug = format!("{value:?} {value:#?}");
     assert!(!debug.contains("hunter2"), "{debug}");
@@ -221,7 +234,12 @@ fn mg_req_1005_dotenv_ignored() {
     let environment =
         SimEnvironment::new([("HOME", "/project")], None).with_current_dir("/project");
     let keychain = SimKeychain::new();
-    let error = resolve(&reference("secret:token"), &environment, &keychain).unwrap_err();
+    let error = resolve(
+        &reference("{ secret = \"token\" }"),
+        &environment,
+        &keychain,
+    )
+    .unwrap_err();
     assert!(!error.to_string().contains("from-dotenv"), "{error}");
     assert!(keychain.get("mergus", "token").unwrap().is_none());
 }

@@ -89,7 +89,7 @@ fn mg_req_0712_an_entry_without_a_fingerprint_is_written_once() {
     passes(&root, &["run", "--json"]);
     let first = manifest(&root);
     assert!(first.tables[0].fingerprint.is_some());
-    // The manifest as an earlier version of Mergus left it.
+    // `fingerprint` is an optional member of an entry of the manifest.
     let path = root
         .join("gold")
         .join("catalog")

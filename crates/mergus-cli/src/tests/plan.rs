@@ -151,7 +151,7 @@ fn mg_req_0517_plan_shows_raw_off_sources() {
     files
         .write(
             &crm,
-            b"kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"crm\" }\nraw = false\nretention = \"90d\"\n[tables.customers]\n",
+            b"kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"crm\" }\nraw = false\nretention = \"90 days\"\n[tables.customers]\n",
         )
         .unwrap();
     let outcome = mergus(&files, &["plan"]);
@@ -239,7 +239,7 @@ fn mg_req_0652_plan_names_no_period_until_they_are_known() {
         ),
         (
             "models/mergus.toml",
-            "[orders]\nrefresh = \"incremental\"\npartition_by = \"sold_at:day\"\nlookback = 2\n",
+            "[orders]\nrefresh = \"incremental\"\npartition_by = \"date_trunc('day', sold_at)\"\nlookback = 2\n",
         ),
     ]);
     let outcome = mergus(&files, &["plan", "--json"]);

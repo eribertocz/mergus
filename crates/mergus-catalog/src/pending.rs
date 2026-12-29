@@ -2,7 +2,7 @@
 //! under way will commit, each written before its data commit under the lock
 //! `<run_id>.lock`, and deleted when a pointer move publishes or restores them
 //! (MG-REQ-0902.2, MG-REQ-0902.3). Each record carries the state version that wrote it
-//! (MG-REQ-1541.1); one without it was written by 0.8.
+//! (MG-REQ-1541.1); one without it is of the version `0`.
 
 use std::path::{Path, PathBuf};
 
@@ -14,7 +14,7 @@ use crate::encode::encode;
 use crate::error::CatalogError;
 use crate::id::ManifestId;
 use crate::layout;
-use crate::state_version::{MEMBER, Rewrite, STATE_VERSION, check_version, version_member};
+use crate::state_version::{MEMBER, STATE_VERSION, check_version, version_member};
 use crate::store::{Backend, CatalogStore, join, shown};
 
 /// The extension of a record.
@@ -23,8 +23,8 @@ const RECORD: &str = ".json";
 /// The extension of the lock of a record.
 const LOCK: &str = ".lock";
 
-/// The members of a pending record written by 0.8, before the state version.
-const MEMBERS: [&str; 3] = ["manifest_id", "run_id", "tables"];
+/// The members of a pending record.
+const MEMBERS: [&str; 4] = ["manifest_id", "run_id", "tables", MEMBER];
 
 /// The pending record of a publication under way or failed (MG-REQ-0902.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,14 +69,6 @@ impl Pending {
 
     /// The record `bytes`, stored at `key`, of the state version of the binary.
     fn parse(bytes: &[u8], key: &str) -> Result<Self, CatalogError> {
-        let (record, found) = Self::parse_any(bytes, key)?;
-        check_version(key, found)?;
-        Ok(record)
-    }
-
-    /// The record `bytes`, stored at `key`, and the state version that wrote it: `0` when it
-    /// has no `state_version` (MG-REQ-1552.1).
-    fn parse_any(bytes: &[u8], key: &str) -> Result<(Self, u32), CatalogError> {
         let malformed = || CatalogError::MalformedPending {
             key: key.to_owned(),
         };
@@ -86,8 +78,8 @@ impl Pending {
             Some(version) => version_member(version).ok_or_else(malformed)?,
             None => 0,
         };
-        let expected = MEMBERS.len() + usize::from(version > 0);
-        if members.len() != expected || !MEMBERS.iter().all(|m| members.contains_key(*m)) {
+        check_version(key, version)?;
+        if members.len() != MEMBERS.len() || !MEMBERS.iter().all(|m| members.contains_key(*m)) {
             return Err(malformed());
         }
         let run_id = members["run_id"].as_str().ok_or_else(malformed)?;
@@ -105,7 +97,7 @@ impl Pending {
             .iter()
             .map(|table| table.as_str().map(str::to_owned).ok_or_else(malformed))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok((Self::new(run_id, manifest_id.as_ref(), tables), version))
+        Ok(Self::new(run_id, manifest_id.as_ref(), tables))
     }
 }
 
@@ -116,10 +108,9 @@ impl CatalogStore<'_> {
     /// # Errors
     ///
     /// Fails with [`CatalogError::MalformedPending`] when a record is not a JSON object with
-    /// exactly a `run_id`, a `manifest_id`, `tables` and a `state_version`, or the first three
-    /// alone, with [`CatalogError::StateVersion`] when a record has another state version
-    /// than the binary (MG-REQ-1541.2, MG-REQ-1541.3), and with [`CatalogError::Port`] when
-    /// the port fails.
+    /// exactly a `run_id`, a `manifest_id`, `tables` and a `state_version`, with
+    /// [`CatalogError::StateVersion`] when a record has another state version than the binary
+    /// (MG-REQ-1541.2, MG-REQ-1541.3), and with [`CatalogError::Port`] when the port fails.
     pub fn pending(&self, environment: &str) -> Result<Vec<Pending>, CatalogError> {
         let keys = self.record_keys(environment)?;
         let mut records = Vec::new();
@@ -131,35 +122,6 @@ impl CatalogStore<'_> {
         }
         records.sort_by(|a, b| a.run_id.cmp(&b.run_id));
         Ok(records)
-    }
-
-    /// The records of `environment` written by an older state version, each with the bytes
-    /// that bring it to the state version of the binary (MG-REQ-1552.1).
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`CatalogError::MalformedPending`] when a record is malformed, with
-    /// [`CatalogError::StateVersion`] when one is newer than the binary, and with
-    /// [`CatalogError::Port`] when the port fails.
-    pub(crate) fn outdated_pending(&self, environment: &str) -> Result<Vec<Rewrite>, CatalogError> {
-        let mut rewrites = Vec::new();
-        for key in self.record_keys(environment)? {
-            let Some(before) = self.get_raw(&key)? else {
-                continue;
-            };
-            let (record, found) = Pending::parse_any(&before, &key)?;
-            if found > STATE_VERSION {
-                check_version(&key, found)?;
-            }
-            if found < STATE_VERSION {
-                rewrites.push(Rewrite {
-                    after: record.bytes(),
-                    before: Some(before),
-                    key,
-                });
-            }
-        }
-        Ok(rewrites)
     }
 
     /// The paths or keys of the records of `environment`, unread.

@@ -121,6 +121,7 @@ project-duration-seconds = `{ $value }` no es una duración; escribe un número 
 project-duration = `{ $value }` no es una duración; escribe un número positivo y una unidad, `minute`, `hour` o `day`, una o más veces, como `"6 hours"` o `"1 day 12 hours"`
 project-window = `{ $value }` no es una ventana; escribe dos horas locales de TOML, como `{"{"} start = 22:00:00, end = 06:00:00 {"}"}`
 project-deletes = `{ $value }` no es una forma de encontrar borrados; escribe `{"{"} column = "<name>" {"}"}`, `"compare"` o `"none"`
+project-tests = `{ $value }` no es una tabla de pruebas; escribe cada prueba como una clave de `[<model>.checks]` o `[<model>.warnings]`, como `not_null = ["id"]`
 project-deletes-files = `{ $value }` no es una forma de encontrar borrados en archivos; escribe `{"{"} column = "<name>" {"}"}` o `"none"`
 project-file-not-utf8 = el archivo no es UTF-8
 project-not-toml-value = no es un valor de TOML; un texto lleva comillas, como en `country='"PE"'`

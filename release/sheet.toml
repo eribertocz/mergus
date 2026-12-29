@@ -1,8 +1,12 @@
-# What the release sheet (MG-REQ-1629.8) says that no other file of the repository holds. The
+# What the release sheet (MG-REQ-1629.6 and .8) says that no other file of the repository holds. The
 # release pull request updates it; `cargo xtask release-sheet` reads it.
 
 # The advisories this release fixes, by identifier, such as "GHSA-xxxx-xxxx-xxxx".
 fixes_advisories = []
+
+# The keys of `project.toml` this minor version renames or removes, by their dotted path:
+# `{ renamed = "<key>", to = "<key>" }` or `{ removed = "<key>" }`.
+configuration_changes = []
 
 # What one installation needs, in MiB.
 [resources]

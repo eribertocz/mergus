@@ -225,27 +225,27 @@ fn mg_req_0711_table_without_token_is_an_error() {
     );
 }
 
-/// MG-REQ-0658.3 and MG-REQ-0384.4: a value gives the same fingerprint in both its forms, and
-/// a deprecated one keeps that of the releases that had no other.
+/// MG-REQ-0384.1 and MG-REQ-0658: how a person writes a value does not change the
+/// fingerprint; another value does.
 #[test]
-fn mg_req_0384_both_forms_have_one_fingerprint() {
+fn mg_req_0384_a_value_has_one_fingerprint_however_it_is_written() {
     let of = |option: &str, value: &str| {
         let mut models = shop();
         models[2].config.insert(option.to_owned(), json!(value));
         fact_sales(&models, |_| {})
     };
-    for (option, standard, deprecated, other) in [
+    for (option, first, second, other) in [
         (
             "partition_by",
             "date_trunc('month', day)",
-            "day:month",
-            "day:year",
+            "DATE_TRUNC('month',day)",
+            "date_trunc('year', day)",
         ),
-        ("fresh", "6 hours", "6h", "7h"),
-        ("wall_time", "45 seconds", "45s", "045s"),
+        ("fresh", "6 hours", "06 hour", "7 hours"),
+        ("wall_time", "45 seconds", "45 second", "46 seconds"),
     ] {
-        assert_eq!(of(option, standard), of(option, deprecated), "{option}");
-        assert_ne!(of(option, standard), of(option, other), "{option}");
+        assert_eq!(of(option, first), of(option, second), "{option}");
+        assert_ne!(of(option, first), of(option, other), "{option}");
     }
 }
 

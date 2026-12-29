@@ -1,5 +1,5 @@
-//! MG-REQ-0384 through the real binary: the values of a project in standard syntax, the
-//! warnings of their deprecated forms, and `migrate --project`, which rewrites them.
+//! MG-REQ-0384 through the real binary: the values of a project in standard syntax, and the
+//! errors of any other form.
 
 use std::path::{Path, PathBuf};
 
@@ -45,13 +45,6 @@ pub fn found(events: &[Value]) -> Vec<(String, String, u64, String)> {
         .collect();
     found.sort();
     found
-}
-
-/// How many of `events` have a hint with `text`.
-#[cfg(test)]
-pub fn hinted(events: &[Value], text: &str) -> usize {
-    let hints = events.iter().filter_map(|event| event["hint"].as_str());
-    hints.filter(|hint| hint.contains(text)).count()
 }
 
 /// The code and the line of each diagnostic of `mergus validate --json` in `root`, and its
@@ -107,90 +100,71 @@ pub fn project(name: &str, text: &str) -> PathBuf {
     root
 }
 
-const SOURCE: &str = "kind = \"database\" # shop\nengine = \"duckdb\"\n\
-                      location = \"shop.duckdb\"\nwindow = \"22:00-06:00\"\n[tables.lines]\n\
-                      key = \"id\"\nincremental = \"at\"\noverlap = '90m' # late rows\n\
-                      deletes = \"column:gone\"\n";
+/// A source with each value of MG-REQ-0384 in its form.
+const SOURCE: &str = "kind = \"database\"\nengine = \"duckdb\"\n\
+                      location = \"shop.duckdb\"\n\
+                      window = { start = 22:00:00, end = 06:00:00 }\n[tables.lines]\n\
+                      key = \"id\"\nincremental = \"at\"\noverlap = \"90 minutes\"\n\
+                      deletes = { column = \"gone\" }\n";
 
-const NEW_SOURCE: &str = "kind = \"database\" # shop\nengine = \"duckdb\"\n\
-                          location = \"shop.duckdb\"\n\
-                          window = { start = 22:00:00, end = 06:00:00 }\n[tables.lines]\n\
-                          key = \"id\"\nincremental = \"at\"\noverlap = \"90 minutes\" # late rows\n\
-                          deletes = { column = \"gone\" }\n";
+/// Each value of [`SOURCE`], its line, a value of a former version and the form the error shows.
+const FORMER: [(&str, u64, &str, &str); 3] = [
+    (
+        "{ start = 22:00:00, end = 06:00:00 }",
+        4,
+        "\"22:00-06:00\"",
+        "{ start = 22:00:00, end = 06:00:00 }",
+    ),
+    ("\"90 minutes\"", 8, "\"90m\"", "\"1 day 12 hours\""),
+    (
+        "{ column = \"gone\" }",
+        9,
+        "\"column:gone\"",
+        "{ column = \"<name>\" }",
+    ),
+];
 
 #[test]
 fn mg_req_0384_standard_values() {
     let root = project(
         "standard-values",
-        "[orders]\r\nfresh = \"36h\" # sla\r\nwall_time = \"30m\"\r\n",
+        "[orders]\nfresh = \"36 hours\"\nwall_time = \"30 minutes\"\n",
     );
     let source = root.join("sources").join("shop.toml");
     write(&source, SOURCE);
-    let before = fingerprints(&root);
-    // Each deprecated value still works, with one warning at its line that shows its new form.
-    let (events, code) = mergus(&root, &["validate", "--json"]);
-    assert_eq!(code, Some(0), "{events:?}");
-    let warned = found(&events);
-    let places: Vec<(&str, &str, u64)> = warned
-        .iter()
-        .map(|(code, file, line, _)| (code.as_str(), file.as_str(), *line))
-        .collect();
-    assert_eq!(
-        places,
-        [
-            ("MG-0316", "models/mergus.toml", 2),
-            ("MG-0316", "models/mergus.toml", 3),
-            ("MG-0316", "sources/shop.toml", 4),
-            ("MG-0316", "sources/shop.toml", 8),
-            ("MG-0316", "sources/shop.toml", 9),
-        ]
-    );
-    assert_eq!(hinted(&events, "Write `"), 5, "{events:?}");
-    assert!(
-        warned[0].3.contains("write `\"36 hours\"`"),
-        "{}",
-        warned[0].3
-    );
+    assert_eq!(validated(&root), (Vec::new(), Some(0)));
 
-    migrate_rewrites_the_values(&root, &source);
-    // The new form means the same: nothing is computed again.
-    assert_eq!(fingerprints(&root), before);
+    // MG-REQ-1546.1: a value of a former version is an error at its line, with the form.
+    for (value, line, former, form) in FORMER {
+        write(&source, &SOURCE.replace(value, former));
+        refuses(&root, ("sources/shop.toml", line), form);
+    }
+    write(&source, SOURCE);
+    let (fresh, wall_time) = ("`\"1 day 12 hours\"`", "`\"1 hour 30 minutes\"`");
+    for (option, value, form) in [
+        ("fresh", "36h", fresh),
+        ("fresh", "6 fortnights", fresh),
+        ("wall_time", "30m", wall_time),
+    ] {
+        write(
+            &folder(&root),
+            &format!("[orders]\n{option} = \"{value}\"\n"),
+        );
+        refuses(&root, ("models/mergus.toml", 2), form);
+    }
+}
 
-    // Any other text is an error that shows the accepted form.
-    write(&folder(&root), "[orders]\nfresh = \"6 fortnights\"\n");
-    let (events, code) = mergus(&root, &["validate", "--json"]);
+/// Checks that `validate` gives one error in `root`, at `place`, which shows `form`.
+#[cfg(test)]
+fn refuses(root: &Path, place: (&str, u64), form: &str) {
+    let (events, code) = mergus(root, &["validate", "--json"]);
     assert_eq!(code, Some(1), "{events:?}");
     let errors = found(&events);
     assert_eq!(errors.len(), 1, "{errors:?}");
-    assert_eq!((errors[0].0.as_str(), errors[0].2), ("MG-0305", 2));
-    assert!(
-        errors[0].3.contains("`\"1 day 12 hours\"`"),
-        "{}",
-        errors[0].3
-    );
-}
-
-/// `--dry-run` writes nothing; `migrate --project` keeps every other byte; again, nothing.
-#[cfg(test)]
-fn migrate_rewrites_the_values(root: &Path, source: &Path) {
-    let changed = |args: &[&str]| {
-        let (events, code) = mergus(root, args);
-        assert_eq!(code, Some(0), "{events:?}");
-        events[0]["changed"].clone()
-    };
-    let both = serde_json::json!(["models/mergus.toml", "sources/shop.toml"]);
+    let (error, file, line, message) = &errors[0];
     assert_eq!(
-        changed(&["migrate", "--project", "--dry-run", "--json"]),
-        both
+        (error.as_str(), file.as_str(), *line),
+        ("MG-0305", place.0, place.1)
     );
-    assert_eq!(read(source), SOURCE);
-    assert_eq!(changed(&["migrate", "--project", "--json"]), both);
-    assert_eq!(read(source), NEW_SOURCE);
-    assert_eq!(
-        read(&folder(root)),
-        "[orders]\r\nfresh = \"36 hours\" # sla\r\nwall_time = \"30 minutes\"\r\n"
-    );
-    let none = serde_json::json!([]);
-    assert_eq!(changed(&["migrate", "--project", "--json"]), none);
-    assert_eq!(validated(root), (Vec::new(), Some(0)));
+    assert!(message.contains(form), "{message}");
 }

@@ -215,14 +215,17 @@ fn mg_req_0685_the_saved_models_are_shown_until_ctrl_c() {
 #[test]
 fn mg_req_1345_what_no_run_can_use_is_found_by_validate() {
     let mut machine = shop();
-    // A deprecated form, a secret whose file is missing, a column no run carries, and a fresh
+    // A secret whose file is missing, a column no run carries, and a fresh
     // table that reads no source.
     machine.write(
         "sources/crm.toml",
-        "kind = \"database\"\nengine = \"postgresql\"\nconnection = \"secret:crm\"\n\
+        "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"crm\" }\n\
          [tables.people]\n",
     );
-    machine.write("models/gold/trade/mergus.toml", "[best]\nfresh = \"1h\"\n");
+    machine.write(
+        "models/gold/trade/mergus.toml",
+        "[best]\nfresh = \"1 hour\"\n",
+    );
     machine.write("models/listed.sql", "SELECT [id] AS ids FROM orders\n");
     ask!(machine, validate, ValidateRequest);
     machine.write(

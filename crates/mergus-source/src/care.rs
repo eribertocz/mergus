@@ -132,7 +132,7 @@ impl SourceCare {
                 .and_then(Load::parse)
                 .unwrap_or_else(|| Load::default_for(environment)),
             max_connections,
-            window: source.file.value.get("window").and_then(Window::of_value),
+            window: source.file.value.get("window").and_then(Window::parse),
             query_timeout: text("query_timeout")
                 .and_then(Interval::parse)
                 .map_or(DEFAULT_QUERY_TIMEOUT, |timeout| timeout.duration()),

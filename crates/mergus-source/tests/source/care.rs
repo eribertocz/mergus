@@ -35,7 +35,7 @@ fn source(options: &Value) -> Source {
     let mut value = json!({
         "kind": "database",
         "engine": "postgresql",
-        "connection": "secret:erp",
+        "connection": "{ secret = \"erp\" }",
         "tables": { "orders": { "key": "id" } }
     });
     for (key, option) in options.as_object().into_iter().flatten() {
@@ -77,12 +77,12 @@ fn server(total: i64) -> Scripted {
 #[test]
 fn mg_req_0426_queries_go_to_replica() {
     let secrets = BTreeMap::from([
-        ("secret:erp", "postgresql://primary/erp"),
-        ("secret:erp_replica", "postgresql://replica/erp"),
+        ("{ secret = \"erp\" }", "postgresql://primary/erp"),
+        ("{ secret = \"erp_replica\" }", "postgresql://replica/erp"),
     ]);
     for (options, expected) in [
         (
-            json!({ "replica": "secret:erp_replica" }),
+            json!({ "replica": "{ secret = \"erp_replica\" }" }),
             "postgresql://replica/erp",
         ),
         (json!({}), "postgresql://primary/erp"),
@@ -173,9 +173,15 @@ fn budget_is_kept(
     Ok(())
 }
 
+/// The window from `start` to `end`.
+#[cfg(test)]
+fn window(start: &str, end: &str) -> Window {
+    Window::parse(&json!({ "start": start, "end": end })).unwrap()
+}
+
 #[test]
 fn mg_req_0430_full_loads_wait_for_window() {
-    let night = Window::parse("01:00-03:00").unwrap();
+    let night = window("01:00:00", "03:00:00");
     for (kind, waits) in [
         (LoadKind::Full, true),
         (LoadKind::Backfill, true),
@@ -197,36 +203,50 @@ fn mg_req_0430_full_loads_wait_for_window() {
         wait_for_window(&*clock, None, LoadKind::Full),
         Duration::ZERO
     );
-    let across_midnight = Window::parse("22:00-02:00").unwrap();
+    let across_midnight = window("22:00:00", "02:00:00");
     assert_eq!(
         wait_for_window(&*clock, Some(&across_midnight), LoadKind::Full),
         Duration::ZERO
     );
-    let morning = Window::parse("23:16-23:20").unwrap();
+    let morning = window("23:16:00", "23:20:00");
     assert_eq!(
         wait_for_window(&*clock, Some(&morning), LoadKind::Full),
         Duration::from_secs(46)
     );
     assert_eq!(night.to_string(), "01:00-03:00");
-    let care = SourceCare::of(&source(&json!({ "window": "01:00-03:00" })), "prod");
+    let care = SourceCare::of(
+        &source(&json!({ "window": { "start": "01:00:00", "end": "03:00:00" } })),
+        "prod",
+    );
     assert_eq!(care.window, Some(night));
+    for other in [
+        json!("01:00-03:00"),
+        json!({ "start": "01:00", "end": "03:00" }),
+        json!({ "start": "01:00:00" }),
+    ] {
+        assert_eq!(Window::parse(&other), None, "{other}");
+    }
 }
 
 #[test]
 fn mg_req_0430_window_is_open_from_its_start_to_its_end() {
     const HOUR: i64 = 3_600;
-    for (window, second, open) in [
-        ("22:00-02:00", 22 * HOUR - 1, false),
-        ("22:00-02:00", 22 * HOUR, true),
-        ("22:00-02:00", 2 * HOUR - 1, true),
-        ("22:00-02:00", 2 * HOUR, false),
-        ("01:00:30-03:00", HOUR + 29, false),
-        ("01:00:30-03:00", HOUR + 30, true),
-        ("01:00:30-03:00", 3 * HOUR, false),
-        ("05:00-05:00", 12 * HOUR, true),
+    for (start, end, second, open) in [
+        ("22:00:00", "02:00:00", 22 * HOUR - 1, false),
+        ("22:00:00", "02:00:00", 22 * HOUR, true),
+        ("22:00:00", "02:00:00", 2 * HOUR - 1, true),
+        ("22:00:00", "02:00:00", 2 * HOUR, false),
+        ("01:00:30", "03:00:00", HOUR + 29, false),
+        ("01:00:30", "03:00:00", HOUR + 30, true),
+        ("01:00:30", "03:00:00", 3 * HOUR, false),
+        ("05:00:00", "05:00:00", 12 * HOUR, true),
     ] {
-        let read = Window::parse(window).unwrap();
+        let read = window(start, end);
         let now = Timestamp::from_unix_nanos(i128::from(second) * 1_000_000_000);
-        assert_eq!(read.contains(now), open, "{window} at second {second}");
+        assert_eq!(
+            read.contains(now),
+            open,
+            "{start} to {end} at second {second}"
+        );
     }
 }

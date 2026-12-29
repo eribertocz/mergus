@@ -2,9 +2,8 @@
 
 ops-file = `{ $path }` cannot be used: { $source }
 ops-database = the ops database `{ $path }` cannot be written: { $source }
-ops-newer-database = the ops database `{ $path }` is of mergus_ops { $found }, newer than mergus_ops { $binary } of this binary
-ops-unknown-version = the ops database `{ $path }` is of mergus_ops { $found }, which no migration reads
-ops-shape = the table `ops.{ $table }` of the ops database `{ $path }` does not have the shape of mergus_ops { $version }
+ops-older = the ops database `{ $path }` is of the state version { $found }, older than the state version { $binary } of this binary: this version does not read it; move `{ $path }` away to begin again. No table of the store is touched
+ops-newer = the ops database `{ $path }` is of the state version { $found }, newer than the state version { $binary } of this binary; use a newer binary, or move `{ $path }` away to begin again. No table of the store is touched
 ops-journal = line { $line } of the journal `{ $path }` is invalid: { $reason }
 ops-log-value = the log { $what } `{ $value }` does not match its form
 

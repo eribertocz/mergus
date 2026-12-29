@@ -18,7 +18,7 @@ use crate::run_cycle::fixture::{
     BIG, COUNT, Log, STG, cleared, database, fingerprint, models, project, read, root,
 };
 
-/// The three models of the fixture, `orders_big` with `wall_time = "10s"`.
+/// The three models of the fixture, `orders_big` with `wall_time = "10 seconds"`.
 #[cfg(test)]
 fn limited_project() -> SimFileSystem {
     project(&[
@@ -26,7 +26,10 @@ fn limited_project() -> SimFileSystem {
         ("models/stg_orders.sql", STG),
         ("models/orders_big.sql", BIG),
         ("models/orders_count.sql", COUNT),
-        ("models/mergus.toml", "[orders_big]\nwall_time = \"10s\"\n"),
+        (
+            "models/mergus.toml",
+            "[orders_big]\nwall_time = \"10 seconds\"\n",
+        ),
     ])
 }
 

@@ -136,7 +136,7 @@ fn shop(count: usize) -> SimFileSystem {
         ));
     }
     let fresh: String = (0..count / 2)
-        .map(|at| format!("[g{at:03}]\nfresh = \"1d\"\n"))
+        .map(|at| format!("[g{at:03}]\nfresh = \"1 day\"\n"))
         .collect();
     files.push(("models/gold/sales/mergus.toml".to_owned(), fresh));
     let files: Vec<(&str, &str)> = files.iter().map(|(a, b)| (&**a, &**b)).collect();

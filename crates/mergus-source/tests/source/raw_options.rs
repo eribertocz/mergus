@@ -45,17 +45,17 @@ fn codes(source: &str) -> Result<Vec<&'static str>, Vec<String>> {
 }
 
 const DATABASE: &str =
-    "kind = \"database\"\nengine = \"postgresql\"\nconnection = \"secret:erp\"\n";
+    "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"erp\" }\n";
 
 const TABLE: &str = "kind = \"files\"\nlocation = \"data\"\n\n[tables.orders]\n\
                      path = \"*.csv\"\nformat = \"csv\"\n";
 
 #[test]
 fn mg_req_0455_5_options_take_raw_names() {
-    // `key`, `columns`, `deletes = "column:<name>"` and `rename` targets take raw names as
+    // `key`, `columns`, `deletes = { column = "<name>" }` and `rename` targets take raw names as
     // the file gives them, quoted when they need it.
     let raw = format!(
-        "{TABLE}key = [\"Order ID\", \"nombre.c\"]\ndeletes = \"column:Is Deleted\"\n\
+        "{TABLE}key = [\"Order ID\", \"nombre.c\"]\ndeletes = {{ column = \"Is Deleted\" }}\n\
          columns = {{ \"Placed At\" = \"TIMESTAMP\" }}\n\
          rename = {{ \"Fecha de alta\" = \"Fecha Alta\" }}\n"
     );

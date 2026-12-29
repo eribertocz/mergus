@@ -20,7 +20,7 @@ use crate::files::world::{LOCATION, World, sorted, statuses};
 fn source_file() -> String {
     format!(
         "kind = \"files\"\nlocation = \"{LOCATION}\"\n\n[tables.orders]\npath = \"*.csv\"\n\
-         format = \"csv\"\nkey = \"Sale ID\"\ndeletes = \"column:Borrado\"\n\
+         format = \"csv\"\nkey = \"Sale ID\"\ndeletes = {{ column = \"Borrado\" }}\n\
          rename = {{ \"fecha mod\" = \"Fecha Modificación\" }}\n\
          columns = {{ \"Fecha Modificación\" = \"DATE\" }}\n"
     )

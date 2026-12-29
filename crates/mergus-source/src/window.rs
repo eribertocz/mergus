@@ -39,27 +39,13 @@ pub enum LoadKind {
 
 impl Window {
     /// The window of `value`, the `window` of a source file: the table of its `start` and
-    /// `end`, or the deprecated text (MG-REQ-0384.4).
+    /// `end`, each `HH:MM:SS` in 24-hour time.
     #[must_use]
-    pub fn of_value(value: &Value) -> Option<Self> {
-        if let Value::String(text) = value {
-            return Self::parse(text);
-        }
+    pub fn parse(value: &Value) -> Option<Self> {
         let time = |key: &str| second(value.get(key)?.as_str()?);
         Some(Self {
             start: time("start")?,
             end: time("end")?,
-        })
-    }
-
-    /// The window of `text`, written `<start>-<end>`, each time `HH:MM` or `HH:MM:SS` in
-    /// 24-hour time.
-    #[must_use]
-    pub fn parse(text: &str) -> Option<Self> {
-        let (start, end) = text.split_once('-')?;
-        Some(Self {
-            start: second(start)?,
-            end: second(end)?,
         })
     }
 
@@ -116,20 +102,15 @@ pub fn wait_for_window(clock: &dyn Clock, window: Option<&Window>, kind: LoadKin
     wait
 }
 
-/// The second of the day of `HH:MM` or `HH:MM:SS`.
+/// The second of the day of `HH:MM:SS`.
 fn second(text: &str) -> Option<i64> {
     let mut parts = text.split(':');
     let mut part = |limit: i64| -> Option<i64> {
         let value = parts.next()?.parse().ok()?;
         (0..limit).contains(&value).then_some(value)
     };
-    let minutes = part(24)? * 60 + part(60)?;
-    let seconds = if text.matches(':').count() == 2 {
-        part(60)?
-    } else {
-        0
-    };
-    parts.next().is_none().then_some(minutes * 60 + seconds)
+    let seconds = (part(24)? * 60 + part(60)?) * 60 + part(60)?;
+    parts.next().is_none().then_some(seconds)
 }
 
 /// The second of the day of `now`, in UTC.

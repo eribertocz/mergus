@@ -27,54 +27,6 @@ fn removed(models: i64) -> String {
 }
 
 #[test]
-fn mg_req_1553_4_the_state_says_what_it_went_through() {
-    let migrated = |backup: Option<&str>, changed: &[&str]| {
-        text(&Outcome::StateMigrated {
-            from: 1,
-            to: 2,
-            backup: backup.map(PathBuf::from),
-            changed: changed.iter().map(|&path| path.to_owned()).collect(),
-        })
-    };
-    assert_eq!(
-        migrated(None, &[]),
-        "The state is at state version 2: nothing to change.\n"
-    );
-    assert_eq!(
-        migrated(Some("/b"), &["ops", "gold"]),
-        "The state went from state version 1 to 2; its backup is in /b.\n  ops\n  gold\n"
-    );
-    assert_eq!(
-        migrated(None, &["ops"]),
-        "The state would go from state version 1 to 2, changing:\n  ops\n"
-    );
-}
-
-#[test]
-fn mg_req_1554_the_project_says_which_files_change() {
-    let migrated = |changed: &[&str], dry_run| {
-        text(&Outcome::ProjectMigrated {
-            changed: changed.iter().map(|&path| path.to_owned()).collect(),
-            left: Vec::new(),
-            dry_run,
-        })
-    };
-    assert_eq!(
-        migrated(&[], false),
-        "The project's files hold no deprecated form: nothing to change.\n"
-    );
-    let one = ["project.toml"];
-    assert_eq!(
-        migrated(&one, true),
-        "The project's files would change:\n  project.toml\n"
-    );
-    assert_eq!(
-        migrated(&one, false),
-        "The project's files changed:\n  project.toml\n"
-    );
-}
-
-#[test]
 fn mg_req_1054_5_whole_chains_say_their_lengths() {
     let whole = |entries, manifests| {
         text(&Outcome::ChainsWhole {

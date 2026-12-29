@@ -5,15 +5,14 @@ use std::collections::BTreeSet;
 
 use mergus_ports::{PortError, SqlParser};
 use mergus_project::{Effective, LayoutError, ModelOptions, Origin, ProjectError};
-use serde_json::Value;
 
-use crate::syntax::{named, named_by_table, parse_table, table_text, texts};
-use crate::{Action, Check, CheckContext, LocatedError, parse_check};
+use crate::syntax::{named, parse_check, table_text, texts};
+use crate::{Action, Check, CheckContext, LocatedError};
 
 /// One parsed test and where it is written.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CheckEntry {
-    /// The TOML of the item alone (MG-REQ-0806.5), or the entry of the list, as written.
+    /// The TOML of the item alone (MG-REQ-0806.5).
     pub text: String,
     /// The parsed check.
     pub check: Check,
@@ -61,14 +60,10 @@ pub fn read_checks(
             None => &[],
         };
         for setting in settings {
-            let (text, parsed) = match &setting.value {
-                Value::String(text) => (text.clone(), parse_check(text, context)?),
-                table => (table_text(table), parse_table(table, action, context)?),
-            };
             let origin = setting.origin.clone();
-            match parsed {
+            match parse_check(&setting.value, action, context)? {
                 Ok(check) => entries.push(CheckEntry {
-                    text,
+                    text: table_text(&setting.value),
                     check,
                     origin,
                 }),
@@ -96,10 +91,7 @@ pub fn named_models(model: &ModelOptions, models: &BTreeSet<String>) -> BTreeSet
             Effective::Single(setting) => std::slice::from_ref(setting),
         });
     settings
-        .filter_map(|setting| match &setting.value {
-            Value::String(text) => named(text, models),
-            table => named_by_table(table, models),
-        })
+        .filter_map(|setting| named(&setting.value, models))
         .filter(|name| *name != model.name)
         .collect()
 }
@@ -126,7 +118,7 @@ pub fn model_tests(
     for model in models {
         match read_checks(model, &context) {
             Ok(entries) => {
-                tests.push(texts(entries.iter().map(|entry| &entry.check), parser)?);
+                tests.push(texts(entries.iter().map(|entry| &entry.check)));
             }
             Err(ReadError::Port(error)) => return Err(LayoutError::Port(error)),
             Err(ReadError::Invalid(errors)) => {

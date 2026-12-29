@@ -11,5 +11,4 @@ mod patterns;
 mod properties;
 mod row;
 mod single_pass;
-mod syntax;
 mod tables;

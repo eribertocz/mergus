@@ -45,8 +45,8 @@
 //!
 //! The state version, [`STATE_VERSION`], is carried by a file [`STATE_FILE`] at the catalog
 //! root and in `.mergus/`, and by each pending record (MG-REQ-1541.1);
-//! [`CatalogStore::check_state`] checks the catalog root and [`CatalogStore::migration`]
-//! gives the files that bring it to this version (MG-REQ-1552).
+//! [`CatalogStore::check_state`] checks the catalog root. State of another version is refused
+//! and left as it is (MG-REQ-1546.2).
 
 #![forbid(unsafe_code)]
 
@@ -94,8 +94,8 @@ pub use pin::{PinError, PinnedTable, check_catalogs, ducklake_catalogs, pin, pin
 pub use pointer::Publication;
 pub use read::ReadError;
 pub use state_version::{
-    Rewrite, STATE_FILE, STATE_VERSION, StateFound, check_version, create_marker, marker,
-    parse_marker, read_marker, write_marker,
+    STATE_FILE, STATE_VERSION, StateFound, check_version, create_marker, marker, parse_marker,
+    read_marker,
 };
 pub use store::CatalogStore;
 pub use time::{DEFAULT_ROLLBACK_WINDOW, parse_rfc3339, readable_until, rfc3339};

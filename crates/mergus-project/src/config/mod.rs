@@ -4,7 +4,6 @@
 //! JSON (MG-REQ-0318), the effective options of each model (MG-REQ-0332), the project's
 //! parameters (MG-REQ-0693), and the configuration each environment sees (MG-REQ-1206).
 
-mod checks;
 mod convert;
 mod cron;
 mod duration;
@@ -18,9 +17,7 @@ mod schedule;
 mod schema;
 mod secret;
 
-pub use checks::{CheckList, Section, check_lists};
 pub use cron::Cron;
-pub use duration::{DeprecatedValue, deprecated_values};
 pub use environments::{DEFAULT_PROMOTION_BRANCH, PROD, UndeclaredEnvironment, is_dev};
 pub use limits::{ProjectLimits, parse_positive, parse_wall_time};
 use mergus_contracts::text;
@@ -93,7 +90,7 @@ pub struct ConfigFile {
     /// The path of the file, relative to the project root, separated by `/`.
     pub path: String,
     /// The JSON of the file (MG-REQ-0365). A secret reference is the text of its inline
-    /// table, whichever form the file writes: [`SecretForm::text`].
+    /// table: [`SecretForm::text`].
     pub value: Value,
     /// Its canonical JSON (RFC 8785), from which fingerprints are computed (MG-REQ-0318).
     pub canonical: String,

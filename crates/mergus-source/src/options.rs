@@ -105,13 +105,10 @@ pub fn load_options(source: &Source, table: &DeclaredTable) -> LoadOptions {
     }
 }
 
-/// The logical-delete column that `deletes`, a value of a table, names: `{ column = "<name>" }`,
-/// or the deprecated `column:<name>` (MG-REQ-0384.3); `None` for any other policy.
+/// The logical-delete column that `deletes`, a value of a table, names: `{ column = "<name>" }`
+/// (MG-REQ-0384.3); `None` for any other policy.
 pub(crate) fn delete_column(deletes: &Value) -> Option<&str> {
-    match deletes {
-        Value::String(text) => text.strip_prefix("column:"),
-        _ => deletes.get("column").and_then(Value::as_str),
-    }
+    deletes.get("column").and_then(Value::as_str)
 }
 
 /// The duration `text`, as the source schema checks it.

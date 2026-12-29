@@ -1,4 +1,4 @@
-//! The constructs that make the SQL of an `expr` read outside the row it tests
+//! The constructs that make the SQL of an `expect` read outside the row it tests
 //! (MG-REQ-0807), found on the nodes of its `SqlParser` tree.
 
 use mergus_contracts::{Text, text};

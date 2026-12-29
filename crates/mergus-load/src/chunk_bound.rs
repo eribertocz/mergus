@@ -49,8 +49,8 @@ pub(crate) fn largest(
     Ok(text.iter().next().flatten().map(str::to_owned))
 }
 
-/// The bound raw holds for `resumed`, the unfinished load of `load`; `None` when it has none: an
-/// earlier version of Mergus began it, its source had no value, or the incremental column is
+/// The bound raw holds for `resumed`, the unfinished load of `load`; `None` when it has none:
+/// its source had no value, or the incremental column is
 /// another since (MG-REQ-0465.3, MG-REQ-0465.6).
 pub(crate) fn recorded(
     raw: &dyn StorageAdapter,

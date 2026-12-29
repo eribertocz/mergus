@@ -53,10 +53,6 @@ pub const ENV: &str = "--env";
 /// The option that names the `project.toml` of the project a command reads (MG-REQ-1354.2).
 pub const PROJECT_FILE: &str = "--project-file";
 
-/// The flag of `migrate` that rewrites the project's files instead of its state
-/// (MG-REQ-1554).
-pub const FILES: &str = "--project";
-
 /// The copy `backup verify` checks (MG-REQ-1551).
 pub const DIRECTORY: &str = "directory";
 
@@ -119,9 +115,6 @@ pub const RUN_ID: &str = "run_id";
 pub const WAIT: &str = "--wait";
 /// How long `run status --wait` waits (MG-REQ-1316.6).
 pub const TIMEOUT: &str = "--timeout";
-
-/// The flag of `migrate` that restores the newest backup of the state (MG-REQ-1553.3).
-pub const RESTORE: &str = "--rollback";
 
 /// The port `ui` listens on (MG-REQ-1430.1).
 pub const PORT: &str = "--port";
@@ -197,8 +190,6 @@ pub enum Command {
     Lineage,
     /// `mergus ls` (MG-REQ-1305).
     Ls,
-    /// `mergus migrate` (MG-REQ-1553).
-    Migrate,
     /// `mergus new model` (MG-REQ-1304).
     NewModel,
     /// `mergus plan` (MG-REQ-0746).
@@ -242,7 +233,7 @@ pub enum Command {
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub const ALL: [Command; 34] = [
+pub const ALL: [Command; 33] = [
     Command::AddSource,
     Command::Audit,
     Command::AuditVerify,
@@ -256,7 +247,6 @@ pub const ALL: [Command; 34] = [
     Command::Init,
     Command::Lineage,
     Command::Ls,
-    Command::Migrate,
     Command::NewModel,
     Command::Plan,
     Command::Preview,
@@ -280,7 +270,7 @@ pub const ALL: [Command; 34] = [
 ];
 
 /// The names of every command, sorted.
-pub const NAMES: [&str; 34] = [
+pub const NAMES: [&str; 33] = [
     "add source",
     "audit",
     "audit verify",
@@ -294,7 +284,6 @@ pub const NAMES: [&str; 34] = [
     "init",
     "lineage",
     "ls",
-    "migrate",
     "new model",
     "plan",
     "preview",
@@ -517,19 +506,6 @@ const LS: [Argument; 9] = [
     EXCLUDED,
     flag(PARAMETERS),
     ENVIRONMENT,
-    PROJECT,
-    GLOBAL[0],
-    GLOBAL[1],
-    GLOBAL[2],
-    GLOBAL[3],
-];
-
-/// `--rollback`, `--dry-run`, which writes nothing, and `--yes` (MG-REQ-1553).
-const MIGRATE: [Argument; 9] = [
-    flag(FILES),
-    flag(RESTORE),
-    flag(DRY_RUN),
-    flag(YES),
     PROJECT,
     GLOBAL[0],
     GLOBAL[1],
@@ -881,7 +857,6 @@ impl Command {
             Self::Init => "command-summary-init",
             Self::Lineage => "command-summary-lineage",
             Self::Ls => "command-summary-ls",
-            Self::Migrate => "command-summary-migrate",
             Self::NewModel => "command-summary-new-model",
             Self::Plan => "command-summary-plan",
             Self::Preview => "command-summary-preview",
@@ -920,8 +895,6 @@ impl Command {
             (Self::SecretSet, "name") => "command-purpose-secret-set-name",
             (Self::Promote, SOURCE_ENV) => "command-purpose-promote-source-env",
             (Self::Rollback, SOURCE_ENV) => "command-purpose-rollback-source-env",
-            (Self::Migrate, FILES) => "command-purpose-migrate-files",
-            (Self::Migrate, RESTORE) => "command-purpose-migrate-restore",
             (Self::Preview, LIMIT) => "command-purpose-preview-limit",
             (Self::Ui, ENV) => "command-purpose-ui-env",
             (Self::Ui, JSON) => "command-purpose-ui-json",
@@ -995,7 +968,6 @@ impl Command {
             Self::Lineage => &LINEAGE,
             Self::Ls => &LS,
             Self::BackupVerify => &BACKUP_VERIFY,
-            Self::Migrate => &MIGRATE,
             Self::NewModel => &NEW_MODEL,
             Self::Plan => &PLAN,
             Self::Preview => &PREVIEW,
@@ -1051,7 +1023,7 @@ impl Command {
 
     /// Whether the command opens the ops database, a pending record or a catalog store, so
     /// that the state version is checked before it runs (MG-REQ-1541.2); `schema`,
-    /// `validate`, `explain`, `migrate` and the commands that only read or write project
+    /// `validate`, `explain` and the commands that only read or write project
     /// files do not check it.
     pub fn needs_state(self) -> bool {
         matches!(

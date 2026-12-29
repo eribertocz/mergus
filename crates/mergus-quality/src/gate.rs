@@ -48,7 +48,7 @@ pub enum Examples {
 pub struct TestResult {
     /// The model.
     pub model: String,
-    /// The `checks` entry, as written.
+    /// The TOML of the test alone (MG-REQ-0806.5).
     pub test: String,
     /// The action of its prefix.
     pub action: Action,

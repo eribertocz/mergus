@@ -9,6 +9,10 @@ pub const CONTRACT: &str = "mergus_ops";
 /// The version of the ops contract (MG-REQ-0278.2).
 pub const CONTRACT_VERSION: &str = "1.1.0";
 
+/// The name of the row of `ops.contract` that holds the state version of the ops database
+/// (MG-REQ-1541.4).
+pub const STATE: &str = "state_version";
+
 /// The schema of the ops tables.
 pub const SCHEMA: &str = "ops";
 

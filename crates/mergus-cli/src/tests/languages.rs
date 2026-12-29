@@ -181,14 +181,16 @@ impl Left {
     }
 }
 
-/// A project with a test that warns and a model that DuckDB refuses while it runs.
+/// A project with a test that warns and a model that DuckDB refuses while it runs, and
+/// another project in it that is not valid.
 fn failing() -> SimFileSystem {
     project(&[
         ("project.toml", PROJECT),
+        ("other/project.toml", "name = \"sales\"\nnone = 1\n"),
         ("models/orders.sql", "SELECT 1 AS id"),
         (
             "models/mergus.toml",
-            "[orders]\nchecks = [\"warn range(id, min=2, max=9)\"]\n",
+            "[orders.warnings]\nexpect = [\"id BETWEEN 2 AND 9\"]\n",
         ),
         (
             "models/totals.sql",
@@ -232,8 +234,9 @@ fn data(outcome: &Outcome) -> Vec<Value> {
 fn mg_req_1320_language_changes_only_human_text() {
     let commands: [&[&str]; 6] = [
         &["run"],
-        &["plan"],
-        &["validate"],
+        // `plan` says in words that `orders` is computed too.
+        &["plan", "totals"],
+        &["validate", "--project-file", "other/project.toml"],
         &["ls"],
         &["explain", "MG-0304"],
         &["explain", "orders"],
@@ -265,12 +268,12 @@ fn mg_req_1320_language_changes_only_human_text() {
     asked_with_json();
 }
 
-/// The run compared warned, failed, and left its journal in the rows of `ops`.
+/// The run compared failed and left its journal in the rows of `ops`.
 fn ran() {
     let left = Left::by(&["run", "--json", "--lang", "es"]);
     let codes: Vec<Value> = left.outcome.of("diagnostic");
     let codes: Vec<&str> = codes.iter().filter_map(|it| it["code"].as_str()).collect();
-    assert!(codes.len() >= 2, "{codes:?}");
+    assert_eq!(codes, ["MG-0708"]);
     assert_ne!(left.outcome.exit, 0);
     assert!(left.rows.len() > 5, "{:?}", left.rows);
 }

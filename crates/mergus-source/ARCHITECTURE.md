@@ -124,7 +124,7 @@
 
 ## Incremental reads
 
-1. `IncrementalReader::open` reads the columns with `DESCRIBE`; a missing `column:<name>`
+1. `IncrementalReader::open` reads the columns with `DESCRIBE`; a missing `{ column = "<name>" }`
    stops it with `MG-0411`, an unrunnable `compare` or `delete_window` with `MG-0413`.
 2. The start of the reads is computed in Rust: `Temporal` parses the watermark, subtracts
    the overlap (whole days, rounded up, from a `DATE`) and writes DuckDB's text, bound as

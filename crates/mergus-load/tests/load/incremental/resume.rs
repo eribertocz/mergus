@@ -168,7 +168,7 @@ pub fn snapshot(world: &World) -> Snapshot {
 fn mg_req_0143_resume_is_exactly_once() {
     // The delete column, then a `compare` at every run.
     let policies = [
-        json!({ "deletes": "column:removed" }),
+        json!({ "deletes": { "column": "removed" } }),
         json!({ "deletes": "compare", "delete_check": "every_run" }),
     ];
     for options in &policies {

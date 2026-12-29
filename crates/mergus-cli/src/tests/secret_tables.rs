@@ -1,27 +1,24 @@
-//! MG-REQ-1008 and MG-REQ-1554: secret references as inline tables, the warning of the
-//! deprecated string form, and `mergus migrate --project`, which rewrites it.
+//! MG-REQ-1008: secret references as inline tables, and the errors of what is none.
 
 use std::path::Path;
 
 use mergus_ports::FileSystem;
-use mergus_ports::real::RealDatabase;
-use mergus_sim::{SimFileSystem, SimRandom};
-use serde_json::{Value, json};
+use mergus_sim::SimFileSystem;
+use serde_json::Value;
 
-use super::{Outcome, ROOT, Setup, mergus, project, text};
+use super::{Outcome, ROOT, mergus, project};
 
-/// A `project.toml` with the deprecated form in two of its keys, and comments, spacing and a
-/// line ending to keep.
-const PROJECT: &str = "# sales\r\nname = \"sales\"\n\n[alerts]\n\
-                       webhook   =   'secret:hook'  # who is told\n\
-                       signing_key = \"secret:sign\"\n";
+/// A `project.toml` with a reference in two of its keys.
+const PROJECT: &str = "# sales\nname = \"sales\"\n\n[alerts]\n\
+                       webhook = { secret = \"hook\" }\n\
+                       signing_key = { secret = \"sign\" }\n";
 
-/// A source with the deprecated form, the same text in a comment and in another key.
+/// A source with a reference, and one of former versions in a comment.
 const SOURCE: &str = "# connection = \"secret:crm\"\nkind = \"database\"\n\
-                      engine = \"postgresql\"\nconnection = \"secret:crm\"\n[tables.orders]\n";
+                      engine = \"postgresql\"\nconnection = { secret = \"crm\" }\n[tables.orders]\n";
 
-/// The project of the deprecated forms, and a source already in the table form.
-fn deprecated() -> SimFileSystem {
+/// A project with a reference of each kind.
+fn tables() -> SimFileSystem {
     project(&[
         ("project.toml", PROJECT),
         ("sources/crm.toml", SOURCE),
@@ -31,24 +28,6 @@ fn deprecated() -> SimFileSystem {
         ),
         ("keys/erp", "hunter2\n"),
     ])
-}
-
-/// The file, line and message of each `MG-1017` of `outcome`.
-fn warned(outcome: &Outcome) -> Vec<(String, u64, String)> {
-    outcome
-        .of("diagnostic")
-        .into_iter()
-        .filter(|event| event["code"] == "MG-1017")
-        .map(|event| {
-            assert_eq!(event["severity"], "warning", "{event}");
-            let location = &event["location"];
-            (
-                location["file"].as_str().unwrap().to_owned(),
-                location["line"].as_u64().unwrap(),
-                event["message"].as_str().unwrap().to_owned(),
-            )
-        })
-        .collect()
 }
 
 /// The error codes among the diagnostics of `outcome`.
@@ -61,54 +40,67 @@ fn errors(outcome: &Outcome) -> Vec<Value> {
         .collect()
 }
 
+/// Each error of `outcome`: its code, file and line, and its message.
+fn places(outcome: &Outcome) -> Vec<((String, String, u64), String)> {
+    let events = outcome.of("diagnostic");
+    let errors = events.iter().filter(|event| event["severity"] == "error");
+    errors
+        .map(|event| {
+            let text = |value: &Value| value.as_str().unwrap().to_owned();
+            let location = &event["location"];
+            let line = location["line"].as_u64().unwrap();
+            let place = (text(&event["code"]), text(&location["file"]), line);
+            (place, text(&event["message"]))
+        })
+        .collect()
+}
+
 #[test]
 fn mg_req_1008_secret_reference_table() {
-    // MG-REQ-1008.2: the string form warns once per occurrence, at its line, with its table.
-    let files = deprecated();
+    let files = tables();
     let validated = mergus(&files, &["validate", "--json"]);
     assert_eq!(validated.exit, 0, "{validated:?}");
-    let expected = [
-        ("project.toml", 5, "{ secret = \"hook\" }"),
-        ("project.toml", 6, "{ secret = \"sign\" }"),
-        ("sources/crm.toml", 4, "{ secret = \"crm\" }"),
-    ];
-    let found = warned(&validated);
-    assert_eq!(found.len(), expected.len(), "{found:?}");
-    for ((file, line, message), (path, at, table)) in found.iter().zip(expected) {
-        assert_eq!((file.as_str(), *line), (path, at), "{message}");
-        assert!(message.contains(table), "{message}");
-    }
-    let database = RealDatabase::new(Path::new("/nonexistent"));
+    assert!(validated.of("diagnostic").is_empty(), "{validated:?}");
+
+    // MG-REQ-1546.1: the string of former versions is one more value that is no reference.
+    let files = project(&[
+        ("project.toml", &with_strings(PROJECT)),
+        ("sources/crm.toml", &with_strings(SOURCE)),
+    ]);
     for args in [
-        &["plan", "--json"][..],
+        &["validate", "--json"][..],
+        &["plan", "--json"],
         &["run", "--json"],
-        &["backfill", "orders", "--from", "2026-01-01", "--json"],
     ] {
-        let random = SimRandom::new(7);
-        let outcome = Setup {
-            files: &deprecated(),
-            cwd: ROOT,
-            args,
-            vars: &[],
-            random: &random,
-            seed: 7,
-            input: None,
-            terminal: false,
+        let outcome = mergus(&files, args);
+        assert_eq!(outcome.exit, 1, "{args:?}: {outcome:?}");
+        let (found, messages): (Vec<_>, Vec<_>) = places(&outcome).into_iter().unzip();
+        let expected = [
+            ("project.toml", 5),
+            ("project.toml", 6),
+            ("sources/crm.toml", 4),
+        ];
+        let expected = expected.map(|(file, line)| ("MG-0305".to_owned(), file.to_owned(), line));
+        assert_eq!(found, expected, "{args:?}: {outcome:?}");
+        for message in messages {
+            assert!(message.contains("{ secret = \"<name>\" }"), "{message}");
         }
-        .run_with_database(&database);
-        assert_eq!(warned(&outcome), found, "{args:?}: {outcome:?}");
     }
-    assert!(warned(&mergus(&files, &["ls", "--json"])).is_empty());
-    // For a person, the warning shows the line and the table to write.
-    let human = mergus(&files, &["validate"]);
-    assert_eq!(human.stderr.matches("[MG-1017]").count(), 3, "{human:?}");
-    assert!(
-        human.stderr.contains("mergus migrate --project"),
-        "{human:?}"
-    );
 
     malformed_tables();
     secret_files();
+}
+
+/// `text` with each reference to a named secret written as the string of former versions.
+fn with_strings(text: &str) -> String {
+    ["hook", "sign", "crm"]
+        .iter()
+        .fold(text.to_owned(), |text, name| {
+            text.replace(
+                &format!("{{ secret = \"{name}\" }}"),
+                &format!("\"secret:{name}\""),
+            )
+        })
 }
 
 /// MG-REQ-1008.1: a table with another key, or a name that is not one, is an error with exit
@@ -122,7 +114,7 @@ fn malformed_tables() {
         "{ file = \"\" }",
         "{ }",
     ] {
-        let source = SOURCE.replace("= \"secret:crm\"\n[", &format!("= {table}\n["));
+        let source = SOURCE.replace("{ secret = \"crm\" }", table);
         let files = project(&[
             ("project.toml", super::PROJECT),
             ("sources/crm.toml", &source),
@@ -140,7 +132,7 @@ fn malformed_tables() {
 
 /// MG-REQ-1008.5: a secret file with no value is `MG-1018`, naming the key and the path.
 fn secret_files() {
-    let files = deprecated();
+    let files = tables();
     let doctor = mergus(&files, &["doctor"]);
     assert!(
         doctor.stdout.contains("erp.connection: file keys/erp\n"),
@@ -159,53 +151,4 @@ fn secret_files() {
         message.contains("keys/erp") && message.contains("connection"),
         "{message}"
     );
-}
-
-#[test]
-fn mg_req_1554_migrate_project_rewrites_deprecated_forms() {
-    let files = deprecated();
-    let state = || files.exists(&Path::new(ROOT).join(".mergus/state_version"));
-    let changed = json!({ "changed": ["project.toml", "sources/crm.toml"] });
-
-    // `--dry-run` lists the files, with the same object, and writes none.
-    let dry = mergus(&files, &["migrate", "--project", "--dry-run", "--json"]);
-    assert_eq!((dry.exit, dry.stderr.as_str()), (0, ""), "{dry:?}");
-    assert_eq!(dry.stdout.lines().count(), 1, "{dry:?}");
-    assert_eq!(dry.events(), std::slice::from_ref(&changed));
-    assert_eq!(text(&files, "project.toml").unwrap(), PROJECT);
-
-    // It asks nothing, rewrites each reference and keeps every other byte.
-    let done = mergus(&files, &["migrate", "--project", "--json"]);
-    assert_eq!(done.exit, 0, "{done:?}");
-    assert_eq!(done.events(), std::slice::from_ref(&changed));
-    assert_eq!(
-        text(&files, "project.toml").unwrap(),
-        PROJECT
-            .replace("'secret:hook'", "{ secret = \"hook\" }")
-            .replace("\"secret:sign\"", "{ secret = \"sign\" }")
-    );
-    assert_eq!(
-        text(&files, "sources/crm.toml").unwrap(),
-        SOURCE.replace(
-            "\nconnection = \"secret:crm\"",
-            "\nconnection = { secret = \"crm\" }"
-        )
-    );
-    assert!(!state().unwrap(), "it touches no state");
-
-    // The project means the same, without the warning; run again, nothing changes.
-    let validated = mergus(&files, &["validate", "--json"]);
-    assert_eq!(validated.exit, 0, "{validated:?}");
-    assert!(warned(&validated).is_empty(), "{validated:?}");
-    let again = mergus(&files, &["migrate", "--project", "--json"]);
-    assert_eq!(
-        (again.exit, again.events()),
-        (0, vec![json!({ "changed": [] })])
-    );
-    let human = mergus(&files, &["migrate", "--project"]);
-    assert_eq!(human.exit, 0, "{human:?}");
-
-    let both = mergus(&files, &["migrate", "--project", "--rollback", "--json"]);
-    assert_eq!(both.exit, 1, "{both:?}");
-    assert_eq!(errors(&both), ["MG-1301"]);
 }

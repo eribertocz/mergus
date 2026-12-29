@@ -11,7 +11,7 @@ use mergus_ports::real::{RealEnvironment, RealFileSystem};
 use mergus_ports::{EntryKind, Environment, FileSystem};
 use serde_json::Value;
 
-use crate::released_state::unpack;
+use crate::new_rows_run::can_publish;
 use crate::state::{Ran, at, mergus, mergus_with, scratch, snapshot, write};
 use crate::support::has_extensions;
 
@@ -186,19 +186,27 @@ fn mg_req_1550_writes_only_in_declared_places() {
     assert_eq!(ran.code, Some(0), "{}", ran.stderr);
 }
 
-/// A stopped copy of the state the fixture of 0.8.0 holds, one directory per place.
+/// A stopped copy of the state one publication of the demo leaves, one directory per place.
 fn stopped_copy(name: &str) -> PathBuf {
-    let written = unpack("0.8.0", &scratch(name));
-    let copy = written.parent().unwrap().join("copy");
+    let base = scratch(name);
+    let project = base.join("demo");
+    RealFileSystem.create_dir_all(&project).unwrap();
+    for args in [&["init", "--demo", "--yes"][..], &["run"]] {
+        let ran = mergus(&project, args);
+        assert_eq!(ran.code, Some(0), "{args:?}: {}{}", ran.stdout, ran.stderr);
+    }
+    let copy = base.join("copy");
     RealFileSystem.create_dir_all(&copy).unwrap();
-    for (place, directory) in [("gold", "gold"), ("raw", "lake/raw"), ("ops", "lake/ops")] {
+    for (place, directory) in [
+        ("gold", "demo/gold"),
+        ("raw", "demo-raw"),
+        ("ops", "demo-ops"),
+        ("project", "demo"),
+    ] {
         RealFileSystem
-            .rename_dir(&at(&written, directory), &copy.join(place))
+            .rename_dir(&at(&base, directory), &copy.join(place))
             .unwrap();
     }
-    RealFileSystem
-        .rename_dir(&written, &copy.join("project"))
-        .unwrap();
     write(&at(&copy, "project/project.toml"), COPIED.as_bytes());
     copy
 }
@@ -221,7 +229,7 @@ fn verify(copy: &Path, args: &[&str]) -> Ran {
 
 #[test]
 fn mg_req_1551_backup_verify_checks_a_stopped_copy() {
-    if !has_extensions() {
+    if !can_publish() {
         return;
     }
     let copy = stopped_copy("verify");
@@ -311,7 +319,7 @@ fn several_findings(copy: &Path) {
     write(&project, format!("nmae = \"x\"\n{COPIED}").as_bytes());
     write(
         &at(copy, "project/.mergus/state_version"),
-        br#"{"state_version":2}"#,
+        br#"{"state_version":3}"#,
     );
     write(
         &at(copy, "gold/catalog/state_version"),

@@ -177,7 +177,7 @@ fn mg_req_0460_3_a_window_bounds_both_sides() {
     // `now − 3 days` is January 7: a/1 left the source but is older than the window.
     let rows = "('a', 3, '2026-01-09')";
     let current = raw(&[("a", 1, 2), ("a", 2, 8), ("a", 3, 9)]);
-    let options = json!({ "delete_window": "3d" });
+    let options = json!({ "delete_window": "3 days" });
     let mut found = found(rows, &options, &current, &raw(&[]), "2026-01-09 00:00:00");
     assert_eq!(page(&mut found, 0, 10, None), [("a".to_owned(), 2)]);
     assert!(found.late.is_none());

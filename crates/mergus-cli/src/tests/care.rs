@@ -12,10 +12,10 @@ use mergus_source::{PG_ESTIMATES, PG_INDEXES, SCHEMA_ESTIMATES, SCHEMA_INDEXES};
 
 use super::{Outcome, PROJECT, ROOT, Setup, project};
 
-/// The value of `secret:erp`.
+/// The value of the secret `erp`.
 const PRIMARY: &str = "postgresql://primary/erp";
 
-/// The value of `secret:erp_replica`.
+/// The value of the secret `erp_replica`.
 const REPLICA: &str = "postgresql://replica/erp";
 
 /// Records on `database` the answer to `sql` with `params`: the rows the real, in-memory
@@ -291,7 +291,7 @@ fn other_sources() {
 fn mg_req_0432_plan_shows_source_impact() {
     let erp = ERP.replacen(
         "replica = { secret = \"erp_replica\" }\n",
-        "replica = { secret = \"erp_replica\" }\nload = \"high\"\nmax_connections = 3\nwindow = \"01:00-03:00\"\n",
+        "replica = { secret = \"erp_replica\" }\nload = \"high\"\nmax_connections = 3\nwindow = { start = 01:00:00, end = 03:00:00 }\n",
         1,
     );
     let database = server(3);

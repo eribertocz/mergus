@@ -9,9 +9,6 @@ use crate::Test;
 /// The number of failing rows sampled per test when `[ops]` sets none (MG-REQ-0815.1).
 pub const DEFAULT_FAILING_ROWS_SAMPLE: u32 = 100;
 
-/// The largest `failing_rows_sample` (MG-REQ-0815.1).
-pub const MAX_FAILING_ROWS_SAMPLE: u32 = 10_000;
-
 /// Compiles the query of the first `limit` rows of `relation` that fail `test` in `scope`,
 /// in the order of the columns `key`, then of every column of the relation (MG-REQ-0815.3).
 /// Its result has one `VARCHAR` column per column of `relation.columns`, in order, each the

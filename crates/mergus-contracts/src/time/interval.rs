@@ -1,6 +1,6 @@
 //! Durations of project files: a DuckDB interval text such as `1 day 12 hours`
-//! (MG-REQ-0384.1), and the deprecated `<n>s|m|h|d` such as `36h` (MG-REQ-0384.4), which is
-//! also the form of `fresh` in a manifest.
+//! (MG-REQ-0384.1). Its compact form `<n>s|m|h|d`, such as `36h`, is that of a flag such as
+//! `--timeout` and of `fresh` in a manifest, never of a project file.
 
 use std::fmt;
 use std::time::Duration;
@@ -49,7 +49,7 @@ impl Unit {
         }
     }
 
-    /// Its letter in the deprecated form.
+    /// Its letter in the compact form.
     fn letter(self) -> char {
         match self {
             Self::Second => 's',
@@ -75,39 +75,30 @@ impl Unit {
     }
 }
 
-/// A duration longer than zero, as a project file writes it. It shows as an interval text,
-/// whichever form it was read from.
+/// A duration longer than zero. It shows as an interval text, whichever form it was read from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Interval {
     /// Its parts, as written: at least one, each count from 1.
     parts: Vec<(u64, Unit)>,
-    /// Whether it was read from `<n>s|m|h|d`.
-    deprecated: bool,
     /// Its seconds.
     seconds: u64,
 }
 
 impl Interval {
-    /// Reads `text` in either form; `None` for any other text, and for a duration DuckDB's
-    /// `INTERVAL` cannot hold.
+    /// Reads the interval text `text`: one or more parts `<count> <unit>`, each count a positive
+    /// integer, separated by one space. `None` for any other text, and for a sum that DuckDB's
+    /// cast to `INTERVAL` refuses: it keeps the days in 32 bits and the rest, in microseconds,
+    /// in 64.
     ///
     /// ```
     /// use mergus_contracts::time::Interval;
     ///
     /// let interval = Interval::parse("1 day 12 hours").unwrap();
     /// assert_eq!(interval.to_string(), "1 day 12 hours");
-    /// assert_eq!(Interval::parse("36h").unwrap().to_string(), "36 hours");
-    /// assert!(Interval::parse("soon").is_none());
+    /// assert!(Interval::parse("36h").is_none());
     /// ```
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
-        Self::interval_form(text).or_else(|| Self::compact_form(text))
-    }
-
-    /// Reads one or more parts `<count> <unit>`, each count a positive integer, separated by
-    /// one space, whose sum DuckDB's cast to `INTERVAL` accepts: it keeps the days in 32 bits
-    /// and the rest, in microseconds, in 64.
-    fn interval_form(text: &str) -> Option<Self> {
         let mut words = text.split(' ');
         let mut parts = Vec::new();
         while let Some(count) = words.next() {
@@ -125,35 +116,28 @@ impl Interval {
         i64::try_from(seconds.checked_mul(MICROS_PER_SECOND)?).ok()?;
         Some(Self {
             parts,
-            deprecated: false,
             seconds: days
                 .checked_mul(Unit::Day.seconds())?
                 .checked_add(seconds)?,
         })
     }
 
-    /// Reads the deprecated `<n>s|m|h|d`.
-    fn compact_form(text: &str) -> Option<Self> {
-        let unit = Unit::of_letter(text.chars().last()?)?;
-        let count = positive(text.get(..text.len() - 1)?)?;
-        Some(Self {
-            parts: vec![(count, unit)],
-            deprecated: true,
-            seconds: count.checked_mul(unit.seconds())?,
-        })
-    }
-
-    /// Whether it was read from the deprecated form (MG-REQ-0384.4).
+    /// Reads the compact form `<n>s|m|h|d`, what [`Interval::compact`] writes.
     ///
     /// ```
     /// use mergus_contracts::time::Interval;
     ///
-    /// assert!(Interval::parse("36h").unwrap().is_deprecated());
-    /// assert!(!Interval::parse("36 hours").unwrap().is_deprecated());
+    /// assert_eq!(Interval::from_compact("36h").unwrap().to_string(), "36 hours");
+    /// assert!(Interval::from_compact("36 hours").is_none());
     /// ```
     #[must_use]
-    pub fn is_deprecated(&self) -> bool {
-        self.deprecated
+    pub fn from_compact(text: &str) -> Option<Self> {
+        let unit = Unit::of_letter(text.chars().last()?)?;
+        let count = positive(text.get(..text.len() - 1)?)?;
+        Some(Self {
+            parts: vec![(count, unit)],
+            seconds: count.checked_mul(unit.seconds())?,
+        })
     }
 
     /// How long it is.

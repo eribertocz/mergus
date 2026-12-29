@@ -70,7 +70,7 @@ fn mg_req_0707_a_plan_finds_whole_results_and_deletes_nothing() {
 #[test]
 fn mg_req_0707_a_run_of_some_models_keeps_the_results_of_the_others() {
     let (files, project, first) = finished();
-    // A result of an earlier version of Mergus names no model.
+    // A result whose record names no model.
     let unnamed = at(CANDIDATES).join(fingerprint(&first, "orders_big"));
     let complete = unnamed.join("complete.json");
     let mut document: serde_json::Value =

@@ -1,13 +1,15 @@
 //! Tests of the release sheet on this repository and on the previous schema of
 //! `xtask/fixtures/release_sheet/` (MG-REQ-1629, MG-REQ-1630).
 
+mod command;
+
 use std::fs;
 use std::path::PathBuf;
 
 use mergus_contracts::names;
 use serde_json::{Value, json};
 
-use super::sources::{exit_codes, menura_range, sheet_toml};
+use super::sources::{Own, exit_codes, menura_range, sheet_toml};
 use super::{PLATFORMS, Release, canonical, check_keys, keys, sha256, sheet, upgrade};
 use crate::json::Json;
 use crate::support::scratch;
@@ -33,8 +35,17 @@ fn written(name: &str) -> (Value, String) {
         commit: COMMIT,
     };
     let root = workspace::root().unwrap();
-    let text = canonical::write(&sheet(&root, &release_files(name), &release).unwrap());
+    let text = canonical::write(&sheet(&root, &release_files(name), &release, own("")).unwrap());
     (serde_json::from_str(&text).unwrap(), text)
+}
+
+/// What `release/sheet.toml` says with `changes` as its `configuration_changes`.
+fn own(changes: &str) -> Own {
+    let content = format!(
+        "fixes_advisories = []\nconfiguration_changes = [{changes}]\n\
+         [resources]\nmemory_mib = 512\ndisk_mib = 1\n"
+    );
+    sheet_toml(&content).unwrap()
 }
 
 fn previous() -> Json {
@@ -113,7 +124,7 @@ fn mg_req_1629_a_missing_release_file_fails() {
         commit: COMMIT,
     };
     let root = workspace::root().unwrap();
-    assert!(sheet(&root, &directory, &release).is_err());
+    assert!(sheet(&root, &directory, &release, own("")).is_err());
 }
 
 #[test]
@@ -125,8 +136,7 @@ fn mg_req_1629_commands_configuration_and_state() {
             "version": ["--version"],
             "check_configuration":
                 ["validate", "--project-file", "{configuration}", "--json"],
-            "verify_backup": ["backup", "verify", "{source}", "--json"],
-            "migrate": ["migrate", "--project-file", "{configuration}", "--json"]
+            "verify_backup": ["backup", "verify", "{source}", "--json"]
         })
     );
     let configuration = &sheet["configuration"];
@@ -176,22 +186,29 @@ fn mg_req_1629_every_exit_code_is_listed_on_its_own() {
 }
 
 #[test]
-fn mg_req_1629_upgrade_reads_the_previous_minor_version() {
-    for (version, range) in [("0.9.0", ">=0.8.0, <0.10.0"), ("1.2.3", ">=1.1.0, <1.3.0")] {
-        let upgrade = canonical::write(&upgrade(version).unwrap());
+fn mg_req_1629_upgrade_reads_its_own_minor_version() {
+    for (version, range) in [
+        ("0.10.0", ">=0.10.0, <0.11.0"),
+        ("1.2.3", ">=1.2.0, <1.3.0"),
+    ] {
+        let changes = own("{ renamed = \"a.b\", to = \"a.c\" }, { removed = \"d\" }");
+        let upgrade = upgrade(version, changes.configuration_changes).unwrap();
+        let upgrade = canonical::write(&upgrade);
         let upgrade: Value = serde_json::from_str(&upgrade).unwrap();
         assert_eq!(
             upgrade,
             json!({
                 "reads_state_from": range,
-                "migration": "command",
+                "migration": "none",
                 "downgrade": "restore_only",
-                "configuration_changes": []
+                "configuration_changes": [
+                    {"key": "a.b", "change": "renamed", "replacement": "a.c"},
+                    {"key": "d", "change": "removed", "replacement": null}
+                ]
             })
         );
     }
-    assert!(upgrade("1.0.0").is_err());
-    assert!(upgrade("next").is_err());
+    assert!(upgrade("next", Json::Null).is_err());
 }
 
 #[test]
@@ -213,12 +230,25 @@ fn mg_req_1629_a_key_gone_from_project_toml_fails() {
             "tree.leaf",
         ]
     );
-    assert!(check_keys(&previous, &previous).is_ok());
+    assert!(check_keys(&previous, &previous, &own("")).is_ok());
     let current = Json::parse(r#"{"properties": {"name": {}, "gold": {}}}"#).unwrap();
-    let failure = format!("{:?}", check_keys(&previous, &current).unwrap_err());
+    let failure = format!(
+        "{:?}",
+        check_keys(&previous, &current, &own("")).unwrap_err()
+    );
     assert!(failure.contains("`gold.location` of `project.toml` is gone"));
     assert!(!failure.contains("`name`"));
-    assert!(check_keys(&Json::Null, &current).is_err());
+    assert!(check_keys(&Json::Null, &current, &own("")).is_err());
+    // A key the sheet lists as renamed or removed may go; the others may not.
+    let listed =
+        own("{ renamed = \"gold.location\", to = \"store.location\" }, { removed = \"tree\" }");
+    let failure = format!(
+        "{:?}",
+        check_keys(&previous, &current, &listed).unwrap_err()
+    );
+    assert!(!failure.contains("`gold.location`"), "{failure}");
+    assert!(!failure.contains("`tree` "), "{failure}");
+    assert!(failure.contains("`tree.leaf` of"), "{failure}");
 }
 
 #[test]
@@ -277,19 +307,24 @@ fn mg_req_1629_the_range_of_menura_is_the_one_the_program_accepts() {
 
 #[test]
 fn mg_req_1629_sheet_toml_holds_only_what_the_sheet_uses() {
-    let valid = "fixes_advisories = [\"GHSA-1\"]\n[resources]\nmemory_mib = 512\ndisk_mib = 1\n";
-    let (resources, advisories) = sheet_toml(valid).unwrap();
+    let valid = "fixes_advisories = [\"GHSA-1\"]\nconfiguration_changes = [{ removed = \"a\" }]\n[resources]\nmemory_mib = 512\ndisk_mib = 1\n";
+    let own = sheet_toml(valid).unwrap();
     assert_eq!(
-        resources.get("memory_mib").and_then(Json::as_u64),
+        own.resources.get("memory_mib").and_then(Json::as_u64),
         Some(512)
     );
-    assert_eq!(advisories.items().len(), 1);
+    assert_eq!(own.fixes_advisories.items().len(), 1);
+    assert!(own.changes("a") && !own.changes("b"));
     for wrong in [
         valid.replace("512", "0"),
         valid.replace("512", "\"512\""),
         valid.replace("disk_mib = 1", "disk_mib = 1\ncpu = 1"),
         valid.replace("[\"GHSA-1\"]", "[1]"),
         valid.replace("fixes_advisories", "fixes"),
+        valid.replace("{ removed = \"a\" }", "\"a\""),
+        valid.replace("removed", "renamed"),
+        valid.replace("removed = \"a\"", "removed = \"a\", to = \"b\""),
+        valid.replace("configuration_changes", "changes"),
         format!("other = 1\n{valid}"),
     ] {
         assert!(sheet_toml(&wrong).is_err(), "{wrong}");

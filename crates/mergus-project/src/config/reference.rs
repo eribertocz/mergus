@@ -1,10 +1,7 @@
 //! Secret references (MG-REQ-1008): the inline tables `{ secret = "<name>" }` and
-//! `{ file = "<path>" }`, and the deprecated string `secret:<name>`, at the keys of a
-//! configuration file that hold one.
+//! `{ file = "<path>" }`, at the keys of a configuration file that hold one.
 
 use mergus_contracts::{Text, text};
-use std::ops::Range;
-
 use serde_json::Value;
 
 use super::ConfigKind;
@@ -17,24 +14,18 @@ const SECRET: &str = "secret";
 /// The key of a reference to the file that holds the value.
 const FILE: &str = "file";
 
-/// The prefix of the deprecated string.
-const PREFIX: &str = "secret:";
-
-/// A secret reference, in any of its forms. It never holds a value.
+/// A secret reference, in either of its forms. It never holds a value.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SecretForm {
     /// `{ secret = "<name>" }`: the name of a secret.
     Name(String),
     /// `{ file = "<path>" }`: the path of the file that holds the value.
     File(String),
-    /// The string `secret:<name>`, deprecated (MG-REQ-1008.2): the name of a secret.
-    Deprecated(String),
 }
 
 impl SecretForm {
-    /// Reads a reference from the value of a key: a table of one key, or a string that is
-    /// deprecated or is a table written as text by [`SecretForm::text`]. `None` when it is
-    /// none of them.
+    /// Reads a reference from the value of a key: a table of one key, or that table written
+    /// as text by [`SecretForm::text`]. `None` when it is neither.
     #[must_use]
     pub fn of_value(value: &Value) -> Option<Self> {
         match value {
@@ -54,12 +45,9 @@ impl SecretForm {
         }
     }
 
-    /// Reads a reference from `text`: the deprecated string, or the text of a table.
+    /// Reads a reference from `text`, what [`SecretForm::text`] writes.
     #[must_use]
     pub fn of_text(text: &str) -> Option<Self> {
-        if let Some(name) = text.strip_prefix(PREFIX) {
-            return is_valid_name(name).then(|| Self::Deprecated(name.to_owned()));
-        }
         let (key, value) = text
             .strip_prefix("{ ")?
             .strip_suffix(" }")?
@@ -72,17 +60,17 @@ impl SecretForm {
     #[must_use]
     pub fn fix(&self) -> Text {
         match self {
-            Self::Name(name) | Self::Deprecated(name) => text!("project-fix-secret", name),
+            Self::Name(name) => text!("project-fix-secret", name),
             Self::File(path) => text!("project-fix-secret-file", path),
         }
     }
 
     /// Writes the reference as the inline table a person writes, the form every message shows
-    /// (MG-REQ-1008.3); the deprecated string gives the table that replaces it.
+    /// (MG-REQ-1008.3).
     #[must_use]
     pub fn text(&self) -> String {
         let (key, value) = match self {
-            Self::Name(name) | Self::Deprecated(name) => (SECRET, name),
+            Self::Name(name) => (SECRET, name),
             Self::File(path) => (FILE, path),
         };
         // The escapes of a JSON string are those of a TOML basic string.
@@ -101,8 +89,6 @@ pub struct SecretUse {
     pub key: String,
     /// The reference.
     pub form: SecretForm,
-    /// The bytes of the value in the text of the file, quotes or braces included.
-    pub span: Range<usize>,
 }
 
 /// Every secret reference of `text`, the configuration file `path` of `kind`, in the order it
@@ -112,22 +98,30 @@ pub fn secret_references(kind: ConfigKind, path: &str, text: &str) -> Vec<Secret
     let Some(file) = convert::convert(path, text, &mut Vec::new()) else {
         return Vec::new();
     };
-    let mut found: Vec<SecretUse> = reference_keys(kind, &file.value)
+    let mut found: Vec<(usize, SecretUse)> = reference_keys(kind, &file.value)
         .into_iter()
         .filter_map(|at| {
-            let form = SecretForm::of_value(value_at(&file.value, &at)?)?;
+            let form = written(value_at(&file.value, &at)?)?;
             let lines = file.lines.get(&at)?;
-            Some(SecretUse {
+            let used = SecretUse {
                 path: path.to_owned(),
                 line: lines.value,
                 key: dotted(&at),
                 form,
-                span: lines.span.clone(),
-            })
+            };
+            Some((lines.span.start, used))
         })
         .collect();
-    found.sort_by_key(|reference| reference.span.start);
-    found
+    found.sort_by_key(|(start, _)| *start);
+    found.into_iter().map(|(_, used)| used).collect()
+}
+
+/// The reference `value` is, as a file writes one: a table, never its text.
+fn written(value: &Value) -> Option<SecretForm> {
+    value
+        .is_object()
+        .then(|| SecretForm::of_value(value))
+        .flatten()
 }
 
 /// The keys of `value`, a file of `kind`, that hold a secret reference and are set.
@@ -147,13 +141,6 @@ fn reference_keys(kind: ConfigKind, value: &Value) -> Vec<Vec<Segment>> {
         ConfigKind::Source => {
             push(&["connection"]);
             push(&["replica"]);
-            // The schema leaves the keys of a REST source open (MG-REQ-0376.7): a deprecated
-            // reference is known there by its text, wherever it is.
-            if value.get("kind").and_then(Value::as_str) == Some("rest") {
-                deprecated_keys(value, &mut Vec::new(), &mut keys);
-                keys.sort();
-                keys.dedup();
-            }
         }
         ConfigKind::Project => {
             push(&["alerts", "webhook"]);
@@ -172,33 +159,6 @@ fn reference_keys(kind: ConfigKind, value: &Value) -> Vec<Vec<Segment>> {
         }
     }
     keys
-}
-
-/// Adds to `keys` the path of each deprecated reference in `value`, which is at `at`.
-fn deprecated_keys(value: &Value, at: &mut Vec<Segment>, keys: &mut Vec<Vec<Segment>>) {
-    let children: Vec<(Segment, &Value)> = match value {
-        Value::String(text) => {
-            if matches!(SecretForm::of_text(text), Some(SecretForm::Deprecated(_))) {
-                keys.push(at.clone());
-            }
-            return;
-        }
-        Value::Object(table) => table
-            .iter()
-            .map(|(key, value)| (Segment::Key(key.clone()), value))
-            .collect(),
-        Value::Array(items) => items
-            .iter()
-            .enumerate()
-            .map(|(index, value)| (Segment::Index(index), value))
-            .collect(),
-        _ => return,
-    };
-    for (segment, child) in children {
-        at.push(segment);
-        deprecated_keys(child, at, keys);
-        at.pop();
-    }
 }
 
 /// Whether the catalog of the zone `table` is a PostgreSQL one, given by a secret; the
@@ -224,7 +184,7 @@ fn value_at_mut<'v>(value: &'v mut Value, at: &[Segment]) -> Option<&'v mut Valu
 }
 
 /// Checks the secret references of `file`, the file `path` of `kind`, and writes each valid
-/// one as the text of its table, so that both forms of a reference read the same.
+/// one as the text of its table.
 ///
 /// `problems` holds what the file's TOML and schema already gave. The ones about a reference
 /// are replaced by one problem that names the file, the line and the key and shows no value:
@@ -243,7 +203,7 @@ pub(crate) fn check(
         let key = dotted(&at);
         let line = file.lines.get(&at).map_or(1, |lines| lines.value);
         let child = format!("{key}.");
-        let (table, form) = (value.is_object(), SecretForm::of_value(value));
+        let (table, form) = (value.is_object(), written(value));
         let before = problems.len();
         problems.retain(|problem| {
             let about = problem.key().is_some_and(|found| {

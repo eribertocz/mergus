@@ -137,7 +137,7 @@ fn secret_keys() {
     assert_eq!(in_source("token = 12\npassword = true\n"), []);
 }
 
-/// Arrays and inline tables are checked, and a reference passes, in both its forms, with case
+/// Arrays and inline tables are checked, and a reference passes, with case
 /// (MG-REQ-1008).
 fn arrays_and_references() {
     // The key of an array item is the key of its array.
@@ -149,7 +149,7 @@ fn arrays_and_references() {
         ]
     );
     assert_eq!(
-        in_source("password = \"secret:crm_password\"\nurl = \"secret:crm_url\"\n"),
+        in_source("password = { secret = \"crm_password\" }\nurl = { secret = \"crm_url\" }\n"),
         []
     );
     assert_eq!(in_source("password = { secret = \"crm_password\" }\n"), []);
@@ -166,8 +166,11 @@ fn arrays_and_references() {
         [literal("sources/crm.toml", 2, "auth.secret")]
     );
     assert_eq!(
-        in_source("password = \"Secret:crm\"\n"),
-        [literal("sources/crm.toml", 1, "password")]
+        in_source("password = \"Secret:crm\"\ntoken = \"secret:crm\"\n"),
+        [
+            literal("sources/crm.toml", 1, "password"),
+            literal("sources/crm.toml", 2, "token"),
+        ]
     );
 }
 
@@ -202,11 +205,6 @@ fn mg_req_0363_the_secrets_of_an_argument() {
         assert_eq!(of(None, nothing), Vec::<String>::new(), "{nothing}");
         assert_eq!(of(Some("password_age"), nothing), Vec::<String>::new());
     }
-    assert_eq!(of(Some("api_token"), "secret:erp"), Vec::<String>::new());
-    assert_eq!(
-        of(Some("api_token"), "\"secret:erp\""),
-        Vec::<String>::new()
-    );
     assert_eq!(of(Some("api_token"), "abc"), ["abc", "abc"]);
     assert_eq!(of(Some("Api_Token"), "'abc'"), ["abc", "'abc'"]);
     assert_eq!(of(Some("token"), "['a', 'b']"), ["a", "b", "['a', 'b']"]);

@@ -74,7 +74,7 @@ impl<'a> Ops<'a> {
     /// nothing (MG-REQ-1541.2).
     pub(crate) fn open(ports: &Ports<'a>, run_id: &str) -> Option<Self> {
         let root = project::find(ports.environment, ports.files).ok()?;
-        if !crate::commands::migrate::current(ports, &root) {
+        if !crate::commands::state::current(ports, &root) {
             return None;
         }
         let settings = settings(ports, &root);

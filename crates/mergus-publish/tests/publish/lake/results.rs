@@ -20,8 +20,8 @@ const FILES: [(&str, &str); 4] = [
     ("models/gold/sales/sold.sql", "SELECT 1 AS customer"),
     ("models/mergus.toml", TESTS),
 ];
-const TESTS: &str = "[orders]\nchecks = [\"relationship(customer, customers.id)\"]\n";
-const SOLD: &str = "[sold]\nchecks = [\"relationship(customer, customers.id)\"]\n";
+const TESTS: &str = "[orders]\nchecks = { relationship = { customer = \"customers.id\" } }\n";
+const SOLD: &str = "[sold]\nchecks = { relationship = { customer = \"customers.id\" } }\n";
 
 /// What the runs of `lake` test, whose results `available` are in work.
 fn planned(lake: &Lake, available: &BTreeSet<String>) -> (ReadProject, Plan, TestPlan) {
@@ -148,7 +148,7 @@ fn mg_req_0803_3_stage_5_tests_what_is_not_published() {
 /// is of no later plan, and those of the other models are proved.
 #[test]
 fn mg_req_0803_3_only_the_failed_result_is_discarded() {
-    let tests = "[a]\nchecks = [\"not_null(id)\"]\n[b]\nchecks = [\"not_null(id)\"]\n";
+    let tests = "[a]\nchecks = { not_null = [\"id\"] }\n[b]\nchecks = { not_null = [\"id\"] }\n";
     let rows = "SELECT NULL::INTEGER AS id FROM range(150)";
     let files = [
         ("models/gold/sales/a.sql", rows),
@@ -161,8 +161,8 @@ fn mg_req_0803_3_only_the_failed_result_is_discarded() {
     let (published, recorded) = lake.try_publish("run1", PROD, &[]);
     assert_eq!(published.unwrap_err().code(), "MG-0804");
     let expected = [
-        "a not_null(id) 150",
-        "b not_null(id) 0",
+        "a not_null = \"id\" 150",
+        "b not_null = \"id\" 0",
         "a: 100 rows sampled",
     ];
     assert_eq!(recorded, expected);

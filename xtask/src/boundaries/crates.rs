@@ -70,7 +70,7 @@ const CRATES: [Crate; 34] = [
     row("mergus-intake", Number(5), false, "Propose the source and the table of a file or a database"),
     row("mergus-cycle", Number(5), false, "Run one cycle: plan, compute and preview the models"),
     row("mergus-schedule", Number(5), false, "Decide when the models run, and keep the state of the schedule"),
-    row("mergus-upkeep", Number(5), false, "Back up, verify, roll back and migrate the state of a project"),
+    row("mergus-upkeep", Number(5), false, "Check, mark, verify and roll back the state of a project"),
     row("mergus-runtime", Number(6), false, "The command API: one typed function for every command"),
     row("mergus-cli", Number(7), false, "The `mergus` binary; translates arguments and output only"),
     row("mergus-py", Number(7), false, "Python bindings (maturin)"),

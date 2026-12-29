@@ -1,13 +1,13 @@
-//! MG-REQ-0384: durations, windows and delete columns in standard syntax, and their
-//! deprecated forms, in the three kinds of files.
+//! MG-REQ-0384: durations, windows and delete columns in standard syntax, and the refusal of any
+//! other form, in the three kinds of files.
 
 use std::path::Path;
 use std::time::Duration;
 
 use mergus_ports::FileSystem;
 use mergus_project::{
-    ConfigKind, LayoutError, ProjectError, deprecated_values, parse_wall_time, read_configuration,
-    read_layout, read_model_options,
+    ConfigKind, LayoutError, ProjectError, parse_wall_time, read_configuration, read_layout,
+    read_model_options,
 };
 use mergus_sim::SimFileSystem;
 
@@ -65,7 +65,8 @@ fn mg_req_0384_standard_values() {
     invalid_durations();
     invalid_windows();
     invalid_deletes();
-    deprecated_forms();
+    former_forms();
+    flags_keep_the_short_form();
 }
 
 #[cfg(test)]
@@ -192,52 +193,86 @@ fn invalid_deletes() {
     assert!(message.contains("in files"), "{message}");
 }
 
-/// The deprecated forms are valid, and each is found with its place and its new form.
+/// A key written in a form of a former version, the key and the form its error shows.
+type Former = (&'static str, &'static str, &'static str);
+
+const DURATION: &str = "`\"6 hours\"`";
+const SECONDS: &str = "`\"30 minutes\"`";
+
+const OF_SOURCE: [Former; 4] = [
+    ("retention = \"90d\"", "retention", DURATION),
+    ("query_timeout = \"5m\"", "query_timeout", DURATION),
+    ("overlap = '2h'", "overlap", DURATION),
+    (
+        "window = \"22:00-06:30\"",
+        "window",
+        "`{ start = 22:00:00, end = 06:00:00 }`",
+    ),
+];
+
+const OF_TABLE: [Former; 3] = [
+    ("overlap = \"2h\"", "tables.sales.overlap", DURATION),
+    (
+        "delete_window = \"1d\"",
+        "tables.sales.delete_window",
+        DURATION,
+    ),
+    (
+        "deletes = \"column:gone\"",
+        "tables.sales.deletes",
+        "`{ column = \"<name>\" }`",
+    ),
+];
+
+const OF_MODEL: [Former; 3] = [
+    ("fresh = \"6h\"", "orders.fresh", DURATION),
+    ("wall_time = \"45s\"", "orders.wall_time", SECONDS),
+    (
+        "checks.freshness = { day = \"1d\" }",
+        "orders.checks.freshness.day",
+        DURATION,
+    ),
+];
+
+/// MG-REQ-0384.1, MG-REQ-1546.1: a form of a former version is one more invalid value, whose
+/// error names the file, the line and the accepted form.
 #[cfg(test)]
-fn deprecated_forms() {
-    let text = format!(
-        "{DATABASE}window = \"22:00-06:30\" # night\noverlap = '2h'\n[tables.sales]\n\
-         key = \"id\"\nincremental = \"at\"\ndeletes = \"column:it's \\\"gone\\\"\"\n\
-         delete_window = \"1d\"\n[tables.lines]\nkey = \"id\"\ndeletes = \"compare\"\n"
-    );
-    assert_eq!(problems(ConfigKind::Source, &text), []);
-    let found: Vec<(usize, String, String, &str)> =
-        deprecated_values(ConfigKind::Source, "file.toml", &text)
-            .into_iter()
-            .map(|value| (value.line, value.key, value.form, &text[value.span]))
-            .collect();
-    let of =
-        |line, key: &str, form: &str, written| (line, key.to_owned(), form.to_owned(), written);
-    assert_eq!(
-        found,
-        [
-            of(
-                3,
-                "window",
-                "{ start = 22:00:00, end = 06:30:00 }",
-                "\"22:00-06:30\""
-            ),
-            of(4, "overlap", "\"2 hours\"", "'2h'"),
-            of(
-                8,
-                "tables.sales.deletes",
-                "{ column = \"it's \\\"gone\\\"\" }",
-                "\"column:it's \\\"gone\\\"\""
-            ),
-            of(9, "tables.sales.delete_window", "\"1 day\"", "\"1d\""),
-        ]
-    );
-    let folder = "[orders]\nfresh = \"6h\"\nwall_time = \"045s\"\n[orders.checks]\n\
-                  freshness = { day = \"1d\" }\n";
-    let forms: Vec<String> = deprecated_values(ConfigKind::Folder, "mergus.toml", folder)
-        .into_iter()
-        .map(|value| value.form)
-        .collect();
-    assert_eq!(forms, ["\"6 hours\"", "\"45 seconds\"", "\"1 day\""]);
-    for text in ["[orders", "[orders]\nfresh = \"6 hours\"\n"] {
-        assert_eq!(deprecated_values(ConfigKind::Folder, "m.toml", text), []);
+fn former_forms() {
+    let database = format!("{DATABASE}\n");
+    let table = format!("{DATABASE}[tables.sales]\nkey = \"id\"\nincremental = \"at\"\n");
+    refused(ConfigKind::Source, "MG-0305", &database, &OF_SOURCE);
+    refused(ConfigKind::Source, "MG-0305", &table, &OF_TABLE);
+    refused(ConfigKind::Folder, "MG-0305", "[orders]\n", &OF_MODEL);
+    let limit = ("wall_time = \"2h\"", "limits.wall_time", SECONDS);
+    let limits = "name = \"a\"\n[limits]\n";
+    refused(ConfigKind::Project, "MG-0305", limits, &[limit]);
+    let every = ("every = \"5m\"", "triggers[0].every", "`5 minutes`");
+    let trigger = "name = \"a\"\n[[triggers]]\nname = \"erp\"\nsource = \"erp\"\n";
+    refused(ConfigKind::Project, "MG-0712", trigger, &[every]);
+}
+
+/// Checks that each of `forms`, after the text `before` of a file of `kind`, is the error `code`.
+#[cfg(test)]
+fn refused(kind: ConfigKind, code: &str, before: &str, forms: &[Former]) {
+    let file = match kind {
+        ConfigKind::Project => "`project.toml`",
+        ConfigKind::Source => "`sources/erp.toml`",
+        ConfigKind::Folder => "`models/mergus.toml`",
+    };
+    let last = before.matches('\n').count() + 1;
+    for (written, key, accepted) in forms {
+        let (found, line, at, message) = one(kind, &format!("{before}{written}\n"));
+        assert_eq!((found, line, &*at), (code, Some(last), *key), "{written}");
+        assert!(
+            message.contains(file) && message.contains(accepted),
+            "{message}"
+        );
     }
-    // A flag takes the short form alone, up to hours.
+}
+
+/// A flag takes the short form alone, up to hours.
+#[cfg(test)]
+fn flags_keep_the_short_form() {
     let hours = Duration::from_secs(7_200);
     assert_eq!(parse_wall_time("2h"), Some(hours));
     assert_eq!(parse_wall_time("2 hours"), None);

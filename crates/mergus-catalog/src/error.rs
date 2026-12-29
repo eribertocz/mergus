@@ -55,8 +55,8 @@ pub enum CatalogError {
         /// Its path or key.
         key: String,
     },
-    /// State written by another state version: older state needs `mergus migrate`
-    /// (MG-REQ-1541.2), newer state a newer binary (MG-REQ-1541.3).
+    /// State written by another state version, which this binary does not read
+    /// (MG-REQ-1546.2).
     StateVersion {
         /// The path or key of the state.
         key: String,

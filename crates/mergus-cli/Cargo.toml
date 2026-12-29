@@ -33,14 +33,13 @@ workspace = true
 arrow = { version = "60.2.0", default-features = false }
 # MG-REQ-0109: the benchmarks of the targets of `cli/performance.md`.
 divan = "0.1.21"
-# MG-REQ-1548: the fixtures of released state are `.tar.gz` archives the tests unpack.
-flate2 = "1.1.11"
 # MG-REQ-0105: the snapshots.
 insta = { version = "1.49.0", default-features = false }
 mergus-adapter-ducklake = { path = "../mergus-adapter-ducklake" }
 # The tests read the manifest and the documents a run publishes (MG-REQ-0719).
 mergus-catalog = { path = "../mergus-catalog" }
 mergus-cycle = { path = "../mergus-cycle" }
+# The tests run the inputs of the fuzzer, `fuzz/src/inputs.rs`, which use it.
 mergus-engine-polars = { path = "../mergus-engine-polars" }
 mergus-load = { path = "../mergus-load" }
 # MG-REQ-1302: the demo test validates the published catalog with the Menura on `PATH`.
@@ -59,7 +58,6 @@ mergus-upkeep = { path = "../mergus-upkeep" }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 # MG-REQ-0105: the transformations end to end of `tests/slt/`.
 sqllogictest = "0.29.1"
-tar = "0.4.46"
 
 # MG-REQ-0109: `divan` has a `main` of its own.
 [[bench]]

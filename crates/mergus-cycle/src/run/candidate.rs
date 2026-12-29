@@ -223,7 +223,7 @@ impl<'a> Candidates<'a> {
 
     /// Deletes every candidate that no step of `plan` names and that is the last result of none
     /// of `models`, those of the project (MG-REQ-0707.2): the results of the models left out of
-    /// the plan stay. A candidate that names no model, as an earlier version of Mergus left it,
+    /// the plan stay. A candidate that names no model
     /// is of none; nor is one whose tests failed, which no step uses.
     pub(crate) fn prune_obsolete(
         &self,
