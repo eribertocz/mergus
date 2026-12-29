@@ -221,4 +221,7 @@ hand-off is rewritten, this file grows, and nothing is left running.
 - A picture is shown to the owner with only the colors of the palette, and each contrast is computed before it is shown.
 - An issue that another session takes over goes on a new branch: `session-identity` refuses a pull request with the commits of two sessions (MG-REQ-1702). When it has already happened, the first session opens its own pull request with its commits and the second one goes on top of it.
 - Give a large mechanical issue to the strongest model from the start: a session that stops halfway costs more than it saves.
+- DuckLake, read whole (`duckdb/ducklake-web` at c7339cd, 2026-12-18; DuckLake 1.1, DuckDB 2.0.1), what matters to Mergus: a transaction is one snapshot, with a number and a time; `ATTACH ... (SNAPSHOT_VERSION n)` or `SNAPSHOT_TIME` opens
+  the whole store as it was; `set_commit_message` keeps who and why in each one; `ducklake_merge_adjacent_files` joins small files and loses no version (tried: 30 files to 1); a catalog expires whole; options have no versions; 10 rows or
+  fewer stay inside the catalog; SQLite's last `COMMIT` is not tried again by DuckLake; `ENUM`, `UNION`, `BIT` and fixed arrays are refused; `COPY FROM DATABASE` fails with a catalog in PostgreSQL; branches and protected snapshots come in 2.0.
 - What an outside program supports is read in its documentation of today before the owner is told: "Quack is in beta" was no longer true.

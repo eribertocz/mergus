@@ -248,3 +248,18 @@ write` and is triggered by anything other than `push` of tags matching `v*`.
 - Kind: process
 - Verify: check `release-trigger`
 - Decision: 0009, 0124
+
+### MG-REQ-1756 · The specifier masters DuckLake
+
+Before it writes or changes a rule, files an issue or answers a doubt, each specifier MUST have read the whole documentation of DuckLake of the pinned version, from the first page to the last (owner, 2026-12-29):
+
+1. MG-REQ-1756.1: it is the folder `docs/stable` of `https://github.com/duckdb/ducklake-web`: the use, the maintenance, the guides, the limits and the specification with its tables. A summary, a search or
+   memory does not take its place.
+2. MG-REQ-1756.2: `.claude/handoff.md` says which commit of it was read, and when. When DuckLake has a new version, its changes are read again before that version is pinned.
+3. MG-REQ-1756.3: what DuckLake already does is used and never written again in Mergus, and a rule about the store names what it uses of DuckLake.
+4. MG-REQ-1756.4: a claim about DuckLake is tried with the pinned version before it becomes a rule or is told to the owner.
+
+- Kind: process
+- Verify: review `release-policy`
+- Phase: 0.10
+- Decision: 0201

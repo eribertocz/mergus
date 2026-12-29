@@ -89,6 +89,7 @@ one can need, and nothing else:
    use (MG-REQ-0469.4, MG-REQ-0707.2); and files of the data folders that no version of a catalog names and that are older than a day.
 2. MG-REQ-0549.2: it never deletes the version in force, that of the last complete raw, a table with `history`, one that a manifest inside the window names (MG-REQ-0904), one that is being read, nor a
    file it did not write.
+   It also joins the small files of a table, as `ducklake_merge_adjacent_files` does, and writes again those with many deleted rows. No version is lost by it: each one inside the term is read as before.
 3. MG-REQ-0549.3: stopped at any point, the next one finishes it. A failure after a run is a warning, and never changes its result.
 4. MG-REQ-0549.4: with `--dry-run` it says what would go, its size and why. What it removed is in operations.
 
