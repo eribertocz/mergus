@@ -18,14 +18,11 @@ code/
   sources/
     <connection>.toml                       a database, files or an API
     <connection>.py                         a connection written in Python (extract/python.md)
-  models/
-    intermediate/<group>/<table>.sql|.py    the steps in between
-    gold/<group>/<table>.sql|.py            the tables ready to use
-    mergus.toml                             optional, and one in each folder: options of its models
-  functions/                                optional
-    sql/<file>.sql                          functions of DuckDB, `CREATE MACRO` only (model/reuse.md)
-    python/<module>.py                      functions that the models import
-  contracts/<store>.<group>.<table>.json    locked output contracts (generated), when there are any
+    <table>.model.yaml                      what Mergus says of a loaded table that a model reads (MG-REQ-0609.4)
+  models/                                   in the folders the person wants
+    <table>.model.yaml                      which table comes out (model/pauta.md)
+    <table>.sql or .py                      with what calculation
+    mergus.toml                             optional, in any folder: when and how its models run
   ossie/                                    semantic model files, when there are any; opaque to Mergus
 ```
 
@@ -35,14 +32,18 @@ A `.sql` model file MUST contain only DuckDB SQL and a `.py` model file only Pyt
 comment, decorator, import from Mergus or call has configuration meaning. Configuration
 lives only in TOML files.
 
+From phase 0.10 the declaration beside the code is the exception: a `.model.yaml` file with what Pauta defines (MG-REQ-0600).
+
 - Kind: behavior
 - Verify: test `mg_req_0301_comments_have_no_meaning`
+- Decision: 0201
 
 ### MG-REQ-0302 · One model, one file, one table
 
 Each file under `models/` with extension `.sql` or `.py` MUST define exactly one model, named
 after the file stem, producing exactly one table.
 
+- Until: 0.10 (replaced by MG-REQ-0600, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0302_one_file_defines_one_model`
 
@@ -78,9 +79,11 @@ an error with the closest valid suggestion.
    spaces, letter case and accents kept, matched exactly; a `[pii]` key splits at its first
    `.`. Mergus always quotes column names in the SQL it writes.
 
+2. MG-REQ-0305.2: from phase 0.10 tables, columns and inputs of models have the names of MG-REQ-0608, and only the rest keeps this pattern.
+
 - Kind: behavior
 - Verify: test `mg_req_0305_invalid_names_rejected_with_suggestion`
-- Decision: 0075
+- Decision: 0075, 0201
 
 ### MG-REQ-0306 · One source, one file
 
@@ -96,6 +99,7 @@ file stem. Sources MUST NOT be declared in `project.toml`. From phase 0.10 one w
 SQL and Python models MUST reference only models, raw tables of declared sources and
 functions of the project. Any other name MUST be an error naming the closest known name.
 
+- Until: 0.10 (replaced by MG-REQ-0388, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0307_unknown_reference_rejected`
 
@@ -108,7 +112,7 @@ the file system. Such statements are rejected at validation.
 - Kind: behavior
 - Verify: test `mg_req_0308_side_effect_sql_rejected`
 
-For Python models, MG-REQ-0307 is met by MG-REQ-0614 (MG-REQ-0676 from phase 0.9, MG-REQ-0621 from phase 0.10); for macro
+For Python models, MG-REQ-0307 is met by MG-REQ-0614 (MG-REQ-0676 from phase 0.9, MG-REQ-0388 from phase 0.10); for macro
 calls, by MG-REQ-0642. Both arrive in phase 0.4. The two rules below apply to `.sql` model files, on the tree of
 MG-REQ-0193.
 
@@ -156,22 +160,23 @@ rejected construct, with exit code 1, when:
 
 ### MG-REQ-0375 · Models form no cycle
 
-The references of MG-REQ-0373 MUST NOT form a cycle between models. A cycle MUST be an error
+The references of MG-REQ-0373 (from phase 0.10 the `inputs` of a declaration and the tables of its `reference` checks) MUST NOT form a cycle between models. A cycle MUST be an error
 with exit code 1 naming every model of the cycle in reference order, starting from the first in
 name order, with the file and line of each reference that closes it:
 
 1. MG-REQ-0375.1: `.sql` and `.py` models are checked together, in one pass when the project
    is read, so a cycle through a `.py` model (`a.sql` → `b.py` → `a.sql`) is found there too.
    A `.py` model's references are the parameters of its steps (MG-REQ-0614; MG-REQ-0676.5
-   from phase 0.9, the tables of MG-REQ-0621.2 from phase 0.10).
+   from phase 0.9, its `inputs` from phase 0.10).
 2. MG-REQ-0375.2: the line of a `.sql` reference is the line of the referenced name in the
    parsed SQL, never a word in a comment or a string literal. The line of a `.py` reference is
-   the line of the parameter that names the model, and from phase 0.10 the line of the name (MG-REQ-0621).
+   the line of the parameter that names the model, and from phase 0.10 the line of the input in the declaration.
 
 - Kind: behavior
 - Verify: test `mg_req_0375_model_cycle_rejected`
 - Phase: 0.2
 - Depends: MG-REQ-0373
+- Decision: 0201
 
 ### MG-REQ-0359 · Closest known name
 

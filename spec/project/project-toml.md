@@ -20,23 +20,20 @@ mergus = ">=1.4, <2"
 catalog = { secret = "warehouse" }
 data = "s3://my-company/sales"
 encrypted = true
-
-[retention]
-gold = "180 days"
+retention = "180 days"
 ```
 
 | Table or key | Purpose | Defined in |
 |---|---|---|
 | `name` | Project name | here |
 | `mergus` | Version requirement of the binary | here |
-| `[warehouse]`, `[files]` | Kind of catalog, places and encryption (phase 0.10; before it `[gold]`, `[raw]`, `[ops]`) | `storage/places.md` |
-| `[retention]` | How long earlier versions are kept (phase 0.10) | `storage/deletion.md` |
+| `[warehouse]`, `[files]` | Kind of catalog, places, encryption and how long earlier versions are kept (phase 0.10; before it `[gold]`, `[raw]`, `[ops]`) | `storage/places.md` |
 | `[environments.<name>]` | Environments | `environments/` |
 | `[promotion]` | `branch`: the main branch promotion accepts | `environments/promotion.md` |
 | `[schedule]`, `[[triggers]]` | Time zone, brake, fixed times and source checks | `run/scheduling.md` |
 | `[alerts]` | Webhook and signing key of alerts | `observability/insight.md` |
 | `[security]` | PII keys, identities, secret backends | `security/` |
-| `[parameters]` | Typed values that models read as `$name` or as an argument (phase 0.9) | `model/parameters.md` |
+| `[parameters]` | Typed values that models read as `$name` or as an argument (phase 0.9 only) | `model/parameters.md` |
 | `[extensions]` | DuckDB extensions the project declares (phase 0.14) | `project/extensions.md` |
 | `[python]` | `interpreter`: a Python to use instead of the managed environment, until phase 0.10 (MG-REQ-0627.2) | `model/python-environment.md` |
 | `[recovery]` | `rpo`, `rto`, backups | `ops/recovery.md` |
@@ -55,10 +52,11 @@ MUST be an error with file, line, and the closest valid key or value.
 ### MG-REQ-0317 · Literal values only
 
 Configuration values MUST be literals. Variables, expressions and includes MUST NOT exist.
-Values that change per run are passed as run parameters (`$run_date`).
+Until phase 0.10 values that change per run are passed as run parameters (`$run_date`).
 
 - Kind: behavior
 - Verify: test `mg_req_0317_configuration_has_no_expressions`
+- Decision: 0201
 
 ### MG-REQ-0318 · Canonical form
 
@@ -111,13 +109,13 @@ with that `$id`, closed objects (`additionalProperties: false`) and a `descripti
 node. It MAY use, besides the keywords of contract schemas, `type` as an array of types,
 `oneOf`, `pattern`, `patternProperties`, `minimum`, `maximum`, `default` and `examples`, and nothing
 else. Tables keyed by a name, such as one table per model, use `patternProperties` with the
-name pattern of MG-REQ-0305. It has no `contract`
+name pattern of MG-REQ-0305, and from phase 0.10 the names of MG-REQ-0608 for a table. It has no `contract`
 or `contract_version` property: configuration files are not contract documents, so they live
 with the crate that reads them, not in `schemas/`.
 
 - Kind: behavior
 - Verify: test `mg_req_0361_configuration_schemas_are_closed`
-- Decision: 0018, 0019, 0020
+- Decision: 0018, 0019, 0020, 0201
 
 ### MG-REQ-0362 · Keys known in phase 0.2
 
@@ -129,9 +127,9 @@ phase 0.2 the schemas hold exactly:
    each with `profile` and `location`, both strings, and from phase 0.3 the optional
    `catalog` (a path, or a secret reference of MG-REQ-1001 for `cloud`) and `data_path`
    (a string) of MG-REQ-0521; from phase 0.10 the three tables are `[warehouse]`, `[files]`,
-   `[mergus]`, `[retention]` and `[operations]` (MG-REQ-0538.5, MG-REQ-0545.1, MG-REQ-0536);
+   `[mergus]` and `[operations]` (MG-REQ-0538.5, MG-REQ-0536);
 2. MG-REQ-0362.2: folder `mergus.toml`: the table `[all]` and one table per model, each with
-   the options of MG-REQ-0366;
+   the options of MG-REQ-0366, from phase 0.10 of MG-REQ-0391;
 3. MG-REQ-0362.3: `sources/*.toml`: no key in phase 0.2, when the source schema is the one
    open object of MG-REQ-0361 and any key is accepted. From phase 0.3 it holds the keys of
    MG-REQ-0376.
@@ -140,8 +138,8 @@ Each later phase adds its keys as a minor version of the schema (MG-REQ-0204).
 
 - Kind: behavior
 - Verify: test `mg_req_0362_only_due_keys_are_known`
-- Depends: MG-REQ-0366
-- Decision: 0018, 0019, 0020, 0042
+- Depends: MG-REQ-0391
+- Decision: 0018, 0019, 0020, 0042, 0201
 
 ### MG-REQ-0363 · What a literal secret is
 
@@ -189,7 +187,7 @@ serialized as RFC 8785.
 ### MG-REQ-0376 · Keys of a source file
 
 The schema of `sources/*.toml` MUST hold exactly these keys, and every other key is an error
-(MG-REQ-0361). Durations are those of MG-REQ-0366.5; table names are names of MG-REQ-0305.
+(MG-REQ-0361). Durations are those of MG-REQ-0366.5; table names are names of MG-REQ-0305, from phase 0.10 of MG-REQ-0608.
 
 1. MG-REQ-0376.1: `kind` (required): `database`, `files` or `rest`, and from phase 0.10 `python`, with the keys of MG-REQ-0467.7;
 2. MG-REQ-0376.2: `mode`: `copy`, `connect` or `live`; `engine`: a name, which MG-REQ-0409
@@ -215,12 +213,13 @@ The schema of `sources/*.toml` MUST hold exactly these keys, and every other key
    <non-empty string> }`;
 7. MG-REQ-0376.7: with `kind = "rest"`, until the rules of `extract/rest.md` are due, the
    source is the one open object of MG-REQ-0361: any other key is accepted.
+8. MG-REQ-0376.8: from phase 0.10 each table takes `name`, its name in `raw` when it is not that of the source (MG-REQ-0387.2), and `optional`, a boolean (MG-REQ-0755.2).
 
 - Kind: behavior
 - Verify: test `mg_req_0376_source_keys`
 - Phase: 0.3
 - Depends: MG-REQ-0361, MG-REQ-0401, MG-REQ-1001
-- Decision: 0031
+- Decision: 0031, 0201
 
 ### MG-REQ-0383 · No syntax of Mergus's own
 
@@ -231,10 +230,12 @@ TOML's own types: strings, numbers, booleans, arrays and tables. Mergus MUST NOT
 notation of its own, and MUST accept only a subset of the engine's syntax, never an extension
 of it.
 
+From phase 0.10 a declaration has the YAML and the fields of Pauta, and nothing that Pauta does not define.
+
 - Kind: process
 - Verify: review `no-invented-syntax`
 - Phase: 0.9
-- Decision: 0109
+- Decision: 0109, 0201
 
 ### MG-REQ-0384 · Durations, times and delete columns in standard syntax
 

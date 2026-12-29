@@ -144,9 +144,12 @@ only with a `none` entry and a reason, which is audited (MG-REQ-1055).
    `USING` takes the labels of both sides. A repeated name has the one it is stored under
    (`<name>_<n>`, MG-REQ-0639).
 
+8. MG-REQ-1035.8: from phase 0.10 a model says which of its columns are personal in its declaration (MG-REQ-1038): .4, .5 and the checks of .7 end, a column marked `personal_data` has the label `pii`, or keeps `pseudonymized` when its values are pseudonyms already, and what lineage finds serves to
+   warn and to hide.
+
 - Kind: behavior
 - Verify: test `mg_req_1035_pii_label_inherited_conservatively`
-- Decision: 0086
+- Decision: 0086, 0201
 
 ### MG-REQ-1036 · Gold gate for allowed PII
 
@@ -165,6 +168,7 @@ Pseudonymized columns pass.
    and nothing is published. The message names the part of the query that lineage does not
    follow, and gives the `allow` line and the `none` line.
 
+- Until: 0.10 (replaced by MG-REQ-1038, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_1036_gold_gate_blocks_allowed_pii`
 - Decision: 0086
@@ -184,3 +188,21 @@ The manifest MUST list, per table and column, the labels `pii` and `pseudonymize
 - Kind: behavior
 - Verify: test `mg_req_1037_labels_in_manifest`
 - Decision: 0086
+
+### MG-REQ-1038 · Personal columns are marked in the declaration
+
+Which columns of a table hold data of a person MUST be said with `personal_data` in its declaration, with the meaning of Pauta. What enters raw, and how, stays in `[pii]` of the connection (MG-REQ-1031):
+
+1. MG-REQ-1038.1: Mergus writes the marks of a loaded table from its decisions: `allow` and `pseudonymize` are `true`, `none` is `false`, and a column that nobody decided about has no mark. When they differ later, `validate`
+   says so, with the line to change.
+2. MG-REQ-1038.2: no log, event or alert holds a value of a row, and no message holds one of a personal column (MG-REQ-1069). For a table that has such a column, or reads one that has it, the texts of DuckDB and of Python are not passed on, because they may quote it, and in their place Mergus gives the rule, the
+   model, the column and the number of rows. What is written in the project may be shown. The rows of a preview hide those columns (MG-REQ-1069, MG-REQ-1404).
+3. MG-REQ-1038.3: a column that keeps the name of a personal one and does not say whether it is personal stops the model (`T116`). One that comes from a personal column by another name or inside another value, as far as lineage
+   follows it, gives a warning that names both columns and the line to add, in `validate`, in `plan` and before a publication, until the declaration says `true` or `false`. In a Python model Mergus says that it cannot follow them.
+4. MG-REQ-1038.4: the mark goes to the manifest and to the published catalog (MG-REQ-1037), and a change of a mark is audited (MG-REQ-1055).
+
+- Kind: behavior
+- Verify: test `mg_req_1038_personal_columns_marked_and_hidden`
+- Phase: 0.10
+- Depends: MG-REQ-0600, MG-REQ-1031, MG-REQ-1035
+- Decision: 0201

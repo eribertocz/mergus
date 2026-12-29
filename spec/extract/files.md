@@ -132,9 +132,12 @@ A load MUST read a file only when its content is not already loaded in the table
 6. MG-REQ-0453.6: `ops.loads.mode` is `full` for the first load of a table and `incremental`
    after; both watermarks are NULL.
 
+From phase 0.10 the files read are parts of one commit (MG-REQ-0469), and an interrupted load goes on after the last file read.
+
 - Kind: behavior
 - Verify: test `mg_req_0453_content_decides_what_is_read`
 - Depends: MG-REQ-0418, MG-REQ-0514
+- Decision: 0201
 
 ### MG-REQ-0454 · Reading each format
 

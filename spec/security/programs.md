@@ -30,14 +30,14 @@ of MG-REQ-0468.1 and no other.
 
 No command MUST run a program because a project file names it:
 
-1. MG-REQ-1068.1: `[python] interpreter` (MG-REQ-0682) is used only when the environment variable
+1. MG-REQ-1068.1: `[python] interpreter` (MG-REQ-0682) is used, until phase 0.10, only when the environment variable
    `MERGUS_PYTHON` of the person or the installation names the same file, both with links resolved.
    Otherwise every command that would start it stops with its own next free `MG-10xx` code, exit code
    1, that names the file, says that the project asks to run it, and gives the two ways on: set the
    variable if the person trusts it, or remove the key to use the managed environment;
 2. MG-REQ-1068.2: `validate`, `ls` and every command that does not compute a model never start it, and
    say that it is not allowed yet as a notice;
-3. MG-REQ-1068.3: whatever interpreter is used, asking it for its versions runs under the
+3. MG-REQ-1068.3: until phase 0.10, whatever interpreter is used, asking it for its versions runs under the
    confinement of MG-REQ-0688, as a model does.
 
 From phase 0.10 no file of the project names an interpreter (MG-REQ-0627.2), and .1 goes with that key, as .3 does with
@@ -46,7 +46,7 @@ the confinement. The Python of a project from elsewhere runs only after a person
 - Kind: behavior
 - Verify: test `mg_req_1068_project_cannot_choose_a_program`
 - Depends: MG-REQ-0682, MG-REQ-0688
-- Decision: 0173, 0187
+- Decision: 0173, 0187, 0201
 
 ### MG-REQ-1069 · Personal values are hidden on screen
 
@@ -59,11 +59,12 @@ MG-REQ-0816.1, the rows of `preview` and `dev`, and the excerpts of an error:
 2. MG-REQ-1069.2: `--show-pii` shows them on that one call of `run`, `preview` or `dev`, only when
    the output is a terminal and `--json` is not given; otherwise it is refused with `MG-1301`. Its use is
    an audited action (MG-REQ-1055), without the values.
+3. MG-REQ-1069.3: from phase 0.10 the text of an engine or of Python about a table with a personal column is replaced as MG-REQ-1038.2 says.
 
 - Kind: behavior
 - Verify: test `mg_req_1069_personal_values_hidden_in_output`
 - Depends: MG-REQ-0816, MG-REQ-1035, MG-REQ-1055
-- Decision: 0173
+- Decision: 0173, 0201
 
 ### MG-REQ-1070 · A secret file open to others is refused
 

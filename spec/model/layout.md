@@ -14,9 +14,7 @@ and the row groups inside a file, whose values cannot match. The user chooses th
 Mergus writes them in DuckLake's own syntax and invents none (MG-REQ-0383).
 
 ```toml
-[fact_sales]
-refresh = "incremental"
-partition_by = "date_trunc('month', sale_date)"      # periods recomputed (MG-REQ-0658)
+[fact_sales]                                                          # its declaration has parts: {by: sale_date, every: month}
 partitioned_by = ["year(sale_date)", "month(sale_date)", "country"]   # files
 order_by = ["customer_id"]                                            # rows in a file
 ```
@@ -43,8 +41,8 @@ given:
    does not take, and a duplicate entry are each a validation error with the next free
    `MG-06xx` code and exit code 1. It names the model and the entry, and lists the accepted
    functions. It is raised by `mergus validate`, before any run.
-3. MG-REQ-0684.3: without `partitioned_by`, a model with `partition_by` is partitioned by the
-   parts of its period column down to its grain: `year` gives `year(c)`; `quarter` and
+3. MG-REQ-0684.3: without `partitioned_by`, a model with `parts` and `every` is partitioned by the
+   parts of its `by` column down to that unit: `year` gives `year(c)`; `quarter` and
    `month` give `year(c), month(c)`; `week` and `day` give `year(c), month(c), day(c)`. A model
    with neither is not partitioned. `partitioned_by = []` turns partitioning off.
 4. MG-REQ-0684.4: a change of `partitioned_by` applies to the files written from the next
@@ -54,7 +52,7 @@ given:
 
 - Kind: behavior
 - Verify: test `mg_req_0684_partitioned_by_written_to_ducklake`
-- Decision: 0109
+- Decision: 0109, 0201
 
 ### MG-REQ-0685 · Rows ordered inside the files
 
@@ -62,8 +60,8 @@ A model MAY set `order_by`, a non-empty list of columns of its output. Mergus MU
 rows of each data file of the model's gold table sorted by those columns, ascending, nulls
 last, so that the minimum and maximum of each row group narrow:
 
-1. MG-REQ-0685.1: without `order_by`, a model with `partition_by` is written sorted by its
-   period column; a model with neither is written in no particular order.
+1. MG-REQ-0685.1: without `order_by`, a model with `parts` is written sorted by their
+   columns; a model with neither is written in no particular order.
 2. MG-REQ-0685.2: a name that is not a column of the output, and a duplicate, are each a
    validation error with the next free `MG-06xx` code and exit code 1.
 3. MG-REQ-0685.3: `order_by` is a property of the files, never of the rows a query returns
@@ -71,7 +69,7 @@ last, so that the minimum and maximum of each row group narrow:
 
 - Kind: behavior
 - Verify: test `mg_req_0685_rows_sorted_in_files`
-- Decision: 0109
+- Decision: 0109, 0201
 
 ### MG-REQ-0686 · Layouts that make small files are named
 

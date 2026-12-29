@@ -42,8 +42,11 @@ source metadata (size, time columns, primary keys). With `--apply` it writes the
 `mergus mv <old> <new>` MUST move or rename a model file and its configuration section
 together, and update `contracts/<model>.json` if present.
 
+From phase 0.10 it takes the names of tables, as MG-REQ-0387.4 and MG-REQ-0390 say.
+
 - Kind: behavior
 - Verify: test `mg_req_0354_mv_moves_model_and_configuration`
+- Decision: 0201
 
 ### MG-REQ-0355 · fmt
 
@@ -59,25 +62,28 @@ command exists since phase 0.9 for `.sql` models (MG-REQ-0699).
 `mergus contract lock <model>` MUST write `contracts/<model>.json` with the columns, types and
 nullability of the model's real output.
 
+- Until: 0.10 (replaced by MG-REQ-0600, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0356_contract_lock_writes_real_schema`
 
 ### MG-REQ-0357 · ls --config
 
-`mergus ls --config` MUST list every model with its published name, refresh mode, tests count
-and owner.
+`mergus ls --config` MUST list every model with its table, whether it is stored, by parts or with history, its number of checks
+and its owner.
 
 - Kind: behavior
 - Verify: test `mg_req_0357_ls_config_lists_models`
+- Decision: 0201
 
 ### MG-REQ-0358 · Impact before effect
 
-When a configuration change alters a model's publication, refresh mode or published name,
+When a configuration change alters a model's publication, way of being computed or name,
 `mergus plan` MUST show it before execution, classified as no data effect, compatible,
 possibly incompatible, or affecting history.
 
 - Kind: behavior
 - Verify: test `mg_req_0358_plan_classifies_configuration_impact`
+- Decision: 0201
 
 ### MG-REQ-0377 · Model steps edited through the runtime
 
@@ -120,8 +126,9 @@ and are deleted with their code and tests (decision 0171):
    not exist, a file whose steps cannot be read. A text that is not exactly one query is the
    error of MG-REQ-0374, and nothing is written either. Any other result is written, and its
    errors are in the validation result: a step may name what does not exist yet.
+9. MG-REQ-0377.9: from phase 0.10 the same operation saves the text of a declaration, and one more writes the lines that MG-REQ-0609 proposes.
 
 - Kind: behavior
 - Verify: test `mg_req_0377_model_steps_round_trip`
 - Phase: 0.9
-- Decision: 0078, 0106, 0143, 0171
+- Decision: 0078, 0106, 0143, 0171, 0201

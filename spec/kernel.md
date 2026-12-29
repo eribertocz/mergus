@@ -21,7 +21,7 @@ there, with code, into tables that are ready to use. The data and the store belo
 2. MG-REQ-0018.2: the data is readable without Mergus: while it runs, when it is off and after it was removed. Only open formats are used.
 3. MG-REQ-0018.3: updating, moving or removing Mergus changes and deletes no table of the company.
 4. MG-REQ-0018.4: data is transformed only with code. The screens show it, run it and help to write it, and offer no transformation of their own.
-5. MG-REQ-0018.5: Mergus answers for creating the tables, for holding SQL to the stores and for showing where each table comes from. Python is free. The person answers for their
+5. MG-REQ-0018.5: Mergus answers for creating the tables, for holding SQL to its inputs and for showing where each table comes from. Python is free. The person answers for their
    code, for the quality of the data and for what a model learns: Mergus does not judge them.
 
 - Kind: behavior

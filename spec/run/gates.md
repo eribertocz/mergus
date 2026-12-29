@@ -10,19 +10,19 @@ depends_on: [run-plan]
 # Gates
 
 All gates run in stage 4, except the schema gate, which runs in stage 6 before any data is
-committed (MG-REQ-0720.2). If any blocks, no data moves and each error names the gate, the
+committed (MG-REQ-0720.2). If any blocks, no model runs (from phase 0.10 loads go on, MG-REQ-0756) and each error names the gate, the
 model, the step and the fix.
 
 | Gate | Blocks when | Rule |
 |---|---|---|
 | Type passport | A boundary loses information | MG-REQ-0634 |
-| SQL safety | A step reads something undeclared, writes, attaches or uses the network | MG-REQ-0308 |
+| SQL safety | A step reads something undeclared, writes, attaches or uses the network | MG-REQ-0308, MG-REQ-0606 |
 | Determinism | Until phase 0.10, a published model uses undeclared non-deterministic operations | MG-REQ-0637 |
-| Output contract | The computed schema differs from `contracts/<model>.json` | MG-REQ-0802 |
+| Output contract | Until phase 0.10, the computed schema differs from `contracts/<model>.json` | MG-REQ-0802 |
 | Schema gate | Menura `validate` reports errors or new `W0*` warnings | MG-REQ-0232 |
 | Storage rules | A guarantee rule of `storage/profiles.md` is violated | MG-REQ-0523 |
 | Credentials | A required secret is missing (checked without reading its value) | MG-REQ-0721 |
-| PII | A column labelled `pii` has no decision; a gold column labelled `pii` with decision `allow` has no model `allow` | MG-REQ-0146, MG-REQ-1036 |
+| PII | A column labelled `pii` has no decision; until phase 0.10, a gold column labelled `pii` with decision `allow` has no model `allow`, and from then on a column that Pauta asks about does not say (`T116`) | MG-REQ-0146, MG-REQ-1036, MG-REQ-1038 |
 
 ### MG-REQ-0720 · Every gate runs before execution
 

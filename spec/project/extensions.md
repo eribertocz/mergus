@@ -27,19 +27,19 @@ FROM _step1
 
 `project.toml` MAY hold `[extensions] duckdb`, a list of extension names without duplicates.
 Mergus MUST install and load each declared extension as MG-REQ-0194.1 to MG-REQ-0194.3
-define, in every connection that prepares or runs the SQL of a model, a test or a macro:
+define, in every connection that prepares or runs the SQL of a model or a check:
 
 1. MG-REQ-0378.1: the allowed names are `spatial`. Any other name is a validation error with
    the next free `MG-03xx` code and exit code 1 that lists the allowed names.
 2. MG-REQ-0378.2: `INSTALL` and `LOAD` in user SQL stay rejected (MG-REQ-0308).
 3. MG-REQ-0378.3: the declared names and the version DuckDB reports for each enter the
-   fingerprint (MG-REQ-0711) of every model, with the versions of DuckDB and Polars.
-4. MG-REQ-0378.4: the table functions of an extension stay rejected by MG-REQ-0374.2, so
+   fingerprint (MG-REQ-0711) of every model, with the version of DuckDB.
+4. MG-REQ-0378.4: the table functions of an extension stay rejected by MG-REQ-0606.1, and its other functions are on the list of that rule, so
    `ST_Read` and the other file readers of `spatial` cannot be called from a model.
 
 - Kind: behavior
 - Verify: test `mg_req_0378_declared_extensions_loaded`
-- Decision: 0107
+- Decision: 0107, 0201
 
 ### MG-REQ-0379 · extension
 
@@ -84,9 +84,11 @@ any other column:
 4. MG-REQ-0381.4: PII labels, tests and contracts apply to a geometry column as to any
    other column.
 
+A declaration has no type for geometry (MG-REQ-0604.4): from phase 0.10 the output of a model gives it as `binary`, with `ST_AsWKB`, and one of raw is declared so and read with `ST_GeomFromWKB`. Point 1 does not apply.
+
 - Kind: behavior
 - Verify: test `mg_req_0381_geometry_columns`
-- Decision: 0107
+- Decision: 0107, 0201
 
 ### MG-REQ-0382 · Spatial files
 

@@ -61,15 +61,15 @@ data and with `mergus remove source <name> [--table <table>]`. The source itself
 
 The section Models MUST list every model of the project, those that nothing stores too:
 
-1. MG-REQ-1479.1: Intermediate and then Gold, and in each one its groups (MG-REQ-0387), each with its number. A row has the icon of
+1. MG-REQ-1479.1: Intermediate and then Gold, and any other schema after them, and in each one its folders (MG-REQ-0387), each with its number. A row has the icon of
    its engine, its name, its state in words when it is not healthy, its rows and until when its data reach. The
    rows of a model computed when it is read are "computed when read", never 0.
 2. MG-REQ-1479.2: those that failed or warn come first; the others go by name. One search, with filters by
-   layer and state, covers every group. With 10,000 models it opens under 1 second.
+   layer and state, covers every folder. With 10,000 models it opens under 1 second.
 3. MG-REQ-1479.3: a row opens the page of the model (MG-REQ-1465). In phase 0.11 nothing here creates or
    changes one, and the empty list gives the command that makes the first.
 
 - Kind: behavior
 - Verify: test `mg_req_1479_models_listed_with_their_state`
 - Depends: MG-REQ-1421, MG-REQ-1465
-- Decision: 0177, 0185, 0195
+- Decision: 0177, 0185, 0195, 0201

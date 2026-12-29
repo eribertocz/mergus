@@ -12,8 +12,8 @@ depends_on: [contracts-events]
 | Family | Commands | Defined in |
 |---|---|---|
 | Create | `init`, `new model`, `add source`, `remove source` | here, `extract/rest.md`, `ui/lists.md` |
-| Build | `validate`, `plan`, `explain`, `preview`, `dev`, `run`, `backfill` | `run/`, here |
-| Project | `config`, `suggest`, `mv`, `fmt`, `contract lock`, `ls`, `extension`, `python`, `preset` | `project/tools.md`, `project/extensions.md`, `model/python-environment.md`, `model/presets.md`, here |
+| Build | `validate`, `plan`, `explain`, `preview`, `dev`, `load`, `run`, `backfill` | `run/`, here |
+| Project | `config`, `suggest`, `mv`, `fmt`, `contract lock` (until phase 0.10), `ls`, `extension`, `python`, `declare`, `test` | `project/tools.md`, `project/extensions.md`, `model/python-environment.md`, `model/pauta.md`, here |
 | Environments | `diff`, `promote`, `rollback` | `environments/` |
 | Interface | `ui` | `ui/api.md` |
 | Operate | `status`, `why`, `lineage`, `audit`, `schedule`, `source test`, `source record` | `observability/`, `run/` |
@@ -50,13 +50,13 @@ staging model per table and PII suggestions for the user to confirm. PostgreSQL 
 
 ### MG-REQ-1304 · new model and add source
 
-`mergus new model <name> [--sql|--py] [--gold <schema>]` MUST create the model file with a
-minimal example in the right folder. `mergus add source <name>` MUST create
-`sources/<name>.toml` with a secret reference.
+`mergus new model <name> [--sql|--py]` MUST create the model with a
+minimal example in the right folder (MG-REQ-1350.1). `mergus add source <name>` MUST create `sources/<name>.toml` with a secret reference.
 A created project, model or source passes `mergus validate`.
 
 - Kind: behavior
 - Verify: test `mg_req_1304_scaffolding_commands`
+- Decision: 0201
 
 ### MG-REQ-1305 · Selection syntax
 
@@ -84,7 +84,7 @@ refresh the preview of a saved model on all its rows in work (MG-REQ-0680). It M
 publish.
 
 1. MG-REQ-1308.1: it works on the environment of `--env`, `prod` by default, as `mergus preview`
-   does. It never loads raw: it reads raw as the last loads left it, and `mergus run --env
+   does. It never loads raw: it reads the last complete raw, and `mergus run --env
    <name>` loads it.
 2. MG-REQ-1308.2: it runs until Ctrl-C, which cancels the preview under way, removes its scratch
    and exits with 0: stopping is how the command ends, not a cancelled run. An error in the
@@ -93,7 +93,7 @@ publish.
 - Kind: behavior
 - Verify: test `mg_req_1308_dev_revalidates_and_never_publishes`
 - Phase: 0.9
-- Decision: 0106, 0157
+- Decision: 0106, 0157, 0201
 
 ### MG-REQ-1309 · Configuration precedence
 
@@ -222,33 +222,33 @@ alone on standard output, with or without `--json`.
    `sources/`, and a `.gitignore` holding `.mergus/`; it refuses, with exit code 1, a folder
    that already has `project.toml`. From phase 0.10 it makes `code/` with `project.toml`, `sources/` and `models/`, and
    nothing else (MG-REQ-0538.2).
-3. MG-REQ-1349.3: It ends by printing `mergus new model first_model`, `mergus validate` and
+3. MG-REQ-1349.3: It ends by printing `mergus new model first_model` (from phase 0.10 `gold.first_model`), `mergus validate` and
    `mergus plan`, in that order.
 
 - Kind: behavior
 - Verify: test `mg_req_1349_init_defaults_files_and_next_steps`
 - Phase: 0.2
-- Decision: 0027
+- Decision: 0027, 0201
 
 ### MG-REQ-1350 · Scaffolding in phase 0.2
 
 1. MG-REQ-1350.1: `new model` writes `models/<name>.sql`, or `models/gold/<schema>/<name>.sql`
    with `--gold`, containing `SELECT 1 AS id`; with `--py` the file is `.py` and holds one
    function named `<name>` returning a one-column Polars data frame. `--sql` is the default.
-   From phase 0.10 it takes the whole name, `mergus new model gold.sales.monthly`, writes the file of that path (MG-REQ-0387), and
-   `--gold` is no more. With `--py` it writes what MG-REQ-0620.4 says.
+   From phase 0.10 it takes the whole name, `mergus new model gold.sales_by_month [--from <table>]`, and writes `models/<schema>/<table>.model.yaml` and its code, which run as they are and read
+   the table given, if any. `--gold` is no more. With `--py` the code is the function of MG-REQ-0610. The declaration is that of MG-REQ-0609.
 2. MG-REQ-1350.2: `add source` writes `sources/<name>.toml` with its `#:schema` line,
    `kind = "database"`, `engine = "postgresql"` (MG-REQ-0409.4) and
    `connection = "secret:<name>"` (from phase 0.9 `connection = { secret = "<name>" }`,
    MG-REQ-1008), in that order, so `mergus validate` accepts it.
-3. MG-REQ-1350.3: An invalid (MG-REQ-0305) or taken (MG-REQ-0303) name, or an existing file,
+3. MG-REQ-1350.3: An invalid (MG-REQ-0305, from phase 0.10 MG-REQ-0608) or taken (MG-REQ-0303, MG-REQ-0387) name, or an existing file,
    is an error with exit code 1. `init`, `new model` and `add source` accept `--dry-run`, which
    lists the files they would write and writes none.
 
 - Kind: behavior
 - Verify: test `mg_req_1350_scaffolding_files`
 - Phase: 0.2
-- Decision: 0027, 0040, 0196
+- Decision: 0027, 0040, 0196, 0201
 
 ### MG-REQ-1351 · Settings in phase 0.2
 

@@ -1,6 +1,6 @@
 # 0129 · Typed parameters in both languages; preset functions in DuckDB and Polars
 
-- Status: accepted
+- Status: superseded by 0201
 - Date: 2026-12-16
 - Context for: `model/parameters.md`, `model/presets.md`, MG-REQ-1206.1, MG-REQ-1428,
   MG-REQ-1429, roadmap phases 0.9 and 0.10, #735. Extends decisions 0051 and 0128.

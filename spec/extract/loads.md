@@ -53,12 +53,12 @@ overlap are not duplicated.
 ### MG-REQ-0413 · Watermark moves only after commit
 
 The watermark of a table MUST advance only after the extracted rows are committed to raw.
-It is stored as `watermark_after` of `ops.loads` (MG-REQ-0514), in the text DuckDB gives for
+It is stored as `watermark_after` of the registry of loads (MG-REQ-0514, from phase 0.10 `mergus.loads`, MG-REQ-0542), in the text DuckDB gives for
 `CAST(value AS VARCHAR)`, and is cast back to the column's type to read.
 
 - Kind: behavior
 - Verify: test `mg_req_0413_watermark_after_commit`
-- Decision: 0047, 0049
+- Decision: 0047, 0049, 0201
 - Depends: MG-REQ-0143
 
 ### MG-REQ-0414 · Incremental needs a key
@@ -114,10 +114,11 @@ Large reads MUST use keyset pagination (`WHERE key > last ORDER BY key LIMIT n`)
    source, the table, the key columns and the count, never a value. Keyset pagination never
    reaches such rows, so loading the others would lose them silently.
 2. MG-REQ-0417.2: the error's fix names the two remedies: a key whose columns are never NULL,
-   or no `key`, so that the table loads whole (MG-REQ-0418.3).
+   or no `key`, so that the table loads whole (MG-REQ-0469.3).
 
 - Kind: behavior
 - Verify: test `mg_req_0417_keyset_pagination`
+- Decision: 0201
 
 ### MG-REQ-0418 · Resume from the last chunk
 
@@ -134,6 +135,7 @@ rows of an uninterrupted extraction (INV-04).
 3. MG-REQ-0418.3: a table without `key` cannot resume by chunk: its unfinished rows are
    ignored by every reader and it is read again whole.
 
+- Until: 0.10 (replaced by MG-REQ-0469, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0418_extraction_resumes_from_last_chunk`
 - Decision: 0047, 0049
@@ -204,27 +206,38 @@ The watermark an incremental load leaves MUST never pass what its source held wh
 however long the load takes and however often it is interrupted:
 
 1. MG-REQ-0465.1: before its first chunk, in a statement of its own, the load asks the source for the
-   largest non-NULL value of the incremental column: that is its bound. It is recorded in the raw catalog in
-   the same commit as the first rows of the load, so no row is there without it, and a load that changes
-   nothing commits nothing to raw (MG-REQ-1355.2);
+   largest non-NULL value of the incremental column: that is its bound. It is written in the work folder
+   before the first part of the load (MG-REQ-0469.2), and a load that changes nothing commits nothing to raw (MG-REQ-1355.2);
 2. MG-REQ-0465.2: `watermark_after` is that bound, whatever values its rows hold. A source with no
    non-NULL value keeps the previous watermark. The bound comes from the source, never from a
    clock, so it is right for dates and for numbers alike;
-3. MG-REQ-0465.3: a resumed load (MG-REQ-0418.2) keeps the bound of its beginning.
+3. MG-REQ-0465.3: a resumed load (MG-REQ-0469.2) keeps the bound of its beginning.
    One whose source had no value has none, and ends with the previous watermark;
 4. MG-REQ-0465.4: a row read above the bound is kept, and the next load reads it again without
    duplicating it (MG-REQ-0412.3);
-5. MG-REQ-0465.5: the bounds are in the table `raw._load_bounds`, with one row for each source and table:
-   `source`, `table`, `load_id`, `column` and `bound`, all text, the last as MG-REQ-0413 writes a value. The first
-   load that needs it creates it; no command or screen lists it as a table. The next load of that
-   table replaces the row, and nothing removes it before: raw and ops do not share a commit;
-6. MG-REQ-0465.6: a bound counts only for the load it names, while that load has no `ops.loads` row. When its
-   `column` is no longer the declared one, the resumed load ends with the previous watermark.
+5. MG-REQ-0465.5: a bound counts only for the load it was asked for, and while the declared incremental column is the same. When that changed, the load begins again.
 
 A change that the source commits later with a value below the bound is found only inside `overlap`.
 
 - Kind: behavior
 - Phase: 0.10
 - Verify: test `mg_req_0465_change_during_a_load_is_not_lost`
-- Depends: MG-REQ-0412, MG-REQ-0418
-- Decision: 0173, 0178
+- Depends: MG-REQ-0412, MG-REQ-0469
+- Decision: 0173, 0178, 0201
+
+### MG-REQ-0469 · A load is one commit
+
+Each load of a table MUST enter the store in one transaction, with its changes, its current rows and its mark (MG-REQ-0542), so that nobody ever sees a table half loaded:
+
+1. MG-REQ-0469.1: until then what was read is outside the store, in files of the work folder (MG-REQ-0540). A load that fails or is stopped leaves the table as it was.
+2. MG-REQ-0469.2: a table with `key` is read by parts, each written whole or not at all, and a load that was interrupted goes on after the last one (INV-04), with the same `load_id` and the bound of MG-REQ-0465. Nothing
+   read is asked for again.
+3. MG-REQ-0469.3: a table without `key` begins again, because nothing says where it stopped. `validate` says so once for a table that takes long.
+4. MG-REQ-0469.4: the files go when the load is in the store, when its table is no longer declared, or when the declaration of the table changed what is read. Losing them only makes the load begin again.
+5. MG-REQ-0469.5: before it reads, a load checks that the disk has the room of its estimate, and says what is missing.
+
+- Kind: behavior
+- Verify: test `mg_req_0469_load_enters_in_one_commit`
+- Phase: 0.10
+- Depends: MG-REQ-0465, MG-REQ-0540, MG-REQ-0542
+- Decision: 0201
