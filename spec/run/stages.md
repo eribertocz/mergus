@@ -28,20 +28,24 @@ depends_on: [architecture-invariants]
 Each stage MUST be a function from its input to its output as in the table, testable alone.
 Stages 1 to 4 MUST NOT read or write table data; stage 2 MAY read metadata only.
 
+From phase 0.10 loading is a stage of its own that comes first and needs none of the models (MG-REQ-0756), and the models are planned on the raw that it leaves.
+
 - Kind: behavior
 - Verify: test `mg_req_0701_stages_one_to_four_touch_no_data`
+- Decision: 0201
 
 ### MG-REQ-0702 · Read finds every error at once
 
 Stage 1 MUST report every error it finds in one pass, grouped by file, not stop at the first:
 
 1. MG-REQ-0702.1: the groups follow the layout order of the files: `project.toml`, `ids.toml`,
-   `sources/`, `models/`, `macros/`, `lib/`, `seeds/` (from phase 0.10 `functions/` in place of these three), `contracts/`, then any other file, as
+   `sources/`, `models/`, `macros/`, `lib/`, `seeds/` (the last three until phase 0.10), `contracts/`, then any other file, as
    the tree of `project/layout.md` lists them. The errors of one file keep the order in which
    the file states them.
 
 - Kind: behavior
 - Verify: test `mg_req_0702_all_errors_reported_together`
+- Decision: 0201
 
 ### MG-REQ-0703 · No cycles
 
@@ -62,16 +66,17 @@ first, then segments in topological order with independent branches in parallel:
    the plan's steps name, `compute` and `skip` alike, compared in lowercase. A plan that reads
    a raw table or a seed in a project that declares no `[raw]` zone, or no `[ops]` zone, is a
    validation error with the next free `MG-07xx` code and exit code 1, naming the missing
-   zone, before anything is extracted. From phase 0.10 there are no seeds and no zones to declare, and this error ends.
+   zone, before anything is extracted. From phase 0.10 there are no seeds and no zones to declare, this error ends, and
+   what is loaded is what MG-REQ-0757.1 says.
 3. MG-REQ-0704.3: after the extraction and before any segment, stage 3 is done once more on the
    same project with the new raw tokens (MG-REQ-0711.1) and, from phase 0.10, the periods
-   their rows touch (MG-REQ-0652.4). That plan is the one executed, kept and written in
+   their rows touch (MG-REQ-0650.1). That plan is the one executed, kept and written in
    `plan_ready`. It has the models, steps, storage and gates of the first; only fingerprints,
    `action`, `reason` and periods may differ. Stage 4 is not repeated.
 
 - Kind: behavior
 - Verify: test `mg_req_0704_execution_matches_plan`
-- Decision: 0148
+- Decision: 0148, 0201
 
 ### MG-REQ-0705 · Candidates are invisible
 
@@ -93,7 +98,8 @@ outside the run:
 
 ### MG-REQ-0706 · Failure semantics
 
-A failure in stages 1–4 MUST leave everything unchanged. A failure in stage 5 MUST leave gold,
+A failure in stages 1–4 MUST leave everything unchanged, but for the tables that were loaded
+(from phase 0.10, MG-REQ-0756). A failure in stage 5 MUST leave gold,
 catalog and manifests unchanged and keep complete candidates for resuming. A failure in stage
 6 before the pointer moves MUST leave the previous manifest current. The pointer move itself
 is atomic.
@@ -102,6 +108,7 @@ is atomic.
 - Verify: test `mg_req_0706_failure_at_each_stage`
 - Phase: 0.5
 - Depends: MG-REQ-0102
+- Decision: 0201
 
 ### MG-REQ-0707 · Resume by fingerprint
 
@@ -149,7 +156,7 @@ MG-REQ-0657:
    `--max-bytes-scanned`, `--idempotency-key` and `--json`, as `plan` does for what they share,
    and from phase 0.8 `--retries-left` (MG-REQ-0736.2).
    An error in stages 1 to 4 is reported like `plan`'s and exits with code 1. Nothing is executed
-   then.
+   then, and from phase 0.10 nothing but the loads (MG-REQ-0756.1).
 2. MG-REQ-0710.2: stage 5 writes events as it runs: `plan_ready`, which carries every step's
    action and reason; then, for each computed step, `step_started` and `step_finished`, with
    `step_id` the step's fingerprint, `engine` its segment's engine, `rows` the rows written to
@@ -165,8 +172,11 @@ MG-REQ-0657:
 4. MG-REQ-0710.4: Ctrl-C sets the run's cancel token (MG-REQ-0708.1). A second Ctrl-C does not
    skip the finalizer.
 
+From phase 0.10 the engine's message of .2 is subject to MG-REQ-1038.2.
+
 - Kind: behavior
 - Verify: test `mg_req_0710_run_executes_into_candidates`
+- Decision: 0201
 
 ### MG-REQ-0719 · Run publishes
 
@@ -174,8 +184,8 @@ When every step of stage 5 succeeded or was skipped, `mergus run` and `mergus ba
 run stage 6 (`publish/sequence.md`) on the run's candidates:
 
 1. MG-REQ-0719.1: the tables stage 6 writes are the gold models of the project
-   (MG-REQ-0103), each at its published name `gold.<schema>.<table>`. Every other gold model
-   the current manifest names is kept. A raw or intermediate model is never written to gold
+   (MG-REQ-0103), each at its published name `gold.<schema>.<table>`, from phase 0.10 `gold.<table>`. Every other gold model
+   the current manifest names is kept. From phase 0.10 the stored models of the other schemas are written with them (MG-REQ-0906). A raw or intermediate model is never written to gold
    and never named in `catalog_schema` or `catalog_state`.
 2. MG-REQ-0719.2: the tests, integrity checks, summaries, `catalog_schema` and `catalog_state`
    of stage 6 are built by Mergus from the project and its Menura inputs. No step of stage 6
@@ -202,7 +212,7 @@ run stage 6 (`publish/sequence.md`) on the run's candidates:
 - Verify: test `mg_req_0719_run_publishes_gold`
 - Phase: 0.5
 - Depends: MG-REQ-0710, MG-REQ-0901
-- Decision: 0068, 0070
+- Decision: 0068, 0070, 0201
 
 ### MG-REQ-0709 · Finalizer always runs
 

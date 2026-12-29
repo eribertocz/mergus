@@ -82,7 +82,7 @@ user:
 The UI MUST offer a business-facing trust page per area and SVG badges
 (`/badge/<stable-ref>.svg`) that respect permissions:
 
-1. MG-REQ-1424.1: an area is a gold schema. Its page lists its tables in business words: what
+1. MG-REQ-1424.1: an area is a tag of the declarations, or all of gold when there is none. Its page lists its tables in business words: what
    each holds, its owner, until when its data go, whether its tests pass, and the open incidents.
 2. MG-REQ-1424.2: a badge shows the state of a table or an area with word and color, and the
    time of its data. It is drawn from the current manifest at each request, holds no script, and
@@ -92,7 +92,7 @@ The UI MUST offer a business-facing trust page per area and SVG badges
 - Kind: behavior
 - Verify: test `mg_req_1424_trust_page_and_badges`
 - Phase: 0.12
-- Decision: 0144
+- Decision: 0144, 0201
 
 ### MG-REQ-1425 · Plain explanations without AI
 

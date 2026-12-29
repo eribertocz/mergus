@@ -1,6 +1,6 @@
 # 0176 · A Polars model is free code, and a model is one code
 
-- Status: accepted
+- Status: superseded by 0201
 - Date: 2026-12-26
 - Amends: 0106, 0128, 0171
 - Rules: MG-REQ-0620 to MG-REQ-0625, MG-REQ-1477, MG-REQ-0612, MG-REQ-0614, MG-REQ-0615, MG-REQ-0616,

@@ -14,21 +14,16 @@ depends_on: [project-layout]
   code/                          what people write; the only part in Git
     project.toml
     sources/<connection>.toml    or <connection>.py
-    models/
-      intermediate/<group>/<table>.sql    or .py
-      gold/<group>/<table>.sql            or .py
-    functions/                   optional
-      sql/
-      python/
+    sources/<table>.model.yaml   what Mergus says of a loaded table that a model reads
+    models/                      in the folders the person wants
+      <table>.model.yaml         which table comes out (model/pauta.md)
+      <table>.sql or .py         with what calculation
   warehouse/                     the tables of the company
-    catalog/
-      raw.sqlite
-      intermediate.sqlite
-      gold.sqlite
-    data/
-      raw/                       Parquet
-      intermediate/              Parquet
-      gold/                      Parquet
+    catalog.sqlite
+    data/                        Parquet, in one folder for each schema
+      raw/
+      intermediate/
+      gold/
   files/                         what is no table: a trained model, a PDF, an image; optional
   mergus/                        what is of Mergus and nobody else changes
     published/                   which version of each table of gold is in use, in JSON (contracts/manifest.md)
@@ -36,14 +31,14 @@ depends_on: [project-layout]
       operations.sqlite          the history of Mergus
 ```
 
-With PostgreSQL, `warehouse/catalog/` and `mergus/operations/` do not exist: they are inside the database.
+With PostgreSQL, `warehouse/catalog.sqlite` and `mergus/operations/` do not exist: they are inside the database.
 
 ### MG-REQ-0538 · A project has four parts
 
 A project MUST be one folder with `code`, `warehouse`, `files` and `mergus`, as above:
 
 1. MG-REQ-0538.1: only `code` goes to Git. Mergus makes the repository's `.gitignore` for none of the others, because they are outside `code`.
-2. MG-REQ-0538.2: what is optional is not there until it is used: `files/`, `functions/`, a group of models, and each store (MG-REQ-0532.6).
+2. MG-REQ-0538.2: what is optional is not there until it is used: `files/` and the folders of the data.
 3. MG-REQ-0538.3: `mergus` runs from the folder of the project, from `code/` or from any folder inside them. Paths in messages are relative to the
    folder of the project, and with it in another one `--project <folder>` names it.
 4. MG-REQ-0538.4: the warehouse, its data and `files` may each be in another place. A place is refused, with what to do, when Mergus cannot
@@ -57,6 +52,7 @@ A project MUST be one folder with `code`, `warehouse`, `files` and `mergus`, as 
    catalog = "sqlite"                # or { secret = "warehouse" }, a PostgreSQL connection
    data = "s3://company/sales"       # a folder or an object store; the default is warehouse/data
    encrypted = true
+   retention = "90 days"             # the default (MG-REQ-0545)
 
    [files]
    location = "/mnt/shared/sales-files"
@@ -70,14 +66,14 @@ A project MUST be one folder with `code`, `warehouse`, `files` and `mergus`, as 
 
 - Kind: behavior
 - Verify: test `mg_req_0538_project_has_four_parts`
-- Decision: 0200
+- Decision: 0200, 0201
 
 ### MG-REQ-0539 · The data moves to another place
 
-`mergus storage move --data <place> [--dry-run] [--json]` MUST take the data of the three stores to another place, whole or not at all:
+`mergus storage move --data <place> [--dry-run] [--json]` MUST take the data of the store to another place, whole or not at all:
 
 1. MG-REQ-0539.1: before, it says how much is copied and the free space. It copies, checks that each file is equal, and only then writes the
-   new place in the catalogs and in `project.toml`. Interrupted, the former place is in use and the same command goes on.
+   new place in the catalog and in `project.toml`. Interrupted, the former place is in use and the same command goes on.
 2. MG-REQ-0539.2: it ends with a publication that computes nothing and names the new place (MG-REQ-0530.2), so that readers follow it.
 3. MG-REQ-0539.3: the former files stay until the person deletes them.
 4. MG-REQ-0539.4: who moved the folder by hand says it with `--found`: nothing is copied, and Mergus checks that the files are there
@@ -87,14 +83,14 @@ A project MUST be one folder with `code`, `warehouse`, `files` and `mergus`, as 
 - Verify: test `mg_req_0539_data_moved_whole_or_not_at_all`
 - Phase: 0.13
 - Depends: MG-REQ-0530, MG-REQ-0538
-- Decision: 0199, 0200
+- Decision: 0199, 0200, 0201
 
 ### MG-REQ-0540 · Work is not part of the project
 
-What Mergus needs only while it works MUST be in the cache folder of the user, `mergus/work/<h>/` (MG-REQ-0683.5), where `<h>` names the
+What Mergus needs only while it works MUST be in the cache folder of the user, `mergus/work/<h>/`, where `<h>` names the
 project, and never in the project:
 
-1. MG-REQ-0540.1: it is what former rules put in `.mergus/`: scratch, candidates, plans, locks, the journal of the run under way and the copies
+1. MG-REQ-0540.1: the cache folder is `mergus/` in the user cache directory of the system, or `[cache] location` (MG-REQ-1550.2). The work folder is what former rules put in `.mergus/`: scratch, candidates, plans, locks, the journal of the run under way and the copies
    of files a program was given. `.mergus/` is no more.
 2. MG-REQ-0540.2: deleting it while Mergus is stopped loses no table and no history: at most the next run computes again what it would have
    reused.
@@ -106,4 +102,4 @@ project, and never in the project:
 - Kind: behavior
 - Verify: test `mg_req_0540_work_outside_the_project`
 - Depends: MG-REQ-0503, MG-REQ-0538
-- Decision: 0200
+- Decision: 0200, 0201

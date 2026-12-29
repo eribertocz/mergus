@@ -161,13 +161,13 @@ names:
    (MG-REQ-1439.4).
 6. MG-REQ-1447.6: standalone, one sentence says that whoever signs in may do everything
    (MG-REQ-1410.3).
-7. MG-REQ-1447.7: Storage: the kind of catalog, where each part of the project is, whether the data is encrypted, the size of each store and its earlier
-   versions (MG-REQ-0538, MG-REQ-0543, MG-REQ-0545.3), and the commands that move them (MG-REQ-0535, MG-REQ-0539).
+7. MG-REQ-1447.7: Storage: the kind of catalog, where each part of the project is, whether the data is encrypted, the size of each schema and of its earlier
+   versions (MG-REQ-0538, MG-REQ-0543, MG-REQ-0545.4), how long they are kept, which can be changed there (MG-REQ-0545.3), and the commands that move them (MG-REQ-0535, MG-REQ-0539).
 
 - Kind: behavior
 - Verify: test `mg_req_1447_settings_show_access_without_values`
 - Depends: MG-REQ-1009, MG-REQ-1004, MG-REQ-1410
-- Decision: 0144, 0185
+- Decision: 0144, 0185, 0201
 
 ### MG-REQ-1466 · Stored data: what is stored, as a tree
 
@@ -175,7 +175,7 @@ The section Stored data MUST show every table that Mergus stores in the environm
 database does:
 
 1. MG-REQ-1466.1: at its left a tree with one search over all of it: Raw by connection, each with the icon
-   of its kind, the models stored (`materialize`, MG-REQ-0531) under the groups of intermediate, and Gold by group;
+   of its kind, the models of intermediate that are stored (MG-REQ-0640), and Gold;
    under each table, its columns with their types. Under a connection to a database, also its tables that
    are not loaded, dimmed, read from the catalog of the database when the connection is opened, never a
    row. Above the connections, one filter for each kind the project has (Databases, Files, APIs), with
@@ -184,7 +184,7 @@ database does:
 2. MG-REQ-1466.2: a table chosen shows its rows (MG-REQ-1460), its columns and its history, with its state,
    its size and when it was last written in one line. Only a gold table can be downloaded
    (MG-REQ-1463.5).
-3. MG-REQ-1466.3: one line says that the other models are computed when they are read, and are under
+3. MG-REQ-1466.3: one line says that the models with `stored: false` are computed when they are read, and are under
    Models. A model that is not stored never appears here as if it were.
 4. MG-REQ-1466.4: from a table one goes to the model that writes it, and to its node of the map.
    Nothing here changes a row. What is changed is what the project declares (MG-REQ-1473).
@@ -192,7 +192,7 @@ database does:
 - Kind: behavior
 - Verify: test `mg_req_1466_stored_tables_explored_as_a_tree`
 - Depends: MG-REQ-0531, MG-REQ-1460
-- Decision: 0171, 0185
+- Decision: 0171, 0185, 0201
 
 ### MG-REQ-1473 · One click looks, the menu holds the rest
 

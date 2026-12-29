@@ -19,14 +19,14 @@ and TOML; never Rust.
 
 ```
 sources ──extract──▶ raw ──models──▶ intermediate ──models──▶ gold ──publish──▶ catalog
- (DB, files, APIs,   (as it arrived)  (models/intermediate/)  (models/gold/)      + manifest
+ (DB, files, APIs,   (as it arrived)  (schema intermediate)   (schema gold)       + manifest
   Python)                                                                          + pointer
                                      ▲ quality gates run before anything is published ▲
 ```
 
 | Stage | Input | Output | Area |
 |---|---|---|---|
-| Extract | Source declarations, secrets by reference | `raw.<connection>.<table>` and its `__changes` (MG-REQ-0388) | `extract/` |
+| Extract | Source declarations, secrets by reference | `raw.<table>` and its `__changes` (MG-REQ-0387) | `extract/` |
 | Model | `.sql`, `.py`, folder `mergus.toml` | Intermediate and gold tables | `model/` |
 | Run | Project, selection | Plan, then execution in DuckDB and Python | `run/` |
 | Quality | Tests and contracts | Gate decision: publish or stop | `quality/` |
@@ -62,14 +62,13 @@ mixture. Publication becomes visible only by moving the environment pointer (INV
 
 ### MG-REQ-0103 · Gold is the only published layer
 
-Only tables under `models/gold/<schema>/<table>` MUST be published, as
-`gold.<schema>.<table>`. Raw and intermediate
+Only tables of the schema `gold` MUST be published (MG-REQ-0389; until phase 0.10, those under `models/gold/`). Raw and intermediate
 tables MUST NOT appear in the catalog given to Menura.
 
 - Kind: behavior
 - Verify: test `mg_req_0103_only_gold_in_catalog`
 - Phase: 0.5
-- Decision: 0196
+- Decision: 0196, 0201
 
 ### MG-REQ-0104 · One binary
 

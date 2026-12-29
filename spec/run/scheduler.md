@@ -143,9 +143,11 @@ NOT be retried and MUST alert at once with the fix.
    holds the fix (MG-REQ-1331).
 4. MG-REQ-0736.4: a run and its retries count as one run, with the exit code of the last one.
 
+5. MG-REQ-0736.5: from phase 0.10 a table that fails to load is tried again inside the run, at those times (MG-REQ-0753.2), and a run is started again only for an error of its other half, which loads nothing again.
+
 - Kind: behavior
 - Verify: test `mg_req_0736_only_transient_errors_retried`
-- Decision: 0131
+- Decision: 0131, 0201
 
 ### MG-REQ-0737 · Emergency brake
 
@@ -162,9 +164,11 @@ schedule, raise an incident with the reason, and resume only with `mergus schedu
    own invocation (MG-REQ-0748.5).
 3. MG-REQ-0737.3: a pause by `schedule pause` opens no incident.
 
+4. MG-REQ-0737.4: from phase 0.10 only the runs whose models failed count, and the brake pauses only the computing of models (MG-REQ-0756.4). `schedule pause` pauses both halves.
+
 - Kind: behavior
 - Verify: test `mg_req_0737_schedule_pauses_after_failures`
-- Decision: 0131
+- Decision: 0131, 0201
 
 ### MG-REQ-0738 · No catch-up storm
 

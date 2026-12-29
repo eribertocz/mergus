@@ -18,17 +18,16 @@ not show is closed with that test, and the rule stays.
 Before the pointer moves, every gold table that the publication keeps MUST hold exactly the rows its
 manifest pins, on any number of machines:
 
-1. MG-REQ-0915.1: after its last commit, the run compares the version at which each kept table last changed
-   with the one its current manifest gives. One that another run changed, such as one skipped by
-   MG-REQ-0902.3, is not published: the run ends with its own next
+1. MG-REQ-0915.1: inside its transaction (MG-REQ-0906), the run compares the version at which each kept table last changed
+   with the one its current manifest gives. One that another run changed is not published: the run ends with its own next
    free `MG-09xx` code, exit code 4, retryable;
-2. MG-REQ-0915.2: the snapshot of the manifest is the one of the run's own last commit, as that commit
+2. MG-REQ-0915.2: the snapshot of the manifest is the one of the run's own commit, as that commit
    returns it, never one read afterwards.
 
 - Kind: behavior
 - Verify: test `mg_req_0915_kept_tables_are_verified`
-- Depends: MG-REQ-0902, MG-REQ-0258
-- Decision: 0173
+- Depends: MG-REQ-0906, MG-REQ-0258
+- Decision: 0173, 0201
 
 ### MG-REQ-0916 · A crash in a rollback leaves the truth
 

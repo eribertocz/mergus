@@ -46,7 +46,7 @@ and no other page shows a model:
 ### MG-REQ-1408 · One editor with the whole code
 
 From the page of MG-REQ-1465, "Edit" MUST open one editor that holds the whole code of the model, SQL
-or Python, with no list of steps, no form and no text that is locked:
+or Python, and beside it its declaration, with no list of steps, no form and no text that is locked:
 
 1. MG-REQ-1408.1: the code stands above, the result below, and between them a bar with "Run", "Close
    editor" and the rows. A model never run, a new one, or one whose code has an error opens here
@@ -55,8 +55,8 @@ or Python, with no list of steps, no form and no text that is locked:
    default, with the tables the model reads first. It is there to write this model and for nothing else.
    One click looks: it chooses a table and opens its columns with their types. A double click, Enter,
    a drag, or the "+" that appears beside the name on hover and focus writes the table or the column at the cursor,
-   once, ready to run in the language of the model: its name, quoted when it
-   needs it (MG-REQ-0388), in SQL and inside a query of Python; elsewhere in Python a table is the line that reads it. One undo takes it back.
+   once, ready to run in the language of the model: its local name, quoted when it
+   needs it (MG-REQ-0388), with its line in `inputs` when it was not there. One undo takes both back.
    Its menu has four options: add to the code, see its rows, copy its name, and open it in Stored data.
    "Publish" on this page is always the open model; no other table is published, loaded or changed from here. The open
    model is listed and cannot be inserted. Ctrl+B hides the panel.
@@ -75,37 +75,33 @@ or Python, with no list of steps, no form and no text that is locked:
 7. MG-REQ-1408.7: "Settings of the model" changes its engine: the code starts again from the template
    of the other engine with the old text as a comment, after saying so. Mergus never translates code.
 8. MG-REQ-1408.8: every request that saves follows MG-REQ-1434, and publishing MG-REQ-1405.
+9. MG-REQ-1408.9: the declaration is the text of its file. "Complete" shows the lines that MG-REQ-0609 proposes, such as the input or the column that the code has now, and writes
+   those that the person keeps. "Try examples" is beside "Run" when the declaration has some (MG-REQ-0660).
 
 - Kind: behavior
 - Verify: test `mg_req_1408_model_code_edited_whole`
 - Phase: 0.12
 - Depends: MG-REQ-0377, MG-REQ-0680, MG-REQ-1434, MG-REQ-1465
-- Decision: 0106, 0128, 0171, 0187
+- Decision: 0106, 0128, 0171, 0187, 0201
 
 ### MG-REQ-1477 · The output of a Python model is seen in the editor
 
-In a `.py` model the editor MUST show which line is the output, and leave the code to who writes it:
+In a Python model the editor MUST show what its function gives, and leave the code to who writes it:
 
-1. MG-REQ-1477.1: a grey "→ output" stands after the last line, outside the text, and follows it while the
-   person writes. On hover and focus it says: "This is the output of the model. Mergus computes it when it
-   runs, you do not need `.collect()`. If you write it, it is respected."
-2. MG-REQ-1477.2: when the last line is no table (MG-REQ-0622.3), the place of the rows says what it is and its
-   line, and shows no row, not even the earlier ones. One button, "Use <variable> as output", writes that
-   name on a new last line; it is offered only when there is such a variable, and nothing is written without it.
+1. MG-REQ-1477.1: when the function returns no table, the place of the rows says what it returned and on which line, and shows no row, not even the earlier ones.
+2. MG-REQ-1477.2: when the columns are not the declared ones, it says which are missing, which are not declared and which have another type, and "Complete" (MG-REQ-1408.9) proposes the lines.
 3. MG-REQ-1477.3: after a run, one line gives the rows, the time and the memory, for models of both languages,
    and no advice.
 4. MG-REQ-1477.4: what `print` wrote is under the rows, closed, as "Messages (n)" (MG-REQ-0625.3).
-5. MG-REQ-1477.5: a "?" beside "Run" opens a short help, the only one: how a table is read; that the last line is any object that
-   becomes Arrow, at once or in batches, such as a table of DuckDB, Polars, PyArrow or pandas; the connections there
-   are (MG-REQ-0621.5); what to do from lazy Polars back to SQL (MG-REQ-0621.7); `files/`; and
-   what this Python needs at least, `duckdb` and `pyarrow`, each with whether it is there, and that any other library is the
+5. MG-REQ-1477.5: a "?" beside "Run" opens a short help, the only one: that each input is an argument; how it becomes a table of DuckDB, Polars, PyArrow or pandas; that the function
+   returns one table; `files/` and `repeatable: false`; and what this Python needs at least, `pyarrow`, with whether it is there, and that any other library is the
    choice of the person, who installs them all. Nobody needs the help to begin.
 
 - Kind: behavior
 - Verify: test `mg_req_1477_output_of_a_python_model_is_seen`
 - Phase: 0.12
-- Depends: MG-REQ-1408, MG-REQ-0622, MG-REQ-0623, MG-REQ-0625
-- Decision: 0176, 0187
+- Depends: MG-REQ-1408, MG-REQ-0610, MG-REQ-0625
+- Decision: 0176, 0187, 0201
 
 ### MG-REQ-1428 · Quick actions write one DuckDB step
 
@@ -116,27 +112,16 @@ In a `.py` model the editor MUST show which line is the output, and leave the co
 - Verify: test `mg_req_1428_quick_actions_write_one_duckdb_step`
 - Decision: 0128, 0129
 
-### MG-REQ-1429 · Preset functions and parameters in the editor
+### MG-REQ-1429 · Names offered in the editor
 
-The editor MUST show, on demand, what the code can use besides its tables:
-
-1. MG-REQ-1429.1: a list of the preset functions (`model/presets.md`) with their state in
-   each language (MG-REQ-0690.1), the text of each, its example, and the actions `add` and
-   `restore` of MG-REQ-1405; and the project's own macros and `lib` functions.
-2. MG-REQ-1429.2: a list of the parameters of MG-REQ-0698, the run parameters apart from the
-   project's, each with its type, its value, its origin and, for a run parameter, its
-   description.
-3. MG-REQ-1429.3: while the person types, the editor offers the tables, columns, functions and, after `$`
-   in DuckDB SQL, the parameters the model may use, each with its type.
-4. MG-REQ-1429.4: a result names the values of the parameters it was computed with, when there are any, and lets
-   the person compute it again with another value of a project parameter, as `--param` does
-   (MG-REQ-0697), without saving or publishing it.
+While the person types, the editor MUST offer what fits there, each with its type: in the code the inputs, their columns and the functions of the engine, and in the declaration the fields of Pauta, the tables of the project
+and the columns that the code gives. What is offered is never written by itself.
 
 - Kind: behavior
-- Verify: test `mg_req_1429_presets_and_parameters_in_the_editor`
+- Verify: test `mg_req_1429_names_offered_in_the_editor`
 - Phase: 0.12
-- Decision: 0128, 0129, 0171
-- Depends: MG-REQ-0690, MG-REQ-0697, MG-REQ-0698
+- Depends: MG-REQ-0600, MG-REQ-1408
+- Decision: 0128, 0171, 0201
 
 ### MG-REQ-1454 · The result is looked at, over all the rows
 
@@ -152,16 +137,16 @@ copies cells, and never writes code by itself:
 3. MG-REQ-1454.3: a column labelled `pii` shows only its type and its number of empty values
    (MG-REQ-1404).
 4. MG-REQ-1454.4: "Copy as SQL" gives the text of the filters and order in use, to paste in the code.
-   "Watch this column" opens the tests that fit it (MG-REQ-0801) and writes the chosen one in the
-   configuration of the model.
+   "Watch this column" opens the checks that fit it (MG-REQ-0808) and writes the chosen one in the
+   declaration of the model.
 5. MG-REQ-1454.5: when a join gives more rows than the table on its left, the result says so once, with how
    many and an example key.
 
 - Kind: behavior
 - Verify: test `mg_req_1454_result_looked_at_over_all_rows`
 - Phase: 0.12
-- Depends: MG-REQ-0801, MG-REQ-1404, MG-REQ-1460
-- Decision: 0144, 0171
+- Depends: MG-REQ-0808, MG-REQ-1404, MG-REQ-1460
+- Decision: 0144, 0171, 0201
 
 ### MG-REQ-1467 · Publishing is one decision, for what goes out
 
@@ -172,7 +157,7 @@ copies cells, and never writes code by itself:
    A draft that did not run well is named and stays a draft; when a table that goes out reads it, nothing goes out.
    The page of a model has also "Publish only this one": it takes the changes that the model reads, and computes the tables that
    read it, so that no two tables disagree; it names them before.
-2. MG-REQ-1467.2: it asks for no place: each model goes to the store of its folder (MG-REQ-0389). What is not in gold is seen by no report.
+2. MG-REQ-1467.2: it asks for no place: each model goes to its schema (MG-REQ-0389). What is not in gold is seen by no report.
 3. MG-REQ-1467.3: before it acts it shows, for each table that goes out, the rows and the totals of its number columns
    before and after, the models and gold columns that use what changed (MG-REQ-1450.4), and
    MG-REQ-1423 when it applies.
@@ -186,18 +171,20 @@ copies cells, and never writes code by itself:
 7. MG-REQ-1467.7: publishing tells the history of the model who edited the draft and who published it
    (MG-REQ-1475).
 
+8. MG-REQ-1467.8: a change that breaks who reads a table is accepted there, by name (MG-REQ-0668), and a personal column that changed its name is said there (MG-REQ-1038.3). It reads the last complete raw and asks no source (MG-REQ-0757.1).
+
 - Kind: behavior
 - Verify: test `mg_req_1467_what_ran_is_what_is_published`
 - Phase: 0.12
 - Depends: MG-REQ-1408, MG-REQ-1423, MG-REQ-1450
-- Decision: 0171, 0196
+- Decision: 0171, 0196, 0201
 
 ### MG-REQ-1483 · A draft brings nothing into raw
 
 While a model is a draft, nothing it reads MUST enter raw, be it from a database, a file or an API:
 
-1. MG-REQ-1483.1: a table that raw holds already is read from raw. Any other table of a connection that the code names is brought into
-   a store of the draft: a DuckLake of its own with encrypted Parquet files, as raw, under the cache folder of the user
+1. MG-REQ-1483.1: a table that raw holds already is read from raw. Any other table of a connection that `inputs` names, with its declaration drafted (MG-REQ-0609.4), is brought into
+   a store of the draft: a DuckLake of its own with encrypted Parquet files, under the cache folder of the user
    (MG-REQ-1205.1) and never in the project. The code is the same before and after publishing.
 2. MG-REQ-1483.2: before the first time, "Run" says how many rows each table has, by the estimate of its source, and how
    large it is. For more than one million rows it offers a part, the last ones when a column gives the order; the result then says
@@ -215,27 +202,27 @@ While a model is a draft, nothing it reads MUST enter raw, be it from a database
 - Verify: test `mg_req_1483_draft_brings_nothing_into_raw`
 - Phase: 0.12
 - Depends: MG-REQ-0388, MG-REQ-1205, MG-REQ-1408, MG-REQ-1467
-- Decision: 0187
+- Decision: 0187, 0201
 
 ### MG-REQ-1468 · Models are made and arranged from the map
 
 The map and the section Models MUST let a person make a model, and Models lets them be arranged:
 
-1. MG-REQ-1468.1: "New model" asks for its store, group and name (MG-REQ-1485), its engine, SQL or Python, and, if the person wants, the table it begins with, and opens the
-   editor with code that runs. The arrows of the map come from the code alone: none is drawn by hand.
+1. MG-REQ-1468.1: "New model" asks for its schema and name (MG-REQ-1485), its engine, SQL or Python, and, if the person wants, the table it begins with, and opens the
+   editor with code that runs. The arrows of the map come from the declarations alone: none is drawn by hand.
    A model that others read is not deleted, and they are named.
-2. MG-REQ-1468.2: Models shows them by store and group (MG-REQ-0387), and a group is created and renamed there; one
+2. MG-REQ-1468.2: Models shows them by schema and folder, and a folder is created and renamed there; one
    that holds models is not deleted.
-3. MG-REQ-1468.3: moving a model to another group renames its table (MG-REQ-0387.4, MG-REQ-0389.4), and shows first which models change, which options it would gain or lose from the
-   `mergus.toml` of each folder (MG-REQ-0332), and whether its table is computed again.
+3. MG-REQ-1468.3: moving a model to another folder changes only its place: it says which options it would gain or lose from the
+   `mergus.toml` of each folder (MG-REQ-0332). Giving it another name is apart, and shows first which models change (MG-REQ-0387.4, MG-REQ-0389.4) and that its table is computed again.
 4. MG-REQ-1468.4: a model that many read and that takes long says once that storing its result
-   (`materialize`, MG-REQ-0656) would save time, with how much. The person decides.
+   (`stored: true`, MG-REQ-0640) would save time, with how much. The person decides.
 
 - Kind: behavior
 - Verify: test `mg_req_1468_models_and_layers_arranged_from_the_map`
 - Phase: 0.12
-- Depends: MG-REQ-0332, MG-REQ-0656, MG-REQ-1448
-- Decision: 0171, 0187, 0196
+- Depends: MG-REQ-0332, MG-REQ-0640, MG-REQ-1448
+- Decision: 0171, 0187, 0196, 0201
 
 ### MG-REQ-1475 · Who made a model and who changed it
 
@@ -251,7 +238,7 @@ name a person it does not know:
    Neither Git nor the owner of a file is taken as an answer. The commit is shown when it is known
    (MG-REQ-1209.3).
 3. MG-REQ-1475.3: a model that is there the first time Mergus looks says "known since" and the date, and
-   claims no maker. Line endings alone are no change. A moved model keeps its history (MG-REQ-0303).
+   claims no maker. Line endings alone are no change. A moved model keeps its history (MG-REQ-0387.4).
 4. MG-REQ-1475.4: each text is kept once in the ops directory, named by its SHA-256, private to the user
    as the audit log is, for as long as the log. `mergus audit verify` also checks that each text is there
    and matches its entry; a finding is `MG-1015`.
@@ -268,26 +255,24 @@ name a person it does not know:
 - Verify: test `mg_req_1475_model_history_names_who_is_known`
 - Phase: 0.12
 - Depends: MG-REQ-1054, MG-REQ-1108, MG-REQ-1409, MG-REQ-1467
-- Decision: 0175
+- Decision: 0175, 0201
 
 ### MG-REQ-1484 · A draft may look at an earlier version of the data
 
-"Run" in the editor MUST read the last load of raw and the last publication of gold, and MAY read an earlier version, which is
+"Run" in the editor MUST read the last complete raw (MG-REQ-0757.2) and the last publication of gold, and MAY read an earlier version, which is
 never published:
 
 1. MG-REQ-1484.1: "Data from", above the editor, offers the versions that are still kept, each by its date, and the
-   latest is chosen. The code may ask for one table with DuckDB's own `AT (TIMESTAMP => …)` or `AT (VERSION => …)`.
+   latest is chosen. `AT` in the code is refused, because the code reads its inputs as they are given (MG-REQ-0388).
 2. MG-REQ-1484.2: with "Data from", every table is read as it was at that time, and the result says the date. A version that is
    gone is an error that gives the oldest one kept.
 3. MG-REQ-1484.3: while an earlier version is in use, "Publish" is off, with the line "You are using data of <date>" and, beside
-   it, "Use the latest version", which turns it on. An `AT` in the code is shown by its line, for the person to remove.
-4. MG-REQ-1484.4: `validate`, `run` and `promote` refuse a model with `AT`, with the next free `MG-14xx` code, exit code 1
-   and the line: its version would be deleted one day, and until then its table would stay still without a word.
-5. MG-REQ-1484.5: the explorer shows each table once. Its versions are in its page, each with its date, its rows and who
+   it, "Use the latest version", which turns it on.
+4. MG-REQ-1484.4: the explorer shows each table once. Its versions are in its page, each with its date, its rows and who
    or what published it, and open as MG-REQ-1422 says.
 
 - Kind: behavior
 - Verify: test `mg_req_1484_draft_reads_an_earlier_version`
 - Phase: 0.12
 - Depends: MG-REQ-1408, MG-REQ-1422, MG-REQ-1467, MG-REQ-1483
-- Decision: 0194
+- Decision: 0194, 0201

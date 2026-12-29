@@ -42,9 +42,14 @@ violations of each test:
 3. MG-REQ-0812.3: every literal, bound, `p`, `$run_date`, `$run_time` and changed period is a
    bound parameter (MG-REQ-0007).
 
+From phase 0.10 the tests are those of MG-REQ-0808, whose violations are the bad rows of Pauta.
+
+They read the whole table, in as few passes as they allow.
+
 - Kind: behavior
 - Verify: test `mg_req_0812_single_pass_per_table`
 - Depends: MG-REQ-0007, MG-REQ-0253, MG-REQ-0333, MG-REQ-0801, MG-REQ-0804
+- Decision: 0201
 
 ### MG-REQ-0813 · Metrics even when blocked
 
@@ -87,6 +92,7 @@ For incremental models, row-level tests MUST evaluate only changed periods; `uni
 4. MG-REQ-0814.4: `relationship` looks a value up in the whole other model: its candidate when
    the run builds it, otherwise its published version.
 
+- Until: 0.10 (replaced by MG-REQ-0808, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0814_incremental_tests_on_changed_periods`
 - Depends: MG-REQ-0652, MG-REQ-0653, MG-REQ-0812
@@ -99,7 +105,7 @@ zone (from phase 0.10 in the work folder), never in gold, with `pii` columns pse
 1. MG-REQ-0815.1: the number is `project.toml` `[ops]` `failing_rows_sample`, an integer from 0
    to 10000, default 100; 0 stores no sample. From phase 0.10 the key is of
    `[operations]`, and the samples are in the work folder, never in operations (MG-REQ-0536.3);
-2. MG-REQ-0815.2: every test whose `failing_rows` counts rows samples them: `not_null`,
+2. MG-REQ-0815.2: every test whose `failing_rows` counts rows samples them (from phase 0.10 `required`, `key` and every check but `rows`; until then those that follow): `not_null`,
    `unique`, `accepted_values`, `range`, `relationship` and `expr`. `row_count_change`,
    `freshness` and the monitors judge the whole table and store no sample;
 3. MG-REQ-0815.3: a sampled row is one `ops.failing_rows` row: `row_number` from 1, and `row` a
@@ -114,7 +120,7 @@ zone (from phase 0.10 in the work folder), never in gold, with `pii` columns pse
 - Verify: test `mg_req_0815_failing_rows_sampled_in_ops`
 - Phase: 0.7
 - Depends: MG-REQ-1102
-- Decision: 0057, 0091
+- Decision: 0057, 0091, 0201
 
 ### MG-REQ-0816 · Errors that explain
 
@@ -126,14 +132,16 @@ example keys, and which published version stays visible.
    `unique` test; with neither, the message prints no example key and says that the model has
    no key. Example keys are printed, never stored, and from phase 0.10 personal ones are hidden
    (MG-REQ-1069).
-2. MG-REQ-0816.2: for a row-level test (MG-REQ-0814.1) the failing count is its violations and
+2. MG-REQ-0816.2: for a test that counts rows (MG-REQ-0815.2) the failing count is its violations and
    the total is `checked_rows` (MG-REQ-0812.1).
 3. MG-REQ-0816.3: `row_count_change` and `freshness` judge the whole table: their message
    prints no row counts and no example keys, and says that the test judges the whole table.
+4. MG-REQ-0816.4: from phase 0.10 the columns of .1 are those of `key`, and `rows` is judged as in .3.
 
 - Kind: behavior
 - Verify: test `mg_req_0816_failure_message_contents`
 - Depends: MG-REQ-0653, MG-REQ-0812, MG-REQ-0814
+- Decision: 0201
 
 ### MG-REQ-0817 · Automatic monitors
 
@@ -171,7 +179,8 @@ minimum and maximum, stored in `ops.profiles`:
 
 1. MG-REQ-0818.1: the profile covers every column of every gold table the run computes, over
    the rows the tests read (MG-REQ-0814): `scope` is `periods` when the tests read only the
-   periods the run computed, and `full` otherwise;
+   periods the run computed, and `full` otherwise. From phase 0.10 it
+   is always `full`;
 2. MG-REQ-0818.2: `distinct_count` is DuckDB's `approx_count_distinct`; `null_ratio` is
    `null_count / row_count`, 0 for an empty table;
 3. MG-REQ-0818.3: `min_value` and `max_value` are DuckDB's `min` and `max` cast to `VARCHAR`
@@ -182,7 +191,7 @@ minimum and maximum, stored in `ops.profiles`:
 - Verify: test `mg_req_0818_profile_in_same_pass`
 - Phase: 0.7
 - Depends: MG-REQ-1102
-- Decision: 0057, 0091
+- Decision: 0057, 0091, 0201
 
 ### MG-REQ-0819 · Quality travels with the data
 

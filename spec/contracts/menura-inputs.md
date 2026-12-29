@@ -169,10 +169,11 @@ it returns zero rows. Returned rows are stored for diagnosis up to a configurabl
    `name` of a manifest table (MG-REQ-0219.1), resolves to the version of that table that the
    manifest being built pins (MG-REQ-0249), as the executor reads it (`contracts/consumers.md`).
    Mergus changes no SQL and no parameter of the check.
+4. MG-REQ-0234.4: from phase 0.10 it is run before the commit (MG-REQ-0906.1): a name resolves to the candidate of that table, or to the version in force of one that the run does not write.
 
 - Kind: behavior
 - Verify: test `mg_req_0234_integrity_check_passes_on_zero_rows`
-- Decision: 0058, 0059
+- Decision: 0058, 0059, 0201
 
 ### MG-REQ-0235 · A check that cannot run is omitted, not failed
 
@@ -215,7 +216,7 @@ one per summary the semantic model declares. The user does not write pipelines f
 2. MG-REQ-0237.2: a parameter has a fixed `value` or a `binding`. Mergus binds `time_zone` to
    `UTC`, the same in the build and in its check, and reports it as `aggregate_build.time_zone`
    (CAT-7.1.7). It binds `period_from` and `period_to` to an inclusive range of whole canonical
-   periods at the grain of the `partition_by` of the check's `base` relation, the same in the
+   periods at the grain of the periods (MG-REQ-0218.3, MG-REQ-0218.4) of the check's `base` relation, the same in the
    build and in its check, that covers whole periods of the check's `coverage_grain` (CHK-5.6,
    CHK-7.4). A `summary` check without `coverage_grain` or `base`, which a contract version
    before 1.5.0 allows, fails the run with its own `MG-02xx` code, exit code 1, naming the
@@ -240,8 +241,8 @@ one per summary the semantic model declares. The user does not write pipelines f
    `year`, `quarter` to `quarter` and `year`, `year` to `year`), the run fails in step 4 of
    MG-REQ-0901, before any summary is committed, with its own `MG-02xx` code, exit code 1,
    naming the summary, B, g and G. The failures of .2 and of this clause stop the publication
-   there: the pointer does not move, and the commit of step 2 is garbage (MG-REQ-0902). B has
-   `partitions` exactly when its model has `partition_by` (MG-REQ-0218.3). When B
+   there: the pointer does not move, and what was written is undone (MG-REQ-0906). B has
+   `partitions` exactly when its model has periods. When B
    lists no period, the summary is written with no rows, its check does not run, and it is
    omitted from `catalog_state`.
 6. MG-REQ-0237.6: in step 4 of MG-REQ-0901 Mergus runs each build query on a session where
@@ -253,7 +254,7 @@ one per summary the semantic model declares. The user does not write pipelines f
    `name` is the entry of the check's `sources` that is not B (MG-REQ-0219.1); its physical
    table is named by the same rule as a gold model's physical table, from that logical name; its
    level is that of B; its `quality` has `status` `passed` and no test; its `health` and
-   `freshness` are those of B. The pending record of MG-REQ-0902.2 lists it. The schema gate of
+   `freshness` are those of B. Until phase 0.10 the pending record of MG-REQ-0902.2 lists it. The schema gate of
    step 1 sees no summary relation. The `catalog_schema` written in step 6 lists each
    summary's relation with the columns of `build.columns`, in that order, typed as the
    committed table holds them, like a model's.
@@ -275,11 +276,12 @@ one per summary the semantic model declares. The user does not write pipelines f
    MG-REQ-0219 as a withdrawn relation (MG-REQ-0219.3): the check of MG-REQ-0219 accepts it
    missing from the state and fails if it is listed. Nothing else changes: its manifest entry is
    the one clause .9 gives.
+11. MG-REQ-0237.11: from phase 0.10 the summaries are built and checked as candidates, before the commit, and written in the transaction of MG-REQ-0906 with the tables that they come from.
 
 - Kind: behavior
 - Verify: test `mg_req_0237_summaries_built_from_requirements_only`
 - Phase: 0.6
-- Decision: 0053, 0057, 0058, 0062, 0063, 0074, 0088
+- Decision: 0053, 0057, 0058, 0062, 0063, 0074, 0088, 0201
 
 ### MG-REQ-0238 · Summaries are read only by the executor
 

@@ -26,7 +26,7 @@ cron = "0 6 * * 1-5"         # at 06:00, Monday to Friday
 [[triggers]]
 name = "new_orders"
 source = "orders"            # a source declared in sources/
-every = "5m"                 # how often it is checked for new data; default "15m"
+every = "5 minutes"          # how often it is checked for new data; default "15 minutes"
 ```
 
 | Key | Type | Default | Meaning |
@@ -36,7 +36,8 @@ every = "5m"                 # how often it is checked for new data; default "15
 | `[[triggers]] name` | name of MG-REQ-0305 | required | Names the trigger in `why`, `schedule status` and alerts |
 | `[[triggers]] cron` | cron expression | — | Starts a run at the times it matches |
 | `[[triggers]] source` | name of a declared source | — | Starts a run when the source has new data |
-| `[[triggers]] every` | duration, as the model option `wall_time` (MG-REQ-0366.5) | `"15m"` | How often a `source` trigger is checked; with `source` only |
+| `[[triggers]] load` | `"all"` or list of connections and loaded tables | — | Only loads them (MG-REQ-0733.8, phase 0.10) |
+| `[[triggers]] every` | duration, as the model option `wall_time` (MG-REQ-0384.1) | `"15 minutes"` | How often a `source` trigger is checked; with `source` only |
 
 | Trigger | Declared as | Phase |
 |---|---|---|
@@ -67,7 +68,7 @@ NOT be computed again when its inputs have no new data.
 4. MG-REQ-0731.4: the scheduler runs the due tables with the selection `+<model>` of each
    (MG-REQ-1305), so it extracts only their sources. That run skips every model whose inputs
    did not change (MG-REQ-0712).
-5. MG-REQ-0731.5: `status`, `validate` and the scheduler read the lineage of a `.py` model
+5. MG-REQ-0731.5: until phase 0.10, when lineage comes from `inputs` and needs no Python, `status`, `validate` and the scheduler read the lineage of a `.py` model
    with the project's Python (MG-REQ-0679). When that Python cannot be started, they report
    the warning `MG-0719`, which names the interpreter tried, judge no gold table whose
    lineage passes through a `.py` model (neither due nor in breach, and no `MG-0718` for it),
@@ -78,7 +79,7 @@ NOT be computed again when its inputs have no new data.
 
 - Kind: behavior
 - Verify: test `mg_req_0731_fresh_runs_only_with_new_data`
-- Decision: 0131
+- Decision: 0131, 0201
 
 ### MG-REQ-0732 · Freshness breach
 
@@ -139,9 +140,11 @@ and every `source` trigger MUST respect its `every` as a minimum pause.
 7. MG-REQ-0733.7: in the project schema, every key of `[schedule]` and `[[triggers]]` carries
    `description`, `default` and `examples` as MG-REQ-0385 will require of every key.
 
+8. MG-REQ-0733.8: from phase 0.10 a trigger may have `load`, `"all"` or a non-empty list of connections and loaded tables: it loads them and computes no model (MG-REQ-0756.2). A list that is wrong is an error as in .6.
+
 - Kind: behavior
 - Verify: test `mg_req_0733_triggers_validated_and_fired`
-- Decision: 0131
+- Decision: 0131, 0201
 
 ### MG-REQ-0734 · One publisher at a time
 

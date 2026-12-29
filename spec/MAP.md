@@ -40,8 +40,8 @@ Implementers never use this map: they use `just spec-context`.
 | Storage adapter trait, conformance kit | contracts | [adapter](contracts/adapter.md) |
 | Project folders, model files, naming, publication by folder | project | [layout](project/layout.md) |
 | `project.toml`, config validation, version pin, literal secrets | project | [project-toml](project/project-toml.md) |
-| The path is the name of a table, and code names it whole (phase 0.10) | project | [names](project/names.md) |
-| Folder `mergus.toml`, model options, precedence | project | [folder-config](project/folder-config.md) |
+| Names of tables: schema and name, inputs and their local names, what is published (phase 0.10) | project | [names](project/names.md) |
+| Folder `mergus.toml`: when and how a model runs, precedence | project | [folder-config](project/folder-config.md) |
 | Declared DuckDB extensions, geometry columns, spatial files | project | [extensions](project/extensions.md) |
 | Identifiers of models, sources, columns; `ids.toml` | project | [identifiers](project/identifiers.md) |
 | explain, config, suggest, mv, fmt, contract lock | project | [tools](project/tools.md) |
@@ -55,23 +55,25 @@ Implementers never use this map: they use `just spec-context`.
 | Zones raw / work / ops / gold | storage | [zones](storage/zones.md) |
 | Raw layer | storage | [raw](storage/raw.md) |
 | Storage profiles and guarantee levels | storage | [profiles](storage/profiles.md) |
-| The three stores in SQLite or PostgreSQL, operations, encryption, reading without Mergus (phase 0.10) | storage | [catalogs](storage/catalogs.md) |
+| The one store in SQLite or PostgreSQL, operations, encryption, reading without Mergus (phase 0.10) | storage | [catalogs](storage/catalogs.md) |
 | The four parts of a project and where each one is; the work folder (phase 0.10) | storage | [places](storage/places.md) |
 | How long versions are kept, who deletes what, updates (phase 0.10) | storage | [deletion](storage/deletion.md) |
+| What a model is, by Pauta: declaration, checks, examples, parts, history, stored, breaking changes (phase 0.10) | model | [pauta](model/pauta.md) |
 | SQL models | model | [sql](model/sql.md) |
 | File layout of published tables: partitions and order | model | [layout](model/layout.md) |
 | Model steps, one language per model, the `.sql` form, the Polars child and its streams, preview | model | [steps](model/steps.md) |
 | The Python that runs the models: managed until 0.10, then the person's own; `mergus python` | model | [python-environment](model/python-environment.md) |
-| Python models as free code: tables read with DuckDB, the last line, comments (phase 0.10) | model | [free-python](model/free-python.md) |
+| The Python inside a model: comments, parts to look at (phase 0.10) | model | [free-python](model/free-python.md) |
 | `files/`: what the Python of a model may do; a model computed every so often (phase 0.10) | model | [files](model/files.md) |
 | Predictions: nothing special, retired | model | [predictions](model/predictions.md) |
 | `lib`, imports, row functions; Polars models as functions until 0.10 | model | [python](model/python.md) |
-| Run and project parameters, typed, in SQL and Polars, `--param`, `ls --parameters` | model | [parameters](model/parameters.md) |
-| Preset functions in DuckDB and Polars, `mergus preset` | model | [presets](model/presets.md) |
+| Run and project parameters, until 0.10 | model | [parameters](model/parameters.md) |
+| Preset functions, retired | model | [presets](model/presets.md) |
 | Segments, boundaries, non-determinism | model | [engines](model/engines.md) |
-| Functions shared by models: `functions/sql/`, `functions/python/` | model | [reuse](model/reuse.md) |
-| full / incremental refresh, lookback, materialize, backfill | model | [refresh](model/refresh.md) |
-| History tables (SCD2) | model | [history](model/history.md) |
+| Macros and `lib`, until 0.10 | model | [reuse](model/reuse.md) |
+| Refresh by period and by key, until 0.10; backfill | model | [refresh](model/refresh.md) |
+| History tables, until 0.10 | model | [history](model/history.md) |
+| Raw first: each table alone, models on complete raw, going on without one, loading alone, nothing changed (phase 0.10) | run | [raw-and-models](run/raw-and-models.md) |
 | Six stages, failures, resume, cancel, finalizer | run | [stages](run/stages.md) |
 | Fingerprints, plan artifact | run | [plan](run/plan.md) |
 | Gates before execution | run | [gates](run/gates.md) |

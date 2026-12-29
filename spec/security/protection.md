@@ -45,11 +45,11 @@ verified TLS MUST be accepted only when it is local:
 
 ### MG-REQ-1053 · Encryption at rest
 
-Raw MUST be encrypted (MG-REQ-0515) and gold MAY be, with `encrypted = true`, until phase 0.10; from then on the company decides it once for the three stores (MG-REQ-0543). Spill
+Raw MUST be encrypted (MG-REQ-0515) and gold MAY be, with `encrypted = true`, until phase 0.10; from then on the company decides it once for the store (MG-REQ-0543). Spill
 files MUST be readable only by the running user and deleted at the end of the run.
 
 1. MG-REQ-1053.1: `encrypted` is a boolean of `[gold]` in `project.toml`, default false; when
-   true, the gold catalog is attached encrypted, an existing unencrypted gold catalog is
+   true, the catalog is attached encrypted, an existing unencrypted gold catalog is
    refused as MG-REQ-0515 refuses raw, and each manifest table entry says `encrypted: true`;
 2. MG-REQ-1053.2: DuckDB's temporary directory and the Python child's `TMPDIR` are one
    directory per run, created readable and writable only by the running user (mode `0700`; on
@@ -128,7 +128,7 @@ identity:
 ### MG-REQ-1056 · Right to be forgotten
 
 `mergus forget --subject <column>=<value>` MUST pseudonymize the value, find affected tables
-by lineage, delete the rows in the three stores (MG-REQ-0548) and the work folder, publish normally, expire older versions
+by lineage, delete the rows in the store (MG-REQ-0548) and the work folder, publish normally, expire older versions
 holding the data, and record an erasure certificate that holds the pseudonym, never the
 value. (After the MVP.)
 

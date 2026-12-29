@@ -23,7 +23,7 @@ stored as JSON or text blobs, except REST payload fields the user maps that way.
 
 Every raw table MUST have `_load_id`, `_extracted_at`, `_deleted` and `_deleted_at`:
 
-1. MG-REQ-0512.1: `_load_id` is `VARCHAR`, the load's id in the load registry (MG-REQ-0514);
+1. MG-REQ-0512.1: `_load_id` is `VARCHAR`, the load's id in the load registry (MG-REQ-0514, from phase 0.10 MG-REQ-0542);
 2. MG-REQ-0512.2: `_extracted_at` is `TIMESTAMPTZ`, in UTC, the time the load's extraction
    started;
 3. MG-REQ-0512.3: `_deleted` is a `BOOLEAN` that is never NULL, and `_deleted_at` a
@@ -31,7 +31,7 @@ Every raw table MUST have `_load_id`, `_extracted_at`, `_deleted` and `_deleted_
 
 - Kind: behavior
 - Verify: test `mg_req_0512_raw_metadata_columns`
-- Decision: 0044
+- Decision: 0044, 0201
 
 ### MG-REQ-0513 · Each load is immutable
 
@@ -73,19 +73,20 @@ watermark before and after, duration and result:
 
 ### MG-REQ-0542 · The mark of a load is kept with its rows
 
-What a load needs to go on, and what tells a finished load from a stopped one, MUST be in raw itself, in the table `raw.mergus.loads`:
+What a load needs to go on, and what tells a finished load from a stopped one, MUST be in the store itself, in the table `mergus.loads`:
 
-1. MG-REQ-0542.1: it has the columns of MG-REQ-0514, with `connection` for `source`. The row that says that a load ended well is written in the same
+1. MG-REQ-0542.1: it has one row for each load, with `load_id`, `connection`, `table`, `mode` (`full` or `incremental`), `rows`, `watermark_before`, `watermark_after`, `started_at`, `duration_ms`, `result` (`ok` or `failed`),
+   `error_code` and `deletes_checked_at`, with the types and meaning they had in `ops.loads`. A failed load is a commit of its own. The row that says that a load ended well is written in the same
    transaction as its last rows, so that no moment has one without the other.
 2. MG-REQ-0542.2: readers of `<table>__changes` ignore the rows of a load without that row (MG-REQ-0518.1).
-3. MG-REQ-0542.3: `mergus` is no name for a connection, nor for a group of models.
-4. MG-REQ-0542.4: operations keeps a copy for its reports. When they differ, raw is right.
+3. MG-REQ-0542.3: the schema `mergus` is of Mergus alone. No command or screen lists its tables as tables of the company.
+4. MG-REQ-0542.4: operations keeps a copy for its reports. When they differ, the store is right.
 
 - Kind: behavior
 - Verify: test `mg_req_0542_load_mark_written_with_its_rows`
 - Phase: 0.10
 - Depends: MG-REQ-0465, MG-REQ-0518, MG-REQ-0532
-- Decision: 0200
+- Decision: 0200, 0201
 
 ### MG-REQ-0515 · Raw is encrypted
 
@@ -149,14 +150,15 @@ be reprocessed without the source. The choice MUST be recorded and shown by `pla
 ### MG-REQ-0518 · Current and changes views
 
 `raw.<source>__<table>` MUST show only current, not deleted rows per key (for tables without
-`key`, the rows of the latest load); from phase 0.10 the names are those of MG-REQ-0388;
+`key`, the rows of the latest load); from phase 0.10 the names are those of MG-REQ-0387.2;
 `raw.<source>__<table>__changes` MUST show every version and detected delete.
 
 1. MG-REQ-0518.1: both are tables of the raw catalog, written through the storage adapter: a
    load appends its rows to `__changes` (one commit per chunk, MG-REQ-0418.1) and its last
    commit brings the current table up to date: whole (`replace`), or from phase 0.9 only the
    keys the load touched (MG-REQ-0460.4); readers of `__changes` ignore the rows of a
-   `load_id` with no `ops.loads` row whose `result` is `ok` (from phase 0.10 with no mark in raw, MG-REQ-0542), so no reader sees a load in part;
+   `load_id` with no `ops.loads` row whose `result` is `ok` (from phase 0.10 with no mark in raw, MG-REQ-0542), so no reader sees a load in part. From phase 0.10 a load is one commit
+   (MG-REQ-0469), and there is none in part;
 2. MG-REQ-0518.2: a detected delete is a row of `__changes` with the last known values of the
    deleted row, `_deleted` true, and the `_load_id` and `_extracted_at` of the load that
    detected it, with `_deleted_at` equal to that `_extracted_at`;
@@ -167,5 +169,5 @@ be reprocessed without the source. The choice MUST be recorded and shown by `pla
 
 - Kind: behavior
 - Verify: test `mg_req_0518_current_and_changes_views`
-- Decision: 0044, 0047, 0049
+- Decision: 0044, 0047, 0049, 0201
 - Depends: MG-REQ-0403

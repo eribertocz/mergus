@@ -35,13 +35,13 @@ chosen, and lead to their saved tables (MG-REQ-0464) and, when the person wants 
    each column, a type that all its values fit; one click saves. Whoever wants changes any of them there,
    or later (MG-REQ-1473); a type that some value does not fit shows those cells and is not accepted.
    A column that looks personal is left out and waits (MG-REQ-0406), and one line says which; it is
-   never proposed as the key, and a table with no key loads whole (MG-REQ-0418.3).
+   never proposed as the key, and a table with no key loads whole (MG-REQ-0469.3).
 4. MG-REQ-1451.4: the person chooses between "Save the data" and "Publish", and nothing asks for the
    second. "Save the data" writes the source file only and loads its tables into raw: no model, no
    test, nothing published. They stay in the tree of stored tables (MG-REQ-1466), to be queried, read by any
    model, or published any day from their page, which then writes the same files as here.
    "Publish" writes the source file, a gold model that selects by name the
-   columns that do not wait, and tests `not_null` and `unique` when there is a key, then runs them in the
+   columns that do not wait, with its declaration (MG-REQ-0609) and its key when there is one, then runs them in the
    environment that the button names (MG-REQ-1474). The files are the ones MG-REQ-1452 writes, and the page shows them. In a
    project without metrics it publishes as MG-REQ-0751 says: it never asks for a semantic model,
    and works with no Menura and no network.
@@ -55,22 +55,22 @@ chosen, and lead to their saved tables (MG-REQ-0464) and, when the person wants 
 - Kind: behavior
 - Verify: test `mg_req_1451_file_to_published_table`
 - Depends: MG-REQ-0461, MG-REQ-0464, MG-REQ-1452, MG-REQ-1032, MG-REQ-0751
-- Decision: 0144, 0173
+- Decision: 0144, 0173, 0201
 
 ### MG-REQ-1452 · The same flow in the terminal
 
-`mergus add source <name> --from <file or folder> [--sheet <name>] [--gold <schema>] [--yes]` MUST do the
+`mergus add source <name> --from <file or folder> [--sheet <name>] [--gold] [--yes]` MUST do the
 same as MG-REQ-1451.2 to .4 without running anything: it shows what it read, writes the files, which
 `mergus validate` accepts, and names each column that waits for a decision with the lines that decide it
 (MG-REQ-0406.2). On a terminal it lets the person change what it proposes; without one it needs
 `--yes`, which accepts it. `--dry-run` shows the files and
 writes none. Without `--gold` it writes the source file only, as "Save the data" does; with it, also
-the model and its tests. For the same file and answers, the UI and the terminal write the same bytes.
+the model with its declaration. For the same file and answers, the UI and the terminal write the same bytes.
 
 - Kind: behavior
 - Verify: test `mg_req_1452_add_source_from_a_file`
 - Depends: MG-REQ-1304, MG-REQ-0464
-- Decision: 0144
+- Decision: 0144, 0201
 
 ### MG-REQ-1453 · Minutes, measured
 
@@ -109,7 +109,7 @@ seconds. The benchmark fails above it, or when it is 10 % slower than the last r
    is loaded or published the day it is needed. The key is the primary key, or none; a column that looks
    personal waits as in MG-REQ-1451.3. A table of more than one million rows by the estimate is loaded as
    incremental (MG-REQ-0412) when it has a key and a column fits, and one line says so, with its reason.
-6. MG-REQ-1459.6: tables chosen are loaded into raw. "Publish" also writes the gold models and the tests of
+6. MG-REQ-1459.6: tables chosen are loaded into raw. "Publish" also writes the gold models with the declarations of
    MG-REQ-1451.4. The page shows the files, and it ends as MG-REQ-1451.5 does.
 7. MG-REQ-1459.7: `mergus add source <name> --engine <engine> --tables <schema.table>,…`, with
    `--location` for a file and the connection taken from the secret `<name>`, does points 3 to 6
@@ -119,4 +119,4 @@ seconds. The benchmark fails above it, or when it is 10 % slower than the last r
 - Kind: behavior
 - Verify: test `mg_req_1459_database_connected_and_loaded`
 - Depends: MG-REQ-0196, MG-REQ-0402, MG-REQ-0409, MG-REQ-1009, MG-REQ-1032, MG-REQ-1451, MG-REQ-1452
-- Decision: 0169, 0185
+- Decision: 0169, 0185, 0201

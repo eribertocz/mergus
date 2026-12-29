@@ -13,7 +13,7 @@ What Mergus loads comes by a connection, and always lands in raw. When no other 
 web page, a file in a strange format.
 
 ```python
-# code/sources/weather.py  →  raw.weather.daily and raw.weather.cities
+# code/sources/weather.py  →  raw.daily and raw.cities
 import os, httpx
 
 def daily():
@@ -54,7 +54,7 @@ Every table that Mergus loads MUST come by a connection of `sources/`, and every
 
 `sources/<connection>.py` MUST be plain Python, run by the Python of the person (MG-REQ-0627), whose functions deliver the tables of the connection:
 
-1. MG-REQ-0467.1: each function defined at the top level of the file whose name does not start with `_` is a table, `raw.<connection>.<function>`, and is called
+1. MG-REQ-0467.1: each function defined at the top level of the file whose name does not start with `_` is a table, `raw.<function>` (MG-REQ-0387.2), and is called
    with no argument. A function that is imported is none. A file with no such function, or one with a required parameter, is a validation error with
    the next free `MG-04xx` code and exit code 1. Mergus reads the file without running it to know its tables.
 2. MG-REQ-0467.2: it delivers one of these: an object that exports Arrow (`__arrow_c_stream__` or `__arrow_c_array__`), such as a table of PyArrow, Polars, pandas or a relation of
@@ -75,16 +75,16 @@ Every table that Mergus loads MUST come by a connection of `sources/`, and every
 - Kind: behavior
 - Verify: test `mg_req_0467_python_connection_delivers_tables`
 - Depends: MG-REQ-0466, MG-REQ-0542, MG-REQ-0627
-- Decision: 0200
+- Decision: 0200, 0201
 
 ### MG-REQ-0468 · The Python of a project is allowed once
 
 The Python of a connection and that of a model run with what the person can do, and MUST NOT run in a project from elsewhere before a person allows it:
 
-1. MG-REQ-0468.1: a connection is given no address, no key and no connection of a store, and the only secrets it gets from Mergus are those its `secrets` names, each as an
+1. MG-REQ-0468.1: a connection is given no address, no key and no connection of the store, and the only secrets it gets from Mergus are those its `secrets` names, each as an
    environment variable with the name in capitals. No other program gets one (MG-REQ-1067).
 2. MG-REQ-0468.2: it delivers its tables and Mergus writes them (MG-REQ-0628.3).
-3. MG-REQ-0468.3: a project that was not made on this computer and has Python, in connections, models or functions, is allowed once there. The screen asks when the project is opened, and a
+3. MG-REQ-0468.3: a project that was not made on this computer and has Python, in connections or models, is allowed once there. The screen asks when the project is opened, and a
    terminal at the first command that loads or computes: it says that the project has Python code, which can use the internet and read the files of the person,
    names those files, and asks "Do you allow it?", with "Yes" and "No". "Yes" runs nothing by itself. It holds for the project on that computer, for what is added or
    changed later too.
@@ -98,4 +98,4 @@ The Python of a connection and that of a model run with what the person can do, 
 - Kind: behavior
 - Verify: test `mg_req_0468_python_of_a_project_allowed_once`
 - Depends: MG-REQ-0467, MG-REQ-1001, MG-REQ-1067
-- Decision: 0200
+- Decision: 0200, 0201

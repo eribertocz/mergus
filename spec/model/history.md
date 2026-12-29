@@ -9,6 +9,8 @@ depends_on: [model-refresh, storage-raw]
 
 # History
 
+From phase 0.10 the history of a table is that of Pauta (MG-REQ-0659). The options and columns below are of 0.9.
+
 ```toml
 [dim_customer]
 refresh = "history"
@@ -24,6 +26,7 @@ A `history` model MUST declare `key` and `by`. `deletes` defaults to `ignore`:
 1. MG-REQ-0661.1: a `history` model without `key` or without `by` is a validation error raised
    when the plan is built, with the next free `MG-06xx` code and exit code 1.
 
+- Until: 0.10 (replaced by MG-REQ-0659, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0661_history_requires_key_and_by`
 
@@ -42,6 +45,7 @@ With `by = "<column>"` a new version MUST be created when the column's value inc
    tombstoned, always opens a version, whatever `by` says. The new version has
    `_is_deleted = false`.
 
+- Until: 0.10 (replaced by MG-REQ-0659, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0662_change_detection_modes`
 
@@ -72,6 +76,7 @@ current version has `_valid_to = 9999-12-31 00:00:00` so that one range test fin
    nothing is written. A raw delete row with a NULL `_deleted_at` uses the run's detection
    time.
 
+- Until: 0.10 (replaced by MG-REQ-0659, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0663_validity_columns`
 
@@ -93,6 +98,7 @@ current version to the detection time; `tombstone` closes it and adds a version 
 4. MG-REQ-0664.4: refusing a rebuild (MG-REQ-0665) and every history error take the next free
    `MG-06xx` code, with exit code 1.
 
+- Until: 0.10 (replaced by MG-REQ-0659, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0664_delete_modes`
 
@@ -102,6 +108,7 @@ A full rebuild MUST NOT drop or rewrite a history table unless the command carri
 `--rebuild-history` and an interactive confirmation (or `--yes`), because history older than
 raw retention cannot be recovered.
 
+- Until: 0.10 (replaced by MG-REQ-0659, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0665_history_rebuild_needs_flag`
 
@@ -113,12 +120,13 @@ key valid at `ts`:
 1. MG-REQ-0666.1: `as_of` returns the rows with `_valid_from <= ts AND ts < _valid_to` and
    `_is_deleted = false`. A key that is tombstoned at `ts` has no row.
 
+- Until: 0.10 (replaced by MG-REQ-0659, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0666_as_of_returns_valid_versions`
 
 ### MG-REQ-0667 · History reads the changes view
 
-History models MUST read `raw.<source>__<table>__changes` (from phase 0.10 `raw.<connection>.<table>__changes`) when their input is a raw table, so
+History models MUST read `raw.<source>__<table>__changes` (from phase 0.10 as MG-REQ-0659 says) when their input is a raw table, so
 that intermediate versions between runs are kept:
 
 1. MG-REQ-0667.1: a run reads the rows of loads recorded `ok` (from phase 0.10, marked in raw, MG-REQ-0542) whose `_load_id` is greater than the
@@ -129,5 +137,6 @@ that intermediate versions between runs are kept:
 3. MG-REQ-0667.3: the raw metadata columns `_load_id`, `_extracted_at`, `_deleted` and
    `_deleted_at` are not columns of the history table.
 
+- Until: 0.10 (replaced by MG-REQ-0659, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0667_history_reads_changes_view`

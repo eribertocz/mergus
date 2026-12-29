@@ -189,10 +189,10 @@ it executes the first text that comes from the project:
    run's spill directory (MG-REQ-1053.2), holding only this session's spill files, so a project
    text never reaches another session's files. A session that runs no project text, such as
    the one that writes a Parquet output, is not locked.
-4. MG-REQ-0134.4: the lock comes before the first project text, macros included.
+4. MG-REQ-0134.4: the lock comes before the first project text.
 
 - Kind: behavior
 - Verify: test `mg_req_0134_run_session_locked`
 - Phase: 0.8
 - Depends: MG-REQ-0193, MG-REQ-0194
-- Decision: 0116, 0135
+- Decision: 0116, 0135, 0201

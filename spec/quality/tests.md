@@ -9,9 +9,8 @@ depends_on: [project-folder-config]
 
 # Tests
 
-Tests are written in `checks` of the folder `mergus.toml`; from phase 0.9 as TOML tables
-(MG-REQ-0806), and the string form of MG-REQ-0801 is deprecated. Quality is part of the contract:
-a published table promises its columns and types and the rules its data meets.
+From phase 0.10 the rules that the data of a table meets are in its declaration, by Pauta (MG-REQ-0808). The tests of the table below, in `checks` of the folder `mergus.toml`, are
+of 0.9.
 
 | Test | Checks | Dimension |
 |---|---|---|
@@ -78,6 +77,7 @@ table. An unknown test or a malformed entry MUST be a validation error with the 
 A model with `output = "locked"` MUST produce exactly the columns, types and nullability of
 `contracts/<model>.json`; a difference blocks in stage 4 with the column-by-column diff.
 
+- Until: 0.10 (replaced by MG-REQ-0600, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0802_locked_output_enforced`
 - Phase: 0.14
@@ -105,10 +105,12 @@ A failing test without prefix MUST block the publication of the whole run (exit 
    When the other model reads the tested one, only that test waits for it, and it still runs before
    any commit. A named model left out of the selection follows MG-REQ-0717.
 
+5. MG-REQ-0803.5: from phase 0.10 it holds for the checks of MG-REQ-0808, with `severity: error` as `block` and `severity: warn` as `warn`.
+
 - Kind: behavior
 - Verify: test `mg_req_0803_block_default_warn_publishes`
 - Depends: MG-REQ-0253, MG-REQ-0901
-- Decision: 0163, 0164
+- Decision: 0163, 0164, 0201
 
 ### MG-REQ-0804 · Tests use run parameters, not clocks
 
@@ -129,6 +131,7 @@ parameters such as `$run_date`:
    code after those of MG-REQ-0801, raised when the project is validated, with exit code 1,
    not retryable, the function's name and the origin of the entry (MG-REQ-0367).
 
+- Until: 0.10 (replaced by MG-REQ-0808, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0804_tests_reject_clock_functions`
 - Depends: MG-REQ-0193, MG-REQ-0801
@@ -141,11 +144,12 @@ block publication. By default it does not.
 1. MG-REQ-0805.1: a check blocks only when it is `failed`, meaning it returned rows
    (MG-REQ-0234). A check omitted for an error or a timeout (MG-REQ-0235) never blocks. The
    block stops the publication after step 3, so the pointer does not move and nothing is
-   published (MG-REQ-0902). The error is the next free `MG-08xx` code, exit code 2, not
+   published (MG-REQ-0902, from phase 0.10 MG-REQ-0906.1). The error is the next free `MG-08xx` code, exit code 2, not
    retryable, naming each failed check, its relation and the number of rows it returned.
 
 - Kind: behavior
 - Verify: test `mg_req_0805_strict_integrity_blocks`
+- Decision: 0201
 
 ### MG-REQ-0806 · Checks are TOML tables and DuckDB SQL
 
@@ -206,6 +210,7 @@ expect = ["amount >= 0", "sale_date <= $run_date"]
    so a `warnings` item stops the publication too. A failure whose kind the port gives
    (MG-REQ-0153) stays as MG-REQ-0905.1 says.
 
+- Until: 0.10 (replaced by MG-REQ-0808, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0806_checks_as_tables`
 - Phase: 0.9
@@ -227,8 +232,25 @@ its tree (MG-REQ-0193) holds any of:
 The error names the rejected construct. It is raised when the project is validated, before any
 stage runs.
 
+- Until: 0.10 (replaced by MG-REQ-0808, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0807_check_expression_reads_only_its_row`
 - Phase: 0.8
 - Depends: MG-REQ-0193, MG-REQ-0367, MG-REQ-0801, MG-REQ-0804
 - Decision: 0116
+
+### MG-REQ-0808 · Checks are those of Pauta
+
+The rules that the data of a table meets MUST be those of its declaration, `required`, `key` and `checks`, tried on the whole table before it is published, history models on their current rows:
+
+1. MG-REQ-0808.1: `allowed`, `range`, `reference`, `rows` and `query` mean what Pauta says. They are computed together in as few passes as they allow (MG-REQ-0812), and the SQL of a `query` is held as that of a model (MG-REQ-0606).
+2. MG-REQ-0808.2: what a check finds is reported as MG-REQ-0813, MG-REQ-0815, MG-REQ-0816 and MG-REQ-0819 say, by the text of the check in the declaration.
+3. MG-REQ-0808.3: Mergus watches two things more, which are of the runs and not of the table: `[<model>.warnings]` of `mergus.toml` takes `row_count_change`, the largest change of the number of rows since the last
+   publication, in percent, and `freshness`, a table from a column to a duration. They warn and never block.
+4. MG-REQ-0808.4: MG-REQ-0817 goes on without configuration.
+
+- Kind: behavior
+- Verify: test `mg_req_0808_checks_of_the_declaration`
+- Phase: 0.10
+- Depends: MG-REQ-0391, MG-REQ-0600, MG-REQ-0803
+- Decision: 0201

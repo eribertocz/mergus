@@ -17,9 +17,9 @@ threats; a change that adds an asset, a trust boundary or an attacker updates it
 | Asset | Where it lives |
 |---|---|
 | Source credentials and secrets | The secret chain (MG-REQ-1001); never in a project file |
-| Rows of the three stores, PII included | The data folder, encrypted when the company says so (MG-REQ-0543) |
+| Rows of the store, PII included | The data folder, encrypted when the company says so (MG-REQ-0543) |
 | Dev raw and its ops | `mergus/dev/<h>/<environment>/` under the user cache directory; every personal value masked (MG-REQ-1205) |
-| Encryption keys of the data | The catalog of each store, protected by the disk or by the users of PostgreSQL (MG-REQ-0543.2) |
+| Encryption keys of the data | The catalog of the store, protected by the disk or by the users of PostgreSQL (MG-REQ-0543.2) |
 | Pseudonym keys | The secret chain (MG-REQ-1033) |
 | Copies of the sources for a draft | A store of the draft, encrypted as raw, under the user cache directory (MG-REQ-1483) |
 | Trained models and reports that models write | `files/` of the project, not encrypted, out of Git (MG-REQ-0628) |

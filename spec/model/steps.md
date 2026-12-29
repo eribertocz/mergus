@@ -31,7 +31,7 @@ GROUP BY ALL
 ```
 
 A `.sql` model file is a notation that Mergus reads; it can be pasted into DuckDB as is. From phase 0.10 there are no steps:
-a model is the code of the person, whole (MG-REQ-0671.6, MG-REQ-0620, MG-REQ-0630).
+a model is the code of the person, whole (MG-REQ-0671.6, MG-REQ-0610, MG-REQ-0630).
 
 ### MG-REQ-0671 · A model is an ordered list of steps
 
@@ -45,7 +45,7 @@ The output of the last step is the model:
    that step and is not a step.
 2. MG-REQ-0671.2: in a `.py` file, the steps are the public functions of MG-REQ-0612, in the
    order written, and the last step is the function of MG-REQ-0615. From phase 0.10 a `.py` model
-   is one step, its whole code (MG-REQ-0620), and what follows on names is for `.sql` models.
+   is one step, its whole code (MG-REQ-0610), and what follows on names is for `.sql` models.
 3. MG-REQ-0671.3: a top-level `WITH RECURSIVE` is a validation error with the next free
    `MG-06xx` code and exit code 1, with the fix "write the recursive expression inside a
    step". From phase 0.10 it is accepted (MG-REQ-0630.2).
@@ -99,6 +99,7 @@ MG-REQ-0307, MG-REQ-0308, MG-REQ-0373 and MG-REQ-0374 apply to each DuckDB step.
 parameters are bound (MG-REQ-0603), and Mergus obtains the step's output schema by preparing
 it (MG-REQ-0604).
 
+- Until: 0.10 (replaced by MG-REQ-0630, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0674_duckdb_step_is_one_checked_query`
 - Decision: 0106
@@ -117,8 +118,8 @@ it (MG-REQ-0604).
 
 Every step of a `.sql` model after the first MUST read the step directly before it. A step
 MAY also read earlier steps, models, raw tables and seeds, and nothing else. The steps of a
-`.py` model read what their parameters name (MG-REQ-0614), and from phase 0.10 the model reads the names
-of MG-REQ-0621:
+`.py` model read what their parameters name (MG-REQ-0614), and from phase 0.10 every model reads its declared
+inputs (MG-REQ-0388):
 
 1. MG-REQ-0676.1: a name in a step resolves to an earlier step of the same model, a model, a
    raw table or a seed, in that order. Raw tables and seeds are named without the schema:
@@ -130,18 +131,18 @@ of MG-REQ-0621:
 3. MG-REQ-0676.3: a step that does not read the step before it, and a step that names
    itself or a later step, are each a validation
    error with its own next free `MG-06xx` code and exit code 1. Each names the file, the
-   step, the line and the name the step is expected to read. From phase 0.10 a step that does not
-   read the step before it is accepted, a recursive one names itself, and one that nothing reads is a
-   warning that names it.
+   step, the line and the name the step is expected to read.
+   From phase 0.10 this does not apply: a common table expression reads and is read as in any SQL.
 4. MG-REQ-0676.4: an unresolved name is the error of MG-REQ-0307. The closest match is the
    known name with the smallest edit distance (Levenshtein), ties broken by name order. A
    name farther than 3 edits from every known name gets no suggestion.
 5. MG-REQ-0676.5: the references of a model, for MG-REQ-0375, are the models its steps name.
    The line of a reference is the line of the name in the step.
 
+- Until: 0.10 (replaced by MG-REQ-0388, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0676_steps_chain_and_resolve`
-- Decision: 0106, 0128, 0143, 0171, 0187, 0189
+- Decision: 0106, 0128, 0143, 0171, 0187, 0189, 0201
 
 ### MG-REQ-0677 · One canonical form of a `.sql` model
 
@@ -159,7 +160,7 @@ same bytes, and reading a written file MUST give back the same names, texts and 
 3. MG-REQ-0677.3: a title is written directly before its step, each line after `-- `.
 4. MG-REQ-0677.4: validation accepts a file written by hand with any layout that gives the
    same syntax tree. Two files of one model, `.sql` and `.py`, are a validation error with
-   the next free `MG-06xx` code and exit code 1.
+   the next free `MG-06xx` code and exit code 1, until phase 0.10.
 5. MG-REQ-0677.5: a column list and `MATERIALIZED` or `NOT MATERIALIZED` belong to their step
    and are kept: `<name>(<columns>) AS NOT MATERIALIZED (`. The step operations keep them when
    they edit, rename or move the step; a new step has none.
@@ -173,7 +174,7 @@ same bytes, and reading a written file MUST give back the same names, texts and 
 
 - Kind: behavior
 - Verify: test `mg_req_0677_sql_steps_round_trip`
-- Decision: 0106, 0128, 0143
+- Decision: 0106, 0128, 0143, 0201
 
 ### MG-REQ-0699 · fmt of SQL models
 
@@ -201,7 +202,7 @@ the form of MG-REQ-0677, and touch nothing else. From phase 0.14 it also formats
 For the fingerprint (MG-REQ-0711) and the definition hash, the code of a `.sql` model MUST
 be the code of MG-REQ-1204.1 and the code of a `.py` model the code of MG-REQ-1204.2 with
 its `lib` entries (MG-REQ-0618.2). The layout, the comments and the titles of a `.sql` model
-MUST NOT change its fingerprint. From phase 0.10 neither do those of a `.py` model (MG-REQ-0624).
+MUST NOT change its fingerprint. From phase 0.10 neither do those of a `.py` model (MG-REQ-0624), nor the documentation, checks, examples and marks of a declaration: only what changes its table enters.
 
 - Kind: behavior
 - Verify: test `mg_req_0678_fingerprint_ignores_sql_layout`
@@ -240,19 +241,18 @@ Arrow record batches over pipes between the two processes:
    that names the model, the file, and the exception's type and message. An exception in a
    step or while its result is computed, and a result that is not a LazyFrame, are
    the error `MG-0627`, with exit code 1, that names
-   the model, the step, and the exception's type and message. From phase 0.10 the child runs the copy
-   from the top down, calls no function, and takes the output of
-   MG-REQ-0622; the errors name the line in place of the step.
+   the model, the step, and the exception's type and message. From phase 0.10 the child calls the one function
+   of MG-REQ-0610; the errors name the line in place of the step.
 6. MG-REQ-0679.6: a segment of a `.py` model has the transport `arrow` and the level
    `subprocess` in the plan (MG-REQ-0747).
 
-From phase 0.10 the child runs in the Python of MG-REQ-0627, not confined (MG-REQ-0628), its inputs are the tables of its default DuckDB
-connection (MG-REQ-0621), `files/` in its working directory holds the files of MG-REQ-0628.1, and its result is any output of
-MG-REQ-0622.2. An input may be read many times.
+From phase 0.10 the child runs in the Python of MG-REQ-0627, not confined (MG-REQ-0628), its inputs are the arguments of MG-REQ-0610.1, read
+as many times as the code wants, `files/` in its working directory is that of MG-REQ-0628.1, and its result is any object of MG-REQ-0610.1. Planning does not
+start it: the columns are the declared ones, and the function receives all of them. The exception of .5 is subject to MG-REQ-1038.2.
 
 - Kind: behavior
 - Verify: test `mg_req_0679_polars_model_streamed_through_child`
-- Decision: 0106, 0128, 0187, 0189
+- Decision: 0106, 0128, 0187, 0189, 0201
 - Depends: MG-REQ-0006, MG-REQ-0688
 
 ### MG-REQ-0680 · Preview of any step on all rows
@@ -264,20 +264,20 @@ same for a gold model and an intermediate one, in either language. It MUST never
 1. MG-REQ-0680.1: the output is the step's columns with their types, its row count, and its
    rows. The rows are read on demand, `--limit <n>` (default 100) from `--offset <n>`
    (default 0), without loading the rest. It loads no raw: it reads raw as the last loads
-   left it. A step before the last whose type cannot cross between models previews without
+   left it (until phase 0.10). A step before the last whose type cannot cross between models previews without
    an error, because a run accepts it: its type is named, and its values are text, as the
    engine writes them. Its result is not kept for reuse.
 2. MG-REQ-0680.2: a step that fails gives the error of that step: the model, the step, the
-   engine's message with the value that failed when the engine gives it, and exit code 1.
+   engine's message with the value that failed when the engine gives it (from phase 0.10 as MG-REQ-1038.2 allows), and exit code 1.
    The steps after it are not computed.
 3. MG-REQ-0680.3: the result of a step is kept in work under the fingerprint of the steps up
    to it and of their inputs. A later preview reuses it when that fingerprint is unchanged,
    so a change to a step recomputes only that step and the ones after it. In a `.py` model
    that fingerprint is the model's own, so any change of the file recomputes its steps. From phase
-   0.10 the option is `--part` (MG-REQ-0625).
+   0.10 the option is `--part` (MG-REQ-0625), and a preview reads the last complete raw (MG-REQ-0757.2).
 4. MG-REQ-0680.4: with `--json` the command emits the same content in its `run_finished`
    (MG-REQ-0010, MG-REQ-0265).
 
 - Kind: behavior
 - Verify: test `mg_req_0680_preview_step_on_all_rows`
-- Decision: 0106, 0128
+- Decision: 0106, 0128, 0201

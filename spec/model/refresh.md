@@ -9,6 +9,8 @@ depends_on: [project-folder-config]
 
 # Refresh
 
+From phase 0.10 a model is computed whole, by `parts` or with `history`, as its declaration says (MG-REQ-0650, MG-REQ-0659). The option `refresh` is of 0.9.
+
 | `refresh` | Behavior |
 |---|---|
 | `full` (default) | Rebuild the whole table |
@@ -19,6 +21,7 @@ depends_on: [project-folder-config]
 
 A model without `refresh` MUST be rebuilt completely when its fingerprint changes.
 
+- Until: 0.10 (replaced by MG-REQ-0600, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0651_full_refresh_default`
 
@@ -51,6 +54,7 @@ period:
    `0001-01-01T00:00:00Z` and `period_end` to `9999-12-31T23:59:59.999999Z`, in SQL, in Python and
    in a preview, so that its filter keeps every row.
 
+- Until: 0.10 (replaced by MG-REQ-0650, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0652_only_affected_periods_recomputed`
 - Decision: 0152, 0163
@@ -62,6 +66,7 @@ key, using the adapter's merge mode:
 
 1. MG-REQ-0653.1: the plan writes `step.incremental` `{mode: key}` and no `step.periods`.
 
+- Until: 0.10 (replaced by MG-REQ-0650, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0653_incremental_merge_by_key`
 
@@ -72,6 +77,7 @@ An `incremental` model without `partition_by` and without `key` MUST be a valida
 1. MG-REQ-0654.1: the error is raised when the plan is built, with the next free `MG-06xx` code
    and exit code 1. With both `partition_by` and `key`, the model is by period.
 
+- Until: 0.10 (replaced by MG-REQ-0650, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0654_incremental_needs_partition_or_key`
 
@@ -91,6 +97,7 @@ affected ones. A recomputed period is a written period, so it gets a new token
 3. MG-REQ-0655.3: the tokens of recomputed periods follow MG-REQ-0142.1, which its own rule
    tests. The test of this rule checks the plan.
 
+- Until: 0.10 (replaced by MG-REQ-0650, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0655_lookback_recomputes_without_token_noise`
 - Phase: 0.5
@@ -106,6 +113,7 @@ the schema `intermediate` of the raw store (MG-REQ-0526), and from phase 0.10 th
 1. MG-REQ-0656.1: the plan exposes, in its Rust API, which models produce stored output. The
    plan contract carries no field for it in 1.1.0.
 
+- Until: 0.10 (replaced by MG-REQ-0640, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0656_intermediates_not_stored_by_default`
 
@@ -127,8 +135,12 @@ and publish them atomically with the rest of the run:
    and has no `periods`. A `history` model cannot be backfilled unless the request carries the
    rebuild confirmation of MG-REQ-0665; without it the backfill is the same typed error.
 
+5. MG-REQ-0657.5: .2 to .4 are of 0.9. From phase 0.10 the periods are the parts of a model whose `parts` have `every` (MG-REQ-0650), all of them are computed again and nothing else, and no source is asked. Any other model
+   is refused with the typed error that .2 had, one with `history` too: it is never computed again (MG-REQ-0659).
+
 - Kind: behavior
 - Verify: test `mg_req_0657_backfill_recomputes_range`
+- Decision: 0201
 
 ### MG-REQ-0658 · partition_by is written in DuckDB syntax
 
@@ -147,8 +159,8 @@ and the column a name of MG-REQ-0305. It means the same period as `<column>:<gra
    Every option, message and hint Mergus writes uses the new form, spelled
    `date_trunc('<grain>', <column>)`.
 
+- Until: 0.10 (replaced by MG-REQ-0650, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0658_partition_by_in_duckdb_syntax`
 - Phase: 0.9
 - Decision: 0109
-

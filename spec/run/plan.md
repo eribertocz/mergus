@@ -13,7 +13,7 @@ depends_on: [run-stages]
 
 A model's fingerprint MUST be the SHA-256 of the canonical JSON of: its code and effective
 configuration; the versions of all its inputs (raw tokens, fingerprints of upstream models,
-versions of connected sources, seed hashes, used macros and `lib` modules, from phase 0.10 the used functions and the files of MG-REQ-0628.6); the run
+versions of connected sources, seed hashes, used macros and `lib` modules, from phase 0.10 the files of `includes` in their place); the run
 parameters it uses; the versions of DuckDB, Polars and pinned Python packages (from phase 0.10 of DuckDB alone, MG-REQ-0627.5); and the
 version of its output contract:
 
@@ -28,16 +28,13 @@ version of its output contract:
    compute it.
 3. MG-REQ-0711.3: a table read without a token is an internal error, never a `null` accepted in
    silence.
-4. MG-REQ-0711.4: from phase 0.10 the clock is an input. A model that reads the day (`current_date`, `today()`, `date.today()` of Python) takes the
-   date into its fingerprint, and is computed again on another day; one that reads the moment (`now()`, `current_timestamp`, `datetime.now()`,
-   `time.time()` and their like) takes the start of the run, and is computed in every run that reaches it. They are found in the query, in
-   the queries of a `.py` model, in the macros and `lib` modules it uses and, in Python, in the calls whose module the imports tell. `every`
-   (MG-REQ-0629) computes it less often. `plan` and `why` give the reason: "it reads the clock".
+4. MG-REQ-0711.4: from phase 0.10 the declaration is part of the code, but for what does not change the table (MG-REQ-0678). A model with `repeatable: false` has no result that serves another run (MG-REQ-0669.1), and what reads it takes the
+   hash of its rows in place of its fingerprint. `plan` and `why` give the reason: "it is not repeatable".
 
 - Kind: behavior
 - Verify: test `mg_req_0711_fingerprint_changes_with_each_input`
 - Verify: test `mg_req_0711_new_source_rows_reach_gold`
-- Decision: 0148, 0189, 0190
+- Decision: 0148, 0189, 0190, 0201
 
 ### MG-REQ-0712 · Skip unchanged work
 
@@ -105,8 +102,11 @@ and propose the selector that includes it. A run MUST NOT compute a model from a
    `+orders`. `plan` gives it as a warning.
 4. MG-REQ-0717.4: `backfill` follows the same points.
 
+5. MG-REQ-0717.5: from phase 0.10 stale means with respect to the last complete raw (MG-REQ-0757.2).
+
 - Kind: behavior
 - Verify: test `mg_req_0717_stale_upstream_reported`
+- Decision: 0201
 
 ## Phase 0.2
 
@@ -121,14 +121,14 @@ The plan contract MUST be named `mergus_plan`, live in `schemas/mergus_plan/v1/`
 version `1.0.0`. A plan has `contract`, `contract_version`, `plan_id`, `mergus_version`,
 `environment` (MG-REQ-0296.5), `max_parallel`, `selected` (model names), `steps` and
 `stale_upstream`. A step has `model`, `model_id` (MG-REQ-0368), `fingerprint`, `inputs`
-(the resolved references of MG-REQ-0373, lowercase, one per target, `raw.` kept, sorted; `[]`
+(the resolved references of MG-REQ-0373, from phase 0.10 the tables of `inputs`, lowercase, one per target, `raw.` kept, sorted; `[]`
 for a Python model in 0.2), `action` (`compute` or `skip`), `reason`, `refresh`
 (`full` in 0.2) and `parallel_group`. Every list is sorted by byte order unless stated.
 
 - Kind: behavior
 - Verify: test `mg_req_0742_plan_contract_fields`
 - Phase: 0.2
-- Decision: 0026
+- Decision: 0026, 0201
 
 ### MG-REQ-0743 · plan_id and fingerprints
 
@@ -140,10 +140,13 @@ fingerprint, or to the version the caller gives, or `null`), `parameters` (`{}` 
 `engines` (name to version, as the caller gives) and `output_contract` (`null` until locked
 outputs exist). Nothing else MAY enter either hash.
 
+From phase 0.10 `code` is the declaration, without what changes no table (MG-REQ-0678), the code files and those of `includes`, each by its name; `config` and `parameters` are `{}`, `output_contract` is `null`, and
+`inputs` are those of the declaration.
+
 - Kind: behavior
 - Verify: test `mg_req_0743_plan_id_and_fingerprint_inputs`
 - Phase: 0.2
-- Decision: 0026
+- Decision: 0026, 0201
 
 ### MG-REQ-0744 · Decisions, results and budget
 
@@ -216,8 +219,9 @@ again (MG-REQ-0704), as minor version 1.1.0 of the contract (MG-REQ-0205):
      required; `phase`, a string such as `"0.5"`, present only when `status` is
      `not_applicable`; `errors` present only when `status` is `block`, each `{code, message,
      model, step, fix}` with `code` and `message` required.
+5. MG-REQ-0747.5: from phase 0.10 `periods` are the parts that change (MG-REQ-0650), of a model whose `parts` have `every`; the mode `key` is not used.
 
 - Kind: behavior
 - Verify: test `mg_req_0747_plan_carries_execution_fields`
 - Phase: 0.4
-- Decision: 0051
+- Decision: 0051, 0201

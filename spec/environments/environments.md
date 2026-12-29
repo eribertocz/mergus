@@ -20,7 +20,7 @@ environments can point to the same data without copying it.
 
 ```toml
 [environments.dev]            # nothing to say: its own stores, on this computer
-[environments.staging]        # shares the stores of prod
+[environments.staging]        # shares the store of prod
 [environments.partner]        # stores of its own
 warehouse = { catalog = { secret = "partner" }, data = "s3://partner/sales" }
 ```
@@ -35,8 +35,8 @@ version (hash of canonical code and configuration, without data versions), for e
    canonical JSON (MG-REQ-0208) of the object `code`, `config` and `output_contract` exactly as
    in its fingerprint (MG-REQ-0743), plus `upstream`: each upstream model's name to its
    definition hash. From phase 0.9 it also takes, only when the model reads any, `parameters`,
-   its project parameters as in its fingerprint (MG-REQ-0696), and `macros`, the name of each
-   macro it uses to that macro's hash (MG-REQ-0644). So an environment with another value, or a
+   its project parameters as in its fingerprint (MG-REQ-0696, until phase 0.10), and `macros`, the name of each
+   macro it uses to that macro's hash (MG-REQ-0644), from phase 0.10 each file of its `includes` to its hash. So an environment with another value, or a
    branch with another macro, computes the model instead of reading `prod`'s rows, and a model
    with neither keeps its hash. Raw tokens, data versions, run parameters and engine versions
    never enter it.
@@ -51,9 +51,11 @@ version (hash of canonical code and configuration, without data versions), for e
 5. MG-REQ-1201.5: every entry has its `definition`. Phase 0.10 removes what read the entries that
    had none (MG-REQ-1546.1).
 
+From phase 0.10 `config` of .1 is `{}` but for `partitioned_by` (MG-REQ-0684.5).
+
 - Kind: behavior
 - Verify: test `mg_req_1201_physical_table_per_definition`
-- Decision: 0093, 0158
+- Decision: 0093, 0158, 0201
 
 ### MG-REQ-1202 · Never write another definition's table
 
@@ -84,7 +86,8 @@ dependents; everything else MUST be read from prod pinned to its published versi
 3. MG-REQ-1203.3: when `prod` has never published, every model is computed. When the `prod`
    gold location cannot be read, the run stops with `MG-1203`, exit code 3, retryable;
 4. MG-REQ-1203.4: until phase 0.9 every environment reads the project's `[raw]`. From phase
-   0.9 a `dev-*` environment reads its own (MG-REQ-1205.1); every other still reads `[raw]`.
+   0.9 a `dev-*` environment reads its own (MG-REQ-1205.1); every other still reads `[raw]`, from
+   phase 0.10 the store of `prod`.
 5. MG-REQ-1203.5: until phase 0.14, a run of an environment whose gold differs from `prod`'s and
    whose plan both reuses a `prod` entry and computes a gold model publishes nothing: it ends
    after stage 5 with a `diagnostic` warning `MG-1205` naming the reused and the computed
@@ -98,7 +101,7 @@ dependents; everything else MUST be read from prod pinned to its published versi
 
 - Kind: behavior
 - Verify: test `mg_req_1203_unchanged_models_read_from_prod`
-- Decision: 0093, 0157
+- Decision: 0093, 0157, 0201
 
 ### MG-REQ-1209 · Mixed manifests in the prod store
 
@@ -109,7 +112,7 @@ built from:
 1. MG-REQ-1209.1: after the commit of step 2 of MG-REQ-0901, the `data_token` of each copied
    table at the new snapshot MUST equal the copied entry's, so one snapshot holds every entry
    (MG-REQ-0258). Otherwise `prod` wrote the table since the plan: the run stops with
-   `MG-1207`, exit code 4, retryable, and nothing reaches readers (MG-REQ-0902).
+   `MG-1207`, exit code 4, retryable, and nothing reaches readers (MG-REQ-0906).
 2. MG-REQ-1209.2: the manifest of an environment other than `prod` carries
    `base_manifest_id`, the `manifest_id` of the `prod` manifest read by MG-REQ-1203.1, absent
    when `prod` had not published (`mergus_manifest` 1.4.0).
@@ -122,7 +125,7 @@ built from:
 - Verify: test `mg_req_1209_mixed_manifest_in_prod_store`
 - Phase: 0.8
 - Depends: MG-REQ-1203, MG-REQ-0258
-- Decision: 0097, 0104
+- Decision: 0097, 0104, 0201
 
 ### MG-REQ-1204 · Change classification
 
@@ -180,14 +183,16 @@ name `dev`. The common case needs no key in `project.toml`:
    own type. NULL stays NULL. The column keeps its label `pii`.
 4. MG-REQ-1205.4: when an `allow` column is the table's `key`, its `incremental` column or its
    delete column, each load of that table reads it whole, as a table without `key`
-   (MG-REQ-0418.3), so no masked value is compared with a source; rows the delete column marks
+   (MG-REQ-0469.3), so no masked value is compared with a source; rows the delete column marks
    are left out before masking.
+
+From phase 0.10 a `dev-*` environment has one store of its own in that place, `catalog.sqlite` and `data/`, with the registry of its loads inside (MG-REQ-0542).
 
 - Kind: behavior
 - Verify: test `mg_req_1205_dev_raw_all_rows_masked`
 - Phase: 0.9
 - Depends: MG-REQ-1033
-- Decision: 0093, 0106, 0157, 0159
+- Decision: 0093, 0106, 0157, 0159, 0201
 
 ### MG-REQ-1206 · Per-environment configuration
 
@@ -197,13 +202,13 @@ name `dev`. The common case needs no key in `project.toml`:
 1. MG-REQ-1206.1: `<name>` matches `^[a-z][a-z0-9-]{0,39}$`. In this phase a table
    `[environments.<name>]` holds only `gold`, a table with the keys of `[gold]` (`profile`,
    `location`, and the optional `catalog`, whose secret reference is the credential, and
-   `data_path`). Source bindings come in phase 0.8. From phase 0.9 it may also hold
+   `data_path`). Source bindings come in phase 0.8. In phase 0.9 it may also hold
    `parameters` (MG-REQ-0693.2). From phase 0.10 `warehouse`, with the keys of `[warehouse]`, takes the
-   place of `gold`: an environment with it has its own three stores, a `dev-*` one without it has them in the user cache directory
+   place of `gold`: an environment with it has its own store, a `dev-*` one without it has it in the user cache directory
    (MG-REQ-1205.1), and any other one without it shares those of `prod`, where it writes only new tables (MG-REQ-1202). Any other key is an error of MG-REQ-0316;
 2. MG-REQ-1206.2: `prod` always exists. Its gold is `[environments.prod].gold` when present,
    else `[gold]`. Another environment exists only when declared, and until phase 0.10 its gold is its own; from then on
-   its stores are those that .1 says;
+   its store is the one that .1 says;
 3. MG-REQ-1206.3: every command that reads `project.toml` takes `--env <name>`, default
    `prod`. An undeclared name stops the command with `MG-1201`, exit code 1, naming the
    closest declared name. The selected name is the `environment` of every event
@@ -214,7 +219,7 @@ name `dev`. The common case needs no key in `project.toml`:
 
 - Kind: behavior
 - Verify: test `mg_req_1206_environment_overrides`
-- Decision: 0093
+- Decision: 0093, 0201
 
 ### MG-REQ-1229 · An environment that never published
 

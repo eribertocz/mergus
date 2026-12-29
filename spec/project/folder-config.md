@@ -11,44 +11,47 @@ depends_on: [project-project-toml]
 
 A folder under `models/`, and `models/` itself, MAY contain a `mergus.toml` configuring the
 models of that folder and its subfolders; `models/mergus.toml` holds the outermost `[all]`. A folder whose models need nothing special has no such file.
+From phase 0.10 it says only when and how a model runs (MG-REQ-0391); which table comes out is in the declaration of the model (`model/pauta.md`).
 
 ```toml
 [all]                       # every model in this folder and below
 fresh = "6 hours"
 
-[all.checks]
-not_null = ["*_id"]
+[sales_by_month]            # the model sales_by_month.model.yaml of this folder
+every = "1 day"
+order_by = ["month"]
 
-[fact_sales]                # the model models/.../fact_sales.sql
-refresh = "incremental"
-partition_by = "date_trunc('month', date)"
-lookback = 3
+[sales_by_month.warnings]
+row_count_change = 20
 ```
 
-## 1. Model options
+## 1. Model options from phase 0.10
 
 | Option | Type | Default | Meaning | Defined in |
 |---|---|---|---|---|
-| `refresh` | `full` \| `incremental` \| `history` | `full` | How the table is rebuilt | `model/` |
-| `key` | string or list | none | Business key | `model/` |
-| `partition_by` | `"date_trunc('<grain>', <column>)"` (MG-REQ-0658) | none | Period column and grain | `model/` |
-| `partitioned_by` | list of strings | from `partition_by` | Partition columns of the files (phase 0.13) | `model/layout.md` |
-| `order_by` | list of strings | from `partition_by` | Order of the rows in the files (phase 0.13) | `model/layout.md` |
-| `lookback` | integer ≥ 0 | 0 | Periods recomputed each run | `model/refresh.md` |
-| `by`, `deletes` | see history | — | Change detection and deletes of `history` | `model/history.md` |
 | `fresh` | duration | none | Freshness target of a gold table | `run/scheduling.md` |
-| `wall_time` | duration | none | Longest time the model's step may take (phase 0.8) | MG-REQ-0739 |
-| `checks` | list of strings | `[]` | Tests | `quality/` |
-| `materialize` | boolean | `false` | Store an intermediate table | `model/refresh.md` |
-| `nondeterministic` | list of strings | `[]` | Declared non-deterministic operations | `model/engines.md` |
-| `output` | `"locked"` | none | Output must match `contracts/<model>.json` | `quality/` |
-| `pii` | table | none | PII exceptions in gold | `security/` |
-| `owner` | string | none | Responsible person or team | MG-REQ-0183 |
-| `every` | duration | none | Not computed again before this time, when only its data changed (phase 0.10) | MG-REQ-0629 |
-| `description` | string | none | One sentence that says what the model holds (phase 0.10) | MG-REQ-0386 |
-| `tags` | list of strings | `[]` | Selection tags | `cli/` |
-| `inputs` | table | deduced | Only for inputs that cannot be deduced | `model/` |
+| `every` | duration | none | Not computed again before this time, when only its data changed | MG-REQ-0629 |
+| `wall_time` | duration | none | Longest time the model may take | MG-REQ-0739 |
+| `partitioned_by` | list of strings | from `parts` | Partition columns of the files (phase 0.13) | `model/layout.md` |
+| `order_by` | list of strings | from `parts` | Order of the rows in the files (phase 0.13) | `model/layout.md` |
+| `warnings` | table | none | `row_count_change` and `freshness`, which warn and never block | MG-REQ-0808 |
+| `memory`, `run_alone` | size, boolean | none, `false` | Hints for the governor (phase 0.13) | MG-REQ-1505 |
 | `inherit` | boolean | `true` | `false` ignores `[all]` of parent folders | here |
+
+### MG-REQ-0391 · mergus.toml says when and how, never what
+
+A folder `mergus.toml` MUST accept the options of the table above and no other, because everything that decides which table comes out is in the declaration of the model:
+
+1. MG-REQ-0391.1: `partitioned_by`, `order_by` and `inherit` are of a model alone, not of `[all]`.
+2. MG-REQ-0391.2: a former option that decided the table (`refresh`, `key`, `partition_by`, `lookback`, `by`, `deletes`, `checks`, `materialize`, `nondeterministic`, `output`, `pii`, `owner`, `description`, `tags`, `inputs`) is
+   an unknown key, and its error names the field of the declaration that says it now, or that there is none.
+3. MG-REQ-0391.3: durations are those of MG-REQ-0384.1. No option of this file changes a row of a table, so none is in a fingerprint.
+
+- Kind: behavior
+- Verify: test `mg_req_0391_folder_file_says_when_and_how`
+- Phase: 0.10
+- Depends: MG-REQ-0384, MG-REQ-0600
+- Decision: 0201
 
 ### MG-REQ-0331 · Sections name existing models
 
@@ -72,6 +75,7 @@ including `models/`, nearest first; the folder convention; the default.
 List options (`checks`, `tags`) MUST be the union of every level, in precedence order,
 without duplicates. Other options are replaced by the more specific level.
 
+- Until: 0.10 (replaced by MG-REQ-0391, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0333_list_options_accumulate`
 
@@ -112,6 +116,7 @@ In phase 0.2 the folder schema MUST accept exactly these options and values; `pi
    `"locked"`;
 7. MG-REQ-0366.7: `inherit`: a boolean, in a model table only, not in `[all]`.
 
+- Until: 0.10 (replaced by MG-REQ-0391, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0366_option_values_validated`
 - Decision: 0019
@@ -130,10 +135,10 @@ section 1. A list option has one origin per item.
 
 ### MG-REQ-0386 · A model says what it holds
 
-The option `description` of a model section MUST be one sentence of 1 to 200 characters in plain
+The `description` of a declaration (MG-REQ-0600) MUST be shown wherever the model is, and it SHOULD be one sentence of 1 to 200 characters in plain
 words, in the language of the project's people:
 
-1. MG-REQ-0386.1: it is accepted only in a model section, not in `[all]`, from phase 0.11.
+1. MG-REQ-0386.1: a longer one is accepted, as Pauta does, and shown cut with the rest one click away. That of a column is shown with the column.
 2. MG-REQ-0386.2: it is shown wherever the model is (MG-REQ-1449.1), and is in the results of the commands
    that describe a model. It never changes a fingerprint, a definition hash or what runs.
 3. MG-REQ-0386.3: without it the UI writes a sentence from the columns by a template (MG-REQ-1425), and
@@ -143,4 +148,4 @@ words, in the language of the project's people:
 - Verify: test `mg_req_0386_description_shown_and_never_recomputes`
 - Depends: MG-REQ-0711
 - Phase: 0.11
-- Decision: 0171
+- Decision: 0171, 0201

@@ -173,7 +173,7 @@ Statement text MUST reach a database only as a value of one SQL text type, never
    this type (MG-REQ-0194);
 3. MG-REQ-0151.3: text that Mergus does not write is wrapped by one named function of the
    port: what DuckDB itself returns, such as a parsed definition, the SQL of the project
-   (models, macros and tests, already checked as MG-REQ-0374 says) and the queries of Menura.
+   (models and checks, already held as MG-REQ-0606 says) and the queries of Menura.
    The check holds the closed list of the places that call it, each with the text it wraps;
    a call anywhere else fails. The waiver of MG-REQ-0184 is no longer accepted.
 

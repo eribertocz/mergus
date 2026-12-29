@@ -120,11 +120,12 @@ from the snapshot of the whole catalog:
    (`model/refresh.md`): `partitions.column` is the `partition_by` column, `partitions.grain` its
    grain, and `partitions.versions` lists every period with rows, with its token of MG-REQ-0213.
    Stage 6 builds them in every `catalog_state` it writes.
+4. MG-REQ-0218.4: from phase 0.10 it is so when its declaration has `parts` with `every`: the column is that of `by` and the grain that unit.
 
 - Kind: behavior
 - Verify: test `mg_req_0218_relation_versions_are_data_tokens`
 - Depends: MG-REQ-0213, MG-REQ-0251
-- Decision: 0034, 0088
+- Decision: 0034, 0088, 0201
 
 ### MG-REQ-0219 · Live relations are omitted from the state
 
@@ -191,11 +192,12 @@ NULL, Mergus MUST guarantee it before publication.
 3. MG-REQ-0216.3: a table the publication does not write again keeps the nullability of its
    relation in the current `catalog_schema`. The relations are listed by name, so the order never
    depends on what a run computed.
+4. MG-REQ-0216.4: from phase 0.10 such a column is one with `required: true` or of the `key`, in the declaration.
 
 - Kind: behavior
 - Verify: test `mg_req_0216_not_null_enforced_when_declared`
 - Depends: MG-REQ-0801, MG-REQ-0803
-- Decision: 0057, 0163
+- Decision: 0057, 0163, 0201
 
 ### MG-REQ-0217 · Contract names follow Menura's rename
 

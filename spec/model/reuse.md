@@ -7,15 +7,13 @@ status: draft
 depends_on: [model-sql]
 ---
 
-# Reuse: functions in SQL and in Python
+# Reuse
 
-Shared SQL is a DuckDB macro in `functions/sql/`, in as many files as the user likes. Shared Python
-code is in `functions/python/` (MG-REQ-0618). Until phase 0.10 the folders were `macros/` and `lib/`, and where a rule names one of them
-it means the new one from then on. Mergus ships preset functions in both
-languages, copied into the project when used (`model/presets.md`).
+From phase 0.10 what several models share is a model that they read, or a Python file that they name in `includes` (MG-REQ-0610.2). SQL has only the functions of
+DuckDB, because Pauta takes no function of a project. What follows, macros in `macros/` and Python in `lib/`, is of 0.9.
 
 ```sql
--- functions/sql/finance.sql
+-- macros/finance.sql
 CREATE MACRO safe_div(a, b) AS CASE WHEN b = 0 THEN NULL ELSE a / b END;
 CREATE MACRO months(first, n) AS TABLE
   SELECT first + to_months(m::INTEGER) AS month FROM range(n) AS r(m);
@@ -38,6 +36,7 @@ templating MUST NOT exist:
    `internal = false` and `function_type` either `macro` or `table_macro`, each with its
    `macro_definition`.
 
+- Until: 0.10 (replaced by MG-REQ-0600, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0641_macros_only_create_macro`
 
@@ -54,6 +53,7 @@ Macro names MUST be unique in the project and MUST NOT shadow a DuckDB built-in 
 4. MG-REQ-0642.4: the names of Mergus's own macros, `as_of` (MG-REQ-0666), are reserved like
    built-ins. A project macro with a reserved name is the same validation error.
 
+- Until: 0.10 (replaced by MG-REQ-0600, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0642_macro_name_clash_rejected`
 
@@ -61,6 +61,7 @@ Macro names MUST be unique in the project and MUST NOT shadow a DuckDB built-in 
 
 Every DuckDB session that runs a segment MUST load the project's macros before executing.
 
+- Until: 0.10 (replaced by MG-REQ-0600, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0643_macros_loaded_in_each_session`
 
@@ -84,6 +85,7 @@ through another macro:
    The text of the whole file counts when it does not show exactly one statement of that macro,
    or holds a statement that is not a `CREATE MACRO`, which could change a default value.
 
+- Until: 0.10 (replaced by MG-REQ-0600, decision 0201)
 - Kind: behavior
 - Verify: test `mg_req_0644_macro_change_refingerprints_callers_only`
 - Decision: 0161

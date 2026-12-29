@@ -9,7 +9,7 @@ depends_on: [storage-zones, contracts-adapter]
 
 # Profiles
 
-Until phase 0.10 a zone has a profile. From then on there are no profiles: `[warehouse]` says it once for the three stores (MG-REQ-0538).
+Until phase 0.10 a zone has a profile. From then on there are no profiles: `[warehouse]` says it once for the store (MG-REQ-0538).
 
 | `profile` | For | Gold is |
 |---|---|---|
@@ -108,13 +108,14 @@ Two runs MUST NOT load the same raw table at once, whatever their environment. T
 first and then loads from its watermark. On one machine a load
 is under way while its run holds the lock of MG-REQ-0503.3. From two machines, the first to record its
 bound (MG-REQ-0465) loads, and the other stops with exit code 4, retryable, before writing a row; a
-bound whose load committed nothing for 10 minutes is taken over, and its load resumed.
+load that gave no sign for 10 minutes is taken over, and begins again, because its parts are on the other machine (MG-REQ-0469). The bound and the sign are in
+`mergus.loads`, only for a store that several machines use.
 
 - Kind: behavior
 - Phase: 0.13
 - Verify: test `mg_req_0527_one_load_of_a_table_at_a_time`
-- Depends: MG-REQ-0418, MG-REQ-0465
-- Decision: 0173
+- Depends: MG-REQ-0465, MG-REQ-0469
+- Decision: 0173, 0201
 
 ### MG-REQ-0528 · A folder of the network is named
 
