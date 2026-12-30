@@ -1,0 +1,4 @@
+pauta: 1
+name: intermediate.stg_sales
+code: {duckdb: stg_sales.sql}
+columns: {region: string, amount: float64}

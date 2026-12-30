@@ -1,0 +1,6 @@
+pauta: 1
+name: intermediate.converted
+code: {duckdb: converted.sql}
+inputs: {seed__rates: raw.seed__rates}
+key: [id]
+columns: {id: int32, usd: float64}

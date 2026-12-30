@@ -1,0 +1,6 @@
+pauta: 1
+name: intermediate.dim_customer
+code: {duckdb: dim_customer.sql}
+inputs: {stg_orders: intermediate.stg_orders}
+key: [customer]
+columns: {customer: string, shown_as: string, first_order: date}
