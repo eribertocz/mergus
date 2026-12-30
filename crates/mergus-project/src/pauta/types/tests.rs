@@ -57,6 +57,7 @@ fn mg_req_0600_4_a_written_value_is_of_its_type() {
         ("int32", "1e3"),
         ("int8", "0"),
         ("decimal(4,2)", "5e-1"),
+        ("decimal(38,0)", "1e10"),
         ("float32", "0.5"),
         ("float64", "\"NaN\""),
         ("decimal(18,2)", "\"10.50\""),
@@ -77,6 +78,7 @@ fn mg_req_0600_4_a_written_value_is_of_its_type() {
         ("{struct: {a: int8, b: string}}", "{b: x}"),
         ("{map: {key: int32, value: string}}", "{\"1\": a}"),
         ("{map: {key: date, value: string}}", "{\"2026-01-01\": a}"),
+        ("{map: {key: boolean, value: string}}", "{\"true\": a}"),
         ("int8", "null"),
     ];
     for (of, value) in good {

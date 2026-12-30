@@ -15,10 +15,10 @@ use mergus_sim::{ClockFaults, SimClock, SimFileSystem};
 
 use super::{ROOT, START, environment, on_a_project, project};
 use crate::commands::args;
-use crate::commands::dev::dev;
+use crate::commands::dev::{command, dev};
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
-use crate::commands::preview::{LastStep, Refresh};
+use crate::commands::preview::Refresh;
 use crate::commands::table::Command;
 use crate::{Call, CancelToken, CommandError, Diagnostic, Listener, Message, Outcome, Transcript};
 
@@ -131,16 +131,16 @@ impl Refresh for Asked {
 /// standard error.
 fn dev_while(files: &SimFileSystem, steps: &[Step]) -> (Vec<String>, String, String) {
     let asked = Asked::default();
-    let (stdout, stderr) = dev_showing(files, steps, &asked, &asked.computing);
+    let (stdout, stderr) = dev_showing(files, steps, Some(&asked), &asked.computing);
     (asked.asked.into_inner(), stdout, stderr)
 }
 
-/// Runs `dev` on `files`, with the previews of `preview`, while `steps` happen, those
+/// Runs `dev` on `files`, with the previews of `preview` or else its own, while `steps` happen, those
 /// during a preview once it is `computing`: standard output and standard error.
 fn dev_showing(
     files: &SimFileSystem,
     steps: &[Step],
-    preview: &dyn Refresh,
+    preview: Option<&dyn Refresh>,
     computing: &AtomicBool,
 ) -> (String, String) {
     let cancel = CancelToken::new();
@@ -169,7 +169,10 @@ fn dev_showing(
         let invocation = args::parse(&["dev".to_owned()]).unwrap();
         let of_output = (ports.clock, ports.files);
         let mut output = Output::new(Box::new(&mut lines), false, of_output, ports.random);
-        dev(&ports, &invocation, preview, &mut output).unwrap();
+        match preview {
+            Some(preview) => dev(&ports, &invocation, preview, &mut output).unwrap(),
+            None => assert_eq!(command(&ports, &invocation, &mut output).unwrap(), []),
+        }
     });
     (lines.stdout, lines.stderr)
 }
@@ -420,7 +423,7 @@ fn mg_req_1308_the_last_step_of_a_saved_model_is_shown() {
         Step::Save("code/models/orders.sql", "SELECT error('no orders') AS id"),
         Step::Interrupt,
     ];
-    let (stdout, stderr) = dev_showing(&two_models(), &steps, &LastStep, &AtomicBool::default());
+    let (stdout, stderr) = dev_showing(&two_models(), &steps, None, &AtomicBool::default());
     assert_eq!(stdout.matches("rows: ").count(), 1, "{stdout}");
     assert!(stdout.contains("10"), "{stdout}");
     assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");

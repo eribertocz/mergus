@@ -39,6 +39,7 @@ fn tests() -> impl Strategy<Value = Test> {
             column,
             max_minutes
         }),
+        Just(Test::OneRow),
     ]
 }
 

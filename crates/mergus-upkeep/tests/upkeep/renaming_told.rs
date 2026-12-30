@@ -1,8 +1,8 @@
 //! MG-REQ-0390: what is told of a rename before anything changes, and what stops it. The tests skip
 //! as those of [`crate::renaming`] do.
 
-use mergus_ports::FileSystem as _;
 use mergus_ports::real::RealFileSystem;
+use mergus_ports::{FileSystem as _, Operation, Place, PortError, PortName};
 use mergus_upkeep::{NOT_RENAMED, RenameTold, Renaming, RenamingError, RowsCopied};
 
 use crate::ending::Ending;
@@ -94,6 +94,95 @@ fn mg_req_0390_1_a_file_that_changed_meanwhile_stops_the_rename() {
     let error = done.unwrap_err();
     assert!(matches!(&error, RenamingError::Changed { path } if path == "code/sources/shop.toml"));
     assert_eq!(state(&database, &root), before);
+}
+
+/// A model has no rows to copy: its files alone say whether the rename ended.
+#[test]
+fn mg_req_0390_1_the_files_of_a_model_say_that_its_rename_ended() {
+    let Some(database) = database() else { return };
+    let root = project(&database, "model");
+    let rename = plan(&root, "gold.sales.ids", "gold.sales.numbers");
+    let renaming = Renaming {
+        files: &RealFileSystem,
+        root: &root,
+        store: None,
+    };
+    renaming
+        .apply(("gold.sales.ids", "gold.sales.numbers"), &rename, false)
+        .unwrap();
+    let there = |path: &str| RealFileSystem.exists(&root.join(path)).unwrap();
+    for file in &rename.files {
+        assert!(there(&file.to), "{}", file.to);
+        assert!(file.path == file.to || !there(&file.path), "{}", file.path);
+    }
+    assert!(!renaming.settle().unwrap());
+
+    // Wherever the program stops, the next command leaves the files with one name.
+    let after = state(&database, &root).1;
+    let mut ends = Vec::new();
+    for step in 0.. {
+        let root = project(&database, &format!("model-{step}"));
+        let before = state(&database, &root).1;
+        let files = Ending::after(step);
+        let stopping = Renaming {
+            files: &files,
+            root: &root,
+            store: None,
+        };
+        let names = ("gold.sales.ids", "gold.sales.numbers");
+        let done = stopping.apply(names, &rename, false);
+        let next = Renaming {
+            files: &RealFileSystem,
+            ..stopping
+        };
+        next.settle().unwrap();
+        let found = state(&database, &root).1;
+        assert!(found == before || found == after, "{step}: {found:?}");
+        ends.push(found == after);
+        if done.is_ok() {
+            break;
+        }
+    }
+    // The new names stay from the last file on, before the rename says that it ended.
+    assert!(ends.is_sorted(), "{ends:?}");
+    let count = ends.iter().filter(|it| **it).count();
+    assert!(1 < count && count < ends.len(), "{ends:?}");
+}
+
+/// What the database says of a failure keeps its code.
+#[test]
+fn mg_req_0390_1_a_failure_of_a_rename_keeps_its_code() {
+    let refused = RenamingError::Failed(PortError::AccessDenied(
+        Place::new(PortName::Database, Operation::Write, "x").because("no"),
+    ));
+    assert_eq!(refused.diagnostic().code, "MG-0107");
+    let taken = RenamingError::Taken {
+        name: "raw.a".to_owned(),
+    };
+    assert_eq!(taken.diagnostic().code, NOT_RENAMED);
+}
+
+/// What somebody writes in a file after a rename stopped is not lost: it stays where it is.
+#[test]
+fn mg_req_0390_1_a_file_written_after_a_rename_stopped_stays() {
+    let Some(database) = database() else { return };
+    let root = project(&database, "written-after");
+    let rename = plan(&root, "gold.sales.ids", "gold.sales.numbers");
+    let renaming = |files| Renaming {
+        files,
+        root: &root,
+        store: None,
+    };
+    let names = ("gold.sales.ids", "gold.sales.numbers");
+    // The folder and the file of what changes are there, and the program ends.
+    let files = Ending::after(4);
+    renaming(&files).apply(names, &rename, false).unwrap_err();
+    let moved = rename.files.iter().find(|file| file.path != file.to);
+    let new = moved.map(|file| &file.to).unwrap();
+    RealFileSystem.write(&root.join(new), b"mine").unwrap();
+    assert!(renaming(&RealFileSystem).settle().unwrap());
+    let read = |path: &str| RealFileSystem.read(&root.join(path)).ok();
+    assert_eq!(read(new).as_deref(), Some(b"mine".as_slice()));
 }
 
 /// The command that finds a rename that stopped ends it and asks to be run again.

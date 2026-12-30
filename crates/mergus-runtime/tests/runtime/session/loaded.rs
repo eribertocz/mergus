@@ -94,8 +94,15 @@ fn mg_req_1331_the_loads_of_a_model_say_how_far_they_read() {
     let Some(mut machine) = till() else {
         return;
     };
+    // It reads nothing that is loaded.
+    machine.write(
+        "code/models/gold/trade/alone.model.yaml",
+        "pauta: 1\nname: gold.trade.alone\ncode: {duckdb: alone.sql}\ncolumns: {id: int32}\n",
+    );
+    machine.write("code/models/gold/trade/alone.sql", "SELECT 1 AS id\n");
     ask!(machine, run, RunRequest);
     ask!(machine, why, WhyRequest, word("gold.trade.sales"));
+    ask!(machine, why, WhyRequest, word("gold.trade.alone"));
     ask!(machine, status, StatusRequest);
     assert_story!(machine, "watermarks");
 }

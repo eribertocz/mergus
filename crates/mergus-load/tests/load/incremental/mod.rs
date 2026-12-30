@@ -235,6 +235,8 @@ fn mg_req_0390_3_a_table_renamed_elsewhere_is_read_whole() {
         ..table
     };
     let rows = [row(1, 10, Some(8)), row(5, 50, Some(11))];
+    // The clock of this computer is behind that of the former load, whose id stays the first.
+    world.clock = World::new().clock;
     let mut load = || {
         let mut attached = attach(&rows, None, DEFAULT_OVERLAP, &ALL);
         world.load(&mut attached, &source, &renamed, None, None)
@@ -244,6 +246,8 @@ fn mg_req_0390_3_a_table_renamed_elsewhere_is_read_whole() {
     let modes = texts(&world.registry(), "mode");
     let modes: Vec<&str> = modes.iter().flatten().map(String::as_str).collect();
     assert_eq!(modes, ["full", "full", "incremental"]);
+    let ids = texts(&world.registry(), "load_id");
+    assert!(ids.is_sorted(), "{ids:?}");
 }
 
 /// A load that reads whole a table renamed elsewhere, and that a crash stops, reads the rest of it

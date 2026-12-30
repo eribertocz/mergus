@@ -58,6 +58,12 @@ fn mg_req_1316_run_state_reads_lock_journal_and_runs() {
     journal
         .append(LineKind::Event, &step_started("s1", "customers", AT))
         .unwrap();
+    // Another model with the same code and the same inputs, whose step ended.
+    let invoices = step_started("s2", "invoices", late);
+    journal.append(LineKind::Event, &invoices).unwrap();
+    let ended = json!({"step_id": "s2", "model": "invoices"});
+    let ended = common::event(RUN, "step_finished", 5, late, ended);
+    journal.append(LineKind::Event, &ended).unwrap();
     let path = journal.path().to_path_buf();
     append_raw(&path, "{\"kind\": \"event\", \"da");
     let running = run_state(&FILES, &db, &settings, RUN).unwrap().unwrap();

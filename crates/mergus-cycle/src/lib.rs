@@ -64,7 +64,7 @@ pub use run::{
     Adopted, CANCELLED_EXIT_CODE, COMPLETE, Executed, FileErrors, Found, InPlace, InPlaceFile,
     InPlacePostgres, InPlaceTable, Limit, LimitStop, Limits, ModelTimeStop, ModelWork, PolarsModel,
     PolarsParameter, PolarsSource, PolarsStep, PolarsWork, ReadError, ReadPorts, Run, RunError,
-    RunLock, RunReport, Share, Shared, SqlInput, SqlRead, SqlWork, StepContext, StepEnd,
+    RunLock, RunReport, Shaped, Share, Shared, SqlInput, SqlRead, SqlWork, StepContext, StepEnd,
     StepEvents, Work, WorkZone, judge_results, model_wall_times, plan_project, publishes,
     read_project, sharing, with_share,
 };

@@ -335,9 +335,11 @@ impl Store {
     /// The number that `query` gives.
     fn number(&mut self, query: &SqlText, values: &[SqlValue]) -> Result<i64, PortError> {
         let batches = self.session.query_arrow(query, values)?;
-        let first = batches.iter().find(|batch| batch.num_rows() > 0);
-        let column = first.and_then(|batch| batch.column(0).as_primitive_opt::<Int64Type>());
-        Ok(column.map_or(0, |column| column.value(0)))
+        let mut numbers = batches
+            .iter()
+            .filter_map(|batch| batch.column(0).as_primitive_opt::<Int64Type>())
+            .flat_map(|column| column.iter().flatten());
+        Ok(numbers.next().unwrap_or_default())
     }
 
     /// Whether it has the loaded table `name`, written so.

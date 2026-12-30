@@ -280,3 +280,15 @@ fn flags_keep_the_short_form() {
     assert_eq!(parse_wall_time("2 hours"), None);
     assert_eq!(parse_wall_time("2d"), None);
 }
+
+/// MG-REQ-0391.2: the parameters of a former version, of the project and of an environment.
+#[test]
+fn mg_req_0391_2_former_parameters_say_what_to_write() {
+    for text in [
+        "name = \"sales\"\n[parameters]\nlimit = 3\n",
+        "name = \"sales\"\n[environments.dev.parameters]\nlimit = 3\n",
+    ] {
+        let (_, _, _, message) = one(ConfigKind::Project, text);
+        assert!(message.contains("there are no parameters"), "{message}");
+    }
+}

@@ -57,6 +57,7 @@ fn each_item_is_one_test() {
         json!({ "relationship": { "customer_id": "customers.id" } }),
         json!({ "freshness": { "sale_date": "1 day 12 hours" } }),
         json!({ "row_count_change": 20 }),
+        json!({ "one_row": true }),
     ];
     let warnings = [json!({ "expect": "amount >= 0 AND note <> 'a \"b\"'" })];
     let entries = read(&model(&items, &warnings)).unwrap();
@@ -77,6 +78,7 @@ fn each_item_is_one_test() {
             ("relationship.customer_id = \"customers.id\"", Action::Block),
             ("freshness.sale_date = \"1 day 12 hours\"", Action::Block),
             ("row_count_change = 20", Action::Block),
+            ("one_row = true", Action::Block),
             (
                 "expect = \"amount >= 0 AND note <> 'a \\\"b\\\"'\"",
                 Action::Warn
@@ -107,6 +109,7 @@ fn malformed() -> Vec<Value> {
         json!({ "row_count_change": -1 }),
         json!({ "expect": "amount >=" }),
         json!({ "expect": "amount > $limit" }),
+        json!({ "one_row": false }),
     ]
 }
 
@@ -139,6 +142,19 @@ fn wrong_items_are_refused() {
         message.contains("`accepted_values.\"a b\" = [\"x\"]`"),
         "{message}"
     );
+}
+
+/// MG-REQ-0600.4: an empty column and a repeated key break a rule of Pauta, and nothing else does.
+#[test]
+fn mg_req_0600_4_a_test_says_the_rule_of_pauta_it_is_of() {
+    for (item, rule) in [
+        (json!({ "not_null": "id" }), Some("T206")),
+        (json!({ "unique": "id" }), Some("T207")),
+        (json!({ "one_row": true }), Some("T207")),
+        (json!({ "row_count_change": 20 }), None),
+    ] {
+        assert_eq!(common::test(&item).rule(), rule, "{item}");
+    }
 }
 
 /// MG-REQ-0806.8: a sorted text per item with its action, however its value is written. What says

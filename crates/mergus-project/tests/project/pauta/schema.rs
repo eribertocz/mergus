@@ -61,6 +61,11 @@ fn mg_req_0600_4_a_declaration_is_told_what_the_schema_does_not_allow() {
             "columns:\n  id: {type: {list: int63}}",
             vec![(5, "`columns.id.type.list` cannot be `int63`")],
         ),
+        // The type of a column alone, and not a column without its type.
+        (
+            "columns:\n  id: {struct: {a: int63}}",
+            vec![(5, "`columns.id.struct.a` cannot be `int63`")],
+        ),
     ];
     let after_columns = [
         (

@@ -23,7 +23,7 @@ fn project() -> SimFileSystem {
         ("code/project.toml", "name = \"sales\"\n"),
         (
             "code/sources/erp.toml",
-            "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\nincremental = \"at\"\n[tables.items]\n",
+            "kind = \"database\"\nmode = \"copy\"\nconnection = { secret = \"erp\" }\n[tables.orders]\nincremental = \"at\"\n[tables.items]\n",
         ),
         (
             "code/sources/crm.toml",

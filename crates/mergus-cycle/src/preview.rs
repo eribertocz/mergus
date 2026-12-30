@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use arrow::array::{Array, AsArray, RecordBatch};
 use arrow::compute::cast;
-use arrow::datatypes::{DataType, Field, FieldRef, SchemaRef, TimeUnit};
+use arrow::datatypes::{DataType, Field, FieldRef, Schema, SchemaRef, TimeUnit};
 use arrow::error::ArrowError;
 use arrow::ipc::reader::FileReader;
 use mergus_contracts::hash::sha256_hex;
@@ -398,6 +398,38 @@ pub fn as_text(
     carried: &dyn Fn(&ResultColumn) -> bool,
     parser: &dyn SqlParser,
 ) -> Result<ReadModel, PortError> {
+    let sql = SqlText::external(&model.code);
+    let code: String = carried_text(&sql, columns, carried).into();
+    Ok(ReadModel {
+        definition_code: definition(parser, &code)?,
+        code,
+        ..model.clone()
+    })
+}
+
+/// Whether the values of `column` leave the engine exactly, so that its step can be kept.
+pub(crate) fn crosses(column: &ResultColumn) -> bool {
+    types::field(&column.name, &column.data_type).is_some()
+}
+
+/// The query that gives the result of `sql`, whose columns are `given`, with the values that a run
+/// cannot carry as text, and its columns.
+pub(crate) fn carried_result(sql: &SqlText, given: &[ResultColumn]) -> (SqlText, SchemaRef) {
+    let fields = given.iter().map(|column| {
+        let text = || Field::new(&column.name, DataType::Utf8, true);
+        types::field(&column.name, &column.data_type).unwrap_or_else(text)
+    });
+    let schema = Schema::new(fields.collect::<Vec<_>>());
+    (carried_text(sql, given, &crosses), Arc::new(schema))
+}
+
+/// The query that gives the result of `sql`, whose columns are `columns`, with each one that is not
+/// `carried` as the engine writes it.
+fn carried_text(
+    sql: &SqlText,
+    columns: &[ResultColumn],
+    carried: &dyn Fn(&ResultColumn) -> bool,
+) -> SqlText {
     // Two columns can have one name: each is read by its position.
     let positions: Vec<SqlText> = (0..columns.len())
         .map(|position| quote_identifier(&format!("c{position}")))
@@ -410,19 +442,13 @@ pub fn as_text(
         }
     });
     let step = quote_identifier("step");
-    let code: String = sql!(
-        "SELECT {read} FROM (\n{model}\n) AS {step}({positions})",
+    sql!(
+        "SELECT {read} FROM (\n{sql}\n) AS {step}({positions})",
         read = SqlText::join(read, &sql!(", ")),
-        model = SqlText::external(&model.code),
+        sql,
         step,
         positions = SqlText::join(&positions, &sql!(", "))
     )
-    .into();
-    Ok(ReadModel {
-        definition_code: definition(parser, &code)?,
-        code,
-        ..model.clone()
-    })
 }
 
 /// Rows of a result, as DuckDB writes them.

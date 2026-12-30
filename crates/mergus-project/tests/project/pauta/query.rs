@@ -30,7 +30,7 @@ const SOURCES: [(&str, &str); 5] = [
     (
         "code/models/report.model.yaml",
         "pauta: 1\nname: gold.report\n\
-         inputs: {orders: raw.orders, customers: raw.customers, \"año\": raw.clients}\n\
+         inputs: {orders: raw.orders, customers: raw.customers, \"año\": raw.clients, _days: raw.clients}\n\
          code: {duckdb: report.sql}\ncolumns: {a: int64}\n",
     ),
 ];
@@ -80,6 +80,10 @@ fn mg_req_0606_1_a_source_that_is_not_known_is_refused() {
     }
     let mut secret = known;
     secret["table_name"] = "secret".into();
+    // A place after the end of the text is none.
+    let mut after = secret.clone();
+    after["query_location"] = sql.len().into();
+    assert!(with("from_table", after)[0].starts_with("T203 1:1 "));
     let found = with("function", secret);
     assert!(
         matches!(found.as_slice(), [one] if one.starts_with("T203 ") && one.contains("secret")),

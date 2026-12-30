@@ -132,6 +132,8 @@ fn mg_req_0390_1_what_stops_a_rename_changes_nothing() {
     drop(held);
     let held = hold_writers(&RealFileSystem, &work).unwrap().unwrap();
     assert_eq!(machine.refused(MOVED).0, "MG-0320");
+    // What it would change is told all the same: nothing is written.
+    machine.runs(&MOVED.replace("--yes", "--dry-run"));
     drop(held);
     machine.is_hurried = false;
     assert_eq!(reader(&machine), READER);

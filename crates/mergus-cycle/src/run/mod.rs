@@ -50,7 +50,7 @@ pub use report::RunReport;
 pub use share::{Share, Shared, sharing, with_share};
 pub use shared_lock::{SharedLock, ended, shared_lock, shared_store, store_alone};
 pub use sql_work::{
-    InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, SqlInput, SqlRead, SqlWork,
+    InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, Shaped, SqlInput, SqlRead, SqlWork,
 };
 pub use work::{ModelWork, StepContext, Work};
 pub use work_zone::{RunLock, runs_ended};

@@ -76,11 +76,10 @@ impl Tables {
                 continue;
             };
             match self.raw.get(&name.to_lowercase()) {
-                Some(given) if !given.is_empty() => {
+                Some(given) => {
                     faults.extend(declaration.check_external(given));
                 }
-                // A load that found nothing leaves no table.
-                _ => faults.push(declaration.missing()),
+                None => faults.push(declaration.missing()),
             }
         }
         if faults.is_empty() {

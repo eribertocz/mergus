@@ -89,3 +89,34 @@ fn mg_req_0680_a_step_that_cannot_be_shown_says_why() {
     machine.preview(&asked("intermediate.large", None));
     assert_story!(machine, "not_shown");
 }
+
+/// A step whose columns only the data say, or whose values cannot leave DuckDB, is computed again
+/// in each step that reads it; the last one gives the declared columns.
+#[test]
+fn mg_req_0680_3_a_step_that_a_run_cannot_carry_is_shown() {
+    let machine = Machine::new(&SHOP);
+    machine.write(
+        "code/models/large.sql",
+        "WITH spans AS (\n  SELECT id, to_days(id) AS span FROM orders\n), wide AS (\n  \
+         PIVOT orders ON id USING count(*)\n), days AS (\n  \
+         SELECT max(datepart('day', span)) AS day FROM spans\n)\n\
+         SELECT CAST(day AS INTEGER) + CAST(\"3\" AS INTEGER) AS total FROM days, wide\n",
+    );
+    for step in [None, Some("spans"), Some("wide"), Some("days")] {
+        machine.preview(&asked("intermediate.large", step));
+    }
+    // Neither its columns are known before its rows, nor can their values leave DuckDB.
+    let wide = machine
+        .files
+        .read(&machine.root().join("code/models/large.sql"));
+    let wide = String::from_utf8(wide.unwrap()).unwrap();
+    let odd = wide.replace("USING count(*)", "USING max(to_days(id))");
+    machine.write("code/models/large.sql", &odd);
+    machine.preview(&asked("intermediate.large", Some("wide")));
+    machine.write(
+        "code/models/large.sql",
+        "PIVOT (SELECT 'total' AS name, id FROM orders) ON name USING CAST(sum(id) AS BIGINT)\n",
+    );
+    machine.preview(&asked("intermediate.large", None));
+    assert_story!(machine, "not_carried");
+}

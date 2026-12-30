@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use arrow::datatypes::Schema;
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
@@ -21,16 +21,16 @@ use mergus_project::{
     read_sql_steps,
 };
 
-use super::{Page, StepModels, as_text, read_page, salted};
+use super::{Page, StepModels, as_text, crosses, read_page, salted};
 use crate::compute::{
     Described, SqlModel, Tables, WorkContext, computed, is_personal, is_raw, loaded_inputs,
     polars_work, python_model, steps_to, stored, work,
 };
 use crate::planning::{last_tokens, request as plan_request, unplanned};
 use crate::{
-    CycleError, CyclePorts, Executed, ModelWork, ProjectView, Reuse, Run, RunError, Stop, Work,
-    find_model, named_model, needed_results, plan_project, project_diagnostic, reused, sharing,
-    warning_diagnostic, with_share,
+    CycleError, CyclePorts, Executed, ModelWork, ProjectView, Reuse, Run, RunError, Shaped, Stop,
+    Work, find_model, named_model, needed_results, plan_project, project_diagnostic, reused,
+    sharing, warning_diagnostic, with_share,
 };
 
 /// The code of a step that DuckDB cannot prepare: that of the rule it breaks, `T202`.
@@ -172,6 +172,8 @@ struct Steps<'w> {
     target: (String, String),
     /// Its columns as the engine names their types; `None` for a Polars step.
     columns: Option<Vec<ResultColumn>>,
+    /// They, once it ran, when only its data say which ones it has.
+    told: Arc<OnceLock<Vec<ResultColumn>>>,
     /// Whether its values are kept as text only, so that no later preview may read them.
     text: bool,
     /// The names of all the steps of the model.
@@ -186,8 +188,10 @@ impl<'p> Preview<'p> {
         } else {
             self.sql(step)?
         };
-        let (step, columns) = (steps.target.1.clone(), steps.columns.clone());
+        let step = steps.target.1.clone();
+        let (columns, told) = (steps.columns.clone(), Arc::clone(&steps.told));
         let mut page = self.rows(steps, rows)?;
+        let columns = columns.or_else(|| told.get().cloned());
         for (shown, column) in page.columns.iter_mut().zip(columns.unwrap_or_default()) {
             shown.data_type = column.data_type;
         }
@@ -238,6 +242,7 @@ impl<'p> Preview<'p> {
             raw,
             target: (step.to_owned(), step.to_owned()),
             columns: None,
+            told: Arc::default(),
             text: false,
             names,
         })
@@ -271,6 +276,7 @@ impl<'p> Preview<'p> {
             raw: upstream.found.raw,
             target: (String::new(), String::new()),
             columns: None,
+            told: Arc::default(),
             text: false,
             names,
         };
@@ -302,29 +308,23 @@ impl<'p> Preview<'p> {
         let Some(mut model) = split.at(position, parser).map_err(port)? else {
             return Ok(());
         };
-        let mut columns = None;
+        steps.columns = None;
+        let is_shaped = split.is_shaped_by_data(position);
         let mut sql = if is_last {
-            last(&model, split.is_shaped_by_data(position))?
+            last(&model, is_shaped)?
         } else {
-            // Only its data say its columns: the steps after it compute it again.
-            if split.is_shaped_by_data(position) && !is_target {
+            let types = match is_shaped {
+                true => None,
+                false => Some(self.described((&model, shown), from)?),
+            };
+            // Only its data say its columns, or its values stay in the engine: the steps after it
+            // compute it again.
+            let is_held = !types.as_ref().is_some_and(|it| it.iter().all(crosses));
+            if is_held && !is_target {
                 split.hold(position);
                 return Ok(());
             }
-            let mut types = self.described((&model, shown), from)?;
-            if !types.iter().all(crosses) {
-                split.hold(position);
-                if !is_target {
-                    return Ok(());
-                }
-                model = as_text(&model, &types, &crosses, parser).map_err(port)?;
-                columns = Some(types);
-                types = self.described((&model, shown), from)?;
-                steps.text = true;
-            }
-            let sql = given(&model, &types);
-            columns.get_or_insert(types);
-            sql
+            self.middle((&mut model, shown), types, from, steps)?
         };
         sql.personal = is_personal(self.read, self.model);
         let raw = &mut steps.raw;
@@ -336,9 +336,34 @@ impl<'p> Preview<'p> {
         from.tables.models.insert(name.clone(), sql.output);
         if is_target {
             steps.target = (name, shown.to_owned());
-            steps.columns = columns;
         }
         Ok(())
+    }
+
+    /// The query of the step `shown`, `model`, which is not the last one and whose columns are
+    /// `types`; `None` when only its data say them. What it has of a type that a run cannot carry
+    /// is given as text.
+    fn middle(
+        &self,
+        (model, shown): (&mut ReadModel, &str),
+        types: Option<Vec<ResultColumn>>,
+        from: &Read<'p>,
+        steps: &mut Steps<'p>,
+    ) -> Result<SqlModel, Stop> {
+        let Some(types) = types else {
+            let mut sql = given(model, &[]);
+            sql.shaped = Some(Shaped::Any(Arc::clone(&steps.told)));
+            return Ok(sql);
+        };
+        let mut sql = given(model, &types);
+        if !types.iter().all(crosses) {
+            let parser = self.context.ports.sql_parser;
+            *model = as_text(model, &types, &crosses, parser).map_err(port)?;
+            sql = given(model, &self.described((model, shown), from)?);
+            steps.text = true;
+        }
+        steps.columns = Some(types);
+        Ok(sql)
     }
 
     /// The columns of the step `shown`, as `model`, prepared against those of what it reads.
@@ -572,7 +597,8 @@ impl<'p> Preview<'p> {
             Err(error) => return Err(self.failed(error, &steps.names, shown)),
         }
         let page = read_page(database, self.context.ports.files, &result, rows).map_err(port)?;
-        if steps.text {
+        let is_text = |given: &Vec<ResultColumn>| !given.iter().all(crosses);
+        if steps.text || steps.told.get().is_some_and(is_text) {
             self.cycle.forget(&found.fingerprint)?;
         }
         Ok(page)
@@ -616,11 +642,6 @@ struct Read<'w> {
     inputs: RunInputs<'w>,
 }
 
-/// Whether the values of `column` leave the engine exactly, so that its step can be kept.
-fn crosses(column: &ResultColumn) -> bool {
-    types::field(&column.name, &column.data_type).is_some()
-}
-
 /// A port that failed while the project or a result was read, with the code of its kind when it
 /// has one (MG-REQ-0153).
 fn port(error: PortError) -> CycleError {
@@ -638,7 +659,7 @@ fn last(model: &ReadModel, is_shaped: bool) -> Result<SqlModel, Stop> {
     sql.shaped = is_shaped.then(|| {
         let mut declaration = model.declaration.clone();
         declaration.with_code(&model.code);
-        declaration
+        Shaped::Declared(Box::new(declaration))
     });
     Ok(sql)
 }

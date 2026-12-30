@@ -292,6 +292,9 @@ fn mg_req_0387_4_only_the_whole_name_changes_in_its_line() {
         assert_eq!(renamed.as_deref(), Ok(changed), "{text}");
     }
     assert_eq!(yaml_text::replaced("name: [\n", &place, "gold.b"), Err(2));
+    // A longer text of the same line would change too.
+    let tagged = "{pauta: 1, name: gold.a, tags: [\"see gold.a\"]}\n";
+    assert_eq!(yaml_text::replaced(tagged, &place, "gold.b"), Err(1));
 }
 
 #[test]

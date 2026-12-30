@@ -25,7 +25,7 @@ use mergus_load::{
 };
 use mergus_plan::Plan;
 use mergus_ports::{Database, Python, SqlText};
-use mergus_project::{Declaration, ReadModel, ReadProject, declared_result, model_sql};
+use mergus_project::{ReadModel, ReadProject, declared_result, model_sql};
 
 pub(crate) use columns::{Tables, declared};
 pub(crate) use inputs::{Tokens, loaded_inputs, raw_tokens, run_inputs};
@@ -33,7 +33,8 @@ pub(crate) use polars::{polars_work, python_model, steps_to};
 pub use source::attach_source;
 
 use crate::{
-    CycleError, CyclePorts, InPlace, ModelWork, SqlInput, SqlRead, SqlWork, Stop, Work, find_model,
+    CycleError, CyclePorts, InPlace, ModelWork, Shaped, SqlInput, SqlRead, SqlWork, Stop, Work,
+    find_model,
 };
 use in_place::{in_place, read_in_place};
 
@@ -139,13 +140,13 @@ impl<'w> Described<'w> {
 pub(crate) struct SqlModel {
     /// The query that runs: the text of the person in one that gives the declared columns.
     pub(crate) sql: SqlText,
-    /// The declaration whose columns the text of the person has to give, when only its data say
-    /// which ones it gives.
-    pub(crate) shaped: Option<Declaration>,
+    /// The columns that the text of the person has to give, when only its data say which ones it
+    /// gives.
+    pub(crate) shaped: Option<Shaped>,
     /// Each name that the text reads a table by, with the table.
     pub(crate) reads: Vec<(String, String)>,
-    /// The file of the text of the person.
-    pub(crate) path: String,
+    /// The file of the text of the person; `None` when the text is of Mergus.
+    pub(crate) path: Option<String>,
     /// Whether it reads or gives a column of personal data.
     pub(crate) personal: bool,
     /// Its columns.
@@ -163,9 +164,9 @@ impl SqlModel {
         let shaped = model.query.as_ref().is_some_and(|it| it.shaped_by_data);
         Ok(Self {
             sql: declared_result(declaration, &model.code),
-            shaped: shaped.then(|| declaration.clone()),
+            shaped: shaped.then(|| Shaped::Declared(Box::new(declaration.clone()))),
             reads: Self::names(model),
-            path: model.options.path.clone(),
+            path: Some(model.options.path.clone()),
             personal: false,
             output: declared(declaration)?,
         })
@@ -177,7 +178,7 @@ impl SqlModel {
             sql: model_sql(&model.code),
             shaped: None,
             reads: Self::names(model),
-            path: model.options.path.clone(),
+            path: Some(model.options.path.clone()),
             personal: false,
             output,
         }
@@ -241,7 +242,7 @@ pub(crate) fn computed<'a>(
         files: context.ports.files,
         sql: sql.sql.clone(),
         shaped: sql.shaped.clone(),
-        path: Some(sql.path.clone()),
+        path: sql.path.clone(),
         personal: sql.personal,
         reads: reads.collect::<Result<_, CycleError>>()?,
         catalogs,

@@ -339,3 +339,28 @@ fn chain_code(error: &ChainError) -> &'static str {
         _ => error.code().unwrap_or(INTERNAL),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use mergus_contracts::Text;
+
+    use super::{PublicationStep, PublishError, StepFailure};
+
+    /// MG-REQ-0600.4: a test that blocks says the rule that the table breaks.
+    #[test]
+    fn mg_req_0600_4_a_failed_check_says_its_rule() {
+        let of = |rule: Option<&str>| PublishError::Check {
+            step: PublicationStep::Tests,
+            failure: StepFailure {
+                rule: rule.map(str::to_owned),
+                name: "gold.a".to_owned(),
+                code: None,
+                message: Text::verbatim("one"),
+            },
+        };
+        assert_eq!(of(Some("T207")).rule(), Some("T207"));
+        assert_eq!(of(None).rule(), None);
+        let model = "gold.a".to_owned();
+        assert_eq!(PublishError::NoLevel { model }.rule(), None);
+    }
+}

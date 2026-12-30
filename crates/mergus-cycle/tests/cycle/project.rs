@@ -13,6 +13,7 @@ mod served;
 mod shared;
 mod shown;
 mod story;
+mod told;
 
 use std::cell::RefCell;
 use std::fmt::Write as _;

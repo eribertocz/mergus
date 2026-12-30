@@ -9,7 +9,8 @@ use arrow::array::{
     TimestampMicrosecondArray,
 };
 use arrow::datatypes::{DataType, Decimal128Type, Field, Int64Type, Schema, TimeUnit};
-use mergus_engine_polars::{Input, Output};
+use mergus_contracts::Text;
+use mergus_engine_polars::{Input, Output, PolarsError, StepFailure as Raised};
 use mergus_ports::{CancelToken, FileSystem, PortError};
 use mergus_sim::{SimFileSystem, SimPython};
 
@@ -122,6 +123,57 @@ fn mg_req_0153_an_input_that_is_missing_or_damaged_keeps_its_kind() {
     assert!(matches!(opened, Some(PortError::Undecodable(_))));
 }
 
+/// MG-REQ-1038.2: what Python says of a model that may read personal data is not told: its values may
+/// be in it. The code of the failure stays.
+#[test]
+fn mg_req_1038_2_what_python_says_of_personal_data_is_not_told() {
+    let (files, python) = (SimFileSystem::new(), SimPython::new());
+    let said = |personal, error: &PolarsError| {
+        let work = PolarsWork {
+            python: &python,
+            files: &files,
+            model: PolarsModel {
+                name: "orders".to_owned(),
+                module: PathBuf::from("/orders.py"),
+                lib: PathBuf::from("/lib"),
+                steps: Vec::new(),
+            },
+            schemas: BTreeMap::new(),
+            raw: BTreeMap::new(),
+            output: None,
+            personal,
+        };
+        let failure = work.failure(error);
+        (failure.code, failure.message.to_string().contains("ana"))
+    };
+    let step = PolarsError::StepFailed {
+        model: "orders".to_owned(),
+        step: "orders".to_owned(),
+        failure: Raised::Exception {
+            kind: "ValueError".to_owned(),
+            message: "ana is not a number".to_owned(),
+        },
+    };
+    let child = PolarsError::Child {
+        model: "orders".to_owned(),
+        reason: Text::verbatim("ana is not a number"),
+    };
+    let load = PolarsError::LoadFailed {
+        model: "orders".to_owned(),
+        file: "/orders.py".to_owned(),
+        kind: "NameError".to_owned(),
+        message: "ana is not defined".to_owned(),
+    };
+    for (error, code, told) in [
+        (&step, Some("MG-0627"), false),
+        (&child, None, false),
+        (&load, Some("MG-0628"), true),
+    ] {
+        assert_eq!(said(true, error), (code, told), "{error}");
+        assert_eq!(said(false, error), (code, true), "{error}");
+    }
+}
+
 /// A result is written with the declared columns, in their order and their types, whatever order
 /// and capitals the steps give them (MG-REQ-0604.4).
 #[test]
@@ -154,4 +206,15 @@ fn mg_req_0604_a_polars_result_has_the_declared_columns() {
     let year = read[0].column(0).as_primitive::<Int64Type>().value(0);
     let total = read[0].column(1).as_primitive::<Decimal128Type>().value(0);
     assert_eq!((year, total), (2026, 150));
+
+    // A value that does not fit is an error, and not a NULL.
+    let narrow = Schema::new(vec![Field::new("año", DataType::Int8, true)]);
+    let mut output = StoredResult {
+        files: &files,
+        path,
+        declared: Some(Arc::new(narrow)),
+        writer: None,
+    };
+    output.start(&given.schema()).unwrap();
+    assert!(output.write(&given).is_err());
 }

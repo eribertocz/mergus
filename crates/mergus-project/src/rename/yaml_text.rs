@@ -42,7 +42,6 @@ pub(super) fn replaced(text: &str, places: &[Place], new: &str) -> Result<String
     let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_owned).collect();
     for (number, old) in places {
         let line = lines.get_mut(number.saturating_sub(1)).ok_or(*number)?;
-        // Two places of one line may have the same name, which the first of them changed.
         if let Some(changed) = in_line(line, old, new) {
             *line = changed;
         }
@@ -58,7 +57,7 @@ pub(super) fn replaced(text: &str, places: &[Place], new: &str) -> Result<String
     }
 }
 
-/// `line` with `new` where the whole value `old` is; `None` when it is not there as it is.
+/// `line` with `new` where the whole value `old` is.
 fn in_line(line: &str, old: &str, new: &str) -> Option<String> {
     let is_edge = |character: Option<char>, more: &str| {
         character.is_none_or(|it| it.is_whitespace() || more.contains(it))
@@ -82,7 +81,7 @@ fn in_line(line: &str, old: &str, new: &str) -> Option<String> {
         rest = at + old.len();
     }
     changed.push_str(line.get(rest..)?);
-    (rest > 0).then_some(changed)
+    Some(changed)
 }
 
 /// Whether `after` is `before` with `new` in each text of `olds` that begins on one of `lines`,

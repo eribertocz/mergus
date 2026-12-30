@@ -136,12 +136,16 @@ pub fn run_segment(
     run(database, files, (segment, None), cancel)
 }
 
-/// A query that `segment` runs, and what says whether its columns are the expected ones: for a
-/// query that only its data say the columns of, such as a `PIVOT` without values.
-pub type Shape<'a> = (&'a SqlText, &'a dyn Fn(&[ResultColumn]) -> bool);
+/// A query that only its data say the columns of, such as a `PIVOT` without values, and what gives,
+/// by the ones it has, the SQL that the segment runs and the columns of its output; `None` when
+/// they are not the expected ones.
+pub type Shape<'a> = (
+    &'a SqlText,
+    &'a dyn Fn(&[ResultColumn]) -> Option<(SqlText, SchemaRef)>,
+);
 
-/// [`run_segment`], once the query of `shape`, described over the data of the inputs, has the
-/// expected columns.
+/// [`run_segment`], once the query of `shape` is described over the data of the inputs, with the
+/// SQL and the output that it gives.
 ///
 /// # Errors
 ///
@@ -232,7 +236,8 @@ fn run_locked(
     held: &Held,
     cancel: &CancelToken,
 ) -> Result<(), EngineError> {
-    prepare(session, files, (segment, shape, held), cancel)?;
+    let shaped = prepare(session, files, (segment, shape, held), cancel)?;
+    let segment = shaped.as_ref().unwrap_or(segment);
     let result = StepResult { segment, cancel };
     match segment.output.boundary.transport {
         Transport::SharedMemory => write_shared(session, files, &result),
@@ -241,33 +246,36 @@ fn run_locked(
 }
 
 /// Opens the inputs of `segment` in its locked `session`, makes its views and checks the
-/// described result of its SQL against its output, and the columns of `shape`: what comes before
-/// its rows are read.
+/// described result of its SQL against its output: what comes before its rows are read. With a
+/// `shape`, returns the segment with the SQL and the output that it gives.
 pub(crate) fn prepare(
     session: &mut dyn DatabaseConnection,
     files: &dyn FileSystem,
     (segment, shape, held): (&Segment, Option<Shape<'_>>, &Held),
     cancel: &CancelToken,
-) -> Result<(), EngineError> {
+) -> Result<Option<Segment>, EngineError> {
     open_inputs(session, files, segment, held, cancel)?;
     let output = &segment.output;
     for view in &segment.views {
         // It fails when there is no such table, or when it lacks a column.
         create_view(session, view).map_err(|error| rejected(&output.name, error))?;
     }
-    if let Some((query, expected)) = shape {
+    let mut shaped = shape.map(|_| segment.clone());
+    if let (Some((query, by_columns)), Some(segment)) = (shape, &mut shaped) {
         let given = session.describe(query, &[]);
         let given = given.map_err(|error| rejected(&output.name, error.into()))?;
-        if !expected(&given) {
-            let model = output.name.clone();
-            return Err(EngineError::OtherColumns { model });
-        }
+        let model = output.name.clone();
+        let shaped = by_columns(&given).ok_or(EngineError::OtherColumns { model })?;
+        (segment.sql, segment.output.schema) = shaped;
     }
+    let segment = shaped.as_ref().unwrap_or(segment);
+    let output = &segment.output;
     let describe = sql!("DESCRIBE {query}", query = segment.sql);
     let result = (text!("engine-duckdb-the-result"), true);
     // `DESCRIBE` is the first statement that runs the step's SQL: DuckDB failing it is
     // DuckDB rejecting that SQL.
-    described(session, &describe, output, result).map_err(|error| rejected(&output.name, error))
+    described(session, &describe, output, result).map_err(|error| rejected(&output.name, error))?;
+    Ok(shaped)
 }
 
 /// Makes `view` in `session`.

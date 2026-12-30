@@ -54,8 +54,10 @@ fn mg_req_0604_a_type_is_the_one_of_its_field() {
 /// DuckDB quotes the names of a struct only when they need it.
 #[test]
 fn mg_req_0604_a_struct_is_one_type_quoted_or_not() {
-    let bare = field("c", "STRUCT(id INTEGER, año DATE)");
-    assert_eq!(bare, field("c", "STRUCT(\"id\" INTEGER, \"año\" DATE)"));
+    let bare = field("c", "STRUCT(id_1 INTEGER, año DATE, 😀 DATE)");
+    let quoted = "STRUCT(\"id_1\" INTEGER, \"año\" DATE, \"😀\" DATE)";
+    assert!(bare.is_some());
+    assert_eq!(bare, field("c", quoted));
     assert!(bare.is_some());
 }
 

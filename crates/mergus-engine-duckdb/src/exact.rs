@@ -154,10 +154,58 @@ fn same(left: &ArrayRef, right: &ArrayRef, row: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use arrow::array::TimestampMillisecondArray;
-    use arrow::datatypes::TimeUnit;
+    use arrow::array::{ListArray, TimestampMillisecondArray};
+    use arrow::datatypes::{Int64Type, TimeUnit};
 
-    use super::{Arc, ArrayRef, DataType, Field, RecordBatch, Schema, conform};
+    use super::{Arc, ArrayRef, DataType, Field, RecordBatch, Schema, alike, conform};
+
+    /// Two structures are alike when each part has its name and its type in both.
+    #[test]
+    fn mg_req_0604_4_a_structure_is_alike_only_with_its_own_parts() {
+        let of = |parts: &[(&str, DataType)]| {
+            let parts = parts.iter();
+            let parts = parts.map(|(name, kind)| Field::new(*name, kind.clone(), true));
+            DataType::Struct(parts.collect())
+        };
+        let list = |name: &str| DataType::List(Arc::new(Field::new(name, DataType::Int8, true)));
+        let one = of(&[("a", list("item"))]);
+        assert!(alike(&one, &of(&[("a", list("element"))])));
+        let map = |key: &str, value: DataType| {
+            let pair = of(&[(key, DataType::Utf8), ("value", value)]);
+            DataType::Map(Arc::new(Field::new("entries", pair, false)), false)
+        };
+        let ids = map("key", DataType::Int8);
+        assert!(alike(&ids, &map("keys", DataType::Int8)));
+        assert!(!alike(&ids, &map("key", DataType::Int16)));
+        for other in [
+            of(&[("b", list("item"))]),
+            of(&[("a", DataType::Int8)]),
+            of(&[("a", list("item")), ("b", DataType::Int8)]),
+            of(&[]),
+            list("item"),
+        ] {
+            assert!(!alike(&one, &other), "{other}");
+        }
+    }
+
+    /// A list whose values do not fit in those of the other is not converted.
+    #[test]
+    fn mg_req_0180_a_list_is_converted_only_with_all_its_values() {
+        let list = |values: Vec<Option<i64>>| {
+            ListArray::from_iter_primitive::<Int64Type, _, _>([Some(values)])
+        };
+        let of = |name: &str, kind| DataType::List(Arc::new(Field::new(name, kind, true)));
+        let done = |values, kind| {
+            let values: ArrayRef = Arc::new(list(values));
+            let batch = RecordBatch::try_from_iter([("ids", values)]).unwrap();
+            let declared = Schema::new(vec![Field::new("ids", kind, true)]);
+            conform("events", &batch, &Arc::new(declared))
+        };
+        assert!(done(vec![Some(300), None], of("element", DataType::Int64)).is_ok());
+        assert!(done(vec![Some(3), None], of("item", DataType::Int8)).is_ok());
+        let error = done(vec![Some(300)], of("item", DataType::Int8)).unwrap_err();
+        assert_eq!(error.code(), Some("MG-0101"), "{error}");
+    }
 
     /// An instant counted in another unit is not the same number.
     #[test]

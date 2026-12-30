@@ -303,10 +303,10 @@ mod tests {
 
     #[test]
     fn mg_req_0600_a_declaration_is_yaml_with_the_types_of_json() {
-        let text = "a: no\nb: 2026-01-05\nc: [1, -2.50, 1e3, .5]\nd: ~\ne: \"1\"\non: true\nf:\n";
+        let text = "a: no\nb: 2026-01-05\nc: [1, -2.50, 1e3, .5, x.5, x., 1.x, 1ex]\nd: ~\ne: \"1\"\non: true\nf:\n";
         let node = read(text.as_bytes()).unwrap();
         let expected = json!({
-            "a": "no", "b": "2026-01-05", "c": [1, -2.5, 1000.0, 0.5], "d": null, "e": "1",
+            "a": "no", "b": "2026-01-05", "c": [1, -2.5, 1000.0, 0.5, "x.5", "x.", "1.x", "1ex"], "d": null, "e": "1",
             "on": true, "f": null,
         });
         assert_eq!(node.to_json(), expected);

@@ -9,11 +9,13 @@ use mergus_load::{RAW, SqlCatalog};
 use mergus_plan::StepFailure;
 use std::cell::RefCell;
 use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
 
 use mergus_ports::{Database, FileSystem, PostgresSource, ResultColumn, SqlText, said_of};
 use mergus_project::{Declaration, Fault, Rule, check_result, code_alone};
 
 use super::{ModelWork, StepContext};
+use crate::preview::carried_result;
 
 /// The variable of a message that names a catalog.
 const CATALOG: &str = "catalog";
@@ -27,6 +29,15 @@ pub struct SqlRead {
     pub table: String,
     /// The columns that the SQL sees of it.
     pub columns: SchemaRef,
+}
+
+/// The columns that a query has to give, when only its data say which ones it gives.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shaped {
+    /// Those of a declaration, whose code it is.
+    Declared(Box<Declaration>),
+    /// Any, told here: it is a step of a preview, which declares none.
+    Any(Arc<OnceLock<Vec<ResultColumn>>>),
 }
 
 /// The result of a model that a [`SqlWork`] reads.
@@ -94,9 +105,9 @@ pub struct SqlWork<'a> {
     pub files: &'a dyn FileSystem,
     /// The step's SQL.
     pub sql: SqlText,
-    /// The declaration whose columns the text of the person has to give, when only its data say
-    /// which ones it gives (MG-REQ-0630.5).
-    pub shaped: Option<Declaration>,
+    /// The columns that it has to give, when only its data say which ones it gives
+    /// (MG-REQ-0630.5).
+    pub shaped: Option<Shaped>,
     /// The file of the text of the person, which its errors name; `None` for a query that nobody
     /// wrote.
     pub path: Option<String>,
@@ -118,21 +129,22 @@ pub struct SqlWork<'a> {
 impl ModelWork for SqlWork<'_> {
     fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
         let segment = self.segment(context)?;
-        let Some(declaration) = &self.shaped else {
-            let run = |on: &dyn Database| run_segment(on, self.files, &segment, context.cancel);
-            let ran = context.on(self.database, run);
-            return ran.map_err(|error| self.failure(context, &error));
-        };
-        let query = code_alone(declaration);
         let faults = RefCell::new(Vec::new());
-        let expected = |given: &[ResultColumn]| {
-            let found = check_result(declaration, given);
-            let is_expected = found.is_empty();
-            faults.replace(found);
-            is_expected
-        };
         let run = |on: &dyn Database| {
-            let shaped = (&segment, (&query, &expected as &dyn Fn(&_) -> bool));
+            let (query, by_columns): (_, &dyn Fn(&[ResultColumn]) -> _) = match &self.shaped {
+                None => return run_segment(on, self.files, &segment, context.cancel),
+                Some(Shaped::Declared(declaration)) => (&code_alone(declaration), &|given| {
+                    let found = check_result(declaration, given);
+                    let is_expected = found.is_empty();
+                    faults.replace(found);
+                    is_expected.then(|| (self.sql.clone(), self.output.clone()))
+                }),
+                Some(Shaped::Any(told)) => (&self.sql, &|given| {
+                    told.get_or_init(|| given.to_vec());
+                    Some(carried_result(&self.sql, given))
+                }),
+            };
+            let shaped = (&segment, (query, by_columns));
             run_shaped_segment(on, self.files, shaped, context.cancel)
         };
         let ran = context.on(self.database, run);

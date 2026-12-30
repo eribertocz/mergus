@@ -110,15 +110,11 @@ fn read_by<'a>(
                 sql: sql!("SELECT * FROM {name}", name = quote_identifier(name)),
                 shaped: None,
                 reads: vec![(name.clone(), name.clone())],
-                path: String::new(),
+                path: None,
                 personal: false,
                 output: schema.clone(),
             };
             let segment = computed(context, project, (&sql, tables), inputs, raw)?;
-            let segment = SqlWork {
-                path: None,
-                ..segment
-            };
             segments.insert(name.clone(), segment);
         }
         schemas.insert(name.clone(), schema);

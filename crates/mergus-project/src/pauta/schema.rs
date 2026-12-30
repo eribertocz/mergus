@@ -202,7 +202,6 @@ fn allowed(schema: &Value, error: &ValidationError<'_>) -> Vec<String> {
             .map(|node| follow(schema, node))
             .and_then(|node| match node {
                 Value::Array(items) => items.get(part.parse::<usize>().ok()?),
-                other if part == "$ref" => Some(other),
                 other => other.get(&part),
             });
     }

@@ -88,8 +88,7 @@ fn header(line: &str, path: &[&str], new: &str) -> Option<String> {
     let (inside, rest) = start.split_at_checked(end)?;
     let keys = keys_of(inside)?;
     let (last, folders) = path.split_last()?;
-    let is_own = keys.len() >= path.len()
-        && keys.iter().zip(folders).all(|(key, folder)| key == folder)
+    let is_own = keys.iter().zip(folders).all(|(key, folder)| key == folder)
         && keys.get(folders.len()).is_some_and(|key| key == last);
     is_own.then(|| {
         let keys = keys.iter().enumerate().map(|(at, key)| {
