@@ -122,8 +122,8 @@ const PAUSE: Duration = Duration::from_millis(100);
 ///
 /// # Errors
 ///
-/// Fails as [`other_run_alive`] does.
-pub(crate) fn runs_ended(
+/// Fails when another run is alive, or the work folder cannot be read.
+pub fn runs_ended(
     files: &dyn FileSystem,
     clock: &dyn Clock,
     work: &Path,

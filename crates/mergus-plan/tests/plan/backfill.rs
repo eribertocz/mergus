@@ -1,11 +1,11 @@
-//! Storage, backfill and history options: MG-REQ-0656, MG-REQ-0657 and MG-REQ-0661.
+//! Storage, backfill and history options: MG-REQ-0389, MG-REQ-0657 and MG-REQ-0661.
 
 #![cfg(test)]
 
 use crate::common;
 
 use common::refresh::{configured, day, periods, plan_of, range, refresh_errors, step_of, texts};
-use common::{model, names, planned, request};
+use common::{model, planned, request};
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason, StepRefresh};
 use mergus_plan::{
     Backfill, By, Deletes, PlanError, Refresh, RefreshError, Storage, plan, refresh,
@@ -13,20 +13,16 @@ use mergus_plan::{
 use serde_json::json;
 
 #[test]
-fn mg_req_0656_intermediates_not_stored_by_default() {
-    let mut published = model("fact_sales", &["int_orders", "int_returns"]);
+fn mg_req_0389_every_model_is_stored_and_gold_is_published() {
+    let mut published = model("fact_sales", &["int_orders"]);
     published.published = true;
-    let on_the_fly = model("int_orders", &[]);
-    let materialized = configured("int_returns", &[], &[("materialize", json!(true))]);
     let plan = planned(
-        &[published, on_the_fly, materialized],
-        &request(&["fact_sales", "int_orders", "int_returns"]),
+        &[published, model("int_orders", &[])],
+        &request(&["fact_sales", "int_orders"]),
     );
     assert_eq!(plan.storage("fact_sales"), Some(Storage::Published));
-    assert_eq!(plan.storage("int_orders"), Some(Storage::NotStored));
-    assert_eq!(plan.storage("int_returns"), Some(Storage::Internal));
+    assert_eq!(plan.storage("int_orders"), Some(Storage::Internal));
     assert_eq!(plan.storage("unknown"), None);
-    assert_eq!(plan.stored(), names(&["fact_sales", "int_returns"]));
 }
 
 #[test]
@@ -129,8 +125,8 @@ fn mg_req_0657_model_without_partition_rejected() {
     assert_eq!(errors[0].code(), "MG-0606");
     assert_eq!(
         errors[0].to_string(),
-        "model `fact_sales` cannot be backfilled: it has no `partition_by`; give it \
-         `partition_by = \"date_trunc('<grain>', <column>)\"`"
+        "model `fact_sales` cannot be backfilled: its declaration has no `parts`, so it has no \
+         periods to compute again; run it without a backfill"
     );
 }
 

@@ -16,7 +16,7 @@ use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_load::store_of;
 use mergus_plan::{Plan, Storage, physical_name};
 use mergus_ports::{Clock, Database, DuckLakeAccess, FileSystem};
-use mergus_project::{Configuration, Layout, PROD, Source, is_dev};
+use mergus_project::{Configuration, Layout, Model, PROD, Source, is_dev};
 use mergus_publish::{
     PROD_UNREADABLE, Previous, ProdUnreadable, placed_today, prod_warehouse, published_in,
 };
@@ -165,13 +165,10 @@ pub fn prod_manifest(
     }))
 }
 
-/// The published name of each gold model of `layout`, by model name.
-fn published(layout: &Layout) -> BTreeMap<&str, String> {
-    layout
-        .models
-        .iter()
-        .filter_map(|model| Some((model.name.as_str(), model.published_name()?)))
-        .collect()
+/// The name of each model of `layout` that is published.
+fn published(layout: &Layout) -> BTreeSet<&str> {
+    let models = layout.models.iter().map(|model| model.name.as_str());
+    models.filter(|name| Model::is_published(name)).collect()
 }
 
 /// The definition of each gold model of `layout` in the `prod` manifest `prod`, by model name:
@@ -181,9 +178,9 @@ fn published(layout: &Layout) -> BTreeMap<&str, String> {
 pub fn reused_definitions(layout: &Layout, prod: &MergusManifest) -> BTreeMap<String, String> {
     published(layout)
         .into_iter()
-        .filter_map(|(model, name)| {
+        .filter_map(|name| {
             let entry = prod.tables.iter().find(|table| table.name == name)?;
-            Some((model.to_owned(), entry.definition.clone()?))
+            Some((name.to_owned(), entry.definition.clone()?))
         })
         .collect()
 }
@@ -199,7 +196,7 @@ pub fn masked_models(models: &[(&str, &[String])], sources: &[Source]) -> BTreeS
         for table in declared_tables(source) {
             let held = decisions.table(&table.name);
             if held.values().any(|decision| decision.label().is_some()) {
-                let names = table.raw(&source.name);
+                let names = table.raw();
                 masked.extend([names.current, names.changes].map(|name| name.to_lowercase()));
             }
         }
@@ -240,12 +237,13 @@ pub fn check_shared_writes(
         if plan.reused(&step.model) {
             continue;
         }
-        let (Some(name), Some(definition)) =
-            (names.get(step.model.as_str()), plan.definition(&step.model))
-        else {
+        let Some(definition) = plan.definition(&step.model) else {
             continue;
         };
-        let physical = physical_name(name, definition);
+        if !names.contains(step.model.as_str()) {
+            continue;
+        }
+        let physical = physical_name(&step.model, definition);
         if shared.contains(physical.as_str()) {
             return Err(ReuseError::SharedTable {
                 model: step.model.clone(),
@@ -264,8 +262,9 @@ pub fn reused_entry<'m>(
     prod: &'m MergusManifest,
     model: &str,
 ) -> Option<&'m Table> {
-    let name = published(layout).remove(model)?;
-    prod.tables.iter().find(|table| table.name == name)
+    let published = published(layout);
+    let mut tables = prod.tables.iter();
+    tables.find(|table| table.name == model && published.contains(model))
 }
 
 /// The project as `prod` sees it, which [`read_reused`] reads the `prod` gold of.

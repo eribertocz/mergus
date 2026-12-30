@@ -81,7 +81,7 @@ impl fmt::Display for LocatedError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.origin {
             Origin::File { path, line } => write!(formatter, "{path}:{line}: {}", self.error),
-            Origin::Convention | Origin::Default => write!(formatter, "{}", self.error),
+            Origin::Default => write!(formatter, "{}", self.error),
         }
     }
 }
@@ -96,7 +96,7 @@ impl From<LocatedError> for ProjectError {
         let message = located.error.text();
         let (path, line) = match located.origin {
             Origin::File { path, line } => (path, line),
-            Origin::Convention | Origin::Default => (String::new(), 1),
+            Origin::Default => (String::new(), 1),
         };
         Self::InvalidTest {
             path,

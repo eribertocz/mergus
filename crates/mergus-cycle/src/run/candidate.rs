@@ -256,7 +256,10 @@ impl<'a> Candidates<'a> {
         current: &dyn Fn(&str) -> bool,
         alone: bool,
     ) -> Result<(), RunError> {
-        let path = self.dir.with_extension("json");
+        // The name of a model has dots: the extension is added, and replaces nothing.
+        let mut path = self.dir.clone().into_os_string();
+        path.push(".json");
+        let path = PathBuf::from(path);
         // A record that is missing or broken names nothing: its results are computed again.
         let mut named: BTreeMap<String, String> = self
             .files

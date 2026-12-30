@@ -155,6 +155,7 @@ pub struct Verified {
 /// The failure of a caller that plans summaries it cannot build.
 fn no_summaries(plan: &SummaryPlan) -> StepFailure {
     StepFailure {
+        rule: None,
         name: plan.name.clone(),
         code: Some("MG-1304"),
         message: text!("publish-builds-no-summary"),

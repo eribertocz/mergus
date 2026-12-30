@@ -1,5 +1,5 @@
 // size: the one store of the intermediates: opened, read for a plan and its steps, and written
-//! Stored intermediates (MG-REQ-0526): an intermediate model with `materialize = true` is
+//! Stored intermediates (MG-REQ-0526): every intermediate model is
 //! stored in the schema `intermediate` of the store.
 //!
 //! [`Intermediates`] reads the rows of `mergus.stored` for the plan, gives the
@@ -23,7 +23,7 @@ use mergus_load::{
     CatalogSecrets, InputError, RAW, RawError, SqlCatalog, attach_kind, store_of,
     take_raw_snapshot, written,
 };
-use mergus_plan::{Plan, StepFailure, Storage, StoredTable, physical_name};
+use mergus_plan::{Plan, StepFailure, Storage, StoredTable, stored_name};
 use mergus_ports::{
     Clock, Database, DuckLakeAccess, FileSystem, Operation, Place, PortError, PortName,
 };
@@ -175,8 +175,8 @@ impl<'a> Intermediates<'a> {
         Ok(files)
     }
 
-    /// `models`, the works of the models of `plan`, such that each intermediate with
-    /// `materialize = true` is stored once it passed its tests, its step failing when it cannot be
+    /// `models`, the works of the models of `plan`, such that each intermediate
+    /// is stored once it passed its tests, its step failing when it cannot be
     /// (MG-REQ-0526.7).
     #[must_use]
     pub fn storing<'w>(
@@ -298,6 +298,7 @@ impl<'a> Intermediates<'a> {
     /// The failure `error` of `name`, naming the catalog by its file or secret reference.
     fn failure(&self, name: &str, error: &RawError) -> StepFailure {
         StepFailure {
+            rule: None,
             name: name.to_owned(),
             code: error.code(),
             message: error.text(),
@@ -346,7 +347,7 @@ fn materialized(plan: &Plan) -> impl Iterator<Item = (&Step, String)> {
     plan.document().steps.iter().filter_map(|step| {
         let stored = plan.storage(&step.model) == Some(Storage::Internal);
         let definition = plan.definition(&step.model).filter(|_| stored)?;
-        Some((step, physical_name(&step.model, definition)))
+        Some((step, stored_name(&step.model, definition)))
     })
 }
 

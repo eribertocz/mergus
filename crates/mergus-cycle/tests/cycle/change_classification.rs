@@ -5,14 +5,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_contracts::generated::mergus_manifest_v1::Table;
-use mergus_cycle::{ChangeClass, ManifestSchema, change_classes, model_code};
-use mergus_plan::{PlanModel, PlanRequest, plan};
+use mergus_cycle::{ChangeClass, ManifestSchema, change_classes};
+use mergus_plan::{PlanModel, PlanRequest, plan, sql_code};
+use mergus_ports::SqlParser as _;
 use mergus_ports::real::RealSqlParser;
+use mergus_sim::WrittenModel;
 use serde_json::{Value, json};
 
-/// The code a `.sql` model at `code/models/orders.sql` holding `text` enters its hashes with.
+use crate::run_cycle::fixture::{project, read};
+
+/// The code a `.sql` model holding `text` enters its hashes with.
 fn sql(parser: &RealSqlParser, text: &str) -> String {
-    model_code(parser, "code/models/orders.sql", text).unwrap()
+    sql_code(&serde_json::from_str(&parser.parse(text).unwrap()).unwrap())
 }
 
 /// The fingerprint and the definition hash of the one model `orders` whose code is `code`.
@@ -22,7 +26,7 @@ fn hashes(code: &str) -> (String, String) {
         model_id: "m_orders".to_owned(),
         code: code.to_owned(),
         config: BTreeMap::new(),
-        inputs: BTreeSet::new(),
+        inputs: BTreeMap::new(),
         published: true,
         steps: Vec::new(),
     };
@@ -95,8 +99,20 @@ fn assert_form_only(parser: &RealSqlParser) {
 }
 
 /// MG-REQ-1204.2: a `.py` model's code is its text, CRLF turned into LF.
-fn assert_python_text(parser: &RealSqlParser) {
-    let python = |text: &str| model_code(parser, "code/models/orders.py", text).unwrap();
+fn assert_python_text() {
+    let python = |text: &str| {
+        let orders = WrittenModel::python("gold.orders", &[], &["id: int32"], ("orders", text));
+        let mut files = orders.files();
+        files.push((
+            "code/project.toml".to_owned(),
+            "name = \"sales\"\n".to_owned(),
+        ));
+        let files: Vec<_> = files
+            .iter()
+            .map(|(at, it)| (at.as_str(), it.as_str()))
+            .collect();
+        read(&project(&files)).models[0].definition_code.clone()
+    };
     assert_eq!(python("df = 1\r\n"), "df = 1\n");
     assert_ne!(python("df = 1\n"), python("df = 1 # one\n"));
 }
@@ -153,7 +169,7 @@ fn classified() -> BTreeMap<String, ChangeClass> {
 fn mg_req_1204_change_classification() {
     let parser = RealSqlParser::new();
     assert_form_only(&parser);
-    assert_python_text(&parser);
+    assert_python_text();
     let expected = BTreeMap::from([
         ("added".to_owned(), ChangeClass::Compatible),
         ("nullable".to_owned(), ChangeClass::Breaking),

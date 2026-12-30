@@ -111,19 +111,13 @@ fn described(schema: &Value, table: &str) -> BTreeMap<String, Column> {
 }
 
 /// Each test of each model of `models`, with its status in the run that published each
-/// manifest, sorted by model then test (MG-REQ-1221.6). `owners` gives the model of a
-/// table, which the `quality` rows name.
-pub(super) fn tests(
-    models: &[Model],
-    owners: &BTreeMap<String, String>,
-    runs: &OpsRuns,
-) -> Vec<Test> {
+/// manifest, sorted by model then test (MG-REQ-1221.6).
+pub(super) fn tests(models: &[Model], runs: &OpsRuns) -> Vec<Test> {
     let mut tests: BTreeMap<(&str, &str), Test> = BTreeMap::new();
     for model in models {
-        let owner = owners.get(&model.name).unwrap_or(&model.name);
         let sides = [(&runs.from_quality, false), (&runs.to_quality, true)];
         for (quality, is_to) in sides {
-            for ((_, test), status) in quality.iter().filter(|((name, _), _)| name == owner) {
+            for ((_, test), status) in quality.iter().filter(|((name, _), _)| *name == model.name) {
                 let found = tests
                     .entry((model.name.as_str(), test.as_str()))
                     .or_insert_with(|| Test {
@@ -146,12 +140,7 @@ pub(super) fn tests(
 /// The tables of `newer` that `older` shares, same physical table and pin, the count of the
 /// others, and the sum of the `duration_ms` of their steps in the run that published
 /// `newer` (MG-REQ-1221.7).
-pub(super) fn cost(
-    older: &Compared,
-    newer: &Compared,
-    owners: &BTreeMap<String, String>,
-    runs: &OpsRuns,
-) -> Cost {
+pub(super) fn cost(older: &Compared, newer: &Compared, runs: &OpsRuns) -> Cost {
     let (shared, others): (Vec<&Table>, Vec<&Table>) =
         newer.manifest.tables.iter().partition(|table| {
             older
@@ -160,10 +149,7 @@ pub(super) fn cost(
                 .iter()
                 .any(|old| old.physical == table.physical && old.pin == table.pin)
         });
-    let rebuilt: BTreeSet<&String> = others
-        .iter()
-        .map(|table| owners.get(&table.name).unwrap_or(&table.name))
-        .collect();
+    let rebuilt: BTreeSet<&String> = others.iter().map(|table| &table.name).collect();
     let duration_ms = runs
         .to_durations
         .iter()

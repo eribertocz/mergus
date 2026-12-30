@@ -9,7 +9,8 @@ use mergus_contracts::{Diagnostic, text};
 use mergus_ports::{
     Database, DatabaseConnection, DuckLakeAccess, DuckLakeCatalog, PortError, SqlValue, sql,
 };
-use mergus_project::KnownTables;
+
+use mergus_project::Model;
 
 use crate::ProjectView;
 
@@ -33,17 +34,18 @@ pub(crate) fn taken(
         snapshot: None,
     };
     connection.attach_ducklake(catalog, &access)?;
-    let known = KnownTables::new(&view.read.layout, &view.read.configuration);
+    let raw = view.read.configuration.raw_tables().into_iter();
+    let raw: BTreeSet<String> = raw.map(|name| name.to_lowercase()).collect();
     let models = view.read.layout.models.iter();
     let published: BTreeSet<String> = models
-        .filter_map(|model| model.published_name())
-        .map(|name| name.to_lowercase())
+        .filter(|model| Model::is_published(&model.name))
+        .map(|model| model.name.to_lowercase())
         .collect();
     let taken = |name: &str, said: Option<&str>| {
         let lower = name.to_lowercase();
-        match lower.strip_prefix("raw.") {
-            Some(table) => known.raw_tables().contains(table) && said != Some(LOADED),
-            None => published.contains(&lower) && !said.is_some_and(|said| reads_own(name, said)),
+        match lower.starts_with("raw.") {
+            true => raw.contains(&lower) && said != Some(LOADED),
+            false => published.contains(&lower) && !said.is_some_and(|said| reads_own(name, said)),
         }
     };
     let there = named(connection.as_mut())?;

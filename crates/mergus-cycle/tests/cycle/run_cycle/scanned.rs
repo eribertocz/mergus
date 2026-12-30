@@ -45,7 +45,7 @@ fn real_raw() -> Option<(RealDatabase, SqlCatalog)> {
 fn read_by_the_model(database: &RealDatabase, store: &SqlCatalog) -> u64 {
     let raw = open_store(database, &RealFileSystem, store, clock()).unwrap();
     let version = raw.latest().unwrap().unwrap();
-    ["raw.app__orders", "raw.seed__countries"]
+    ["raw.orders", "raw.seed__countries"]
         .iter()
         .map(|table| raw.file_bytes(table, &version).unwrap())
         .sum()
@@ -86,17 +86,14 @@ fn mg_req_0718_run_stops_at_limit_without_publishing() {
     let run = Run::begin_with_limits(&files, folder(), "run1", cancel, limits, &clock_now).unwrap();
     let planned = plan(&project, run.available(), 1);
     let adopted = run.adopt(&planned).unwrap();
-    let mut work = named_work(&files, &database, &store, Vec::new());
+    let mut work = named_work(&files, &database, &store);
     // Raw is empty until the extraction: only a measure after it finds any file.
     work.extractions.push(Box::new(|_cancel: &CancelToken| {
         extract_many(&database, &store);
         Ok(())
     }));
     work.raw_snapshot = Some(take_raw_snapshot(&database, store.clone()));
-    let tables = vec![
-        "raw.app__orders".to_owned(),
-        "raw.seed__countries".to_owned(),
-    ];
+    let tables = vec!["raw.orders".to_owned(), "raw.seed__countries".to_owned()];
     work.bytes_scanned = Some(measure_raw(&database, store.clone(), tables));
     let executed = run.execute(&adopted, &cleared(), &mut work);
     drop(work);

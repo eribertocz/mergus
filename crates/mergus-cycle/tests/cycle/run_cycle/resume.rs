@@ -25,7 +25,8 @@ struct Failing;
 impl ModelWork for Failing {
     fn run(&self, _context: &StepContext<'_>) -> Result<(), StepFailure> {
         Err(StepFailure {
-            name: "orders_big".to_owned(),
+            rule: None,
+            name: "intermediate.orders_big".to_owned(),
             code: Some("MG-0101"),
             message: Text::verbatim("no"),
         })
@@ -64,7 +65,7 @@ fn mg_req_0503_work_zone_cleaned() {
     let run = Run::begin(&files, folder(), "run2", CancelToken::new()).unwrap();
     let mut work = models(&files, &database, &project, &Log::default(), None);
     work.models
-        .insert("orders_big".to_owned(), Box::new(Failing));
+        .insert("intermediate.orders_big".to_owned(), Box::new(Failing));
     let failed = run
         .execute(&run.adopt(&planned).unwrap(), &cleared(), &mut work)
         .unwrap_err();
@@ -128,7 +129,7 @@ fn mg_req_0707_truncated_candidate_not_reused() {
     end(run);
     // The rows of `orders_big` lose their end after `complete.json` was written, as a full
     // disk leaves them; `complete.json` still stands.
-    let big = at(CANDIDATES).join(fingerprint(&first, "orders_big"));
+    let big = at(CANDIDATES).join(fingerprint(&first, "intermediate.orders_big"));
     let rows = files.read(&big.join("result.arrow")).unwrap();
     files
         .write(&big.join("result.arrow"), &rows[..rows.len() / 2])
@@ -145,7 +146,13 @@ fn mg_req_0707_truncated_candidate_not_reused() {
     run.execute(&run.adopt(&retried).unwrap(), &cleared(), &mut work)
         .unwrap();
     end(run);
-    assert_eq!(log.events(), ["start orders_big", "end orders_big"]);
+    assert_eq!(
+        log.events(),
+        [
+            "start intermediate.orders_big",
+            "end intermediate.orders_big"
+        ]
+    );
     assert_eq!(files.read(&big.join("result.arrow")).unwrap(), rows);
 }
 
@@ -169,19 +176,25 @@ fn changed_model(files: &SimFileSystem, database: &RealDatabase, first: &Plan) {
     let run = Run::begin(&files_changed, folder(), "run3", CancelToken::new()).unwrap();
     let third = plan(&changed, run.available(), 4);
     let adopted = run.adopt(&third).unwrap();
-    let old = at(CANDIDATES).join(fingerprint(first, "orders_count"));
+    let old = at(CANDIDATES).join(fingerprint(first, "intermediate.orders_count"));
     assert!(files_changed.exists(&old).unwrap());
     let log = Log::default();
     let mut work = models(&files_changed, database, &changed, &log, None);
     let executed = run.execute(&adopted, &cleared(), &mut work).unwrap();
     end(run);
-    assert_eq!(log.events(), ["start orders_count", "end orders_count"]);
+    assert_eq!(
+        log.events(),
+        [
+            "start intermediate.orders_count",
+            "end intermediate.orders_count"
+        ]
+    );
     let Executed::Finished { rows } = executed else {
         panic!("not finished");
     };
-    assert_eq!(rows.get("orders_count"), Some(&1));
+    assert_eq!(rows.get("intermediate.orders_count"), Some(&1));
 
-    let new = at(CANDIDATES).join(fingerprint(&third, "orders_count"));
+    let new = at(CANDIDATES).join(fingerprint(&third, "intermediate.orders_count"));
     let later = Timestamp::from_unix_nanos(1);
     files_changed.set_modified(&new.join("complete.json"), later);
     let run = Run::begin(&files_changed, folder(), "run4", CancelToken::new()).unwrap();
@@ -218,9 +231,9 @@ fn crash_then_retry(file: &'static str) -> (Vec<String>, Vec<String>) {
         .available()
         .iter()
         .map(|available| {
-            let stg = fingerprint(&planned, "stg_orders");
+            let stg = fingerprint(&planned, "intermediate.stg_orders");
             if *available == stg {
-                "stg_orders".to_owned()
+                "intermediate.stg_orders".to_owned()
             } else {
                 available.clone()
             }
@@ -245,8 +258,11 @@ fn mg_req_0707_candidate_renamed_before_a_crash_is_reused() {
     // `stg_orders`, the first step, moves its complete candidate among the others, then
     // the run crashes.
     let (available, started) = crash_then_retry("candidates");
-    assert_eq!(available, ["stg_orders"]);
-    assert_eq!(started, ["orders_big", "orders_count"]);
+    assert_eq!(available, ["intermediate.stg_orders"]);
+    assert_eq!(
+        started,
+        ["intermediate.orders_big", "intermediate.orders_count"]
+    );
 }
 
 #[test]
@@ -255,7 +271,14 @@ fn mg_req_0705_candidate_not_moved_before_a_crash_is_incomplete() {
     // crashes before the move: the candidate is scratch, deleted and computed again.
     let (available, started) = crash_then_retry("complete.json");
     assert!(available.is_empty(), "{available:?}");
-    assert_eq!(started, ["stg_orders", "orders_big", "orders_count"]);
+    assert_eq!(
+        started,
+        [
+            "intermediate.stg_orders",
+            "intermediate.orders_big",
+            "intermediate.orders_count"
+        ]
+    );
 }
 
 #[test]
@@ -264,7 +287,14 @@ fn mg_req_0705_rows_without_complete_json_are_incomplete() {
     // `complete.json` exists: the candidate is incomplete, deleted and computed again.
     let (available, started) = crash_then_retry("result.arrow");
     assert!(available.is_empty(), "{available:?}");
-    assert_eq!(started, ["stg_orders", "orders_big", "orders_count"]);
+    assert_eq!(
+        started,
+        [
+            "intermediate.stg_orders",
+            "intermediate.orders_big",
+            "intermediate.orders_count"
+        ]
+    );
 }
 
 #[test]
@@ -278,7 +308,13 @@ fn mg_req_0708_cancel_cleans_and_exits_7() {
     let log = Log::default();
     // `orders_big` sets the token while it runs: its rows are not copied, `orders_count`
     // never starts.
-    let mut work = models(&files, &database, &project, &log, Some("orders_big"));
+    let mut work = models(
+        &files,
+        &database,
+        &project,
+        &log,
+        Some("intermediate.orders_big"),
+    );
     let executed = run
         .execute(&run.adopt(&planned).unwrap(), &cleared(), &mut work)
         .unwrap();
@@ -289,17 +325,20 @@ fn mg_req_0708_cancel_cleans_and_exits_7() {
     assert_eq!(
         log.events(),
         [
-            "start stg_orders",
-            "end stg_orders",
-            "start orders_big",
-            "end orders_big"
+            "start intermediate.stg_orders",
+            "end intermediate.stg_orders",
+            "start intermediate.orders_big",
+            "end intermediate.orders_big"
         ]
     );
     let scratch = run.scratch().to_path_buf();
     end(run);
     assert!(!files.exists(&scratch).unwrap());
     let kept = tree(&files, &at(CANDIDATES));
-    let stg = format!("{CANDIDATES}/{}", fingerprint(&planned, "stg_orders"));
+    let stg = format!(
+        "{CANDIDATES}/{}",
+        fingerprint(&planned, "intermediate.stg_orders")
+    );
     assert_eq!(
         kept,
         [

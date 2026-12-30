@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use mergus_plan::{StoredTable, physical_name};
+use mergus_plan::{StoredTable, stored_name};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, Operation, Place, PortError, PortName,
 };
@@ -68,8 +68,14 @@ fn mg_req_0153_a_store_not_attached_keeps_the_kind_of_its_failure() {
     };
     let plan = store.plan("prod", &BTreeMap::new());
     let steps = &plan.document().steps;
-    let codes = steps.iter().find(|step| step.model == "codes").unwrap();
-    let table = physical_name("codes", plan.definition("codes").unwrap());
+    let codes = steps
+        .iter()
+        .find(|step| step.model == "intermediate.codes")
+        .unwrap();
+    let table = stored_name(
+        "intermediate.codes",
+        plan.definition("intermediate.codes").unwrap(),
+    );
     let row = StoredTable {
         fingerprint: codes.fingerprint.clone(),
         kept: false,

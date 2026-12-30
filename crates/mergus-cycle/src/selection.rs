@@ -197,7 +197,7 @@ fn base(
     };
     Ok(match method {
         Method::Model(name) => {
-            named_model(project, name)?;
+            let name = &named_model(project, name)?.options.name;
             BTreeMap::from([(name.clone(), text!("cycle-select-named"))])
         }
         Method::Tag(tag) => matching(text!("cycle-select-tag", tag), &|model| {
@@ -209,9 +209,11 @@ fn base(
             if !sources.contains(source.as_str()) {
                 return Err(CycleError::unknown("source", source, sources.into_iter()));
             }
-            let prefix = format!("raw.{source}__");
+            let loaded = project.configuration.loaded_tables();
+            let loaded = loaded.iter().filter(|table| table.source == *source);
             matching(text!("cycle-select-source", source), &|model| {
-                model.inputs.iter().any(|input| input.starts_with(&prefix))
+                let mut tables = loaded.clone();
+                tables.any(|table| model.inputs.iter().any(|input| table.is_called(input)))
             })
         }
         Method::Path(path) => matching(text!("cycle-select-path", path), &|model| {

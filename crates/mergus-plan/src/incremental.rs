@@ -1,5 +1,5 @@
 //! The refresh fields of the steps (MG-REQ-0652.3, MG-REQ-0653.1, MG-REQ-0655, MG-REQ-0657,
-//! MG-REQ-0747.4) and where each result is stored (MG-REQ-0656).
+//! MG-REQ-0747.4) and where each result is stored (MG-REQ-0389).
 
 use std::collections::BTreeMap;
 
@@ -65,7 +65,7 @@ pub(crate) fn resolve<'a>(
     };
     let mut errors = Vec::new();
     for (name, model) in &graph.models {
-        found.storage.insert(name, storage(model)?);
+        found.storage.insert(name, storage(model));
         found.lookback.insert(name, lookback(model)?);
         match refresh(model) {
             Ok(refresh) => {

@@ -9,7 +9,7 @@ mod tested;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use mergus_contracts::{Diagnostic, Text, Told};
+use mergus_contracts::{Diagnostic, Text};
 use mergus_load::RunInputs;
 use mergus_plan::{Cleared, GateReport, Plan, PlanRequest};
 use mergus_project::{Configuration, ReadProject};
@@ -287,8 +287,6 @@ fn stage5<'w, 'a: 'w, P: RunProgress>(
     let columns = lineage::Columns::of(&ready.described);
     progress.executing(&plan)?;
     say(progress, &joined(read, stage.asked, &plan))?;
-    let numbered: Vec<Text> = ready.described.numbered.iter().map(Told::text).collect();
-    say(progress, &numbered)?;
     let mut work = ready.described.of_plan(context, &plan, inputs);
     if let Some(store) = ready.store {
         work.models = store.storing(&plan, work.models);

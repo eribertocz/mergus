@@ -6,7 +6,6 @@ use std::collections::BTreeSet;
 
 use mergus_contracts::time::{Interval, Unit};
 use mergus_ports::{PortError, SqlValue};
-use mergus_project::is_valid_name;
 use serde_json::Value;
 
 use super::item::Item;
@@ -25,6 +24,7 @@ fn usage(test: &str) -> &'static str {
         "relationship" => "relationship = { <column> = \"<model>.<column>\" }",
         "row_count_change" => "row_count_change = <number>",
         "freshness" => "freshness = { <column> = \"<duration>\" }",
+        "one_row" => "one_row = true",
         _ => "expect = [\"<sql boolean>\", ...]",
     }
 }
@@ -96,6 +96,7 @@ fn build(item: &Item, models: &BTreeSet<String>) -> Result<Test, Text> {
                 .map(|name| column(name.as_str().ok_or_else(wrong)?))
                 .collect::<Result<_, _>>()?,
         }),
+        ("one_row", Value::Bool(true)) => Ok(Test::OneRow),
         ("accepted_values", Value::Array(values)) if !values.is_empty() => {
             Ok(Test::AcceptedValues {
                 column: of_item()?,
@@ -128,12 +129,9 @@ fn wrong() -> Text {
 
 /// The `relationship` of the column `of_table` with `target`, `<model>.<column>`.
 fn relationship(of_table: String, target: &str, models: &BTreeSet<String>) -> Result<Test, Text> {
-    let Some((model, model_column)) = target.split_once('.') else {
+    let Some((model, model_column)) = target.rsplit_once('.') else {
         return Err(text!("quality-not-model-column"));
     };
-    if !is_valid_name(model) {
-        return Err(text!("quality-not-a-model", model));
-    }
     if !models.contains(model) {
         return Err(text!("quality-no-model", model));
     }
@@ -144,12 +142,10 @@ fn relationship(of_table: String, target: &str, models: &BTreeSet<String>) -> Re
     })
 }
 
-/// The column `name`, `[A-Za-z_][A-Za-z0-9_]*`.
+/// The column `name`, a name that a declaration accepts (MG-REQ-0608).
 fn column(name: &str) -> Result<String, Text> {
-    let allowed = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    let valid =
-        name.starts_with(|first: char| !first.is_ascii_digit()) && name.chars().all(allowed);
-    if valid {
+    let refused = |c: char| c.is_whitespace() || c.is_control() || r#"./\:*?"<>|"#.contains(c);
+    if !name.is_empty() && !name.contains(refused) {
         Ok(name.to_owned())
     } else if name.contains('*') {
         Err(text!("quality-wildcard", name))

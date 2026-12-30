@@ -6,13 +6,12 @@ use std::path::Path;
 
 use mergus_plan::{Plan, PlanRequest};
 use mergus_ports::Database;
-use mergus_project::{ModelOptions, ReadProject};
+use mergus_project::{Model, ReadProject};
 
 use crate::{Adopted, CyclePorts, IntermediatePorts, Intermediates, Stop, needed_results};
 
-/// The store of the project `read`, for a command in the environment of `ports`; `None` when none
-/// of its models asks to be stored, so that nothing is
-/// attached.
+/// The store of the project `read`, for a command in the environment of `ports`; `None` when it
+/// publishes all its models, so that nothing is attached.
 ///
 /// # Errors
 ///
@@ -22,11 +21,8 @@ pub(crate) fn of_project<'a>(
     database: &'a dyn Database,
     read: &ReadProject,
 ) -> Result<Option<Intermediates<'a>>, Stop> {
-    let asks = |options: &ModelOptions| {
-        mergus_plan::effective_config(options).get("materialize")
-            == Some(&serde_json::Value::Bool(true))
-    };
-    if !read.models.iter().any(|model| asks(&model.options)) {
+    let mut names = read.models.iter().map(|model| &model.options.name);
+    if names.all(|name| Model::is_published(name)) {
         return Ok(None);
     }
     let intermediate = IntermediatePorts {

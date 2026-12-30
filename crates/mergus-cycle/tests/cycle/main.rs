@@ -3,6 +3,8 @@
 
 mod change_classification;
 mod diff;
+#[cfg(test)]
+mod fingerprint;
 mod intermediate;
 mod port_failures;
 mod preview;
@@ -19,4 +21,3 @@ mod scratch;
 #[path = "../../../mergus-ports/tests/server/mod.rs"]
 mod server;
 mod spill;
-mod steps;

@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 
 use mergus_plan::GateError;
 use mergus_ports::real::RealSqlParser;
-use mergus_project::Publication;
 use mergus_publish::{PiiModel, ProjectPii};
 use serde_json::Value;
 
@@ -19,24 +18,25 @@ use parts::PARTS;
 /// The error of the gate of stage 6 for the gold model `customers` at `path`, whose code is
 /// `code` and whose one column is `doc`; it reads `stg`, whose code is `upstream`.
 fn refused(path: &str, code: &str, upstream: &str) -> GateError {
-    let inputs = ["raw.erp__customers", "stg"].map(str::to_owned);
+    let inputs = ["raw.customers", "stg"].map(str::to_owned);
     let columns = BTreeMap::from([
-        ("customers".to_owned(), vec!["doc".to_owned()]),
+        ("gold.crm.customers".to_owned(), vec!["doc".to_owned()]),
         ("stg".to_owned(), vec!["doc".to_owned()]),
     ]);
-    let customers = options("customers", path, Value::Null);
-    let mut stg = options("stg", "code/models/stg.sql", Value::Null);
-    stg.publication = Publication::Intermediate;
+    let customers = options("gold.crm.customers", path, Value::Null);
+    let stg = options("stg", "code/models/stg.sql", Value::Null);
     let models = [
         PiiModel {
             options: &stg,
             code: upstream,
             inputs: &inputs[..1],
+            tables: BTreeMap::new(),
         },
         PiiModel {
             options: &customers,
             code,
             inputs: &inputs,
+            tables: BTreeMap::new(),
         },
     ];
     let pii = ProjectPii::of(&models, &[source()], &RealSqlParser::new(), &columns).unwrap();
@@ -50,7 +50,7 @@ fn refused(path: &str, code: &str, upstream: &str) -> GateError {
 #[test]
 fn mg_req_1036_2_an_error_names_the_part_that_is_not_followed() {
     let sql = "code/models/gold/crm/customers.sql";
-    let plain = "SELECT id FROM raw.erp__customers";
+    let plain = "SELECT id FROM raw.customers";
     let check = |error: &GateError, part: &str| {
         assert_eq!(
             error.message,
@@ -61,9 +61,9 @@ fn mg_req_1036_2_an_error_names_the_part_that_is_not_followed() {
         );
         assert_eq!(
             error.fix,
-            "pii = { doc = { allow = true, reason = \"<why>\" } }; or, if the column is not \
-             personal, pii = { doc = { none = true, reason = \"<why>\" } }, or name the column \
-             by its table in a query that Mergus follows"
+            "write `personal_data: true` in the column `doc` of the declaration; or, if the \
+             column is not personal, write `personal_data: false` in the column `doc` of the \
+             declaration, or name the column by its table in a query that Mergus follows"
         );
     };
     for (code, part) in PARTS {
@@ -77,7 +77,7 @@ fn mg_req_1036_2_an_error_names_the_part_that_is_not_followed() {
     let over = refused(
         sql,
         "SELECT * FROM stg",
-        "SELECT #1 AS doc FROM raw.erp__customers",
+        "SELECT #1 AS doc FROM raw.customers",
     );
     check(&over, "a `*` over `stg`, whose own code is not followed");
 }

@@ -45,7 +45,11 @@ fn read(files: &SimFileSystem) -> ReadProject {
 /// The plan of `orders`, the model of `project`.
 #[cfg(test)]
 fn plan(project: &ReadProject) -> Plan {
-    let request = PlanRequest::new("0.0.0", "prod", BTreeSet::from(["orders".to_owned()]));
+    let request = PlanRequest::new(
+        "0.0.0",
+        "prod",
+        BTreeSet::from(["gold.sales.orders".to_owned()]),
+    );
     plan_project(project, &request, &BTreeSet::new()).unwrap()
 }
 
@@ -58,6 +62,11 @@ fn mg_req_0719_a_run_without_its_candidate_fails() {
         (
             "code/project.toml",
             "name = \"sales\"\n[warehouse]\nlocation = \"/gold\"\n",
+        ),
+        (
+            "code/models/gold/sales/orders.model.yaml",
+            "pauta: 1\nname: gold.sales.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
         ),
         ("code/models/gold/sales/orders.sql", "SELECT 1 AS id"),
         ("code/ossie/latest", "sales.yaml"),

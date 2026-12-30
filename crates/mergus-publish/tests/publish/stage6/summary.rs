@@ -153,6 +153,7 @@ fn failed_summary_check_blocks_only_when_strict() {
 fn summary_planning_failure_stops_before_any_summary_commit() {
     let mut world = World::new();
     world.checks.summaries = Err(StepFailure {
+        rule: None,
         name: "by_month".to_owned(),
         code: Some(SUMMARY_GRAIN),
         message: Text::verbatim("its base `a` has no partitions"),

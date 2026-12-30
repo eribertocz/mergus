@@ -6,7 +6,7 @@ use mergus_load::InputError;
 use mergus_plan::StepFailure;
 use mergus_ports::PortError;
 use mergus_project::{
-    LayoutError, ProjectError, ProjectWarning, UndeclaredEnvironment, closest_name,
+    LayoutError, ProjectError, ProjectWarning, UndeclaredEnvironment, closest_table,
 };
 use mergus_publish::PublishError;
 use mergus_security::SecretError;
@@ -53,7 +53,7 @@ impl CycleError {
         Self::UnknownName {
             kind,
             given: given.to_owned(),
-            closest: closest_name(given, names).map(str::to_owned),
+            closest: closest_table(given, names).map(str::to_owned),
         }
     }
 
@@ -205,6 +205,7 @@ pub fn project_diagnostic(error: &ProjectError) -> Diagnostic {
             ..Location::at(error.path(), error.line())
         }),
         hint: project_hint(error.code()),
+        rule: error.rule(),
         ..Diagnostic::of_code(error.code(), error.text())
     }
 }
@@ -213,7 +214,6 @@ pub fn project_diagnostic(error: &ProjectError) -> Diagnostic {
 /// read as if it named the file at fault.
 fn project_hint(code: &str) -> Option<Text> {
     match code {
-        "MG-0301" => Some(text!("cycle-hint-unique")),
         "MG-0302" => Some(text!("cycle-hint-rename")),
         "MG-0309" => Some(text!("cycle-hint-secret")),
         _ => None,
@@ -243,7 +243,10 @@ pub fn publication_diagnostics(error: &PublishError) -> Vec<Diagnostic> {
             .map(|error| Diagnostic::of_code(error.code, error.text()))
             .collect();
     }
-    vec![Diagnostic::of_code(error.code(), error.text())]
+    vec![Diagnostic {
+        rule: error.rule().map(str::to_owned),
+        ..Diagnostic::of_code(error.code(), error.text())
+    }]
 }
 
 /// The diagnostic of a secret reference that does not resolve: the fix of a name is
@@ -264,11 +267,39 @@ pub fn secret_diagnostic(error: &SecretError) -> Diagnostic {
 
 #[cfg(test)]
 mod tests {
-    use mergus_contracts::Location;
+    use mergus_contracts::{Location, Text};
+    use mergus_plan::StepFailure;
     use mergus_project::ProjectWarning;
+    use mergus_publish::{PublicationStep, PublishError};
     use mergus_security::{SecretError, SecretRef};
 
-    use super::{secret_diagnostic, warning_diagnostic};
+    use super::{publication_diagnostics, secret_diagnostic, warning_diagnostic};
+
+    /// MG-REQ-0600.4: a check that a table does not pass names the rule of Pauta.
+    #[test]
+    fn mg_req_0600_4_a_check_that_fails_names_its_rule() {
+        let failed = |rule: Option<&str>| {
+            let error = PublishError::Check {
+                step: PublicationStep::Tests,
+                failure: StepFailure {
+                    rule: rule.map(str::to_owned),
+                    name: "gold.orders".to_owned(),
+                    code: Some("MG-0660"),
+                    message: Text::new("publish-no-base"),
+                },
+            };
+            let mut told = publication_diagnostics(&error);
+            assert_eq!(told.len(), 1);
+            told.remove(0)
+        };
+        let told = failed(Some("T207"));
+        assert_eq!((told.code, told.rule.as_deref()), ("MG-0660", Some("T207")));
+        assert_eq!(failed(None).rule, None);
+        let level = PublishError::NoLevel {
+            model: "gold.orders".to_owned(),
+        };
+        assert_eq!(publication_diagnostics(&level)[0].rule, None);
+    }
 
     #[test]
     fn mg_req_0689_a_warning_says_where_it_is() {

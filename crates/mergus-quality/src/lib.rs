@@ -1,7 +1,7 @@
 //! Tests, contracts, monitors, gate decisions.
 //!
-//! [`read_checks`] reads the tests of a model from its effective `checks` and `warnings`: the
-//! items of the tables `[<model>.checks]` and `[<model>.warnings]` (MG-REQ-0806). [`model_tests`]
+//! [`read_checks`] reads the tests of a model from its effective `checks`, which its declaration
+//! says with its key and its required columns, and `warnings`, which a `mergus.toml` says. [`model_tests`]
 //! checks those of the whole project and gives the texts of each fingerprint. A malformed item is
 //! a [`CheckError`] with its code. The SQL of `expect` is checked on the tree the `SqlParser`
 //! port gives for `SELECT <text>`: it must parse, call no clock or random function such as
@@ -17,8 +17,9 @@
 //! query; the runtime runs it, with the values of [`QualityQuery::bind`].
 //!
 //! [`Gate`] decides step 1 of stage 6 on the [`TestResult`] of every test (MG-REQ-0803): a
-//! failing test of `checks` blocks the whole run with [`BLOCKED`], a failing test of `warnings`
-//! only warns. [`Gate::message`] names each failing test, its model, its
+//! failing test of `checks` blocks the whole run with [`BLOCKED`], or with [`BROKEN`] and the rule
+//! of Pauta when it is of the declaration (MG-REQ-0600.4), and a failing test of `warnings` only
+//! warns. [`Gate::message`] names each failing test, its model, its
 //! failing and total rows, up to three keys that [`compile_examples`] finds, and the manifest
 //! that stays visible (MG-REQ-0816).
 //!
@@ -45,7 +46,7 @@ mod syntax;
 
 pub use check::{Action, Check, ExprParameter, RunParameter, Test};
 pub use error::{CheckError, LocatedError};
-pub use gate::{BLOCKED, Examples, Gate, Outcome, Tally, TestResult};
+pub use gate::{BLOCKED, BROKEN, Examples, Gate, Outcome, Tally, TestResult};
 pub use lineage::propagate;
 pub use monitor::{
     MIN_MONITOR_HISTORY, MONITOR_HISTORY, Monitor, MonitorResult, MonitorStatus, freshness, volume,

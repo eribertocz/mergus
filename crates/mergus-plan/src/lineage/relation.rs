@@ -178,8 +178,8 @@ pub(super) fn is_repeated(entries: &[LineageEntry], name: &str) -> bool {
 }
 
 /// `entries`, the output of a query, under the names that what reads it sees: when the parse
-/// names every column, the second `x` is `x_1` (MG-REQ-0639). `None` when a column already has
-/// that name: DuckDB, inside a query, and Mergus, between two steps, then number differently.
+/// names every column, the second `x` is `x_1`, as DuckDB names it inside a query. `None` when a column already
+/// has that name, which DuckDB numbers in another way.
 pub(super) fn numbered(mut entries: Vec<LineageEntry>) -> Option<Vec<LineageEntry>> {
     let names: Option<BTreeSet<String>> = entries
         .iter()

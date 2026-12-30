@@ -10,25 +10,22 @@ use std::sync::Arc;
 
 use arrow::array::{Array, AsArray, RecordBatch};
 use arrow::compute::cast;
-use arrow::datatypes::{DataType, FieldRef, SchemaRef, TimeUnit};
+use arrow::datatypes::{DataType, Field, FieldRef, SchemaRef, TimeUnit};
 use arrow::error::ArrowError;
 use arrow::ipc::reader::FileReader;
 use mergus_contracts::hash::sha256_hex;
-use mergus_engine_duckdb::column_type;
-use mergus_load::RAW;
+use mergus_plan::{lf_text, sql_code};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, FileSystem, Operation, Place, PortError,
-    PortName, ResultColumn, SqlParser, SqlText, message, quote_identifier, sql,
+    PortName, ResultColumn, SqlParser, SqlText, message, quote_identifier, sql, types,
 };
-use mergus_project::{ModelOptions, Publication, ReadModel, WrittenStep};
+use mergus_project::{Input, ModelOptions, Query, ReadModel, SqlSteps, WrittenStep, comparable};
 use serde_json::Value;
 
-use crate::{COMPLETE, model_code};
+use crate::COMPLETE;
 
-mod parameters;
 mod step;
 
-pub use parameters::MERGUS;
 pub use step::{PreviewedStep, StepRequest, preview_step};
 
 /// The table a page is read back from.
@@ -53,8 +50,12 @@ pub struct StepModels<'a> {
 struct Reads {
     /// The positions of the earlier steps it reads.
     steps: BTreeSet<usize>,
-    /// The models and raw tables it reads.
+    /// The local names of the inputs it reads.
     inputs: BTreeSet<String>,
+    /// Whether it reads itself, as one of a `WITH RECURSIVE` can.
+    itself: bool,
+    /// Whether only its data say its columns.
+    shaped_by_data: bool,
 }
 
 impl<'a> StepModels<'a> {
@@ -65,23 +66,24 @@ impl<'a> StepModels<'a> {
     /// Fails when the parser fails, or returns a tree that is not JSON.
     pub fn new(
         model: &'a ReadModel,
-        steps: &'a [WrittenStep],
+        steps: &'a SqlSteps,
         parser: &dyn SqlParser,
     ) -> Result<Self, PortError> {
-        let mut reads = Vec::with_capacity(steps.len());
-        for (position, step) in steps.iter().enumerate() {
-            let tree: Value =
-                serde_json::from_str(&parser.parse(&step.text)?).map_err(|error| {
-                    Place::new(PortName::SqlParser, Operation::Parse, step.name.clone())
-                        .failed(message!("cycle-its-tree-not-json", error))
-                })?;
-            let mut named = BTreeSet::new();
-            tables(&tree, &mut named);
-            reads.push(resolved(model, &steps[..position], &named));
+        let mut reads = Vec::with_capacity(steps.steps.len());
+        for (position, step) in steps.steps.iter().enumerate() {
+            // DuckDB gives no tree of a `PIVOT` without values: the step then reads all it can.
+            let named = tree(parser, &step.text)?.map(|tree| {
+                let mut named = BTreeSet::new();
+                tables(&tree, &mut named);
+                named
+            });
+            let earlier = &steps.steps[..position];
+            let itself = steps.recursive.then_some(step.name.as_str());
+            reads.push(resolved(model, (earlier, itself), named.as_ref()));
         }
         Ok(Self {
             model,
-            steps,
+            steps: &steps.steps,
             reads,
             held: BTreeSet::new(),
         })
@@ -90,6 +92,15 @@ impl<'a> StepModels<'a> {
     /// Holds the step at `position`, whose result a run cannot carry between models.
     pub fn hold(&mut self, position: usize) {
         self.held.insert(position);
+    }
+
+    /// Whether only the data say the columns of the step at `position`.
+    #[must_use]
+    pub fn is_shaped_by_data(&self, position: usize) -> bool {
+        let mut read = self.inline(position);
+        read.insert(position);
+        let mut reads = read.iter().filter_map(|at| self.reads.get(*at));
+        reads.any(|reads| reads.shaped_by_data)
     }
 
     /// The positions of the step at `position` and of every step before it that it reads,
@@ -109,11 +120,12 @@ impl<'a> StepModels<'a> {
     }
 
     /// The step at `position` as a model: named after the step, or like its model when it is
-    /// the last one. `None` when there is no such step.
+    /// the last one. It reads the inputs of its model by their local names, and the steps before
+    /// it by theirs. `None` when there is no such step.
     ///
     /// # Errors
     ///
-    /// Fails when `parser` fails.
+    /// Fails when `parser` fails, or returns a tree that is not JSON.
     pub fn at(
         &self,
         position: usize,
@@ -123,30 +135,54 @@ impl<'a> StepModels<'a> {
             return Ok(None);
         };
         let inline = self.inline(position);
-        let code = composed(self.steps, &inline, step);
         let last = position + 1 == self.steps.len();
         let name = if last {
             &self.model.options.name
         } else {
             &step.name
         };
+        let inputs = self.inputs(position, &inline);
+        // It is a table of its own, which says nothing of its columns: they are described.
+        let declaration = self.model.declaration.of_step(name, inputs);
+        let names = |input: &Input| (input.local.clone(), self.spelled(input));
+        let query = Query {
+            names: declaration.inputs.iter().map(names).collect(),
+            shaped_by_data: false,
+            tree: Value::Null,
+        };
+        let code = self.composed(&inline, position, step);
         // Its options say how a run refreshes and publishes the model: a preview does neither.
-        let model = ReadModel {
+        Ok(Some(ReadModel {
             options: ModelOptions {
                 name: name.clone(),
                 path: self.model.options.path.clone(),
-                publication: Publication::Intermediate,
                 options: BTreeMap::new(),
             },
             identifier: self.model.identifier.clone(),
-            definition_code: model_code(parser, &self.model.options.path, &code)?,
+            definition_code: definition(parser, &code)?,
+            inputs: declaration
+                .inputs
+                .iter()
+                .map(|input| input.table.clone())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect(),
+            query: Some(query),
+            declaration,
             code,
-            inputs: self.inputs(position, &inline),
-            parameters: self.model.parameters.clone(),
-            macros: self.model.macros.clone(),
             tests: Vec::new(),
-        };
-        Ok(Some(model))
+        }))
+    }
+
+    /// The ways the model writes the name of `input`; a step has the one its `WITH` gives it.
+    fn spelled(&self, input: &Input) -> BTreeSet<String> {
+        let query = self.model.query.as_ref();
+        let names = query.and_then(|query| query.names.get(&input.local));
+        let is_table = |own: &Input| own.local == input.local && own.table == input.table;
+        match names.filter(|_| self.model.declaration.inputs.iter().any(is_table)) {
+            Some(names) => names.clone(),
+            None => BTreeSet::from([input.local.clone()]),
+        }
     }
 
     /// The held steps the step at `position` reads, directly or through held steps only.
@@ -164,24 +200,109 @@ impl<'a> StepModels<'a> {
         found
     }
 
-    /// The names the step at `position` reads once the steps `inline` are written into it.
-    fn inputs(&self, position: usize, inline: &BTreeSet<usize>) -> Vec<String> {
-        let mut found = BTreeSet::new();
+    /// What the step at `position` reads once the steps `inline` are written into it.
+    fn inputs(&self, position: usize, inline: &BTreeSet<usize>) -> Vec<Input> {
+        let mut found: BTreeMap<String, Input> = BTreeMap::new();
         for reads in inline
             .iter()
             .chain([&position])
             .filter_map(|at| self.reads.get(*at))
         {
-            found.extend(reads.inputs.iter().cloned());
+            let own = self.model.declaration.inputs.iter();
+            let own = own.filter(|input| reads.inputs.contains(&input.local));
+            found.extend(own.map(|input| (input.local.clone(), input.clone())));
             let kept = reads.steps.iter().filter(|step| !inline.contains(step));
-            found.extend(kept.filter_map(|at| Some(self.steps.get(*at)?.name.clone())));
+            for step in kept.filter_map(|at| self.steps.get(*at)) {
+                let input = Input {
+                    local: step.name.clone(),
+                    table: step.name.clone(),
+                    line: 1,
+                    part: None,
+                };
+                found.insert(step.name.clone(), input);
+            }
         }
-        found.into_iter().collect()
+        found.into_values().collect()
+    }
+
+    /// The query of `step`, at `position`, with the steps at the positions `inline` before it.
+    fn composed(&self, inline: &BTreeSet<usize>, position: usize, step: &WrittenStep) -> String {
+        let itself = |at: &usize| self.reads.get(*at).is_some_and(|reads| reads.itself);
+        // A step that reads itself is one of the `WITH` of its own query.
+        let mut held = inline.clone();
+        held.extend(Some(position).filter(itself));
+        if held.is_empty() && step.header.columns.is_empty() {
+            return step.text.clone();
+        }
+        let recursive = match held.iter().any(itself) {
+            true => sql!("RECURSIVE "),
+            false => sql!(""),
+        };
+        let texts = held
+            .iter()
+            .filter_map(|at| self.steps.get(*at))
+            .map(|held| {
+                sql!(
+                    "{name}{columns} AS (\n{text}\n)",
+                    name = quote_identifier(&held.name),
+                    columns = columns(held),
+                    text = SqlText::external(&held.text)
+                )
+            });
+        let texts: Vec<SqlText> = texts.collect();
+        let with = match texts.as_slice() {
+            [] => sql!(""),
+            texts => sql!(
+                "WITH {recursive}{texts}\n",
+                recursive,
+                texts = SqlText::join(texts, &sql!(",\n"))
+            ),
+        };
+        // The final query of a model has no name.
+        let name = match step.name.as_str() {
+            "" => quote_identifier("query"),
+            name => quote_identifier(name),
+        };
+        let query = if held.contains(&position) {
+            sql!("{with}SELECT * FROM {name}", with, name)
+        } else {
+            sql!(
+                "{with}SELECT * FROM (\n{text}\n) AS {name}{columns}",
+                with,
+                text = SqlText::external(&step.text),
+                name,
+                columns = columns(step)
+            )
+        };
+        query.into()
+    }
+}
+
+/// The tree that `parser` makes of the query `text`; `None` when it makes none of it.
+fn tree(parser: &dyn SqlParser, text: &str) -> Result<Option<Value>, PortError> {
+    let tree: Value = serde_json::from_str(&parser.parse(text)?).map_err(|error| {
+        Place::new(PortName::SqlParser, Operation::Parse, "step")
+            .failed(message!("cycle-its-tree-not-json", error))
+    })?;
+    let is_read = tree.get("error").and_then(Value::as_bool) == Some(false);
+    Ok(is_read.then_some(tree))
+}
+
+/// What the fingerprint of the query `code` takes of it, as that of a model.
+fn definition(parser: &dyn SqlParser, code: &str) -> Result<String, PortError> {
+    Ok(tree(parser, code)?.map_or_else(|| lf_text(code), |tree| sql_code(&tree)))
+}
+
+/// The names that the `WITH` of `step` gives its columns, in parentheses.
+fn columns(step: &WrittenStep) -> SqlText {
+    match step.header.columns.as_slice() {
+        [] => sql!(""),
+        columns => sql!("({names})", names = SqlText::external(columns.join(", "))),
     }
 }
 
 /// `model`, its fingerprint also over `salt`: what its result depends on that its text does not
-/// say, such as the text of the macros and the values of its parameters.
+/// say, such as the step shown of a file.
 #[must_use]
 pub fn salted(model: ReadModel, salt: &[String]) -> ReadModel {
     if salt.is_empty() {
@@ -194,17 +315,14 @@ pub fn salted(model: ReadModel, salt: &[String]) -> ReadModel {
     }
 }
 
-/// Adds to `found` the name of each table `tree` names, lowercase, with its schema.
-fn tables(tree: &Value, found: &mut BTreeSet<(String, String)>) {
+/// Adds to `found` the name of each table `tree` names without a schema, as names are compared.
+fn tables(tree: &Value, found: &mut BTreeSet<String>) {
     match tree {
         Value::Object(node) => {
-            let text = |key: &str| {
-                let text = node.get(key).and_then(Value::as_str);
-                text.unwrap_or_default().to_lowercase()
-            };
+            let text = |key: &str| node.get(key).and_then(Value::as_str).unwrap_or_default();
             let table = text("table_name");
-            if !table.is_empty() {
-                found.insert((text("schema_name"), table));
+            if !table.is_empty() && text("schema_name").is_empty() {
+                found.insert(comparable(table));
             }
             node.values().for_each(|value| tables(value, found));
         }
@@ -213,66 +331,33 @@ fn tables(tree: &Value, found: &mut BTreeSet<(String, String)>) {
     }
 }
 
-/// What the names `named` of a step of `model` are: one of the steps `earlier`, else one of the
-/// references of the model (MG-REQ-0676.1). A name that is neither is a table expression of the
-/// step's own.
+/// What the names `named` of a step of `model` are: one of the steps `earlier`, the step itself,
+/// `itself`, when it may read itself, or else an input. A name that is none is a table expression
+/// of the step's own. Without `named` nothing says what it reads: it may be everything.
 fn resolved(
     model: &ReadModel,
-    earlier: &[WrittenStep],
-    named: &BTreeSet<(String, String)>,
+    (earlier, itself): (&[WrittenStep], Option<&str>),
+    named: Option<&BTreeSet<String>>,
 ) -> Reads {
-    let mut reads = Reads::default();
-    for (schema, table) in named {
-        let step = earlier
-            .iter()
-            .position(|step| step.name.to_lowercase() == *table);
-        if let (true, Some(step)) = (schema.is_empty(), step) {
-            reads.steps.insert(step);
-            continue;
-        }
-        let raw = format!("{RAW}.{table}");
-        let input = model.inputs.iter().find(|input| {
-            let input = input.to_lowercase();
-            input == raw || (schema.is_empty() && input == *table)
-        });
-        reads.inputs.extend(input.cloned());
-    }
-    reads
-}
-
-/// The query of `step`, with the steps of `steps` at the positions `inline` before it.
-fn composed(steps: &[WrittenStep], inline: &BTreeSet<usize>, step: &WrittenStep) -> String {
-    let columns = |step: &WrittenStep| match step.header.columns.as_slice() {
-        [] => sql!(""),
-        columns => sql!("({names})", names = SqlText::external(columns.join(", "))),
-    };
-    let held: Vec<SqlText> = inline
-        .iter()
-        .filter_map(|position| steps.get(*position))
-        .map(|held| {
-            sql!(
-                "{name}{columns} AS (\n{text}\n)",
-                name = quote_identifier(&held.name),
-                columns = columns(held),
-                text = SqlText::external(&held.text)
-            )
-        })
+    let is_read = |name: &str| named.is_none_or(|named| named.contains(&comparable(name)));
+    let steps = earlier.iter().enumerate();
+    let steps: BTreeSet<usize> = steps
+        .filter(|(_, step)| is_read(&step.name))
+        .map(|(position, _)| position)
         .collect();
-    if held.is_empty() && step.header.columns.is_empty() {
-        return step.text.clone();
-    }
-    let with = match held.as_slice() {
-        [] => sql!(""),
-        held => sql!("WITH {held}\n", held = SqlText::join(held, &sql!(",\n"))),
+    let itself = itself.filter(|_| named.is_some()).filter(|it| is_read(it));
+    let hidden = |local: &str| {
+        let mut names = earlier.iter().map(|step| step.name.as_str()).chain(itself);
+        names.any(|name| comparable(name) == comparable(local))
     };
-    let query = sql!(
-        "{with}SELECT * FROM (\n{text}\n) AS {name}{columns}",
-        with,
-        text = SqlText::external(&step.text),
-        name = quote_identifier(&step.name),
-        columns = columns(step)
-    );
-    query.into()
+    let inputs = model.declaration.inputs.iter().map(|input| &input.local);
+    let inputs = inputs.filter(|local| is_read(local) && !hidden(local));
+    Reads {
+        inputs: inputs.cloned().collect(),
+        steps,
+        itself: itself.is_some(),
+        shaped_by_data: named.is_none(),
+    }
 }
 
 /// `model`, whose result has `columns`, with each column whose type a run cannot carry, by
@@ -280,7 +365,7 @@ fn composed(steps: &[WrittenStep], inline: &BTreeSet<usize>, step: &WrittenStep)
 ///
 /// # Errors
 ///
-/// Fails when `parser` fails.
+/// Fails when `parser` fails, or returns a tree that is not JSON.
 pub fn as_text(
     model: &ReadModel,
     columns: &[ResultColumn],
@@ -308,7 +393,7 @@ pub fn as_text(
     )
     .into();
     Ok(ReadModel {
-        definition_code: model_code(parser, &model.options.path, &code)?,
+        definition_code: definition(parser, &code)?,
         code,
         ..model.clone()
     })
@@ -385,7 +470,7 @@ fn page_session(
         sql!(
             "{name} {data_type}",
             name,
-            data_type = engine_type(&plain(field.data_type()))
+            data_type = engine_type(&plain(field))
         )
     });
     let mut session = database.connect(&DatabaseLocation::InMemory)?;
@@ -402,8 +487,10 @@ fn page_session(
 /// [`page_session`].
 fn positional(batch: &RecordBatch) -> Result<RecordBatch, ArrowError> {
     let mut columns = Vec::with_capacity(batch.num_columns());
-    for (position, column) in batch.columns().iter().enumerate() {
-        let column = cast(column, &plain(column.data_type()))?;
+    let schema = batch.schema();
+    let given = batch.columns().iter().zip(schema.fields());
+    for (position, (column, field)) in given.enumerate() {
+        let column = cast(column, plain(field).data_type())?;
         columns.push((format!("c{position}"), column, true));
     }
     RecordBatch::try_from_iter_with_nullable(columns)
@@ -455,15 +542,14 @@ fn cell(column: &dyn Array, row: usize) -> Option<String> {
     (!texts.is_null(row)).then(|| texts.value(row).to_owned())
 }
 
-/// The type a value of `data_type` is given to DuckDB as: the same value in the one form of its
+/// `field` with the type its values are given to DuckDB as: the same value in the one form of its
 /// kind, and as Arrow writes it when DuckDB has no such type.
-fn plain(data_type: &DataType) -> DataType {
-    let item = |field: &FieldRef| {
-        let item = field.as_ref().clone().with_nullable(true);
-        Arc::new(item.with_data_type(plain(field.data_type())))
-    };
-    match data_type {
-        other if column_type(other).is_ok() => other.clone(),
+fn plain(field: &Field) -> Field {
+    if types::duckdb_type(field).is_some() {
+        return field.clone();
+    }
+    let item = |field: &FieldRef| Arc::new(plain(field).with_nullable(true));
+    let data_type = match field.data_type() {
         // An instant DuckDB has no type for, in seconds or milliseconds.
         DataType::Timestamp(_, zone) => DataType::Timestamp(TimeUnit::Microsecond, zone.clone()),
         DataType::Time32(_) | DataType::Time64(_) => DataType::Time64(TimeUnit::Microsecond),
@@ -474,28 +560,13 @@ fn plain(data_type: &DataType) -> DataType {
         | DataType::FixedSizeList(field, _) => DataType::List(item(field)),
         DataType::Struct(fields) => DataType::Struct(fields.iter().map(item).collect()),
         _ => DataType::Utf8,
-    }
+    };
+    field.clone().with_data_type(data_type)
 }
 
-/// The DuckDB type of a [`plain`] type.
-fn engine_type(data_type: &DataType) -> SqlText {
-    match data_type {
-        DataType::List(item) => sql!("{item}[]", item = engine_type(item.data_type())),
-        DataType::Struct(fields) => {
-            let fields = fields.iter().map(|field| {
-                sql!(
-                    "{name} {data_type}",
-                    name = quote_identifier(field.name()),
-                    data_type = engine_type(field.data_type())
-                )
-            });
-            sql!(
-                "STRUCT({fields})",
-                fields = SqlText::join(fields, &sql!(", "))
-            )
-        }
-        other => column_type(other).unwrap_or_else(|_| sql!("VARCHAR")),
-    }
+/// The DuckDB type of a [`plain`] field.
+fn engine_type(field: &Field) -> SqlText {
+    types::duckdb_type(field).unwrap_or_else(|| sql!("VARCHAR"))
 }
 
 fn as_u64(rows: usize) -> u64 {

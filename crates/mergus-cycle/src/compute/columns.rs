@@ -1,182 +1,123 @@
-//! The types of the columns of a model's result (MG-REQ-0604): the ones a run holds them in, and
-//! their Arrow schema, which the DuckDB engine needs declared before a segment runs.
+//! The tables of a run as Arrow holds them, and the declared columns that the code of a model
+//! gives and reads (MG-REQ-0388, MG-REQ-0604).
 
-use std::fmt::Display;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use arrow::datatypes::{Field, Schema, SchemaRef};
-use mergus_contracts::{Diagnostic, Location, Text, text};
-use mergus_engine_duckdb::column_type;
-use mergus_ports::ResultColumn;
-use mergus_ports::types::{change, held};
-use mergus_project::ReadModel;
+use arrow::datatypes::{Schema, SchemaRef};
+use mergus_contracts::text;
+use mergus_ports::{ResultColumn, types};
+use mergus_project::{Declaration, ProjectError, ReadProject};
 
-use super::Found;
-use crate::{CycleError, Stop};
+use super::is_raw;
+use crate::{CycleError, Stop, project_diagnostic};
 
-/// The code of a column Polars gives that a segment cannot hold exactly (MG-REQ-0604).
-const UNREPRESENTABLE: &str = "MG-0101";
+/// The tables that the models of a run read, as they are described before one is computed.
+#[derive(Clone, Default)]
+pub(crate) struct Tables {
+    /// The columns of each raw table and seed, by its lowercase name, as its last load or its
+    /// source has them.
+    pub(crate) raw: BTreeMap<String, Vec<ResultColumn>>,
+    /// The schema of the result of each model, as its file has it.
+    pub(crate) models: BTreeMap<String, SchemaRef>,
+}
 
-/// The code of a column of a type the result of a model cannot have (MG-REQ-0604.3).
-const UNCARRIED: &str = "MG-0657";
-
-/// The Arrow schema of `columns`, every column nullable.
-///
-/// # Errors
-///
-/// Fails with the first column whose type a run cannot carry, as `(name, type)`: [`carried`]
-/// refused it before.
-fn schema(columns: &[ResultColumn]) -> Result<SchemaRef, (String, String)> {
-    let mut fields = Vec::with_capacity(columns.len());
-    for column in columns {
-        let (_, data_type) = held(&column.data_type)
-            .ok_or_else(|| (column.name.clone(), column.data_type.clone()))?;
-        fields.push(Field::new(&column.name, data_type, true));
+impl Tables {
+    /// The columns that the code sees of `table`: the declared ones, or, for a step of a
+    /// preview, which has no declaration, those of its result.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`CycleError::Internal`] when nothing says them.
+    pub(super) fn seen(&self, project: &ReadProject, table: &str) -> Result<SchemaRef, CycleError> {
+        match project.declaration(table) {
+            Some(declaration) => declared(declaration),
+            None => self.result(table),
+        }
     }
-    Ok(Arc::new(Schema::new(fields)))
-}
 
-/// The schema of the columns `found` of the model `name`.
-///
-/// # Errors
-///
-/// Fails with [`CycleError::Internal`] when a column has a type no run carries: [`carried`]
-/// refused it before.
-pub(super) fn declared(name: &str, found: &[ResultColumn]) -> Result<SchemaRef, CycleError> {
-    schema(found).map_err(|(column, data_type)| {
-        CycleError::Internal(text!("cycle-type-not-refused", column, name, data_type))
-    })
-}
-
-/// The schema of the model `name`, a `.py` step planned or a `.sql` step described.
-///
-/// # Errors
-///
-/// Fails as [`declared`] does.
-pub(super) fn input_schema(
-    name: &str,
-    (columns, schemas): Found<'_>,
-) -> Result<SchemaRef, CycleError> {
-    if let Some(found) = schemas.get(name) {
-        return Ok(found.clone());
+    /// The columns that the code sees of `table`, as DuckDB holds them.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Tables::seen`] does.
+    pub(crate) fn columns(
+        &self,
+        project: &ReadProject,
+        table: &str,
+    ) -> Result<Vec<ResultColumn>, CycleError> {
+        Ok(columns_of(&*self.seen(project, table)?))
     }
-    let found = columns.get(name).map(Vec::as_slice).unwrap_or_default();
-    declared(name, found)
+
+    /// The schema of the result of the model `name`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`CycleError::Internal`] when it is not described yet.
+    pub(super) fn result(&self, name: &str) -> Result<SchemaRef, CycleError> {
+        let found = self.models.get(name).cloned();
+        found.ok_or_else(|| CycleError::Internal(text!("cycle-no-result", name)))
+    }
+
+    /// Checks each external table that the tables `read` name: that it is there (`T217`), that it
+    /// has its declared columns, and that their values fit in the declared types.
+    ///
+    /// # Errors
+    ///
+    /// Stops with the diagnostic of everything that is wrong in them.
+    pub(super) fn checked<'n>(
+        &self,
+        project: &ReadProject,
+        read: impl Iterator<Item = &'n String>,
+    ) -> Result<(), Stop> {
+        let mut faults = Vec::new();
+        for name in read.filter(|name| is_raw(name)) {
+            let Some(declaration) = project.declaration(name) else {
+                continue;
+            };
+            match self.raw.get(&name.to_lowercase()) {
+                Some(given) if !given.is_empty() => {
+                    faults.extend(declaration.check_external(given));
+                }
+                // A load that found nothing leaves no table.
+                _ => faults.push(declaration.missing()),
+            }
+        }
+        if faults.is_empty() {
+            return Ok(());
+        }
+        let faults = faults.into_iter().map(ProjectError::Pauta);
+        Err(Stop::Refused(
+            faults.map(|fault| project_diagnostic(&fault)).collect(),
+        ))
+    }
 }
 
-/// The columns of `schema`, the stored result of the Polars model `name`, as DuckDB holds them.
+/// The columns that `declaration` says, in its order.
 ///
 /// # Errors
 ///
-/// Stops with the diagnostic of the first column DuckDB has no type for.
-pub(super) fn columns_of(name: &str, schema: &Schema) -> Result<Vec<ResultColumn>, Stop> {
-    let columns = schema.fields().iter().map(|field| {
-        let data_type = field.data_type();
-        let held = column_type(data_type)
-            .map_err(|_| unrepresentable(text!("cycle-model", name), field.name(), data_type))?;
-        Ok(ResultColumn {
-            name: field.name().clone(),
-            data_type: held.into(),
+/// Fails with [`CycleError::Internal`] when one has a type that Arrow has not: every type of Pauta
+/// has one.
+pub(crate) fn declared(declaration: &Declaration) -> Result<SchemaRef, CycleError> {
+    let columns = declaration.columns.iter().map(|column| {
+        let data_type = column.data_type.duckdb();
+        types::field(&column.name, &data_type).ok_or_else(|| {
+            let (column, name) = (&column.name, &declaration.name);
+            CycleError::Internal(text!("cycle-type-not-refused", column, name, data_type))
         })
     });
+    let columns: Vec<_> = columns.collect::<Result<_, _>>()?;
+    Ok(Arc::new(Schema::new(columns)))
+}
+
+/// The columns of `schema`, each in the type DuckDB holds it in, or in the one Arrow gives it when
+/// DuckDB has none.
+pub(super) fn columns_of(schema: &Schema) -> Vec<ResultColumn> {
+    let columns = schema.fields().iter().map(|field| ResultColumn {
+        name: field.name().clone(),
+        data_type: types::duckdb_type(field)
+            .map_or_else(|| field.data_type().to_string(), Into::into),
+    });
     columns.collect()
-}
-
-/// The schema of the columns `found` of `name`, a raw table or a seed.
-///
-/// # Errors
-///
-/// Stops with the diagnostic of the first column no segment carries.
-pub(super) fn raw_schema(name: &str, found: &[ResultColumn]) -> Result<SchemaRef, Stop> {
-    schema(found).map_err(|(column, data_type)| {
-        unrepresentable(text!("cycle-quoted", name), &column, &data_type)
-    })
-}
-
-/// The diagnostic of the column `column` of `owner`, of a type a segment cannot hold exactly.
-fn unrepresentable(owner: Text, column: &str, data_type: &dyn Display) -> Stop {
-    let message = text!(
-        "cycle-type-not-carried",
-        owner,
-        column,
-        data_type = data_type.to_string()
-    );
-    Diagnostic::of_code(UNREPRESENTABLE, message).into()
-}
-
-/// `columns`, the result of `model`, in the types a run holds them in (MG-REQ-0604.1,
-/// MG-REQ-0604.2).
-///
-/// # Errors
-///
-/// Fails with one diagnostic per column of another type, with the change that solves it
-/// (MG-REQ-0604.3).
-pub(crate) fn carried(
-    model: &ReadModel,
-    columns: Vec<ResultColumn>,
-) -> Result<Vec<ResultColumn>, Vec<Diagnostic>> {
-    let mut kept = Vec::with_capacity(columns.len());
-    let mut refused = Vec::new();
-    for column in columns {
-        match held(&column.data_type) {
-            Some((data_type, _)) => kept.push(ResultColumn {
-                data_type: data_type.to_owned(),
-                name: column.name,
-            }),
-            None => refused.push(uncarried(model, &column)),
-        }
-    }
-    if refused.is_empty() {
-        Ok(kept)
-    } else {
-        Err(refused)
-    }
-}
-
-/// The diagnostic of `column` of the result of `model`, of a type no run carries.
-fn uncarried(model: &ReadModel, column: &ResultColumn) -> Diagnostic {
-    let (name, data_type) = (&column.name, &column.data_type);
-    let message = text!(
-        "cycle-type-not-held",
-        path = &model.options.path,
-        name,
-        model = &model.options.name,
-        data_type,
-        change = change(name, data_type).text::<Text, _>()
-    );
-    Diagnostic {
-        location: Some(Location {
-            file: model.options.path.clone(),
-            line: None,
-            column: None,
-        }),
-        ..Diagnostic::of_code(UNCARRIED, message)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use arrow::datatypes::DataType;
-    use mergus_ports::ResultColumn;
-
-    use super::schema;
-
-    fn column(name: &str, data_type: &str) -> ResultColumn {
-        ResultColumn {
-            name: name.to_owned(),
-            data_type: data_type.to_owned(),
-        }
-    }
-
-    #[test]
-    fn duckdb_types_become_arrow_types() {
-        let found = schema(&[column("n", "BIGINT"), column("price", "DECIMAL(18,3)")]).unwrap();
-        assert_eq!(found.field(0).data_type(), &DataType::Int64);
-        assert_eq!(found.field(1).data_type(), &DataType::Decimal128(18, 3));
-        // MG-REQ-0604.2: held as a decimal.
-        let held = schema(&[column("big", "HUGEINT")]).unwrap();
-        assert_eq!(held.field(0).data_type(), &DataType::Decimal128(38, 0));
-        let refused = schema(&[column("tags", "VARCHAR[]")]).unwrap_err();
-        assert_eq!(refused, ("tags".to_owned(), "VARCHAR[]".to_owned()));
-    }
 }

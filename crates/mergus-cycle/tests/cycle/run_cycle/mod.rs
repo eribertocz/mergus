@@ -25,4 +25,3 @@ mod small_project;
 mod stages;
 mod tested;
 mod unproved;
-mod uses;

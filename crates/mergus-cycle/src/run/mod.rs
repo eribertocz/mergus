@@ -41,16 +41,16 @@ pub use events::{StepEnd, StepEvents};
 pub use execute::Executed;
 pub use handover::WorkZone;
 pub use limits::{Limit, LimitStop, Limits, ModelTimeStop, model_wall_times};
-pub use plan::{add_uses, plan_models, plan_project, with_macros};
-pub use polars_work::{
-    PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, stored_schema,
-};
+pub use plan::plan_project;
+pub use polars_work::{PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork};
 pub use proof::{Found, judge_results, publishes};
 pub use read::{ReadError, ReadPorts, read_project};
 pub use read_errors::FileErrors;
 pub use report::RunReport;
 pub use share::{Share, Shared, sharing, with_share};
 pub use shared_lock::{SharedLock, ended, shared_lock, shared_store, store_alone};
-pub use sql_work::{InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, SqlInput, SqlWork};
+pub use sql_work::{
+    InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, SqlInput, SqlRead, SqlWork,
+};
 pub use work::{ModelWork, StepContext, Work};
-pub use work_zone::RunLock;
+pub use work_zone::{RunLock, runs_ended};

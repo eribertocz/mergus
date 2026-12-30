@@ -72,6 +72,7 @@ fn item_of(check: &Check) -> Item {
             };
             item("unique", None, value)
         }
+        Test::OneRow => item("one_row", None, Value::from(true)),
         Test::AcceptedValues { column, values } => {
             let values = values.iter().map(json).collect();
             item("accepted_values", Some(column), Value::Array(values))

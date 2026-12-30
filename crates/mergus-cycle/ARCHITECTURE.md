@@ -26,7 +26,7 @@
 
 1. `read_project` runs every pass whose inputs are valid, identifiers included. Errors are
    grouped by path in layout order, each group by line. Cycles through a `.py` model are
-   found on every model's inputs; a `.sql` reference's line is found by its word (#300).
+   found on every model's inputs, which its declaration says.
 2. `Run::begin` empties `runs/` of the work folder and deletes candidates without `complete.json`
    or a result that opens, reading no rows. Stage 5, on scoped threads, starts the first
    pending step whose inputs finished, while its share is free and none failed. Its work writes into `steps/<model>/`,

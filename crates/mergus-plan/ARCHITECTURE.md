@@ -14,24 +14,22 @@
 | `Cleared`, `Blocked` | The clearance stage 5 needs, or every error of every blocking gate |
 | `GateCheck` | `Checked` (the errors found) or `NotApplicable` (the phase waited for) |
 | `Existence`, `RequiredSecret` | `Resolves` or `Missing`, and a secret reference a step needs |
-| `ModelStep`, `OutputColumn`, `ColumnRead`, `Engine` | One step of a model: its engine, its typed output columns, the columns it reads from earlier steps, its detected operations |
+| `ModelStep`, `OutputColumn`, `ColumnRead`, `Engine` | One step of a model: its engine, its typed output columns, the columns it reads from earlier steps |
 | `Segments`, `Fused`, `Crossing`, `CrossingColumn` | The fused segments of a model, and the typed columns crossing between each pair |
-| `Operation`, `Detected` | A non-deterministic operation, and where a step uses it |
 | `Refresh`, `By`, `Deletes` | How a model is refreshed: full, incremental by period or by key, or history with its key, `by` and `deletes` |
-| `Storage` | Where a result is stored: published, internal (a materialized intermediate) or not stored |
+| `Storage` | Where a result is stored: published, in the schema `intermediate`, or not stored |
 | `Instant`, `Range`, `Grain` | A UTC instant to the second, a half-open range of them, and the grain of a period |
 | `Backfill` | The `--from` and `--to` (or run start) of a backfill |
 | `RefreshError` | A refresh error a user sees, with its `MG-06xx` code |
 | `StepFailure` | The failure of a step or of an extraction, with the code of the crate that found it |
 | `PlanError` | Refresh errors, or an internal error: an unknown selected model, a cycle, a broken contract, a bad stage-4 input, a bad option value, a bad backfill |
 
-Functions: `plan`, `refresh`, `storage`, `segment`, `type_passport`, `detect_sql`, `determinism`, `fingerprint`, `effective_config`, `lf_text` and `evaluate`.
+Functions: `plan`, `refresh`, `storage`, `segment`, `form_of`, `fingerprint`, `effective_config`, `lf_text` and `evaluate`.
 
 ## Data flow
 
 1. The caller reads the project with `mergus-project` (`read_layout`, `read_model_options`,
-   `Identifiers`, `read_sql_references`) and builds one `PlanModel` per model with
-   `PlanModel::from_project`; a Python model has no input in 0.2. A `.sql` model gets one
+   `Identifiers`) and builds one `PlanModel` per model with `PlanModel::from_project`. A `.sql` model gets one
    DuckDB step named like the model (MG-REQ-0631.2).
 2. `plan` reads the refresh and storage of every model, in name order, and returns every
    refresh error together (MG-REQ-0654, MG-REQ-0657.2, MG-REQ-0661).
@@ -67,14 +65,6 @@ number by number) is an internal error. The credentials gate is always checked: 
 reference the existence map marks `Missing` gets an `MG-0701` error, in reference, model and
 step order; a reference the map does not answer is an internal error. `GateReport::clear` collects the errors of every blocking gate into `Blocked`, or
 returns `Cleared`, which only this crate can build.
-
-The `Type passport` and `Determinism` gates are computed here and given to `evaluate` by the
-caller: `type_passport` reads each crossing from a DuckDB segment to a Polars segment, and
-`determinism` compares the `Detected` operations of each step of a published model with its
-`nondeterministic` option. `detect_sql` walks the `json_serialize_sql` tree: a node with
-`modifiers` holding a `LIMIT_MODIFIER` and no `ORDER_MODIFIER` with an order, and every
-`FUNCTION` or `WINDOW` node named `any_value`, `random` or `now` in any case. A `LIMIT_MODIFIER`
-whose `limit` is `null` (an `OFFSET` alone) is not a limit.
 
 Only `BTreeMap` and `BTreeSet` are used, so no output depends on hash order (MG-REQ-0005).
 

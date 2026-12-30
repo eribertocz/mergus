@@ -31,7 +31,7 @@ use crate::{PublishError, ResultTests as _, TestedResult};
 /// The work folder of the project.
 const WORK: &str = "/p-work";
 
-/// The project of two gold models that read `raw.erp__orders` and nothing.
+/// The project of two gold models that read `raw.orders` and nothing.
 fn project(files: &SimFileSystem) -> ReadProject {
     let write = |path: &str, text: &str| {
         let path = Path::new("/p").join(path);
@@ -42,10 +42,23 @@ fn project(files: &SimFileSystem) -> ReadProject {
     write("code/project.toml", &["name = \"sales\"\n", gold].concat());
     let source = "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n";
     write("code/sources/erp.toml", source);
-    let one = "SELECT count(*) AS n FROM raw.erp__orders";
+    write(
+        "code/sources/orders.model.yaml",
+        "pauta: 1\nname: raw.orders\nexternal: true\ncolumns: {id: int64}\n",
+    );
+    write(
+        "code/models/gold/sales/one.model.yaml",
+        "pauta: 1\nname: gold.sales.one\ninputs: {orders: raw.orders}\ncode: {duckdb: one.sql}\n\
+         columns: {\"n\": {type: int64, required: true}}\n",
+    );
+    let one = "SELECT count(*) AS n FROM orders";
     write("code/models/gold/sales/one.sql", one);
+    write(
+        "code/models/gold/sales/two.model.yaml",
+        "pauta: 1\nname: gold.sales.two\ncode: {duckdb: two.sql}\ncolumns: {\"n\": int32}\n",
+    );
     write("code/models/gold/sales/two.sql", "SELECT 2 AS n");
-    let options = "[one]\nfresh = \"6 hours\"\nchecks = { not_null = [\"n\"] }\n";
+    let options = "[one]\nfresh = \"6 hours\"\n";
     write("code/models/gold/sales/mergus.toml", options);
     let parser = RealSqlParser::new();
     let ports = ReadPorts {
@@ -60,9 +73,9 @@ fn project(files: &SimFileSystem) -> ReadProject {
 /// The plan of `read` when the results of `kept` are there and `prod` has the definitions of
 /// `reused`.
 fn plan(read: &ReadProject, kept: &[&str], reused: &[&str]) -> Plan {
-    let names = ["one", "two"].map(str::to_owned);
+    let names = ["gold.sales.one", "gold.sales.two"].map(str::to_owned);
     let mut request = PlanRequest::new("0.8.0", "dev", BTreeSet::from(names));
-    let orders = ("raw.erp__orders".to_owned(), Some("1".to_owned()));
+    let orders = ("raw.orders".to_owned(), Some("1".to_owned()));
     request.versions = BTreeMap::from([orders]);
     let first = plan_project(read, &request, &BTreeSet::new()).unwrap();
     let definition = |model: &&str| first.definition(model).unwrap().to_owned();
@@ -82,13 +95,10 @@ fn fingerprint(plan: &Plan, model: &str) -> String {
 }
 
 /// The entry of `model` as `plan` publishes it.
-fn entry(read: &ReadProject, plan: &Plan, model: &str) -> Value {
+fn entry(plan: &Plan, model: &str) -> Value {
     let definition = plan.definition(model).unwrap();
-    let mut layout = read.layout.models.iter();
-    let found = layout.find(|found| found.name == model).unwrap();
-    let name = found.published_name().unwrap();
     json!({
-        "name": name, "physical": mergus_plan::physical_name(&name, definition),
+        "name": model, "physical": mergus_plan::physical_name(model, definition),
         "definition": definition, "fingerprint": fingerprint(plan, model), "level": "A", "engine": "ducklake", "location": "/gold",
         "encrypted": false, "live": false, "freshness": {}, "pin": {"kind": "live"},
         "quality": {"status": "passed", "passed": 0, "warned": 0, "failed": 0},
@@ -112,8 +122,8 @@ fn manifest(tables: &[Value]) -> MergusManifest {
 fn mg_req_1201_a_publication_reads_the_kept_results_it_writes() {
     let files = SimFileSystem::new();
     let read = project(&files);
-    let skips_one = plan(&read, &["one"], &[]);
-    let one = BTreeSet::from([fingerprint(&skips_one, "one")]);
+    let skips_one = plan(&read, &["gold.sales.one"], &[]);
+    let one = BTreeSet::from([fingerprint(&skips_one, "gold.sales.one")]);
     // Nothing published: `two`, which the run computes, is written too and is no kept result.
     let written = |plan: &Plan, previous: Option<&MergusManifest>| {
         written_results(&read, plan, ((previous, None), false, None))
@@ -121,8 +131,8 @@ fn mg_req_1201_a_publication_reads_the_kept_results_it_writes() {
     assert_eq!(written(&skips_one, None), one);
 
     // Published with its definition, it is not read again.
-    let same = entry(&read, &skips_one, "one");
-    let published = manifest(&[same.clone(), entry(&read, &skips_one, "two")]);
+    let same = entry(&skips_one, "gold.sales.one");
+    let published = manifest(&[same.clone(), entry(&skips_one, "gold.sales.two")]);
     assert_eq!(written(&skips_one, Some(&published)), BTreeSet::new());
     for (field, other) in [
         ("physical", "other__1"),
@@ -136,7 +146,7 @@ fn mg_req_1201_a_publication_reads_the_kept_results_it_writes() {
     }
 
     // Both are kept and published: both are in the publication, and neither has rows.
-    let skips = plan(&read, &["one", "two"], &[]);
+    let skips = plan(&read, &["gold.sales.one", "gold.sales.two"], &[]);
     let found = tables(
         (&files, Path::new(WORK)),
         &read,
@@ -148,7 +158,10 @@ fn mg_req_1201_a_publication_reads_the_kept_results_it_writes() {
     let models: Vec<(&str, bool)> = models
         .map(|table| (table.model.as_str(), table.rows.is_some()))
         .collect();
-    assert_eq!(models, [("one", false), ("two", false)]);
+    assert_eq!(
+        models,
+        [("gold.sales.one", false), ("gold.sales.two", false)]
+    );
 }
 
 /// The table of a reused model is the one of `prod`, wherever its rows are.
@@ -156,8 +169,8 @@ fn mg_req_1201_a_publication_reads_the_kept_results_it_writes() {
 fn mg_req_1201_a_publication_reads_no_result_of_a_reused_model() {
     let files = SimFileSystem::new();
     let read = project(&files);
-    let reuses = plan(&read, &["one"], &["one"]);
-    let mut other = entry(&read, &reuses, "one");
+    let reuses = plan(&read, &["gold.sales.one"], &["gold.sales.one"]);
+    let mut other = entry(&reuses, "gold.sales.one");
     other["physical"] = json!("other__1");
     let prod = manifest(&[other]);
     for shares_prod in [false, true] {
@@ -179,9 +192,17 @@ fn mg_req_1036_2_a_gold_model_is_checked_by_its_columns() {
         labels.err().map(|error| error.to_string())
     };
     // No result is there.
-    let kept = error(&plan(&read, &["one", "two"], &["one"])).unwrap();
+    let kept = error(&plan(
+        &read,
+        &["gold.sales.one", "gold.sales.two"],
+        &["gold.sales.one"],
+    ))
+    .unwrap();
     assert!(kept.contains("result.arrow` was not found"), "{kept}");
-    assert_eq!(error(&plan(&read, &[], &["one", "two"])), None);
+    assert_eq!(
+        error(&plan(&read, &[], &["gold.sales.one", "gold.sales.two"])),
+        None
+    );
 }
 
 #[test]
@@ -215,7 +236,7 @@ fn mg_req_0803_3_a_result_of_stage_5_is_tested_on_its_rows() {
         clock: &clock,
         pii_key: None,
     };
-    let computes = plan(&read, &["two"], &[]);
+    let computes = plan(&read, &["gold.sales.two"], &[]);
     let tests = StageTests::new(ports, &read, &computes, &TestPlan::default()).unwrap();
     let rows = Path::new("/p/rows.arrow");
     let (named, later, cancel) = (BTreeMap::new(), BTreeSet::new(), CancelToken::new());
@@ -227,7 +248,7 @@ fn mg_req_0803_3_a_result_of_stage_5_is_tested_on_its_rows() {
         writer.finish().unwrap();
         drop(writer);
         let verdict = tests.run(&TestedResult {
-            model: "one",
+            model: "gold.sales.one",
             rows,
             named: &named,
             later: &later,
@@ -237,7 +258,7 @@ fn mg_req_0803_3_a_result_of_stage_5_is_tested_on_its_rows() {
         });
         let blocked = verdict.unwrap().blocked;
         let code = blocked.and_then(|failure| failure.code);
-        assert_eq!(code, blocks.then_some("MG-0804"));
+        assert_eq!(code, blocks.then_some("MG-0660"));
     }
 }
 
@@ -276,7 +297,7 @@ fn located(read: &ReadProject, environment: &str) -> String {
 fn mg_req_1201_a_publication_reads_the_result_of_a_table_of_another_gold() {
     let files = SimFileSystem::new();
     let read = project(&files);
-    let skips = plan(&read, &["one", "two"], &[]);
+    let skips = plan(&read, &["gold.sales.one", "gold.sales.two"], &[]);
     let id = ManifestId::parse(&"1".repeat(32)).unwrap();
     let pointer = Path::new("/p/mergus/published/catalog/envs/dev/latest");
     files.create_dir_all(pointer.parent().unwrap()).unwrap();
@@ -284,15 +305,15 @@ fn mg_req_1201_a_publication_reads_the_result_of_a_table_of_another_gold() {
     let named = named.to_string();
     files.write(pointer, named.as_bytes()).unwrap();
     let prod = manifest(&[]);
-    let two = entry(&read, &skips, "two");
-    let one = BTreeSet::from([fingerprint(&skips, "one")]);
+    let two = entry(&skips, "gold.sales.two");
+    let one = BTreeSet::from([fingerprint(&skips, "gold.sales.one")]);
     for (environment, prod, expected) in [
         ("dev", Some(&prod), BTreeSet::new()),
         ("prod", Some(&prod), one),
         // Without a manifest of `prod`, nothing was copied from it.
         ("prod", None, BTreeSet::new()),
     ] {
-        let mut copied = entry(&read, &skips, "one");
+        let mut copied = entry(&skips, "gold.sales.one");
         copied["location"] = json!(located(&read, environment));
         let current = serde_json::to_vec(&manifest(&[copied, two.clone()])).unwrap();
         let catalog = CatalogStore::local(&files, Path::new("/p/mergus/published"));
@@ -312,11 +333,15 @@ fn mg_req_1201_a_publication_reads_the_result_of_a_table_of_another_gold() {
 fn mg_req_1202_1_only_a_table_copied_from_another_gold_is_read_elsewhere() {
     let files = SimFileSystem::new();
     let read = project(&files);
-    let skips = plan(&read, &["one", "two"], &["one"]);
-    let prod = manifest(&[entry(&read, &skips, "one")]);
+    let skips = plan(
+        &read,
+        &["gold.sales.one", "gold.sales.two"],
+        &["gold.sales.one"],
+    );
+    let prod = manifest(&[entry(&skips, "gold.sales.one")]);
     let other = ProdGold::of(Some(&prod), &target(&read, "dev").stores);
     assert!(other.is_some());
-    let published = manifest(&[entry(&read, &skips, "two")]);
+    let published = manifest(&[entry(&skips, "gold.sales.two")]);
     for (gold, shares_prod, expected) in [
         (other.as_ref(), false, [true, false]),
         (other.as_ref(), true, [false, false]),
@@ -338,7 +363,7 @@ fn mg_req_0719_a_publication_without_a_result_fails() {
     let read = project(&files);
     let database = RealDatabase::new(Path::new("/none"));
     let ended = with_ports((&files, &database), &|_| Ok(()), |ports| {
-        let plan = plan(&read, &["one"], &[]);
+        let plan = plan(&read, &["gold.sales.one"], &[]);
         publish_run(ports, &read, &plan, &target(&read, "dev"))
     });
     let Err(PublishError::Check { failure, .. }) = ended else {

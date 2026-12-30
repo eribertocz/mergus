@@ -73,7 +73,13 @@ impl RunError {
     /// Gives a [`CycleError::Internal`] for an error without a code: a defect of Mergus.
     pub fn diagnostic(&self) -> Result<Diagnostic, CycleError> {
         self.code()
-            .map(|code| Diagnostic::of_code(code, self.text()))
+            .map(|code| Diagnostic {
+                rule: match self {
+                    Self::Step(failure) => failure.rule.clone(),
+                    _ => None,
+                },
+                ..Diagnostic::of_code(code, self.text())
+            })
             .ok_or_else(|| CycleError::Internal(self.text()))
     }
 

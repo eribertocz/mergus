@@ -34,6 +34,10 @@ const PROJECT: &str = "name = \"sales\"\n[warehouse]\nlocation = \"/gold\"\n\
 fn project(files: &dyn FileSystem) -> ReadProject {
     for (path, text) in [
         ("/p/code/project.toml", PROJECT),
+        (
+            "/p/code/models/gold/sales/orders.model.yaml",
+            "pauta: 1\nname: gold.sales.orders\ncode: {duckdb: orders.sql}\ncolumns: {id: int32}\n",
+        ),
         ("/p/code/models/gold/sales/orders.sql", "SELECT 1 AS id"),
         ("/p/code/ossie/latest", "model.yaml"),
         ("/p/code/ossie/model.yaml", "name: sales"),
@@ -176,7 +180,11 @@ fn mg_req_0250_changed_or_missing_manifest_is_detected() {
 fn mg_req_0712_a_result_is_tested_until_it_is_published() {
     let files = Files::new(&Log::default());
     let read = project(&files);
-    let request = PlanRequest::new("0.8.0", "prod", BTreeSet::from(["orders".to_owned()]));
+    let request = PlanRequest::new(
+        "0.8.0",
+        "prod",
+        BTreeSet::from(["gold.sales.orders".to_owned()]),
+    );
     let first = plan_project(&read, &request, &BTreeSet::new()).unwrap();
     let fingerprint = first.document().steps[0].fingerprint.clone();
     let available = BTreeSet::from([fingerprint.clone()]);

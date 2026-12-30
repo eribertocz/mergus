@@ -92,7 +92,7 @@ fn malformed() -> Vec<Value> {
         json!({ "unique": "Order Id" }),
         json!({ "unique": [] }),
         json!({ "unique": ["id", 1] }),
-        json!({ "unique": "1id" }),
+        json!({ "unique": "a.b" }),
         json!({ "unique": "" }),
         json!({ "accepted_values": { "status": [["x"]] } }),
         json!({ "relationship": { "customer_id": "customers.*" } }),
@@ -141,7 +141,8 @@ fn wrong_items_are_refused() {
     );
 }
 
-/// MG-REQ-0806.8: a sorted text per item with its action, however its value is written.
+/// MG-REQ-0806.8: a sorted text per item with its action, however its value is written. What says
+/// whether a table is late or its rows change a lot is in no fingerprint (MG-REQ-0391.3).
 #[cfg(test)]
 fn each_test_has_one_text() {
     let checks = [
@@ -158,8 +159,6 @@ fn each_test_has_one_text() {
         "block accepted_values.status = [\"paid\", 1, 0.5, true]",
         "block expect = \"amount IS NULL OR amount BETWEEN 0 AND 10\"",
         "block expect = \"rate IS NULL OR rate <= 0.5e0\"",
-        "block freshness.day = \"36 hours\"",
-        "block row_count_change = 20",
         "block unique = \"id\"",
         "warn not_null = \"a\"",
         "warn not_null = \"b\"",

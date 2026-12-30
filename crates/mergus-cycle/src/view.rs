@@ -9,7 +9,8 @@ use mergus_ports::{
     Clock, Database, Environment, FileSystem, Keychain, PortError, Random, SqlParser,
 };
 use mergus_project::{
-    Configuration, ReadModel, ReadProject, UndeclaredEnvironment, dev_folder, is_dev, work_folder,
+    Configuration, ReadModel, ReadProject, UndeclaredEnvironment, called, dev_folder, is_dev,
+    work_folder,
 };
 use mergus_security::{PiiKey, SecretPlaces, Witness};
 
@@ -139,13 +140,16 @@ pub fn find_model<'p>(read: &'p ReadProject, name: &str) -> Option<&'p ReadModel
     read.models.iter().find(|model| model.options.name == name)
 }
 
-/// The model of `read` that a person names `name`.
+/// The model of `read` that a person names `name`, however they write its capitals and its accents
+/// (MG-REQ-0608).
 ///
 /// # Errors
 ///
 /// Fails with the closest name when there is none (MG-REQ-1352.3).
 pub fn named_model<'p>(read: &'p ReadProject, name: &str) -> Result<&'p ReadModel, CycleError> {
-    find_model(read, name).ok_or_else(|| {
+    let mut models = read.models.iter();
+    let found = models.find(|model| called(name, [model.options.name.as_str()]).is_some());
+    found.ok_or_else(|| {
         let names = read.models.iter().map(|model| model.options.name.as_str());
         CycleError::unknown("model", name, names)
     })

@@ -2,7 +2,7 @@
 //! commit (MG-REQ-0811, MG-REQ-0720.2).
 
 use mergus_plan::StepFailure;
-use mergus_quality::{BLOCKED, Gate};
+use mergus_quality::Gate;
 
 use super::error::{PublicationStep, PublishError};
 use super::stage::{GoldTable, PublicationChecks, Stage6, Stop, proceed};
@@ -27,7 +27,7 @@ pub(super) fn step1(
     Ok(())
 }
 
-/// Step 1, decided: a failing blocking test stops the run with [`BLOCKED`] and the manifest
+/// Step 1, decided: a failing blocking test stops the run with [`Gate::code`] and the manifest
 /// that stays visible (MG-REQ-0803, MG-REQ-0816); otherwise each tested table carries the
 /// counts of its tests, whose status [`qualities`] sets.
 fn gated(stage: &Stage6<'_>, gate: &Gate, tables: &mut [GoldTable]) -> Result<(), PublishError> {
@@ -48,13 +48,14 @@ fn gated(stage: &Stage6<'_>, gate: &Gate, tables: &mut [GoldTable]) -> Result<()
     Ok(())
 }
 
-/// The failure [`BLOCKED`] of the first model whose blocking test failed in `gate`, naming the
+/// The failure of the first model whose blocking test failed in `gate`, naming the
 /// manifest `visible` that stays visible (MG-REQ-0816); `None` when nothing blocks.
 pub(crate) fn blocked(gate: &Gate, visible: Option<&str>) -> Option<StepFailure> {
     let first = gate.failures().next()?;
     Some(StepFailure {
+        rule: gate.rule().map(str::to_owned),
         name: first.model.clone(),
-        code: Some(BLOCKED),
+        code: Some(gate.code()),
         message: gate.message(visible)?,
     })
 }

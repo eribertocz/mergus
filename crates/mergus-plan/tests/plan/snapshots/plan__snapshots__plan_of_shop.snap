@@ -8,7 +8,7 @@ expression: shown(&plan)
   "environment": "dev",
   "max_parallel": 4,
   "mergus_version": "0.1.0",
-  "plan_id": "c15539f5243e28d8fd3e28d73145d35db501d9ae81196de76219766a9f1238f6",
+  "plan_id": "3eb3e3be032dc46a6e3af7a0c5e6ab81860b6237e789b8f2c6a78bcc2a3fe168",
   "selected": [
     "dim_customer",
     "fact_sales",
@@ -28,9 +28,9 @@ expression: shown(&plan)
     },
     {
       "action": "compute",
-      "fingerprint": "29bcc79bd89145a8e5ba5d604834ed65caea9f9549cd4c770876ace0769f70f2",
+      "fingerprint": "7db8e3bce8858c8e5be4b4f8298b87ba0f96f966f7e901fcfede5ed895e640c8",
       "inputs": [
-        "raw.erp__orders"
+        "raw.orders"
       ],
       "model": "stg_orders",
       "model_id": "mdl_stg_ordersaaaaaa",
@@ -40,7 +40,7 @@ expression: shown(&plan)
     },
     {
       "action": "compute",
-      "fingerprint": "5af52014a923251767679a350d44e6dd3ecb3d1aa8eeb33fa7fcedb2dbe86fb3",
+      "fingerprint": "7562a89c5e08e21a2bb9d8ca3cef6a52739907af6b1fbc2b1f244d788e00da6e",
       "inputs": [
         "dim_customer",
         "stg_orders"

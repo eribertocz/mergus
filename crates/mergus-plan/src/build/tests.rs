@@ -6,16 +6,22 @@ use super::{plan, plan_graph};
 use crate::graph::Graph;
 use crate::{PlanModel, PlanRequest};
 
-/// The fingerprint and step inputs of `fact_margin`, which uses the macro `safe_div`
-/// valued `hash` and reads the seed `raw.seed__countries` valued `seed`.
+/// `inputs` read by their own names.
+fn by_own_name<T: AsRef<str>>(inputs: &[T]) -> BTreeMap<String, String> {
+    let names = inputs.iter().map(|input| input.as_ref().to_owned());
+    names.map(|name| (name.clone(), name)).collect()
+}
+
+/// The fingerprint and step inputs of `fact_margin`, which uses the module `rates` valued `hash`
+/// and reads the seed `raw.seed__countries` valued `seed`.
 fn fact_margin(hash: &str, seed: &str) -> (String, Vec<String>) {
-    let inputs = ["macro:safe_div", "raw.seed__countries"];
+    let inputs = ["lib:rates", "raw.seed__countries"];
     let model = PlanModel {
         name: "fact_margin".to_owned(),
         model_id: "mdl_aaaaaaaaaaaaaaaa".to_owned(),
-        code: "SELECT safe_div(1, 2) FROM raw.seed__countries\n".to_owned(),
+        code: "SELECT 1 FROM raw.seed__countries\n".to_owned(),
         config: BTreeMap::new(),
-        inputs: inputs.iter().map(|input| (*input).to_owned()).collect(),
+        inputs: by_own_name(&inputs),
         published: false,
         steps: Vec::new(),
     };
@@ -23,7 +29,7 @@ fn fact_margin(hash: &str, seed: &str) -> (String, Vec<String>) {
     let mut request = PlanRequest::new("0.4.0", "dev", selected);
     request
         .versions
-        .insert("macro:safe_div".to_owned(), Some(hash.to_owned()));
+        .insert("lib:rates".to_owned(), Some(hash.to_owned()));
     request
         .versions
         .insert("raw.seed__countries".to_owned(), Some(seed.to_owned()));
@@ -33,9 +39,9 @@ fn fact_margin(hash: &str, seed: &str) -> (String, Vec<String>) {
 }
 
 #[test]
-fn mg_req_0644_macro_and_seed_entries_enter_the_fingerprint_only() {
+fn mg_req_0618_module_and_seed_entries_enter_the_fingerprint_only() {
     let (base, inputs) = fact_margin("sha256:aa", "sha256:cc");
-    assert_eq!(inputs, ["raw.seed__countries"]);
+    assert_eq!(inputs, ["lib:rates", "raw.seed__countries"]);
     assert_eq!(base, fact_margin("sha256:aa", "sha256:cc").0);
     assert_ne!(base, fact_margin("sha256:bb", "sha256:cc").0);
     assert_ne!(base, fact_margin("sha256:aa", "sha256:dd").0);
@@ -48,7 +54,7 @@ fn reader(name: String, inputs: &[String]) -> PlanModel {
         model_id: "mdl_aaaaaaaaaaaaaaaa".to_owned(),
         code: "SELECT 1\n".to_owned(),
         config: BTreeMap::new(),
-        inputs: inputs.iter().cloned().collect(),
+        inputs: by_own_name(inputs),
         published: false,
         steps: Vec::new(),
     }
@@ -58,7 +64,7 @@ fn reader(name: String, inputs: &[String]) -> PlanModel {
 fn chain(count: usize) -> Vec<PlanModel> {
     let input = |at: usize| match at.checked_sub(1) {
         Some(before) => format!("m{before:05}"),
-        None => "raw.erp__orders".to_owned(),
+        None => "raw.orders".to_owned(),
     };
     (0..count)
         .map(|at| reader(format!("m{at:05}"), &[input(at)]))
@@ -68,7 +74,7 @@ fn chain(count: usize) -> Vec<PlanModel> {
 /// `count` models that read a raw table, and one that reads them all.
 fn wide(count: usize) -> Vec<PlanModel> {
     let mut models: Vec<PlanModel> = (0..count)
-        .map(|at| reader(format!("m{at:05}"), &["raw.erp__orders".to_owned()]))
+        .map(|at| reader(format!("m{at:05}"), &["raw.orders".to_owned()]))
         .collect();
     let all: Vec<String> = models.iter().map(|model| model.name.clone()).collect();
     models.push(reader("wide".to_owned(), &all));
@@ -79,7 +85,7 @@ fn wide(count: usize) -> Vec<PlanModel> {
 fn layered(count: usize) -> Vec<PlanModel> {
     let input = |at: usize, shift: usize| match at.checked_sub(10) {
         Some(above) => format!("m{:05}", above / 10 * 10 + (above + shift) % 10),
-        None => ["raw.erp__orders", "raw.erp__lines"][shift].to_owned(),
+        None => ["raw.orders", "raw.lines"][shift].to_owned(),
     };
     (0..count)
         .map(|at| reader(format!("m{at:05}"), &[input(at, 0), input(at, 1)]))
@@ -91,7 +97,7 @@ fn visits(models: &[PlanModel]) -> usize {
     let selected = models.iter().rev().step_by(2);
     let selected = selected.map(|model| model.name.clone()).collect();
     let mut request = PlanRequest::new("0.5.0", "dev", selected);
-    for table in ["raw.erp__orders", "raw.erp__lines"] {
+    for table in ["raw.orders", "raw.lines"] {
         request.versions.insert(table.to_owned(), None);
     }
     let graph = Graph::new(models).unwrap();

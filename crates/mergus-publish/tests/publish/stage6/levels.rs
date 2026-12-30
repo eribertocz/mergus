@@ -13,7 +13,7 @@ use mergus_ports::real::RealSqlParser;
 use mergus_publish::{
     GoldTable, Guarantee, PublishError, TableMode, guarantee, plan_levels, publish, table_level,
 };
-use mergus_sim::{SimFileSystem, SimRandom};
+use mergus_sim::{SimFileSystem, SimRandom, WrittenModel};
 
 use crate::stage6::fixture::{
     Checks, Files, Gold, Log, catalog, clock, done, entry, stage, written,
@@ -30,21 +30,27 @@ fn capabilities(versioning: Versioning, multi_table_transactions: bool) -> Capab
 /// A project with two gold models and one intermediate model.
 fn project() -> SimFileSystem {
     let files = SimFileSystem::new();
-    for (path, text) in [
-        ("/p/code/project.toml", "name = \"sales\"\n"),
-        ("/p/code/models/stg_orders.sql", "SELECT 1 AS id"),
-        (
-            "/p/code/models/gold/sales/orders.sql",
+    let reads = ["intermediate.stg_orders"];
+    let count = "SELECT count(*) AS n FROM stg_orders";
+    let id = ["id: int32"];
+    let models = [
+        WrittenModel::sql(reads[0], &[], &id, "SELECT 1 AS id"),
+        WrittenModel::sql(
+            "gold.sales.orders",
+            &reads,
+            &id,
             "SELECT id FROM stg_orders",
         ),
-        (
-            "/p/code/models/gold/sales/totals.sql",
-            "SELECT count(*) AS n FROM stg_orders",
-        ),
-    ] {
-        let path = Path::new(path);
+        WrittenModel::sql("gold.sales.totals", &reads, &["\"n\": int64"], count),
+    ];
+    for (path, text) in [("code/project.toml", "name = \"sales\"\n")]
+        .map(|(path, text)| (path.to_owned(), text.to_owned()))
+        .into_iter()
+        .chain(models.iter().flat_map(WrittenModel::files))
+    {
+        let path = Path::new("/p").join(path);
         files.create_dir_all(path.parent().unwrap()).unwrap();
-        files.write(path, text.as_bytes()).unwrap();
+        files.write(&path, text.as_bytes()).unwrap();
     }
     files
 }
@@ -105,8 +111,8 @@ fn mg_req_0911_level_computed_at_stage_2() {
     let plan = plan_project(&read, &request, &BTreeSet::new()).unwrap();
     let levels = plan_levels(&plan, &native);
     let expected: BTreeMap<String, TableLevel> = [
-        ("orders".to_owned(), TableLevel::A),
-        ("totals".to_owned(), TableLevel::A),
+        ("gold.sales.orders".to_owned(), TableLevel::A),
+        ("gold.sales.totals".to_owned(), TableLevel::A),
     ]
     .into();
     assert_eq!(levels, expected);

@@ -3,21 +3,21 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 
-use mergus_project::{Effective, Identifier, ModelOptions, Publication};
-use serde_json::Value;
+use mergus_project::{Column, Effective, ReadModel, is_when_or_how};
+use serde_json::{Value, json};
 
 use crate::{Engine, Instant, ModelStep, Range};
 
 /// The `max_parallel` the planner uses when the caller sets none (MG-REQ-0744.1).
 pub const DEFAULT_MAX_PARALLEL: NonZeroU32 = NonZeroU32::MIN.saturating_add(3);
 
-/// The microseconds of a day.
-const MICROS_PER_DAY: i64 = 86_400_000_000;
+/// The options of a declaration that say nothing of its rows, so that no hash takes them.
+const SAID: [&str; 3] = ["description", "owner", "tags"];
 
 /// One model of the read project, as the planner needs it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlanModel {
-    /// The model name.
+    /// The name of its table, `<schema>.<table>`.
     pub name: String,
     /// Its stable identifier (MG-REQ-0368).
     pub model_id: String,
@@ -25,12 +25,12 @@ pub struct PlanModel {
     /// (MG-REQ-1204.1), for a `.py` model the text of its file (MG-REQ-1204.2); CRLF is turned
     /// into LF.
     pub code: String,
-    /// Its effective option values, without origins (MG-REQ-0743).
+    /// What decides its table besides its code, without origins (MG-REQ-0743): no option of a
+    /// `mergus.toml` is there (MG-REQ-0391.3).
     pub config: BTreeMap<String, Value>,
-    /// The tables it reads, resolved: lowercase, a model bare, a raw table as `raw.<table>`.
-    /// A Python model reads none in 0.2.
-    pub inputs: BTreeSet<String>,
-    /// Whether it is published (MG-REQ-0304).
+    /// The table of each of its inputs, by its local name.
+    pub inputs: BTreeMap<String, String>,
+    /// Whether it is published (MG-REQ-0389).
     pub published: bool,
     /// Its steps, in execution order: one step named like the model for a `.sql` model
     /// (MG-REQ-0631.2). A model with none gets no segments.
@@ -38,55 +38,47 @@ pub struct PlanModel {
 }
 
 impl PlanModel {
-    /// Builds the model from what `mergus-project` read: its effective options, its
-    /// identifier, its code (the [`crate::sql_code`] of a `.sql` model's tree, a `.py` model's
-    /// text) and its resolved references
-    /// ([`mergus_project::read_model_reads`]; none for a Python model). A `.sql` model is
-    /// one DuckDB step named like the model (MG-REQ-0631.2); a Python model gets no step here.
+    /// Builds the model from what `mergus-project` read of it. A `.sql` model is one DuckDB step
+    /// named like the model (MG-REQ-0631.2); a Python model gets no step here. Its tests are one
+    /// text each, whichever form writes it (MG-REQ-0806.8).
     #[must_use]
-    pub fn from_project(
-        options: &ModelOptions,
-        identifier: &Identifier,
-        code: &str,
-        references: &[String],
-    ) -> Self {
+    pub fn from_project(read: &ReadModel) -> Self {
+        let mut config = effective_config(read);
+        if read.tests.is_empty() {
+            config.remove("checks");
+        } else {
+            config.insert("checks".to_owned(), Value::from(read.tests.as_slice()));
+        }
         Self {
-            name: options.name.clone(),
-            model_id: identifier.as_str().to_owned(),
-            code: lf_text(code),
-            config: effective_config(options),
-            inputs: references.iter().cloned().collect(),
-            published: options.publication != Publication::Intermediate,
-            steps: sql_step(options),
+            name: read.options.name.clone(),
+            model_id: read.identifier.as_str().to_owned(),
+            code: lf_text(&read.definition_code),
+            config,
+            inputs: read.tables(),
+            published: read.options.is_published(),
+            steps: sql_step(read),
         }
     }
 
-    /// The model with `tests`, one text per test whichever form writes it, as the value of
-    /// `checks` its hashes take (MG-REQ-0806.8). A model without tests stays as it is.
-    #[must_use]
-    pub fn with_tests(mut self, tests: &[String]) -> Self {
-        if !tests.is_empty() {
-            self.config.insert("checks".to_owned(), Value::from(tests));
-            self.config.remove("warnings");
-        }
-        self
+    /// The tables it reads, each once, in the order of their names.
+    pub(crate) fn tables(&self) -> impl Iterator<Item = &str> {
+        let tables: BTreeSet<&str> = self.inputs.values().map(String::as_str).collect();
+        tables.into_iter()
     }
 }
 
 /// The one step of a `.sql` model, named like the model, on DuckDB (MG-REQ-0631.2); none for
 /// a Python model, whose steps the caller gives.
-fn sql_step(options: &ModelOptions) -> Vec<ModelStep> {
-    if options.path.ends_with(".sql") {
-        vec![ModelStep {
-            name: options.name.clone(),
-            engine: Engine::Duckdb,
-            columns: Vec::new(),
-            reads: Vec::new(),
-            detected: Vec::new(),
-        }]
-    } else {
-        Vec::new()
+fn sql_step(read: &ReadModel) -> Vec<ModelStep> {
+    if read.query.is_none() {
+        return Vec::new();
     }
+    vec![ModelStep {
+        name: read.options.name.clone(),
+        engine: Engine::Duckdb,
+        columns: Vec::new(),
+        reads: Vec::new(),
+    }]
 }
 
 /// Returns `text` with every CRLF turned into LF (MG-REQ-0743).
@@ -95,23 +87,35 @@ pub fn lf_text(text: &str) -> String {
     text.replace("\r\n", "\n")
 }
 
-/// Returns the effective option values of `options`, without origins (MG-REQ-0743): a list
-/// option keeps the union order of MG-REQ-0333.
+/// What decides the table of `read` besides its code (MG-REQ-0743): the options of its
+/// declaration, without origins, its columns, and the function of its code when it has one. What
+/// says when and how it runs is not there (MG-REQ-0391.3), nor what only describes it.
 #[must_use]
-pub fn effective_config(options: &ModelOptions) -> BTreeMap<String, Value> {
-    options
-        .options
-        .iter()
+pub fn effective_config(read: &ReadModel) -> BTreeMap<String, Value> {
+    let options = read.options.options.iter();
+    let deciding = options.filter(|(name, _)| !is_when_or_how(name) && !SAID.contains(&&***name));
+    let mut config: BTreeMap<String, Value> = deciding
         .map(|(name, effective)| {
             let value = match effective {
                 Effective::Single(setting) => setting.value.clone(),
-                Effective::List(items) => {
-                    Value::Array(items.iter().map(|item| item.value.clone()).collect())
-                }
+                Effective::List(items) => items.iter().map(|item| item.value.clone()).collect(),
             };
             (name.clone(), value)
         })
-        .collect()
+        .collect();
+    let columns: Vec<Value> = read.declaration.columns.iter().map(column).collect();
+    config.insert("columns".to_owned(), Value::from(columns));
+    if read.query.is_none()
+        && let Some(code) = read.declaration.code_of("python")
+    {
+        config.insert("function".to_owned(), Value::from(code.function.as_str()));
+    }
+    config
+}
+
+/// The declared `column`, as a hash takes it.
+fn column(column: &Column) -> Value {
+    json!({ "name": column.name, "type": column.data_type.duckdb(), "required": column.required })
 }
 
 /// What only the caller knows (MG-REQ-0744.1).
@@ -136,15 +140,8 @@ pub struct PlanRequest {
     /// Whether the steps computed store their intermediates; `mergus preview` stores none, so a
     /// result in work is enough for it (MG-REQ-0680).
     pub stores: bool,
-    /// The project parameters each model reads, by model name, each by its name to its
-    /// [`crate::parameter_entry`] (MG-REQ-0696); a model that reads none has no entry.
-    pub parameters: BTreeMap<String, BTreeMap<String, Value>>,
-    /// The values of the run parameters each model reads that change from run to run, by model
-    /// name, as [`PlanRequest::parameters`]: they enter its fingerprint (MG-REQ-0711), and
-    /// never its definition (MG-REQ-1201.1).
-    pub run_parameters: BTreeMap<String, BTreeMap<String, Value>>,
     /// The version of each input that is not a model, by input name: the raw token of a raw
-    /// table (`raw.<table>`), `None` before its first load, the hash of a seed or of a macro
+    /// table (`raw.<table>`), `None` before its first load, or the hash of a seed
     /// (MG-REQ-0711.1). An input with no entry stops the plan (MG-REQ-0711.3).
     pub versions: BTreeMap<String, Option<String>>,
     /// The version of each engine, by name.
@@ -188,7 +185,7 @@ pub struct Backfill {
 
 impl PlanRequest {
     /// A request for `selected` with the default `max_parallel`, no available result, no
-    /// reused definition, no stored intermediate, no parameter, no input version, no engine
+    /// reused definition, no stored intermediate, no input version, no engine
     /// version, no row estimate, no affected period, no run start, no backfill, and no history rebuild confirmed.
     #[must_use]
     pub fn new(mergus_version: &str, environment: &str, selected: BTreeSet<String>) -> Self {
@@ -201,8 +198,6 @@ impl PlanRequest {
             reuse: BTreeMap::new(),
             stored: BTreeMap::new(),
             stores: true,
-            parameters: BTreeMap::new(),
-            run_parameters: BTreeMap::new(),
             versions: BTreeMap::new(),
             engines: BTreeMap::new(),
             affected: BTreeMap::new(),
@@ -210,20 +205,5 @@ impl PlanRequest {
             backfill: BTreeMap::new(),
             history_rebuild_confirmed: false,
         }
-    }
-
-    /// The value of `$run_time`: the start of the run in microseconds since 1970-01-01
-    /// 00:00:00 UTC (MG-REQ-0603), zero without [`PlanRequest::run_start`].
-    #[must_use]
-    pub fn run_time(&self) -> i64 {
-        let seconds = self.run_start.map_or(0, Instant::unix_seconds);
-        seconds.saturating_mul(1_000_000)
-    }
-
-    /// The value of `$run_date`: the day of [`PlanRequest::run_time`], in days since
-    /// 1970-01-01.
-    #[must_use]
-    pub fn run_date(&self) -> i32 {
-        i32::try_from(self.run_time().div_euclid(MICROS_PER_DAY)).unwrap_or_default()
     }
 }

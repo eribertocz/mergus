@@ -15,8 +15,9 @@ use mergus_project::ReadProject;
 
 use super::documents::gold_columns;
 use super::gold::placed_today;
-use super::tables::{PlanTable, Start, published_names};
+use super::tables::{PlanTable, Start};
 use super::{Stores, failed};
+use crate::freshness::published_names;
 use crate::{PROD_UNREADABLE, PinnedTable, ProdUnreadable, PublicationStep, PublishError};
 
 /// The name the gold of `prod` is attached as, when it is not the one published to.
@@ -196,12 +197,12 @@ pub(super) fn left_out(
     };
     published_names(read)
         .into_iter()
-        .filter(|(_, name)| held(name) && !planned.iter().any(|table| &table.name == name))
-        .filter_map(|(model, name)| {
+        .filter(|name| held(name) && !planned.iter().any(|table| table.name == *name))
+        .filter_map(|name| {
             let entry = prod.tables.iter().find(|table| table.name == name)?;
             Some(PlanTable {
-                model: model.to_owned(),
-                name,
+                model: name.to_owned(),
+                name: name.to_owned(),
                 physical: entry.physical.clone(),
                 definition: entry.definition.clone()?,
                 fingerprint: entry.fingerprint.clone()?,

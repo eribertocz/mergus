@@ -37,6 +37,7 @@ impl<'a> Measures<'a> {
     pub(super) fn measure(&mut self, index: usize, test: &Test) -> Result<SqlText, CompileError> {
         Ok(match test {
             Test::RowCountChange { max_percent } => self.row_count_change(*max_percent),
+            Test::OneRow => sql!("CAST(count(*) <> 1 AS BIGINT)"),
             Test::Freshness {
                 column,
                 max_minutes,
@@ -72,7 +73,7 @@ impl<'a> Measures<'a> {
                 model_column,
             } => self.relationship(index, column, model, model_column)?,
             Test::Expr { sql, parameters } => self.expr(sql, parameters),
-            Test::RowCountChange { .. } | Test::Freshness { .. } => sql!("false"),
+            Test::OneRow | Test::RowCountChange { .. } | Test::Freshness { .. } => sql!("false"),
         })
     }
 

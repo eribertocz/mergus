@@ -1,5 +1,5 @@
 //! The column lineage of a query, from the tree of DuckDB's real parser (MG-REQ-1035,
-//! MG-REQ-1036.2), and the names of its inputs (MG-REQ-0676.1, MG-REQ-1122.3).
+//! MG-REQ-1036.2), and the names of its inputs (MG-REQ-0388.1, MG-REQ-1122.3).
 
 #![cfg(test)]
 
@@ -7,7 +7,7 @@ mod members;
 mod parts;
 mod queries;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_plan::{ColumnLineage, InputColumn, LineageEntry, column_lineage};
 use mergus_ports::SqlParser as _;
@@ -28,20 +28,20 @@ fn tree(parser: &RealSqlParser, query: &str) -> Value {
     serde_json::from_str(&parser.parse(query).unwrap()).unwrap()
 }
 
-/// The output columns of `entries` that take a labelled column of `raw.erp__runs`.
+/// The output columns of `entries` that take a labelled column of `raw.runs`.
 fn labelled(entries: &[LineageEntry]) -> BTreeSet<&str> {
     let mut found = BTreeSet::new();
     for entry in entries {
         match entry {
             LineageEntry::Column { name, sources } => {
                 let labelled = |it: &InputColumn| {
-                    it.input == "raw.erp__runs" && ["run_id", "detail"].contains(&&*it.column)
+                    it.input == "raw.runs" && ["run_id", "detail"].contains(&&*it.column)
                 };
                 if sources.iter().any(labelled) {
                     found.insert(name.as_str());
                 }
             }
-            LineageEntry::Star { input, except } if input == "raw.erp__runs" => {
+            LineageEntry::Star { input, except } if input == "raw.runs" => {
                 found.extend(
                     ["run_id", "detail"]
                         .iter()
@@ -118,13 +118,16 @@ fn of(input: &str) -> ColumnLineage {
 }
 
 #[test]
-fn mg_req_0676_an_input_named_without_its_schema_is_the_raw_table() {
-    let inputs = ["orders", "raw.orders", "raw.codes"].map(str::to_owned);
+fn mg_req_0388_1_the_lineage_has_the_table_of_each_local_name() {
+    let inputs = [("orders", "raw.orders"), ("Año", "intermediate.years")];
+    let inputs = inputs.map(|(local, table)| (local.to_owned(), table.to_owned()));
+    let inputs = BTreeMap::from(inputs);
     for (written, named) in [
-        ("codes", "raw.codes"),
-        ("raw.codes", "raw.codes"),
-        // A model goes before the raw table of its name.
-        ("orders", "orders"),
+        ("orders", "raw.orders"),
+        // The parser gives the name in the case of the code, and accents count.
+        ("ORDERS", "raw.orders"),
+        ("año", "intermediate.years"),
+        ("ano", "ano"),
         ("unknown", "unknown"),
     ] {
         assert_eq!(of(written).qualified(&inputs), of(named), "{written}");

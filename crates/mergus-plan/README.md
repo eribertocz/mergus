@@ -5,14 +5,14 @@ Resolve, order and fingerprint the work; produce the plan.
 ## What it does
 
 - Gives each model a fingerprint: the lowercase hexadecimal SHA-256 of the canonical JSON of
-  its code (CRLF turned into LF), its effective option values without origins, each input
-  name to the upstream fingerprint or the version the caller gives or `null`, its run
-  parameters (`{}` in 0.2), the engine versions the caller gives and its output contract
-  (`null` until locked outputs exist) (MG-REQ-0711, MG-REQ-0743).
+  its code (CRLF turned into LF), what its declaration says of its table, each local name of
+  an input to the upstream fingerprint or the version the caller gives or `null`, and the
+  engine versions the caller gives; when and how it runs are not in it (MG-REQ-0391.3) (MG-REQ-0711, MG-REQ-0743).
 - Makes one step per selected model: `skip` with `result_available` when its fingerprint is
   among the available results the caller gives, otherwise `compute` with `no_result`; refresh
   `full` (MG-REQ-0712, MG-REQ-0713, MG-REQ-0744.2).
-- Reads each model's refresh from its options (MG-REQ-0651 to MG-REQ-0654, MG-REQ-0661):
+- Reads each model's refresh from its options (MG-REQ-0652 to MG-REQ-0654, MG-REQ-0661), which no
+  declaration gives yet:
   - `full` by default: the whole result is rebuilt when the fingerprint changes.
   - `incremental` with `partition_by`, with or without `key`: `step.incremental` is
     `{mode: period}`. `step.periods` holds the affected periods the caller gives, those that
@@ -34,9 +34,8 @@ Resolve, order and fingerprint the work; produce the plan.
   computed whole, with no periods. A `history` model with `partition_by` needs
   `history_rebuild_confirmed`. Any other case is `MG-0606`: a model with no `partition_by`,
   or a history model whose rebuild is not confirmed.
-- Tells, through `Plan::storage` and `Plan::stored`, whether each step's result is stored: a
-  published model where it is published, an intermediate with `materialize = true` in the
-  internal zone, any other intermediate not at all (MG-REQ-0656).
+- Tells, through `Plan::storage` and `Plan::stored`, where each step's result is stored: a model
+  of `gold` where it is published, any other in the schema `intermediate` (MG-REQ-0389).
 - Cuts the steps of each depth, in name order, into parallel groups of at most
   `max_parallel` (4 by default), numbered from 1 by depth then order (MG-REQ-0716,
   MG-REQ-0744.3).
@@ -67,15 +66,7 @@ Resolve, order and fingerprint the work; produce the plan.
   `in_process` are not in this build (MG-REQ-0635).
 - Refuses, as an internal error, a step whose non-Polars segment has a Polars level or whose
   boundaries are not sorted by `from`, then `to` (MG-REQ-0747.4).
-- `type_passport` returns an `MG-0702` error of the `Type passport` gate for each column
-  crossing from DuckDB to Polars with a lossy type: `HUGEINT`, `UHUGEINT`, `UNION`, `BIT`,
-  `INTERVAL`, a `DECIMAL` of more than 38 digits, an unknown type, or a list, struct or map
-  holding one (MG-REQ-0634).
-- `detect_sql` finds, on the tree of the `SqlParser` port, each `LIMIT` with no `ORDER BY` in
-  the same `SELECT` (an `OFFSET` alone is none) and each call of `any_value`, `random` or
-  `now`, window calls included; `determinism` returns an
-  `MG-0703` error of the `Determinism` gate for each one a published model does not declare
-  in `nondeterministic` (MG-REQ-0637). The caller gives both gates' errors to `evaluate`.
+- Gives a `.sql` file one form that is the same model, with `form_of` (MG-REQ-0677).
 
 ## What it does not
 
@@ -86,6 +77,4 @@ Resolve, order and fingerprint the work; produce the plan.
   checked, or the phase they wait for, and whether each required secret reference resolves,
   found by the existence check of `mergus-security`.
 - It parses no selector: the caller gives the selected model names.
-- It does not read Polars code: the Polars half of the non-determinism detector reads the
-  tree of the `Python` port, and comes with Python models. It plans no write strategies or
-  publication contents.
+- It plans no write strategies or publication contents.

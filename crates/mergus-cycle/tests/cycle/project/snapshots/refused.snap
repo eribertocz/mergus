@@ -1,44 +1,41 @@
 ---
 source: crates/mergus-cycle/tests/cycle/project/planned.rs
 ---
-$ plan ["other"]
+$ plan ["intermediate.other"]
 refused:
-Diagnostic { code: "MG-0657", warning: false, message: "`code/models/other.sql`: column `odd` of model `other` has type `VARIANT`, which the result of a model cannot have; select `to_json(odd) AS odd` to keep it whole, as text", location: Some(Location { file: "code/models/other.sql", line: None, column: None }), hint: None, next: [], source: None }
+Diagnostic { code: "MG-0661", rule: Some("T205"), warning: false, message: "`code/models/other.sql`: the code gives `odd` as `VARIANT`, and `columns` says `json`: write `CAST(odd AS JSON)` (Pauta T205)", location: Some(Location { file: "code/models/other.sql", line: None, column: None }), hint: None, next: [], source: None }
 
 $ check
 refused:
-Diagnostic { code: "MG-0657", warning: false, message: "`code/models/other.sql`: column `odd` of model `other` has type `VARIANT`, which the result of a model cannot have; select `to_json(odd) AS odd` to keep it whole, as text", location: Some(Location { file: "code/models/other.sql", line: None, column: None }), hint: None, next: [], source: None }
+Diagnostic { code: "MG-0661", rule: Some("T205"), warning: false, message: "`code/models/other.sql`: the code gives `odd` as `VARIANT`, and `columns` says `json`: write `CAST(odd AS JSON)` (Pauta T205)", location: Some(Location { file: "code/models/other.sql", line: None, column: None }), hint: None, next: [], source: None }
 
-planned
-  Step { model: "other", model_id: "mdl_gmgmpzg35aucrtm3", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["other"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-gated 8
-$ run ["other"]
+$ run ["intermediate.other"]
 refused:
-Diagnostic { code: "MG-0657", warning: false, message: "`code/models/other.sql`: column `odd` of model `other` has type `VARIANT`, which the result of a model cannot have; select `to_json(odd) AS odd` to keep it whole, as text", location: Some(Location { file: "code/models/other.sql", line: None, column: None }), hint: None, next: [], source: None }
+Diagnostic { code: "MG-0661", rule: Some("T205"), warning: false, message: "`code/models/other.sql`: the code gives `odd` as `VARIANT`, and `columns` says `json`: write `CAST(odd AS JSON)` (Pauta T205)", location: Some(Location { file: "code/models/other.sql", line: None, column: None }), hint: None, next: [], source: None }
 
-$ plan ["orders"]
+$ plan ["intermediate.orders"]
 refused:
-Diagnostic { code: "MG-0604", warning: false, message: "model `orders` has `refresh = \"incremental\"` but neither `partition_by` nor `key`; set `partition_by = \"date_trunc('<grain>', <column>)\"` to recompute periods, or `key` to merge by key", location: Some(Location { file: "code/models/orders.sql", line: None, column: None }), hint: None, next: [], source: None }
-Diagnostic { code: "MG-0604", warning: false, message: "model `other` has `refresh = \"incremental\"` but neither `partition_by` nor `key`; set `partition_by = \"date_trunc('<grain>', <column>)\"` to recompute periods, or `key` to merge by key", location: Some(Location { file: "code/models/other.sql", line: None, column: None }), hint: None, next: [], source: None }
+Diagnostic { code: "MG-0304", rule: None, warning: false, message: "`code/models/mergus.toml` line 2: `orders.refresh` is not an option any more: the declaration of the model says it, in `parts` / `history`", location: Some(Location { file: "code/models/mergus.toml", line: Some(2), column: None }), hint: None, next: [], source: None }
+Diagnostic { code: "MG-0304", rule: None, warning: false, message: "`code/models/mergus.toml` line 4: `other.refresh` is not an option any more: the declaration of the model says it, in `parts` / `history`", location: Some(Location { file: "code/models/mergus.toml", line: Some(4), column: None }), hint: None, next: [], source: None }
 
 $ check
 refused:
-Diagnostic { code: "MG-0604", warning: false, message: "model `orders` has `refresh = \"incremental\"` but neither `partition_by` nor `key`; set `partition_by = \"date_trunc('<grain>', <column>)\"` to recompute periods, or `key` to merge by key", location: Some(Location { file: "code/models/orders.sql", line: None, column: None }), hint: None, next: [], source: None }
-Diagnostic { code: "MG-0604", warning: false, message: "model `other` has `refresh = \"incremental\"` but neither `partition_by` nor `key`; set `partition_by = \"date_trunc('<grain>', <column>)\"` to recompute periods, or `key` to merge by key", location: Some(Location { file: "code/models/other.sql", line: None, column: None }), hint: None, next: [], source: None }
+Diagnostic { code: "MG-0304", rule: None, warning: false, message: "`code/models/mergus.toml` line 2: `orders.refresh` is not an option any more: the declaration of the model says it, in `parts` / `history`", location: Some(Location { file: "code/models/mergus.toml", line: Some(2), column: None }), hint: None, next: [], source: None }
+Diagnostic { code: "MG-0304", rule: None, warning: false, message: "`code/models/mergus.toml` line 4: `other.refresh` is not an option any more: the declaration of the model says it, in `parts` / `history`", location: Some(Location { file: "code/models/mergus.toml", line: Some(4), column: None }), hint: None, next: [], source: None }
 
 $ check
 failed MG-1304: internal error: the environment `staging` is not declared; the closest declared one is `prod`
   hint None
 $ check
 refused:
-Diagnostic { code: "MG-0309", warning: false, message: "`code/sources/crm.toml` line 3: key `connection` is not a secret reference; write exactly `{ secret = \"<name>\" }` or `{ file = \"<path>\" }`", location: Some(Location { file: "code/sources/crm.toml", line: Some(3), column: None }), hint: Some("Store the value in a secret backend and reference it as `{ secret = \"<name>\" }`."), next: [], source: None }
+Diagnostic { code: "MG-0309", rule: None, warning: false, message: "`code/sources/crm.toml` line 3: key `connection` is not a secret reference; write exactly `{ secret = \"<name>\" }` or `{ file = \"<path>\" }`", location: Some(Location { file: "code/sources/crm.toml", line: Some(3), column: None }), hint: Some("Store the value in a secret backend and reference it as `{ secret = \"<name>\" }`."), next: [], source: None }
 
 $ check
 refused:
-Diagnostic { code: "MG-0308", warning: false, message: "`code/models/mergus.toml` line 1: section `others` names no model of this folder; did you mean `other`?", location: Some(Location { file: "code/models/mergus.toml", line: Some(1), column: None }), hint: None, next: [], source: None }
-Diagnostic { code: "MG-0313", warning: false, message: "`code/models/other.sql` line 1 column 16: `odrers` is not a model, source table or seed of the project; did you mean `orders`?", location: Some(Location { file: "code/models/other.sql", line: Some(1), column: Some(16) }), hint: None, next: [], source: None }
+Diagnostic { code: "MG-0308", rule: None, warning: false, message: "`code/models/mergus.toml` line 1: section `others` names no model of this folder; did you mean `other`?", location: Some(Location { file: "code/models/mergus.toml", line: Some(1), column: None }), hint: None, next: [], source: None }
+Diagnostic { code: "MG-0661", rule: Some("T203"), warning: false, message: "`code/models/other.sql` line 1 column 16: the query reads `odrers`, which is not in `inputs` (Pauta T203)", location: Some(Location { file: "code/models/other.sql", line: Some(1), column: Some(16) }), hint: None, next: [], source: None }
 
 $ check
 refused:
-Diagnostic { code: "MG-0302", warning: false, message: "model name `Bad Name` of `code/models/Bad Name.sql` is not a lowercase identifier; use `bad_name`", location: Some(Location { file: "code/models/Bad Name.sql", line: None, column: None }), hint: Some("Rename it to the valid name the message suggests."), next: [], source: None }
-Diagnostic { code: "MG-0301", warning: false, message: "model `orders` is defined twice: `code/models/orders.sql` and `code/models/sub/orders.sql`", location: Some(Location { file: "code/models/sub/orders.sql", line: None, column: None }), hint: Some("Rename one of the two files so that every model name is unique."), next: [], source: None }
+Diagnostic { code: "MG-0658", rule: Some("T002"), warning: false, message: "`code/models/Bad.model.yaml` line 2: `name` is not valid: \"intermediate.Bad/Name\" does not match \"^[^./s///:*?\"<>|/u0000-/u001f]{1,63}(/.[^./s///:*?\"<>|/u0000-/u001f]{1,63})+$\" (Pauta T002)", location: Some(Location { file: "code/models/Bad.model.yaml", line: Some(2), column: None }), hint: None, next: [], source: None }
+Diagnostic { code: "MG-0658", rule: Some("T004"), warning: false, message: "`code/models/sub/orders.model.yaml` line 2: `code/models/orders.model.yaml` already declares the table `intermediate.orders`; give this one another name (Pauta T004)", location: Some(Location { file: "code/models/sub/orders.model.yaml", line: Some(2), column: None }), hint: None, next: [], source: None }

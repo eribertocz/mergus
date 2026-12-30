@@ -4,10 +4,10 @@ use crate::common;
 
 use std::collections::BTreeMap;
 
-use common::{fingerprint_of, model, planned, request, shop};
+use common::{fingerprint_of, model, planned, read, request, shop};
 use mergus_contracts::hash::sha256_hex;
 use mergus_plan::{FingerprintInputs, PlanModel, fingerprint};
-use mergus_project::{Effective, Identifier, ModelOptions, Origin, Publication, Setting};
+use mergus_sim::WrittenModel;
 use serde_json::{Value, json};
 
 /// The fingerprint of `fact_sales` in the plan of `models` with the raw version and engine
@@ -40,7 +40,7 @@ fn mg_req_0711_fingerprint_changes_with_each_input() {
         fact_sales(&shop(), |request| {
             request
                 .versions
-                .insert("raw.erp__orders".to_owned(), Some("v2".to_owned()));
+                .insert("raw.orders".to_owned(), Some("v2".to_owned()));
         }),
         // The engine versions.
         fact_sales(&shop(), |request| {
@@ -72,9 +72,7 @@ fn of(
     code: &str,
     config: &[(&str, Value)],
     inputs: &[(&str, Option<&str>)],
-    parameters: &[(&str, Value)],
     engines: &[(&str, &str)],
-    output_contract: Option<&str>,
 ) -> String {
     let owned = |pairs: &[(&str, Value)]| -> BTreeMap<String, Value> {
         pairs
@@ -94,9 +92,7 @@ fn of(
         code,
         config: &owned(config),
         inputs: &inputs,
-        parameters: &owned(parameters),
         engines: &engines,
-        output_contract,
     })
 }
 
@@ -115,7 +111,7 @@ mod cases {
     /// SHA-256 in lowercase hexadecimal of canonical JSON; returns the fingerprint of
     /// `SELECT 1` with every other field empty.
     pub(super) fn encoding() -> String {
-        let empty = of("SELECT 1", &[], &[], &[], &[], None);
+        let empty = of("SELECT 1", &[], &[], &[]);
         let expected = r#"{"code":"SELECT 1","config":{},"engines":{},"inputs":{},"output_contract":null,"parameters":{}}"#;
         assert_eq!(empty, sha256_hex(expected.as_bytes()));
         let mut bare = model("a", &[]);
@@ -133,63 +129,52 @@ mod cases {
             mergus_plan::lf_text("SELECT 1\r\nFROM t\r\n"),
             "SELECT 1\nFROM t\n"
         );
-        assert_ne!(of("SELECT 2", &[], &[], &[], &[], None), empty);
+        assert_ne!(of("SELECT 2", &[], &[], &[]), empty);
         // `config`.
         let tags = [("tags", json!(["a"]))];
-        assert_ne!(of("SELECT 1", &tags, &[], &[], &[], None), empty);
+        assert_ne!(of("SELECT 1", &tags, &[], &[]), empty);
         // `inputs`: an upstream fingerprint or a version, and `null`.
-        let null = of("SELECT 1", &[], &[("raw.t", None)], &[], &[], None);
-        let version = of("SELECT 1", &[], &[("raw.t", Some("v1"))], &[], &[], None);
+        let null = of("SELECT 1", &[], &[("raw.t", None)], &[]);
+        let version = of("SELECT 1", &[], &[("raw.t", Some("v1"))], &[]);
         assert!(null != empty && version != empty && null != version);
-        // `parameters`.
-        let day = [("day", json!("2026-01-01"))];
-        assert_ne!(of("SELECT 1", &[], &[], &day, &[], None), empty);
         // `engines`.
         let engines = [("duckdb", "1.2.0")];
-        assert_ne!(of("SELECT 1", &[], &[], &[], &engines, None), empty);
-        // `output_contract`.
-        assert_ne!(of("SELECT 1", &[], &[], &[], &[], Some("1.0.0")), empty);
+        assert_ne!(of("SELECT 1", &[], &[], &engines), empty);
     }
 
-    /// The options of model `a` with every value from `origin`.
-    fn options(origin: &Origin) -> ModelOptions {
-        let setting = |value: Value| Setting {
-            value,
-            origin: origin.clone(),
-        };
-        ModelOptions {
-            name: "a".to_owned(),
-            path: "code/models/a.sql".to_owned(),
-            publication: Publication::Intermediate,
-            options: BTreeMap::from([
-                (
-                    "refresh".to_owned(),
-                    Effective::Single(setting(json!("full"))),
-                ),
-                (
-                    "tags".to_owned(),
-                    Effective::List(vec![setting(json!("z")), setting(json!("a"))]),
-                ),
-            ]),
-        }
-    }
-
-    /// Nothing else enters a fingerprint: neither the origins of the options nor the
-    /// identifier.
+    /// Nothing else enters a fingerprint: neither what only describes the table, nor the names of
+    /// its inputs, nor its identifier. Its columns and the function of its code do.
     pub(super) fn nothing_else() {
-        let first = Identifier::parse("mdl_aaaaaaaaaaaaaaaa").unwrap();
-        let second = Identifier::parse("mdl_bbbbbbbbbbbbbbbb").unwrap();
-        let file = Origin::File {
-            path: "code/models/mergus.toml".to_owned(),
-            line: 3,
+        let written = |input: &str, column: &str| {
+            WrittenModel::sql("gold.a", &[input], &[column], "SELECT 1")
         };
-        let one = PlanModel::from_project(&options(&file), &first, "SELECT 1\r\n", &[]);
-        let two = PlanModel::from_project(&options(&Origin::Default), &second, "SELECT 1\n", &[]);
-        assert_eq!(one.code, two.code);
-        assert_eq!(one.config, two.config);
-        assert_eq!(one.config["tags"], json!(["z", "a"]), "union order is kept");
-        let print = |model: PlanModel| fingerprint_of(&planned(&[model], &request(&["a"])), "a");
-        assert_eq!(print(one), print(two));
+        let base = written("b: raw.b", "id: int64");
+        let of = |written: &WrittenModel, code: &str| {
+            let model = PlanModel::from_project(&read(written, code, &[]));
+            let mut request = request(&["gold.a"]);
+            for table in ["raw.b", "raw.c"] {
+                request.versions.insert(table.to_owned(), None);
+            }
+            fingerprint_of(&planned(&[model], &request), "gold.a")
+        };
+        let print = of(&base, "SELECT 1\r\n");
+        let said = base
+            .clone()
+            .with("description: The a.\nowner: sales\ntags: [b, a]");
+        assert_eq!(of(&said, "SELECT 1\n"), print);
+        assert_eq!(of(&written("b: raw.c", "id: int64"), "SELECT 1\n"), print);
+        assert_ne!(of(&written("c: raw.b", "id: int64"), "SELECT 1\n"), print);
+        assert_ne!(of(&written("b: raw.b", "id: int16"), "SELECT 1\n"), print);
+        let required = written("b: raw.b", "id: {type: int64, required: true}");
+        assert_ne!(of(&required, "SELECT 1\n"), print);
+        let python = |function: &str| {
+            let code = (function, "x");
+            of(
+                &WrittenModel::python("gold.a", &["raw.b"], &["id: int64"], code),
+                "x",
+            )
+        };
+        assert_ne!(python("one"), python("two"));
     }
 
     /// `plan_id`: every other field enters it, `plan_id` itself does not.
@@ -213,7 +198,7 @@ fn mg_req_0711_table_without_token_is_an_error() {
     let mut before = request(&["stg_orders"]);
     let first = fingerprint_of(&planned(&shop(), &before), "stg_orders");
     let token = Some("0197".to_owned());
-    before.versions.insert("raw.erp__orders".to_owned(), token);
+    before.versions.insert("raw.orders".to_owned(), token);
     let loaded = fingerprint_of(&planned(&shop(), &before), "stg_orders");
     assert_ne!(first, loaded);
 
@@ -221,7 +206,7 @@ fn mg_req_0711_table_without_token_is_an_error() {
     let error = mergus_plan::plan(&shop(), &before).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "internal error: model `stg_orders` reads `raw.erp__orders`, which has no raw token"
+        "internal error: model `stg_orders` reads `raw.orders`, which has no raw token"
     );
 }
 
@@ -234,32 +219,40 @@ fn mg_req_0384_a_value_has_one_fingerprint_however_it_is_written() {
         models[2].config.insert(option.to_owned(), json!(value));
         fact_sales(&models, |_| {})
     };
-    for (option, first, second, other) in [
-        (
-            "partition_by",
-            "date_trunc('month', day)",
-            "DATE_TRUNC('month',day)",
-            "date_trunc('year', day)",
-        ),
-        ("fresh", "6 hours", "06 hour", "7 hours"),
-        ("wall_time", "45 seconds", "45 second", "46 seconds"),
-    ] {
-        assert_eq!(of(option, first), of(option, second), "{option}");
-        assert_ne!(of(option, first), of(option, other), "{option}");
-    }
+    let of = |value| of("partition_by", value);
+    let month = of("date_trunc('month', day)");
+    assert_eq!(month, of("DATE_TRUNC('month',day)"));
+    assert_ne!(month, of("date_trunc('year', day)"));
 }
 
-/// MG-REQ-0806.8: the tests of a model are part of its fingerprint; a model without tests keeps
-/// the one it had.
+/// MG-REQ-0806.8: the tests of a model are part of its fingerprint.
+/// MG-REQ-0743: what only describes a table, or says when it is made, is in no fingerprint; what
+/// says its rows is.
+#[test]
+fn mg_req_0743_what_describes_a_table_is_in_no_fingerprint() {
+    let of = |line: &str| {
+        let written = WrittenModel::sql("gold.a", &[], &["id: int64"], "SELECT 1 AS id").with(line);
+        let read = read(&written, "SELECT 1", &[]);
+        let config = mergus_plan::effective_config(&read);
+        let model = PlanModel::from_project(&read);
+        let print = fingerprint_of(&planned(&[model], &request(&["gold.a"])), "gold.a");
+        (config, print)
+    };
+    let plain = of("");
+    assert!(plain.0.contains_key("columns"));
+    for line in ["description: one", "owner: sales", "tags: [a, b]"] {
+        assert_eq!(of(line), plain, "{line}");
+    }
+    assert_ne!(of("key: [id]"), plain);
+}
+
 #[test]
 fn mg_req_0806_8_tests_are_part_of_the_fingerprint() {
     let of = |tests: &[&str]| {
-        let tests: Vec<String> = tests.iter().map(|test| (*test).to_owned()).collect();
-        let mut models = shop();
-        models[2] = models[2].clone().with_tests(&tests);
-        fact_sales(&models, |_| {})
+        let written = WrittenModel::sql("gold.a", &[], &["id: int64"], "SELECT 1 AS id");
+        let model = PlanModel::from_project(&read(&written, "SELECT 1", tests));
+        fingerprint_of(&planned(&[model], &request(&["gold.a"])), "gold.a")
     };
-    assert_eq!(of(&[]), fact_sales(&shop(), |_| {}));
     assert_ne!(of(&["block unique = \"id\""]), of(&[]));
     assert_ne!(
         of(&["block unique = \"id\""]),

@@ -220,6 +220,15 @@ impl PublishError {
         }
     }
 
+    /// The rule of Pauta that a blocking check breaks (MG-REQ-0600.4).
+    #[must_use]
+    pub fn rule(&self) -> Option<&str> {
+        match self {
+            Self::Check { failure, .. } => failure.rule.as_deref(),
+            _ => None,
+        }
+    }
+
     /// The `MG-####` code of the error (MG-REQ-0008, MG-REQ-0905). A failure of a step the
     /// caller gives without a code, a broken invariant and a document Mergus built wrong are
     /// defects of Mergus (MG-1304); every other failure has its own code.

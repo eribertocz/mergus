@@ -14,17 +14,18 @@ use mergus_plan::{
     Gate, GateReport, GateResult, Instant, Plan, PlanError, PlanRequest, RefreshError,
 };
 use mergus_ports::Clock;
-use mergus_project::{ReadModel, ReadProject};
+use mergus_project::{ProjectError, ReadModel, ReadProject};
 
 pub(crate) use basis::Basis;
 pub(crate) use gates::{blocked, gates};
 pub(crate) use upstream::{Files, Left, joined, results, schemas};
 
-use crate::compute::{Tokens, is_raw, raw_tokens, stored, uncarried_columns};
+use crate::compute::{Tokens, is_raw, raw_tokens, stored};
 use crate::reuse::{Reuse, reused};
 use crate::selection::{Selected, asks_changed, select};
 use crate::{
-    CycleError, CyclePorts, Found, ProjectView, Run, Stop, find_model, plan_project, publishes,
+    CycleError, CyclePorts, Found, ProjectView, Run, Stop, find_model, plan_project,
+    project_diagnostic, publishes,
 };
 use upstream::{left_out, stale, with_unpublished};
 
@@ -204,7 +205,8 @@ pub(crate) fn unplanned(read: &ReadProject, error: PlanError) -> Stop {
 ///
 /// # Errors
 ///
-/// Stops with the diagnostics of a refresh that cannot be planned, with what `then` stops with,
+/// Stops with the diagnostics of a refresh that cannot be planned, with what a model asks for and
+/// Mergus does not run yet, with what `then` stops with,
 /// and with the errors of the `pii` options (MG-REQ-1035.5).
 pub(crate) fn plan_and_gates<T>(
     ports: &CyclePorts<'_>,
@@ -213,6 +215,7 @@ pub(crate) fn plan_and_gates<T>(
     then: impl FnOnce(&Plan) -> Result<T, Stop>,
 ) -> Result<(Plan, T, GateReport), Stop> {
     let plan = basis.plan(read, publishes)?;
+    none_unsupported(read, &plan)?;
     let made = then(&plan)?;
     let gates = gates(ports.sql_parser, read)?;
     Ok((plan, made, gates))
@@ -238,8 +241,8 @@ pub struct PlannedRun {
 /// # Errors
 ///
 /// Stops with why the results cannot be read, a refresh that cannot be planned, a column of
-/// personal data that reaches gold (MG-REQ-1036.1), or one of a type no run carries
-/// (MG-REQ-0604.3): the run of this plan would be refused in
+/// personal data that reaches gold (MG-REQ-1036.1), or what a model asks for and Mergus does not
+/// run yet: the run of this plan would be refused in
 /// stage 4, before anything is extracted.
 pub fn plan_run(
     ports: &CyclePorts<'_>,
@@ -260,7 +263,6 @@ pub fn plan_run(
     if !refused.is_empty() {
         return Err(refused.into());
     }
-    none_uncarried(ports, read)?;
     Ok(PlannedRun {
         joined: joined(read, &models, &plan),
         extracted_first: extracted_first(&plan),
@@ -307,10 +309,15 @@ fn extracted_first(plan: &Plan) -> Vec<String> {
     found
 }
 
-/// Stops with the columns of `read` whose type no run carries, before anything is extracted
-/// (MG-REQ-0604.3).
-fn none_uncarried(ports: &CyclePorts<'_>, read: &ReadProject) -> Result<(), Stop> {
-    let refused = uncarried_columns(ports, read, true);
+/// Stops with what the models that `plan` computes ask for and this Mergus does not run yet
+/// (`T214`).
+fn none_unsupported(read: &ReadProject, plan: &Plan) -> Result<(), Stop> {
+    let steps = plan.document().steps.iter();
+    let models = steps.filter_map(|step| find_model(read, &step.model));
+    let faults = models.flat_map(|model| model.declaration.unsupported());
+    let refused: Vec<Diagnostic> = faults
+        .map(|fault| project_diagnostic(&ProjectError::Pauta(fault)))
+        .collect();
     if refused.is_empty() {
         return Ok(());
     }
@@ -340,7 +347,6 @@ pub fn check_run(
     let publishing = publishing(ports, view);
     let (_, (), gates) = plan_and_gates(ports, read, (&basis, publishing), shared)?;
     gates.clear().map_err(|found| blocked(found.errors()))?;
-    none_uncarried(ports, read)?;
     match unread {
         Some(stop) => Err(stop),
         None => {

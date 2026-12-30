@@ -119,7 +119,7 @@ pub(super) fn load(
         .fields()
         .iter()
         .map(|field| {
-            let data_type = duckdb_type(field.data_type())
+            let data_type = duckdb_type(field)
                 .ok_or_else(|| PortError::UnsupportedType(field.data_type().to_string()))?;
             Ok(ResultColumn {
                 name: field.name().clone(),

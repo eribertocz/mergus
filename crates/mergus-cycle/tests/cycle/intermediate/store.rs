@@ -42,6 +42,7 @@ struct Rows(Vec<i64>);
 impl ModelWork for Rows {
     fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
         let failed = |message: String| StepFailure {
+            rule: None,
             name: context.model.to_owned(),
             code: None,
             message: Text::verbatim(message),
@@ -90,12 +91,27 @@ impl Store {
         let toml = format!("name = \"sales\"\n[warehouse]\nlocation = '{own}'\n");
         store.write("code/project.toml", &toml);
         store.write(
-            "code/models/base.sql",
-            "SELECT sale_id AS id FROM raw.erp__sales",
+            "code/sources/sales.model.yaml",
+            "pauta: 1\nname: raw.sales\nexternal: true\ncolumns: {id: int64, sale_id: int64}\n",
+        );
+        store.write(
+            "code/models/base.model.yaml",
+            "pauta: 1\nname: intermediate.base\ninputs: {sales: raw.sales}\n\
+             code: {duckdb: base.sql}\ncolumns: {id: int64}\n",
+        );
+        store.write("code/models/base.sql", "SELECT sale_id AS id FROM sales");
+        store.write(
+            "code/models/codes.model.yaml",
+            "pauta: 1\nname: intermediate.codes\ninputs: {base: intermediate.base}\n\
+             code: {duckdb: codes.sql}\ncolumns: {id: int64}\n",
         );
         store.write("code/models/codes.sql", "SELECT id FROM base");
+        store.write(
+            "code/models/doubled.model.yaml",
+            "pauta: 1\nname: intermediate.doubled\ninputs: {codes: intermediate.codes}\n\
+             code: {duckdb: doubled.sql}\ncolumns: {id: int64}\n",
+        );
         store.write("code/models/doubled.sql", "SELECT id * 2 AS id FROM codes");
-        store.write("code/models/mergus.toml", "[codes]\nmaterialize = true\n");
         store.write("code/sources/erp.toml", ERP);
         RealFileSystem
             .create_dir_all(&store.dir.join("try"))
@@ -208,7 +224,7 @@ impl Store {
         let mut request = PlanRequest::new("0.8.0", environment, names.collect());
         request.stored.clone_from(stored);
         let version = Some(self.loads.get().to_string());
-        request.versions = BTreeMap::from([("raw.erp__sales".to_owned(), version)]);
+        request.versions = BTreeMap::from([("raw.sales".to_owned(), version)]);
         plan_project(&project, &request, &BTreeSet::new()).unwrap()
     }
 
@@ -262,12 +278,12 @@ impl Store {
         plan: &Plan,
         stored: &BTreeMap<String, StoredTable>,
     ) -> Vec<i64> {
-        let wanted = BTreeSet::from(["codes".to_owned()]);
+        let wanted = BTreeSet::from(["intermediate.codes".to_owned()]);
         let files = store
             .stored_files(plan, stored, &wanted, &self.dir)
             .unwrap();
         assert_eq!(files.len(), 1, "{files:?}");
-        let file = RealFileSystem.open(&files["codes"]).unwrap();
+        let file = RealFileSystem.open(&files["intermediate.codes"]).unwrap();
         let reader = FileReader::try_new(file, None).unwrap();
         assert_eq!(reader.schema().field(0).name(), "id");
         let batches = reader.map(Result::unwrap);
