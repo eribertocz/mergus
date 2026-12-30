@@ -10,7 +10,7 @@ use mergus_ports::CancelToken;
 use mergus_publish::{ResultTests, ResultVerdict, TestedResult};
 
 use crate::run_cycle::fixture::{
-    COUNT, Log, cleared, database, end, fingerprint, models, orders, plan, read, root,
+    COUNT, Log, cleared, database, end, fingerprint, models, orders, plan, read, work as folder,
 };
 
 /// Tests that log what they are given; those of the model `blocks` fail it.
@@ -64,7 +64,7 @@ fn ran(
     let files = orders(COUNT);
     let database = database();
     let project = read(&files);
-    let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run1", CancelToken::new()).unwrap();
     let planned = plan(&project, run.available(), 1);
     let log = Log::default();
     let mut work = models(&files, &database, &project, &log, None);
@@ -76,7 +76,7 @@ fn ran(
     let adopted = run.adopt(&planned).unwrap().with_tests(&tests);
     let ended = run.execute(&adopted, &cleared(), &mut work);
     end(run);
-    let next = Run::begin(&files, root(), "run2", CancelToken::new()).unwrap();
+    let next = Run::begin(&files, folder(), "run2", CancelToken::new()).unwrap();
     let available = next.available().clone();
     end(next);
     (log.events(), ended, planned, available)

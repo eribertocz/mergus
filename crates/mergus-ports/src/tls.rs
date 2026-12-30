@@ -4,6 +4,7 @@
 use std::net::IpAddr;
 
 use crate::PortError;
+use crate::quote::quote_keyword_value;
 
 /// The one `sslmode` that verifies the server's certificate and host name.
 const VERIFY_FULL: &str = "verify-full";
@@ -32,16 +33,103 @@ pub fn verified_connection(connection: &str) -> Result<String, PortError> {
     })
 }
 
-/// [`verified_connection`] for the metadata of a DuckLake catalog, as attached without its
+/// [`verified_connection`] for a `connection` that is a secret as a whole.
+///
+/// # Errors
+///
+/// Fails as [`verified_connection`] fails, with an error that names only the server and the
+/// database.
+pub fn verified_secret(connection: &str) -> Result<String, PortError> {
+    verified_connection(connection).map_err(|error| match error {
+        PortError::UnverifiedTls { sslmode, .. } => PortError::UnverifiedTls {
+            connection: without_credentials(connection),
+            sslmode,
+        },
+        error => error,
+    })
+}
+
+/// [`verified_secret`] for the metadata of a DuckLake catalog, as attached without its
 /// `ducklake:` prefix: only a `postgres:<connection>` catalog is a PostgreSQL connection.
 ///
 /// # Errors
 ///
-/// Fails as [`verified_connection`] fails.
+/// Fails as [`verified_secret`] fails.
 pub fn verified_catalog(metadata: &str) -> Result<String, PortError> {
     match metadata.strip_prefix("postgres:") {
-        Some(connection) => Ok(format!("postgres:{}", verified_connection(connection)?)),
+        Some(connection) => Ok(format!("postgres:{}", verified_secret(connection)?)),
         None => Ok(metadata.to_owned()),
+    }
+}
+
+/// Whether `connection`, to PostgreSQL, stays on this computer, where no TLS is needed
+/// (MG-REQ-1052.2).
+#[must_use]
+pub fn is_local(connection: &str) -> bool {
+    Parameters::of(connection).is_local()
+}
+
+/// Where `connection`, to PostgreSQL, leads: `host=<host> port=<port> dbname=<database>`, those of
+/// them it names, and nothing else of it, so that no user, password nor file is told. Empty for a
+/// URI that cannot be read for sure, whose password can seem another part of it.
+#[must_use]
+pub fn without_credentials(connection: &str) -> String {
+    let parameters = Parameters::of(connection);
+    let named = |keyword: &str, of_uri: Vec<String>| {
+        let of_uri = Some(of_uri.join(",")).filter(|text| !text.trim_matches(',').is_empty());
+        let value = parameters.last(keyword).map(str::to_owned).or(of_uri)?;
+        Some(format!("{keyword}={}", quote_keyword_value(&value)))
+    };
+    let place = if parameters.uri {
+        let Some(place) = UriPlace::of(connection) else {
+            return String::new();
+        };
+        place
+    } else {
+        UriPlace::default()
+    };
+    let host = named("host", parameters.hosts.clone());
+    let hostaddr = named("hostaddr", Vec::new()).filter(|_| host.is_none());
+    let parts = [
+        host.or(hostaddr),
+        named("port", place.ports),
+        named("dbname", vec![place.database]),
+    ];
+    parts.into_iter().flatten().collect::<Vec<_>>().join(" ")
+}
+
+/// The ports and the database of a URI.
+#[derive(Default)]
+struct UriPlace {
+    ports: Vec<String>,
+    database: String,
+}
+
+impl UriPlace {
+    /// Those of the URI `connection`; `None` when a `/`, `?` or `#` before its `@`, or a port that
+    /// is no number, says that a password was not encoded.
+    fn of(connection: &str) -> Option<Self> {
+        let rest = connection
+            .split_once("://")
+            .map_or(connection, |(_, rest)| rest);
+        let after = rest.split_once(['/', '?', '#']).map(|(_, after)| after);
+        if after.is_some_and(|after| after.contains('@')) {
+            return None;
+        }
+        let rest = rest.split('?').next().unwrap_or_default();
+        let (authority, database) = rest.split_once('/').unwrap_or((rest, ""));
+        let hosts = authority.rsplit('@').next().unwrap_or_default();
+        let port = |host: &str| {
+            let after = host.rsplit(']').next().unwrap_or_default();
+            let port = after.rsplit_once(':').map(|(_, port)| port);
+            port.unwrap_or_default().to_owned()
+        };
+        let ports: Vec<_> = hosts.split(',').map(port).collect();
+        let digits = |port: &String| port.chars().all(|digit| digit.is_ascii_digit());
+        ports.iter().all(digits).then(|| Self {
+            ports,
+            database: percent_decode(database),
+        })
     }
 }
 

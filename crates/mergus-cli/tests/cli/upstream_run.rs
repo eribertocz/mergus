@@ -13,7 +13,7 @@ use serde_json::Value;
 use crate::new_rows_run::{gold_model, in_shop, orders_project, shop_source, succeeded};
 use crate::parameters_run::computed;
 use crate::polars_inputs_run::{model, project, refused, result, rows};
-use crate::support::{has_extensions, mergus, new_project, write};
+use crate::support::{has_extensions, mergus, new_project, work_of, write};
 
 /// The events of `mergus <args> --json` in `root`, which succeeds.
 #[cfg(test)]
@@ -169,7 +169,7 @@ fn mg_req_0717_a_result_deleted_from_work_is_not_at_hand() {
     let Some(root) = published("upstream-deleted") else {
         return;
     };
-    let work = root.join(".mergus").join("work").join("candidates");
+    let work = work_of(&root).join("candidates");
     RealFileSystem.remove_dir_all(&work).unwrap();
     assert_stale(&refused(&root, &["run", "after"]));
 }
@@ -199,7 +199,7 @@ fn mg_req_0717_backfill_follows_the_same_points() {
     let daily = "SELECT day, id FROM days WHERE day >= $period_start AND day < $period_end";
     model(&root, "daily.sql", daily);
     let options = "[daily]\nrefresh = \"incremental\"\npartition_by = \"date_trunc('day', day)\"\n";
-    write(&root.join("models").join("mergus.toml"), options);
+    write(&root.join("code/models").join("mergus.toml"), options);
     let args = [
         "backfill",
         "daily",
@@ -288,10 +288,18 @@ fn mg_req_0680_a_seed_has_the_same_columns_in_a_preview_as_in_a_run() {
         return;
     }
     let root = new_project("seed-columns");
-    write(&root.join("seeds").join("codes.csv"), "id,label\n7,x\n");
-    let toml = String::from_utf8(RealFileSystem.read(&root.join("project.toml")).unwrap()).unwrap();
+    write(
+        &root.join("code/seeds").join("codes.csv"),
+        "id,label\n7,x\n",
+    );
+    let toml = String::from_utf8(
+        RealFileSystem
+            .read(&root.join("code/project.toml"))
+            .unwrap(),
+    )
+    .unwrap();
     let declared = toml.replace("id = \"BIGINT\"", "id = \"BIGINT\", label = \"VARCHAR\"");
-    write(&root.join("project.toml"), &declared);
+    write(&root.join("code/project.toml"), &declared);
     model(&root, "a.sql", "SELECT * FROM raw.seed__codes");
     model(&root, "b.sql", "SELECT * FROM a");
     let events = succeeded(&root);

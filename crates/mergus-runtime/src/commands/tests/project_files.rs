@@ -14,14 +14,18 @@ use crate::commands::project::{ProjectEnvironment, is_project_file, of_command};
 #[test]
 fn mg_req_1355_the_files_read_once() {
     let once = |path: &str| is_project_file(Path::new(path));
-    for path in ["p/project.toml", "p/models/a.sql", "p/models/b.py"] {
+    for path in [
+        "p/code/project.toml",
+        "p/code/models/a.sql",
+        "p/code/models/b.py",
+    ] {
         assert!(once(path), "{path}");
     }
     for path in [
         "p/data/a.csv",
         "p/toml",
-        "p/.mergus/work/a.sql",
-        "p/.mergus/x",
+        "p/mergus/published/a.sql",
+        "p/mergus/x",
     ] {
         assert!(!once(path), "{path}");
     }
@@ -47,7 +51,7 @@ fn mg_req_1551_7_the_project_of_a_copy_is_in_the_copy() {
     assert_eq!(found, Some(PathBuf::from("/copy/project")));
 }
 
-/// MG-REQ-1354.2: the environment of `--project-file` differs in its current directory alone.
+/// MG-REQ-1354.2: the environment of `--project` differs in its current directory alone.
 #[test]
 fn mg_req_1354_2_the_variables_are_those_of_the_machine() {
     let inner = SimEnvironment::new([("HOME", "/home/ana"), ("PATH", "/bin")], None);

@@ -81,8 +81,8 @@ const MANY: &str = "SELECT range AS id FROM range(2000)";
 /// The bytes of the kept result of the model `orders`, that `mergus <args>` reads.
 fn read_by(args: &[&str], orders: &str) -> u64 {
     let files = project(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("models/orders.sql", orders),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/models/orders.sql", orders),
     ]);
     let database = RealDatabase::new(Path::new("/nonexistent"));
     let ran = run_on(&files, &database, 7, &["run"]);

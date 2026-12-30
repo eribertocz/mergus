@@ -3,7 +3,7 @@
 use std::io::{Cursor, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
-use crate::{Operation, Place, PortError, PortName, Timestamp, message};
+use crate::{Disk, Operation, Place, PortError, PortName, Timestamp, message};
 
 /// A file opened for streaming reads: [`Read`] and [`Seek`], sendable to another thread.
 pub trait SeekRead: Read + Seek + Send {}
@@ -333,6 +333,15 @@ pub trait FileSystem: Send + Sync {
     /// a [`PortError`] of its kind when it cannot be resolved.
     fn canonicalize(&self, path: &Path) -> Result<PathBuf, PortError> {
         Ok(path.to_path_buf())
+    }
+
+    /// The disk that holds `path`, or that would hold it when nothing exists there.
+    ///
+    /// The default knows nothing of it: a folder of this computer, whose encryption cannot be
+    /// told. The real file system asks the operating system.
+    fn disk(&self, path: &Path) -> Disk {
+        let _ = path;
+        Disk::default()
     }
 
     /// Returns the kind, size and modification time of the entry at `path`, without following

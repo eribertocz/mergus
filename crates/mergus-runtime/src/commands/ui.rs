@@ -37,7 +37,7 @@ const POLL: Duration = Duration::from_millis(100);
 
 /// The private files of the servers of a project: the page that leads to an address, and the
 /// output of the runs they started (MG-REQ-1430.4, MG-REQ-1431.7).
-const PLACE: &str = ".mergus/work/ui";
+const PLACE: &str = "ui";
 
 /// Runs `ui` for `invocation`, until Ctrl-C.
 ///
@@ -105,7 +105,7 @@ fn serve(
     output: &mut Output<'_>,
 ) -> Result<(), CommandError> {
     let place = place(ports, root)?;
-    let mut watcher = Watcher::new(ports, root, listening);
+    let mut watcher = Watcher::new(ports, root, listening)?;
     let mut runs = Runs::new(ports, root, &place);
     let door = Door::new(ports, listening, &place);
     let address = door.address()?;
@@ -194,12 +194,12 @@ fn log(listening: &dyn Listening, output: &mut Output<'_>) -> Result<(), Command
 
 /// The private directory of the servers of the project at `root`, which only the person reads.
 fn place(ports: &Ports<'_>, root: &Path) -> Result<PathBuf, CommandError> {
-    let place = root.join(PLACE);
+    let place = project::work_of(ports.environment, ports.files, root)?.join(PLACE);
     ports
         .files
         .create_private_dir(&place)
         .map_err(|error| CommandError::Unwritable {
-            path: PLACE.to_owned(),
+            path: place.display().to_string(),
             message: error.text(),
         })?;
     Ok(place)

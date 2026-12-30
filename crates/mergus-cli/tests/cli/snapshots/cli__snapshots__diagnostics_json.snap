@@ -21,7 +21,7 @@ expression: "events(&root, &[\"validate\", \"--json\"])"
   "contract": "mergus_events",
   "contract_version": 1,
   "hint": "Rename it to the valid name the message suggests.",
-  "message": "model name `2orders` of `models/2orders.sql` is not a lowercase identifier; use `n_2orders`",
+  "message": "model name `2orders` of `code/models/2orders.sql` is not a lowercase identifier; use `n_2orders`",
   "run_id": "<run_id>",
   "sequence": 2,
   "severity": "error",
@@ -34,10 +34,10 @@ expression: "events(&root, &[\"validate\", \"--json\"])"
   "contract_version": 1,
   "hint": "Rename the key to the suggested one, or remove it.",
   "location": {
-    "file": "project.toml",
+    "file": "code/project.toml",
     "line": 2
   },
-  "message": "`project.toml` line 2: unknown key `nmae`; did you mean `name`?",
+  "message": "`code/project.toml` line 2: unknown key `nmae`; did you mean `name`?",
   "run_id": "<run_id>",
   "sequence": 3,
   "severity": "error",
@@ -50,10 +50,10 @@ expression: "events(&root, &[\"validate\", \"--json\"])"
   "contract_version": 1,
   "hint": "Write a value of the expected type and form, or add the missing key.",
   "location": {
-    "file": "project.toml",
+    "file": "code/project.toml",
     "line": 5
   },
-  "message": "`project.toml` line 5: key `limits.wall_time`: `soon` is not a duration; write a positive number and a unit, `second`, `minute`, `hour` or `day`, once or more, such as `\"30 minutes\"` or `\"1 hour 30 minutes\"`",
+  "message": "`code/project.toml` line 5: key `limits.wall_time`: `soon` is not a duration; write a positive number and a unit, `second`, `minute`, `hour` or `day`, once or more, such as `\"30 minutes\"` or `\"1 hour 30 minutes\"`",
   "run_id": "<run_id>",
   "sequence": 4,
   "severity": "error",

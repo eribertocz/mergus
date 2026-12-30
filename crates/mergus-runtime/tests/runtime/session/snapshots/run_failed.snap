@@ -20,8 +20,11 @@ event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"su
 document {
   "contract": "mergus_why",
   "contract_version": 1,
+  "decision": "failed",
   "environment": "prod",
+  "error_code": "MG-0708",
   "model": "orders",
+  "run_id": "d70d3259e4e1cb631c663cf4d73c4c04",
   "sources": []
 }
 exit code 0

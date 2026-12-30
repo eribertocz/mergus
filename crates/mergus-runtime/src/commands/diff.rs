@@ -5,12 +5,12 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use mergus_cycle::{DiffError, DiffPorts, DiffProject, diff};
-use mergus_ops::OpsSettings;
 use mergus_project::{read_configuration, read_layout};
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
+use crate::commands::ops::settings;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -54,17 +54,18 @@ pub(crate) fn document(
     }
     let models = published_models(ports, &root);
     let missing = CommandError::Internal;
-    let ops_database = ports
-        .ops_waiting()
-        .ok_or_else(|| missing(text!("runtime-no-ops-database")))?;
+    let database = ports.operations()?;
+    let cycle = ports.cycle();
+    let secrets = cycle.catalog_secrets();
     let diff_ports = DiffPorts {
         files: ports.files,
         database: ports
             .database
             .ok_or_else(|| missing(text!("runtime-no-gold-database")))?,
-        ops_database: &ops_database,
+        ops_database: database,
+        secrets: &secrets,
     };
-    let ops = OpsSettings::of_project(&root, Some(&configuration.project.value));
+    let ops = settings(ports, &root)?;
     let project = DiffProject {
         root: &root,
         configuration: &configuration,

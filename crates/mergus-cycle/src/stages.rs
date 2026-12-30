@@ -19,7 +19,7 @@ use crate::compute::{Described, WorkContext, run_inputs, stored, work};
 use crate::planning::{
     Basis, Files, Left, blocked, give_tokens, joined, not_shared, plan_and_gates, results, schemas,
 };
-use crate::view::prepare_own_raw;
+use crate::view::prepare_own_store;
 use crate::{
     Adopted, CycleError, Executed, Intermediates, Reuse, Run, RunError, StepEvents, Stop, Work,
 };
@@ -52,14 +52,14 @@ pub trait RunProgress: StepEvents {
     /// Fails with the first step event that could not be said.
     fn executed(&mut self) -> Result<(), CycleError>;
 
-    /// The run committed `loads`, the rows of `ops.loads`.
+    /// The run committed `loads`, the rows of `loads`.
     ///
     /// # Errors
     ///
     /// Fails when they cannot be journaled.
     fn loaded(&mut self, loads: &Rows) -> Result<(), CycleError>;
 
-    /// The results of the run read what `lineage`, the rows of `ops.lineage`, says
+    /// The results of the run read what `lineage`, the rows of `lineage`, says
     /// (MG-REQ-1122.6).
     ///
     /// # Errors
@@ -129,7 +129,7 @@ pub fn run_stages<P: RunProgress>(
     if let Some(reuse) = stage.reuse {
         reuse.give(&mut basis.request);
     }
-    prepare_own_raw(&context.ports, &read.root)?;
+    prepare_own_store(&context.ports, &read.root, stage.every)?;
     let store = stored::of_project(&context.ports, context.database, read)?;
     let (first, cleared) = checked(stage, store.as_ref(), &mut basis, progress)?;
     let tests = tested::of_run(stage)?;
@@ -270,6 +270,7 @@ fn stage5<'w, 'a: 'w, P: RunProgress>(
         basis: &mut basis,
         tests: &tests,
         progress,
+        inputs,
     };
     let made = if inputs.extractions().is_empty() {
         (first, ready.left)

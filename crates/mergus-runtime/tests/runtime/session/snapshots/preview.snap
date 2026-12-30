@@ -4,7 +4,7 @@ source: crates/mergus-runtime/tests/runtime/session/reading.rs
 
 $ preview cities
 event {"arguments":["preview","cities"],"command":"preview","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
-event {"duration_ms":0,"exit_code":0,"result":{"preview":{"columns":[{"name":"city","type":"VARCHAR"},{"name":"n","type":"BIGINT"}],"model":"cities","offset":0,"parameters":[{"name":"least","origin":"project.toml","value":"2"}],"row_count":2,"step":"_step2","untrusted_rows":[[{"text":"Cusco"},{"text":"1"}],[{"text":"Puno"},{"text":"1"}]]}},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+event {"duration_ms":0,"exit_code":0,"result":{"preview":{"columns":[{"name":"city","type":"VARCHAR"},{"name":"n","type":"BIGINT"}],"model":"cities","offset":0,"parameters":[{"name":"least","origin":"code/project.toml","value":"2"}],"row_count":2,"step":"_step2","untrusted_rows":[[{"text":"Cusco"},{"text":"1"}],[{"text":"Puno"},{"text":"1"}]]}},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
 Result(
     CommandResult {
         models: None,
@@ -59,12 +59,14 @@ Result(
                     UsedParameter {
                         name: "least",
                         value: "2",
-                        origin: "project.toml",
+                        origin: "code/project.toml",
                     },
                 ],
             },
         ),
         parameters: None,
+        store_open: None,
+        catalog_move: None,
     },
 )
 exit code 0
@@ -120,6 +122,8 @@ Result(
             },
         ),
         parameters: None,
+        store_open: None,
+        catalog_move: None,
     },
 )
 exit code 0
@@ -134,10 +138,10 @@ exit code 1
 
 $ preview cities --param=most=1
 event {"arguments":["preview","cities","--param=most=1"],"command":"preview","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
-event {"code":"MG-0656","hint":"Write the name of a declared parameter and a TOML value of its type.","message":"`--param`: `[parameters]` of `project.toml` declares no `most`","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
-Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0656", warning: false, message: "`--param`: `[parameters]` of `project.toml` declares no `most`", location: None, hint: None, next: [], source: None }, hint: "Write the name of a declared parameter and a TOML value of its type.", why: "`--param <name>=<value>` names a parameter that `[parameters]` of `project.toml` does not declare, or its value is not a TOML value of the type of the parameter. A run parameter cannot be given. The error names the parameter and its type, never the value.", exit_code: 1 })
+event {"code":"MG-0656","hint":"Write the name of a declared parameter and a TOML value of its type.","message":"`--param`: `[parameters]` of `code/project.toml` declares no `most`","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0656", warning: false, message: "`--param`: `[parameters]` of `code/project.toml` declares no `most`", location: None, hint: None, next: [], source: None }, hint: "Write the name of a declared parameter and a TOML value of its type.", why: "`--param <name>=<value>` names a parameter that `[parameters]` of `code/project.toml` does not declare, or its value is not a TOML value of the type of the parameter. A run parameter cannot be given. The error names the parameter and its type, never the value.", exit_code: 1 })
 event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
-Diagnostic { code: "MG-0656", warning: false, message: "`--param`: `[parameters]` of `project.toml` declares no `most`", location: None, hint: None, next: [], source: None }
+Diagnostic { code: "MG-0656", warning: false, message: "`--param`: `[parameters]` of `code/project.toml` declares no `most`", location: None, hint: None, next: [], source: None }
 exit code 1
 
 $ preview citis

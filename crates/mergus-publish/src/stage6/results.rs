@@ -5,8 +5,6 @@ use mergus_contracts::{Text, Told, text};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use mergus_adapter_ducklake::resolve_location;
-use mergus_catalog::CatalogStore;
 use mergus_contracts::generated::mergus_plan_v1::{Step, StepAction};
 use mergus_plan::{Plan, StepFailure, Storage};
 use mergus_ports::{Database, DatabaseLocation, FileSystem, PortError, SessionLock, SqlParser};
@@ -20,6 +18,7 @@ use super::quality::{checks, key, load_named, named, options};
 use super::record::{MonitorHistory, QualityRecord, QualityRecorder};
 use super::{INTERNAL, PublishTarget, failure};
 use crate::publish::blocked;
+use crate::published_in;
 use crate::{
     GOLD_STORAGE, Previous, ProjectPii, PublishError, ResultRecord, ResultTests, ResultVerdict,
     TableTests, TestedResult,
@@ -54,10 +53,7 @@ impl TestPlan {
         environment: &str,
     ) -> Result<Self, PublishError> {
         let previous = match target {
-            Some(target) => {
-                let directory = resolve_location(&read.root, &target.gold.location);
-                Previous::read(&CatalogStore::local(files, &directory), environment)?
-            }
+            Some(target) => Previous::read(&published_in(files, &target.warehouse), environment)?,
             None => None,
         };
         let manifest = previous.as_ref().map(Previous::manifest);

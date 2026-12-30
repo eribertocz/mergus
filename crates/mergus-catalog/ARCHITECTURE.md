@@ -12,7 +12,7 @@
 | `CatalogError` | `AlreadyExists`, `NotFound` or `Port`, with the path or key |
 | `seal`, `Sealed` | A validated `MergusManifest` with its `previous_hash` and `hash`, and its file bytes |
 | `manifest_hash` | `sha256:<hex>` of the canonical JSON of a manifest without `hash` |
-| `verify_chain`, `ChainError` | Walks the chain back from a manifest and reports where it breaks |
+| `ChainError` | Where a manifest, or the chain of manifests that ends at one, breaks |
 | `check_location`, `LocationError` | Refuses a table location that carries a credential |
 | `Publication`, `CatalogStore::publish` | The documents and sealed manifest of one publication, written in order, then the pointer swap |
 | `CatalogStore::latest` | The manifest the pointer of an environment names |
@@ -21,13 +21,12 @@
 | `readable_until`, `rfc3339`, `DEFAULT_ROLLBACK_WINDOW` | The times of a manifest |
 | `pin`, `PinError` | The `pin` of a table entry from its adapter's recipe |
 | `ducklake_catalogs`, `check_catalogs` | `catalogs[]`, one snapshot per DuckLake catalog, and its check |
-| `pinned_tables`, `PinnedTable` | How to read every table of a manifest at its pin, from the manifest alone |
 | `CatalogStore::read_pinned`, `ReadError` | A pinned read that fails typed when the version expired or never existed |
 | `document_id` | The `{origin, snapshot}` of a catalog document, `origin` = `<engine>:<environment>` |
 | `catalog_schema`, `SchemaRelation`, `CatalogSchema` | The `catalog_schema` JSON and its warnings for unsupported types |
 | `logical_type`, `LogicalType` | The logical type of a storage type |
 | `catalog_state`, `Partitioning` | The `catalog_state` JSON from the manifest tables, without the live ones |
-| `period_tokens`, `check_data_token` | Period tokens of a partitioned relation and the check of its `data_token` |
+| `period_tokens` | Period tokens of a partitioned relation |
 | `add_checks`, `CheckState` | The `checks` of `catalog_state`: the integrity checks that ran, at their sources' versions |
 | `check_live_relations` | The check that the relations missing from the state are the live ones |
 | `copy_hash` | A hash copied verbatim from a Menura document |
@@ -48,13 +47,8 @@
    a `previous_hash` without a `previous_manifest_id` and the other way round, and a table
    or catalog location that carries a credential (`check_location`, MG-REQ-0254); then it
    validates the manifest against its schema and formats, and returns its bytes.
-5. `verify_chain(store, head)` reads each manifest from `head` back to the one whose
-   `previous_manifest_id` is absent. For each, it checks that the file is its canonical JSON,
-   that its `manifest_id` is its file name, that its `hash` is the hash of its content, and
-   that the `previous_hash` of its successor is its `hash`; the first has neither
-   `previous_manifest_id` nor `previous_hash`. A manifest met twice is a loop.
 
-6. `publish(publication)` reads the pointer and fails with `Conflict` when it does not name
+5. `publish(publication)` reads the pointer and fails with `Conflict` when it does not name
    the manifest's `previous_manifest_id`, before writing anything. Then it writes the
    schema document when one is given, or checks that the one the manifest names is stored;
    the state document; the manifest; and last swaps the pointer. A document already stored
@@ -69,24 +63,23 @@
    Only a pointer that names another manifest fails with `Conflict` (`MG-0201`). A pointer
    that is not exactly `{manifest_id, moved_at}` fails with `MalformedPointer` (`MG-0203`).
 
-7. A publication turns each adapter recipe {`format`, `table`, `version`} into a `pin`
+6. A publication turns each adapter recipe {`format`, `table`, `version`} into a `pin`
    {`kind`: `ducklake_snapshot`, `snapshot_id`} with `pin`, and builds `catalogs[]` with
    `ducklake_catalogs`: one entry per distinct `location` of the tables pinned at a DuckLake
    snapshot, refused when two of them are pinned at different snapshots or a level A, A-ext or
    B `data_token` is newer than the snapshot. `seal` runs `check_catalogs`, which also refuses
    a `catalogs[]` entry without a table or listed twice.
-8. A reader gets `pinned_tables(manifest)`: for each table its location, physical table and
-   version, and the adapter's recipe again with `PinnedTable::recipe`. `read_pinned` calls the
-   adapter's `read_at`; on `VersionUnavailable` it walks the chain of the environment from
+7. A reader finds in the manifest alone, for each table, its location, physical table and
+   version. `read_pinned` calls the adapter's `read_at`; on `VersionUnavailable` it walks the chain of the environment from
    its latest manifest back: a version some manifest pins the table at fails with `Expired`
    (`MG-0204`), any other with `NeverExisted` (`MG-0205`). Other adapter errors pass through.
 
-9. The publisher builds `document_id`s, `catalog_schema` from the storage types of the gold
+8. The publisher builds `document_id`s, `catalog_schema` from the storage types of the gold
    relations and the columns their blocking `not_null` tests name, and `catalog_state` from
    the sealed manifest's tables and the period tokens of the partitioned ones. The documents
    are `serde_json::Value`s whose member names are the constants of
    `mergus_contracts::names::catalog` (MG-REQ-0207). Before publication it runs
-   `check_live_relations(schema, state, manifest)`. A relation's `source` is the manifest
+   `check_live_relations(schema, state, tables, withdrawn)`. A relation's `source` is the manifest
    table's `name`.
 
 ## Concurrency

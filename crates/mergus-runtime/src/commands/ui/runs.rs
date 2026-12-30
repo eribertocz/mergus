@@ -13,12 +13,12 @@ use crate::commands::catalog;
 use crate::commands::error::CommandError;
 use crate::commands::ports::Ports;
 use crate::commands::run_id;
-use crate::commands::table::{Command, ENV, JSON, PROJECT_FILE};
+use crate::commands::table::{Command, ENV, JSON, PROJECT_FOLDER};
 use crate::commands::trace::TRACEPARENT;
 use crate::{Action, ActionRequest, Asking, Problem};
 
 /// How long a run has to say its first event, before the page is told that it did not start. It
-/// may first load the journals that other runs left and wait for a busy ops database.
+/// may first load the journals that other runs left and wait for a busy operations.
 const FIRST_EVENT: Duration = Duration::from_secs(60);
 
 /// The start of the name of the file a run writes its output to.
@@ -101,14 +101,13 @@ impl<'a> Runs<'a> {
         traceparent: String,
     ) -> Result<(Box<dyn Child>, PathBuf), mergus_ports::PortError> {
         let program = self.ports.spawner.current_exe()?;
-        let project = self.root.join("project.toml");
         let args = [
             command.name(),
             ENV,
             &self.environment,
             JSON,
-            PROJECT_FILE,
-            &project.display().to_string(),
+            PROJECT_FOLDER,
+            &self.root.display().to_string(),
         ];
         let command = ProcessCommand {
             program: program.display().to_string(),

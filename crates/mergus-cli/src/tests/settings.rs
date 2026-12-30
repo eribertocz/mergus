@@ -6,7 +6,7 @@ use mergus_ports::FileSystem;
 use mergus_sim::{SimFileSystem, SimRandom};
 use serde_json::Value;
 
-use super::{Outcome, ROOT, Setup, shop};
+use super::{Outcome, ROOT, Setup, nothing_kept, shop, work};
 
 /// The flags, variables and user configuration file of one run.
 type Inputs<'a> = (&'a [&'a str], &'a [(&'a str, &'a str)], Option<&'a str>);
@@ -45,9 +45,7 @@ fn plan(
 
 /// The `max_parallel` of the only plan written in `files`.
 fn written_max_parallel(files: &SimFileSystem) -> Value {
-    let plans = files
-        .list_dir(&Path::new(ROOT).join(".mergus/plans"))
-        .unwrap();
+    let plans = files.list_dir(&work("plans")).unwrap();
     assert_eq!(plans.len(), 1, "{plans:?}");
     let plan: Value = serde_json::from_slice(&files.read(&plans[0]).unwrap()).unwrap();
     plan["max_parallel"].clone()
@@ -71,7 +69,7 @@ fn resolved(flag: Option<&str>, variable: Option<&str>, file: Option<&str>) -> V
 #[test]
 fn mg_req_1309_settings_precedence() {
     // Flags, then variables, then the user configuration file, then the default; the
-    // `project.toml` levels have no `max_parallel` key in phase 0.2.
+    // `code/project.toml` levels have no `max_parallel` key in phase 0.2.
     assert_eq!(resolved(Some("1"), Some("2"), Some("3")), 1);
     assert_eq!(resolved(None, Some("2"), Some("3")), 2);
     assert_eq!(resolved(None, None, Some("3")), 3);
@@ -79,16 +77,14 @@ fn mg_req_1309_settings_precedence() {
     assert_eq!(resolved(Some("5"), None, None), 5);
 }
 
-/// The `project.toml` of a project of two zones, whose environment `staging` has its own
-/// gold.
-const ZONES: &str = "name = \"sales\"\n\n[raw]\nprofile = \"local\"\nlocation = \"lake/raw\"\n\
-                     catalog = \"raw.ducklake\"\n\n[gold]\nprofile = \"local\"\n\
-                     location = \"gold\"\n\n[environments.staging.gold]\n\
-                     profile = \"local\"\nlocation = \"staging/gold\"\n";
+/// The `code/project.toml` of a project that names the places of its store, whose environment `staging`
+/// has another one.
+const PLACES: &str = "name = \"sales\"\n\n[warehouse]\nlocation = \"lake\"\nencrypted = true\n\n\
+                      [environments.staging.warehouse]\nlocation = \"staging\"\n";
 
-/// What `mergus doctor <args>` prints for the project of [`ZONES`], which declares no secret.
+/// What `mergus doctor <args>` prints for the project of [`PLACES`], which declares no secret.
 fn doctor(args: &[&str], vars: &[(&str, &str)], config: Option<&str>) -> Vec<String> {
-    let files = super::project(&[("project.toml", ZONES)]);
+    let files = super::project(&[("code/project.toml", PLACES)]);
     if let Some(config) = config {
         let path = Path::new(CONFIG_DIR).join("mergus/config.toml");
         files.create_dir_all(path.parent().unwrap()).unwrap();
@@ -111,27 +107,36 @@ fn doctor(args: &[&str], vars: &[(&str, &str)], config: Option<&str>) -> Vec<Str
         (0, ""),
         "{outcome:?}"
     );
-    outcome.stdout.lines().map(str::to_owned).collect()
+    // What it says of the disks is tested with them.
+    let lines = outcome.stdout.lines();
+    lines
+        .filter(|line| !line.starts_with("disk of "))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// `doctor` shows each value the project works with and where it comes from, with no secret
 /// declared too.
 #[test]
 fn mg_req_1309_doctor_shows_each_value_and_its_origin() {
+    let project = "(`code/project.toml`)";
+    let inside = |store: &str, part: &str| Path::new(store).join(part).display().to_string();
     let written = [
-        "raw.profile: local (`project.toml`)",
-        "raw.location: lake/raw (`project.toml`)",
-        "raw.catalog: raw.ducklake (`project.toml`)",
-        "gold.profile: local (`project.toml`)",
-        "gold.location: gold (`project.toml`)",
-        "gold.catalog: gold/catalog.ducklake (the default)",
+        format!("warehouse.location: lake {project}"),
+        format!(
+            "warehouse.catalog: {} (the default)",
+            inside("lake", "catalog.sqlite")
+        ),
+        format!("warehouse.data: {} (the default)", inside("lake", "data")),
+        format!("warehouse.encrypted: true {project}"),
+        "files.location: files (the default)".to_owned(),
     ];
     let first = |environment: &str, parallel: &str| {
         let mut lines = vec![
             format!("environment: {environment}"),
             format!("max_parallel: {parallel}"),
         ];
-        lines.extend(written.map(str::to_owned));
+        lines.extend(written.clone());
         lines
     };
     let default = "prod (the default)";
@@ -145,10 +150,17 @@ fn mg_req_1309_doctor_shows_each_value_and_its_origin() {
     assert_eq!(doctor(&[], &variable, file), first(default, from_variable));
 
     let mut staging = first("staging (the flag `--env`)", "4 (the default)");
-    let own = "(`[environments.staging]` of `project.toml`)";
-    staging[5] = format!("gold.profile: local {own}");
-    staging[6] = format!("gold.location: staging/gold {own}");
-    staging[7] = "gold.catalog: staging/gold/catalog.ducklake (the default)".to_owned();
+    let own = "(`[environments.staging]` of `code/project.toml`)";
+    staging[2] = format!("warehouse.location: staging {own}");
+    staging[3] = format!(
+        "warehouse.catalog: {} (the default)",
+        inside("staging", "catalog.sqlite")
+    );
+    staging[4] = format!(
+        "warehouse.data: {} (the default)",
+        inside("staging", "data")
+    );
+    staging[5] = "warehouse.encrypted: false (the default)".to_owned();
     assert_eq!(doctor(&["--env", "staging"], &[], None), staging);
 }
 
@@ -189,6 +201,6 @@ fn mg_req_1351_settings_sources_and_file() {
         let outcome = plan(&files, args, vars, config);
         assert_eq!(outcome.exit, 1, "{args:?} {vars:?} {config:?}");
         assert_eq!(outcome.of("diagnostic")[0]["code"], "MG-1312");
-        assert!(!files.exists(&Path::new(ROOT).join(".mergus")).unwrap());
+        nothing_kept(&files);
     }
 }

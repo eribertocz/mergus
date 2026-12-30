@@ -10,7 +10,7 @@ use super::work_zone::{release, remove_scratch};
 
 /// The scratch directory and the run lock of a command, for its finalizer.
 pub struct WorkZone {
-    pub(super) root: PathBuf,
+    pub(super) work: PathBuf,
     pub(super) scratch: Option<PathBuf>,
     pub(super) run_id: String,
     pub(super) lock: Option<FileLock>,
@@ -20,7 +20,7 @@ impl std::fmt::Debug for WorkZone {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("WorkZone")
-            .field("root", &self.root)
+            .field("work", &self.work)
             .field("scratch", &self.scratch)
             .field("run_id", &self.run_id)
             .finish_non_exhaustive()
@@ -37,17 +37,34 @@ impl WorkZone {
         let removed = self
             .scratch
             .as_deref()
-            .map(|scratch| remove_scratch(files, &self.root, scratch));
-        let released = release(files, &self.root, &self.run_id, lock);
+            .map(|scratch| remove_scratch(files, scratch));
+        let released = release(files, &self.work, &self.run_id, lock);
         [removed.and_then(Result::err), released.err()]
             .into_iter()
             .flatten()
             .collect()
     }
 
-    /// The project root.
+    /// The project work.
     #[must_use]
-    pub fn root(&self) -> &Path {
-        &self.root
+    pub fn work(&self) -> &Path {
+        &self.work
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WorkZone;
+
+    #[test]
+    fn mg_req_1102_6_a_work_zone_shows_the_run_it_belongs_to() {
+        let zone = WorkZone {
+            work: "/work".into(),
+            scratch: None,
+            run_id: "0af7".to_owned(),
+            lock: None,
+        };
+        let shown = format!("{zone:?}");
+        assert!(shown.contains("/work") && shown.contains("0af7"), "{shown}");
     }
 }

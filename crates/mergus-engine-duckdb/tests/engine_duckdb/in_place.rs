@@ -33,7 +33,7 @@ fn segment(
     dir: &Path,
     sql: &str,
     files: Vec<(String, PathBuf, String)>,
-    in_place: Vec<(String, String, String)>,
+    in_place: Vec<(String, Vec<String>)>,
 ) -> Segment {
     let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, true)]));
     Segment {
@@ -61,6 +61,13 @@ fn segment(
 #[cfg(test)]
 fn file(stem: &str, path: PathBuf) -> (String, PathBuf, String) {
     (stem.to_owned(), path, format!("`{stem}`"))
+}
+
+/// The table at `place`, read as `raw.<name>`.
+#[cfg(test)]
+fn view(name: &str, place: &[&str]) -> (String, Vec<String>) {
+    let place = place.iter().map(|part| (*part).to_owned());
+    (name.to_owned(), place.collect())
 }
 
 #[cfg(test)]
@@ -97,16 +104,8 @@ fn mg_req_0517_source_read_in_place_as_its_raw_name() {
         ("lake".to_owned(), lake.clone(), "`lake`".to_owned()),
     ];
     let in_place = vec![
-        (
-            "erp__sales".to_owned(),
-            "erp".to_owned(),
-            "sales".to_owned(),
-        ),
-        (
-            "seed__codes".to_owned(),
-            "lake".to_owned(),
-            "seed__codes".to_owned(),
-        ),
+        view("erp__sales", &["erp", "sales"]),
+        view("seed__codes", &["lake", "main", "seed__codes"]),
     ];
     let sql = "SELECT id FROM raw.erp__sales UNION ALL SELECT id FROM raw.seed__codes ORDER BY id";
     let segment = segment(&dir, sql, files, in_place);
@@ -141,8 +140,10 @@ fn files_with_the_same_stem_are_attached_under_their_aliases() {
         ("a_east".to_owned(), east, "`east`".to_owned()),
         ("a_west".to_owned(), west, "`west`".to_owned()),
     ];
-    let view = |name: &str, alias: &str| (name.to_owned(), alias.to_owned(), "sales".to_owned());
-    let in_place = vec![view("east__sales", "a_east"), view("west__sales", "a_west")];
+    let in_place = vec![
+        view("east__sales", &["a_east", "sales"]),
+        view("west__sales", &["a_west", "sales"]),
+    ];
     let sql = "SELECT id FROM raw.east__sales UNION ALL SELECT id FROM raw.west__sales ORDER BY id";
     let segment = segment(&dir, sql, files, in_place);
     run_segment(&database, &RealFileSystem, &segment, &CancelToken::new()).unwrap();
@@ -180,14 +181,15 @@ fn a_catalog_that_cannot_be_attached_is_named_without_its_connection() {
     let database = RealDatabase::new(&cache);
     let mut segment = segment(&dir, "SELECT 1::BIGINT AS id", Vec::new(), Vec::new());
     segment.catalogs = vec![mergus_ports::DuckLakeCatalog {
-        alias: "raw".to_owned(),
+        alias: "mergus_store".to_owned(),
         metadata: "postgres:host=nowhere.invalid password=hunter2".to_owned(),
         data_path: dir.join("data").display().to_string(),
+        encrypted: false,
     }];
     let error = run_segment(&database, &RealFileSystem, &segment, &CancelToken::new()).unwrap_err();
     let message = error.to_string();
     assert!(
-        message.starts_with("catalog `raw` cannot be attached read-only: "),
+        message.starts_with("catalog `mergus_store` cannot be attached read-only: "),
         "{message}"
     );
     assert!(!message.contains("hunter2"), "{message}");

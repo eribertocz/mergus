@@ -13,7 +13,7 @@ use mergus_sim::{SimFileSystem, SimSqlParser};
 use serde_json::{Value, json};
 
 /// The path every checked model has.
-const PATH: &str = "models/marts/fact_sales.sql";
+const PATH: &str = "code/models/marts/fact_sales.sql";
 
 /// The text and the recorded tree of the fixture `name` of `sql/`.
 macro_rules! fixture {
@@ -107,26 +107,28 @@ fn project() -> (Layout, Configuration) {
         models: vec![
             model(
                 "stg_orders",
-                "models/staging/stg_orders.sql",
+                "code/models/staging/stg_orders.sql",
                 ModelLanguage::Sql,
             ),
             model(
                 "dim_customer",
-                "models/marts/dim_customer.py",
+                "code/models/marts/dim_customer.py",
                 ModelLanguage::Python,
             ),
         ],
     };
     let configuration = Configuration {
         project: config(
-            "project.toml",
+            "code/project.toml",
             json!({"name": "shop", "seeds": {"countries": {}}}),
         ),
         sources: vec![Source {
             name: "erp".to_owned(),
-            file: config("sources/erp.toml", json!({"tables": {"orders": {}}})),
+            file: config("code/sources/erp.toml", json!({"tables": {"orders": {}}})),
         }],
         parameters: Parameters::default(),
+        own_store: None,
+        environment: None,
     };
     (layout, configuration)
 }
@@ -268,7 +270,7 @@ fn check_project(models: &[(&str, &str)]) -> Result<(), LayoutError> {
     let fs = SimFileSystem::new();
     let (mut layout, configuration) = project();
     for (name, fixture) in models {
-        let path = format!("models/staging/{name}.sql");
+        let path = format!("code/models/staging/{name}.sql");
         let full = Path::new("/project").join(&path);
         if let Some(parent) = full.parent() {
             fs.create_dir_all(parent)?;
@@ -307,7 +309,7 @@ fn mg_req_0308_side_effect_sql_rejected() {
         .collect();
     let expected: Vec<(&str, String)> = side_effects
         .iter()
-        .map(|(name, _)| ("MG-0314", format!("models/staging/{name}.sql")))
+        .map(|(name, _)| ("MG-0314", format!("code/models/staging/{name}.sql")))
         .collect();
     let expected: Vec<(&str, &str)> = expected
         .iter()
@@ -341,7 +343,7 @@ fn references(models: &[(&str, &str)]) -> Result<Vec<(String, Vec<String>)>, Lay
     let fs = SimFileSystem::new();
     let (mut layout, configuration) = project();
     for (name, fixture) in models {
-        let path = format!("models/staging/{name}.sql");
+        let path = format!("code/models/staging/{name}.sql");
         let full = Path::new("/project").join(&path);
         if let Some(parent) = full.parent() {
             fs.create_dir_all(parent)?;

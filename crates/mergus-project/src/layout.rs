@@ -34,7 +34,7 @@ impl ModelLanguage {
 pub enum Publication {
     /// Published as `gold.<schema>.<table>`.
     Gold {
-        /// The schema: the folder under `models/gold/`.
+        /// The schema: the folder under `code/models/gold/`.
         schema: String,
         /// The table: the model name.
         table: String,
@@ -91,12 +91,12 @@ pub fn read_layout(files: &dyn FileSystem, root: &Path) -> Result<Layout, Layout
         models: Vec::new(),
         problems: Vec::new(),
     };
-    let models = root.join("models");
+    let models = root.join("code/models");
     if files.exists(&models)? {
         walk.folder(files.list_dir(&models)?, &mut Vec::new())?;
     }
-    walk.stems("sources", "toml", NameKind::Source)?;
-    walk.stems("seeds", "csv", NameKind::Seed)?;
+    walk.stems("code/sources", "toml", NameKind::Source)?;
+    walk.stems("code/seeds", "csv", NameKind::Seed)?;
     walk.duplicates();
     if walk.problems.is_empty() {
         Ok(Layout {
@@ -116,7 +116,7 @@ struct Walk<'a> {
 }
 
 impl Walk<'_> {
-    /// Walks the `entries` of the folder `models/<folders>`. An entry is a directory when the
+    /// Walks the `entries` of the folder `code/models/<folders>`. An entry is a directory when the
     /// port can list it, and a file otherwise: the port has no other way to tell them apart.
     fn folder(
         &mut self,
@@ -142,7 +142,7 @@ impl Walk<'_> {
         Ok(())
     }
 
-    /// Records the model file at `path`, in the folder `models/<folders>`.
+    /// Records the model file at `path`, in the folder `code/models/<folders>`.
     fn model(&mut self, path: &Path, language: ModelLanguage, folders: &[String]) {
         let name = stem(path);
         self.check_name(NameKind::Model, &name, path);

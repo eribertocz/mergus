@@ -29,19 +29,19 @@ impl Listener for Events {
 /// Calls `example` with the ports of a project with one model, a caller with nobody to ask
 /// and a listener.
 fn on_a_project(example: impl FnOnce(&Ports<'_>, &Call<'_>, &mut Events)) {
-    use mergus_ports::real::{RealDatabase, RealSqlParser};
-    use mergus_ports::{FileSystem, Timestamp};
+    use mergus_ports::real::{RealDatabase, RealEnvironment, RealSqlParser};
+    use mergus_ports::{Environment as _, FileSystem, Timestamp};
     use mergus_sim::{
         ClockFaults, NetworkFaults, SimClock, SimEnvironment, SimFileSystem, SimKeychain,
-        SimNetwork, SimProcess, SimPythonInstaller, SimRandom, SimSpawner,
+        SimNetwork, SimOperations, SimProcess, SimPythonInstaller, SimRandom, SimSpawner,
     };
 
     let files = SimFileSystem::new();
     let root = Path::new("/work/shop");
-    assert!(files.create_dir_all(&root.join("models")).is_ok());
+    assert!(files.create_dir_all(&root.join("code/models")).is_ok());
     for (path, text) in [
-        ("project.toml", "name = \"shop\"\n"),
-        ("models/orders.sql", "SELECT 1 AS id\n"),
+        ("code/project.toml", "name = \"shop\"\n"),
+        ("code/models/orders.sql", "SELECT 1 AS id\n"),
     ] {
         assert!(files.write(&root.join(path), text.as_bytes()).is_ok());
     }
@@ -52,6 +52,9 @@ fn on_a_project(example: impl FnOnce(&Ports<'_>, &Call<'_>, &mut Events)) {
     let clock = SimClock::new(7, start, ClockFaults::default());
     let network_clock = SimClock::new(7, start, ClockFaults::default());
     let database = RealDatabase::new(Path::new(""));
+    // Operations in SQLite needs the extensions of the user cache; it is forgotten at the end.
+    let cache = RealEnvironment.cache_dir().unwrap_or_default();
+    let operations = SimOperations::in_memory(Box::new(RealDatabase::new(&cache)));
     example(
         &Ports {
             environment: &environment,
@@ -61,7 +64,7 @@ fn on_a_project(example: impl FnOnce(&Ports<'_>, &Call<'_>, &mut Events)) {
             sql_parser: &RealSqlParser::new(),
             keychain: &SimKeychain::new(),
             database: Some(&database),
-            ops_database: None,
+            ops_database: Some(&operations),
             spawner: &SimSpawner::default(),
             python: &SimPythonInstaller::new(&files),
             process: &SimProcess::new(),

@@ -107,16 +107,16 @@ fn mg_req_0641_macros_only_create_macro() {
     let parser = SimSqlParser::new();
     parser.record_select_list("CASE WHEN b = 0 THEN NULL ELSE a / b END", tree(&[]));
     let runs = sandbox_runs();
-    let only_good = read(&[("macros/finance.sql", good)], &runs, &parser).unwrap();
+    let only_good = read(&[("code/macros/finance.sql", good)], &runs, &parser).unwrap();
     let names: Vec<&String> = only_good.macros.keys().collect();
     assert_eq!(names, ["safe_div"]);
-    assert_eq!(only_good.macros["safe_div"].path, "macros/finance.sql");
+    assert_eq!(only_good.macros["safe_div"].path, "code/macros/finance.sql");
     let files = [
-        ("macros/a_table.sql", table),
-        ("macros/b_templated.sql", templated),
-        ("macros/c_set.sql", set),
-        ("macros/finance.sql", good),
-        ("macros/notes.txt", "not a macro file"),
+        ("code/macros/a_table.sql", table),
+        ("code/macros/b_templated.sql", templated),
+        ("code/macros/c_set.sql", set),
+        ("code/macros/finance.sql", good),
+        ("code/macros/notes.txt", "not a macro file"),
     ];
     let found = problems!(read(&files, &runs, &parser));
     let shown: Vec<(&str, &str, String)> = found
@@ -125,12 +125,12 @@ fn mg_req_0641_macros_only_create_macro() {
         .collect();
     assert_eq!(shown.len(), 3, "{shown:#?}");
     assert!(shown.iter().all(|(code, _, _)| *code == "MG-0611"));
-    assert_eq!(shown[0].1, "macros/a_table.sql");
+    assert_eq!(shown[0].1, "code/macros/a_table.sql");
     assert!(shown[0].2.contains("`duckdb_tables()`"), "{}", shown[0].2);
-    assert_eq!(shown[1].1, "macros/b_templated.sql");
+    assert_eq!(shown[1].1, "code/macros/b_templated.sql");
     assert!(shown[1].2.contains("syntax error"), "{}", shown[1].2);
     assert!(!shown[1].2.contains("LINE 1"), "{}", shown[1].2);
-    assert_eq!(shown[2].1, "macros/c_set.sql");
+    assert_eq!(shown[2].1, "code/macros/c_set.sql");
 }
 
 #[test]
@@ -146,10 +146,10 @@ fn mg_req_0642_macro_name_clash_rejected() {
         (reserved, created(vec![scalar("As_Of", "t")])),
     ];
     let files = [
-        ("macros/a.sql", first),
-        ("macros/b.sql", second),
-        ("macros/c.sql", builtin),
-        ("macros/d.sql", reserved),
+        ("code/macros/a.sql", first),
+        ("code/macros/b.sql", second),
+        ("code/macros/c.sql", builtin),
+        ("code/macros/d.sql", reserved),
     ];
     let found = problems!(read(&files, &runs, &SimSqlParser::new()));
     assert_eq!(
@@ -157,24 +157,24 @@ fn mg_req_0642_macro_name_clash_rejected() {
         [
             ProjectError::DuplicateMacro {
                 name: "safe_div".to_owned(),
-                first: "macros/a.sql".to_owned(),
-                path: "macros/b.sql".to_owned(),
+                first: "code/macros/a.sql".to_owned(),
+                path: "code/macros/b.sql".to_owned(),
             },
             ProjectError::MacroShadowsBuiltin {
                 name: "sum".to_owned(),
-                path: "macros/c.sql".to_owned(),
+                path: "code/macros/c.sql".to_owned(),
                 builtin: "sum".to_owned(),
             },
             ProjectError::MacroShadowsBuiltin {
                 name: "as_of".to_owned(),
-                path: "macros/d.sql".to_owned(),
+                path: "code/macros/d.sql".to_owned(),
                 builtin: "as_of".to_owned(),
             },
         ]
     );
     assert!(found.iter().all(|problem| problem.code() == "MG-0612"));
-    assert!(found[0].to_string().contains("`macros/a.sql`"));
-    assert!(found[0].to_string().contains("`macros/b.sql`"));
+    assert!(found[0].to_string().contains("`code/macros/a.sql`"));
+    assert!(found[0].to_string().contains("`code/macros/b.sql`"));
 }
 
 /// The models of MG-REQ-0644: name, text, and the function names of its tree.
@@ -210,11 +210,11 @@ fn reuse_parser(division: &str) -> SimSqlParser {
     parser
 }
 
-/// The definition DuckDB gives for `safe_div`, and the macro file `macros/finance.sql` that
+/// The definition DuckDB gives for `safe_div`, and the macro file `code/macros/finance.sql` that
 /// defines it, with `margin`, which calls it, and the table macro `clean`.
 type Finance = (&'static str, &'static str);
 
-/// `macros/finance.sql` before its change.
+/// `code/macros/finance.sql` before its change.
 const BEFORE: Finance = (
     "CASE WHEN (b = 0) THEN NULL ELSE (a / b) END",
     "CREATE MACRO safe_div(a, b) AS CASE WHEN b = 0 THEN NULL ELSE a / b END;\n\
@@ -222,7 +222,7 @@ const BEFORE: Finance = (
      CREATE MACRO clean(t) AS TABLE SELECT * FROM query_table(t);\n",
 );
 
-/// `macros/finance.sql` after `safe_div` changed.
+/// `code/macros/finance.sql` after `safe_div` changed.
 const AFTER: Finance = (
     "CASE WHEN (b = 0) THEN 0 ELSE (a / b) END",
     "CREATE MACRO safe_div(a, b) AS CASE WHEN b = 0 THEN 0 ELSE a / b END;\n\
@@ -230,7 +230,7 @@ const AFTER: Finance = (
      CREATE MACRO clean(t) AS TABLE SELECT * FROM query_table(t);\n",
 );
 
-/// The macros of MG-REQ-0644, from `finance` and `macros/other.sql`.
+/// The macros of MG-REQ-0644, from `finance` and `code/macros/other.sql`.
 fn reuse_macros(
     (division, finance): Finance,
     parser: &SimSqlParser,
@@ -250,12 +250,15 @@ fn reuse_macros(
         (finance, created_finance),
         (other, created(vec![scalar("other", "(a + 1)")])),
     ];
-    let files = [("macros/finance.sql", finance), ("macros/other.sql", other)];
+    let files = [
+        ("code/macros/finance.sql", finance),
+        ("code/macros/other.sql", other),
+    ];
     read(&files, &runs, parser)
 }
 
 /// The fingerprint inputs of each model of [`MODELS`], by name, with `finance` as
-/// `macros/finance.sql`.
+/// `code/macros/finance.sql`.
 fn inputs_with(
     finance: Finance,
 ) -> Result<BTreeMap<&'static str, BTreeMap<String, String>>, LayoutError> {
@@ -314,7 +317,7 @@ fn mg_req_0644_each_overload_parsed_in_its_form() {
     parser.record_select_list("a", tree(&[]));
     parser.record_select_list("helper(a)", tree(&["helper"]));
     parser.record("SELECT * FROM query_table(t)", tree(&["query_table"]));
-    let macros = read(&[("macros/pick.sql", file)], &runs, &parser).unwrap();
+    let macros = read(&[("code/macros/pick.sql", file)], &runs, &parser).unwrap();
     let pick = &macros.macros["pick"];
     assert!(pick.table);
     assert_eq!(pick.overloads.len(), 2);
@@ -328,7 +331,7 @@ fn mg_req_0644_1_a_default_value_calls_a_macro() {
     let macros = vec![scalar("helper", "a"), scalar("pick", "a")];
     let parser = SimSqlParser::new();
     parser.record_select_list("a", tree(&[]));
-    let files = [("macros/pick.sql", file)];
+    let files = [("code/macros/pick.sql", file)];
     let macros = read(&files, &[(file, created(macros))], &parser).unwrap();
     let helper = BTreeSet::from(["helper".to_owned()]);
     assert_eq!(macros.macros["pick"].calls, helper);
@@ -369,7 +372,7 @@ fn mg_req_0374_the_body_of_a_macro_reads_only_what_a_model_may() {
     }
     let text = "-- What the\nCREATE MACRO Home() AS getenv('HOME'), rows() AS TABLE FROM read_csv('a.csv'), \
                 named() AS TABLE FROM 'a.csv';";
-    let files = [("macros/files.sql", text)];
+    let files = [("code/macros/files.sql", text)];
     let found = problems!(read(&files, &[(text, created(macros))], &parser));
     let places: Vec<_> = found
         .iter()

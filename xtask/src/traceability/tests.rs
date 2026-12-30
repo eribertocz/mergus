@@ -108,6 +108,18 @@ fn mg_req_0165_test_outcomes_are_read_from_cargo_test() {
     assert_eq!(outcomes.len(), 4);
 }
 
+/// MG-REQ-0165: what a failing test printed is in the report of its run.
+#[test]
+fn mg_req_0165_the_message_of_a_failing_test_is_shown() {
+    let output = "running 2 tests\ntest a ... ok\ntest b ... FAILED\n\nfailures:\n\n\
+                  ---- b stdout ----\nleft: 1\nright: 2\n\n\nfailures:\n    b\n\n\
+                  test result: FAILED. 1 passed; 1 failed\n\nrunning 1 test\ntest c ... ok\n";
+    assert_eq!(
+        super::sources::messages(output),
+        ["---- b stdout ----\nleft: 1\nright: 2"]
+    );
+}
+
 #[test]
 fn mg_req_0165_the_three_lists_are_reported() {
     let report = fixture_report(&[]);

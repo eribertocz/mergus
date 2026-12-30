@@ -87,11 +87,9 @@ impl FileSystem for Watched<'_> {
 #[test]
 fn mg_req_0701_stages_one_to_four_touch_no_data() {
     let files = orders(COUNT);
+    files.create_dir_all(&at("work/candidates/f0")).unwrap();
     files
-        .create_dir_all(&at(".mergus/work/candidates/f0"))
-        .unwrap();
-    files
-        .write(&at(".mergus/work/candidates/f0/result.arrow"), b"rows")
+        .write(&at("work/candidates/f0/result.arrow"), b"rows")
         .unwrap();
     files.create_dir_all(&at("lake/data")).unwrap();
     files
@@ -112,7 +110,7 @@ fn mg_req_0701_stages_one_to_four_touch_no_data() {
     for path in reads.iter() {
         let relative = path.strip_prefix(root()).unwrap();
         assert!(
-            !relative.starts_with(".mergus") && !relative.starts_with("lake"),
+            !relative.starts_with("work") && !relative.starts_with("lake"),
             "stages 1 to 4 read `{}`",
             relative.display()
         );
@@ -140,35 +138,45 @@ fn errors_of(files: &dyn FileSystem) -> Vec<(String, Vec<ProjectError>)> {
 #[test]
 fn mg_req_0702_all_errors_reported_together() {
     let files = project(&[
-        ("project.toml", "name = \"sales\"\nfirst = 1\nsecond = 2\n"),
-        ("models/b_orders.sql", "SELECT * FROM missing_one"),
-        ("models/a_orders.sql", "SELECT 1 AS id"),
-        ("models/Bad-Name.sql", "SELECT 1 AS id"),
-        ("sources/erp.toml", "unknown = 1\n"),
+        (
+            "code/project.toml",
+            "name = \"sales\"\nfirst = 1\nsecond = 2\n",
+        ),
+        ("code/models/b_orders.sql", "SELECT * FROM missing_one"),
+        ("code/models/a_orders.sql", "SELECT 1 AS id"),
+        ("code/models/Bad-Name.sql", "SELECT 1 AS id"),
+        ("code/sources/erp.toml", "unknown = 1\n"),
     ]);
-    // The layout is read before the configuration, but `project.toml` and `sources/` come
+    // The layout is read before the configuration, but `code/project.toml` and `sources/` come
     // before `models/` in it.
     let groups = errors_of(&files);
     let paths: Vec<&str> = groups.iter().map(|(path, _)| path.as_str()).collect();
     assert_eq!(
         paths,
-        ["project.toml", "sources/erp.toml", "models/Bad-Name.sql"]
+        [
+            "code/project.toml",
+            "code/sources/erp.toml",
+            "code/models/Bad-Name.sql"
+        ]
     );
     let lines: Vec<Option<usize>> = groups[0].1.iter().map(ProjectError::line).collect();
     assert_eq!(lines, [Some(2), Some(3)]);
 
     let files = project(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("models/b_orders.sql", "SELECT * FROM missing_one"),
-        ("models/a_orders.sql", "SELECT 1 AS id"),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/models/b_orders.sql", "SELECT * FROM missing_one"),
+        ("code/models/a_orders.sql", "SELECT 1 AS id"),
         (
-            "models/c_orders.sql",
+            "code/models/c_orders.sql",
             "SELECT *\nFROM missing_two\nJOIN missing_three ON true",
         ),
     ]);
     let groups = errors_of(&files);
     let paths: Vec<&str> = groups.iter().map(|(path, _)| path.as_str()).collect();
-    assert_eq!(paths, ["models/b_orders.sql", "models/c_orders.sql"]);
+    assert_eq!(
+        paths,
+        ["code/models/b_orders.sql", "code/models/c_orders.sql"]
+    );
     let lines: Vec<Option<usize>> = groups[1].1.iter().map(ProjectError::line).collect();
     assert_eq!(lines, [Some(2), Some(3)]);
 }
@@ -180,10 +188,10 @@ fn mg_req_0702_identifier_errors_join_the_others() {
     // so the collision shows as the entry of `ids.toml` (MG-0311).
     let ids = "[model]\na_orders = \"mdl_sw4a23b2ujmhopsw\"\nb_orders = \"mdl_sw4a23b2ujmhopsw\"\n";
     let files = project(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("ids.toml", ids),
-        ("models/a_orders.sql", "SELECT 1 AS id"),
-        ("models/b_orders.sql", "SELECT * FROM missing_one"),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/ids.toml", ids),
+        ("code/models/a_orders.sql", "SELECT 1 AS id"),
+        ("code/models/b_orders.sql", "SELECT * FROM missing_one"),
     ]);
     let codes: Vec<&str> = errors_of(&files)
         .iter()
@@ -196,10 +204,10 @@ fn mg_req_0702_identifier_errors_join_the_others() {
 #[test]
 fn mg_req_0703_cycle_reported_in_order() {
     let files = project(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("models/a.sql", "SELECT * FROM c"),
-        ("models/b.sql", "SELECT * FROM a"),
-        ("models/c.sql", "SELECT * FROM b"),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/models/a.sql", "SELECT * FROM c"),
+        ("code/models/b.sql", "SELECT * FROM a"),
+        ("code/models/c.sql", "SELECT * FROM b"),
     ]);
     let groups = errors_of(&files);
     let cycles: Vec<&Vec<String>> = groups
@@ -216,16 +224,16 @@ fn mg_req_0703_cycle_reported_in_order() {
     );
 }
 
-/// The text and the tree the real `Python` port gives of `models/b.py`, which reads `a`.
+/// The text and the tree the real `Python` port gives of `code/models/b.py`, which reads `a`.
 const B_PY: &str = "def b(a):\n    return a.lazy()\n";
 const B_TREE: &str = r#"{"calls":[{"column":12,"keywords":[],"line":2,"name":"lazy","receiver":[{"kind":"name","name":"a"}]}],"functions":[{"async":false,"column":1,"line":1,"name":"b","parameters":[{"column":7,"kind":"positional","line":1,"name":"a"}],"returns":[{"column":5,"kind":"expression","line":2,"node":"Call"}]}],"imports":[],"version":1}"#;
 
 #[test]
 fn mg_req_0703_cycle_through_python_reported_in_order() {
     let files = project(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("models/a.sql", "SELECT *\nFROM b"),
-        ("models/b.py", B_PY),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/models/a.sql", "SELECT *\nFROM b"),
+        ("code/models/b.py", B_PY),
     ]);
     let python = SimPython::new();
     python.record(B_PY, B_TREE);
@@ -243,14 +251,14 @@ fn mg_req_0703_cycle_through_python_reported_in_order() {
     let expected = ProjectError::ModelCycle {
         models: vec!["a".to_owned(), "b".to_owned()],
         references: vec![
-            ("models/a.sql".to_owned(), 2),
-            ("models/b.py".to_owned(), 1),
+            ("code/models/a.sql".to_owned(), 2),
+            ("code/models/b.py".to_owned(), 1),
         ],
     };
     assert_eq!(errors, [&expected]);
 }
 
-/// The text and the tree the real `Python` port gives of `models/b.py`, whose parameter `a`
+/// The text and the tree the real `Python` port gives of `code/models/b.py`, whose parameter `a`
 /// sits on line 3, below its `def`.
 const B_PY_LONG: &str = "def b(\n    *,\n    a,\n):\n    return a.lazy()\n";
 const B_TREE_LONG: &str = r#"{"calls":[{"column":12,"keywords":[],"line":5,"name":"lazy","receiver":[{"kind":"name","name":"a"}]}],"functions":[{"async":false,"column":1,"line":1,"name":"b","parameters":[{"column":5,"kind":"keyword_only","line":3,"name":"a"}],"returns":[{"column":5,"kind":"expression","line":5,"node":"Call"}]}],"imports":[],"version":1}"#;
@@ -259,9 +267,12 @@ const B_TREE_LONG: &str = r#"{"calls":[{"column":12,"keywords":[],"line":5,"name
 fn mg_req_0375_cycle_lines_exact_when_read() {
     // A comment and a string literal name `b` before the real reference on line 3.
     let files = project(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("models/a.sql", "-- reads b\nSELECT 'b' AS note, *\nFROM b"),
-        ("models/b.py", B_PY_LONG),
+        ("code/project.toml", "name = \"sales\"\n"),
+        (
+            "code/models/a.sql",
+            "-- reads b\nSELECT 'b' AS note, *\nFROM b",
+        ),
+        ("code/models/b.py", B_PY_LONG),
     ]);
     let python = SimPython::new();
     python.record(B_PY_LONG, B_TREE_LONG);
@@ -279,8 +290,8 @@ fn mg_req_0375_cycle_lines_exact_when_read() {
     let expected = ProjectError::ModelCycle {
         models: vec!["a".to_owned(), "b".to_owned()],
         references: vec![
-            ("models/a.sql".to_owned(), 3),
-            ("models/b.py".to_owned(), 3),
+            ("code/models/a.sql".to_owned(), 3),
+            ("code/models/b.py".to_owned(), 3),
         ],
     };
     assert_eq!(errors, [&expected]);
@@ -290,9 +301,9 @@ fn mg_req_0375_cycle_lines_exact_when_read() {
 fn mg_req_0689_a_row_function_is_a_warning_of_the_project() {
     let text = B_PY.replace("lazy()", "map_rows(max)");
     let files = project(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("models/a.sql", "SELECT 1 AS id"),
-        ("models/b.py", &text),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/models/a.sql", "SELECT 1 AS id"),
+        ("code/models/b.py", &text),
     ]);
     let python = SimPython::new();
     python.record(text, B_TREE.replace("lazy", "map_rows"));
@@ -304,7 +315,7 @@ fn mg_req_0689_a_row_function_is_a_warning_of_the_project() {
         database: None,
     };
     let expected = ProjectWarning::RowFunction {
-        path: "models/b.py".to_owned(),
+        path: "code/models/b.py".to_owned(),
         line: 2,
         column: 12,
         method: "map_rows".to_owned(),

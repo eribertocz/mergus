@@ -41,7 +41,7 @@ impl<'p> Adopted<'p> {
     }
 
     /// The plan with `pinned` too, the result file of each skipped model read pinned from
-    /// another environment's manifest (MG-REQ-1203.2) or from the raw store (MG-REQ-0526.3), by
+    /// another environment's manifest (MG-REQ-1203.2) or from the store (MG-REQ-0526.3), by
     /// model: a skipped step without a complete candidate gives its readers that file, and so
     /// does a model the plan leaves out (MG-REQ-0717.1).
     #[must_use]

@@ -15,6 +15,7 @@ use super::{
     prod_manifest, read_reused, reused_definitions, shares_prod_gold,
 };
 use crate::compute::WorkContext;
+use crate::stores::prod_store;
 use crate::{CyclePorts, ProjectView, Stop};
 
 /// What an environment other than `prod` reuses: the current `prod` manifest, and the project as
@@ -42,7 +43,7 @@ pub fn reused<'v>(
         return Ok(None);
     }
     let read = &view.read;
-    let Some(prod) = prod_manifest(ports.files, &read.root, &view.every)? else {
+    let Some(prod) = prod_manifest(ports, &read.root, &view.every)? else {
         return Ok(None);
     };
     let mut definitions = reused_definitions(&read.layout, &prod);
@@ -105,7 +106,10 @@ impl Reuse<'_> {
         (plan, tested): (&Plan, &BTreeSet<String>),
         scratch: &Path,
     ) -> Result<BTreeMap<String, PathBuf>, Stop> {
+        let project = &self.project;
+        let store = prod_store(&context.ports, project.root, project.configuration)?;
         let ports = ReusePorts {
+            store: &store,
             files: context.ports.files,
             database: context.database,
             clock: Arc::clone(&context.ports.adapter_clock),

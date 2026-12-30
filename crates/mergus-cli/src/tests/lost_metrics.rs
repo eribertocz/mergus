@@ -18,7 +18,7 @@ fn refused(files: &SimFileSystem, database: &RealDatabase) {
         &["promote", "staging", "--to", "prod", "--yes", "--json"],
     ] {
         if args[0] == "promote" {
-            let toml = Path::new(ROOT).join("project.toml");
+            let toml = Path::new(ROOT).join("code/project.toml");
             let mut text = files.read(&toml).unwrap();
             text.extend(b"[environments.staging]\n");
             files.write(&toml, &text).unwrap();
@@ -29,7 +29,7 @@ fn refused(files: &SimFileSystem, database: &RealDatabase) {
         assert_eq!(diagnostics.len(), 1, "{outcome:?}");
         assert_eq!(diagnostics[0]["code"], "MG-0721", "{outcome:?}");
         let hint = diagnostics[0]["hint"].as_str().unwrap();
-        for way in ["ossie/latest", "--force-schema --reason <text>"] {
+        for way in ["code/ossie/latest", "--force-schema --reason <text>"] {
             assert!(hint.contains(way), "{hint}");
         }
         assert!(outcome.of("step_started").is_empty(), "{outcome:?}");
@@ -44,14 +44,14 @@ fn mg_req_0751_4_a_lost_semantic_model_stops_the_run() {
     let files = publishing(&gold);
     let outcome = run_on(&files, &database, 7, &["run", "--json"]);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
-    let first = published(&files, &gold).unwrap();
+    let first = published(&files).unwrap();
     assert_eq!(first.model_hash.as_deref(), Some(MODEL_HASH));
     assert_eq!(first.contract_version, 1);
 
-    let ossie = Path::new(ROOT).join("ossie");
+    let ossie = Path::new(ROOT).join("code/ossie");
     files.remove_dir_all(&ossie).unwrap();
     refused(&files, &database);
-    let kept = published(&files, &gold).unwrap();
+    let kept = published(&files).unwrap();
     assert_eq!(kept.manifest_id, first.manifest_id);
 
     let forced = ["run", "--force-schema", "--reason", "no metrics", "--json"];
@@ -63,7 +63,7 @@ fn mg_req_0751_4_a_lost_semantic_model_stops_the_run() {
     assert!(told.iter().all(|one| one["severity"] == "warning"));
     let reason = told[1]["message"].as_str().unwrap();
     assert!(reason.contains("no metrics"), "{reason}");
-    let second = published(&files, &gold).unwrap();
+    let second = published(&files).unwrap();
     assert_eq!((second.contract_version, second.model_hash), (2, None));
     assert_eq!(second.previous_manifest_id, Some(first.manifest_id));
 

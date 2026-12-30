@@ -54,7 +54,6 @@ impl Executed {
 pub(crate) struct Stage<'a> {
     pub(crate) candidates: &'a Candidates<'a>,
     pub(crate) files: &'a dyn mergus_ports::FileSystem,
-    pub(crate) root: &'a Path,
     pub(crate) scratch: &'a Path,
     pub(crate) run_id: &'a str,
     pub(crate) cancel: &'a CancelToken,

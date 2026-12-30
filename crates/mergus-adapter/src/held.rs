@@ -161,6 +161,11 @@ impl HeldRows {
         }
     }
 
+    /// Whether `table` is one of its tables.
+    pub(crate) fn holds(&self, table: &str) -> bool {
+        self.tables.contains(table)
+    }
+
     /// Forgets what was read, such as when another process wrote the tables since.
     pub(crate) fn forget(&self) {
         self.held.borrow_mut().clear();

@@ -1,8 +1,5 @@
 //! MG-REQ-0712: gold holds the result of the plan, whichever run computed it.
 
-use mergus_ports::FileSystem;
-use mergus_ports::real::RealFileSystem;
-
 use super::{diagnosed, gold_project, manifest, model, passes};
 use crate::new_rows_run::can_publish;
 use crate::support::{mergus, write};
@@ -78,33 +75,4 @@ fn mg_req_0712_a_run_after_a_rollback_publishes_the_result_of_its_plan() {
         passes(&root, &["run", "--json"]);
         assert_eq!(manifest(&root).tables, before.tables, "{name}");
     }
-}
-
-#[test]
-fn mg_req_0712_an_entry_without_a_fingerprint_is_written_once() {
-    if !can_publish() {
-        return;
-    }
-    let root = gold_project("no-fingerprint", &[("gold/sales/a.sql", ROWS)]);
-    passes(&root, &["run", "--json"]);
-    let first = manifest(&root);
-    assert!(first.tables[0].fingerprint.is_some());
-    // `fingerprint` is an optional member of an entry of the manifest.
-    let path = root
-        .join("gold")
-        .join("catalog")
-        .join("manifests")
-        .join(format!("{}.json", first.manifest_id));
-    let text = String::from_utf8(RealFileSystem.read(&path).unwrap()).unwrap();
-    let mut older: serde_json::Value = serde_json::from_str(&text).unwrap();
-    older["tables"][0]
-        .as_object_mut()
-        .unwrap()
-        .remove("fingerprint");
-    write(&path, &mergus_contracts::canonical_json(&older));
-    passes(&root, &["run", "--json"]);
-    let second = manifest(&root);
-    assert_eq!(second.tables[0].fingerprint, first.tables[0].fingerprint);
-    passes(&root, &["run", "--json"]);
-    assert_eq!(manifest(&root).tables, second.tables);
 }

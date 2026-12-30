@@ -14,7 +14,7 @@ $ mergus explain totals
 exit code 0
 model: totals
 identifier: mdl_yrp7fvpr6y64pj2e
-file: models/totals.sql
+file: code/models/totals.sql
 inputs: orders
 read by: none
 options:
@@ -38,7 +38,7 @@ options:
 
 $ mergus plan
 exit code 0
-plan <hash>: .mergus/plans/<hash>.json
+plan <hash>: <work>/plans/<hash>.json
 compute orders (no_result)
 compute totals (no_result)
 
@@ -56,15 +56,15 @@ exit code 0
 
 ## Cause
 A configuration file holds a key its schema does not allow at that place. Sources are not
-declared in `project.toml`, and `include` is not a key. The error names the file, the line
+declared in `code/project.toml`, and `include` is not a key. The error names the file, the line
 and the closest allowed key, when one is close enough.
 
 ## Example
-`project.toml` line 2: unknown key `mergos`; did you mean `mergus`?
+`code/project.toml` line 2: unknown key `mergos`; did you mean `mergus`?
 
 ## Fix
 Rename the key to the suggested one, or remove it. Declare each source in its own
-`sources/<source>.toml` file.
+`code/sources/<source>.toml` file.
 
 $ mergus status
 exit code 1

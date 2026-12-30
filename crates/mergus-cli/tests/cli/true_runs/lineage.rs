@@ -100,10 +100,10 @@ fn mg_req_1122_6_the_run_that_publishes_the_results_of_another_holds_their_linea
     let (events, code, stderr) = mergus(&root, &["run", "--json"]);
     assert_eq!(code, Some(2), "{events:#?}\n{stderr}");
     write(&b, "SELECT 1 AS id");
-    // What a run that failed computed is in the operational state too.
+    // What a run that failed computed is in the operations too.
     let computed = super::counted(
         &root,
-        &sql!("SELECT count(DISTINCT model) FROM ops.ops.lineage"),
+        &sql!("SELECT count(DISTINCT model) FROM operations.main.lineage"),
     );
     assert_eq!(computed, 2);
     let steps = actions(&super::passes(&root, &["run", "--json"]));

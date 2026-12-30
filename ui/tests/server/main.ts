@@ -171,7 +171,7 @@ async function api(request: IncomingMessage, response: ServerResponse, url: URL)
   if (test.slow > 0) await new Promise((go) => setTimeout(go, test.slow));
   if (test.fails === path) {
     const [message, hint] = ['The runs could not be read', 'Close the program that has them open.'];
-    json(response, 500, problem('MG-1402', message, hint, '.mergus/ops.duckdb'));
+    json(response, 500, problem('MG-1402', message, hint, 'mergus/operations/operations.sqlite'));
     return;
   }
   const found = answers(path, query);

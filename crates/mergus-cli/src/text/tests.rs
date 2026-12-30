@@ -168,7 +168,7 @@ fn mg_req_0740_3_a_decision_says_only_the_facts_it_has() {
 fn mg_req_0698_a_parameter_says_its_value_and_its_readers() {
     let declared = |value: Option<&str>, read_by: &[&str]| -> DeclaredParameter {
         serde_json::from_value(json!({
-            "name": "min", "type": "BIGINT", "value": value, "origin": "project.toml",
+            "name": "min", "type": "BIGINT", "value": value, "origin": "code/project.toml",
             "description": "the least", "read_by": read_by,
         }))
         .unwrap()
@@ -178,8 +178,8 @@ fn mg_req_0698_a_parameter_says_its_value_and_its_readers() {
             &super::listing::parameters(&[declared(Some("1"), &["a", "b"]), declared(None, &[])]),
             Language::English
         ),
-        "min BIGINT = 1 (project.toml); read by a, b\n\
-         min BIGINT: the least (project.toml); read by no model\n"
+        "min BIGINT = 1 (code/project.toml); read by a, b\n\
+         min BIGINT: the least (code/project.toml); read by no model\n"
     );
 }
 
@@ -238,4 +238,18 @@ fn mg_req_0750_2_a_changed_schedule_says_its_state_after_what_was_wrong() {
         changed(false, Some("odd")),
         "odd\nthe schedule of `prod` is resumed\n"
     );
+}
+
+#[test]
+fn mg_req_0535_5_a_move_says_what_it_kept_and_a_trial_does_not() {
+    let moved = |kept: Option<Vec<String>>| {
+        let lines = vec![Text::verbatim("2 tables".to_owned())];
+        text(&Outcome::CatalogMoved { lines, kept })
+    };
+    assert_eq!(moved(None), "2 tables\n");
+    let told = moved(Some(vec!["old.sqlite".to_owned()]));
+    let lines: Vec<&str> = told.lines().collect();
+    assert_eq!(lines.len(), 3, "{told}");
+    assert!(lines[1].starts_with("The former one is kept as old.sqlite."));
+    assert!(lines[2].starts_with("The project uses the new catalog."));
 }

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use mergus_plan::{Cleared, Plan};
 use mergus_ports::{CancelToken, Clock, FileLock, FileSystem, Resources};
-use mergus_publish::{CANDIDATES, work_path};
+use mergus_publish::CANDIDATES;
 
 use super::adopted::Adopted;
 use super::candidate::{Candidates, PREVIEWS};
@@ -21,14 +21,14 @@ use super::proof::Found;
 use super::work_zone::{open_scratch, other_run_alive, release, remove_scratch};
 use super::{Executed, Limits, RunError, RunReport, Work, WorkZone};
 
-/// A run in progress: it owns its scratch directory, `.mergus/work/runs/<run_id>/`, and is
-/// alive while it holds the lock `.mergus/work/runs/<run_id>.lock` (MG-REQ-0503.3).
+/// A run in progress: it owns its scratch directory, `runs/<run_id>/`, and is
+/// alive while it holds the lock `runs/<run_id>.lock` (MG-REQ-0503.3).
 ///
 /// The finalizer cannot be skipped: [`Run::finish`] runs it and returns the report, and a
 /// run dropped without it is finalized on drop, its own failures then unreported.
 pub struct Run<'a> {
     files: &'a dyn FileSystem,
-    root: &'a Path,
+    work: &'a Path,
     run_id: String,
     cancel: CancelToken,
     meter: Meter<'a>,
@@ -45,7 +45,7 @@ pub struct Run<'a> {
 }
 
 impl<'a> Run<'a> {
-    /// Starts the run `run_id` of the project at `root`: takes its lock, deletes the scratch
+    /// Starts the run `run_id` of the work folder `work`: takes its lock, deletes the scratch
     /// directories of the runs that are not alive (MG-REQ-0503.1, MG-REQ-0503.3) and the
     /// incomplete candidates (MG-REQ-0707.1), and creates its own scratch directory.
     ///
@@ -54,24 +54,21 @@ impl<'a> Run<'a> {
     /// Fails with [`RunError::Work`] when the work zone cannot be read or written.
     pub fn begin(
         files: &'a dyn FileSystem,
-        root: &'a Path,
+        work: &'a Path,
         run_id: &str,
         cancel: CancelToken,
     ) -> Result<Self, RunError> {
         Self::start(
             files,
-            root,
+            work,
             run_id,
             cancel,
-            (
-                Meter::new(Limits::default(), None),
-                work_path(root, CANDIDATES),
-            ),
+            (Meter::new(Limits::default(), None), work.join(CANDIDATES)),
         )
     }
 
     /// Starts a preview of `model` (MG-REQ-0680): a run cycle whose results are kept apart, in
-    /// the model's own folder of `.mergus/work/previews`, so that no run deletes them and none of
+    /// the model's own folder of `previews/`, so that no run deletes them and none of
     /// them is ever published.
     ///
     /// # Errors
@@ -79,14 +76,14 @@ impl<'a> Run<'a> {
     /// Fails with [`RunError::Work`] when the work zone cannot be read or written.
     pub fn begin_preview(
         files: &'a dyn FileSystem,
-        root: &'a Path,
+        work: &'a Path,
         run_id: &str,
         cancel: CancelToken,
         model: &str,
     ) -> Result<Self, RunError> {
         let meter = Meter::new(Limits::default(), None);
-        let results = work_path(root, PREVIEWS).join(model);
-        Self::start(files, root, run_id, cancel, (meter, results))
+        let results = work.join(PREVIEWS).join(model);
+        Self::start(files, work, run_id, cancel, (meter, results))
     }
 
     /// [`Run::begin`] with `limits`, its wall time measured on `clock` from now
@@ -97,39 +94,39 @@ impl<'a> Run<'a> {
     /// Fails with [`RunError::Work`] when the work zone cannot be read or written.
     pub fn begin_with_limits(
         files: &'a dyn FileSystem,
-        root: &'a Path,
+        work: &'a Path,
         run_id: &str,
         cancel: CancelToken,
         limits: Limits,
         clock: &'a dyn Clock,
     ) -> Result<Self, RunError> {
-        let results = (Meter::new(limits, Some(clock)), work_path(root, CANDIDATES));
-        Self::start(files, root, run_id, cancel, results)
+        let results = (Meter::new(limits, Some(clock)), work.join(CANDIDATES));
+        Self::start(files, work, run_id, cancel, results)
     }
 
     fn start(
         files: &'a dyn FileSystem,
-        root: &'a Path,
+        work: &'a Path,
         run_id: &str,
         cancel: CancelToken,
         (meter, results): (Meter<'a>, PathBuf),
     ) -> Result<Self, RunError> {
-        let (scratch, lock) = open_scratch(files, root, run_id)?;
-        let kept = Candidates::at((files, root), &scratch, results.clone());
+        let (scratch, lock) = open_scratch(files, work, run_id)?;
+        let kept = Candidates::at((files, work), &scratch, results.clone());
         let found = kept.prune_incomplete().and_then(|all| kept.found(all));
         let found = match found {
             Ok(found) => found,
             Err(error) => {
                 // No run exists to finalize: remove the scratch directory and release the
                 // lock here. The start's own error is the one reported.
-                drop(remove_scratch(files, root, &scratch));
-                drop(release(files, root, run_id, lock));
+                drop(remove_scratch(files, &scratch));
+                drop(release(files, work, run_id, lock));
                 return Err(error);
             }
         };
         Ok(Self {
             files,
-            root,
+            work,
             run_id: run_id.to_owned(),
             cancel,
             meter,
@@ -203,7 +200,7 @@ impl<'a> Run<'a> {
     /// [`RunError::Scratch`] when the locks of the other runs cannot be read.
     pub fn adopt<'p>(&self, plan: &'p Plan) -> Result<Adopted<'p>, RunError> {
         self.candidates().claim(plan)?;
-        if !other_run_alive(self.files, self.root, &self.run_id)? {
+        if !other_run_alive(self.files, self.work, &self.run_id)? {
             let steps = plan.document().steps.iter();
             let planned = || steps.map(|step| step.model.clone()).collect();
             let models = self.models.clone().unwrap_or_else(planned);
@@ -221,7 +218,7 @@ impl<'a> Run<'a> {
 
     /// The results this run keeps.
     fn candidates(&self) -> Candidates<'_> {
-        Candidates::at((self.files, self.root), &self.scratch, self.results.clone())
+        Candidates::at((self.files, self.work), &self.scratch, self.results.clone())
     }
 
     /// The file of the result this run keeps for `fingerprint`, whether it exists or not.
@@ -237,7 +234,7 @@ impl<'a> Run<'a> {
     ///
     /// Fails with [`RunError::Work`] when it cannot be read.
     pub fn candidate(&self, fingerprint: &str) -> Result<Option<PathBuf>, RunError> {
-        let runs = Candidates::new(self.files, self.root, &self.scratch);
+        let runs = Candidates::new(self.files, self.work, &self.scratch);
         let opens = runs.opens(fingerprint)?;
         Ok(opens.then(|| runs.result(fingerprint)))
     }
@@ -249,7 +246,7 @@ impl<'a> Run<'a> {
     ///
     /// Fails with [`RunError::Work`] when they cannot be read.
     pub fn candidate_is_whole(&self, fingerprint: &str) -> Result<bool, RunError> {
-        Candidates::new(self.files, self.root, &self.scratch).is_verified(fingerprint)
+        Candidates::new(self.files, self.work, &self.scratch).is_verified(fingerprint)
     }
 
     /// Records `results`, the fingerprint of each step this preview kept, by name, and deletes
@@ -266,7 +263,7 @@ impl<'a> Run<'a> {
         results: &BTreeMap<String, String>,
         current: &dyn Fn(&str) -> bool,
     ) -> Result<(), RunError> {
-        let alone = !other_run_alive(self.files, self.root, &self.run_id)?;
+        let alone = !other_run_alive(self.files, self.work, &self.run_id)?;
         self.candidates().keep_named(results, current, alone)
     }
 
@@ -359,7 +356,6 @@ impl<'a> Run<'a> {
             let stage = Stage {
                 candidates: &candidates,
                 files: self.files,
-                root: self.root,
                 scratch: &self.scratch,
                 run_id: &self.run_id,
                 cancel: &self.cancel,
@@ -391,7 +387,7 @@ impl<'a> Run<'a> {
     /// then leave them.
     pub fn hand_over(&mut self) -> WorkZone {
         WorkZone {
-            root: self.root.to_path_buf(),
+            work: self.work.to_path_buf(),
             scratch: Some(self.scratch.clone()),
             run_id: self.run_id.clone(),
             lock: self.lock.take(),
@@ -403,8 +399,8 @@ impl<'a> Run<'a> {
         let Some(lock) = self.lock.take() else {
             return Vec::new();
         };
-        let removed = remove_scratch(self.files, self.root, &self.scratch);
-        let released = release(self.files, self.root, &self.run_id, lock);
+        let removed = remove_scratch(self.files, &self.scratch);
+        let released = release(self.files, self.work, &self.run_id, lock);
         [removed.err(), released.err()]
             .into_iter()
             .flatten()

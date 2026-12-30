@@ -7,25 +7,24 @@ use super::{Machine, assert_story};
 /// A project of a seed, a source read in place and a model that joins them.
 const SHOP: [(&str, &str); 5] = [
     (
-        "project.toml",
-        "name = \"shop\"\n[raw]\nprofile = \"local\"\nlocation = \"<directory>/raw\"\n\
-         [ops]\nprofile = \"local\"\nlocation = \"<directory>/ops\"\n\
+        "code/project.toml",
+        "name = \"shop\"\n[warehouse]\nlocation = \"<directory>/raw\"\n\
          [seeds.codes]\ncolumns = { id = \"BIGINT\", city = \"VARCHAR\" }\n",
     ),
-    ("seeds/codes.csv", "id,city\n1,Lima\n2,Cusco\n"),
+    ("code/seeds/codes.csv", "id,city\n1,Lima\n2,Cusco\n"),
     (
-        "sources/till.toml",
+        "code/sources/till.toml",
         "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"<directory>/till.duckdb\"\n\
          raw = false\n[tables.sales]\nkey = \"id\"\ndeletes = \"none\"\n\
          [tables.shops]\nkey = \"id\"\ndeletes = \"none\"\n",
     ),
     (
-        "models/cities.sql",
+        "code/models/cities.sql",
         "SELECT c.city, s.amount, p.name FROM raw.till__sales s JOIN raw.seed__codes c USING (id) \
          JOIN raw.till__shops p USING (id)\n",
     ),
     (
-        "models/sold.sql",
+        "code/models/sold.sql",
         "SELECT id, amount FROM raw.till__sales\n",
     ),
 ];
@@ -63,7 +62,7 @@ fn mg_req_1052_1_a_source_in_place_verifies_its_connection() {
         return;
     }
     machine.write(
-        "sources/till.toml",
+        "code/sources/till.toml",
         "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"till\" }\n\
          raw = false\n[tables.sales]\nkey = \"id\"\ndeletes = \"none\"\n\
          [tables.shops]\nkey = \"id\"\ndeletes = \"none\"\n",

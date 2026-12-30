@@ -1,12 +1,13 @@
-//! One load of a declared table, recorded in the load registry (MG-REQ-0514, MG-REQ-0517).
+//! One load of a declared table, with its mark in the same commit (MG-REQ-0542).
 
 use mergus_adapter::{StorageAdapter, VersionRef};
 use mergus_ports::{Clock, Timestamp};
 
 use mergus_security::Witness;
 
-use crate::registry::{LoadMode, LoadRecord, LoadResult, checked_record_load, micros};
-use crate::{RawError, RawLoad, write_raw};
+use crate::raw_write::write_raw;
+use crate::registry::{LoadMode, LoadRecord, LoadResult, micros, record_load, write_record};
+use crate::{RawError, RawLoad};
 
 /// The watermarks of a load: the incremental column's value it started from and the one it
 /// reached, in text. Both are `None` for a table without `incremental`. With them, when the
@@ -22,104 +23,48 @@ pub struct Watermarks {
     pub deletes_checked_at: Option<Timestamp>,
 }
 
-/// Writes `load` into raw through `raw` with [`write_raw`], then records it in `ops.loads`
-/// through `ops`, after the raw commit (MG-REQ-0514.2). A load that fails is recorded as
-/// `failed`, with 0 rows, `watermark_after` equal to `watermark_before` and its code
-/// (MG-REQ-0514.1). Its `mode` is `incremental` for a table with `incremental` and a
-/// watermark to start from, and `full` otherwise.
+/// Writes `load` into raw through `store` and its row of `mergus.loads`, in
+/// one commit (MG-REQ-0542.1). A load that fails writes nothing else than its row: `failed`,
+/// with 0 rows, `watermark_after` equal to `watermark_before` and its code. Its `mode` is
+/// `incremental` for a table with `incremental` and a watermark to start from, and `full`
+/// otherwise. `witness` checks the row for a secret value it saw (MG-REQ-0145).
 ///
-/// Returns the version of the raw commit.
+/// Returns the version of the commit.
 ///
 /// # Errors
 ///
-/// - the [`RawError`] of [`write_raw`], once the failed load is recorded;
-/// - [`RawError::Registry`] when the load cannot be recorded; a raw version written before is
-///   then ignored, and the next load starts from the last recorded `watermark_after`.
+/// - the [`RawError`] of the write, once the failed load is recorded;
+/// - [`RawError::Registry`] when its row cannot be written, and [`RawError::Storage`] when the
+///   commit fails; nothing of the load is then in the store.
 pub fn load_raw(
-    raw: &mut dyn StorageAdapter,
-    ops: &mut dyn StorageAdapter,
+    (store, witness): (&mut dyn StorageAdapter, Option<&Witness>),
     clock: &dyn Clock,
     load: &RawLoad,
     previous: Option<&VersionRef>,
     watermarks: &Watermarks,
 ) -> Result<VersionRef, RawError> {
-    load_raw_recorded(raw, (ops, None), clock, load, previous, watermarks)
-        .map(|(written, _)| written)
-}
-
-/// [`load_raw`], returning the version of the raw commit and that of the ops commit.
-pub(crate) fn load_raw_recorded(
-    raw: &mut dyn StorageAdapter,
-    (ops, witness): (&mut dyn StorageAdapter, Option<&Witness>),
-    clock: &dyn Clock,
-    load: &RawLoad,
-    previous: Option<&VersionRef>,
-    watermarks: &Watermarks,
-) -> Result<(VersionRef, VersionRef), RawError> {
     let mode = if load.table.incremental.is_some() && watermarks.before.is_some() {
         LoadMode::Incremental
     } else {
         LoadMode::Full
     };
-    let written = write_raw(raw, load, previous);
-    let record = match &written {
-        Ok(_) => record(clock, load, mode, watermarks, Outcome::Ok),
-        Err(error) => record(clock, load, mode, watermarks, Outcome::Failed(error.code())),
-    };
-    match checked_record_load(ops, witness, &record) {
-        Err(error) => Err(written.err().unwrap_or(RawError::Registry(error))),
-        Ok(recorded) => written.map(|written| (written, recorded)),
+    let done = write_raw(store, load, previous).and_then(|()| {
+        let row = record(clock, load, mode, watermarks, Outcome::Ok);
+        write_record(store, witness, &row).map_err(RawError::Registry)?;
+        Ok(store.commit()?)
+    });
+    if let Err(error) = &done {
+        // The failure of the load is the error reported; what it had written is forgotten, or
+        // nothing more is committed.
+        if store.discard().is_ok() {
+            let row = record(clock, load, mode, watermarks, Outcome::Failed(error.code()));
+            record_load(store, witness, &row).ok();
+        }
     }
+    done
 }
 
-/// Records in `ops.loads`, through `ops`, the extraction `load` of a source with
-/// `raw = false`, with `mode = 'raw_off'`; nothing is written to raw (MG-REQ-0517.1).
-/// Returns the version of the ops commit.
-///
-/// # Errors
-///
-/// Returns [`RawError::Registry`] when the load cannot be recorded.
-pub fn load_raw_off(
-    ops: &mut dyn StorageAdapter,
-    clock: &dyn Clock,
-    load: &RawLoad,
-    watermarks: &Watermarks,
-) -> Result<VersionRef, RawError> {
-    raw_off((ops, None), clock, load, watermarks)
-}
-
-/// [`load_raw_off`], its row checked first for a secret value `witness` saw (MG-REQ-0145).
-pub(crate) fn raw_off(
-    (ops, witness): (&mut dyn StorageAdapter, Option<&Witness>),
-    clock: &dyn Clock,
-    load: &RawLoad,
-    watermarks: &Watermarks,
-) -> Result<VersionRef, RawError> {
-    let record = record(clock, load, LoadMode::RawOff, watermarks, Outcome::Ok);
-    checked_record_load(ops, witness, &record).map_err(RawError::Registry)
-}
-
-/// Records in `ops.loads`, through `ops`, the failed extraction `load` of a source with
-/// `raw = false`, with `mode = 'raw_off'`, `result = 'failed'`, 0 rows, `watermark_after`
-/// equal to `watermark_before` and the failure's `code` (MG-REQ-0514.1, MG-REQ-0517.1).
-/// Returns the version of the ops commit.
-///
-/// # Errors
-///
-/// Returns [`RawError::Registry`] when the load cannot be recorded.
-pub fn load_raw_off_failed(
-    ops: &mut dyn StorageAdapter,
-    clock: &dyn Clock,
-    load: &RawLoad,
-    watermarks: &Watermarks,
-    code: &str,
-) -> Result<VersionRef, RawError> {
-    let outcome = Outcome::Failed(Some(code));
-    let record = record(clock, load, LoadMode::RawOff, watermarks, outcome);
-    checked_record_load(ops, None, &record).map_err(RawError::Registry)
-}
-
-/// How a load ended, for its row of `ops.loads`.
+/// How a load ended, for its row of `mergus.loads`.
 #[derive(Clone, Copy)]
 pub(crate) enum Outcome<'a> {
     /// It was written.
@@ -128,7 +73,7 @@ pub(crate) enum Outcome<'a> {
     Failed(Option<&'a str>),
 }
 
-/// The row of `ops.loads` of `load`, read in `mode`, ending now by `clock`. A failed load has
+/// The row of `mergus.loads` of `load`, read in `mode`, ending now by `clock`. A failed load has
 /// 0 rows and keeps its `watermark_before` (MG-REQ-0514.1).
 pub(crate) fn record(
     clock: &dyn Clock,

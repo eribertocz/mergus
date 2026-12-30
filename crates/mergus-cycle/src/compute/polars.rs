@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use arrow::datatypes::SchemaRef;
 use mergus_contracts::{Diagnostic, Told, text};
-use mergus_load::{RAW_ALIAS, RunInputs, SqlCatalog};
+use mergus_load::{RAW, RunInputs, SqlCatalog};
 use mergus_ports::{Python, ResultColumn, SqlValue, quote_qualified, sql};
 use mergus_project::{
     InputSource, LayoutError, PythonModel, PythonStep, ReadModel, ReadProject, read_python_lib,
@@ -21,13 +21,13 @@ use crate::{
 };
 
 /// The folder of the project's own Python modules.
-const LIB: &str = "lib";
+const LIB: &str = "code/lib";
 
 /// The Polars work of the `.py` `model` up to its step `step`, its result when `None`, and the
 /// schema of what that step returns, planned in a fresh
 /// directory under the run's scratch directory. Its inputs are the steps `found`, and the raw
 /// tables, seeds and tables read in place of `inputs`, each read by a DuckDB segment of its
-/// own; the raw catalog is resolved once into `raw`.
+/// own; the store is resolved once into `raw`.
 ///
 /// # Errors
 ///
@@ -129,7 +129,7 @@ fn raw_table<'a>(
         files: context.ports.files,
         sql: sql!(
             "SELECT * FROM {table}",
-            table = quote_qualified(&[RAW_ALIAS, table])
+            table = quote_qualified(&[RAW, table])
         ),
         params: Vec::new(),
         macros: Vec::new(),
@@ -230,7 +230,7 @@ fn visit(
                 })?;
                 PolarsSource::Value(value)
             }
-            InputSource::Raw(table) => PolarsSource::Input(format!("{RAW_ALIAS}.{table}")),
+            InputSource::Raw(table) => PolarsSource::Input(format!("{RAW}.{table}")),
         };
         parameters.push(PolarsParameter {
             name: input.parameter.clone(),

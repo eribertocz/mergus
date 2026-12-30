@@ -26,19 +26,20 @@ fn connection() -> Option<Box<dyn DatabaseConnection>> {
     Some(connection)
 }
 
-/// The catalog of the store in `folder`, by the names of a `local` profile.
+/// The catalog of the store in `folder`, by the names of the files of a store.
 fn lake(folder: &Path) -> DuckLakeCatalog {
     DuckLakeCatalog {
         alias: "lake".to_owned(),
-        metadata: folder.join("catalog.ducklake").display().to_string(),
+        metadata: format!("sqlite:{}", folder.join("catalog.sqlite").display()),
         data_path: folder.join("data").display().to_string(),
+        encrypted: false,
     }
 }
 
 /// How many rows the table `kept` of `catalog` has, attached to a new connection.
 fn rows(catalog: &DuckLakeCatalog) -> Result<usize, PortError> {
     let mut connection = connection().unwrap();
-    connection.attach_ducklake(catalog)?;
+    connection.attach_ducklake(catalog, &mergus_ports::DuckLakeAccess::default())?;
     let batches = connection.query_arrow(&sql!("SELECT id FROM lake.kept"), &[])?;
     Ok(batches.iter().map(|batch| batch.num_rows()).sum())
 }
@@ -57,7 +58,9 @@ fn store() -> Option<(PathBuf, DuckLakeCatalog)> {
     RealFileSystem
         .create_dir_all(Path::new(&catalog.data_path))
         .unwrap();
-    connection.attach_ducklake(&catalog).unwrap();
+    connection
+        .attach_ducklake(&catalog, &mergus_ports::DuckLakeAccess::default())
+        .unwrap();
     for statement in [
         sql!("CREATE TABLE lake.kept AS SELECT range AS id FROM range(1000)"),
         sql!("DELETE FROM lake.kept WHERE id < 100"),
@@ -143,7 +146,11 @@ fn mg_req_0530_a_place_that_is_set_is_kept() {
             panic!("{error}");
         };
         assert_eq!(Path::new(remembered), Path::new(&before.data_path));
-        assert_eq!(given, &elsewhere.data_path);
+        assert_eq!(Path::new(given), Path::new(&elsewhere.data_path));
+        // Both are as a catalog has them, on every system.
+        for place in [remembered, given] {
+            assert!(place.ends_with('/') && !place.contains('\\'), "{place}");
+        }
     }
     // A failure that says nothing of a place stays as it is.
     let missing = lake(&home.join("nowhere"));

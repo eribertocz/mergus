@@ -14,10 +14,10 @@ pub struct FileErrors {
     pub errors: Vec<ProjectError>,
 }
 
-/// The rank of a file's top entry in the layout of a project: `project.toml`, `ids.toml`,
+/// The rank of a file's entry of `code/` in the layout of a project: `project.toml`, `ids.toml`,
 /// `sources/`, `models/`, `macros/`, `lib/`, `seeds/`, `contracts/`, then every other file.
 fn top_rank(path: &str) -> u8 {
-    match path.split('/').next() {
+    match path.split('/').nth(1) {
         Some("project.toml") => 0,
         Some("ids.toml") => 1,
         Some("sources") => 2,
@@ -69,14 +69,14 @@ mod tests {
     #[test]
     fn paths_follow_the_layout() {
         let order = [
-            "project.toml",
-            "ids.toml",
-            "sources/a.toml",
-            "models/a/z.sql",
-            "models/b.sql",
-            "macros/a.sql",
-            "lib/a.py",
-            "seeds/a.csv",
+            "code/project.toml",
+            "code/ids.toml",
+            "code/sources/a.toml",
+            "code/models/a/z.sql",
+            "code/models/b.sql",
+            "code/macros/a.sql",
+            "code/lib/a.py",
+            "code/seeds/a.csv",
             "contracts/a.json",
             "other.txt",
         ];

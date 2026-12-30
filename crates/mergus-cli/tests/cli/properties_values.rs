@@ -3,7 +3,6 @@
 
 #![cfg(test)]
 
-use mergus_adapter_ducklake::Profile;
 use mergus_catalog::parse_rfc3339;
 use mergus_ops::{LineKind, rfc3339};
 use mergus_security::{Reference, SecretRef};
@@ -20,9 +19,6 @@ const DAY: i64 = 86_400_000_000;
 /// A name of one of the closed lists, or any other word.
 fn words() -> impl Strategy<Value = String> {
     let known = select(vec![
-        "local",
-        "shared",
-        "cloud",
         "low",
         "normal",
         "high",
@@ -66,9 +62,6 @@ proptest! {
         let shown = Mode::parse(word).map(|mode| mode.to_string());
         prop_assert_eq!(shown.as_deref().unwrap_or(word), word);
         prop_assert!(reads(word, &["copy", "connect", "live"], shown.is_some()));
-        let shown = Profile::parse(word).map(|profile| format!("{profile:?}").to_lowercase());
-        prop_assert_eq!(shown.as_deref().unwrap_or(word), word);
-        prop_assert!(reads(word, &["local", "shared", "cloud"], shown.is_some()));
         let shown = Load::parse(word).map(|load| format!("{load:?}").to_lowercase());
         prop_assert_eq!(shown.as_deref().unwrap_or(word), word);
         prop_assert!(reads(word, &["low", "normal", "high"], shown.is_some()));

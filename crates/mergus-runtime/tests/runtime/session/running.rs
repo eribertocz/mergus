@@ -6,26 +6,29 @@ use mergus_ports::real::RealFileSystem;
 use mergus_ports::{Database as _, DatabaseLocation, FileSystem as _};
 use mergus_runtime::{CommandError, Listener, Message, Request as _, RunRequest, Transcript, run};
 
-use super::{Answer, Answering, Machine, ROOT, ask, assert_story, flag, option, word};
+use super::{Answer, Answering, Machine, ROOT, ask, assert_story, flag, option, word, work};
 
 /// A project whose environment `staging` writes to the gold of `prod`.
 pub(super) const SHOP: [(&str, &str); 6] = [
     (
-        "project.toml",
-        "name = \"shop\"\n[gold]\nprofile = \"local\"\nlocation = \"<gold>\"\n\
-         [environments.staging]\ngold = { profile = \"local\", location = \"<gold>\" }\n",
+        "code/project.toml",
+        "name = \"shop\"\n[warehouse]\nlocation = \"<gold>\"\n\
+         [environments.staging]\nwarehouse = { location = \"<gold>\" }\n",
     ),
     (
-        "models/orders.sql",
+        "code/models/orders.sql",
         "SELECT 1 AS id UNION ALL SELECT 2 UNION ALL SELECT 3\n",
     ),
-    ("models/gold/trade/sales.sql", "SELECT id FROM orders\n"),
     (
-        "models/gold/trade/totals.sql",
+        "code/models/gold/trade/sales.sql",
+        "SELECT id FROM orders\n",
+    ),
+    (
+        "code/models/gold/trade/totals.sql",
         "SELECT count(*) AS n FROM sales\n",
     ),
-    ("ossie/latest", "shop.yaml\n"),
-    ("ossie/shop.yaml", "model: shop\n"),
+    ("code/ossie/latest", "shop.yaml\n"),
+    ("code/ossie/shop.yaml", "model: shop\n"),
 ];
 
 #[test]
@@ -122,7 +125,10 @@ fn mg_req_0710_a_run_that_fails_says_why() {
     if !machine.has_lake() {
         return;
     }
-    machine.write("models/orders.sql", "SELECT error('no orders') AS id\n");
+    machine.write(
+        "code/models/orders.sql",
+        "SELECT error('no orders') AS id\n",
+    );
     let failed = ask!(machine, run, RunRequest, word("orders"));
     ask!(machine, why, WhyRequest, word("orders"));
     let run_id = failed.run_id.unwrap();
@@ -135,16 +141,19 @@ fn mg_req_0710_a_run_that_fails_says_why() {
     );
     // The source has no such table: nothing says what is wrong with the project.
     machine.write(
-        "sources/till.toml",
+        "code/sources/till.toml",
         "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"<gold>/till.duckdb\"\n\
          [tables.sales]\nkey = \"id\"\n",
     );
     machine.write(
-        "project.toml",
-        "name = \"shop\"\n[raw]\nprofile = \"local\"\nlocation = \"<gold>/raw\"\n\
-         [ops]\nprofile = \"local\"\nlocation = \"<gold>/ops\"\n",
+        "code/project.toml",
+        "name = \"shop\"\n[warehouse]\nlocation = \"<gold>/raw\"\n\
+         ",
     );
-    machine.write("models/arrivals.sql", "SELECT id FROM raw.till__sales\n");
+    machine.write(
+        "code/models/arrivals.sql",
+        "SELECT id FROM raw.till__sales\n",
+    );
     for zone in ["gold/raw", "gold/ops"] {
         let directory = machine.directory.join(zone);
         RealFileSystem.create_dir_all(&directory).unwrap();
@@ -165,7 +174,7 @@ fn mg_req_1222_an_environment_is_compared_and_promoted() {
     }
     ask!(machine, run, RunRequest);
     machine.write(
-        "models/gold/trade/totals.sql",
+        "code/models/gold/trade/totals.sql",
         "SELECT count(*) AS n, 1 AS one FROM sales\n",
     );
     ask!(machine, run, RunRequest, option("--env", "staging"));
@@ -210,7 +219,7 @@ fn mg_req_1226_an_environment_goes_back_once_confirmed() {
         return;
     }
     ask!(machine, run, RunRequest);
-    machine.write("models/orders.sql", "SELECT 4 AS id\n");
+    machine.write("code/models/orders.sql", "SELECT 4 AS id\n");
     ask!(machine, run, RunRequest);
     ask!(
         machine,
@@ -239,13 +248,13 @@ fn mg_req_1226_an_environment_goes_back_once_confirmed() {
 fn mg_req_0750_a_schedule_is_shown_paused_and_resumed() {
     let mut machine = Machine::new(&SHOP);
     machine.write(
-        "project.toml",
-        "name = \"shop\"\n[environments.dev-ana.gold]\nprofile = \"local\"\nlocation = \"dev\"\n\
+        "code/project.toml",
+        "name = \"shop\"\n[environments.dev-ana]\n\
          [[triggers]]\nname = \"nightly\"\ncron = \"0 3 * * 1-5\"\n\
          [[triggers]]\nname = \"sales\"\nsource = \"till\"\nevery = \"5 minutes\"\n",
     );
     machine.write(
-        "sources/till.toml",
+        "code/sources/till.toml",
         "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"till\" }\n\
          [tables.sales]\nincremental = \"at\"\n",
     );
@@ -280,11 +289,11 @@ fn mg_req_1222_a_promotion_of_an_old_plan_runs_again() {
         ("best.sql", "SELECT max(n) AS n FROM totals\n"),
         ("worst.sql", "SELECT min(n) AS n FROM best\n"),
     ] {
-        machine.write(&format!("models/gold/trade/{path}"), text);
+        machine.write(&format!("code/models/gold/trade/{path}"), text);
     }
     ask!(machine, run, RunRequest, option("--env", "staging"));
     // `prod` moves after `staging` was planned.
-    machine.write("models/orders.sql", "SELECT 4 AS id\n");
+    machine.write("code/models/orders.sql", "SELECT 4 AS id\n");
     ask!(machine, run, RunRequest, word("+sales"));
     // The question says how many models run again.
     machine.person = Answering(Answer::Text("no".to_owned()));
@@ -331,10 +340,10 @@ fn mg_req_1102_6_a_run_holds_its_lease_until_it_is_reported() {
         return;
     }
     machine.write(
-        "models/mergus.toml",
+        "code/models/mergus.toml",
         "[orders.checks]\nexpect = [\"id > 5\"]\n",
     );
-    let lease = Path::new(&machine.gold()).join("catalog/envs/prod/.lease");
+    let lease = Path::new(ROOT).join("mergus/published/catalog/envs/prod/.lease");
     let mut held = None;
     machine.call(&[], |ports, call, _| {
         let mut watching = Watching {
@@ -359,15 +368,15 @@ fn mg_req_0734_1_a_rollback_takes_its_run_lock_first() {
         return;
     }
     ask!(machine, run, RunRequest);
-    machine.write("models/orders.sql", "SELECT 4 AS id\n");
+    machine.write("code/models/orders.sql", "SELECT 4 AS id\n");
     ask!(machine, run, RunRequest);
-    let locks = Path::new(ROOT).join(".mergus/work/runs");
+    let locks = work("runs");
     machine.files.remove_dir_all(&locks).unwrap();
     machine.files.write(&locks, b"not a directory").unwrap();
     let yes = flag("--yes");
     let refused = ask!(machine, rollback, RollbackRequest, word("prod"), yes);
     assert_ne!(refused.exit_code, 0);
-    let to_lock = ".mergus/work/runs";
+    let to_lock = locks.display().to_string();
     let says = &refused.diagnostics[0].message;
-    assert!(says.to_string().contains(to_lock), "{says}");
+    assert!(says.to_string().contains(&to_lock), "{says}");
 }

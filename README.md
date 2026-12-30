@@ -1,8 +1,8 @@
 # Mergus
 
 Mergus is a single command-line binary that builds a governed data platform from a project
-folder. It extracts sources into encrypted raw storage on DuckLake, transforms them with SQL
-and Python models, tests them with quality gates, protects personal data at the door, and
+folder. It loads sources as they are into a DuckLake store that belongs to the company, transforms
+them there with SQL and Python models, tests them with quality gates, protects personal data at the door, and
 publishes verified gold tables whose catalog is validated by Menura. Every run is planned
 before it executes, journaled, and recorded in a hash-chained audit log.
 
@@ -13,7 +13,7 @@ Mergus is in early development and not ready for production data. The released v
 
 - create a project, or a demo project with `mergus init --demo`, and check it with
   `mergus validate`, `mergus plan` and `mergus ls`;
-- load sources into encrypted raw storage, resuming an interrupted load;
+- load sources into raw tables, resuming an interrupted load;
 - write models step by step, in DuckDB SQL or as Polars functions in Python, with typed
   parameters, look at any step over all its rows with `mergus preview`, and check each save with
   `mergus dev`;
@@ -84,8 +84,39 @@ the demo has, needs [Menura](https://github.com/eribertocz/menura) to check them
 `menura` on `PATH` or `MERGUS_MENURA` names, or downloads its release once and verifies it.
 A project without metrics needs neither.
 
-Until version 0.12, whoever can read the catalog of the encrypted raw storage can read its data:
-the catalog holds the keys, so keep it where only you can read it.
+## Where a project keeps its data
+
+From version 0.10, a project is one folder with four parts. Only `code/` goes to Git:
+
+| Part | Holds | Another place |
+|---|---|---|
+| `code/` | `project.toml`, models, sources, seeds | |
+| `warehouse/` | the store: the tables of raw, intermediate and gold | `[warehouse] location` and `data` |
+| `files/` | files that are no tables; there when you use it | `[files] location` |
+| `mergus/` | what was published, and the history of the runs | |
+
+What a run works with is in the cache folder of your user, never in the project: deleting it while
+Mergus is stopped loses nothing.
+
+**The store belongs to the company.** It is open Parquet files and a DuckLake catalog. Any program
+that opens DuckLake reads it while Mergus runs, when it is off and after it was removed: `mergus
+catalog open` writes the lines for DuckDB and for Python. Removing Mergus deletes no table.
+
+**The catalog is one SQLite file**, or a PostgreSQL database when several computers work on the
+store. `mergus catalog move --to postgres --catalog-secret <name>` takes a project from one to the
+other, and `--to sqlite` back, without moving a data file.
+
+**Who can open the store can read all of it, raw too.** With `[warehouse] encrypted = true` each data
+file has a key of its own, and the catalog holds the keys: Mergus adds none. So the catalog is
+protected by the disk of the computer, or by the users of PostgreSQL. `files/` and the history of the
+runs are never encrypted by Mergus: only the disk protects them. `mergus doctor` says which of these
+disks is not encrypted, or that it cannot tell.
+
+**A folder of the network** may hold the data and `files/`: `mergus validate` and `mergus doctor` warn
+that a load is slower there and stops when the network does. It never holds a catalog in SQLite, which
+can lose data there: that project is refused. The tests recognize NFS 4 and SSHFS as folders of the
+network, and ext4 as a disk of the computer; Mergus also knows the names of NFS 3, SMB, WebDAV, AFP,
+9P, AFS, Ceph, GlusterFS, Lustre, S3FS, GCS FUSE and rclone.
 
 ## License, security and contributing
 

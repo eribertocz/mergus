@@ -31,7 +31,7 @@ pub(crate) struct Planned {
 }
 
 impl Planned {
-    /// Its row of `ops.load_files`, with `rows` read and the `dialect` used.
+    /// Its row of `mergus.load_files`, with `rows` read and the `dialect` used.
     pub(crate) fn record(&self, rows: i64, dialect: Option<String>) -> FileRecord {
         let (status, duplicate_of) = match &self.action {
             Action::Read => (FileStatus::Read, None),

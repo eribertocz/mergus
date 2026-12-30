@@ -1,15 +1,15 @@
-//! MG-REQ-0259 and MG-REQ-0732: a run judges its tables from the ops tables of the project,
+//! MG-REQ-0259 and MG-REQ-0732: a run judges its tables from the operations of the project,
 //! which hold the runs of every environment (MG-REQ-1205.1), and from its own loads.
 
 use std::path::Path;
 
 use mergus_cycle::{ReadPorts, read_project, seen};
-use mergus_ops::{OpsSettings, OpsStore};
-use mergus_ports::{FileSystem, SqlValue, Timestamp, sql};
+use mergus_ops::OpsStore;
+use mergus_ports::{FileSystem, SqlValue, Timestamp, quote_qualified, sql};
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem};
 use serde_json::{Value, json};
 
-use super::{FileOps, ROOT, START, environment, on_a_project, project};
+use super::{FileOps, ROOT, START, environment, on_a_project, operations, project};
 use crate::commands::freshness::{breaches, facts};
 use crate::commands::ports::Ports;
 
@@ -20,54 +20,57 @@ fn two_sources() -> SimFileSystem {
                   key = \"id\"\n";
     project(&[
         (
-            "project.toml",
-            "name = \"sales\"\n[raw]\nprofile = \"local\"\nlocation = \"/srv/raw\"\n\
-             [gold]\nprofile = \"local\"\nlocation = \"/srv/gold\"\n[environments.dev-ana]\n",
+            "code/project.toml",
+            "name = \"sales\"\n[environments.dev-ana]\n",
         ),
-        ("sources/erp.toml", source),
-        ("sources/crm.toml", source),
+        ("code/sources/erp.toml", source),
+        ("code/sources/crm.toml", source),
         (
-            "models/gold/sales/mergus.toml",
+            "code/models/gold/sales/mergus.toml",
             "[orders]\nfresh = \"1 hour\"\n",
         ),
         (
-            "models/gold/sales/orders.sql",
+            "code/models/gold/sales/orders.sql",
             "SELECT o.id FROM raw.erp__orders AS o JOIN raw.crm__orders AS c ON o.id = c.id",
         ),
     ])
 }
 
-/// The ops database of the project in `files`, which knows a run of `dev-ana` that loaded
+/// The operations of the project in `files`, which knows a run of `dev-ana` that loaded
 /// `erp` at 21:00 and `crm` at 23:00, and one of `prod` that loaded `erp` at 23:10.
 fn history(files: &SimFileSystem) -> FileOps {
     let ops = FileOps::new();
-    let settings = OpsSettings::of_project(Path::new(ROOT), None);
-    let mut store = OpsStore::open(&ops, files, &settings).unwrap();
+    let settings = operations(Path::new(ROOT));
+    let clock = SimClock::new(7, Timestamp::from_unix_nanos(START), ClockFaults::default());
+    let mut store = OpsStore::open(&ops, files, &settings, &clock).unwrap();
+    let into = |name: &str| quote_qualified(&["operations", "main", name]);
     for (environment, source, at) in [
         ("dev-ana", "erp", "21:00:00"),
         ("dev-ana", "crm", "23:00:00"),
         ("prod", "erp", "23:10:00"),
     ] {
-        let at = format!("2026-11-22 {at}+00");
+        let at = format!("2026-11-22 {at}");
         let run = format!("{environment}-{source}");
         let text = |text: &str| SqlValue::Text(text.to_owned());
         let (run, environment, at) = (text(&run), text(environment), text(&at));
         let written = sql!(
-            "INSERT INTO runs (run_id, command, environment, started_at, status) \
-             VALUES (?, 'run', ?, CAST(? AS TIMESTAMPTZ), 'succeeded')"
+            "INSERT INTO {runs} (run_id, command, environment, started_at, status) \
+             VALUES (?, 'run', ?, CAST(? AS TIMESTAMP), 'succeeded')",
+            runs = into("runs")
         );
         let params = [run.clone(), environment, at.clone()];
-        store.connection().execute(&written, &params).unwrap();
+        store.execute(&written, &params).unwrap();
         let loaded = sql!(
-            "INSERT INTO loads (run_id, source, table_name, mode, rows, status, started_at) \
-             VALUES (?, ?, 'orders', 'full', 1, 'succeeded', CAST(? AS TIMESTAMPTZ))"
+            "INSERT INTO {loads} (run_id, source, table_name, mode, rows, status, started_at) \
+             VALUES (?, ?, 'orders', 'full', 1, 'succeeded', CAST(? AS TIMESTAMP))",
+            loads = into("loads")
         );
         let params = [run, text(source), at];
-        store.connection().execute(&loaded, &params).unwrap();
+        store.execute(&loaded, &params).unwrap();
     }
     drop(store);
-    // `ops.duckdb` is a real file of `ops`; the project's ops directory names it.
-    files.write(&settings.database(), b"ops").unwrap();
+    // They are a real file of `ops`; the project's folder names it.
+    files.write(settings.place.file().unwrap(), b"").unwrap();
     ops
 }
 
@@ -104,7 +107,7 @@ fn judged_on(ports: &Ports<'_>, rows: &[Value]) -> (Vec<String>, Vec<Value>) {
         .iter()
         .filter_map(|row| row.as_object().cloned())
         .collect();
-    let facts = facts(ports, (root, &every), &rows);
+    let facts = facts(ports, root, &rows);
     let last = ["crm", "erp"].map(|source| {
         let key = (source.to_owned(), "orders".to_owned());
         let at = facts.last_checked.get(&key).copied();
@@ -118,7 +121,7 @@ fn judged_on(ports: &Ports<'_>, rows: &[Value]) -> (Vec<String>, Vec<Value>) {
 fn mg_req_0732_a_dev_run_is_judged_with_its_earlier_loads() {
     let files = two_sources();
     let ops = history(&files);
-    // Neither `prod`'s load nor the empty ops of the cache counts: `erp` is two hours old.
+    // `prod`'s load does not count: `erp` is two hours old.
     let (breached, last) = judged(&files, &ops, &[]);
     assert_eq!(breached, ["gold.sales.orders"]);
     let crm = "2026-11-22T23:00:00.000Z";

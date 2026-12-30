@@ -10,7 +10,7 @@ use mergus_ports::real::RealFileSystem;
 
 use crate::new_rows_run::{can_publish, in_shop, orders_project, shop_source};
 use crate::standard_values::{fingerprints, folder, found, mergus, project, validated};
-use crate::support::{run, write};
+use crate::support::{published_in, run, write};
 
 /// Every test of a model that needs no other model, in both tables.
 const TABLES: &str = "[orders.checks]
@@ -54,7 +54,7 @@ fn mg_req_0806_checks_as_tables() {
         let (error, file, at, message) = &errors[0];
         assert_eq!(
             (error.as_str(), file.as_str(), *at),
-            ("MG-0305", "models/mergus.toml", line)
+            ("MG-0305", "code/models/mergus.toml", line)
         );
         assert!(message.contains("not_null = ["), "{message}");
     }
@@ -80,7 +80,7 @@ fn errors_are_reported_when_the_project_is_validated() {
 /// The published manifest of `root`.
 #[cfg(test)]
 fn manifest(root: &Path) -> MergusManifest {
-    let catalog = CatalogStore::local(&RealFileSystem, &root.join("gold"));
+    let catalog = CatalogStore::local(&RealFileSystem, &published_in(root));
     let id = catalog.latest("prod").unwrap().expect("a manifest");
     serde_json::from_slice(&catalog.read_manifest(&id).unwrap()).unwrap()
 }
@@ -99,7 +99,7 @@ fn published(name: &str, insert: &str, text: &str) -> PathBuf {
         ],
     );
     let file = root
-        .join("models")
+        .join("code/models")
         .join("gold")
         .join("sales")
         .join("mergus.toml");

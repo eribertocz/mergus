@@ -21,7 +21,7 @@ use crate::commands::preview::{LastStep, Refresh};
 use crate::commands::table::Command;
 use crate::{Call, CancelToken, CommandError, Diagnostic, Listener, Message, Outcome, Transcript};
 
-/// A valid `project.toml`.
+/// A valid `code/project.toml`.
 const PROJECT: &str = "name = \"sales\"\n";
 
 /// One step of a script: a file to save, or Ctrl-C.
@@ -215,9 +215,9 @@ impl Listener for Lines {
 /// A project with two models, one of them published.
 fn two_models() -> SimFileSystem {
     project(&[
-        ("project.toml", PROJECT),
-        ("models/orders.sql", "SELECT 1 AS id"),
-        ("models/slow.sql", "SELECT 2 AS id"),
+        ("code/project.toml", PROJECT),
+        ("code/models/orders.sql", "SELECT 1 AS id"),
+        ("code/models/slow.sql", "SELECT 2 AS id"),
     ])
 }
 
@@ -239,13 +239,13 @@ fn mg_req_1308_dev_revalidates_and_never_publishes() {
         &[
             // Nothing to show: a file that is no model, then an error.
             Step::Save("notes.txt", "not of the project"),
-            Step::Save("project.toml", "name = \"sales\"\n# saved\n"),
-            Step::Save("models/orders.sql", "SELEC 1 AS id"),
+            Step::Save("code/project.toml", "name = \"sales\"\n# saved\n"),
+            Step::Save("code/models/orders.sql", "SELEC 1 AS id"),
             // The error is gone: the model saved is shown.
-            Step::Save("models/orders.sql", "SELECT 10 AS id"),
-            Step::Save("models/added.sql", "SELECT id FROM orders"),
-            Step::Delete("models/added.sql"),
-            Step::Delete("models/slow.sql"),
+            Step::Save("code/models/orders.sql", "SELECT 10 AS id"),
+            Step::Save("code/models/added.sql", "SELECT id FROM orders"),
+            Step::Delete("code/models/added.sql"),
+            Step::Delete("code/models/slow.sql"),
             Step::Interrupt,
         ],
     );
@@ -257,7 +257,7 @@ fn mg_req_1308_dev_revalidates_and_never_publishes() {
           1 model: no errors\n"
     );
     assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
-    assert!(stderr.contains("models/orders.sql"), "{stderr}");
+    assert!(stderr.contains("code/models/orders.sql"), "{stderr}");
     // It never publishes, loads nothing and leaves nothing.
     let mut left = Vec::new();
     everything(&files, Path::new(ROOT), &mut left);
@@ -265,9 +265,9 @@ fn mg_req_1308_dev_revalidates_and_never_publishes() {
     assert_eq!(
         names,
         [
-            "/work/sales/models/orders.sql",
+            "/work/sales/code/models/orders.sql",
+            "/work/sales/code/project.toml",
             "/work/sales/notes.txt",
-            "/work/sales/project.toml",
         ]
     );
 }
@@ -279,7 +279,7 @@ fn mg_req_1308_2_ctrl_c_cancels_the_preview() {
     let (asked, stdout, stderr) = dev_while(
         &files,
         &[
-            Step::Save("models/slow.sql", "SELECT 20 AS id"),
+            Step::Save("code/models/slow.sql", "SELECT 20 AS id"),
             Step::Interrupt,
         ],
     );
@@ -295,8 +295,8 @@ fn mg_req_1308_a_save_during_a_preview_is_checked_at_once() {
     let (asked, stdout, stderr) = dev_while(
         &files,
         &[
-            Step::Save("models/slow.sql", "SELECT 20 AS id"),
-            Step::Save("models/orders.sql", "SELECT 10 AS id"),
+            Step::Save("code/models/slow.sql", "SELECT 20 AS id"),
+            Step::Save("code/models/orders.sql", "SELECT 10 AS id"),
             Step::Interrupt,
         ],
     );
@@ -310,10 +310,10 @@ fn mg_req_1308_a_save_during_a_preview_is_checked_at_once() {
 /// An environment the project no longer declares is an error like any other.
 #[test]
 fn mg_req_1308_an_error_keeps_the_command_watching() {
-    let files = project(&[("project.toml", "name = 1\n")]);
+    let files = project(&[("code/project.toml", "name = 1\n")]);
     let (asked, stdout, stderr) = dev_while(
         &files,
-        &[Step::Save("project.toml", PROJECT), Step::Interrupt],
+        &[Step::Save("code/project.toml", PROJECT), Step::Interrupt],
     );
     assert!(asked.is_empty());
     assert_eq!(stdout, "0 models: no errors\n");
@@ -331,7 +331,10 @@ fn mg_req_1541_2_dev_checks_the_state_version() {
 /// The file an editor keeps beside an open one is no save.
 #[test]
 fn mg_req_1308_a_hidden_file_is_no_save() {
-    let steps = [Step::Save("models/.orders.swp", "open"), Step::Interrupt];
+    let steps = [
+        Step::Save("code/models/.orders.swp", "open"),
+        Step::Interrupt,
+    ];
     let (_, stdout, stderr) = dev_while(&two_models(), &steps);
     assert_eq!(
         (stdout.as_str(), stderr.as_str()),
@@ -342,11 +345,11 @@ fn mg_req_1308_a_hidden_file_is_no_save() {
 /// MG-REQ-1308: stage 4 is checked too: a gate that blocks a run blocks here.
 #[test]
 fn mg_req_1308_a_blocking_gate_is_shown() {
-    let model = "models/gold/sales/orders.sql";
+    let model = "code/models/gold/sales/orders.sql";
     let files = project(&[
-        ("project.toml", PROJECT),
+        ("code/project.toml", PROJECT),
         (
-            "sources/erp.toml",
+            "code/sources/erp.toml",
             "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n\
              [pii]\n\"orders.email\" = { allow = true, reason = \"seen\" }\n",
         ),
@@ -364,8 +367,8 @@ fn mg_req_1308_a_blocking_gate_is_shown() {
 fn mg_req_1308_the_last_step_of_a_saved_model_is_shown() {
     let invocation = args::parse(&["dev".to_owned()]).unwrap();
     let steps = [
-        Step::Save("models/orders.sql", "SELECT 10 AS id"),
-        Step::Save("models/orders.sql", "SELECT error('no orders') AS id"),
+        Step::Save("code/models/orders.sql", "SELECT 10 AS id"),
+        Step::Save("code/models/orders.sql", "SELECT error('no orders') AS id"),
         Step::Interrupt,
     ];
     let preview = LastStep::new(&invocation);

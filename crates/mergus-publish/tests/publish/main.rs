@@ -17,3 +17,4 @@ mod scratch;
 #[path = "../../../mergus-cycle/tests/cycle/run_cycle/small_project.rs"]
 mod small_project;
 mod stage6;
+mod stores;

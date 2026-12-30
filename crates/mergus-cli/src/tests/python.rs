@@ -13,7 +13,7 @@ use super::{CACHE_DIR, NoInput, OPS_DATABASE, Outcome, PROJECT, ROOT, Setup, pro
 
 /// A model with one Polars step.
 const POLARS: (&str, &str) = (
-    "models/orders.py",
+    "code/models/orders.py",
     "import polars as pl\n\n\ndef orders() -> pl.DataFrame:\n    \
      return pl.DataFrame({\"id\": [1]})\n",
 );
@@ -104,7 +104,7 @@ fn versions(polars: &str) -> PythonVersions {
 
 #[test]
 fn mg_req_0681_1_a_run_creates_the_environment_once() {
-    let files = project(&[("project.toml", PROJECT), POLARS]);
+    let files = project(&[("code/project.toml", PROJECT), POLARS]);
     let python = SimPythonInstaller::new(&files);
     // Reading the project creates nothing.
     for args in [
@@ -131,7 +131,7 @@ fn mg_req_0681_1_a_run_creates_the_environment_once() {
 
 #[test]
 fn mg_req_0681_4_a_different_or_incomplete_environment_is_created_again() {
-    let files = project(&[("project.toml", PROJECT), POLARS]);
+    let files = project(&[("code/project.toml", PROJECT), POLARS]);
     let python = SimPythonInstaller::new(&files);
     let install = || mergus(&files, &python, &["python", "install"]);
     assert_eq!(install().exit, 0);
@@ -152,7 +152,7 @@ fn mg_req_0681_4_a_different_or_incomplete_environment_is_created_again() {
 
 #[test]
 fn mg_req_0681_5_a_failed_creation_is_typed_and_leaves_nothing() {
-    let files = project(&[("project.toml", PROJECT), POLARS]);
+    let files = project(&[("code/project.toml", PROJECT), POLARS]);
     let python = SimPythonInstaller::new(&files);
     let cache = Path::new(CACHE_DIR).join("mergus").display().to_string();
     let unwritable = managed().join("base");
@@ -190,7 +190,7 @@ fn mg_req_0681_5_a_failed_creation_is_typed_and_leaves_nothing() {
 /// creation failed with; without it, each command fails with the error of the creation.
 #[test]
 fn mg_req_0708_a_cancelled_creation_cancels_the_command() {
-    let files = project(&[("project.toml", PROJECT), POLARS]);
+    let files = project(&[("code/project.toml", PROJECT), POLARS]);
     let python = SimPythonInstaller::new(&files);
     for args in [
         &["run", "--json"][..],
@@ -231,7 +231,7 @@ fn mg_req_0708_a_cancelled_creation_cancels_the_command() {
 
 #[test]
 fn mg_req_0680_a_preview_says_why_there_is_no_python_unless_it_is_cancelled() {
-    let files = project(&[("project.toml", PROJECT), POLARS]);
+    let files = project(&[("code/project.toml", PROJECT), POLARS]);
     let python = SimPythonInstaller::new(&files);
     let random = SimRandom::new(7);
     let setup = Setup {
@@ -262,7 +262,7 @@ fn mg_req_0680_a_preview_says_why_there_is_no_python_unless_it_is_cancelled() {
 
 #[test]
 fn mg_req_0681_6_older_environments_are_removed() {
-    let files = project(&[("project.toml", PROJECT)]);
+    let files = project(&[("code/project.toml", PROJECT)]);
     let python = SimPythonInstaller::new(&files);
     let directory = environments(&Path::new(CACHE_DIR).join("mergus"));
     for name in ["0.1.0", "999.0.0", "notes"] {
@@ -277,20 +277,21 @@ fn mg_req_0681_6_older_environments_are_removed() {
 #[test]
 fn mg_req_0681_7_a_project_without_polars_starts_no_python() {
     let files = project(&[
-        ("project.toml", PROJECT),
-        ("models/orders.sql", "SELECT 1 AS id"),
+        ("code/project.toml", PROJECT),
+        ("code/models/orders.sql", "SELECT 1 AS id"),
     ]);
     let python = SimPythonInstaller::new(&files);
     for args in [&["run"][..], &["validate"], &["status"], &["plan"]] {
         mergus(&files, &python, args);
     }
     assert!(python.installs().is_empty() && python.checks().is_empty());
-    assert!(!files.exists(Path::new(CACHE_DIR)).unwrap());
+    let managed = environments(&Path::new(CACHE_DIR).join("mergus"));
+    assert!(!files.exists(&managed).unwrap());
 }
 
 #[test]
 fn mg_req_0682_configured_interpreter_must_match() {
-    let files = project(&[("project.toml", CONFIGURED), POLARS]);
+    let files = project(&[("code/project.toml", CONFIGURED), POLARS]);
     let python = SimPythonInstaller::new(&files);
     let interpreter = Path::new(ROOT).join("tools/python");
 
@@ -329,7 +330,7 @@ fn mg_req_0682_configured_interpreter_must_match() {
 
 #[test]
 fn mg_req_0683_python_status_install_remove() {
-    let files = project(&[("project.toml", PROJECT), POLARS]);
+    let files = project(&[("code/project.toml", PROJECT), POLARS]);
     let python = SimPythonInstaller::new(&files);
     let run = |args: &[&str]| mergus(&files, &python, args);
     let path = managed().display().to_string();
@@ -378,7 +379,7 @@ fn mg_req_0683_python_status_install_remove() {
 #[test]
 fn mg_req_0683_5_the_place_with_and_without_a_project() {
     let located = "name = \"sales\"\n[cache]\nlocation = \"kept\"\n";
-    let files = project(&[("project.toml", located), POLARS]);
+    let files = project(&[("code/project.toml", located), POLARS]);
     files.create_dir_all(Path::new("/elsewhere")).unwrap();
     let python = SimPythonInstaller::new(&files);
     let args = ["python", "install", "--json"];

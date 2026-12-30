@@ -1,6 +1,9 @@
 //! The `DuckLakeAdapter`.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+mod staged;
+
+use std::collections::BTreeSet;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, MutexGuard};
 
 use arrow::array::{AsArray, RecordBatch, RecordBatchIterator};
@@ -11,28 +14,26 @@ use mergus_adapter::{
 };
 use mergus_contracts::canonical_json;
 use mergus_ports::{
-    Clock, Database, DatabaseConnection, DuckLakeCatalog, SqlText, SqlValue, quote_identifier,
+    Clock, Database, DatabaseConnection, DuckLakeAccess, DuckLakeCatalog, SqlText, SqlValue,
 };
 use serde_json::json;
 
 use crate::error::port;
-use crate::session::DuckLakeSession;
+use crate::session::{DuckLakeSession, transaction};
 use crate::snapshots::{self, snapshot_id};
 use crate::{DuckLakeError, sql};
+
+use staged::{Staged, run};
 
 /// The write modes the adapter implements.
 const WRITE_MODES: [WriteMode; 2] = [WriteMode::Append, WriteMode::Replace];
 
-/// Rows written to one table and not committed yet.
-#[derive(Debug)]
-struct Staged {
-    table: String,
-    mode: WriteMode,
-    stage: String,
-    schema: SchemaRef,
-    /// The staging table of the keys its rows replace, with the key columns; `None` for a
-    /// write of the whole `mode`.
-    keys: Option<(String, Vec<String>)>,
+/// A name a commit gives to a physical table (MG-REQ-0544.1).
+pub(crate) struct Named {
+    pub(crate) name: String,
+    pub(crate) physical: String,
+    /// The snapshot it is read at; `None` for the latest one.
+    pub(crate) version: Option<usize>,
 }
 
 /// A storage adapter over one DuckLake catalog, reached through the `Database` port.
@@ -45,6 +46,8 @@ pub struct DuckLakeAdapter {
     session: DuckLakeSession,
     clock: Arc<dyn Clock>,
     staged: Vec<Staged>,
+    /// The names the next commit gives.
+    names: Vec<Named>,
     next_stage: AtomicU64,
 }
 
@@ -61,7 +64,9 @@ impl DuckLakeAdapter {
         catalog: &DuckLakeCatalog,
         clock: Arc<dyn Clock>,
     ) -> Result<Self, AdapterError> {
-        Ok(Self::on(DuckLakeSession::open(database, catalog)?, clock))
+        let access = DuckLakeAccess::default();
+        let session = DuckLakeSession::open(database, catalog, &access)?;
+        Ok(Self::on(session, clock))
     }
 
     /// The adapter over `session`, whose connection it borrows for each call. `clock` tells
@@ -72,6 +77,7 @@ impl DuckLakeAdapter {
             session,
             clock,
             staged: Vec::new(),
+            names: Vec::new(),
             next_stage: AtomicU64::new(0),
         }
     }
@@ -102,10 +108,7 @@ impl DuckLakeAdapter {
 
     /// Runs the statement `sql` without parameters.
     pub(crate) fn execute(&self, sql: &SqlText) -> Result<(), AdapterError> {
-        self.connection()
-            .execute(sql, &[])
-            .map(|_| ())
-            .map_err(port)
+        run(self.connection().as_mut(), sql)
     }
 
     /// Returns whether `version` names a snapshot of the catalog.
@@ -133,6 +136,32 @@ impl DuckLakeAdapter {
         Ok((newest > 0).then(|| VersionRef::new(newest.to_string())))
     }
 
+    /// The values the text column `column` has in the rows of `table`, at its latest version.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AdapterError::VersionUnavailable`] when the store does not hold the table, and
+    /// [`AdapterError::Storage`] when it cannot be read.
+    pub fn distinct(&self, table: &str, column: &str) -> Result<BTreeSet<String>, AdapterError> {
+        let newest = self.newest()?;
+        if !self.holds(table, newest)? {
+            return Err(AdapterError::VersionUnavailable {
+                table: table.to_owned(),
+                version: VersionRef::new(newest.to_string()),
+            });
+        }
+        let query = sql::distinct(&sql::qualified(self.alias_name(), table), column);
+        let mut found = BTreeSet::new();
+        for batch in self.query(&query, &[])? {
+            let values = batch
+                .column(0)
+                .as_string_opt::<i32>()
+                .ok_or_else(|| DuckLakeError::UnexpectedRows(query.to_string()))?;
+            found.extend(values.iter().flatten().map(str::to_owned));
+        }
+        Ok(found)
+    }
+
     /// Returns the id of the latest snapshot of the catalog, as [`DuckLakeAdapter::latest`]
     /// names it: `None` when the catalog has no commit of Mergus yet.
     ///
@@ -146,79 +175,6 @@ impl DuckLakeAdapter {
     /// Returns the id of the newest snapshot of the catalog.
     fn newest(&self) -> Result<i64, AdapterError> {
         newest(self.connection().as_mut(), self.alias_name())
-    }
-
-    /// The name of a new staging table.
-    pub(crate) fn next_stage(&self) -> String {
-        format!(
-            "mergus_stage_{}",
-            self.next_stage.fetch_add(1, Ordering::Relaxed)
-        )
-    }
-
-    /// Creates the staging table `stage` with `schema` and appends `data` to it.
-    pub(crate) fn stage(
-        &self,
-        stage: &str,
-        schema: &Schema,
-        data: BatchStream,
-    ) -> Result<(), AdapterError> {
-        let create = sql::create_stage(stage, schema)?;
-        self.execute(&create)?;
-        for batch in data {
-            self.connection()
-                .append_arrow(stage, &batch?)
-                .map_err(port)?;
-        }
-        Ok(())
-    }
-
-    /// Moves every staged table into the catalog, inside the open transaction.
-    fn publish(&self) -> Result<(), AdapterError> {
-        for staged in &self.staged {
-            let target = sql::qualified(self.alias_name(), &staged.table);
-            let stage = quote_identifier(&staged.stage);
-            self.execute(&sql::create_target(&target, &stage))?;
-            self.add_missing_columns(&target, &staged.schema)?;
-            if let Some((keys, key)) = &staged.keys {
-                self.execute(&sql::delete_keys(&target, &quote_identifier(keys), key))?;
-            } else if staged.mode == WriteMode::Replace {
-                self.execute(&sql::delete_all(&target))?;
-            }
-            self.execute(&sql::insert(&target, &stage))?;
-        }
-        self.execute(&sql::COMMIT)
-    }
-
-    /// Adds to `target` every column of `schema` it lacks, nullable, inside the open
-    /// transaction: the rows it holds have NULL in them (MG-REQ-0285.1).
-    fn add_missing_columns(&self, target: &SqlText, schema: &Schema) -> Result<(), AdapterError> {
-        let query = sql::column_names(target);
-        let mut held = Vec::new();
-        for batch in self.query(&query, &[])? {
-            let names = batch
-                .column(0)
-                .as_string_opt::<i32>()
-                .ok_or_else(|| DuckLakeError::UnexpectedRows(query.to_string()))?;
-            held.extend(names.iter().flatten().map(str::to_owned));
-        }
-        for field in schema.fields() {
-            if !held.iter().any(|name| name == field.name()) {
-                self.execute(&sql::add_column(target, field)?)?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Drops every staging table and forgets the staged writes.
-    fn drop_stages(&mut self) -> Result<(), AdapterError> {
-        let staged = std::mem::take(&mut self.staged);
-        let keys = staged.iter().filter_map(|staged| staged.keys.as_ref());
-        let stages = staged.iter().map(|staged| &staged.stage);
-        for stage in stages.chain(keys.map(|(stage, _)| stage)) {
-            self.execute(&sql::drop_stage(&quote_identifier(stage)))?;
-        }
-        Ok(())
     }
 }
 
@@ -260,7 +216,10 @@ pub fn latest_snapshot(
 }
 
 /// Returns the id of the newest snapshot of the catalog attached as `alias`.
-fn newest(connection: &mut dyn DatabaseConnection, alias: &str) -> Result<i64, AdapterError> {
+pub(crate) fn newest(
+    connection: &mut dyn DatabaseConnection,
+    alias: &str,
+) -> Result<i64, AdapterError> {
     let rows = connection
         .query_arrow(&sql::LATEST, &[SqlValue::Text(alias.to_owned())])
         .map_err(port)?;
@@ -273,7 +232,7 @@ impl StorageAdapter for DuckLakeAdapter {
         Capabilities {
             versioning: Versioning::Native,
             multi_table_transactions: true,
-            concurrent_clients: false,
+            concurrent_clients: true,
             exact_types: sql::TYPES
                 .iter()
                 .map(|(data_type, _)| data_type.clone())
@@ -331,14 +290,31 @@ impl StorageAdapter for DuckLakeAdapter {
     }
 
     fn commit(&mut self) -> Result<VersionRef, AdapterError> {
-        self.execute(&sql::BEGIN)?;
-        if let Err(error) = self.publish() {
-            // The transaction already failed; the rollback only releases it.
-            let _ = self.execute(&sql::ROLLBACK);
-            return Err(error);
-        }
+        transaction(self.connection().as_mut(), |connection| {
+            self.publish(connection)
+        })?;
+        self.names.clear();
         self.drop_stages()?;
         Ok(VersionRef::new(self.newest()?.to_string()))
+    }
+
+    fn discard(&mut self) -> Result<(), AdapterError> {
+        self.names.clear();
+        self.drop_stages()
+    }
+
+    fn name_table(
+        &mut self,
+        name: &str,
+        physical: &str,
+        version: Option<&VersionRef>,
+    ) -> Result<(), AdapterError> {
+        self.names.push(Named {
+            name: name.to_owned(),
+            physical: physical.to_owned(),
+            version: version.and_then(|version| version.as_str().parse().ok()),
+        });
+        Ok(())
     }
 
     /// DuckLake makes no snapshot of a transaction that changes nothing, and a comment needs a

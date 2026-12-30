@@ -14,7 +14,7 @@ use mergus_ports::{FileSystem, PortError, SeekRead, SqlText};
 use mergus_project::ReadProject;
 use mergus_sim::SimFileSystem;
 
-pub use super::small_project::{at, cleared, end, fingerprint, project, read, root};
+pub use super::small_project::{at, cleared, end, fingerprint, project, read, root, work};
 
 pub const STG: &str = "SELECT 1 AS id UNION ALL SELECT 2 AS id UNION ALL SELECT 3 AS id";
 pub const BIG: &str = "SELECT id FROM stg_orders WHERE id > 1";
@@ -34,10 +34,10 @@ deletes = \"none\"\n";
 #[cfg(test)]
 pub fn orders(count: &str) -> SimFileSystem {
     project(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("models/stg_orders.sql", STG),
-        ("models/orders_big.sql", BIG),
-        ("models/orders_count.sql", count),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/models/stg_orders.sql", STG),
+        ("code/models/orders_big.sql", BIG),
+        ("code/models/orders_count.sql", count),
     ])
 }
 

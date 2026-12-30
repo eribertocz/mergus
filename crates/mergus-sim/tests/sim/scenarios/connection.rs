@@ -8,10 +8,10 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use arrow::array::{Array, Int64Array, RecordBatch, StringArray};
+use mergus_adapter_ducklake::qualified_table;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, Message, PortError, ResultColumn, SqlText, SqlValue, quote_identifier,
-    quote_qualified, sql,
+    LoadedExtension, Message, PortError, ResultColumn, SqlText, SqlValue, quote_identifier, sql,
 };
 
 use crate::differential::real::Real;
@@ -181,19 +181,15 @@ impl DatabaseConnection for RunConnection {
     }
 
     /// The world's catalog is attached already.
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
-        if catalog.alias == self.alias {
-            return Ok(());
-        }
-        locked(&self.shared).attach_ducklake(catalog)
-    }
-
-    fn attach_ducklake_encrypted(
+    fn attach_ducklake(
         &mut self,
         catalog: &DuckLakeCatalog,
         access: &DuckLakeAccess,
     ) -> Result<(), PortError> {
-        locked(&self.shared).attach_ducklake_encrypted(catalog, access)
+        if catalog.alias == self.alias {
+            return Ok(());
+        }
+        locked(&self.shared).attach_ducklake(catalog, access)
     }
 
     fn load_extension(&mut self, extension: Extension) -> Result<(), PortError> {
@@ -251,7 +247,7 @@ pub fn read_tables(
         .map(|table| {
             params.push(SqlValue::Text(table.clone()));
             params.push(SqlValue::Integer(at));
-            let target = quote_qualified(&[alias, table]);
+            let target = qualified_table(alias, table);
             sql!("SELECT ? AS t, n FROM {target} AT (VERSION => ?)", target)
         })
         .collect();

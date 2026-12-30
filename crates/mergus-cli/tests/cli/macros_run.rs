@@ -58,10 +58,10 @@ fn mg_req_0643_macros_loaded_in_each_session() {
         return;
     }
     let root = orders_project("macros-published");
-    write(&root.join("macros").join("rows.sql"), ROWS);
-    write(&root.join("macros").join("amounts.sql"), AMOUNTS);
+    write(&root.join("code/macros").join("rows.sql"), ROWS);
+    write(&root.join("code/macros").join("amounts.sql"), AMOUNTS);
     // One model calls the table macro, the other the scalar one.
-    let models = root.join("models");
+    let models = root.join("code/models");
     let called = "SELECT order_id, amount FROM sold(2)";
     write(&models.join("stg_orders.sql"), called);
     let gold = "SELECT order_id, NET(amount) AS amount FROM stg_orders";
@@ -77,10 +77,10 @@ fn mg_req_0644_a_changed_macro_recomputes_the_models_that_use_it_and_no_other() 
         return;
     }
     let root = new_project("macros-changed");
-    write(&root.join("macros").join("rows.sql"), ROWS);
-    write(&root.join("macros").join("amounts.sql"), AMOUNTS);
+    write(&root.join("code/macros").join("rows.sql"), ROWS);
+    write(&root.join("code/macros").join("amounts.sql"), AMOUNTS);
     let model = |name: &str, sql: &str| {
-        write(&root.join("models").join(format!("{name}.sql")), sql);
+        write(&root.join("code/models").join(format!("{name}.sql")), sql);
     };
     model("direct", "SELECT fee(100) AS amount");
     model("through", "SELECT Net(100) AS amount");
@@ -102,7 +102,7 @@ fn mg_req_0644_a_changed_macro_recomputes_the_models_that_use_it_and_no_other() 
     // A plan gives the same models another fingerprint.
     let change = |file: &str, text: &str, readers: &[&str]| {
         let before = planned(&root);
-        write(&root.join("macros").join(file), text);
+        write(&root.join("code/macros").join(file), text);
         assert_eq!(differ(&before, &planned(&root)), readers);
         assert_eq!(computed(&succeeded(&root)), readers);
         assert!(computed(&succeeded(&root)).is_empty());
@@ -117,14 +117,14 @@ fn mg_req_0644_a_changed_macro_recomputes_the_models_that_use_it_and_no_other() 
 fn mg_req_0644_2_what_changes_a_macro() {
     let root = new_project("macros-statement");
     let model = |name: &str, sql: &str| {
-        write(&root.join("models").join(format!("{name}.sql")), sql);
+        write(&root.join("code/models").join(format!("{name}.sql")), sql);
     };
     model("defaults", "SELECT less(9) AS amount");
     model("other", "SELECT more(9) AS amount");
     let first = "CREATE MACRO one() AS 1;\n\
                  CREATE MACRO less(a, b := one(), c := 2) AS a - b - c;\n\
                  CREATE MACRO more(a, sign := ';') AS a || sign;\n";
-    let file = root.join("macros").join("amounts.sql");
+    let file = root.join("code/macros").join("amounts.sql");
     write(&file, first);
     let before = planned(&root);
     let changed = |from: &str, to: &str| {
@@ -158,9 +158,9 @@ fn mg_req_0644_2_what_changes_a_macro() {
 fn mg_req_0374_a_macro_reads_only_what_a_model_may() {
     let root = new_project("macros-read-files");
     write(&root.join("private.csv"), "id\n1\n");
-    let model = root.join("models").join("rows.sql");
+    let model = root.join("code/models").join("rows.sql");
     write(&model, "FROM private('private.csv')");
-    let file = root.join("macros").join("private.sql");
+    let file = root.join("code/macros").join("private.sql");
     // DuckDB itself refuses the first ones: its session has no access to files, and a default
     // value is a constant. It cannot tell the others, whose file only the model gives.
     for (rest, code) in [
@@ -183,7 +183,7 @@ fn mg_req_0374_a_macro_reads_only_what_a_model_may() {
             assert_eq!(errors.len(), 1, "{rest} {command}: {events:?}");
             assert_eq!(errors[0]["code"], code, "{rest} {command}");
             let message = errors[0]["message"].as_str().unwrap();
-            assert!(message.contains("macros/private.sql"), "{message}");
+            assert!(message.contains("code/macros/private.sql"), "{message}");
         }
     }
 }

@@ -35,9 +35,8 @@ struct Shared {
     rng: Mutex<SimRng>,
     answers: Mutex<Vec<(String, Vec<SqlValue>, Answer)>>,
     appended: Mutex<BTreeMap<String, Vec<RecordBatch>>>,
-    attached: Mutex<Vec<DuckLakeCatalog>>,
-    encrypted: Mutex<Vec<(DuckLakeCatalog, DuckLakeAccess)>>,
-    unencrypted: Mutex<Vec<String>>,
+    attached: Mutex<Vec<(DuckLakeCatalog, DuckLakeAccess)>>,
+    encryption: Mutex<Vec<(String, bool)>>,
     extensions: Mutex<BTreeMap<Extension, String>>,
     executed: Mutex<Vec<(String, Vec<SqlValue>)>>,
     queried: Mutex<Vec<(String, Vec<SqlValue>)>>,
@@ -97,8 +96,7 @@ impl SimDatabase {
                 answers: Mutex::new(Vec::new()),
                 appended: Mutex::new(BTreeMap::new()),
                 attached: Mutex::new(Vec::new()),
-                encrypted: Mutex::new(Vec::new()),
-                unencrypted: Mutex::new(Vec::new()),
+                encryption: Mutex::new(Vec::new()),
                 extensions: Mutex::new(BTreeMap::new()),
                 executed: Mutex::new(Vec::new()),
                 queried: Mutex::new(Vec::new()),
@@ -197,33 +195,30 @@ impl SimDatabase {
     /// Returns the DuckLake catalogs attached, in order.
     #[must_use]
     pub fn attached(&self) -> Vec<DuckLakeCatalog> {
-        lock(&self.shared.attached).clone()
-    }
-
-    /// Returns the DuckLake catalogs attached with the `ENCRYPTED` option, in order.
-    #[must_use]
-    pub fn attached_encrypted(&self) -> Vec<DuckLakeCatalog> {
-        lock(&self.shared.encrypted)
+        lock(&self.shared.attached)
             .iter()
             .map(|(catalog, _)| catalog.clone())
             .collect()
     }
 
-    /// Returns how each DuckLake catalog attached with the `ENCRYPTED` option was attached,
-    /// in the order of [`SimDatabase::attached_encrypted`].
+    /// Returns how each DuckLake catalog was attached, in the order of
+    /// [`SimDatabase::attached`].
     #[must_use]
-    pub fn encrypted_access(&self) -> Vec<DuckLakeAccess> {
-        lock(&self.shared.encrypted)
+    pub fn accesses(&self) -> Vec<DuckLakeAccess> {
+        lock(&self.shared.attached)
             .iter()
             .map(|(_, access)| *access)
             .collect()
     }
 
-    /// Records that the DuckLake catalog whose metadata database is `metadata` exists and is
-    /// not encrypted: attaching it with the `ENCRYPTED` option fails with
-    /// [`PortError::UnencryptedCatalog`], as DuckLake refuses it (MG-REQ-0515.3).
-    pub fn record_unencrypted(&self, metadata: impl Into<String>) {
-        lock(&self.shared.unencrypted).push(metadata.into());
+    /// Records that the DuckLake catalog whose metadata database is `metadata` exists, and
+    /// whether it is `encrypted`: attaching it the other way fails with
+    /// [`PortError::OtherEncryption`] (MG-REQ-0543.3).
+    pub fn record_encryption(&self, metadata: impl Into<String>, encrypted: bool) {
+        let metadata = metadata.into();
+        let mut known = lock(&self.shared.encryption);
+        known.retain(|(of, _)| *of != metadata);
+        known.push((metadata, encrypted));
     }
 
     /// Records what the real database's sandboxed session showed when it ran the macro file
@@ -350,26 +345,21 @@ impl DatabaseConnection for SimConnection {
         Ok(())
     }
 
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
-        self.shared.enter(&catalog.alias)?;
-        lock(&self.shared.attached).push(catalog.clone());
-        Ok(())
-    }
-
-    /// Fails with [`PortError::UnencryptedCatalog`] for a catalog recorded with
-    /// [`SimDatabase::record_unencrypted`].
-    fn attach_ducklake_encrypted(
+    /// Fails with [`PortError::OtherEncryption`] for a catalog recorded the other way with
+    /// [`SimDatabase::record_encryption`].
+    fn attach_ducklake(
         &mut self,
         catalog: &DuckLakeCatalog,
         access: &DuckLakeAccess,
     ) -> Result<(), PortError> {
         self.shared.enter(&catalog.alias)?;
-        if lock(&self.shared.unencrypted).contains(&catalog.metadata) {
-            return Err(PortError::UnencryptedCatalog {
+        if lock(&self.shared.encryption).contains(&(catalog.metadata.clone(), !catalog.encrypted)) {
+            return Err(PortError::OtherEncryption {
                 catalog: catalog.metadata.clone(),
+                encrypted: !catalog.encrypted,
             });
         }
-        lock(&self.shared.encrypted).push((catalog.clone(), *access));
+        lock(&self.shared.attached).push((catalog.clone(), *access));
         Ok(())
     }
 

@@ -66,7 +66,7 @@ pub fn candidates(files: &dyn FileSystem) -> BTreeSet<String> {
 
 /// Stage 1, with a model that does not parse when `broken`.
 pub fn read(world: &World, broken: bool) -> Option<ReadProject> {
-    let broken_model = at("models/broken.sql");
+    let broken_model = at("code/models/broken.sql");
     if broken {
         world
             .files

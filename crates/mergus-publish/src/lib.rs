@@ -38,15 +38,16 @@
 //! (MG-REQ-1054.3); [`current_manifest`] reads the manifest its pointer names (MG-REQ-1229).
 //!
 //! The candidates are read where the run cycle leaves them: [`CANDIDATES`], [`RESULT`] and
-//! [`RUNS`], under the project root through [`work_path`] and [`scratch_dir`].
+//! [`RUNS`], in the work folder of the project, and [`scratch_dir`].
 
 #![forbid(unsafe_code)]
 
 mod freshness;
 mod lease;
 mod manifest_chain;
+mod names;
 mod pii_labels;
-mod prod_gold;
+mod prod_store;
 mod publish;
 mod result_tests;
 mod schema_gate;
@@ -58,25 +59,26 @@ pub use freshness::{
     fresh_tables, fresh_without_raw, judge, with_loads,
 };
 pub use lease::{
-    Detached, Held, LEASE_HELD, LEASE_LOST, LeaseError, PointerLease, Taker, acquire, gold_catalog,
+    Detached, Ended, Held, LEASE_HELD, LEASE_LOST, LeaseError, PointerLease, Taker, acquire,
     live_for_reader,
 };
 pub use manifest_chain::{
-    BrokenManifest, ManifestChain, ManifestChainError, current_manifest, manifest_chain,
-    stale_tables,
+    BrokenManifest, ManifestChain, ManifestChainError, chain_from, current_manifest,
+    manifest_chain, stale_tables,
 };
 pub use mergus_menura::{
     Archive as MenuraArchive, Finder, Found, MenuraError, Origin as MenuraOrigin,
 };
+pub use names::move_names;
 pub use pii_labels::{PiiModel, ProjectPii};
-pub use prod_gold::{PROD_UNREADABLE, ProdUnreadable, prod_gold};
+pub use prod_store::{PROD_UNREADABLE, ProdUnreadable, prod_warehouse, published_in};
 pub use publish::{
     BuiltSummary, CHECK_OMITTED, CHECK_TIME_LIMIT, CheckEvent, CheckResult, CheckSession,
     CheckStatus, Documents, ExpireError, GOLD_STORAGE, GoldTable, Guarantee, Integrity, OmitCause,
-    OmittedCheck, Previous, PublicationChecks, PublicationStep, PublishError, Published,
-    SUMMARY_GRAIN, SUMMARY_MEMBER_MISSING, Stage6, Summaries, SummaryPlan, SummaryRows, TableMode,
-    TableTests, UNSTORABLE_TYPE, Verified, expire_gold, gold_capabilities, guarantee, pin_sources,
-    plan_levels, publish, run_checks, table_level, test_candidates,
+    OmittedCheck, PinnedTable, Previous, PublicationChecks, PublicationStep, PublishError,
+    Published, SUMMARY_GRAIN, SUMMARY_MEMBER_MISSING, Stage6, Summaries, SummaryPlan, SummaryRows,
+    TableMode, TableTests, UNSTORABLE_TYPE, Verified, expire_gold, gold_capabilities, guarantee,
+    pin_sources, plan_levels, publish, run_checks, table_level, test_candidates,
 };
 pub use result_tests::{ResultRecord, ResultTests, ResultVerdict, TestedResult};
 pub use schema_gate::{
@@ -84,11 +86,9 @@ pub use schema_gate::{
 };
 pub use stage6::{
     ColumnProfile, JudgedResults, MonitorHistory, NoRecorder, PublishTarget, QualityRecord,
-    QualityRecorder, ResultPorts, RunPublication, StageTests, TargetError, TestPlan, gold_lake,
-    manifest_location, placed_today, publication_target, publish_run, published_results,
-    semantic_model,
+    QualityRecorder, ResultPorts, RunPublication, StageTests, Stores, TargetError, TestPlan,
+    placed_today, publication_target, publish_run, published_results, semantic_model, writable,
 };
-pub use work_zone::{CANDIDATES, RESULT, RUNS, scratch_dir, work_path};
+pub use work_zone::{CANDIDATES, RESULT, RUNS, scratch_dir};
 
-use prod_gold::prod_catalog;
 use schema_gate::SCHEMA_GATE_BLOCKED;

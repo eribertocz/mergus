@@ -34,11 +34,14 @@ fn mg_req_1305_selectors() {
         (&["source:erp+"], &["fact_sales", "stg_orders"]),
         (&["tag:staging+"], &all),
         (
-            &["path:models/gold/sales+"],
+            &["path:code/models/gold/sales+"],
             &["dim_customer", "fact_sales"],
         ),
-        (&["path:models/gold"], &["dim_customer", "fact_sales"]),
-        (&["path:models/gold/sales/fact_sales.sql"], &["fact_sales"]),
+        (&["path:code/models/gold"], &["dim_customer", "fact_sales"]),
+        (
+            &["path:code/models/gold/sales/fact_sales.sql"],
+            &["fact_sales"],
+        ),
         (&["changed"], &all),
         (&["tag:staging,changed"], &["stg_customers", "stg_orders"]),
         (&["fact_sales+ changed"], &all),

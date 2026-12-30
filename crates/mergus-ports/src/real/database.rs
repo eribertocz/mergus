@@ -5,6 +5,8 @@
 // the limits of a connection with its other settings
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
@@ -12,13 +14,11 @@ use std::time::Duration;
 use arrow::record_batch::RecordBatch;
 use duckdb::Connection;
 
-use super::RealFileSystem;
 use crate::quote::quote_identifier;
 use crate::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
     Extension, LoadedExtension, MacroRun, Message, Operation, PortError, Resources, ResultColumn,
-    SessionLimit, SessionLock, SqlText, SqlValue, message, name_new_place, placed_elsewhere, sql,
-    verified_catalog,
+    SessionLimit, SessionLock, SqlText, SqlValue, message, sql,
 };
 use locked::checked;
 use protection::not_loaded;
@@ -28,12 +28,19 @@ mod describe_tests;
 mod files;
 #[cfg(test)]
 mod interrupt_tests;
+mod kept;
+#[cfg(test)]
+mod kept_tests;
 mod locked;
+mod missing;
 mod protection;
 mod resources;
 mod sandbox;
 #[cfg(test)]
 mod sandbox_tests;
+mod store;
+#[cfg(test)]
+mod store_tests;
 #[cfg(test)]
 mod tests;
 mod zones;
@@ -41,9 +48,9 @@ mod zones;
 /// The host DuckDB downloads its extensions from (MG-REQ-0194.1).
 const HOST: &str = "extensions.duckdb.org";
 
-/// Whether an extension is installed, and its version.
+/// Whether an extension is installed, whether the instance has it loaded, and its version.
 const STATUS: SqlText = sql!(
-    "SELECT installed, coalesce(extension_version, '') FROM duckdb_extensions() \
+    "SELECT installed, loaded, coalesce(extension_version, '') FROM duckdb_extensions() \
      WHERE extension_name = ? OR list_contains(aliases, ?)"
 );
 
@@ -65,6 +72,12 @@ pub struct RealDatabase {
     /// The memory and threads of each connection; DuckDB's defaults when `None`
     /// (MG-REQ-0716).
     limit: Option<SessionLimit>,
+    /// The extensions that could not be downloaded a moment ago.
+    missing: missing::Missing,
+    /// How many times an instance loaded an extension.
+    loads: Arc<AtomicUsize>,
+    /// The instances for the sessions of [`Database::connect_own`].
+    kept: kept::Kept,
 }
 
 impl RealDatabase {
@@ -97,6 +110,9 @@ impl RealDatabase {
             repository: None,
             temp_directory: None,
             limit: None,
+            missing: missing::Missing::default(),
+            loads: Arc::default(),
+            kept: kept::Kept::default(),
         }
     }
 
@@ -104,6 +120,14 @@ impl RealDatabase {
     #[must_use]
     pub fn extension_dir(&self) -> &Path {
         &self.extension_dir
+    }
+
+    /// How many times its connections, and those of the databases made from it, loaded an
+    /// extension that their instance did not have. Each one reads the whole file of the extension
+    /// to check its signature, which is most of what a short command does.
+    #[must_use]
+    pub fn loads(&self) -> usize {
+        self.loads.load(Ordering::Relaxed)
     }
 
     /// Returns the host extensions are downloaded from.
@@ -114,6 +138,26 @@ impl RealDatabase {
                 .split_once("://")
                 .map_or(repository, |(_, rest)| rest);
             rest.split('/').next().unwrap_or(rest)
+        })
+    }
+
+    /// The session of `connection`, whose instance is of `lease` when another one can use it next.
+    fn session(
+        &self,
+        connection: Connection,
+        lease: Option<Arc<kept::Lease>>,
+    ) -> Box<dyn DatabaseConnection> {
+        Box::new(RealConnection {
+            connection,
+            extension_dir: self.extension_dir.clone(),
+            host: self.host().to_owned(),
+            missing: self.missing.clone(),
+            loads: Arc::clone(&self.loads),
+            loaded: Vec::new(),
+            cancel: None,
+            spill: self.temp_directory.clone(),
+            locked: false,
+            lease,
         })
     }
 }
@@ -132,29 +176,19 @@ impl Database for RealDatabase {
             DatabaseLocation::ReadOnly(path) => files::read_only(config, path),
         }?;
         zones::in_utc(&connection)?;
-        Ok(Box::new(RealConnection {
-            connection,
-            extension_dir: self.extension_dir.clone(),
-            host: self.host().to_owned(),
-            loaded: Vec::new(),
-            cancel: None,
-            spill: self.temp_directory.clone(),
-            locked: false,
-        }))
+        Ok(self.session(connection, None))
+    }
+
+    /// Its instance may have served another session: only the extensions that one loaded are left.
+    fn connect_own(&self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        let (connection, lease) = self.leased()?;
+        Ok(self.session(connection, Some(Arc::new(lease))))
     }
 
     /// Opens an in-memory connection limited to `location`, its configuration locked.
     fn connect_files(&self, location: &Path) -> Result<Box<dyn DatabaseConnection>, PortError> {
         let connection = files::limited(self.config()?, location)?;
-        Ok(Box::new(RealConnection {
-            connection,
-            extension_dir: self.extension_dir.clone(),
-            host: self.host().to_owned(),
-            loaded: Vec::new(),
-            cancel: None,
-            spill: self.temp_directory.clone(),
-            locked: false,
-        }))
+        Ok(self.session(connection, None))
     }
 
     /// Returns a copy of this database whose connections spill to `dir`.
@@ -189,6 +223,10 @@ struct RealConnection {
     connection: Connection,
     extension_dir: PathBuf,
     host: String,
+    /// The extensions that could not be downloaded a moment ago.
+    missing: missing::Missing,
+    /// The loads of every connection of its database.
+    loads: Arc<AtomicUsize>,
     /// The load registry: every extension loaded, with the version DuckDB reports.
     loaded: Vec<LoadedExtension>,
     /// The token every statement watches, once [`DatabaseConnection::interrupt_on`] set it.
@@ -197,27 +235,28 @@ struct RealConnection {
     spill: Option<PathBuf>,
     /// Whether [`DatabaseConnection::lock`] locked the session.
     locked: bool,
+    /// Its use of an instance that others use after it. The last field, so that it is dropped once
+    /// `connection` is closed.
+    lease: Option<Arc<kept::Lease>>,
 }
 
 impl RealConnection {
-    /// Returns whether `extension` is installed and the version DuckDB reports for it.
-    fn status(&self, extension: Extension) -> Result<(bool, String), PortError> {
+    /// Tells the lease of the instance, if it has one, what is about to run.
+    fn runs(&self, sql: &SqlText) {
+        if let Some(lease) = &self.lease {
+            lease.runs(sql);
+        }
+    }
+
+    /// Returns whether `extension` is installed, whether the instance has it loaded, and the
+    /// version DuckDB reports for it.
+    fn status(&self, extension: Extension) -> Result<(bool, bool, String), PortError> {
         let name = extension.name();
         self.connection
             .query_row(STATUS.as_str(), [name, name], |row| {
-                Ok((row.get::<_, bool>(0)?, row.get::<_, String>(1)?))
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
             })
             .map_err(failed)
-    }
-
-    /// Makes `catalog`, just attached read-write, name the place its data has today
-    /// (MG-REQ-0530.2). A store without all its data is not left attached (MG-REQ-0530.3).
-    fn settle(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
-        name_new_place(self, &RealFileSystem, catalog).inspect_err(|_| {
-            let alias = quote_identifier(&catalog.alias);
-            // The store is unusable either way: the first failure is the one to tell.
-            let _ = self.execute(&sql!("DETACH {alias}", alias), &[]);
-        })
     }
 }
 
@@ -231,6 +270,7 @@ impl DatabaseConnection for RealConnection {
     }
 
     fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
+        self.runs(sql);
         let (connection, failed) = (&self.connection, checked(self.locked, failed));
         watched(connection, self.cancel.as_ref(), || {
             connection
@@ -247,6 +287,7 @@ impl DatabaseConnection for RealConnection {
         sql: &SqlText,
         params: &[SqlValue],
     ) -> Result<Vec<RecordBatch>, PortError> {
+        self.runs(sql);
         let (connection, failed) = (&self.connection, checked(self.locked, failed));
         watched(connection, self.cancel.as_ref(), || {
             let mut statement = connection.prepare(sql.as_str()).map_err(&failed)?;
@@ -267,6 +308,7 @@ impl DatabaseConnection for RealConnection {
         params: &[SqlValue],
         each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
     ) -> Result<(), PortError> {
+        self.runs(sql);
         let (connection, failed) = (&self.connection, checked(self.locked, failed));
         watched(connection, self.cancel.as_ref(), || {
             let mut statement = connection.prepare(sql.as_str()).map_err(&failed)?;
@@ -285,10 +327,13 @@ impl DatabaseConnection for RealConnection {
             connection: self.connection.try_clone().map_err(failed)?,
             extension_dir: self.extension_dir.clone(),
             host: self.host.clone(),
+            missing: self.missing.clone(),
+            loads: Arc::clone(&self.loads),
             loaded: self.loaded.clone(),
             cancel: self.cancel.clone(),
             spill: self.spill.clone(),
             locked: self.locked,
+            lease: self.lease.clone(),
         }))
     }
 
@@ -332,23 +377,34 @@ impl DatabaseConnection for RealConnection {
     fn load_extension(&mut self, extension: Extension) -> Result<(), PortError> {
         let name = extension.name();
         let quoted = quote_identifier(name);
-        let (installed, _) = self.status(extension)?;
+        let (installed, was_loaded, _) = self.status(extension)?;
         if !installed {
             // Made here, so that a cache that cannot be written keeps its kind.
             std::fs::create_dir_all(&self.extension_dir)
                 .map_err(|error| files::place(Operation::Create, &self.extension_dir).io(&error))?;
-            self.connection
-                .execute_batch(sql!("INSTALL {quoted}", quoted).as_str())
-                .map_err(|_| PortError::ExtensionUnavailable {
+            let install = sql!("INSTALL {quoted}", quoted);
+            // Another command that installs it at once may leave it there, which fails this one.
+            let download = || {
+                self.connection.execute_batch(install.as_str()).is_ok()
+                    || self
+                        .status(extension)
+                        .is_ok_and(|(installed, ..)| installed)
+            };
+            if !self.missing.get(extension, download) {
+                return Err(PortError::ExtensionUnavailable {
                     extension: name.to_owned(),
                     host: self.host.clone(),
                     cache_dir: self.extension_dir.clone(),
-                })?;
+                });
+            }
         }
         self.connection
             .execute_batch(sql!("LOAD {quoted}", quoted).as_str())
             .map_err(|error| not_loaded(extension, &self.extension_dir, error))?;
-        let (_, version) = self.status(extension)?;
+        if !was_loaded {
+            self.loads.fetch_add(1, Ordering::Relaxed);
+        }
+        let (.., version) = self.status(extension)?;
         self.loaded.retain(|loaded| loaded.extension != extension);
         self.loaded.push(LoadedExtension { extension, version });
         Ok(())
@@ -358,62 +414,12 @@ impl DatabaseConnection for RealConnection {
         self.loaded.clone()
     }
 
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
-        let metadata = format!("ducklake:{}", verified_catalog(&catalog.metadata)?);
-        self.load_extension(Extension::DuckLake)?;
-        let alias = quote_identifier(&catalog.alias);
-        let placed = catalog.placed();
-        let attach = sql!("ATTACH ? AS {alias} ({placed})", alias, placed);
-        self.connection
-            .execute(
-                attach.as_str(),
-                [metadata.as_str(), catalog.data_path.as_str()],
-            )
-            .map_err(|error| placed_elsewhere(catalog, failed(error)))?;
-        self.settle(catalog)
-    }
-
-    fn attach_ducklake_encrypted(
+    fn attach_ducklake(
         &mut self,
         catalog: &DuckLakeCatalog,
         access: &DuckLakeAccess,
     ) -> Result<(), PortError> {
-        let metadata = format!("ducklake:{}", verified_catalog(&catalog.metadata)?);
-        self.load_extension(Extension::Httpfs)?;
-        self.load_extension(Extension::DuckLake)?;
-        let alias = quote_identifier(&catalog.alias);
-        let mut params = vec![
-            duckdb::types::Value::Text(metadata),
-            duckdb::types::Value::Text(catalog.data_path.clone()),
-        ];
-        // Data inlining stays off, so that no row is kept in the catalog instead of in an
-        // encrypted data file.
-        let mut options = catalog.placed();
-        options.push(&sql!(", ENCRYPTED, DATA_INLINING_ROW_LIMIT 0"));
-        if access.read_only {
-            options.push(&sql!(", READ_ONLY"));
-        }
-        if let Some(snapshot) = access.snapshot {
-            options.push(&sql!(", SNAPSHOT_VERSION ?"));
-            params.push(duckdb::types::Value::BigInt(snapshot));
-        }
-        let attach = sql!("ATTACH ? AS {alias} ({options})", alias, options);
-        self.connection
-            .execute(attach.as_str(), duckdb::params_from_iter(params))
-            .map_err(|error| {
-                if error.to_string().contains(NOT_ENCRYPTED) {
-                    PortError::UnencryptedCatalog {
-                        catalog: catalog.metadata.clone(),
-                    }
-                } else {
-                    placed_elsewhere(catalog, failed(error))
-                }
-            })?;
-        if access.read_only {
-            Ok(())
-        } else {
-            self.settle(catalog)
-        }
+        self.attach_store(catalog, access)
     }
 }
 
@@ -453,9 +459,6 @@ fn watched<T>(
         result => result,
     }
 }
-
-/// The words of DuckLake's refusal to attach an unencrypted catalog with `ENCRYPTED`.
-const NOT_ENCRYPTED: &str = "the database is not encrypted but we requested an encrypted database";
 
 /// Converts a bound value into DuckDB's.
 fn value(value: &SqlValue) -> duckdb::types::Value {
@@ -510,5 +513,14 @@ fn unprepared(error: duckdb::Error) -> PortError {
 
 /// Converts a DuckDB error into a [`PortError`].
 fn failed(error: duckdb::Error) -> PortError {
-    PortError::Failed(message!("ports-duckdb-cannot-run", error))
+    told(&error.to_string())
+}
+
+/// The failure that DuckDB tells with `detail`, without the connection it may hold.
+fn told(detail: &str) -> PortError {
+    let detail = store::without_connection(detail);
+    if store::MET.iter().any(|words| detail.contains(words)) {
+        return PortError::Contended { detail };
+    }
+    PortError::Failed(message!("ports-duckdb-cannot-run", error = detail))
 }

@@ -22,7 +22,7 @@
 //! failing and total rows, up to three keys that [`compile_examples`] finds, and the manifest
 //! that stays visible (MG-REQ-0816).
 //!
-//! [`compile_sample`] selects the first failing rows of a row-level test for the ops zone
+//! [`compile_sample`] selects the first failing rows of a row-level test for operations
 //! (MG-REQ-0815), and [`compile_profile`] the null ratio, approximate distinct count, minimum
 //! and maximum of every column of a table (MG-REQ-0818). The monitors [`volume`] and
 //! [`freshness`] judge a published table on its run history, as `warn` (MG-REQ-0817).

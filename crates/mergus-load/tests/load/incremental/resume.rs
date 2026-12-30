@@ -25,13 +25,13 @@ fn mg_req_0418_extraction_resumes_from_last_chunk() {
     world
         .load(&mut attached, &source, &table, Some(2), Some(2))
         .unwrap_err();
-    assert_eq!(world.raw.at("erp__sales__changes", 2).num_rows(), 4);
+    assert_eq!(world.store.at("raw.erp__sales__changes", 2).num_rows(), 4);
     let unfinished = world.every_change();
     assert_eq!(versions(&unfinished).len(), 4);
     let load_id = texts(&unfinished, "_load_id")[0].clone().unwrap();
     // Readers ignore the unfinished load (MG-REQ-0518.1), which is not recorded as failed.
     assert_eq!(world.changes(&table).num_rows(), 0);
-    assert_eq!(world.ops.commits(), 0);
+    assert!(!world.has_marks());
 
     // The next extraction resumes it with the same load id, after its largest key, 4.
     let mut attached = attach(&data, Some(2), DEFAULT_OVERLAP, &ALL);
@@ -65,7 +65,7 @@ fn mg_req_0418_table_without_key_reads_again() {
     let table = declared(&source);
     let mut world = World::new();
     let data = rows(3, 10);
-    // The read is one chunk; the crash comes before the last commit of raw.
+    // The read is one chunk; the crash comes before its last commit.
     let mut attached = attach(&data, None, DEFAULT_OVERLAP, &ALL);
     world
         .load(&mut attached, &source, &table, None, Some(1))
@@ -118,7 +118,7 @@ fn run(options: &serde_json::Value, crash: Option<(usize, usize)>) -> World {
     world
 }
 
-/// One row of `__changes` or of the current table, its load told by its rank in `ops.loads`.
+/// One row of `__changes` or of the current table, its load told by its rank in `mergus.loads`.
 pub type Seen = (i64, i64, bool, usize, bool);
 
 /// The rows of `__changes`, `None` while the table does not exist, the rows of the current
@@ -184,8 +184,8 @@ fn mg_req_0143_resume_is_exactly_once() {
                 .iter()
                 .all(|deleted| !deleted)
         );
-        // Each load commits its chunks, the last commit of raw and its `ops.loads` row.
-        let total = whole.raw.commits() + whole.ops.commits();
+        // Each load commits its chunks, then its last rows with its row of `mergus.loads`.
+        let total = whole.store.commits();
         let firsts = commits_of_first(options);
         for (load, commits) in [(0, firsts), (1, total - firsts)] {
             for crash in 0..commits {
@@ -202,7 +202,7 @@ fn mg_req_0143_resume_is_exactly_once() {
 }
 
 #[cfg(test)]
-/// The commits of the first load of the scenario, raw and ops together.
+/// The commits of the first load of the scenario.
 fn commits_of_first(options: &serde_json::Value) -> usize {
     let source = source(options.clone());
     let table = declared(&source);
@@ -211,30 +211,33 @@ fn commits_of_first(options: &serde_json::Value) -> usize {
     world
         .load(&mut attached, &source, &table, Some(2), None)
         .unwrap();
-    world.raw.commits() + world.ops.commits()
+    world.store.commits()
 }
 
+/// MG-REQ-0542.1: the last rows of a load and its row of `mergus.loads` are one commit: a crash
+/// leaves both or neither.
 #[test]
-fn mg_req_0418_last_commit_made_only_records() {
+fn mg_req_0418_the_last_rows_and_the_record_are_one_commit() {
     let source = source(json!({ "deletes": "none" }));
     let table = declared(&source);
     let mut world = World::new();
     let data = rows(3, 10);
-    // 2 chunks and the last commit of raw are made; the crash comes before `ops.loads`.
+    // The 2 chunks are committed; the crash comes before the last commit.
     let mut attached = attach(&data, Some(2), DEFAULT_OVERLAP, &ALL);
     world
-        .load(&mut attached, &source, &table, Some(2), Some(3))
+        .load(&mut attached, &source, &table, Some(2), Some(2))
         .unwrap_err();
-    assert_eq!((world.raw.commits(), world.ops.commits()), (3, 0));
+    assert_eq!(world.store.commits(), 2);
+    assert_eq!(world.changes(&table).num_rows(), 0);
     let mut attached = attach(&data, Some(2), DEFAULT_OVERLAP, &ALL);
     let outcome = world
         .load(&mut attached, &source, &table, Some(2), None)
         .unwrap();
-    // Only the registry row is written (MG-REQ-0418.2).
     assert!(outcome.resumed);
-    assert_eq!((world.raw.commits(), world.ops.commits()), (3, 1));
+    assert_eq!(world.store.commits(), 3);
     assert_eq!(outcome.watermark, Some(crate::incremental::fixture::at(10)));
     assert_eq!(versions(&world.changes(&table)).len(), 3);
+    assert_eq!(world.loads().ok.len(), 1);
 }
 
 #[test]
@@ -313,4 +316,44 @@ fn mg_req_0518_key_repeated_after_a_resume_fails_the_load() {
         .load(&mut attached, &source, &table, Some(2), None)
         .unwrap_err();
     assert_eq!(error.code(), Some("MG-0504"), "{error}");
+}
+
+/// MG-REQ-0542.1: in no version of the store are the last rows of a load without its row of
+/// `mergus.loads`, or that row without them, wherever the program ends; and a load that failed is a
+/// commit of its own, whose rows no reader takes.
+#[test]
+fn mg_req_0542_load_mark_written_with_its_rows() {
+    let source = source(json!({ "deletes": "none" }));
+    let table = declared(&source);
+    let data = rows(5, 10);
+    for crash in 0..=4 {
+        let mut world = World::new();
+        let mut attached = attach(&data, Some(2), DEFAULT_OVERLAP, &ALL);
+        let ended = world.load(&mut attached, &source, &table, Some(2), Some(crash));
+        assert_eq!(ended.is_ok(), crash == 4, "crash {crash}");
+        let last = world.store.commits();
+        assert_eq!(last, crash, "crash {crash}");
+        for version in 1..=last {
+            // Each chunk is a commit of its own (MG-REQ-0418.1), of a load that is not finished
+            // yet; the last rows are those of the current table.
+            let rows = world.store.held("raw.erp__sales", version);
+            let marks = world.store.held("mergus.loads", version);
+            assert_eq!(marks == 1, rows == 5, "crash {crash}, version {version}");
+        }
+        // What ended is known from the store alone, and the next load goes on from it.
+        let ended = if world.has_marks() {
+            world.loads().ok.len()
+        } else {
+            0
+        };
+        assert_eq!(ended, usize::from(crash == 4));
+        let mut attached = attach(&data, Some(2), DEFAULT_OVERLAP, &ALL);
+        let next = world.load(&mut attached, &source, &table, Some(2), None);
+        assert_eq!(
+            next.unwrap().resumed,
+            (1..4).contains(&crash),
+            "crash {crash}"
+        );
+        assert_eq!(versions(&world.current()).len(), 5);
+    }
 }

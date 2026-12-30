@@ -22,9 +22,9 @@ fn mg_req_0718_cli_run_stops_at_bytes_scanned() {
     for id in 0..MANY {
         writeln!(codes, "{id}").unwrap();
     }
-    write(&root.join("seeds").join("codes.csv"), &codes);
+    write(&root.join("code/seeds").join("codes.csv"), &codes);
     let sql = "SELECT id FROM raw.seed__codes";
-    write(&root.join("models").join("codes.sql"), sql);
+    write(&root.join("code/models").join("codes.sql"), sql);
 
     let (events, code, stderr) = run(&root, &["--max-bytes-scanned", "1"]);
     assert_eq!(code, Some(1), "{events:?}\n{stderr}");

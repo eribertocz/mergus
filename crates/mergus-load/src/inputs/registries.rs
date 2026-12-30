@@ -1,5 +1,5 @@
-//! The registries of ops, `ops.loads`, `ops.load_files` and `ops.raw_columns`, read once for
-//! all the tables a run or a check works on (MG-REQ-1355.2).
+//! The marks of the loads, `mergus.loads`, `mergus.load_files` and `mergus.raw_columns`, read once
+//! for all the tables a run or a check works on (MG-REQ-1355.2).
 
 use std::collections::BTreeSet;
 
@@ -13,7 +13,7 @@ use crate::registry_read::{TableLoads, loads_in, unreadable};
 use crate::{RAW_COLUMNS, RawError};
 
 /// The rows of every registry about the tables `wanted`, none read yet. Each registry names a
-/// table by its columns `source` and `table`.
+/// table by its columns `connection` and `table`.
 pub(crate) fn registries(wanted: BTreeSet<RawTable>) -> HeldRows {
     let wanted = wanted
         .into_iter()
@@ -21,7 +21,7 @@ pub(crate) fn registries(wanted: BTreeSet<RawTable>) -> HeldRows {
         .collect();
     HeldRows::new(
         [LOADS, LOAD_FILES, RAW_COLUMNS],
-        ["source", "table"],
+        ["connection", "table"],
         wanted,
     )
 }
@@ -35,39 +35,39 @@ impl Registries {
         Self(registries(wanted))
     }
 
-    /// The rows of the registry `name` about `table`, in `ops` at `version`; `None` when the
+    /// The rows of the registry `name` about `table`, in `store` at `version`; `None` when the
     /// registry does not exist yet.
     fn rows(
         &self,
-        (ops, version): (&dyn StorageAdapter, &VersionRef),
+        (store, version): (&dyn StorageAdapter, &VersionRef),
         name: &str,
         (source, table): (&str, &str),
     ) -> Result<Option<BatchStream>, RawError> {
         let of_table = of_table(source, table).map_err(unreadable)?;
-        match self.0.read(ops, (name, version), &of_table) {
+        match self.0.read(store, (name, version), &of_table) {
             Ok(rows) => Ok(Some(rows)),
             Err(AdapterError::VersionUnavailable { .. }) => Ok(None),
             Err(error) => Err(RawError::Registry(error)),
         }
     }
 
-    /// The loads of `table`, a source and its table, recorded in `ops.loads` of `ops`; none
+    /// The loads of `table`, a source and its table, recorded in `mergus.loads` of `store`; none
     /// when no load was ever recorded.
     pub(crate) fn loads(
         &self,
-        ops: (&dyn StorageAdapter, &VersionRef),
+        store: (&dyn StorageAdapter, &VersionRef),
         table: (&str, &str),
     ) -> Result<TableLoads, RawError> {
-        self.rows(ops, LOADS, table)?
+        self.rows(store, LOADS, table)?
             .map_or_else(|| Ok(TableLoads::default()), loads_in)
     }
 
-    /// The rows of `ops.load_files` of `ops` about `table`, `None` when it does not exist yet.
+    /// The rows of `mergus.load_files` of `store` about `table`, `None` when it does not exist yet.
     pub(crate) fn files(
         &self,
-        ops: (&dyn StorageAdapter, &VersionRef),
+        store: (&dyn StorageAdapter, &VersionRef),
         table: (&str, &str),
     ) -> Result<Option<BatchStream>, RawError> {
-        self.rows(ops, LOAD_FILES, table)
+        self.rows(store, LOAD_FILES, table)
     }
 }

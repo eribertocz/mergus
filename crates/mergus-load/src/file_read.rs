@@ -42,12 +42,12 @@ pub(crate) struct Ctx<'a> {
     pub(crate) step: &'a FileStep,
     /// The `[pii]` decisions of its table (MG-REQ-1031).
     pub(crate) pii: &'a FilePii<'a>,
-    /// `__changes` inside the raw catalog.
+    /// `__changes` inside the store.
     pub(crate) changes: String,
-    /// The current table inside the raw catalog.
+    /// The current table inside the store.
     pub(crate) current: String,
     /// The latest version of raw.
-    pub(crate) raw_version: Option<VersionRef>,
+    pub(crate) version: Option<VersionRef>,
     /// Whether the load committed a file.
     pub(crate) committed: bool,
     /// The raw columns of the table and the names the load gives (MG-REQ-0455).
@@ -66,7 +66,7 @@ impl Ctx<'_> {
 /// The files a load read.
 #[derive(Default)]
 pub(crate) struct Read {
-    /// The rows of `ops.load_files` of the files read, by path.
+    /// The rows of `mergus.load_files` of the files read, by path.
     pub(crate) records: BTreeMap<String, FileRecord>,
     /// The rows read.
     pub(crate) rows: i64,
@@ -224,8 +224,8 @@ fn unchanged(fs: &dyn FileSystem, file: &Prepared) -> Result<bool, FileLoadError
         && sha256(fs, &file.path)? == file.planned.hash)
 }
 
-/// The last commit of the load, which changes the current table by file, then its registry
-/// rows (MG-REQ-0457, MG-REQ-0458).
+/// The last commit of the load, which changes the current table by file and holds its marks
+/// (MG-REQ-0457, MG-REQ-0458, MG-REQ-0542.1).
 pub(crate) fn finish(
     stores: &mut Stores<'_>,
     ctx: &mut Ctx<'_>,
@@ -245,15 +245,14 @@ pub(crate) fn finish(
         .collect();
     records.extend(plan.vanished.iter().cloned());
     records.sort_by(|left, right| left.path.cmp(&right.path));
-    let ops_version = ctx
+    let version = ctx
         .step
         .register(stores, read.rows, &records, ctx.names.given())?;
     Ok(FileOutcome {
         load_id: ctx.step.load_id.clone(),
         resumed: ctx.step.resumed.is_some(),
         mode: ctx.step.mode,
-        raw_version: ctx.raw_version.clone(),
-        ops_version,
+        version,
         rows: read.rows,
         files: records,
         duplicates: Vec::new(),
@@ -268,7 +267,7 @@ pub(crate) fn finish(
 }
 
 /// Appends the load's delete rows to `__changes` and changes the rows of the current table of
-/// the files, or of the keys, the load touched, in one commit (MG-REQ-0457, MG-REQ-0518.1,
+/// the files, or of the keys, the load touched, for its last commit (MG-REQ-0457, MG-REQ-0518.1,
 /// MG-REQ-0460.4).
 fn rewrite(
     stores: &mut Stores<'_>,
@@ -295,11 +294,16 @@ fn rewrite(
             key: repeated.key,
         })?;
     if rows.deletes.num_rows() != 0 || read.widens || !read.again.is_empty() {
-        stage_changes(stores.raw, ctx, read, rows.deletes)?;
+        stage_changes(stores.store, ctx, read, rows.deletes)?;
     }
     let current = (ctx.current.as_str(), &*ctx);
-    replace(stores.raw, current, &rows.key, rows.replaced, rows.current)?;
-    ctx.raw_version = Some(stores.raw.commit().map_err(RawError::Storage)?);
+    replace(
+        stores.store,
+        current,
+        &rows.key,
+        rows.replaced,
+        rows.current,
+    )?;
     Ok(())
 }
 
@@ -315,7 +319,7 @@ fn is_unchanged(
     if ctx.committed || ctx.step.resumed.is_some() || read.widens {
         return Ok(false);
     }
-    let current = columns_at(stores.raw, &ctx.current, ctx.raw_version.as_ref())?;
+    let current = columns_at(stores.store, &ctx.current, ctx.version.as_ref())?;
     Ok(current.is_some_and(|current| holds(&current.schema(), schema)))
 }
 
@@ -329,12 +333,7 @@ fn loaded(
 ) -> Result<RecordBatch, FileLoadError> {
     let error = |error| rows_error(ctx.load, error);
     let own = of_load(&ctx.step.load_id);
-    let rows = rows_at(
-        stores.raw,
-        &ctx.changes,
-        ctx.raw_version.as_ref(),
-        Some(&own),
-    )?;
+    let rows = rows_at(stores.store, &ctx.changes, ctx.version.as_ref(), Some(&own))?;
     let mut loaded = Vec::new();
     for batch in rows.into_iter().flatten() {
         let batch = live_rows(&read_back(batch)?).map_err(error)?;
@@ -359,9 +358,9 @@ fn gone(
     let error = |error| rows_error(ctx.load, error);
     let mut gone = Vec::new();
     if let Some(files) = leaving.files().map_err(error)? {
-        let version = ctx.load.raw_version.as_ref();
+        let version = ctx.load.version.as_ref();
         let files = RowFilter::Keys(files);
-        let rows = rows_at(stores.raw, &ctx.current, version, Some(&files))?;
+        let rows = rows_at(stores.store, &ctx.current, version, Some(&files))?;
         for batch in rows.into_iter().flatten() {
             let batch = read_back(batch)?;
             let others: BooleanArray = load_ids(&batch)

@@ -18,7 +18,7 @@ use mergus_sim::SimFileSystem;
 pub const ROOT: &str = "/project";
 
 /// The model under test.
-pub const PATH: &str = "models/marts/fact_sales.sql";
+pub const PATH: &str = "code/models/marts/fact_sales.sql";
 
 /// A project with the models `fact_sales` holding `text`, `stg_orders` and `dim_store`, the
 /// source `erp` with the tables `sales` and `stores`, and the seed `countries`.
@@ -26,17 +26,17 @@ pub fn project(text: &str) -> SimFileSystem {
     let files = SimFileSystem::new();
     for (path, text) in [
         (
-            "project.toml",
+            "code/project.toml",
             "name = \"sales\"\n[seeds.countries.columns]\nid = \"BIGINT\"\n",
         ),
-        ("seeds/countries.csv", "id\n1\n"),
+        ("code/seeds/countries.csv", "id\n1\n"),
         (
-            "sources/erp.toml",
+            "code/sources/erp.toml",
             "kind = \"database\"\nengine = \"postgresql\"\n\
              connection = { secret = \"erp\" }\n[tables.sales]\n[tables.stores]\n",
         ),
-        ("models/staging/stg_orders.sql", "SELECT 1 AS id\n"),
-        ("models/marts/dim_store.sql", "SELECT 1 AS id\n"),
+        ("code/models/staging/stg_orders.sql", "SELECT 1 AS id\n"),
+        ("code/models/marts/dim_store.sql", "SELECT 1 AS id\n"),
         (PATH, text),
     ] {
         let path = Path::new(ROOT).join(path);

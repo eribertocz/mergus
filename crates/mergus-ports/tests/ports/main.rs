@@ -16,6 +16,7 @@ mod python_child;
 mod scratch;
 mod sql_parser;
 mod sql_text;
+mod stores;
 mod streaming;
 
 /// What a person reads of `error`, whose text the message files of a higher layer hold.

@@ -7,8 +7,7 @@
 //! [`CancelToken`](mergus_ports::CancelToken) (MG-REQ-0708). The caller gives the work of each
 //! model: a [`SqlWork`] for DuckDB, a [`PolarsWork`] for the Polars steps of a `.py` model;
 //! the extractions come from `mergus-load`, and `mergus-publish` publishes the candidates.
-//! [`check_storage`] returns a [`StorageProblem`] when raw and gold would sit behind the same
-//! credentials (MG-REQ-0501). [`check_stores`] refuses a store that is not where the project gives
+//! [`check_stores`] refuses a store that is not where the project gives
 //! it (MG-REQ-0530).
 //!
 //! [`edit_model_steps`] adds, edits, renames, moves or deletes a step of a `.sql` model and
@@ -28,7 +27,7 @@
 //! the promotion branch (MG-REQ-1222 to MG-REQ-1225); [`source_commit`] gives the commit a
 //! run is built from (MG-REQ-1209.3).
 //!
-//! [`Intermediates`] stores the intermediates with `materialize = true` in the raw store, apart
+//! [`Intermediates`] stores the intermediates with `materialize = true` in the store, apart
 //! from the raw tables (MG-REQ-0526). [`StepModels`] and [`read_page`] preview a step of a
 //! model and the pages of its result (MG-REQ-0680).
 
@@ -38,14 +37,14 @@ mod change;
 mod compute;
 mod diff;
 mod intermediate;
+mod names;
+mod places;
 mod planning;
 mod preview;
-mod problem;
 mod promote;
 mod reuse;
 mod run;
 mod selection;
-mod separate;
 mod stages;
 mod steps;
 mod stop;
@@ -55,12 +54,12 @@ mod view;
 pub use change::{ChangeClass, ManifestSchema, change_classes, model_code};
 pub use compute::{WorkContext, attach_source, run_parameters, uncarried_columns};
 pub use diff::{DiffError, DiffPorts, DiffProject, diff};
-pub use intermediate::{IntermediatePorts, Intermediates, first_stored, needed_results};
+pub use intermediate::{IntermediatePorts, Intermediates, needed_results};
+pub use places::{check_places, disks_to_tell};
 pub use planning::{Asked, PlannedRun, check_run, plan_run, selected};
 pub use preview::{
     MERGUS, Page, PreviewedStep, StepModels, StepRequest, as_text, preview_step, read_page, salted,
 };
-pub use problem::StorageProblem;
 pub use promote::{
     Git, PromoteError, PromotePorts, PromoteProject, Promoted, Promotion, Source, check_commit,
     promote, read_source, source_commit,
@@ -74,15 +73,15 @@ pub use run::{
     WorkZone, add_uses, judge_results, model_wall_times, plan_project, publishes, read_project,
     sharing, with_macros, with_share,
 };
+pub use run::{SharedLock, ended, shared_lock, shared_store, store_alone};
 pub use selection::{Selected, select};
-pub use separate::check_storage;
 pub use stages::{Ran, Rows, RunProgress, Stage, run_stages};
 pub use steps::{EditedModel, edit_model_steps, save_python_model};
 pub use stop::{
     CycleError, Stop, project_diagnostic, publication_diagnostics, secret_diagnostic,
     warning_diagnostic,
 };
-pub use stores::{MANIFEST_ELSEWHERE, check_stores, named_elsewhere};
+pub use stores::{MANIFEST_ELSEWHERE, check_stores, move_names, named_elsewhere, stores};
 pub use view::{CyclePorts, ProjectView, named_model, readers, seen};
 
 use run::{plan_models, stored_schema};

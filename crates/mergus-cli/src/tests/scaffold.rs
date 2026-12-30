@@ -21,7 +21,7 @@ const SOURCE: &str = "#:schema https://mergus.dev/schemas/source.schema.json\n\
 
 #[test]
 fn mg_req_1304_scaffolding_commands() {
-    let files = project(&[("project.toml", PROJECT)]);
+    let files = project(&[("code/project.toml", PROJECT)]);
     for args in [
         &["new", "model", "orders"][..],
         &["new", "model", "events", "--py"],
@@ -32,15 +32,15 @@ fn mg_req_1304_scaffolding_commands() {
         assert_eq!(outcome.exit, 0, "{args:?}: {outcome:?}");
     }
     for path in [
-        "models/orders.sql",
-        "models/events.py",
-        "models/gold/sales/customers.sql",
-        "sources/crm.toml",
+        "code/models/orders.sql",
+        "code/models/events.py",
+        "code/models/gold/sales/customers.sql",
+        "code/sources/crm.toml",
     ] {
         assert!(exists(&files, path), "{path}");
     }
     assert!(
-        text(&files, "sources/crm.toml")
+        text(&files, "code/sources/crm.toml")
             .unwrap()
             .contains("connection = { secret = \"crm\" }\n")
     );
@@ -51,7 +51,7 @@ fn mg_req_1304_scaffolding_commands() {
     let outcome = mergus_in(&files, &below, &["new", "model", "refunds"], None);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
     assert!(
-        exists(&files, "models/refunds.sql"),
+        exists(&files, "code/models/refunds.sql"),
         "relative to the project root"
     );
     let nowhere = mergus(&project(&[]), &["add", "source", "crm", "--json"]);
@@ -67,26 +67,26 @@ fn mg_req_1350_scaffolding_files() {
 
 /// MG-REQ-1350.1: the model files.
 fn scaffolding_files_1() {
-    let files = project(&[("project.toml", PROJECT)]);
+    let files = project(&[("code/project.toml", PROJECT)]);
     assert_eq!(mergus(&files, &["new", "model", "orders"]).exit, 0);
     assert_eq!(
-        text(&files, "models/orders.sql").unwrap(),
+        text(&files, "code/models/orders.sql").unwrap(),
         "SELECT 1 AS id\n"
     );
     assert_eq!(mergus(&files, &["new", "model", "items", "--sql"]).exit, 0);
     assert_eq!(
-        text(&files, "models/items.sql").unwrap(),
+        text(&files, "code/models/items.sql").unwrap(),
         "SELECT 1 AS id\n"
     );
     let gold = ["new", "model", "customers", "--gold", "sales"];
     assert_eq!(mergus(&files, &gold).exit, 0);
-    let path = "models/gold/sales/customers.sql";
+    let path = "code/models/gold/sales/customers.sql";
     assert_eq!(text(&files, path).unwrap(), "SELECT 1 AS id\n");
 
-    let files = project(&[("project.toml", PROJECT)]);
+    let files = project(&[("code/project.toml", PROJECT)]);
     assert_eq!(mergus(&files, &["new", "model", "orders", "--py"]).exit, 0);
-    assert_eq!(text(&files, "models/orders.py").unwrap(), PYTHON);
-    assert!(!exists(&files, "models/orders.sql"));
+    assert_eq!(text(&files, "code/models/orders.py").unwrap(), PYTHON);
+    assert!(!exists(&files, "code/models/orders.sql"));
     let both = mergus(&files, &["new", "model", "x", "--py", "--sql", "--json"]);
     assert_eq!(
         (both.exit, both.of("diagnostic")[0]["code"].as_str()),
@@ -96,9 +96,9 @@ fn scaffolding_files_1() {
 
 /// MG-REQ-1350.2: the source file.
 fn scaffolding_files_2() {
-    let files = project(&[("project.toml", PROJECT)]);
+    let files = project(&[("code/project.toml", PROJECT)]);
     assert_eq!(mergus(&files, &["add", "source", "crm"]).exit, 0);
-    assert_eq!(text(&files, "sources/crm.toml").unwrap(), SOURCE);
+    assert_eq!(text(&files, "code/sources/crm.toml").unwrap(), SOURCE);
 }
 
 /// The single diagnostic code of `mergus <args> --json` on `files`, after checking the exit
@@ -116,12 +116,13 @@ fn code(files: &dyn FileSystem, args: &[&str]) -> String {
 /// An existing source `crm`.
 const CRM: &str = "kind = \"database\"\nengine = \"postgresql\"\n";
 
+// size: one table: each file a command makes, with its text
 /// MG-REQ-1350.3: invalid and taken names, existing files, `--dry-run`.
 fn scaffolding_files_3() {
     let files = project(&[
-        ("project.toml", PROJECT),
-        ("models/staging/orders.sql", "select 1"),
-        ("sources/crm.toml", CRM),
+        ("code/project.toml", PROJECT),
+        ("code/models/staging/orders.sql", "select 1"),
+        ("code/sources/crm.toml", CRM),
     ]);
     let cases: [(&[&str], &str); 7] = [
         (&["new", "model", "Orders"], "MG-1305"),
@@ -143,8 +144,10 @@ fn scaffolding_files_3() {
         None,
     );
     assert_eq!(existing.exit, 1);
-    assert_eq!(text(&files, "sources/crm.toml").unwrap(), CRM);
-    assert!(!exists(&files, "models/Orders.sql") && !exists(&files, "sources/my-crm.toml"));
+    assert_eq!(text(&files, "code/sources/crm.toml").unwrap(), CRM);
+    assert!(
+        !exists(&files, "code/models/Orders.sql") && !exists(&files, "code/sources/my-crm.toml")
+    );
     let human = mergus(&files, &["new", "model", "Orders"]);
     assert!(
         human.stderr.contains("`orders`"),
@@ -152,11 +155,14 @@ fn scaffolding_files_3() {
         human.stderr
     );
 
-    let files = project(&[("project.toml", PROJECT), ("models/orders.py", "")]);
+    let files = project(&[
+        ("code/project.toml", PROJECT),
+        ("code/models/orders.py", ""),
+    ]);
     assert_eq!(code(&files, &["new", "model", "orders", "--py"]), "MG-1307");
 
     let refused = super::project::ReadOnly {
-        inner: project(&[("project.toml", PROJECT)]),
+        inner: project(&[("code/project.toml", PROJECT)]),
         changes: std::sync::Mutex::new(Vec::new()),
     };
     assert_eq!(code(&refused, &["add", "source", "crm"]), "MG-1308");
@@ -166,17 +172,20 @@ fn scaffolding_files_3() {
 
 /// `--dry-run` lists the files and writes none.
 fn dry_run() {
-    let files = project(&[("project.toml", PROJECT)]);
+    let files = project(&[("code/project.toml", PROJECT)]);
     let cases: [(&[&str], &str); 3] = [
         (
             &["new", "model", "orders", "--dry-run"],
-            "models/orders.sql\n",
+            "code/models/orders.sql\n",
         ),
         (
             &["new", "model", "c", "--gold", "s", "--dry-run"],
-            "models/gold/s/c.sql\n",
+            "code/models/gold/s/c.sql\n",
         ),
-        (&["add", "source", "crm", "--dry-run"], "sources/crm.toml\n"),
+        (
+            &["add", "source", "crm", "--dry-run"],
+            "code/sources/crm.toml\n",
+        ),
     ];
     for (args, listed) in cases {
         let outcome = mergus(&files, args);
@@ -187,21 +196,23 @@ fn dry_run() {
         );
     }
     let root = files.list_dir(Path::new(ROOT)).unwrap();
-    assert_eq!(
-        root,
-        [Path::new(ROOT).join("project.toml")],
-        "nothing written"
-    );
+    let written = files.list_dir(&root[0]).unwrap();
+    assert_eq!(written, [Path::new(ROOT).join("code/project.toml")]);
+    assert_eq!(root, [Path::new(ROOT).join("code")], "nothing written");
 
     let empty = project(&[]);
     let outcome = mergus(&empty, &["init", "--dry-run"]);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
     assert_eq!(
         outcome.stdout,
-        "project.toml\nmodels/\nsources/\n.gitignore\n"
+        "Who can open the store can read all of it, raw too. The catalog is protected by the disk \
+         of this computer, or by the users of PostgreSQL.\n\
+         The disk of this folder is not encrypted, or Mergus cannot tell. Only the disk protects \
+         the catalog, `files/` and data that is not encrypted.\n\
+         code/project.toml\ncode/models/\ncode/sources/\n"
     );
     assert!(empty.list_dir(Path::new(ROOT)).unwrap().is_empty());
-    let taken = project(&[("project.toml", PROJECT)]);
+    let taken = project(&[("code/project.toml", PROJECT)]);
     assert_eq!(code(&taken, &["init", "--dry-run"]), "MG-1307");
     assert_eq!(
         code(&taken, &["new", "model", "Bad", "--dry-run"]),

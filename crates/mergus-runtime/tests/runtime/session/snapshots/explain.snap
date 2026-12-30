@@ -4,7 +4,7 @@ source: crates/mergus-runtime/tests/runtime/session/reading.rs
 
 $ explain cities
 event {"arguments":["explain","cities"],"command":"explain","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
-event {"duration_ms":0,"exit_code":0,"result":{"model":{"file":"models/cities.sql","identifier":"mdl_fdsllyueonvcsyhg","inputs":["orders"],"name":"cities","options":[{"list":false,"name":"by","values":[{"origin":"default","value":"null"}]},{"list":true,"name":"checks","values":[]},{"list":false,"name":"deletes","values":[{"origin":"default","value":"\"ignore\""}]},{"list":false,"name":"fresh","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"inherit","values":[{"origin":"default","value":"true"}]},{"list":false,"name":"key","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"lookback","values":[{"origin":"default","value":"0"}]},{"list":false,"name":"materialize","values":[{"origin":"default","value":"false"}]},{"list":false,"name":"nondeterministic","values":[{"origin":"default","value":"[]"}]},{"list":false,"name":"output","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"owner","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"partition_by","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"pii","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"publish","values":[{"origin":"convention","value":"false"}]},{"list":false,"name":"refresh","values":[{"origin":"default","value":"\"full\""}]},{"list":true,"name":"tags","values":[]},{"list":false,"name":"wall_time","values":[{"origin":"default","value":"null"}]}],"read_by":["best"]}},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+event {"duration_ms":0,"exit_code":0,"result":{"model":{"file":"code/models/cities.sql","identifier":"mdl_fdsllyueonvcsyhg","inputs":["orders"],"name":"cities","options":[{"list":false,"name":"by","values":[{"origin":"default","value":"null"}]},{"list":true,"name":"checks","values":[]},{"list":false,"name":"deletes","values":[{"origin":"default","value":"\"ignore\""}]},{"list":false,"name":"fresh","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"inherit","values":[{"origin":"default","value":"true"}]},{"list":false,"name":"key","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"lookback","values":[{"origin":"default","value":"0"}]},{"list":false,"name":"materialize","values":[{"origin":"default","value":"false"}]},{"list":false,"name":"nondeterministic","values":[{"origin":"default","value":"[]"}]},{"list":false,"name":"output","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"owner","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"partition_by","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"pii","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"publish","values":[{"origin":"convention","value":"false"}]},{"list":false,"name":"refresh","values":[{"origin":"default","value":"\"full\""}]},{"list":true,"name":"tags","values":[]},{"list":false,"name":"wall_time","values":[{"origin":"default","value":"null"}]}],"read_by":["best"]}},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
 Result(
     CommandResult {
         models: None,
@@ -13,7 +13,7 @@ Result(
             ExplainedModel {
                 name: "cities",
                 identifier: "mdl_fdsllyueonvcsyhg",
-                file: "models/cities.sql",
+                file: "code/models/cities.sql",
                 inputs: [
                     "orders",
                 ],
@@ -204,6 +204,8 @@ Result(
         python: None,
         preview: None,
         parameters: None,
+        store_open: None,
+        catalog_move: None,
     },
 )
 exit code 0
@@ -226,6 +228,8 @@ Result(
         python: None,
         preview: None,
         parameters: None,
+        store_open: None,
+        catalog_move: None,
     },
 )
 exit code 0
@@ -284,7 +288,7 @@ document {
         },
         {
           "kind": "option",
-          "name": "--project-file",
+          "name": "--project",
           "repeatable": false,
           "required": false,
           "type": "string"

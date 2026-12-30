@@ -270,7 +270,7 @@ pub fn breaches(
         .collect()
 }
 
-/// `facts` with the `ops.loads` rows `rows` of a run that the ops tables do not hold yet,
+/// `facts` with the `loads` rows `rows` of a run that the ops tables do not hold yet,
 /// such as those of the run that ends (MG-REQ-0731.1): a `succeeded` row checks its raw table
 /// at its `started_at`.
 #[must_use]

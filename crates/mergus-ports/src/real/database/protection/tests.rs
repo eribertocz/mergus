@@ -150,11 +150,14 @@ fn refused_before_any_statement() {
         alias: "raw".to_owned(),
         metadata: format!("postgres:{insecure}"),
         data_path: user_cache.join("data").display().to_string(),
+        encrypted: false,
     };
-    let error = connection.attach_ducklake(&catalog).unwrap_err();
+    let error = connection
+        .attach_ducklake(&catalog, &mergus_ports::DuckLakeAccess::default())
+        .unwrap_err();
     assert_eq!(error.code(), Some("MG-1013"), "{error}");
     let error = connection
-        .attach_ducklake_encrypted(&catalog, &DuckLakeAccess::default())
+        .attach_ducklake(&catalog, &DuckLakeAccess::default())
         .unwrap_err();
     assert_eq!(error.code(), Some("MG-1013"), "{error}");
     assert!(connection.loaded_extensions().is_empty());
@@ -306,7 +309,11 @@ impl DatabaseConnection for Recording {
         Ok(())
     }
 
-    fn attach_ducklake(&mut self, _catalog: &DuckLakeCatalog) -> Result<(), PortError> {
+    fn attach_ducklake(
+        &mut self,
+        _catalog: &DuckLakeCatalog,
+        _access: &mergus_ports::DuckLakeAccess,
+    ) -> Result<(), PortError> {
         Ok(())
     }
 

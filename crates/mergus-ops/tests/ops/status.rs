@@ -67,7 +67,7 @@ fn manifest(tables: Vec<Value>) -> MergusManifest {
 }
 
 #[cfg(test)]
-/// Inserts the `ops.runs` row of `run` in `environment`, started at `started_at`.
+/// Inserts the `runs` row of `run` in `environment`, started at `started_at`.
 fn run(store: &mut OpsStore, run: &str, environment: &str, started_at: &str, status: &str) {
     let params = [
         SqlValue::Text(run.to_owned()),
@@ -78,8 +78,9 @@ fn run(store: &mut OpsStore, run: &str, environment: &str, started_at: &str, sta
     store
         .execute(
             &sql!(
-                "INSERT INTO runs (run_id, command, environment, started_at, status) \
-             VALUES (?, 'run', ?, CAST(? AS TIMESTAMP), ?)"
+                "INSERT INTO {into} (run_id, command, environment, started_at, status) \
+             VALUES (?, 'run', ?, CAST(? AS TIMESTAMP), ?)",
+                into = common::table("runs")
             ),
             &params,
         )
@@ -87,7 +88,7 @@ fn run(store: &mut OpsStore, run: &str, environment: &str, started_at: &str, sta
 }
 
 #[cfg(test)]
-/// Inserts the `ops.steps` row of `run` for `model`, started at `started_at`.
+/// Inserts the `steps` row of `run` for `model`, started at `started_at`.
 fn step(store: &mut OpsStore, run: &str, model: &str, started_at: &str, status: &str) {
     let params = [
         SqlValue::Text(run.to_owned()),
@@ -99,8 +100,9 @@ fn step(store: &mut OpsStore, run: &str, model: &str, started_at: &str, status: 
     store
         .execute(
             &sql!(
-                "INSERT INTO steps (run_id, step_id, model, engine, status, started_at) \
-             VALUES (?, ?, ?, 'duckdb', ?, CAST(? AS TIMESTAMP))"
+                "INSERT INTO {into} (run_id, step_id, model, engine, status, started_at) \
+             VALUES (?, ?, ?, 'duckdb', ?, CAST(? AS TIMESTAMP))",
+                into = common::table("steps")
             ),
             &params,
         )
@@ -178,12 +180,8 @@ fn history(root: &Path) {
         }
     }
     drop(store);
-    let settings = settings(root);
-    FILES.create_dir_all(&settings.reports()).unwrap();
     let report = json!({"run_id": FAILED, "error_code": "MG-0701"});
-    FILES
-        .write(&settings.report(FAILED), report.to_string().as_bytes())
-        .unwrap();
+    common::keep_report(root, FAILED, &report);
 }
 
 #[cfg(test)]
@@ -254,7 +252,7 @@ fn mg_req_1121_status_combines_three_signals() {
         breaches: &breaches,
         now: Timestamp::from_unix_nanos(NOW),
     };
-    let document = status(&database(&root), &FILES, &settings(&root), &checked).unwrap();
+    let document = status(&database(), &FILES, &settings(&root), &checked).unwrap();
     assert_eq!(document.value(), &expected());
 }
 
@@ -269,12 +267,12 @@ fn mg_req_1121_status_without_ops_database_changes_nothing() {
         breaches: &BTreeMap::new(),
         now: Timestamp::from_unix_nanos(NOW),
     };
-    let document = status(&database(&root), &FILES, &settings, &checked).unwrap();
+    let document = status(&database(), &FILES, &settings, &checked).unwrap();
     assert_eq!(
         document.value()["tables"],
         json!([{"name": "gold.sales.shops", "state": "healthy", "reasons": []}])
     );
-    assert!(!FILES.exists(&settings.database()).unwrap());
+    assert!(!FILES.exists(common::file(&settings)).unwrap());
 }
 
 #[cfg(test)]

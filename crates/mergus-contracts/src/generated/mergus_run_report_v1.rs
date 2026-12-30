@@ -199,14 +199,14 @@ pub struct Sample {
     pub model: String,
     /// The test.
     pub test: String,
-    /// The number of rows stored in `ops.failing_rows`.
+    /// The number of rows stored in `failing_rows`.
     pub rows: i64,
 }
 
 impl crate::Contract for MergusRunReport {
     const NAME: &'static str = "mergus_run_report";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.0.0";
+    const SEMANTIC_VERSION: &'static str = "1.0.1";
     const SCHEMA: &'static str =
         include_str!("../../../../schemas/mergus_run_report/v1/schema.json");
 }

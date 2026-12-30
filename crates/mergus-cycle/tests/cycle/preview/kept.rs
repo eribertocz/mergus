@@ -11,12 +11,12 @@ use mergus_cycle::Run;
 use mergus_ports::{CancelToken, FileSystem};
 use mergus_sim::SimFileSystem;
 
-use crate::run_cycle::fixture::{at, end, project, root, tree};
+use crate::run_cycle::fixture::{at, end, project, tree, work};
 
 /// A preview of `model` of the empty project `files`.
 #[cfg(test)]
 fn preview<'a>(files: &'a SimFileSystem, id: &str, model: &str) -> Run<'a> {
-    Run::begin_preview(files, root(), id, CancelToken::new(), model).unwrap()
+    Run::begin_preview(files, work(), id, CancelToken::new(), model).unwrap()
 }
 
 /// The Arrow file of one row, the text `row`.
@@ -58,13 +58,13 @@ fn kept(files: &SimFileSystem, directory: &str) -> Vec<String> {
 
 #[test]
 fn mg_req_0680_3_a_preview_keeps_the_last_result_of_each_step() {
-    const TOTALS: &str = ".mergus/work/previews/totals";
+    const TOTALS: &str = "work/previews/totals";
     let files = project(&[]);
     for name in ["aa", "bb", "cc", "dd"] {
         leave(&files, &format!("{TOTALS}/{name}"), name);
     }
-    leave(&files, ".mergus/work/previews/other/ee", "ee");
-    leave(&files, ".mergus/work/candidates/ff", "ff");
+    leave(&files, "work/previews/other/ee", "ee");
+    leave(&files, "work/candidates/ff", "ff");
     let named = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
         let pairs = pairs.iter();
         pairs
@@ -94,17 +94,17 @@ fn mg_req_0680_3_a_preview_keeps_the_last_result_of_each_step() {
     first.forget("dd").unwrap();
     assert_eq!(kept(&files, TOTALS), ["aa"]);
     end(first);
-    assert_eq!(kept(&files, ".mergus/work/previews/other"), ["ee"]);
-    assert_eq!(kept(&files, ".mergus/work/candidates"), ["ff"]);
+    assert_eq!(kept(&files, "work/previews/other"), ["ee"]);
+    assert_eq!(kept(&files, "work/candidates"), ["ff"]);
 }
 
 #[test]
 fn mg_req_0680_a_preview_reads_the_candidates_of_the_runs() {
     let files = project(&[]);
-    leave(&files, ".mergus/work/candidates/aa", "aa");
-    leave(&files, ".mergus/work/candidates/bb", "bb");
-    leave(&files, ".mergus/work/candidates/dd", "dd");
-    let result = |name: &str| at(&format!(".mergus/work/candidates/{name}/result.arrow"));
+    leave(&files, "work/candidates/aa", "aa");
+    leave(&files, "work/candidates/bb", "bb");
+    leave(&files, "work/candidates/dd", "dd");
+    let result = |name: &str| at(&format!("work/candidates/{name}/result.arrow"));
     files.write(&result("bb"), b"other").unwrap();
     files.write(&result("dd"), &arrow("other")).unwrap();
     let run = preview(&files, "run1", "totals");
@@ -117,12 +117,12 @@ fn mg_req_0680_a_preview_reads_the_candidates_of_the_runs() {
     assert_eq!(run.candidate("cc").unwrap(), None);
     end(run);
     // A result that is not complete is not deleted either: it is not the preview's.
-    assert_eq!(kept(&files, ".mergus/work/candidates"), ["aa", "bb", "dd"]);
+    assert_eq!(kept(&files, "work/candidates"), ["aa", "bb", "dd"]);
 }
 
 #[test]
 fn mg_req_0707_a_run_deletes_only_the_damaged_results_it_reads() {
-    const CANDIDATES: &str = ".mergus/work/candidates";
+    const CANDIDATES: &str = "work/candidates";
     let files = project(&[]);
     for name in ["aa", "bb", "cc"] {
         leave(&files, &format!("{CANDIDATES}/{name}"), name);
@@ -131,7 +131,7 @@ fn mg_req_0707_a_run_deletes_only_the_damaged_results_it_reads() {
         let result = at(&format!("{CANDIDATES}/{name}/result.arrow"));
         files.write(&result, &arrow("other")).unwrap();
     }
-    let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, work(), "run1", CancelToken::new()).unwrap();
     // Their ends open: the run takes the three.
     assert_eq!(run.available().len(), 3);
     let read = BTreeSet::from(["aa", "bb", "missing"].map(str::to_owned));

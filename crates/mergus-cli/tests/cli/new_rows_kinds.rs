@@ -40,7 +40,7 @@ fn mg_req_0711_rows_of_a_changed_file_leave_gold() {
     let root = orders_project("file-rows-leave");
     let source = "kind = \"files\"\nlocation = \"data\"\n\n[tables.orders]\n\
                   path = \"*.csv\"\nformat = \"csv\"\n";
-    write(&root.join("sources").join("shop.toml"), source);
+    write(&root.join("code/sources").join("shop.toml"), source);
     let file = |name: &str| root.join("data").join(name);
     write(&file("a.csv"), "order_id,amount\n1,10\n");
     write(&file("b.csv"), "order_id,amount\n2,20\n");
@@ -61,7 +61,7 @@ fn mg_req_0711_source_without_raw_is_computed_on_every_run() {
     let root = orders_project("raw-off-rows");
     let source = "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"shop.duckdb\"\n\
                   raw = false\n\n[tables.orders]\nkey = \"order_id\"\ndeletes = \"none\"\n";
-    write(&root.join("sources").join("shop.toml"), source);
+    write(&root.join("code/sources").join("shop.toml"), source);
     in_shop(
         &root,
         &[
@@ -82,13 +82,13 @@ fn mg_req_0711_changed_seed_reaches_gold() {
     }
     let root = orders_project("seed-rows");
     write(
-        &root.join("models").join("stg_orders.sql"),
+        &root.join("code/models").join("stg_orders.sql"),
         "SELECT id AS order_id, id * 10 AS amount FROM raw.seed__codes",
     );
     assert_eq!(actions(&succeeded(&root)), both("compute"));
     assert_eq!(gold_rows(&root), [(7, 70), (8, 80)]);
     assert_eq!(actions(&succeeded(&root)), both("skip"));
-    write(&root.join("seeds").join("codes.csv"), "id\n7\n9\n");
+    write(&root.join("code/seeds").join("codes.csv"), "id\n7\n9\n");
     assert_eq!(actions(&succeeded(&root)), both("compute"));
     assert_eq!(gold_rows(&root), [(7, 70), (9, 90)]);
 }
@@ -109,11 +109,9 @@ fn mg_req_0711_plan_extracts_nothing_and_says_a_run_may_compute() {
     );
     let first = planned(&root);
     assert!(first.contains("compute stg_orders (no_result)"), "{first}");
-    let catalogs = root.parent().unwrap().join("catalogs");
-    assert_eq!(
-        RealFileSystem.list_dir(&catalogs).unwrap(),
-        [] as [std::path::PathBuf; 0],
-        "`mergus plan` creates no catalog"
+    assert!(
+        !RealFileSystem.exists(&root.join("warehouse")).unwrap(),
+        "`mergus plan` creates no store"
     );
 
     succeeded(&root);
@@ -148,7 +146,7 @@ fn mg_req_0652_period_model_whose_input_changed_is_computed_whole() {
         ],
     );
     write(
-        &root.join("models").join("stg_orders.sql"),
+        &root.join("code/models").join("stg_orders.sql"),
         "SELECT order_id, amount, sold_at FROM raw.shop__orders",
     );
     write(

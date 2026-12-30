@@ -2,7 +2,6 @@
 
 cycle-never-published = el entorno `{ $environment }` nunca publicó: no tiene un manifiesto actual
 cycle-unreadable = el entorno `{ $environment }` no se puede comparar: { $reason }
-cycle-shared-store = `{ $path }` línea { $line }: raw y gold están detrás de la misma { $key } `{ $value }`; raw y gold tienen que ser almacenes separados, cada uno con sus propias credenciales
 cycle-not-prod-store = `{ $environment }` no se puede promover a `prod`: la promoción necesita un entorno que escriba en el almacén de `prod`, como `staging`
 cycle-promote-never-published = el entorno `{ $environment }` nunca publicó: no tiene un manifiesto actual
 cycle-not-on-branch = el commit `{ $commit }` no es alcanzable desde la rama `{ $branch }`: solo un commit de `{ $branch }` se promueve a `prod`
@@ -53,14 +52,11 @@ cycle-source-no-connection = el origen `{ $name }` no tiene conexión
 cycle-source-refused = origen `{ $name }`: { $error }
 cycle-extracts = esta versión de Mergus extrae archivos, PostgreSQL y DuckDB
 cycle-no-model = no hay un modelo `{ $name }`
-cycle-no-raw-zone = el proyecto no tiene una zona raw
-cycle-not-a-reference = `{ $secret }` no es una referencia de secreto
 cycle-read-in-place = `{ $path }` lee `{ $input }`, que raw no contiene: su origen se lee en su sitio
 cycle-no-python-located = `{ $path }` es un paso de Polars, pero no se encontró ningún Python
 cycle-no-raw-columns = raw no tiene columnas de `{ $name }`, que un paso lee
 cycle-no-step-in = `{ $path }` no tiene un paso `{ $name }`
 cycle-no-value = `{ $path }`: no hay un valor de `{ $name }`
-cycle-cloud-gold = esta versión no puede leer los manifiestos de un gold `cloud`
 cycle-schema-not-json = su documento `catalog_schema` no es JSON: { $error }
 cycle-not-a-snapshot = la instantánea fijada `{ $snapshot }` de `{ $table }` no es una instantánea de DuckLake
 cycle-of = `{ $name }`: { $error }
@@ -77,7 +73,6 @@ cycle-model-step = modelo `{ $model }`, paso `{ $step }`: { $message }
 cycle-step-of = modelo `{ $model }`, paso `{ $step }`
 cycle-never-loaded = { $reads }: `{ $input }` nunca se cargó, y una vista previa no carga nada; ejecuta antes `mergus run { $model }`
 cycle-no-step = no hay un paso `{ $name }`
-cycle-prod-no-gold = `prod` no tiene gold
 cycle-mixed-run = la ejecución reutiliza las entradas de `prod` de { $reused } y calcula { $computed }; hasta la fase 0.13 una ejecución así no publica nada: sus resultados quedan como candidatos en work
 cycle-no-entry = el manifiesto no tiene una entrada para `{ $model }`
 cycle-no-pin = `{ $name }` no tiene una instantánea fijada
@@ -105,6 +100,21 @@ cycle-hint-unique = Cambia el nombre de uno de los dos archivos para que cada no
 cycle-hint-rename = Ponle el nombre válido que sugiere el mensaje.
 cycle-hint-secret = Guarda el valor en un almacén de secretos y haz referencia a él como `{"{"} secret = "<name>" {"}"}`.
 cycle-hint-run = Ejecuta `{ $command }`.
-cycle-bring-back = Vuelve a llevar la carpeta completa del almacén de { $zone } a `{ $folder }`.
-cycle-put-back = Devuelve los datos del almacén de { $zone } a `{ $remembered }`.
-cycle-store-refused = el almacén de { $zone } `{ $location }` no se puede usar: { $error }
+cycle-bring-back = Vuelve a llevar la carpeta completa del almacén a `{ $folder }`.
+cycle-put-back = Devuelve los datos del almacén a `{ $remembered }`.
+cycle-store-refused = el almacén `{ $location }` no se puede usar: { $error }
+cycle-place-in-code = `{ $key }` es `{ $place }`, dentro de `code/`, que solo guarda código y va a Git
+cycle-move-out-of-code = Indica otra carpeta, o quita la clave para usar la del proyecto.
+cycle-network-catalog = el catálogo del almacén está en `{ $place }`, una carpeta de la red ({ $kind }): SQLite puede perder datos ahí
+cycle-keep-catalog-here = Deja `[warehouse] location` en una carpeta de este equipo; `data` puede seguir en la red. O guarda el catálogo en PostgreSQL con `[warehouse] catalog`.
+cycle-network-folder = `{ $key }` es `{ $place }`, una carpeta de la red ({ $kind }): una carga es más lenta ahí, y se detiene cuando la red falla
+cycle-place-not-writable = Mergus no puede escribir en `{ $place }`, el lugar de `{ $key }`: { $error }
+cycle-place-is-a-file = `{ $file }` es un archivo, donde debe haber una carpeta
+cycle-let-mergus-write = Da permiso de escritura ahí a tu usuario, o indica otra carpeta.
+cycle-place-of-another-project = `{ $place }` es del proyecto `{ $other }`, y este es `{ $name }`
+cycle-name-of-a-person = el almacén ya tiene `{ $name }`, que no hizo Mergus, así que el proyecto no puede usar ese nombre
+cycle-free-the-name = Dale otro nombre a lo que crea `{ $name }` en el proyecto, o renombra o borra lo que el almacén tiene con ese nombre si nadie lo necesita.
+cycle-choose-another-place = Indica otro lugar en `code/project.toml`. Si es el mismo proyecto con un nombre nuevo, vuelve a poner `name = "{ $other }"`.
+cycle-say-the-same-encryption = Escribe `encrypted = { $encrypted }` en `[warehouse]`: un almacén está cifrado, o no, desde su primera tabla.
+cycle-store-not-connected = PostgreSQL no abrió el almacén con esta conexión
+cycle-no-project-name = la tabla `mergus.project` del almacén no contiene texto

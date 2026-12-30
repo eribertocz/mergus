@@ -13,7 +13,8 @@ use mergus_publish::{JudgedResults, ResultTests, ResultVerdict, TestedResult};
 use mergus_sim::{CrashingFileSystem, SimCrash, SimFileSystem};
 
 use crate::run_cycle::fixture::{
-    BIG, Log, STG, at, cleared, database, end, fingerprint, models, plan, project, read, root,
+    BIG, Log, STG, at, cleared, database, end, fingerprint, models, plan, project, read,
+    work as folder,
 };
 use crate::run_cycle::live::live;
 use crate::run_cycle::results::damage;
@@ -51,10 +52,10 @@ impl ResultTests for Left {
 #[cfg(test)]
 fn both() -> SimFileSystem {
     project(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("models/stg_orders.sql", STG),
-        ("models/orders_big.sql", BIG),
-        ("models/orders_same.sql", BIG),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/models/stg_orders.sql", STG),
+        ("code/models/orders_big.sql", BIG),
+        ("code/models/orders_same.sql", BIG),
     ])
 }
 
@@ -64,7 +65,7 @@ fn both() -> SimFileSystem {
 #[cfg(test)]
 fn ran(files: &SimFileSystem, id: &str, tests: &Left) -> (String, bool, bool) {
     let (database, project) = (database(), read(files));
-    let run = Run::begin(files, root(), id, CancelToken::new()).unwrap();
+    let run = Run::begin(files, folder(), id, CancelToken::new()).unwrap();
     let planned = plan(&project, &BTreeSet::new(), 1);
     let mut work = models(files, &database, &project, &Log::default(), None);
     let adopted = run.adopt(&planned).unwrap().with_tests(tests);
@@ -72,13 +73,11 @@ fn ran(files: &SimFileSystem, id: &str, tests: &Left) -> (String, bool, bool) {
     assert_eq!(ended.is_err(), tests.blocks.is_some(), "{ended:?}");
     end(run);
     let shared = fingerprint(&planned, "orders_big");
-    let complete = at(".mergus/work/candidates")
-        .join(&shared)
-        .join("complete.json");
+    let complete = at("work/candidates").join(&shared).join("complete.json");
     let document: serde_json::Value =
         serde_json::from_slice(&files.read(&complete).unwrap()).unwrap();
-    let Found { proved, unproved } = Run::results(files, root()).unwrap();
-    let next = Run::begin(files, root(), "next", CancelToken::new()).unwrap();
+    let Found { proved, unproved } = Run::results(files, folder()).unwrap();
+    let next = Run::begin(files, folder(), "next", CancelToken::new()).unwrap();
     assert_eq!(next.found().proved, proved);
     assert_eq!(next.found().unproved, unproved);
     assert_eq!(next.available(), &proved);
@@ -123,9 +122,7 @@ fn mg_req_0803_3_a_result_that_replaces_a_damaged_one_waits_for_its_own_tests() 
     assert_eq!(ran(&files, "run1", &NONE), ("run1".into(), true, true));
     let project = read(&files);
     let shared = fingerprint(&plan(&project, &BTreeSet::new(), 1), "orders_big");
-    let rows = at(".mergus/work/candidates")
-        .join(shared)
-        .join("result.arrow");
+    let rows = at("work/candidates").join(shared).join("result.arrow");
     let whole = files.read(&rows).unwrap();
     for (id, tests, proved) in [("run2", &left, false), ("run3", &NONE, true)] {
         damage(&files, &rows);
@@ -155,9 +152,12 @@ fn mg_req_0803_3_a_result_that_replaces_a_failed_one_waits_for_its_own_tests() {
 #[test]
 fn mg_req_0803_3_only_the_run_that_tests_a_result_takes_it_unproved() {
     let gold = [
-        ("project.toml", "name = \"sales\"\n"),
-        ("models/stg_orders.sql", STG),
-        ("models/gold/sales/orders.sql", "SELECT id FROM stg_orders"),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/models/stg_orders.sql", STG),
+        (
+            "code/models/gold/sales/orders.sql",
+            "SELECT id FROM stg_orders",
+        ),
     ];
     let project = read(&project(&gold));
     let first = plan(&project, &BTreeSet::new(), 1);
@@ -205,13 +205,13 @@ fn mg_req_0803_3_a_crash_never_leaves_a_result_without_its_mark() {
         let dying = CrashingFileSystem::new(files.clone(), Arc::clone(&crash));
         let project = read(files.as_ref());
         let planned = plan(&project, &BTreeSet::new(), 1);
-        if let Ok(run) = Run::begin(&dying, root(), "run1", CancelToken::new()) {
+        if let Ok(run) = Run::begin(&dying, folder(), "run1", CancelToken::new()) {
             let mut work = models(files.as_ref(), &database, &project, &Log::default(), None);
             if let Ok(adopted) = run.adopt(&planned) {
                 let _ = run.execute(&adopted.with_tests(&tests), &cleared(), &mut work);
             }
         }
-        let candidate = at(".mergus/work/candidates").join(fingerprint(&planned, "orders_big"));
+        let candidate = at("work/candidates").join(fingerprint(&planned, "orders_big"));
         for model in tests.left {
             if files.exists(&candidate.join("models").join(model)).unwrap() {
                 owned += 1;
@@ -242,16 +242,16 @@ fn mg_req_0803_3_stage_6_proves_or_discards_the_results_it_tests() {
                 passed: passed.iter().map(|model| (&*shared, *model)).collect(),
                 failed: failed.to_vec(),
             };
-            let run = ("run2", &*at(".mergus/work/runs/run2"));
-            judge_results(&files, root(), run, &judged).unwrap();
-            Run::results(&files, root()).unwrap()
+            let run = ("run2", &*at("work/runs/run2"));
+            judge_results(&files, folder(), run, &judged).unwrap();
+            Run::results(&files, folder()).unwrap()
         };
         assert!(judge(&["orders_big"], &[]).unproved.contains(&shared));
         assert!(judge(&["orders_same"], &[]).proved.contains(&shared));
 
         let found = judge(&[], &[&shared]);
         assert!(!found.proved.contains(&shared) && !found.unproved.contains(&shared));
-        let dir = at(".mergus/work/candidates").join(&shared);
+        let dir = at("work/candidates").join(&shared);
         assert_eq!(files.exists(&dir).unwrap(), beside);
     }
 }

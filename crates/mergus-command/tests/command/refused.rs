@@ -80,10 +80,10 @@ fn mg_req_0297_an_argument_that_is_missing_is_named() {
 #[test]
 fn mg_req_0359_a_value_that_is_not_allowed_names_the_closest() {
     assert_eq!(
-        refused("init --profile=locla"),
-        "`locla` is not a value of `--profile` Use `local`."
+        refused("catalog move --to=postgre"),
+        "`postgre` is not a value of `--to` Use `postgres`."
     );
-    assert_eq!(refused("init --profile=local"), "");
+    assert_eq!(refused("catalog move --to=postgres"), "");
 }
 
 #[test]

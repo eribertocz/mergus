@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::support::work_of;
 use mergus_ports::real::{RealEnvironment, RealFileSystem, RealProcess, RealPython};
 use mergus_ports::{Environment, FileSystem, Process, ProcessCommand, Python};
 use serde_json::Value;
@@ -105,15 +106,15 @@ fn run(root: &Path) -> (Vec<Value>, Option<i32>, String) {
 #[test]
 fn mg_req_0704_polars_step_executes_in_run() {
     let root = scratch("polars-run");
-    write(&root.join("project.toml"), PROJECT);
-    write(&root.join("models").join("stg_sales.sql"), STG);
-    write(&root.join("models").join("sales_usd.py"), MODEL);
+    write(&root.join("code/project.toml"), PROJECT);
+    write(&root.join("code/models").join("stg_sales.sql"), STG);
+    write(&root.join("code/models").join("sales_usd.py"), MODEL);
     let Some(interpreter) = polars_python(&root) else {
         return;
     };
     // The managed environment is a download: the run uses the Python that was found.
     write(
-        &root.join("project.toml"),
+        &root.join("code/project.toml"),
         &format!("{PROJECT}[python]\ninterpreter = '{interpreter}'\n"),
     );
     let (events, code, stderr) = run(&root);
@@ -140,9 +141,7 @@ fn mg_req_0704_polars_step_executes_in_run() {
     assert_eq!(finished["status"], "succeeded", "{finished}");
     assert_eq!(finished["rows"], 2, "{finished}");
     let id = finished["step_id"].as_str().unwrap();
-    let result = root
-        .join(".mergus")
-        .join("work")
+    let result = work_of(&root)
         .join("candidates")
         .join(id)
         .join("result.arrow");
@@ -171,17 +170,17 @@ def counted(numbered):
 #[test]
 fn mg_req_0679_a_run_counts_rows_no_column_of_which_is_read() {
     let root = scratch("polars-counting");
-    write(&root.join("project.toml"), PROJECT);
+    write(&root.join("code/project.toml"), PROJECT);
     write(
-        &root.join("models").join("stg_sales.sql"),
+        &root.join("code/models").join("stg_sales.sql"),
         "SELECT range AS id, range * 2 AS amount FROM range(200000)",
     );
-    write(&root.join("models").join("counted.py"), COUNTING);
+    write(&root.join("code/models").join("counted.py"), COUNTING);
     let Some(interpreter) = polars_python(&root) else {
         return;
     };
     write(
-        &root.join("project.toml"),
+        &root.join("code/project.toml"),
         &format!("{PROJECT}[python]\ninterpreter = '{interpreter}'\n"),
     );
     let (events, code, stderr) = run(&root);
@@ -197,7 +196,7 @@ fn mg_req_0679_a_run_counts_rows_no_column_of_which_is_read() {
 /// The candidate of every step of the run in `root` is complete; nothing is left in scratch.
 #[cfg(test)]
 fn work_zone(root: &Path) {
-    let candidates = root.join(".mergus").join("work").join("candidates");
+    let candidates = work_of(root).join("candidates");
     let complete = RealFileSystem
         .list_dir(&candidates)
         .unwrap()
@@ -205,7 +204,7 @@ fn work_zone(root: &Path) {
         .filter(|entry| RealFileSystem.exists(&entry.join("complete.json")).unwrap())
         .count();
     assert_eq!(complete, 2);
-    let runs = root.join(".mergus").join("work").join("runs");
+    let runs = work_of(root).join("runs");
     assert!(RealFileSystem.list_dir(&runs).unwrap().is_empty());
 }
 
@@ -261,13 +260,13 @@ def steps(stg_sales):
 #[test]
 fn mg_req_0688_9_a_step_changes_no_other_process() {
     let root = scratch("polars-processes");
-    write(&root.join("models").join("stg_sales.sql"), STG);
-    write(&root.join("models").join("steps.py"), ON_PROCESSES);
+    write(&root.join("code/models").join("stg_sales.sql"), STG);
+    write(&root.join("code/models").join("steps.py"), ON_PROCESSES);
     let Some(interpreter) = polars_python(&root) else {
         return;
     };
     write(
-        &root.join("project.toml"),
+        &root.join("code/project.toml"),
         &format!("{PROJECT}[python]\ninterpreter = '{interpreter}'\n"),
     );
     let (events, code, stderr) = run(&root);

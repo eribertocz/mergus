@@ -2,7 +2,6 @@
 
 cycle-never-published = the environment `{ $environment }` never published: it has no current manifest
 cycle-unreadable = the environment `{ $environment }` cannot be compared: { $reason }
-cycle-shared-store = `{ $path }` line { $line }: raw and gold are behind the same { $key } `{ $value }`; raw and gold must be separate stores, each with its own credentials
 cycle-not-prod-store = `{ $environment }` cannot be promoted to `prod`: promotion needs an environment that writes to the `prod` store, such as `staging`
 cycle-promote-never-published = the environment `{ $environment }` never published: it has no current manifest
 cycle-not-on-branch = the commit `{ $commit }` is not reachable from the branch `{ $branch }`: only a commit of `{ $branch }` is promoted to `prod`
@@ -50,14 +49,11 @@ cycle-source-no-connection = source `{ $name }` has no connection
 cycle-source-refused = source `{ $name }`: { $error }
 cycle-extracts = this version of Mergus extracts files, PostgreSQL and DuckDB
 cycle-no-model = no model `{ $name }`
-cycle-no-raw-zone = the project has no raw zone
-cycle-not-a-reference = `{ $secret }` is not a secret reference
 cycle-read-in-place = `{ $path }` reads `{ $input }`, which raw does not hold: its source is read in place
 cycle-no-python-located = `{ $path }` is a Polars step, but no Python was located
 cycle-no-raw-columns = raw has no columns of `{ $name }`, which a step reads
 cycle-no-step-in = `{ $path }` has no step `{ $name }`
 cycle-no-value = `{ $path }`: no value of `{ $name }`
-cycle-cloud-gold = the manifests of a `cloud` gold cannot be read by this release
 cycle-schema-not-json = its `catalog_schema` document is not JSON: { $error }
 cycle-not-a-snapshot = the pinned snapshot `{ $snapshot }` of `{ $table }` is not a DuckLake snapshot
 cycle-of = `{ $name }`: { $error }
@@ -74,7 +70,6 @@ cycle-model-step = model `{ $model }`, step `{ $step }`: { $message }
 cycle-step-of = model `{ $model }`, step `{ $step }`
 cycle-never-loaded = { $reads }: `{ $input }` was never loaded, and a preview loads nothing; run `mergus run { $model }` first
 cycle-no-step = no step `{ $name }`
-cycle-prod-no-gold = `prod` has no gold
 cycle-mixed-run = the run reuses the `prod` entries of { $reused } and computes { $computed }; until phase 0.13 such a run publishes nothing: its results stay as candidates in work
 cycle-no-entry = the manifest has no entry for `{ $model }`
 cycle-no-pin = `{ $name }` has no pinned snapshot
@@ -102,6 +97,21 @@ cycle-hint-unique = Rename one of the two files so that every model name is uniq
 cycle-hint-rename = Rename it to the valid name the message suggests.
 cycle-hint-secret = Store the value in a secret backend and reference it as `{"{"} secret = "<name>" {"}"}`.
 cycle-hint-run = Run `{ $command }`.
-cycle-bring-back = Bring the whole folder of the { $zone } store to `{ $folder }` again.
-cycle-put-back = Put the data of the { $zone } store back in `{ $remembered }`.
-cycle-store-refused = the { $zone } store `{ $location }` cannot be used: { $error }
+cycle-bring-back = Bring the whole folder of the warehouse to `{ $folder }` again.
+cycle-put-back = Put the data of the warehouse back in `{ $remembered }`.
+cycle-store-refused = the warehouse `{ $location }` cannot be used: { $error }
+cycle-place-in-code = `{ $key }` is `{ $place }`, inside `code/`, which holds only code and goes to Git
+cycle-move-out-of-code = Name another folder, or leave the key out to use the one of the project.
+cycle-network-catalog = the catalog of the warehouse is in `{ $place }`, a folder of the network ({ $kind }): SQLite can lose data there
+cycle-keep-catalog-here = Keep `[warehouse] location` in a folder of this computer; `data` may stay on the network. Or keep the catalog in PostgreSQL with `[warehouse] catalog`.
+cycle-network-folder = `{ $key }` is `{ $place }`, a folder of the network ({ $kind }): a load is slower there, and stops when the network does
+cycle-place-not-writable = Mergus cannot write in `{ $place }`, the place of `{ $key }`: { $error }
+cycle-place-is-a-file = `{ $file }` is a file, where a folder has to be
+cycle-let-mergus-write = Give your user permission to write there, or name another folder.
+cycle-place-of-another-project = `{ $place }` is of the project `{ $other }`, and this one is `{ $name }`
+cycle-name-of-a-person = the store has already `{ $name }`, which Mergus did not make, so the project cannot use that name
+cycle-free-the-name = Give another name to what makes `{ $name }` in the project, or rename or delete what the store has under that name if nobody needs it.
+cycle-choose-another-place = Name another place in `code/project.toml`. If this is the same project with a new name, put `name = "{ $other }"` back.
+cycle-say-the-same-encryption = Write `encrypted = { $encrypted }` in `[warehouse]`: a store is encrypted, or not, from its first table on.
+cycle-store-not-connected = PostgreSQL did not open the warehouse with this connection
+cycle-no-project-name = the table `mergus.project` of the warehouse does not hold text

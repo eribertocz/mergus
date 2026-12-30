@@ -1,4 +1,4 @@
-//! A raw catalog that cannot be attached: the failure keeps its kind (MG-REQ-0153), and never
+//! A store that cannot be attached: the failure keeps its kind (MG-REQ-0153), and never
 //! DuckDB's text, which can hold the connection of the catalog.
 
 use std::collections::BTreeMap;
@@ -52,8 +52,9 @@ fn failures() -> [(PortError, &'static str); 8] {
         ),
         (place().failed(SECRET), "the connection failed"),
         (
-            PortError::UnencryptedCatalog {
+            PortError::OtherEncryption {
                 catalog: connection,
+                encrypted: true,
             },
             "encrypted",
         ),
@@ -61,7 +62,7 @@ fn failures() -> [(PortError, &'static str); 8] {
 }
 
 #[test]
-fn mg_req_0153_a_raw_catalog_not_attached_keeps_the_kind_of_its_failure() {
+fn mg_req_0153_a_store_not_attached_keeps_the_kind_of_its_failure() {
     let Some(store) = Store::new() else {
         return;
     };
@@ -77,13 +78,10 @@ fn mg_req_0153_a_raw_catalog_not_attached_keeps_the_kind_of_its_failure() {
     let plan = store.plan("prod", &stored);
     for (error, part) in failures() {
         let database = Refusing(error);
-        let raw = store.open_on(&database, "prod").unwrap();
+        let raw = store.open_on(&database, "prod");
         let message = raw.mark_used(&plan, &stored).unwrap_err().message;
         assert!(message.to_string().contains(part), "{part}: {message}");
-        assert!(
-            message.to_string().contains("catalog.ducklake"),
-            "{message}"
-        );
+        assert!(message.to_string().contains("catalog.sqlite"), "{message}");
         assert!(!message.to_string().contains(SECRET), "{message}");
     }
 }

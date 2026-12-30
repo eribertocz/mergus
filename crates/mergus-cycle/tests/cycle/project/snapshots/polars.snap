@@ -99,7 +99,7 @@ PreviewedStep {
         UsedParameter {
             name: "rate",
             value: "2",
-            origin: "project.toml",
+            origin: "code/project.toml",
         },
     ],
     warnings: [],
@@ -152,7 +152,7 @@ PreviewedStep {
         UsedParameter {
             name: "rate",
             value: "2",
-            origin: "project.toml",
+            origin: "code/project.toml",
         },
     ],
     warnings: [],

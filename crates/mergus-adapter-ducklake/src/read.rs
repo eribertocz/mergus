@@ -93,10 +93,12 @@ impl DuckLakeAdapter {
 
     /// Whether the catalog holds `table` at the snapshot `id`; a catalog that cannot tell
     /// holds it, so that the read that failed says why.
-    fn holds(&self, table: &str, id: i64) -> Result<bool, AdapterError> {
-        let query = sql::table_exists(self.alias_name());
+    pub(crate) fn holds(&self, table: &str, id: i64) -> Result<bool, AdapterError> {
+        let query = sql::table_exists(self.session().tables());
         let at = SqlValue::Integer(id);
-        let params = [SqlValue::Text(table.to_owned()), at.clone(), at];
+        let (schema, name) = sql::parts(table);
+        let [schema, name] = [schema, name].map(|part| SqlValue::Text(part.to_owned()));
+        let params = [schema, name, at.clone(), at];
         let Ok(rows) = self.connection().query_arrow(&query, &params) else {
             return Ok(true);
         };

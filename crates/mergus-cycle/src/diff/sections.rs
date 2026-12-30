@@ -112,7 +112,7 @@ fn described(schema: &Value, table: &str) -> BTreeMap<String, Column> {
 
 /// Each test of each model of `models`, with its status in the run that published each
 /// manifest, sorted by model then test (MG-REQ-1221.6). `owners` gives the model of a
-/// table, which the `ops.quality` rows name.
+/// table, which the `quality` rows name.
 pub(super) fn tests(
     models: &[Model],
     owners: &BTreeMap<String, String>,

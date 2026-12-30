@@ -57,7 +57,7 @@
     },
     "report": {
       "$ref": "#/$defs/run_report",
-      "description": "The run report of the run (`mergus_run_report` 1.0.0); absent when the run has no report."
+      "description": "The run report of the run (`mergus_run_report` 1.0.1); absent when the run has no report."
     },
     "timed_out": {
       "description": "Whether `--wait` reached its timeout before the run ended.",
@@ -405,7 +405,7 @@
           "type": "string"
         },
         "rows": {
-          "description": "The number of rows stored in `ops.failing_rows`.",
+          "description": "The number of rows stored in `failing_rows`.",
           "type": "integer"
         }
       }

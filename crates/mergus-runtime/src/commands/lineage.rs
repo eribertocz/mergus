@@ -5,19 +5,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use mergus_adapter_ducklake::{Zone, zone_storage};
-use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
+use mergus_catalog::{DocumentId, DocumentKind};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::names::catalog::{COLUMNS, NAME, RELATIONS, SOURCE};
-use mergus_ops::{Direction, OpsSettings, Traced};
+use mergus_ops::{Direction, Traced};
 use mergus_project::{
     Configuration, Layout, ModelLanguage, closest_name, read_configuration, read_layout,
 };
-use mergus_publish::current_manifest;
+use mergus_publish::{current_manifest, published_in};
 use serde_json::Value;
 
 use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
+use crate::commands::ops::settings;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{TARGET, UPSTREAM};
@@ -39,7 +39,7 @@ const NEVER_PUBLISHED: &str = "MG-1206";
 /// # Errors
 ///
 /// Fails with [`CommandError::Unreadable`] when the project, the manifest, its `catalog_schema` or
-/// the ops tables cannot be read, and with [`CommandError::Internal`] without an ops database.
+/// the ops tables cannot be read, and with [`CommandError::Internal`] without operations.
 pub(crate) fn document(
     ports: &Ports<'_>,
     invocation: &Invocation,
@@ -177,12 +177,10 @@ fn walk(
         column,
         direction,
     };
-    let settings = OpsSettings::of_project(read.root, Some(&read.configuration.project.value));
-    let database = read
-        .ports
-        .ops_waiting()
-        .ok_or_else(|| CommandError::Internal(text!("runtime-no-ops-database")))?;
-    mergus_ops::lineage(&database, read.ports.files, &settings, &traced)
+    let ports = read.ports;
+    let settings = settings(ports, read.root)?;
+    let database = ports.operations()?;
+    mergus_ops::lineage(database, read.ports.files, &settings, &traced)
         .map_err(|error| CommandError::Unreadable(error.text()))
 }
 
@@ -202,23 +200,14 @@ fn schema_columns(
     manifest: &MergusManifest,
     table: &str,
 ) -> Result<Vec<String>, CommandError> {
-    let gold = zone_storage(read.configuration)
-        .into_iter()
-        .find(|storage| storage.zone == Zone::Gold)
-        .ok_or_else(|| CommandError::Internal(text!("runtime-no-gold")))?;
-    let location = Path::new(&gold.location);
-    let location = if location.is_absolute() {
-        location.to_path_buf()
-    } else {
-        read.root.join(location)
-    };
+    let published = published_in(read.ports.files, &read.configuration.warehouse(read.root));
     let id = DocumentId {
         origin: manifest.schema_document_id.origin.clone(),
         snapshot: manifest.schema_document_id.snapshot.clone(),
     };
     let unreadable =
         |reason: Text| CommandError::Unreadable(text!("runtime-schema-unreadable", reason));
-    let bytes = CatalogStore::local(read.ports.files, &location)
+    let bytes = published
         .read_document(DocumentKind::Schema, &id)
         .map_err(|error| unreadable(error.text()))?;
     let schema: Value = serde_json::from_slice(&bytes)

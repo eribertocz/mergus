@@ -1,6 +1,5 @@
 //! Stages 1 to 5, and what they say.
 
-use mergus_contracts::hash::sha256_hex;
 use mergus_cycle::StepRequest;
 use mergus_ports::FileSystem as _;
 use mergus_sim::SimKeychain;
@@ -10,36 +9,35 @@ use super::{Machine, assert_story};
 /// A project of a seed, a source and the models that read them.
 const SHOP: [(&str, &str); 9] = [
     (
-        "project.toml",
-        "name = \"shop\"\n[parameters]\nleast = 2\n[raw]\nprofile = \"local\"\n\
-         location = \"<directory>/raw\"\n[ops]\nprofile = \"local\"\n\
-         location = \"<directory>/ops\"\n[environments.dev-ana]\n[seeds.codes]\ncolumns = { id = \"BIGINT\", city = \"VARCHAR\" }\n",
+        "code/project.toml",
+        "name = \"shop\"\n[parameters]\nleast = 2\n[warehouse]\n\
+         location = \"<directory>/raw\"\n[environments.dev-ana]\n[seeds.codes]\ncolumns = { id = \"BIGINT\", city = \"VARCHAR\" }\n",
     ),
-    ("seeds/codes.csv", "id,city\n1,Lima\n2,Cusco\n"),
+    ("code/seeds/codes.csv", "id,city\n1,Lima\n2,Cusco\n"),
     (
-        "sources/till.toml",
+        "code/sources/till.toml",
         "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"<directory>/till.duckdb\"\n\n\
          [tables.sales]\nkey = \"id\"\n",
     ),
     (
-        "models/orders.sql",
+        "code/models/orders.sql",
         "SELECT id, amount FROM raw.till__sales WHERE id >= $least\n",
     ),
     (
-        "models/cities.sql",
+        "code/models/cities.sql",
         "SELECT c.city, sum(o.amount) AS total FROM orders o JOIN raw.seed__codes c USING (id) \
          GROUP BY c.city\n",
     ),
     (
-        "models/copied.sql",
+        "code/models/copied.sql",
         "SELECT id, amount AS \"1\", amount AS \"Total\" FROM orders\n",
     ),
     (
-        "models/mergus.toml",
+        "code/models/mergus.toml",
         "[orders.checks]\nnot_null = [\"id\"]\nunique = [\"id\"]\n[copied.warnings]\nexpect = [\"id > 5\"]\n[cities]\nmaterialize = true\n",
     ),
-    ("models/apart.sql", "SELECT 1 AS id\n"),
-    ("models/after.sql", "SELECT id FROM apart\n"),
+    ("code/models/apart.sql", "SELECT 1 AS id\n"),
+    ("code/models/after.sql", "SELECT id FROM apart\n"),
 ];
 
 /// Runs `statements` on the source.
@@ -72,16 +70,19 @@ fn mg_req_0704_a_run_extracts_computes_and_tests() {
 #[test]
 fn mg_req_0705_a_run_that_stops_keeps_what_ended() {
     let mut machine = Machine::new(&SHOP);
-    machine.write("models/apart.sql", "SELECT error('apart') AS id\n");
+    machine.write("code/models/apart.sql", "SELECT error('apart') AS id\n");
     machine.run(&["apart", "after"]);
-    machine.write("models/apart.sql", "SELECT 1 AS id UNION ALL SELECT 2\n");
     machine.write(
-        "models/mergus.toml",
+        "code/models/apart.sql",
+        "SELECT 1 AS id UNION ALL SELECT 2\n",
+    );
+    machine.write(
+        "code/models/mergus.toml",
         "[apart.checks]\nexpect = [\"id > 1\"]\n",
     );
     machine.run(&["apart", "after"]);
     machine.limits.rows_written = Some(1);
-    machine.write("models/mergus.toml", "");
+    machine.write("code/models/mergus.toml", "");
     machine.run(&["apart"]);
     machine.cancel.cancel();
     machine.run(&["after"]);
@@ -114,18 +115,10 @@ fn mg_req_1205_a_developer_loads_raw_of_their_own() {
     machine.run(&["orders"]);
     machine.preview(&orders);
     machine.env = "dev-ana";
-    // What a directory without its catalogs holds is not raw.
-    let project = sha256_hex(machine.root().as_os_str().as_encoded_bytes());
-    let own = format!("cache/mergus/dev/{}/dev-ana/raw", &project[..16]);
-    let own = machine.directory.join(own);
-    machine.files.create_dir_all(&own).unwrap();
-    let left = own.join("left.txt");
-    machine.files.write(&left, b"left").unwrap();
     machine.preview(&orders);
     machine.run(&["orders"]);
     machine.preview(&orders);
     machine.plan(&["orders"]);
-    assert!(!machine.files.exists(&left).unwrap());
     assert_story!(machine, "own_raw");
 }
 
@@ -143,7 +136,7 @@ fn mg_req_0604_a_type_no_run_carries_is_found_through_raw() {
     sold(&machine, &made);
     machine.run(&["orders"]);
     machine.write(
-        "models/apart.sql",
+        "code/models/apart.sql",
         "SELECT id::VARIANT AS odd FROM raw.till__sales\n",
     );
     machine.plan(&["apart"]);
@@ -171,22 +164,22 @@ fn mg_req_0406_a_run_says_what_its_loads_found() {
             "INSERT INTO sales VALUES (1, 10, '1'), (2, 20, '2')",
         ],
     );
-    machine.write("sources/till.toml", LABELLED);
+    machine.write("code/sources/till.toml", LABELLED);
     machine.write(
-        "sources/files.toml",
+        "code/sources/files.toml",
         "kind = \"files\"\nlocation = \"<directory>/files\"\n[tables.notes]\npath = \"*.csv\"\n\
          format = \"csv\"\ncolumns = { id = \"BIGINT\" }\n",
     );
     machine.write(
-        "models/noted.sql",
+        "code/models/noted.sql",
         "SELECT _load_id FROM raw.files__notes\n",
     );
     machine.write(
-        "models/apart.sql",
+        "code/models/apart.sql",
         "SELECT id, phone FROM raw.till__sales\n",
     );
     machine.write(
-        "models/mergus.toml",
+        "code/models/mergus.toml",
         "[apart]\nwarnings = { expect = [\"id > 1\"] }\n",
     );
     machine
@@ -216,16 +209,16 @@ fn mg_req_0526_3_a_stored_result_is_not_computed_again() {
         SHOP[0],
         SHOP[1],
         (
-            "models/cities.sql",
+            "code/models/cities.sql",
             "SELECT id, city FROM raw.seed__codes\n",
         ),
-        ("models/mergus.toml", "[cities]\nmaterialize = true\n"),
+        ("code/models/mergus.toml", "[cities]\nmaterialize = true\n"),
     ]);
     if !machine.has_ducklake() {
         return;
     }
     machine.run(&[]);
-    let work = machine.root().join(".mergus/work/candidates");
+    let work = machine.work().join("candidates");
     machine.files.remove_dir_all(&work).unwrap();
     machine.run(&[]);
     assert_story!(machine, "stored");

@@ -18,7 +18,7 @@ use mergus_sim::{SimFileSystem, SimSqlParser};
 use serde_json::{Value, json};
 
 /// The path every model of these tests has, unless it says otherwise.
-const PATH: &str = "models/marts/fact_sales.sql";
+const PATH: &str = "code/models/marts/fact_sales.sql";
 
 /// The text and the recorded tree of the fixture `name` of `sql/`.
 macro_rules! fixture {
@@ -93,18 +93,20 @@ fn model(name: &str, path: &str) -> Model {
 /// seed `countries`.
 fn project() -> (Layout, Configuration) {
     let layout = Layout {
-        models: vec![model("stg_orders", "models/staging/stg_orders.sql")],
+        models: vec![model("stg_orders", "code/models/staging/stg_orders.sql")],
     };
     let configuration = Configuration {
         project: config(
-            "project.toml",
+            "code/project.toml",
             json!({"name": "shop", "seeds": {"countries": {}}}),
         ),
         sources: vec![Source {
             name: "erp".to_owned(),
-            file: config("sources/erp.toml", json!({"tables": {"orders": {}}})),
+            file: config("code/sources/erp.toml", json!({"tables": {"orders": {}}})),
         }],
         parameters: Parameters::default(),
+        own_store: None,
+        environment: None,
     };
     (layout, configuration)
 }
@@ -150,9 +152,9 @@ fn references(models: &[(&str, &str)]) -> Result<BTreeMap<String, Vec<String>>, 
     let (_, configuration) = project();
     let mut layout = Layout { models: Vec::new() };
     for (name, fixture) in models {
-        let path = format!("models/staging/{name}.sql");
+        let path = format!("code/models/staging/{name}.sql");
         let full = Path::new("/project").join(&path);
-        fs.create_dir_all(Path::new("/project/models/staging"))?;
+        fs.create_dir_all(Path::new("/project/code/models/staging"))?;
         fs.write(&full, sql(fixture).as_bytes())?;
         layout.models.push(model(name, &path));
     }

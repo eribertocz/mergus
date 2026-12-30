@@ -121,7 +121,7 @@ fn mg_req_0671_model_is_ordered_steps() {
 
 #[test]
 fn mg_req_0671_2_python_steps_are_public_functions() {
-    let path = "models/marts/fact_sales.py";
+    let path = "code/models/marts/fact_sales.py";
     let text = "import os\n\n# The result\ndef fact_sales(totals):\n    return \"SELECT 1\"\n\n\
                 # not a title\n\n@cached(\n    size=1,\n)\ndef totals():\n    return \"\"\"\n\
                 SELECT 1\n\"\"\"\n\n# The helper\ndef _helper():\n    pass\n";
@@ -174,7 +174,7 @@ fn mg_req_0671_2_python_steps_are_public_functions() {
 /// A quote, a bracket or a `#` inside a string, and a line that goes on, end no function.
 #[test]
 fn mg_req_0671_2_a_python_step_is_whole_whatever_its_strings_hold() {
-    let path = "models/marts/fact_sales.py";
+    let path = "code/models/marts/fact_sales.py";
     let first = "def first():\n    return 'it\\'s ( # \\\\' + \\\n\"\"\"a \\\"\"\"\nb\"\"\" \\\n+ 'c' # it's (";
     let last = "def fact_sales():\n    return first()";
     let text = format!("{first}\nTOTAL = 'no ( step'\n{last}\n");

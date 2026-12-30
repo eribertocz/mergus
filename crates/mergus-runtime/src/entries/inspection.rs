@@ -140,4 +140,43 @@ commands! {
     /// # }) }
     /// ```
     pub fn why(WhyRequest) is Why;
+
+    /// Gives how other programs open the store, with no secret (MG-REQ-0544.4).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let request = CatalogOpenRequest::new([]).unwrap();
+    /// let done = catalog_open(ports, call, &request, listener).unwrap();
+    /// let Some(Outcome::StoreOpens(opens)) = done.outcome else { panic!() };
+    /// assert_eq!(opens.duckdb.last().unwrap(), "USE store.gold;");
+    /// # }) }
+    /// ```
+    pub fn catalog_open(CatalogOpenRequest) is CatalogOpen;
+
+    /// Takes the catalog and the operations of a project from SQLite to PostgreSQL, or back
+    /// (MG-REQ-0535).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let request = CatalogMoveRequest::new([Argument::Option("--to", "sqlite")]).unwrap();
+    /// let done = catalog_move(ports, call, &request, listener).unwrap();
+    /// // The project has it there already.
+    /// assert!(matches!(done.outcome, Some(Outcome::CatalogStays)));
+    /// # }) }
+    /// ```
+    pub fn catalog_move(CatalogMoveRequest) is CatalogMove;
 }

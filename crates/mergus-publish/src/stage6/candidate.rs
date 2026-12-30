@@ -44,13 +44,9 @@ impl Rows {
     }
 }
 
-/// The result file of the candidate of `fingerprint`, in the project at `root`.
-fn result(root: &Path, fingerprint: &str) -> PathBuf {
-    CANDIDATES
-        .split('/')
-        .fold(root.to_path_buf(), |path, part| path.join(part))
-        .join(fingerprint)
-        .join(RESULT)
+/// The result file of the candidate of `fingerprint`, in the work folder `work`.
+fn result(work: &Path, fingerprint: &str) -> PathBuf {
+    work.join(CANDIDATES).join(fingerprint).join(RESULT)
 }
 
 /// Reads the rows of the candidate of `fingerprint`.
@@ -60,10 +56,10 @@ fn result(root: &Path, fingerprint: &str) -> PathBuf {
 /// Fails with [`PortError::Failed`] when the file cannot be read or is not Arrow IPC.
 pub(super) fn read(
     files: &dyn FileSystem,
-    root: &Path,
+    work: &Path,
     fingerprint: &str,
 ) -> Result<Rows, PortError> {
-    read_file(files, &result(root, fingerprint))
+    read_file(files, &result(work, fingerprint))
 }
 
 /// Reads the rows of the result file `path`.
@@ -87,10 +83,10 @@ pub(super) fn read_file(files: &dyn FileSystem, path: &Path) -> Result<Rows, Por
 /// Fails with [`PortError::Failed`] when the file cannot be read or is not Arrow IPC.
 pub(super) fn columns(
     files: &dyn FileSystem,
-    root: &Path,
+    work: &Path,
     fingerprint: &str,
 ) -> Result<Vec<String>, PortError> {
-    let path = result(root, fingerprint);
+    let path = result(work, fingerprint);
     let reader = FileReader::try_new(files.open(&path)?, None).map_err(|error| {
         PortError::Failed(message!(
             "publish-candidate",

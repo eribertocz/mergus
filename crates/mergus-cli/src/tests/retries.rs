@@ -8,7 +8,7 @@ use mergus_ports::{FileSystem, sql};
 
 use super::ops::{FileOps, run_full};
 use super::run::{orders, run_on_duckdb};
-use super::{ROOT, project};
+use super::{project, work};
 
 // size: one option: accepted, refused values, and its place outside the argument hash
 #[test]
@@ -75,10 +75,10 @@ fn mg_req_0736_retries_left_option() {
 fn mg_req_0741_run_is_orchestrator_agnostic() {
     let project_toml = "name = \"sales\"\n";
     let files = project(&[
-        ("project.toml", project_toml),
-        ("models/stg_orders.sql", "SELECT 1 AS id"),
+        ("code/project.toml", project_toml),
+        ("code/models/stg_orders.sql", "SELECT 1 AS id"),
         (
-            "models/orders_bad.sql",
+            "code/models/orders_bad.sql",
             "SELECT CAST('x' AS INTEGER) AS n FROM stg_orders",
         ),
     ]);
@@ -93,6 +93,6 @@ fn mg_req_0741_run_is_orchestrator_agnostic() {
     let rows = ops.strings(&sql!("SELECT kind || ' ' || model FROM alerts"));
     assert_eq!(rows, ["run_failed orders_bad"], "{outcome:?}");
     // Nothing of a scheduler was needed nor written.
-    let schedule = Path::new(ROOT).join(".mergus/ops/schedule");
+    let schedule = work("schedule");
     assert!(!files.exists(&schedule).unwrap());
 }

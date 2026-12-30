@@ -5,10 +5,10 @@ use mergus_contracts::{Text, text};
 use mergus_ports::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
     FileSystem, Operation, PortError, PostgresSource, SessionLock, SqlText, SqlValue, message,
-    quote_identifier, sql,
+    quote_identifier, quote_qualified, sql,
 };
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 
 use arrow::datatypes::SchemaRef;
 
@@ -29,8 +29,8 @@ pub struct Segment {
     pub params: Vec<SqlValue>,
     /// The text of each of the project's macro files, in the order they are loaded.
     pub macros: Vec<String>,
-    /// The DuckLake catalogs the SQL reads directly, such as raw's as `raw`, each attached
-    /// encrypted and read-only before the macros.
+    /// The stores the tables of [`Segment::in_place`] are in, each attached read-only before the
+    /// macros.
     pub catalogs: Vec<DuckLakeCatalog>,
     /// The snapshot every catalog is attached at; `None` attaches each at its latest.
     pub snapshot: Option<i64>,
@@ -41,9 +41,9 @@ pub struct Segment {
     /// The PostgreSQL sources the SQL reads in place, each attached read-only with the name
     /// its errors give it: the source and the reference of its secret, never its value.
     pub postgres: Vec<(PostgresSource, String)>,
-    /// The tables the SQL reads as `raw.<name>` from a catalog or source attached under
-    /// another name, each as `(name, alias, table)`: a view of `<alias>.<table>`.
-    pub in_place: Vec<(String, String, String)>,
+    /// The tables the SQL reads as `raw.<name>`, each as `(name, place)`: a view of the table at
+    /// `place`, the parts of its name from the alias its catalog or source is attached as.
+    pub in_place: Vec<(String, Vec<String>)>,
     /// The boundaries the SQL reads, each as a table of its name.
     pub inputs: Vec<Table>,
     /// The step's output: its name, its declared columns and where its rows go.
@@ -63,7 +63,7 @@ pub struct Table {
 }
 
 /// Runs `segment` in a new in-memory DuckDB session of `database`: attaches each of its
-/// catalogs encrypted, read-only and at its snapshot, so that the session cannot write to
+/// catalogs read-only and at its snapshot, so that the session cannot write to
 /// them, executes the built-in `as_of` macro (MG-REQ-0666), locks the session
 /// (MG-REQ-0134), then executes each macro text (MG-REQ-0643), opens each input, runs the
 /// SQL, conforms its rows
@@ -144,14 +144,12 @@ pub(crate) fn locked_session(
         snapshot: segment.snapshot,
     };
     for catalog in &segment.catalogs {
-        session
-            .attach_ducklake_encrypted(catalog, &access)
-            .map_err(|error| {
-                not_attached(
-                    text!("engine-duckdb-the-catalog", catalog = &catalog.alias),
-                    &error,
-                )
-            })?;
+        session.attach_ducklake(catalog, &access).map_err(|error| {
+            not_attached(
+                text!("engine-duckdb-the-catalog", catalog = &catalog.alias),
+                &error,
+            )
+        })?;
     }
     attach_in_place(session.as_mut(), segment)?;
     held.attach(session.as_mut())?;
@@ -167,7 +165,12 @@ pub(crate) fn locked_session(
     lock.allowed_directories = segment
         .catalogs
         .iter()
-        .map(|catalog| format!("{}/", catalog.data_path.trim_end_matches('/')))
+        .map(|catalog| {
+            format!(
+                "{}/",
+                catalog.data_path.trim_end_matches(['/', MAIN_SEPARATOR])
+            )
+        })
         .collect();
     session.lock(&lock)?;
     Ok(session)
@@ -246,19 +249,17 @@ fn attach_in_place(
         return Ok(());
     }
     session.execute(&sql!("CREATE SCHEMA raw"), &[])?;
-    for (name, alias, table) in &segment.in_place {
-        let (name, alias, table) = (
-            quote_identifier(name),
-            quote_identifier(alias),
-            quote_identifier(table),
-        );
+    for (name, place) in &segment.in_place {
+        let parts: Vec<&str> = place.iter().map(String::as_str).collect();
         let view = sql!(
-            "CREATE VIEW raw.{name} AS SELECT * FROM {alias}.{table}",
-            name,
-            alias,
-            table
+            "CREATE VIEW raw.{name} AS SELECT * FROM {table}",
+            name = quote_identifier(name),
+            table = quote_qualified(&parts)
         );
-        session.execute(&view, &[])?;
+        // It fails when there is no such table, as the step's SQL would.
+        session
+            .execute(&view, &[])
+            .map_err(|error| rejected(&segment.output.name, error.into()))?;
     }
     Ok(())
 }
@@ -291,7 +292,7 @@ fn reason(error: &PortError) -> Text {
         PortError::NotFound(_) => text!("engine-duckdb-not-found"),
         PortError::AccessDenied(_) => text!("engine-duckdb-access-denied"),
         PortError::ExtensionUnavailable { .. } => text!("engine-duckdb-no-extension"),
-        PortError::UnencryptedCatalog { .. } => text!("engine-duckdb-not-encrypted"),
+        PortError::OtherEncryption { .. } => text!("engine-duckdb-other-encryption"),
         _ => text!("engine-duckdb-connection-failed"),
     }
 }
@@ -353,13 +354,14 @@ mod tests {
             host: "extensions.duckdb.org".to_owned(),
             cache_dir: "/cache".into(),
         };
-        let unencrypted = PortError::UnencryptedCatalog {
+        let other = PortError::OtherEncryption {
+            encrypted: false,
             catalog: "host=erp password=x".to_owned(),
         };
         for (error, expected) in [
             (PortError::NotFound(place), text!("engine-duckdb-not-found")),
             (unavailable, text!("engine-duckdb-no-extension")),
-            (unencrypted, text!("engine-duckdb-not-encrypted")),
+            (other, text!("engine-duckdb-other-encryption")),
             (
                 PortError::Failed(Message::said("host=erp password=x")),
                 text!("engine-duckdb-connection-failed"),

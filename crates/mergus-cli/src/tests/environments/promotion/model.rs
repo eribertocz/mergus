@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use mergus_catalog::{CatalogStore, DocumentKind};
+use mergus_catalog::DocumentKind;
 use mergus_ports::FileSystem;
 use serde_json::Value;
 
@@ -28,8 +28,8 @@ fn mg_req_1224_model_and_data_promoted_together() {
     );
 
     // The change brings a new Ossie model: `staging` validates its catalog against it.
-    write(&world.files, "ossie/sales_v2.yaml", "model: sales\n");
-    write(&world.files, "ossie/latest", "sales_v2.yaml\n");
+    write(&world.files, "code/ossie/sales_v2.yaml", "model: sales\n");
+    write(&world.files, "code/ossie/latest", "sales_v2.yaml\n");
     world.changed("staging", 2, 8);
     let staging = world.manifest("staging");
     assert_eq!(staging.model_hash.as_deref(), Some(NEW_MODEL_HASH));
@@ -56,7 +56,7 @@ fn mg_req_1224_model_and_data_promoted_together() {
 #[cfg(test)]
 fn nullable(world: &World, environment: &str, table: &str) -> Value {
     let id = world.manifest(environment).schema_document_id;
-    let catalog = CatalogStore::local(&world.files, &world.gold);
+    let catalog = crate::tests::store_of(&world.files);
     let bytes = catalog.read_document(DocumentKind::Schema, &id).unwrap();
     let schema: Value = serde_json::from_slice(&bytes).unwrap();
     let mut relations = schema["relations"].as_array().unwrap().iter();
@@ -71,7 +71,7 @@ fn mg_req_0216_a_promoted_table_keeps_its_nullability() {
     let Some(world) = World::new("nullable") else {
         return;
     };
-    let options = "models/gold/sales/mergus.toml";
+    let options = "code/models/gold/sales/mergus.toml";
     let held = world.files.read(&Path::new(ROOT).join(options)).unwrap();
     let held = String::from_utf8(held).unwrap();
     let checks = "[orders]\nchecks = { not_null = [\"id\"] }\n\n";
@@ -140,7 +140,7 @@ fn unclean(world: &World) {
 
 /// `[promotion]` names the branch; a commit reachable from `origin` counts (MG-REQ-1225.1).
 fn named_branch(world: &World) {
-    let path = Path::new(ROOT).join("project.toml");
+    let path = Path::new(ROOT).join("code/project.toml");
     let mut toml = String::from_utf8(world.files.read(&path).unwrap()).unwrap();
     toml.push_str("[promotion]\nbranch = \"release\"\n");
     world.files.write(&path, toml.as_bytes()).unwrap();

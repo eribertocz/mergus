@@ -22,11 +22,11 @@ use arrow::array::AsArray;
 use arrow::datatypes::Int64Type;
 use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ports::real::{RealDatabase, RealFileSystem};
-use mergus_ports::{Database, DatabaseLocation, FileSystem, SqlText};
+use mergus_ports::real::RealFileSystem;
+use mergus_ports::{FileSystem, SqlText};
 use serde_json::Value;
 
-use crate::support::{mergus, new_project, write};
+use crate::support::{mergus, new_project, operations_of, published_in, write};
 
 /// The Ossie model of the table `gold.sales.a`, whose key is `id`.
 const OSSIE: &str = r#"version: "0.1.1"
@@ -52,12 +52,8 @@ semantic_model:
 #[cfg(test)]
 fn gold_project(name: &str, models: &[(&str, &str)]) -> PathBuf {
     let root = new_project(name);
-    let toml = root.join("project.toml");
-    let mut text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
-    text.push_str("\n[gold]\nprofile = \"local\"\nlocation = \"gold\"\n");
-    write(&toml, &text);
-    write(&root.join("ossie").join("shop.yaml"), OSSIE);
-    write(&root.join("ossie").join("latest"), "shop.yaml\n");
+    write(&root.join("code/ossie").join("shop.yaml"), OSSIE);
+    write(&root.join("code/ossie").join("latest"), "shop.yaml\n");
     for (path, text) in models {
         write(&model(&root, path), text);
     }
@@ -68,7 +64,7 @@ fn gold_project(name: &str, models: &[(&str, &str)]) -> PathBuf {
 #[cfg(test)]
 fn model(root: &Path, path: &str) -> PathBuf {
     path.split('/')
-        .fold(root.join("models"), |path, part| path.join(part))
+        .fold(root.join("code/models"), |path, part| path.join(part))
 }
 
 /// The diagnostics of `events` with their severity, by code.
@@ -98,7 +94,7 @@ fn passes(root: &Path, args: &[&str]) -> Vec<Value> {
 /// The current `prod` manifest of `root`.
 #[cfg(test)]
 fn manifest(root: &Path) -> MergusManifest {
-    let catalog = CatalogStore::local(&RealFileSystem, &root.join("gold"));
+    let catalog = CatalogStore::local(&RealFileSystem, &published_in(root));
     let id = catalog.latest("prod").unwrap().expect("a manifest");
     serde_json::from_slice(&catalog.read_manifest(&id).unwrap()).unwrap()
 }
@@ -106,7 +102,7 @@ fn manifest(root: &Path) -> MergusManifest {
 /// The `catalog_schema` that `manifest` names.
 #[cfg(test)]
 fn schema_of(root: &Path, manifest: &MergusManifest) -> Value {
-    let catalog = CatalogStore::local(&RealFileSystem, &root.join("gold"));
+    let catalog = CatalogStore::local(&RealFileSystem, &published_in(root));
     let id: &DocumentId = &manifest.schema_document_id;
     serde_json::from_slice(&catalog.read_document(DocumentKind::Schema, id).unwrap()).unwrap()
 }
@@ -131,7 +127,7 @@ fn nullable(root: &Path) -> BTreeMap<String, bool> {
 #[cfg(test)]
 fn documents(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut found = BTreeMap::new();
-    let catalog = root.join("gold").join("catalog").join("ducklake%3Aprod");
+    let catalog = published_in(root).join("catalog").join("ducklake%3Aprod");
     for kind in ["schema", "state"] {
         for path in RealFileSystem.list_dir(&catalog.join(kind)).unwrap() {
             let bytes = RealFileSystem.read(&path).unwrap();
@@ -141,13 +137,10 @@ fn documents(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     found
 }
 
-/// The one number `query` gives in the operational state of `root`.
+/// The one number `query` gives in the operations of `root`.
 #[cfg(test)]
 fn counted(root: &Path, query: &SqlText) -> usize {
-    let path = root.join("lake").join("ops").join("ops.duckdb");
-    let database = RealDatabase::new(&root.join("cache"));
-    let mut connection = database.connect(&DatabaseLocation::File(path)).unwrap();
-    let batches = connection.query_arrow(query, &[]).unwrap();
+    let batches = operations_of(root).query_arrow(query, &[]).unwrap();
     let found = batches[0].column(0).as_primitive::<Int64Type>().value(0);
     usize::try_from(found).unwrap()
 }

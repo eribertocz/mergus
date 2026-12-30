@@ -10,7 +10,6 @@ mod inputs;
 mod pii;
 mod pii_dev;
 mod raw;
-mod raw_symlink;
 #[cfg(test)]
 #[path = "../../../mergus-ports/tests/scratch/mod.rs"]
 mod scratch;

@@ -12,14 +12,14 @@ use mergus_ports::{Database, FileSystem, SqlText, SqlValue, sql};
 use serde_json::Value;
 
 use crate::error::OpsError;
-use crate::lineage::{existing, raw_upstream};
+use crate::lineage::raw_upstream;
 use crate::settings::OpsSettings;
 use crate::store::OpsStore;
 
 /// Whether the ops tables still hold a run (MG-REQ-1123.4).
 const RETAINED: SqlText = sql!("SELECT count(*) FROM runs WHERE run_id = ?");
 
-/// The `ops.quality` rows of a run for a model (MG-REQ-1123.3).
+/// The `quality` rows of a run for a model (MG-REQ-1123.3).
 const QUALITY: SqlText = sql!(
     "SELECT test, kind, status, failing_rows, measured, \
  strftime(recorded_at, '%Y-%m-%dT%H:%M:%S.%gZ') FROM quality \
@@ -46,14 +46,14 @@ pub struct Audited<'a> {
 }
 
 /// The `mergus_audit_at` document of `audited`, against the ops tables of `settings`
-/// (MG-REQ-1123.3 to MG-REQ-1123.5). Without an ops database, which is then not created, or
-/// without the `ops.runs` row of the manifest's run, nothing was retained and `quality` and
+/// (MG-REQ-1123.3 to MG-REQ-1123.5). Without operations, which is then not created, or
+/// without the `runs` row of the manifest's run, nothing was retained and `quality` and
 /// `loads` are empty.
 ///
 /// # Errors
 ///
 /// Fails with [`OpsError::File`] when the ops directory cannot be read, with
-/// [`OpsError::Database`] when the ops database cannot be opened or queried, and with
+/// [`OpsError::Database`] when operations cannot be opened or queried, and with
 /// [`OpsError::Journal`] when the document does not match its contract.
 pub fn audit_at(
     database: &dyn Database,
@@ -61,14 +61,13 @@ pub fn audit_at(
     settings: &OpsSettings,
     audited: &Audited<'_>,
 ) -> Result<ValidDocument, OpsError> {
-    let path = settings.database();
     let invalid = |reason: Text| OpsError::Journal {
-        path: path.display().to_string(),
+        path: settings.place.name(),
         line: 0,
         reason,
     };
     let manifest = audited.manifest;
-    let mut store = existing(database, files, settings)?;
+    let mut store = OpsStore::read(database, files, settings)?;
     let mut retained = false;
     let (mut quality, mut loads) = (Vec::new(), Vec::new());
     if let Some(store) = store.as_mut()
@@ -116,29 +115,23 @@ fn audited_entry(entry: &Table) -> Result<Entry, Text> {
     serde_json::from_value(Value::Object(members)).map_err(failed)
 }
 
-/// Whether `ops.runs` holds the run `run_id`.
+/// Whether `runs` holds the run `run_id`.
 fn is_retained(store: &mut OpsStore, run_id: &str) -> Result<bool, OpsError> {
     let params = [SqlValue::Text(run_id.to_owned())];
-    let batches = store
-        .connection()
-        .query_arrow(&RETAINED, &params)
-        .map_err(|source| store.failed(source))?;
+    let batches = store.query(&RETAINED, &params)?;
     Ok(batches.iter().any(|batch| {
         integer(batch, 0)
             .is_some_and(|counts| batch.num_rows() > 0 && counts.is_valid(0) && counts.value(0) > 0)
     }))
 }
 
-/// The `ops.quality` rows of the run `run_id` for `model`.
+/// The `quality` rows of the run `run_id` for `model`.
 fn tests(store: &mut OpsStore, run_id: &str, model: &str) -> Result<Vec<Test>, OpsError> {
     let params = [
         SqlValue::Text(run_id.to_owned()),
         SqlValue::Text(model.to_owned()),
     ];
-    let batches = store
-        .connection()
-        .query_arrow(&QUALITY, &params)
-        .map_err(|source| store.failed(source))?;
+    let batches = store.query(&QUALITY, &params)?;
     let mut rows = Vec::new();
     for batch in &batches {
         let (Some(test), Some(kind), Some(status), Some(recorded)) = (

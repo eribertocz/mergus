@@ -11,6 +11,7 @@ use mergus_security::{ExposeSecret, SecretString, sign};
 use super::rows::{text, texts};
 use super::{ALERT_NOT_SENT, AlertPorts, AlertSecret, Check, Webhook, kind_of, root_kind};
 use crate::store::OpsStore;
+use crate::tables::ALERTS;
 use crate::time::rfc3339;
 
 /// The incidents of an environment whose current event was not sent, opened or resolved
@@ -23,12 +24,6 @@ const PENDING: SqlText = sql!(
  WHERE i.environment = ? AND a.recipients = '[]' \
  AND coalesce(i.resolved_at, i.opened_at) > CAST(? AS TIMESTAMP) \
  ORDER BY coalesce(i.resolved_at, i.opened_at), i.incident_id"
-);
-
-/// Marks an event sent, while its incident is still in the state sent.
-const SENT: SqlText = sql!(
-    "UPDATE alerts SET recipients = '[\"webhook\"]' WHERE alert_id = ? \
- AND EXISTS (SELECT 1 FROM incidents WHERE incident_id = ? AND state = ?)"
 );
 
 /// How old an event may be and still be sent (MG-REQ-1124.5).
@@ -127,13 +122,26 @@ pub(super) fn send(
             Err(None) => break,
         }
     }
+    mark_sent(store, &sent);
+    warnings
+}
+
+/// Marks the events `sent`, each while its incident is still in the state sent.
+fn mark_sent(store: &mut OpsStore, sent: &[Pending]) {
+    let mark = sql!(
+        "UPDATE {alerts} SET recipients = '[\"webhook\"]' WHERE alert_id = ? \
+         AND EXISTS (SELECT 1 FROM incidents WHERE incident_id = ? AND state = ?)",
+        alerts = store.table(&ALERTS)
+    );
     for event in sent {
         let params = [text(&event.id), text(&event.id), text(&event.state)];
-        if store.execute(&SENT, &params).is_err() {
+        if store
+            .transaction(|store| store.execute(&mark, &params))
+            .is_err()
+        {
             break;
         }
     }
-    warnings
 }
 
 /// The warning of `reason` on `target`.

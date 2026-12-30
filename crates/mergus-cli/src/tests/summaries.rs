@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
+use mergus_catalog::{DocumentId, DocumentKind};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_ports::real::{RealClock, RealDatabase};
 use mergus_ports::{FileSystem, PortError, Process, ProcessCommand, ProcessOutput};
@@ -60,14 +60,14 @@ fn sources(document: &Value) -> Vec<String> {
 fn with_model(gold: &Path, rows: &str) -> SimFileSystem {
     let location = gold.display().to_string().replace('\\', "/");
     let gold = ["\nlocation = \"", &location, "\"\n"].concat();
-    let toml = ["name = \"shop\"\n[gold]\nprofile = \"local\"", &gold].concat();
+    let toml = ["name = \"shop\"\n[warehouse]", &gold].concat();
     let partition = "[a]\npartition_by = \"date_trunc('day', at)\"\n";
     project(&[
-        ("project.toml", &toml),
-        ("ossie/latest", "shop.yaml\n"),
-        ("ossie/shop.yaml", "model: shop\n"),
-        ("models/gold/sales/mergus.toml", partition),
-        ("models/gold/sales/a.sql", rows),
+        ("code/project.toml", &toml),
+        ("code/ossie/latest", "shop.yaml\n"),
+        ("code/ossie/shop.yaml", "model: shop\n"),
+        ("code/models/gold/sales/mergus.toml", partition),
+        ("code/models/gold/sales/a.sql", rows),
     ])
 }
 
@@ -114,7 +114,6 @@ fn run_real_time(
 
 /// A project and what is published from it.
 struct World {
-    gold: PathBuf,
     database: RealDatabase,
     files: SimFileSystem,
 }
@@ -124,11 +123,7 @@ impl World {
     fn new(test: &str, rows: &str) -> Option<Self> {
         let (gold, database) = lake(test)?;
         let files = with_model(&gold, rows);
-        Some(Self {
-            gold,
-            database,
-            files,
-        })
+        Some(Self { database, files })
     }
 
     /// Runs the project, which publishes, with a Menura that prints `document`; returns the
@@ -146,7 +141,7 @@ impl World {
     }
 
     fn manifest(&self) -> MergusManifest {
-        published(&self.files, &self.gold).unwrap()
+        published(&self.files).unwrap()
     }
 
     fn table(&self, name: &str) -> Table {
@@ -168,7 +163,7 @@ impl World {
             }
         };
         let id = DocumentId { origin, snapshot };
-        let catalog = CatalogStore::local(&self.files, &self.gold);
+        let catalog = crate::tests::store_of(&self.files);
         let bytes = catalog.read_document(kind, &id).unwrap();
         (id, serde_json::from_slice(&bytes).unwrap())
     }
@@ -222,7 +217,7 @@ fn mg_req_0237_a_run_builds_and_checks_the_summaries() {
     assert_eq!(world.table(SUMMARY).data_token, first.data_token);
     assert_eq!(build(&world), kept);
 
-    let model = Path::new(ROOT).join("models/gold/sales/a.sql");
+    let model = Path::new(ROOT).join("code/models/gold/sales/a.sql");
     world.files.write(&model, TWO_DAYS.as_bytes()).unwrap();
     world.run(3, CHECKS);
     let second = world.table(SUMMARY);
@@ -266,8 +261,8 @@ fn mg_req_0213_a_period_keeps_the_token_it_has() {
     let path = ["catalog", "ducklake%3Aprod", "state"]
         .iter()
         .collect::<PathBuf>();
-    let path = world
-        .gold
+    let path = Path::new(ROOT)
+        .join("mergus/published")
         .join(path)
         .join([id.snapshot.as_str(), ".json"].concat());
     assert!(world.files.exists(&path).unwrap());

@@ -17,7 +17,7 @@ Diagnostic { code: "MG-0708", warning: false, message: "step failed: orders: mod
 
 $ StepRequest { model: "large", step: None, offset: 0, limit: 10 }
 refused:
-Diagnostic { code: "MG-0601", warning: false, message: "`models/orders.sql`: DuckDB cannot prepare the model: Binder Error: Referenced column \"nothing\" not found in FROM clause!\nCandidate bindings: \"id\"", location: Some(Location { file: "models/orders.sql", line: None, column: None }), hint: None, next: [], source: None }
+Diagnostic { code: "MG-0601", warning: false, message: "`code/models/orders.sql`: DuckDB cannot prepare the model: Binder Error: Referenced column \"nothing\" not found in FROM clause!\nCandidate bindings: \"id\"", location: Some(Location { file: "code/models/orders.sql", line: None, column: None }), hint: None, next: [], source: None }
 
 $ StepRequest { model: "large", step: None, offset: 0, limit: 10 }
 Cancelled

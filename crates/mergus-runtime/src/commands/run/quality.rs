@@ -37,7 +37,7 @@ impl<'o, 'a> Recorder<'o, 'a> {
         self.reason.map(|_| self as &dyn SchemaForce)
     }
 
-    /// Emits the `quality_result` event of `test` of `model`, then journals its `ops.quality`
+    /// Emits the `quality_result` event of `test` of `model`, then journals its `quality`
     /// row of `kind` (MG-REQ-0813.1, MG-REQ-0813.4, MG-REQ-0817.1).
     fn result(
         output: &mut Output<'_>,
@@ -135,7 +135,7 @@ impl SchemaForce for Recorder<'_, '_> {
     }
 }
 
-/// The `ops.profiles` row of `profile` (MG-REQ-0818).
+/// The `profiles` row of `profile` (MG-REQ-0818).
 fn profile_row(profile: &ColumnProfile) -> Map<String, Value> {
     object(json!({
         "model": profile.model,

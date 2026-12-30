@@ -4,7 +4,7 @@ Extract from databases (ADBC) and files.
 
 ## What it does
 
-- Checks the source files `sources/*.toml` that `mergus-project` has read and validated
+- Checks the source files `code/sources/*.toml` that `mergus-project` has read and validated
   against their schema (MG-REQ-0376), and returns every problem in one pass, each with its
   `MG-####` code, its file, its line and the key at fault:
   - `MG-0401`, an error: an incremental table declares no `key` (MG-REQ-0414);

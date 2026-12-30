@@ -137,7 +137,7 @@ pub(crate) fn function_names(value: &Value, found: &mut BTreeSet<String>) {
     }
 }
 
-/// Reads every `macros/*.sql` of the project at `root`, each run by `database` in its own
+/// Reads every `code/macros/*.sql` of the project at `root`, each run by `database` in its own
 /// sandboxed session (MG-REQ-0641), and the calls of each macro, parsed by `parser`
 /// (MG-REQ-0644.1).
 ///
@@ -153,7 +153,7 @@ pub fn read_macros(
     parser: &dyn SqlParser,
 ) -> Result<Macros, LayoutError> {
     let mut read = Read::default();
-    let folder = root.join("macros");
+    let folder = root.join("code/macros");
     if files.exists(&folder)? {
         for entry in files.list_dir(&folder)? {
             let is_sql = entry.extension().is_some_and(|found| found == "sql");
@@ -163,7 +163,7 @@ pub fn read_macros(
             let Some(stem) = entry.file_stem().and_then(|stem| stem.to_str()) else {
                 continue;
             };
-            let path = format!("macros/{stem}.sql");
+            let path = format!("code/macros/{stem}.sql");
             read.file(&path, &files.read(&entry)?, database)?;
         }
     }

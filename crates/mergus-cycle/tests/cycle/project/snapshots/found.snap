@@ -33,7 +33,7 @@ RunReport {
                 code: Some(
                     "MG-0708",
                 ),
-                message: "model `noted`: DuckDB rejected its SQL: the database cannot run a statement: DuckDB failed: Catalog Error: Table with name files__notes does not exist!\nDid you mean \"till__sales\"?\n\nLINE 1: DESCRIBE SELECT _load_id FROM raw.files__notes\n                                      ^^^^^^^^^^^^^^^^",
+                message: "model `noted`: DuckDB rejected its SQL: the database cannot run a statement: DuckDB failed: Catalog Error: Table with name files__notes does not exist!\nDid you mean \"till__sales\"?\n\nLINE 1: CREATE VIEW raw.\"files__notes\" AS SELECT * FROM \"mergus_store\".\"raw\".\"files__notes\"\n                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
             },
         ),
     ),
@@ -62,7 +62,7 @@ note table till.sales: new column note passed the PII detector
 $ run ["apart", "noted"]
   Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 3>", inputs: ["raw.till__sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
   Step { model: "noted", model_id: "mdl_k3l2b7rr2njntzix", fingerprint: "<hash 1>", inputs: ["raw.files__notes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["noted"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-Diagnostic { code: "MG-1008", warning: true, message: "table till.sales: column email looks personal (email) and was not loaded; add one of these lines under [pii] in sources/till.toml:\n\"sales.email\" = \"block\"\n\"sales.email\" = \"pseudonymize\"\n\"sales.email\" = { allow = true, reason = \"<why>\" }\n\"sales.email\" = { none = true, reason = \"<why>\" }", location: None, hint: None, next: [], source: None }
+Diagnostic { code: "MG-1008", warning: true, message: "table till.sales: column email looks personal (email) and was not loaded; add one of these lines under [pii] in code/sources/till.toml:\n\"sales.email\" = \"block\"\n\"sales.email\" = \"pseudonymize\"\n\"sales.email\" = { allow = true, reason = \"<why>\" }\n\"sales.email\" = { none = true, reason = \"<why>\" }", location: None, hint: None, next: [], source: None }
 named {}
 withheld None
 RunReport {
@@ -73,7 +73,7 @@ RunReport {
                 code: Some(
                     "MG-0708",
                 ),
-                message: "model `noted`: DuckDB rejected its SQL: the database cannot run a statement: DuckDB failed: Catalog Error: Table with name files__notes does not exist!\nDid you mean \"till__sales\"?\n\nLINE 1: DESCRIBE SELECT _load_id FROM raw.files__notes\n                                      ^^^^^^^^^^^^^^^^",
+                message: "model `noted`: DuckDB rejected its SQL: the database cannot run a statement: DuckDB failed: Catalog Error: Table with name files__notes does not exist!\nDid you mean \"till__sales\"?\n\nLINE 1: CREATE VIEW raw.\"files__notes\" AS SELECT * FROM \"mergus_store\".\"raw\".\"files__notes\"\n                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
             },
         ),
     ),

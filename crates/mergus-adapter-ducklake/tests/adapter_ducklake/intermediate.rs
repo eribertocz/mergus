@@ -8,7 +8,7 @@ use arrow::datatypes::{DataType, Field, Int64Type, Schema};
 use mergus_adapter::BatchStream;
 use mergus_adapter_ducklake::{DuckLakeSession, IntermediateTables, StoredRow};
 use mergus_ports::real::{RealDatabase, RealEnvironment};
-use mergus_ports::{CancelToken, DuckLakeCatalog, Environment, Timestamp};
+use mergus_ports::{CancelToken, DuckLakeAccess, DuckLakeCatalog, Environment, Timestamp};
 
 use crate::real::{open, scratch};
 
@@ -55,24 +55,26 @@ fn stored(tables: &IntermediateTables) -> (Vec<String>, Vec<i64>) {
     (names, values)
 }
 
-// size: one catalog: a table created, replaced with other columns, refused, used and dropped
+// size: one catalog: a table created, replaced with other columns, refused and used
 #[test]
 fn mg_req_0526_2_table_and_row_are_replaced_together() {
     let dir = scratch();
     let catalog = DuckLakeCatalog {
-        alias: "mergus_raw".to_owned(),
-        metadata: dir.join("raw.ducklake").display().to_string(),
+        alias: "mergus_store".to_owned(),
+        metadata: dir.join("catalog.ducklake").display().to_string(),
         data_path: dir.join("raw.files").display().to_string(),
+        encrypted: false,
     };
     // Skips when the extension is missing, as every real test of the crate.
     if open(&catalog).is_none() {
         return;
     }
     let database = RealDatabase::new(&RealEnvironment.cache_dir().unwrap());
-    let tables = IntermediateTables::on(DuckLakeSession::open(&database, &catalog).unwrap());
+    let tables = IntermediateTables::on(
+        DuckLakeSession::open(&database, &catalog, &DuckLakeAccess::default()).unwrap(),
+    );
     let any = |_: &str| true;
     assert_eq!(tables.rows().unwrap(), []);
-    assert_eq!(tables.drop_unused(at(9)).unwrap(), Vec::<String>::new());
 
     let first = row("aaaa", "dev", 1);
     assert!(
@@ -108,19 +110,15 @@ fn mg_req_0526_2_table_and_row_are_replaced_together() {
     );
     assert_eq!(stored(&tables), (vec!["code".to_owned()], vec![]));
 
-    // MG-REQ-0526.3 and MG-REQ-0526.5: a use moves the time; only an unused table is dropped.
+    // MG-REQ-0526.3: a use moves the time.
     tables.used(&[TABLE.to_owned()], at(20)).unwrap();
     assert_eq!(tables.rows().unwrap()[0].used_at, at(20));
     assert_eq!(tables.rows().unwrap()[0].written_at, at(2));
-    assert_eq!(tables.drop_unused(at(20)).unwrap(), Vec::<String>::new());
-    assert_eq!(tables.drop_unused(at(21)).unwrap(), [TABLE]);
-    assert_eq!(tables.rows().unwrap(), []);
-    assert!(tables.read(TABLE, &mut |_| Ok(())).is_err());
 
     // A cancelled run stores nothing more.
     let cancel = CancelToken::new();
     tables.interrupt_on(&cancel);
-    assert_eq!(tables.rows().unwrap(), []);
+    assert_eq!(tables.rows().unwrap().len(), 1);
     cancel.cancel();
     assert!(tables.replace(&first, &any, result("id", vec![1])).is_err());
 }

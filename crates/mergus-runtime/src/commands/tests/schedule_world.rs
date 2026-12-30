@@ -4,44 +4,36 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use mergus_catalog::CatalogStore;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ops::alerts::{AlertKind, Findings, Incident};
 use mergus_ports::{ParseOnce, ReadOnce, Timestamp};
-use mergus_publish::{FreshTable, Taker, acquire, gold_catalog};
+use mergus_publish::{FreshTable, Taker, acquire};
 use mergus_schedule::{ScheduleWorld as _, ScheduledTable};
 use serde_json::json;
 
-use super::{FileOps, ROOT, START, environment, on_a_project, project};
+use super::{FileOps, ROOT, START, environment, on_a_project, operations, project};
 use crate::commands::ops::alerts::Alerts;
 use crate::commands::ports::Ports;
 use crate::commands::project::is_project_file;
 use crate::commands::schedule::breach_findings;
 use crate::commands::schedule::world::{Turn, World};
 
-/// Its zones, each at its own location.
-const PROJECT: &str = "\
-name = \"sales\"
-[raw]
-profile = \"local\"
-location = \"data/raw\"
-[gold]
-profile = \"local\"
-location = \"data/gold\"
-";
+const PROJECT: &str = "name = \"sales\"\n";
 
 #[test]
 fn mg_req_0731_the_scheduler_reads_the_fresh_tables_and_their_sources() {
     let source = "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n";
     let files = project(&[
-        ("project.toml", PROJECT),
-        ("sources/erp.toml", source),
-        ("models/stg.sql", "SELECT 1 AS id FROM raw.erp__orders"),
-        ("models/gold/sales/fresh.sql", "SELECT id FROM stg"),
-        ("models/gold/sales/later.sql", "SELECT id FROM fresh"),
-        ("models/gold/sales/new.sql", "SELECT id FROM fresh"),
-        ("models/gold/sales/plain.sql", "SELECT 1 AS id"),
+        ("code/project.toml", PROJECT),
+        ("code/sources/erp.toml", source),
+        ("code/models/stg.sql", "SELECT 1 AS id FROM raw.erp__orders"),
+        ("code/models/gold/sales/fresh.sql", "SELECT id FROM stg"),
+        ("code/models/gold/sales/later.sql", "SELECT id FROM fresh"),
+        ("code/models/gold/sales/new.sql", "SELECT id FROM fresh"),
+        ("code/models/gold/sales/plain.sql", "SELECT 1 AS id"),
         (
-            "models/gold/sales/mergus.toml",
+            "code/models/gold/sales/mergus.toml",
             "[fresh]\nfresh = \"6 hours\"\n",
         ),
     ]);
@@ -114,25 +106,33 @@ fn an_alert_that_is_not_sent_is_told(ports: &Ports<'_>) {
         resolved: Vec::new(),
         duration_ms: None,
     };
-    let settings = mergus_ops::OpsSettings::of_project(Path::new(ROOT), None);
+    let settings = operations(Path::new(ROOT));
     let told = alerts.record(ports, &settings, "b2", findings).unwrap();
     assert_eq!(told.len(), 1, "{told:?}");
 }
 
-/// The scheduler sees the lease another command holds in the gold of its environment
+/// The scheduler sees the lease another command holds in what its environment published
 /// (MG-REQ-0734).
 fn the_lease_of_the_gold_is_seen(world: &World<'_, '_>, now: Timestamp) {
     assert!(world.live_lease(now).is_none());
     let (files, clock) = (world.ports.files, world.ports.clock);
-    let gold = gold_catalog(files, &world.root, "data/gold");
+    let published = CatalogStore::local(files, &world.root.join("mergus").join("published"));
     let taker = Taker {
         run_id: "b2".to_owned(),
         command: "run".to_owned(),
         host: "alpha".to_owned(),
         project: world.root.clone(),
+        work: operations(&world.root).work,
         pid: 77,
     };
-    let held = acquire(gold, files, clock, world.ports.env, taker).unwrap();
+    let held = acquire(
+        published,
+        (files, &|_| false),
+        clock,
+        world.ports.env,
+        taker,
+    )
+    .unwrap();
     let seen = world.live_lease(now).map(|lease| lease.run_id);
     assert_eq!(seen.as_deref(), Some("b2"));
     held.release().unwrap();

@@ -137,6 +137,7 @@ fn catalog() -> DuckLakeCatalog {
         alias: "lake".to_owned(),
         metadata: "metadata.ducklake".to_owned(),
         data_path: "data/".to_owned(),
+        encrypted: false,
     }
 }
 
@@ -152,7 +153,7 @@ fn ducklake_catalog_errors() {
         database.clone(),
     );
     let mut connection = failing.connect(&DatabaseLocation::InMemory).unwrap();
-    let attached = connection.attach_ducklake(&catalog());
+    let attached = connection.attach_ducklake(&catalog(), &mergus_ports::DuckLakeAccess::default());
     assert!(is_simulated(&attached, "simulated DuckLake catalog error"));
     assert!(database.attached().is_empty());
 
@@ -164,7 +165,11 @@ fn ducklake_catalog_errors() {
         let mut connection = lake.connect(&DatabaseLocation::InMemory).unwrap();
         let mut results = Vec::new();
         for _ in 0..16 {
-            results.push(connection.attach_ducklake(&catalog()).map(|()| 0));
+            results.push(
+                connection
+                    .attach_ducklake(&catalog(), &mergus_ports::DuckLakeAccess::default())
+                    .map(|()| 0),
+            );
             results.push(connection.execute(&sql!("INSERT INTO lake.items VALUES (1)"), &[]));
         }
         results
@@ -195,7 +200,10 @@ fn ducklake_catalog_errors_stop_after_detach() {
     };
     let lake = SimDuckLake::new(10, faults, database);
     let mut connection = lake.connect(&DatabaseLocation::InMemory).unwrap();
-    while connection.attach_ducklake(&catalog()).is_err() {}
+    while connection
+        .attach_ducklake(&catalog(), &mergus_ports::DuckLakeAccess::default())
+        .is_err()
+    {}
     let attached: Vec<_> = (0..32).map(|_| connection.execute(&insert, &[])).collect();
     assert!(
         attached

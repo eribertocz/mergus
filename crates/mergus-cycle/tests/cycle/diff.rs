@@ -7,26 +7,27 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use arrow::array::AsArray;
 use arrow::datatypes::Int64Type;
-use mergus_adapter_ducklake::{Catalog, Zone, zone_storage};
+use mergus_adapter_ducklake::{STORE, manifest_location, store_catalog};
 use mergus_catalog::{CatalogStore, Publication, seal};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_cycle::{DiffError, DiffPorts, DiffProject, diff};
-use mergus_ops::{OpsSettings, OpsStore};
+use mergus_load::CatalogSecrets;
+use mergus_ops::{OpsPlace, OpsSettings, OpsStore};
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
     Database, DatabaseLocation, DuckLakeCatalog, Environment, Extension, FileSystem, PortError,
-    SqlText, SqlValue, Timestamp, sql,
+    SqlText, SqlValue, Timestamp, quote_qualified, sql,
 };
 use mergus_project::read_configuration;
+use mergus_sim::{SimEnvironment, SimKeychain};
 use serde_json::{Value, json};
 
-/// Both environments share one gold store (decision 0104).
-const PROJECT: &str = "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"gold\"\n\
-                       [environments.staging]\ngold = { profile = \"local\", location = \"gold\" }\n\
-                       [environments.dev]\ngold = { profile = \"local\", location = \"gold\" }\n";
+/// `staging` shares the store of `prod` (MG-REQ-0532.2).
+const PROJECT: &str = "name = \"sales\"\n[environments.staging]\n[environments.dev]\n";
 
 /// The manifest of `prod`, which `staging` was validated against.
 pub(crate) const PROD_MANIFEST: &str = "00f067aa0ba902b7a3ce929d0e0e4736";
@@ -61,48 +62,40 @@ pub(crate) fn database() -> Option<RealDatabase> {
 /// A new project under the target directory of the tests.
 pub(crate) fn project() -> PathBuf {
     let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-cycle-diff");
+    let code = root.join("code");
+    RealFileSystem.create_dir_all(&code).unwrap();
     RealFileSystem
-        .write(&root.join("project.toml"), PROJECT.as_bytes())
+        .write(&code.join("project.toml"), PROJECT.as_bytes())
         .unwrap();
     root
 }
 
-/// The DuckLake catalog of the gold of `root`, attached as `gold`, and its manifest location.
-pub(crate) fn gold(root: &Path) -> (DuckLakeCatalog, String) {
+/// The store of the project at `root`, and the location its manifests give it.
+pub(crate) fn store(root: &Path) -> (DuckLakeCatalog, String) {
     let configuration = read_configuration(&RealFileSystem, root).unwrap();
-    let storage = zone_storage(&configuration)
-        .into_iter()
-        .find(|storage| storage.zone == Zone::Gold)
-        .unwrap();
-    let Catalog::DuckDb { file } = &storage.catalog else {
-        panic!("a local gold has a DuckDB catalog");
-    };
-    let metadata = root.join(file).display().to_string();
-    let data_path = format!("{}/", root.join(&storage.data_path).display());
-    RealFileSystem
-        .create_dir_all(Path::new(&data_path))
-        .unwrap();
-    let location = format!("ducklake:{metadata}");
-    let catalog = DuckLakeCatalog {
-        alias: "gold".to_owned(),
-        metadata,
-        data_path,
-    };
+    let catalog = store_catalog(&configuration.warehouse(root), None).unwrap();
+    let location = manifest_location(&catalog);
     (catalog, location)
 }
 
-/// Writes the tables of both manifests into the gold and returns its snapshot.
+/// Writes the tables of both manifests into the store and returns its snapshot.
 pub(crate) fn write_tables(database: &RealDatabase, catalog: &DuckLakeCatalog) -> String {
+    RealFileSystem
+        .create_dir_all(Path::new(&catalog.data_path))
+        .unwrap();
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
-    connection.attach_ducklake(catalog).unwrap();
+    connection
+        .attach_ducklake(catalog, &mergus_ports::DuckLakeAccess::default())
+        .unwrap();
     for statement in [
-        "CREATE TABLE gold.\"gold.sales.orders__aaaa\" AS SELECT * FROM (VALUES \
+        "CREATE SCHEMA mergus_store.gold",
+        "CREATE TABLE mergus_store.gold.\"orders__aaaa\" AS SELECT * FROM (VALUES \
          (1, 10, 100), (2, 20, 200), (3, 30, 300)) AS t(id, amount, salary)",
-        "CREATE TABLE gold.\"gold.sales.orders__bbbb\" AS SELECT * FROM (VALUES \
+        "CREATE TABLE mergus_store.gold.\"orders__bbbb\" AS SELECT * FROM (VALUES \
          (1, 10, 100, 5), (2, 20, 200, 6), (3, 30, 300, 7), (4, NULL, 400, 8)) \
          AS t(id, amount, salary, note)",
-        "CREATE TABLE gold.\"gold.sales.shops__cccc\" AS SELECT 1 AS id",
-        "CREATE TABLE gold.\"gold.sales.items__dddd\" AS SELECT 7 AS id",
+        "CREATE TABLE mergus_store.gold.\"shops__cccc\" AS SELECT 1 AS id",
+        "CREATE TABLE mergus_store.gold.\"items__dddd\" AS SELECT 7 AS id",
     ] {
         connection
             .execute(&SqlText::external(statement), &[])
@@ -110,8 +103,8 @@ pub(crate) fn write_tables(database: &RealDatabase, catalog: &DuckLakeCatalog) -
     }
     let batches = connection
         .query_arrow(
-            &sql!("SELECT max(snapshot_id) FROM ducklake_snapshots('gold')"),
-            &[],
+            &sql!("SELECT max(snapshot_id) FROM ducklake_snapshots(?)"),
+            &[SqlValue::Text(STORE.to_owned())],
         )
         .unwrap();
     batches[0]
@@ -180,7 +173,7 @@ fn publish(
         moved_at: Timestamp::from_unix_nanos(0),
         clock: &RealClock::new(),
     };
-    CatalogStore::local(&RealFileSystem, &root.join("gold"))
+    CatalogStore::local(&RealFileSystem, &root.join("mergus").join("published"))
         .publish(&publication)
         .unwrap();
 }
@@ -192,7 +185,7 @@ fn entries(tables: &[(&str, char)], (location, snapshot): (&str, &str)) -> Vec<V
         .iter()
         .map(|(model, letter)| {
             let name = format!("gold.sales.{model}");
-            let physical = format!("{name}__{}", letter.to_string().repeat(4));
+            let physical = format!("gold.{model}__{}", letter.to_string().repeat(4));
             table(&name, &physical, *letter, location, snapshot)
         })
         .collect()
@@ -237,9 +230,21 @@ pub(crate) fn publish_both(root: &Path, location: &str, snapshot: &str) {
     );
 }
 
-/// Records the tests and steps of both runs in the ops tables of `settings`.
+/// The name that a statement writes the table `name` of operations by.
+fn written(name: &str) -> SqlText {
+    quote_qualified(&["operations", "main", name])
+}
+
+/// The operations of the project at `root`.
+fn operations(root: &Path) -> OpsSettings {
+    let configuration = read_configuration(&RealFileSystem, root).unwrap();
+    let project = Some(&configuration.project.value);
+    OpsSettings::new(OpsPlace::in_project(root), root.join("work"), project)
+}
+
+/// Records the tests and steps of both runs in the operations of `settings`.
 fn record_ops(database: &RealDatabase, settings: &OpsSettings) {
-    let mut store = OpsStore::open(database, &RealFileSystem, settings).unwrap();
+    let mut store = OpsStore::open(database, &RealFileSystem, settings, &RealClock::new()).unwrap();
     let text = |value: &str| SqlValue::Text(value.to_owned());
     for (run, model, test, status) in [
         (PROD_RUN, "orders", "not_null_id", "passed"),
@@ -251,8 +256,9 @@ fn record_ops(database: &RealDatabase, settings: &OpsSettings) {
         store
             .execute(
                 &sql!(
-                    "INSERT INTO quality VALUES (?, ?, ?, 'test', ?, NULL, NULL, \
-                 TIMESTAMP '2026-11-22 20:00:00')"
+                    "INSERT INTO {into} VALUES (?, ?, ?, 'test', ?, NULL, NULL, \
+                 TIMESTAMP '2026-11-22 20:00:00')",
+                    into = written("quality")
                 ),
                 &values,
             )
@@ -268,9 +274,10 @@ fn record_ops(database: &RealDatabase, settings: &OpsSettings) {
         store
             .execute(
                 &sql!(
-                    "INSERT INTO steps (run_id, step_id, model, engine, status, duration_ms, \
+                    "INSERT INTO {into} (run_id, step_id, model, engine, status, duration_ms, \
                  started_at) VALUES (?, ?, ?, 'duckdb', 'success', ?, \
-                 TIMESTAMP '2026-11-22 20:00:00')"
+                 TIMESTAMP '2026-11-22 20:00:00')",
+                    into = written("steps")
                 ),
                 &values,
             )
@@ -281,7 +288,11 @@ fn record_ops(database: &RealDatabase, settings: &OpsSettings) {
 /// The document `mergus diff <from> <to>` gives in `root`.
 fn compare(database: &RealDatabase, root: &Path, from: &str, to: &str) -> Result<Value, DiffError> {
     let configuration = read_configuration(&RealFileSystem, root).unwrap();
-    let ops = OpsSettings::of_project(root, Some(&configuration.project.value));
+    let ops = operations(root);
+    let (environment, keychain) = (
+        SimEnvironment::new([] as [(&str, &str); 0], None),
+        SimKeychain::new(),
+    );
     let models: BTreeMap<String, String> = ["orders", "shops", "items"]
         .into_iter()
         .map(|model| (format!("gold.sales.{model}"), model.to_owned()))
@@ -289,6 +300,12 @@ fn compare(database: &RealDatabase, root: &Path, from: &str, to: &str) -> Result
     let ports = DiffPorts {
         files: &RealFileSystem,
         database,
+        secrets: &CatalogSecrets {
+            environment: &environment,
+            keychain: &keychain,
+            clock: Arc::new(RealClock::new()),
+            witness: None,
+        },
         ops_database: database,
     };
     let project = DiffProject {
@@ -349,25 +366,23 @@ fn mg_req_1221_diff_sections() {
         return;
     };
     let root = project();
-    let (catalog, location) = gold(&root);
+    let (catalog, location) = store(&root);
     let snapshot = write_tables(&database, &catalog);
     publish_both(&root, &location, &snapshot);
-    let configuration = read_configuration(&RealFileSystem, &root).unwrap();
-    record_ops(
-        &database,
-        &OpsSettings::of_project(&root, Some(&configuration.project.value)),
-    );
-    let gold_files = |root: &Path| {
-        let mut found = RealFileSystem.list_dir(&root.join("gold")).unwrap();
+    record_ops(&database, &operations(&root));
+    let store_files = |root: &Path| {
+        let mut found = RealFileSystem.list_dir(&root.join("warehouse")).unwrap();
+        // The log that SQLite keeps beside its file while it is open.
+        found.retain(|path| !path.to_string_lossy().contains("sqlite-"));
         found.sort();
         found
     };
-    let before = gold_files(&root);
+    let before = store_files(&root);
 
     let document = compare(&database, &root, "prod", "staging").unwrap();
     assert_eq!(document, expected());
     // MG-REQ-1221.1: it changes nothing.
-    assert_eq!(gold_files(&root), before);
+    assert_eq!(store_files(&root), before);
 
     // MG-REQ-1229: an environment that never published stops it.
     let never = compare(&database, &root, "prod", "dev").unwrap_err();

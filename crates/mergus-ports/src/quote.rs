@@ -26,6 +26,15 @@ pub fn quote_literal(text: &str) -> SqlText {
     SqlText::external(between('\'', text))
 }
 
+/// `value` as a keyword/value string of a PostgreSQL connection writes it.
+pub(crate) fn quote_keyword_value(value: &str) -> String {
+    if value.is_empty() || value.contains([' ', '\'', '\\']) {
+        format!("'{}'", value.replace('\\', "\\\\").replace('\'', "\\'"))
+    } else {
+        value.to_owned()
+    }
+}
+
 /// Writes `number` as an integer literal of DuckDB. Only where the grammar takes no parameter;
 /// any other value is bound (MG-REQ-0007).
 #[must_use]

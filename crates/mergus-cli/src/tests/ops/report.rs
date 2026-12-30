@@ -1,8 +1,7 @@
 //! MG-REQ-1106, MG-REQ-1108: the run report of a journaled command and who started it.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use mergus_contracts::canonical_json;
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{FileSystem, sql};
 use mergus_sim::{SimEnvironment, SimRandom};
@@ -10,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::FileOps;
 use crate::tests::run::orders;
-use crate::tests::{Outcome, ROOT, Setup};
+use crate::tests::{Outcome, ROOT, Setup, nothing_kept};
 
 /// Runs `mergus <args>` on the orders project in `files`, with variables that name another
 /// user, which must not become the actor.
@@ -36,23 +35,6 @@ fn run(files: &dyn FileSystem, args: &[&str], ops: &FileOps) -> Outcome {
     setup.run_with_ops_and_database(ops, &database)
 }
 
-/// The path of the report of `run_id`.
-fn report_path(run_id: &str) -> PathBuf {
-    Path::new(ROOT)
-        .join(".mergus")
-        .join("ops")
-        .join("reports")
-        .join(format!("{run_id}.json"))
-}
-
-/// The report of `run_id` in `files`, checked to be its canonical JSON.
-fn report(files: &dyn FileSystem, run_id: &str) -> Value {
-    let text = String::from_utf8(files.read(&report_path(run_id)).unwrap()).unwrap();
-    let value: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(text, canonical_json(&value));
-    value
-}
-
 #[test]
 fn mg_req_1108_run_records_who_started_it() {
     let files = orders();
@@ -71,7 +53,7 @@ fn mg_req_1108_run_records_who_started_it() {
         ops.strings(&sql!("SELECT actor_id || ' ' || actor_kind FROM runs")),
         [format!("{} person", SimEnvironment::DEFAULT_ACCOUNT)]
     );
-    assert_eq!(report(&files, run_id)["actor"], actor);
+    assert_eq!(ops.report(run_id).unwrap()["actor"], actor);
 }
 
 /// Checks that the `models` of `report` are the planned steps of `outcome`, in plan order,
@@ -113,7 +95,7 @@ fn mg_req_1106_run_writes_its_report() {
     assert_eq!(outcome.exit, 0, "{outcome:?}");
     let events = outcome.events();
     let run_id = events[0]["run_id"].as_str().unwrap();
-    let report = report(&files, run_id);
+    let report = ops.report(run_id).unwrap();
     assert_eq!(report["contract"], "mergus_run_report");
     assert_eq!(report["run_id"], run_id);
     assert_eq!(report["command"], "run");
@@ -129,7 +111,7 @@ fn mg_req_1106_run_writes_its_report() {
         gates.iter().all(|gate| gate["status"] == "passed"),
         "{gates:?}"
     );
-    // The orders project has no `[gold]`: stage 6 is skipped (MG-REQ-0719.5).
+    // The orders project has no gold model: stage 6 is skipped (MG-REQ-0719.5).
     assert_eq!(report["not_published"], "no_gold");
     assert!(report.get("manifest_id").is_none());
 }
@@ -139,13 +121,13 @@ fn mg_req_1106_run_failed_before_planning_writes_its_report() {
     let files = orders();
     let ops = FileOps::new();
     files
-        .write(&Path::new(ROOT).join("project.toml"), b"name = \n")
+        .write(&Path::new(ROOT).join("code/project.toml"), b"name = \n")
         .unwrap();
     let outcome = run(&files, &["run", "--json"], &ops);
     assert_ne!(outcome.exit, 0, "{outcome:?}");
     let events = outcome.events();
     let run_id = events[0]["run_id"].as_str().unwrap();
-    let report = report(&files, run_id);
+    let report = ops.report(run_id).unwrap();
     let code = &outcome.of("diagnostic")[0]["code"];
     assert_eq!(report["status"], "failed");
     assert_eq!(&report["error_code"], code);
@@ -166,5 +148,5 @@ fn mg_req_1106_other_commands_write_no_report() {
             .iter()
             .all(|event| event.get("actor").is_none())
     );
-    assert!(!files.exists(&Path::new(ROOT).join(".mergus")).unwrap());
+    nothing_kept(&files);
 }

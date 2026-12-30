@@ -290,6 +290,113 @@
             "description": "One parameter.",
             "$ref": "#/$defs/declared_parameter"
           }
+        },
+        "store_open": {
+          "description": "`catalog open`: how other programs open the store.",
+          "$ref": "#/$defs/store_open"
+        },
+        "catalog_move": {
+          "description": "`catalog move`: the catalog and operations moved, or with `--dry-run` what would be.",
+          "$ref": "#/$defs/catalog_move"
+        }
+      }
+    },
+    "store_open": {
+      "description": "The lines that open the store in other programs, with no secret in them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "duckdb",
+        "python",
+        "server"
+      ],
+      "properties": {
+        "duckdb": {
+          "description": "The statements for DuckDB, in order.",
+          "type": "array",
+          "items": {
+            "description": "One statement.",
+            "type": "string"
+          }
+        },
+        "python": {
+          "description": "The lines for Python, in order.",
+          "type": "array",
+          "items": {
+            "description": "One line.",
+            "type": "string"
+          }
+        },
+        "server": {
+          "description": "Whether the catalog is on a server, whose user and password each reader gives.",
+          "type": "boolean"
+        }
+      }
+    },
+    "catalog_move": {
+      "description": "A move of the catalog and operations of the project between SQLite and PostgreSQL.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to",
+        "copied",
+        "kept",
+        "moved"
+      ],
+      "properties": {
+        "from": {
+          "description": "The catalog the project had: its file, or the reference of its secret.",
+          "type": "string"
+        },
+        "to": {
+          "description": "The catalog asked for, named like `from`; the same one when the project has it already.",
+          "type": "string"
+        },
+        "copied": {
+          "description": "What is copied; all zero when the project has the catalog already.",
+          "$ref": "#/$defs/copied"
+        },
+        "kept": {
+          "description": "Where the former catalog and operations are kept.",
+          "type": "array",
+          "items": {
+            "description": "One place: a file, or the reference of a secret and a schema.",
+            "type": "string"
+          }
+        },
+        "moved": {
+          "description": "Whether the project has the catalog because of this command: `false` with `--dry-run`, and when it had it already.",
+          "type": "boolean"
+        }
+      }
+    },
+    "copied": {
+      "description": "What a move of the catalog copies.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tables",
+        "versions",
+        "files",
+        "operations"
+      ],
+      "properties": {
+        "tables": {
+          "description": "The tables of the store.",
+          "type": "integer"
+        },
+        "versions": {
+          "description": "The versions of the store.",
+          "type": "integer"
+        },
+        "files": {
+          "description": "The data files the catalog names, which stay where they are.",
+          "type": "integer"
+        },
+        "operations": {
+          "description": "The rows of the history of Mergus.",
+          "type": "integer"
         }
       }
     },

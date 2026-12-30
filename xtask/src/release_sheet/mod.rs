@@ -216,7 +216,7 @@ fn sha256(bytes: &[u8]) -> String {
 
 /// `commands` (MG-REQ-1629.3).
 fn commands() -> Json {
-    let project = ["--project-file", "{configuration}", "--json"];
+    let project = ["--project", "{configuration}", "--json"];
     let [flag, file, json] = project;
     object([
         ("version", texts(&["--version"])),

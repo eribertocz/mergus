@@ -5,7 +5,7 @@ Catalog documents, manifests, pointer compare-and-swap.
 ## What it does
 
 - Stores the catalog documents (`schema` and `state`) and the manifests of an environment
-  under the catalog root `<gold location>/catalog/` (MG-REQ-0245.1), through the
+  under `mergus/published/catalog/` (MG-REQ-0245.1), through the
   `FileSystem` port for a local gold or the `ObjectStore` port for an object-store gold.
 - Puts a document `{origin, snapshot}` at `<encoded origin>/schema/<encoded snapshot>.json`
   or `<encoded origin>/state/<encoded snapshot>.json`, and a manifest at
@@ -30,8 +30,6 @@ Catalog documents, manifests, pointer compare-and-swap.
   manifest, MG-REQ-0253.6), then `hash`, `sha256:` and the SHA-256 of its canonical JSON
   without `hash`, validates it with `validate_manifest` of `mergus-contracts` (MG-REQ-0253),
   and gives its file bytes, the canonical JSON of the whole manifest (MG-REQ-0250).
-- Verifies the chain that ends at a manifest with `verify_chain`: it detects a changed, a
-  missing, a non-canonical or a wrongly linked manifest.
 - Draws a `ManifestId` from the `Random` port: 32 lowercase hexadecimal characters, never
   all zero (MG-REQ-0253.5).
 - Refuses a table or catalog location that holds `secret:`, user information, or a query,
@@ -39,8 +37,7 @@ Catalog documents, manifests, pointer compare-and-swap.
   (MG-REQ-0254.1 to MG-REQ-0254.5); `seal` reports it as `ChainError::Location`, code
   `MG-0202`, before the manifest is written (MG-REQ-0254.6).
 - Turns the recipe of a storage adapter into the `pin` of a table entry, so a reader reads
-  every table at its exact version from the manifest alone (`pin`, `pinned_tables`,
-  MG-REQ-0249).
+  every table at its exact version from the manifest alone (`pin`, MG-REQ-0249).
 - Gives `catalogs[]` one snapshot per DuckLake catalog, and refuses to seal a manifest whose
   DuckLake tables are not all pinned at their catalog's snapshot (`ducklake_catalogs`,
   `check_catalogs`, MG-REQ-0258).
@@ -56,9 +53,7 @@ Catalog documents, manifests, pointer compare-and-swap.
   unpartitioned relation `version` with its table's `data_token`, a partitioned one
   `partitions` with its period tokens, and omits `live` tables (MG-REQ-0218, MG-REQ-0219).
 - Gives period tokens with `period_tokens`: a changed period gets a new token, an unchanged
-  one keeps it, an empty one leaves the list (MG-REQ-0213); `check_data_token` checks that a
-  partitioned table's `data_token` changes exactly when a period token changes
-  (MG-REQ-0218.2).
+  one keeps it, an empty one leaves the list (MG-REQ-0213).
 - Checks with `check_live_relations` that the relations missing from the state are exactly
   the `live` tables of the manifest, a relation matching the table whose `name` is its
   `source`; otherwise `DocumentError::LiveMismatch` or `UnknownRelation`, code `MG-0208`,

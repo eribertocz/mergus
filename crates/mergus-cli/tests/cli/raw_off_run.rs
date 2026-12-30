@@ -21,7 +21,10 @@ pub(crate) fn raw_off_source(root: &Path, name: &str, location: &str, ids: &[i64
         "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"{location}\"\nraw = false\n\
          \n[tables.sales]\nkey = \"sale_id\"\ndeletes = \"none\"\n"
     );
-    write(&root.join("sources").join(format!("{name}.toml")), &source);
+    write(
+        &root.join("code/sources").join(format!("{name}.toml")),
+        &source,
+    );
     let path = root.join(location);
     RealFileSystem
         .create_dir_all(path.parent().unwrap())
@@ -59,9 +62,9 @@ fn mg_req_0517_cli_run_reads_raw_off_source_in_place() {
     raw_off_source(&root, "erp", "erp.duckdb", &[1, 2, 3]);
     // One model reads the source in place and raw together, another raw only.
     let both = "SELECT sale_id FROM raw.erp__sales UNION ALL SELECT id FROM raw.seed__codes";
-    write(&root.join("models").join("both.sql"), both);
+    write(&root.join("code/models").join("both.sql"), both);
     let codes = "SELECT id FROM raw.seed__codes";
-    write(&root.join("models").join("codes.sql"), codes);
+    write(&root.join("code/models").join("codes.sql"), codes);
     let (events, code, stderr) = run(&root, &[]);
     assert_eq!(code, Some(0), "{events:?}\n{stderr}");
     assert_eq!(rows(&events, "both"), 5);
@@ -77,12 +80,12 @@ fn mg_req_0517_raw_off_sources_with_same_file_stem_do_not_collide() {
     // Two sources whose files share the stem `erp`, and one whose file is named `raw`.
     raw_off_source(&root, "east", "east/erp.duckdb", &[1, 2]);
     raw_off_source(&root, "west", "west/erp.duckdb", &[3]);
-    raw_off_source(&root, "lake", "raw.duckdb", &[4]);
+    raw_off_source(&root, "store", "raw.duckdb", &[4]);
     let sql = "SELECT sale_id FROM raw.east__sales \
                UNION ALL SELECT sale_id FROM raw.west__sales \
-               UNION ALL SELECT sale_id FROM raw.lake__sales \
+               UNION ALL SELECT sale_id FROM raw.store__sales \
                UNION ALL SELECT id FROM raw.seed__codes";
-    write(&root.join("models").join("all_ids.sql"), sql);
+    write(&root.join("code/models").join("all_ids.sql"), sql);
     let (events, code, stderr) = run(&root, &[]);
     assert_eq!(code, Some(0), "{events:?}\n{stderr}");
     assert_eq!(rows(&events, "all_ids"), 6);

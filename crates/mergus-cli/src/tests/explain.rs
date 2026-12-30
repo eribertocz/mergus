@@ -42,11 +42,11 @@ fn mg_req_1352_changed_and_explain() {
     let lines: Vec<&str> = model.stdout.lines().collect();
     assert_eq!(lines[0], "model: stg_customers");
     assert!(lines[1].starts_with("identifier: mdl_"), "{}", lines[1]);
-    assert_eq!(lines[2], "file: models/staging/stg_customers.sql");
+    assert_eq!(lines[2], "file: code/models/staging/stg_customers.sql");
     assert_eq!(lines[3], "inputs: raw.crm__customers");
     assert_eq!(lines[4], "read by: dim_customer, fact_sales");
     assert_eq!(lines[5], "options:");
-    assert!(lines.contains(&"  tags = [\"staging\" (models/staging/mergus.toml:2)]"));
+    assert!(lines.contains(&"  tags = [\"staging\" (code/models/staging/mergus.toml:2)]"));
     assert!(lines.contains(&"  materialize = false (default)"));
     assert!(lines.contains(&"  checks = [] (default)"));
     assert!(lines[6..].iter().all(|line| line.starts_with("  ")));

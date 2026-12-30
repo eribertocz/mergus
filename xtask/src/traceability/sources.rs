@@ -113,6 +113,17 @@ pub(crate) fn outcomes(output: &str) -> BTreeMap<String, Outcome> {
     outcomes
 }
 
+/// What each failing test printed, as `cargo test` gives it after the tests of its program: why it
+/// failed, for who reads the report and cannot run it on that system.
+pub(super) fn messages(output: &str) -> Vec<&str> {
+    let mut parts = output.split("\nfailures:\n");
+    let _tests = parts.next();
+    parts
+        .filter(|part| part.trim_start().starts_with("---- "))
+        .map(str::trim)
+        .collect()
+}
+
 /// Adds the outcome of a test that may run more than once: one that failed stays failed.
 pub(super) fn note(outcomes: &mut BTreeMap<String, Outcome>, name: String, outcome: Outcome) {
     let entry = outcomes.entry(name).or_insert(outcome);
@@ -148,6 +159,9 @@ pub(crate) fn run(root: &Path) -> Result<BTreeMap<String, Outcome>, Failure> {
     let text = String::from_utf8(output.stdout)
         .map_err(|_| Failure::new("`cargo test` printed non-UTF-8"))?;
     let mut outcomes = outcomes(&text);
+    for message in messages(&text) {
+        super::print_line(message);
+    }
     if !output.status.success() && !outcomes.values().any(|o| *o == Outcome::Failed) {
         return Err(Failure::new(format!(
             "`cargo {}` failed: {}",

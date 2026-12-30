@@ -1,10 +1,11 @@
 name = "shop"
 mergus = ">=0.1, <2"
 
-[gold]
-profile = "cloud"
-location = "s3://lake/gold/"
-catalog = { secret = "gold_catalog" }
+[warehouse]
+location = "../shop-store"
+data = "/mnt/lake/data"
+catalog = { secret = "store_catalog" }
+encrypted = true
 
 [limits]
 wall_time = "30 minutes"

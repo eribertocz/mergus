@@ -7,32 +7,15 @@
 
 #![cfg(test)]
 
+use crate::new_rows_run::can_publish;
+use crate::support::published_in;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess};
-use mergus_ports::{
-    Database, DatabaseLocation, Environment, Extension, FileSystem, PortError, Process,
-    ProcessCommand,
-};
+use mergus_catalog::CatalogStore;
+use mergus_ports::real::{RealEnvironment, RealFileSystem, RealProcess};
+use mergus_ports::{Environment, FileSystem, PortError, Process, ProcessCommand};
 use serde_json::Value;
-
-/// Whether the DuckDB extensions a run loads are cached or can be downloaded. `false` skips
-/// the test, unless `CI` is set: then it fails.
-fn ready() -> bool {
-    let ci = RealEnvironment.var("CI").is_some();
-    let Some(cache_dir) = RealEnvironment.cache_dir() else {
-        assert!(!ci, "no user cache directory in CI");
-        return false;
-    };
-    let database = RealDatabase::new(&cache_dir);
-    let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
-    match session.load_extension(Extension::DuckLake) {
-        Ok(()) => true,
-        Err(PortError::ExtensionUnavailable { .. }) if !ci => false,
-        Err(error) => panic!("the DuckDB extension `ducklake`: {error}"),
-    }
-}
 
 /// Runs the real binary with `args` in `root`: its exit code, standard output and error.
 fn mergus(root: &Path, args: &[&str]) -> (Option<i32>, String, String) {
@@ -61,7 +44,7 @@ fn append(path: &Path, text: &str) {
 /// Writes the options of the gold model `orders` with `pii` as its `pii` option.
 fn orders_pii(root: &Path, pii: &str) {
     let path = root
-        .join("models")
+        .join("code/models")
         .join("gold")
         .join("sales")
         .join("mergus.toml");
@@ -69,28 +52,14 @@ fn orders_pii(root: &Path, pii: &str) {
     RealFileSystem.write(&path, text.as_bytes()).unwrap();
 }
 
-/// [`demo_with_gold`] without its gold zone, so that stage 6 is skipped and the run needs no
-/// Menura.
-fn demo() -> PathBuf {
-    let root = demo_with_gold();
-    let project = RealFileSystem.read(&root.join("project.toml")).unwrap();
-    let project = String::from_utf8(project)
-        .unwrap()
-        .replace("[gold]\nprofile = \"local\"\nlocation = \"gold\"\n", "");
-    RealFileSystem
-        .write(&root.join("project.toml"), project.as_bytes())
-        .unwrap();
-    root
-}
-
 /// A new demo project whose source allows `orders.amount`.
-fn demo_with_gold() -> PathBuf {
+fn demo() -> PathBuf {
     let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-cli-pii").join("demo");
     RealFileSystem.create_dir_all(&root).unwrap();
     let (code, _, stderr) = mergus(&root, &["init", "--demo", "--yes"]);
     assert_eq!(code, Some(0), "{stderr}");
     append(
-        &root.join("sources").join("shop.toml"),
+        &root.join("code/sources").join("shop.toml"),
         "\n[pii]\n\"orders.amount\" = { allow = true, reason = \"a test of the gold gate\" }\n",
     );
     root
@@ -98,7 +67,7 @@ fn demo_with_gold() -> PathBuf {
 
 #[test]
 fn mg_req_1036_1_run_refuses_gold_pii_in_stage4() {
-    if !ready() {
+    if !can_publish() {
         return;
     }
     let root = demo();
@@ -170,11 +139,11 @@ const PERSONAL: [(&str, &str); 8] = [
 /// stage 6 for a code that is not followed, asks for its entry.
 #[test]
 fn mg_req_1036_1_a_gold_column_keeps_the_labels_of_what_it_reads() {
-    if !ready() {
+    if !can_publish() {
         return;
     }
-    let root = demo_with_gold();
-    let gold = root.join("models").join("gold").join("sales");
+    let root = demo();
+    let gold = root.join("code/models").join("gold").join("sales");
     for (code, published) in PERSONAL {
         RealFileSystem
             .write(&gold.join("orders.sql"), format!("{code}\n").as_bytes())
@@ -223,11 +192,11 @@ fn entries(stderr: &str, decision: &str) -> BTreeSet<String> {
 /// others.
 #[test]
 fn mg_req_1036_2_the_lines_of_the_error_publish_the_model() {
-    if !ready() || !has_menura() {
+    if !can_publish() || !has_menura() {
         return;
     }
-    let root = demo_with_gold();
-    let model = root.join("models").join("gold").join("sales");
+    let root = demo();
+    let model = root.join("code/models").join("gold").join("sales");
     let code = "SELECT id, ordered_on, amount, (SELECT count(*) FROM raw.shop__orders) AS n \
                 FROM raw.shop__orders\n";
     RealFileSystem
@@ -258,11 +227,11 @@ fn mg_req_1036_2_the_lines_of_the_error_publish_the_model() {
 /// A gold `*` over a model whose code is not followed is refused before anything is published.
 #[test]
 fn mg_req_1036_2_a_star_over_a_model_that_is_not_followed_is_refused() {
-    if !ready() {
+    if !can_publish() {
         return;
     }
-    let root = demo_with_gold();
-    let models = root.join("models");
+    let root = demo();
+    let models = root.join("code/models");
     for (path, code) in [
         (
             models.join("stg_orders.sql"),
@@ -289,14 +258,9 @@ fn mg_req_1036_2_a_star_over_a_model_that_is_not_followed_is_refused() {
 
 /// The physical table of each table of the published manifest, by name.
 fn published(root: &Path) -> BTreeMap<String, String> {
-    let catalog = root.join("gold").join("catalog");
-    let latest = RealFileSystem
-        .read(&catalog.join("envs").join("prod").join("latest"))
-        .unwrap();
-    let latest: Value = serde_json::from_slice(&latest).unwrap();
-    let id = latest["manifest_id"].as_str().unwrap();
-    let manifest = catalog.join("manifests").join(format!("{id}.json"));
-    let manifest: Value = serde_json::from_slice(&RealFileSystem.read(&manifest).unwrap()).unwrap();
+    let catalog = CatalogStore::local(&RealFileSystem, &published_in(root));
+    let id = catalog.latest("prod").unwrap().unwrap();
+    let manifest: Value = serde_json::from_slice(&catalog.read_manifest(&id).unwrap()).unwrap();
     let text = |value: &Value| value.as_str().unwrap().to_owned();
     let tables = manifest["tables"].as_array().unwrap().iter();
     tables
@@ -309,11 +273,11 @@ fn published(root: &Path) -> BTreeMap<String, String> {
 /// checked again.
 #[test]
 fn mg_req_1036_2_a_refused_result_is_not_published_later() {
-    if !ready() || !has_menura() {
+    if !can_publish() || !has_menura() {
         return;
     }
-    let root = demo_with_gold();
-    let gold = root.join("models").join("gold").join("sales");
+    let root = demo();
+    let gold = root.join("code/models").join("gold").join("sales");
     let write = |name: &str, code: &str| {
         RealFileSystem
             .write(&gold.join(name), format!("{code}\n").as_bytes())

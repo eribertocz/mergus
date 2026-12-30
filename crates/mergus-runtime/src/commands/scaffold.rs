@@ -15,7 +15,7 @@ use crate::commands::project;
 /// The SQL of a new model (MG-REQ-1350.1).
 const SQL: &str = "SELECT 1 AS id\n";
 
-/// The plan of `mergus new model`: `models/<name>.sql`, or under `models/gold/<schema>/` with
+/// The plan of `mergus new model`: `code/models/<name>.sql`, or under `code/models/gold/<schema>/` with
 /// `--gold`, or a `.py` file with `--py`.
 ///
 /// # Errors
@@ -26,8 +26,8 @@ pub(crate) fn new_model(ports: &Ports<'_>, invocation: &Invocation) -> Result<Pl
     let root = project::find(ports.environment, ports.files)?;
     let name = valid("model", invocation.value("name").unwrap_or_default())?;
     let folder = match invocation.value("--gold") {
-        Some(schema) => format!("models/gold/{}", valid("schema", schema)?),
-        None => "models".to_owned(),
+        Some(schema) => format!("code/models/gold/{}", valid("schema", schema)?),
+        None => "code/models".to_owned(),
     };
     let (extension, text) = if invocation.flag("--py") {
         ("py", python(name))
@@ -49,7 +49,7 @@ pub(crate) fn new_model(ports: &Ports<'_>, invocation: &Invocation) -> Result<Pl
     Ok(plan)
 }
 
-/// The plan of `mergus add source`: `sources/<name>.toml`, its connection a secret reference.
+/// The plan of `mergus add source`: `code/sources/<name>.toml`, its connection a secret reference.
 ///
 /// # Errors
 ///
@@ -63,7 +63,7 @@ pub(crate) fn add_source(ports: &Ports<'_>, invocation: &Invocation) -> Result<P
         SecretForm::Name(name.to_owned()).text()
     );
     let plan = Plan {
-        entries: vec![Entry::File(format!("sources/{name}.toml"), text)],
+        entries: vec![Entry::File(format!("code/sources/{name}.toml"), text)],
         root,
     };
     plan.check(ports.files)?;
@@ -104,7 +104,7 @@ fn model_named(
     name: &str,
 ) -> Result<Option<String>, CommandError> {
     let unreadable = |error: mergus_ports::PortError| CommandError::Unreadable(error.text());
-    let models = root.join("models");
+    let models = root.join("code/models");
     if !files.exists(&models).map_err(unreadable)? {
         return Ok(None);
     }

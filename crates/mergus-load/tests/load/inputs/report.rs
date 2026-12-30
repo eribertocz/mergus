@@ -94,9 +94,9 @@ fn extracted(inputs: &RunInputs<'_>) -> LoadReport {
 #[test]
 fn mg_req_0408_run_reports_source_columns_equal_but_for_case() {
     let world = World::new(&[
-        ("project.toml", "name = \"hr\"\n"),
-        ("sources/erp.toml", PEOPLE),
-        ("models/people.sql", "SELECT id FROM raw.erp__people"),
+        ("code/project.toml", "name = \"hr\"\n"),
+        ("code/sources/erp.toml", PEOPLE),
+        ("code/models/people.sql", "SELECT id FROM raw.erp__people"),
     ]);
     let project = world.read();
     let plan = world::plan(&project, &BTreeSet::new());
@@ -119,9 +119,12 @@ fn mg_req_0408_run_reports_source_columns_equal_but_for_case() {
 #[test]
 fn mg_req_0420_run_reports_very_late_rows() {
     let world = World::new(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("sources/erp.toml", SALES),
-        ("models/sales.sql", "SELECT sale_id FROM raw.erp__sales"),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/sources/erp.toml", SALES),
+        (
+            "code/models/sales.sql",
+            "SELECT sale_id FROM raw.erp__sales",
+        ),
     ]);
     let all = ["sale_id", "amount", "updated_at", "removed"];
     let project = world.read();

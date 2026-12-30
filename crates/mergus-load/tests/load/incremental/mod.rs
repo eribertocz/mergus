@@ -97,7 +97,7 @@ fn first_load(source: &mergus_project::Source, table: &mergus_source::DeclaredTa
 }
 
 #[cfg(test)]
-/// MG-REQ-0413: the watermarks recorded in `ops.loads`.
+/// MG-REQ-0413: the watermarks recorded in `mergus.loads`.
 fn assert_registry(world: &World) {
     let registry = world.registry();
     assert_eq!(texts(&registry, "watermark_before"), [None, Some(at(10))]);
@@ -122,13 +122,14 @@ fn mg_req_0413_watermark_after_commit() {
         .load(&mut attached, &source, &table, Some(2), None)
         .unwrap();
 
-    // Commits of the second load: 2 chunks, the last commit of raw, then `ops.loads`.
+    // Commits of the second load: 2 chunks, then its last rows with its row of
+    // `mergus.loads`.
     let second = [
         row(1, 10, Some(8)),
         row(2, 20, Some(12)),
         row(3, 30, Some(13)),
     ];
-    for crash in 0..4 {
+    for crash in 0..3 {
         let mut copy = World::new();
         let mut attached = attach(&first, Some(2), DEFAULT_OVERLAP, &ALL);
         copy.load(&mut attached, &source, &table, Some(2), None)
@@ -136,7 +137,7 @@ fn mg_req_0413_watermark_after_commit() {
         let mut attached = attach(&second, Some(2), DEFAULT_OVERLAP, &ALL);
         copy.load(&mut attached, &source, &table, Some(2), Some(crash))
             .unwrap_err();
-        // Until its row of `ops.loads` is committed, the watermark stays where it was.
+        // Until its row of `mergus.loads` is committed, the watermark stays where it was.
         let last = copy.loads().last.unwrap();
         assert_eq!(
             last.watermark_after,

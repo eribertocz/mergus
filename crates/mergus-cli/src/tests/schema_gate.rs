@@ -16,10 +16,13 @@ mod force_schema;
 fn ossie(files: &SimFileSystem, name: &str) {
     let root = Path::new(ROOT);
     files
-        .write(&root.join("ossie/latest"), format!("{name}\n").as_bytes())
+        .write(
+            &root.join("code/ossie/latest"),
+            format!("{name}\n").as_bytes(),
+        )
         .unwrap();
     files
-        .write(&root.join("ossie").join(name), b"model: sales\n")
+        .write(&root.join("code/ossie").join(name), b"model: sales\n")
         .unwrap();
 }
 
@@ -49,7 +52,7 @@ fn mg_req_0720_2_blocked_schema_gate_commits_nothing() {
     let found = diagnostics(&outcome);
     assert!(!found.is_empty(), "{outcome:?}");
     assert!(found.iter().all(|(code, _)| code == "MG-0209"), "{found:?}");
-    assert!(published(&files, &gold).is_none());
+    assert!(published(&files).is_none());
     // Nothing was committed to gold: it holds no data file.
     assert_eq!(data_files(&gold), 0, "{outcome:?}");
 }
@@ -89,32 +92,29 @@ fn mg_req_0232_schema_gate_blocks_new_errors_and_warnings() {
     assert_eq!(found.len(), 1, "{first:?}");
     assert_eq!(found[0].0, "MG-0209");
     assert!(found[0].1.contains("`W0A-01`"), "{found:?}");
-    assert!(published(&files, &gold).is_none());
+    assert!(published(&files).is_none());
 
     ossie(&files, "sales.yaml");
     let clean = run_on(&files, &database, 8, &["run", "--json"]);
     assert_eq!(clean.exit, 0, "{clean:?}");
-    let manifest = published(&files, &gold).unwrap();
+    let manifest = published(&files).unwrap();
 
     // The schema changes: `orders` gains a column.
-    let orders = Path::new(ROOT).join("models/gold/sales/orders.sql");
+    let orders = Path::new(ROOT).join("code/models/gold/sales/orders.sql");
     files
         .write(&orders, b"SELECT id, id * 2 AS twice FROM stg_orders")
         .unwrap();
     ossie(&files, "breaks.yaml");
     let blocked = run_on(&files, &database, 9, &["run", "--json"]);
     assert_only_error_and_new_warning(&blocked);
-    let still = published(&files, &gold).unwrap();
+    let still = published(&files).unwrap();
     assert_eq!(still.manifest_id, manifest.manifest_id);
 
     // The same warning on the published schema is not new: the run publishes.
     ossie(&files, "warns.yaml");
     let warned = run_on(&files, &database, 10, &["run", "--json"]);
     assert_eq!(warned.exit, 0, "{warned:?}");
-    assert_ne!(
-        published(&files, &gold).unwrap().manifest_id,
-        manifest.manifest_id
-    );
+    assert_ne!(published(&files).unwrap().manifest_id, manifest.manifest_id);
 }
 
 /// `outcome` exits 5 with one `MG-0209` diagnostic for the error `E0B-01` and one for the new

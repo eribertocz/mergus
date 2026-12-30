@@ -56,7 +56,7 @@
       "type": "boolean"
     },
     "quality": {
-      "description": "The `ops.quality` rows of the manifest's run for the model of the table, sorted by `test` then `recorded_at`.",
+      "description": "The `quality` rows of the manifest's run for the model of the table, sorted by `test` then `recorded_at`.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/test",
@@ -180,7 +180,7 @@
       }
     },
     "test": {
-      "description": "One `ops.quality` row.",
+      "description": "One `quality` row.",
       "type": "object",
       "additionalProperties": false,
       "required": [

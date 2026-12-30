@@ -13,7 +13,7 @@ use mergus_ports::{
 use mergus_sim::SimFileSystem;
 
 use super::publish::{lake, published, publishing, run_on};
-use super::{Outcome, PROJECT, ROOT, project};
+use super::{Outcome, PROJECT, ROOT, project, work};
 
 /// The bytes read of the result files.
 type Bytes = Arc<AtomicU64>;
@@ -132,8 +132,7 @@ fn computed(outcome: &Outcome) -> Vec<String> {
 pub(super) fn result(outcome: &Outcome, model: &str) -> PathBuf {
     let started = outcome.of("step_started");
     let step = started.iter().find(|step| step["model"] == model).unwrap();
-    Path::new(ROOT)
-        .join(".mergus/work/candidates")
+    work("candidates")
         .join(step["step_id"].as_str().unwrap())
         .join("result.arrow")
 }
@@ -156,11 +155,11 @@ fn chain(rows: usize) -> SimFileSystem {
         rows = quote_integer(rows)
     );
     project(&[
-        ("project.toml", PROJECT),
-        ("models/stg.sql", stg.as_str()),
-        ("models/mid.sql", "SELECT n + 1 AS n FROM stg"),
-        ("models/top.sql", "SELECT n + 1 AS n FROM mid"),
-        ("models/other.sql", "SELECT n - 1 AS n FROM stg"),
+        ("code/project.toml", PROJECT),
+        ("code/models/stg.sql", stg.as_str()),
+        ("code/models/mid.sql", "SELECT n + 1 AS n FROM stg"),
+        ("code/models/top.sql", "SELECT n + 1 AS n FROM mid"),
+        ("code/models/other.sql", "SELECT n - 1 AS n FROM stg"),
     ])
 }
 
@@ -168,10 +167,10 @@ fn chain(rows: usize) -> SimFileSystem {
 fn named() -> SimFileSystem {
     let options = "[orders]\nchecks = { relationship = { customer = \"customers.id\" } }\n";
     project(&[
-        ("project.toml", PROJECT),
-        ("models/orders.sql", "SELECT 7 AS customer"),
-        ("models/customers.sql", "SELECT 7 AS id"),
-        ("models/mergus.toml", options),
+        ("code/project.toml", PROJECT),
+        ("code/models/orders.sql", "SELECT 7 AS customer"),
+        ("code/models/customers.sql", "SELECT 7 AS id"),
+        ("code/models/mergus.toml", options),
     ])
 }
 
@@ -209,7 +208,7 @@ fn mg_req_0707_only_the_results_read_are_checked() {
     assert!(computed(&again).is_empty(), "{again:?}");
 
     // `mid` changes and reads `stg`, which is computed again; no step reads `other`.
-    let mid = Path::new(ROOT).join("models/mid.sql");
+    let mid = Path::new(ROOT).join("code/models/mid.sql");
     files.write(&mid, b"SELECT n + 2 AS n FROM stg").unwrap();
     let (changed, _) = counted(&files, &memory(), 5);
     assert_eq!(computed(&changed), ["mid", "stg", "top"], "{changed:?}");
@@ -237,7 +236,7 @@ fn mg_req_0707_a_result_a_test_reads_is_checked() {
     assert_ne!(files.read(&customers).unwrap(), whole);
 
     // `orders` changes, and its test reads the rows of `customers`.
-    let orders = Path::new(ROOT).join("models/orders.sql");
+    let orders = Path::new(ROOT).join("code/models/orders.sql");
     files.write(&orders, b"SELECT 3 + 4 AS customer").unwrap();
     let (changed, _) = counted(&files, &memory(), 21);
     assert_eq!(computed(&changed), ["customers", "orders"], "{changed:?}");
@@ -262,17 +261,22 @@ fn mg_req_0707_a_result_to_publish_is_checked() {
     assert!(computed(&again).is_empty(), "{again:?}");
     assert_ne!(files.read(&orders).unwrap(), whole);
 
-    // Another gold holds none of them: the run reads the results to publish them.
-    let second = gold.join("second");
-    let toml = files.read(&Path::new(ROOT).join("project.toml")).unwrap();
+    // Another store, where nothing was published, holds none of them: the run reads the results to
+    // publish them.
+    files
+        .remove_dir_all(&Path::new(ROOT).join("mergus/published"))
+        .unwrap();
+    let toml = files
+        .read(&Path::new(ROOT).join("code/project.toml"))
+        .unwrap();
     let toml = String::from_utf8(toml).unwrap().replace("first", "second");
     files
-        .write(&Path::new(ROOT).join("project.toml"), toml.as_bytes())
+        .write(&Path::new(ROOT).join("code/project.toml"), toml.as_bytes())
         .unwrap();
     let (moved, _) = counted(&files, &database, 8);
     assert_eq!(computed(&moved), ["orders"], "{moved:?}");
     assert_eq!(files.read(&orders).unwrap(), whole);
-    let manifest = published(&files, &second).unwrap();
+    let manifest = published(&files).unwrap();
     assert_eq!(manifest.tables.len(), 2);
 }
 
@@ -283,7 +287,7 @@ fn mg_req_0707_a_damaged_result_to_test_is_computed_again() {
         return;
     };
     let files = publishing(&gold);
-    let model = |path: &str| Path::new(ROOT).join("models").join(path);
+    let model = |path: &str| Path::new(ROOT).join("code/models").join(path);
     let options = b"[orders]\nchecks = { not_null = [\"id\"] }\n";
     files
         .write(&model("gold/sales/mergus.toml"), options)
@@ -315,7 +319,7 @@ fn mg_req_0707_a_damaged_result_of_a_model_left_out_stops_the_run() {
         return;
     };
     let files = publishing(&gold);
-    let extra = Path::new(ROOT).join("models/extra.sql");
+    let extra = Path::new(ROOT).join("code/models/extra.sql");
     files.write(&extra, b"SELECT id FROM orders").unwrap();
     let (first, _) = counted(&files, &database, 9);
     files
@@ -356,7 +360,7 @@ fn mg_req_0707_a_preview_checks_the_results_it_reads() {
     assert_eq!(files.read(&top).unwrap(), damaged);
 
     // So is the one the preview kept: it is computed once more.
-    let previews = Path::new(ROOT).join(".mergus/work/previews/top");
+    let previews = work("previews/top");
     let kept = files.list_dir(&previews).unwrap();
     let results = kept.iter().map(|folder| folder.join("result.arrow"));
     let kept: Vec<PathBuf> = results.filter(|file| files.exists(file).unwrap()).collect();

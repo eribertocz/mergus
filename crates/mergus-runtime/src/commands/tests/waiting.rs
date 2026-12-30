@@ -1,9 +1,8 @@
-//! What a command waits for while another process holds it: the environments of Python
-//! (MG-REQ-0681) and the ops database (MG-REQ-1316.3).
+//! What a command does while another process holds the environments of Python (MG-REQ-0681), and
+//! when its operations cannot be opened.
 
 use std::path::Path;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use mergus_ports::{
@@ -12,10 +11,9 @@ use mergus_ports::{
 };
 use mergus_sim::{SimEnvironment, SimPythonInstaller};
 
-use super::{FileOps, ROOT, environment, on_a_project, project};
+use super::{ROOT, environment, on_a_project, operations, project};
 use crate::commands::ports::Ports;
 use crate::commands::python::ready;
-use crate::{Argument, Request as _, RunStatusRequest, run_status};
 
 /// The lock of the environments of Python in the cache of [`environment`].
 const LOCK: &str = "/home/ana/.cache/mergus/python/.lock";
@@ -45,7 +43,7 @@ impl Clock for Releasing<'_> {
 /// environments until the first wait; `None` when it is ready. The command is `cancelled` or
 /// not.
 fn while_held(cancelled: bool) -> Option<String> {
-    let files = project(&[("project.toml", "name = \"sales\"\n")]);
+    let files = project(&[("code/project.toml", "name = \"sales\"\n")]);
     files
         .create_dir_all(Path::new(LOCK).parent().unwrap())
         .unwrap();
@@ -80,83 +78,29 @@ fn mg_req_0681_a_command_waits_for_the_one_that_creates_the_environment() {
     assert!(cancelled.contains(said), "{cancelled}");
 }
 
-/// An ops database that another process holds for the first `refusals` connections.
-struct Held {
-    ops: FileOps,
-    refusals: usize,
-    asked: AtomicUsize,
-}
+/// Operations that cannot be opened.
+struct Refused;
 
-impl Database for Held {
-    fn connect(
-        &self,
-        location: &DatabaseLocation,
-    ) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        if self.asked.fetch_add(1, Ordering::Relaxed) < self.refusals {
-            return Err(PortError::Conflict("ops.duckdb".to_owned()));
-        }
-        self.ops.connect(location)
+impl Database for Refused {
+    fn connect(&self, _: &DatabaseLocation) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Err(PortError::Conflict("operations.sqlite".to_owned()))
     }
 }
 
-/// The code `run status` stops with while another process holds the ops database for the first
-/// `refusals` connections, and how many it asks for.
-fn status_while_held(refusals: usize) -> (&'static str, usize) {
-    let database = Held {
-        ops: FileOps::new(),
-        refusals,
-        asked: AtomicUsize::new(0),
-    };
-    let mut code = "";
-    on_a_project(|machine, call, listener| {
-        let settings = mergus_ops::OpsSettings::of_project(Path::new("/work/shop"), None);
-        let file = settings.database();
-        machine
-            .files
-            .create_dir_all(file.parent().unwrap())
-            .unwrap();
-        // The database with its tables is a real file; the ops directory names it.
-        mergus_ops::OpsStore::open(&database.ops, machine.files, &settings).unwrap();
-        machine.files.write(&file, b"ops").unwrap();
-        let ports = crate::Ports {
-            ops_database: Some(&database),
-            ..*machine
-        };
-        let run_id = Argument::Positional("0af7651916cd43dd8448eb211c80319c");
-        let request = RunStatusRequest::new([run_id]).unwrap();
-        let stopped = run_status(&ports, call, &request, listener).unwrap_err();
-        code = stopped.0.diagnostics[0].code;
-    });
-    (code, database.asked.into_inner())
-}
-
-#[test]
-fn mg_req_1316_3_a_busy_ops_database_is_read_once_more() {
-    // The version of the database is asked for before the run, which is then read twice.
-    assert_eq!(status_while_held(usize::MAX), ("MG-1319", 3));
-    // The other process let it go: the run is unknown.
-    assert_eq!(status_while_held(2), ("MG-1316", 3));
-}
-
-/// The journal of a run whose ops cannot be opened is kept, with the incident that says why
+/// The journal of a run whose operations cannot be opened is kept, with the incident that says why
 /// (MG-REQ-0277.2).
 #[test]
 fn mg_req_0277_2_a_journal_that_is_not_loaded_keeps_its_incident() {
-    let database = Held {
-        ops: FileOps::new(),
-        refusals: usize::MAX,
-        asked: AtomicUsize::new(0),
-    };
     on_a_project(|machine, call, listener| {
         let ports = crate::Ports {
             environment: &SimEnvironment::new([("MERGUS_ENV", "prod")], None)
                 .with_current_dir("/work/shop")
                 .with_cache_dir("/home/ana/.cache"),
-            ops_database: Some(&database),
+            ops_database: Some(&Refused),
             ..*machine
         };
         let _ = crate::perform(&ports, call, &["run".to_owned()], listener);
-        let settings = mergus_ops::OpsSettings::of_project(Path::new("/work/shop"), None);
+        let settings = operations(Path::new("/work/shop"));
         let kept: Vec<String> = machine
             .files
             .list_dir(&settings.journals())

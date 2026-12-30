@@ -42,7 +42,7 @@ pub struct FreshnessFacts {
     pub expected: Option<Duration>,
 }
 
-/// The facts of `environment` in the ops database of `settings`; none without an ops
+/// The facts of `environment` in operations of `settings`; none without an ops
 /// database, which is then not created.
 ///
 /// # Errors
@@ -55,18 +55,12 @@ pub fn freshness_facts(
     settings: &OpsSettings,
     environment: &str,
 ) -> Result<FreshnessFacts, OpsError> {
-    let path = settings.database();
-    let exists = files.exists(&path).map_err(|source| OpsError::File {
-        path: path.display().to_string(),
-        source,
-    })?;
-    if !exists {
+    let Some(mut store) = OpsStore::read(database, files, settings)? else {
         return Ok(FreshnessFacts::default());
-    }
-    let mut store = OpsStore::open(database, files, settings)?;
+    };
     let params = [SqlValue::Text(environment.to_owned())];
-    let last_checked = last_checked(&query(&mut store, &LAST_CHECKED, &params)?);
-    let expected = expected(&query(&mut store, &EXPECTED, &params)?);
+    let last_checked = last_checked(&store.query(&LAST_CHECKED, &params)?);
+    let expected = expected(&store.query(&EXPECTED, &params)?);
     Ok(FreshnessFacts {
         last_checked,
         expected,
@@ -117,15 +111,4 @@ fn expected(batches: &[arrow::array::RecordBatch]) -> Option<Duration> {
             })
             .flatten()
     })
-}
-
-fn query(
-    store: &mut OpsStore,
-    sql: &SqlText,
-    params: &[SqlValue],
-) -> Result<Vec<arrow::array::RecordBatch>, OpsError> {
-    store
-        .connection()
-        .query_arrow(sql, params)
-        .map_err(|source| store.failed(source))
 }

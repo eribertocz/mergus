@@ -43,7 +43,7 @@ fn macros() -> Macros {
     let found = |name: &str, table: bool| {
         let one = Macro {
             name: name.to_owned(),
-            path: "macros/orders.sql".to_owned(),
+            path: "code/macros/orders.sql".to_owned(),
             table,
             text: MACROS.to_owned(),
             definition: String::new(),
@@ -226,19 +226,20 @@ fn mg_req_0643_sql_model_calls_table_and_scalar_macros() {
 fn mg_req_0696_a_model_names_its_parameters_and_calls() {
     let fs = SimFileSystem::new();
     let root = Path::new("/project");
-    fs.create_dir_all(&root.join("models/staging")).unwrap();
+    fs.create_dir_all(&root.join("code/models/staging"))
+        .unwrap();
     let mut layout = Layout { models: Vec::new() };
     for fixture in ["model", "project_parameters", "table_macro"] {
-        let path = format!("models/staging/{fixture}.sql");
+        let path = format!("code/models/staging/{fixture}.sql");
         fs.write(&root.join(&path), sql(fixture).as_bytes())
             .unwrap();
         layout.models.push(model(fixture, &path));
     }
     layout
         .models
-        .push(model("stg_orders", "models/staging/stg_orders.sql"));
+        .push(model("stg_orders", "code/models/staging/stg_orders.sql"));
     fs.write(
-        &root.join("models/staging/stg_orders.sql"),
+        &root.join("code/models/staging/stg_orders.sql"),
         sql("source_table").as_bytes(),
     )
     .unwrap();

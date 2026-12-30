@@ -10,8 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use common::{manifest_id, objects};
 use mergus_catalog::{
-    CatalogError, CatalogStore, Pending, STATE_VERSION, StateFound, create_marker, marker,
-    parse_marker, read_marker,
+    CatalogError, CatalogStore, Pending, STATE_VERSION, StateFound, marker, parse_marker,
 };
 use mergus_ports::{FileSystem, Message, ObjectStore, PortError};
 use mergus_sim::SimFileSystem;
@@ -51,16 +50,6 @@ fn mg_req_1541_marker_carries_the_state_version() {
     ] {
         assert_eq!(parse_marker(bad.as_bytes()), None, "{bad}");
     }
-    let fs = SimFileSystem::new();
-    let dir = Path::new("/project/.mergus");
-    assert_eq!(read_marker(&fs, dir).unwrap(), None);
-    create_marker(&fs, dir).unwrap();
-    assert_eq!(read_marker(&fs, dir).unwrap(), Some(STATE_VERSION));
-    fs.write(&dir.join("state_version"), b"nope").unwrap();
-    assert!(matches!(
-        read_marker(&fs, dir),
-        Err(CatalogError::MalformedStateVersion { .. })
-    ));
 }
 
 #[test]
@@ -148,8 +137,9 @@ impl FileSystem for Raced {
         let found = self.fs.read(file);
         if file.ends_with("state_version") && !self.looked.swap(true, Ordering::SeqCst) {
             let root = path(&["catalog"]);
-            create_marker(&self.fs, &root).unwrap();
             self.fs.create_dir_all(&root.join("envs")).unwrap();
+            let marked = marker(STATE_VERSION);
+            self.fs.write(&root.join("state_version"), &marked).unwrap();
             self.fs.write(&root.join("envs").join("lock"), b"").unwrap();
         }
         found
@@ -196,12 +186,15 @@ fn mg_req_1541_state_another_command_marks_meanwhile_is_not_older() {
 #[test]
 fn mg_req_1541_commands_that_start_together_share_the_marker() {
     let fs = SimFileSystem::new();
-    let dir = Path::new("/project/.mergus");
-    create_marker(&fs, dir).unwrap();
-    create_marker(&fs, dir).unwrap();
-    assert_eq!(read_marker(&fs, dir).unwrap(), Some(STATE_VERSION));
+    let marked = || CatalogStore::local(&fs, Path::new("/gold"));
+    marked().mark_state().unwrap();
+    marked().mark_state().unwrap();
+    let found = marked().state_version().unwrap();
+    assert_eq!(found, StateFound::Version(STATE_VERSION));
     // Any other failure is told.
-    let error = create_marker(&NoWrites(fs), Path::new("/other")).unwrap_err();
+    let refused = NoWrites(fs);
+    let other = CatalogStore::local(&refused, Path::new("/other"));
+    let error = other.mark_state().unwrap_err();
     assert!(matches!(error, CatalogError::Port { .. }), "{error}");
 }
 

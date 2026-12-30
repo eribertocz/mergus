@@ -331,7 +331,7 @@ fn slt_problems(root: &Path, levels: &Levels) -> Result<Vec<String>, Failure> {
         let name = workspace::show(&dir, &case);
         let file = case.join(format!("{name}.slt"));
         let asks = file.is_file() && workspace::read(&file)?.contains("\nquery ");
-        if !asks || !case.join("project.toml").is_file() {
+        if !asks || !case.join("code/project.toml").is_file() {
             problems.push(format!(
                 "MG-REQ-0105: tests/slt/{name} is not a project with a file {name}.slt that \
                  asks a query"

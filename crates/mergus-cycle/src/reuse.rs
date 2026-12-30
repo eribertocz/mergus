@@ -9,21 +9,21 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arrow::ipc::writer::FileWriter;
-use mergus_adapter::VersionRef;
-use mergus_adapter_ducklake::{
-    DuckLakeAdapter, DuckLakeSession, Encrypted, Zone, ZoneStorage, resolve_location, zone_storage,
-};
-use mergus_catalog::CatalogStore;
+use mergus_adapter::{AdapterError, VersionRef};
+use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeSession, SqlCatalog};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
+use mergus_load::store_of;
 use mergus_plan::{Plan, Storage, physical_name};
-use mergus_ports::{Clock, Database, FileSystem};
-use mergus_project::{Configuration, Layout, PROD, Source};
+use mergus_ports::{Clock, Database, DuckLakeAccess, FileSystem};
+use mergus_project::{Configuration, Layout, PROD, Source, is_dev};
 use mergus_publish::{
-    PROD_UNREADABLE, Previous, ProdUnreadable, gold_lake, placed_today, prod_gold,
+    PROD_UNREADABLE, Previous, ProdUnreadable, placed_today, prod_warehouse, published_in,
 };
 use mergus_security::PiiDecisions;
 use mergus_source::declared_tables;
+
+use crate::CyclePorts;
 
 mod reused;
 
@@ -118,9 +118,9 @@ impl Told for ReuseError {
 
 displayed!(ReuseError);
 
-/// Whether the gold of `environment` of `configuration` is `prod`'s (MG-REQ-1206.2): an
+/// Whether the store of `environment` of `configuration` is `prod`'s (MG-REQ-1206.2): an
 /// environment other than `prod` that then publishes into the `prod` store (MG-REQ-1209).
-/// `false` for `prod` itself, and for an environment without a gold.
+/// `false` for `prod` itself, and for a `dev-*` one, which has its own (MG-REQ-1205.1).
 #[must_use]
 pub fn shares_prod_gold(configuration: &Configuration, environment: &str) -> bool {
     if environment == PROD {
@@ -129,39 +129,39 @@ pub fn shares_prod_gold(configuration: &Configuration, environment: &str) -> boo
     let Ok(selected) = configuration.for_environment(environment) else {
         return false;
     };
-    let gold = zone_storage(&selected)
-        .into_iter()
-        .find(|storage| storage.zone == Zone::Gold);
-    gold.is_some() && gold == prod_gold(configuration)
+    // Two stores are the same whatever the folder of the project is.
+    let root = Path::new("");
+    !is_dev(environment) && selected.warehouse(root) == prod_warehouse(configuration, root)
 }
 
 /// The current `prod` manifest of the project at `root` with `configuration`, through the
-/// pointer `envs/prod/latest` of the `prod` gold location (MG-REQ-1203.1); `None` when `prod`
-/// has no gold or has never published.
+/// pointer `envs/prod/latest` of the store of `prod` (MG-REQ-1203.1); `None` when `prod` has never
+/// published.
 ///
 /// # Errors
 ///
 /// Fails with [`ReuseError::ProdUnreadable`] when the pointer or the manifest cannot be
 /// read (MG-REQ-1203.3).
 pub fn prod_manifest(
-    files: &dyn FileSystem,
+    ports: &CyclePorts<'_>,
     root: &Path,
     configuration: &Configuration,
 ) -> Result<Option<MergusManifest>, ReuseError> {
-    let Some(gold) = prod_gold(configuration) else {
-        return Ok(None);
-    };
-    let directory = resolve_location(root, &gold.location);
-    let catalog = CatalogStore::local(files, &directory);
+    let warehouse = prod_warehouse(configuration, root);
+    let catalog = published_in(ports.files, &warehouse);
     let previous = Previous::read(&catalog, PROD).map_err(|error| ProdUnreadable {
-        location: gold.location.clone(),
+        location: warehouse.location.display().to_string(),
         reason: error.text(),
     })?;
     let manifest = previous.map(|previous| previous.manifest().clone());
-    // MG-REQ-0530.2: its folder may have moved since it was published.
-    Ok(manifest.map(|manifest| match gold_lake(root, &gold) {
-        Ok(lake) => placed_today(manifest, &lake),
-        Err(_) => manifest,
+    // MG-REQ-0530.2, MG-REQ-0535: the store may have moved since it was published. Without the value
+    // of its secret nothing of it is read, and what reads it says so.
+    let prod = configuration.for_environment(PROD).ok();
+    let secrets = ports.catalog_secrets();
+    let store = prod.and_then(|prod| store_of(&prod, root, &secrets, ports.files).ok());
+    Ok(manifest.map(|manifest| match &store {
+        Some(store) => placed_today(manifest, &store.catalog),
+        None => manifest,
     }))
 }
 
@@ -283,10 +283,12 @@ pub struct ProdProject<'a> {
 pub struct ReusePorts<'a> {
     /// The files of the `prod` catalog and of the run's scratch directory.
     pub files: &'a dyn FileSystem,
-    /// The DuckDB the `prod` gold catalog is attached on.
+    /// The DuckDB the `prod` catalog is attached on.
     pub database: &'a dyn Database,
     /// The clock of the DuckLake adapter, which a read does not use.
     pub clock: Arc<dyn Clock>,
+    /// The store of `prod`.
+    pub store: &'a SqlCatalog,
 }
 
 /// Reads, into the run's `scratch` directory, the pinned version of each reused gold model
@@ -313,17 +315,18 @@ pub fn read_reused(
         .chain(tested.iter().map(String::as_str))
         .filter(|input| plan.reused(input))
         .collect();
-    let (Some(gold), false) = (prod_gold(project.configuration), wanted.is_empty()) else {
+    if wanted.is_empty() {
         return Ok(BTreeMap::new());
-    };
+    }
     let unreadable = |reason: Text| {
         ReuseError::from(ProdUnreadable {
-            location: gold.location.clone(),
+            location: ports.store.name.clone(),
             reason,
         })
     };
-    let adapter = prod_adapter(ports, project, &gold).map_err(&unreadable)?;
-    let store = CatalogStore::local(ports.files, &resolve_location(project.root, &gold.location));
+    let adapter = prod_adapter(ports).map_err(|error| unreadable(error.text()))?;
+    let warehouse = prod_warehouse(project.configuration, project.root);
+    let store = published_in(ports.files, &warehouse);
     let directory = scratch.join("pinned");
     ports
         .files
@@ -348,21 +351,13 @@ pub fn read_reused(
     Ok(results)
 }
 
-/// The DuckLake adapter of the `prod` gold `gold` of `project`, attached encrypted when its
-/// configuration says so (MG-REQ-1053.1).
-fn prod_adapter(
-    ports: &ReusePorts<'_>,
-    project: ProdProject<'_>,
-    gold: &ZoneStorage,
-) -> Result<DuckLakeAdapter, Text> {
-    let catalog = gold_lake(project.root, gold)?;
-    let prod = project.configuration.for_environment(PROD).ok();
-    let session = if prod.is_some_and(|config| config.gold_encrypted()) {
-        DuckLakeSession::open(&Encrypted(ports.database), &catalog)
-    } else {
-        DuckLakeSession::open(ports.database, &catalog)
-    }
-    .map_err(|error| error.text())?;
+/// The adapter of the store of `prod`, attached only to read it.
+fn prod_adapter(ports: &ReusePorts<'_>) -> Result<DuckLakeAdapter, AdapterError> {
+    let access = DuckLakeAccess {
+        read_only: true,
+        snapshot: None,
+    };
+    let session = DuckLakeSession::open(ports.database, &ports.store.catalog, &access)?;
     Ok(DuckLakeAdapter::on(session, Arc::clone(&ports.clock)))
 }
 

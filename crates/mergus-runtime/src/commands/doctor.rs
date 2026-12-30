@@ -10,20 +10,22 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::commands::diagnostic::index_diagnostic;
-use mergus_adapter_ducklake::{Profile, ZoneStorage, zone_storage};
 use mergus_contracts::generated::mergus_events_v1::{CommandResult, SecretReference};
-use mergus_cycle::{CycleError, attach_source, secret_diagnostic};
-use mergus_project::{Configuration, Layout, ModelLanguage, read_configuration, read_layout};
+use mergus_cycle::{CycleError, attach_source, check_places, disks_to_tell, secret_diagnostic};
+use mergus_ports::FileSystem;
+use mergus_project::{
+    Catalog, Configuration, Layout, ModelLanguage, read_configuration, read_layout,
+};
 use mergus_publish::{MenuraError, semantic_model};
 use mergus_security::{
     KEYCHAIN_SERVICE, PiiDecisions, Reference, SecretOrigin, SecretRef, pii_key_name,
 };
 use mergus_source::{InspectError, SourceCare, check_indexes};
-use serde_json::Value;
 
 use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
 use crate::commands::metrics;
+use crate::commands::moving;
 use crate::commands::output::{Output, no_result};
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -36,7 +38,7 @@ use mergus_contracts::{Diagnostic, Text, Told, text};
 /// The keys of a source that hold a secret reference (MG-REQ-1004.1).
 const SECRET_KEYS: [&str; 2] = ["connection", "replica"];
 
-/// Gives the value of each setting and of the storage of the zones, with its origin
+/// Gives the value of each setting and of the places of the project, with its origin
 /// (MG-REQ-1309), then where each secret reference the sources use resolves, sorted by name
 /// (MG-REQ-1004.1). A file has no name: it is named `<source>.<key>`
 /// (MG-REQ-1008.4). Each missing reference is returned as its diagnostic, every one
@@ -61,6 +63,8 @@ pub(crate) fn doctor(
         return Ok(diagnostics);
     };
     let mut settings = settings(ports, invocation, &root, &configuration)?;
+    // MG-REQ-0528, MG-REQ-0532.2, MG-REQ-0538.4: where the parts of the project are.
+    diagnostics.extend(check_places(ports.files, &root, &configuration));
     settings.extend(menura(ports, &root, &mut diagnostics));
     let mut secrets = Vec::new();
     let places = ports.secrets(&root);
@@ -89,9 +93,8 @@ pub(crate) fn doctor(
 }
 
 /// Each value the project at `root` works with, and its origin: the environment,
-/// `max_parallel`, and the profile, the location and the catalog of each zone, as the
-/// environment sees them (MG-REQ-1309). A catalog on a server is named by the reference of its
-/// secret.
+/// `max_parallel`, and the places of its store and its files, as the environment sees them
+/// (MG-REQ-1309).
 fn settings(
     ports: &Ports<'_>,
     invocation: &Invocation,
@@ -111,8 +114,14 @@ fn settings(
     ];
     let seen = mergus_cycle::seen(&ports.cycle(), root, configuration)
         .map_err(|error| CommandError::Internal(error.text()))?;
-    for storage in zone_storage(&seen) {
-        settings.extend(of_zone(ports.env, (configuration, &seen), &storage));
+    settings.extend(of_store(ports.env, root, (configuration, &seen)));
+    settings.extend(disks(ports.files, root, &seen));
+    for (place, size) in moving::former(ports, root, configuration) {
+        let size = size.map_or_else(
+            || text!("runtime-size-unknown"),
+            |bytes| text!("runtime-bytes", bytes),
+        );
+        settings.push(setting("former catalog", &place, size));
     }
     Ok(settings)
 }
@@ -139,37 +148,70 @@ fn menura(ports: &Ports<'_>, root: &Path, diagnostics: &mut Vec<Diagnostic>) -> 
     }
 }
 
-/// The profile, the location and the catalog of the zone `storage` of the environment `name`,
-/// and their origin in `configuration`, which the environment sees as `seen`.
-fn of_zone(
+/// Where the store of the project at `root` is, whether it is encrypted, and where the files are, as
+/// the environment `name` sees them in `seen`, each with its origin in `configuration`. The
+/// catalog on a server is named by the reference of its secret.
+fn of_store(
     name: &str,
+    root: &Path,
     (configuration, seen): (&Configuration, &Configuration),
-    storage: &ZoneStorage,
-) -> [Setting; 3] {
-    let zone = storage.zone.name();
-    let (table, origin) = declared(name, configuration, zone);
-    let is_own = seen.project.value.get(zone) != Some(table);
-    let origin = if is_own {
-        text!("runtime-the-environment", name)
-    } else {
-        origin
+) -> [Setting; 5] {
+    let warehouse = seen.warehouse(root);
+    let origin = |table: &str, key: &str| {
+        if seen.own_store.is_some() && key != "encrypted" && table == "warehouse" {
+            return text!("runtime-the-environment", name);
+        }
+        declared(name, configuration, (table, key))
     };
-    let profile = match storage.profile {
-        Profile::Local => "local",
-        Profile::Shared => "shared",
-        Profile::Cloud => "cloud",
+    let shown = |path: &Path| {
+        let inside = path.strip_prefix(root).unwrap_or(path);
+        inside.display().to_string()
     };
-    let is_written = !is_own && table.get("catalog").is_some();
-    let catalog = if is_written {
-        origin.clone()
-    } else {
-        Origin::Default.describe()
+    let catalog = match &warehouse.catalog {
+        Catalog::Sqlite { file } => shown(file),
+        Catalog::Postgres { secret } => secret.clone(),
     };
     [
-        setting(&format!("{zone}.profile"), profile, origin.clone()),
-        setting(&format!("{zone}.location"), &storage.location, origin),
-        setting(&format!("{zone}.catalog"), storage.catalog.name(), catalog),
+        setting(
+            "warehouse.location",
+            &shown(&warehouse.location),
+            origin("warehouse", "location"),
+        ),
+        setting(
+            "warehouse.catalog",
+            &catalog,
+            origin("warehouse", "catalog"),
+        ),
+        setting(
+            "warehouse.data",
+            &shown(&warehouse.data),
+            origin("warehouse", "data"),
+        ),
+        setting(
+            "warehouse.encrypted",
+            &warehouse.encrypted.to_string(),
+            origin("warehouse", "encrypted"),
+        ),
+        setting(
+            "files.location",
+            &shown(&seen.files(root)),
+            origin("files", "location"),
+        ),
     ]
+}
+
+/// The places of the project at `root` that only their disk protects and whose disk is not
+/// encrypted, or cannot be told (MG-REQ-0543.4): the catalog in SQLite, data that is not encrypted
+/// and `files`.
+fn disks(files: &dyn FileSystem, root: &Path, seen: &Configuration) -> Vec<Setting> {
+    disks_to_tell(files, root, seen)
+        .into_iter()
+        .map(|(key, encrypted)| {
+            let said = if encrypted.is_some() { "no" } else { "unknown" };
+            let name = format!("disk of {key} encrypted");
+            setting(&name, said, text!("runtime-only-the-disk"))
+        })
+        .collect()
 }
 
 /// The setting `name`, whose `value` comes from `origin`.
@@ -181,19 +223,18 @@ fn setting(name: &str, value: &str, origin: Text) -> Setting {
     }
 }
 
-/// The table of `zone` that `project.toml` gives the environment `name`, and which section of
-/// the file it is: that of the environment before the project's.
-fn declared<'c>(name: &str, configuration: &'c Configuration, zone: &str) -> (&'c Value, Text) {
+/// Where the value that the environment `name` sees at `key` of `table` comes from: its own section
+/// of `project.toml`, that of the project, or the default.
+fn declared(name: &str, configuration: &Configuration, (table, key): (&str, &str)) -> Text {
     let project = &configuration.project;
     let file = &project.path;
     let sections = project.value.get("environments");
-    let own = sections.and_then(|sections| sections.get(name)?.get(zone));
-    match own {
-        Some(table) => (table, text!("runtime-environment-section", name, file)),
-        None => (
-            project.value.get(zone).unwrap_or(&Value::Null),
-            text!("runtime-file", file),
-        ),
+    let own = sections.and_then(|sections| sections.get(name)?.get(table));
+    match own.or_else(|| project.value.get(table)) {
+        Some(found) if found.get(key).is_none() => Origin::Default.describe(),
+        Some(_) if own.is_some() => text!("runtime-environment-section", name, file),
+        Some(_) => text!("runtime-file", file),
+        None => Origin::Default.describe(),
     }
 }
 

@@ -1,5 +1,5 @@
 //! An incremental load of one table by chunks: each chunk is a commit to `__changes`, the
-//! last commit changes the current rows of its keys, and only then is the load recorded
+//! last commit changes the current rows of its keys and records the load
 //! (MG-REQ-0412, MG-REQ-0413, MG-REQ-0415, MG-REQ-0418, MG-REQ-0420).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,8 +18,8 @@ use mergus_source::{
 };
 
 use crate::chunk_names::{Named, name_columns};
-use crate::chunk_rows::{Unfinished, finalized, finished, read_or_none, unfinished};
-use crate::chunk_step::{Step, finish, record_failed, record_only};
+use crate::chunk_rows::{Unfinished, unfinished};
+use crate::chunk_step::{Step, finish, record_failed};
 use crate::file_names::recorded_names;
 use crate::held::{Detector, HeldColumn, PassedColumn, required};
 use crate::load_error::LoadError;
@@ -28,14 +28,12 @@ use crate::pii::TablePii;
 use crate::raw_reads::{after_load, columns_at, rows_at};
 use crate::raw_rows::METADATA;
 use crate::registry_read::{TableLoads, table_loads};
-use crate::{RAW_ALIAS, RawError, chunk_bound};
+use crate::{RawError, chunk_bound};
 
 /// The stores and ports a load writes through.
 pub struct Stores<'a> {
-    /// The storage adapter of raw.
-    pub raw: &'a mut dyn StorageAdapter,
-    /// The storage adapter of the ops zone, which holds `ops.loads`.
-    pub ops: &'a mut dyn StorageAdapter,
+    /// The storage adapter of the store, with raw and the marks of its loads.
+    pub store: &'a mut dyn StorageAdapter,
     /// The wall clock: `_extracted_at` and the duration of the load.
     pub clock: &'a dyn Clock,
     /// The bits of a new load id.
@@ -43,8 +41,8 @@ pub struct Stores<'a> {
     /// The run's cancel token, checked before each chunk after the first; `None` never
     /// cancels.
     pub cancel: Option<&'a CancelToken>,
-    /// The witness of the secret values the process read, which checks every row written to
-    /// ops (MG-REQ-0145); `None` checks nothing.
+    /// The witness of the secret values the process read, which checks every mark written
+    /// (MG-REQ-0145); `None` checks nothing.
     pub witness: Option<&'a Witness>,
 }
 
@@ -57,10 +55,8 @@ pub struct TableLoad<'a> {
     pub table: &'a DeclaredTable,
     /// The rows of one keyset chunk (MG-REQ-0417); `None` reads the table in one statement.
     pub chunk_rows: Option<NonZeroU32>,
-    /// The latest version of raw; `None` before its first commit.
-    pub raw_version: Option<VersionRef>,
-    /// The latest version of the ops store; `None` before its first commit.
-    pub ops_version: Option<VersionRef>,
+    /// The latest version of the store; `None` before its first commit.
+    pub version: Option<VersionRef>,
     /// The key of pseudonyms, resolved once for the run; `None` when no decision
     /// pseudonymizes (MG-REQ-1033.1).
     pub pii_key: Option<&'a PiiKey>,
@@ -73,10 +69,8 @@ pub struct LoadOutcome {
     pub load_id: String,
     /// Whether it resumed an unfinished load.
     pub resumed: bool,
-    /// The latest version of raw after the load.
-    pub raw_version: Option<VersionRef>,
-    /// The version of the commit of its `ops.loads` row.
-    pub ops_version: VersionRef,
+    /// The version of the store after the load.
+    pub version: VersionRef,
     /// The rows it appended to `__changes`, deletes included.
     pub rows: i64,
     /// Its `watermark_after`.
@@ -92,7 +86,7 @@ pub struct LoadOutcome {
     pub passed: Vec<PassedColumn>,
 }
 
-/// Loads `load.table` from `attached` into raw by chunks, and records it in `ops.loads`.
+/// Loads `load.table` from `attached` into raw by chunks, and records it in `mergus.loads`.
 ///
 /// - The read starts at `watermark − overlap` of the last recorded load (MG-REQ-0412). Each
 ///   chunk appends to `__changes` the rows that differ from the current row of their key
@@ -100,13 +94,13 @@ pub struct LoadOutcome {
 ///   load's `_load_id` and `_extracted_at`, in a commit of its own; the read moves past a
 ///   chunk only once it is committed (MG-REQ-0418.1).
 /// - The last commit appends the deletes a due `compare` found (MG-REQ-0415.3) and rewrites
-///   the current table from the load's rows. Only then is the `ops.loads` row written
-///   (MG-REQ-0413).
+///   the current table from the load's rows, with its row of `mergus.loads` (MG-REQ-0413,
+///   MG-REQ-0542.1).
 /// - Its `watermark_after` is the load's bound: the largest incremental value the source held
 ///   before the first chunk, kept in raw from the commit of the load's first rows, so that a
 ///   change made while the load reads, or is interrupted, is above it and the next load reads
 ///   it (MG-REQ-0465).
-/// - A load id of `__changes` with no `ops.loads` row is resumed with the same id, after its
+/// - A load id of `__changes` with no `mergus.loads` row is resumed with the same id, after its
 ///   largest key, when the table has a `key`; without one it is ignored and the table read
 ///   again whole (MG-REQ-0418.2, MG-REQ-0418.3).
 ///
@@ -126,12 +120,11 @@ pub struct LoadOutcome {
 /// A load that fails before any commit is recorded as `failed` with its code; one that fails
 /// later is left unfinished for the next load to resume, not recorded as failed
 /// (MG-REQ-0418.2), except a repeated key, recorded `failed` with `MG-0504` (MG-REQ-0518.3).
-/// When the resumed load had made its last commit, only its `ops.loads` row is written.
 ///
 /// # Errors
 ///
 /// - [`LoadError::Source`] when the source cannot be read, `MG-0411` and `MG-0413` among them;
-/// - [`LoadError::Raw`] when raw or `ops.loads` cannot be read or written.
+/// - [`LoadError::Raw`] when raw or `mergus.loads` cannot be read or written.
 pub fn load_table(
     stores: &mut Stores<'_>,
     attached: &mut AttachedSource,
@@ -143,14 +136,11 @@ pub fn load_table(
         ..load.clone()
     };
     let names = load.table.raw(&load.source.name);
-    let (changes, current) = (in_catalog(&names.changes), in_catalog(&names.current));
+    let (changes, current) = (names.changes, names.current);
     let (mut step, resume) = prepare(stores, load, &changes)?;
-    let raw_version = load.raw_version.as_ref();
+    let version = load.version.as_ref();
     // Its columns only: the rows are read by the keys of each chunk (MG-REQ-0460).
-    let columns = columns_at(stores.raw, &current, raw_version)?;
-    let done = resume.as_ref().map_or(Ok(false), |resume| {
-        finalized(stores.raw, &current, raw_version, resume, &load.table.key)
-    })?;
+    let columns = columns_at(stores.store, &current, version)?;
     let last = resume.map(|resume| resume.last);
     let start = Start {
         chunk_rows: load.chunk_rows,
@@ -166,10 +156,6 @@ pub fn load_table(
     let skipped = [pii.blocked(), detector.named()].concat();
     step.named = name_columns(&mut reader, &load.table.name, of_raw, &skipped);
     pii.rename(step.named.renamed.clone());
-    if done {
-        // The last commit was made before the crash (MG-REQ-0418.2).
-        return record_only(stores, &mut reader, &step).map(|done| reported(done, detector));
-    }
     let already = read_before(&mut reader, last.as_ref())
         .map_err(|error| record_failed(stores, &step, true, error))?;
     let progress = crate::chunk_read::read_chunks(
@@ -260,8 +246,8 @@ fn prepare<'a>(
     load: &'a TableLoad<'a>,
     changes: &str,
 ) -> Result<(Step<'a>, Option<Unfinished>), LoadError> {
-    let loads = match &load.ops_version {
-        Some(version) => registry(stores.ops, version, load)?,
+    let loads = match &load.version {
+        Some(version) => registry(stores.store, version, load)?,
         None => TableLoads::default(),
     };
     let last = loads.recorded.last().cloned().unwrap_or_default();
@@ -271,8 +257,8 @@ fn prepare<'a>(
         // A load is recorded before the next one starts, so an unfinished one comes after
         // every recorded load.
         let after = after_load(&last);
-        let version = load.raw_version.as_ref();
-        match rows_at(stores.raw, changes, version, Some(&after))? {
+        let version = load.version.as_ref();
+        match rows_at(stores.store, changes, version, Some(&after))? {
             Some(rows) => unfinished(rows, &loads.recorded, &load.table.key)?,
             None => None,
         }
@@ -285,8 +271,8 @@ fn prepare<'a>(
         ),
     };
     let held = recorded_names(
-        stores.ops,
-        load.ops_version.as_ref(),
+        stores.store,
+        load.version.as_ref(),
         [load.source.name.as_str(), &load.table.name],
         &loads.ok,
     )?;
@@ -294,7 +280,7 @@ fn prepare<'a>(
     let before = before.and_then(|last| last.watermark_after.clone());
     let step = Step {
         load,
-        bound: chunk_bound::recorded(stores.raw, load, resume.as_ref())?,
+        bound: chunk_bound::recorded(stores.store, load, resume.as_ref())?,
         load_id,
         extracted_at,
         before,
@@ -306,7 +292,7 @@ fn prepare<'a>(
     Ok((step, resume))
 }
 
-/// The loads of the table recorded at `version` of the ops store; none when `ops.loads` does
+/// The loads of the table recorded at `version` of the ops store; none when `mergus.loads` does
 /// not exist yet.
 fn registry(
     ops: &dyn StorageAdapter,
@@ -348,48 +334,4 @@ pub(crate) fn rows_error(load: &TableLoad<'_>, error: ArrowError) -> RawError {
         table: load.table.name.clone(),
         error,
     }
-}
-
-/// The name of the raw table `name`, `raw.<table>`, inside the raw catalog.
-fn in_catalog(name: &str) -> String {
-    name.strip_prefix(RAW_ALIAS)
-        .and_then(|rest| rest.strip_prefix('.'))
-        .unwrap_or(name)
-        .to_owned()
-}
-
-/// The rows of `raw.<source>__<table>__changes` at `raw_version` that readers see: those of
-/// the loads recorded `ok` in `ops.loads` at `ops_version`. The rows of an unfinished or a
-/// failed load are ignored (MG-REQ-0518.1, MG-REQ-0418.3). `None` when the table has no row yet.
-///
-/// # Errors
-///
-/// Returns [`RawError`] when raw or `ops.loads` cannot be read.
-pub fn finished_changes(
-    raw: &dyn StorageAdapter,
-    ops: &dyn StorageAdapter,
-    source_name: &str,
-    table: &DeclaredTable,
-    raw_version: Option<&VersionRef>,
-    ops_version: Option<&VersionRef>,
-) -> Result<Option<RecordBatch>, RawError> {
-    let changes = in_catalog(&table.raw(source_name).changes);
-    let Some(history) = read_or_none(raw, &changes, raw_version)? else {
-        return Ok(None);
-    };
-    let recorded = match ops_version {
-        Some(version) => match table_loads(ops, version, source_name, &table.name) {
-            Err(RawError::Registry(mergus_adapter::AdapterError::VersionUnavailable {
-                ..
-            })) => TableLoads::default(),
-            other => other?,
-        },
-        None => TableLoads::default(),
-    }
-    .ok;
-    let rows = finished(&history, &recorded).map_err(|error| RawError::Rows {
-        table: changes,
-        error,
-    })?;
-    Ok(Some(rows))
 }

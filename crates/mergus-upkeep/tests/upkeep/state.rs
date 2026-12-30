@@ -2,41 +2,34 @@
 
 use std::path::Path;
 
-use mergus_ops::OpsSettings;
-use mergus_ports::{Database, sql};
 use mergus_sim::SimFileSystem;
-use mergus_upkeep::{State, UpkeepError, UpkeepPorts};
+use mergus_upkeep::{State, UpkeepError};
 
-use crate::support::{Ops, PROJECT, ROOT, project, text, write};
+use crate::support::{PROJECT, PUBLISHED, ROOT, project, text, write};
 
 /// A pending record without a state version.
 const RECORD: &str =
     r#"{"manifest_id":"1111111111111111111111111111111a","run_id":"r08","tables":["gold.a"]}"#;
 
-/// The pending record in the gold of the project.
-const PENDING: &str = "/work/gold/catalog/envs/prod/pending/r08.json";
+/// That record in the published documents of the project.
+const PENDING: &str = "mergus/published/catalog/envs/prod/pending/r08.json";
 
 /// The marker of the version of the binary.
 const MARKED: &str = "{\"state_version\":2}";
 
-/// The state of the project in `files`, with the ops database `ops`.
-fn state<'a>(files: &'a SimFileSystem, ops: Option<&'a Ops>) -> State<'a> {
-    let ports = UpkeepPorts {
-        files,
-        database: None,
-        ops_database: ops.map(|ops| ops as &dyn Database),
-    };
-    let root = Path::new(ROOT);
-    let settings = OpsSettings::of_project(root, None);
-    State::of(ports, root, settings)
+/// The file of the state version of the published documents.
+const MARKER: &str = "mergus/published/catalog/state_version";
+
+/// The state of the project in `files`, whose user has the cache folder `/cache`.
+fn state(files: &SimFileSystem) -> State<'_> {
+    State::of(files, Path::new(ROOT), Some(Path::new("/cache")))
 }
 
 /// The project with state that no marker versions.
 fn old() -> SimFileSystem {
     project(&[
-        ("project.toml", PROJECT),
-        (".mergus/work/kept", ""),
-        ("/work/gold/catalog/manifests/m.json", "{}"),
+        ("code/project.toml", PROJECT),
+        ("mergus/published/catalog/manifests/m.json", "{}"),
         (PENDING, RECORD),
     ])
 }
@@ -55,73 +48,70 @@ fn told(error: &UpkeepError) -> String {
     error.to_string().replace('\\', "/")
 }
 
-/// Every state root is checked: `.mergus/`, the ops database and the catalog of the gold. State
-/// of another version is refused with what to move away, and stays as it is (MG-REQ-1546.2).
+/// State of another version is refused with what to move away, and stays as it is
+/// (MG-REQ-1546.2).
 #[test]
 fn mg_req_1541_state_version_checked() {
-    let (files, ops) = (old(), Ops::new());
-    let state = state(&files, Some(&ops));
+    let files = old();
+    let state = state(&files);
     let error = state.check().unwrap_err();
     assert_eq!(error.code(), "MG-1504");
+    let catalog = [PUBLISHED, "/catalog"].concat();
     assert_eq!(
         told(&error),
-        "`/work/shop/.mergus` holds state of the state version 0, older than the state version 2 \
-         of this binary: this version does not read it; move `/work/shop/.mergus` away to begin \
-         again. No table of the store is touched"
+        format!(
+            "`{catalog}` holds state of the state version 0, older than the state version 2 of \
+             this binary: this version does not read it; move `{catalog}` away to begin again. No \
+             table of the store is touched"
+        )
     );
     for (version, code) in [(1, "MG-1504"), (3, "MG-1501")] {
         let marker = format!("{{\"state_version\":{version}}}");
-        write(&files, ".mergus/state_version", &marker);
+        write(&files, MARKER, &marker);
         let error = state.check().unwrap_err();
         assert_eq!(error.code(), code);
-        assert_eq!(told(&error), told(&refused("/work/shop/.mergus", version)));
-        assert_eq!(text(&files, ".mergus/state_version").unwrap(), marker);
+        assert_eq!(told(&error), told(&refused(&catalog, version)));
+        assert_eq!(text(&files, MARKER).unwrap(), marker);
     }
     assert!(told(&refused("a", 3)).contains("use a newer binary, or move `a` away"));
-
-    // The gold is a state root too.
-    write(&files, ".mergus/state_version", MARKED);
-    let error = state.check().unwrap_err();
-    assert_eq!(told(&error), told(&refused("/work/gold/catalog", 0)));
     assert_eq!(text(&files, PENDING).unwrap(), RECORD);
-    write(&files, "/work/gold/catalog/state_version", MARKED);
+    write(&files, MARKER, MARKED);
     assert_eq!(state.check(), Ok(()));
+}
 
-    // So is the ops database, whose version is a row of it. The simulated file stands for the
-    // real one that DuckDB opens.
-    let database = OpsSettings::of_project(Path::new(ROOT), None).database();
-    let database = database.display().to_string();
-    write(&files, &database, "");
-    ops.alter(&[]);
+/// Each store has published documents of its own: a `dev-*` environment has them in the cache
+/// of the user (MG-REQ-1205.1), and one that declares its data elsewhere has them there.
+#[test]
+fn mg_req_1541_the_state_of_every_store_is_checked() {
+    let environments = "[environments.dev-ana]\n[environments.far]\n\
+                        warehouse = { location = \"/far\", data = \"/far data\" }\n";
+    let files = project(&[("code/project.toml", &[PROJECT, environments].concat())]);
+    let state = state(&files);
+    for environment in ["prod", "dev-ana", "far"] {
+        state.mark(environment).unwrap();
+    }
     assert_eq!(state.check(), Ok(()));
-    ops.alter(&[sql!(
-        "DELETE FROM contract WHERE contract = 'state_version'"
-    )]);
-    assert_eq!(state.check().unwrap_err(), refused(&database, 0));
+    assert_eq!(text(&files, MARKER).as_deref(), Some(MARKED));
+    let far = "/far data/published/catalog/state_version";
+    assert_eq!(text(&files, far).as_deref(), Some(MARKED));
+    write(&files, far, "{\"state_version\":3}");
+    let refused = state.check().unwrap_err();
+    assert!(told(&refused).starts_with("`/far data/published/catalog` holds"));
 }
 
 #[test]
 fn mg_req_1541_a_root_without_state_is_marked() {
-    let raw = "[raw]\nprofile = \"local\"\nlocation = \"/work/raw\"\n";
-    let files = project(&[("project.toml", &format!("{PROJECT}{raw}"))]);
-    assert_eq!(state(&files, None).check(), Ok(()));
-    assert_eq!(
-        text(&files, ".mergus/state_version"),
-        None,
-        "a check marks nothing"
-    );
-    state(&files, None).mark("prod").unwrap();
-    assert_eq!(text(&files, ".mergus/state_version").unwrap(), MARKED);
-    assert_eq!(
-        text(&files, "/work/gold/catalog/state_version").unwrap(),
-        MARKED
-    );
+    let files = project(&[("code/project.toml", PROJECT)]);
+    assert_eq!(state(&files).check(), Ok(()));
+    assert_eq!(text(&files, MARKER), None, "a check marks nothing");
+    state(&files).mark("prod").unwrap();
+    assert_eq!(text(&files, MARKER).unwrap(), MARKED);
 
     // State of another version is not marked.
     let files = old();
-    let error = state(&files, None).mark("prod").unwrap_err();
+    let error = state(&files).mark("prod").unwrap_err();
     assert_eq!(error.code(), "MG-1308", "{error}");
-    assert_eq!(text(&files, ".mergus/state_version"), None);
+    assert_eq!(text(&files, MARKER), None);
 }
 
 #[test]

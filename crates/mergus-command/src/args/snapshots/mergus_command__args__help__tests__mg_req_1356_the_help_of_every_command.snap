@@ -10,6 +10,8 @@ Commands:
   audit verify     Verify the hash chains of the audit log and of the manifests of an environment.
   backfill         Recompute the periods of a model in a date range.
   backup verify    Check a copy of the project and its stores made while nothing was running.
+  catalog move     Move the catalog and the history of Mergus between SQLite and PostgreSQL; the data stays where it is.
+  catalog open     Write the lines that open the store in DuckDB and in Python.
   dev              Watch the project: after each save, check it and show the rows of the saved models; publish nothing.
   diff             Compare the current manifests of two environments: models, schema, schema gate, rows, tests and cost.
   doctor           Show the origin of each setting and where each secret reference resolves, never its value; with `--source`, check the indexes of that source.
@@ -52,7 +54,7 @@ Arguments:
 Options:
   --dry-run                  Show what would change; write nothing.
   --idempotency-key <value>  Run at most once for this key and these arguments.
-  --project-file <value>     The `project.toml` to use instead of the one found from here.
+  --project <value>          The folder of the project, instead of the one found from here.
   --json                     Print events in JSON.
   --quiet                    Show only errors.
   --verbose                  Add a line per stage.
@@ -67,13 +69,13 @@ Arguments:
   <table>  The published table, `gold.<schema>.<table>`. Required.
 
 Options:
-  --at <value>            The time to audit, with its offset, such as `2026-01-31T23:59:59Z`. Required.
-  --env <value>           The environment to work on. Default: `prod`.
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print events in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language of the text for a person.
+  --at <value>       The time to audit, with its offset, such as `2026-01-31T23:59:59Z`. Required.
+  --env <value>      The environment to work on. Default: `prod`.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
 
 ----
 Usage: mergus audit verify [<options>]
@@ -81,12 +83,12 @@ Usage: mergus audit verify [<options>]
 Verify the hash chains of the audit log and of the manifests of an environment.
 
 Options:
-  --env <value>           The environment to work on. Default: `prod`.
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print events in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language of the text for a person.
+  --env <value>      The environment to work on. Default: `prod`.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
 
 ----
 Usage: mergus backfill <model> --from <value> [<options>]
@@ -106,7 +108,7 @@ Options:
   --env <value>                 The environment to work on. Default: `prod`.
   --idempotency-key <value>     Run at most once for this key and these arguments.
   --retries-left <number>       The retries that follow this run.
-  --project-file <value>        The `project.toml` to use instead of the one found from here.
+  --project <value>             The folder of the project, instead of the one found from here.
   --json                        Print events in JSON.
   --quiet                       Show only errors.
   --verbose                     Add a line per stage.
@@ -127,18 +129,47 @@ Options:
   --lang <en|es>  The language of the text for a person.
 
 ----
+Usage: mergus catalog move --to <postgres|sqlite> [<options>]
+
+Move the catalog and the history of Mergus between SQLite and PostgreSQL; the data stays where it is.
+
+Options:
+  --to <postgres|sqlite>    The kind of catalog to move to. Required.
+  --catalog-secret <value>  The secret with the connection to PostgreSQL, for the catalog; SQLite without it.
+  --dry-run                 Show what would change; write nothing.
+  --yes                     Do not ask for confirmation.
+  --project <value>         The folder of the project, instead of the one found from here.
+  --json                    Print events in JSON.
+  --quiet                   Show only errors.
+  --verbose                 Add a line per stage.
+  --lang <en|es>            The language of the text for a person.
+
+----
+Usage: mergus catalog open [<options>]
+
+Write the lines that open the store in DuckDB and in Python.
+
+Options:
+  --env <value>      The environment to work on. Default: `prod`.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
+
+----
 Usage: mergus dev [<options>]
 
 Watch the project: after each save, check it and show the rows of the saved models; publish nothing.
 
 Options:
-  --param <value>         Another value of a parameter of the project, `<name>=<value>`.
-  --env <value>           The environment to work on. Default: `prod`.
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print events in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language of the text for a person.
+  --param <value>    Another value of a parameter of the project, `<name>=<value>`.
+  --env <value>      The environment to work on. Default: `prod`.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
 
 ----
 Usage: mergus diff <from> <to> [<options>]
@@ -150,11 +181,11 @@ Arguments:
   <to>    The environment to compare to. Required.
 
 Options:
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print events in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language of the text for a person.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
 
 ----
 Usage: mergus doctor [<options>]
@@ -162,13 +193,13 @@ Usage: mergus doctor [<options>]
 Show the origin of each setting and where each secret reference resolves, never its value; with `--source`, check the indexes of that source.
 
 Options:
-  --source <value>        The source whose indexes to check.
-  --env <value>           The environment to work on. Default: `prod`.
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print events in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language of the text for a person.
+  --source <value>   The source whose indexes to check.
+  --env <value>      The environment to work on. Default: `prod`.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
 
 ----
 Usage: mergus explain <argument> [<options>]
@@ -179,12 +210,12 @@ Arguments:
   <argument>  An error code, or the name of a model. Required.
 
 Options:
-  --env <value>           The environment to work on. Default: `prod`.
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print events in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language of the text for a person.
+  --env <value>      The environment to work on. Default: `prod`.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
 
 ----
 Usage: mergus fmt [<options>]
@@ -192,13 +223,13 @@ Usage: mergus fmt [<options>]
 Write every SQL model of the project in its one canonical form.
 
 Options:
-  --check                 Fail when a file would change; write nothing.
-  --dry-run               Show what would change; write nothing.
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print events in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language of the text for a person.
+  --check            Fail when a file would change; write nothing.
+  --dry-run          Show what would change; write nothing.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
 
 ----
 Usage: mergus init [<options>]
@@ -207,8 +238,10 @@ Create a project in the current folder.
 
 Options:
   --name <value>             The name of the project; the folder's by default.
-  --profile <local>          Where the zones are stored. Default: `local`.
-  --location <value>         The folder or the prefix of gold. Default: `gold`.
+  --catalog-secret <value>   The secret with the connection to PostgreSQL, for the catalog; SQLite without it.
+  --data <value>             The folder of the data files. Default: `warehouse/data`.
+  --files <value>            The folder of what is no table. Default: `files`.
+  --encrypted <true|false>   Whether the data files are encrypted.
   --demo                     Add a small source and models that run.
   --yes                      Do not ask for confirmation.
   --dry-run                  Show what would change; write nothing.
@@ -227,14 +260,14 @@ Arguments:
   <target>  A model, or `<model>.<column>`. Required.
 
 Options:
-  --upstream              Show what it is computed from.
-  --downstream            Show what is computed from it.
-  --env <value>           The environment to work on. Default: `prod`.
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print events in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language of the text for a person.
+  --upstream         Show what it is computed from.
+  --downstream       Show what is computed from it.
+  --env <value>      The environment to work on. Default: `prod`.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
 
 ----
 Usage: mergus ls [<selection>...] [<options>]
@@ -245,14 +278,14 @@ Arguments:
   <selection>...  The models to select: names, `tag:<tag>`, `path:<path>`; all by default.
 
 Options:
-  --exclude <selection>   The models to leave out of the selection.
-  --parameters            List the parameters a step may use instead of the models.
-  --env <value>           The environment to work on. Default: `prod`.
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print events in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language of the text for a person.
+  --exclude <selection>  The models to leave out of the selection.
+  --parameters           List the parameters a step may use instead of the models.
+  --env <value>          The environment to work on. Default: `prod`.
+  --project <value>      The folder of the project, instead of the one found from here.
+  --json                 Print events in JSON.
+  --quiet                Show only errors.
+  --verbose              Add a line per stage.
+  --lang <en|es>         The language of the text for a person.
 
 ----
 Usage: mergus new model <name> [<options>]
@@ -268,7 +301,7 @@ Options:
   --gold <value>             The gold schema to publish the model in.
   --dry-run                  Show what would change; write nothing.
   --idempotency-key <value>  Run at most once for this key and these arguments.
-  --project-file <value>     The `project.toml` to use instead of the one found from here.
+  --project <value>          The folder of the project, instead of the one found from here.
   --json                     Print events in JSON.
   --quiet                    Show only errors.
   --verbose                  Add a line per stage.
@@ -286,7 +319,7 @@ Options:
   --exclude <selection>    The models to leave out of the selection.
   --max-parallel <number>  The most steps to run at the same time. Default: `4`.
   --env <value>            The environment to work on. Default: `prod`.
-  --project-file <value>   The `project.toml` to use instead of the one found from here.
+  --project <value>        The folder of the project, instead of the one found from here.
   --json                   Print events in JSON.
   --quiet                  Show only errors.
   --verbose                Add a line per stage.
@@ -301,16 +334,16 @@ Arguments:
   <model>  The name of the model. Required.
 
 Options:
-  --step <value>          The step to show; the last one by default.
-  --limit <number>        The most rows to show. Default: `100`.
-  --offset <number>       The rows to skip before the first one shown. Default: `0`.
-  --param <value>         Another value of a parameter of the project, `<name>=<value>`.
-  --env <value>           The environment to work on. Default: `prod`.
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print events in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language of the text for a person.
+  --step <value>     The step to show; the last one by default.
+  --limit <number>   The most rows to show. Default: `100`.
+  --offset <number>  The rows to skip before the first one shown. Default: `0`.
+  --param <value>    Another value of a parameter of the project, `<name>=<value>`.
+  --env <value>      The environment to work on. Default: `prod`.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
 
 ----
 Usage: mergus promote <environment> --to <value> [<options>]
@@ -325,7 +358,7 @@ Options:
   --dry-run                  Show what would change; write nothing.
   --yes                      Do not ask for confirmation.
   --idempotency-key <value>  Run at most once for this key and these arguments.
-  --project-file <value>     The `project.toml` to use instead of the one found from here.
+  --project <value>          The folder of the project, instead of the one found from here.
   --json                     Print events in JSON.
   --quiet                    Show only errors.
   --verbose                  Add a line per stage.
@@ -337,12 +370,12 @@ Usage: mergus python install [<options>]
 Create the managed Python environment of the Polars steps, so that later work needs no network.
 
 Options:
-  --env <value>           The environment to work on. Default: `prod`.
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print events in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language of the text for a person.
+  --env <value>      The environment to work on. Default: `prod`.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
 
 ----
 Usage: mergus python remove [<options>]
@@ -350,12 +383,12 @@ Usage: mergus python remove [<options>]
 Delete the managed Python environment and the downloaded `uv`.
 
 Options:
-  --env <value>           The environment to work on. Default: `prod`.
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print events in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language of the text for a person.
+  --env <value>      The environment to work on. Default: `prod`.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
 
 ----
 Usage: mergus python status [<options>]
@@ -363,12 +396,12 @@ Usage: mergus python status [<options>]
 Show the managed Python environment: its path, its versions, its size and the models that need it.
 
 Options:
-  --env <value>           The environment to work on. Default: `prod`.
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print events in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language of the text for a person.
+  --env <value>      The environment to work on. Default: `prod`.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
 
 ----
 Usage: mergus rollback <environment> [<options>]
@@ -382,7 +415,7 @@ Options:
   --dry-run                  Show what would change; write nothing.
   --yes                      Do not ask for confirmation.
   --idempotency-key <value>  Run at most once for this key and these arguments.
-  --project-file <value>     The `project.toml` to use instead of the one found from here.
+  --project <value>          The folder of the project, instead of the one found from here.
   --json                     Print events in JSON.
   --quiet                    Show only errors.
   --verbose                  Add a line per stage.
@@ -407,7 +440,7 @@ Options:
   --retries-left <number>       The retries that follow this run.
   --force-schema                Publish despite the schema gate; needs `--reason`.
   --reason <value>              Why the schema gate is forced.
-  --project-file <value>        The `project.toml` to use instead of the one found from here.
+  --project <value>             The folder of the project, instead of the one found from here.
   --json                        Print events in JSON.
   --quiet                       Show only errors.
   --verbose                     Add a line per stage.
@@ -422,14 +455,14 @@ Arguments:
   <run_id>  The run to show. Required.
 
 Options:
-  --wait                  Wait for the end of the run.
-  --timeout <value>       How long to wait, such as `30s`, `10m` or `2h`. Default: `10m`.
-  --env <value>           The environment to work on. Default: `prod`.
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print events in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language of the text for a person.
+  --wait             Wait for the end of the run.
+  --timeout <value>  How long to wait, such as `30s`, `10m` or `2h`. Default: `10m`.
+  --env <value>      The environment to work on. Default: `prod`.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
 
 ----
 Usage: mergus schedule [<options>]
@@ -437,12 +470,12 @@ Usage: mergus schedule [<options>]
 Run the schedule of an environment: start its runs when data must be fresh or a trigger fires.
 
 Options:
-  --env <value>           The environment to work on. Default: `prod`.
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print events in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language of the text for a person.
+  --env <value>      The environment to work on. Default: `prod`.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
 
 ----
 Usage: mergus schedule pause [<options>]
@@ -452,7 +485,7 @@ Stop starting scheduled runs until `schedule resume`.
 Options:
   --env <value>              The environment to work on. Default: `prod`.
   --idempotency-key <value>  Run at most once for this key and these arguments.
-  --project-file <value>     The `project.toml` to use instead of the one found from here.
+  --project <value>          The folder of the project, instead of the one found from here.
   --json                     Print events in JSON.
   --quiet                    Show only errors.
   --verbose                  Add a line per stage.
@@ -466,7 +499,7 @@ Start scheduled runs again after a pause or the emergency brake.
 Options:
   --env <value>              The environment to work on. Default: `prod`.
   --idempotency-key <value>  Run at most once for this key and these arguments.
-  --project-file <value>     The `project.toml` to use instead of the one found from here.
+  --project <value>          The folder of the project, instead of the one found from here.
   --json                     Print events in JSON.
   --quiet                    Show only errors.
   --verbose                  Add a line per stage.
@@ -478,12 +511,12 @@ Usage: mergus schedule status [<options>]
 Show what the schedule will do next and why.
 
 Options:
-  --env <value>           The environment to work on. Default: `prod`.
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print events in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language of the text for a person.
+  --env <value>      The environment to work on. Default: `prod`.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
 
 ----
 Usage: mergus schema [<command>] [<options>]
@@ -522,12 +555,12 @@ Usage: mergus status [<options>]
 Show each table of the current manifest as healthy, warning or failing, with why.
 
 Options:
-  --env <value>           The environment to work on. Default: `prod`.
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print events in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language of the text for a person.
+  --env <value>      The environment to work on. Default: `prod`.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
 
 ----
 Usage: mergus ui [<options>]
@@ -535,16 +568,16 @@ Usage: mergus ui [<options>]
 Serve the interface of the project in a browser until Ctrl-C; whoever opens its address can see and do everything, as you.
 
 Options:
-  --port <number>         The port to listen on, on this computer only; a free one by default.
-  --no-open               Open no browser.
-  --manifest              Print the pieces of the interface, for a host; needs `--base`.
-  --base <value>          The `https` address where the host reaches the API.
-  --env <value>           The environment to show first. Default: `prod`.
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print the address in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language to show first.
+  --port <number>    The port to listen on, on this computer only; a free one by default.
+  --no-open          Open no browser.
+  --manifest         Print the pieces of the interface, for a host; needs `--base`.
+  --base <value>     The `https` address where the host reaches the API.
+  --env <value>      The environment to show first. Default: `prod`.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print the address in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language to show first.
 
 ----
 Usage: mergus validate [<options>]
@@ -552,12 +585,12 @@ Usage: mergus validate [<options>]
 Check the layout and the configuration of the project.
 
 Options:
-  --env <value>           The environment to work on. Default: `prod`.
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print events in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language of the text for a person.
+  --env <value>      The environment to work on. Default: `prod`.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
 
 ----
 Usage: mergus why <model> [<options>]
@@ -568,9 +601,9 @@ Arguments:
   <model>  The name of the model. Required.
 
 Options:
-  --env <value>           The environment to work on. Default: `prod`.
-  --project-file <value>  The `project.toml` to use instead of the one found from here.
-  --json                  Print events in JSON.
-  --quiet                 Show only errors.
-  --verbose               Add a line per stage.
-  --lang <en|es>          The language of the text for a person.
+  --env <value>      The environment to work on. Default: `prod`.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.

@@ -1,19 +1,27 @@
-//! The audit log: `audit.jsonl` in the ops directory, append-only and hash-chained, never
-//! loaded into the ops tables and never expired (MG-REQ-1054.1, MG-REQ-1055.1).
-
-use std::path::Path;
-use std::time::Duration;
+//! The audit log, the table `audit_log` of operations: append-only, hash-chained line by line and
+//! never expired (MG-REQ-0536.2, MG-REQ-1054.1, MG-REQ-1055.1).
 
 use mergus_contracts::{Told, canonical_json, text};
-use mergus_ports::{Clock, FileSystem, Timestamp};
-use mergus_security::{PREVIOUS, SEQUENCE, Witness};
+use mergus_ports::{Clock, Database, FileSystem, SqlText, SqlValue, Timestamp, sql};
+use mergus_security::{FIRST_PREVIOUS, PREVIOUS, SEQUENCE, Witness, link_after};
 use serde_json::{Map, Value, json};
 
+use crate::apart::Former;
 use crate::error::OpsError;
 use crate::settings::OpsSettings;
+use crate::store::OpsStore;
+use crate::tables::AUDIT_LOG;
 use crate::time::rfc3339;
 
-mod tail;
+/// The last line of the log, found by its key whatever the size of the log (MG-REQ-1355.3).
+const LAST_OF_SQLITE: SqlText = sql!(
+    "SELECT CAST(line_number AS VARCHAR) || ' ' || line FROM sqlite_query('operations', \
+     'SELECT line_number, line FROM audit_log ORDER BY line_number DESC LIMIT 1')"
+);
+const LAST_OF_POSTGRES: SqlText = sql!(
+    "SELECT CAST(line_number AS VARCHAR) || ' ' || line FROM postgres_query('operations', \
+     'SELECT line_number, line FROM operations.audit_log ORDER BY line_number DESC LIMIT 1')"
+);
 
 /// One audited action, as it ends (MG-REQ-1055.1). It holds no secret and no row value.
 #[derive(Clone, Copy, Debug)]
@@ -54,62 +62,124 @@ impl AuditEntry<'_> {
     }
 }
 
-/// Appends `entry` to the audit log of `settings`, creating it when it is missing: one line,
-/// the canonical JSON of the entry with the `sequence` and `previous` that follow the last line
-/// (MG-REQ-1054.2). Only the end of the log is read and only the line is written, whatever the
-/// size of the log (MG-REQ-1355.3), under the lock of the log. A last line that an earlier
-/// write left cut is dropped: its entry was never whole. While another command holds the lock,
-/// it waits on `clock` and tries again until the lock is free: no entry is dropped. The line
-/// is checked by `witness` first (MG-REQ-0145).
+/// Appends `entry` to the audit log of the operations of `settings`: one line, the canonical JSON
+/// of the entry with the `sequence` and `previous` that follow the last line (MG-REQ-1054.2). Only
+/// the last line is read and only the new one is written (MG-REQ-1355.3). When another command
+/// appends at the same time, it follows that line: no entry is dropped. The line is checked by
+/// `witness` first (MG-REQ-0145).
 ///
 /// # Errors
 ///
-/// Fails with [`OpsError::SecretLeak`] when the line holds a secret value the process read,
-/// and nothing is written; with [`OpsError::File`] when the log or its lock cannot be read,
-/// opened or written.
+/// Fails with [`OpsError::SecretLeak`] when the line holds a secret value the process read, and
+/// nothing is written; with the error of [`OpsStore::open`] or [`OpsError::Database`] when
+/// operations cannot be opened, read or written.
 pub fn append_audit(
-    files: &dyn FileSystem,
+    (database, files, clock): (&dyn Database, &dyn FileSystem, &dyn Clock),
     settings: &OpsSettings,
     entry: &AuditEntry<'_>,
     witness: Option<&Witness>,
-    clock: &dyn Clock,
 ) -> Result<(), OpsError> {
-    let path = settings.audit();
-    let failed = |path: &Path| {
-        let path = path.display().to_string();
-        move |source| OpsError::File { path, source }
-    };
-    files
-        .create_dir_all(&settings.dir)
-        .map_err(failed(&settings.dir))?;
-    let lock = settings.dir.join(LOCK);
-    let _held = loop {
-        match files.lock(&lock).map_err(failed(&lock))? {
-            Some(held) => break held,
-            None => clock.sleep(LOCK_PAUSE),
+    let mut store = OpsStore::open(database, files, settings, clock)?;
+    let members = entry.members();
+    store.transaction(|store| append(store, &members, witness))
+}
+
+/// Appends the line with `members` inside the transaction of `store`.
+fn append(
+    store: &mut OpsStore,
+    members: &Map<String, Value>,
+    witness: Option<&Witness>,
+) -> Result<(), OpsError> {
+    let (number, (sequence, previous)) = match last_line(store)? {
+        Some((number, line)) => {
+            let counted = u64::try_from(number).unwrap_or_default();
+            (number.saturating_add(1), link_after(&line, counted))
         }
+        None => (1, (1, FIRST_PREVIOUS.to_owned())),
     };
-    let end = tail::end(files, &path).map_err(failed(&path))?;
-    let (sequence, previous) = end.next;
-    let mut members = entry.members();
+    let mut members = members.clone();
     members.insert(SEQUENCE.to_owned(), json!(sequence));
     members.insert(PREVIOUS.to_owned(), json!(previous));
     let line = canonical_json(&Value::Object(members));
     if let Some(witness) = witness {
-        let output = text!("ops-the-audit-log", path = path.display());
+        let output = text!("ops-the-audit-log", path = store.name());
         witness
             .check(&output, line.as_bytes())
             .map_err(|leak| OpsError::SecretLeak(leak.text()))?;
     }
-    let feed = if end.fed { "" } else { "\n" };
-    let added = format!("{feed}{line}\n");
-    files
-        .append(&path, end.length, added.as_bytes())
-        .map_err(failed(&path))
+    let insert = sql!(
+        "INSERT INTO {log} VALUES (?, ?)",
+        log = store.table(&AUDIT_LOG)
+    );
+    let row = [SqlValue::Integer(number), SqlValue::Text(line)];
+    store.execute(&insert, &row).map(|_| ())
 }
 
-/// How long an append waits before it tries the lock of the log again.
-const LOCK_PAUSE: Duration = Duration::from_millis(10);
+/// Writes the first line of a new audit log, which names `former`, the operations it follows
+/// (MG-REQ-0536.4).
+pub(crate) fn begin_after(
+    store: &mut OpsStore,
+    former: &Former,
+    clock: &dyn Clock,
+) -> Result<(), OpsError> {
+    let mut members = Map::new();
+    members.insert("time".to_owned(), json!(rfc3339(clock.now())));
+    members.insert("action".to_owned(), json!("operations_replaced"));
+    members.insert("former_state_version".to_owned(), json!(former.version));
+    members.insert("former_last_line".to_owned(), json!(former.last));
+    append(store, &members, None)
+}
 
-/// The lock file of the audit log, in the ops directory.
-const LOCK: &str = ".audit.jsonl.lock";
+/// The number and the text of the last line of the audit log.
+pub(crate) fn last_line(store: &mut OpsStore) -> Result<Option<(i64, String)>, OpsError> {
+    let last = if store.in_postgres() {
+        LAST_OF_POSTGRES
+    } else {
+        LAST_OF_SQLITE
+    };
+    let found = store.texts(&last, &[])?;
+    Ok(found.first().and_then(|row| {
+        let (number, line) = row.split_once(' ')?;
+        Some((number.parse().ok()?, line.to_owned()))
+    }))
+}
+
+/// The text of the audit log of the operations of `settings`, one line for each entry; empty when
+/// there is none.
+///
+/// # Errors
+///
+/// Fails when operations cannot be opened or read.
+pub fn audit_log(
+    database: &dyn Database,
+    files: &dyn FileSystem,
+    settings: &OpsSettings,
+) -> Result<String, OpsError> {
+    let Some(mut store) = OpsStore::read(database, files, settings)? else {
+        return Ok(String::new());
+    };
+    let lines = sql!("SELECT line || chr(10) FROM audit_log ORDER BY line_number");
+    Ok(store.texts(&lines, &[])?.concat())
+}
+
+/// The runs that ended after the line `after` of the audit log, and the number of its last line.
+///
+/// # Errors
+///
+/// Fails when operations cannot be read.
+pub(crate) fn runs_after(store: &mut OpsStore, after: i64) -> Result<(Vec<String>, i64), OpsError> {
+    let last = last_line(store)?.map_or(0, |(number, _)| number);
+    if last <= after {
+        return Ok((Vec::new(), last));
+    }
+    let lines = sql!(
+        "SELECT line FROM audit_log WHERE line_number > ? AND line_number <= ? ORDER BY line_number"
+    );
+    let range = [SqlValue::Integer(after), SqlValue::Integer(last)];
+    let entries = store.texts(&lines, &range)?;
+    let runs = entries.iter().filter_map(|line| {
+        let entry: Value = serde_json::from_str(line).ok()?;
+        entry["run_id"].as_str().map(str::to_owned)
+    });
+    Ok((runs.collect(), last))
+}

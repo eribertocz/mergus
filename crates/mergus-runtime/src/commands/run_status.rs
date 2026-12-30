@@ -8,8 +8,8 @@ use std::time::Duration;
 use mergus_contracts::generated::mergus_run_status_v1::{
     CurrentStep, MergusRunStatus, MergusRunStatusStatus, RunReport,
 };
-use mergus_ops::{OpsError, OpsSettings, RunState, run_state};
-use mergus_ports::{Database, PortError};
+use mergus_ops::{OpsSettings, RunState, run_state};
+use mergus_ports::Database;
 use mergus_project::parse_wall_time;
 
 use crate::Outcome;
@@ -26,9 +26,6 @@ use mergus_contracts::{Contract, Diagnostic, Told, ValidDocument, text, validate
 /// The code of a run the ops directory does not know (MG-REQ-1316.2).
 const UNKNOWN: &str = "MG-1316";
 
-/// The code of an ops database another process holds (MG-REQ-1316.3).
-const BUSY: &str = "MG-1319";
-
 /// How long `--wait` waits by default (MG-REQ-1316.6).
 const DEFAULT_TIMEOUT: &str = "10m";
 
@@ -38,24 +35,21 @@ const POLL: Duration = Duration::from_millis(250);
 /// How often a wait looks at its cancel token.
 const TICK: Duration = Duration::from_millis(50);
 
-/// How long a busy ops database is waited for before it is read again (MG-REQ-1316.3).
-const RETRY: Duration = Duration::from_secs(1);
-
 /// How the reading of a run ended.
 enum Read {
     /// The state of the run.
     Found(RunState),
-    /// The command stops: unknown run, busy ops database or Ctrl-C.
+    /// The command stops: unknown run, busy operations or Ctrl-C.
     Stop(Stopped),
 }
 
 /// Runs `run status` for `invocation` and returns its exit code and the diagnostics it
-/// stopped with. It reads the ops directory and changes nothing (MG-REQ-1316.7).
+/// stopped with. It reads operations and the journal of the run, and changes nothing (MG-REQ-1316.7).
 ///
 /// # Errors
 ///
-/// Fails when the project cannot be found, a file of the ops directory or `ops.duckdb`
-/// cannot be read, or the output cannot be written.
+/// Fails when the project cannot be found, its journal or operations cannot
+/// be read, or the output cannot be written.
 pub(crate) fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
@@ -66,10 +60,8 @@ pub(crate) fn command(
         return Ok((exit::SUCCESS, vec![unknown(run_id)]));
     }
     let root = project::find(ports.environment, ports.files)?;
-    let settings = crate::commands::ops::settings(ports, &root);
-    let database = ports
-        .ops_database
-        .ok_or_else(|| CommandError::Internal(text!("runtime-no-ops-database")))?;
+    let settings = crate::commands::ops::settings(ports, &root)?;
+    let database = ports.operations()?;
     let wait = invocation.flag(WAIT);
     let timeout = invocation
         .value(TIMEOUT)
@@ -82,8 +74,6 @@ pub(crate) fn command(
         database,
         settings: &settings,
         run_id,
-        wait,
-        deadline,
     };
     loop {
         let state = match reading.read()? {
@@ -110,59 +100,18 @@ struct Reading<'r, 'p> {
     database: &'r dyn Database,
     settings: &'r OpsSettings,
     run_id: &'r str,
-    wait: bool,
-    /// The monotonic time `--wait` ends at.
-    deadline: Duration,
 }
 
 impl Reading<'_, '_> {
-    /// Reads the state of the run. A busy `ops.duckdb` is read again each second until the
-    /// deadline with `--wait`, otherwise once more after one second, then stops the command
-    /// with `MG-1319` (MG-REQ-1316.3).
+    /// Reads the state of the run.
     fn read(&self) -> Result<Read, CommandError> {
-        let mut again = true;
-        loop {
-            match run_state(self.ports.files, self.database, self.settings, self.run_id) {
-                Ok(Some(state)) => return Ok(Read::Found(state)),
-                Ok(None) => {
-                    return Ok(Read::Stop((exit::SUCCESS, vec![unknown(self.run_id)])));
-                }
-                Err(error) if busy(&error) => {
-                    let now = elapsed(self.ports);
-                    let more = if self.wait {
-                        now < self.deadline
-                    } else {
-                        std::mem::take(&mut again)
-                    };
-                    if !more {
-                        let message = text!("runtime-ops-held", run_id = self.run_id);
-                        let busy = Diagnostic::of_code(BUSY, message);
-                        return Ok(Read::Stop((exit::SUCCESS, vec![busy])));
-                    }
-                    let pause_for = if self.wait {
-                        RETRY.min(self.deadline.saturating_sub(now))
-                    } else {
-                        RETRY
-                    };
-                    if !pause(self.ports, pause_for) {
-                        return Ok(Read::Stop((exit::CANCELLED, Vec::new())));
-                    }
-                }
-                Err(error) => return Err(CommandError::Unreadable(error.text())),
-            }
-        }
+        let found = run_state(self.ports.files, self.database, self.settings, self.run_id)
+            .map_err(|error| CommandError::Unreadable(error.text()))?;
+        Ok(match found {
+            Some(state) => Read::Found(state),
+            None => Read::Stop((exit::SUCCESS, vec![unknown(self.run_id)])),
+        })
     }
-}
-
-/// Whether `error` is `ops.duckdb` held by another process.
-fn busy(error: &OpsError) -> bool {
-    matches!(
-        error,
-        OpsError::Database {
-            source: PortError::Conflict(_),
-            ..
-        }
-    )
 }
 
 /// Waits `duration` on the `Clock` port; `false` when Ctrl-C came meanwhile (MG-REQ-1316.6).

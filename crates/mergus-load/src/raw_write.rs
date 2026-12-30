@@ -12,7 +12,6 @@ use mergus_ports::Timestamp;
 use mergus_source::DeclaredTable;
 
 use crate::RawError;
-use crate::raw_open::RAW_ALIAS;
 use crate::raw_rows::{Keys, Metadata, conform, raw_schema, with_metadata};
 
 /// The rows one load extracted from one declared table, and what it detected deleted.
@@ -45,7 +44,7 @@ struct Tables {
     replaced: Option<RecordBatch>,
 }
 
-/// Writes `load` into its raw tables through `adapter`, in one commit (MG-REQ-0518.1): its rows
+/// Writes `load` into its raw tables through `adapter`, for the next commit: its rows
 /// are appended to `raw.<source>__<table>__changes` and `raw.<source>__<table>` keeps the
 /// current rows. Both keep the source's columns with their native types (MG-REQ-0511),
 /// followed by `_load_id`, `_extracted_at`, `_deleted` and `_deleted_at` (MG-REQ-0512).
@@ -56,27 +55,21 @@ struct Tables {
 /// current row is appended to `__changes` with that row's values (MG-REQ-0518.2). For a table
 /// without `key`, the current rows are the load's.
 ///
-/// Returns the version of the commit.
-///
 /// # Errors
 ///
 /// - [`RawError::RepeatedKey`] when the load returns a key twice; nothing is written
 ///   (MG-REQ-0518.3);
 /// - [`RawError::Rows`] when the rows do not match `load.schema` or lack a key column;
 /// - [`RawError::Storage`] when the adapter fails.
-pub fn write_raw(
+pub(crate) fn write_raw(
     adapter: &mut dyn StorageAdapter,
     load: &RawLoad,
     previous: Option<&VersionRef>,
-) -> Result<VersionRef, RawError> {
+) -> Result<(), RawError> {
     let names = load.table.raw(&load.source);
-    let current_table = in_catalog(&names.current);
+    let current_table = names.current;
     let tables = tables(adapter, load, previous, &current_table)?;
-    adapter.write(
-        &in_catalog(&names.changes),
-        WriteMode::Append,
-        stream(tables.changes),
-    )?;
+    adapter.write(&names.changes, WriteMode::Append, stream(tables.changes))?;
     let current = stream(tables.current);
     match tables.replaced {
         Some(keys) => {
@@ -85,15 +78,7 @@ pub fn write_raw(
         }
         None => adapter.write(&current_table, WriteMode::Replace, current)?,
     }
-    Ok(adapter.commit()?)
-}
-
-/// The name of the raw table `name`, `raw.<table>`, inside the raw catalog.
-fn in_catalog(name: &str) -> String {
-    name.strip_prefix(RAW_ALIAS)
-        .and_then(|rest| rest.strip_prefix('.'))
-        .unwrap_or(name)
-        .to_owned()
+    Ok(())
 }
 
 /// `batch` as a stream.

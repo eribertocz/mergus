@@ -1,4 +1,4 @@
-//! What `prod` published, read back through the configuration of the project: its gold
+//! What `prod` published, read back through the configuration of the project: its store
 //! (MG-REQ-1206.2), its current manifest (MG-REQ-1229), its chain (MG-REQ-1054.3) and what a
 //! run still has to test (MG-REQ-0712).
 
@@ -7,34 +7,36 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use mergus_catalog::{CatalogStore, manifest_hash};
+use mergus_contracts::canonical_json;
 use mergus_cycle::{ReadPorts, plan_project, read_project};
 use mergus_plan::PlanRequest;
 use mergus_ports::FileSystem;
 use mergus_ports::real::RealSqlParser;
 use mergus_project::{ReadProject, read_configuration};
 use mergus_publish::{
-    ManifestChain, ManifestChainError, TestPlan, current_manifest, manifest_chain, prod_gold,
-    publication_target, publish, semantic_model,
+    ManifestChain, ManifestChainError, TestPlan, chain_from, current_manifest, manifest_chain,
+    prod_warehouse, publication_target, publish, semantic_model, writable,
 };
 use mergus_sim::{SimFileSystem, SimRandom};
+use serde_json::Value;
 
-use crate::stage6::fixture::{
-    Checks, Files, Gold, Log, catalog, clock, done, levels, stage, written,
-};
+use crate::stage6::fixture::{Checks, Files, Gold, Log, clock, done, levels, stage, written};
+use crate::stores::own_store;
 
 const ROOT: &str = "/p";
 
-/// The environment `dev` has a gold of its own; that of `prod` is the one of the fixture.
-const PROJECT: &str = "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"/gold\"\n\
-                       [environments.dev]\ngold = { profile = \"local\", location = \"dev\" }\n";
+/// The environment `dev` has a store of its own.
+const PROJECT: &str = "name = \"sales\"\n[warehouse]\nlocation = \"/gold\"\n\
+                       [environments.dev]\nwarehouse = { location = \"/dev\" }\n";
 
 /// The project of one gold model, `orders`, with its Ossie model.
 fn project(files: &dyn FileSystem) -> ReadProject {
     for (path, text) in [
-        ("/p/project.toml", PROJECT),
-        ("/p/models/gold/sales/orders.sql", "SELECT 1 AS id"),
-        ("/p/ossie/latest", "model.yaml"),
-        ("/p/ossie/model.yaml", "name: sales"),
+        ("/p/code/project.toml", PROJECT),
+        ("/p/code/models/gold/sales/orders.sql", "SELECT 1 AS id"),
+        ("/p/code/ossie/latest", "model.yaml"),
+        ("/p/code/ossie/model.yaml", "name: sales"),
     ] {
         let path = Path::new(path);
         files.create_dir_all(path.parent().unwrap()).unwrap();
@@ -51,7 +53,7 @@ fn project(files: &dyn FileSystem) -> ReadProject {
 
 /// Publishes `orders` in `prod`, as the result `fingerprint`, and returns the manifest's name.
 fn publish_orders(files: &Files, random: &SimRandom, fingerprint: &str) -> String {
-    let store = catalog(files);
+    let store = CatalogStore::local(files, Path::new("/p/mergus/published"));
     let (clock, levels, log) = (clock(), levels(&["orders"]), Log::default());
     let stage6 = stage(&store, &levels, &clock, random);
     let mut orders = written("orders");
@@ -66,15 +68,17 @@ fn publish_orders(files: &Files, random: &SimRandom, fingerprint: &str) -> Strin
 fn mg_req_1206_2_the_gold_of_prod_does_not_depend_on_the_environment() {
     let files = SimFileSystem::new();
     let configuration = project(&files).configuration;
-    assert_eq!(prod_gold(&configuration).unwrap().location, "/gold");
-    let project = b"name = \"sales\"\n[raw]\nprofile = \"local\"\nlocation = \"raw\"\n";
-    files.write(Path::new("/p/project.toml"), project).unwrap();
-    let configuration = read_configuration(&files, Path::new(ROOT)).unwrap();
-    assert_eq!(prod_gold(&configuration), None);
+    let root = Path::new(ROOT);
+    let prod = configuration.warehouse(root);
+    assert_eq!(prod.location, Path::new("/gold"));
+    assert_eq!(prod_warehouse(&configuration, root), prod);
+    let dev = configuration.for_environment("dev").unwrap();
+    assert_eq!(dev.warehouse(root).location, Path::new("/dev"));
+    assert_eq!(prod_warehouse(&dev, root), prod);
 }
 
 #[test]
-fn mg_req_1229_the_current_manifest_and_its_chain_are_read_from_the_declared_gold() {
+fn mg_req_1229_the_current_manifest_and_its_chain_are_read_from_the_declared_store() {
     let files = Files::new(&Log::default());
     let configuration = project(&files).configuration;
     let current = |environment: &str| {
@@ -94,7 +98,7 @@ fn mg_req_1229_the_current_manifest_and_its_chain_are_read_from_the_declared_gol
     assert_eq!((walked.length, walked.broken), (2, Vec::new()));
 
     // A manifest that changed, then one that is not there.
-    let manifest = Path::new("/gold/catalog/manifests").join(format!("{first}.json"));
+    let manifest = Path::new("/p/mergus/published/catalog/manifests").join(format!("{first}.json"));
     let mut bytes = files.read(&manifest).unwrap();
     bytes.push(b' ');
     files.write(&manifest, &bytes).unwrap();
@@ -109,11 +113,61 @@ fn mg_req_1229_the_current_manifest_and_its_chain_are_read_from_the_declared_gol
         let _ = files.remove_file(&manifest);
     }
 
-    let latest = Path::new("/gold/catalog/envs/prod/latest");
+    let latest = Path::new("/p/mergus/published/catalog/envs/prod/latest");
     files.write(latest, b"?").unwrap();
     for error in [current("prod").unwrap_err(), chain("prod").unwrap_err()] {
         assert!(matches!(error, ManifestChainError::Unreadable { .. }));
     }
+}
+
+/// A manifest that says another content, one whose hash was written again, and one that is not
+/// there: each is found from the pointer back.
+#[test]
+fn mg_req_0250_changed_or_missing_manifest_is_detected() {
+    let files = Files::new(&Log::default());
+    project(&files);
+    let random = SimRandom::new(7);
+    let [first, second, third] =
+        ["sha256:1", "sha256:2", "sha256:3"].map(|it| publish_orders(&files, &random, it));
+    let store = CatalogStore::local(&files, Path::new("/p/mergus/published"));
+    let broken = || {
+        let walked = chain_from(&store, store.latest("prod").unwrap()).unwrap();
+        let broken = walked.broken.into_iter();
+        broken
+            .map(|broken| (broken.manifest_id, broken.reason.to_string()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(broken(), []);
+    let path =
+        |id: &str| Path::new("/p/mergus/published/catalog/manifests").join(format!("{id}.json"));
+    let whole = files.read(&path(&second)).unwrap();
+
+    let mut changed: Value = serde_json::from_slice(&whole).unwrap();
+    changed["environment"] = Value::from("dev");
+    let write = |value: &Value| {
+        let text = canonical_json(value);
+        files.write(&path(&second), text.as_bytes()).unwrap();
+    };
+    write(&changed);
+    let found = broken();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, second);
+    assert!(found[0].1.contains("was changed"), "{found:?}");
+
+    // Its successor no longer names its hash.
+    changed["hash"] = Value::from(manifest_hash(&changed).unwrap());
+    write(&changed);
+    let found = broken();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, third);
+    assert!(found[0].1.contains("`previous_hash`"), "{found:?}");
+
+    files.write(&path(&second), &whole).unwrap();
+    files.remove_file(&path(&first)).unwrap();
+    let found = broken();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, first);
+    assert!(found[0].1.contains("is missing"), "{found:?}");
 }
 
 /// The plan skips `orders`, whose result an earlier run left: the run tests it only while the
@@ -128,7 +182,8 @@ fn mg_req_0712_a_result_is_tested_until_it_is_published() {
     let available = BTreeSet::from([fingerprint.clone()]);
     let plan = plan_project(&read, &request, &available).unwrap();
     let step = &plan.document().steps[0];
-    let target = publication_target(&files, &read).unwrap().unwrap();
+    let target = publication_target(&files, &read, own_store(&read)).unwrap();
+    let target = target.unwrap();
     let tested = || {
         let tests = TestPlan::read(&files, &read, Some(&target), "prod").unwrap();
         tests.tests(&plan, step)
@@ -147,11 +202,11 @@ fn mg_req_0719_4_the_ossie_model_is_a_file_beside_the_name_of_the_last_one() {
     project(&files);
     let root = Path::new(ROOT);
     let model = |latest: &str| {
-        let path = root.join("ossie/latest");
+        let path = root.join("code/ossie/latest");
         files.write(&path, latest.as_bytes()).unwrap();
         semantic_model(&files, root)
     };
-    let expected = root.join("ossie/model.yaml");
+    let expected = root.join("code/ossie/model.yaml");
     assert_eq!(model(" model.yaml\n").unwrap(), Some(expected));
     for latest in [
         "",
@@ -163,4 +218,24 @@ fn mg_req_0719_4_the_ossie_model_is_a_file_beside_the_name_of_the_last_one() {
         let refused = model(latest).unwrap_err().to_string();
         assert!(refused.contains("names no file of `ossie/`"), "{refused}");
     }
+}
+
+/// MG-REQ-0538.6: data in an object store is refused by its code, and named.
+#[test]
+fn mg_req_0538_6_data_in_an_object_store_is_not_written() {
+    let files = SimFileSystem::new();
+    let root = Path::new(ROOT);
+    let configuration = project(&files).configuration;
+    assert_eq!(
+        writable(&configuration, root).unwrap(),
+        configuration.warehouse(root)
+    );
+    let far = "name = \"sales\"\n[warehouse]\ndata = \"s3://company/sales\"\n";
+    files
+        .write(&root.join("code/project.toml"), far.as_bytes())
+        .unwrap();
+    let configuration = read_configuration(&files, root).unwrap();
+    let error = writable(&configuration, root).unwrap_err();
+    assert_eq!(error.code(), Some("MG-0711"));
+    assert!(error.to_string().contains("s3://company/sales"), "{error}");
 }

@@ -5,29 +5,19 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::Arc;
 
-use mergus_adapter::{AdapterError, BatchStream, StorageAdapter, VersionRef};
-use mergus_adapter_ducklake::{
-    Catalog, DuckLakeAdapter, DuckLakeError, Zone, ZoneStorage, zone_storage,
-};
-use mergus_ports::{
-    DatabaseConnection, DatabaseLocation, DuckLakeAccess, FileSystem, Message, PortError, SqlText,
-    message, quote_identifier, quote_qualified, sql,
-};
+use mergus_adapter::{AdapterError, BatchStream, VersionRef};
+use mergus_adapter_ducklake::DuckLakeAdapter;
+use mergus_ports::FileSystem;
 use mergus_project::{Configuration, Seed, Source};
-use mergus_security::ExposeSecret;
 use mergus_source::{DeclaredTable, copied_tables, declared_tables};
 
 use super::planned::file_location;
-use super::{InputError, Registries, catalog_connection};
+use super::{InputError, Registries};
 use crate::file_current::texts;
 use crate::file_registry::FileStatus;
-use crate::raw_open::attach_kind;
 use crate::raw_rows::METADATA;
-use crate::{
-    RAW_ALIAS, RawError, SqlCatalog, TableLoads, TriggerCheck, keeps_raw, open_ops, raw_catalog,
-};
+use crate::{RawError, TableLoads, TriggerCheck, keeps_raw, written};
 
 #[cfg(test)]
 mod tests;
@@ -55,7 +45,7 @@ struct Read<'c> {
 
 impl TriggerCheck<'_> {
     /// The [`TriggerCheck::raw_tokens`] of a project no run loaded anything for, which need no
-    /// database: `None` when a load may be recorded, so that its ops must be read.
+    /// database: `None` when a load may be recorded, so that the store must be read.
     #[must_use]
     pub fn tokens_before_loads(
         (files, root): (&dyn FileSystem, &Path),
@@ -64,71 +54,53 @@ impl TriggerCheck<'_> {
         inputs: &BTreeSet<String>,
     ) -> Option<BTreeMap<String, Option<String>>> {
         let (found, reads) = known(configuration, seeds, inputs);
-        let ops = zone(files, root, configuration, Zone::Ops);
-        (reads.is_empty() || ops.is_none()).then_some(found)
+        let catalog = configuration.warehouse(root).catalog;
+        (reads.is_empty() || !written(files, &catalog)).then_some(found)
     }
 
     /// The version of each of `inputs`, tables `raw.<table>`: the raw token of a declared
     /// table, `None` before its first load (MG-REQ-0711.1), and the hash of a seed of `seeds`.
-    /// A name that is neither is not in the result. A project whose raw or ops was never
+    /// A name that is neither is not in the result. A project whose store was never
     /// written has no load, and nothing of it is created. A table of a source read in place by
     /// its mode, `connect` or `live`, is never loaded.
     ///
     /// # Errors
     ///
-    /// - [`InputError::Secret`] when the secret of a `cloud` catalog does not resolve;
-    /// - [`InputError::Raw`] when raw or ops cannot be opened or read.
+    /// - [`InputError::Secret`] when the secret of a catalog in PostgreSQL does not resolve;
+    /// - [`InputError::Raw`] when the store cannot be opened or read.
     pub fn raw_tokens(
         &self,
         seeds: &[Seed],
         inputs: &BTreeSet<String>,
     ) -> Result<BTreeMap<String, Option<String>>, InputError> {
         let (mut found, reads) = known(self.configuration, seeds, inputs);
-        let ops = match self.zone(Zone::Ops) {
-            Some(zone) if !reads.is_empty() => self.open_ops(&zone)?,
-            _ => return Ok(found),
-        };
-        let Some(version) = ops.latest().map_err(storage)? else {
+        if reads.is_empty() {
+            return Ok(found);
+        }
+        let Some(store) = self.store()? else {
             return Ok(found);
         };
-        let mut raw = Changes::new(self);
+        let Some(version) = store.latest().map_err(storage)? else {
+            return Ok(found);
+        };
         let wanted = reads
             .iter()
             .map(|(_, read)| (read.source.name.clone(), read.table.name.clone()));
         let registries = Registries::of(wanted.collect());
         for (input, read) in reads {
-            let token = token(&read, (&registries, &ops, &version), &mut raw)?;
+            let token = token(&read, &registries, (&store, &version))?;
             found.insert(input.clone(), token);
         }
         Ok(found)
     }
-
-    /// The storage of the zone `wanted`, when it can hold a load.
-    fn zone(&self, wanted: Zone) -> Option<ZoneStorage> {
-        zone(self.files, self.root, self.configuration, wanted)
-    }
-
-    /// The ops zone `zone`, opened encrypted.
-    fn open_ops(&self, zone: &ZoneStorage) -> Result<DuckLakeAdapter, InputError> {
-        let secret = catalog_connection(zone, self.secrets, self.files, self.root)?;
-        open_ops(
-            self.database,
-            self.files,
-            zone,
-            self.root,
-            secret.as_ref().map(ExposeSecret::expose_secret),
-            Arc::clone(&self.secrets.clock),
-        )
-        .map_err(InputError::Raw)
-    }
 }
 
-/// The raw token of `read`: its last `ok` load in the registries of `ops` at `version` that
+/// The raw token of `read`: its last `ok` load in the marks of `store` at `version` that
 /// changed it.
 fn token(
     read: &Read<'_>,
-    (registries, ops, version): (&Registries, &dyn StorageAdapter, &VersionRef),
-    raw: &mut Changes<'_>,
+    registries: &Registries,
+    (store, version): (&DuckLakeAdapter, &VersionRef),
 ) -> Result<Option<String>, InputError> {
     if copied_tables(read.source).is_empty() {
         return Ok(None);
@@ -136,17 +108,17 @@ fn token(
     let source = read.source.name.as_str();
     let of = (source, read.table.name.as_str());
     let loads = registries
-        .loads((ops, version), of)
+        .loads((store, version), of)
         .map_err(InputError::Raw)?;
     if loads.ok_order.is_empty() {
         return Ok(None);
     }
     let mut changed = match read.told {
         Told::Never => loads.ok.clone(),
-        Told::ByRows | Told::ByFiles => raw.loads_of(&read.table.raw(source).changes)?,
+        Told::ByRows | Told::ByFiles => loads_in(store, &read.table.raw(source).changes)?,
     };
     if matches!(read.told, Told::ByFiles) {
-        let files = registries.files((ops, version), of);
+        let files = registries.files((store, version), of);
         let left = files
             .and_then(|rows| rows.map_or_else(|| Ok(BTreeSet::new()), |rows| left(rows, &loads)));
         changed.extend(left.map_err(InputError::Raw)?);
@@ -220,32 +192,7 @@ fn declared(configuration: &Configuration) -> BTreeMap<String, Read<'_>> {
     found
 }
 
-/// The storage of the zone `wanted` of the project at `root`; `None` when `configuration`
-/// declares none, or when its catalog is a file that does not exist yet.
-fn zone(
-    files: &dyn FileSystem,
-    root: &Path,
-    configuration: &Configuration,
-    wanted: Zone,
-) -> Option<ZoneStorage> {
-    zone_storage(configuration)
-        .into_iter()
-        .find(|storage| storage.zone == wanted)
-        .filter(|storage| written(files, root, &storage.catalog))
-}
-
-/// Whether the catalog `catalog` of the project at `root` can hold a load: a file one that
-/// does not exist was never written. One that cannot be looked at is opened, which says why.
-pub fn written(files: &dyn FileSystem, root: &Path, catalog: &Catalog) -> bool {
-    match catalog {
-        Catalog::DuckDb { file } | Catalog::Sqlite { file } => {
-            files.exists(&root.join(file)).unwrap_or(true)
-        }
-        Catalog::Postgres { .. } => true,
-    }
-}
-
-/// The loads of the file table whose rows of `ops.load_files` are `rows`, where a file that
+/// The loads of the file table whose rows of `mergus.load_files` are `rows`, where a file that
 /// already had rows was read again or became the duplicate of another: its earlier rows left the
 /// table, which `__changes` does not say when the file gives no row (MG-REQ-0457.3).
 fn left(rows: BatchStream, loads: &TableLoads) -> Result<BTreeSet<String>, RawError> {
@@ -276,111 +223,16 @@ fn left(rows: BatchStream, loads: &TableLoads) -> Result<BTreeSet<String>, RawEr
     Ok(found)
 }
 
-/// The loads that left rows in the `__changes` tables of raw, read on one session attached
-/// read-only at the first table asked for.
-struct Changes<'c> {
-    check: &'c TriggerCheck<'c>,
-    session: Option<(Box<dyn DatabaseConnection>, BTreeSet<String>)>,
-}
-
-impl<'c> Changes<'c> {
-    fn new(check: &'c TriggerCheck<'c>) -> Self {
-        Self {
-            check,
-            session: None,
-        }
-    }
-
-    /// The loads with a row in `changes`, `raw.<table>`; none when raw does not hold it.
-    fn loads_of(&mut self, changes: &str) -> Result<BTreeSet<String>, InputError> {
-        let Some(zone) = self.check.zone(Zone::Raw) else {
-            return Ok(BTreeSet::new());
-        };
-        if self.session.is_none() {
-            self.session = Some(self.open(&zone)?);
-        }
-        let Some((session, tables)) = &mut self.session else {
-            return Ok(BTreeSet::new());
-        };
-        let name = changes
-            .strip_prefix(RAW_ALIAS)
-            .and_then(|rest| rest.strip_prefix('.'))
-            .unwrap_or(changes);
-        if !tables.contains(name) {
-            return Ok(BTreeSet::new());
-        }
-        let sql = sql!(
-            "SELECT DISTINCT {load} FROM {table}",
-            load = quote_identifier(METADATA[0]),
-            table = quote_qualified(&[RAW_ALIAS, name])
-        );
-        first_column(session.as_mut(), &sql).map_err(|error| failed(&zone, &error))
-    }
-
-    /// A session with the raw zone `zone` attached encrypted and read-only, and the names of
-    /// its tables.
-    fn open(
-        &self,
-        zone: &ZoneStorage,
-    ) -> Result<(Box<dyn DatabaseConnection>, BTreeSet<String>), InputError> {
-        let check = self.check;
-        let secret = catalog_connection(zone, check.secrets, check.files, check.root)?;
-        let value = secret.as_ref().map(ExposeSecret::expose_secret);
-        let raw = SqlCatalog {
-            catalog: raw_catalog(check.files, zone, check.root, value).map_err(InputError::Raw)?,
-            name: zone.catalog.name().to_owned(),
-        };
-        let access = DuckLakeAccess {
-            read_only: true,
-            snapshot: None,
-        };
-        let failed = |error: PortError| failed(zone, &error);
-        let mut session = check
-            .database
-            .connect(&DatabaseLocation::InMemory)
-            .map_err(failed)?;
-        session
-            .attach_ducklake_encrypted(&raw.catalog, &access)
-            .map_err(failed)?;
-        let sql = sql!("SELECT table_name FROM duckdb_tables() WHERE database_name = 'raw'");
-        let tables = first_column(session.as_mut(), &sql).map_err(failed)?;
-        Ok((session, tables))
+/// The loads with a row in `changes`, `raw.<table>`, of `store`; none when it does not hold it.
+fn loads_in(store: &DuckLakeAdapter, changes: &str) -> Result<BTreeSet<String>, InputError> {
+    match store.distinct(changes, METADATA[0]) {
+        Ok(found) => Ok(found),
+        Err(AdapterError::VersionUnavailable { .. }) => Ok(BTreeSet::new()),
+        Err(error) => Err(storage(error)),
     }
 }
 
-/// The values of the first column of `sql` on `session`.
-fn first_column(
-    session: &mut dyn DatabaseConnection,
-    sql: &SqlText,
-) -> Result<BTreeSet<String>, PortError> {
-    let mut found = BTreeSet::new();
-    for batch in session.query_arrow(sql, &[])? {
-        let schema = batch.schema();
-        let values = texts(&batch, schema.field(0).name())
-            .map_err(|error| PortError::Failed(Message::said(error)))?;
-        found.extend(values.into_iter().flatten());
-    }
-    Ok(found)
-}
-
-/// The failure `error` of a read of the raw zone `zone`. DuckDB's text can hold the catalog's
-/// connection: only its kind is kept.
-fn failed(zone: &ZoneStorage, error: &PortError) -> InputError {
-    let catalog = zone.catalog.name().to_owned();
-    InputError::Raw(match error {
-        PortError::UnencryptedCatalog { .. } => RawError::UnencryptedCatalog {
-            zone: Zone::Raw,
-            catalog,
-        },
-        other => {
-            let kind = attach_kind(other);
-            let message = message!("load-raw-not-read", catalog = &catalog, kind);
-            RawError::Storage(DuckLakeError::Port(PortError::Failed(message)).into())
-        }
-    })
-}
-
-/// A failure to read the versions of ops.
+/// A failure to read the store.
 fn storage(error: AdapterError) -> InputError {
     InputError::Raw(RawError::Storage(error))
 }

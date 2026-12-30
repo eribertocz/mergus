@@ -111,12 +111,14 @@ mod tests {
     #[test]
     fn mg_req_0720_sql_safety_checked_from_phase_0_6() {
         let files = SimFileSystem::new();
-        files.create_dir_all(Path::new("/project/models")).unwrap();
+        files
+            .create_dir_all(Path::new("/project/code/models"))
+            .unwrap();
         for (path, contents) in [
-            ("project.toml", "name = \"sales\"\n"),
-            ("models/stg_orders.sql", "SELECT 1 AS id"),
+            ("code/project.toml", "name = \"sales\"\n"),
+            ("code/models/stg_orders.sql", "SELECT 1 AS id"),
             (
-                "models/orders_big.sql",
+                "code/models/orders_big.sql",
                 "SELECT id FROM stg_orders WHERE id > 1",
             ),
         ] {

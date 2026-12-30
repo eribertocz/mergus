@@ -5,8 +5,11 @@
 mod computed;
 mod in_place;
 mod moved;
+mod named;
+mod places;
 mod planned;
 mod polars;
+mod served;
 mod shared;
 mod shown;
 mod story;
@@ -20,7 +23,7 @@ use std::sync::Arc;
 use mergus_cycle::{
     Asked, CycleError, CyclePorts, Limits, ProjectView, ReadPorts, Reuse, Run, Stage, StepRequest,
     Stop, WorkContext, check_run, plan_run, preview_step, read_project, reused, run_parameters,
-    run_stages, selected,
+    run_stages, selected, stores,
 };
 use mergus_ports::real::{
     RealDatabase, RealEnvironment, RealFileSystem, RealPython, RealRandom, RealSqlParser,
@@ -29,6 +32,7 @@ use mergus_ports::{
     CancelToken, Database as _, DatabaseLocation, Environment as _, Extension, FileSystem,
     PortError, Python, Random as _, SqlText, Timestamp,
 };
+use mergus_project::read_configuration;
 use mergus_publish::publication_target;
 use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimKeychain, SimRandom};
 
@@ -119,6 +123,12 @@ impl Machine {
     /// The root of its project.
     fn root(&self) -> PathBuf {
         self.directory.join("shop")
+    }
+
+    /// The folder of the work of its project.
+    fn work(&self) -> PathBuf {
+        let every = read_configuration(&self.files, &self.root()).unwrap();
+        self.ports().work(&self.root(), &every).unwrap()
     }
 
     /// Writes `text` to the file `path` of the project.
@@ -241,14 +251,17 @@ impl Machine {
         // The steps start and end in one order.
         asked.request.max_parallel = NonZeroU32::MIN;
         let reuse = reused(&ports, &view)?;
+        let work = self.work();
         let run = Run::begin_with_limits(
             &self.files,
-            &view.read.root,
+            &work,
             run_id,
             self.cancel.clone(),
             self.limits,
             self.clock.as_ref(),
         )?;
+        let stores = stores(&ports, &view)?;
+        let target = publication_target(&self.files, &view.read, stores).unwrap();
         let context = WorkContext {
             ports,
             database: &self.database,
@@ -256,7 +269,6 @@ impl Machine {
             scratch: run.scratch().to_path_buf(),
             parameters: run_parameters(&asked.request),
         };
-        let target = publication_target(&self.files, &view.read).unwrap();
         let stage = Stage {
             context: &context,
             cycle: &run,
@@ -295,7 +307,7 @@ impl Machine {
 
     /// Changes one byte in the middle of the kept result of each model it computed so far.
     fn damage_results(&self) {
-        let candidates = self.root().join(".mergus/work/candidates");
+        let candidates = self.work().join("candidates");
         for candidate in self.files.list_dir(&candidates).unwrap() {
             let result = candidate.join("result.arrow");
             let mut bytes = self.files.read(&result).unwrap();
@@ -308,7 +320,9 @@ impl Machine {
     /// All that happened, with a name in place of its real directory, of its version and of
     /// each hash.
     fn story(&self) -> String {
+        let work = self.work().display().to_string().replace('\\', "/");
         let story = self.story.borrow().replace("\\\\", "/");
+        let story = story.replace(&work, "<work>");
         let directory = self.directory.display().to_string().replace('\\', "/");
         let story = story
             .replace(&directory, "<directory>")

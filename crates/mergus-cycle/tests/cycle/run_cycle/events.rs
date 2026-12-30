@@ -6,7 +6,7 @@ use mergus_cycle::{Run, StepEnd, StepEvents};
 use mergus_ports::{CancelToken, FileSystem};
 
 use crate::run_cycle::fixture::{
-    COUNT, Log, at, cleared, database, end, models, orders, plan, read, root,
+    COUNT, Log, at, cleared, database, end, models, orders, plan, read, work as folder,
 };
 
 /// Every event, as `started <model> <fingerprint>` or `finished <model> <rows> <bytes>`.
@@ -33,7 +33,7 @@ fn mg_req_0710_step_events_of_computed_steps_only() {
     let files = orders(COUNT);
     let database = database();
     let project = read(&files);
-    let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run1", CancelToken::new()).unwrap();
     let planned = plan(&project, run.available(), 1);
     let log = Log::default();
     let mut work = models(&files, &database, &project, &log, None);
@@ -51,7 +51,7 @@ fn mg_req_0710_step_events_of_computed_steps_only() {
     }
     assert_eq!(recorded.0, expected);
     for (fingerprint, bytes) in &recorded.1 {
-        let result = at(".mergus/work/candidates")
+        let result = at("work/candidates")
             .join(fingerprint)
             .join(mergus_publish::RESULT);
         let size = u64::try_from(files.read(&result).unwrap().len()).unwrap();
@@ -59,7 +59,7 @@ fn mg_req_0710_step_events_of_computed_steps_only() {
     }
 
     // A second run skips every step: no step events at all.
-    let run = Run::begin(&files, root(), "run2", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run2", CancelToken::new()).unwrap();
     let planned = plan(&project, run.available(), 1);
     assert!(
         planned

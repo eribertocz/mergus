@@ -9,13 +9,13 @@ use crate::reuse::{ROOT, project};
 #[test]
 fn mg_req_0373_a_read_project_knows_its_models_and_its_raw_tables() {
     let files = project(&[
-        ("project.toml", b"name = \"sales\"\n"),
+        ("code/project.toml", b"name = \"sales\"\n"),
         (
-            "sources/erp.toml",
+            "code/sources/erp.toml",
             b"kind = \"database\"\nengine = \"duckdb\"\nlocation = \"erp.duckdb\"\n\
               [tables.sales]\nkey = \"id\"\n",
         ),
-        ("models/stg_orders.sql", b"SELECT 1 AS id"),
+        ("code/models/stg_orders.sql", b"SELECT 1 AS id"),
     ])
     .unwrap();
     let root = Path::new(ROOT);

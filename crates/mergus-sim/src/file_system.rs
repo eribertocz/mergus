@@ -1,3 +1,4 @@
+// size: one port: every operation of the simulated file system, on one state
 //! A simulated file system held in memory, which models durability (MG-REQ-0118).
 
 mod disk;
@@ -48,6 +49,8 @@ pub struct FileSystemFaults {
 pub struct SimFileSystem {
     state: Arc<Mutex<State>>,
     modified: Mutex<BTreeMap<PathBuf, Timestamp>>,
+    /// The disk of each folder that has one of its own.
+    disks: Mutex<BTreeMap<PathBuf, mergus_ports::Disk>>,
     locks: Arc<Mutex<BTreeSet<PathBuf>>>,
 }
 
@@ -75,6 +78,7 @@ impl SimFileSystem {
                 crash: None,
             })),
             modified: Mutex::default(),
+            disks: Mutex::default(),
             locks: Arc::default(),
         }
     }
@@ -109,6 +113,11 @@ impl SimFileSystem {
             .disk
             .insert(directory, name, Name::Link(target.to_path_buf()));
         Ok(())
+    }
+
+    /// Sets the disk [`FileSystem::disk`] gives for `folder` and what it holds.
+    pub fn set_disk(&self, folder: &Path, disk: mergus_ports::Disk) {
+        lock(&self.disks).insert(folder.to_path_buf(), disk);
     }
 
     /// Sets the modification time [`FileSystem::entry`] gives for `path`.
@@ -373,6 +382,12 @@ impl FileSystem for SimFileSystem {
     }
 
     /// A file's size is its length, a link's that of its target's path, and a directory's 0.
+    fn disk(&self, path: &Path) -> mergus_ports::Disk {
+        let disks = lock(&self.disks);
+        let nearest = path.ancestors().find_map(|folder| disks.get(folder));
+        nearest.cloned().unwrap_or_default()
+    }
+
     fn entry(&self, path: &Path) -> Result<Entry, PortError> {
         let state = lock(&self.state);
         let (kind, size) = match state.disk.find(path) {

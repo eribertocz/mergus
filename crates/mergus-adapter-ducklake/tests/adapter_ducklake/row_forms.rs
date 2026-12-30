@@ -23,6 +23,7 @@ fn adapter() -> Option<DuckLakeAdapter> {
         alias: "lake".to_owned(),
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
+        encrypted: false,
     })
 }
 

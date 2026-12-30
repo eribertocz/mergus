@@ -39,7 +39,7 @@ pub fn parameter_name_problems(
         }
     }
     for seed in keys(&configuration.project.value, "seeds") {
-        let path = format!("seeds/{seed}.csv");
+        let path = format!("code/seeds/{seed}.csv");
         check("seed", format!("seed__{seed}").to_lowercase(), &path, None);
     }
     for model in python {

@@ -16,20 +16,20 @@ use mergus_sim::SimFileSystem;
 fn read(kind: ConfigKind, text: &str) -> Result<(), LayoutError> {
     let fs = SimFileSystem::new();
     let root = Path::new("/project");
-    fs.create_dir_all(&root.join("sources"))?;
-    fs.create_dir_all(&root.join("models"))?;
-    fs.write(&root.join("models/orders.sql"), b"")?;
-    fs.write(&root.join("project.toml"), b"name = \"sales\"\n")?;
+    fs.create_dir_all(&root.join("code/sources"))?;
+    fs.create_dir_all(&root.join("code/models"))?;
+    fs.write(&root.join("code/models/orders.sql"), b"")?;
+    fs.write(&root.join("code/project.toml"), b"name = \"sales\"\n")?;
     let path = match kind {
-        ConfigKind::Project => "project.toml",
-        ConfigKind::Source => "sources/erp.toml",
-        ConfigKind::Folder => "models/mergus.toml",
+        ConfigKind::Project => "code/project.toml",
+        ConfigKind::Source => "code/sources/erp.toml",
+        ConfigKind::Folder => "code/models/mergus.toml",
     };
     fs.write(&root.join(path), text.as_bytes())?;
     if kind == ConfigKind::Project {
         let table = "[tables.sales]\nkey = \"id\"\nincremental = \"at\"\n";
         let source = format!("{DATABASE}{table}");
-        fs.write(&root.join("sources/erp.toml"), source.as_bytes())?;
+        fs.write(&root.join("code/sources/erp.toml"), source.as_bytes())?;
     }
     read_configuration(&fs, root)?;
     let layout = read_layout(&fs, root)?;
@@ -255,9 +255,9 @@ fn former_forms() {
 #[cfg(test)]
 fn refused(kind: ConfigKind, code: &str, before: &str, forms: &[Former]) {
     let file = match kind {
-        ConfigKind::Project => "`project.toml`",
-        ConfigKind::Source => "`sources/erp.toml`",
-        ConfigKind::Folder => "`models/mergus.toml`",
+        ConfigKind::Project => "`code/project.toml`",
+        ConfigKind::Source => "`code/sources/erp.toml`",
+        ConfigKind::Folder => "`code/models/mergus.toml`",
     };
     let last = before.matches('\n').count() + 1;
     for (written, key, accepted) in forms {

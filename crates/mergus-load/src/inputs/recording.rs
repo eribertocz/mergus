@@ -1,4 +1,4 @@
-//! The rows of `ops.loads` of the ops tables (MG-REQ-1102.2, decision 0137): each row of the
+//! The rows of `mergus.loads` of operations (MG-REQ-1102.2): each row of the
 //! load registry a run commits (MG-REQ-0514) is kept as the row of its `load` journal line,
 //! taken from what was written once it is committed. `table_name` is the registry's `table`,
 //! `watermark` its `watermark_after`, `status` `succeeded` for `ok` and `failed` for `failed`,
@@ -7,9 +7,13 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use arrow::array::{Array, Int64Array, RecordBatch, StringArray, TimestampMicrosecondArray};
+use arrow::error::ArrowError;
 use mergus_catalog::rfc3339;
 use mergus_ports::Timestamp;
 use serde_json::{Map, Value, json};
+
+use crate::LoadRecord;
+use crate::registry::row;
 
 /// The rows of the committed registry rows, in the order they were committed.
 pub(crate) type Committed = Arc<Mutex<Vec<Map<String, Value>>>>;
@@ -23,7 +27,13 @@ pub(crate) fn keep(committed: &Committed, batches: &[RecordBatch]) {
         .extend(rows);
 }
 
-/// The `ops.loads` rows of a batch of the registry, each with its `load_id`.
+/// Adds to `committed` the row of `record`, a load of which the store keeps none.
+pub(crate) fn keep_record(committed: &Committed, record: &LoadRecord) -> Result<(), ArrowError> {
+    keep(committed, &[row(record)?]);
+    Ok(())
+}
+
+/// The `mergus.loads` rows of a batch of the registry, each with its `load_id`.
 pub(crate) fn rows(batch: &RecordBatch) -> Vec<(String, Map<String, Value>)> {
     let text = |name: &str| {
         batch
@@ -40,7 +50,7 @@ pub(crate) fn rows(batch: &RecordBatch) -> Vec<(String, Map<String, Value>)> {
         .and_then(|column| column.as_any().downcast_ref::<TimestampMicrosecondArray>());
     let (Some(ids), Some(source), Some(table), Some(mode), Some(after), Some(result)) = (
         text("load_id"),
-        text("source"),
+        text("connection"),
         text("table"),
         text("mode"),
         text("watermark_after"),
@@ -68,7 +78,7 @@ pub(crate) fn rows(batch: &RecordBatch) -> Vec<(String, Map<String, Value>)> {
         .collect()
 }
 
-/// The columns of a batch of the registry that a row of `ops.loads` takes.
+/// The columns of a batch of the registry that a row of `mergus.loads` takes.
 struct Columns<'c> {
     source: &'c StringArray,
     table: &'c StringArray,
@@ -81,7 +91,7 @@ struct Columns<'c> {
 }
 
 impl Columns<'_> {
-    /// The `ops.loads` row of the row `row`.
+    /// The `mergus.loads` row of the row `row`.
     fn row(&self, row: usize) -> Map<String, Value> {
         let at = |micros: i64| rfc3339(Timestamp::from_unix_nanos(i128::from(micros) * 1_000));
         let status = if self.result.value(row) == "ok" {

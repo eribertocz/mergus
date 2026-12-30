@@ -59,10 +59,10 @@ fn scaffolding_errors_have_codes() {
         },
         CommandError::NameTaken {
             name: "orders".to_owned(),
-            path: "models/staging/orders.sql".to_owned(),
+            path: "code/models/staging/orders.sql".to_owned(),
         },
         CommandError::FileExists {
-            path: "project.toml".to_owned(),
+            path: "code/project.toml".to_owned(),
         },
         CommandError::Unwritable {
             path: "models".to_owned(),
@@ -79,8 +79,8 @@ fn scaffolding_errors_have_codes() {
 fn project_codes_are_in_the_catalog() {
     let project_error = ProjectError::DuplicateModel {
         name: "a".to_owned(),
-        first: "models/a.sql".to_owned(),
-        second: "models/b/a.sql".to_owned(),
+        first: "code/models/a.sql".to_owned(),
+        second: "code/models/b/a.sql".to_owned(),
     };
     assert_eq!(project_error.code(), "MG-0301");
     for code in [

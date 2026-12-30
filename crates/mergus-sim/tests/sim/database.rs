@@ -49,40 +49,50 @@ fn mg_req_0194_simulated_database_replays_recorded_results() {
         alias: "lake".to_owned(),
         metadata: "metadata.ducklake".to_owned(),
         data_path: "data/".to_owned(),
+        encrypted: false,
     };
-    connection.attach_ducklake(&catalog).unwrap();
+    connection
+        .attach_ducklake(&catalog, &DuckLakeAccess::default())
+        .unwrap();
     assert_eq!(database.attached(), vec![catalog]);
 }
 
+/// MG-REQ-0543.3: the simulated database refuses a catalog that is encrypted another way, as
+/// DuckLake refuses it.
 #[test]
-fn mg_req_0515_simulated_database_attaches_encrypted() {
+fn mg_req_0543_simulated_database_refuses_another_encryption() {
     let database = SimDatabase::new(1, DatabaseFaults::default());
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
-    let catalog = DuckLakeCatalog {
-        alias: "raw".to_owned(),
-        metadata: "raw.ducklake".to_owned(),
-        data_path: "data/".to_owned(),
-    };
     let access = DuckLakeAccess {
         read_only: true,
         snapshot: Some(3),
     };
-    connection
-        .attach_ducklake_encrypted(&catalog, &access)
-        .unwrap();
-    assert_eq!(database.attached_encrypted(), vec![catalog.clone()]);
-    assert_eq!(database.encrypted_access(), vec![access]);
-    assert!(database.attached().is_empty());
-
-    // A catalog recorded as unencrypted is refused, as DuckLake refuses it.
-    database.record_unencrypted("raw.ducklake");
-    assert_eq!(
-        connection.attach_ducklake_encrypted(&catalog, &access),
-        Err(PortError::UnencryptedCatalog {
-            catalog: "raw.ducklake".to_owned()
-        })
-    );
-    assert_eq!(database.attached_encrypted().len(), 1);
+    for encrypted in [false, true] {
+        let catalog = DuckLakeCatalog {
+            alias: "store".to_owned(),
+            metadata: "sqlite:catalog.sqlite".to_owned(),
+            data_path: "data/".to_owned(),
+            encrypted: !encrypted,
+        };
+        database.record_encryption("sqlite:catalog.sqlite", encrypted);
+        assert_eq!(
+            connection.attach_ducklake(&catalog, &access),
+            Err(PortError::OtherEncryption {
+                catalog: "sqlite:catalog.sqlite".to_owned(),
+                encrypted,
+            })
+        );
+        assert!(database.attached().is_empty());
+    }
+    let same = DuckLakeCatalog {
+        alias: "store".to_owned(),
+        metadata: "sqlite:catalog.sqlite".to_owned(),
+        data_path: "data/".to_owned(),
+        encrypted: true,
+    };
+    connection.attach_ducklake(&same, &access).unwrap();
+    assert_eq!(database.attached(), vec![same]);
+    assert_eq!(database.accesses(), vec![access]);
 }
 
 #[test]

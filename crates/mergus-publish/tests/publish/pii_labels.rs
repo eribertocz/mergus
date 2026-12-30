@@ -24,7 +24,7 @@ fn source() -> Source {
     Source {
         name: "erp".to_owned(),
         file: ConfigFile {
-            path: "sources/erp.toml".to_owned(),
+            path: "code/sources/erp.toml".to_owned(),
             canonical: value.to_string(),
             value,
         },
@@ -59,8 +59,8 @@ fn project(
     columns: &BTreeMap<String, Vec<String>>,
 ) -> Result<ProjectPii, Vec<String>> {
     let inputs = vec!["raw.erp__customers".to_owned()];
-    let sql = options("customers", "models/gold/crm/customers.sql", sql_pii);
-    let py = options("scored", "models/gold/crm/scored.py", py_pii);
+    let sql = options("customers", "code/models/gold/crm/customers.sql", sql_pii);
+    let py = options("scored", "code/models/gold/crm/scored.py", py_pii);
     let models = [
         PiiModel {
             options: &sql,
@@ -172,7 +172,11 @@ fn mg_req_1037_labels_in_manifest() {
 
 #[test]
 fn mg_req_0676_1_a_raw_table_named_without_its_schema_keeps_its_labels() {
-    let customers = options("customers", "models/gold/crm/customers.sql", Value::Null);
+    let customers = options(
+        "customers",
+        "code/models/gold/crm/customers.sql",
+        Value::Null,
+    );
     let inputs = vec!["raw.erp__customers".to_owned()];
     let bare = SQL.replace("raw.", "");
     let star = "WITH _step1 AS (SELECT * FROM erp__customers) SELECT * FROM _step1".to_owned();
@@ -206,8 +210,8 @@ fn numbered(pairs_pii: Value, columns: bool) -> ProjectPii {
     let raw = ["raw.erp__contacts", "raw.erp__customers"].map(str::to_owned);
     let pairs = ["pairs".to_owned()];
     let models = [
-        options("pairs", "models/gold/crm/pairs.sql", pairs_pii),
-        options("after", "models/gold/crm/after.sql", Value::Null),
+        options("pairs", "code/models/gold/crm/pairs.sql", pairs_pii),
+        options("after", "code/models/gold/crm/after.sql", Value::Null),
     ];
     let models = [
         PiiModel {

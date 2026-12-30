@@ -6,7 +6,7 @@
 //! ([`faulty`], MG-REQ-0127): it fails at a read of the interrupted world, or, in a load
 //! that does not crash, returns partial data or changed rows in both worlds alike. After every load, the world that crashed or
 //! failed and resumed must show what an uninterrupted world shows: every row of `__changes`,
-//! finished or not, the rows readers see, the current table and `ops.loads`. The crash falls
+//! finished or not, the rows readers see, the current table and `mergus.loads`. The crash falls
 //! after a commit of raw or ops, stores in memory: no port call writes, so the scenario lists
 //! no crash point (MG-REQ-0119).
 //!
@@ -305,7 +305,7 @@ type Shown = (Snapshot, Option<Vec<(i64, i64, bool)>>, Vec<Option<String>>);
 #[cfg(test)]
 /// What `world` shows: [`snapshot`], every row of `__changes`, finished or not, or that it
 /// does not exist, and the
-/// `result` of each row of `ops.loads`.
+/// `result` of each row of `mergus.loads`.
 fn shown(world: &World) -> Shown {
     let results = texts(&world.registry(), "result");
     let changes = world.recorded_changes().as_ref().map(versions);
@@ -313,9 +313,9 @@ fn shown(world: &World) -> Shown {
 }
 
 #[cfg(test)]
-/// The commits of raw and ops together.
+/// The commits of the store.
 fn commits(world: &World) -> usize {
-    world.raw.commits() + world.ops.commits()
+    world.store.commits()
 }
 
 #[test]

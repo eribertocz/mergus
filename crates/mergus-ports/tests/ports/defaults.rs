@@ -119,7 +119,11 @@ impl DatabaseConnection for Recorder {
         self.asked(table.to_owned())
     }
 
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
+    fn attach_ducklake(
+        &mut self,
+        catalog: &DuckLakeCatalog,
+        _: &DuckLakeAccess,
+    ) -> Result<(), PortError> {
         self.asked(catalog.metadata.clone())
     }
 
@@ -254,11 +258,6 @@ fn mg_req_0196_2_the_secret_of_a_source_that_is_not_attached_is_dropped() {
 
 #[test]
 fn mg_req_0604_a_connection_that_cannot_do_a_part_says_so() {
-    let catalog = DuckLakeCatalog {
-        alias: "raw".to_owned(),
-        metadata: "raw.ducklake".to_owned(),
-        data_path: "raw".to_owned(),
-    };
     let mut connection = Recorder {
         asked: Arc::default(),
         refused: "nothing",
@@ -268,10 +267,6 @@ fn mg_req_0604_a_connection_that_cannot_do_a_part_says_so() {
         (
             failure(connection.describe(&sql!("SELECT 1"), &[])),
             "cannot describe `SELECT 1`",
-        ),
-        (
-            failure(connection.attach_ducklake_encrypted(&catalog, &DuckLakeAccess::default())),
-            "cannot attach the DuckLake catalog `raw.ducklake` encrypted",
         ),
     ] {
         assert!(error.contains(says), "{error}");

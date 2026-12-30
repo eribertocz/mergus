@@ -6,14 +6,14 @@ use mergus_load::Extraction;
 use mergus_plan::StepFailure;
 use mergus_ports::CancelToken;
 
-use crate::run_cycle::fixture::{cleared, end, project, root};
+use crate::run_cycle::fixture::{cleared, end, project, work};
 
 /// An extraction that fails, or a run cancelled before it, ends stage 5 there.
 #[test]
 fn mg_req_0704_extraction_that_does_not_end_stops_the_run() {
-    let files = project(&[("project.toml", "name = \"sales\"\n")]);
+    let files = project(&[("code/project.toml", "name = \"sales\"\n")]);
     let cancel = CancelToken::new();
-    let run = Run::begin(&files, root(), "run1", cancel.clone()).unwrap();
+    let run = Run::begin(&files, work(), "run1", cancel.clone()).unwrap();
     let ended = run.extract(&cleared(), vec![Box::new(|_cancel| Ok(()))]);
     assert_eq!(ended.unwrap(), None);
     let fails: Extraction<'_> = Box::new(|_cancel| {

@@ -1,14 +1,15 @@
 //! `mergus backup verify <directory>`: checks a copy of the durable places of a project made
 //! while Mergus was stopped, and changes nothing (MG-REQ-1551).
 //!
-//! The copy holds one directory per place, named `project`, `raw`, `gold` and `ops`
-//! (MG-REQ-1550). [`mergus_upkeep::verify`] checks everything but the files of the project.
+//! The copy holds the folder of the project as `project`, and each place that it has elsewhere as
+//! `warehouse`, `data` or `files` (MG-REQ-1550). [`mergus_upkeep::verify`] checks everything but the files of the project.
 
 use std::path::{Path, PathBuf};
 
 use mergus_ports::Environment;
+use mergus_project::plain;
 use mergus_project::{ConfigFile, Configuration, Parameters, toml_to_json};
-use mergus_upkeep::{CopyToVerify, PROJECT, plain};
+use mergus_upkeep::{CopyToVerify, PROJECT};
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
@@ -20,7 +21,7 @@ use crate::commands::validate::{source_line, stage_1};
 use mergus_contracts::Diagnostic;
 
 /// The configuration file of the copied project.
-const PROJECT_TOML: &str = "project.toml";
+const PROJECT_TOML: &str = "code/project.toml";
 
 /// Checks the copy in the directory `invocation` names and returns every finding of one pass
 /// (MG-REQ-1551.3). With none, it says so.
@@ -148,6 +149,8 @@ fn written(ports: &Ports<'_>, root: &Path) -> Option<Configuration> {
         project,
         sources: Vec::new(),
         parameters: Parameters::default(),
+        own_store: None,
+        environment: None,
     })
 }
 

@@ -41,7 +41,7 @@ impl Location {
     /// ```
     /// use mergus_contracts::Location;
     ///
-    /// let place = Location::at("models/gold/orders.sql", Some(3));
+    /// let place = Location::at("code/models/gold/orders.sql", Some(3));
     /// assert_eq!((place.line, place.column), (Some(3), None));
     /// ```
     #[must_use]

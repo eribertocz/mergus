@@ -1,5 +1,5 @@
 //! The check of a `source` trigger through the ports of the binary (MG-REQ-0733.4): the
-//! ops zone the load registry lies in, and the source attached through its care
+//! store its loads are in, and the source attached through its care
 //! (MG-REQ-0429), as an extraction attaches it.
 
 use mergus_contracts::{Text, text};

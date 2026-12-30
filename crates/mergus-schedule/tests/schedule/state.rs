@@ -4,28 +4,28 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use mergus_load::ListedFile;
-use mergus_ports::FileSystem;
 use mergus_schedule::{
-    InProgress, Retry, ScheduleState, Scheduler, SchedulerPorts, Signals, TriggerState,
+    InProgress, Retry, ScheduleState, Scheduler, SchedulerPorts, Signals, StateStore as _,
+    TriggerState,
 };
 use mergus_sim::{SimFileSystem, SimRandom, SimSpawner};
 
-use super::driver::{Printed, clock, files};
+use super::driver::{Printed, States, clock, files};
 use super::world::World;
 
 #[cfg(test)]
-fn restart(fs: &SimFileSystem, world: &World) -> Printed {
+fn restart(states: &States, world: &World) -> Printed {
     let clock = clock();
     let spawner = SimSpawner::default();
     let scheduler = Scheduler {
         ports: SchedulerPorts {
-            files: fs,
+            files: &SimFileSystem::new(),
             clock: &clock,
             spawner: &spawner,
             random: &SimRandom::new(1),
         },
         world,
-        files: files(),
+        files: files(states),
         root: PathBuf::from("/p"),
         host: "alpha".to_owned(),
         json: false,
@@ -53,8 +53,7 @@ fn in_progress(run_id: Option<&str>) -> InProgress {
 // size: one state across three restarts, each case of MG-REQ-0749.3
 #[test]
 fn mg_req_0749_schedule_state_survives_restart() {
-    let fs = SimFileSystem::new();
-    let clock = clock();
+    let states = States::default();
     let mut state = ScheduleState {
         paused: true,
         paused_reason: Some("maintenance".to_owned()),
@@ -87,53 +86,48 @@ fn mg_req_0749_schedule_state_survives_restart() {
         "r",
         Some("+orders"),
     );
-    files()
-        .update(&fs, &clock, |stored| *stored = state.clone())
+    files(&states)
+        .update(|stored| *stored = state.clone())
         .unwrap();
-    // Every member survives the file.
-    assert_eq!(files().read(&fs).unwrap(), state);
+    // Every member is kept.
+    assert_eq!(files(&states).read().unwrap(), state);
     // A run in progress with no `run_id` counts as one failed run at start.
     let world = World::default();
-    restart(&fs, &world);
-    let restarted = files().read(&fs).unwrap();
+    restart(&states, &world);
+    let restarted = files(&states).read().unwrap();
     assert_eq!(restarted.failed_runs, 2);
     assert_eq!(restarted.run_in_progress, None);
     assert!(restarted.paused);
     assert_eq!(restarted.triggers, state.triggers);
     assert_eq!(restarted.pending, state.pending);
     // A run whose lock is free is not alive: one more failure.
-    files()
-        .update(&fs, &clock, |stored| {
-            stored.run_in_progress = Some(in_progress(Some("dead")))
-        })
+    files(&states)
+        .update(|stored| stored.run_in_progress = Some(in_progress(Some("dead"))))
         .unwrap();
-    restart(&fs, &world);
-    let crashed = files().read(&fs).unwrap();
+    restart(&states, &world);
+    let crashed = files(&states).read().unwrap();
     assert_eq!(crashed.failed_runs, 3);
     // Its `run_id` is the last run's, which the brake's incident carries (MG-REQ-0737.2).
     assert_eq!(crashed.last_run_id.as_deref(), Some("dead"));
     // One still alive is the run in progress, and its result is not counted.
-    files()
-        .update(&fs, &clock, |stored| {
-            stored.run_in_progress = Some(in_progress(Some("live")))
-        })
+    files(&states)
+        .update(|stored| stored.run_in_progress = Some(in_progress(Some("live"))))
         .unwrap();
     let alive = World {
         alive: BTreeSet::from(["live".to_owned()]),
         ..World::default()
     };
-    restart(&fs, &alive);
-    let kept = files().read(&fs).unwrap();
+    restart(&states, &alive);
+    let kept = files(&states).read().unwrap();
     assert_eq!(kept.failed_runs, 3);
     assert_eq!(kept.run_in_progress, Some(in_progress(Some("live"))));
 }
 
 #[test]
 fn mg_req_0749_an_unreadable_state_is_set_aside() {
-    let fs = SimFileSystem::new();
-    fs.create_dir_all(&files().dir).unwrap();
-    fs.write(&files().state(), b"{not json").unwrap();
-    let printed = restart(&fs, &World::default());
+    let states = States::default();
+    states.put("prod", "{not json");
+    let printed = restart(&states, &World::default());
     assert!(
         printed
             .decisions
@@ -143,8 +137,8 @@ fn mg_req_0749_an_unreadable_state_is_set_aside() {
         printed.decisions
     );
     assert_eq!(
-        fs.read(&files().dir.join("prod.json.broken")).unwrap(),
-        b"{not json"
+        states.read("prod.broken").unwrap().as_deref(),
+        Some("{not json")
     );
-    assert_eq!(files().read(&fs).unwrap(), ScheduleState::default());
+    assert_eq!(files(&states).read().unwrap(), ScheduleState::default());
 }

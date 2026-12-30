@@ -1,4 +1,4 @@
-//! A project in the simulated file system, the stores of raw and ops in memory, and the
+//! A project in the simulated file system, its store in memory, and the
 //! source `erp` answered by the simulated `Database` port.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,7 +41,7 @@ const ALL: [&str; 4] = ["sale_id", "amount", "updated_at", "removed"];
 pub type Seen = Arc<Mutex<Vec<(String, Vec<String>)>>>;
 
 /// The raw tables a probe looks for.
-const LOOKED_FOR: [&str; 2] = ["erp__sales", "seed__countries"];
+const LOOKED_FOR: [&str; 2] = ["raw.erp__sales", "raw.seed__countries"];
 
 #[cfg(test)]
 pub fn root() -> &'static Path {
@@ -56,20 +56,19 @@ pub fn at(relative: &str) -> PathBuf {
         .fold(root().to_path_buf(), |path, part| path.join(part))
 }
 
-/// The project, its stores and its ports.
+/// The project, its store and its ports.
 #[cfg(test)]
 pub struct World {
     pub files: SimFileSystem,
     pub database: RealDatabase,
     pub clock: SimClock,
     pub random: SimRandom,
-    pub raw: Shared,
-    pub ops: Shared,
+    pub store: Shared,
 }
 
 #[cfg(test)]
 impl World {
-    /// A project of `files`, each relative to the root, with empty stores.
+    /// A project of `files`, each relative to the root, with an empty store.
     pub fn new(files: &[(&str, &str)]) -> Self {
         let system = SimFileSystem::new();
         system.create_dir_all(root()).unwrap();
@@ -88,8 +87,7 @@ impl World {
                 ClockFaults::default(),
             ),
             random: SimRandom::new(7),
-            raw: Shared::default(),
-            ops: Shared::default(),
+            store: Shared::default(),
         }
     }
 
@@ -136,10 +134,8 @@ impl World {
             environment: "dev",
         };
         let stores = InputStores {
-            raw: Box::new(self.raw.clone()),
-            ops: Box::new(self.ops.clone()),
-            raw_version: self.raw.version(),
-            ops_version: self.ops.version(),
+            store: Box::new(self.store.clone()),
+            version: self.store.version(),
             pii_key: None,
             witness: None,
         };
@@ -169,9 +165,9 @@ impl World {
         self.files.write(&path, bytes).unwrap();
     }
 
-    /// The commits of raw and of ops.
-    pub fn commits(&self) -> (usize, usize) {
-        (self.raw.commits(), self.ops.commits())
+    /// The commits of the store.
+    pub fn commits(&self) -> usize {
+        self.store.commits()
     }
 
     /// A [`Probe`] for each model of `project`, recording into `seen`.
@@ -185,7 +181,7 @@ impl World {
             .iter()
             .map(|model| {
                 let probe = Probe {
-                    raw: self.raw.clone(),
+                    store: self.store.clone(),
                     seen: Arc::clone(seen),
                     inner: SqlWork {
                         database: &self.database,
@@ -213,7 +209,7 @@ impl World {
 /// A work that records which raw tables exist when it starts, then runs `inner`.
 #[cfg(test)]
 pub struct Probe<'a> {
-    raw: Shared,
+    store: Shared,
     seen: Seen,
     inner: SqlWork<'a>,
 }
@@ -232,7 +228,7 @@ impl ModelWork for Probe<'_> {
     fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
         let found = LOOKED_FOR
             .iter()
-            .filter(|table| self.raw.has(table))
+            .filter(|table| self.store.has(table))
             .map(|table| (*table).to_owned())
             .collect();
         self.seen
@@ -313,18 +309,5 @@ pub fn texts(batch: &RecordBatch, name: &str) -> Vec<String> {
         .as_string::<i32>()
         .iter()
         .map(|value| value.unwrap().to_owned())
-        .collect()
-}
-
-/// The `table` and `mode` of each row of `ops.loads`.
-#[cfg(test)]
-pub fn modes(batches: &[RecordBatch]) -> Vec<(String, String)> {
-    batches
-        .iter()
-        .flat_map(|batch| {
-            let tables = texts(batch, "table");
-            let modes = texts(batch, "mode");
-            tables.into_iter().zip(modes)
-        })
         .collect()
 }

@@ -1,22 +1,19 @@
-//! The ops tables of the contract `mergus_ops` 1.1.0: their columns, types and nullability,
-//! in order (MG-REQ-0275).
+//! The tables of operations, of the contract `mergus_operations` 1.0.0: their columns, types and
+//! nullability, in order (MG-REQ-0275, MG-REQ-0536).
 
 use mergus_ports::{SqlText, quote_identifier, sql};
 
-/// The name of the ops contract (MG-REQ-0278.2).
-pub const CONTRACT: &str = "mergus_ops";
+/// The name of the contract (MG-REQ-0536.1).
+pub const CONTRACT: &str = "mergus_operations";
 
-/// The version of the ops contract (MG-REQ-0278.2).
-pub const CONTRACT_VERSION: &str = "1.1.0";
+/// The version of the contract.
+pub const CONTRACT_VERSION: &str = "1.0.0";
 
-/// The name of the row of `ops.contract` that holds the state version of the ops database
+/// The name of the row of `contract` that holds the state version of operations
 /// (MG-REQ-1541.4).
 pub const STATE: &str = "state_version";
 
-/// The schema of the ops tables.
-pub const SCHEMA: &str = "ops";
-
-/// One column of an ops table.
+/// One column of a table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Column {
     /// Its name.
@@ -27,7 +24,7 @@ pub struct Column {
     pub nullable: bool,
 }
 
-/// The type of a column of an ops table, as the contract writes it.
+/// The type of a column of a table, as the contract writes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColumnKind {
     /// `VARCHAR`.
@@ -61,11 +58,13 @@ impl ColumnKind {
     }
 }
 
-/// One ops table.
+/// One table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Table {
-    /// Its name inside the schema `ops`.
+    /// Its name.
     pub name: &'static str,
+    /// The column that no two of its rows share, when it has one.
+    pub key: Option<&'static str>,
     /// Its columns, in order.
     pub columns: &'static [Column],
 }
@@ -98,9 +97,10 @@ const V: ColumnKind = ColumnKind::Varchar;
 const B: ColumnKind = ColumnKind::BigInt;
 const T: ColumnKind = ColumnKind::Timestamp;
 
-/// `ops.runs`.
+/// The table `runs`.
 pub const RUNS: Table = Table {
     name: "runs",
+    key: None,
     columns: &[
         col("run_id", V),
         col("command", V),
@@ -116,9 +116,10 @@ pub const RUNS: Table = Table {
     ],
 };
 
-/// `ops.incidents`.
+/// The table `incidents`.
 pub const INCIDENTS: Table = Table {
     name: "incidents",
+    key: None,
     columns: &[
         col("incident_id", V),
         col("run_id", V),
@@ -133,9 +134,10 @@ pub const INCIDENTS: Table = Table {
     ],
 };
 
-/// `ops.alerts`.
+/// The table `alerts`.
 pub const ALERTS: Table = Table {
     name: "alerts",
+    key: None,
     columns: &[
         col("alert_id", V),
         col("run_id", V),
@@ -149,9 +151,10 @@ pub const ALERTS: Table = Table {
     ],
 };
 
-/// `ops.daily_summary`.
+/// The table `daily_summary`.
 pub const DAILY_SUMMARY: Table = Table {
     name: "daily_summary",
+    key: None,
     columns: &[
         col("day", ColumnKind::Date),
         col("model", V),
@@ -165,17 +168,52 @@ pub const DAILY_SUMMARY: Table = Table {
     ],
 };
 
-/// `ops.contract`.
+/// The table `contract`.
 pub const CONTRACT_TABLE: Table = Table {
     name: "contract",
+    key: Some("contract"),
     columns: &[col("contract", V), col("version", V)],
 };
 
-/// Every ops table, in the order of the contract.
-pub const TABLES: [Table; 11] = [
+/// The table `journal`: the lines of the journals of the runs that ended, without the rows of the
+/// tables of the company (MG-REQ-0536.2, MG-REQ-0536.3).
+pub const JOURNAL: Table = Table {
+    name: "journal",
+    key: None,
+    columns: &[col("run_id", V), col("line_number", B), col("line", V)],
+};
+
+/// The table `reports`: the report of each run (MG-REQ-1106.1).
+pub const REPORTS: Table = Table {
+    name: "reports",
+    key: Some("run_id"),
+    columns: &[
+        col("run_id", V),
+        col("environment", V),
+        col("report", ColumnKind::Json),
+    ],
+};
+
+/// The table `schedule`: the state of the schedule of each environment (MG-REQ-0749).
+pub const SCHEDULE: Table = Table {
+    name: "schedule",
+    key: Some("environment"),
+    columns: &[col("environment", V), col("state", ColumnKind::Json)],
+};
+
+/// The table `audit_log`: the lines of the audit log, which never expire (MG-REQ-1054).
+pub const AUDIT_LOG: Table = Table {
+    name: "audit_log",
+    key: Some("line_number"),
+    columns: &[col("line_number", B), col("line", V)],
+};
+
+/// Every table, in the order of the contract.
+pub const TABLES: [Table; 14] = [
     RUNS,
     Table {
         name: "steps",
+        key: None,
         columns: &[
             col("run_id", V),
             col("step_id", V),
@@ -193,6 +231,7 @@ pub const TABLES: [Table; 11] = [
     },
     Table {
         name: "quality",
+        key: None,
         columns: &[
             col("run_id", V),
             col("model", V),
@@ -206,6 +245,7 @@ pub const TABLES: [Table; 11] = [
     },
     Table {
         name: "profiles",
+        key: None,
         columns: &[
             col("run_id", V),
             col("model", V),
@@ -222,6 +262,7 @@ pub const TABLES: [Table; 11] = [
     },
     Table {
         name: "lineage",
+        key: None,
         columns: &[
             col("run_id", V),
             col("model", V),
@@ -235,6 +276,7 @@ pub const TABLES: [Table; 11] = [
     INCIDENTS,
     Table {
         name: "loads",
+        key: None,
         columns: &[
             col("run_id", V),
             col("source", V),
@@ -247,18 +289,11 @@ pub const TABLES: [Table; 11] = [
             opt("finished_at", T),
         ],
     },
-    Table {
-        name: "failing_rows",
-        columns: &[
-            col("run_id", V),
-            col("model", V),
-            col("test", V),
-            col("row_number", ColumnKind::Integer),
-            col("row", ColumnKind::Json),
-            col("recorded_at", T),
-        ],
-    },
     DAILY_SUMMARY,
+    JOURNAL,
+    REPORTS,
+    SCHEDULE,
+    AUDIT_LOG,
     CONTRACT_TABLE,
 ];
 
@@ -268,31 +303,46 @@ pub fn table(name: &str) -> Option<&'static Table> {
     TABLES.iter().find(|table| table.name == name)
 }
 
-/// The quoted name of `table`, which a connection of `OpsStore` finds in its schema `ops`.
+/// The `CREATE TABLE IF NOT EXISTS` statement of `table`, whose qualified name is `name`.
 #[must_use]
-pub fn qualified(table: &Table) -> SqlText {
-    quote_identifier(table.name)
-}
-
-/// The `CREATE TABLE IF NOT EXISTS` statement of `table` in the schema `ops`.
-#[must_use]
-pub fn create_statement(table: &Table) -> SqlText {
+pub fn create_statement(table: &Table, name: &SqlText) -> SqlText {
     let columns = table.columns.iter().map(|column| {
-        let null = if column.nullable {
+        let rule = if table.key == Some(column.name) {
+            sql!(" NOT NULL PRIMARY KEY")
+        } else if column.nullable {
             sql!("")
         } else {
             sql!(" NOT NULL")
         };
         sql!(
-            "{name} {kind}{null}",
+            "{name} {kind}{rule}",
             name = quote_identifier(column.name),
             kind = column.kind.sql_type(),
-            null
+            rule
         )
     });
     sql!(
         "CREATE TABLE IF NOT EXISTS {name} ({columns})",
-        name = qualified(table),
+        name,
         columns = SqlText::join(columns, &sql!(", "))
+    )
+}
+
+/// The `CREATE VIEW` statement of `table`, whose qualified name is `name`: its rows with the types
+/// of the contract, which SQLite does not keep.
+#[must_use]
+pub(crate) fn view_statement(table: &Table, name: &SqlText) -> SqlText {
+    let columns = table.columns.iter().map(|column| {
+        sql!(
+            "CAST({column} AS {kind}) AS {column}",
+            column = quote_identifier(column.name),
+            kind = column.kind.sql_type()
+        )
+    });
+    sql!(
+        "CREATE OR REPLACE TEMP VIEW {view} AS SELECT {columns} FROM {name}",
+        view = quote_identifier(table.name),
+        columns = SqlText::join(columns, &sql!(", ")),
+        name
     )
 }

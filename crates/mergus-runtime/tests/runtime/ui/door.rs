@@ -5,7 +5,7 @@ use std::path::Path;
 
 use mergus_ports::{ProcessCommand, Timestamp};
 
-use super::machine::{Machine, PLACE, ROOT, START};
+use super::machine::{Machine, START, place};
 
 #[test]
 fn mg_req_1431_7_the_browser_opens_a_private_page() {
@@ -17,7 +17,7 @@ fn mg_req_1431_7_the_browser_opens_a_private_page() {
         let token = &site.offers()[0].0;
         let pages = machine.private("open-");
         assert_eq!(pages.len(), 1);
-        let page = Path::new(ROOT).join(PLACE).join(&pages[0].0);
+        let page = place().join(&pages[0].0);
         // The address is in no argument, and no other variable of Mergus goes with it.
         assert_eq!(started[0], (opens(&page), None));
         let address = format!("url=http://127.0.0.1:4173/#{token}\"");
@@ -81,12 +81,10 @@ fn mg_req_1431_7_a_page_left_there_goes_after_its_minute() {
     // The first one marks the state of the project as that of this version.
     machine.ui("ui --no-open", |_| false);
     for (name, age) in [("old", 61), ("last", 60), ("new", 1)] {
-        let page = format!("{PLACE}/open-{name}.html");
+        let page = place().join(format!("open-{name}.html"));
         machine.write(&page, "");
         let written = Timestamp::from_unix_nanos(START - age * 1_000_000_000);
-        machine
-            .files
-            .set_modified(&Path::new(ROOT).join(page), written);
+        machine.files.set_modified(&page, written);
     }
     let done = machine.ui("ui --no-open", |_| false);
     assert_eq!(done.exit_code, 0, "{:?}", done.diagnostics);

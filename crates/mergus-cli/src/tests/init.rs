@@ -7,13 +7,12 @@ use mergus_sim::SimFileSystem;
 
 use super::{Outcome, PROJECT, ROOT, exists, mergus, mergus_in, project, text};
 
-/// The `project.toml` of the defaults in [`ROOT`].
+/// The `code/project.toml` of the defaults in [`ROOT`].
 const DEFAULT_PROJECT: &str = "#:schema https://mergus.dev/schemas/project.schema.json\n\
                                name = \"sales\"\n\
                                \n\
-                               [gold]\n\
-                               profile = \"local\"\n\
-                               location = \"gold\"\n";
+                               [warehouse]\n\
+                               encrypted = false\n";
 
 /// The three next steps, in order.
 const NEXT: [&str; 3] = [
@@ -40,33 +39,36 @@ fn questions(outcome: &Outcome) -> usize {
 fn mg_req_0321_schema_line_written() {
     let files = project(&[]);
     assert_eq!(mergus(&files, &["init"]).exit, 0);
-    let written = text(&files, "project.toml").unwrap();
+    let written = text(&files, "code/project.toml").unwrap();
     assert_eq!(
         written.lines().next(),
         Some("#:schema https://mergus.dev/schemas/project.schema.json")
     );
     assert_eq!(mergus(&files, &["add", "source", "crm"]).exit, 0);
-    let source = text(&files, "sources/crm.toml").unwrap();
+    let source = text(&files, "code/sources/crm.toml").unwrap();
     assert_eq!(
         source.lines().next(),
         Some("#:schema https://mergus.dev/schemas/source.schema.json")
     );
 }
 
+/// MG-REQ-1301 and MG-REQ-0538.5: the questions say where the parts of the project are, and what is
+/// answered as it is by default is not written.
 #[test]
-fn mg_req_1301_init_three_questions_three_next_steps() {
+fn mg_req_1301_init_questions_and_three_next_steps() {
     let files = project(&[]);
-    let outcome = mergus_in(&files, ROOT, &["init"], Some("shop\n\nlake\n"));
+    let outcome = mergus_in(&files, ROOT, &["init"], Some("shop\n\n/mnt/lake\n\n"));
     assert_eq!(outcome.exit, 0, "{outcome:?}");
-    assert_eq!(questions(&outcome), 3, "{}", outcome.stderr);
-    for default in ["[sales]", "[local]", "[gold]"] {
+    assert_eq!(questions(&outcome), 4, "{}", outcome.stderr);
+    // Data outside the project folder is proposed encrypted (MG-REQ-0543.1).
+    for default in ["[sales]", "[sqlite]", "[warehouse/data]", "[true]"] {
         assert!(outcome.stderr.contains(default), "{}", outcome.stderr);
     }
     assert_eq!(next_steps(&outcome.stdout), NEXT);
-    let written = text(&files, "project.toml").unwrap();
+    let written = text(&files, "code/project.toml").unwrap();
     assert!(written.contains("name = \"shop\"\n"), "{written}");
-    assert!(written.contains("profile = \"local\"\n"), "{written}");
-    assert!(written.contains("location = \"lake\"\n"), "{written}");
+    let store = "[warehouse]\ndata = \"/mnt/lake\"\nencrypted = true\n";
+    assert!(written.contains(store), "{written}");
     let validated = mergus(&files, &["validate"]);
     assert_eq!(validated.exit, 0, "a valid project: {validated:?}");
 }
@@ -87,7 +89,11 @@ fn init_defaults_files_and_next_steps_1() {
     let outcome = mergus_in(&files, folder, &["init"], None);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
     assert_eq!(questions(&outcome), 0, "no terminal: no question");
-    let written = String::from_utf8(files.read(&Path::new(folder).join("project.toml")).unwrap());
+    let written = String::from_utf8(
+        files
+            .read(&Path::new(folder).join("code/project.toml"))
+            .unwrap(),
+    );
     assert!(written.unwrap().contains("name = \"my_sales_2\"\n"));
 
     let files = project(&[]);
@@ -97,53 +103,83 @@ fn init_defaults_files_and_next_steps_1() {
         (0, 0),
         "{answered:?}"
     );
-    assert_eq!(text(&files, "project.toml").unwrap(), DEFAULT_PROJECT);
+    assert_eq!(text(&files, "code/project.toml").unwrap(), DEFAULT_PROJECT);
 
     let files = project(&[]);
-    let args = ["init", "--name", "shop", "--location=lake"];
+    let args = ["init", "--name", "shop", "--data=lake", "--encrypted=false"];
     let partly = mergus_in(&files, ROOT, &args, Some("\n"));
     assert_eq!((partly.exit, questions(&partly)), (0, 1), "{partly:?}");
-    assert!(partly.stderr.contains("[local]"), "the profile is asked");
-    let written = text(&files, "project.toml").unwrap();
-    assert!(written.contains("name = \"shop\"\n") && written.contains("location = \"lake\"\n"));
+    assert!(partly.stderr.contains("[sqlite]"), "the catalog is asked");
+    let written = text(&files, "code/project.toml").unwrap();
+    assert!(written.contains("name = \"shop\"\n") && written.contains("data = \"lake\"\n"));
 
     let files = project(&[]);
     let options = [
         "init",
-        "--name",
-        "shop",
-        "--profile",
-        "local",
-        "--location",
+        "--yes",
+        "--catalog-secret",
+        "warehouse",
+        "--data",
         "a\"b",
+        "--files",
+        "/srv/files",
     ];
     assert_eq!(mergus_in(&files, ROOT, &options, Some("")).exit, 0);
-    let written = text(&files, "project.toml").unwrap();
-    assert!(written.contains("location = \"a\\\"b\"\n"), "{written}");
+    let written = text(&files, "code/project.toml").unwrap();
+    let store = "[warehouse]\ncatalog = { secret = \"warehouse\" }\ndata = \"a\\\"b\"\n\
+                 encrypted = true\n\n[files]\nlocation = \"/srv/files\"\n";
+    assert!(written.contains(store), "{written}");
 }
 
 /// MG-REQ-1349.1: an answer that is not allowed writes nothing.
 fn init_defaults_files_and_next_steps_1_refused() {
     let files = project(&[]);
-    let wrong = mergus(&files, &["init", "--profile", "cloud", "--json"]);
+    let wrong = mergus(&files, &["init", "--encrypted", "maybe", "--json"]);
     assert_eq!(wrong.exit, 1);
     assert_eq!(wrong.of("diagnostic")[0]["code"], "MG-1301");
-    assert!(!exists(&files, "project.toml"));
+    assert!(!exists(&files, "code/project.toml"));
 
     let files = project(&[]);
     let invalid = mergus(&files, &["init", "--name", "Sales", "--json"]);
     assert_eq!(invalid.exit, 1);
     assert_eq!(invalid.of("diagnostic")[0]["code"], "MG-1305");
-    assert!(!exists(&files, "project.toml"));
+    assert!(!exists(&files, "code/project.toml"));
+}
+
+/// MG-REQ-1002: a connection typed where the name of its secret is asked is not repeated.
+#[test]
+fn mg_req_1002_a_connection_is_no_name_of_a_secret() {
+    let connection = "host=db user=ana password=hunter2";
+    let typed = format!("shop\n{connection}\n");
+    let secret = ["--catalog-secret", connection];
+    let to = ["catalog", "move", "--to", "postgres"];
+    let there = project(&[("code/project.toml", PROJECT)]);
+    let new = project(&[]);
+    for outcome in [
+        mergus_in(&new, ROOT, &["init"], Some(&typed)),
+        mergus(&new, &[&["init"][..], &secret].concat()),
+        mergus(&new, &[&["init", "--json"][..], &secret].concat()),
+        mergus(&there, &[&to[..], &secret].concat()),
+        mergus(&there, &[&to[..], &["--json"], &secret].concat()),
+    ] {
+        assert_eq!(outcome.exit, 1, "{outcome:?}");
+        let shown = [outcome.stdout.as_str(), outcome.stderr.as_str()].concat();
+        assert!(shown.contains("MG-1301"), "{shown}");
+        assert!(shown.contains("mergus secret set"), "{shown}");
+        for secret in ["hunter2", "ana"] {
+            assert!(!shown.contains(secret), "{shown}");
+        }
+    }
 }
 
 /// MG-REQ-1349.2: the files written, and a folder that already has a project.
 fn init_defaults_files_and_next_steps_2() {
     let files = project(&[]);
     assert_eq!(mergus(&files, &["init"]).exit, 0);
-    assert_eq!(text(&files, "project.toml").unwrap(), DEFAULT_PROJECT);
-    assert_eq!(text(&files, ".gitignore").unwrap(), ".mergus/\n");
-    for folder in ["models", "sources"] {
+    assert_eq!(text(&files, "code/project.toml").unwrap(), DEFAULT_PROJECT);
+    // MG-REQ-0538.6: `code/` is the repository, and holds nothing to ignore.
+    assert!(!exists(&files, ".gitignore") && !exists(&files, "code/.gitignore"));
+    for folder in ["code/models", "code/sources"] {
         assert!(exists(&files, folder), "{folder}");
         assert!(
             files
@@ -153,12 +189,12 @@ fn init_defaults_files_and_next_steps_2() {
         );
     }
 
-    let taken = project(&[("project.toml", PROJECT)]);
+    let taken = project(&[("code/project.toml", PROJECT)]);
     let outcome = mergus(&taken, &["init", "--json"]);
     assert_eq!(outcome.exit, 1, "{outcome:?}");
     assert_eq!(outcome.of("diagnostic")[0]["code"], "MG-1307");
-    assert_eq!(text(&taken, "project.toml").unwrap(), PROJECT);
-    assert!(!exists(&taken, ".gitignore") && !exists(&taken, "models"));
+    assert_eq!(text(&taken, "code/project.toml").unwrap(), PROJECT);
+    assert!(!exists(&taken, "code/models"));
     let human = mergus(&taken, &["init"]);
     assert_eq!(human.exit, 1);
     assert!(
@@ -184,4 +220,16 @@ fn init_defaults_files_and_next_steps_3() {
     assert_eq!(json.of("run_finished")[0]["exit_code"], 0);
     assert_eq!(next_steps(&json.stdout), [""; 0]);
     assert_eq!(json.stderr, "");
+}
+
+/// MG-REQ-0535: a move to where the catalog already is says so.
+#[test]
+fn mg_req_0535_a_catalog_that_is_already_there_stays() {
+    let files = project(&[("code/project.toml", PROJECT)]);
+    let outcome = mergus(&files, &["catalog", "move", "--to", "sqlite", "--yes"]);
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+    assert_eq!(
+        outcome.stdout,
+        "The catalog of this project is of that kind already.\n"
+    );
 }

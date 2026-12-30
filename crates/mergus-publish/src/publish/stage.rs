@@ -213,7 +213,7 @@ pub struct Stage6<'a> {
     /// The direct upstream models of each model of the plan, of any layer, through which a
     /// warning propagates (MG-REQ-0819.1).
     pub lineage: &'a BTreeMap<String, Vec<String>>,
-    /// The gold location, which a failure of its storage names (MG-REQ-0905.1).
+    /// The store, which a failure of its storage names (MG-REQ-0905.1).
     pub location: &'a str,
     /// The manifest the pointer named, read once before step 1 (MG-REQ-0905.5).
     pub previous: Option<&'a Previous>,
@@ -229,7 +229,7 @@ pub struct Stage6<'a> {
     /// The data path of each DuckLake catalog the tables are stored in, by its manifest
     /// `location`: the `data_path` of its `catalogs[]` entry (MG-REQ-0254.8).
     pub data_paths: BTreeMap<String, String>,
-    /// The tables whose entry is copied from the `prod` manifest of the same gold store, by
+    /// The tables whose entry is copied from the `prod` manifest of the same store, by
     /// name: step 5 pins them at the new snapshot and keeps the rest of their entry, once
     /// their `data_token` there is checked to be the copied one (MG-REQ-1209.1).
     pub reused: BTreeSet<String>,
@@ -238,6 +238,9 @@ pub struct Stage6<'a> {
     pub base_manifest_id: Option<&'a str>,
     /// The `source_commit` of the manifest (MG-REQ-1209.3).
     pub source_commit: Option<&'a str>,
+    /// Whether the store has the names this environment publishes (MG-REQ-0544.1): one that
+    /// shares the store of `prod` leaves those of `prod`.
+    pub names: bool,
     /// The publisher lease the run holds, renewed once more immediately before the pointer
     /// moves (MG-REQ-0734.3); `None` when the run takes none.
     pub lease: Option<&'a dyn crate::PointerLease>,
@@ -262,7 +265,7 @@ pub struct Published {
 /// of MG-REQ-0901, stopping at the first failure. Every table this run computed is written
 /// before the one commit of step 2, and the pointer moves last, so a failure publishes
 /// nothing; data committed without a manifest is left for `expire` (MG-REQ-0902). Before
-/// step 1, every candidate column must have a type gold stores exactly (MG-REQ-0905.3).
+/// step 1, every candidate column must have a type stores exactly (MG-REQ-0905.3).
 /// Before step 2, the run writes its pending record and restores the tables a failed run
 /// left in one (MG-REQ-0902.2, MG-REQ-0902.3). The run's cancel token is checked before each
 /// step, and a step that fails once it is set ends the publication as cancelled

@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mergus_cycle::{
-    Executed, MIXED_RUN, Reuse, RunError, judge_results, publication_diagnostics, shares_prod_gold,
-    source_commit,
+    Executed, MIXED_RUN, ProjectView, Reuse, RunError, judge_results, publication_diagnostics,
+    shares_prod_gold, source_commit, stores,
 };
 use mergus_ops::RawTable;
 use mergus_plan::Plan;
@@ -16,7 +16,7 @@ use mergus_ports::{Database, Timestamp};
 use mergus_project::{Configuration, ReadProject};
 use mergus_publish::{
     PointerLease, PublishTarget, Published, RunPublication, TargetError, publication_target,
-    publish_run,
+    publish_run, writable,
 };
 
 use super::quality::Recorder;
@@ -45,34 +45,45 @@ pub(super) enum Stage6 {
     Withheld(Box<Diagnostic>),
 }
 
-/// Where the run of `read` publishes: `None` when stage 6 is skipped (MG-REQ-0719.5).
+/// Where the run of `view` publishes: `None` when stage 6 is skipped (MG-REQ-0719.5).
 ///
 /// # Errors
 ///
 /// Halts with the diagnostic of a run that cannot publish, which executes nothing
 /// (MG-REQ-0719.4, MG-REQ-0719.6), and when the Ossie model cannot be read.
-pub(super) fn target(ports: &Ports<'_>, read: &ReadProject) -> Result<Option<PublishTarget>, Halt> {
-    publication_target(ports.files, read).map_err(|error| match error {
-        TargetError::NoOssieModel { .. } | TargetError::CloudGold => {
+pub(super) fn target(ports: &Ports<'_>, view: &ProjectView) -> Result<Option<PublishTarget>, Halt> {
+    let read = &view.read;
+    // MG-REQ-0538.5: refused before its catalog is looked for.
+    let stores = match writable(&read.configuration, &read.root) {
+        Ok(_) => stores(&ports.cycle(), view)?,
+        Err(error) => return Err(refused(&error)),
+    };
+    publication_target(ports.files, read, stores).map_err(|error| refused(&error))
+}
+
+/// The halt of a run that cannot publish because of `error`.
+fn refused(error: &TargetError) -> Halt {
+    match error {
+        TargetError::NoOssieModel { .. } | TargetError::ObjectStore { .. } => {
             let code = error.code().unwrap_or_default();
             Diagnostic::of_code(code, error.text()).into()
         }
-        error => CommandError::Unreadable(error.text()).into(),
-    })
+        TargetError::Port(_) => CommandError::Unreadable(error.text()).into(),
+    }
 }
 
 /// What a run gives stage 6 besides its ports.
 pub(super) struct RunContext<'a> {
     /// The run.
     pub(super) run_id: &'a str,
+    /// The work folder of the project.
+    pub(super) work: &'a Path,
     /// The run's scratch directory.
     pub(super) scratch: &'a Path,
     /// The DuckDB of the run, which spills to its scratch directory (MG-REQ-1053.2).
     pub(super) database: &'a dyn Database,
     /// What the run reuses from `prod`, for an environment other than `prod` (MG-REQ-1202.1).
     pub(super) reuse: Option<&'a Reuse<'a>>,
-    /// The configuration of every environment, where the gold of `prod` is found.
-    pub(super) every: Option<&'a Configuration>,
     /// The reason the run forces the schema gate with; `None` when it does not
     /// (MG-REQ-0233).
     pub(super) force_reason: Option<&'a str>,
@@ -110,20 +121,20 @@ impl Origin {
 }
 
 impl<'a> RunContext<'a> {
-    /// The context of the run `run_id`, with its `scratch` directory, its `database` and,
+    /// The context of the run `run_id`, with the work folder and its `scratch` directory, its `database` and,
     /// for an environment other than `prod`, what it reuses from `prod`.
     pub(super) fn new(
         run_id: &'a str,
-        scratch: &'a Path,
+        (work, scratch): (&'a Path, &'a Path),
         database: &'a dyn Database,
         reuse: Option<&'a Reuse<'a>>,
     ) -> Self {
         Self {
             run_id,
+            work,
             scratch,
             database,
             reuse,
-            every: None,
             force_reason: None,
             origin: Origin::default(),
             lease: None,
@@ -192,9 +203,9 @@ fn publish(
         environment: ports.env,
         prod: run.reuse.map(Reuse::prod),
         shares_prod: run.origin.shares_prod,
-        every: run.every,
         source_commit: run.origin.source_commit.as_deref(),
         mergus_version: VERSION,
+        work: run.work,
         scratch: run.scratch,
         witness: ports.witness,
         quality: &recorder,
@@ -205,7 +216,7 @@ fn publish(
         extracted: &run.extracted,
         named: &run.named,
         judge: &|judged| {
-            judge_results(ports.files, &read.root, (run.run_id, run.scratch), judged)
+            judge_results(ports.files, run.work, (run.run_id, run.scratch), judged)
                 .map_err(|error| error.text())
         },
     };

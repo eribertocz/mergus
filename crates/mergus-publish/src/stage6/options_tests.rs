@@ -16,14 +16,14 @@ use super::quality::{checks, options};
 fn project() -> ReadProject {
     let files = SimFileSystem::new();
     for (path, text) in [
-        ("project.toml", "name = \"sales\"\n"),
-        ("models/gold/s/shops.sql", "SELECT 1 AS id"),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/models/gold/s/shops.sql", "SELECT 1 AS id"),
         (
-            "models/gold/s/sales.sql",
+            "code/models/gold/s/sales.sql",
             "SELECT 1 AS id, DATE '2026-01-01' AS day",
         ),
         (
-            "models/gold/s/mergus.toml",
+            "code/models/gold/s/mergus.toml",
             "[sales]\npartition_by = \"date_trunc('day', day)\"\nchecks = { not_null = [\"id\"] }\n",
         ),
     ] {

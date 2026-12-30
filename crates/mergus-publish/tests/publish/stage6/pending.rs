@@ -78,6 +78,11 @@ impl StorageAdapter for Lake {
         Ok(VersionRef::new(self.versions.len().to_string()))
     }
 
+    fn discard(&mut self) -> Result<(), AdapterError> {
+        self.staged.clear();
+        Ok(())
+    }
+
     fn pin_recipe(&self, table: &str, version: &VersionRef) -> Result<PinRecipe, AdapterError> {
         let recipe = json!({"format": "ducklake", "table": table, "version": version.as_str()});
         Ok(PinRecipe::new(canonical_json(&recipe)))

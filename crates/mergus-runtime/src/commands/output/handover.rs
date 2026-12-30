@@ -1,21 +1,21 @@
 //! What a command hands its finalizer: its lease, its scratch directory and its run lock,
 //! removed after the journal load and the report, in that order (MG-REQ-1102.6).
 
-use std::path::PathBuf;
-
-use mergus_cycle::{RunError, WorkZone};
-use mergus_publish::{Detached, gold_catalog};
+use mergus_cycle::{RunError, SharedLock, WorkZone};
+use mergus_project::Warehouse;
+use mergus_publish::{Detached, published_in};
 
 use super::Output;
 use crate::commands::error::CommandError;
 use mergus_contracts::{Diagnostic, Told};
 
-/// The lease of a command, in the gold at a location of the project at a root.
+/// The lease of a command, in the published documents of a store.
 #[derive(Debug)]
 struct KeptLease {
-    root: PathBuf,
-    location: String,
+    warehouse: Warehouse,
     lease: Detached,
+    /// The lock of its run that another computer sees, freed after the lease.
+    _shared: Option<SharedLock>,
 }
 
 /// What the finalizer removes after the report.
@@ -26,13 +26,16 @@ pub(crate) struct Handed {
 }
 
 impl Output<'_> {
-    /// Hands the lease of the command, in the gold at `location` of the project at `root`,
-    /// to the finalizer.
-    pub(crate) fn keep_lease(&mut self, (root, location): (PathBuf, String), lease: Detached) {
+    /// Hands the lease of the command, in the published documents of `warehouse`, to the finalizer.
+    pub(crate) fn keep_lease(
+        &mut self,
+        warehouse: Warehouse,
+        (lease, shared): (Detached, Option<SharedLock>),
+    ) {
         self.handed.leases.push(KeptLease {
-            root,
-            location,
+            warehouse,
             lease,
+            _shared: shared,
         });
     }
 
@@ -53,7 +56,7 @@ impl Output<'_> {
         let handed = std::mem::take(&mut self.handed);
         let mut left = Vec::new();
         for kept in handed.leases {
-            let catalog = gold_catalog(self.files, &kept.root, &kept.location);
+            let catalog = published_in(self.files, &kept.warehouse);
             if let Err(error) = kept.lease.release(&catalog, self.clock) {
                 left.push(crate::commands::lease::removal(&error));
             }

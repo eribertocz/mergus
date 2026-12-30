@@ -109,6 +109,10 @@ impl StorageAdapter for Gold {
         Ok(VersionRef::new(self.version.to_string()))
     }
 
+    fn discard(&mut self) -> Result<(), AdapterError> {
+        self.call("discard".to_owned())
+    }
+
     fn pin_recipe(&self, table: &str, version: &VersionRef) -> Result<PinRecipe, AdapterError> {
         self.call(format!("pin {table}"))?;
         let recipe = json!({"format": "ducklake", "table": table, "version": version.as_str()});
@@ -339,6 +343,7 @@ pub fn stage<'a>(
         random,
         strict_integrity: false,
         lineage: &NO_LINEAGE,
+        names: true,
         location: GOLD,
         // Each publication reads the pointer once, before step 1 (MG-REQ-0905.5).
         previous: Box::leak(Box::new(Previous::read(catalog, "prod").unwrap())).as_ref(),

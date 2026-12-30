@@ -1,4 +1,4 @@
-//! The checks of a tick that write to the ops database (MG-REQ-0748.7): the freshness
+//! The checks of a tick that write to operations (MG-REQ-0748.7): the freshness
 //! breaches (MG-REQ-0732.1) and the emergency brake (MG-REQ-0737).
 
 use mergus_contracts::text;

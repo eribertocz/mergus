@@ -10,9 +10,8 @@ use mergus_schedule::{
     HeldBy, ScheduleState, ScheduledTable, TableDecision, Tick, WhyFacts, WhyRun, tick,
     why_document,
 };
-use mergus_sim::SimFileSystem;
 
-use super::driver::files;
+use super::driver::{States, files};
 use super::safety::{ends, schedule};
 use super::world::{World, cron, source};
 
@@ -33,15 +32,15 @@ fn table(model: &str, source: &str) -> ScheduledTable {
 fn mg_req_0740_scheduler_records_decisions() {
     // The scheduler itself records `ran` once the run started, with its `run_id` once seen,
     // and keeps it while nothing new is decided.
-    let fs = SimFileSystem::new();
+    let states = States::default();
     let world = World {
         triggers: vec![cron("morning", "1 8 * * *"), source("web_drops", "web", 5)],
         gold: vec![table("orders", "erp"), table("kpi", "web")],
         ..World::default()
     };
-    let (_, _, spawned) = schedule(&fs, world, vec![ends("d1", 0)], 4);
+    let (_, _, spawned) = schedule(&states, world, vec![ends("d1", 0)], 4);
     assert_eq!(spawned.len(), 1);
-    let state = files().read(&fs).unwrap();
+    let state = files(&states).read().unwrap();
     let ran = TableDecision::Ran {
         at: Timestamp::from_unix_nanos(FIRST_TICK),
         reasons: vec!["trigger `morning` fired at its time".to_owned()],

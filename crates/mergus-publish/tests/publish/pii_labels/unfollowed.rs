@@ -25,7 +25,7 @@ fn refused(path: &str, code: &str, upstream: &str) -> GateError {
         ("stg".to_owned(), vec!["doc".to_owned()]),
     ]);
     let customers = options("customers", path, Value::Null);
-    let mut stg = options("stg", "models/stg.sql", Value::Null);
+    let mut stg = options("stg", "code/models/stg.sql", Value::Null);
     stg.publication = Publication::Intermediate;
     let models = [
         PiiModel {
@@ -49,7 +49,7 @@ fn refused(path: &str, code: &str, upstream: &str) -> GateError {
 /// the entry of a personal column, then the one of a column that is not.
 #[test]
 fn mg_req_1036_2_an_error_names_the_part_that_is_not_followed() {
-    let sql = "models/gold/crm/customers.sql";
+    let sql = "code/models/gold/crm/customers.sql";
     let plain = "SELECT id FROM raw.erp__customers";
     let check = |error: &GateError, part: &str| {
         assert_eq!(
@@ -72,7 +72,7 @@ fn mg_req_1036_2_an_error_names_the_part_that_is_not_followed() {
             part.unwrap_or("a part of its query"),
         );
     }
-    let python = refused("models/gold/crm/customers.py", PY, plain);
+    let python = refused("code/models/gold/crm/customers.py", PY, plain);
     check(&python, "the code of a Python model");
     let over = refused(
         sql,

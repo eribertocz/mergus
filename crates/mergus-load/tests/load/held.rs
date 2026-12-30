@@ -1,7 +1,7 @@
 //! MG-REQ-0406 and MG-REQ-1031.2: a column raw does not have yet, with no `[pii]` decision,
 //! that the PII detector flags is held: it never reaches raw, the other columns load, and the
 //! load reports an `MG-1008` warning naming it. The source is a real DuckDB in memory, and
-//! raw and ops are storage adapters in memory.
+//! the store is a storage adapter in memory.
 
 use crate::raw::memory;
 
@@ -46,8 +46,12 @@ impl DatabaseConnection for Recording {
     fn append_arrow(&mut self, table: &str, batch: &RecordBatch) -> Result<(), PortError> {
         self.inner.append_arrow(table, batch)
     }
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
-        self.inner.attach_ducklake(catalog)
+    fn attach_ducklake(
+        &mut self,
+        catalog: &DuckLakeCatalog,
+        access: &mergus_ports::DuckLakeAccess,
+    ) -> Result<(), PortError> {
+        self.inner.attach_ducklake(catalog, access)
     }
     fn load_extension(&mut self, extension: Extension) -> Result<(), PortError> {
         self.inner.load_extension(extension)
@@ -75,7 +79,7 @@ fn declaring(table: Value, pii: Value) -> Source {
     Source {
         name: "erp".to_owned(),
         file: ConfigFile {
-            path: "sources/erp.toml".to_owned(),
+            path: "code/sources/erp.toml".to_owned(),
             canonical: value.to_string(),
             value,
         },
@@ -114,8 +118,7 @@ fn attached(setup: &[&str]) -> (AttachedSource, Arc<Mutex<Vec<String>>>) {
 /// Raw and ops in memory, kept across loads.
 #[derive(Default)]
 struct World {
-    raw: Memory,
-    ops: Memory,
+    store: Memory,
 }
 
 #[cfg(test)]
@@ -141,7 +144,7 @@ impl World {
     ) -> (Result<LoadOutcome, LoadError>, Vec<String>) {
         let (mut attached, sent) = attached(setup);
         let table = declared_tables(source).remove(0);
-        let hours = i128::try_from(self.ops.commits()).unwrap();
+        let hours = i128::try_from(self.store.commits()).unwrap();
         let clock = SimClock::new(
             7,
             Timestamp::from_unix_nanos(hours * 3_600_000_000_000),
@@ -153,13 +156,11 @@ impl World {
             source,
             table: &table,
             chunk_rows: chunk.and_then(NonZeroU32::new),
-            raw_version: version(self.raw.commits()),
-            ops_version: version(self.ops.commits()),
+            version: version(self.store.commits()),
             pii_key: None,
         };
         let mut stores = Stores {
-            raw: &mut self.raw,
-            ops: &mut self.ops,
+            store: &mut self.store,
             clock: &clock,
             random: &random,
             cancel: None,
@@ -172,7 +173,7 @@ impl World {
 
     /// The names of the columns of `table` in raw.
     fn columns(&self, table: &str) -> Vec<String> {
-        self.raw
+        self.store
             .latest(table)
             .schema()
             .fields()
@@ -188,7 +189,7 @@ impl World {
 fn incident(column: &str, kind: &str) -> String {
     format!(
         "table erp.customers: column {column} looks personal ({kind}) and was not loaded; add \
-         one of these lines under [pii] in sources/erp.toml:\n\
+         one of these lines under [pii] in code/sources/erp.toml:\n\
          \"customers.{column}\" = \"block\"\n\
          \"customers.{column}\" = \"pseudonymize\"\n\
          \"customers.{column}\" = {{ allow = true, reason = \"<why>\" }}\n\
@@ -223,10 +224,10 @@ fn mg_req_1031_2_flagged_column_held_from_first_load() {
     let (outcome, sent) = world.load(&source(json!({})), &setup, Some(1));
     // MG-REQ-0406.1: a column its name flags is never read.
     assert!(sent.iter().all(|sql| !sql.contains("email")), "{sent:?}");
-    for table in ["erp__customers", "erp__customers__changes"] {
+    for table in ["raw.erp__customers", "raw.erp__customers__changes"] {
         assert_eq!(world.columns(table), ["id", "city"], "{table}");
     }
-    assert_eq!(world.raw.latest("erp__customers").num_rows(), 3);
+    assert_eq!(world.store.latest("raw.erp__customers").num_rows(), 3);
     assert_eq!(
         incidents(&outcome),
         [incident("email", "email"), incident("contact", "email")]
@@ -254,8 +255,8 @@ fn mg_req_0406_suspected_pii_column_held() {
     ];
     let (outcome, sent) = world.load(&source(json!({})), &added, None);
     assert!(sent.iter().all(|sql| !sql.contains("mobile")), "{sent:?}");
-    assert_eq!(world.columns("erp__customers"), ["id", "city"]);
-    assert_eq!(world.raw.latest("erp__customers").num_rows(), 3);
+    assert_eq!(world.columns("raw.erp__customers"), ["id", "city"]);
+    assert_eq!(world.store.latest("raw.erp__customers").num_rows(), 3);
     assert_eq!(
         incidents(&outcome),
         [incident("mobile", "phone"), incident("memo", "email")]
@@ -273,7 +274,7 @@ fn mg_req_0406_suspected_pii_column_held() {
     }));
     let (outcome, _) = world.load(&decided, &added, None);
     assert!(outcome.held.is_empty(), "{:?}", outcome.held);
-    assert_eq!(world.columns("erp__customers"), ["id", "city"]);
+    assert_eq!(world.columns("raw.erp__customers"), ["id", "city"]);
 }
 
 #[cfg(test)]
@@ -294,7 +295,7 @@ fn required_column_stops_the_table(table: Value, setup: &[&str], column: &str, k
         assert!(message.contains(&line), "{message}");
     }
     assert!(!message.contains("\"block\""), "{message}");
-    assert_eq!(world.raw.commits(), 0);
+    assert_eq!(world.store.failed_loads(), ["MG-1009"]);
 }
 
 #[test]
@@ -343,6 +344,6 @@ fn mg_req_0460_1_a_long_sample_is_read_again() {
         let first = sent.iter().find(|sql| sql.contains("LIMIT")).unwrap();
         let found = sent.iter().filter(|sql| *sql == first).count();
         assert_eq!(found, reads, "{rows} rows: {sent:#?}");
-        assert_eq!(world.raw.latest("erp__customers").num_rows(), rows);
+        assert_eq!(world.store.latest("raw.erp__customers").num_rows(), rows);
     }
 }

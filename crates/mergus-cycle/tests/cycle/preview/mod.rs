@@ -32,14 +32,14 @@ SELECT total, id FROM sums, base
 #[cfg(test)]
 fn totals() -> (ReadModel, Vec<WrittenStep>) {
     let files = project(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("sources/erp.toml", ERP),
-        ("models/numbers.sql", "SELECT 1 AS id"),
-        ("models/totals.sql", TOTALS),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/sources/erp.toml", ERP),
+        ("code/models/numbers.sql", "SELECT 1 AS id"),
+        ("code/models/totals.sql", TOTALS),
     ]);
     let mut models = read(&files).models;
     models.retain(|model| model.options.name == "totals");
-    let steps = read_sql_steps("models/totals.sql", TOTALS).unwrap();
+    let steps = read_sql_steps("code/models/totals.sql", TOTALS).unwrap();
     (models.remove(0), steps)
 }
 

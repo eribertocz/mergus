@@ -64,7 +64,7 @@ fn current(
 ) -> Result<IntegrityChecks, MenuraError> {
     let environment = SimEnvironment::new([("PATH", "/fake/bin")], None);
     let inputs = IntegrityInputs {
-        model: Path::new("ossie/model.yaml"),
+        model: Path::new("code/ossie/model.yaml"),
         catalog_schema: Path::new("schema.json"),
         model_hash,
         schema_document_id,
@@ -87,7 +87,7 @@ fn mg_req_0236_stale_integrity_checks_regenerated() {
         [
             "integrity-checks",
             "--model",
-            "ossie/model.yaml",
+            "code/ossie/model.yaml",
             "--catalog-schema",
             "schema.json",
             "--dialect",

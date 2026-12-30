@@ -40,12 +40,12 @@ test_in_usd()
 #[test]
 fn mg_req_0619_step_callable_in_pytest() {
     let root = scratch("plain");
-    write(&root.join("models").join("model.py"), MODEL);
+    write(&root.join("code/models").join("model.py"), MODEL);
     let work = root.join("work");
     let Some(python) = python(&root, &work) else {
         return;
     };
-    let tests = root.join("tests");
+    let tests = root.join("code/tests");
     write(&tests.join("test_model.py"), TEST);
     run_script(&python, TEST, &tests);
     let by_hand = read_ipc(&tests.join("by_hand.arrow"));

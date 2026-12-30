@@ -18,7 +18,10 @@ fn mg_req_1033_4_a_dev_publication_samples_with_the_dev_key() {
             "kind = \"database\"\nconnection = {{ secret = \"erp\" }}\n[tables.orders]\n{pii}"
         );
         let toml = "name = \"sales\"\n[environments.dev-ana]\n";
-        let files = project(&[("project.toml", toml), ("sources/erp.toml", &source)]);
+        let files = project(&[
+            ("code/project.toml", toml),
+            ("code/sources/erp.toml", &source),
+        ]);
         let variable = SecretRef::from_name(PII_KEY_DEV).unwrap().variable();
         let key = [(variable.as_str(), "fedcba9876543210fedcba9876543210")];
         let mut resolved = false;

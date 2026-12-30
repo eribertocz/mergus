@@ -8,9 +8,11 @@ publish.workspace = true
 description = "Check, mark, verify and roll back the state of a project."
 
 [dependencies]
+arrow = { version = "60.2.0", default-features = false }
 mergus-adapter-ducklake = { path = "../mergus-adapter-ducklake" }
 mergus-catalog = { path = "../mergus-catalog" }
 mergus-contracts = { path = "../mergus-contracts" }
+mergus-load = { path = "../mergus-load" }
 mergus-ops = { path = "../mergus-ops" }
 mergus-ports = { path = "../mergus-ports" }
 mergus-publish = { path = "../mergus-publish" }
@@ -20,7 +22,6 @@ serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 thiserror = "2.0.21"
 
 [dev-dependencies]
-arrow = { version = "60.2.0", default-features = false }
 insta = { version = "1.49.0", default-features = false }
 mergus-ports = { path = "../mergus-ports", features = ["real"] }
 mergus-sim = { path = "../mergus-sim" }

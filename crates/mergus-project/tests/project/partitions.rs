@@ -10,7 +10,7 @@ use mergus_sim::SimFileSystem;
 #[cfg(test)]
 fn effective(value: &str) -> Result<serde_json::Value, LayoutError> {
     let (files, root) = (SimFileSystem::new(), Path::new("/project"));
-    let models = root.join("models");
+    let models = root.join("code/models");
     files.create_dir_all(&models)?;
     files.write(&models.join("orders.sql"), b"")?;
     let text = format!("[orders]\npartition_by = {value}\n");
@@ -46,7 +46,10 @@ fn mg_req_0658_partition_by_in_duckdb_syntax() {
         assert_eq!(found.len(), 1, "{other}: {found:?}");
         assert_eq!((found[0].code(), found[0].line()), ("MG-0640", Some(2)));
         let message = found[0].to_string();
-        for part in ["`models/mergus.toml`", "`date_trunc('<grain>', <column>)`"] {
+        for part in [
+            "`code/models/mergus.toml`",
+            "`date_trunc('<grain>', <column>)`",
+        ] {
             assert!(message.contains(part), "{message}");
         }
     }

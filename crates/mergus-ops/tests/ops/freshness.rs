@@ -16,7 +16,7 @@ fn text(value: &str) -> SqlValue {
 }
 
 #[cfg(test)]
-/// Inserts the `ops.runs` row of `run`, of command `run` and `duration_ms`.
+/// Inserts the `runs` row of `run`, of command `run` and `duration_ms`.
 fn run(
     store: &mut OpsStore,
     (run, environment, started_at, status, duration): (&str, &str, &str, &str, i64),
@@ -24,9 +24,8 @@ fn run(
     store
         .execute(
             &sql!(
-                "INSERT INTO runs (run_id, command, environment, started_at, status, duration_ms) \
-             VALUES (?, 'run', ?, CAST(? AS TIMESTAMP), ?, ?)"
-            ),
+                "INSERT INTO {into} (run_id, command, environment, started_at, status, duration_ms) \
+             VALUES (?, 'run', ?, CAST(? AS TIMESTAMP), ?, ?)", into = common::table("runs")),
             &[
                 text(run),
                 text(environment),
@@ -40,7 +39,7 @@ fn run(
 }
 
 #[cfg(test)]
-/// Inserts the `ops.loads` row of a load of `run`.
+/// Inserts the `loads` row of a load of `run`.
 fn load(
     store: &mut OpsStore,
     (run, source, table, started_at, status): (&str, &str, &str, &str, &str),
@@ -48,8 +47,9 @@ fn load(
     store
         .execute(
             &sql!(
-                "INSERT INTO loads (run_id, source, table_name, mode, rows, status, started_at) \
-             VALUES (?, ?, ?, 'incremental', 0, ?, CAST(? AS TIMESTAMP))"
+                "INSERT INTO {into} (run_id, source, table_name, mode, rows, status, started_at) \
+             VALUES (?, ?, ?, 'incremental', 0, ?, CAST(? AS TIMESTAMP))",
+                into = common::table("loads")
             ),
             &[
                 text(run),
@@ -66,7 +66,7 @@ fn load(
 #[test]
 fn mg_req_0731_raw_tables_last_checked_by_the_environment() {
     let root = temp_root("freshness");
-    let empty = freshness_facts(&database(&root), &FILES, &settings(&root), "prod").unwrap();
+    let empty = freshness_facts(&database(), &FILES, &settings(&root), "prod").unwrap();
     assert!(empty.last_checked.is_empty() && empty.expected.is_none());
     let mut store = reopen(&root);
     for row in [
@@ -87,7 +87,7 @@ fn mg_req_0731_raw_tables_last_checked_by_the_environment() {
         load(&mut store, row);
     }
     drop(store);
-    let facts = freshness_facts(&database(&root), &FILES, &settings(&root), "prod").unwrap();
+    let facts = freshness_facts(&database(), &FILES, &settings(&root), "prod").unwrap();
     // The newest succeeded load of a run of `prod`; a failed one and another environment's
     // do not count.
     let key = |table: &str| ("erp".to_owned(), table.to_owned());
@@ -107,6 +107,6 @@ fn mg_req_0731_raw_tables_last_checked_by_the_environment() {
         ("a4", "prod", "2026-11-22T12:00:00Z", "succeeded", 2_000),
     );
     drop(store);
-    let facts = freshness_facts(&database(&root), &FILES, &settings(&root), "prod").unwrap();
+    let facts = freshness_facts(&database(), &FILES, &settings(&root), "prod").unwrap();
     assert_eq!(facts.expected, Some(Duration::from_millis(2_000)));
 }

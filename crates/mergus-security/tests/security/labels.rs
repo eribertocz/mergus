@@ -30,7 +30,7 @@ fn source() -> Source {
     Source {
         name: "erp".to_owned(),
         file: ConfigFile {
-            path: "sources/erp.toml".to_owned(),
+            path: "code/sources/erp.toml".to_owned(),
             canonical: value.to_string(),
             value,
         },
@@ -53,7 +53,7 @@ fn options(name: &str, gold: bool, pii: Value) -> ModelOptions {
     };
     ModelOptions {
         name: name.to_owned(),
-        path: format!("models/{name}.sql"),
+        path: format!("code/models/{name}.sql"),
         publication,
         options: BTreeMap::from([("pii".to_owned(), Effective::Single(setting))]),
     }

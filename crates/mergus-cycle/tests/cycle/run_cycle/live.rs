@@ -6,10 +6,10 @@ use mergus_ports::{CancelToken, FileLock, FileSystem};
 use mergus_publish::CANDIDATES;
 use mergus_sim::SimFileSystem;
 
-use crate::run_cycle::fixture::{COUNT, at, end, orders, root, tree};
+use crate::run_cycle::fixture::{COUNT, at, end, orders, tree, work};
 
 /// The scratch directories and lock files of the runs.
-pub const RUNS: &str = ".mergus/work/runs";
+pub const RUNS: &str = "work/runs";
 
 /// A run `run_id` alive in another process: it holds its lock, and its scratch directory
 /// holds an incomplete candidate, `half`, as a step half-way through leaves it.
@@ -26,7 +26,7 @@ pub fn live(files: &SimFileSystem, run_id: &str) -> FileLock {
         .unwrap()
 }
 
-/// What the live run `run_id` has under `.mergus/work/runs/`, sorted.
+/// What the live run `run_id` has under `work/runs/`, sorted.
 #[cfg(test)]
 pub fn live_entries(run_id: &str) -> Vec<String> {
     let dir = format!("{RUNS}/{run_id}");
@@ -53,7 +53,7 @@ pub fn work_zone_spares_a_live_run() {
     files.write(&at(&format!("{RUNS}/dead.lock")), b"").unwrap();
     let held = live(&files, "live");
 
-    let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, work(), "run1", CancelToken::new()).unwrap();
     let mut expected = live_entries("live");
     expected.extend([format!("{RUNS}/run1"), format!("{RUNS}/run1.lock")]);
     expected.sort();
@@ -62,7 +62,7 @@ pub fn work_zone_spares_a_live_run() {
     assert_eq!(tree(&files, &at(RUNS)), live_entries("live"));
 
     drop(held);
-    end(Run::begin(&files, root(), "run2", CancelToken::new()).unwrap());
+    end(Run::begin(&files, work(), "run2", CancelToken::new()).unwrap());
     assert!(tree(&files, &at(RUNS)).is_empty());
 }
 
@@ -73,11 +73,11 @@ pub fn work_zone_spares_a_live_run() {
 pub fn resume_spares_a_live_run(planned: &mergus_plan::Plan) {
     let files = orders(COUNT);
     let held = live(&files, "live");
-    let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, work(), "run1", CancelToken::new()).unwrap();
     assert!(
         tree(&files, &at(RUNS)).contains(&format!("{RUNS}/live/candidates/half/result.arrow.tmp"))
     );
-    let unnamed = at(CANDIDATES).join("unnamed");
+    let unnamed = work().join(CANDIDATES).join("unnamed");
     files.create_dir_all(&unnamed).unwrap();
     files.write(&unnamed.join("result.arrow"), b"rows").unwrap();
     files.write(&unnamed.join("complete.json"), b"{}").unwrap();

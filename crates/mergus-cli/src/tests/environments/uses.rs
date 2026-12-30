@@ -22,11 +22,11 @@ fn published(name: &str) -> Option<(SimFileSystem, RealDatabase)> {
         .create_dir_all(&staging_gold.join("data"))
         .unwrap();
     let files = with_staging(&gold, &staging_gold);
-    let path = Path::new(ROOT).join("project.toml");
+    let path = Path::new(ROOT).join("code/project.toml");
     let mut toml = String::from_utf8(files.read(&path).unwrap()).unwrap();
     toml.push_str("[environments.staging.parameters]\nmin_id = 2\n[parameters]\nmin_id = 1\n");
     files.write(&path, toml.as_bytes()).unwrap();
-    let models = "models/gold";
+    let models = "code/models/gold";
     write(
         &files,
         &format!("{models}/sales/big_orders.sql"),
@@ -37,7 +37,11 @@ fn published(name: &str) -> Option<(SimFileSystem, RealDatabase)> {
         &format!("{models}/finance/revenue.sql"),
         "SELECT net(count(*)) AS m FROM stg_orders",
     );
-    write(&files, "macros/net.sql", "CREATE MACRO net(n) AS n - 1;");
+    write(
+        &files,
+        "code/macros/net.sql",
+        "CREATE MACRO net(n) AS n - 1;",
+    );
     ran(&files, &database, 7, &["run", "--json"]);
     forget_candidates(&files);
     Some((files, database))
@@ -86,7 +90,11 @@ fn mg_req_1203_2_a_model_whose_macro_changed_is_not_read_from_prod() {
     let Some((files, database)) = published("reuse-macro") else {
         return;
     };
-    write(&files, "macros/net.sql", "CREATE MACRO net(n) AS n - 2;");
+    write(
+        &files,
+        "code/macros/net.sql",
+        "CREATE MACRO net(n) AS n - 2;",
+    );
     let staging = ran(&files, &database, 8, &["run", "--env", "staging", "--json"]);
     assert_eq!(
         actions(&staging, ["orders", "revenue"]),
@@ -109,7 +117,7 @@ fn mg_req_0717_a_left_out_model_is_read_from_the_gold_of_prod() {
     assert_eq!(rows(&staging, "big_orders"), 1);
 
     let orders = "SELECT id FROM stg_orders WHERE id > 0";
-    write(&files, "models/gold/sales/orders.sql", orders);
+    write(&files, "code/models/gold/sales/orders.sql", orders);
     forget_candidates(&files);
     let refused = run_on(&files, &database, 9, &args);
     assert_eq!(refused.exit, 1, "{refused:?}");
@@ -132,7 +140,11 @@ fn mg_req_0707_a_withheld_publication_reads_no_kept_result() {
     let result = result(&staging, "big_orders");
     let whole = damage(&files, &result);
 
-    write(&files, "macros/net.sql", "CREATE MACRO net(n) AS n - 2;");
+    write(
+        &files,
+        "code/macros/net.sql",
+        "CREATE MACRO net(n) AS n - 2;",
+    );
     let staging = ran(&files, &database, 9, &args);
     assert_eq!(actions(&staging, models), ["skip", "skip", "compute"]);
     assert_ne!(files.read(&result).unwrap(), whole);

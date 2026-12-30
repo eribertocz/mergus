@@ -12,13 +12,13 @@ use mergus_ports::{FileSystem, Process, ProcessCommand};
 use serde_json::Value;
 
 use crate::polars_run::polars_python;
-use crate::support::{has_extensions, mergus, new_project, texts, write};
+use crate::support::{has_extensions, mergus, new_project, texts, work_of, write};
 
 /// A new project, its Python the interpreter that imports `polars`; `None` skips the test.
 fn python_project(name: &str) -> Option<PathBuf> {
     let root = new_project(name);
     let python = polars_python(&root)?;
-    let file = root.join("project.toml");
+    let file = root.join("code/project.toml");
     let text = String::from_utf8(RealFileSystem.read(&file).unwrap()).unwrap();
     write(
         &file,
@@ -109,7 +109,7 @@ fn mg_req_0526_a_python_model_of_any_zone_or_without_rows_is_stored() {
     let Some(root) = python_project("stored-python") else {
         return;
     };
-    let models = root.join("models");
+    let models = root.join("code/models");
     write(
         &models.join("mergus.toml"),
         "[visits]\nmaterialize = true\n",
@@ -126,7 +126,7 @@ fn mg_req_0526_a_python_model_of_any_zone_or_without_rows_is_stored() {
         assert_eq!(counted, [[Some(rows.to_owned())]]);
         let first = preview(&root, "zoned");
         // Only the stored table is left of `visits`.
-        let work = root.join(".mergus").join("work");
+        let work = work_of(&root);
         for kept in ["candidates", "previews"] {
             if RealFileSystem.exists(&work.join(kept)).unwrap() {
                 RealFileSystem.remove_dir_all(&work.join(kept)).unwrap();

@@ -3,7 +3,7 @@
 use arrow::datatypes::SchemaRef;
 use mergus_contracts::{Text, Told, text};
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
-use mergus_load::SqlCatalog;
+use mergus_load::{RAW, SqlCatalog};
 use mergus_plan::StepFailure;
 use std::path::PathBuf;
 
@@ -26,16 +26,15 @@ pub struct SqlInput {
     pub boundary: Option<Boundary>,
 }
 
-/// One table a [`SqlWork`] reads in place, as `raw.<name>`, from a source with `raw = false`
-/// or a catalog attached under another name (MG-REQ-0517.1).
+/// One table a [`SqlWork`] reads as `raw.<name>`: of the store, or of a source with
+/// `raw = false` (MG-REQ-0517.1).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InPlaceTable {
     /// The name the SQL reads it by, without `raw.`: `<source>__<table>`.
     pub name: String,
-    /// The name its source or catalog is attached as.
-    pub alias: String,
-    /// The table of the source or catalog.
-    pub table: String,
+    /// Where it is: the name its store or source is attached as, then its schema when it has
+    /// one, and its name there.
+    pub place: Vec<String>,
 }
 
 /// A DuckDB file source a [`SqlWork`] reads in place.
@@ -87,8 +86,7 @@ pub struct SqlWork<'a> {
     pub macros: Vec<String>,
     /// Its inputs.
     pub inputs: Vec<SqlInput>,
-    /// The DuckLake catalogs its SQL reads directly: raw's when it reads `raw.<table>`.
-    /// Each is attached encrypted and read-only, at the run's
+    /// The store its SQL reads raw from, when it does, attached read-only at the run's
     /// [`StepContext::raw_snapshot`].
     pub catalogs: Vec<SqlCatalog>,
     /// The sources its SQL reads in place (MG-REQ-0517.1).
@@ -139,11 +137,11 @@ impl InPlace {
         files.chain(postgres).collect()
     }
 
-    /// Each table read in place as the segment takes it: `(name, alias, table)`.
-    fn views(&self) -> Vec<(String, String, String)> {
+    /// Each table read as `raw.<name>` as the segment takes it: `(name, place)`.
+    fn views(&self) -> Vec<(String, Vec<String>)> {
         self.tables
             .iter()
-            .map(|table| (table.name.clone(), table.alias.clone(), table.table.clone()))
+            .map(|table| (table.name.clone(), table.place.clone()))
             .collect()
     }
 }
@@ -228,18 +226,13 @@ impl SqlWork<'_> {
         self.inputs.iter().map(table).collect()
     }
 
-    /// `message` with the resolved connection of each of its catalogs replaced by the
-    /// catalog's name (MG-REQ-0515.2), and each catalog the segment could not attach named
-    /// by that name rather than its alias; then with the connection of each PostgreSQL
+    /// `message` with each catalog the segment could not attach named by the catalog's name
+    /// rather than its alias (MG-REQ-0515.2); then with the connection of each PostgreSQL
     /// source it reads in place replaced by the source's name; last with the alias each
-    /// source it reads in place is attached as replaced by the source's name, and the alias
-    /// each catalog is attached as by `raw`, the name its SQL reads it by (MG-REQ-0517.1).
+    /// source it reads in place is attached as replaced by the source's name, and the schema
+    /// raw of the store by `raw`, the name its SQL reads it by (MG-REQ-0517.1).
     /// An alias is replaced only as a whole word, never inside a longer name.
     fn redact(&self, message: &Text) -> Text {
-        let message = self
-            .catalogs
-            .iter()
-            .fold(message.clone(), |message, raw| raw.redact(&message));
         message.rewritten(&|name, text| {
             let not_attached = self.catalogs.iter().find(|raw| raw.catalog.alias == text);
             match not_attached {
@@ -260,12 +253,13 @@ impl SqlWork<'_> {
                 message.replace(source.postgres.connection.as_str(), &source.shown)
             });
         // The longest first, so that an alias that begins another is not replaced inside it.
+        let stores: Vec<String> = self
+            .catalogs
+            .iter()
+            .map(|store| format!("{}.{RAW}", store.catalog.alias))
+            .collect();
         let mut aliases = self.in_place.aliases();
-        aliases.extend(
-            self.catalogs
-                .iter()
-                .map(|raw| (raw.catalog.alias.as_str(), mergus_load::RAW_ALIAS)),
-        );
+        aliases.extend(stores.iter().map(|raw| (raw.as_str(), RAW)));
         aliases.retain(|(alias, name)| !alias.is_empty() && alias != name);
         aliases.sort_by_key(|(alias, _)| std::cmp::Reverse(alias.len()));
         aliases.into_iter().fold(message, |message, (alias, name)| {

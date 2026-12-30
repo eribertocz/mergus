@@ -243,7 +243,9 @@ test('mg_req_1442_frame_links_search_and_states: loading, empty, error and stale
   const failed = await section(page, 'runs');
   await expect(failed.getByRole('alert')).toContainText('The runs could not be read');
   await expect(failed.getByText('Close the program that has them open.')).toBeVisible();
-  await expect(failed.getByText('MG-1402 \u00b7 .mergus/ops.duckdb')).toBeVisible();
+  await expect(
+    failed.getByText('MG-1402 \u00b7 mergus/operations/operations.sqlite'),
+  ).toBeVisible();
   await server(page, { fails: '' });
   await failed.getByRole('button', { name: 'Try again' }).click();
   await expect(failed.getByRole('row')).toHaveCount(4);

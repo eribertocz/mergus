@@ -70,7 +70,7 @@ PreviewedStep {
         UsedParameter {
             name: "least",
             value: "2",
-            origin: "project.toml",
+            origin: "code/project.toml",
         },
     ],
     warnings: [],
@@ -137,7 +137,7 @@ PreviewedStep {
         UsedParameter {
             name: "least",
             value: "2",
-            origin: "project.toml",
+            origin: "code/project.toml",
         },
     ],
     warnings: [],

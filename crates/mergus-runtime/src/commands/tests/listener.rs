@@ -4,10 +4,10 @@ use mergus_contracts::Text;
 use std::cell::Cell;
 use std::path::Path;
 
-use mergus_ops::OpsSettings;
-use mergus_sim::SimRandom;
+use mergus_ops::audit_log;
+use mergus_sim::{SeenDatabase, SimRandom};
 
-use super::{FileOps, on_a_project};
+use super::{FileOps, on_a_project, operations};
 use crate::{CommandError, Listener, Message, Request, RunRequest, Transcript, run};
 
 /// Hears every message but the ones from `leaves` on, and says what it heard.
@@ -39,7 +39,8 @@ impl Listener for Leaving {
 fn left_after(leaves: usize) -> bool {
     let left = Cell::new(false);
     on_a_project(|machine, call, listener| {
-        let ops = FileOps::new();
+        let engine = FileOps::new();
+        let ops = SeenDatabase::new(&engine, machine.files);
         let ports = crate::Ports {
             ops_database: Some(&ops),
             ..*machine
@@ -55,11 +56,11 @@ fn left_after(leaves: usize) -> bool {
             assert_eq!(error.code, "MG-1304", "{leaves}");
         }
         let root = Path::new("/work/shop");
-        let settings = OpsSettings::of_project(root, None);
-        let audit = String::from_utf8(ports.files.read(&settings.audit()).unwrap()).unwrap();
+        let settings = operations(root);
+        let audit = audit_log(&ops, ports.files, &settings).unwrap();
         assert_eq!(audit.lines().count(), 1, "{leaves}: {audit}");
         // Neither a journal nor its lock, neither a run lock nor a scratch directory is left.
-        for directory in [settings.journals(), root.join(".mergus/work/runs")] {
+        for directory in [settings.journals(), settings.work.join("runs")] {
             let kept = ports.files.list_dir(&directory).unwrap_or_default();
             assert!(kept.is_empty(), "{leaves}: {kept:?}");
         }

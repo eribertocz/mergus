@@ -2,11 +2,19 @@
 
 use std::path::Path;
 
-use mergus_ports::real::RealFileSystem;
-use mergus_ports::{Clock as _, Database as _, DatabaseLocation, FileSystem as _, SqlText};
+use arrow::array::{Array as _, Int64Array};
+use mergus_ops::{Changed, OpsPlace, OpsSettings, read_schedule, update_schedule};
+use mergus_ports::{
+    Clock as _, Database as _, DatabaseConnection, DatabaseLocation, Extension, FileSystem as _,
+    SqlText, SqlValue, sql,
+};
+use mergus_runtime::{
+    CancelToken, CommandError, Listener, Message, Request, ScheduleRequest, Transcript,
+};
+use serde_json::{Value, json};
 
 use super::running::SHOP;
-use super::{Machine, ask, assert_story, flag, option, word};
+use super::{Machine, ROOT, Written, ask, assert_story, flag, option, word, work};
 
 /// The project of [`SHOP`] whose orders are the sales of a till, a database; `None` without
 /// DuckLake.
@@ -17,26 +25,17 @@ fn till() -> Option<Machine> {
     }
     let directory = machine.directory.display().to_string().replace('\\', "/");
     machine.write(
-        "project.toml",
-        &format!(
-            "name = \"shop\"\n[gold]\nprofile = \"local\"\nlocation = \"<gold>\"\n\
-             [raw]\nprofile = \"local\"\nlocation = \"{directory}/raw\"\n\
-             [ops]\nprofile = \"local\"\nlocation = \"{directory}/ops\"\n"
-        ),
+        "code/project.toml",
+        "name = \"shop\"\n[warehouse]\nlocation = \"<gold>\"\n",
     );
     machine.write(
-        "sources/till.toml",
+        "code/sources/till.toml",
         &format!(
             "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"{directory}/till.duckdb\"\n\
              [tables.sales]\nkey = \"id\"\nincremental = \"sold_at\"\ndeletes = \"none\"\n"
         ),
     );
-    machine.write("models/orders.sql", "SELECT id FROM raw.till__sales\n");
-    for zone in ["raw", "ops"] {
-        RealFileSystem
-            .create_dir_all(&machine.directory.join(zone))
-            .unwrap();
-    }
+    machine.write("code/models/orders.sql", "SELECT id FROM raw.till__sales\n");
     sell(
         &machine,
         &[
@@ -56,17 +55,24 @@ fn sell(machine: &Machine, statements: &[&'static str]) {
     }
 }
 
-/// The catalogs of the loads and the ops tables are real files: the files of the project of `machine` say they
-/// are there.
-fn show_catalogs(machine: &Machine) {
-    for zone in ["raw", "ops"] {
-        let catalog = machine.directory.join(zone).join("catalog.ducklake");
-        let folder: &Path = catalog.parent().unwrap();
-        machine.files.create_dir_all(folder).unwrap();
-        machine.files.write(&catalog, b"").unwrap();
-    }
-    let ops = machine.directory.join("ops/ops.duckdb");
-    machine.files.write(&ops, b"").unwrap();
+/// Runs `statement`, which fails when it does not find what it looks for, on the operations of
+/// `machine`.
+fn operations_say(machine: &Machine, statement: &'static str) {
+    let mut session = operations(machine);
+    session.execute(&SqlText::external(statement), &[]).unwrap();
+}
+
+/// A session that reads the operations of `machine`.
+fn operations(machine: &Machine) -> Box<dyn DatabaseConnection> {
+    let mut session = machine
+        .database
+        .connect(&DatabaseLocation::InMemory)
+        .unwrap();
+    let file = machine.ops.file().unwrap().display().to_string();
+    session.load_extension(Extension::Sqlite).unwrap();
+    let attach = sql!("ATTACH ? AS operations (TYPE sqlite, READ_ONLY)");
+    session.execute(&attach, &[SqlValue::Text(file)]).unwrap();
+    session
 }
 
 #[test]
@@ -75,7 +81,6 @@ fn mg_req_1331_the_loads_of_a_model_say_how_far_they_read() {
         return;
     };
     ask!(machine, run, RunRequest);
-    show_catalogs(&machine);
     ask!(machine, why, WhyRequest, word("sales"));
     ask!(machine, status, StatusRequest);
     assert_story!(machine, "watermarks");
@@ -86,24 +91,23 @@ fn mg_req_1121_2_a_table_that_is_not_fresh_is_in_breach() {
     let Some(mut machine) = till() else {
         return;
     };
-    machine.write("macros/one.sql", "CREATE MACRO same(a) AS a;\n");
+    machine.write("code/macros/one.sql", "CREATE MACRO same(a) AS a;\n");
     machine.write(
-        "models/gold/trade/sales.sql",
+        "code/models/gold/trade/sales.sql",
         "SELECT same(id) AS id FROM orders\n",
     );
     machine.write(
-        "models/gold/trade/mergus.toml",
+        "code/models/gold/trade/mergus.toml",
         "[sales]\nfresh = \"1 hour\"\n",
     );
     ask!(machine, run, RunRequest);
-    show_catalogs(&machine);
     machine
         .clock
         .sleep(std::time::Duration::from_secs(3 * 3600));
     ask!(machine, status, StatusRequest);
     ask!(machine, why, WhyRequest, word("sales"));
     // A project that cannot be read, here for its macros, judges no table.
-    machine.write("macros/one.sql", "CREATE MACRO same(a) AS;\n");
+    machine.write("code/macros/one.sql", "CREATE MACRO same(a) AS;\n");
     ask!(machine, status, StatusRequest);
     assert_story!(machine, "breach");
 }
@@ -115,29 +119,23 @@ fn mg_req_0732_1_a_breach_at_the_end_of_a_run_opens_an_incident() {
         return;
     };
     machine.write(
-        "models/gold/trade/mergus.toml",
+        "code/models/gold/trade/mergus.toml",
         "[sales]\nfresh = \"1 hour\"\n",
     );
-    machine.write("models/gold/trade/apart.sql", "SELECT 1 AS id\n");
+    machine.write("code/models/gold/trade/apart.sql", "SELECT 1 AS id\n");
     ask!(machine, run, RunRequest);
-    show_catalogs(&machine);
-    let opens = |machine: &Machine, expected: &'static str| {
-        let file = DatabaseLocation::File(machine.ops.file.clone());
-        let mut session = machine.ops.connect(&file).unwrap();
-        session.execute(&SqlText::external(expected), &[]).unwrap();
-    };
-    opens(
+    operations_say(
         &machine,
-        "SELECT CASE WHEN count(*) <> 0 THEN error('a breach') END FROM ops.ops.alerts \
+        "SELECT CASE WHEN count(*) <> 0 THEN error('a breach') END FROM operations.main.alerts \
          WHERE kind = 'freshness_breach'",
     );
     machine
         .clock
         .sleep(std::time::Duration::from_secs(3 * 3600));
     ask!(machine, run, RunRequest, word("apart"));
-    opens(
+    operations_say(
         &machine,
-        "SELECT CASE WHEN count(*) <> 1 THEN error('no breach') END FROM ops.ops.alerts \
+        "SELECT CASE WHEN count(*) <> 1 THEN error('no breach') END FROM operations.main.alerts \
          WHERE kind = 'freshness_breach'",
     );
 }
@@ -148,11 +146,10 @@ fn mg_req_1102_2_a_run_writes_down_what_it_loads_and_checks() {
         return;
     };
     machine.write(
-        "models/mergus.toml",
+        "code/models/mergus.toml",
         "[orders.warnings]\nnot_null = [\"id\"]\n",
     );
     ask!(machine, run, RunRequest);
-    show_catalogs(&machine);
     sell(
         &machine,
         &[
@@ -164,17 +161,141 @@ fn mg_req_1102_2_a_run_writes_down_what_it_loads_and_checks() {
     // What reads the gold tables refuses their schema, and the gate is forced.
     machine.git.refuses = true;
     let totals = "SELECT count(*) AS total FROM sales\n";
-    machine.write("models/gold/trade/totals.sql", totals);
+    machine.write("code/models/gold/trade/totals.sql", totals);
     ask!(machine, run, RunRequest);
     let reason = option("--reason", "agreed");
     ask!(machine, run, RunRequest, flag("--force-schema"), reason);
     assert_story!(machine, "written_down");
-    let ops = DatabaseLocation::File(machine.ops.file.clone());
-    let mut session = machine.ops.connect(&ops).unwrap();
     for statement in [
-        "SELECT CASE WHEN count(*) = 0 THEN error('no loads') END FROM ops.ops.loads",
-        "SELECT CASE WHEN count(*) = 0 THEN error('no lineage') END FROM ops.ops.lineage",
+        "SELECT CASE WHEN count(*) = 0 THEN error('no loads') END FROM operations.main.loads",
+        "SELECT CASE WHEN count(*) = 0 THEN error('no lineage') END FROM operations.main.lineage",
     ] {
-        session.execute(&SqlText::external(statement), &[]).unwrap();
+        operations_say(&machine, statement);
     }
+}
+
+/// Stops the scheduler once it says a decision.
+struct Stopping<'a, 'w>(&'a mut Written<'w>, CancelToken);
+
+impl Listener for Stopping<'_, '_> {
+    fn hear(&mut self, message: Message<'_>) -> Result<(), CommandError> {
+        if matches!(message, Message::Progress(_)) {
+            self.1.cancel();
+        }
+        self.0.hear(message)
+    }
+
+    fn transcript(&mut self) -> Transcript {
+        self.0.transcript()
+    }
+
+    fn replay(&mut self, transcript: &Transcript) -> Result<(), CommandError> {
+        self.0.replay(transcript)
+    }
+}
+
+/// How many incidents of `kind` the operations of `machine` hold.
+fn incidents(machine: &Machine, kind: &str) -> i64 {
+    let mut session = operations(machine);
+    let count = sql!("SELECT count(*) FROM operations.main.alerts WHERE kind = ?");
+    let kind = SqlValue::Text(kind.to_owned());
+    let found = session.query_arrow(&count, &[kind]).unwrap();
+    let column = found[0].column(0).as_any().downcast_ref::<Int64Array>();
+    column.unwrap().value(0)
+}
+
+/// Runs the scheduler of `machine`, whose state is `state`, until its first decision, and returns
+/// the state it leaves.
+fn schedules(machine: &mut Machine, state: &Value) -> Value {
+    let place = OpsPlace::in_project(Path::new(ROOT));
+    let settings = OpsSettings::new(place, work(""), None);
+    let ports = (&machine.ops as _, &machine.files as _, &machine.clock as _);
+    let mut change = |_: Option<&str>| Changed {
+        state: state.to_string(),
+        broken: false,
+    };
+    update_schedule(ports, &settings, "prod", &mut change).unwrap();
+    let words = ["schedule".to_owned()];
+    machine.call(&words, |ports, call, listener| {
+        let request = <ScheduleRequest as Request>::new([]).unwrap();
+        let mut stopping = Stopping(listener, call.cancel.clone());
+        mergus_runtime::schedule(ports, call, &request, &mut stopping)
+    });
+    let left = read_schedule(&machine.ops, &machine.files, &settings, "prod");
+    serde_json::from_str(&left.unwrap().unwrap()).unwrap()
+}
+
+/// A project whose schedule stops at the first run that fails.
+const BRAKED: (&str, &str) = (
+    "code/project.toml",
+    "name = \"shop\"\n[schedule]\npause_after = 1\n\
+     [[triggers]]\nname = \"often\"\ncron = \"* * * * *\"\n",
+);
+
+/// MG-REQ-0749.3: a run that no longer holds its lock counts as failed; one that holds it is waited
+/// for.
+#[test]
+fn mg_req_0749_3_a_run_that_is_not_alive_failed() {
+    let state = json!({
+        "paused": false,
+        "failed_runs": 0,
+        "run_in_progress": {
+            "pid": 7,
+            "started_at": "2026-11-22T23:00:00.000Z",
+            "run_id": "r1",
+            "reasons": ["trigger `often` fired at its time"],
+            "selection": [],
+            "retries_left": 0,
+        },
+        "triggers": {},
+    });
+    for is_alive in [true, false] {
+        let mut machine = Machine::new(&[BRAKED]);
+        machine.files.create_dir_all(&work("runs")).unwrap();
+        let lock = work("runs").join("r1.lock");
+        machine.files.write(&lock, b"").unwrap();
+        // It ends before its first turn.
+        machine.cancelled = true;
+        let held = is_alive.then(|| machine.files.lock(&lock).unwrap().unwrap());
+        let left = schedules(&mut machine, &state);
+        drop(held);
+        let failed = i32::from(!is_alive);
+        assert_eq!(left["failed_runs"], json!(failed), "{left}");
+        assert_eq!(left["run_in_progress"].is_null(), !is_alive, "{left}");
+    }
+}
+
+/// MG-REQ-0737.2: the brake opens an incident.
+#[test]
+fn mg_req_0737_2_the_brake_opens_an_incident() {
+    let mut machine = Machine::new(&[BRAKED]);
+    let state = json!({"paused": false, "failed_runs": 1, "triggers": {}});
+    let left = schedules(&mut machine, &state);
+    assert_eq!(left["paused"], json!(true), "{left}");
+    assert_eq!(incidents(&machine, "emergency_brake"), 1);
+}
+
+/// MG-REQ-0732.1: a tick of the scheduler opens the incident of a table that is not fresh.
+#[test]
+fn mg_req_0732_1_the_scheduler_opens_the_incident_of_a_breach() {
+    let Some(mut machine) = till() else {
+        return;
+    };
+    machine.write(
+        "code/models/gold/trade/mergus.toml",
+        "[sales]\nfresh = \"1 hour\"\n",
+    );
+    ask!(machine, run, RunRequest);
+    machine
+        .clock
+        .sleep(std::time::Duration::from_secs(3 * 3600));
+    assert_eq!(incidents(&machine, "freshness_breach"), 0);
+    machine.write(
+        "code/project.toml",
+        "name = \"shop\"\n[warehouse]\nlocation = \"<gold>\"\n\
+         [[triggers]]\nname = \"often\"\ncron = \"* * * * *\"\n",
+    );
+    let state = json!({"paused": false, "failed_runs": 0, "triggers": {}});
+    schedules(&mut machine, &state);
+    assert_eq!(incidents(&machine, "freshness_breach"), 1);
 }

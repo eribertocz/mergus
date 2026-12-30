@@ -1,12 +1,12 @@
 //! The read project mapped onto the [`Work`] of a run: one [`SqlWork`] per `.sql` model the
 //! plan can compute, through `mergus-engine-duckdb`, with each output schema as DuckDB
 //! describes it against empty inputs (MG-REQ-0604), and one Polars work per `.py` model
-//! ([`polars`]). A model that reads `raw.<table>` gets the raw catalog, attached
-//! encrypted and read-only at the snapshot of raw the run takes once after its extractions
+//! ([`polars`]). A model that reads `raw.<table>` gets the store, attached
+//! read-only at the snapshot of raw the run takes once after its extractions
 //! (MG-REQ-0704, MG-REQ-0515). The bytes the computed steps scan are measured at that
 //! snapshot (MG-REQ-0718.2).
 
-use mergus_contracts::{Told, text};
+use mergus_contracts::text;
 mod columns;
 mod in_place;
 mod inputs;
@@ -22,17 +22,15 @@ use std::path::PathBuf;
 
 use arrow::datatypes::SchemaRef;
 
-use mergus_adapter_ducklake::{Catalog, Zone, zone_storage};
 use mergus_contracts::generated::mergus_plan_v1::Step as PlanStep;
 use mergus_load::{
-    RAW_ALIAS, RawOffTable, RunInputs, SqlCatalog, measure_raw, raw_catalog, take_raw_snapshot,
+    RAW, RawOffTable, RunInputs, SqlCatalog, measure_raw, store_of, take_raw_snapshot,
 };
 use mergus_plan::{Numbered, Plan};
 use mergus_ports::{Database, Python, ResultColumn, SqlText};
 use mergus_project::{
     KnownTables, ReadModel, ReadProject, RunParameters, read_sql_step, sql_schema,
 };
-use mergus_security::{ExposeSecret, Reference};
 
 pub(crate) use columns::carried;
 pub(crate) use inputs::{Tokens, loaded_inputs, raw_tokens, run_inputs};
@@ -44,7 +42,6 @@ pub use uncarried::uncarried_columns;
 
 use crate::{
     CycleError, CyclePorts, InPlace, ModelWork, SqlInput, SqlWork, Stop, Work, find_model,
-    secret_diagnostic,
 };
 use columns::{columns_of, declared, input_schema};
 use in_place::{in_place, read_in_place};
@@ -75,7 +72,7 @@ pub struct WorkContext<'a> {
 pub(crate) struct Described<'w> {
     /// The work of each model the run can compute.
     pub(crate) models: BTreeMap<String, Box<dyn ModelWork + 'w>>,
-    /// The raw catalog the models read, when one does.
+    /// The store the models read raw from, when one does.
     pub(crate) raw: Option<SqlCatalog>,
     /// The columns of the result of each `.sql` model, and of each raw table and seed.
     pub(crate) columns: BTreeMap<String, Vec<ResultColumn>>,
@@ -180,7 +177,7 @@ impl<'w> Described<'w> {
 }
 
 /// The DuckDB work of the `.sql` model `model`, described as `sql` against
-/// `columns` and `schemas`, with `macros`: the raw catalog it reads, resolved once into `raw`,
+/// `columns` and `schemas`, with `macros`: the store it reads raw from, resolved once into `raw`,
 /// and the sources it reads in place.
 pub(crate) fn computed<'a>(
     context: &WorkContext<'a>,
@@ -200,8 +197,8 @@ pub(crate) fn computed<'a>(
 }
 
 /// What a segment that reads the tables `read` attaches: the sources of those `inputs` reads in
-/// place, and the raw catalog when it reads another table of raw, resolved once into `raw`. Or
-/// the diagnostic of a source or a catalog that cannot be used.
+/// place, and the store when it reads another table of raw, resolved once into `raw`. Or
+/// the diagnostic of a source or a store that cannot be used.
 pub(crate) fn attached(
     context: &WorkContext<'_>,
     project: &ReadProject,
@@ -210,8 +207,9 @@ pub(crate) fn attached(
     raw: &mut Option<SqlCatalog>,
 ) -> Result<(InPlace, Vec<SqlCatalog>), Stop> {
     let off = read_in_place(read, inputs.raw_off());
-    let catalogs = raw_catalogs(context, project, read, &off, raw)?;
-    in_place(&context.ports, project, read, &off, catalogs)
+    let stores = raw_stores(context, project, read, &off, raw)?;
+    let in_place = in_place(&context.ports, project, read, &off, !stores.is_empty())?;
+    Ok((in_place, stores))
 }
 
 /// The model of `step`.
@@ -224,13 +222,13 @@ fn model_of<'p>(project: &'p ReadProject, step: &PlanStep) -> Result<&'p ReadMod
 pub(crate) fn is_raw(input: &str) -> bool {
     input
         .split_once('.')
-        .is_some_and(|(schema, _)| schema.eq_ignore_ascii_case(RAW_ALIAS))
+        .is_some_and(|(schema, _)| schema.eq_ignore_ascii_case(RAW))
 }
 
-/// The catalogs a segment that reads `inputs` reads directly: raw's when it reads
-/// `raw.<table>` other than the tables `off` of sources it reads in place, resolved once into `raw` for the whole run,
-/// else none. Returns the diagnostic of a raw catalog that cannot be used.
-fn raw_catalogs(
+/// The stores a segment that reads `inputs` reads: the project's when it reads `raw.<table>` other
+/// than the tables `off` of sources it reads in place, resolved once into `raw` for the whole
+/// run, else none. Returns the diagnostic of a store that cannot be used.
+fn raw_stores(
     context: &WorkContext<'_>,
     project: &ReadProject,
     inputs: &[String],
@@ -252,31 +250,12 @@ fn raw_catalogs(
     Ok(vec![found])
 }
 
-/// The raw catalog of `project`: its raw zone, with the value of its catalog secret for a
-/// `cloud` zone, resolved through `mergus-security` (MG-REQ-0515.2).
+/// The store of `project`, as its environment sees it.
 fn raw_input(context: &WorkContext<'_>, project: &ReadProject) -> Result<SqlCatalog, Stop> {
-    let storage = zone_storage(&project.configuration)
-        .into_iter()
-        .find(|storage| storage.zone == Zone::Raw)
-        .ok_or_else(|| CycleError::Internal(text!("cycle-no-raw-zone")))?;
-    let connection = match &storage.catalog {
-        Catalog::Postgres { secret } => {
-            let reference = Reference::parse(secret)
-                .ok_or_else(|| CycleError::Internal(text!("cycle-not-a-reference", secret)))?;
-            let places = context.ports.secrets(&project.root);
-            let value = places.resolve(&reference, "raw.catalog");
-            Some(value.map_err(|error| secret_diagnostic(&error))?)
-        }
-        Catalog::DuckDb { .. } | Catalog::Sqlite { .. } => None,
-    };
-    let connection = connection.as_ref().map(|value| value.expose_secret());
-    match raw_catalog(context.ports.files, &storage, &project.root, connection) {
-        Ok(catalog) => Ok(SqlCatalog {
-            catalog,
-            name: storage.catalog.name().to_owned(),
-        }),
-        Err(error) => Err(Stop::of_coded(error.code(), error.text())),
-    }
+    let ports = &context.ports;
+    let secrets = ports.catalog_secrets();
+    let store = store_of(&project.configuration, &project.root, &secrets, ports.files);
+    Ok(store?)
 }
 
 /// A `.sql` model read as a step, with the columns of its result.
@@ -339,7 +318,7 @@ fn sql_work<'a>(
     macros: Vec<String>,
 ) -> Result<SqlWork<'a>, Stop> {
     let mut inputs = Vec::with_capacity(model.inputs.len());
-    // A raw table is read from the raw catalog, not from a boundary.
+    // A raw table is read from the store, not from a boundary.
     for input in model.inputs.iter().filter(|input| !is_raw(input)) {
         let schema = input_schema(input, found)?;
         inputs.push(SqlInput {

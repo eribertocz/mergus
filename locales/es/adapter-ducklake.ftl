@@ -9,3 +9,4 @@ adapter-ducklake-unexpected-rows = DuckDB respondió a `{ $detail }` con filas d
 adapter-ducklake-reader-stopped = el lector se detuvo
 adapter-ducklake-no-thread = no hay un hilo con el que leer: { $error }
 adapter-ducklake-read-stopped = la lectura de una tabla se detuvo
+adapter-ducklake-view-of-a-person = la vista `{ $name }` del almacén no la hizo Mergus, que la deja como está: { $said }

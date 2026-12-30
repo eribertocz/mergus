@@ -9,13 +9,13 @@ use mergus_project::{
 };
 use mergus_sim::SimFileSystem;
 
-/// The configuration of `project.toml` and `sources/crm.toml`.
+/// The configuration of `code/project.toml` and `code/sources/crm.toml`.
 fn read(project: &str, source: &str) -> Result<Configuration, LayoutError> {
     let root = Path::new("/project");
     let fs = SimFileSystem::new();
-    fs.create_dir_all(&root.join("sources"))?;
-    fs.write(&root.join("project.toml"), project.as_bytes())?;
-    fs.write(&root.join("sources/crm.toml"), source.as_bytes())?;
+    fs.create_dir_all(&root.join("code/sources"))?;
+    fs.write(&root.join("code/project.toml"), project.as_bytes())?;
+    fs.write(&root.join("code/sources/crm.toml"), source.as_bytes())?;
     read_configuration(&fs, root)
 }
 
@@ -40,7 +40,7 @@ fn refused(value: &str) -> (&'static str, Option<usize>, String) {
     assert_eq!(problems.len(), 1, "{value}: {problems:?}");
     let message = problems[0].to_string();
     assert!(
-        message.contains("sources/crm.toml") && !message.contains("hunter2"),
+        message.contains("code/sources/crm.toml") && !message.contains("hunter2"),
         "{message}"
     );
     let key = problems[0].key().unwrap_or_default().to_owned();
@@ -105,25 +105,23 @@ fn mg_req_1008_1_another_key_or_no_name_is_refused() {
 
 #[test]
 fn mg_req_1008_project_keys_hold_references() {
-    let cloud = |value: &str| {
+    let with = |value: &str| {
         format!(
-            "{NAME}[raw]\nprofile = \"cloud\"\nlocation = \"s3://raw\"\ncatalog = {value}\n\
-             [environments.dev.gold]\nprofile = \"cloud\"\nlocation = \"s3://dev\"\n\
+            "{NAME}[warehouse]\ndata = \"/raw\"\ncatalog = {value}\n\
+             [environments.partner.warehouse]\ndata = \"/partner\"\n\
              catalog = {value}\n[alerts]\nwebhook = {value}\nsigning_key = {value}\n"
         )
     };
     let read_project = |text: &str| read(text, "kind = \"rest\"\n");
-    let project = read_project(&cloud("{ secret = \"one\" }"))
-        .unwrap()
-        .project;
+    let project = read_project(&with("{ secret = \"one\" }")).unwrap().project;
     let shown = "{ secret = \"one\" }";
-    assert_eq!(project.value["raw"]["catalog"], shown);
+    assert_eq!(project.value["warehouse"]["catalog"], shown);
     assert_eq!(
-        project.value["environments"]["dev"]["gold"]["catalog"],
+        project.value["environments"]["partner"]["warehouse"]["catalog"],
         shown
     );
     assert_eq!(project.value["alerts"]["signing_key"], shown);
-    let problems = problems_of(read_project(&cloud("{ secret = \"one\", x = 1 }")));
+    let problems = problems_of(read_project(&with("{ secret = \"one\", x = 1 }")));
     let keys: Vec<_> = problems
         .iter()
         .map(|problem| (problem.code(), problem.line(), problem.key()))
@@ -131,26 +129,28 @@ fn mg_req_1008_project_keys_hold_references() {
     assert_eq!(
         keys,
         [
-            ("MG-0309", Some(5), Some("raw.catalog")),
-            ("MG-0309", Some(9), Some("environments.dev.gold.catalog")),
-            ("MG-0309", Some(11), Some("alerts.webhook")),
-            ("MG-0309", Some(12), Some("alerts.signing_key")),
+            ("MG-0309", Some(4), Some("warehouse.catalog")),
+            (
+                "MG-0309",
+                Some(7),
+                Some("environments.partner.warehouse.catalog"),
+            ),
+            ("MG-0309", Some(9), Some("alerts.webhook")),
+            ("MG-0309", Some(10), Some("alerts.signing_key")),
         ]
     );
-    // The catalog of a local zone is a path.
-    let local = format!(
-        "{NAME}[raw]\nprofile = \"local\"\nlocation = \"raw\"\ncatalog = {{ secret = \"one\" }}\n"
-    );
-    let problems = problems_of(read_project(&local));
-    assert_eq!(problems[0].code(), "MG-0305");
-    assert_eq!(problems[0].key(), Some("raw.catalog"));
+    // MG-REQ-0532.1: there is no other kind of catalog.
+    let other = format!("{NAME}[warehouse]\ncatalog = \"duckdb\"\n");
+    let problems = problems_of(read_project(&other));
+    let mut keys = problems.iter().map(|problem| problem.key());
+    assert!(keys.any(|key| key == Some("warehouse.catalog")));
 }
 
 #[test]
 fn mg_req_1008_references_are_found_where_they_are_written() {
     let text = "kind = \"database\"\nreplica = { file = \"keys/replica\" }\n\
                 connection = { secret = \"crm\" }\n";
-    let found = secret_references(ConfigKind::Source, "sources/crm.toml", text);
+    let found = secret_references(ConfigKind::Source, "code/sources/crm.toml", text);
     let shown: Vec<_> = found
         .iter()
         .map(|used| (used.line, used.key.as_str(), &used.form))
@@ -164,7 +164,7 @@ fn mg_req_1008_references_are_found_where_they_are_written() {
     );
     // A value that is no reference is not one.
     let text = "kind = \"database\"\nconnection = \"secret:crm\"\nengine = \"secret:x\"\n";
-    let found = secret_references(ConfigKind::Source, "sources/crm.toml", text);
+    let found = secret_references(ConfigKind::Source, "code/sources/crm.toml", text);
     assert_eq!(found, []);
 }
 

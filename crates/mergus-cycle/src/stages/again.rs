@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
+use mergus_load::RunInputs;
 use mergus_plan::Plan;
 use mergus_publish::TestPlan;
 
@@ -12,22 +13,31 @@ use crate::planning::{Basis, Left, last_tokens, results};
 use crate::{Stop, needed_results};
 
 /// What makes the plan of a run again.
-pub(super) struct Again<'r, 's, 'a, P> {
+pub(super) struct Again<'r, 's, 'a, 'w, P> {
     pub(super) stage: &'r Stage<'s, 'a>,
     /// What the last plan was made of.
     pub(super) basis: &'r mut Basis,
     /// The tests of the run.
     pub(super) tests: &'r TestPlan,
     pub(super) progress: &'r mut P,
+    /// The inputs whose extractions ended.
+    pub(super) inputs: &'r RunInputs<'w>,
 }
 
-impl<P: RunProgress> Again<'_, '_, '_, P> {
+impl<P: RunProgress> Again<'_, '_, '_, '_, P> {
     /// The plan with the raw tokens the extractions left, and the result of each model it reads
     /// and leaves out, of the fingerprint it has now (MG-REQ-0711.2, MG-REQ-0717.1): one `left`
     /// holds may be old.
     pub(super) fn plan(&mut self, left: &Left) -> Result<(Plan, Left), Stop> {
         let stage = self.stage;
-        self.basis.request.versions = last_tokens(&stage.context.ports, stage.read)?;
+        let mut tokens = last_tokens(&stage.context.ports, stage.read)?;
+        let direct = self.inputs.direct_tokens();
+        for (table, token) in &mut tokens {
+            if let Some(own) = direct.get(&table.to_lowercase()) {
+                *token = Some(own.clone());
+            }
+        }
+        self.basis.request.versions = tokens;
         let publishes = |plan: &Plan| tested::publishes(stage, plan);
         let plan = self.basis.plan(stage.read, publishes)?;
         self.progress.planned(&plan, stage.read);

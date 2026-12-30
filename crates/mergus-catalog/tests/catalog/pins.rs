@@ -15,8 +15,7 @@ use mergus_adapter::{
     WriteMode,
 };
 use mergus_catalog::{
-    CatalogStore, PinError, ReadError, Sealed, check_catalogs, ducklake_catalogs, pin,
-    pinned_tables, seal,
+    CatalogStore, PinError, ReadError, Sealed, check_catalogs, ducklake_catalogs, pin, seal,
 };
 use mergus_contracts::generated::mergus_manifest_v1::{
     Catalog, MergusManifest, PinKind, Table, TableLevel,
@@ -62,6 +61,10 @@ mod support {
         }
 
         fn commit(&mut self) -> Result<VersionRef, AdapterError> {
+            Err(AdapterError::Storage("read only".into()))
+        }
+
+        fn discard(&mut self) -> Result<(), AdapterError> {
             Err(AdapterError::Storage("read only".into()))
         }
 
@@ -189,6 +192,10 @@ mod support {
             Err(AdapterError::Storage("down".into()))
         }
 
+        fn discard(&mut self) -> Result<(), AdapterError> {
+            Err(AdapterError::Storage("down".into()))
+        }
+
         fn pin_recipe(&self, _: &str, _: &VersionRef) -> Result<PinRecipe, AdapterError> {
             Err(AdapterError::Storage("down".into()))
         }
@@ -227,21 +234,19 @@ fn mg_req_0249_manifest_alone_pins_every_table() {
 
     // A reader has only the bytes of the manifest and an adapter per location.
     let read: MergusManifest = serde_json::from_slice(sealed.bytes()).unwrap();
-    let pinned = pinned_tables(&read).unwrap();
-    assert_eq!(pinned.len(), 3);
+    check_catalogs(&read).unwrap();
     let mut values = BTreeMap::new();
-    for table in &pinned {
+    for table in &read.tables {
         let lake = if table.location == "s3://lake/gold/" {
             &gold
         } else {
             &external
         };
-        // The recipe is the adapter's own, and gives the table and version alone.
-        assert_eq!(
-            table.recipe(),
-            lake.pin_recipe(&table.table, &table.version).unwrap()
-        );
-        let stream = lake.read_at(&table.table, &table.version).unwrap();
+        let version = VersionRef::new(table.pin.snapshot_id.clone().unwrap());
+        // The pin is what the recipe of the adapter says of that table and version.
+        let recipe = lake.pin_recipe(&table.physical, &version).unwrap();
+        assert_eq!(pin(&recipe).unwrap(), table.pin);
+        let stream = lake.read_at(&table.physical, &version).unwrap();
         values.insert(table.name.clone(), value(stream));
     }
     let expected = [("customers", 71), ("orders", 70), ("rates", 410)];

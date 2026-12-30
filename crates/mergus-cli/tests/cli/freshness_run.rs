@@ -9,24 +9,24 @@ use arrow::array::AsArray;
 use arrow::datatypes::Int64Type;
 use mergus_catalog::{CatalogStore, rfc3339};
 use mergus_contracts::generated::mergus_manifest_v1::{HealthStatus, Table};
-use mergus_ports::real::{RealDatabase, RealFileSystem};
-use mergus_ports::{Database, DatabaseLocation, FileSystem, SqlText, Timestamp, sql};
+use mergus_ports::real::RealFileSystem;
+use mergus_ports::{FileSystem, SqlText, Timestamp, sql};
 
 use crate::dev_raw_run::own;
 use crate::new_rows_run::{can_publish, in_shop, orders_project, shop_source, succeeded};
-use crate::support::{run, write};
+use crate::support::{operations_of, published_in, run, write};
 
 /// The entry of `gold.sales.orders` in the current manifest of `prod` of `root`, with its
 /// identifier.
 #[cfg(test)]
 fn orders(root: &Path) -> (String, Table) {
-    orders_of(&root.join("gold"), "prod")
+    orders_of(&published_in(root), "prod")
 }
 
-/// [`orders`] of the environment `name`, whose gold is `gold`.
+/// [`orders`] of the environment `name`, which publishes in `folder`.
 #[cfg(test)]
-fn orders_of(gold: &Path, name: &str) -> (String, Table) {
-    let catalog = CatalogStore::local(&RealFileSystem, gold);
+fn orders_of(folder: &Path, name: &str) -> (String, Table) {
+    let catalog = CatalogStore::local(&RealFileSystem, folder);
     let id = catalog.latest(name).unwrap().expect("a manifest");
     let bytes = catalog.read_manifest(&id).unwrap();
     let manifest: mergus_contracts::generated::mergus_manifest_v1::MergusManifest =
@@ -37,17 +37,16 @@ fn orders_of(gold: &Path, name: &str) -> (String, Table) {
 }
 
 /// When the newest load of `raw.shop__orders` started, as the manifest writes a time, from the
-/// ops database of `root`, after `change` when there is one.
+/// operations of `root`, after `change` when there is one.
 #[cfg(test)]
 fn newest(root: &Path, change: Option<&SqlText>) -> String {
-    let database = RealDatabase::new(&root.join("cache"));
-    let file = root.join("lake").join("ops").join("ops.duckdb");
-    let mut connection = database.connect(&DatabaseLocation::File(file)).unwrap();
+    let mut connection = operations_of(root);
     if let Some(change) = change {
         connection.execute(change, &[]).unwrap();
     }
     let sql = sql!(
-        "SELECT CAST(epoch_us(max(started_at)) AS BIGINT) FROM ops.ops.loads \
+        "SELECT CAST(epoch_us(max(started_at::TIMESTAMP)) AS BIGINT) \
+               FROM operations.main.loads \
                WHERE table_name = 'orders' AND status = 'succeeded'"
     );
     let batches = connection.query_arrow(&sql, &[]).unwrap();
@@ -55,8 +54,11 @@ fn newest(root: &Path, change: Option<&SqlText>) -> String {
     rfc3339(Timestamp::from_unix_nanos(i128::from(micros) * 1_000))
 }
 
-/// Makes every load of an ops database two days older.
-const AGED: SqlText = sql!("UPDATE ops.ops.loads SET started_at = started_at - INTERVAL 2 DAY");
+/// Makes every load two days older.
+const AGED: SqlText = sql!(
+    "UPDATE operations.main.loads \
+     SET started_at = strftime(started_at::TIMESTAMP - INTERVAL 2 DAY, '%Y-%m-%d %H:%M:%S.%f')"
+);
 
 #[test]
 fn mg_req_0259_a_publication_writes_the_freshness() {
@@ -72,7 +74,7 @@ fn mg_req_0259_a_publication_writes_the_freshness() {
             "INSERT INTO orders VALUES (1, 10)",
         ],
     );
-    let models = root.join("models");
+    let models = root.join("code/models");
     let sales = models.join("gold").join("sales").join("mergus.toml");
     write(&sales, "[orders]\nfresh = \"1 day 12 hours\"\n");
     write(&models.join("marks.sql"), "SELECT 1 AS mark");
@@ -105,7 +107,7 @@ fn mg_req_0259_a_publication_writes_the_freshness() {
     assert_eq!(table.health.status, HealthStatus::Stale);
 }
 
-/// MG-REQ-1205.1: the loads of a `dev-*` environment are in the ops tables of the project, so
+/// MG-REQ-1205.1: the loads of a `dev-*` environment are in the operations of the project, so
 /// a run of it that loads nothing still finds its table in breach.
 #[test]
 fn mg_req_0732_a_dev_table_is_judged_with_an_earlier_load() {
@@ -113,11 +115,9 @@ fn mg_req_0732_a_dev_table_is_judged_with_an_earlier_load() {
         return;
     }
     let root = orders_project("freshness-dev");
-    let toml = root.join("project.toml");
+    let toml = root.join("code/project.toml");
     let mut text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
-    text.push_str(
-        "\n[environments.dev-ana]\ngold = { profile = \"local\", location = \"dev-gold\" }\n",
-    );
+    text.push_str("\n[environments.dev-ana]\n");
     write(&toml, &text);
     shop_source(&root, "key = \"order_id\"\n");
     in_shop(
@@ -127,15 +127,14 @@ fn mg_req_0732_a_dev_table_is_judged_with_an_earlier_load() {
             "INSERT INTO orders VALUES (1, 10)",
         ],
     );
-    let models = root.join("models");
+    let models = root.join("code/models");
     let sales = models.join("gold").join("sales").join("mergus.toml");
     write(&sales, "[orders]\nfresh = \"1 day\"\n");
     write(&models.join("marks.sql"), "SELECT 1 AS mark");
-    let gold = root.join("dev-gold");
     let published = |args: &[&str]| {
         let (events, code, stderr) = run(&root, args);
         assert_eq!(code, Some(0), "{events:?}\n{stderr}");
-        orders_of(&gold, "dev-ana")
+        orders_of(&own(&root).join("published"), "dev-ana")
     };
     let (first, table) = published(&["--env", "dev-ana"]);
     assert_eq!(table.health.status, HealthStatus::Healthy);

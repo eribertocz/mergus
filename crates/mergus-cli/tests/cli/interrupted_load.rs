@@ -19,7 +19,7 @@ use crate::support::{has_extensions, mergus, new_project, run, texts, write};
 const KILLED: &str = r#"
 "$0" run --json > killed.log 2>&1 &
 run=$!
-until [ "$(find lake/raw -name '*.parquet' 2> /dev/null | wc -l)" -ge 12 ]; do
+until [ "$(find warehouse/data -name '*.parquet' 2> /dev/null | wc -l)" -ge 12 ]; do
   kill -0 $run || exit 1
   sleep 0.02
 done
@@ -46,7 +46,7 @@ fn mg_req_0465_change_during_a_killed_load_is_not_lost() {
     let root = new_project("killed-load");
     shop_source(&root, "key = \"order_id\"\nincremental = \"updated_at\"\n");
     write(
-        &root.join("models").join("ends.sql"),
+        &root.join("code/models").join("ends.sql"),
         "SELECT order_id, amount, (SELECT count(*) FROM raw.shop__orders) AS orders \
          FROM raw.shop__orders WHERE order_id IN (0, 599999) ORDER BY order_id",
     );

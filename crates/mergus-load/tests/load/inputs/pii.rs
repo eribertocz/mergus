@@ -9,9 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use mergus_cycle::{Run, RunError, Work};
 use mergus_load::{CatalogSecrets, InputPorts, RunInputs};
 use mergus_plan::StepFailure;
-use mergus_ports::{
-    CancelToken, Clock, Database, DatabaseLocation, FileSystem, SqlText, Timestamp,
-};
+use mergus_ports::{CancelToken, Clock, Database, DatabaseLocation, SqlText, Timestamp};
 use mergus_project::Source;
 use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimKeychain};
 use mergus_source::{AttachedSource, DatabaseEngine, EngineIdentity, SourceCare};
@@ -31,10 +29,10 @@ fn erp(pii: &str) -> String {
 #[cfg(test)]
 fn world(pii: &str) -> World {
     World::new(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("sources/erp.toml", &erp(pii)),
-        ("models/c.sql", "SELECT id FROM raw.erp__customers"),
-        ("models/o.sql", "SELECT id FROM raw.erp__orders"),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/sources/erp.toml", &erp(pii)),
+        ("code/models/c.sql", "SELECT id FROM raw.erp__customers"),
+        ("code/models/o.sql", "SELECT id FROM raw.erp__orders"),
     ])
 }
 
@@ -99,8 +97,8 @@ fn mg_req_1031_other_tables_load_after_a_missing_column() {
         panic!("{outcome:?}");
     };
     assert_eq!(failure.code, Some("MG-1005"));
-    assert!(world.raw.has("erp__orders"));
-    assert!(!world.raw.has("erp__customers"));
+    assert!(world.store.has("raw.erp__orders"));
+    assert!(!world.store.has("raw.erp__customers"));
     let report = run.finish(outcome);
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
 }
@@ -149,19 +147,4 @@ fn mg_req_1033_run_resolves_pii_key_before_any_source() {
     // MG-REQ-1031.4 and MG-REQ-1031.5 are checked first, the same way.
     let world = self::world("\"customers.id\" = \"block\"\n");
     assert_eq!(open(&world, &SimKeychain::new()), (Some("MG-1006"), 0));
-}
-
-#[test]
-fn mg_req_0515_2_a_refused_catalog_creates_no_directory() {
-    let world = world("\"customers.phone\" = \"block\"\n");
-    let zone =
-        |name: &str, at: &str| format!("[{name}]\nprofile = \"local\"\nlocation = \"{at}\"\n");
-    let (raw, ops) = (zone("raw", "/p/lake/raw"), zone("ops", "/lake/ops"));
-    let toml = format!("name = \"sales\"\n{raw}{ops}");
-    world
-        .files
-        .write(&world::at("project.toml"), toml.as_bytes())
-        .unwrap();
-    assert_eq!(open(&world, &SimKeychain::new()), (Some("MG-0502"), 0));
-    assert!(!world.files.exists(&world::at("lake/raw")).unwrap());
 }

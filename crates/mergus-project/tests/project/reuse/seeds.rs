@@ -11,7 +11,7 @@ use mergus_project::{
 
 use super::{ROOT, project};
 
-/// The `project.toml` of these tests.
+/// The `code/project.toml` of these tests.
 const PROJECT: &str = "name = \"sales\"\n\
 \n\
 [seeds.cities]\n\
@@ -24,9 +24,9 @@ delimiter = \";\"\n\
 [seeds.rates]\n\
 columns = { day = \"DATE\", rate = \"decimal(18,3)\" }\n";
 
-/// Reads the seeds of a project holding `project.toml` and `files`.
+/// Reads the seeds of a project holding `code/project.toml` and `files`.
 fn read(project_toml: &str, files: &[(&str, &[u8])]) -> Result<Seeds, LayoutError> {
-    let mut all: Vec<(&str, &[u8])> = vec![("project.toml", project_toml.as_bytes())];
+    let mut all: Vec<(&str, &[u8])> = vec![("code/project.toml", project_toml.as_bytes())];
     all.extend_from_slice(files);
     let fs = project(&all)?;
     let configuration = read_configuration(&fs, Path::new(ROOT))?;
@@ -37,15 +37,15 @@ fn read(project_toml: &str, files: &[(&str, &[u8])]) -> Result<Seeds, LayoutErro
 fn mg_req_0645_seed_declared_typed_and_hashed() {
     let countries: &[u8] = b"code;population\nPE;34000000\n";
     let files = [
-        ("seeds/countries.csv", countries),
-        ("seeds/rates.csv", b"day,rate\n".as_slice()),
-        ("seeds/regions.csv", b"code\n".as_slice()),
+        ("code/seeds/countries.csv", countries),
+        ("code/seeds/rates.csv", b"day,rate\n".as_slice()),
+        ("code/seeds/regions.csv", b"code\n".as_slice()),
     ];
     let read = read(PROJECT, &files).unwrap();
     let names: Vec<&str> = read.seeds.iter().map(|seed| seed.name.as_str()).collect();
     assert_eq!(names, ["countries"]);
     let seed = &read.seeds[0];
-    assert_eq!(seed.path, "seeds/countries.csv");
+    assert_eq!(seed.path, "code/seeds/countries.csv");
     assert_eq!(seed.table(), "raw.seed__countries");
     assert_eq!(seed.delimiter, ";");
     assert!(seed.header);
@@ -70,7 +70,7 @@ fn mg_req_0645_seed_declared_typed_and_hashed() {
             .is_empty()
     );
     let changed = [(
-        "seeds/countries.csv",
+        "code/seeds/countries.csv",
         b"code;population\nPE;34000001\n".as_slice(),
     )];
     let changed = self::read(PROJECT, &changed);
@@ -95,7 +95,7 @@ fn assert_declaration_problems(read: &Seeds) {
         read.problems[1],
         ProjectError::UndeclaredSeed {
             name: "regions".to_owned(),
-            path: "seeds/regions.csv".to_owned(),
+            path: "code/seeds/regions.csv".to_owned(),
         }
     );
     assert_eq!(shown[1].0, "MG-0613");
@@ -103,7 +103,7 @@ fn assert_declaration_problems(read: &Seeds) {
         read.problems[2],
         ProjectError::SeedWithoutFile {
             name: "cities".to_owned(),
-            path: "project.toml".to_owned(),
+            path: "code/project.toml".to_owned(),
             line: 3,
         }
     );
@@ -120,7 +120,7 @@ fn mg_req_0645_unknown_seed_key_rejected() {
     assert_eq!(
         problems,
         [ProjectError::UnknownSeedKey {
-            path: "project.toml".to_owned(),
+            path: "code/project.toml".to_owned(),
             line: 4,
             key: "seeds.countries.quote".to_owned(),
             suggestion: None,
@@ -143,8 +143,8 @@ fn mg_req_0646_large_seed_warns() {
     let big = vec![b'a'; limit + 1];
     let edge = vec![b'a'; limit];
     let files = [
-        ("seeds/big.csv", big.as_slice()),
-        ("seeds/edge.csv", edge.as_slice()),
+        ("code/seeds/big.csv", big.as_slice()),
+        ("code/seeds/edge.csv", edge.as_slice()),
     ];
     let read = read(project, &files).unwrap();
     assert!(read.problems.is_empty());
@@ -152,12 +152,12 @@ fn mg_req_0646_large_seed_warns() {
     assert_eq!(
         read.warnings,
         [ProjectWarning::LargeSeed {
-            path: "seeds/big.csv".to_owned(),
+            path: "code/seeds/big.csv".to_owned(),
             bytes: 10_000_001,
         }]
     );
     assert_eq!(read.warnings[0].code(), "MG-0617");
-    assert_eq!(read.warnings[0].path(), "seeds/big.csv");
+    assert_eq!(read.warnings[0].path(), "code/seeds/big.csv");
     assert!(read.warnings[0].to_string().contains("source"));
 }
 
@@ -167,8 +167,8 @@ fn mg_req_0645_seed_columns_keep_declaration_order() {
         [seeds.inline]\nheader = false\ncolumns = { zone = \"VARCHAR\", amount = \"BIGINT\" }\n\
         [seeds.table.columns]\nzz = \"DATE\"\nmm = \"VARCHAR\"\naa = \"BIGINT\"\n";
     let files = [
-        ("seeds/inline.csv", b"north,7\n".as_slice()),
-        ("seeds/table.csv", b"zz,mm,aa\n".as_slice()),
+        ("code/seeds/inline.csv", b"north,7\n".as_slice()),
+        ("code/seeds/table.csv", b"zz,mm,aa\n".as_slice()),
     ];
     let read = read(project, &files).unwrap();
     let names = |index: usize| -> Vec<&str> {

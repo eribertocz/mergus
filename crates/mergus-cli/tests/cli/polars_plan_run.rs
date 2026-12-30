@@ -14,7 +14,7 @@ use crate::macros_run::{differ, planned};
 use crate::new_rows_run::{actions, gold_model, in_shop, shop_source, succeeded};
 use crate::parameters_run::computed;
 use crate::polars_inputs_run::{append, model, project, refused, result, rows};
-use crate::support::{has_extensions, mergus, new_project, write};
+use crate::support::{has_extensions, mergus, new_project, work_of, write};
 
 /// A project whose models read one another in both languages, each file before or after those
 /// it reads: `zbase.sql`, `lazy.py`, `after.sql`, `both.py`; `apart.sql` reads none of them.
@@ -158,7 +158,7 @@ fn mg_req_0711_plan_refuses_personal_data_a_polars_model_brings_to_gold() {
     };
     shop_source(&root, "key = \"order_id\"\n");
     append(
-        &root.join("sources").join("shop.toml"),
+        &root.join("code/sources").join("shop.toml"),
         "\n[pii]\n\"orders.amount\" = { allow = true, reason = \"a test of the gold gate\" }\n",
     );
     in_shop(
@@ -178,7 +178,7 @@ fn mg_req_0711_plan_refuses_personal_data_a_polars_model_brings_to_gold() {
         "{planned:?}"
     );
     assert_eq!(planned, refused(&root, &["run"]));
-    let plans = root.join(".mergus").join("plans");
+    let plans = work_of(&root).join("plans");
     assert!(!RealFileSystem.exists(&plans).unwrap());
 }
 
@@ -189,7 +189,7 @@ fn mg_req_0431_a_source_no_run_extracts_is_refused_with_its_code() {
     }
     let root = new_project("source-not-extracted");
     let api = "kind = \"rest\"\nbase_url = \"https://api.invalid\"\n\n[tables.t]\npath = \"/t\"\n";
-    write(&root.join("sources").join("api.toml"), api);
+    write(&root.join("code/sources").join("api.toml"), api);
     model(&root, "m.sql", "SELECT * FROM raw.api__t");
     let expected = "source `api` cannot be reached: this version of Mergus extracts files, \
                     PostgreSQL and DuckDB";
@@ -206,7 +206,7 @@ fn mg_req_0681_commands_say_when_no_python_reads_the_polars_models() {
     }
     let root = new_project("polars-no-python");
     let absent = "\n[python]\ninterpreter = '/nonexistent/python3'\n";
-    append(&root.join("project.toml"), absent);
+    append(&root.join("code/project.toml"), absent);
     model(&root, "zbase.sql", "SELECT 1 AS id");
     model(&root, "lazy.py", "def lazy(zbase):\n    return zbase\n");
     // The list is still given, with why it does not know what `lazy` reads.

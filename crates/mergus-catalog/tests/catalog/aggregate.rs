@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use mergus_catalog::{
     AggregateBuild, DocumentError, Grain, Partitioning, PeriodVersion, add_aggregate_builds,
     aggregate_build, aggregate_builds, build_definition, catalog_state, check_document,
-    check_live_relations_withdrawn, check_state_rules, document_id, partition_versions,
+    check_live_relations, check_state_rules, document_id, partition_versions,
 };
 use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
 use serde_json::json;
@@ -104,12 +104,11 @@ fn withdrawn_summary_is_missing_from_the_state() {
     let schema = json!({"relations": [{"source": "orders"}, {"source": "by_month"}]});
     let withdrawn = BTreeSet::from(["by_month".to_owned()]);
     let state = catalog_state(&id, &id, &manifest.tables[..1], &BTreeMap::new()).unwrap();
-    assert!(check_live_relations_withdrawn(&schema, &state, &manifest, &withdrawn).is_ok());
+    assert!(check_live_relations(&schema, &state, &manifest.tables, &withdrawn).is_ok());
 
     // Listed though withdrawn: `MG-0208`.
     let listed = catalog_state(&id, &id, &manifest.tables, &BTreeMap::new()).unwrap();
-    let error =
-        check_live_relations_withdrawn(&schema, &listed, &manifest, &withdrawn).unwrap_err();
+    let error = check_live_relations(&schema, &listed, &manifest.tables, &withdrawn).unwrap_err();
     assert_eq!(
         error,
         DocumentError::WithdrawnListed {

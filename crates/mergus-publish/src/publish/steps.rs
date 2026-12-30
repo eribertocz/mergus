@@ -103,7 +103,7 @@ fn described(
 }
 
 /// After the commit of step 2: the `data_token` of each table copied from the `prod` manifest
-/// of the same gold store must be, at the committed `version`, the copied entry's, so that
+/// of the same store must be, at the committed `version`, the copied entry's, so that
 /// one snapshot holds every entry (MG-REQ-1209.1).
 ///
 /// # Errors
@@ -183,7 +183,7 @@ fn step5(
         &mut tables,
     );
     // A copied entry keeps every member of the manifest it comes from (MG-REQ-1202.1); one
-    // copied from the same gold store takes only its version and pin at the new snapshot
+    // copied from the same store takes only its version and pin at the new snapshot
     // (MG-REQ-1209.1).
     for (table, (original, _)) in tables.iter_mut().zip(&entries_of.written) {
         if stage.copied.contains(&original.name) {
@@ -231,10 +231,12 @@ fn evidence(
     let mut documents = checks
         .documents(version, verified, tables)
         .map_err(PublishError::check(PublicationStep::Documents))?;
-    conform(stage.catalog, &documents)?;
-    if let Some(state) = withdraw(&documents.state, tables)? {
+    let mut left_out = verified.summaries.withdrawn.clone();
+    conform(stage.catalog, &documents, (tables, &left_out))?;
+    if let Some((state, withdrawn)) = withdraw(&documents.state, tables)? {
         documents.state = state;
-        conform(stage.catalog, &documents)?;
+        left_out.extend(withdrawn);
+        conform(stage.catalog, &documents, (tables, &left_out))?;
     }
     Ok(documents)
 }
@@ -282,6 +284,16 @@ pub(super) fn commit(
                 .map_err(PublishError::gold(stage.location, step, writing))?;
         }
         entries.push((table.entry, written));
+    }
+    // MG-REQ-0544.1: a store has the names of the environment it is of.
+    if stage.names {
+        // A table that is in the store of `prod` has its name there.
+        let here = entries.iter().map(|(entry, _)| entry);
+        for entry in here.filter(|entry| !stage.copied.contains(&entry.name)) {
+            let naming = text!("publish-to-name", table = &entry.name);
+            gold.name_table(&entry.name, &entry.physical, None)
+                .map_err(PublishError::gold(stage.location, step, naming))?;
+        }
     }
     let version = gold.commit().map_err(PublishError::gold(
         stage.location,

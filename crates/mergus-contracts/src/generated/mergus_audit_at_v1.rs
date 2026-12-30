@@ -25,7 +25,7 @@ pub struct MergusAuditAt {
     pub entry: Entry,
     /// Whether the ops tables still hold the run of that manifest; when false, `quality` and `loads` are empty because retention removed them (MG-REQ-1123.4).
     pub retained: bool,
-    /// The `ops.quality` rows of the manifest's run for the model of the table, sorted by `test` then `recorded_at`.
+    /// The `quality` rows of the manifest's run for the model of the table, sorted by `test` then `recorded_at`.
     pub quality: Vec<Test>,
     /// The raw tables upstream of the model in that run, sorted by `table`, each with the load it read (MG-REQ-1122.3).
     pub loads: Vec<Load>,
@@ -113,7 +113,7 @@ pub enum HealthStatus {
     Degraded,
 }
 
-/// One `ops.quality` row.
+/// One `quality` row.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Test {
@@ -153,6 +153,6 @@ pub struct Load {
 impl crate::Contract for MergusAuditAt {
     const NAME: &'static str = "mergus_audit_at";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.0.0";
+    const SEMANTIC_VERSION: &'static str = "1.0.1";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_audit_at/v1/schema.json");
 }

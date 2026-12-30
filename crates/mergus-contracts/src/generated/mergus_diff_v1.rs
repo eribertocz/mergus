@@ -155,7 +155,7 @@ pub struct Sum {
     pub sum: Option<String>,
 }
 
-/// A test of a model and its status on each side, from the `ops.quality` rows of the run that published each manifest (MG-REQ-1221.6).
+/// A test of a model and its status on each side, from the `quality` rows of the run that published each manifest (MG-REQ-1221.6).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Test {
@@ -179,13 +179,13 @@ pub struct Cost {
     pub shared: i64,
     /// The number of the other tables of `to`. An integer from 0.
     pub others: i64,
-    /// The sum of the `duration_ms` of the `ops.steps` rows of those others in the run that published `to`. An integer from 0.
+    /// The sum of the `duration_ms` of the `steps` rows of those others in the run that published `to`. An integer from 0.
     pub duration_ms: i64,
 }
 
 impl crate::Contract for MergusDiff {
     const NAME: &'static str = "mergus_diff";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.0.0";
+    const SEMANTIC_VERSION: &'static str = "1.0.1";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_diff/v1/schema.json");
 }

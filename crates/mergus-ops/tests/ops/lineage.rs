@@ -73,7 +73,7 @@ fn manifest() -> MergusManifest {
 }
 
 #[cfg(test)]
-/// Inserts the `ops.runs` row of `run` in `environment`, started at `started_at`, that
+/// Inserts the `runs` row of `run` in `environment`, started at `started_at`, that
 /// published when `published`.
 fn run(store: &mut OpsStore, run: &str, environment: &str, started_at: &str, published: bool) {
     let manifest = if published {
@@ -90,16 +90,15 @@ fn run(store: &mut OpsStore, run: &str, environment: &str, started_at: &str, pub
     store
         .execute(
             &sql!(
-                "INSERT INTO runs (run_id, command, environment, started_at, status, manifest_id) \
-             VALUES (?, 'run', ?, CAST(? AS TIMESTAMP), 'succeeded', ?)"
-            ),
+                "INSERT INTO {into} (run_id, command, environment, started_at, status, manifest_id) \
+             VALUES (?, 'run', ?, CAST(? AS TIMESTAMP), 'succeeded', ?)", into = common::table("runs")),
             &params,
         )
         .unwrap();
 }
 
 #[cfg(test)]
-/// Inserts one `ops.lineage` row of `run`: `model.column` reads `input.input_column`.
+/// Inserts one `lineage` row of `run`: `model.column` reads `input.input_column`.
 fn edge(store: &mut OpsStore, run: &str, model: (&str, Option<&str>), input: (&str, Option<&str>)) {
     let text = |value: Option<&str>| value.map_or(SqlValue::Null, |v| SqlValue::Text(v.to_owned()));
     let params = [
@@ -111,14 +110,14 @@ fn edge(store: &mut OpsStore, run: &str, model: (&str, Option<&str>), input: (&s
     ];
     store
         .execute(
-            &sql!("INSERT INTO lineage VALUES (?, ?, ?, ?, ?, CAST('2026-11-22 10:00:00' AS TIMESTAMP))"),
+            &sql!("INSERT INTO {into} VALUES (?, ?, ?, ?, ?, CAST('2026-11-22 10:00:00' AS TIMESTAMP))", into = common::table("lineage")),
             &params,
         )
         .unwrap();
 }
 
 #[cfg(test)]
-/// Inserts one `ops.loads` row.
+/// Inserts one `loads` row.
 fn load(
     store: &mut OpsStore,
     run: &str,
@@ -138,9 +137,10 @@ fn load(
     store
         .execute(
             &sql!(
-                "INSERT INTO loads (run_id, source, table_name, mode, rows, status, started_at, \
+                "INSERT INTO {into} (run_id, source, table_name, mode, rows, status, started_at, \
              finished_at) SELECT ?, ?, ?, 'full', ?, ?, f, f \
-             FROM (SELECT CAST(? AS TIMESTAMP) AS f)"
+             FROM (SELECT CAST(? AS TIMESTAMP) AS f)",
+                into = common::table("loads")
             ),
             &params,
         )
@@ -159,7 +159,7 @@ const RUNS: [(&str, &str, &str, bool); 5] = [
 /// A model or an input table, and its column or `None`.
 type End = (&'static str, Option<&'static str>);
 
-/// The `ops.lineage` rows: run, model column, input column.
+/// The `lineage` rows: run, model column, input column.
 const EDGES: [(&str, End, End); 10] = [
     (
         EARLIER,
@@ -205,7 +205,7 @@ const EDGES: [(&str, End, End); 10] = [
     (PUBLISHER, ("scores", None), ("raw.crm__leads", None)),
 ];
 
-/// An `ops.loads` row: run, source and table, status, end, rows.
+/// A `loads` row: run, source and table, status, end, rows.
 type LoadRow = (
     &'static str,
     (&'static str, &'static str),
@@ -214,7 +214,7 @@ type LoadRow = (
     i64,
 );
 
-/// The `ops.loads` rows.
+/// The `loads` rows.
 const LOADS: [LoadRow; 4] = [
     (
         LOAD,
@@ -281,7 +281,7 @@ fn traced(root: &Path, model: &str, column: Option<&str>, direction: Direction) 
         column,
         direction,
     };
-    lineage(&database(root), &FILES, &settings(root), &traced)
+    lineage(&database(), &FILES, &settings(root), &traced)
         .unwrap()
         .value()
         .clone()

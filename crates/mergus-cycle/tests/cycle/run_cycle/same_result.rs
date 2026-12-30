@@ -17,7 +17,7 @@ use mergus_sim::SimFileSystem;
 
 use crate::run_cycle::fixture::{
     BIG, Log, STG, at, cleared, database, end, fingerprint, models, plan, plan_of, project, read,
-    root,
+    work as folder,
 };
 use crate::run_cycle::live::live;
 
@@ -55,7 +55,7 @@ impl ResultTests for Ordered<'_> {
             self.staged.wait();
         }
         if tested.model == self.second {
-            let first = at(".mergus/work/candidates").join(&self.fingerprint);
+            let first = at("work/candidates").join(&self.fingerprint);
             let clock = RealClock::new();
             let done = (0..LOOKS).any(|_| {
                 clock.sleep(Duration::from_millis(10));
@@ -81,10 +81,10 @@ impl ResultTests for Ordered<'_> {
 #[cfg(test)]
 pub(super) fn both() -> SimFileSystem {
     project(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("models/stg_orders.sql", STG),
-        ("models/orders_big.sql", BIG),
-        ("models/orders_same.sql", BIG),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/models/stg_orders.sql", STG),
+        ("code/models/orders_big.sql", BIG),
+        ("code/models/orders_same.sql", BIG),
     ])
 }
 
@@ -98,7 +98,7 @@ pub(super) fn ran(
 ) -> (Result<Executed, RunError>, Plan) {
     let database = database();
     let read = read(files);
-    let run = Run::begin(files, root(), id, CancelToken::new()).unwrap();
+    let run = Run::begin(files, folder(), id, CancelToken::new()).unwrap();
     let planned = plan(&read, run.available(), 2);
     let shared = fingerprint(&planned, "orders_big");
     assert_eq!(shared, fingerprint(&planned, "orders_same"));
@@ -150,7 +150,7 @@ pub(super) fn adopt(
     selected: &[&str],
 ) {
     let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
-    let run = Run::begin(files, root(), id, CancelToken::new())
+    let run = Run::begin(files, folder(), id, CancelToken::new())
         .unwrap()
         .with_models(names(there));
     let planned = plan_of(read, run.available(), 1, names(selected));
@@ -162,7 +162,7 @@ pub(super) fn adopt(
 fn mg_req_0705_two_models_with_one_fingerprint_are_computed_side_by_side() {
     for second in BOTH {
         let (files, _, planned) = finished(second);
-        let found = Run::results(&files, root()).unwrap();
+        let found = Run::results(&files, folder()).unwrap();
         let expected = ["stg_orders", second].map(|model| fingerprint(&planned, model));
         assert_eq!(found.proved, BTreeSet::from(expected), "{second}");
     }
@@ -173,7 +173,7 @@ fn mg_req_0707_a_shared_result_lasts_as_long_as_one_model_uses_it() {
     for second in BOTH {
         for gone in BOTH {
             let (files, read, planned) = finished(second);
-            let shared = at(".mergus/work/candidates").join(fingerprint(&planned, second));
+            let shared = at("work/candidates").join(fingerprint(&planned, second));
             let other = BOTH.into_iter().find(|name| *name != gone).unwrap();
             // `gone` is deleted, and the run is of another model only.
             adopt(
@@ -195,7 +195,7 @@ fn mg_req_0707_a_shared_result_stays_when_one_model_has_a_newer_one() {
     for second in BOTH {
         for changed in BOTH {
             let (files, read, planned) = finished(second);
-            let candidates = at(".mergus/work/candidates");
+            let candidates = at("work/candidates");
             let shared = candidates.join(fingerprint(&planned, second));
             // A newer result of `changed`, then one of the other too.
             for (id, model) in [("run2", changed), ("run3", "")] {
@@ -231,7 +231,7 @@ fn mg_req_0803_3_a_failed_result_that_another_run_may_read_is_marked() {
     let failed = |id: &str| {
         let (ended, planned) = ran(&files, id, ("orders_same", true));
         assert_eq!(ended.unwrap_err().code(), Some("MG-0804"), "{id}");
-        at(".mergus/work/candidates").join(fingerprint(&planned, "orders_same"))
+        at("work/candidates").join(fingerprint(&planned, "orders_same"))
     };
     let of_run = |dir: &std::path::Path| {
         let bytes = files.read(&dir.join("complete.json")).unwrap();
@@ -246,13 +246,13 @@ fn mg_req_0803_3_a_failed_result_that_another_run_may_read_is_marked() {
     assert!(files.exists(&dir.join("result.arrow")).unwrap());
     let fingerprint = dir.file_name().unwrap().to_string_lossy().into_owned();
     let found = || {
-        Run::results(&files, root())
+        Run::results(&files, folder())
             .unwrap()
             .proved
             .contains(&fingerprint)
     };
     assert!(!found());
-    let preview = Run::begin(&files, root(), "run3", CancelToken::new()).unwrap();
+    let preview = Run::begin(&files, folder(), "run3", CancelToken::new()).unwrap();
     assert_eq!(preview.candidate(&fingerprint).unwrap(), None);
     end(preview);
     // The next run computes both again, and one fails again.
@@ -279,7 +279,7 @@ fn mg_req_0803_3_a_marked_result_is_deleted_once_no_other_run_is_alive() {
         let files = both();
         let held = live(&files, "live");
         let (_, planned) = ran(&files, "run1", ("orders_same", true));
-        let dir = at(".mergus/work/candidates").join(fingerprint(&planned, "orders_big"));
+        let dir = at("work/candidates").join(fingerprint(&planned, "orders_big"));
         let there = ["stg_orders", "orders_big", "orders_same"];
         adopt(&files, &read(&files), "run2", &there, selected);
         assert!(files.exists(&dir).unwrap());
@@ -300,26 +300,26 @@ fn mg_req_0803_3_a_marked_result_gives_way_to_a_pinned_one_only() {
         (true, true, 1),
     ] {
         let files = project(&[
-            ("project.toml", "name = \"sales\"\n"),
-            ("models/stg_orders.sql", STG),
-            ("models/orders_big.sql", BIG),
+            ("code/project.toml", "name = \"sales\"\n"),
+            ("code/models/stg_orders.sql", STG),
+            ("code/models/orders_big.sql", BIG),
             (
-                "models/orders_same.sql",
+                "code/models/orders_same.sql",
                 "SELECT id FROM stg_orders WHERE id > 2",
             ),
         ]);
         let (database, read) = (database(), read(&files));
-        let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+        let run = Run::begin(&files, folder(), "run1", CancelToken::new()).unwrap();
         let first = plan(&read, run.available(), 1);
         let mut work = models(&files, &database, &read, &Log::default(), None);
         let adopted = run.adopt(&first).unwrap();
         run.execute(&adopted, &cleared(), &mut work).unwrap();
         end(run);
 
-        let candidates = at(".mergus/work/candidates");
+        let candidates = at("work/candidates");
         let of = |model: &str| candidates.join(fingerprint(&first, model));
         files.remove_dir_all(&of("orders_big")).unwrap();
-        let run = Run::begin(&files, root(), "run2", CancelToken::new()).unwrap();
+        let run = Run::begin(&files, folder(), "run2", CancelToken::new()).unwrap();
         let planned = plan(&read, run.available(), 1);
         let mut adopted = run.adopt(&planned).unwrap();
         if marked {
@@ -347,7 +347,7 @@ fn mg_req_0707_2_the_file_of_a_model_is_never_empty() {
     for second in BOTH {
         let (files, _, planned) = finished(second);
         let shared = fingerprint(&planned, second);
-        let candidate = at(".mergus/work/candidates").join(shared);
+        let candidate = at("work/candidates").join(shared);
         let written = files.read(&candidate.join("models").join(second)).unwrap();
         assert_eq!(written, second.as_bytes());
     }

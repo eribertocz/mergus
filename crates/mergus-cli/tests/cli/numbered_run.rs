@@ -18,8 +18,9 @@ use mergus_ports::{
 use serde_json::Value;
 
 use crate::polars_run::polars_python;
+use crate::support::published_in;
 
-const PROJECT: &str = "name = \"hr\"\n\n[gold]\nprofile = \"local\"\nlocation = \"gold\"\n";
+const PROJECT: &str = "name = \"hr\"\n";
 
 /// A SQL model whose result gives `nombre`, `Nombre`, `id` and `id`.
 const PEOPLE: &str = "SELECT 1 AS nombre, 2 AS \"Nombre\", 3 AS id, 4 AS id";
@@ -66,12 +67,12 @@ const LINES: [&str; 4] = [
 /// A new project of the two models, under the target directory of the tests.
 fn project() -> PathBuf {
     let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-cli-numbered");
-    write(&root.join("project.toml"), PROJECT);
-    let models = root.join("models").join("gold").join("hr");
+    write(&root.join("code/project.toml"), PROJECT);
+    let models = root.join("code/models").join("gold").join("hr");
     write(&models.join("people.sql"), PEOPLE);
     write(&models.join("people_py.py"), PEOPLE_PY);
-    write(&root.join("ossie").join("latest"), "hr.yaml\n");
-    write(&root.join("ossie").join("hr.yaml"), OSSIE);
+    write(&root.join("code/ossie").join("latest"), "hr.yaml\n");
+    write(&root.join("code/ossie").join("hr.yaml"), OSSIE);
     root
 }
 
@@ -116,7 +117,7 @@ fn run(root: &Path) -> (Option<i32>, String, String) {
     )
 }
 
-/// Whether a Python that imports `polars` is found, which `project.toml` then sets, and Menura
+/// Whether a Python that imports `polars` is found, which `code/project.toml` then sets, and Menura
 /// is on `PATH`. `false` skips the test, unless `CI` is set: then it fails.
 fn ready(root: &Path) -> bool {
     let ci = RealEnvironment.var("CI").is_some();
@@ -124,7 +125,7 @@ fn ready(root: &Path) -> bool {
     let polars = interpreter.is_some();
     if let Some(interpreter) = interpreter {
         write(
-            &root.join("project.toml"),
+            &root.join("code/project.toml"),
             &format!("{PROJECT}\n[python]\ninterpreter = '{interpreter}'\n"),
         );
     }
@@ -146,7 +147,7 @@ fn ready(root: &Path) -> bool {
 /// The names of the columns of each relation of the schema the latest manifest of `root`
 /// published, by relation.
 fn published(root: &Path) -> Vec<(String, Vec<String>)> {
-    let catalog = CatalogStore::local(&RealFileSystem, &root.join("gold"));
+    let catalog = CatalogStore::local(&RealFileSystem, &published_in(root));
     let id = catalog.latest("prod").unwrap().expect("a manifest");
     let manifest: MergusManifest =
         serde_json::from_slice(&catalog.read_manifest(&id).unwrap()).unwrap();

@@ -42,6 +42,6 @@ Tests, contracts, monitors, gate decisions.
 
 - It does not run the query: the runtime runs it, with the values of `QualityQuery::bind`,
   the run's start time read once per run and the published row count of the manifest.
-- It does not store results in `ops.quality` or sample failing rows.
+- It does not store results in `quality` or sample failing rows.
 - It has no `quarantine` action; that comes after the MVP.
 - It has no contracts or monitors yet.

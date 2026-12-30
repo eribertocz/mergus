@@ -201,7 +201,7 @@ impl Text {
     /// use mergus_contracts::text;
     ///
     /// let unknown = |closest| text!("project-unknown", name = "min").suggesting(closest);
-    /// let said = "`--param`: `[parameters]` of `project.toml` declares no `min`";
+    /// let said = "`--param`: `[parameters]` of `code/project.toml` declares no `min`";
     /// assert_eq!(unknown(None).to_string(), said);
     /// assert_eq!(
     ///     unknown(Some("min_id")).to_string(),

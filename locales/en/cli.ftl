@@ -128,3 +128,7 @@ cli-why-fresh = fresh: { $fresh }
 cli-why-age = age: { $age }
 cli-why-data = data as of: { $at }
 cli-why-source = source { $source }.{ $table }: loaded at { $loaded_at }, watermark after { $watermark }
+cli-catalog-stays = The catalog of this project is of that kind already.
+cli-former-catalog = The former one is kept as { $place }. Mergus does not read it; delete it when you want.
+cli-catalog-moved = The project uses the new catalog. Run `mergus run` to write its place in the published documents, and restart `mergus schedule` and `mergus ui` if they are open.
+cli-store-of-a-server = Each reader connects with the user of its own: set PGUSER and PGPASSWORD, or use a password file.

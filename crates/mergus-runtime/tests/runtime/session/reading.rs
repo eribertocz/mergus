@@ -4,31 +4,37 @@ use std::path::Path;
 
 use mergus_ports::FileSystem;
 
-use super::{Machine, ask, assert_story, files_of, flag, option, word};
+use super::{Machine, ask, assert_story, files_of, flag, option, word, work};
 
 /// A project of a source, a parameter and three models, one of them gold.
 const SHOP: [(&str, &str); 6] = [
     (
-        "project.toml",
-        "name = \"shop\"\n[parameters]\nleast = 2\n[gold]\nprofile = \"local\"\n\
+        "code/project.toml",
+        "name = \"shop\"\n[parameters]\nleast = 2\n[warehouse]\n\
          location = \"<gold>\"\n",
     ),
     (
-        "sources/till.toml",
+        "code/sources/till.toml",
         "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"till\" }\n\
          [tables.sales]\n",
     ),
     (
-        "models/orders.sql",
+        "code/models/orders.sql",
         "SELECT 1 AS id, 'Lima' AS city UNION ALL SELECT 2, 'Cusco' UNION ALL SELECT 3, 'Puno'\n",
     ),
     (
-        "models/cities.sql",
+        "code/models/cities.sql",
         "WITH large AS (\n  SELECT id, city FROM orders WHERE id >= $least\n)\n\
          SELECT city, count(*) AS n FROM large GROUP BY city\n",
     ),
-    ("models/gold/trade/best.sql", "SELECT city FROM cities\n"),
-    ("models/arrivals.sql", "SELECT * FROM raw.till__sales\n"),
+    (
+        "code/models/gold/trade/best.sql",
+        "SELECT city FROM cities\n",
+    ),
+    (
+        "code/models/arrivals.sql",
+        "SELECT * FROM raw.till__sales\n",
+    ),
 ];
 
 /// The project [`SHOP`] on a machine.
@@ -48,14 +54,14 @@ fn mg_req_1345_a_project_is_checked_whole() {
     );
     let source = "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"till\" }\n\
                   [tables.sales]\nincremental = \"at\"\n";
-    machine.write("sources/till.toml", source);
+    machine.write("code/sources/till.toml", source);
     ask!(machine, validate, ValidateRequest);
-    machine.write("models/orders.sql", "SELECT id FROM nothing\n");
-    machine.write("sources/till.toml", "kind = \"databse\"\n");
+    machine.write("code/models/orders.sql", "SELECT id FROM nothing\n");
+    machine.write("code/sources/till.toml", "kind = \"databse\"\n");
     ask!(machine, validate, ValidateRequest);
     machine
         .files
-        .remove_file(Path::new("/work/shop/project.toml"))
+        .remove_file(Path::new("/work/shop/code/project.toml"))
         .unwrap();
     ask!(machine, validate, ValidateRequest);
     assert_story!(machine, "validate");
@@ -146,7 +152,10 @@ fn mg_req_0680_the_rows_of_a_step_are_shown() {
 fn mg_req_0683_the_python_of_the_project_is_managed() {
     let mut machine = shop();
     ask!(machine, ls, LsRequest);
-    machine.write("models/rated.py", "def rated(best):\n    return best\n");
+    machine.write(
+        "code/models/rated.py",
+        "def rated(best):\n    return best\n",
+    );
     // No Python reads the inputs of the model.
     ask!(machine, ls, LsRequest);
     ask!(machine, python_status, PythonStatusRequest);
@@ -218,18 +227,18 @@ fn mg_req_1345_what_no_run_can_use_is_found_by_validate() {
     // A secret whose file is missing, a column no run carries, and a fresh
     // table that reads no source.
     machine.write(
-        "sources/crm.toml",
+        "code/sources/crm.toml",
         "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"crm\" }\n\
          [tables.people]\n",
     );
     machine.write(
-        "models/gold/trade/mergus.toml",
+        "code/models/gold/trade/mergus.toml",
         "[best]\nfresh = \"1 hour\"\n",
     );
-    machine.write("models/listed.sql", "SELECT [id] AS ids FROM orders\n");
+    machine.write("code/models/listed.sql", "SELECT [id] AS ids FROM orders\n");
     ask!(machine, validate, ValidateRequest);
     machine.write(
-        "sources/till.toml",
+        "code/sources/till.toml",
         "kind = \"database\"\nengine = \"postgresql\"\nconnection = { file = \"keys/till\" }\n\
          [tables.sales]\n",
     );
@@ -241,7 +250,7 @@ fn mg_req_1345_what_no_run_can_use_is_found_by_validate() {
 fn mg_req_0432_a_plan_says_what_the_copied_tables_cost() {
     let mut machine = shop();
     let source = |name: &str, more: &str| {
-        let path = format!("sources/{name}.toml");
+        let path = format!("code/sources/{name}.toml");
         let engine = "kind = \"database\"\nengine = \"duckdb\"";
         (
             path,
@@ -256,7 +265,7 @@ fn mg_req_0432_a_plan_says_what_the_copied_tables_cost() {
         machine.write(&path, &text);
     }
     ask!(machine, plan, PlanRequest, word("orders"));
-    let plans = files_of(&machine.files, Path::new("/work/shop/.mergus/plans"));
+    let plans = files_of(&machine.files, &work("plans"));
     assert_eq!(plans.len(), 1);
     assert_story!(machine, "plan_costs");
 }
@@ -264,7 +273,10 @@ fn mg_req_0432_a_plan_says_what_the_copied_tables_cost() {
 #[test]
 fn mg_req_0682_the_python_a_project_sets_is_the_one_used() {
     let mut machine = shop();
-    machine.write("models/rated.py", "def rated(best):\n    return best\n");
+    machine.write(
+        "code/models/rated.py",
+        "def rated(best):\n    return best\n",
+    );
     let rated = || word("rated");
     // Ctrl-C while the environment is made ends each command as cancelled.
     machine.cancelled = true;
@@ -273,7 +285,7 @@ fn mg_req_0682_the_python_a_project_sets_is_the_one_used() {
     ask!(machine, run, RunRequest, rated());
     machine.cancelled = false;
     machine.write(
-        "project.toml",
+        "code/project.toml",
         "name = \"shop\"\n[python]\ninterpreter = \"tools/python\"\n[parameters]\nleast = 2\n",
     );
     ask!(machine, ls, LsRequest);

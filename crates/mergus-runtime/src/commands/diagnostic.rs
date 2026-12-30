@@ -4,7 +4,6 @@
 use std::fmt;
 
 use mergus_contracts::{Diagnostic, Language, Location, Text, Told, text};
-use mergus_cycle::StorageProblem;
 use mergus_security::StoreError;
 use mergus_source::{IndexWarning, Severity, SourceProblem};
 
@@ -123,15 +122,6 @@ impl From<&CommandError> for Diagnostic {
 pub(super) fn source_diagnostic(problem: &SourceProblem) -> Diagnostic {
     Diagnostic {
         warning: problem.severity() == Severity::Warning,
-        location: Some(Location::at(problem.path(), Some(problem.line()))),
-        ..Diagnostic::of_code(problem.code(), problem.text())
-    }
-}
-
-/// The diagnostic of a problem of the storage of the zones, located at its file and line
-/// (MG-REQ-0501).
-pub(super) fn storage_diagnostic(problem: &StorageProblem) -> Diagnostic {
-    Diagnostic {
         location: Some(Location::at(problem.path(), Some(problem.line()))),
         ..Diagnostic::of_code(problem.code(), problem.text())
     }

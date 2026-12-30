@@ -45,11 +45,14 @@ fn strip(text: &str) -> String {
     out
 }
 
-/// A project with two errors in `project.toml` and one in `models/`.
+/// A project with two errors in `code/project.toml` and one in `models/`.
 fn three_errors() -> SimFileSystem {
     project(&[
-        ("project.toml", "name = \"sales\"\nnmae = \"x\"\nfoo = 1\n"),
-        ("models/Orders.sql", "select 1"),
+        (
+            "code/project.toml",
+            "name = \"sales\"\nnmae = \"x\"\nfoo = 1\n",
+        ),
+        ("code/models/Orders.sql", "select 1"),
     ])
 }
 
@@ -77,7 +80,7 @@ fn mg_req_1321_output_mode_detection() {
 
 #[test]
 fn mg_req_1322_error_layout() {
-    let files = project(&[("project.toml", "name = \"sales\"\nnmae = \"x\"\n")]);
+    let files = project(&[("code/project.toml", "name = \"sales\"\nnmae = \"x\"\n")]);
     let json = human(&files, &["validate", "--json"], false, &[]);
     let diagnostic = &json.of("diagnostic")[0];
     let message = diagnostic["message"].as_str().unwrap();
@@ -86,7 +89,7 @@ fn mg_req_1322_error_layout() {
     let outcome = human(&files, &["validate"], false, &[]);
     let expected = format!(
         "error[MG-0304]: {message}\n\
-         \x20 --> project.toml:2\n\
+         \x20 --> code/project.toml:2\n\
          \x20  |\n\
          \x202 | nmae = \"x\"\n\
          \x20  | ^\n\
@@ -109,12 +112,11 @@ fn mg_req_1322_error_layout() {
 #[test]
 fn mg_req_1346_2_the_caret_is_at_the_column_of_the_error() {
     let files = project(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("models/orders.sql", "SELECT\n  1 AS id, FROM WHERE\n"),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/models/orders.sql", "SELECT\n  1 AS id, FROM WHERE\n"),
     ]);
     let outcome = human(&files, &["validate"], false, &[]);
-    let start =
-        "  --> models/orders.sql:2:17\n   |\n 2 |   1 AS id, FROM WHERE\n   |                 ^\n";
+    let start = "  --> code/models/orders.sql:2:17\n   |\n 2 |   1 AS id, FROM WHERE\n   |                 ^\n";
     let (_, shown) = outcome.stderr.split_once('\n').unwrap();
     assert!(shown.starts_with(start), "{}", outcome.stderr);
 }
@@ -129,7 +131,11 @@ fn mg_req_1323_errors_grouped_by_file() {
         .collect();
     assert_eq!(
         arrows,
-        ["models/Orders.sql", "project.toml:2", "project.toml:3"],
+        [
+            "code/models/Orders.sql",
+            "code/project.toml:2",
+            "code/project.toml:3"
+        ],
         "{}",
         outcome.stderr
     );
@@ -222,7 +228,7 @@ fn modes_and_verbosity_3() {
         verbose.stderr.replace(&format!("{}\n", stages[0]), ""),
         normal.stderr
     );
-    let clean = project(&[("project.toml", PROJECT)]);
+    let clean = project(&[("code/project.toml", PROJECT)]);
     assert_eq!(
         human(&clean, &["validate", "--quiet"], false, &[]).stderr,
         ""
@@ -237,7 +243,7 @@ fn modes_and_verbosity_3() {
 
 /// MG-REQ-1347.4: `--quiet` with `--verbose` is an invalid command line.
 fn modes_and_verbosity_4() {
-    let clean = project(&[("project.toml", PROJECT)]);
+    let clean = project(&[("code/project.toml", PROJECT)]);
     for args in [
         &["validate", "--quiet", "--verbose", "--json"][..],
         &["--verbose", "validate", "--quiet", "--json"][..],

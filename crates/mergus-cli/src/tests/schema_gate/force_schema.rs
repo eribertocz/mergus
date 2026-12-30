@@ -66,7 +66,7 @@ fn mg_req_0233_forced_schema_change_is_recorded() {
     let forced = run_on(&files, &database, 7, &args);
     // MG-REQ-0233.2: the run publishes, its exit code the rest of the run's.
     assert_eq!(forced.exit, 0, "{forced:?}");
-    assert!(published(&files, &gold).is_some(), "{forced:?}");
+    assert!(published(&files).is_some(), "{forced:?}");
     let found = warnings_before_published(&forced);
     let (last, findings) = found.split_last().unwrap();
     assert!(!findings.is_empty(), "{forced:?}");

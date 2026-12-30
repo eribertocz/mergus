@@ -5,10 +5,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use mergus_ops::{Follower, OpsSettings, incident_states};
-use mergus_ports::{Database, Entry, FileSystem};
+use mergus_ports::{Database, FileSystem};
 use serde_json::{Value, json};
 
 use crate::commands::dev::watch::Watched;
+use crate::commands::error::CommandError;
 use crate::commands::ops;
 use crate::commands::ports::Ports;
 use crate::{Listening, LiveEvent};
@@ -17,8 +18,8 @@ use crate::{Listening, LiveEvent};
 /// hand.
 const FILES_EVERY: u32 = 5;
 
-/// The file whose settings say where the ops directory is.
-const PROJECT_TOML: &str = "project.toml";
+/// The file whose settings say where operations is.
+const PROJECT_TOML: &str = "code/project.toml";
 
 /// Watches a project and tells the pages what changes in it. It takes no lock of the project.
 pub(super) struct Watcher<'a> {
@@ -34,18 +35,22 @@ pub(super) struct Watcher<'a> {
 
 impl<'a> Watcher<'a> {
     /// Watches the project at `root` from now on, for the pages of `listening`.
-    pub(super) fn new(ports: &Ports<'a>, root: &'a Path, listening: &'a dyn Listening) -> Self {
-        let settings = ops::settings(ports, root);
-        Self {
+    pub(super) fn new(
+        ports: &Ports<'a>,
+        root: &'a Path,
+        listening: &'a dyn Listening,
+    ) -> Result<Self, CommandError> {
+        let settings = ops::settings(ports, root)?;
+        Ok(Self {
             root,
             listening,
-            journals: Follower::new(ports.files, settings.clone()),
+            journals: Follower::new(ports.files, ports.ops_database, settings.clone()),
             project: Watched::new(ports.files, root),
             incidents: Incidents::new(ports.files, ports.ops_database, &settings),
             settings,
             looks: 0,
             ports: ports.machine(),
-        }
+        })
     }
 
     /// Tells what happened since the last look.
@@ -87,11 +92,16 @@ impl<'a> Watcher<'a> {
         self.tell("project_changed", &json!({ "paths": paths }));
     }
 
-    /// Follows the ops directory that `project.toml` names now, when it is another one.
+    /// Follows the operations that `project.toml` names now, when they are others.
     fn moved_ops(&mut self) {
-        let settings = ops::settings_of(self.ports.files, self.root);
-        if settings.database() != self.settings.database() {
-            self.journals = Follower::new(self.ports.files, settings.clone());
+        let Ok(settings) = ops::settings(&self.ports, self.root) else {
+            return;
+        };
+        if settings.place.name() != self.settings.place.name()
+            || settings.work != self.settings.work
+        {
+            self.journals =
+                Follower::new(self.ports.files, self.ports.ops_database, settings.clone());
             self.incidents = Incidents::new(self.ports.files, self.ports.ops_database, &settings);
             self.settings = settings;
             self.tell("resync", &json!({}));
@@ -106,15 +116,10 @@ impl<'a> Watcher<'a> {
     }
 }
 
-/// The incidents of an ops database, read again after it changes: the server never keeps it
-/// open, so a run that ends meanwhile waits for a moment only (MG-REQ-1430.3).
+/// The incidents of operations, read again after they change.
 struct Incidents<'a> {
-    files: &'a dyn FileSystem,
-    database: Option<&'a dyn Database>,
-    settings: OpsSettings,
-    /// The database and its write-ahead log as they were when it was last read.
-    read_at: [Option<Entry>; 2],
-    /// The state of each incident then; `None` until it is read once.
+    operations: mergus_ops::Watched<'a>,
+    /// The state of each incident when they were last read; `None` until they are read once.
     states: Option<BTreeMap<String, String>>,
 }
 
@@ -126,10 +131,7 @@ impl<'a> Incidents<'a> {
         settings: &OpsSettings,
     ) -> Self {
         let mut incidents = Self {
-            files,
-            database,
-            settings: settings.clone(),
-            read_at: [None, None],
+            operations: mergus_ops::Watched::new(files, database, settings),
             states: None,
         };
         incidents.moved();
@@ -137,38 +139,17 @@ impl<'a> Incidents<'a> {
     }
 
     /// The incidents opened, or moved to another state, since the last look, each with its
-    /// state. A database that another process holds now is read at the next look.
+    /// state. Operations that cannot be read now are read at the next look.
     fn moved(&mut self) -> BTreeMap<String, String> {
-        let nothing = BTreeMap::new();
-        let Some(database) = self.database else {
-            return nothing;
+        let Some(states) = self.operations.changed(incident_states) else {
+            return BTreeMap::new();
         };
-        let now = self.written();
-        if self.states.is_some() && now == self.read_at {
-            return nothing;
-        }
-        let Ok(states) = incident_states(database, &self.settings) else {
-            return nothing;
-        };
-        self.read_at = now;
-        let before = self.states.replace(states.clone());
-        let Some(before) = before else {
-            return nothing;
+        let Some(before) = self.states.replace(states.clone()) else {
+            return BTreeMap::new();
         };
         states
             .into_iter()
             .filter(|(id, state)| before.get(id) != Some(state))
             .collect()
-    }
-
-    /// The database and its write-ahead log as they are now.
-    fn written(&self) -> [Option<Entry>; 2] {
-        let database = self.settings.database();
-        let mut log = database.clone().into_os_string();
-        log.push(".wal");
-        [
-            self.files.entry(&database).ok(),
-            self.files.entry(Path::new(&log)).ok(),
-        ]
     }
 }

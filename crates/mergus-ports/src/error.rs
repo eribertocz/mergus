@@ -58,11 +58,19 @@ pub enum PortError {
         /// The `sslmode` it sets.
         sslmode: String,
     },
-    /// A DuckLake catalog attached with the `ENCRYPTED` option exists and is not encrypted
-    /// (MG-REQ-0515.3).
-    UnencryptedCatalog {
-        /// The metadata database of the catalog, as attached.
+    /// A DuckLake store that exists is encrypted and the project says that it is not, or the
+    /// other way (MG-REQ-0543.3). Nothing was changed.
+    OtherEncryption {
+        /// The database of the catalog, without its connection.
         catalog: String,
+        /// Whether the store is encrypted.
+        encrypted: bool,
+    },
+    /// Other writers of the same database kept this one from writing, up to the limit of tries
+    /// (MG-REQ-0532.4). Nothing was written.
+    Contended {
+        /// The database's own text.
+        detail: String,
     },
     /// The folder of a DuckLake store was moved or copied without a data file its current version
     /// needs (MG-REQ-0530.3). Nothing was changed.
@@ -190,9 +198,12 @@ impl PortError {
                 connection,
                 sslmode,
             } => message!("ports-unverified-tls", connection, sslmode),
-            Self::UnencryptedCatalog { catalog } => {
-                message!("ports-unencrypted-catalog", catalog)
-            }
+            Self::OtherEncryption {
+                catalog,
+                encrypted: true,
+            } => message!("ports-encrypted-catalog", catalog),
+            Self::OtherEncryption { catalog, .. } => message!("ports-unencrypted-catalog", catalog),
+            Self::Contended { detail } => message!("ports-contended", detail),
             Self::MovedWithoutData { file, folder } => {
                 message!("ports-moved-without-data", file, folder)
             }
@@ -214,6 +225,8 @@ impl PortError {
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::SessionParameterSet { .. } => Some("MG-0410"),
+            Self::OtherEncryption { .. } => Some("MG-0512"),
+            Self::Contended { .. } => Some("MG-0515"),
             Self::UnverifiedTls { .. } => Some("MG-1013"),
             Self::ExtensionRejected { .. } => Some("MG-1014"),
             Self::LockRefused { .. } => Some("MG-0103"),
@@ -245,7 +258,8 @@ impl PortError {
             | Self::Conflict(_)
             | Self::Refused(_)
             | Self::UnsupportedType(_)
-            | Self::UnencryptedCatalog { .. }
+            | Self::OtherEncryption { .. }
+            | Self::Contended { .. }
             | Self::OtherDataPath { .. }
             | Self::PythonSyntax { .. }
             | Self::Cancelled => None,

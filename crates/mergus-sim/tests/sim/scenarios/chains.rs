@@ -2,18 +2,21 @@
 //! draws, each one followed by its line in the audit log, as a command ends. After every step
 //! the two hash chains verify as `mergus audit verify` walks them: the manifest chain of the
 //! environment ([`manifest_chain`]) and the chain of the audit log ([`verify_audit`]).
-//! A crash can stop the process anywhere: in stage 6, or while the audit line is appended.
+//! A crash can stop the process anywhere in stage 6, and then nothing appends the line.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use mergus_ops::{AuditEntry, OpsSettings, append_audit};
-use mergus_ports::{Clock, FileSystem, PortError};
+use mergus_ops::tables::AUDIT_LOG;
+use mergus_ops::{AuditEntry, OpsPlace, OpsSettings, OpsStore, append_audit, audit_log};
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
+use mergus_ports::{Clock, Environment, FileSystem, SqlValue, sql};
 use mergus_project::{Configuration, read_configuration};
 use mergus_publish::manifest_chain;
 use mergus_security::verify_audit;
-use mergus_sim::{FaultClass, Reached, Scenario, Violation};
+use mergus_sim::{FaultClass, Reached, Scenario, SimFileSystem, SimOperations, Violation};
 
+use crate::differential::real::{Scratch, scratch};
 use crate::scenarios::files::RunFiles;
 use crate::scenarios::pointer::{
     Fault, Publication, crash_of, draw_fault, draw_writes, gold_faults,
@@ -31,13 +34,8 @@ const CAMPAIGN: Campaign = Campaign {
 /// How many tables a world has.
 const TABLES: usize = 3;
 
-/// The project whose gold is the world's.
+/// The project whose published documents are the world's.
 const ROOT: &str = "/project";
-
-/// Its `project.toml`: a local gold at the location of the world's catalog.
-fn project_toml() -> String {
-    format!("name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"{GOLD}\"\n")
-}
 
 /// INV-09 over publications that crash, fail or pin a version gold did not commit.
 pub struct ChainsVerify;
@@ -46,6 +44,8 @@ pub struct ChainsVerify;
 pub struct Chained {
     world: World,
     configuration: Configuration,
+    operations: SimOperations,
+    _dir: Scratch,
     seed: u64,
     runs: u64,
     reached: Reached,
@@ -54,12 +54,20 @@ pub struct Chained {
 impl Chained {
     fn new(world: World, seed: u64) -> Self {
         let root = Path::new(ROOT);
-        world.files.create_dir_all(root).unwrap();
+        world.files.create_dir_all(&root.join("code")).unwrap();
         world
-            .save(&root.join("project.toml"), project_toml().as_bytes())
+            .save(&root.join("code/project.toml"), b"name = \"sales\"\n")
             .unwrap();
         let configuration = read_configuration(&*world.files, root).unwrap();
+        // The operations are SQLite, so they are in a real file.
+        let dir = scratch("operations");
+        let cache = RealEnvironment
+            .cache_dir()
+            .unwrap_or_else(|| PathBuf::from("/nonexistent"));
+        let engine = Box::new(RealDatabase::new(&cache));
         Self {
+            operations: SimOperations::in_file(engine, &dir.join("operations.sqlite")),
+            _dir: dir,
             world,
             configuration,
             seed,
@@ -69,8 +77,19 @@ impl Chained {
     }
 
     /// The audit log of the project.
-    fn audit(&self) -> PathBuf {
-        OpsSettings::of_project(Path::new(ROOT), None).audit()
+    fn audit(&self) -> Result<String, Violation> {
+        // It is there once its first line was appended.
+        let there = |file: &Path| RealFileSystem.exists(file).unwrap_or(true);
+        if !self.operations.file().is_some_and(there) {
+            return Ok(String::new());
+        }
+        let settings = settings();
+        let files = SimFileSystem::new();
+        let file = settings.place.file().unwrap();
+        files.create_dir_all(file.parent().unwrap()).unwrap();
+        files.write(file, b"").unwrap();
+        audit_log(&self.operations, &files, &settings)
+            .map_err(|error| Violation::new(format!("INV-09: {error}")))
     }
 
     /// Walks both chains as `mergus audit verify` does, failing on the first break.
@@ -82,20 +101,18 @@ impl Chained {
         ensure(chain.broken.is_empty(), || {
             format!("INV-09: the manifest chain breaks: {:?}", chain.broken)
         })?;
-        let log = match files.read(&self.audit()) {
-            Ok(bytes) => String::from_utf8(bytes).map_err(|error| broken(error.to_string()))?,
-            Err(PortError::NotFound(_)) => String::new(),
-            Err(error) => {
-                return Err(broken(
-                    error.text::<mergus_contracts::Text, _>().to_string(),
-                ));
-            }
-        };
+        let log = self.audit()?;
         let check = verify_audit(&log);
         ensure(check.findings.is_empty(), || {
             format!("INV-09: the audit log breaks: {:?}", check.findings)
         })
     }
+}
+
+/// The operations of the project.
+fn settings() -> OpsSettings {
+    let root = Path::new(ROOT);
+    OpsSettings::new(OpsPlace::in_project(root), PathBuf::from("/work"), None)
 }
 
 impl Scenario for ChainsVerify {
@@ -164,8 +181,8 @@ fn apply(state: &mut Chained, step: &Publication) -> Result<(), Violation> {
         host: None,
         exit_code: u8::from(result),
     };
-    let settings = OpsSettings::of_project(Path::new(ROOT), None);
-    let appended = append_audit(&files, &settings, &entry, None, &*world.clock);
+    let ports: (_, &dyn FileSystem, _) = (&state.operations as _, &files, &*world.clock as _);
+    let appended = append_audit(ports, &settings(), &entry, None);
     let met =
         (catalog_error && step.fault == Fault::Gold).then_some(FaultClass::DuckLakeCatalogError);
     state.reached.step(crash.reached(), met);
@@ -181,6 +198,7 @@ fn mg_req_0148_hash_chains_verify() {
     simulate(&CAMPAIGN, ChainsVerify);
 }
 
+// size: one world for each chain: its edit, and the violation it gives
 #[test]
 fn mg_req_0148_an_edited_chain_is_a_violation() {
     // The check of the scenario sees a break in either chain.
@@ -197,11 +215,23 @@ fn mg_req_0148_an_edited_chain_is_a_violation() {
     };
 
     let state = fresh();
-    let files: &dyn FileSystem = &*state.world.files;
-    let log = String::from_utf8(files.read(&state.audit()).unwrap()).unwrap();
+    let log = state.audit().unwrap();
     let edited = log.replacen("\"exit_code\":0", "\"exit_code\":1", 1);
     assert_ne!(edited, log);
-    files.write(&state.audit(), edited.as_bytes()).unwrap();
+    let mut store = OpsStore::open(
+        &state.operations,
+        &SimFileSystem::new(),
+        &settings(),
+        &*state.world.clock,
+    )
+    .unwrap();
+    let edit = sql!(
+        "UPDATE {log} SET line = ? WHERE line_number = 1",
+        log = store.table(&AUDIT_LOG)
+    );
+    let line = SqlValue::Text(edited.lines().next().unwrap().to_owned());
+    assert_eq!(store.execute(&edit, &[line]).unwrap(), 1);
+    drop(store);
     let violation = state.verify().unwrap_err().to_string();
     assert!(violation.contains("the audit log breaks"), "{violation}");
 

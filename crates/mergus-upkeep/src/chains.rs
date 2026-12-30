@@ -2,8 +2,9 @@
 
 use std::path::Path;
 
-use mergus_contracts::{Diagnostic, Location, Told, text};
-use mergus_ports::{FileSystem, PortError};
+use mergus_contracts::{Diagnostic, Told, text};
+use mergus_ops::OpsPlace;
+use mergus_ports::FileSystem;
 use mergus_project::Configuration;
 use mergus_publish::manifest_chain;
 use mergus_security::verify_audit;
@@ -44,28 +45,18 @@ pub fn environment_chain(
     Ok((chain.length, broken.collect()))
 }
 
-/// Walks the audit log at `path` of the project at `root` and returns how many lines it holds
-/// and a finding `MG-1015` for each line that breaks its chain. A missing log is an empty
-/// chain.
-///
-/// # Errors
-///
-/// Fails with [`UpkeepError::Unreadable`] when the log cannot be read.
-pub fn audit_chain(
-    files: &dyn FileSystem,
-    root: &Path,
-    path: &Path,
-) -> Result<(usize, Vec<Diagnostic>), UpkeepError> {
-    let log = match files.read(path) {
-        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-        Err(PortError::NotFound(_)) => String::new(),
-        Err(error) => return Err(UpkeepError::Unreadable(error.text())),
+/// Walks `log`, the audit log of the operations at `place` of the project at `root`, and returns
+/// how many lines it holds and a finding `MG-1015` for each line that breaks its chain. An empty
+/// log is an empty chain.
+#[must_use]
+pub fn audit_chain(log: &str, root: &Path, place: &OpsPlace) -> (usize, Vec<Diagnostic>) {
+    let audit = verify_audit(log);
+    let file = match place.file() {
+        Some(file) => relative(root, file),
+        None => place.name(),
     };
-    let audit = verify_audit(&log);
-    let file = relative(root, path);
-    let broken = audit.findings.iter().map(|finding| Diagnostic {
-        location: Some(Location::at(&file, Some(finding.line))),
-        ..Diagnostic::of_code(
+    let broken = audit.findings.iter().map(|finding| {
+        Diagnostic::of_code(
             AUDIT_BROKEN,
             text!(
                 "upkeep-audit-chain",
@@ -75,7 +66,7 @@ pub fn audit_chain(
             ),
         )
     });
-    Ok((audit.entries, broken.collect()))
+    (audit.entries, broken.collect())
 }
 
 /// `path` relative to `root`, with `/` separators (MG-REQ-0296.4).

@@ -1,3 +1,4 @@
+// size: one harness: every simulated port of the binary and the projects its tests share
 //! Tests of the binary, run on the simulated ports of `mergus-sim`.
 
 mod alerts;
@@ -54,27 +55,63 @@ mod storage;
 mod summaries;
 mod typing;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use mergus_ports::real::RealDatabase;
-use mergus_ports::{Database, FileSystem, Keychain, PythonInstaller, Random, Timestamp};
+use mergus_catalog::CatalogStore;
+use mergus_ports::real::{RealDatabase, RealEnvironment};
+use mergus_ports::{
+    Database, Environment as _, FileSystem, Keychain, PythonInstaller, Random, Timestamp,
+};
 use mergus_sim::{
-    ClockFaults, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimPythonInstaller,
-    SimRandom,
+    ClockFaults, SeenDatabase, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimOperations,
+    SimPythonInstaller, SimRandom,
 };
 use serde_json::Value;
 
 use mergus_runtime::{Call, Person, Ports};
 
 use crate::run::run;
-pub(crate) use typing::{MemoryOps, NoInput, NoNetwork};
+pub(crate) use typing::{NoInput, NoNetwork};
 
 /// The root of the simulated project.
 pub(crate) const ROOT: &str = "/work/sales";
 
 /// The user cache directory of every simulated run.
 pub(crate) const CACHE_DIR: &str = "/home/ana/.cache";
+
+/// The place `part` has in the work folder of the project at [`ROOT`] (MG-REQ-0540.1).
+pub(crate) fn work(part: &str) -> PathBuf {
+    let cache = Path::new(CACHE_DIR).join("mergus");
+    let folder = mergus_project::work_folder(&cache, Path::new(ROOT));
+    let parts = part.split('/').filter(|part| !part.is_empty());
+    parts.fold(folder, |path, part| path.join(part))
+}
+
+/// [`work`] as messages show it.
+pub(crate) fn worked(part: &str) -> String {
+    work(part).display().to_string()
+}
+
+/// The published documents of the project at [`ROOT`] (MG-REQ-0538.4).
+pub(crate) fn store_of(files: &dyn FileSystem) -> CatalogStore<'_> {
+    CatalogStore::local(files, &Path::new(ROOT).join("mergus/published"))
+}
+
+/// Checks that a command left nothing: neither in the project nor in its work folder.
+pub(crate) fn nothing_kept(files: &dyn FileSystem) {
+    for place in [work(""), Path::new(ROOT).join("mergus")] {
+        assert!(!files.exists(&place).unwrap(), "{}", place.display());
+    }
+}
+
+/// Checks that a run stopped before it executed: nothing is computed nor published.
+pub(crate) fn nothing_executed(files: &dyn FileSystem) {
+    let manifests = Path::new(ROOT).join("mergus/published/catalog/manifests");
+    for place in [work("candidates"), work("runs"), manifests] {
+        assert!(!files.exists(&place).unwrap(), "{}", place.display());
+    }
+}
 
 /// The wall-clock time the simulated clock starts at: 2026-11-22T23:15:14.123456Z, rounded
 /// down.
@@ -87,11 +124,17 @@ static SQL_PARSER: LazyLock<once::Counting> = LazyLock::new(once::Counting::new)
 /// The children of every simulated run: none is queued, and its process id is 4242.
 static SPAWNER: LazyLock<mergus_sim::SimSpawner> = LazyLock::new(mergus_sim::SimSpawner::default);
 
-/// The ops database of every simulated run.
-static OPS_DATABASE: LazyLock<MemoryOps> =
-    LazyLock::new(|| MemoryOps(RealDatabase::new(Path::new(""))));
+/// The operations of every simulated run, forgotten when it ends.
+static OPS_DATABASE: LazyLock<SimOperations> =
+    LazyLock::new(|| SimOperations::in_memory(Box::new(extended())));
 
-/// A valid `project.toml`.
+/// The real DuckDB with the extensions of the user cache, which operations in SQLite needs.
+pub(crate) fn extended() -> RealDatabase {
+    let cache = RealEnvironment.cache_dir();
+    RealDatabase::new(&cache.unwrap_or_else(|| PathBuf::from("/nonexistent")))
+}
+
+/// A valid `code/project.toml`.
 pub(crate) const PROJECT: &str = "name = \"sales\"\n";
 
 /// What one run of the binary printed and returned.
@@ -212,7 +255,7 @@ impl Setup<'_> {
         self.run_ports(config_dir, keychain, stdin, database, cancel, &process)
     }
 
-    /// Runs the binary on simulated ports and `database`, whose ops database is `ops`.
+    /// Runs the binary on simulated ports and `database`, whose operations is `ops`.
     pub(crate) fn run_with_ops_and_database(
         &self,
         ops: &dyn Database,
@@ -267,6 +310,8 @@ impl Setup<'_> {
             Timestamp::from_unix_nanos(START),
             ClockFaults::default(),
         );
+        let ops = SeenDatabase::new(ops, self.files);
+        let database = database.map(|database| SeenDatabase::new(database, self.files));
         let person = typing::Console::new(self.input, self.terminal, stdin);
         let ports = Ports {
             environment: &environment,
@@ -275,12 +320,12 @@ impl Setup<'_> {
             random: self.random,
             sql_parser: &*SQL_PARSER,
             keychain,
-            database,
+            database: database.as_ref().map(|database| database as &dyn Database),
             spawner: &*SPAWNER,
             python,
             process,
             witness: None,
-            ops_database: Some(ops),
+            ops_database: Some(&ops),
             network: &NoNetwork,
         };
         let call = Call {
@@ -349,11 +394,11 @@ pub(crate) fn exists(files: &dyn FileSystem, path: &str) -> bool {
     files.exists(&Path::new(ROOT).join(path)).unwrap()
 }
 
-/// A project with an invalid model name and an unknown key of `project.toml`.
+/// A project with an invalid model name and an unknown key of `code/project.toml`.
 pub(crate) fn broken() -> SimFileSystem {
     project(&[
-        ("project.toml", "name = \"sales\"\nnmae = \"x\"\n"),
-        ("models/Orders.sql", "select 1"),
+        ("code/project.toml", "name = \"sales\"\nnmae = \"x\"\n"),
+        ("code/models/Orders.sql", "select 1"),
     ])
 }
 
@@ -362,37 +407,37 @@ pub(crate) fn broken() -> SimFileSystem {
 /// `finance`) reads both; `dim_customer` reads `stg_customers`.
 pub(crate) fn shop() -> SimFileSystem {
     project(&[
-        ("project.toml", PROJECT),
+        ("code/project.toml", PROJECT),
         (
-            "sources/erp.toml",
+            "code/sources/erp.toml",
             "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n",
         ),
         (
-            "sources/crm.toml",
+            "code/sources/crm.toml",
             "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"crm\" }\n[tables.customers]\n",
         ),
         (
-            "models/staging/mergus.toml",
+            "code/models/staging/mergus.toml",
             "[all]\ntags = [\"staging\"]\n",
         ),
         (
-            "models/staging/stg_orders.sql",
+            "code/models/staging/stg_orders.sql",
             "select * from raw.erp__orders\n",
         ),
         (
-            "models/staging/stg_customers.sql",
+            "code/models/staging/stg_customers.sql",
             "select * from raw.crm__customers\n",
         ),
         (
-            "models/gold/sales/mergus.toml",
+            "code/models/gold/sales/mergus.toml",
             "[fact_sales]\ntags = [\"finance\"]\n",
         ),
         (
-            "models/gold/sales/fact_sales.sql",
+            "code/models/gold/sales/fact_sales.sql",
             "select o.id from stg_orders o join stg_customers c on o.id = c.id\n",
         ),
         (
-            "models/gold/sales/dim_customer.sql",
+            "code/models/gold/sales/dim_customer.sql",
             "select * from stg_customers\n",
         ),
     ])

@@ -82,6 +82,6 @@ Execute DuckDB steps.
   plus what DuckDB holds, with no `unsafe`.
 - It does not parse `--rebuild-history` or ask for its confirmation: the CLI does, and
   passes `RebuildHistory`.
-- It does not read `ops.loads` or keep the last applied `_load_id`: the caller passes the
+- It does not read `loads` or keep the last applied `_load_id`: the caller passes the
   `ok` loads and the last applied id, and keeps the one `apply_history` returns.
 - It prints nothing and keeps no state between segments.

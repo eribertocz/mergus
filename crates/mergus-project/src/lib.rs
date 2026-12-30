@@ -3,11 +3,11 @@
 //! [`read_layout`] walks a project through the [`FileSystem`](mergus_ports::FileSystem) port
 //! given by the caller and returns its [`Layout`]: one [`Model`] per `.sql` or `.py` file
 //! under `models/`, named after the file stem (MG-REQ-0302), published as
-//! `gold.<schema>.<table>` when it sits at `models/gold/<schema>/<table>` (MG-REQ-0304). File
+//! `gold.<schema>.<table>` when it sits at `code/models/gold/<schema>/<table>` (MG-REQ-0304). File
 //! contents are never read, so no comment or decorator has meaning (MG-REQ-0301). Every
 //! failure is collected as a typed [`ProjectError`].
 //!
-//! [`read_configuration`] reads `project.toml` and every `sources/<source>.toml`, checks them
+//! [`read_configuration`] reads `project.toml` and every `code/sources/<source>.toml`, checks them
 //! against the JSON Schemas of `schemas/` of this crate (MG-REQ-0316), rejects expressions
 //! (MG-REQ-0364) and returns each file as JSON with its canonical form (MG-REQ-0318).
 //! [`key_line`] gives the line of a key in such a file, so that other crates locate their
@@ -41,11 +41,11 @@
 //!
 //! [`PartitionBy`] reads `partition_by`, `date_trunc('<grain>', <column>)` (MG-REQ-0658).
 //!
-//! [`read_macros`] runs each `macros/*.sql` through the
+//! [`read_macros`] runs each `code/macros/*.sql` through the
 //! [`Database`](mergus_ports::Database) port in a sandboxed session, which must show only new
 //! macros (MG-REQ-0641), with unique names that shadow no built-in (MG-REQ-0642); and
 //! [`Macros::fingerprint_inputs`] gives the macros a model uses, directly or through another
-//! macro, as fingerprint inputs (MG-REQ-0644). [`read_seeds`] checks each `seeds/<name>.csv`
+//! macro, as fingerprint inputs (MG-REQ-0644). [`read_seeds`] checks each `code/seeds/<name>.csv`
 //! against its `[seeds.<name>]`, hashes it for the fingerprints of its readers (MG-REQ-0645)
 //! and warns about a large one (MG-REQ-0646).
 //!
@@ -54,7 +54,7 @@
 //! are its [`PythonStep`]s (MG-REQ-0612), each returns a Polars LazyFrame
 //! (MG-REQ-0687), each parameter is an [`InputSource`] (MG-REQ-0614); the step named like the file
 //! is the result (MG-REQ-0615), and no call makes data eager (MG-REQ-0616).
-//! [`read_python_lib`] reads `lib/*.py` the same way, and [`PythonLib::fingerprint_inputs`]
+//! [`read_python_lib`] reads `code/lib/*.py` the same way, and [`PythonLib::fingerprint_inputs`]
 //! gives the `lib` modules a model imports, directly or through each other (MG-REQ-0618);
 //! nothing else but `polars` and the standard library is imported (MG-REQ-0687.2).
 //!
@@ -75,12 +75,13 @@ mod reuse;
 mod sql;
 
 pub use config::{
-    ConfigFile, ConfigKind, Configuration, Cron, DEFAULT_EVERY, DEFAULT_PAUSE_AFTER,
-    DEFAULT_PROMOTION_BRANCH, DEFAULT_TIME_ZONE, Effective, ModelOptions, Origin, PROD, Parameter,
-    ParameterOrigin, ParameterType, ParameterValueError, Parameters, ProjectLimits, RUN_PARAMETERS,
-    RunParameter, ScalarType, Schedule, SecretForm, SecretUse, Setting, Source, Trigger,
-    TriggerKind, UndeclaredEnvironment, is_dev, key_line, parse_positive, parse_wall_time,
-    read_configuration, read_model_options, secret_references, secrets_of, toml_to_json,
+    CODE, Catalog, ConfigFile, ConfigKind, Configuration, Cron, DEFAULT_EVERY, DEFAULT_PAUSE_AFTER,
+    DEFAULT_PROMOTION_BRANCH, DEFAULT_TIME_ZONE, Effective, MERGUS, ModelOptions, Origin, PROD,
+    Parameter, ParameterOrigin, ParameterType, ParameterValueError, Parameters, ProjectLimits,
+    RUN_PARAMETERS, RunParameter, ScalarType, Schedule, SecretForm, SecretUse, Setting, Source,
+    Trigger, TriggerKind, UndeclaredEnvironment, Warehouse, catalog_of, dev_folder, is_dev,
+    key_line, parse_positive, parse_wall_time, plain, read_configuration, read_model_options,
+    secret_references, secrets_of, toml_to_json, work_folder,
 };
 pub use error::{
     LayoutError, NameKind, ParameterError, ProjectError, ProjectWarning, PythonModelError,

@@ -75,8 +75,12 @@ impl DatabaseConnection for Changing {
         self.inner.append_arrow(table, batch)
     }
 
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
-        self.inner.attach_ducklake(catalog)
+    fn attach_ducklake(
+        &mut self,
+        catalog: &DuckLakeCatalog,
+        access: &mergus_ports::DuckLakeAccess,
+    ) -> Result<(), PortError> {
+        self.inner.attach_ducklake(catalog, access)
     }
 
     fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
@@ -243,7 +247,7 @@ fn change_both(marks: &Marks) -> String {
 #[test]
 fn mg_req_0465_change_during_a_load_is_not_lost() {
     for marks in &MARKS {
-        for crash in 1..=4 {
+        for crash in 1..=3 {
             let mut shop = Shop::new(marks);
             shop.dies(crash);
             shop.execute(&change_both(marks));
@@ -297,19 +301,19 @@ fn mg_req_0465_change_between_two_interruptions_is_not_lost() {
     }
 }
 
-/// The row of `raw._load_bounds` comes with the first rows of its load, the next load that
-/// writes rows replaces it, and a load that changes nothing commits nothing (MG-REQ-0465.1,
-/// MG-REQ-0465.5).
+/// The row of `mergus.load_bounds` comes with the first rows of its load, the next load that
+/// writes rows replaces it, and a load that changes nothing commits its mark only
+/// (MG-REQ-0465.1, MG-REQ-0465.5).
 #[test]
 fn mg_req_0465_5_one_bound_for_each_table() {
     let marks = &MARKS[2];
     let mut shop = Shop::new(marks);
     shop.dies(1);
     let row = |shop: &Shop| {
-        let bounds = shop.world.raw.latest("_load_bounds");
+        let bounds = shop.world.store.latest("mergus.load_bounds");
         let schema = bounds.schema();
         let names: Vec<&String> = schema.fields().iter().map(|field| field.name()).collect();
-        assert_eq!(names, ["source", "table", "load_id", "column", "bound"]);
+        assert_eq!(names, ["connection", "table", "load_id", "column", "bound"]);
         let cells = names.iter().map(|name| texts(&bounds, name));
         cells
             .map(|cells| {
@@ -320,9 +324,12 @@ fn mg_req_0465_5_one_bound_for_each_table() {
     };
     let first = shop.load().load_id;
     assert_eq!(row(&shop), ["erp", "sales", &first, "updated_at", "100"]);
-    let commits = shop.world.raw.commits();
+    let writes = shop.world.store.writes.len();
     assert_eq!(shop.load().watermark, marks.text(0));
-    assert_eq!(shop.world.raw.commits(), commits);
+    let [(mark, _)] = &shop.world.store.writes[writes..] else {
+        panic!("not its mark only");
+    };
+    assert_eq!(mark, "mergus.loads");
     assert_eq!(row(&shop), ["erp", "sales", &first, "updated_at", "100"]);
     shop.execute(&change("2", 7, marks.values[1]));
     let third = shop.load().load_id;
@@ -358,7 +365,7 @@ fn mg_req_0465_2_a_load_without_a_bound_says_so() {
     let mut shop = Shop::new(&MARKS[2]);
     shop.execute("UPDATE erp.sales SET updated_at = NULL");
     shop.dies(1);
-    let bounds = shop.world.raw.latest("_load_bounds");
+    let bounds = shop.world.store.latest("mergus.load_bounds");
     assert_eq!(texts(&bounds, "bound"), [None]);
     let resumed = shop.load();
     assert!(resumed.resumed);

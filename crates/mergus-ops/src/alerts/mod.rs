@@ -1,5 +1,5 @@
 //! Alerts (MG-REQ-1124, MG-REQ-1125): at each check, the incidents of an environment are
-//! opened and resolved in `ops.incidents` and `ops.alerts`, then the event of each one not yet
+//! opened and resolved in `incidents` and `alerts`, then the event of each one not yet
 //! sent goes to the webhook of `[alerts]` as a `mergus_alert` document.
 //!
 //! [`run_findings`] decides what the end of a run opens and resolves from its journal and its
@@ -52,14 +52,14 @@ const CODED: [(AlertKind, &str, &str); 4] = [
     ),
 ];
 
-/// How long a check waits for a busy ops database before the decisions of the run are lost
+/// How long a check waits for a busy operations before the decisions of the run are lost
 /// (MG-REQ-1124.6).
 const BUSY: Duration = Duration::from_secs(10);
 
-/// How long a check waits between two tries of a busy ops database.
+/// How long a check waits between two tries of a busy operations.
 const BUSY_PAUSE: Duration = Duration::from_millis(250);
 
-/// The name of `kind`, as `ops.alerts.kind` and the document write it.
+/// The name of `kind`, as `alerts.kind` and the document write it.
 #[must_use]
 pub fn kind_name(kind: AlertKind) -> &'static str {
     match kind {
@@ -147,7 +147,7 @@ impl Incident {
         })
     }
 
-    /// The `ops.alerts.model` of the incident: its root's name for a model or table root,
+    /// The `alerts.model` of the incident: its root's name for a model or table root,
     /// else `None` (MG-REQ-1124.5).
     #[must_use]
     pub fn model(&self) -> Option<&str> {
@@ -163,13 +163,13 @@ fn sorted(mut tables: Vec<String>) -> Vec<String> {
     tables
 }
 
-/// What resolves the open incidents of a kind and an `ops.alerts.model`, whatever their code
+/// What resolves the open incidents of a kind and an `alerts.model`, whatever their code
 /// (MG-REQ-1125.3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Resolved {
     /// The kind.
     pub kind: AlertKind,
-    /// The `ops.alerts.model`: the root model or table, `None` for an environment or
+    /// The `alerts.model`: the root model or table, `None` for an environment or
     /// schedule root.
     pub model: Option<String>,
 }
@@ -182,7 +182,7 @@ pub struct Findings {
     /// The keys whose open incidents are resolved.
     pub resolved: Vec<Resolved>,
     /// The duration of the run that ends, in milliseconds, which opens or resolves
-    /// `abnormal_duration` against the history of `ops.runs` (MG-REQ-1124.2); `None` at a
+    /// `abnormal_duration` against the history of `runs` (MG-REQ-1124.2); `None` at a
     /// check that is not the end of a run.
     pub duration_ms: Option<i64>,
 }
@@ -220,9 +220,9 @@ pub struct Check<'a> {
 /// The ports a check uses.
 #[derive(Clone, Copy)]
 pub struct AlertPorts<'a> {
-    /// Opens the ops database.
+    /// Opens operations.
     pub database: &'a dyn Database,
-    /// Holds the ops directory.
+    /// Holds the work folder.
     pub files: &'a dyn FileSystem,
     /// Sends the events (MG-REQ-1124.4).
     pub network: &'a dyn Network,
@@ -239,15 +239,15 @@ pub fn is_silent(environment: &str) -> bool {
     environment == "dev" || environment.starts_with("dev-")
 }
 
-/// Runs `check` on the ops database of `settings` in the three steps of MG-REQ-1124.5: one
+/// Runs `check` on the operations of `settings` in the three steps of MG-REQ-1124.5: one
 /// transaction opens and resolves the incidents; then, with a webhook, the events not yet
 /// sent are sent, oldest first; then each one sent is marked. Returns the warnings `MG-1104`
 /// of the events not sent, which wait for a later check. A silent environment does nothing.
 ///
 /// # Errors
 ///
-/// Fails with the error of the ops database when the first step cannot be written, after
-/// trying again for 10 seconds while it fails (MG-REQ-1124.6); nothing is recorded then.
+/// Fails with the error of the operations when the first step cannot be written, after
+/// trying again for 10 seconds while another command writes there (MG-REQ-1124.6); nothing is recorded then.
 pub fn check(
     ports: AlertPorts<'_>,
     settings: &OpsSettings,
@@ -263,7 +263,7 @@ pub fn check(
     Ok(send::send(&mut store, ports, check, webhook))
 }
 
-/// The first step, tried again while the ops database fails, for at most [`BUSY`]; the store
+/// The first step, tried again while operations are busy, for at most [`BUSY`]; the store
 /// it wrote.
 fn recorded(
     ports: AlertPorts<'_>,
@@ -273,13 +273,14 @@ fn recorded(
     let start = ports.clock.monotonic().elapsed();
     loop {
         let now = rfc3339(ports.clock.now());
-        let attempt =
-            OpsStore::open(ports.database, ports.files, settings).and_then(|mut store| {
-                record::record(&mut store, ports.random, check, &now).map(|()| store)
-            });
+        let attempt = OpsStore::open(ports.database, ports.files, settings, ports.clock).and_then(
+            |mut store| record::record(&mut store, ports.random, check, &now).map(|()| store),
+        );
         match attempt {
-            Err(OpsError::Database { .. })
-                if ports.clock.monotonic().elapsed().saturating_sub(start) < BUSY =>
+            // A wait changes only what another command does: any other error is told at once.
+            Err(error)
+                if error.met_another_writer()
+                    && ports.clock.monotonic().elapsed().saturating_sub(start) < BUSY =>
             {
                 ports.clock.sleep(BUSY_PAUSE);
             }

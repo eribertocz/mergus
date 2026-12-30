@@ -16,7 +16,7 @@ use mergus_sim::{ClockFaults, DatabaseFaults, SimClock, SimDatabase};
 
 const SNAPSHOT_EXISTS: &str =
     "SELECT count(*) AS found FROM ducklake_snapshots(?) WHERE snapshot_id = ?";
-const READ_ORDERS: &str = "SELECT * FROM \"lake\".\"orders\" AT (VERSION => ?)";
+const READ_ORDERS: &str = "SELECT * FROM \"lake\".\"main\".\"orders\" AT (VERSION => ?)";
 const CREATE_STAGE: &str = "CREATE TABLE \"mergus_stage_0\" (\"id\" BIGINT)";
 const LATEST: &str = "SELECT max(snapshot_id) AS snapshot_id FROM ducklake_snapshots(?)";
 const SNAPSHOTS: &str = "SELECT snapshot_id, epoch_us(snapshot_time) AS micros \
@@ -25,14 +25,19 @@ const EXPIRE: &str = "CALL ducklake_expire_snapshots(?, versions => [?])";
 const CLEANUP: &str = "CALL ducklake_cleanup_old_files(?, cleanup_all => true)";
 
 /// The statements `commit` runs to publish the rows staged for `orders` with append.
-const COMMIT_APPEND: [&str; 6] = [
+const COMMIT_APPEND: [&str; 8] = [
     "BEGIN TRANSACTION",
-    "CREATE TABLE IF NOT EXISTS \"lake\".\"orders\" AS SELECT * FROM \"mergus_stage_0\" LIMIT 0",
-    "SELECT column_name FROM (DESCRIBE \"lake\".\"orders\")",
-    "INSERT INTO \"lake\".\"orders\" BY NAME SELECT * FROM \"mergus_stage_0\"",
+    "CREATE SCHEMA IF NOT EXISTS \"lake\".\"main\"",
+    "CREATE TABLE IF NOT EXISTS \"lake\".\"main\".\"orders\" AS SELECT * FROM \"mergus_stage_0\" LIMIT 0",
+    "SELECT column_name FROM (DESCRIBE \"lake\".\"main\".\"orders\")",
+    "INSERT INTO \"lake\".\"main\".\"orders\" BY NAME SELECT * FROM \"mergus_stage_0\"",
+    VIEWS,
     "COMMIT",
     "DROP TABLE \"mergus_stage_0\"",
 ];
+
+/// The query of the names given to the tables of the store: none here.
+const VIEWS: &str = "SELECT schema_name || '.' || view_name, sql FROM duckdb_views() WHERE NOT internal AND database_name = ?";
 
 /// A `Database` that logs the SQL of every call of its connections, then delegates.
 #[derive(Clone)]
@@ -108,18 +113,13 @@ impl DatabaseConnection for LoggedConnection {
         self.inner.append_arrow(table, batch)
     }
 
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
-        self.push(format!("catalog {} attached", catalog.alias));
-        self.inner.attach_ducklake(catalog)
-    }
-
-    fn attach_ducklake_encrypted(
+    fn attach_ducklake(
         &mut self,
         catalog: &DuckLakeCatalog,
         access: &DuckLakeAccess,
     ) -> Result<(), PortError> {
-        self.push(format!("catalog {} attached encrypted", catalog.alias));
-        self.inner.attach_ducklake_encrypted(catalog, access)
+        self.push(format!("catalog {} attached", catalog.alias));
+        self.inner.attach_ducklake(catalog, access)
     }
 
     fn load_extension(&mut self, extension: Extension) -> Result<(), PortError> {
@@ -138,6 +138,7 @@ fn catalog() -> DuckLakeCatalog {
         alias: "lake".to_owned(),
         metadata: "metadata.ducklake".to_owned(),
         data_path: "data/".to_owned(),
+        encrypted: false,
     }
 }
 
@@ -221,7 +222,10 @@ fn mg_req_0286_write_invisible_before_commit() {
     }
     let held: ArrayRef = Arc::new(StringArray::from(vec!["id"]));
     let held = vec![RecordBatch::try_from_iter([("column_name", held)]).unwrap()];
-    database.inner.record_query(COMMIT_APPEND[2], vec![], held);
+    database.inner.record_query(COMMIT_APPEND[3], vec![], held);
+    database
+        .inner
+        .record_query(VIEWS, vec![text("lake")], Vec::new());
     let latest = vec![int_batch(&[("snapshot_id", vec![2])])];
     database
         .inner

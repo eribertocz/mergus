@@ -2,17 +2,18 @@
 //! manifests of an environment and reports every break (MG-REQ-1054.3 to MG-REQ-1054.5). It
 //! changes nothing and writes no journal.
 
-use mergus_ops::OpsSettings;
+use mergus_ops::audit_log;
 use mergus_project::read_configuration;
 use mergus_upkeep::{audit_chain, environment_chain};
 
 use crate::Outcome;
 use crate::commands::error::CommandError;
+use crate::commands::ops::settings;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::validate::collect;
-use mergus_contracts::Diagnostic;
+use mergus_contracts::{Diagnostic, Told};
 
 /// Runs `audit verify` and returns its findings. With none, it gives the length of each
 /// chain (MG-REQ-1054.5).
@@ -31,8 +32,10 @@ pub(crate) fn audit_verify(
     else {
         return Ok(diagnostics);
     };
-    let settings = OpsSettings::of_project(&root, Some(&configuration.project.value));
-    let (entries, broken) = audit_chain(ports.files, &root, &settings.audit())?;
+    let settings = settings(ports, &root)?;
+    let log = audit_log(ports.operations()?, ports.files, &settings)
+        .map_err(|error| CommandError::Unreadable(error.text()))?;
+    let (entries, broken) = audit_chain(&log, &root, &settings.place);
     diagnostics.extend(broken);
     // An undeclared environment stopped the command before it ran (MG-REQ-1206.3).
     let Ok(seen) = configuration.for_environment(environment) else {

@@ -35,6 +35,11 @@ impl StorageAdapter for Memory {
         Ok(VersionRef::new(self.versions.len().to_string()))
     }
 
+    fn discard(&mut self) -> Result<(), AdapterError> {
+        self.pending.clear();
+        Ok(())
+    }
+
     fn pin_recipe(&self, _: &str, version: &VersionRef) -> Result<PinRecipe, AdapterError> {
         Ok(PinRecipe::new(version.as_str().to_owned()))
     }

@@ -98,9 +98,9 @@ fn share(processors: u32, models: u32) -> SessionLimit {
 fn of(models: &[(&str, &str)]) -> SimFileSystem {
     let texts: Vec<(String, &str)> = models
         .iter()
-        .map(|(name, sql)| (format!("models/{name}.sql"), *sql))
+        .map(|(name, sql)| (format!("code/models/{name}.sql"), *sql))
         .collect();
-    let mut entries = vec![("project.toml", PROJECT)];
+    let mut entries = vec![("code/project.toml", PROJECT)];
     entries.extend(texts.iter().map(|(path, sql)| (path.as_str(), *sql)));
     project(&entries)
 }
@@ -135,7 +135,7 @@ fn mg_req_0716_parallelism_respects_budget() {
 fn mg_req_0716_the_tests_of_a_model_share_as_the_model() {
     let of_models = |options: &str| {
         let files = of(&[("a", ONE), ("b", "SELECT 2 AS id")]);
-        let path = Path::new(ROOT).join("models/mergus.toml");
+        let path = Path::new(ROOT).join("code/models/mergus.toml");
         files.write(&path, options.as_bytes()).unwrap();
         let limits = limits(&files, &["run", "--max-parallel", "2"], 8);
         let one = share(8, 2);

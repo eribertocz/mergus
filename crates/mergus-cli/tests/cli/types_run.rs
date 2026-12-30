@@ -8,16 +8,16 @@
 use std::path::{Path, PathBuf};
 
 use arrow::array::AsArray;
-use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
+use mergus_ports::real::{RealDatabase, RealFileSystem};
 use mergus_ports::{
-    Database, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem, SqlText, SqlValue,
-    quote_identifier, quote_literal, quote_qualified, sql,
+    Database, DatabaseLocation, FileSystem, SqlText, SqlValue, quote_identifier, quote_literal,
+    quote_qualified, sql,
 };
 use serde_json::Value;
 
 use crate::new_rows_run::can_publish;
 use crate::polars_run::polars_python;
-use crate::support::{has_extensions, mergus, new_project, run, texts, write};
+use crate::support::{has_extensions, mergus, new_project, run, store_of, texts, write};
 
 /// A type as the model writes it.
 struct Case {
@@ -189,32 +189,27 @@ fn from_py() -> String {
 
 /// The file of the gold model `name` of `root`.
 fn gold(root: &Path, name: &str) -> PathBuf {
-    root.join("models").join("gold").join("t").join(name)
+    root.join("code/models").join("gold").join("t").join(name)
 }
 
 /// The rows of the gold table `table` of `root`, as text, by position, and the type of each
 /// column.
 fn published(root: &Path, table: &str) -> (Vec<String>, Vec<Vec<Option<String>>>) {
-    let database = RealDatabase::new(&RealEnvironment.cache_dir().unwrap());
-    let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
-    let lake = root.join("gold");
-    let catalog = DuckLakeCatalog {
-        alias: "gold".to_owned(),
-        metadata: lake.join("catalog.ducklake").display().to_string(),
-        data_path: format!("{}/", lake.join("data").display()),
-    };
-    session.attach_ducklake(&catalog).unwrap();
+    let (mut session, store) = store_of(root);
     let physical = session
         .query_arrow(
             &sql!(
-                "SELECT table_name FROM duckdb_tables() WHERE database_name = 'gold' \
-                 AND table_name LIKE ? || '%' ORDER BY table_oid DESC"
+                "SELECT table_name FROM duckdb_tables() WHERE database_name = ? \
+                 AND schema_name = 'gold' AND table_name LIKE ? || '%' ORDER BY table_oid DESC"
             ),
-            &[SqlValue::Text(format!("gold.t.{table}"))],
+            &[
+                SqlValue::Text(store.clone()),
+                SqlValue::Text(format!("t.{table}")),
+            ],
         )
         .unwrap();
     let physical = physical[0].column(0).as_string::<i32>().value(0).to_owned();
-    let physical = quote_qualified(&["gold", &physical]);
+    let physical = quote_qualified(&[&store, "gold", &physical]);
     let types = session
         .describe(&sql!("SELECT * FROM {physical}", physical), &[])
         .unwrap();
@@ -278,20 +273,21 @@ fn preview(root: &Path, model: &str) -> (Vec<String>, Vec<Vec<Option<String>>>) 
 /// the interpreter `python`, `from_py`.
 fn typed_project(python: Option<&str>) -> PathBuf {
     let root = new_project("types");
-    let file = root.join("project.toml");
+    let file = root.join("code/project.toml");
     let mut project = String::from_utf8(RealFileSystem.read(&file).unwrap()).unwrap();
-    project.push_str("\n[gold]\nprofile = \"local\"\nlocation = \"gold\"\n");
     if let Some(python) = python {
         project.push_str(&format!("\n[python]\ninterpreter = '{python}'\n"));
         write(&gold(&root, "from_py.py"), &from_py());
     }
     write(&file, &project);
     for case in &CASES {
-        let model = root.join("models").join(format!("t_{}.sql", case.name));
+        let model = root
+            .join("code/models")
+            .join(format!("t_{}.sql", case.name));
         write(&model, case_model(case).as_str());
     }
     write(&gold(&root, "from_sql.sql"), from_sql().as_str());
-    // The tests of a model read the candidate in the types gold stores.
+    // The tests of a model read the candidate in the types stores.
     let nulls = CASES.iter().map(|case| {
         let name = quote_identifier(case.name);
         sql!("(position = 3) = ({name} IS NULL)", name)
@@ -301,8 +297,8 @@ fn typed_project(python: Option<&str>) -> PathBuf {
         &gold(&root, "mergus.toml"),
         &format!("[from_sql.checks]\nexpect = ['{nulls}']\n"),
     );
-    write(&root.join("ossie").join("latest"), "t.yaml\n");
-    write(&root.join("ossie").join("t.yaml"), OSSIE);
+    write(&root.join("code/ossie").join("latest"), "t.yaml\n");
+    write(&root.join("code/ossie").join("t.yaml"), OSSIE);
     root
 }
 
@@ -385,7 +381,7 @@ fn mg_req_0604_2_a_sum_of_integers_runs() {
         return;
     }
     let root = new_project("types-sum");
-    let model = root.join("models").join("sums.sql");
+    let model = root.join("code/models").join("sums.sql");
     write(
         &model,
         "SELECT id % 2 AS k, sum(id) AS n, sum(sum(id)) OVER () AS total, NULL AS none, \
@@ -410,7 +406,7 @@ fn mg_req_0604_2_a_value_of_more_than_38_digits_fails_the_step() {
     let root = new_project("types-overflow");
     let sql = "SELECT 99999999999999999999999999999999999999::HUGEINT + max(id)::HUGEINT AS n \
                FROM raw.seed__codes";
-    write(&root.join("models").join("big.sql"), sql);
+    write(&root.join("code/models").join("big.sql"), sql);
     let (events, code, stderr) = run(&root, &[]);
     assert_eq!(code, Some(1), "{events:?}\n{stderr}");
     let errors = errors(&events);
@@ -491,7 +487,7 @@ fn mg_req_0604_3_a_type_no_run_carries_is_refused_with_a_change_that_runs() {
         return;
     }
     let root = new_project("types-refused");
-    let model = root.join("models").join("tagged.sql");
+    let model = root.join("code/models").join("tagged.sql");
     for (value, data_type, changes) in REFUSED {
         let first = sql!(
             "WITH found AS (SELECT 1 AS id, {value} AS tags)\nSELECT id, ",
@@ -502,7 +498,7 @@ fn mg_req_0604_3_a_type_no_run_carries_is_refused_with_a_change_that_runs() {
         assert_eq!(error["code"], "MG-0657", "{error}");
         let message = error["message"].as_str().unwrap();
         for part in [
-            "`models/tagged.sql`",
+            "`code/models/tagged.sql`",
             "`tagged`",
             "`tags`",
             &format!("`{data_type}`"),
@@ -543,7 +539,7 @@ fn mg_req_0604_3_any_type_is_allowed_between_two_steps() {
         return;
     }
     let root = new_project("types-steps");
-    let model = root.join("models").join("counted.sql");
+    let model = root.join("code/models").join("counted.sql");
     let steps = "WITH lists AS (SELECT list(id) AS ids, map([1], [2]) AS m FROM raw.seed__codes)\n";
     write(&model, &format!("{steps}SELECT len(ids) AS n FROM lists"));
     runs(&root);
@@ -585,8 +581,8 @@ fn mg_req_0604_3_the_last_load_gives_the_types_of_raw() {
     drop(erp);
     let source = "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"erp.duckdb\"\n\n\
                   [tables.orders]\nkey = \"id\"\n";
-    write(&root.join("sources").join("erp.toml"), source);
-    let model = root.join("models").join("amounts.sql");
+    write(&root.join("code/sources").join("erp.toml"), source);
+    let model = root.join("code/models").join("amounts.sql");
     let list = "SELECT list(amount) AS amounts FROM raw.erp__orders";
     write(&model, list);
     let (events, code, stderr) = mergus(&root, &["validate", "--json"]);

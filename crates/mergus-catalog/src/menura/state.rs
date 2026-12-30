@@ -1,7 +1,7 @@
 //! The `catalog_state` document: period tokens (MG-REQ-0213) and relation versions
 //! (MG-REQ-0218); live relations are omitted (MG-REQ-0219).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use mergus_contracts::generated::mergus_manifest_v1::Table;
 use mergus_contracts::names::catalog::{
@@ -89,34 +89,6 @@ pub fn period_tokens(
             token: token.to_owned(),
         })
         .collect())
-}
-
-/// Checks that the `data_token` of the partitioned relation `relation` changed if and only if
-/// the token of some period changed since `previous`, its data token and period tokens in
-/// the previous manifest; a period that joins or leaves the list is a change
-/// (MG-REQ-0218.2). A relation without a previous publication passes.
-///
-/// # Errors
-///
-/// Fails with [`DocumentError::DataTokenMismatch`] otherwise.
-pub fn check_data_token(
-    relation: &str,
-    previous: Option<(&str, &[PeriodVersion])>,
-    data_token: &str,
-    versions: &[PeriodVersion],
-) -> Result<(), DocumentError> {
-    let Some((previous_token, previous_versions)) = previous else {
-        return Ok(());
-    };
-    let before: BTreeSet<&PeriodVersion> = previous_versions.iter().collect();
-    let after: BTreeSet<&PeriodVersion> = versions.iter().collect();
-    if (before != after) == (previous_token != data_token) {
-        Ok(())
-    } else {
-        Err(DocumentError::DataTokenMismatch {
-            relation: relation.to_owned(),
-        })
-    }
 }
 
 /// Builds the `catalog_state` document `id` of the manifest tables `tables`, whose schema is

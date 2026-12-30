@@ -196,7 +196,7 @@ fn mg_req_0455_3_taken_names_numbered() {
 }
 
 /// MG-REQ-0455.4: a raw name once given is held: the same exact name lands in the same raw
-/// column in a later file or load; the raw columns a load adds are its `ops.raw_columns`.
+/// column in a later file or load; the raw columns a load adds are its `mergus.raw_columns`.
 #[test]
 fn mg_req_0455_4_raw_names_held() {
     let mut first = table(&[]);
@@ -209,7 +209,7 @@ fn mg_req_0455_4_raw_names_held() {
         [column("Nombre", "Nombre"), column("nombre", "nombre_1")]
     );
     assert_eq!(load(&mut first, "b.csv", &["nombre"], &[]), ["nombre_1"]);
-    // A later load knows `nombre_1` holds `nombre` by `ops.raw_columns`.
+    // A later load knows `nombre_1` holds `nombre` by `mergus.raw_columns`.
     let mut later = table(&[("Nombre", "Nombre"), ("nombre_1", "nombre")]);
     assert_eq!(
         load(&mut later, "c.csv", &["nombre", "Nombre"], &[]),

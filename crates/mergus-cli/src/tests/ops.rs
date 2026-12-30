@@ -14,66 +14,117 @@ use std::path::{Path, PathBuf};
 
 use arrow::array::Array;
 use arrow::util::display::array_value_to_string;
+use mergus_ops::{OpsPlace, OpsSettings, OpsStore};
 use mergus_ports::real::{RealDatabase, RealFileSystem};
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, FileSystem, Message, PortError, SqlText, sql,
+    Database, DatabaseConnection, DatabaseLocation, FileSystem, Message, PortError, SqlText,
+    SqlValue, Timestamp, sql,
 };
-use mergus_sim::SimRandom;
+use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimOperations, SimRandom};
 use serde_json::Value;
 
 use super::run::orders;
-use super::{Outcome, ROOT, Setup};
+use super::{Outcome, ROOT, START, Setup, extended, nothing_kept, work};
 
-/// An ops database in a real file, whatever path the run asks for.
+/// The operations and the work folder of the project at [`ROOT`].
+pub(super) fn settings() -> OpsSettings {
+    OpsSettings::new(OpsPlace::in_project(Path::new(ROOT)), work(""), None)
+}
+
+/// Operations in a real SQLite file, whatever path the run asks for.
 pub(super) struct FileOps {
     pub(super) file: PathBuf,
-    database: RealDatabase,
+    engine: SimOperations,
 }
 
 impl FileOps {
     pub(super) fn new() -> Self {
         // The temporary directory of the workspace's target directory.
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
-        let dir = super::publish::scratch::new_in(base, "cli-ops");
-        Self {
-            file: dir.join("ops.duckdb"),
-            database: RealDatabase::new(&dir),
+        let file = super::publish::scratch::new_in(base, "cli-ops").join("operations.sqlite");
+        let engine = SimOperations::in_file(Box::new(extended()), &file);
+        Self { file, engine }
+    }
+
+    /// The operations of the project at [`ROOT`], and the files of who looks for them.
+    fn seen(&self) -> (OpsSettings, SimFileSystem) {
+        let settings = settings();
+        let files = SimFileSystem::new();
+        if RealFileSystem.exists(&self.file).unwrap() {
+            let file = settings.place.file().unwrap();
+            files.create_dir_all(file.parent().unwrap()).unwrap();
+            files.write(file, b"").unwrap();
         }
+        (settings, files)
+    }
+
+    /// Operations, open: what the tests of a command write in it.
+    pub(super) fn store(&self) -> OpsStore {
+        let clock = SimClock::new(1, Timestamp::from_unix_nanos(START), ClockFaults::default());
+        OpsStore::open(self, &SimFileSystem::new(), &settings(), &clock).unwrap()
     }
 
     /// Every value of the first column of `sql`, as text.
     pub(super) fn strings(&self, sql: &SqlText) -> Vec<String> {
-        let mut connection = self.connect(&DatabaseLocation::InMemory).unwrap();
-        // The catalog of `ops.duckdb` is named `ops`, as its schema.
-        connection.execute(&sql!("USE ops.ops"), &[]).unwrap();
         let mut values = Vec::new();
-        for batch in connection.query_arrow(sql, &[]).unwrap() {
+        for batch in self.store().query(sql, &[]).unwrap() {
             let column = batch.column(0);
             values.extend((0..column.len()).map(|row| array_value_to_string(column, row).unwrap()));
         }
         values
     }
-}
 
-impl Database for FileOps {
-    fn connect(&self, _: &DatabaseLocation) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        self.database
-            .connect(&DatabaseLocation::File(self.file.clone()))
+    /// The text of the audit log, empty when there is none.
+    pub(super) fn audit(&self) -> String {
+        let (settings, files) = self.seen();
+        mergus_ops::audit_log(self, &files, &settings).unwrap()
+    }
+
+    /// Puts `lines` in the place of the audit log, as a hand could.
+    pub(super) fn rewrite_audit(&self, lines: &[&str]) {
+        let mut store = self.store();
+        let log = store.table(&mergus_ops::tables::AUDIT_LOG);
+        store.execute(&sql!("DELETE FROM {log}", log), &[]).unwrap();
+        for (number, line) in (1..).zip(lines) {
+            let row = [
+                SqlValue::Integer(number),
+                SqlValue::Text((*line).to_owned()),
+            ];
+            let insert = sql!("INSERT INTO {log} VALUES (?, ?)", log);
+            store.execute(&insert, &row).unwrap();
+        }
+    }
+
+    /// The report of `run_id`, if it has one.
+    pub(super) fn report(&self, run_id: &str) -> Option<Value> {
+        let (settings, files) = self.seen();
+        mergus_ops::read_report(self, &files, &settings, run_id).unwrap()
     }
 }
 
-/// An ops database another process holds.
+impl Database for FileOps {
+    fn connect(
+        &self,
+        location: &DatabaseLocation,
+    ) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        self.engine.connect(location)
+    }
+
+    fn connect_own(&self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        self.engine.connect_own()
+    }
+}
+
+/// Operations that cannot be opened.
 pub(super) struct Locked;
 
 impl Database for Locked {
     fn connect(&self, _: &DatabaseLocation) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        Err(PortError::Failed(Message::said(
-            "Could not set lock on file",
-        )))
+        Err(PortError::Failed(Message::said("database is locked")))
     }
 }
 
-/// Runs `mergus <args>` on the orders project in `files`, its ops database `ops`, and a real
+/// Runs `mergus <args>` on the orders project in `files`, its operations `ops`, and a real
 /// DuckDB in memory.
 fn run(files: &dyn FileSystem, args: &[&str], ops: &dyn Database) -> Outcome {
     run_seeded(files, args, ops, 7)
@@ -85,7 +136,7 @@ fn run_seeded(files: &dyn FileSystem, args: &[&str], ops: &dyn Database, seed: u
     run_full(files, args, (ops, &database), seed)
 }
 
-/// Runs `mergus <args>` in [`ROOT`] of `files` with the ops database and the database of
+/// Runs `mergus <args>` in [`ROOT`] of `files` with operations and the database of
 /// `databases`, drawing identifiers from `seed`.
 pub(super) fn run_full(
     files: &dyn FileSystem,
@@ -107,10 +158,10 @@ pub(super) fn run_full(
     setup.run_with_ops_and_database(ops, database)
 }
 
-/// The journals left in the ops directory.
+/// The journals left in the work folder.
 pub(super) fn journals(files: &dyn FileSystem) -> Vec<PathBuf> {
     files
-        .list_dir(&Path::new(ROOT).join(".mergus").join("ops").join("journal"))
+        .list_dir(&work("journal"))
         .unwrap_or_default()
         .into_iter()
         .filter(|path| path.extension().is_some_and(|ext| ext == "jsonl"))
@@ -143,11 +194,7 @@ fn mg_req_1101_run_id_of_events_journal_log_and_ops_rows() {
         std::slice::from_ref(&run_id)
     );
     assert_eq!(ops.strings(&sql!("SELECT count(*) FROM steps")), ["3"]);
-    let log = Path::new(ROOT)
-        .join(".mergus")
-        .join("ops")
-        .join("logs")
-        .join(format!("{run_id}.jsonl"));
+    let log = work("logs").join(format!("{run_id}.jsonl"));
     let log = String::from_utf8(files.read(&log).unwrap()).unwrap();
     for line in log.lines() {
         let line: Value = serde_json::from_str(line).unwrap();
@@ -173,7 +220,7 @@ fn mg_req_1102_other_commands_write_no_journal() {
     let ops = FileOps::new();
     let outcome = run(&files, &["validate", "--json"], &ops);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
-    assert!(!files.exists(&Path::new(ROOT).join(".mergus")).unwrap());
+    nothing_kept(&files);
     assert!(!RealFileSystem.exists(&ops.file).unwrap());
 }
 

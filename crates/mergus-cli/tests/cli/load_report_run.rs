@@ -56,13 +56,13 @@ fn file_source(name: &str) -> PathBuf {
     let root = new_project(name);
     let source = "kind = \"files\"\nlocation = \"data/exports\"\n\
                   \n[tables.orders]\npath = \"orders/*.csv\"\nformat = \"csv\"\nkey = \"order_id\"\n";
-    write(&root.join("sources").join("exports.toml"), source);
+    write(&root.join("code/sources").join("exports.toml"), source);
     let orders = root.join("data").join("exports").join("orders");
     RealFileSystem.create_dir_all(&orders).unwrap();
     write(&orders.join("a.csv"), "order_id,amount\n1,10\n2,20\n");
     write(&orders.join("b.csv"), "order_id,Amount,amount\n3,30,31\n");
     write(
-        &root.join("models").join("orders.sql"),
+        &root.join("code/models").join("orders.sql"),
         "SELECT order_id, amount, \"Amount_1\", _source_file FROM raw.exports__orders",
     );
     root
@@ -103,9 +103,9 @@ fn workbook(name: &str, other: &str) -> PathBuf {
     let root = new_project(name);
     let source = "kind = \"files\"\nlocation = \"data/books\"\n\
                   \n[tables.january]\npath = \"*.xlsx\"\nformat = \"excel\"\nsheet = \"Enero\"\n";
-    write(&root.join("sources").join("books.toml"), source);
+    write(&root.join("code/sources").join("books.toml"), source);
     if !other.is_empty() {
-        write(&root.join("sources").join("other.toml"), other);
+        write(&root.join("code/sources").join("other.toml"), other);
     }
     let books = root.join("data").join("books");
     RealFileSystem.create_dir_all(&books).unwrap();
@@ -116,7 +116,7 @@ fn workbook(name: &str, other: &str) -> PathBuf {
         .write(&books.join("2026.xlsx"), &bytes)
         .unwrap();
     write(
-        &root.join("models").join("january.sql"),
+        &root.join("code/models").join("january.sql"),
         "SELECT id, \"Monto\", _source_sheet, _source_row FROM raw.books__january",
     );
     root

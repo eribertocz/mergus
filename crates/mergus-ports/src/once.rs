@@ -142,6 +142,10 @@ impl FileSystem for ReadOnce<'_> {
         self.files.canonicalize(path)
     }
 
+    fn disk(&self, path: &Path) -> crate::Disk {
+        self.files.disk(path)
+    }
+
     fn entry(&self, path: &Path) -> Result<Entry, PortError> {
         self.files.entry(path)
     }

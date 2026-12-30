@@ -8,12 +8,13 @@ The `mergus` binary; translates arguments and output only.
   every command below (MG-REQ-0116). It passes on the command line, answers what a command asks
   from standard input, and shows what the command says.
 - Runs `mergus validate`: every check of `mergus-project` on the nearest directory, from the
-  current one upwards, that holds `project.toml`. It reports every problem in one pass and
+  current one upwards, that holds `code/project.toml`. It reports every problem in one pass and
   writes no file (MG-REQ-1344, MG-REQ-1345).
-- Runs `mergus init`: at most three questions (name, profile, gold location) with defaults,
-  asked only when standard input is a terminal and `--yes` is absent; writes `project.toml`
-  with its `#:schema` line, `models/`, `sources/` and `.gitignore`, then prints the next
-  three commands (MG-REQ-0321, MG-REQ-1301, MG-REQ-1349).
+- Runs `mergus init`: at most four questions, the name, the kind of the catalog, the place of the
+  data and whether it is encrypted, with defaults, asked only when standard input is a terminal and `--yes` is absent; writes
+  `code/project.toml` with its `#:schema` line, `code/models/` and `code/sources/`, says who can
+  read the store, then prints the next three commands (MG-REQ-0321,
+  MG-REQ-0532.6, MG-REQ-1301, MG-REQ-1349).
 - Runs `mergus new model` and `mergus add source`: one model file with a minimal SQL or
   Python example, or one source file whose connection is a secret reference. An invalid or
   taken name or an existing file writes nothing; `--dry-run` lists the files instead
@@ -27,7 +28,7 @@ The `mergus` binary; translates arguments and output only.
   selection is every model. Without storage, `changed` is every model. No command asks for a
   previous manifest or state file (MG-REQ-1305, MG-REQ-1306, MG-REQ-1352.1).
 - Runs `mergus plan [<selection>]`: writes the plan of `mergus-plan` to
-  `.mergus/plans/<plan_id>.json`, keeps an existing file of that name, emits `plan_ready`
+  `plans/<plan_id>.json` of the work folder, keeps an existing file of that name, emits `plan_ready`
   and executes nothing (MG-REQ-0746).
 - Runs `mergus run [<selection>]` and `mergus backfill <model> --from <date> [--to <date>]`:
   stages 1 to 4 as `plan`, where an error exits with code 1 and executes nothing, then
@@ -64,17 +65,20 @@ The `mergus` binary; translates arguments and output only.
   `mergus ui --manifest --base <https address>` prints the pieces of the interface for that host
   (MG-REQ-1440).
 - Runs `mergus --version`: `mergus <version>`, reading nothing (MG-REQ-1354.1).
-- Takes `--project-file <path>` on every command that reads a project: the project is the
-  directory of that `project.toml`, and a path that is not one is `MG-1320`
+- Takes `--project <folder>` on every command that reads a project: the project is that folder, or
+  the nearest one above it, that holds `code/project.toml`; `MG-1320` when none does
   (MG-REQ-1354.2). Relative locations start at the project, wherever the command runs.
 - Keeps its caches in `[cache] location` when `project.toml` sets it, instead of `mergus/`
   under the user cache directory (MG-REQ-1550.2).
 - Reads secret references as `{ secret = "<name>" }` or `{ file = "<path>" }`; `validate`
   reads each secret file, `MG-1018` (MG-REQ-1008, MG-REQ-1354.3).
-- Runs `mergus backup verify <directory>`: checks a stopped copy that holds `project`, `raw`,
-  `gold` and `ops`, and reports in one pass a missing place (`MG-1502`), what stage 1 refuses,
+- Runs `mergus backup verify <directory>`: checks a stopped copy that holds `project`,
+  and `warehouse`, `data` or `files` when the project has them elsewhere, and reports in one pass a missing place (`MG-1502`), what stage 1 refuses,
   a newer state (`MG-1501`), a broken audit or manifest chain, and a pinned table version that
   cannot be read (`MG-1503`). It changes nothing and downloads nothing (MG-REQ-1551).
+- Runs `mergus catalog open`: the statements that open the store in other programs, and
+  `mergus catalog move --to <postgres|sqlite>`: the catalog in the other kind, without moving data
+  (MG-REQ-0544.4, MG-REQ-0535).
 - Runs `mergus doctor`: one line `<name>: <origin>` per secret reference the sources use in
   `connection` or `replica`, once each, sorted by name; the origin is `environment
   MERGUS_SECRET_<NAME>`, `keychain mergus/<name>` or `missing`. A file prints

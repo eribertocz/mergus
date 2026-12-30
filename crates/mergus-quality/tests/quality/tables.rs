@@ -219,7 +219,7 @@ fn errors_of_the_project_are_located() {
     assert_eq!((found[0].0, found[0].1), ("MG-0802", Some(1)));
     assert_eq!((found[1].0, found[1].1), ("MG-0803", Some(2)));
     assert!(
-        found[0].2.starts_with("`models/mergus.toml` line 1: "),
+        found[0].2.starts_with("`code/models/mergus.toml` line 1: "),
         "{}",
         found[0].2
     );

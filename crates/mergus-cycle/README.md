@@ -12,7 +12,7 @@ Run one cycle: plan, compute and preview the models.
   `plan_project`, plan it with `mergus-plan`; stage 4 is `mergus_plan::evaluate`.
   None of them reads or writes table data.
 - `Run` keeps the work zone of a run. `Run::begin` deletes every scratch directory left in
-  `.mergus/work/runs/`, creates `.mergus/work/runs/<run_id>/` and deletes incomplete
+  `runs/` of the work folder, creates `runs/<run_id>/` and deletes incomplete
   candidates; the complete ones are the plan's available results, whose steps are `skip`
   (MG-REQ-0503.1). `Run::verify` checks the rows of those that are read (MG-REQ-0707.1).
   `Run::adopt` deletes the complete candidates the plan does not name (MG-REQ-0707.2) and
@@ -21,7 +21,7 @@ Run one cycle: plan, compute and preview the models.
   step it reads has finished, at most the plan's `max_parallel` at once, sharing the
   machine (MG-REQ-0716); a `skip` step's result is its candidate (MG-REQ-0704). Each step runs its `ModelWork`, such
   as `SqlWork`, one DuckDB segment, into its scratch directory; the rows are then copied into
-  `.mergus/work/candidates/<fingerprint>/result.arrow.tmp` and renamed to `result.arrow`, and
+  `candidates/<fingerprint>/result.arrow.tmp` and renamed to `result.arrow`, and
   the candidate is complete once `complete.json`, with its fingerprint, run id and rows, is
   written to `complete.json.tmp` and renamed (MG-REQ-0705.1). Nothing else reads the
   candidates (MG-REQ-0705.2). A failure of a candidate is `MG-0704`, of the scratch
@@ -39,9 +39,10 @@ Run one cycle: plan, compute and preview the models.
   candidates, and returns the `RunReport`: the run's outcome, with its error code, and the
   finalizer's own failures as warnings after it. A `Run` dropped without `finish` is finalized
   on drop. Notifications are a no-op (MG-REQ-0503.1, MG-REQ-0708, MG-REQ-0709).
-- Checks that raw and gold are separate stores, and reports `MG-0501` with the shared value
-  when they are not (MG-REQ-0501).
-- Stores the intermediates with `materialize = true` in the raw store (MG-REQ-0526), and
+- Checks where the parts of a project may be (MG-REQ-0538.4, MG-REQ-0532.2, MG-REQ-0528), that the
+  store is the one its catalog remembers (MG-REQ-0530), and that no other project uses its places.
+- Stores the intermediates with `materialize = true` in the schema `intermediate` of the
+  store (MG-REQ-0526), and
   previews a model or one of its steps (MG-REQ-0680).
 - Decides what an environment reuses from `prod`, and compares, promotes and rolls back its
   manifests (MG-REQ-1202, MG-REQ-1221 to MG-REQ-1226).

@@ -17,6 +17,7 @@ fn latest_is_none_until_the_first_commit_of_mergus() {
         alias: "lake".to_owned(),
         metadata: "metadata.ducklake".to_owned(),
         data_path: "data/".to_owned(),
+        encrypted: false,
     };
     let clock = Arc::new(SimClock::new(
         1,

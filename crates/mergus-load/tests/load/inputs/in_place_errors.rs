@@ -100,7 +100,7 @@ fn failure(world: &World, in_place: InPlace) -> StepFailure {
 
 #[test]
 fn mg_req_0517_in_place_errors_name_the_source() {
-    let world = World::new(&[("project.toml", "name = \"sales\"\n")]);
+    let world = World::new(&[("code/project.toml", "name = \"sales\"\n")]);
 
     // DuckDB's error about a table the source does not have.
     let path = erp_file(&world.database);
@@ -112,8 +112,7 @@ fn mg_req_0517_in_place_errors_name_the_source() {
         }],
         tables: vec![InPlaceTable {
             name: "erp__sales".to_owned(),
-            alias: ALIAS.to_owned(),
-            table: "orders".to_owned(),
+            place: vec![ALIAS.to_owned(), "orders".to_owned()],
         }],
         ..InPlace::default()
     };
@@ -146,7 +145,7 @@ fn mg_req_0517_in_place_errors_name_the_source() {
 
 #[test]
 fn a_postgres_source_that_cannot_be_attached_is_mg_0408() {
-    let world = World::new(&[("project.toml", "name = \"sales\"\n")]);
+    let world = World::new(&[("code/project.toml", "name = \"sales\"\n")]);
     // Without the extension, attaching fails before it tries the address.
     if !has_postgres(&world.database) {
         return;

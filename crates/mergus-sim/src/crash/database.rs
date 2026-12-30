@@ -48,6 +48,11 @@ impl Database for CrashingDatabase {
         Ok(self.wrap(self.inner.connect(location)?))
     }
 
+    fn connect_own(&self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        self.crash.enter("connect")?;
+        Ok(self.wrap(self.inner.connect_own()?))
+    }
+
     fn connect_files(&self, location: &Path) -> Result<Box<dyn DatabaseConnection>, PortError> {
         self.crash.enter("connect")?;
         Ok(self.wrap(self.inner.connect_files(location)?))
@@ -170,15 +175,7 @@ impl DatabaseConnection for CrashingConnection {
         })
     }
 
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
-        let inner = &mut self.inner;
-        self.crash
-            .write(CrashPoint::DatabaseExecute, "catalog attach", || {
-                inner.attach_ducklake(catalog)
-            })
-    }
-
-    fn attach_ducklake_encrypted(
+    fn attach_ducklake(
         &mut self,
         catalog: &DuckLakeCatalog,
         access: &DuckLakeAccess,
@@ -186,7 +183,7 @@ impl DatabaseConnection for CrashingConnection {
         let inner = &mut self.inner;
         self.crash
             .write(CrashPoint::DatabaseExecute, "catalog attach", || {
-                inner.attach_ducklake_encrypted(catalog, access)
+                inner.attach_ducklake(catalog, access)
             })
     }
 

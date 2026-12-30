@@ -6,14 +6,14 @@ use crate::common;
 use std::path::Path;
 
 use common::{chain, manifest, manifest_id};
-use mergus_catalog::{CatalogStore, ChainError, manifest_hash, seal, verify_chain};
+use mergus_catalog::{CatalogStore, ChainError, manifest_hash, seal};
 use mergus_contracts::{canonical_json, hash::sha256_hex};
 use mergus_ports::FileSystem;
 use mergus_sim::SimFileSystem;
 use serde_json::Value;
 
 #[test]
-fn mg_req_0250_manifest_chain_verifies() {
+fn mg_req_0250_a_manifest_holds_its_hash_and_that_of_the_one_before() {
     let fs = SimFileSystem::new();
     let store = CatalogStore::local(&fs, Path::new("/gold"));
     let paths = chain(&store);
@@ -36,45 +36,6 @@ fn mg_req_0250_manifest_chain_verifies() {
     let expected = format!("sha256:{}", sha256_hex(canonical_json(&without).as_bytes()));
     assert_eq!(second["hash"], Value::String(expected.clone()));
     assert_eq!(manifest_hash(&second).unwrap(), expected);
-
-    assert_eq!(verify_chain(&store, &manifest_id('3')).unwrap(), 3);
-}
-
-#[test]
-fn mg_req_0250_changed_or_missing_manifest_is_detected() {
-    let fs = SimFileSystem::new();
-    let store = CatalogStore::local(&fs, Path::new("/gold"));
-    let paths = chain(&store);
-    let second: Value = serde_json::from_slice(&fs.read(Path::new(&paths[1])).unwrap()).unwrap();
-
-    let mut changed = second.clone();
-    changed["environment"] = Value::String("dev".to_owned());
-    fs.write(Path::new(&paths[1]), canonical_json(&changed).as_bytes())
-        .unwrap();
-    let result = verify_chain(&store, &manifest_id('3'));
-    assert!(
-        matches!(&result, Err(ChainError::Changed { manifest_id }) if *manifest_id == "2".repeat(32)),
-        "{result:?}"
-    );
-
-    let mut rehashed = changed;
-    rehashed["hash"] = Value::String(manifest_hash(&rehashed).unwrap());
-    fs.write(Path::new(&paths[1]), canonical_json(&rehashed).as_bytes())
-        .unwrap();
-    let result = verify_chain(&store, &manifest_id('3'));
-    assert!(
-        matches!(&result, Err(ChainError::BrokenLink { manifest_id }) if *manifest_id == "3".repeat(32)),
-        "a changed and rehashed manifest breaks the link of its successor: {result:?}"
-    );
-
-    fs.remove_file(Path::new(&paths[0])).unwrap();
-    fs.write(Path::new(&paths[1]), canonical_json(&second).as_bytes())
-        .unwrap();
-    let result = verify_chain(&store, &manifest_id('3'));
-    assert!(
-        matches!(&result, Err(ChainError::Missing { manifest_id }) if *manifest_id == "1".repeat(32)),
-        "{result:?}"
-    );
 }
 
 #[test]

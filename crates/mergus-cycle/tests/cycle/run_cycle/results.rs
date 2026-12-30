@@ -14,10 +14,11 @@ use mergus_project::ReadProject;
 use mergus_sim::SimFileSystem;
 
 use crate::run_cycle::fixture::{
-    COUNT, Log, at, cleared, database, end, fingerprint, models, orders, plan, plan_of, read, root,
+    COUNT, Log, at, cleared, database, end, fingerprint, models, orders, plan, plan_of, read,
+    work as folder,
 };
 
-const CANDIDATES: &str = ".mergus/work/candidates";
+const CANDIDATES: &str = "work/candidates";
 
 /// The fixture with the result of each of its three models in work, its project and the plan
 /// of the run that left them.
@@ -26,7 +27,7 @@ fn finished() -> (SimFileSystem, ReadProject, Plan) {
     let files = orders(COUNT);
     let database = database();
     let project = read(&files);
-    let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run1", CancelToken::new()).unwrap();
     let first = plan(&project, run.available(), 4);
     let mut work = models(&files, &database, &project, &Log::default(), None);
     run.execute(&run.adopt(&first).unwrap(), &cleared(), &mut work)
@@ -40,11 +41,11 @@ fn finished() -> (SimFileSystem, ReadProject, Plan) {
 #[test]
 fn mg_req_0707_a_plan_finds_whole_results_and_deletes_nothing() {
     let (files, _, first) = finished();
-    let results = Run::results(&files, root()).unwrap();
+    let results = Run::results(&files, folder()).unwrap();
     assert_eq!(results.proved.len(), 3);
     // Asking for the results deletes nothing.
     files.create_dir_all(&at(CANDIDATES).join("half")).unwrap();
-    assert_eq!(Run::results(&files, root()).unwrap(), results);
+    assert_eq!(Run::results(&files, folder()).unwrap(), results);
     assert!(files.exists(&at(CANDIDATES).join("half")).unwrap());
 
     // One that lost its end does not open; one without a checksum is not whole.
@@ -56,11 +57,11 @@ fn mg_req_0707_a_plan_finds_whole_results_and_deletes_nothing() {
     ] {
         let whole = files.read(&path).unwrap();
         files.write(&path, &whole[..whole.len() - damaged]).unwrap();
-        let found = Run::results(&files, root()).unwrap();
+        let found = Run::results(&files, folder()).unwrap();
         assert_eq!(found.proved.len(), 2, "{}", path.display());
         assert!(!found.proved.contains(&fingerprint(&first, "stg_orders")));
         files.remove_file(&path).unwrap();
-        assert_eq!(Run::results(&files, root()).unwrap(), found);
+        assert_eq!(Run::results(&files, folder()).unwrap(), found);
         files.write(&path, &whole).unwrap();
     }
 }
@@ -87,14 +88,14 @@ fn mg_req_0707_a_run_of_some_models_keeps_the_results_of_the_others() {
     };
     let named = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
     let only = |run: &Run<'_>| plan_of(&project, run.available(), 4, named(&["stg_orders"]));
-    let run = Run::begin(&files, root(), "run2", CancelToken::new())
+    let run = Run::begin(&files, folder(), "run2", CancelToken::new())
         .unwrap()
         .with_models(named(&["stg_orders", "orders_count", "orders_big"]));
     run.adopt(&only(&run)).unwrap();
     end(run);
     assert!(kept("stg_orders") && kept("orders_count") && !kept("orders_big"));
 
-    let run = Run::begin(&files, root(), "run3", CancelToken::new())
+    let run = Run::begin(&files, folder(), "run3", CancelToken::new())
         .unwrap()
         .with_models(named(&["orders_big"]));
     run.adopt(&only(&run)).unwrap();
@@ -130,7 +131,7 @@ fn mg_req_0707_a_failed_result_is_neither_taken_nor_deleted_by_a_check() {
         .write(&dir("orders_count").join("result.arrow"), b"")
         .unwrap();
 
-    let run = Run::begin(&files, root(), "run2", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run2", CancelToken::new()).unwrap();
     let whole = BTreeSet::from([fingerprint(&first, "stg_orders")]);
     assert_eq!(run.available(), &whole);
     let every: BTreeSet<String> = ["stg_orders", "orders_big", "orders_count"]
@@ -159,7 +160,7 @@ fn mg_req_0707_a_result_computed_again_replaces_a_damaged_one() {
     let whole = damage(&files, &rows);
 
     let database = database();
-    let run = Run::begin(&files, root(), "run2", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run2", CancelToken::new()).unwrap();
     let again = plan(&project, &BTreeSet::new(), 1);
     let mut work = models(&files, &database, &project, &Log::default(), None);
     run.execute(&run.adopt(&again).unwrap(), &cleared(), &mut work)
@@ -168,7 +169,7 @@ fn mg_req_0707_a_result_computed_again_replaces_a_damaged_one() {
     end(run);
     assert_eq!(files.read(&rows).unwrap(), whole);
     assert!(!files.exists(&dir.join("failed")).unwrap());
-    assert_eq!(Run::results(&files, root()).unwrap().proved.len(), 3);
+    assert_eq!(Run::results(&files, folder()).unwrap().proved.len(), 3);
 }
 
 /// MG-REQ-0717.1: a model reads the pinned result of one its plan leaves out, though another
@@ -190,7 +191,7 @@ fn mg_req_0717_a_model_reads_the_pinned_result_of_one_left_out() {
     files.remove_dir_all(&counted).unwrap();
 
     let database = database();
-    let run = Run::begin(&files, root(), "run2", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run2", CancelToken::new()).unwrap();
     let names = BTreeSet::from(["orders_count".to_owned()]);
     let only = plan_of(&project, &BTreeSet::new(), 4, names);
     let pinned = BTreeMap::from([("stg_orders".to_owned(), published)]);

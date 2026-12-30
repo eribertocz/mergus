@@ -1,5 +1,5 @@
-//! MG-REQ-1053.1: `[gold] encrypted = true` attaches the gold catalog encrypted, each manifest
-//! table entry says so, and an existing unencrypted gold catalog is refused as raw is.
+//! MG-REQ-0543: `[warehouse] encrypted = true` makes the store encrypted, each table of a manifest
+//! says so, and a store that exists and is not encrypted is refused.
 
 use std::path::Path;
 
@@ -10,14 +10,14 @@ use mergus_sim::SimFileSystem;
 use super::ROOT;
 use super::publish::{lake, published, publishing, run_on};
 
-/// Sets `encrypted = true` under `[gold]` in the project of `files`, publishing to `gold`.
+/// Sets `encrypted = true` under `[warehouse]` in the project of `files`, publishing to `gold`.
 fn encrypt(files: &SimFileSystem, gold: &Path) {
     let toml = format!(
-        "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"{}\"\nencrypted = true\n",
+        "name = \"sales\"\n[warehouse]\nlocation = \"{}\"\nencrypted = true\n",
         gold.display().to_string().replace('\\', "/")
     );
     files
-        .write(&Path::new(ROOT).join("project.toml"), toml.as_bytes())
+        .write(&Path::new(ROOT).join("code/project.toml"), toml.as_bytes())
         .unwrap();
 }
 
@@ -37,7 +37,7 @@ fn has_httpfs(database: &RealDatabase) -> bool {
 }
 
 #[test]
-fn mg_req_1053_gold_encrypted() {
+fn mg_req_0543_an_encrypted_store_is_published() {
     let Some((gold, database)) = lake("encrypted") else {
         return;
     };
@@ -48,27 +48,24 @@ fn mg_req_1053_gold_encrypted() {
     encrypt(&files, &gold);
     let outcome = run_on(&files, &database, 7, &["run", "--json"]);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
-    let manifest = published(&files, &gold).expect("a manifest is published");
+    let manifest = published(&files).expect("a manifest is published");
     assert!(!manifest.tables.is_empty());
     assert!(manifest.tables.iter().all(|table| table.encrypted));
 
-    // A gold catalog written unencrypted is refused once `encrypted = true`, with the code
-    // of an unencrypted raw, and nothing more is published.
+    // A store written unencrypted is refused once `encrypted = true`, and nothing more is
+    // published (MG-REQ-0543.3).
     let Some((plain, database)) = lake("unencrypted") else {
         return;
     };
     let files = publishing(&plain);
     let outcome = run_on(&files, &database, 7, &["run", "--json"]);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
-    let first = published(&files, &plain).unwrap();
+    let first = published(&files).unwrap();
     assert!(first.tables.iter().all(|table| !table.encrypted));
     encrypt(&files, &plain);
     let outcome = run_on(&files, &database, 8, &["run", "--json"]);
     let diagnostics = outcome.of("diagnostic");
     assert_eq!(diagnostics.len(), 1, "{outcome:?}");
-    assert_eq!(diagnostics[0]["code"], "MG-0503", "{outcome:?}");
-    assert_eq!(
-        published(&files, &plain).unwrap().manifest_id,
-        first.manifest_id
-    );
+    assert_eq!(diagnostics[0]["code"], "MG-0512", "{outcome:?}");
+    assert_eq!(published(&files).unwrap().manifest_id, first.manifest_id);
 }

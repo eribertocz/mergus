@@ -55,7 +55,7 @@ commands! {
     /// # fn main() { on_a_project(|ports, call, listener| {
     /// let request = AddSourceRequest::new([Argument::Positional("crm")]).unwrap();
     /// let done = add_source(ports, call, &request, listener).unwrap();
-    /// assert!(ports.files.exists("/work/shop/sources/crm.toml".as_ref()).unwrap());
+    /// assert!(ports.files.exists("/work/shop/code/sources/crm.toml".as_ref()).unwrap());
     /// assert!(matches!(done.outcome, Some(Outcome::Created { dry_run: false, .. })));
     /// # }) }
     /// ```

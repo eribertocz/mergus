@@ -34,12 +34,15 @@ impl Spawner for Interrupting<'_> {
 fn mg_req_0748_5_the_scheduler_says_its_decisions_and_relays_its_runs() {
     let mut machine = Machine::new(&[
         (
-            "project.toml",
+            "code/project.toml",
             "name = \"shop\"\n[[triggers]]\nname = \"often\"\ncron = \"* * * * *\"\n",
         ),
-        ("models/orders.sql", "SELECT 1 AS id\n"),
+        ("code/models/orders.sql", "SELECT 1 AS id\n"),
         // No Python reads the inputs of the model.
-        ("models/rated.py", "def rated(orders):\n    return orders\n"),
+        (
+            "code/models/rated.py",
+            "def rated(orders):\n    return orders\n",
+        ),
     ]);
     machine.spawner.push(SimChildScript {
         stdout: "{\"type\":\"run_started\"}\n".to_owned(),

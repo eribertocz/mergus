@@ -1,10 +1,6 @@
 //! MG-REQ-1123: `mergus audit <table> --at <time>` on the command line.
 
-use std::path::Path;
-
-use mergus_catalog::{
-    CatalogStore, ManifestId, Publication, Rollback, Sealed, parse_rfc3339, seal,
-};
+use mergus_catalog::{ManifestId, Publication, Rollback, Sealed, parse_rfc3339, seal};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom};
 use serde_json::{Value, json};
@@ -51,17 +47,17 @@ fn manifest(id: &str, published_at: &str, previous: Option<&Sealed>, version: &s
 fn files() -> SimFileSystem {
     let files = project(&[
         (
-            "project.toml",
-            "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"/srv/gold\"\n",
+            "code/project.toml",
+            "name = \"sales\"\n[warehouse]\nlocation = \"/srv/gold\"\n",
         ),
-        ("models/gold/sales/orders.sql", "SELECT 1 AS id"),
+        ("code/models/gold/sales/orders.sql", "SELECT 1 AS id"),
     ]);
     let clock = SimClock::new(
         1,
         parse_rfc3339("2026-11-22T13:00:00Z").unwrap(),
         ClockFaults::default(),
     );
-    let catalog = CatalogStore::local(&files, Path::new(GOLD));
+    let catalog = crate::tests::store_of(&files);
     // A catalog written by this binary carries its state version (MG-REQ-1541.1).
     catalog.mark_state().unwrap();
     let first = manifest(FIRST, "2026-11-22T10:00:00.000Z", None, "1");

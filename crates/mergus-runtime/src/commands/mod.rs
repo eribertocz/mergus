@@ -30,6 +30,7 @@ pub(crate) mod lineage;
 pub(crate) mod ls;
 pub(crate) mod metrics;
 pub(crate) mod models;
+pub(crate) mod moving;
 pub(crate) mod name;
 pub(crate) mod ops;
 pub(crate) mod output;

@@ -94,12 +94,12 @@ fn periods() -> Option<PathBuf> {
         ("gold/sales/mergus.toml", OPTIONS),
     ];
     let root = gold_project("whole-periods", &models);
-    changed(&root.join("ossie").join("shop.yaml"), |text| {
+    changed(&root.join("code/ossie").join("shop.yaml"), |text| {
         text.replace("name: a\n", "name: by_day\n")
             .replace("sales.a\n", "sales.by_day\n")
     });
     let interpreter = polars_python(&root)?;
-    changed(&root.join("project.toml"), |text| {
+    changed(&root.join("code/project.toml"), |text| {
         format!("{text}\n[python]\ninterpreter = '{interpreter}'\n")
     });
     Some(root)

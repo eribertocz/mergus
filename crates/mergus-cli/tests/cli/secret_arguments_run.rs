@@ -56,10 +56,14 @@ fn mg_req_1002_no_file_holds_a_secret_of_the_command_line() {
         return;
     }
     let root = new_project("secret-arguments");
-    write(&root.join("models").join("kept.sql"), "SELECT 1 AS id");
-    let declared = String::from_utf8(RealFileSystem.read(&root.join("project.toml")).unwrap());
+    write(&root.join("code/models").join("kept.sql"), "SELECT 1 AS id");
+    let declared = String::from_utf8(
+        RealFileSystem
+            .read(&root.join("code/project.toml"))
+            .unwrap(),
+    );
     let declared = format!("{}\n[parameters]\ncountry = \"PE\"\n", declared.unwrap());
-    write(&root.join("project.toml"), &declared);
+    write(&root.join("code/project.toml"), &declared);
 
     let url = format!("postgres://u:{PASSWORD}@h/db");
     let param = format!("country=\"{url}\"");

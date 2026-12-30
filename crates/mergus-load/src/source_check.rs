@@ -7,9 +7,10 @@
 use mergus_contracts::{Text, Told, text};
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use mergus_adapter::{StorageAdapter, VersionRef};
-use mergus_adapter_ducklake::{Zone, resolve_location, zone_storage};
+use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeSession};
 use mergus_ports::{Database, FileSystem};
 use mergus_project::{Configuration, Source};
 use mergus_source::{
@@ -17,9 +18,10 @@ use mergus_source::{
 };
 
 use crate::file_registry::file_states;
-use crate::inputs::{CatalogSecrets, Registries, catalog_connection, file_location};
-use crate::open_ops;
+use crate::inputs::{CatalogSecrets, InputError, Registries, file_location};
 use crate::registry_read::TableLoads;
+use crate::store_open::read_store;
+use crate::{keeps_raw, store_of, written};
 
 /// One file of the listing of a files source (MG-REQ-0733.4).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -43,18 +45,49 @@ pub enum SourceCheck {
     Failed(Text),
 }
 
+impl SourceCheck {
+    /// What a check that found new data, or did not, says of the files in `listing`.
+    fn of(fired: bool, listing: Vec<ListedFile>) -> Self {
+        if fired {
+            Self::Fired(listing)
+        } else {
+            Self::Quiet
+        }
+    }
+}
+
 /// What the check of a `source` trigger reads.
 pub struct TriggerCheck<'a> {
-    /// The DuckDB the ops zone is attached to.
+    /// The DuckDB the store is attached to.
     pub database: &'a dyn Database,
     /// The project's files.
     pub files: &'a dyn FileSystem,
-    /// The secrets of a `cloud` ops catalog.
+    /// The secrets of a catalog in PostgreSQL.
     pub secrets: &'a CatalogSecrets<'a>,
     /// The project root.
     pub root: &'a Path,
     /// The configuration the environment sees.
     pub configuration: &'a Configuration,
+}
+
+impl TriggerCheck<'_> {
+    /// The store, opened read-only; `None` when it was never written, and nothing of it is
+    /// created.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the secret of its catalog does not resolve, or it cannot be opened.
+    pub(crate) fn store(&self) -> Result<Option<DuckLakeAdapter>, InputError> {
+        let warehouse = self.configuration.warehouse(self.root);
+        if !written(self.files, &warehouse.catalog) {
+            return Ok(None);
+        }
+        let store = store_of(self.configuration, self.root, self.secrets, self.files)?;
+        let session = read_store(self.database, &store).map_err(InputError::Raw)?;
+        let session = DuckLakeSession::on(session, &store.catalog);
+        let clock = Arc::clone(&self.secrets.clock);
+        Ok(Some(DuckLakeAdapter::on(session, clock)))
+    }
 }
 
 /// Attaches a database source through its care, or says why it cannot.
@@ -85,31 +118,15 @@ fn checked(
         .iter()
         .find(|source| source.name == name)
         .ok_or_else(|| text!("load-source-undeclared", name))?;
-    let zone = zone_storage(check.configuration)
-        .into_iter()
-        .find(|storage| storage.zone == Zone::Ops)
-        .ok_or_else(|| text!("load-no-ops-zone"))?;
-    let secret = catalog_connection(&zone, check.secrets, check.files, check.root)
-        .map_err(|error| error.text())?;
-    let value = secret
-        .as_ref()
-        .map(mergus_security::ExposeSecret::expose_secret);
-    let ops = open_ops(
-        check.database,
-        check.files,
-        &zone,
-        check.root,
-        value,
-        std::sync::Arc::clone(&check.secrets.clock),
-    )
-    .map_err(|error| error.text())?;
-    let version = ops.latest().map_err(|error| error.text())?;
-    let registry = Registry {
-        ops: &ops,
-        version: version.as_ref(),
+    let store = check.store().map_err(|error| error.text())?;
+    let version = match &store {
+        Some(store) => store.latest().map_err(|error| error.text())?,
+        None => None,
     };
+    let registry = store.as_ref().zip(version.as_ref());
+    let registry = registry.map(|(store, version)| Registry { store, version });
     Ok(check_source_in(
-        &registry,
+        registry.as_ref(),
         check.files,
         check.root,
         source,
@@ -118,19 +135,18 @@ fn checked(
     ))
 }
 
-/// The load registry the check reads: the ops zone at its latest version, `None` before its
-/// first commit.
+/// The marks of the loads the check reads: the store at its latest version.
 pub struct Registry<'r> {
-    /// The adapter of the ops zone.
-    pub ops: &'r dyn StorageAdapter,
+    /// The adapter of the store.
+    pub store: &'r dyn StorageAdapter,
     /// Its latest version.
-    pub version: Option<&'r VersionRef>,
+    pub version: &'r VersionRef,
 }
 
-/// Checks `source` against `registry`, its files under `root` read through `files`, whose
-/// previous firing listed `previous`.
+/// Checks `source` against `registry`, `None` before the first commit of the store, its files under
+/// `root` read through `files`, whose previous firing listed `previous`.
 pub fn check_source_in(
-    registry: &Registry<'_>,
+    registry: Option<&Registry<'_>>,
     files: &dyn FileSystem,
     root: &Path,
     source: &Source,
@@ -144,51 +160,48 @@ pub fn check_source_in(
 }
 
 fn checked_in(
-    registry: &Registry<'_>,
+    registry: Option<&Registry<'_>>,
     files: &dyn FileSystem,
     root: &Path,
     source: &Source,
     previous: &[ListedFile],
     attach: &mut AttachSource<'_>,
 ) -> Result<SourceCheck, Text> {
-    let (ops, Some(version)) = (registry.ops, registry.version) else {
-        return Ok(SourceCheck::Fired(Vec::new()));
+    let direct = !keeps_raw(source);
+    let Some(Registry { store, version }) = registry else {
+        // Nothing of a source read directly is in the store: only its files or its values tell.
+        return if direct {
+            newer(source, &declared_tables(source), &[], attach)
+        } else {
+            Ok(SourceCheck::Fired(Vec::new()))
+        };
     };
     let tables = declared_tables(source);
-    let wanted = tables
+    let wanted = |table: &DeclaredTable| (source.name.clone(), table.name.clone());
+    let registries = Registries::of(tables.iter().map(wanted).collect());
+    let loads = tables
         .iter()
-        .map(|table| (source.name.clone(), table.name.clone()));
-    let registries = Registries::of(wanted.collect());
-    let mut loads = Vec::with_capacity(tables.len());
-    for table in &tables {
-        let found = registries
-            .loads((ops, version), (&source.name, &table.name))
-            .map_err(|error| error.text())?;
-        loads.push(found);
-    }
+        .map(|table| registries.loads((*store, version), (&source.name, &table.name)))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.text())?;
     let never = loads.iter().all(|found| found.ok.is_empty());
     if let Some(location) = file_location(source) {
-        let directory = resolve_location(root, location);
         let table_files = TableFiles {
             registries: &registries,
-            ops: (ops, version),
+            store: (*store, version),
             files,
             source,
             location,
-            directory: &directory,
+            directory: &root.join(location),
         };
         let mut listing = Vec::new();
-        let mut fired = never;
+        let mut fired = never && !direct;
         for (table, found) in tables.iter().zip(&loads) {
             fired |= table_files.list(table, found, previous, &mut listing)?;
         }
-        return Ok(if fired {
-            SourceCheck::Fired(listing)
-        } else {
-            SourceCheck::Quiet
-        });
+        return Ok(SourceCheck::of(fired, listing));
     }
-    if never {
+    if never && !direct {
         return Ok(SourceCheck::Fired(Vec::new()));
     }
     newer(source, &tables, &loads, attach)
@@ -197,7 +210,7 @@ fn checked_in(
 /// Where the files of the tables of a files source are listed and recorded.
 struct TableFiles<'t> {
     registries: &'t Registries,
-    ops: (&'t dyn StorageAdapter, &'t VersionRef),
+    store: (&'t dyn StorageAdapter, &'t VersionRef),
     files: &'t dyn FileSystem,
     source: &'t Source,
     location: &'t str,
@@ -227,7 +240,7 @@ impl TableFiles<'_> {
             list_files(self.files, file_table, &options.globs).map_err(|error| error.text())?;
         let states = self
             .registries
-            .files(self.ops, (&self.source.name, &table.name))
+            .files(self.store, (&self.source.name, &table.name))
             .and_then(|rows| {
                 rows.map_or_else(
                     || Ok(BTreeMap::new()),
@@ -262,11 +275,10 @@ fn newer(
     attach: &mut AttachSource<'_>,
 ) -> Result<SourceCheck, Text> {
     let mut attached = attach(source)?;
-    for (table, found) in tables.iter().zip(loads) {
-        let watermark = found
-            .last
-            .as_ref()
-            .and_then(|last| last.watermark_after.as_deref());
+    for (index, table) in tables.iter().enumerate() {
+        let watermark = loads
+            .get(index)
+            .and_then(|found| found.last.as_ref()?.watermark_after.as_deref());
         if table.incremental.is_some()
             && has_newer(&mut attached, table, watermark)
                 .map_err(|error| error.text::<Text, _>())?

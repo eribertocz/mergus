@@ -135,7 +135,7 @@ fn mg_req_1629_commands_configuration_and_state() {
         json!({
             "version": ["--version"],
             "check_configuration":
-                ["validate", "--project-file", "{configuration}", "--json"],
+                ["validate", "--project", "{configuration}", "--json"],
             "verify_backup": ["backup", "verify", "{source}", "--json"]
         })
     );

@@ -16,10 +16,10 @@ use super::fixture::{plan, project, read};
 fn parameters(min_id: &str) -> ReadProject {
     let toml = format!("name = \"sales\"\n[parameters]\nmin_id = {min_id}\n");
     read(&project(&[
-        ("project.toml", &toml),
-        ("models/large.sql", "SELECT $min_id AS id"),
-        ("models/dated.sql", "SELECT $run_date AS day"),
-        ("models/plain.sql", "SELECT 1 AS id"),
+        ("code/project.toml", &toml),
+        ("code/models/large.sql", "SELECT $min_id AS id"),
+        ("code/models/dated.sql", "SELECT $run_date AS day"),
+        ("code/models/plain.sql", "SELECT 1 AS id"),
     ]))
 }
 
@@ -116,6 +116,6 @@ fn mg_req_0694_a_read_project_knows_what_its_steps_may_name() {
     assert!(!known.resolves("", "", "other"));
     let parser = RealSqlParser::new();
     let text = b"SELECT $min_id AS id FROM plain";
-    let step = read_sql_step("models/new.sql", text, &known, &parser).unwrap();
+    let step = read_sql_step("code/models/new.sql", text, &known, &parser).unwrap();
     assert_eq!(step.parameters, ["min_id"]);
 }

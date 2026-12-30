@@ -1,3 +1,4 @@
+// size: one reader: each rule of a folder `mergus.toml` on the same helpers
 //! Tests of folder `mergus.toml` files through the simulated file system.
 
 use std::path::Path;
@@ -76,38 +77,38 @@ fn file(path: &str, line: usize) -> Origin {
     }
 }
 
-const SALES: &str = "models/gold/sales/mergus.toml";
+const SALES: &str = "code/models/gold/sales/mergus.toml";
 
-/// A project with three levels of `[all]` and two models in `models/gold/sales/`.
+/// A project with three levels of `[all]` and two models in `code/models/gold/sales/`.
 fn nested(sales: &str) -> Result<Vec<ModelOptions>, LayoutError> {
     read(&[
         (
-            "models/mergus.toml",
+            "code/models/mergus.toml",
             "[all]\nlookback = 1\nfresh = \"1 day\"\nowner = \"root\"\n",
         ),
         (
-            "models/gold/mergus.toml",
+            "code/models/gold/mergus.toml",
             "[all]\nlookback = 2\nfresh = \"2 hours\"\n",
         ),
         (SALES, sales),
-        ("models/gold/sales/orders.sql", ""),
-        ("models/gold/sales/items.sql", ""),
+        ("code/models/gold/sales/orders.sql", ""),
+        ("code/models/gold/sales/items.sql", ""),
     ])
 }
 
 #[test]
 fn mg_req_0331_section_for_missing_model_rejected() {
     let found = problems!(&[
-        ("models/sales/fact_sales.sql", ""),
+        ("code/models/sales/fact_sales.sql", ""),
         (
-            "models/sales/mergus.toml",
+            "code/models/sales/mergus.toml",
             "[all]\nlookback = 1\n\n[fact_sale]\nlookback = 2\n",
         ),
     ]);
     assert_eq!(
         found,
         [ProjectError::UnknownSection {
-            path: "models/sales/mergus.toml".to_owned(),
+            path: "code/models/sales/mergus.toml".to_owned(),
             line: 4,
             section: "fact_sale".to_owned(),
             suggestion: Some("fact_sales".to_owned()),
@@ -115,8 +116,8 @@ fn mg_req_0331_section_for_missing_model_rejected() {
     );
     assert_eq!(found[0].code(), "MG-0308");
     let other_folder = problems!(&[
-        ("models/a/orders.sql", ""),
-        ("models/b/mergus.toml", "[orders]\nlookback = 1\n"),
+        ("code/models/a/orders.sql", ""),
+        ("code/models/b/mergus.toml", "[orders]\nlookback = 1\n"),
     ]);
     assert_eq!(other_folder[0].code(), "MG-0308");
     assert_eq!(other_folder[0].key(), Some("orders"));
@@ -139,15 +140,15 @@ fn mg_req_0332_option_precedence() {
 fn mg_req_0333_list_options_accumulate() {
     let models = read(&[
         (
-            "models/mergus.toml",
+            "code/models/mergus.toml",
             "[all]\nchecks.expect = [\"c\"]\ntags = [\"t\"]\n",
         ),
         (
-            "models/sales/mergus.toml",
+            "code/models/sales/mergus.toml",
             "[all]\nchecks.expect = [\"b\", \"a\"]\nnondeterministic = [\"x\"]\n\
              [orders]\nchecks.expect = [\"a\"]\nnondeterministic = [\"y\"]\n",
         ),
-        ("models/sales/orders.sql", ""),
+        ("code/models/sales/orders.sql", ""),
     ])
     .unwrap();
     let orders = model!(&models, "orders");
@@ -208,11 +209,11 @@ fn mg_req_0335_origin_recorded_for_each_value() {
     assert_eq!(single!(orders, "refresh").origin, file(SALES, 2));
     assert_eq!(
         single!(orders, "lookback").origin,
-        file("models/gold/mergus.toml", 2)
+        file("code/models/gold/mergus.toml", 2)
     );
     assert_eq!(
         single!(orders, "owner").origin,
-        file("models/mergus.toml", 4)
+        file("code/models/mergus.toml", 4)
     );
     assert_eq!(single!(orders, "materialize").origin, Origin::Default);
 }
@@ -256,7 +257,10 @@ fn mg_req_0362_only_due_keys_are_known() {
     // `pii` is set only in a model's own section, never in `[all]` (MG-REQ-1035.5).
     for later in ["[orders]\ninputs = {}", "[all]\npii = {}"] {
         let text = format!("{later}\n");
-        let found = problems!(&[("models/orders.sql", ""), ("models/mergus.toml", &text)]);
+        let found = problems!(&[
+            ("code/models/orders.sql", ""),
+            ("code/models/mergus.toml", &text)
+        ]);
         assert_eq!(found[0].code(), "MG-0304", "{later}");
     }
 }
@@ -266,9 +270,9 @@ fn mg_req_0661_by_and_deletes_are_model_options() {
     let valid = "[orders]\nrefresh = \"history\"\nkey = \"id\"\nby = [\"segment\", \"city\"]\n\
                  deletes = \"tombstone\"\n[items]\nby = \"updated_at\"\n";
     let models = read(&[
-        ("models/orders.sql", ""),
-        ("models/items.sql", ""),
-        ("models/mergus.toml", valid),
+        ("code/models/orders.sql", ""),
+        ("code/models/items.sql", ""),
+        ("code/models/mergus.toml", valid),
     ])
     .unwrap();
     let orders = model!(&models, "orders");
@@ -280,17 +284,24 @@ fn mg_req_0661_by_and_deletes_are_model_options() {
     assert_eq!(single!(items, "deletes").origin, Origin::Default);
     for option in ["by = []", "by = \"Updated\"", "deletes = \"soft\""] {
         let text = format!("[orders]\n{option}\n");
-        let found = problems!(&[("models/orders.sql", ""), ("models/mergus.toml", &text)]);
+        let found = problems!(&[
+            ("code/models/orders.sql", ""),
+            ("code/models/mergus.toml", &text)
+        ]);
         assert_eq!(found.len(), 1, "{option}");
         assert_eq!(found[0].code(), "MG-0305", "{option}");
     }
     for option in ["by = \"updated_at\"", "deletes = \"close\""] {
         let text = format!("[all]\n{option}\n");
-        let found = problems!(&[("models/orders.sql", ""), ("models/mergus.toml", &text)]);
+        let found = problems!(&[
+            ("code/models/orders.sql", ""),
+            ("code/models/mergus.toml", &text)
+        ]);
         assert_eq!(found[0].code(), "MG-0304", "{option}");
     }
 }
 
+// size: one table: each option with a wrong value, and its problem
 #[test]
 fn mg_req_0366_option_values_validated() {
     let valid = "[all]\npublish = false\nrefresh = \"history\"\nkey = [\"id\", \"day\"]\n\
@@ -298,7 +309,13 @@ fn mg_req_0366_option_values_validated() {
                  checks = { not_null = [\"*_id\"] }\nnondeterministic = [\"random()\"]\n\
                  tags = [\"daily\"]\nowner = \"team\"\nmaterialize = true\noutput = \"locked\"\n\
                  wall_time = \"90 seconds\"\n[orders]\npublish = \"gold.a.b\"\nkey = \"id\"\ninherit = false\n";
-    assert!(read(&[("models/orders.sql", ""), ("models/mergus.toml", valid)]).is_ok());
+    assert!(
+        read(&[
+            ("code/models/orders.sql", ""),
+            ("code/models/mergus.toml", valid)
+        ])
+        .is_ok()
+    );
     let invalid = [
         "publish = \"silver.a.b\"",
         "publish = true",
@@ -324,18 +341,27 @@ fn mg_req_0366_option_values_validated() {
     ];
     for option in invalid {
         let text = format!("[orders]\n{option}\n");
-        let found = problems!(&[("models/orders.sql", ""), ("models/mergus.toml", &text)]);
+        let found = problems!(&[
+            ("code/models/orders.sql", ""),
+            ("code/models/mergus.toml", &text)
+        ]);
         assert_eq!(found.len(), 1, "{option}");
         assert_eq!(found[0].code(), "MG-0305", "{option}");
         assert_eq!(found[0].line(), Some(2), "{option}");
     }
     let all = "[all]\ninherit = false\n";
-    let inherit_in_all = problems!(&[("models/orders.sql", ""), ("models/mergus.toml", all)]);
+    let inherit_in_all = problems!(&[
+        ("code/models/orders.sql", ""),
+        ("code/models/mergus.toml", all)
+    ]);
     assert_eq!(inherit_in_all[0].code(), "MG-0304");
     assert_eq!(inherit_in_all[0].key(), Some("all.inherit"));
     for wall_time in ["30 minutes", "2 hours", "045 seconds", "6 days"] {
         let text = format!("[orders]\nwall_time = \"{wall_time}\"\n");
-        let files = [("models/orders.sql", ""), ("models/mergus.toml", &text)];
+        let files = [
+            ("code/models/orders.sql", ""),
+            ("code/models/mergus.toml", &text),
+        ];
         assert!(read(&files).is_ok(), "{wall_time}");
     }
 }
@@ -361,12 +387,12 @@ fn mg_req_0367_origin_shape() {
     assert_eq!(single!(items, "refresh").origin, Origin::Default);
 
     let moved = read(&[
-        ("models/staging/orders.sql", ""),
+        ("code/models/staging/orders.sql", ""),
         (
-            "models/staging/mergus.toml",
+            "code/models/staging/mergus.toml",
             "[orders]\npublish = \"gold.sales.orders\"\n",
         ),
-        ("models/staging/lines.sql", ""),
+        ("code/models/staging/lines.sql", ""),
     ])
     .unwrap();
     let orders = model!(&moved, "orders");
@@ -379,7 +405,7 @@ fn mg_req_0367_origin_shape() {
     );
     assert_eq!(
         single!(orders, "publish").origin,
-        file("models/staging/mergus.toml", 2)
+        file("code/models/staging/mergus.toml", 2)
     );
     let lines = model!(&moved, "lines");
     assert_eq!(single!(lines, "publish").value, false);
@@ -390,8 +416,8 @@ fn mg_req_0367_origin_shape() {
 #[test]
 fn mg_req_0316_a_value_of_no_form_is_one_problem() {
     let found = problems!(&[
-        ("models/a.sql", "SELECT 1 AS id"),
-        ("models/mergus.toml", "[a]\nkey = 3\npublish = 4\n"),
+        ("code/models/a.sql", "SELECT 1 AS id"),
+        ("code/models/mergus.toml", "[a]\nkey = 3\npublish = 4\n"),
     ]);
     let keys: Vec<_> = found.iter().map(ProjectError::key).collect();
     assert_eq!(keys, [Some("a.key"), Some("a.publish")]);

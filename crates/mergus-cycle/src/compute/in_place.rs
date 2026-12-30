@@ -1,15 +1,15 @@
 //! The sources a model reads in place, those with `raw = false`, attached read-only in its
 //! segment, or in that of each such input of a `.py` model, and read as `raw.<source>__<table>` (MG-REQ-0517.1).
 //!
-//! A model that reads such a source and raw too gets the raw catalog under [`RAW_IN_PLACE`]:
-//! its tables become views of `raw.<table>` like those of the sources, so that `raw` names
-//! one schema only.
+//! The tables a model reads of the store are views of `raw.<table>` like those of the sources, so
+//! that `raw` names one schema, whatever name the store is attached as.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use mergus_adapter_ducklake::STORE;
 use mergus_contracts::{Diagnostic, Text, text};
-use mergus_load::{RawOffTable, SqlCatalog};
+use mergus_load::{RAW, RawOffTable};
 use mergus_ports::verified_connection;
 use mergus_project::{ReadProject, Source};
 use mergus_security::{ExposeSecret, Reference};
@@ -22,14 +22,11 @@ use crate::{
     secret_diagnostic,
 };
 
-/// The name the raw catalog is attached as in a segment that also reads a source in place.
-pub(crate) const RAW_IN_PLACE: &str = "mergus_raw";
-
 /// The code of a PostgreSQL connection that does not verify TLS (MG-REQ-1052.1).
 const UNVERIFIED_TLS: &str = "MG-1013";
 
 /// The prefix of the name a source read in place is attached as in a segment: followed by the
-/// source's name, which is unique, it never equals `raw`, [`RAW_IN_PLACE`] or `memory`.
+/// source's name, which is unique, it never equals [`STORE`] or `memory`.
 const SOURCE_ALIAS_PREFIX: &str = "mergus_source_";
 
 /// The name the source `name` is attached as in a segment that reads it in place.
@@ -49,21 +46,20 @@ pub(crate) fn read_in_place<'r>(
         .collect()
 }
 
-/// What a segment that reads `inputs`, the tables `off` of them in place, and the raw catalogs
-/// `catalogs`, attaches: each source of `off`, then the catalogs under [`RAW_IN_PLACE`]
-/// with each other raw table it reads as a view.
+/// What a segment that reads `inputs` attaches and the tables it reads as `raw.<name>`: each
+/// source of the tables `off` of them, and those of the store when it `reads_store`.
 ///
 /// # Errors
 ///
-/// Stops with the diagnostic of a secret that does not resolve, and with [`CycleError::Internal`] for a source of `off` the project does not declare as a
-/// database read by DuckDB.
+/// Stops with the diagnostic of a secret that does not resolve, and with [`CycleError::Internal`]
+/// for a source of `off` the project does not declare as a database read by DuckDB.
 pub(crate) fn in_place(
     ports: &CyclePorts<'_>,
     project: &ReadProject,
     inputs: &[String],
     off: &[&RawOffTable],
-    catalogs: Vec<SqlCatalog>,
-) -> Result<(InPlace, Vec<SqlCatalog>), Stop> {
+    reads_store: bool,
+) -> Result<InPlace, Stop> {
     let mut attached = InPlace::default();
     let mut aliases: Vec<(String, String)> = Vec::new();
     for table in off {
@@ -77,26 +73,17 @@ pub(crate) fn in_place(
         };
         attached.tables.push(InPlaceTable {
             name: unqualified(&table.table),
-            alias,
-            table: table.source_table.clone(),
+            place: vec![alias, table.source_table.clone()],
         });
     }
-    if off.is_empty() {
-        return Ok((attached, catalogs));
+    if reads_store {
+        attached.tables.extend(raw_views(inputs, off));
     }
-    attached.tables.extend(raw_views(inputs, off));
-    let catalogs = catalogs
-        .into_iter()
-        .map(|mut catalog| {
-            catalog.catalog.alias = RAW_IN_PLACE.to_owned();
-            catalog
-        })
-        .collect();
-    Ok((attached, catalogs))
+    Ok(attached)
 }
 
-/// A view of each table of the raw catalog among `inputs`, other than the tables `off`, read
-/// in place.
+/// The table of the store of each raw table of `inputs`, other than the tables `off`, read in
+/// place.
 fn raw_views(inputs: &[String], off: &[&RawOffTable]) -> Vec<InPlaceTable> {
     let read: BTreeSet<&str> = off.iter().map(|table| table.table.as_str()).collect();
     inputs
@@ -106,9 +93,8 @@ fn raw_views(inputs: &[String], off: &[&RawOffTable]) -> Vec<InPlaceTable> {
         .map(|input| {
             let name = unqualified(&input);
             InPlaceTable {
-                table: name.clone(),
+                place: vec![STORE.to_owned(), RAW.to_owned(), name.clone()],
                 name,
-                alias: RAW_IN_PLACE.to_owned(),
             }
         })
         .collect()
@@ -221,13 +207,15 @@ mod tests {
     fn mg_req_0517_1_postgres_is_attached_with_its_secret() {
         let root = Path::new("/work/shop");
         let files = SimFileSystem::new();
-        files.create_dir_all(&root.join("sources")).unwrap();
+        files.create_dir_all(&root.join("code/sources")).unwrap();
         let project = b"name = \"shop\"\n";
-        files.write(&root.join("project.toml"), project).unwrap();
+        files
+            .write(&root.join("code/project.toml"), project)
+            .unwrap();
         let source = b"kind = \"database\"\nengine = \"postgresql\"\n\
                        connection = { secret = \"till\" }\nraw = false\n[tables.sales]\n";
         files
-            .write(&root.join("sources/till.toml"), source)
+            .write(&root.join("code/sources/till.toml"), source)
             .unwrap();
         let secret = "host=localhost dbname=till";
         let clock = SimClock::new(1, Timestamp::from_unix_nanos(0), ClockFaults::default());

@@ -32,7 +32,7 @@ fn publish_cancelled(world: &mut World, cancel: &CancelToken) -> Option<String> 
         .map(|published| published.manifest_id.as_str().to_owned())
 }
 
-/// A failure of the gold storage, of a catalog file or of the pointer has its own code,
+/// A failure of the store, of a catalog file or of the pointer has its own code,
 /// never the code of a defect of Mergus.
 #[test]
 fn mg_req_0905_stage6_failures_are_typed() {

@@ -6,14 +6,14 @@ use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use arrow::array::{Array, StringArray};
-use mergus_ports::{Database, DatabaseLocation, FileSystem, PortError, SeekRead, sql};
+use mergus_ports::{Database, Entry, FileSystem, SeekRead, sql};
 use serde_json::Value;
 
+use crate::audit::runs_after;
 use crate::error::OpsError;
 use crate::journal::LineKind;
-use crate::run_state::table_of;
 use crate::settings::OpsSettings;
-use crate::tables::INCIDENTS;
+use crate::store::OpsStore;
 
 /// How many ended runs are remembered, to know the audit entry of each when it comes.
 const ENDED: usize = 1_000;
@@ -27,7 +27,7 @@ pub struct Followed {
     pub missed: bool,
 }
 
-/// Follows the journals of an ops directory without taking a lock: a run never knows that it is
+/// Follows the journals of the runs under way of a project without taking a lock: a run never knows that it is
 /// followed (MG-REQ-1430.3).
 pub struct Follower<'a> {
     files: &'a dyn FileSystem,
@@ -35,8 +35,10 @@ pub struct Follower<'a> {
     /// The journals, each open since it was first seen: its last lines are read even after its
     /// finalizer deleted it (MG-REQ-1102.6).
     journals: BTreeMap<PathBuf, Tail>,
-    /// The audit log, once it exists: every run that has a journal ends with an entry there.
-    audit: Option<Tail>,
+    /// Operations, whose audit log gets an entry when a run that has a journal ends.
+    operations: Watched<'a>,
+    /// The number of the last line of the audit log already told.
+    audited: i64,
     /// The runs whose journals are gone, the last ones only.
     ended: VecDeque<String>,
 }
@@ -79,17 +81,24 @@ impl Tail {
 }
 
 impl<'a> Follower<'a> {
-    /// Follows the runs of the ops directory of `settings` from now on: what they wrote before
+    /// Follows the runs of the project of `settings` from now on: what they wrote before
     /// is not told.
     #[must_use]
-    pub fn new(files: &'a dyn FileSystem, settings: OpsSettings) -> Self {
+    pub fn new(
+        files: &'a dyn FileSystem,
+        database: Option<&'a dyn Database>,
+        settings: OpsSettings,
+    ) -> Self {
         let mut follower = Self {
             files,
             journals: BTreeMap::new(),
-            audit: Tail::open(files, &settings.audit(), true),
+            operations: Watched::new(files, database, &settings),
+            audited: 0,
             ended: VecDeque::new(),
             settings,
         };
+        // What ended before is not told.
+        follower.audited();
         for path in follower.listed() {
             if let Some(tail) = Tail::open(files, &path, true) {
                 follower.journals.insert(path, tail);
@@ -134,12 +143,13 @@ impl<'a> Follower<'a> {
 
     /// The runs the audit log got an entry of since the last look.
     fn audited(&mut self) -> Vec<String> {
-        if self.audit.is_none() {
-            self.audit = Tail::open(self.files, &self.settings.audit(), false);
-        }
-        let entries = self.audit.as_mut().map(Tail::lines).unwrap_or_default();
-        let runs = entries.iter().filter_map(|entry| entry["run_id"].as_str());
-        runs.map(str::to_owned).collect()
+        let after = self.audited;
+        let found = self.operations.changed(|store| runs_after(store, after));
+        let Some((runs, last)) = found else {
+            return Vec::new();
+        };
+        self.audited = last;
+        runs
     }
 
     /// Whether the journal of `run_id` is followed or was.
@@ -168,31 +178,76 @@ fn event(mut line: Value) -> Option<Value> {
     (line["kind"] == LineKind::Event.name()).then(|| line["data"].take())
 }
 
-/// The state of each incident of the ops database of `settings`, by its identifier, read
-/// without writing: none before there is a database.
+/// Operations as a process that watches the project reads it: again only once it may have changed.
+pub struct Watched<'a> {
+    files: &'a dyn FileSystem,
+    database: Option<&'a dyn Database>,
+    settings: OpsSettings,
+    /// The files of operations in SQLite as they were when it was last read: the database and its
+    /// log.
+    read_at: Option<[Option<Entry>; 2]>,
+    /// The connection to operations in PostgreSQL, kept open: a SQLite file is let go after each
+    /// read.
+    open: Option<OpsStore>,
+}
+
+impl<'a> Watched<'a> {
+    /// The operations of `settings`, not read yet.
+    #[must_use]
+    pub fn new(
+        files: &'a dyn FileSystem,
+        database: Option<&'a dyn Database>,
+        settings: &OpsSettings,
+    ) -> Self {
+        Self {
+            files,
+            database,
+            settings: settings.clone(),
+            read_at: None,
+            open: None,
+        }
+    }
+
+    /// What `read` finds in operations; `None` when it did not change since the last time, and when
+    /// it cannot be read now, which the next call tries again.
+    pub fn changed<R>(
+        &mut self,
+        read: impl FnOnce(&mut OpsStore) -> Result<R, OpsError>,
+    ) -> Option<R> {
+        let now = self.written();
+        if now.is_some() && now == self.read_at {
+            return None;
+        }
+        let mut store = match self.open.take() {
+            Some(store) => store,
+            None => OpsStore::read(self.database?, self.files, &self.settings).ok()??,
+        };
+        let found = read(&mut store).ok()?;
+        self.read_at = now;
+        if store.in_postgres() {
+            self.open = Some(store);
+        }
+        Some(found)
+    }
+
+    /// The files of operations as they are now; `None` when it is in PostgreSQL.
+    fn written(&self) -> Option<[Option<Entry>; 2]> {
+        let file = self.settings.place.file()?;
+        let mut log = file.to_path_buf().into_os_string();
+        log.push("-wal");
+        // Reading a file makes an empty log, which says nothing.
+        let log = self.files.entry(Path::new(&log)).ok();
+        Some([self.files.entry(file).ok(), log.filter(|log| log.size > 0)])
+    }
+}
+
+/// The state of each incident, by its identifier.
 ///
 /// # Errors
 ///
-/// Fails with [`OpsError::Database`] when it cannot be read, such as when another process holds
-/// it.
-pub fn incident_states(
-    database: &dyn Database,
-    settings: &OpsSettings,
-) -> Result<BTreeMap<String, String>, OpsError> {
-    let location = settings.database();
-    let path = location.display().to_string();
-    let failed = |source| OpsError::Database {
-        path: path.clone(),
-        source,
-    };
-    let mut connection = match database.connect(&DatabaseLocation::ReadOnly(location)) {
-        Ok(connection) => connection,
-        Err(PortError::NotFound(_)) => return Ok(BTreeMap::new()),
-        Err(source) => return Err(failed(source)),
-    };
-    let incidents = table_of(connection.as_mut(), &INCIDENTS).map_err(failed)?;
-    let sql = sql!("SELECT incident_id, state FROM {incidents}", incidents);
-    let batches = connection.query_arrow(&sql, &[]).map_err(failed)?;
+/// Fails with [`OpsError::Database`] when it cannot be read.
+pub fn incident_states(store: &mut OpsStore) -> Result<BTreeMap<String, String>, OpsError> {
+    let batches = store.query(&sql!("SELECT incident_id, state FROM incidents"), &[])?;
     let mut states = BTreeMap::new();
     for batch in &batches {
         let text = |index: usize| {

@@ -10,7 +10,7 @@ use mergus_ports::{Clock, FileSystem};
 use serde_json::{Value, json};
 
 use crate::polars_run::polars_python;
-use crate::support::{has_extensions, mergus, new_project, run, write};
+use crate::support::{has_extensions, mergus, new_project, run, work_of, write};
 
 /// A gold model of four steps: `lists` has a type no run can carry between models, and
 /// `sums`, which reads it, has not.
@@ -31,7 +31,7 @@ SELECT part, total FROM sums ORDER BY part
 fn project(name: &str) -> PathBuf {
     let root = new_project(name);
     write(
-        &root.join("models").join("numbers.sql"),
+        &root.join("code/models").join("numbers.sql"),
         "SELECT range AS id, range % 5 AS part FROM range(1000)",
     );
     write(&totals(&root), TOTALS);
@@ -41,7 +41,7 @@ fn project(name: &str) -> PathBuf {
 /// The file of the gold model `totals` of `root`.
 #[cfg(test)]
 fn totals(root: &Path) -> PathBuf {
-    ["models", "gold", "sales", "totals.sql"]
+    ["code", "models", "gold", "sales", "totals.sql"]
         .iter()
         .fold(root.to_path_buf(), |path, part| path.join(part))
 }
@@ -74,7 +74,7 @@ fn refused(root: &Path, args: &[&str]) -> Value {
 /// The run that computed the kept result of each step of the previews of `model`, by step.
 #[cfg(test)]
 fn computed_by(root: &Path, model: &str) -> serde_json::Map<String, Value> {
-    let previews = root.join(".mergus").join("work").join("previews");
+    let previews = work_of(root).join("previews");
     let read = |path: &Path| -> Value {
         let bytes = RealFileSystem.read(path).unwrap();
         serde_json::from_slice(&bytes).unwrap()
@@ -160,9 +160,9 @@ fn mg_req_0680_a_type_no_run_carries_is_shown_as_the_engine_writes_it() {
         preview(&root, &["numbers", "--limit", "0"])["row_count"],
         1000
     );
-    let work = root.join(".mergus").join("work");
+    let work = work_of(&root);
     assert!(!RealFileSystem.exists(&work.join("candidates")).unwrap());
-    assert!(!RealFileSystem.exists(&root.join("gold")).unwrap());
+    assert!(!RealFileSystem.exists(&root.join("warehouse")).unwrap());
 }
 
 #[test]
@@ -192,7 +192,7 @@ fn mg_req_0680_3_a_change_recomputes_only_the_steps_after_it() {
 fn mg_req_0680_3_a_step_that_reads_the_time_is_computed_again() {
     let root = project("preview-time");
     write(
-        &root.join("models").join("times.sql"),
+        &root.join("code/models").join("times.sql"),
         "SELECT strftime($run_time, '%Y-%m-%dT%H:%M:%S.000') AS now",
     );
     let times = [(); 2].map(|()| {
@@ -257,7 +257,7 @@ fn mg_req_0680_raw_is_read_as_the_last_loads_left_it() {
     }
     let root = new_project("preview-raw");
     write(
-        &root.join("models").join("codes.sql"),
+        &root.join("code/models").join("codes.sql"),
         "WITH big AS (\nSELECT id FROM raw.seed__codes WHERE id > 7\n)\nSELECT id + 1 AS id FROM big\n",
     );
     let error = refused(&root, &["codes", "--step", "big"]);
@@ -287,11 +287,11 @@ def rates(rated):
 #[test]
 fn mg_req_0680_a_polars_step_is_shown_like_any_other() {
     let root = project("preview-polars");
-    write(&root.join("models").join("rates.py"), RATED);
+    write(&root.join("code/models").join("rates.py"), RATED);
     let Some(interpreter) = polars_python(&root) else {
         return;
     };
-    let toml = root.join("project.toml");
+    let toml = root.join("code/project.toml");
     let text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
     write(
         &toml,
@@ -309,7 +309,7 @@ fn mg_req_0680_a_polars_step_is_shown_like_any_other() {
     assert_eq!(last["row_count"], 3, "{last}");
 
     write(
-        &root.join("models").join("rates.py"),
+        &root.join("code/models").join("rates.py"),
         &RATED.replace("pl.col(\"id\") * 2", "pl.col(\"none\")"),
     );
     let error = refused(&root, &["rates"]);

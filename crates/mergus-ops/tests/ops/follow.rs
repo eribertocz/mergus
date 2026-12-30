@@ -1,25 +1,18 @@
-//! What a process that watches a project sees of its runs (MG-REQ-1432.1), and a run that ends
-//! while it looks (MG-REQ-1430.3).
+//! What a process that watches a project sees of its runs (MG-REQ-1432.1).
 
 #![cfg(test)]
 
 use std::path::Path;
-use std::sync::Mutex;
-use std::thread;
-use std::time::Duration;
 
 use crate::common::{
-    FILES, RUN, clock, database, finalize, finished, settings, started, step, temp_root,
+    FILES, RUN, clock, database, file, finalize, finished, settings, started, step, temp_root,
 };
+use mergus_ops::tables::JOURNAL;
 use mergus_ops::{
-    AuditEntry, Follower, Journal, LineKind, append_audit, clean, incident_states, load_incident,
+    AuditEntry, Follower, Journal, LineKind, OpsStore, Watched, append_audit, clean,
+    incident_states, load_incident,
 };
-use mergus_ops::{OpsStore, Waiting};
-use mergus_ports::real::RealClock;
-use mergus_ports::{
-    Clock as _, Database, DatabaseConnection, DatabaseLocation, FileSystem as _, Operation, Place,
-    PortError, PortName, Timestamp,
-};
+use mergus_ports::{Clock as _, FileSystem as _, sql};
 use serde_json::Value;
 
 const AT: &str = "2026-11-22T23:15:14.000Z";
@@ -52,16 +45,22 @@ fn audited(root: &Path, run: &str) {
         host: None,
         exit_code: 0,
     };
-    append_audit(&FILES, &settings(root), &entry, None, &clock()).unwrap();
+    append_audit(
+        (&database(), &FILES, &clock()),
+        &settings(root),
+        &entry,
+        None,
+    )
+    .unwrap();
 }
 
 #[test]
 fn mg_req_1432_1_the_events_of_every_run_are_followed() {
     let root = temp_root("follow");
-    let settings = settings(&root);
+    let (settings, database) = (settings(&root), database());
     let mut before = Journal::create(&FILES, &settings, OTHER, None).unwrap();
     before.append(LineKind::Event, &started(OTHER, AT)).unwrap();
-    let mut follower = Follower::new(&FILES, settings.clone());
+    let mut follower = Follower::new(&FILES, Some(&database), settings.clone());
     assert!(
         follower.look().events.is_empty(),
         "what was before is not told"
@@ -98,9 +97,9 @@ fn mg_req_1432_1_the_events_of_every_run_are_followed() {
 #[test]
 fn mg_req_1432_1_a_run_that_ended_was_seen() {
     let root = temp_root("follow-ended");
-    let settings = settings(&root);
+    let (settings, database) = (settings(&root), database());
     let journal = Journal::create(&FILES, &settings, RUN, None).unwrap();
-    let mut follower = Follower::new(&FILES, settings.clone());
+    let mut follower = Follower::new(&FILES, Some(&database), settings.clone());
     clean(&FILES, &settings, &journal.close(), &[]);
     assert!(!follower.look().missed);
     audited(&root, RUN);
@@ -111,8 +110,8 @@ fn mg_req_1432_1_a_run_that_ended_was_seen() {
 #[test]
 fn mg_req_1432_1_half_a_line_is_not_an_event() {
     let root = temp_root("follow-half");
-    let settings = settings(&root);
-    let mut follower = Follower::new(&FILES, settings.clone());
+    let (settings, database) = (settings(&root), database());
+    let mut follower = Follower::new(&FILES, Some(&database), settings.clone());
     let path = settings.journal(RUN);
     FILES.create_dir_all(path.parent().unwrap()).unwrap();
     let line = format!("{{\"kind\":\"event\",\"data\":{}}}\n", started(RUN, AT));
@@ -130,117 +129,49 @@ fn mg_req_1432_1_half_a_line_is_not_an_event() {
 fn mg_req_1432_1_the_state_of_each_incident() {
     let root = temp_root("follow-incidents");
     let settings = settings(&root);
-    let database = database(&root);
-    assert!(incident_states(&database, &settings).unwrap().is_empty());
-    assert!(
-        !FILES.exists(&settings.database()).unwrap(),
-        "it is not made"
-    );
+    let database = database();
+    let mut watched = Watched::new(&FILES, Some(&database), &settings);
+    assert_eq!(watched.changed(incident_states), None);
+    assert!(!FILES.exists(file(&settings)).unwrap(), "it is not made");
     let mut journal = Journal::create(&FILES, &settings, RUN, None).unwrap();
     journal.append(LineKind::Event, &started(RUN, AT)).unwrap();
-    let incident = load_incident(RUN, "why", &["ops.runs".to_owned()], AT);
+    let incident = load_incident(RUN, "why", &["runs".to_owned()], AT);
     journal.append(LineKind::Incident, &incident).unwrap();
-    finalize(
-        &root,
-        &settings,
-        journal,
-        &finished(RUN, AT, 0),
-        clock().now(),
-    );
-    let states = incident_states(&database, &settings).unwrap();
+    finalize(&settings, journal, &finished(RUN, AT, 0), clock().now());
+    let states = watched.changed(incident_states).unwrap();
     let id = incident["incident_id"].as_str().unwrap();
     assert_eq!(states.get(id).map(String::as_str), Some("open"));
     assert_eq!(states.len(), 1);
+    assert_eq!(watched.changed(incident_states), None, "nothing changed");
 }
 
-/// A database that another process holds for the first `Duration`, and how often it was asked.
-struct Held<'a> {
-    inner: &'a dyn Database,
-    clock: &'a mergus_sim::SimClock,
-    until: Timestamp,
-    asked: Mutex<u32>,
-    error: Failing,
-}
-
-/// The error of what is held.
-type Failing = fn(Place) -> PortError;
-
-impl Database for Held<'_> {
-    fn connect(
-        &self,
-        location: &DatabaseLocation,
-    ) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        *self.asked.lock().unwrap() += 1;
-        if self.clock.now() < self.until {
-            let place = Place::new(PortName::Database, Operation::Open, "ops.duckdb");
-            return Err((self.error)(place));
-        }
-        self.inner.connect(location)
-    }
-}
-
+/// MG-REQ-1432.1: what a command that is still open wrote is only in the log of the database, and
+/// it is seen all the same.
 #[test]
-fn mg_req_1430_3_a_busy_ops_database_is_waited_for() {
-    let root = temp_root("waiting");
-    let database = database(&root);
-    // The seconds it is held, and those it is waited for: ten at most.
-    let cases: [(u64, Failing, u64, bool); 4] = [
-        (
-            3,
-            |place| PortError::Conflict(format!("{place:?}")),
-            3,
-            true,
-        ),
-        (3, |place| place.failed("Could not set lock"), 3, true),
-        (
-            30,
-            |place| PortError::Conflict(format!("{place:?}")),
-            10,
-            false,
-        ),
-        // Waiting would not make a file.
-        (3, PortError::NotFound, 0, false),
-    ];
-    for (seconds, error, waits, opens) in cases {
-        let clock = clock();
-        let start = clock.now();
-        let until = start.unix_nanos() + i128::from(seconds) * 1_000_000_000;
-        let held = Held {
-            inner: &database,
-            clock: &clock,
-            until: Timestamp::from_unix_nanos(until),
-            asked: Mutex::new(0),
-            error,
-        };
-        let waiting = Waiting::new(&held, &clock);
-        assert_eq!(
-            OpsStore::open(&waiting, &FILES, &settings(&root)).is_ok(),
-            opens
-        );
-        let waited = clock.now().unix_nanos() - start.unix_nanos();
-        assert_eq!(waited, i128::from(waits) * 1_000_000_000);
-        assert_eq!(*held.asked.lock().unwrap() > 1, waited > 0);
-    }
-}
-
-/// Two connections of one process share the file, so a second database, of another process, is
-/// what a run meets: here both are real, and the reader lets go after a moment.
-#[test]
-fn mg_req_1430_3_the_end_of_a_reader_lets_the_writer_in() {
-    let root = temp_root("waiting-real");
-    let database = database(&root);
-    let settings = settings(&root);
-    drop(OpsStore::open(&database, &FILES, &settings).unwrap());
-    let reader = database
-        .connect(&DatabaseLocation::ReadOnly(settings.database()))
+fn mg_req_1432_1_what_an_open_command_wrote_is_seen() {
+    let root = temp_root("follow-log");
+    let (settings, database) = (settings(&root), database());
+    let mut open = OpsStore::open(&database, &FILES, &settings, &clock()).unwrap();
+    let mut watched = Watched::new(&FILES, Some(&database), &settings);
+    let journal = open.table(&JOURNAL);
+    // While somebody reads, SQLite leaves what is written in its log.
+    let mut reading = OpsStore::read(&database, &FILES, &settings)
+        .unwrap()
         .unwrap();
-    let clock = RealClock::new();
-    thread::scope(|scope| {
-        scope.spawn(|| {
-            clock.sleep(Duration::from_millis(600));
-            drop(reader);
-        });
-        let waiting = Waiting::new(&database, &clock);
-        assert!(OpsStore::open(&waiting, &FILES, &settings).is_ok());
-    });
+    reading.execute(&sql!("BEGIN"), &[]).unwrap();
+    let count = sql!("SELECT count(*) FROM {journal}", journal);
+    reading.query(&count, &[]).unwrap();
+    for line in 1..=3 {
+        let row = sql!(
+            "INSERT INTO {journal} SELECT 'r' || count(*), count(*), '{{}}' FROM {journal}",
+            journal
+        );
+        open.execute(&row, &[]).unwrap();
+        let read =
+            |store: &mut OpsStore| store.query(&sql!("SELECT * FROM {journal}", journal), &[]);
+        let found = watched.changed(read).unwrap();
+        let rows: usize = found.iter().map(|batch| batch.num_rows()).sum();
+        assert_eq!(rows, line);
+        assert!(watched.changed(read).is_none(), "{line}");
+    }
 }

@@ -211,7 +211,8 @@ impl KnownTables {
     }
 
     /// The raw tables of sources and seeds without their schema, lowercase, sorted.
-    pub(crate) fn raw_tables(&self) -> &BTreeSet<String> {
+    #[must_use]
+    pub fn raw_tables(&self) -> &BTreeSet<String> {
         &self.raw
     }
 
@@ -257,7 +258,7 @@ mod tests {
         Source {
             name: name.to_owned(),
             file: ConfigFile {
-                path: format!("sources/{name}.toml"),
+                path: format!("code/sources/{name}.toml"),
                 canonical: value.to_string(),
                 value,
             },
@@ -273,6 +274,8 @@ mod tests {
             ],
             project: source("project", json!({})).file,
             parameters: Parameters::default(),
+            own_store: None,
+            environment: None,
         };
         let known = KnownTables::new(&Layout::default(), &configuration);
         assert!(known.resolves("", "raw", "erp__sales"));

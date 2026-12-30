@@ -10,16 +10,16 @@ use mergus_source::{SourceProblem, check_sources, file_options};
 
 const ROOT: &str = "/project";
 
-/// Reads a project whose one source `sources/exports.toml` holds `source`, then checks it. A
+/// Reads a project whose one source `code/sources/exports.toml` holds `source`, then checks it. A
 /// problem of `mergus-project` is returned as its code, any other failure as its message.
 fn check(source: &str) -> Result<Vec<SourceProblem>, Vec<String>> {
     let fs = SimFileSystem::new();
     let root = Path::new(ROOT);
     let written = fs
-        .create_dir_all(&root.join("sources"))
+        .create_dir_all(&root.join("code/sources"))
         .and_then(|()| fs.create_dir_all(&root.join("data")))
-        .and_then(|()| fs.write(&root.join("project.toml"), b"name = \"sales\"\n"))
-        .and_then(|()| fs.write(&root.join("sources/exports.toml"), source.as_bytes()));
+        .and_then(|()| fs.write(&root.join("code/project.toml"), b"name = \"sales\"\n"))
+        .and_then(|()| fs.write(&root.join("code/sources/exports.toml"), source.as_bytes()));
     let failed = |message: String| vec![message];
     written.map_err(|error| failed(error.to_string()))?;
     match read_configuration(&fs, root) {

@@ -50,7 +50,7 @@ fn schema() -> Outcome {
 #[test]
 fn mg_req_1347_3_quiet_shows_no_answer_but_a_document_for_programs() {
     let formatted = Outcome::Formatted {
-        changed: vec!["models/a.sql".to_owned()],
+        changed: vec!["code/models/a.sql".to_owned()],
     };
     let says = |terminal: &mut Terminal<'_>| {
         terminal.hear(Message::Outcome(&formatted)).unwrap();
@@ -78,7 +78,7 @@ fn mg_req_1347_3_quiet_shows_no_answer_but_a_document_for_programs() {
     });
     assert_eq!(quiet, (String::new(), String::new()));
     let normal = shown((Mode::Plain, Verbosity::Normal), says);
-    let stdout = "models/a.sql\ndecision\n".to_owned();
+    let stdout = "code/models/a.sql\ndecision\n".to_owned();
     assert_eq!(normal, (stdout, "note\n".to_owned()));
 
     let says = |terminal: &mut Terminal<'_>| {

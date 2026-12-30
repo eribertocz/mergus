@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::support::published_in;
 use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_menura::Menura;
@@ -87,7 +88,7 @@ fn mergus_with(
 /// The manifest the pointer of `prod` names in the gold of `root`, and the file of its
 /// `catalog_schema`, written to `root`.
 fn published(root: &Path) -> (MergusManifest, PathBuf) {
-    let catalog = CatalogStore::local(&RealFileSystem, &root.join("gold"));
+    let catalog = CatalogStore::local(&RealFileSystem, &published_in(root));
     let id = catalog
         .latest("prod")
         .unwrap()
@@ -153,7 +154,7 @@ fn mg_req_1302_demo_runs_end_to_end() {
     assert_eq!(orders.and_then(|table| table.row_count), Some(1000));
 
     // The published catalog validates against the demo's Ossie model.
-    let model = root.join("ossie").join("shop.yaml");
+    let model = root.join("code/ossie").join("shop.yaml");
     let report = Menura::new(&RealProcess, &RealEnvironment)
         .validate(&model, &schema)
         .unwrap();
@@ -175,7 +176,7 @@ fn mg_req_0221_the_demo_publishes_with_the_menura_it_downloads() {
     let nothing = root.join("..").join("nothing");
     RealFileSystem.create_dir_all(&nothing).unwrap();
     let env = || vec![("PATH".to_owned(), nothing.display().to_string())];
-    let toml = root.join("project.toml");
+    let toml = root.join("code/project.toml");
     let (code, _, stderr) = mergus_with(&root, &["init", "--demo", "--yes"], env());
     assert_eq!(code, Some(0), "{stderr}");
     // A cache of its own, so that nothing was downloaded before; its extensions are fetched too.

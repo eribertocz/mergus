@@ -68,7 +68,7 @@ fn mg_req_0711_the_run_parameters_enter_the_fingerprint_without_gold() {
         return;
     }
     let root = new_project("timed-plain-runs");
-    let models = root.join("models");
+    let models = root.join("code/models");
     write(&models.join("timed.sql"), "SELECT $run_time AS moment");
     write(&models.join("plain.sql"), "SELECT 1 AS id");
     let run = ["run", "--json"];

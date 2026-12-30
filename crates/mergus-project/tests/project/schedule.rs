@@ -1,4 +1,4 @@
-//! MG-REQ-0733: `[schedule]` and `[[triggers]]` of `project.toml`, and when a `cron` fires.
+//! MG-REQ-0733: `[schedule]` and `[[triggers]]` of `code/project.toml`, and when a `cron` fires.
 
 use std::path::Path;
 use std::time::Duration;
@@ -35,16 +35,19 @@ const SOURCES: [(&str, &str); 6] = [
 fn read(project: &str) -> Result<Configuration, LayoutError> {
     let files = SimFileSystem::new();
     let root = Path::new(ROOT);
-    files.create_dir_all(&root.join("sources"))?;
-    files.write(&root.join("project.toml"), project.as_bytes())?;
+    files.create_dir_all(&root.join("code/sources"))?;
+    files.write(&root.join("code/project.toml"), project.as_bytes())?;
     for (name, text) in SOURCES {
-        files.write(&root.join(format!("sources/{name}.toml")), text.as_bytes())?;
+        files.write(
+            &root.join(format!("code/sources/{name}.toml")),
+            text.as_bytes(),
+        )?;
     }
     read_configuration(&files, root)
 }
 
 #[cfg(test)]
-/// The problems of `project`, which must be every one `MG-0712` in `project.toml`.
+/// The problems of `project`, which must be every one `MG-0712` in `code/project.toml`.
 fn problems(project: &str) -> Vec<(usize, String)> {
     let Err(LayoutError::Invalid(problems)) = read(project) else {
         panic!("accepted:\n{project}");
@@ -53,7 +56,7 @@ fn problems(project: &str) -> Vec<(usize, String)> {
         .iter()
         .map(|problem| {
             assert_eq!(problem.code(), "MG-0712", "{problem}");
-            assert_eq!(problem.path(), "project.toml", "{problem}");
+            assert_eq!(problem.path(), "code/project.toml", "{problem}");
             (
                 problem.line().unwrap_or(0),
                 problem.key().unwrap_or_default().to_owned(),
@@ -243,7 +246,7 @@ fn mg_req_0733_invalid_schedule_is_mg_0712() {
         panic!("accepted");
     };
     let message = found[0].to_string();
-    assert!(message.contains("project.toml"), "{message}");
+    assert!(message.contains("code/project.toml"), "{message}");
     assert!(message.contains("line 4"), "{message}");
     assert!(message.contains("did you mean `orders`?"), "{message}");
 }

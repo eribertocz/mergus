@@ -316,7 +316,7 @@
           "type": "string"
         },
         "rows": {
-          "description": "The number of rows stored in `ops.failing_rows`.",
+          "description": "The number of rows stored in `failing_rows`.",
           "type": "integer"
         }
       }

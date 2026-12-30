@@ -5,11 +5,9 @@ use mergus_contracts::Told;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use mergus_adapter_ducklake::DuckLakeError;
 use mergus_plan::StepFailure;
-use mergus_ports::{
-    Database, DatabaseLocation, DuckLakeAccess, PortError, ResultColumn, SqlValue,
-    quote_identifier, sql,
-};
+use mergus_ports::{Database, ResultColumn, SqlValue, quote_qualified, sql};
 use mergus_project::Source;
 use mergus_security::PiiKey;
 use mergus_source::{AttachedSource, DeclaredTable, RawNames, source_columns};
@@ -20,7 +18,8 @@ use super::{InputError, InputPorts};
 use crate::file_describe::file_columns;
 use crate::file_rows::FILE_COLUMNS;
 use crate::raw_rows::METADATA;
-use crate::{FileLoad, FilePorts, SqlCatalog, Stores};
+use crate::store_open::{RAW, read_store};
+use crate::{FileLoad, FilePorts, RawError, SqlCatalog, Stores};
 
 /// The DuckDB types of the metadata columns of a raw table, in the order of
 /// [`METADATA`] (MG-REQ-0512).
@@ -112,13 +111,11 @@ pub(super) fn described_files(
         location,
         directory: &directory,
         projection: None,
-        raw_version: stores.raw_version.clone(),
-        ops_version: stores.ops.version(),
+        version: stores.store.version(),
         pii_key: stores.pii_key.as_ref(),
     };
     let found = Stores {
-        raw: stores.raw.as_mut(),
-        ops: &mut stores.ops,
+        store: &mut stores.store,
         clock: ports.clock,
         random: ports.random,
         cancel: None,
@@ -144,41 +141,31 @@ pub(super) fn described_files(
     Ok(columns)
 }
 
-/// The columns of each of `tables`, lowercase names `raw.<table>`, that the raw catalog `raw`
-/// holds: a table never loaded is left out.
+/// The columns of each of `tables`, lowercase names `raw.<table>`, that `store` holds: a table
+/// never loaded is left out.
 pub(super) fn raw_columns(
     database: &dyn Database,
-    raw: &SqlCatalog,
+    store: &SqlCatalog,
     tables: &[String],
-) -> Result<BTreeMap<String, Vec<ResultColumn>>, PortError> {
-    let mut session = database.connect(&DatabaseLocation::InMemory)?;
-    let access = DuckLakeAccess {
-        read_only: true,
-        snapshot: None,
-    };
-    session.attach_ducklake_encrypted(&raw.catalog, &access)?;
-    let alias = &raw.catalog.alias;
+) -> Result<BTreeMap<String, Vec<ResultColumn>>, RawError> {
+    let port = |error| RawError::Storage(DuckLakeError::Port(error).into());
+    let mut session = read_store(database, store)?;
+    let alias = store.catalog.alias.as_str();
     let mut found = BTreeMap::new();
     for table in tables {
-        let name = table
-            .split_once('.')
-            .map_or(table.as_str(), |(_, name)| name);
-        let held = session.query_arrow(
-            &sql!(
-                "SELECT 1 FROM information_schema.tables \
-             WHERE table_catalog = ? AND table_schema = 'main' AND lower(table_name) = ?"
-            ),
-            &[
-                SqlValue::Text(alias.clone()),
-                SqlValue::Text(name.to_owned()),
-            ],
-        )?;
+        let name = table.strip_prefix("raw.").unwrap_or(table);
+        let query = sql!(
+            "SELECT 1 FROM information_schema.tables \
+             WHERE table_catalog = ? AND table_schema = ? AND lower(table_name) = ?"
+        );
+        let params = [alias, RAW, name].map(|text| SqlValue::Text(text.to_owned()));
+        let held = session.query_arrow(&query, &params).map_err(port)?;
         if held.iter().all(|batch| batch.num_rows() == 0) {
             continue;
         }
-        let (alias, name) = (quote_identifier(alias), quote_identifier(name));
-        let query = sql!("SELECT * FROM {alias}.main.{name}", alias, name);
-        found.insert(table.clone(), session.describe(&query, &[])?);
+        let target = quote_qualified(&[alias, RAW, name]);
+        let query = sql!("SELECT * FROM {target}", target);
+        found.insert(table.clone(), session.describe(&query, &[]).map_err(port)?);
     }
     Ok(found)
 }

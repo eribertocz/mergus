@@ -16,15 +16,15 @@ fn mg_req_0611_syntax_error_names_the_file() {
         [(
             "MG-0626",
             Some(1),
-            "`models/broken.py` line 1 column 12: not valid Python: invalid syntax".to_owned()
+            "`code/models/broken.py` line 1 column 12: not valid Python: invalid syntax".to_owned()
         )]
     );
     assert_eq!(found[0].column(), Some(12));
 
-    let lib = [fixture!("lib/broken"), fixture!("lib/rates")];
+    let lib = [fixture!("code/lib/broken"), fixture!("code/lib/rates")];
     let fs = SimFileSystem::new();
     for (name, text, _) in lib {
-        fs.create_dir_all(Path::new("/project/lib")).unwrap();
+        fs.create_dir_all(Path::new("/project/code/lib")).unwrap();
         fs.write(
             &Path::new("/project").join(format!("{name}.py")),
             text.as_bytes(),
@@ -38,7 +38,7 @@ fn mg_req_0611_syntax_error_names_the_file() {
     assert_eq!(
         found,
         [ProjectError::Python(PythonModelError::PythonSyntax {
-            path: "lib/broken.py".to_owned(),
+            path: "code/lib/broken.py".to_owned(),
             line: Some(1),
             column: Some(8),
             message: "'(' was never closed".to_owned(),
@@ -47,6 +47,6 @@ fn mg_req_0611_syntax_error_names_the_file() {
     assert_eq!(found[0].code(), "MG-0626");
     assert_eq!(
         found[0].to_string(),
-        "`lib/broken.py` line 1 column 8: not valid Python: '(' was never closed"
+        "`code/lib/broken.py` line 1 column 8: not valid Python: '(' was never closed"
     );
 }

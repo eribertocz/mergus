@@ -12,7 +12,7 @@ use super::{IdKind, Identifier};
 use crate::{LayoutError, ProjectError};
 
 /// The path of the file, relative to the project root.
-const IDS_FILE: &str = "ids.toml";
+const IDS_FILE: &str = "code/ids.toml";
 
 /// The entries of `ids.toml`: each current name mapped to the identifier it keeps.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

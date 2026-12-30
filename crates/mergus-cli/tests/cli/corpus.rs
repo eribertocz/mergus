@@ -76,7 +76,10 @@ fn mg_req_0158_corpora_replay() {
 #[test]
 fn mg_req_0158_corpora_replay_through_the_binary() {
     let root = new_project("corpus");
-    write(&root.join("models").join("orders.sql"), "SELECT 1 AS id\n");
+    write(
+        &root.join("code/models").join("orders.sql"),
+        "SELECT 1 AS id\n",
+    );
     let home = root.with_file_name("home");
     RealFileSystem.create_dir_all(&home).unwrap();
     for (path, bytes) in corpus("selectors") {

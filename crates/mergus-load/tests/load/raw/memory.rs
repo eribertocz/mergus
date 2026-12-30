@@ -3,13 +3,15 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use arrow::array::{RecordBatch, RecordBatchIterator, new_null_array};
+use arrow::array::{AsArray, RecordBatch, RecordBatchIterator, new_null_array};
 use arrow::compute::concat_batches;
 use arrow::datatypes::{Schema, SchemaRef};
 use mergus_adapter::{
     AdapterError, BatchStream, Capabilities, PinRecipe, Retention, StorageAdapter, VersionRef,
     Versioning, WriteMode,
 };
+
+use mergus_load::LOADS;
 
 /// The rows of every table at one version.
 type Tables = BTreeMap<String, RecordBatch>;
@@ -43,9 +45,30 @@ impl Memory {
         self.versions[version - 1][table].clone()
     }
 
+    /// The number of rows of `table` at version `version`, 0 without it.
+    pub fn held(&self, table: &str, version: usize) -> usize {
+        let table = self.versions[version - 1].get(table);
+        table.map_or(0, RecordBatch::num_rows)
+    }
+
     /// The number of commits.
     pub fn commits(&self) -> usize {
         self.versions.len()
+    }
+
+    /// The code of each failed load it holds, when it holds the marks of failed loads and nothing
+    /// else: no row of theirs reached it.
+    pub fn failed_loads(&self) -> Vec<String> {
+        let tables = self.versions.last().unwrap();
+        assert_eq!(tables.keys().collect::<Vec<_>>(), [LOADS]);
+        let marks = &tables[LOADS];
+        let text = |name: &str| {
+            let column = marks.column_by_name(name).unwrap().as_string::<i32>();
+            let values = column.iter().map(|value| value.unwrap().to_owned());
+            values.collect::<Vec<String>>()
+        };
+        assert!(text("result").iter().all(|result| result == "failed"));
+        text("error_code")
     }
 }
 
@@ -103,6 +126,11 @@ impl StorageAdapter for Memory {
         }
         self.versions.push(tables);
         Ok(VersionRef::new(self.versions.len().to_string()))
+    }
+
+    fn discard(&mut self) -> Result<(), AdapterError> {
+        self.staged.clear();
+        Ok(())
     }
 
     fn pin_recipe(&self, _table: &str, version: &VersionRef) -> Result<PinRecipe, AdapterError> {

@@ -159,7 +159,7 @@ mod cases {
         };
         ModelOptions {
             name: "a".to_owned(),
-            path: "models/a.sql".to_owned(),
+            path: "code/models/a.sql".to_owned(),
             publication: Publication::Intermediate,
             options: BTreeMap::from([
                 (
@@ -180,7 +180,7 @@ mod cases {
         let first = Identifier::parse("mdl_aaaaaaaaaaaaaaaa").unwrap();
         let second = Identifier::parse("mdl_bbbbbbbbbbbbbbbb").unwrap();
         let file = Origin::File {
-            path: "models/mergus.toml".to_owned(),
+            path: "code/models/mergus.toml".to_owned(),
             line: 3,
         };
         let one = PlanModel::from_project(&options(&file), &first, "SELECT 1\r\n", &[]);

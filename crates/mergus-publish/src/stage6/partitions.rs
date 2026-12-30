@@ -189,10 +189,12 @@ mod tests {
 
     use arrow::array::AsArray;
 
+    use mergus_adapter_ducklake::STORE;
+
     use super::super::place::Place;
     use super::{Partitioned, partitioning};
 
-    /// A connection with a gold catalog attached, or `None` outside CI when the `ducklake`
+    /// A connection with a store attached, or `None` outside CI when the `ducklake`
     /// extension cannot be downloaded.
     fn gold() -> Option<Box<dyn DatabaseConnection>> {
         let in_ci = RealEnvironment.var("CI").is_some();
@@ -205,11 +207,12 @@ mod tests {
             .connect(&DatabaseLocation::InMemory)
             .unwrap();
         let catalog = DuckLakeCatalog {
-            alias: "mergus_gold".to_owned(),
+            alias: STORE.to_owned(),
             metadata: dir.join("metadata.ducklake").display().to_string(),
             data_path: dir.join("data").display().to_string(),
+            encrypted: false,
         };
-        match connection.attach_ducklake(&catalog) {
+        match connection.attach_ducklake(&catalog, &mergus_ports::DuckLakeAccess::default()) {
             Ok(()) => Some(connection),
             Err(error @ PortError::ExtensionUnavailable { .. }) => {
                 assert!(!in_ci, "{error}");
@@ -222,7 +225,7 @@ mod tests {
     fn snapshot(connection: &mut dyn DatabaseConnection) -> VersionRef {
         let batches = connection
             .query_arrow(
-                &sql!("SELECT max(snapshot_id) FROM ducklake_snapshots('mergus_gold')"),
+                &sql!("SELECT max(snapshot_id) FROM ducklake_snapshots('mergus_store')"),
                 &[],
             )
             .unwrap();
@@ -243,9 +246,12 @@ mod tests {
     /// snapshot that holds it.
     fn sales(connection: &mut dyn DatabaseConnection) -> VersionRef {
         connection
+            .execute(&sql!("CREATE SCHEMA mergus_store.gold"), &[])
+            .unwrap();
+        connection
             .execute(
                 &sql!(
-                    "CREATE TABLE mergus_gold.\"gold.s.t\" AS SELECT * FROM (VALUES \
+                    "CREATE TABLE mergus_store.gold.\"s.t\" AS SELECT * FROM (VALUES \
                  (DATE '2026-01-30', TIMESTAMPTZ '2026-01-26 00:30:00+00'), \
                  (DATE '2026-01-31', TIMESTAMPTZ '2026-02-01 23:30:00+00'), \
                  (DATE '2026-01-31', NULL)) AS rows(sold_on, sold_at)"

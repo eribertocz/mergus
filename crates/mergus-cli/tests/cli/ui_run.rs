@@ -4,18 +4,13 @@
 #[cfg(test)]
 mod browser;
 
-use std::time::Duration;
-
-use mergus_ports::real::{RealClock, RealDatabase, RealFileSystem, RealNetwork, RealSpawner};
-use mergus_ports::{
-    Clock as _, Database as _, DatabaseLocation, FileSystem as _, Network as _, ProcessCommand,
-    Spawner as _,
-};
+use mergus_ports::real::{RealFileSystem, RealNetwork, RealSpawner};
+use mergus_ports::{FileSystem as _, Network as _, ProcessCommand, Spawner as _, sql};
 use serde_json::Value;
 
 use browser::{Ui, audited, header, left, lines, project, until};
 
-use crate::support::{mergus, write};
+use crate::support::{mergus, operations_of, work_of, write};
 
 const TRACE: &str = "0af7651916cd43dd8448eb211c80319c";
 
@@ -23,7 +18,7 @@ const TRACE: &str = "0af7651916cd43dd8448eb211c80319c";
 fn mg_req_1430_ui_command_serves_the_project() {
     let root = project("ui-serves");
     // It starts with a project that has errors (MG-REQ-1430.2).
-    write(&root.join("models").join("broken.sql"), "SELEC 1\n");
+    write(&root.join("code/models").join("broken.sql"), "SELEC 1\n");
     let ui = Ui::start(&root, &[]);
     assert!(
         ui.address.starts_with("http://127.0.0.1:"),
@@ -59,7 +54,7 @@ fn mg_req_1430_ui_command_serves_the_project() {
 #[test]
 fn mg_req_1430_4_a_run_goes_on_when_the_server_ends() {
     let root = project("ui-outlived");
-    let broken = root.join("models").join("broken.sql");
+    let broken = root.join("code/models").join("broken.sql");
     write(&broken, "SELEC 1\n");
     let ui = Ui::start(&root, &[]);
     // An error of the project is that of the command.
@@ -146,6 +141,7 @@ fn mg_req_1410_no_users_or_roles_in_mergus() {
     left(&root);
 }
 
+// size: one request, followed through each record it leaves, in order
 #[test]
 fn mg_req_1458_a_request_is_followed_by_its_trace() {
     let root = project("ui-trace");
@@ -154,7 +150,10 @@ fn mg_req_1458_a_request_is_followed_by_its_trace() {
     let traced = ui.run(&[("traceparent", &header)]);
     audited(&root, &traced);
     // A run with nothing to compute has nothing to log.
-    write(&root.join("models").join("orders.sql"), "SELECT 2 AS id\n");
+    write(
+        &root.join("code/models").join("orders.sql"),
+        "SELECT 2 AS id\n",
+    );
     let plain = ui.run(&[("traceparent", "00-not-a-trace-01")]);
     audited(&root, &plain);
     let output = ui.output.clone();
@@ -174,7 +173,7 @@ fn mg_req_1458_a_request_is_followed_by_its_trace() {
 
     // The events and the log of the run.
     for (run, trace) in [(&traced, Value::from(TRACE)), (&plain, Value::Null)] {
-        let logs = root.join(".mergus").join("ops").join("logs");
+        let logs = work_of(&root).join("logs");
         let log = lines(&logs.join(format!("{run}.jsonl")));
         assert!(!log.is_empty());
         assert!(log.iter().all(|line| line["trace_id"] == trace), "{log:?}");
@@ -196,29 +195,25 @@ fn mg_req_1458_a_request_is_followed_by_its_trace() {
     }
 }
 
-/// A run that ends while another process reads the ops database, as the server does, waits for
-/// it and loses nothing (MG-REQ-1430.3).
+/// A run that ends while another process reads the operations, as the server does, waits for
+/// nobody and loses nothing (MG-REQ-1430.3).
 #[test]
 fn mg_req_1430_3_a_run_ends_while_the_server_reads() {
     let root = project("ui-reads");
     let (_, code, _) = mergus(&root, &["run", "--json"]);
     assert_eq!(code, Some(0));
-    let ops = root.join(".mergus").join("ops").join("ops.duckdb");
-    let database = RealDatabase::new(&root.with_file_name("cache"));
-    let reader = database.connect(&DatabaseLocation::ReadOnly(ops)).unwrap();
-    let (events, code, stderr) = std::thread::scope(|scope| {
-        let run = scope.spawn(|| mergus(&root, &["run", "--json"]));
-        RealClock::new().sleep(Duration::from_secs(3));
-        assert!(!run.is_finished(), "it did not wait");
-        drop(reader);
-        run.join().unwrap()
-    });
+    let mut reader = operations_of(&root);
+    let read = sql!("SELECT count(*) FROM operations.main.runs");
+    reader.execute(&sql!("BEGIN"), &[]).unwrap();
+    reader.query_arrow(&read, &[]).unwrap();
+    let (events, code, stderr) = mergus(&root, &["run", "--json"]);
+    drop(reader);
     assert_eq!(code, Some(0), "{stderr}");
     assert!(
         events.iter().all(|event| event["type"] != "diagnostic"),
         "{events:?}"
     );
-    let journals = root.join(".mergus").join("ops").join("journal");
+    let journals = work_of(&root).join("journal");
     let left = RealFileSystem.list_dir(&journals).unwrap_or_default();
     assert!(
         !left
