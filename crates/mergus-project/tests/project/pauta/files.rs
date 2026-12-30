@@ -2,8 +2,6 @@
 
 use std::path::Path;
 
-use mergus_ports::FileSystem as _;
-use mergus_ports::real::RealFileSystem;
 use mergus_project::{Declaration, Rule, read_declarations};
 
 use super::{ROOT, project};
@@ -80,6 +78,9 @@ fn mg_req_0600_4_a_wrong_name_is_told_at_its_line() {
 #[cfg(unix)]
 #[test]
 fn mg_req_0600_2_a_link_out_of_the_project_is_no_code() {
+    use mergus_ports::FileSystem as _;
+    use mergus_ports::real::RealFileSystem;
+
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("links");
     if RealFileSystem.exists(&root).unwrap() {
         RealFileSystem.remove_dir_all(&root).unwrap();
