@@ -137,7 +137,10 @@ fn mg_req_1302_demo_runs_end_to_end() {
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
 
     let step = |model: &str| (model.to_owned(), Value::from(1000));
-    assert_eq!(steps(&stdout), [step("stg_orders"), step("orders")]);
+    assert_eq!(
+        steps(&stdout),
+        [step("intermediate.orders"), step("gold.sales.orders")]
+    );
 
     let (manifest, schema) = published(&root);
     let told: Vec<Value> = stdout

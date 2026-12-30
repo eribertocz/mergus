@@ -127,7 +127,9 @@ const TYPED: &str = r#"import polars as pl
 def typed(numbers):
     return numbers.select(
         pl.col("id"),
-        pl.when(pl.col("id") < 3).then(pl.col("id").cast(pl.Decimal(12, 2)) / 4).alias("price"),
+        pl.when(pl.col("id") < 3)
+        .then((pl.col("id").cast(pl.Decimal(12, 2)) / 4).cast(pl.Decimal(12, 2)))
+        .alias("price"),
         pl.when(pl.col("id") < 3).then(pl.date(2026, 3, pl.col("id") + 27)).alias("day"),
         pl.when(pl.col("id") < 3)
         .then(pl.datetime(2026, 3, pl.col("id") + 27, 12, time_zone="Europe/Madrid"))

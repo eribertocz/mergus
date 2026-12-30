@@ -84,6 +84,9 @@ fn mg_req_0711_changed_seed_reaches_gold() {
         "raw.seed__codes",
         "SELECT id AS order_id, id * 10 AS amount FROM seed__codes",
     );
+    RealFileSystem
+        .remove_file(&root.join("code/sources/orders.model.yaml"))
+        .unwrap();
     declare(
         &root,
         &[

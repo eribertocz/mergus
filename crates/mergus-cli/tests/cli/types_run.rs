@@ -165,7 +165,7 @@ fn read() -> (Vec<String>, Vec<String>) {
 
 /// The gold model that reads every case by its position, in SQL.
 fn from_sql() -> SqlText {
-    let table = |case: &Case| quote_identifier(&format!("intermediate.t_{}", case.name));
+    let table = |case: &Case| quote_identifier(&format!("t_{}", case.name));
     let columns = CASES.iter().map(|case| {
         let name = quote_identifier(case.name);
         sql!("{table}.value AS {name}", table = table(case), name)
@@ -184,7 +184,7 @@ fn from_sql() -> SqlText {
 fn from_py() -> String {
     let inputs: Vec<String> = CASES
         .iter()
-        .map(|case| format!("intermediate.t_{}", case.name))
+        .map(|case| format!("t_{}", case.name))
         .collect();
     let mut body = String::from("import polars as pl\n\n\n");
     body.push_str(&format!("def from_py({}):\n", inputs.join(", ")));
@@ -289,6 +289,13 @@ fn typed_project(python: Option<&str>) -> PathBuf {
         let file = root.join("code/project.toml");
         append(&file, &format!("\n[python]\ninterpreter = '{python}'\n"));
         let code = from_py();
+        // Polars has neither of these: it gives their text.
+        let text = columns.iter().map(|column| match *column {
+            "identifier: uuid" => "identifier: string",
+            "document: json" => "document: string",
+            other => other,
+        });
+        let columns: Vec<&str> = text.collect();
         let reader = ("from_py", code.as_str());
         let reader = WrittenModel::python("gold.t.from_py", &inputs, &columns, reader);
         declare(&root, &[reader]);

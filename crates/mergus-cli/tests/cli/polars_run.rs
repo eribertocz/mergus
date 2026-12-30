@@ -175,8 +175,9 @@ def numbered(stg_sales):
 def counted(numbered):
     seen = numbered.select(pl.len().alias("n"), pl.col("i").sum().alias("sum"),
                            pl.col("i").n_unique().alias("distinct"))
-    return seen.filter(pl.col("n") == 200_000, pl.col("sum") == 19_999_900_000,
+    seen = seen.filter(pl.col("n") == 200_000, pl.col("sum") == 19_999_900_000,
                        pl.col("distinct") == 200_000)
+    return seen.cast(pl.Int64)
 "#;
 
 #[test]

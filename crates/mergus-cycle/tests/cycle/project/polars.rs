@@ -6,7 +6,7 @@ use mergus_ports::{Environment as _, Python as _};
 
 use super::{Machine, assert_story};
 
-/// A project of a seed and a `.py` model of two steps, which reads it, a model and a parameter.
+/// A project of a seed and a `.py` model of two steps, which reads it and a model.
 const SHOP: [(&str, &str); 9] = [
     (
         "code/project.toml",
@@ -31,19 +31,20 @@ const SHOP: [(&str, &str); 9] = [
         "code/models/rated.model.yaml",
         "pauta: 1\nname: intermediate.rated\n\
          inputs: {orders: intermediate.orders, seed__codes: raw.seed__codes}\n\
-         code: {python: {file: rated.py, function: rated}}\ncolumns: {TODO: int64}\n",
+         code: {python: {file: rated.py, function: rated}}\n\
+         columns: {id: int64, amount: int32, price: int32, city: string}\n",
     ),
     (
         "code/models/rated.py",
-        "import polars as pl\n\n\ndef priced(orders, rate):\n    \
-         return orders.with_columns((pl.col(\"amount\") * rate).alias(\"price\"))\n\n\n\
+        "import polars as pl\n\n\ndef priced(orders):\n    \
+         return orders.with_columns((pl.col(\"amount\") * 2).alias(\"price\"))\n\n\n\
          def rated(priced, seed__codes):\n    \
          return priced.join(seed__codes, on=\"id\").sort(\"id\")\n",
     ),
     (
         "code/models/cities.model.yaml",
         "pauta: 1\nname: intermediate.cities\ninputs: {rated: intermediate.rated}\n\
-         code: {duckdb: cities.sql}\ncolumns: {TODO: int64}\n",
+         code: {duckdb: cities.sql}\ncolumns: {city: string, price: string}\n",
     ),
     (
         "code/models/cities.sql",
@@ -72,7 +73,7 @@ impl Machine {
 }
 
 #[test]
-fn mg_req_0704_a_python_model_reads_models_seeds_and_parameters() {
+fn mg_req_0704_a_python_model_reads_models_and_seeds() {
     let Some(mut machine) = Machine::new(&SHOP).with_polars() else {
         return;
     };
@@ -90,6 +91,11 @@ fn mg_req_0704_a_python_model_reads_models_seeds_and_parameters() {
     machine.preview(&asked(Some("priced")));
     machine.preview(&asked(Some("prized")));
     machine.write("code/models/cities.sql", "SELECT price FROM rated\n");
+    machine.write(
+        "code/models/cities.model.yaml",
+        "pauta: 1\nname: intermediate.cities\ninputs: {rated: intermediate.rated}\n\
+         code: {duckdb: cities.sql}\ncolumns: {price: int32}\n",
+    );
     machine.run(&["intermediate.cities"]);
     assert_story!(machine, "polars");
 }

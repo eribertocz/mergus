@@ -118,7 +118,7 @@ fn mg_req_0604_4_a_python_model_of_any_zone_or_without_rows_is_stored() {
         "at: timestamptz",
         "who: string",
         "hour: time",
-        "none: string",
+        "none: int32",
         "kind: string",
     ];
     let zoned = [
@@ -171,7 +171,8 @@ fn mg_req_0604_4_a_python_model_of_any_zone_or_without_rows_is_stored() {
         assert_eq!(again["columns"], first["columns"]);
         if rows == "1" {
             let row = texts(&again).remove(0);
-            assert_eq!(row[0].as_deref(), Some("19:00 -05"));
+            // The type of Pauta is an instant, which has no zone: it is read in UTC.
+            assert_eq!(row[0].as_deref(), Some("00:00 UTC"));
             assert_eq!(row[1].as_deref(), Some("2026-01-01 00:00:00+00"));
         }
     }

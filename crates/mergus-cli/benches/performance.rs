@@ -22,7 +22,7 @@ fn main() {
 /// `mergus validate` of a project of 200 models, without sources.
 #[divan::bench(sample_count = 40, sample_size = 1)]
 fn validate_200_models(bencher: Bencher<'_, '_>) {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("benchmark-200-models");
+    let root = folder("benchmark-200-models");
     let written = write_project(&root);
     assert!(written.is_ok(), "cannot write the project: {written:?}");
     bencher.bench(|| succeeds(&root, "validate"));
@@ -31,7 +31,7 @@ fn validate_200_models(bencher: Bencher<'_, '_>) {
 /// `mergus plan` of a chain of 3,000 models: the longest walk of the graph of its size.
 #[divan::bench(sample_count = 10, sample_size = 1)]
 fn plan_chain_of_3000_models(bencher: Bencher<'_, '_>) {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("benchmark-3000-chain");
+    let root = folder("benchmark-3000-chain");
     let written = write_chain(&root);
     assert!(written.is_ok(), "cannot write the project: {written:?}");
     bencher.bench(|| succeeds(&root, "plan"));
@@ -41,7 +41,7 @@ fn plan_chain_of_3000_models(bencher: Bencher<'_, '_>) {
 /// same intermediate models.
 #[divan::bench(sample_count = 10, sample_size = 1)]
 fn validate_1000_fresh_gold_tables(bencher: Bencher<'_, '_>) {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("benchmark-1000-fresh");
+    let root = folder("benchmark-1000-fresh");
     let written = write_fresh(&root);
     assert!(written.is_ok(), "cannot write the project: {written:?}");
     bencher.bench(|| succeeds(&root, "validate"));
@@ -52,6 +52,13 @@ fn validate_1000_fresh_gold_tables(bencher: Bencher<'_, '_>) {
 fn help(bencher: Bencher<'_, '_>) {
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     bencher.bench(|| succeeds(&root, "--help"));
+}
+
+/// The folder of the project `name`. The base of a comparison writes its own projects in the same
+/// place, in the form of its files, so that these have a folder of their own.
+fn folder(name: &str) -> PathBuf {
+    let place = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    place.join("benchmarks-of-pauta").join(name)
 }
 
 /// Runs the binary with one argument in `root`. A command that fails is not what is measured.
