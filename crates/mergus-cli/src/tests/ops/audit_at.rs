@@ -50,6 +50,11 @@ fn files() -> SimFileSystem {
             "code/project.toml",
             "name = \"sales\"\n[warehouse]\nlocation = \"/srv/gold\"\n",
         ),
+        (
+            "code/models/gold/sales/orders.model.yaml",
+            "pauta: 1\nname: gold.sales.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
         ("code/models/gold/sales/orders.sql", "SELECT 1 AS id"),
     ]);
     let clock = SimClock::new(

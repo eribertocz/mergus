@@ -15,7 +15,6 @@ quality-the-function = the function `{ $name }`
 quality-a-table-function = a table function
 quality-a-table-reference = a table reference ({ $kind })
 quality-not-model-column = the target is not `<model>.<column>`
-quality-not-a-model = `{ $model }` is not a model name
 quality-no-model = model `{ $model }` does not exist
 quality-wildcard = a wildcard outside `not_null`: `{ $name }`
 quality-not-a-column = `{ $name }` is not a column
@@ -33,3 +32,4 @@ quality-blocked =
     { $failures }
     { $outcome }
 quality-a-subquery = a subquery
+quality-broken = { $rule }: { $failed }

@@ -20,21 +20,21 @@ use serde_json::Value;
 use crate::server::{CONNECTION, PASSWORD, Server};
 
 /// A machine with a project that publishes one table, and an empty server.
-pub(super) struct Machine {
-    pub(super) folder: PathBuf,
-    pub(super) server: Server,
+pub(crate) struct Machine {
+    pub(crate) folder: PathBuf,
+    pub(crate) server: Server,
     environment: SimEnvironment,
     /// What a person answers.
-    pub(super) answer: Answer,
+    pub(crate) answer: Answer,
     /// Whether its clock does not wait.
-    pub(super) is_hurried: bool,
+    pub(crate) is_hurried: bool,
     /// Every event of the last command.
-    pub(super) events: Vec<Value>,
+    pub(crate) events: Vec<Value>,
 }
 
 impl Machine {
     /// `None` where the extensions of DuckDB cannot be had.
-    pub(super) fn new(name: &str) -> Option<Self> {
+    pub(crate) fn new(name: &str) -> Option<Self> {
         let folder = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), name);
         let server = Server::new(&folder.join("server"));
         for part in ["server", "shop/code/models/gold/shop"] {
@@ -63,24 +63,28 @@ impl Machine {
             events: Vec::new(),
         };
         machine.write("code/project.toml", "name = \"shop\"\n");
+        machine.write(
+            "code/models/gold/shop/orders.model.yaml",
+            "pauta: 1\nname: gold.shop.orders\ncode: {duckdb: orders.sql}\ncolumns: {id: int32}\n",
+        );
         machine.write("code/models/gold/shop/orders.sql", "SELECT 1 AS id\n");
         Some(machine)
     }
 
     /// Writes the file `path` of the project.
-    pub(super) fn write(&self, path: &str, text: &str) {
+    pub(crate) fn write(&self, path: &str, text: &str) {
         let path = self.folder.join("shop").join(path);
         RealFileSystem.write(&path, text.as_bytes()).unwrap();
     }
 
     /// The text of `code/project.toml`.
-    pub(super) fn project(&self) -> String {
+    pub(crate) fn project(&self) -> String {
         let bytes = RealFileSystem.read(&self.folder.join("shop/code/project.toml"));
         String::from_utf8(bytes.unwrap()).unwrap()
     }
 
     /// Performs the command `words`.
-    pub(super) fn does(&mut self, words: &str) -> Done {
+    pub(crate) fn does(&mut self, words: &str) -> Done {
         let clock = RealClock::new();
         let now = mergus_ports::Clock::now(&clock);
         let [sim, hurried] = [(); 2].map(|()| SimClock::new(7, now, ClockFaults::default()));
@@ -111,7 +115,7 @@ impl Machine {
     }
 
     /// Performs `words`, which end well and say nothing to put right.
-    pub(super) fn runs(&mut self, words: &str) -> Done {
+    pub(crate) fn runs(&mut self, words: &str) -> Done {
         let done = self.does(words);
         let told = (done.exit_code, &done.diagnostics);
         assert_eq!(told, (0, &Vec::new()), "{words}: {:?}", self.events);
@@ -119,7 +123,7 @@ impl Machine {
     }
 
     /// The code and the text of what refuses `words`.
-    pub(super) fn refused(&mut self, words: &str) -> (String, String) {
+    pub(crate) fn refused(&mut self, words: &str) -> (String, String) {
         let done = self.does(words);
         assert_ne!(done.exit_code, 0, "{words}");
         let told = format!("{:?}{:?}", done.diagnostics, self.events);
@@ -129,7 +133,7 @@ impl Machine {
     }
 
     /// The member `name` of the `result` of the last command.
-    pub(super) fn result(&self, name: &str) -> Option<&Value> {
+    pub(crate) fn result(&self, name: &str) -> Option<&Value> {
         let finished = self.events.iter().rev();
         let mut results = finished.filter_map(|event| event.pointer("/result"));
         results.find_map(|result| result.get(name))

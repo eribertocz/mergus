@@ -1,15 +1,14 @@
 //! MG-REQ-1128: with `--json`, standard error holds only log lines.
 
-use std::path::Path;
-
-use mergus_ports::real::RealDatabase;
 use mergus_ports::{FileSystem, Keychain};
 use mergus_sim::{SimKeychain, SimRandom};
 use serde_json::{Value, json};
 
 use super::ops::{FileOps, run_full};
 use super::ops_failures::Failing;
-use super::{Outcome, PROJECT, ROOT, Setup, mergus, mergus_in, project, shop, work};
+use super::{
+    Outcome, PROJECT, ROOT, Setup, extended, mergus, mergus_in, project, shop, storing, work,
+};
 use mergus_runtime::{Answer, Asked, CancelToken, Person};
 
 /// The lines of standard error, each checked to be one log line of MG-REQ-1103.1.
@@ -43,13 +42,24 @@ fn log_lines(outcome: &Outcome) -> Vec<Value> {
 #[test]
 fn mg_req_1128_json_stderr_holds_only_log_lines() {
     let ops = FileOps::new();
-    let files = project(&[
+    let files = storing(project(&[
         ("code/project.toml", PROJECT),
+        (
+            "code/models/stg_orders.model.yaml",
+            "pauta: 1\nname: intermediate.stg_orders\ncode: {duckdb: stg_orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
         ("code/models/stg_orders.sql", "SELECT 1 AS id"),
-    ]);
-    // A statement of Mergus itself fails in the step's session: exit code 10 (MG-REQ-0153.3).
-    let engine = RealDatabase::new(Path::new("/nonexistent"));
-    let database = Failing(Box::new(engine), "MACRO as_of");
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ninputs: {stg_orders: intermediate.stg_orders}\n\
+             code: {duckdb: orders.sql}\ncolumns: {id: int32}\n",
+        ),
+        ("code/models/orders.sql", "SELECT id FROM stg_orders"),
+    ]));
+    // What Mergus itself does fails in the step's session: exit code 10 (MG-REQ-0153.3).
+    let engine = extended();
+    let database = Failing(Box::new(engine), "result ");
     let outcome = run_full(&files, &["run", "--json"], (&ops, &database), 7);
     assert_eq!(outcome.exit, 10, "{outcome:?}");
     let run_id = outcome.events()[0]["run_id"].as_str().unwrap().to_owned();
@@ -74,11 +84,23 @@ fn mg_req_1128_json_stderr_holds_only_log_lines() {
 /// MG-REQ-1128.2: a warning printed for a person beside a document is a log line.
 #[test]
 fn mg_req_1128_warning_beside_a_document_is_a_log_line() {
-    let files = project(&[
+    let files = storing(project(&[
         ("code/project.toml", PROJECT),
         (
+            "code/models/stg_forecast.model.yaml",
+            "pauta: 1\nname: intermediate.stg_forecast\n\
+             code: {python: {file: stg_forecast.py, function: stg_forecast}}\n\
+             columns: {id: int64}\n",
+        ),
+        (
             "code/models/stg_forecast.py",
-            "def model(ctx):\n    return ctx\n",
+            "def stg_forecast():\n    return None\n",
+        ),
+        (
+            "code/models/gold/sales/forecast.model.yaml",
+            "pauta: 1\nname: gold.sales.forecast\n\
+             inputs: {stg_forecast: intermediate.stg_forecast}\ncode: {duckdb: forecast.sql}\n\
+             columns: {id: int64}\n",
         ),
         (
             "code/models/gold/sales/forecast.sql",
@@ -88,7 +110,7 @@ fn mg_req_1128_warning_beside_a_document_is_a_log_line() {
             "code/models/gold/sales/mergus.toml",
             "[forecast]\nfresh = \"1 day\"\n",
         ),
-    ]);
+    ]));
     let outcome = mergus(&files, &["schedule", "status", "--json"]);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
     let lines = log_lines(&outcome);
@@ -108,7 +130,7 @@ fn mg_req_1128_no_text_for_a_person() {
     for args in [
         &["ls", "--json"][..],
         &["doctor", "--json"],
-        &["explain", "MG-0301", "--json"],
+        &["explain", "MG-0302", "--json"],
         &["validate", "--json", "--verbose"],
         &["frobnicate", "--json"],
         &["new", "model", "m", "--dry-run", "--json"],

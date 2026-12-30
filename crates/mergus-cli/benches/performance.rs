@@ -6,9 +6,8 @@ use std::path::{Path, PathBuf};
 
 use divan::Bencher;
 use mergus_ports::real::{RealFileSystem, RealProcess};
-use mergus_ports::{
-    FileSystem, PortError, Process, ProcessCommand, SqlText, quote_identifier, sql,
-};
+use mergus_ports::{FileSystem, PortError, Process, ProcessCommand, quote_identifier, sql};
+use mergus_sim::WrittenModel;
 
 /// The models of the project that `validate` reads.
 const MODELS: usize = 200;
@@ -39,7 +38,7 @@ fn plan_chain_of_3000_models(bencher: Bencher<'_, '_>) {
 }
 
 /// `mergus validate` of 1,000 gold tables with `fresh`, each of which reads raw through the
-/// same silver models.
+/// same intermediate models.
 #[divan::bench(sample_count = 10, sample_size = 1)]
 fn validate_1000_fresh_gold_tables(bencher: Bencher<'_, '_>) {
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("benchmark-1000-fresh");
@@ -71,92 +70,107 @@ fn succeeds(root: &Path, argument: &str) {
     );
 }
 
+/// Writes a project of `models` and of the other files `own` in `root`.
+fn write_all(
+    root: &Path,
+    own: &[(&str, &str)],
+    models: impl Iterator<Item = WrittenModel>,
+) -> Result<(), PortError> {
+    let project = ("code/project.toml", "name = \"benchmark\"\n");
+    let own = own.iter().chain([&project]);
+    let own = own.map(|(path, text)| ((*path).to_owned(), (*text).to_owned()));
+    for (path, text) in own.chain(models.flat_map(|model| model.files())) {
+        let path = root.join(path);
+        RealFileSystem.create_dir_all(path.parent().unwrap_or(root))?;
+        RealFileSystem.write(&path, text.as_bytes())?;
+    }
+    Ok(())
+}
+
 /// Writes a project of [`MODELS`] models in layers: the first holds its rows, and each model of
 /// the others joins two models of the layer before.
 fn write_project(root: &Path) -> Result<(), PortError> {
-    let models = root.join("code/models");
-    RealFileSystem.create_dir_all(&models)?;
-    RealFileSystem.write(&root.join("code/project.toml"), b"name = \"benchmark\"\n")?;
-    for model in 0..MODELS {
-        let path = models.join(format!("{}.sql", name(model)));
-        RealFileSystem.write(&path, sql(model).as_str().as_bytes())?;
-    }
-    Ok(())
+    write_all(root, &[], (0..MODELS).map(layered))
+}
+
+/// The model `at` of the chain `chain`, whose first one reads `from`: one that reads the one before.
+fn link(chain: &str, at: usize, from: Option<&str>) -> WrittenModel {
+    let named = |at: usize| format!("intermediate.{chain}_{at}");
+    let before = at.checked_sub(1).map(named);
+    let input = before.as_deref().or(from);
+    let sql = match input.and_then(|input| input.split_once('.')) {
+        Some((_, table)) => {
+            sql!("SELECT id FROM {table}\n", table = quote_identifier(table))
+        }
+        None => sql!("SELECT 1::BIGINT AS id\n"),
+    };
+    let inputs: Vec<&str> = input.into_iter().collect();
+    WrittenModel::sql(&named(at), &inputs, &["id: int64"], sql.as_str())
 }
 
 /// Writes a project of 3,000 models, each of which reads the one before.
 fn write_chain(root: &Path) -> Result<(), PortError> {
-    let models = root.join("code/models");
-    RealFileSystem.create_dir_all(&models)?;
-    RealFileSystem.write(&root.join("code/project.toml"), b"name = \"benchmark\"\n")?;
-    for model in 0..3_000_usize {
-        let sql = match model.checked_sub(1) {
-            Some(before) => sql!(
-                "SELECT id FROM {before}\n",
-                before = quote_identifier(&format!("stg_{before:04}"))
-            ),
-            None => sql!("SELECT 1::BIGINT AS id\n"),
-        };
-        let path = models.join(format!("stg_{model:04}.sql"));
-        RealFileSystem.write(&path, sql.as_str().as_bytes())?;
-    }
-    Ok(())
+    write_all(root, &[], (0..3_000).map(|at| link("link", at, None)))
 }
 
-/// Writes a project of 10 silver models in a chain that starts at raw, and 1,000 gold tables
+/// Writes a project of 10 intermediate models in a chain that starts at raw, and 1,000 gold tables
 /// with `fresh` that read the last one.
 fn write_fresh(root: &Path) -> Result<(), PortError> {
-    let gold = root.join("code/models/gold/shop");
-    RealFileSystem.create_dir_all(&gold)?;
-    RealFileSystem.create_dir_all(&root.join("code/sources"))?;
-    RealFileSystem.write(&root.join("code/project.toml"), b"name = \"benchmark\"\n")?;
     let source = "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"erp\" }\n\
                   [tables.orders]\nkey = \"id\"\nincremental = \"at\"\n";
-    RealFileSystem.write(&root.join("code/sources/erp.toml"), source.as_bytes())?;
-    for model in 0..10_usize {
-        let sql = match model.checked_sub(1) {
-            Some(before) => sql!(
-                "SELECT id FROM {before}\n",
-                before = quote_identifier(&format!("stg_{before}"))
-            ),
-            None => sql!("SELECT id FROM raw.erp__orders\n"),
-        };
-        let path = root.join(format!("code/models/stg_{model}.sql"));
-        RealFileSystem.write(&path, sql.as_str().as_bytes())?;
-    }
+    let gold = "code/models/gold/shop";
+    let tables = 0..1_000;
     let mut options = String::new();
-    for table in 0..1_000 {
-        let name = format!("dim_{table:04}");
-        options.push_str(&format!("[{name}]\nfresh = \"1 day\"\n"));
-        let path = gold.join(format!("{name}.sql"));
-        RealFileSystem.write(&path, b"SELECT id FROM stg_9\n")?;
+    for table in tables.clone() {
+        options.push_str(&format!("[dim_{table:04}]\nfresh = \"1 day\"\n"));
     }
-    RealFileSystem.write(&gold.join("mergus.toml"), options.as_bytes())
+    let columns = ["id: int64"];
+    let raw = WrittenModel::external("raw.orders", &columns);
+    let read = tables.map(|table| {
+        let name = format!("gold.shop.dim_{table:04}");
+        let sql = "SELECT id FROM step_9\n";
+        WrittenModel::sql(&name, &["intermediate.step_9"], &columns, sql).at(gold)
+    });
+    let steps = (0..10).map(|at| link("step", at, Some("raw.orders")));
+    let own = [
+        ("code/sources/erp.toml", source),
+        ("code/models/gold/shop/mergus.toml", options.as_str()),
+    ];
+    write_all(root, &own, std::iter::once(raw).chain(steps).chain(read))
 }
 
-/// The name of a model: those of the last layer are gold, the others silver.
+/// The name of a model: those of the last layer are gold, the others intermediate.
 fn name(model: usize) -> String {
-    let prefix = if model + LAYER < MODELS { "stg" } else { "dim" };
-    format!("{prefix}_{model:03}")
+    if model + LAYER < MODELS {
+        format!("intermediate.step_{model:03}")
+    } else {
+        format!("gold.shop.dim_{model:03}")
+    }
 }
 
-/// The SQL of a model.
-fn sql(model: usize) -> SqlText {
-    let Some(first) = model.checked_sub(LAYER) else {
-        return sql!(
-            "SELECT id::BIGINT AS id, amount, ordered_on\nFROM (\n    VALUES\n        \
-                (1, 10.50::DECIMAL(9, 2), DATE '2026-01-05')\n) AS orders \
-                (id, amount, ordered_on)\n"
-        );
+/// The model `at` of the layers.
+fn layered(at: usize) -> WrittenModel {
+    let columns = ["id: int64", "amount: decimal(18,2)", "ordered_on: date"];
+    let Some(first) = at.checked_sub(LAYER) else {
+        let sql = "SELECT id::BIGINT AS id, amount, ordered_on\nFROM (\n    VALUES\n        \
+                   (1, 10.50::DECIMAL(9, 2), DATE '2026-01-05')\n) AS orders \
+                   (id, amount, ordered_on)\n";
+        return WrittenModel::sql(&name(at), &[], &columns, sql);
     };
     let second = first / LAYER * LAYER + (first + 1) % LAYER;
-    let [first, second] = [first, second].map(|model| quote_identifier(&name(model)));
-    sql!(
+    let read = [first, second].map(name);
+    let inputs = read.each_ref().map(String::as_str);
+    let [first, second] = inputs.map(|input| {
+        let table = input.rsplit_once('.').map_or(input, |(_, table)| table);
+        quote_identifier(table)
+    });
+    let sql = sql!(
         "WITH recent AS (\n    SELECT *\n    FROM {second}\n    WHERE ordered_on >= DATE \
          '2026-01-01'\n)\n\nSELECT\n    {first}.id,\n    max({first}.ordered_on) AS \
          ordered_on,\n    sum(coalesce({first}.amount, 0) + recent.amount)::DECIMAL(18, 2) AS \
          amount\nFROM {first}\nJOIN recent ON recent.id = {first}.id\nGROUP BY {first}.id\n",
         second,
         first
-    )
+    );
+    WrittenModel::sql(&name(at), &inputs, &columns, sql.as_str())
 }

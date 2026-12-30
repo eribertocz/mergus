@@ -20,6 +20,7 @@ const SCHEMA: &str = r#"{"relations": [
     {"source": "gold.sales.scores", "columns": [{"name": "score"}]}
 ]}"#;
 
+// size: one project, a file a line
 /// A project whose `prod` gold is [`GOLD`], with the gold model `orders` published as
 /// `gold.sales.orders`, the Polars model `scores` and the model `revenue`, and a manifest that holds `orders` at the
 /// data version `12`.
@@ -29,11 +30,26 @@ fn files() -> SimFileSystem {
             "code/project.toml",
             "name = \"sales\"\n[warehouse]\nlocation = \"/srv/gold\"\n",
         ),
+        (
+            "code/models/gold/sales/orders.model.yaml",
+            "pauta: 1\nname: gold.sales.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {amount: int32}\n",
+        ),
         ("code/models/gold/sales/orders.sql", "SELECT 1 AS amount"),
+        (
+            "code/models/revenue.model.yaml",
+            "pauta: 1\nname: intermediate.revenue\ninputs: {orders: gold.sales.orders}\n\
+             code: {duckdb: revenue.sql}\ncolumns: {amount: int32}\n",
+        ),
         ("code/models/revenue.sql", "SELECT amount FROM orders"),
         (
+            "code/models/gold/sales/scores.model.yaml",
+            "pauta: 1\nname: gold.sales.scores\ninputs: {orders: gold.sales.orders}\n\
+             code: {python: {file: scores.py, function: scores}}\ncolumns: {amount: int32}\n",
+        ),
+        (
             "code/models/gold/sales/scores.py",
-            "def model(orders):\n    return orders\n",
+            "def scores(orders):\n    return orders\n",
         ),
     ]);
     let manifest: MergusManifest = serde_json::from_value(json!({
@@ -97,9 +113,15 @@ fn refused(outcome: &Outcome) -> Value {
 #[test]
 fn mg_req_1122_lineage_needs_one_direction_and_a_known_model() {
     let files = files();
-    let neither = refused(&mergus(&files, &["lineage", "orders", "--json"]));
+    let neither = refused(&mergus(&files, &["lineage", "gold.sales.orders", "--json"]));
     assert_eq!(neither["code"], "MG-1301");
-    let both = ["lineage", "orders", "--upstream", "--downstream", "--json"];
+    let both = [
+        "lineage",
+        "gold.sales.orders",
+        "--upstream",
+        "--downstream",
+        "--json",
+    ];
     assert_eq!(refused(&mergus(&files, &both))["code"], "MG-1301");
     let unknown = refused(&mergus(
         &files,
@@ -108,7 +130,7 @@ fn mg_req_1122_lineage_needs_one_direction_and_a_known_model() {
     assert_eq!(unknown["code"], "MG-1102");
     let message = unknown["message"].as_str().unwrap();
     assert!(
-        message.contains("`ordrs`") && message.contains("`orders`"),
+        message.contains("`ordrs`") && message.contains("`gold.sales.orders`"),
         "{message}"
     );
 }
@@ -116,12 +138,20 @@ fn mg_req_1122_lineage_needs_one_direction_and_a_known_model() {
 #[test]
 fn mg_req_1122_lineage_prints_a_tree_or_one_document() {
     let files = files();
-    let human = mergus(&files, &["lineage", "orders.amount", "--upstream"]);
+    let human = mergus(
+        &files,
+        &["lineage", "gold.sales.orders.amount", "--upstream"],
+    );
     assert_eq!(human.exit, 0, "{human:?}");
-    assert_eq!(human.stdout, "orders.amount  data_version 12\n");
+    assert_eq!(human.stdout, "gold.sales.orders.amount  data_version 12\n");
     let json = mergus(
         &files,
-        &["lineage", "orders.amount", "--downstream", "--json"],
+        &[
+            "lineage",
+            "gold.sales.orders.amount",
+            "--downstream",
+            "--json",
+        ],
     );
     assert_eq!(json.exit, 0, "{json:?}");
     assert_eq!(json.stdout.lines().count(), 1, "{json:?}");
@@ -130,8 +160,8 @@ fn mg_req_1122_lineage_prints_a_tree_or_one_document() {
         document,
         json!({
             "contract": "mergus_lineage", "contract_version": 1, "environment": "prod",
-            "manifest_id": MANIFEST, "direction": "downstream", "root": "orders.amount",
-            "nodes": [{"id": "orders.amount", "kind": "model", "name": "orders",
+            "manifest_id": MANIFEST, "direction": "downstream", "root": "gold.sales.orders.amount",
+            "nodes": [{"id": "gold.sales.orders.amount", "kind": "model", "name": "gold.sales.orders",
                        "column": "amount", "version": {"data_version": "12"}}],
             "edges": [],
         })

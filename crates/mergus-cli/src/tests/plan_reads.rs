@@ -5,12 +5,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use mergus_ports::real::RealDatabase;
 use mergus_ports::{Entry, FileSystem, PortError, SeekRead};
-use mergus_sim::SimFileSystem;
+use mergus_sim::{SimFileSystem, WrittenModel};
 
-use super::project;
 use super::publish::run_on;
+use super::{declare, extended, project, storing};
 
 /// The simulated file system, which counts the bytes read of the result files.
 struct Counting {
@@ -80,11 +79,10 @@ const MANY: &str = "SELECT range AS id FROM range(2000)";
 
 /// The bytes of the kept result of the model `orders`, that `mergus <args>` reads.
 fn read_by(args: &[&str], orders: &str) -> u64 {
-    let files = project(&[
-        ("code/project.toml", "name = \"sales\"\n"),
-        ("code/models/orders.sql", orders),
-    ]);
-    let database = RealDatabase::new(Path::new("/nonexistent"));
+    let files = storing(project(&[("code/project.toml", "name = \"sales\"\n")]));
+    let orders = WrittenModel::sql("intermediate.orders", &[], &["id: int64"], orders);
+    declare(&files, &[orders]);
+    let database = extended();
     let ran = run_on(&files, &database, 7, &["run"]);
     assert_eq!(ran.exit, 0, "{ran:?}");
     let files = Counting {
@@ -94,8 +92,14 @@ fn read_by(args: &[&str], orders: &str) -> u64 {
     let outcome = run_on(&files, &database, 8, args);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
     // The result was found.
-    assert!(!outcome.stdout.contains("compute orders"), "{outcome:?}");
-    assert!(!outcome.stdout.contains("orders: changed"), "{outcome:?}");
+    assert!(
+        !outcome.stdout.contains("compute intermediate.orders"),
+        "{outcome:?}"
+    );
+    assert!(
+        !outcome.stdout.contains("intermediate.orders: changed"),
+        "{outcome:?}"
+    );
     files.read.load(Ordering::SeqCst)
 }
 
@@ -107,5 +111,5 @@ fn mg_req_0707_plan_reads_no_rows_of_a_result() {
         assert_eq!(few, read_by(args, MANY), "{args:?}");
     }
     // Without `changed` a list needs no result.
-    assert_eq!(read_by(&["ls", "orders"], FEW), 0);
+    assert_eq!(read_by(&["ls", "intermediate.orders"], FEW), 0);
 }

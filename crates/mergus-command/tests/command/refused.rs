@@ -27,14 +27,6 @@ fn mg_req_1347_4_arguments_that_exclude_each_other_are_refused() {
     for (line, expected) in [
         ("new model m --sql --py", together("--sql", "--py")),
         (
-            "ls --parameters orders",
-            together("--parameters", "selection"),
-        ),
-        (
-            "ls --parameters --exclude=a",
-            together("--parameters", "--exclude"),
-        ),
-        (
             "lineage a --upstream --downstream",
             together("--upstream", "--downstream"),
         ),
@@ -42,7 +34,6 @@ fn mg_req_1347_4_arguments_that_exclude_each_other_are_refused() {
         ("run --quiet --verbose", together("--quiet", "--verbose")),
         ("new model m --sql", String::new()),
         ("new model m --py", String::new()),
-        ("ls --parameters", String::new()),
         ("lineage a --upstream", String::new()),
         ("lineage a --downstream", String::new()),
         ("schema --all", String::new()),

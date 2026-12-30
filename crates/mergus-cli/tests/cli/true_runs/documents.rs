@@ -3,21 +3,21 @@
 
 use std::collections::BTreeMap;
 
-use mergus_ports::FileSystem;
-use mergus_ports::real::RealFileSystem;
+use mergus_sim::WrittenModel;
 
-use super::{documents, gold_project, manifest, model, nullable, passes};
+use super::{code_of, delete, documents, gold_project, manifest, nullable, passes};
 use crate::new_rows_run::can_publish;
 use crate::support::write;
 
-/// A gold model whose column `id` a blocking test keeps from null.
-const ID: &str = "SELECT 1 AS id, NULL::INT AS x";
+/// The gold model `gold.sales.<name>` whose column `id` is never null.
+#[cfg(test)]
+fn gold(name: &str) -> WrittenModel {
+    let columns = ["id: {type: int32, required: true}", "x: int32"];
+    let name = format!("gold.sales.{name}");
+    WrittenModel::sql(&name, &[], &columns, "SELECT 1 AS id, NULL::INT AS x")
+}
 
-/// The `mergus.toml` of the folder of `a` and `b`.
-const CHECKS: &str =
-    "[a]\nchecks = { not_null = [\"id\"] }\n\n[b]\nchecks = { not_null = [\"id\"] }\n";
-
-/// What the `catalog_schema` of `names`, models as [`ID`], says of each column.
+/// What the `catalog_schema` of `names`, models as [`gold`] writes them, says of each column.
 #[cfg(test)]
 fn declared(names: &[&str]) -> BTreeMap<String, bool> {
     names
@@ -36,14 +36,7 @@ fn mg_req_0245_a_repeated_run_changes_no_document() {
     if !can_publish() {
         return;
     }
-    let models = [
-        ("gold/sales/a.sql", ID),
-        (
-            "gold/sales/mergus.toml",
-            "[a]\nchecks = { not_null = [\"id\"] }\n",
-        ),
-    ];
-    let root = gold_project("repeated-run", &models);
+    let root = gold_project("repeated-run", &[gold("a")]);
     passes(&root, &["run", "--json"]);
     let first = documents(&root);
     assert_eq!(nullable(&root), declared(&["a"]));
@@ -57,15 +50,10 @@ fn mg_req_0245_a_selected_run_changes_no_document() {
     if !can_publish() {
         return;
     }
-    let models = [
-        ("gold/sales/a.sql", ID),
-        ("gold/sales/b.sql", ID),
-        ("gold/sales/mergus.toml", CHECKS),
-    ];
-    let root = gold_project("selected-run", &models);
+    let root = gold_project("selected-run", &[gold("a"), gold("b")]);
     passes(&root, &["run", "--json"]);
     let first = documents(&root);
-    for selected in ["b", "a"] {
+    for selected in ["gold.sales.b", "gold.sales.a"] {
         passes(&root, &["run", "--json", selected]);
         assert_eq!(documents(&root), first, "run {selected}");
         assert_eq!(nullable(&root), declared(&["a", "b"]), "run {selected}");
@@ -77,24 +65,13 @@ fn mg_req_0216_a_table_not_written_again_keeps_its_nullability() {
     if !can_publish() {
         return;
     }
-    let models = [
-        ("gold/sales/a.sql", ID),
-        ("gold/sales/b.sql", ID),
-        ("gold/sales/mergus.toml", CHECKS),
-    ];
-    let root = gold_project("kept-nullability", &models);
+    let root = gold_project("kept-nullability", &[gold("a"), gold("b")]);
     passes(&root, &["run", "--json"]);
-    write(
-        &model(&root, "gold/sales/b.sql"),
-        "SELECT 2 AS id, NULL::INT AS x",
-    );
+    write(&code_of(&root, "b"), "SELECT 2 AS id, NULL::INT AS x");
     passes(&root, &["run", "--json"]);
     assert_eq!(nullable(&root), declared(&["a", "b"]));
-    write(
-        &model(&root, "gold/sales/b.sql"),
-        "SELECT 3 AS id, NULL::INT AS x",
-    );
-    passes(&root, &["run", "--json", "b"]);
+    write(&code_of(&root, "b"), "SELECT 3 AS id, NULL::INT AS x");
+    passes(&root, &["run", "--json", "gold.sales.b"]);
     assert_eq!(nullable(&root), declared(&["a", "b"]));
 }
 
@@ -103,21 +80,10 @@ fn mg_req_0245_a_deleted_model_leaves_the_schema_in_a_new_document() {
     if !can_publish() {
         return;
     }
-    let models = [
-        ("gold/sales/a.sql", ID),
-        ("gold/sales/b.sql", ID),
-        ("gold/sales/mergus.toml", CHECKS),
-    ];
-    let root = gold_project("deleted-model", &models);
+    let root = gold_project("deleted-model", &[gold("a"), gold("b")]);
     passes(&root, &["run", "--json"]);
     let (first, before) = (documents(&root), manifest(&root));
-    RealFileSystem
-        .remove_file(&model(&root, "gold/sales/b.sql"))
-        .unwrap();
-    write(
-        &model(&root, "gold/sales/mergus.toml"),
-        "[a]\nchecks = { not_null = [\"id\"] }\n",
-    );
+    delete(&root, "b");
     passes(&root, &["run", "--json"]);
     let (second, after) = (documents(&root), manifest(&root));
     assert_eq!(nullable(&root), declared(&["a"]));

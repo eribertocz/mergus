@@ -2,20 +2,19 @@
 
 use std::path::Path;
 
-use mergus_ports::real::RealDatabase;
 use mergus_ports::{FileSystem, sql};
 use mergus_sim::{SimEnvironment, SimRandom};
 use serde_json::{Value, json};
 
 use super::FileOps;
 use crate::tests::run::orders;
-use crate::tests::{Outcome, ROOT, Setup, nothing_kept};
+use crate::tests::{Outcome, ROOT, Setup, extended, nothing_kept};
 
 /// Runs `mergus <args>` on the orders project in `files`, with variables that name another
 /// user, which must not become the actor.
 fn run(files: &dyn FileSystem, args: &[&str], ops: &FileOps) -> Outcome {
     let random = SimRandom::new(7);
-    let database = RealDatabase::new(Path::new("/nonexistent"));
+    let database = extended();
     let setup = Setup {
         files,
         cwd: ROOT,

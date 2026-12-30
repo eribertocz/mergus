@@ -3,14 +3,14 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use mergus_ports::real::{RealDatabase, RealFileSystem};
+use mergus_ports::real::RealFileSystem;
 use mergus_ports::{FileSystem, quote_identifier, sql};
 use mergus_runtime::{Language, language};
 use mergus_sim::{SimEnvironment, SimFileSystem, SimRandom};
 use serde_json::Value;
 
 use super::ops::{FileOps, run_full};
-use super::{Outcome, PROJECT, ROOT, Setup, broken, project};
+use super::{Outcome, PROJECT, ROOT, Setup, broken, extended, project, storing};
 
 /// Runs `mergus <args>` on a project with two problems, with the variables `vars`.
 fn with_variables(args: &[&str], vars: &[(&str, &str)]) -> Outcome {
@@ -140,7 +140,7 @@ impl Left {
     fn by(args: &[&str]) -> Self {
         let files = failing();
         let ops = FileOps::new();
-        let database = RealDatabase::new(Path::new("/nonexistent"));
+        let database = extended();
         let outcome = run_full(&files, args, (&ops, &database), 7);
         let mut found = BTreeMap::new();
         read(&files, Path::new(ROOT), &mut found);
@@ -169,6 +169,10 @@ impl Left {
         let names = |left: &Self| left.files.keys().cloned().collect::<Vec<_>>();
         assert_eq!(names(self), names(other));
         for (path, bytes) in &self.files {
+            // It names the store of its own.
+            if path.ends_with("code/project.toml") {
+                continue;
+            }
             let same = other.files.get(path) == Some(bytes);
             assert!(
                 same,
@@ -184,19 +188,25 @@ impl Left {
 /// A project with a test that warns and a model that DuckDB refuses while it runs, and
 /// another project in it that is not valid.
 fn failing() -> SimFileSystem {
-    project(&[
+    storing(project(&[
         ("code/project.toml", PROJECT),
         ("other/code/project.toml", "name = \"sales\"\nnone = 1\n"),
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
         ("code/models/orders.sql", "SELECT 1 AS id"),
         (
-            "code/models/mergus.toml",
-            "[orders.warnings]\nexpect = [\"id BETWEEN 2 AND 9\"]\n",
+            "code/models/totals.model.yaml",
+            "pauta: 1\nname: intermediate.totals\ninputs: {orders: intermediate.orders}\n\
+             code: {duckdb: totals.sql}\ncolumns: {id: int32}\n",
         ),
         (
             "code/models/totals.sql",
-            "SELECT error('no totals') AS id FROM orders",
+            "SELECT CAST(error('no totals') AS INTEGER) AS id FROM orders",
         ),
-    ])
+    ]))
 }
 
 /// Adds to `found` every file under `dir` of `files`.
@@ -235,11 +245,11 @@ fn mg_req_1320_language_changes_only_human_text() {
     let commands: [&[&str]; 6] = [
         &["run"],
         // `plan` says in words that `orders` is computed too.
-        &["plan", "totals"],
+        &["plan", "intermediate.totals"],
         &["validate", "--project", "other"],
         &["ls"],
         &["explain", "MG-0304"],
-        &["explain", "orders"],
+        &["explain", "intermediate.orders"],
     ];
     for command in commands {
         let [english, spanish] = ["en", "es"].map(|language| {

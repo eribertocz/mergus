@@ -45,7 +45,8 @@ pub(crate) struct Ops<'a> {
     /// Why the journal stopped being written, when it did.
     broken: Option<Text>,
     log: Log<'a>,
-    /// The engine and the start of each step started, by step id.
+    /// The engine and the start of each step started, by model: two models with the same code and
+    /// the same inputs have one step id.
     steps: BTreeMap<String, (String, String)>,
     /// The `timestamp` of the run's `run_started` event, once emitted.
     started_at: Option<String>,
@@ -144,7 +145,7 @@ impl<'a> Ops<'a> {
         if event["type"] == "step_started" {
             let text = |key: &str| event[key].as_str().unwrap_or_default().to_owned();
             self.steps
-                .insert(text("step_id"), (text("engine"), text("timestamp")));
+                .insert(text("model"), (text("engine"), text("timestamp")));
         }
         self.append(LineKind::Event, event)?;
         if event["type"] == "step_finished" {
@@ -156,7 +157,8 @@ impl<'a> Ops<'a> {
     /// Appends the `steps` row of the `step_finished` event `event`, and logs it.
     fn step(&mut self, event: &Value) -> Result<(), CommandError> {
         let step_id = event["step_id"].as_str().unwrap_or_default();
-        let (engine, started_at) = self.steps.remove(step_id).unwrap_or_default();
+        let model = event["model"].as_str().unwrap_or_default();
+        let (engine, started_at) = self.steps.remove(model).unwrap_or_default();
         let row = json!({
             "run_id": self.run_id,
             "step_id": step_id,
@@ -173,7 +175,6 @@ impl<'a> Ops<'a> {
         });
         self.append(LineKind::Step, &row)?;
         let count = |key: &str| event[key].as_u64().unwrap_or_default();
-        let model = event["model"].as_str().unwrap_or_default();
         if let (Ok(event), Ok(model), Ok(key), Ok(rows), Ok(took)) = (
             Name::new("step_finished"),
             Name::new(model),

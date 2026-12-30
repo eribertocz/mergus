@@ -40,6 +40,7 @@ pub(crate) mod preview;
 pub(crate) mod project;
 pub(crate) mod promote;
 pub(crate) mod python;
+pub(crate) mod renaming;
 pub(crate) mod rollback;
 pub(crate) mod run;
 pub(crate) mod run_id;

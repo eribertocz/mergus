@@ -10,6 +10,7 @@ use mergus_runtime::Resolved;
 
 fn diagnostic(code: &'static str, location: Option<Location>, source: Option<&str>) -> Diagnostic {
     Diagnostic {
+        rule: None,
         code,
         warning: false,
         message: Text::verbatim("key `nmae` is not allowed"),
@@ -133,11 +134,12 @@ fn error_lines_sources_2() {
 
 /// MG-REQ-1346.3: `why` is the first paragraph of `## Cause` of the catalog file.
 fn error_lines_sources_3() {
-    let why = "Two files under `models/` have the same stem. Model names are unique in the \
-               project, whatever their folder.";
-    assert_eq!(super::layout::why("MG-0301"), why);
+    let why = "A loaded table is `raw.<table>`, with the name that it has in its connection. Two \
+               connections of the project load a table of the same name, capitals aside, so both \
+               would write in one table.";
+    assert_eq!(super::layout::why("MG-0317"), why);
     let shown = text(&diagnostic(
-        "MG-0301",
+        "MG-0317",
         at("code/models/b/a.sql", None, None),
         None,
     ));

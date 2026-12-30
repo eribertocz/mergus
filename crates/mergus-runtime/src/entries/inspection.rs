@@ -160,6 +160,26 @@ commands! {
     /// ```
     pub fn catalog_open(CatalogOpenRequest) is CatalogOpen;
 
+    /// Gives a table another name, in the files of the project and in its store
+    /// (MG-REQ-0387.4, MG-REQ-0390).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let names = ["intermediate.orders", "gold.orders"].map(Argument::Positional);
+    /// let done = mv(ports, call, &MvRequest::new(names).unwrap(), listener).unwrap();
+    /// let Some(Outcome::TableRenamed { renamed, .. }) = done.outcome else { panic!() };
+    /// assert_eq!(renamed.unwrap().1, "gold.orders");
+    /// # }) }
+    /// ```
+    pub fn mv(MvRequest) is Mv;
+
     /// Takes the catalog and the operations of a project from SQLite to PostgreSQL, or back
     /// (MG-REQ-0535).
     ///

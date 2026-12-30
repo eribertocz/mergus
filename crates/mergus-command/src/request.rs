@@ -165,7 +165,7 @@ mod tests {
     /// name of a value given by its place.
     #[test]
     fn mg_req_0359_an_unknown_option_names_the_closest_one() {
-        for (given, closest) in [("--parm", "--param"), ("--mdel", "--step")] {
+        for (given, closest) in [("--stp", "--step"), ("--limt", "--limit")] {
             let error = checked(Command::Preview, [Argument::Flag(given)]).unwrap_err();
             let expected = UsageError::UnknownOption {
                 given: given.to_owned(),

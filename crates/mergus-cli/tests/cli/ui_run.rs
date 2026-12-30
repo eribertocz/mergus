@@ -10,15 +10,22 @@ use serde_json::Value;
 
 use browser::{Ui, audited, header, left, lines, project, until};
 
-use crate::support::{mergus, operations_of, work_of, write};
+use crate::support::{declare, mergus, operations_of, work_of, write};
+use mergus_sim::WrittenModel;
 
 const TRACE: &str = "0af7651916cd43dd8448eb211c80319c";
+
+/// A model that DuckDB does not read.
+#[cfg(test)]
+fn broken() -> WrittenModel {
+    WrittenModel::sql("intermediate.broken", &[], &["id: int32"], "SELEC 1\n")
+}
 
 #[test]
 fn mg_req_1430_ui_command_serves_the_project() {
     let root = project("ui-serves");
     // It starts with a project that has errors (MG-REQ-1430.2).
-    write(&root.join("code/models").join("broken.sql"), "SELEC 1\n");
+    declare(&root, &[broken()]);
     let ui = Ui::start(&root, &[]);
     assert!(
         ui.address.starts_with("http://127.0.0.1:"),
@@ -55,11 +62,15 @@ fn mg_req_1430_ui_command_serves_the_project() {
 fn mg_req_1430_4_a_run_goes_on_when_the_server_ends() {
     let root = project("ui-outlived");
     let broken = root.join("code/models").join("broken.sql");
-    write(&broken, "SELEC 1\n");
+    declare(&root, &[self::broken()]);
     let ui = Ui::start(&root, &[]);
     // An error of the project is that of the command.
     let refused = ui.post("api/v1/actions/run", &[], "{}");
-    RealFileSystem.remove_file(&broken).unwrap();
+    for file in ["broken.sql", "broken.model.yaml"] {
+        RealFileSystem
+            .remove_file(&broken.with_file_name(file))
+            .unwrap();
+    }
     assert!([202, 409].contains(&refused.status), "{}", refused.status);
 
     let run = ui.run(&[]);

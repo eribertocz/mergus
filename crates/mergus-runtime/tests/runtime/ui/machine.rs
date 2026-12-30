@@ -83,6 +83,11 @@ impl Machine {
             "code/project.toml",
             "name = \"shop\"\n\n[environments.dev]\n",
         );
+        machine.write(
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
+        );
         machine.write("code/models/orders.sql", "SELECT 1 AS id\n");
         machine
     }

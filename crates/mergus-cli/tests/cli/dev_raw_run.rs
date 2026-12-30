@@ -12,7 +12,8 @@ use mergus_ports::{
 };
 use mergus_security::{PII_KEY_DEV, SecretRef};
 
-use crate::support::{has_extensions, new_project, write};
+use crate::support::{declare, has_extensions, new_project, write};
+use mergus_sim::WrittenModel;
 
 /// Runs the binary with `args` in `root`, the secret `pii_key_dev` set: its exit code, and its
 /// standard output and error together.
@@ -51,14 +52,19 @@ fn with_source(root: &Path) {
          [tables.customers]\nkey = \"id\"\n\n[pii]\n\
          \"customers.email\" = { allow = true, reason = \"needed\" }\n",
     );
-    write(
-        &root.join("code/models").join("masked.sql"),
-        "SELECT id FROM raw.erp__customers WHERE length(email) = 64 AND email NOT LIKE '%@%'",
-    );
-    // Its result is kept in the same store.
-    write(
-        &root.join("code/models").join("mergus.toml"),
-        "[masked]\nmaterialize = true\n",
+    let customers = ["id: int64", "email: {type: string, personal_data: true}"];
+    let masked = "SELECT id FROM customers WHERE length(email) = 64 AND email NOT LIKE '%@%'";
+    declare(
+        root,
+        &[
+            WrittenModel::external("raw.customers", &customers),
+            WrittenModel::sql(
+                "intermediate.masked",
+                &["raw.customers"],
+                &["id: int64"],
+                masked,
+            ),
+        ],
     );
     write(
         &root.join("code/project.toml"),
@@ -80,7 +86,7 @@ pub fn own(root: &Path) -> PathBuf {
 fn masked_rows(text: &str) -> i64 {
     text.lines()
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .find(|event| event["type"] == "step_finished" && event["model"] == "masked")
+        .find(|event| event["type"] == "step_finished" && event["model"] == "intermediate.masked")
         .and_then(|event| event["rows"].as_i64())
         .unwrap_or_else(|| panic!("no step of `masked`: {text}"))
 }
@@ -97,7 +103,13 @@ fn mg_req_1205_1_dev_raw_is_its_own_and_masked() {
     assert_eq!(code, Some(0), "{text}");
     assert_eq!(masked_rows(&text), 2);
     // A preview reads the raw of its environment as that run left it (MG-REQ-1308.1).
-    let preview = ["preview", "masked", "--env", "dev-ana", "--json"];
+    let preview = [
+        "preview",
+        "intermediate.masked",
+        "--env",
+        "dev-ana",
+        "--json",
+    ];
     let (code, text) = mergus(&root, &preview);
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("\"row_count\":2"), "{text}");

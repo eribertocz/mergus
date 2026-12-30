@@ -29,8 +29,16 @@ pub enum Outcome {
     /// `mergus_audit_at`, `mergus_diff`, `mergus_rollback`, `mergus_run_status`,
     /// `mergus_schedule`, `mergus_ui` or `mergus_cli`.
     Document(ValidDocument),
-    /// The version of Mergus, which `--version` alone asks for (MG-REQ-1354.1).
-    Version(&'static str),
+    /// The version of Mergus, which `--version` alone asks for (MG-REQ-1354.1), and that of Pauta
+    /// that it follows (MG-REQ-0600.1).
+    Version {
+        /// That of Mergus.
+        mergus: &'static str,
+        /// That of the format of the declarations.
+        pauta: u32,
+        /// The commit of Pauta that says what they mean.
+        pauta_commit: &'static str,
+    },
     /// What the words `--help` or `-h` ask for (MG-REQ-1356): the arguments of a command, or the
     /// list of the commands.
     Help(Help),
@@ -113,6 +121,13 @@ pub enum Outcome {
     },
     /// The catalog `catalog move` was asked for is the one of the project.
     CatalogStays,
+    /// What `mv` changed, or with `--dry-run` would (MG-REQ-0387.4, MG-REQ-0390).
+    TableRenamed {
+        /// The lines that change, and the rows copied.
+        lines: Vec<Text>,
+        /// The former and the new name, once it is renamed.
+        renamed: Option<(String, String)>,
+    },
     /// How other programs open the store (MG-REQ-0544.4).
     StoreOpens(StoreOpen),
     /// The `ceyx.ui_manifest` document of the pieces of the interface, whose API is where

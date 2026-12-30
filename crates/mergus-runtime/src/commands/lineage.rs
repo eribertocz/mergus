@@ -2,7 +2,7 @@
 //! lineage of a model or one of its columns in the current manifest of an environment, with
 //! the version each node came from (MG-REQ-1122). It changes nothing.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use mergus_catalog::{DocumentId, DocumentKind};
@@ -10,7 +10,7 @@ use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::names::catalog::{COLUMNS, NAME, RELATIONS, SOURCE};
 use mergus_ops::{Direction, Traced};
 use mergus_project::{
-    Configuration, Layout, ModelLanguage, closest_name, read_configuration, read_layout,
+    Configuration, Layout, ModelLanguage, called, closest_table, read_configuration, read_layout,
 };
 use mergus_publish::{current_manifest, published_in};
 use serde_json::Value;
@@ -70,40 +70,47 @@ pub(crate) fn document(
         Ok(manifest) => manifest,
         Err(diagnostics) => return Ok(Err(diagnostics)),
     };
-    if let Some(column) = column
-        && let Some(diagnostic) = unknown_column(&read, &manifest, model, column)?
-    {
-        return Ok(Err(vec![diagnostic]));
-    }
+    let column = match column.map(|column| named_column(&read, &manifest, model, column)) {
+        None => None,
+        Some(named) => match named? {
+            Ok(column) => Some(column),
+            Err(diagnostic) => return Ok(Err(vec![diagnostic])),
+        },
+    };
     let direction = if invocation.flag(UPSTREAM) {
         Direction::Upstream
     } else {
         Direction::Downstream
     };
-    walk(&read, &manifest, (model, column), direction).map(Ok)
+    walk(&read, &manifest, (model, column.as_deref()), direction).map(Ok)
 }
 
 /// The model and the column `invocation` names, or the `MG-1102` diagnostic of a model
 /// `layout` does not have (MG-REQ-1122.1).
 fn target<'i>(
     invocation: &'i Invocation,
-    layout: &Layout,
+    layout: &'i Layout,
 ) -> Result<(&'i str, Option<&'i str>), Vec<Diagnostic>> {
     let target = invocation.value(TARGET).unwrap_or_default();
-    let (model, column) = match target.split_once('.') {
-        Some((model, column)) => (model, Some(column)),
-        None => (target, None),
-    };
     let names: Vec<&str> = layout
         .models
         .iter()
         .map(|model| model.name.as_str())
         .collect();
-    if names.contains(&model) {
-        Ok((model, column))
-    } else {
-        Err(vec![unknown("model", model, names)])
+    // However the person writes its capitals and its accents (MG-REQ-0608).
+    let named = |said: &str| called(said, names.iter().copied());
+    if let Some(name) = named(target) {
+        return Ok((name, None));
     }
+    // A model name has a point too: the column is what follows the longest name.
+    let dots = target.rmatch_indices('.');
+    let mut splits = dots.filter_map(|(at, dot)| {
+        let column = target.get(at + dot.len()..)?;
+        Some((named(target.get(..at)?)?, Some(column)))
+    });
+    splits
+        .next()
+        .ok_or_else(|| vec![unknown("model", target, names)])
 }
 
 /// The current manifest of the environment, or `MG-1206` when it never published
@@ -129,20 +136,17 @@ struct Read<'r> {
     layout: &'r Layout,
 }
 
-/// The `MG-1102` diagnostic when `column` is not a column of `model` in the `catalog_schema`
-/// of `manifest` (MG-REQ-1122.1); `None` when it is.
-fn unknown_column(
+/// The column of `model` in the `catalog_schema` of `manifest` that a person names `column`, or the
+/// `MG-1102` diagnostic when there is none (MG-REQ-1122.1).
+fn named_column(
     read: &Read<'_>,
     manifest: &MergusManifest,
     model: &str,
     column: &str,
-) -> Result<Option<Diagnostic>, CommandError> {
-    let models = published(read.layout);
-    let table = models.iter().find(|(_, name)| name.as_str() == model);
-    let table = table.map_or(model, |(table, _)| table.as_str());
-    let columns = schema_columns(read, manifest, table)?;
-    if columns.iter().any(|name| name == column) {
-        return Ok(None);
+) -> Result<Result<String, Diagnostic>, CommandError> {
+    let columns = schema_columns(read, manifest, model)?;
+    if let Some(name) = called(column, columns.iter().map(String::as_str)) {
+        return Ok(Ok(name.to_owned()));
     }
     let given = format!("{model}.{column}");
     let names: Vec<String> = columns
@@ -150,7 +154,7 @@ fn unknown_column(
         .map(|name| format!("{model}.{name}"))
         .collect();
     let names = names.iter().map(String::as_str).collect();
-    Ok(Some(unknown("column", &given, names)))
+    Ok(Err(unknown("column", &given, names)))
 }
 
 /// The `mergus_lineage` document of `model` and `column` in `direction`, against the ops
@@ -161,7 +165,6 @@ fn walk(
     (model, column): (&str, Option<&str>),
     direction: Direction,
 ) -> Result<ValidDocument, CommandError> {
-    let models = published(read.layout);
     let polars: BTreeSet<String> = read
         .layout
         .models
@@ -170,8 +173,8 @@ fn walk(
         .map(|model| model.name.clone())
         .collect();
     let traced = Traced {
+        loaded: &read.configuration.loaded_names(),
         manifest,
-        models: &models,
         polars: &polars,
         model,
         column,
@@ -182,15 +185,6 @@ fn walk(
     let database = ports.operations()?;
     mergus_ops::lineage(database, read.ports.files, &settings, &traced)
         .map_err(|error| CommandError::Unreadable(error.text()))
-}
-
-/// The model of each published table of `layout`, by the table's name.
-fn published(layout: &Layout) -> BTreeMap<String, String> {
-    layout
-        .models
-        .iter()
-        .filter_map(|model| Some((model.published_name()?, model.name.clone())))
-        .collect()
 }
 
 /// The columns of the relation of `table` in the `catalog_schema` document that `manifest`
@@ -227,7 +221,7 @@ fn schema_columns(
 /// The `MG-1102` diagnostic of the unknown `kind` `given`, naming the closest of `names`
 /// (MG-REQ-0359).
 fn unknown(kind: &str, given: &str, names: Vec<&str>) -> Diagnostic {
-    let closest = closest_name(given, names);
+    let closest = closest_table(given, names);
     let message = text!("runtime-unknown", kind, given).suggesting(closest);
     let mut diagnostic = Diagnostic::of_code(UNKNOWN, message);
     diagnostic.hint = closest.map(|closest| text!("runtime-use", name = closest));

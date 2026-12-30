@@ -1,5 +1,6 @@
 //! `mergus dev` (MG-REQ-1308) on simulated ports: each look of the command at the files is
 //! one step of a script that saves files, and ends with Ctrl-C.
+// size: one harness: a project that is saved while `dev` looks at it
 
 use mergus_contracts::Text;
 use std::cell::RefCell;
@@ -111,7 +112,7 @@ impl Refresh for Asked {
         output: &mut Output<'_>,
     ) -> Result<Option<Vec<Diagnostic>>, CommandError> {
         self.asked.borrow_mut().push(model.to_owned());
-        if model == "slow" {
+        if model == "intermediate.slow" {
             self.computing.store(true, Ordering::SeqCst);
             let turns = (0..PATIENCE * 10).take_while(|_| !ports.cancel.is_cancelled());
             turns.for_each(|_| thread::yield_now());
@@ -216,7 +217,16 @@ impl Listener for Lines {
 fn two_models() -> SimFileSystem {
     project(&[
         ("code/project.toml", PROJECT),
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
         ("code/models/orders.sql", "SELECT 1 AS id"),
+        (
+            "code/models/slow.model.yaml",
+            "pauta: 1\nname: intermediate.slow\ncode: {duckdb: slow.sql}\ncolumns: {id: int32}\n",
+        ),
         ("code/models/slow.sql", "SELECT 2 AS id"),
     ])
 }
@@ -231,6 +241,11 @@ fn everything(files: &SimFileSystem, dir: &Path, found: &mut Vec<(String, Vec<u8
     }
 }
 
+/// The declaration of a model that reads that of [`two_models`].
+const ADDED: &str = "pauta: 1\nname: intermediate.added\ninputs: {orders: intermediate.orders}\n\
+                     code: {duckdb: added.sql}\ncolumns: {id: int32}\n";
+
+// size: one session of `dev`, save by save
 #[test]
 fn mg_req_1308_dev_revalidates_and_never_publishes() {
     let files = two_models();
@@ -243,20 +258,32 @@ fn mg_req_1308_dev_revalidates_and_never_publishes() {
             Step::Save("code/models/orders.sql", "SELEC 1 AS id"),
             // The error is gone: the model saved is shown.
             Step::Save("code/models/orders.sql", "SELECT 10 AS id"),
+            // A model and its declaration, saved one after the other, and gone.
+            Step::Save("code/models/added.model.yaml", ADDED),
             Step::Save("code/models/added.sql", "SELECT id FROM orders"),
+            Step::Delete("code/models/added.model.yaml"),
             Step::Delete("code/models/added.sql"),
-            Step::Delete("code/models/slow.sql"),
             Step::Interrupt,
         ],
     );
-    assert_eq!(asked, ["orders", "added"], "{stdout}{stderr}");
+    assert_eq!(
+        asked,
+        ["intermediate.orders", "intermediate.added"],
+        "{stdout}{stderr}"
+    );
     assert_eq!(
         stdout,
-        "2 models: no errors\n2 models: no errors\n2 models: no errors\npreview of orders\n\
-         3 models: no errors\npreview of added\n2 models: no errors\n\
-          1 model: no errors\n"
+        "2 models: no errors\n2 models: no errors\n2 models: no errors\npreview of \
+         intermediate.orders\n3 models: no errors\npreview of intermediate.added\n2 models: no errors\n"
     );
-    assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
+    // The declaration came before its code, and went before it.
+    let codes = ["error[MG-0658]", "error[MG-0662]"];
+    let told = codes.map(|code| stderr.matches(code).count());
+    assert_eq!(
+        (stderr.matches("error[").count(), told),
+        (3, [1, 1]),
+        "{stderr}"
+    );
     assert!(stderr.contains("code/models/orders.sql"), "{stderr}");
     // It never publishes, loads nothing and leaves nothing.
     let mut left = Vec::new();
@@ -265,7 +292,10 @@ fn mg_req_1308_dev_revalidates_and_never_publishes() {
     assert_eq!(
         names,
         [
+            "/work/sales/code/models/orders.model.yaml",
             "/work/sales/code/models/orders.sql",
+            "/work/sales/code/models/slow.model.yaml",
+            "/work/sales/code/models/slow.sql",
             "/work/sales/code/project.toml",
             "/work/sales/notes.txt",
         ]
@@ -283,7 +313,11 @@ fn mg_req_1308_2_ctrl_c_cancels_the_preview() {
             Step::Interrupt,
         ],
     );
-    assert_eq!(asked, ["slow", "cancelled"], "{stdout}{stderr}");
+    assert_eq!(
+        asked,
+        ["intermediate.slow", "cancelled"],
+        "{stdout}{stderr}"
+    );
     assert_eq!(stderr, "");
 }
 
@@ -302,7 +336,13 @@ fn mg_req_1308_a_save_during_a_preview_is_checked_at_once() {
     );
     assert_eq!(
         asked,
-        ["slow", "cancelled", "orders", "slow", "cancelled"],
+        [
+            "intermediate.slow",
+            "cancelled",
+            "intermediate.orders",
+            "intermediate.slow",
+            "cancelled"
+        ],
         "{stdout}{stderr}"
     );
 }
@@ -353,9 +393,19 @@ fn mg_req_1308_a_blocking_gate_is_shown() {
             "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n\
              [pii]\n\"orders.email\" = { allow = true, reason = \"seen\" }\n",
         ),
-        (model, "SELECT 1 AS id"),
+        (
+            "code/sources/orders.model.yaml",
+            "pauta: 1\nname: raw.orders\nexternal: true\n\
+             columns: {id: int64, email: {type: string, personal_data: true}}\n",
+        ),
+        (
+            "code/models/gold/sales/orders.model.yaml",
+            "pauta: 1\nname: gold.sales.orders\ninputs: {orders: raw.orders}\n\
+             code: {duckdb: orders.sql}\ncolumns: {mail: string}\n",
+        ),
+        (model, "SELECT 'x' AS mail FROM orders"),
     ]);
-    let saved = Step::Save(model, "SELECT email FROM raw.erp__orders");
+    let saved = Step::Save(model, "SELECT email AS mail FROM orders");
     let (asked, stdout, stderr) = dev_while(&files, &[saved, Step::Interrupt]);
     assert!(asked.is_empty(), "{asked:?}");
     assert_eq!(stdout, "1 model: no errors\n");
@@ -365,14 +415,12 @@ fn mg_req_1308_a_blocking_gate_is_shown() {
 /// The last step of each saved model is shown, or why it cannot be.
 #[test]
 fn mg_req_1308_the_last_step_of_a_saved_model_is_shown() {
-    let invocation = args::parse(&["dev".to_owned()]).unwrap();
     let steps = [
         Step::Save("code/models/orders.sql", "SELECT 10 AS id"),
         Step::Save("code/models/orders.sql", "SELECT error('no orders') AS id"),
         Step::Interrupt,
     ];
-    let preview = LastStep::new(&invocation);
-    let (stdout, stderr) = dev_showing(&two_models(), &steps, &preview, &AtomicBool::default());
+    let (stdout, stderr) = dev_showing(&two_models(), &steps, &LastStep, &AtomicBool::default());
     assert_eq!(stdout.matches("rows: ").count(), 1, "{stdout}");
     assert!(stdout.contains("10"), "{stdout}");
     assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");

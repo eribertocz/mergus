@@ -5,6 +5,8 @@ mod command;
 #[cfg(test)]
 mod moving;
 #[cfg(test)]
+mod renaming;
+#[cfg(test)]
 #[path = "../../../mergus-ports/tests/scratch/mod.rs"]
 mod scratch;
 #[cfg(test)]

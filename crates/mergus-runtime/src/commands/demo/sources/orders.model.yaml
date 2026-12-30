@@ -1,0 +1,9 @@
+pauta: 1
+name: raw.orders
+external: true
+description: The orders of the demo shop, as its database has them.
+columns:
+  id: {type: int64, required: true}
+  ordered_on: {type: date, required: true}
+  amount: {type: 'decimal(18,2)', required: true}
+key: [id]

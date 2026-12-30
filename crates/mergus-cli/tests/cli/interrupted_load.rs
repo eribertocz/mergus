@@ -11,8 +11,9 @@ use std::path::Path;
 use mergus_ports::real::RealProcess;
 use mergus_ports::{Process, ProcessCommand};
 
-use crate::new_rows_run::{in_shop, shop_source};
-use crate::support::{has_extensions, mergus, new_project, run, texts, write};
+use crate::new_rows_run::{COLUMNS, in_shop, shop_source};
+use crate::support::{declare, has_extensions, mergus, new_project, run, texts};
+use mergus_sim::WrittenModel;
 
 /// Starts a run and kills it once raw has 12 data files, some of the 60 chunks of the load. It
 /// fails when the run ends before.
@@ -33,7 +34,7 @@ wait $run
 fn ends(root: &Path) -> Vec<Vec<Option<String>>> {
     let (events, code, stderr) = run(root, &[]);
     assert_eq!(code, Some(0), "{events:?}\n{stderr}");
-    let (events, code, stderr) = mergus(root, &["preview", "ends", "--json"]);
+    let (events, code, stderr) = mergus(root, &["preview", "intermediate.ends", "--json"]);
     assert_eq!(code, Some(0), "{events:?}\n{stderr}");
     texts(&events.last().unwrap()["result"]["preview"])
 }
@@ -45,10 +46,15 @@ fn mg_req_0465_change_during_a_killed_load_is_not_lost() {
     }
     let root = new_project("killed-load");
     shop_source(&root, "key = \"order_id\"\nincremental = \"updated_at\"\n");
-    write(
-        &root.join("code/models").join("ends.sql"),
-        "SELECT order_id, amount, (SELECT count(*) FROM raw.shop__orders) AS orders \
-         FROM raw.shop__orders WHERE order_id IN (0, 599999) ORDER BY order_id",
+    let sql = "SELECT order_id, amount, (SELECT count(*) FROM orders) AS total \
+                FROM orders WHERE order_id IN (0, 599999) ORDER BY order_id";
+    let columns = [COLUMNS[0], COLUMNS[1], "total: int64"];
+    declare(
+        &root,
+        &[
+            WrittenModel::external("raw.orders", &COLUMNS),
+            WrittenModel::sql("intermediate.ends", &["raw.orders"], &columns, sql),
+        ],
     );
     in_shop(
         &root,

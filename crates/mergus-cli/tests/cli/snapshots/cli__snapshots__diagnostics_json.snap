@@ -17,18 +17,6 @@ expression: "events(&root, &[\"validate\", \"--json\"])"
   "type": "run_started"
 }
 {
-  "code": "MG-0302",
-  "contract": "mergus_events",
-  "contract_version": 1,
-  "hint": "Rename it to the valid name the message suggests.",
-  "message": "model name `2orders` of `code/models/2orders.sql` is not a lowercase identifier; use `n_2orders`",
-  "run_id": "<run_id>",
-  "sequence": 2,
-  "severity": "error",
-  "timestamp": "<timestamp>",
-  "type": "diagnostic"
-}
-{
   "code": "MG-0304",
   "contract": "mergus_events",
   "contract_version": 1,
@@ -39,7 +27,7 @@ expression: "events(&root, &[\"validate\", \"--json\"])"
   },
   "message": "`code/project.toml` line 2: unknown key `nmae`; did you mean `name`?",
   "run_id": "<run_id>",
-  "sequence": 3,
+  "sequence": 2,
   "severity": "error",
   "timestamp": "<timestamp>",
   "type": "diagnostic"
@@ -54,6 +42,24 @@ expression: "events(&root, &[\"validate\", \"--json\"])"
     "line": 5
   },
   "message": "`code/project.toml` line 5: key `limits.wall_time`: `soon` is not a duration; write a positive number and a unit, `second`, `minute`, `hour` or `day`, once or more, such as `\"30 minutes\"` or `\"1 hour 30 minutes\"`",
+  "run_id": "<run_id>",
+  "sequence": 3,
+  "severity": "error",
+  "timestamp": "<timestamp>",
+  "type": "diagnostic"
+}
+{
+  "code": "MG-0661",
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "hint": "Correct the line that the error names: the code reads each table by its name in `inputs`, and gives the columns that `columns` says, with their types.",
+  "location": {
+    "column": 16,
+    "file": "code/models/totals.sql",
+    "line": 1
+  },
+  "message": "`code/models/totals.sql` line 1 column 16: the query reads `ordres`, which is not in `inputs` (Pauta T203)",
+  "rule": "T203",
   "run_id": "<run_id>",
   "sequence": 4,
   "severity": "error",

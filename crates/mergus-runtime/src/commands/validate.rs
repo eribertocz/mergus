@@ -6,14 +6,12 @@ use std::path::Path;
 use crate::commands::diagnostic::source_diagnostic;
 use mergus_contracts::generated::mergus_manifest_v1::TableLevel;
 use mergus_cycle::{
-    ProjectView, ReadError, check_places, project_diagnostic, secret_diagnostic, uncarried_columns,
-    warning_diagnostic,
+    ReadError, check_places, project_diagnostic, secret_diagnostic, warning_diagnostic,
 };
 use mergus_ports::FileSystem;
 use mergus_project::{
-    Configuration, KnownTables, Layout, LayoutError, Macros, ModelOptions, ReadProject, SecretForm,
-    check_sql_models, parameter_name_problems, read_configuration, read_layout, read_macros,
-    read_model_options,
+    Configuration, Layout, LayoutError, Model, ReadProject, SecretForm, read_configuration,
+    read_layout, read_model_options,
 };
 use mergus_publish::{Guarantee, TableMode, gold_capabilities, guarantee, table_level};
 use mergus_quality::model_tests;
@@ -30,14 +28,11 @@ use mergus_contracts::{Diagnostic, Location, Text, Told, text};
 /// diagnostic: those of the layout, then of the configuration, then of the folder options
 /// and of the tests of the models (MG-REQ-0806.7),
 /// then of the sources by
-/// `mergus-source` (MG-REQ-0409, MG-REQ-0414, MG-REQ-0416), then of the
-/// `.sql` models, parsed by DuckDB through `ports.sql_parser` (MG-REQ-0193), then of the secret
-/// files (MG-REQ-1354.3), then those of the project read as a run reads it, its `.py` models
-/// included. The folder options
+/// `mergus-source` (MG-REQ-0409, MG-REQ-0414, MG-REQ-0416), then of the secret
+/// files (MG-REQ-1354.3), then those of the project read as a run reads it: the SQL of its
+/// models, parsed and prepared by DuckDB, and its Python among them. The folder options
 /// are checked only when the layout is valid, since they name its models; the
-/// sources only when the configuration is valid; the `.sql` models only when both are, since the
-/// configuration declares the tables they may read.
-/// When none of them is an error, the columns no run carries are looked for (MG-REQ-0604.3).
+/// sources only when the configuration is valid.
 /// Each diagnostic with a line carries the text of that line when its file can be read.
 /// When none of them is an error, it also returns the guarantee of each gold table, in model
 /// order (MG-REQ-0522.1).
@@ -54,14 +49,12 @@ pub(crate) fn validate(
     let (layout, configuration) = stage_1(ports, &root, &mut diagnostics)?;
     if configuration.is_some() {
         diagnostics.extend(secret_files(ports, &root)?);
-        if let Some(read) = whole_project(ports, &root, run_id, &mut diagnostics)
-            // MG-REQ-1323, MG-REQ-0604.3: `MG-0718` and the types of the columns need a clean
-            // project.
-            && diagnostics.iter().all(|found| found.warning)
-        {
-            diagnostics.extend(fresh_without_raw(&read));
-            diagnostics.extend(uncarried(ports, read)?);
-        }
+    }
+    if let Some(read) = whole_project(ports, &root, run_id, &mut diagnostics)
+        // MG-REQ-1323: `MG-0718` needs a clean project.
+        && diagnostics.iter().all(|found| found.warning)
+    {
+        diagnostics.extend(fresh_without_raw(&read));
     }
     for diagnostic in &mut diagnostics {
         diagnostic.source = source_line(ports.files, &root, diagnostic);
@@ -72,16 +65,6 @@ pub(crate) fn validate(
         _ => Vec::new(),
     };
     Ok((diagnostics, guarantees))
-}
-
-/// The diagnostics of the columns of `read`, whose configuration is that of every environment,
-/// that no run of its environment can carry (MG-REQ-0604.3).
-fn uncarried(ports: &Ports<'_>, read: ReadProject) -> Result<Vec<Diagnostic>, CommandError> {
-    let ports = &ports.cycle();
-    // The environment was checked before the command started (MG-REQ-1206.3).
-    let view =
-        ProjectView::of(ports, read).map_err(|error| CommandError::Internal(error.text()))?;
-    Ok(uncarried_columns(ports, &view.read, false))
 }
 
 /// The diagnostic of each secret file the project at `root` names that gives no value, at
@@ -122,9 +105,8 @@ pub(crate) fn stage_1(
 ) -> Result<(Option<Layout>, Option<Configuration>), CommandError> {
     let layout = collect(read_layout(ports.files, root), diagnostics)?;
     let configuration = collect(read_configuration(ports.files, root), diagnostics)?;
-    let mut options = None;
     if let Some(layout) = &layout {
-        options = collect(read_model_options(ports.files, root, layout), diagnostics)?;
+        let options = collect(read_model_options(ports.files, root, layout), diagnostics)?;
         if let Some(options) = &options {
             collect(model_tests(options, ports.sql_parser), diagnostics)?;
         }
@@ -136,52 +118,7 @@ pub(crate) fn stage_1(
             .map_err(|error| CommandError::Unreadable(error.text()))?;
         diagnostics.extend(problems.iter().map(source_diagnostic));
     }
-    if let (Some(layout), Some(configuration)) = (&layout, &configuration) {
-        let project = (layout, configuration, options.as_deref());
-        let (known, _) = known_names(ports, root, project, diagnostics)?;
-        let checked = check_sql_models(ports.files, root, layout, &known, ports.sql_parser);
-        collect(checked, diagnostics)?;
-    }
     Ok((layout, configuration))
-}
-
-/// What the models of the project at `root`, with its layout, its configuration and the
-/// options of its models when they are valid, may name, and
-/// its macros. Adds to `diagnostics` the problems of
-/// its macros, read in an in-memory session that holds no data (MG-REQ-0641), and of what is
-/// named like a parameter (MG-REQ-0693.3): without the project's Python, no `.py` step.
-///
-/// # Errors
-///
-/// Fails when a file of the project cannot be read or the session does not start.
-pub(crate) fn known_names(
-    ports: &Ports<'_>,
-    root: &Path,
-    (layout, configuration, options): (&Layout, &Configuration, Option<&[ModelOptions]>),
-    diagnostics: &mut Vec<Diagnostic>,
-) -> Result<(KnownTables, Macros), CommandError> {
-    let macros = match ports.database {
-        Some(database) => {
-            let read = read_macros(ports.files, root, database, ports.sql_parser);
-            collect(read, diagnostics)?
-        }
-        None => Some(Macros::default()),
-    };
-    let unread = macros.is_none();
-    let macros = macros.unwrap_or_default();
-    let named = parameter_name_problems(layout, configuration, &[], &macros);
-    diagnostics.extend(named.iter().map(project_diagnostic));
-    let known = KnownTables::new(layout, configuration).with_macros(&macros);
-    let known = if unread {
-        known.with_unread_macros()
-    } else {
-        known
-    };
-    let known = match options {
-        Some(options) => known.with_options(options),
-        None => known,
-    };
-    Ok((known, macros))
 }
 
 /// Reads the whole project at `root`, its `.py` models with the project's Python, and adds
@@ -271,7 +208,7 @@ const NOT_VERIFIED: &str = "MG-0509";
 /// The guarantee of one gold table (MG-REQ-0522).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct GoldGuarantee {
-    /// The published name, `gold.<schema>.<table>`.
+    /// The published name, that of its model.
     table: String,
     /// The file of its model, relative to the project root.
     file: String,
@@ -328,8 +265,8 @@ fn gold_guarantees(layout: &Layout) -> Vec<GoldGuarantee> {
         .models
         .iter()
         .filter_map(|model| {
-            let table = model.published_name()?;
-            Some(GoldGuarantee::new(&table, &model.path, level))
+            let is_published = Model::is_published(&model.name);
+            is_published.then(|| GoldGuarantee::new(&model.name, &model.path, level))
         })
         .collect()
 }

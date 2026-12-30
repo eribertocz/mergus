@@ -24,8 +24,8 @@ fn mg_req_1209_mixed_manifest_in_prod_store() {
     world.git.set(|repository| repository.dirty = true);
     let staging = world.changed("staging", 2, 8);
     assert!(staging.of("diagnostic").is_empty(), "{staging:?}");
-    assert_eq!(step_of(&staging, "orders").1, "result_available");
-    assert_eq!(step_of(&staging, "big_orders").0, "compute");
+    assert_eq!(step_of(&staging, "gold.sales.orders").1, "result_available");
+    assert_eq!(step_of(&staging, "gold.sales.big_orders").0, "compute");
     let mixed = world.manifest("staging");
     assert_eq!(staging.of("published")[0]["manifest_id"], mixed.manifest_id);
     let base = mixed.base_manifest_id.as_deref();

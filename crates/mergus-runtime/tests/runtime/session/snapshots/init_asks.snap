@@ -9,9 +9,9 @@ Question("Catalog: `sqlite`, in this project, or the name of the secret with a P
 Question("Place of the data files [warehouse/data]: ")
 Question("Encrypt the data files (`true` or `false`); the catalog holds their keys, and Mergus adds none [true]: ")
 event {"code":"MG-1301","hint":"Use `true`.","message":"`bakery` is not a value of `--encrypted`","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
-Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1301", warning: false, message: "`bakery` is not a value of `--encrypted`", location: None, hint: Some("Use `true`."), next: [], source: None }, hint: "Use `true`.", why: "The command line names an unknown command or option, gives an argument the command does not take, or names no command. The error names the closest valid word.", exit_code: 1 })
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1301", rule: None, warning: false, message: "`bakery` is not a value of `--encrypted`", location: None, hint: Some("Use `true`."), next: [], source: None }, hint: "Use `true`.", why: "The command line names an unknown command or option, gives an argument the command does not take, or names no command. The error names the closest valid word.", exit_code: 1 })
 event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
-Diagnostic { code: "MG-1301", warning: false, message: "`bakery` is not a value of `--encrypted`", location: None, hint: Some("Use `true`."), next: [], source: None }
+Diagnostic { code: "MG-1301", rule: None, warning: false, message: "`bakery` is not a value of `--encrypted`", location: None, hint: Some("Use `true`."), next: [], source: None }
 exit code 1
 
 $ init
@@ -45,7 +45,7 @@ event {"arguments":["init","--name=bakery","--demo","--yes"],"command":"init","e
 Progress("Who can open the store can read all of it, raw too. The catalog is protected by the disk of this computer, or by the users of PostgreSQL.")
 Progress("The disk of this folder is not encrypted, or Mergus cannot tell. Only the disk protects the catalog, `files/` and data that is not encrypted.")
 event {"code":"MG-1307","hint":"Choose another name or folder, or move the existing file away first.","message":"`code/project.toml` already exists","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
-Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1307", warning: false, message: "`code/project.toml` already exists", location: None, hint: None, next: [], source: None }, hint: "Choose another name or folder, or move the existing file away first.", why: "A file that `mergus init`, `mergus new model` or `mergus add source` creates already exists: `code/project.toml` for `init`, the model or source file for the others. The command never replaces a file, so it writes nothing.", exit_code: 1 })
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1307", rule: None, warning: false, message: "`code/project.toml` already exists", location: None, hint: None, next: [], source: None }, hint: "Choose another name or folder, or move the existing file away first.", why: "A file that `mergus init`, `mergus new model` or `mergus add source` creates already exists: `code/project.toml` for `init`, the model or source file for the others. The command never replaces a file, so it writes nothing.", exit_code: 1 })
 event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
-Diagnostic { code: "MG-1307", warning: false, message: "`code/project.toml` already exists", location: None, hint: None, next: [], source: None }
+Diagnostic { code: "MG-1307", rule: None, warning: false, message: "`code/project.toml` already exists", location: None, hint: None, next: [], source: None }
 exit code 1

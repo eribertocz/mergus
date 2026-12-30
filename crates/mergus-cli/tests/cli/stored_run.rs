@@ -1,4 +1,4 @@
-//! MG-REQ-0531: `mergus run` keeps an intermediate with `materialize = true` in the store, with
+//! MG-REQ-0531: `mergus run` keeps every intermediate in the store, with
 //! the real binary on a real DuckLake catalog. The test skips when the DuckDB extensions
 //! are not cached and cannot be downloaded and `CI` is unset; in CI it fails instead.
 
@@ -14,7 +14,8 @@ use mergus_ports::{
 use mergus_project::read_configuration;
 
 use crate::new_rows_run::{actions, succeeded};
-use crate::support::{has_extensions, mergus, new_project, work_of, write};
+use crate::support::{declare, has_extensions, mergus, new_project, work_of, write};
+use mergus_sim::WrittenModel;
 
 /// Every value of `query`, as text, on the store of `root` attached as `mergus_store`.
 #[cfg(test)]
@@ -71,11 +72,28 @@ fn mg_req_0531_stored_intermediates_in_the_store() {
     }
     let root = new_project("stored-intermediates");
     let models = root.join("code/models");
-    let (codes, doubled) = (models.join("codes.sql"), models.join("doubled.sql"));
-    write(&codes, "SELECT id FROM raw.seed__codes");
-    write(&doubled, "SELECT id * 2 AS id FROM codes");
-    write(&models.join("mergus.toml"), "[codes]\nmaterialize = true\n");
-    let both = |action: &str| [step("codes", action), step("doubled", action)];
+    let doubled = models.join("doubled.sql");
+    let (seed, id) = ("raw.seed__codes", ["id: int64"]);
+    let double = "SELECT id * 2 AS id FROM codes";
+    declare(
+        &root,
+        &[
+            WrittenModel::external(seed, &id),
+            WrittenModel::sql(
+                "intermediate.codes",
+                &[seed],
+                &id,
+                "SELECT id FROM seed__codes",
+            ),
+            WrittenModel::sql("gold.sales.doubled", &["intermediate.codes"], &id, double),
+        ],
+    );
+    let both = |action: &str| {
+        [
+            step("intermediate.codes", action),
+            step("gold.sales.doubled", action),
+        ]
+    };
 
     // 1, 2. The table is in the schema `intermediate`, with its row, and only it.
     assert_eq!(actions(&succeeded(&root)), both("compute"));
@@ -85,7 +103,10 @@ fn mg_req_0531_stored_intermediates_in_the_store() {
         hash.len() == 8 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()),
         "{table}"
     );
-    assert_eq!((model.as_str(), environment.as_str()), ("codes", "prod"));
+    assert_eq!(
+        (model.as_str(), environment.as_str()),
+        ("intermediate.codes", "prod")
+    );
     let ids = |table: &str| {
         in_store(
             &root,
@@ -111,7 +132,10 @@ fn mg_req_0531_stored_intermediates_in_the_store() {
     // A plan reads the store too, and uses nothing.
     let (planned, code, stderr) = mergus(&root, &["plan", "--json"]);
     assert_eq!(code, Some(0), "{planned:?}\n{stderr}");
-    let expected = [step("codes", "skip"), step("doubled", "compute")];
+    let expected = [
+        step("intermediate.codes", "skip"),
+        step("gold.sales.doubled", "compute"),
+    ];
     assert_eq!(actions(&planned), expected);
     assert_eq!(row(&root)[4], used);
     assert_eq!(actions(&succeeded(&root)), expected);

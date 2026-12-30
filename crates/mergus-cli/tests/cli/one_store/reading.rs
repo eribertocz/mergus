@@ -16,7 +16,7 @@ const TOTAL: &str = "SELECT count(*), sum(amount) FROM store.gold.\"sales.orders
 /// Changes the gold model of `root`, so that a run computes and publishes it again.
 fn publish_again(root: &Path, more: u8) {
     write(
-        &crate::new_rows_run::gold_model(root),
+        &root.join("code/models/orders.sql"),
         sql!(
             "SELECT order_id, amount + {more} AS amount FROM stg_orders",
             more = quote_integer(usize::from(more))
@@ -99,8 +99,8 @@ fn mg_req_0544_stores_read_without_mergus() {
         );
         let tables = reader.tables().unwrap();
         for (table, rows) in [
-            ("raw.shop__orders", 200),
-            ("raw.shop__orders__changes", 200),
+            ("raw.orders", 200),
+            ("raw.orders__changes", 200),
             ("gold.sales.orders", 200),
         ] {
             assert_eq!(tables.get(table), Some(&rows), "{table}: {tables:?}");

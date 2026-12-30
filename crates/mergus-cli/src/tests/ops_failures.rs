@@ -1,10 +1,9 @@
 //! MG-REQ-0277, MG-REQ-1102.5: ops that cannot be written change neither the exit code nor
 //! the publication, and warn `MG-1101` before `run_finished`.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use arrow::record_batch::RecordBatch;
-use mergus_ports::real::RealDatabase;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension, FileSystem,
     LoadedExtension, Message, PortError, ResultColumn, SqlText, SqlValue, sql,
@@ -18,7 +17,7 @@ use super::run::orders;
 use super::{Outcome, extended, nothing_kept, worked};
 use mergus_sim::SimOperations;
 
-/// A database that fails each statement that holds the text, with no kind.
+/// A database that fails each statement and each table given rows that hold the text, with no kind.
 pub(super) struct Failing(pub(super) Box<dyn Database>, pub(super) &'static str);
 
 /// A connection of [`Failing`].
@@ -60,6 +59,9 @@ impl DatabaseConnection for FailingConnection {
     }
 
     fn append_arrow(&mut self, table: &str, batch: &RecordBatch) -> Result<(), PortError> {
+        if table.contains(self.1) {
+            return Err(PortError::Failed(Message::said("No space left on device")));
+        }
         self.0.append_arrow(table, batch)
     }
 
@@ -135,7 +137,7 @@ fn mg_req_0277_failed_commit_warns_before_run_finished() {
     let files = orders();
     let operations = SimOperations::in_memory(Box::new(extended()));
     let uncommitted = Failing(Box::new(operations), "COMMIT");
-    let database = RealDatabase::new(Path::new("/nonexistent"));
+    let database = extended();
     let outcome = run_full(&files, &["run", "--json"], (&uncommitted, &database), 7);
     warned_before_finished(&outcome);
     let message = warnings(&outcome)[0]["message"]
@@ -162,7 +164,7 @@ fn mg_req_1102_unwritable_work_folder_warns_once() {
         inner: orders(),
         changes: std::sync::Mutex::new(Vec::new()),
     };
-    let database = RealDatabase::new(Path::new("/nonexistent"));
+    let database = extended();
     let ops = FileOps::new();
     let outcome = run_full(&files, &["run", "--json"], (&ops, &database), 7);
     let found = warnings(&outcome);

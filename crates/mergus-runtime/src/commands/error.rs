@@ -22,7 +22,7 @@ pub enum CommandError {
         /// The valid name of MG-REQ-0360.
         suggestion: String,
     },
-    /// The name of a new model is the name of another model (MG-REQ-0303, MG-REQ-1350.3).
+    /// The name of a new model is the name of another model (MG-REQ-0387, MG-REQ-1350.3).
     NameTaken {
         /// The name given.
         name: String,

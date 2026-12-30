@@ -14,9 +14,8 @@ Mergus is in early development and not ready for production data. The released v
 - create a project, or a demo project with `mergus init --demo`, and check it with
   `mergus validate`, `mergus plan` and `mergus ls`;
 - load sources into raw tables, resuming an interrupted load;
-- write models step by step, in DuckDB SQL or as Polars functions in Python, with typed
-  parameters, look at any step over all its rows with `mergus preview`, and check each save with
-  `mergus dev`;
+- write models in DuckDB SQL or as Polars functions in Python, look at any of them over all its
+  rows with `mergus preview`, and check each save with `mergus dev`;
 - run the models with tests and quality gates, and publish gold with its manifest and catalog;
 - handle personal data, read the run journal, the run report and the `ops` tables, and
   verify the audit log with `mergus audit verify`;
@@ -90,7 +89,7 @@ From version 0.10, a project is one folder with four parts. Only `code/` goes to
 
 | Part | Holds | Another place |
 |---|---|---|
-| `code/` | `project.toml`, models, sources, seeds | |
+| `code/` | `project.toml`, models with their declarations, sources, seeds | |
 | `warehouse/` | the store: the tables of raw, intermediate and gold | `[warehouse] location` and `data` |
 | `files/` | files that are no tables; there when you use it | `[files] location` |
 | `mergus/` | what was published, and the history of the runs | |
@@ -117,6 +116,51 @@ that a load is slower there and stops when the network does. It never holds a ca
 can lose data there: that project is refused. The tests recognize NFS 4 and SSHFS as folders of the
 network, and ext4 as a disk of the computer; Mergus also knows the names of NFS 3, SMB, WebDAV, AFP,
 9P, AFS, Ceph, GlusterFS, Lustre, S3FS, GCS FUSE and rclone.
+
+## How a model is written
+
+From version 0.10, a model is written in Pauta 1, a format of its own that no tool owns. Its
+documents and its cases are in [vendor/pauta/](vendor/pauta/), and `mergus --version --json` says
+the version and the commit that this Mergus follows. A model is two files, a declaration and its
+code:
+
+```yaml
+# code/models/gold/sales/orders_by_day.model.yaml
+pauta: 1
+name: gold.sales.orders_by_day
+code: {duckdb: orders_by_day.sql}
+inputs:
+  orders: raw.orders
+key: [day]
+columns:
+  day: date
+  amount: {type: "decimal(18,2)", required: true}
+```
+
+```sql
+-- code/models/gold/sales/orders_by_day.sql
+SELECT order_date AS day, CAST(sum(amount) AS DECIMAL(18, 2)) AS amount
+FROM orders
+GROUP BY order_date
+```
+
+- The declaration gives the table its name, whatever the file and its folder are called. A name may
+  have capitals, accents and any alphabet. What is in the schema `gold`, or in one that begins with
+  `gold.`, is published; `intermediate` is kept in the store and is not published.
+- The code reads each input by the name on the left, and nothing else: no other table, no file and
+  no address. It runs as it is written, on the version of DuckDB that Mergus has.
+- `columns` says the types of the result. If the code gives another, the run stops and says the
+  `CAST` to write.
+- A table loaded from a source is `raw.<table>`, and its own declaration has `external: true`.
+- When and how a model runs (`every`, `fresh`, `wall_time`, `memory` and others) is in the
+  `mergus.toml` of its folder. None of it changes the result, so changing it computes nothing again.
+
+`mergus new model <name>` writes both files. `mergus mv <table> <new name>` renames a table: its
+declaration, those that read it and, for a loaded table, the table in the store with its history,
+all or nothing; `--dry-run` shows what would change.
+
+A project of 0.9 does not run as it is: `mergus validate` says, for each former form, the file, the
+line and what to write in its place.
 
 ## License, security and contributing
 

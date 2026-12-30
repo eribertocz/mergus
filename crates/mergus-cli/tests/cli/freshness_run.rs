@@ -11,10 +11,11 @@ use mergus_catalog::{CatalogStore, rfc3339};
 use mergus_contracts::generated::mergus_manifest_v1::{HealthStatus, Table};
 use mergus_ports::real::RealFileSystem;
 use mergus_ports::{FileSystem, SqlText, Timestamp, sql};
+use mergus_sim::WrittenModel;
 
 use crate::dev_raw_run::own;
 use crate::new_rows_run::{can_publish, in_shop, orders_project, shop_source, succeeded};
-use crate::support::{operations_of, published_in, run, write};
+use crate::support::{declare, operations_of, published_in, run, write};
 
 /// The entry of `gold.sales.orders` in the current manifest of `prod` of `root`, with its
 /// identifier.
@@ -36,7 +37,7 @@ fn orders_of(folder: &Path, name: &str) -> (String, Table) {
     (manifest.manifest_id, found.next().unwrap())
 }
 
-/// When the newest load of `raw.shop__orders` started, as the manifest writes a time, from the
+/// When the newest load of `raw.orders` started, as the manifest writes a time, from the
 /// operations of `root`, after `change` when there is one.
 #[cfg(test)]
 fn newest(root: &Path, change: Option<&SqlText>) -> String {
@@ -52,6 +53,17 @@ fn newest(root: &Path, change: Option<&SqlText>) -> String {
     let batches = connection.query_arrow(&sql, &[]).unwrap();
     let micros = batches[0].column(0).as_primitive::<Int64Type>().value(0);
     rfc3339(Timestamp::from_unix_nanos(i128::from(micros) * 1_000))
+}
+
+/// A model that reads nothing.
+#[cfg(test)]
+fn marks() -> WrittenModel {
+    WrittenModel::sql(
+        "intermediate.marks",
+        &[],
+        &["mark: int32"],
+        "SELECT 1 AS mark",
+    )
 }
 
 /// Makes every load two days older.
@@ -75,9 +87,9 @@ fn mg_req_0259_a_publication_writes_the_freshness() {
         ],
     );
     let models = root.join("code/models");
-    let sales = models.join("gold").join("sales").join("mergus.toml");
+    let sales = models.join("mergus.toml");
     write(&sales, "[orders]\nfresh = \"1 day 12 hours\"\n");
-    write(&models.join("marks.sql"), "SELECT 1 AS mark");
+    declare(&root, &[marks()]);
     succeeded(&root);
     let (first, table) = orders(&root);
     let loaded = newest(&root, None);
@@ -98,7 +110,7 @@ fn mg_req_0259_a_publication_writes_the_freshness() {
     newest(&root, Some(&AGED));
     write(&models.join("marks.sql"), "SELECT 2 AS mark");
     write(&sales, "[orders]\nfresh = \"1 day\"\n");
-    let (events, code, stderr) = run(&root, &["marks"]);
+    let (events, code, stderr) = run(&root, &["intermediate.marks"]);
     assert_eq!(code, Some(0), "{events:?}\n{stderr}");
     let (third, table) = orders(&root);
     assert_ne!(third, second);
@@ -128,9 +140,9 @@ fn mg_req_0732_a_dev_table_is_judged_with_an_earlier_load() {
         ],
     );
     let models = root.join("code/models");
-    let sales = models.join("gold").join("sales").join("mergus.toml");
+    let sales = models.join("mergus.toml");
     write(&sales, "[orders]\nfresh = \"1 day\"\n");
-    write(&models.join("marks.sql"), "SELECT 1 AS mark");
+    declare(&root, &[marks()]);
     let published = |args: &[&str]| {
         let (events, code, stderr) = run(&root, args);
         assert_eq!(code, Some(0), "{events:?}\n{stderr}");
@@ -142,7 +154,7 @@ fn mg_req_0732_a_dev_table_is_judged_with_an_earlier_load() {
 
     newest(&root, Some(&AGED));
     write(&models.join("marks.sql"), "SELECT 2 AS mark");
-    let (second, table) = published(&["marks", "--env", "dev-ana"]);
+    let (second, table) = published(&["intermediate.marks", "--env", "dev-ana"]);
     assert_ne!(second, first);
     assert_eq!(table.health.status, HealthStatus::Stale);
     // Only this project's directory, whose name is the hash of a root no other test has.

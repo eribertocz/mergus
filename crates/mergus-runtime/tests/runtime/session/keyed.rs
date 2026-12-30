@@ -5,14 +5,24 @@ use mergus_ports::FileSystem as _;
 use super::{Machine, ask, assert_story, option, word, work};
 
 /// A project of one model.
-const PROJECT: [(&str, &str); 2] = [
-    ("code/project.toml", "name = \"shop\"\n"),
+const PROJECT: [(&str, &str); 3] = [
+    (
+        "code/project.toml",
+        "name = \"shop\"\n[warehouse]\nlocation = \"<gold>\"\n",
+    ),
+    (
+        "code/models/orders.model.yaml",
+        "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\ncolumns: {id: int32}\n",
+    ),
     ("code/models/orders.sql", "SELECT 1 AS id\n"),
 ];
 
 #[test]
 fn mg_req_1313_3_a_cancelled_call_runs_again_with_its_key() {
     let mut machine = Machine::new(&PROJECT);
+    if !machine.has_lake() {
+        return;
+    }
     let key = || option("--idempotency-key", "k1");
     machine.cancelled = true;
     let cancelled = ask!(machine, run, RunRequest, key());

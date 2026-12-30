@@ -157,8 +157,8 @@ fn replanned(world: &World) {
     super::change_big_orders(&world.files, 1);
     let replanned = world.ran(11, &PROMOTE);
     let skipped = ("skip".to_owned(), "result_available".to_owned());
-    assert_eq!(step_of(&replanned, "orders"), skipped);
-    assert_eq!(step_of(&replanned, "big_orders").0, "compute");
+    assert_eq!(step_of(&replanned, "gold.sales.orders"), skipped);
+    assert_eq!(step_of(&replanned, "gold.sales.big_orders").0, "compute");
     let rerun = world.manifest("staging");
     let base = rerun.base_manifest_id.as_deref();
     assert_eq!(base, Some(advanced.manifest_id.as_str()));

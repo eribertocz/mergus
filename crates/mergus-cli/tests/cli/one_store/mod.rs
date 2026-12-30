@@ -42,10 +42,6 @@ fn shop(name: &str, toml: &str) -> PathBuf {
         ],
     );
     shop_source(&root, "key = \"order_id\"\ndeletes = \"none\"\n");
-    write(
-        &root.join("code/models/mergus.toml"),
-        "[stg_orders]\nmaterialize = true\n",
-    );
     add(&root, toml);
     root
 }

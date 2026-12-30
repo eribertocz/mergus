@@ -103,7 +103,10 @@ fn mg_req_1354_1_the_version_is_a_command_of_no_project() {
     on_a_project(|ports, call, listener| {
         for line in ["--version", "--json --version"] {
             let done = perform(ports, call, &words(line), listener).unwrap();
-            assert!(matches!(done.outcome, Some(Outcome::Version(_))), "{line}");
+            assert!(
+                matches!(done.outcome, Some(Outcome::Version { .. })),
+                "{line}"
+            );
         }
         let done = perform(ports, call, &words("run --help"), listener).unwrap();
         let Some(Outcome::Help(help)) = done.outcome else {

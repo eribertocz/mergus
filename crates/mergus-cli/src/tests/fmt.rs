@@ -9,10 +9,18 @@ const WRITTEN: &str = "with sales as (select 1 as id) -- all\nselect * from sale
 const FORM: &str = "WITH sales AS (\n    select 1 as id\n)\n-- all\nselect * from sales\n";
 
 /// The files that are not `.sql` models, or already have their form.
-const OTHERS: [(&str, &str); 4] = [
+const OTHERS: [(&str, &str); 5] = [
     ("code/project.toml", PROJECT),
-    ("code/models/mergus.toml", "[b]\ntags   =   [ \"x\" ]\n"),
+    (
+        "code/models/done.model.yaml",
+        "pauta: 1\nname: intermediate.done\ncode: {duckdb: done.sql}\ncolumns: {id: int32}\n",
+    ),
     ("code/models/done.sql", "SELECT 1 AS id\n"),
+    (
+        "code/models/days.model.yaml",
+        "pauta: 1\nname: intermediate.days\ncode: {python: {file: days.py, function: days}}\n\
+         columns: {id: int32}\n",
+    ),
     ("code/models/days.py", "def days( ):\n  return 'SELECT 1'\n"),
 ];
 
@@ -34,7 +42,15 @@ fn codes(outcome: &Outcome) -> Vec<Value> {
 #[test]
 fn mg_req_0699_fmt_writes_the_canonical_form() {
     let models = [
+        (
+            "code/models/b.model.yaml",
+            "pauta: 1\nname: intermediate.b\ncode: {duckdb: b.sql}\ncolumns: {id: int32}\n",
+        ),
         ("code/models/b.sql", WRITTEN),
+        (
+            "code/models/a/c.model.yaml",
+            "pauta: 1\nname: intermediate.c\ncode: {duckdb: c.sql}\ncolumns: {id: int32}\n",
+        ),
         ("code/models/a/c.sql", "SELECT 1 AS id\r\n"),
     ];
     let files = files(&models);
@@ -88,12 +104,23 @@ fn mg_req_0699_fmt_writes_the_canonical_form() {
 #[test]
 fn mg_req_0699_1_models_with_errors_are_not_written() {
     let models = [
+        (
+            "code/models/b.model.yaml",
+            "pauta: 1\nname: intermediate.b\ncode: {duckdb: b.sql}\ncolumns: {id: int32}\n",
+        ),
         ("code/models/b.sql", WRITTEN),
+        (
+            "code/models/wrong.model.yaml",
+            "pauta: 1\nname: intermediate.wrong\ncode: {duckdb: wrong.sql}\n\
+             columns: {id: int32}\n",
+        ),
         ("code/models/wrong.sql", "SELECT * FROM nothing"),
         (
-            "code/models/worse.sql",
-            "WITH a AS (SELECT 1 AS id) SELECT 2 AS id",
+            "code/models/worse.model.yaml",
+            "pauta: 1\nname: intermediate.worse\ncode: {duckdb: worse.sql}\n\
+             columns: {id: int32}\n",
         ),
+        ("code/models/worse.sql", "CREATE TABLE a (id INTEGER)"),
     ];
     let files = files(&models);
     for option in ["--json", "--check", "--dry-run"] {
@@ -102,10 +129,10 @@ fn mg_req_0699_1_models_with_errors_are_not_written() {
             &["fmt", option, "--json"][..if option == "--json" { 2 } else { 3 }],
         );
         assert_eq!(outcome.exit, 1, "{outcome:?}");
-        assert_eq!(codes(&outcome), ["MG-0636", "MG-0313"], "{outcome:?}");
+        assert_eq!(codes(&outcome), ["MG-0661", "MG-0661"], "{outcome:?}");
     }
     let validated = mergus(&files, &["validate", "--json"]);
-    assert_eq!(codes(&validated), ["MG-0636", "MG-0313"]);
+    assert_eq!(codes(&validated), ["MG-0661", "MG-0661"]);
     for (path, before) in models {
         assert_eq!(text(&files, path).unwrap(), before, "{path}");
     }

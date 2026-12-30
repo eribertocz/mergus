@@ -7,7 +7,8 @@ use std::path::Path;
 use mergus_ports::real::{RealFileSystem, RealProcess};
 use mergus_ports::{FileSystem, Process, ProcessCommand, ProcessOutput};
 
-use crate::support::{new_project, write};
+use crate::support::{declare, new_project, write};
+use mergus_sim::WrittenModel;
 
 const MERGUS: &str = env!("CARGO_BIN_EXE_mergus");
 
@@ -27,7 +28,8 @@ fn ran(program: &str, args: &[&str], directory: &Path) -> ProcessOutput {
 #[test]
 fn mg_req_0710_4_an_interrupted_command_still_says_its_end() {
     let root = new_project("interrupt");
-    write(&root.join("code/models").join("one.sql"), "SELECT 1 AS id");
+    let one = WrittenModel::sql("intermediate.one", &[], &["id: int32"], "SELECT 1 AS id");
+    declare(&root, &[one]);
     // The signal goes to the binary alone, and a binary that does not answer it is killed.
     let words = "--foreground --preserve-status --signal INT --kill-after 60 3";
     let words = words.split(' ').chain([MERGUS, "dev", "--json"]);

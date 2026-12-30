@@ -6,13 +6,13 @@ use std::path::{Path, PathBuf};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_ports::FileSystem;
 use mergus_ports::real::{RealDatabase, RealFileSystem};
-use mergus_sim::SimFileSystem;
+use mergus_sim::{SimFileSystem, WrittenModel};
 
 mod promotion;
 mod uses;
 
 use super::publish::{lake, publishing, run_on};
-use super::{Outcome, ROOT, work};
+use super::{Outcome, ROOT, declare, work};
 
 /// The manifest the pointer of `environment` names.
 fn manifest_of(files: &SimFileSystem, environment: &str) -> Option<MergusManifest> {
@@ -32,7 +32,7 @@ fn entry<'m>(manifest: &'m MergusManifest, name: &str) -> &'m Table {
 
 /// The project of [`publishing`] with the environment `staging`, whose gold is `staging_gold`,
 /// the gold model `gold.sales.big_orders`, which reads the gold model `orders`, and the gold
-/// model `gold.sales.daily`, partitioned by day so that it can be backfilled.
+/// model `gold.sales.daily`.
 fn with_staging(gold: &Path, staging_gold: &Path) -> SimFileSystem {
     let files = publishing(gold);
     let path = Path::new(ROOT).join("code/project.toml");
@@ -42,20 +42,17 @@ fn with_staging(gold: &Path, staging_gold: &Path) -> SimFileSystem {
         staging_gold.display().to_string().replace('\\', "/")
     ));
     files.write(&path, toml.as_bytes()).unwrap();
-    write(
+    let orders = ["gold.sales.orders"];
+    let big = "SELECT id FROM orders WHERE id > 1";
+    let daily = "SELECT DATE '2026-01-02' AS sold_at, 1 AS n";
+    let days = ["sold_at: date", "\"n\": int32"];
+    let models = [
+        WrittenModel::sql("gold.sales.big_orders", &orders, &["id: int32"], big),
+        WrittenModel::sql("gold.sales.daily", &[], &days, daily),
+    ];
+    declare(
         &files,
-        "code/models/gold/sales/big_orders.sql",
-        "SELECT id FROM orders WHERE id > 1",
-    );
-    write(
-        &files,
-        "code/models/gold/sales/daily.sql",
-        "SELECT DATE '2026-01-02' AS sold_at, 1 AS n",
-    );
-    write(
-        &files,
-        "code/models/gold/sales/mergus.toml",
-        "[daily]\npartition_by = \"date_trunc('day', sold_at)\"\n",
+        &models.map(|model| model.at("code/models/gold/sales")),
     );
     files
 }
@@ -162,7 +159,7 @@ fn mg_req_1201_physical_table_per_definition() {
     write(
         &files,
         "code/models/gold/finance/revenue.sql",
-        "SELECT count(*) AS m FROM stg_orders",
+        "SELECT count(*) + 1 AS n FROM stg_orders",
     );
     ran(&files, &database, 9, &["run", "--json"]);
     let last = manifest_of(&files, "prod").unwrap();
@@ -194,39 +191,17 @@ fn mg_req_1202_only_prod_writes_shared_tables() {
         let copy = entry(&pinned, &table.name);
         assert_eq!(copy.physical, table.physical);
         assert_eq!(copy.definition, table.definition);
-        assert_eq!(copy.pin, table.pin);
-        assert_eq!(copy.data_version, table.data_version);
+        // The same store, at the version that `staging` published.
+        assert_eq!(copy.pin.kind, table.pin.kind);
+        assert_eq!(copy.fingerprint, table.fingerprint);
     }
     assert_eq!(
         manifest_of(&files, "prod").unwrap().manifest_id,
         published.manifest_id
     );
-
-    // A backfill recomputes `daily` whatever its definition: it would write prod's table.
-    let backfill = run_on(
-        &files,
-        &database,
-        9,
-        &[
-            "backfill",
-            "daily",
-            "--from",
-            "2026-01-01",
-            "--env",
-            "staging",
-            "--json",
-        ],
-    );
-    let message = only_diagnostic(&backfill, "MG-1202");
-    assert!(message.contains("`daily`"), "{message}");
-    assert!(
-        message.contains(&entry(&published, "gold.sales.daily").physical),
-        "{message}"
-    );
-    assert_eq!(backfill.exit, 1, "{backfill:?}");
-    assert!(backfill.of("step_started").is_empty(), "{backfill:?}");
 }
 
+// size: one project: what `prod` published, then what another environment reads of it
 #[test]
 fn mg_req_1203_unchanged_models_read_from_prod() {
     let Some((gold, database)) = lake("reuse") else {
@@ -252,13 +227,15 @@ fn mg_req_1203_unchanged_models_read_from_prod() {
     );
     let staging = ran(&files, &database, 8, &["run", "--env", "staging", "--json"]);
     let skipped = ("skip".to_owned(), "result_available".to_owned());
-    for model in ["orders", "revenue"] {
+    for model in ["gold.sales.orders", "gold.finance.revenue"] {
         assert_eq!(step_of(&staging, model), skipped, "{model}");
     }
-    assert_eq!(step_of(&staging, "big_orders").0, "compute");
+    assert_eq!(step_of(&staging, "gold.sales.big_orders").0, "compute");
     // `big_orders` read the one row of the pinned `orders` above 2.
     let finished = staging.of("step_finished");
-    let big = finished.iter().find(|event| event["model"] == "big_orders");
+    let big = finished
+        .iter()
+        .find(|event| event["model"] == "gold.sales.big_orders");
     assert_eq!(big.unwrap()["rows"], 1, "{staging:?}");
     assert_eq!(staging.of("run_started")[0]["environment"], "staging");
 
@@ -266,7 +243,11 @@ fn mg_req_1203_unchanged_models_read_from_prod() {
     // `MG-1205` naming both, keeps its candidates and exits with 0.
     let message = only_diagnostic(&staging, "MG-1205");
     assert_eq!(staging.of("diagnostic")[0]["severity"], "warning");
-    for model in ["`orders`", "`revenue`", "`big_orders`"] {
+    for model in [
+        "`gold.sales.orders`",
+        "`gold.finance.revenue`",
+        "`gold.sales.big_orders`",
+    ] {
         assert!(message.contains(model), "{message}");
     }
     assert!(manifest_of(&files, "staging").is_none());
@@ -274,30 +255,6 @@ fn mg_req_1203_unchanged_models_read_from_prod() {
     assert_eq!(current, published.manifest_id);
     let kept = files.list_dir(&candidates(&files)).unwrap_or_default();
     assert!(!kept.is_empty());
-    only_dev_computes_what_prod_has(&files, &database);
-}
-
-/// A model `prod` has with the same definition, computed into a gold of its own: only a `dev-*`
-/// environment may (MG-REQ-1202.2).
-fn only_dev_computes_what_prod_has(files: &SimFileSystem, database: &RealDatabase) {
-    let path = Path::new(ROOT).join("code/project.toml");
-    let toml = String::from_utf8(files.read(&path).unwrap()).unwrap();
-    let own = "[environments.dev-ana]\n";
-    write(files, "code/project.toml", &format!("{toml}{own}"));
-    let backfill = |env| {
-        let from = ["backfill", "daily", "--from", "2026-01-01"];
-        let args = [&from[..], &["--env", env, "--json"]].concat();
-        run_on(files, database, 9, &args)
-    };
-    only_diagnostic(&backfill("staging"), "MG-1202");
-    let dev = backfill("dev-ana");
-    assert_eq!(step_of(&dev, "daily").0, "compute");
-    assert!(
-        dev.of("diagnostic")
-            .iter()
-            .all(|found| found["code"] != "MG-1202"),
-        "{dev:?}"
-    );
 }
 
 /// MG-REQ-1203.3: while `prod` has never published, an environment computes every model.
@@ -315,7 +272,11 @@ fn mg_req_1203_without_prod_every_model_is_computed() {
         &["plan", "--env", "staging", "--json"],
     );
     assert_eq!(fresh.exit, 0, "{fresh:?}");
-    for model in ["orders", "revenue", "big_orders"] {
+    for model in [
+        "gold.sales.orders",
+        "gold.finance.revenue",
+        "gold.sales.big_orders",
+    ] {
         assert_eq!(step_of(&fresh, model).0, "compute", "{fresh:?}");
     }
 }

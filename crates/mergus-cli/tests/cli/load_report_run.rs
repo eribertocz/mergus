@@ -6,16 +6,17 @@
 //! the DuckDB extensions the run loads are not cached and cannot be downloaded and `CI` is
 //! unset; in CI it fails instead.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use mergus_ports::FileSystem;
 use mergus_ports::real::RealFileSystem;
+use mergus_ports::{FileSystem, quote_identifier, sql};
 use serde_json::Value;
 
 use crate::state::mergus;
 use crate::support;
+use mergus_sim::WrittenModel;
 
-use support::{has_extensions, new_project, run, write};
+use support::{declare, has_extensions, new_project, run, write};
 
 /// The rows the step of `model` wrote, from its `step_finished` event.
 #[cfg(test)]
@@ -35,7 +36,7 @@ fn mg_req_0452_run_loads_file_sources() {
     }
     let (events, code, stderr) = run(&file_source("file-source-run"), &[]);
     assert_eq!(code, Some(0), "{stderr}");
-    assert_eq!(rows(&events, "orders"), 3);
+    assert_eq!(rows(&events, "intermediate.orders"), 3);
     // The renamed column is told to a person, not with `--json` (MG-REQ-1128.4).
     let told = "orders/b.csv: Amount is stored as Amount_1, because amount exists";
     assert!(!stderr.contains(told), "{stderr}");
@@ -47,6 +48,21 @@ fn mg_req_0452_run_loads_file_sources() {
         ran.stdout,
         ran.stderr
     );
+}
+
+/// Declares the loaded table `raw.<table>` of `root` and the model `intermediate.<table>`, which
+/// gives its `columns`.
+#[cfg(test)]
+fn reads_all(root: &Path, table: &str, columns: &[&str]) {
+    let raw = format!("raw.{table}");
+    let sql = sql!("SELECT * FROM {table}", table = quote_identifier(table));
+    let model = WrittenModel::sql(
+        &format!("intermediate.{table}"),
+        &[&raw],
+        columns,
+        sql.as_str(),
+    );
+    declare(root, &[WrittenModel::external(&raw, columns), model]);
 }
 
 /// A new project for the test `name` whose model reads a source of two CSV files, one with a
@@ -61,10 +77,13 @@ fn file_source(name: &str) -> PathBuf {
     RealFileSystem.create_dir_all(&orders).unwrap();
     write(&orders.join("a.csv"), "order_id,amount\n1,10\n2,20\n");
     write(&orders.join("b.csv"), "order_id,Amount,amount\n3,30,31\n");
-    write(
-        &root.join("code/models").join("orders.sql"),
-        "SELECT order_id, amount, \"Amount_1\", _source_file FROM raw.exports__orders",
-    );
+    let columns = [
+        "order_id: int64",
+        "amount: int64",
+        "Amount_1: int64",
+        "_source_file: string",
+    ];
+    reads_all(&root, "orders", &columns);
     root
 }
 
@@ -115,9 +134,12 @@ fn workbook(name: &str, other: &str) -> PathBuf {
     RealFileSystem
         .write(&books.join("2026.xlsx"), &bytes)
         .unwrap();
-    write(
-        &root.join("code/models").join("january.sql"),
-        "SELECT id, \"Monto\", _source_sheet, _source_row FROM raw.books__january",
-    );
+    let columns = [
+        "id: int64",
+        "Monto: int64",
+        "_source_sheet: string",
+        "_source_row: int64",
+    ];
+    reads_all(&root, "january", &columns);
     root
 }

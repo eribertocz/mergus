@@ -21,16 +21,45 @@ use crate::commands::schedule::world::{Turn, World};
 
 const PROJECT: &str = "name = \"sales\"\n";
 
+// size: one project and what the scheduler reads of it
 #[test]
 fn mg_req_0731_the_scheduler_reads_the_fresh_tables_and_their_sources() {
     let source = "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n";
     let files = project(&[
         ("code/project.toml", PROJECT),
         ("code/sources/erp.toml", source),
-        ("code/models/stg.sql", "SELECT 1 AS id FROM raw.erp__orders"),
+        (
+            "code/sources/orders.model.yaml",
+            "pauta: 1\nname: raw.orders\nexternal: true\ncolumns: {id: int64}\n",
+        ),
+        (
+            "code/models/stg.model.yaml",
+            "pauta: 1\nname: intermediate.stg\ninputs: {orders: raw.orders}\n\
+             code: {duckdb: stg.sql}\ncolumns: {id: int32}\n",
+        ),
+        ("code/models/stg.sql", "SELECT 1 AS id FROM orders"),
+        (
+            "code/models/gold/sales/fresh.model.yaml",
+            "pauta: 1\nname: gold.sales.fresh\ninputs: {stg: intermediate.stg}\n\
+             code: {duckdb: fresh.sql}\ncolumns: {id: int32}\n",
+        ),
         ("code/models/gold/sales/fresh.sql", "SELECT id FROM stg"),
+        (
+            "code/models/gold/sales/later.model.yaml",
+            "pauta: 1\nname: gold.sales.later\ninputs: {fresh: gold.sales.fresh}\n\
+             code: {duckdb: later.sql}\ncolumns: {id: int32}\n",
+        ),
         ("code/models/gold/sales/later.sql", "SELECT id FROM fresh"),
+        (
+            "code/models/gold/sales/new.model.yaml",
+            "pauta: 1\nname: gold.sales.new\ninputs: {fresh: gold.sales.fresh}\n\
+             code: {duckdb: new.sql}\ncolumns: {id: int32}\n",
+        ),
         ("code/models/gold/sales/new.sql", "SELECT id FROM fresh"),
+        (
+            "code/models/gold/sales/plain.model.yaml",
+            "pauta: 1\nname: gold.sales.plain\ncode: {duckdb: plain.sql}\ncolumns: {id: int32}\n",
+        ),
         ("code/models/gold/sales/plain.sql", "SELECT 1 AS id"),
         (
             "code/models/gold/sales/mergus.toml",
@@ -73,7 +102,7 @@ fn what_it_reads(world: &World<'_, '_>) {
         .map(|(table, judged)| (table.model.as_str(), judged.due))
         .collect();
     // Never checked: due.
-    assert_eq!(fresh, [("fresh", true)]);
+    assert_eq!(fresh, [("gold.sales.fresh", true)]);
     let table = |model: &str, sources: &[&str]| ScheduledTable {
         model: model.to_owned(),
         sources: sources
@@ -84,10 +113,10 @@ fn what_it_reads(world: &World<'_, '_>) {
     assert_eq!(
         world.gold_tables().unwrap(),
         [
-            table("fresh", &["erp"]),
-            table("later", &["erp"]),
-            table("new", &["erp"]),
-            table("plain", &[])
+            table("gold.sales.fresh", &["erp"]),
+            table("gold.sales.later", &["erp"]),
+            table("gold.sales.new", &["erp"]),
+            table("gold.sales.plain", &[])
         ]
     );
     a_breach_reaches_the_published_tables(&found[0].0);
@@ -141,7 +170,7 @@ fn the_lease_of_the_gold_is_seen(world: &World<'_, '_>, now: Timestamp) {
 /// The breach of `table` affects it and what reads it, but `new`, which no manifest names;
 /// without it in the manifest there is none (MG-REQ-0732.1).
 fn a_breach_reaches_the_published_tables(table: &FreshTable) {
-    let names = ["fresh", "later", "plain"].map(|name| format!("gold.sales.{name}"));
+    let names = ["gold.sales.fresh", "gold.sales.later", "gold.sales.plain"].map(str::to_owned);
     let found = breach_findings(&manifest(&names), &[table], &[]);
     let affected: Vec<&[String]> = found
         .opened

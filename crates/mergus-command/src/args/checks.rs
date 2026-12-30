@@ -37,7 +37,6 @@ pub(super) fn check_value(command: Command, name: &str, value: &str) -> Result<(
 /// (MG-REQ-1122.1), or `run status` has `--timeout` without `--wait` (MG-REQ-1316.6).
 pub(super) fn exclusive(invocation: &Invocation) -> Result<(), UsageError> {
     let pairs: &[(&'static str, &'static str)] = match invocation.command {
-        Command::Ls => &table::LISTED_ALONE,
         Command::NewModel => &[("--sql", "--py")],
         Command::Lineage => &[(crate::table::UPSTREAM, crate::table::DOWNSTREAM)],
         Command::Schema => &[("--all", "command")],

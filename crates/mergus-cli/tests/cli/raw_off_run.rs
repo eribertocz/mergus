@@ -7,11 +7,13 @@ use std::path::Path;
 
 use mergus_ports::real::{RealDatabase, RealFileSystem};
 use mergus_ports::{Database, DatabaseLocation, FileSystem, SqlValue, sql};
+use mergus_sim::WrittenModel;
 use serde_json::Value;
 
+use crate::polars_inputs_run::append;
 use crate::support;
 
-use support::{has_extensions, new_project, run, write};
+use support::{declare, has_extensions, new_project, run, write};
 
 /// The source `name`, with `raw = false`, of the table `sales` of the DuckDB file at
 /// `location` under `root`, which holds the sale ids `ids`.
@@ -61,14 +63,31 @@ fn mg_req_0517_cli_run_reads_raw_off_source_in_place() {
     let root = new_project("raw-off-run");
     raw_off_source(&root, "erp", "erp.duckdb", &[1, 2, 3]);
     // One model reads the source in place and raw together, another raw only.
-    let both = "SELECT sale_id FROM raw.erp__sales UNION ALL SELECT id FROM raw.seed__codes";
-    write(&root.join("code/models").join("both.sql"), both);
-    let codes = "SELECT id FROM raw.seed__codes";
-    write(&root.join("code/models").join("codes.sql"), codes);
+    let both = "SELECT sale_id FROM sales UNION ALL SELECT id FROM seed__codes";
+    let (id, seed) = (["id: int64"], "raw.seed__codes");
+    declare(
+        &root,
+        &[
+            WrittenModel::external("raw.sales", &["sale_id: int64"]),
+            WrittenModel::external(seed, &id),
+            WrittenModel::sql(
+                "intermediate.both",
+                &["raw.sales", seed],
+                &["sale_id: int64"],
+                both,
+            ),
+            WrittenModel::sql(
+                "intermediate.codes",
+                &[seed],
+                &id,
+                "SELECT id FROM seed__codes",
+            ),
+        ],
+    );
     let (events, code, stderr) = run(&root, &[]);
     assert_eq!(code, Some(0), "{events:?}\n{stderr}");
-    assert_eq!(rows(&events, "both"), 5);
-    assert_eq!(rows(&events, "codes"), 2);
+    assert_eq!(rows(&events, "intermediate.both"), 5);
+    assert_eq!(rows(&events, "intermediate.codes"), 2);
 }
 
 #[test]
@@ -81,12 +100,34 @@ fn mg_req_0517_raw_off_sources_with_same_file_stem_do_not_collide() {
     raw_off_source(&root, "east", "east/erp.duckdb", &[1, 2]);
     raw_off_source(&root, "west", "west/erp.duckdb", &[3]);
     raw_off_source(&root, "store", "raw.duckdb", &[4]);
-    let sql = "SELECT sale_id FROM raw.east__sales \
-               UNION ALL SELECT sale_id FROM raw.west__sales \
-               UNION ALL SELECT sale_id FROM raw.store__sales \
-               UNION ALL SELECT id FROM raw.seed__codes";
-    write(&root.join("code/models").join("all_ids.sql"), sql);
+    let id = ["sale_id: int64"];
+    // Each has a table `sales`, so each says the name of its own (MG-REQ-0387).
+    for name in ["east", "west", "store"] {
+        let file = root.join("code/sources").join(format!("{name}.toml"));
+        append(&file, &format!("name = \"{name}_sales\"\n"));
+        declare(
+            &root,
+            &[WrittenModel::external(&format!("raw.{name}_sales"), &id)],
+        );
+    }
+    let sql = "SELECT sale_id FROM east_sales \
+               UNION ALL SELECT sale_id FROM west_sales \
+               UNION ALL SELECT sale_id FROM store_sales \
+               UNION ALL SELECT id FROM seed__codes";
+    let inputs = [
+        "raw.east_sales",
+        "raw.west_sales",
+        "raw.store_sales",
+        "raw.seed__codes",
+    ];
+    declare(
+        &root,
+        &[
+            WrittenModel::external("raw.seed__codes", &["id: int64"]),
+            WrittenModel::sql("intermediate.all_ids", &inputs, &id, sql),
+        ],
+    );
     let (events, code, stderr) = run(&root, &[]);
     assert_eq!(code, Some(0), "{events:?}\n{stderr}");
-    assert_eq!(rows(&events, "all_ids"), 6);
+    assert_eq!(rows(&events, "intermediate.all_ids"), 6);
 }

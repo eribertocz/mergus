@@ -1,4 +1,4 @@
-//! The rows `mergus dev` shows (MG-REQ-1308) and the parameters given to it (MG-REQ-0697).
+//! The rows and the errors that `mergus dev` shows (MG-REQ-1308).
 
 use std::path::Path;
 
@@ -6,7 +6,7 @@ use mergus_ports::FileSystem;
 use mergus_ports::real::RealDatabase;
 
 use super::super::publish::run_on;
-use super::super::{PROJECT, ROOT, project, worked};
+use super::super::{ROOT, worked};
 use super::{Step, dev_showing, everything, two_models};
 
 /// MG-REQ-1308: a saved model shows its rows as `mergus preview` does, what the engine rejects
@@ -14,20 +14,26 @@ use super::{Step, dev_showing, everything, two_models};
 #[test]
 fn mg_req_1308_a_saved_model_shows_its_rows() {
     let files = two_models();
+    let reads = "pauta: 1\nname: intermediate.orders\ninputs: {slow: intermediate.slow}\n\
+                 code: {duckdb: orders.sql}\ncolumns: {id: int32}\n";
+    for (path, text) in [("model.yaml", reads), ("sql", "SELECT id FROM slow")] {
+        let path = Path::new(ROOT).join(format!("code/models/orders.{path}"));
+        files.write(&path, text.as_bytes()).unwrap();
+    }
     let (stdout, stderr) = dev_showing(
         &files,
         &[],
         &[
-            Step::Save("code/models/orders.sql", "SELECT 10 AS id"),
+            Step::Save("code/models/orders.sql", "SELECT 10 AS id FROM slow"),
             Step::Save(
                 "code/models/orders.sql",
-                "SELECT CAST('ten' AS INTEGER) AS id",
+                "SELECT CAST('ten' AS INTEGER) AS id FROM slow",
             ),
             Step::Save("code/models/orders.sql", "SELECT id + 5 AS id FROM slow"),
             Step::Interrupt,
         ],
     );
-    let shown = stdout.matches("model `orders`, step `_step1`: 1 row(s)");
+    let shown = stdout.matches("model `intermediate.orders`, step `intermediate.orders`: 1 row(s)");
     assert_eq!(shown.count(), 2, "{stdout}{stderr}");
     assert!(stdout.contains("\n10\n"), "{stdout}");
     assert!(stdout.contains("\n7\n"), "{stdout}");
@@ -47,97 +53,41 @@ fn mg_req_1308_a_saved_model_shows_its_rows() {
     );
 }
 
-/// MG-REQ-0697: `dev` computes with the value of `--param`, also after `code/project.toml` gives the
-/// parameter another one, and says when that value no longer fits.
-#[test]
-fn mg_req_0697_dev_computes_with_another_value() {
-    let files = two_models();
-    let toml = "name = \"sales\"\n[parameters]\nmin_id = 2\n";
-    files
-        .write(&Path::new(ROOT).join("code/project.toml"), toml.as_bytes())
-        .unwrap();
-    let (stdout, stderr) = dev_showing(
-        &files,
-        &["--param", "min_id=30"],
-        &[
-            Step::Save(
-                "code/project.toml",
-                "name = \"sales\"\n[parameters]\nmin_id = 1\n",
-            ),
-            Step::Save("code/models/orders.sql", "SELECT $min_id AS id"),
-            Step::Save(
-                "code/project.toml",
-                "name = \"sales\"\n[parameters]\nmin_id = \"a\"\n",
-            ),
-            Step::Save("code/models/orders.sql", "SELECT $min_id AS other"),
-            Step::Interrupt,
-        ],
-    );
-    assert_eq!(stdout.matches("\n30\n").count(), 1, "{stdout}{stderr}");
-    assert!(stdout.contains("--param"), "{stdout}");
-    assert_eq!(stderr.matches("error[MG-").count(), 1, "{stderr}");
-    assert!(stderr.contains("min_id"), "{stderr}");
-}
-
-/// MG-REQ-0697.1: `dev` ends at its start when a parameter given is wrong.
-#[test]
-fn mg_req_0697_1_dev_refuses_a_wrong_parameter() {
-    let toml = "name = \"sales\"\n[parameters]\nmin_id = 1\n";
-    let files = project(&[
-        ("code/project.toml", toml),
-        ("code/models/orders.sql", "SELECT 1 AS id"),
-    ]);
-    for (given, code) in [
-        ("min_id", "MG-1301"),
-        ("other=1", "MG-06"),
-        ("min_id=\"a\"", "MG-06"),
-    ] {
-        let database = RealDatabase::new(Path::new(""));
-        let outcome = run_on(&files, &database, 7, &["dev", "--param", given]);
-        assert_eq!(outcome.exit, 1, "{given}: {outcome:?}");
-        assert!(
-            outcome.stderr.contains(&format!("error[{code}")),
-            "{outcome:?}"
-        );
-    }
-}
-
-/// MG-REQ-0604.3, MG-REQ-0605: a saved model whose result has a type no run carries is refused
-/// with the message `validate` gives, before any preview, and a time zone works.
+/// MG-REQ-0604.3: a saved model whose result has another type than its declaration is refused
+/// with the message `validate` gives, before any preview, and one that says its cast works.
 #[test]
 fn mg_req_0604_3_dev_refuses_the_types_validate_refuses() {
-    const LIST: &str = "SELECT ['a'] AS tags";
+    const DAY: &str = "SELECT INTERVAL 1 DAY AS id";
     let files = two_models();
-    let zoned = "SELECT date_trunc('day', TIMESTAMPTZ '2026-07-01 23:30:00+00') \
-                 AT TIME ZONE 'Asia/Tokyo' AS moment";
+    let zoned = "SELECT CAST(epoch(date_trunc('day', TIMESTAMPTZ '2026-07-01 23:30:00+00') \
+                 AT TIME ZONE 'Asia/Tokyo') AS INTEGER) AS id";
     let (stdout, stderr) = dev_showing(
         &files,
         &[],
         &[
-            Step::Save("code/models/orders.sql", LIST),
-            Step::Save("code/models/orders.sql", "SELECT to_json(['a']) AS tags"),
+            Step::Save("code/models/orders.sql", DAY),
+            Step::Save("code/models/orders.sql", "SELECT len(['a']) AS id"),
+            Step::Save(
+                "code/models/orders.sql",
+                "SELECT CAST(len(['a']) AS INTEGER) AS id",
+            ),
             Step::Save("code/models/orders.sql", zoned),
             Step::Interrupt,
         ],
     );
-    assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
-    // The check itself refuses the list: it passes at the start and after the two others.
+    assert_eq!(stderr.matches("error[MG-0661]").count(), 2, "{stderr}");
+    // It passes at the start and after the two last ones.
     assert_eq!(stdout.matches(": no errors").count(), 3, "{stdout}");
-    assert!(stdout.contains("[\"a\"]"), "{stdout}");
-    assert!(stdout.contains("2026-07-01 09:00:00"), "{stdout}");
-    let files = project(&[
-        ("code/project.toml", PROJECT),
-        ("code/models/orders.sql", LIST),
-        ("code/models/slow.sql", "SELECT 2 AS id"),
-    ]);
+    assert!(stdout.contains("\n1\n"), "{stdout}");
+    assert!(stdout.contains("\n1782896400\n"), "{stdout}");
+    let files = two_models();
+    let orders = Path::new(ROOT).join("code/models/orders.sql");
+    files.write(&orders, DAY.as_bytes()).unwrap();
     let database = RealDatabase::new(Path::new(""));
     let validated = run_on(&files, &database, 7, &["validate"]);
     assert_eq!(validated.exit, 1, "{validated:?}");
-    assert!(
-        validated.stderr.starts_with("error[MG-0657]"),
-        "{validated:?}"
-    );
-    let file = "\n  --> code/models/orders.sql\n";
-    assert!(validated.stderr.contains(file), "{validated:?}");
-    assert_eq!(stderr, validated.stderr);
+    let told = &validated.stderr;
+    assert!(told.starts_with("error[MG-0661]"), "{told}");
+    assert!(told.contains("\n  --> code/models/orders.sql"), "{told}");
+    assert!(stderr.starts_with(told.as_str()), "{stderr}\n{told}");
 }

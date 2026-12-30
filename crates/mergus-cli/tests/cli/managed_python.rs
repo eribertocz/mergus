@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use mergus_ports::real::{RealEnvironment, RealFileSystem, RealProcess};
 use mergus_ports::{Environment, FileSystem, Process, ProcessCommand};
+use mergus_sim::WrittenModel;
 use serde_json::Value;
 
 /// The cache is in the project, so the test leaves nothing in the user's own.
@@ -31,7 +32,11 @@ fn write(path: &Path, contents: &str) {
 fn project() -> PathBuf {
     let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-cli-managed");
     write(&root.join("code/project.toml"), PROJECT);
-    write(&root.join("code/models").join("orders.py"), MODEL);
+    let orders = ("orders", MODEL);
+    let orders = WrittenModel::python("intermediate.orders", &[], &["id: int64"], orders);
+    for (path, text) in orders.files() {
+        write(&root.join(path), &text);
+    }
     let started = root.join("started").display().to_string();
     for python in [".venv/bin/python", "bin/python3", "bin/python"] {
         let path = root.join(python);

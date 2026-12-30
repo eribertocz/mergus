@@ -2,15 +2,12 @@
 //! (MG-REQ-1002): an argument is not refused before it is reported.
 
 use mergus_contracts::{Diagnostic, Text};
-use mergus_project::{secrets_of, suggest_valid_name};
+use mergus_project::{secrets_of, suggest_table_name, suggest_valid_name};
 
 use super::Output;
 
 /// The text in the place of a secret.
 const PLACEHOLDER: &str = "<hidden>";
-
-/// What [`suggest_valid_name`] makes of a text without a letter or a digit.
-const NO_NAME: &str = "n_";
 
 /// The texts of them that are secrets.
 #[derive(Debug, Default)]
@@ -25,8 +22,12 @@ impl Hidden {
         let mut texts: Vec<String> = keyed(args)
             .filter_map(|(key, argument)| secret(key, argument))
             .flat_map(|(_, found)| found)
-            .flat_map(|text| [suggest_valid_name(&text), text])
-            .filter(|text| text != NO_NAME)
+            .flat_map(|text| {
+                // A text without a letter or a digit gives the same name as any other.
+                let made = [suggest_valid_name, suggest_table_name];
+                let made = made.map(|make| Some(make(&text)).filter(|name| *name != make("")));
+                made.into_iter().flatten().chain([text])
+            })
             .collect();
         texts.sort_by(|one, other| (other.len(), other).cmp(&(one.len(), one)));
         texts.dedup();

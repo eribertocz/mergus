@@ -55,7 +55,7 @@ pub(crate) fn command(
         settings: &settings,
         read: &read,
     };
-    let document = facts.document(ports, name, &model.inputs)?;
+    let document = facts.document(ports, &model.options.name, &model.inputs)?;
     output.outcome(Outcome::Document(document))?;
     Ok(warnings)
 }
@@ -95,6 +95,7 @@ impl Facts<'_> {
             environment: ports.env,
             model,
             inputs,
+            loaded: &self.read.configuration.loaded_names(),
             state: state.decisions.get(model),
             run: run.as_ref().map(|run| WhyRun {
                 run,
@@ -178,17 +179,10 @@ impl Facts<'_> {
             current_manifest(ports.files, root, configuration, ports.env).ok()
         }
         .flatten()?;
-        let table = self
-            .read
-            .layout
-            .models
-            .iter()
-            .find(|found| found.name == model)?
-            .published_name()?;
         manifest
             .tables
             .iter()
-            .find(|found| found.name == table)?
+            .find(|found| found.name == model)?
             .freshness
             .data_as_of
             .clone()

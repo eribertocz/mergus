@@ -52,6 +52,11 @@ fn three_errors() -> SimFileSystem {
             "code/project.toml",
             "name = \"sales\"\nnmae = \"x\"\nfoo = 1\n",
         ),
+        (
+            "code/models/Orders.model.yaml",
+            "pauta: 1\nname: intermediate.Orders\ncode: {duckdb: Orders.sql}\n\
+             columns: {\"1\": number}\n",
+        ),
         ("code/models/Orders.sql", "select 1"),
     ])
 }
@@ -113,6 +118,11 @@ fn mg_req_1322_error_layout() {
 fn mg_req_1346_2_the_caret_is_at_the_column_of_the_error() {
     let files = project(&[
         ("code/project.toml", "name = \"sales\"\n"),
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
         ("code/models/orders.sql", "SELECT\n  1 AS id, FROM WHERE\n"),
     ]);
     let outcome = human(&files, &["validate"], false, &[]);
@@ -132,7 +142,7 @@ fn mg_req_1323_errors_grouped_by_file() {
     assert_eq!(
         arrows,
         [
-            "code/models/Orders.sql",
+            "code/models/Orders.model.yaml:4",
             "code/project.toml:2",
             "code/project.toml:3"
         ],

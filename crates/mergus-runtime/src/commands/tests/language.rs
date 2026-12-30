@@ -111,6 +111,11 @@ impl Listener for Messages {
 fn mg_req_1320_1_the_events_are_in_the_language_of_the_command_line() {
     let files = project(&[
         ("code/project.toml", "name = \"sales\"\n"),
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int64}\n",
+        ),
         ("code/models/orders.sql", "SELECT id FROM nothing\n"),
     ]);
     on_a_project(|machine, call, _| {

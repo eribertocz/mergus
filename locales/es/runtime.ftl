@@ -91,7 +91,6 @@ runtime-no-journal = la carpeta `{ $path }` no puede guardar el diario de esta e
 runtime-alerts-not-recorded = no se registraron los avisos de esta ejecución: { $error }
 runtime-breaches-not-recorded = no se registraron los incumplimientos de frescura de esta ejecución: { $error }
 runtime-no-exit-code = el código de salida { $code } no está en la tabla
-runtime-not-a-parameter = `{ $option }`: `{ $given }` no es `<name>=<value>`
 runtime-instant = Al instante: prod no se movió
 runtime-re-plan = Nuevo plan: { $runs } modelos se ejecutan antes de la publicación
 runtime-environment = Entorno: { $name }

@@ -12,7 +12,8 @@ use mergus_ports::real::{RealFileSystem, RealProcess};
 use mergus_ports::{FileSystem, Process, ProcessCommand};
 use serde_json::Value;
 
-use crate::support::{has_extensions, new_project, published_in, write};
+use crate::support::{declare, has_extensions, new_project, published_in, write};
+use mergus_sim::WrittenModel;
 
 /// The line a person reads of a project without metrics (MG-REQ-0751.5).
 const SAID: &str = "This project has no metrics";
@@ -53,11 +54,10 @@ fn project(name: &str) -> PathBuf {
         &root.join("code/seeds").join("codes.csv"),
         "id,name\n1,a\n2,b\n",
     );
-    let models = root.join("code/models").join("gold").join("sales");
-    write(
-        &models.join("codes.sql"),
-        "SELECT id, name FROM raw.seed__codes\n",
-    );
+    let (seed, columns) = ("raw.seed__codes", ["id: int64", "name: string"]);
+    let codes = "SELECT id, name FROM seed__codes\n";
+    let codes = WrittenModel::sql("gold.sales.codes", &[seed], &columns, codes);
+    declare(&root, &[WrittenModel::external(seed, &columns), codes]);
     root
 }
 

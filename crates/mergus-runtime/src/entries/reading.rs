@@ -3,8 +3,7 @@
 use super::commands;
 
 commands! {
-    /// Lists the selected models and why each one is (MG-REQ-1305), or every parameter a step
-    /// may use (MG-REQ-0698).
+    /// Lists the selected models and why each one is (MG-REQ-1305).
     ///
     /// # Errors
     ///

@@ -7,6 +7,9 @@ use mergus_contracts::Text;
 /// The positional argument: the table audited.
 pub const TABLE: &str = "table";
 
+/// The positional argument: the name that a table takes (MG-REQ-0387.4).
+pub const NEW_NAME: &str = "new_name";
+
 /// The option that gives the time, RFC 3339 with an offset (MG-REQ-1123.1).
 pub const AT: &str = "--at";
 
@@ -95,12 +98,6 @@ pub const STEP: &str = "--step";
 pub const LIMIT: &str = "--limit";
 /// The rows `preview` skips before the first one it shows: an integer from 0.
 pub const OFFSET: &str = "--offset";
-/// Another value of a project parameter, `<name>=<value>` (MG-REQ-0697).
-pub const PARAM: &str = "--param";
-/// The flag of `ls` that lists the parameters (MG-REQ-0698).
-pub const PARAMETERS: &str = "--parameters";
-/// What `--parameters`, which lists every parameter whatever the models selected, excludes.
-pub const LISTED_ALONE: [(&str, &str); 2] = [(PARAMETERS, SELECTION), (PARAMETERS, EXCLUDE)];
 /// The first date of a backfill.
 pub const FROM: &str = "--from";
 /// The last date of a backfill, and the kind of catalog that `catalog move` goes to
@@ -205,6 +202,8 @@ pub enum Command {
     Lineage,
     /// `mergus ls` (MG-REQ-1305).
     Ls,
+    /// `mergus mv` (MG-REQ-0387.4, MG-REQ-0390).
+    Mv,
     /// `mergus new model` (MG-REQ-1304).
     NewModel,
     /// `mergus plan` (MG-REQ-0746).
@@ -248,7 +247,7 @@ pub enum Command {
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub const ALL: [Command; 35] = [
+pub const ALL: [Command; 36] = [
     Command::AddSource,
     Command::Audit,
     Command::AuditVerify,
@@ -264,6 +263,7 @@ pub const ALL: [Command; 35] = [
     Command::Init,
     Command::Lineage,
     Command::Ls,
+    Command::Mv,
     Command::NewModel,
     Command::Plan,
     Command::Preview,
@@ -287,7 +287,7 @@ pub const ALL: [Command; 35] = [
 ];
 
 /// The names of every command, sorted.
-pub const NAMES: [&str; 35] = [
+pub const NAMES: [&str; 36] = [
     "add source",
     "audit",
     "audit verify",
@@ -303,6 +303,7 @@ pub const NAMES: [&str; 35] = [
     "init",
     "lineage",
     "ls",
+    "mv",
     "new model",
     "plan",
     "preview",
@@ -521,10 +522,9 @@ const EXCLUDED: Argument = Argument {
     ..option(EXCLUDE, None)
 };
 
-const LS: [Argument; 9] = [
+const LS: [Argument; 8] = [
     SELECTED,
     EXCLUDED,
-    flag(PARAMETERS),
     ENVIRONMENT,
     PROJECT,
     GLOBAL[0],
@@ -540,6 +540,18 @@ const CATALOG_MOVE: [Argument; 9] = [
         ..option(TO, None)
     },
     option(CATALOG_SECRET, None),
+    flag(DRY_RUN),
+    flag(YES),
+    PROJECT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+    GLOBAL[3],
+];
+
+const MV: [Argument; 9] = [
+    positional(TABLE, true),
+    positional(NEW_NAME, true),
     flag(DRY_RUN),
     flag(YES),
     PROJECT,
@@ -588,19 +600,11 @@ const PLAN: [Argument; 9] = [
     GLOBAL[3],
 ];
 
-/// `--param <name>=<value>`, any number of times, only where nothing is published
-/// (MG-REQ-0697).
-const PARAMETER: Argument = Argument {
-    repeatable: true,
-    ..option(PARAM, None)
-};
-
-const PREVIEW: [Argument; 11] = [
+const PREVIEW: [Argument; 10] = [
     positional(MODEL, true),
     option(STEP, None),
     integer(option(LIMIT, Some("100"))),
     integer(option(OFFSET, Some("0"))),
-    PARAMETER,
     ENVIRONMENT,
     PROJECT,
     GLOBAL[0],
@@ -791,8 +795,7 @@ const WHY: [Argument; 7] = [
 ];
 
 /// The environment `dev` works on (MG-REQ-1308.1).
-const DEV: [Argument; 7] = [
-    PARAMETER,
+const DEV: [Argument; 6] = [
     ENVIRONMENT,
     PROJECT,
     GLOBAL[0],
@@ -906,6 +909,7 @@ impl Command {
             Self::Init => "command-summary-init",
             Self::Lineage => "command-summary-lineage",
             Self::Ls => "command-summary-ls",
+            Self::Mv => "command-summary-mv",
             Self::NewModel => "command-summary-new-model",
             Self::Plan => "command-summary-plan",
             Self::Preview => "command-summary-preview",
@@ -941,6 +945,8 @@ impl Command {
             (Self::Promote, TARGET_ENV) => "command-purpose-target-env",
             (Self::CatalogMove, TO) => "command-purpose-catalog-to",
             (Self::AddSource, "name") => "command-purpose-add-source-name",
+            (Self::Mv, TABLE) => "command-purpose-mv-table",
+            (_, NEW_NAME) => "command-purpose-new-name",
             (Self::NewModel, "name") => "command-purpose-new-model-name",
             (Self::SecretSet, "name") => "command-purpose-secret-set-name",
             (Self::Promote, SOURCE_ENV) => "command-purpose-promote-source-env",
@@ -978,8 +984,6 @@ impl Command {
             (_, MAX_PARALLEL) => "command-purpose-max-parallel",
             (_, MODEL) => "command-purpose-model",
             (_, OFFSET) => "command-purpose-offset",
-            (_, PARAM) => "command-purpose-param",
-            (_, PARAMETERS) => "command-purpose-parameters",
             (_, PROJECT_FOLDER) => "command-purpose-project",
             (_, QUIET) => "command-purpose-quiet",
             (_, REASON) => "command-purpose-reason",
@@ -1022,6 +1026,7 @@ impl Command {
             Self::BackupVerify => &BACKUP_VERIFY,
             Self::CatalogMove => &CATALOG_MOVE,
             Self::CatalogOpen => &CATALOG_OPEN,
+            Self::Mv => &MV,
             Self::NewModel => &NEW_MODEL,
             Self::Plan => &PLAN,
             Self::Preview => &PREVIEW,
@@ -1090,6 +1095,7 @@ impl Command {
                 | Self::Dev
                 | Self::Diff
                 | Self::Lineage
+                | Self::Mv
                 | Self::Plan
                 | Self::Preview
                 | Self::Promote

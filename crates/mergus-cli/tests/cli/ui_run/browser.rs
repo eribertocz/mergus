@@ -12,17 +12,17 @@ use mergus_ports::{
 };
 use serde_json::Value;
 
-use crate::support::{operations_of, work_of, write};
+use crate::support::{declare, operations_of, work_of, write};
+use mergus_sim::WrittenModel;
 
 /// A project with one model and no zone: its runs publish nothing and need no extension.
 pub fn project(name: &str) -> PathBuf {
     let name = format!("mergus-cli-{name}");
     let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), &name).join("project");
     write(&root.join("code/project.toml"), "name = \"shop\"\n");
-    write(
-        &root.join("code/models").join("orders.sql"),
-        "SELECT 1 AS id\n",
-    );
+    let orders = "SELECT 1 AS id\n";
+    let orders = WrittenModel::sql("intermediate.orders", &[], &["id: int32"], orders);
+    declare(&root, &[orders]);
     root
 }
 

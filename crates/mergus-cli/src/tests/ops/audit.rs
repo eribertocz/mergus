@@ -1,8 +1,6 @@
 //! MG-REQ-1054, MG-REQ-1055: the hash-chained audit log of `run` and `backfill`, and
 //! `mergus audit verify`.
 
-use std::path::Path;
-
 use mergus_ports::FileSystem;
 use mergus_security::{FIRST_PREVIOUS, line_hash};
 use mergus_sim::SimFileSystem;
@@ -12,7 +10,7 @@ mod manifests;
 
 use super::{FileOps, run_full};
 use crate::tests::run::orders;
-use crate::tests::{Outcome, ROOT};
+use crate::tests::{Outcome, ROOT, extended};
 
 /// The host name of the simulated machine (MG-REQ-1055.1).
 const HOST: &str = mergus_sim::SimEnvironment::DEFAULT_HOST_NAME;
@@ -29,7 +27,7 @@ pub(super) fn command(
     args: &[&str],
     (ops, seed): (&FileOps, u64),
 ) -> Outcome {
-    let database = mergus_ports::real::RealDatabase::new(Path::new("/nonexistent"));
+    let database = extended();
     run_full(files, args, (ops, &database), seed)
 }
 
@@ -38,6 +36,7 @@ fn run_id(outcome: &Outcome) -> String {
     outcome.events()[0]["run_id"].as_str().unwrap().to_owned()
 }
 
+// size: one project: each sensitive action and its entry
 #[test]
 fn mg_req_1055_sensitive_actions_journaled() {
     let files = orders();
@@ -46,7 +45,13 @@ fn mg_req_1055_sensitive_actions_journaled() {
     assert_eq!(run.exit, 0, "{run:?}");
     let backfill = command(
         &files,
-        &["backfill", "stg_orders", "--from", "2026-01-01", "--json"],
+        &[
+            "backfill",
+            "intermediate.stg_orders",
+            "--from",
+            "2026-01-01",
+            "--json",
+        ],
         (&ops, 8),
     );
     assert_eq!(backfill.exit, 1, "{backfill:?}");
@@ -95,7 +100,7 @@ fn trusted_actor() -> Value {
 fn mg_req_1107_audit_records_trusted_actor() {
     let files = orders();
     let ops = FileOps::new();
-    let database = mergus_ports::real::RealDatabase::new(Path::new("/nonexistent"));
+    let database = extended();
     let random = mergus_sim::SimRandom::new(7);
     let outcome = crate::tests::Setup {
         files: &files,

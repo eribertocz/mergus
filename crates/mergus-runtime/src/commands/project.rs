@@ -170,10 +170,12 @@ pub(crate) fn cache_folder(
     cache_of(files, root).or_else(|| Some(environment.cache_dir()?.join("mergus")))
 }
 
-/// Whether `path` names a text a project is written in, a `.toml`, `.sql` or `.py` in its `code/`:
-/// the files a command reads once (MG-REQ-1355.1).
+/// Whether `path` names a text a project is written in, a `.toml`, `.sql`, `.py` or `.model.yaml` in
+/// its `code/`: the files a command reads once (MG-REQ-1355.1).
 pub(crate) fn is_project_file(path: &Path) -> bool {
     let extension = path.extension().and_then(OsStr::to_str);
-    matches!(extension, Some("toml" | "sql" | "py"))
+    let name = path.file_name().and_then(OsStr::to_str);
+    let is_declaration = name.is_some_and(|name| name.ends_with(".model.yaml"));
+    (is_declaration || matches!(extension, Some("toml" | "sql" | "py")))
         && path.components().any(|part| part.as_os_str() == CODE)
 }

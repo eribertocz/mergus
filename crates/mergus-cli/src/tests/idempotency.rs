@@ -6,15 +6,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use mergus_contracts::hash::sha256_hex;
-use mergus_ports::real::RealDatabase;
 use mergus_ports::{FileLock, FileSystem, PortError};
 use mergus_sim::{SimFileSystem, SimRandom};
 use serde_json::Value;
 
 use super::run::{orders, run_on_duckdb};
-use super::{PROJECT, ROOT, Setup, exists, mergus, project, text, work, worked};
+use super::{PROJECT, ROOT, Setup, exists, extended, mergus, project, text, work, worked};
 use crate::idempotency::Tee;
 
+// size: one key: its first run, its second and the one that differs
 #[test]
 fn mg_req_1313_same_key_has_no_second_effect() {
     let files = project(&[("code/project.toml", PROJECT)]);
@@ -29,9 +29,10 @@ fn mg_req_1313_same_key_has_no_second_effect() {
     assert_eq!(stored["exit_code"], 0);
 
     // The same key and arguments: the first result again, and no new file.
-    files
-        .remove_file(&Path::new(ROOT).join("code/models/orders.sql"))
-        .unwrap();
+    for end in ["sql", "model.yaml"] {
+        let path = format!("code/models/orders.{end}");
+        files.remove_file(&Path::new(ROOT).join(path)).unwrap();
+    }
     let second = mergus(
         &files,
         &["new", "model", "orders", "--idempotency-key", "k1"],
@@ -150,7 +151,7 @@ fn claimed_key_has_no_effect() {
 fn cancelled_call_runs_again() {
     let files = orders();
     let args = ["run", "--json", "--idempotency-key", "x1"];
-    let database = RealDatabase::new(Path::new("/nonexistent"));
+    let database = extended();
     let random = SimRandom::new(7);
     let cancelled = Setup {
         files: &files,
@@ -208,9 +209,10 @@ fn mg_req_1313_crash_after_effect_does_not_repeat() {
     files.crash_before_next_rename();
     let crashed = mergus(&files, &args);
     assert!(exists(&files, "code/models/orders.sql"), "{crashed:?}");
-    files
-        .remove_file(&Path::new(ROOT).join("code/models/orders.sql"))
-        .unwrap();
+    for end in ["sql", "model.yaml"] {
+        let path = format!("code/models/orders.{end}");
+        files.remove_file(&Path::new(ROOT).join(path)).unwrap();
+    }
 
     // The key is still claimed: a retry fails with MG-1315, exit code 3, and has no effect.
     let retried = mergus(&files, &args);
@@ -271,9 +273,10 @@ fn mg_req_1313_key_expires_after_24_hours() {
     let created = stored["created_unix_seconds"].as_i64().unwrap();
     stored["created_unix_seconds"] = Value::from(created - 24 * 3600 - 1);
     files.write(&record, stored.to_string().as_bytes()).unwrap();
-    files
-        .remove_file(&Path::new(ROOT).join("code/models/orders.sql"))
-        .unwrap();
+    for end in ["sql", "model.yaml"] {
+        let path = format!("code/models/orders.{end}");
+        files.remove_file(&Path::new(ROOT).join(path)).unwrap();
+    }
 
     // An expired key is a new key: the command runs again.
     assert_eq!(mergus(&files, &args).exit, 0);

@@ -1,13 +1,11 @@
 //! What a run says is what it did (#896), the real binary on real DuckDB files: the catalog
-//! documents, the periods, the run parameters, the tests outside gold and the lineage. The
+//! documents, the tests outside gold and the lineage. The
 //! tests skip when the DuckDB extensions are not cached and cannot be downloaded, or when
 //! Menura is not on `PATH`, and `CI` is unset; in CI they fail instead.
 
 mod dev_gold;
 mod documents;
 mod lineage;
-mod parameters;
-mod periods;
 mod results;
 mod same_sql;
 mod sequences;
@@ -24,9 +22,10 @@ use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ports::real::RealFileSystem;
 use mergus_ports::{FileSystem, SqlText};
+use mergus_sim::WrittenModel;
 use serde_json::Value;
 
-use crate::support::{mergus, new_project, operations_of, published_in, write};
+use crate::support::{declare, mergus, new_project, operations_of, published_in, write};
 
 /// The Ossie model of the table `gold.sales.a`, whose key is `id`.
 const OSSIE: &str = r#"version: "0.1.1"
@@ -48,23 +47,33 @@ semantic_model:
             data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}}'
 "#;
 
-/// A new project for the test `name` with a gold and the files `models`, each under `models/`.
+/// The column `id`, which may be empty, and the same one, which may not.
+const ID: [&str; 1] = ["id: int32"];
+const NEEDED: [&str; 1] = ["id: {type: int32, required: true}"];
+
+/// A new project for the test `name` with a gold and the tables `models`.
 #[cfg(test)]
-fn gold_project(name: &str, models: &[(&str, &str)]) -> PathBuf {
+fn gold_project(name: &str, models: &[WrittenModel]) -> PathBuf {
     let root = new_project(name);
     write(&root.join("code/ossie").join("shop.yaml"), OSSIE);
     write(&root.join("code/ossie").join("latest"), "shop.yaml\n");
-    for (path, text) in models {
-        write(&model(&root, path), text);
-    }
+    declare(&root, models);
     root
 }
 
-/// The file `path` under `models/` of `root`.
+/// The SQL file of the table `name`, the last part of the name of its model, of `root`.
 #[cfg(test)]
-fn model(root: &Path, path: &str) -> PathBuf {
-    path.split('/')
-        .fold(root.join("code/models"), |path, part| path.join(part))
+fn code_of(root: &Path, name: &str) -> PathBuf {
+    root.join("code/models").join(format!("{name}.sql"))
+}
+
+/// Deletes the model of the table `name` of `root`: its declaration and its SQL.
+#[cfg(test)]
+fn delete(root: &Path, name: &str) {
+    let declaration = code_of(root, name).with_extension("model.yaml");
+    for file in [declaration, code_of(root, name)] {
+        RealFileSystem.remove_file(&file).unwrap();
+    }
 }
 
 /// The diagnostics of `events` with their severity, by code.

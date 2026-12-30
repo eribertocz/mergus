@@ -71,11 +71,11 @@ fn mg_req_0216_a_promoted_table_keeps_its_nullability() {
     let Some(world) = World::new("nullable") else {
         return;
     };
-    let options = "code/models/gold/sales/mergus.toml";
-    let held = world.files.read(&Path::new(ROOT).join(options)).unwrap();
-    let held = String::from_utf8(held).unwrap();
-    let checks = "[orders]\nchecks = { not_null = [\"id\"] }\n\n";
-    write(&world.files, options, &[checks, &held].concat());
+    let required = "pauta: 1\nname: gold.sales.orders\n\
+                    inputs: {stg_orders: intermediate.stg_orders}\ncode: {duckdb: orders.sql}\n\
+                    columns: {id: {type: int32, required: true}}\n";
+    let declaration = "code/models/gold/sales/orders.model.yaml";
+    write(&world.files, declaration, required);
     world.ran(7, &["run", "--json"]);
     // `staging` computes `big_orders` alone and copies the entry of `orders`.
     world.changed("staging", 2, 8);

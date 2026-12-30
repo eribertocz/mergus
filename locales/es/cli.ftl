@@ -92,11 +92,6 @@ cli-load-rows = carga { $run_id }, { $rows } filas
 cli-load-finished-rows = carga { $run_id } terminada { $finished_at }, { $rows } filas
 cli-note = ({ $note })
 cli-selected = { $model }: { $reasons }
-cli-parameter = { $name } { $data_type }{ $what } ({ $origin }); { $read_by }
-cli-parameter-value = {" "}= { $value }
-cli-parameter-about = : { $what }
-cli-parameter-unread = ningún modelo lo lee
-cli-parameter-read = lo leen { $models }
 cli-plan = plan { $id }: { $file }
 cli-plan-extracted-first = { $model }: una ejecución extrae antes sus orígenes y puede calcularlo
 cli-plan-stale = aguas arriba desactualizado: { $model }; inclúyelo con `{ $include }`
@@ -135,3 +130,4 @@ cli-catalog-stays = El catálogo de este proyecto ya es de ese tipo.
 cli-former-catalog = El anterior se guarda como { $place }. Mergus no lo lee; bórralo cuando quieras.
 cli-catalog-moved = El proyecto usa el catálogo nuevo. Ejecuta `mergus run` para escribir su lugar en los documentos publicados, y reinicia `mergus schedule` y `mergus ui` si están abiertos.
 cli-store-of-a-server = Cada lector se conecta con su propio usuario: define PGUSER y PGPASSWORD, o usa un archivo de contraseñas.
+cli-table-renamed = `{ $from }` es `{ $to }`
