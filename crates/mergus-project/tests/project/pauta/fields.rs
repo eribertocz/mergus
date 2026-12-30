@@ -158,3 +158,89 @@ fn mg_req_0600_4_each_rule_has_its_code() {
         }
     }
 }
+
+/// What is wrong in `gold.a` with `fields`, which start at line 5, that reads `raw.o`.
+#[cfg(test)]
+fn wrong_beside(input: &str, fields: &str) -> Vec<(String, Option<usize>)> {
+    let text = format!(
+        "pauta: 1\nname: gold.a\ncode: {{duckdb: a.sql}}\ninputs: {{o: {input}}}\n{fields}\n"
+    );
+    let (_, faults) = declared(&[
+        ("code/models/a.model.yaml", &text),
+        ("code/models/a.sql", "SELECT 1 AS id"),
+        (
+            "code/sources/o.model.yaml",
+            "pauta: 1\nname: raw.o\nexternal: true\n\
+             columns: {id: int64, small: int8, day: date, moment: timestamp, note: string}\n",
+        ),
+    ]);
+    let faults = faults.iter();
+    let mut faults: Vec<_> = faults.map(|it| (it.rule.to_string(), it.line)).collect();
+    faults.sort_unstable();
+    faults
+}
+
+/// MG-REQ-0600.4: a `reference` compares as many columns as there are, each with one of a type that
+/// fits in the other, and the values of a check are of the type of its column.
+#[test]
+fn mg_req_0600_4_what_a_check_compares() {
+    let columns = "columns: {id: int32, yes: boolean, code: uuid, tags: {type: {list: int8}}}\n";
+    let reference = |ours: &str, table: &str, theirs: &str| {
+        format!(
+            "{{type: reference, columns: [{ours}], to: {{table: {table}, columns: [{theirs}]}}}}"
+        )
+    };
+    for (check, faults) in [
+        (reference("id", "raw.o", "id"), vec![]),
+        (reference("id", "raw.o", "small"), vec![]),
+        (reference("id", "raw.o", "note"), vec!["T111"]),
+        (reference("id", "raw.o", "none"), vec!["T111"]),
+        (reference("id, yes", "raw.o", "id"), vec!["T111"]),
+        (reference("id", "raw.none", "id"), vec!["T111"]),
+        (reference("none", "raw.o", "id"), vec!["T103"]),
+        ("{type: range, column: id, min: 1}".to_owned(), vec![]),
+        ("{type: range, column: id, min: a}".to_owned(), vec!["T113"]),
+        (
+            "{type: range, column: code, min: 1}".to_owned(),
+            vec!["T113", "T113"],
+        ),
+        (
+            "{type: allowed, column: yes, values: [true]}".to_owned(),
+            vec![],
+        ),
+        (
+            "{type: allowed, column: tags, values: [1]}".to_owned(),
+            vec!["T113", "T113"],
+        ),
+    ] {
+        let found = wrong_beside("raw.o", &format!("{columns}checks:\n  - {check}"));
+        let expected: Vec<_> = faults.iter().map(|rule| at(rule, 7)).collect();
+        assert_eq!(found, expected, "{check}");
+    }
+}
+
+/// MG-REQ-0600.4: the parts of an input are those of the table, by columns of one type or, by a
+/// time longer than an hour, by two of time.
+#[test]
+fn mg_req_0600_4_what_separates_the_parts() {
+    let columns = "columns: {id: int64, day: date, moment: timestamp}\n";
+    for (part, parts, rules) in [
+        ("day", "{by: day}", vec![]),
+        ("moment", "{by: day}", vec!["T106"]),
+        ("moment", "{by: day, every: day}", vec![]),
+        ("id", "{by: day, every: day}", vec!["T106"]),
+        ("day", "{by: id, every: day}", vec!["T106", "T106"]),
+        ("moment", "{by: moment, every: hour}", vec![]),
+        ("day", "{by: day, every: hour}", vec!["T106"]),
+        ("moment", "{by: day, every: hour}", vec!["T106"]),
+        ("[day, id]", "{by: [day, id], every: day}", vec!["T106"]),
+        ("[day, id]", "{by: day}", vec!["T105"]),
+        ("none", "{by: day}", vec!["T104"]),
+        ("day", "{by: none}", vec!["T103"]),
+    ] {
+        let input = format!("{{from: raw.o, part: {part}}}");
+        let found = wrong_beside(&input, &format!("{columns}parts: {parts}"));
+        let found: Vec<_> = found.iter().map(|(rule, _)| rule.as_str()).collect();
+        assert_eq!(found, rules, "{part} {parts}");
+    }
+}

@@ -5,7 +5,7 @@ use std::path::Path;
 use mergus_ports::FileSystem;
 use mergus_sim::{SimFileSystem, WrittenModel};
 
-use super::{Rename, RenameError, Renamed, toml_text};
+use super::{Rename, RenameError, Renamed, toml_text, yaml_text};
 use crate::{read_configuration, read_layout};
 
 const ROOT: &str = "/project";
@@ -200,6 +200,10 @@ fn mg_req_0387_4_a_name_that_is_taken_or_unknown_changes_nothing() {
     for (from, to) in [
         ("gold.a", "raw.orders__changes"),
         ("raw.orders", "raw.lines__changes"),
+        ("raw.orders", "gold.orders"),
+        ("raw.orders", "raw.the orders"),
+        ("gold.a", "gold.the a"),
+        ("gold.a", "a"),
     ] {
         let refused = plan(&files, from, to).unwrap_err();
         assert!(
@@ -245,4 +249,78 @@ fn mg_req_0387_4_a_name_written_in_another_form_is_told_by_its_line() {
             line: 2,
         })
     );
+}
+
+#[test]
+fn mg_req_0387_4_only_the_key_of_the_path_changes() {
+    for (text, path, new, changed) in [
+        (
+            "[a.x]\n[b.x]\n[a]\n",
+            &["a", "x"][..],
+            "y",
+            Some("[a.y]\n[b.x]\n[a]\n"),
+        ),
+        ("[\"a b\".x]\n", &["a b", "x"], "y", Some("[\"a b\".y]\n")),
+        ("[x]\n", &["x"], "", Some("[\"\"]\n")),
+        // The other key is there.
+        ("[x]\n[y]\n", &["x"], "y", None),
+        ("x = {}\ny = 1\n", &["x"], "y", None),
+    ] {
+        let renamed = toml_text::key_renamed(text, path, new);
+        assert_eq!(renamed.ok().as_deref(), changed, "{text}");
+    }
+    assert_eq!(
+        toml_text::named("[t]", &["t"], "n"),
+        Ok("[t]\nname = \"n\"\n".to_owned())
+    );
+    assert_eq!(toml_text::named("a = 1\nt = {}\n", &["t"], "n"), Err(2));
+}
+
+#[test]
+fn mg_req_0387_4_only_the_whole_name_changes_in_its_line() {
+    let place = [(1, "gold.a".to_owned())];
+    for (text, new, changed) in [
+        (
+            "name: gold.a # not xgold.a nor gold.ab\n",
+            "gold.b",
+            "name: gold.b # not xgold.a nor gold.ab\n",
+        ),
+        ("name: 'gold.a'\n", "gold.b", "name: 'gold.b'\n"),
+        ("name: gold.a\n", "a: b", "name: \"a: b\"\n"),
+    ] {
+        let renamed = yaml_text::replaced(text, &place, new);
+        assert_eq!(renamed.as_deref(), Ok(changed), "{text}");
+    }
+    assert_eq!(yaml_text::replaced("name: [\n", &place, "gold.b"), Err(2));
+}
+
+#[test]
+fn mg_req_0387_4_code_in_a_folder_and_the_identifier_follow_the_name() {
+    let files = project(
+        &[WrittenModel::external("raw.orders", &["id: int64"])],
+        &[
+            (
+                "code/models/a.model.yaml",
+                "pauta: 1\nname: gold.a\ncode: {duckdb: sql/a.sql}\ncolumns: {id: int32}\n",
+            ),
+            ("code/models/sql/a.sql", "SELECT 1 AS id"),
+            (
+                "code/ids.toml",
+                "[model]\n\"gold.a\" = \"mdl_76ws4jngudanb3dn\"\n",
+            ),
+        ],
+    );
+    let found = plan(&files, "gold.a", "gold.b").unwrap();
+    let texts = texts(&found);
+    let paths: Vec<&str> = texts.iter().map(|(_, to, _)| *to).collect();
+    assert_eq!(
+        paths,
+        [
+            "code/ids.toml",
+            "code/models/b.model.yaml",
+            "code/models/sql/b.sql"
+        ]
+    );
+    assert!(texts[1].2.contains("code: {duckdb: sql/b.sql}"));
+    assert!(texts[0].2.starts_with("[model]\n\"gold.b\" = "));
 }

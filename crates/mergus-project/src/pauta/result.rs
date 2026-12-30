@@ -264,14 +264,13 @@ mod tests {
 
     #[test]
     fn mg_req_0604_4_a_table_made_outside_gives_some_types_more() {
-        assert!(
-            DataType::Integer(64).takes("UINTEGER") && !DataType::Integer(32).takes("UINTEGER")
-        );
         for (own, given) in [(16, "UTINYINT"), (32, "USMALLINT"), (64, "UINTEGER")] {
             assert!(DataType::Integer(own).takes(given), "{given}");
             assert!(!DataType::Integer(own / 2).takes(given), "{given}");
         }
-        assert!(DataType::String.takes("ENUM('a')") && DataType::Timestamp.takes("TIMESTAMP_MS"));
-        assert!(DataType::Integer(64).takes("INTEGER") && !DataType::Date.takes("TIMESTAMP_S"));
+        assert!(DataType::String.takes("ENUM('a')"));
+        assert!(DataType::Timestamp.takes("TIMESTAMP_MS"));
+        assert!(DataType::Integer(64).takes("INTEGER"));
+        assert!(!DataType::Date.takes("TIMESTAMP_S"));
     }
 }

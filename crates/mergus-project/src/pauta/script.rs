@@ -178,6 +178,8 @@ mod tests {
         assert!(script(&block("# dependencies = [1]\n")).is_err());
         assert!(script(&block("x = 1\n")).is_err());
         assert!(script(&[block(""), block("")].concat()).is_err());
+        assert!(script(&block("# /// script\n")).is_err());
+        assert_eq!(script(&block("# requires-python = \">=3.11\"\n")), Ok(()));
     }
 
     #[test]
@@ -189,14 +191,17 @@ mod tests {
             "a (>=1)",
             "a @ https://example.com/a.whl",
             "a[]~=1.0",
+            "a[x-y]",
         ] {
             assert!(is_requirement(good), "{good}");
         }
         for bad in [
-            "", "-a", "a-", "a b", "a[x", "a[-]", "a==", "a @", "a>=1;", "a=1",
+            "", "-a", "a-", "a b", "a[x", "a[-]", "a[x!]", "a==", "a @", "a>=1;", "a=1",
         ] {
             assert!(!is_requirement(bad), "{bad}");
         }
-        assert!(is_specifiers("") && is_specifiers("==3.*") && !is_specifiers("3.11"));
+        assert!(is_specifiers(""));
+        assert!(is_specifiers("==3.*"));
+        assert!(!is_specifiers("3.11"));
     }
 }
