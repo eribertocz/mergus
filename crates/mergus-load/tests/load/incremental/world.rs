@@ -93,7 +93,7 @@ impl World {
     /// sorted, or `None` while the table does not exist, as before a load wrote a row to it.
     pub fn finished(&self, table: &DeclaredTable) -> Option<RecordBatch> {
         let version = self.version()?;
-        let changes = self.table_at(&table.raw("erp").changes, &version)?;
+        let changes = self.table_at(&table.raw().changes, &version)?;
         let loads = table_loads(&self.store, &version, "erp", &table.name);
         let ok = loads.map(|loads| loads.ok).unwrap_or_default();
         let kept: BooleanArray = texts(&changes, "_load_id")
@@ -121,12 +121,12 @@ impl World {
     pub fn recorded_changes(&self) -> Option<RecordBatch> {
         let table = declared(&source(json!({})));
         self.finished(&table)
-            .map(|_| sorted(&self.store.latest("raw.erp__sales__changes")))
+            .map(|_| sorted(&self.store.latest("raw.sales__changes")))
     }
 
     /// The current rows, sorted.
     pub fn current(&self) -> RecordBatch {
-        sorted(&self.store.latest("raw.erp__sales"))
+        sorted(&self.store.latest("raw.sales"))
     }
 
     /// The loads of `sales` recorded.

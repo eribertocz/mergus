@@ -88,7 +88,7 @@ window of `raw_retention`: the longest `retention` of the sources without `raw =
 
 ## Dependencies
 
-- `mergus-source`: `DeclaredTable`, raw names (MG-REQ-0403), what `load_table` reads and deletes.
+- `mergus-source`: `DeclaredTable`, raw names (MG-REQ-0387.2), what `load_table` reads and deletes.
 - `mergus-adapter`, `mergus-adapter-ducklake`: the `StorageAdapter` contract; the store
   of a project and its adapter.
 - `mergus-security`: the PII detector, pseudonyms and masks, and the secrets of catalogs.

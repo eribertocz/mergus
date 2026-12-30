@@ -26,6 +26,7 @@ pub(crate) fn orders(rows: &[(i64, &str)]) -> RawLoad {
         source: "app".to_owned(),
         table: DeclaredTable {
             name: "orders".to_owned(),
+            raw_name: "orders".to_owned(),
             key: vec!["id".to_owned()],
             incremental: None,
         },

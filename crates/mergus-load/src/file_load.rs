@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use arrow::array::RecordBatch;
-use mergus_adapter::{StorageAdapter, VersionRef};
+use mergus_adapter::VersionRef;
 use mergus_ports::{Database, FileSystem};
 use mergus_project::Source;
 use mergus_security::PiiKey;
@@ -28,7 +28,7 @@ use crate::held::{HeldColumn, PassedColumn};
 use crate::mask::read_whole;
 use crate::raw_reads::{after_load, columns_at, rows_at};
 use crate::raw_rows::METADATA;
-use crate::registry_read::{TableLoads, table_loads};
+use crate::registry_read::{TableLoads, loads_of};
 use crate::{LoadMode, RawError, Stores};
 
 /// One file table to load.
@@ -145,11 +145,11 @@ pub fn load_files(
             source_name: load.source.name.clone(),
             table: load.table.name.clone(),
         })?;
-    let names = load.table.raw(&load.source.name);
+    let names = load.table.raw();
     let changes = names.changes;
     let ops = load.version.as_ref();
     let loads = ops.map_or(Ok(TableLoads::default()), |version| {
-        registry(stores.store, version, load)
+        loads_of(stores.store, version, &load.source.name, load.table)
     })?;
     let (states, recorded) = recorded(stores, load, &loads)?;
     // Its columns only: the rows are read by load and by file (MG-REQ-0460).
@@ -287,21 +287,6 @@ pub(crate) fn raw_names(
         reserved.push(SOURCE_SHEET);
     }
     RawNames::new(existing, &reserved)
-}
-
-/// The loads of the table recorded at `version` of the ops store; none when `mergus.loads` does
-/// not exist yet.
-pub(crate) fn registry(
-    ops: &dyn StorageAdapter,
-    version: &VersionRef,
-    load: &FileLoad<'_>,
-) -> Result<TableLoads, RawError> {
-    match table_loads(ops, version, &load.source.name, &load.table.name) {
-        Err(RawError::Registry(mergus_adapter::AdapterError::VersionUnavailable { .. })) => {
-            Ok(TableLoads::default())
-        }
-        other => other,
-    }
 }
 
 /// An Arrow failure on the rows of `load`.

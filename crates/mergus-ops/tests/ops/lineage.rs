@@ -64,7 +64,7 @@ fn manifest() -> MergusManifest {
         "tables": [
             table("gold.sales.orders", "12"),
             table("gold.sales.revenue", "7"),
-            table("scores", "3"),
+            table("gold.sales.scores", "3"),
         ],
         "model_hash": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
         "run_id": PUBLISHER, "mergus_version": "0.8.0", "hash": "",
@@ -163,46 +163,50 @@ type End = (&'static str, Option<&'static str>);
 const EDGES: [(&str, End, End); 10] = [
     (
         EARLIER,
-        ("orders", Some("id")),
-        ("raw.erp__orders", Some("id")),
+        ("gold.sales.orders", Some("id")),
+        ("raw.orders", Some("id")),
     ),
     (
         EARLIER,
-        ("orders", Some("amount")),
-        ("raw.erp__orders", Some("total")),
+        ("gold.sales.orders", Some("amount")),
+        ("raw.orders", Some("total")),
     ),
     (
         PUBLISHER,
-        ("orders", Some("id")),
-        ("raw.erp__orders", Some("id")),
+        ("gold.sales.orders", Some("id")),
+        ("raw.orders", Some("id")),
     ),
     (
         PUBLISHER,
-        ("orders", Some("amount")),
-        ("raw.erp__orders", Some("total")),
+        ("gold.sales.orders", Some("amount")),
+        ("raw.orders", Some("total")),
     ),
     (
         EARLIER,
-        ("revenue", Some("amount")),
-        ("orders", Some("amount")),
+        ("gold.sales.revenue", Some("amount")),
+        ("gold.sales.orders", Some("amount")),
     ),
     (
         UNPUBLISHED,
-        ("revenue", Some("amount")),
-        ("raw.erp__bad", Some("x")),
+        ("gold.sales.revenue", Some("amount")),
+        ("raw.bad", Some("x")),
     ),
     (
         LATER,
-        ("revenue", Some("amount")),
-        ("raw.erp__refunds", Some("x")),
+        ("gold.sales.revenue", Some("amount")),
+        ("raw.refunds", Some("x")),
     ),
     (
         ELSEWHERE,
-        ("revenue", Some("amount")),
-        ("raw.erp__other", Some("x")),
+        ("gold.sales.revenue", Some("amount")),
+        ("raw.other", Some("x")),
     ),
-    (PUBLISHER, ("scores", None), ("orders", None)),
-    (PUBLISHER, ("scores", None), ("raw.crm__leads", None)),
+    (
+        PUBLISHER,
+        ("gold.sales.scores", None),
+        ("gold.sales.orders", None),
+    ),
+    (PUBLISHER, ("gold.sales.scores", None), ("raw.leads", None)),
 ];
 
 /// A `loads` row: run, source and table, status, end, rows.
@@ -265,17 +269,16 @@ fn history(root: &Path) {
 /// The lineage of `model.column` in `direction`, against the history of `root`.
 fn traced(root: &Path, model: &str, column: Option<&str>, direction: Direction) -> Value {
     let manifest = manifest();
-    let models: BTreeMap<String, String> = [
-        ("gold.sales.orders", "orders"),
-        ("gold.sales.revenue", "revenue"),
-    ]
-    .into_iter()
-    .map(|(table, model)| (table.to_owned(), model.to_owned()))
-    .collect();
-    let polars = BTreeSet::from(["scores".to_owned()]);
+    let polars = BTreeSet::from(["gold.sales.scores".to_owned()]);
+    // `raw.leads` has the name that the option `name` gives it (MG-REQ-0387.2).
+    let table = |source: &str, table: &str| (source.to_owned(), table.to_owned());
+    let loaded = BTreeMap::from([
+        ("raw.orders".to_owned(), table("erp", "orders")),
+        ("raw.leads".to_owned(), table("crm", "leads")),
+    ]);
     let traced = Traced {
         manifest: &manifest,
-        models: &models,
+        loaded: &loaded,
         polars: &polars,
         model,
         column,
@@ -301,40 +304,50 @@ fn expected(direction: &str, root: &str, nodes: Value, edges: Value) -> Value {
 fn mg_req_1122_lineage_with_versions() {
     let root = temp_root("lineage");
     history(&root);
-    let upstream = traced(&root, "revenue", Some("amount"), Direction::Upstream);
+    let upstream = traced(
+        &root,
+        "gold.sales.revenue",
+        Some("amount"),
+        Direction::Upstream,
+    );
     let nodes = json!([
-        {"id": "orders.amount", "kind": "model", "name": "orders", "column": "amount",
+        {"id": "gold.sales.orders.amount", "kind": "model", "name": "gold.sales.orders", "column": "amount",
          "version": {"data_version": "12"}},
-        {"id": "raw.erp__orders.total", "kind": "raw", "name": "raw.erp__orders",
+        {"id": "gold.sales.revenue.amount", "kind": "model", "name": "gold.sales.revenue", "column": "amount",
+         "version": {"data_version": "7"}},
+        {"id": "raw.orders.total", "kind": "raw", "name": "raw.orders",
          "column": "total", "version": {"run_id": LOAD,
          "finished_at": "2026-11-22T09:30:00.000Z", "rows": 120}},
-        {"id": "revenue.amount", "kind": "model", "name": "revenue", "column": "amount",
-         "version": {"data_version": "7"}},
     ]);
     let edges = json!([
-        {"from": "orders.amount", "to": "revenue.amount"},
-        {"from": "raw.erp__orders.total", "to": "orders.amount"},
+        {"from": "gold.sales.orders.amount", "to": "gold.sales.revenue.amount"},
+        {"from": "raw.orders.total", "to": "gold.sales.orders.amount"},
     ]);
     assert_eq!(
         upstream,
-        expected("upstream", "revenue.amount", nodes, edges)
+        expected("upstream", "gold.sales.revenue.amount", nodes, edges)
     );
-    let downstream = traced(&root, "orders", Some("amount"), Direction::Downstream);
+    let downstream = traced(
+        &root,
+        "gold.sales.orders",
+        Some("amount"),
+        Direction::Downstream,
+    );
     let nodes = json!([
-        {"id": "orders.amount", "kind": "model", "name": "orders", "column": "amount",
+        {"id": "gold.sales.orders.amount", "kind": "model", "name": "gold.sales.orders", "column": "amount",
          "version": {"data_version": "12"}},
-        {"id": "revenue.amount", "kind": "model", "name": "revenue", "column": "amount",
+        {"id": "gold.sales.revenue.amount", "kind": "model", "name": "gold.sales.revenue", "column": "amount",
          "version": {"data_version": "7"}},
-        {"id": "scores", "kind": "model", "name": "scores", "version": {"data_version": "3"},
+        {"id": "gold.sales.scores", "kind": "model", "name": "gold.sales.scores", "version": {"data_version": "3"},
          "note": POLARS_NOTE},
     ]);
     let edges = json!([
-        {"from": "orders.amount", "to": "revenue.amount"},
-        {"from": "orders.amount", "to": "scores"},
+        {"from": "gold.sales.orders.amount", "to": "gold.sales.revenue.amount"},
+        {"from": "gold.sales.orders.amount", "to": "gold.sales.scores"},
     ]);
     assert_eq!(
         downstream,
-        expected("downstream", "orders.amount", nodes, edges)
+        expected("downstream", "gold.sales.orders.amount", nodes, edges)
     );
 }
 
@@ -342,20 +355,28 @@ fn mg_req_1122_lineage_with_versions() {
 fn mg_req_1122_lineage_follows_polars_steps_at_table_level() {
     let root = temp_root("lineage-polars");
     history(&root);
-    let upstream = traced(&root, "scores", Some("score"), Direction::Upstream);
+    let upstream = traced(
+        &root,
+        "gold.sales.scores",
+        Some("score"),
+        Direction::Upstream,
+    );
     let nodes = json!([
-        {"id": "orders", "kind": "model", "name": "orders", "version": {"data_version": "12"}},
-        {"id": "raw.crm__leads", "kind": "raw", "name": "raw.crm__leads", "version":
-         {"run_id": LEADS, "finished_at": "2026-11-22T07:00:00.000Z", "rows": 7}},
-        {"id": "raw.erp__orders", "kind": "raw", "name": "raw.erp__orders", "version":
-         {"run_id": LOAD, "finished_at": "2026-11-22T09:30:00.000Z", "rows": 120}},
-        {"id": "scores.score", "kind": "model", "name": "scores", "column": "score",
+        {"id": "gold.sales.orders", "kind": "model", "name": "gold.sales.orders", "version": {"data_version": "12"}},
+        {"id": "gold.sales.scores.score", "kind": "model", "name": "gold.sales.scores", "column": "score",
          "version": {"data_version": "3"}, "note": POLARS_NOTE},
+        {"id": "raw.leads", "kind": "raw", "name": "raw.leads", "version":
+         {"run_id": LEADS, "finished_at": "2026-11-22T07:00:00.000Z", "rows": 7}},
+        {"id": "raw.orders", "kind": "raw", "name": "raw.orders", "version":
+         {"run_id": LOAD, "finished_at": "2026-11-22T09:30:00.000Z", "rows": 120}},
     ]);
     let edges = json!([
-        {"from": "orders", "to": "scores.score"},
-        {"from": "raw.crm__leads", "to": "scores.score"},
-        {"from": "raw.erp__orders", "to": "orders"},
+        {"from": "gold.sales.orders", "to": "gold.sales.scores.score"},
+        {"from": "raw.leads", "to": "gold.sales.scores.score"},
+        {"from": "raw.orders", "to": "gold.sales.orders"},
     ]);
-    assert_eq!(upstream, expected("upstream", "scores.score", nodes, edges));
+    assert_eq!(
+        upstream,
+        expected("upstream", "gold.sales.scores.score", nodes, edges)
+    );
 }

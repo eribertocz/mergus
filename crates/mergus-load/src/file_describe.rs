@@ -9,9 +9,7 @@ use mergus_source::{FileOptions, FileTable, file_options, list_files};
 
 use crate::Stores;
 use crate::file_error::FileLoadError;
-use crate::file_load::{
-    FileLoad, FilePorts, raw_columns, raw_names, recorded, registry, rows_error,
-};
+use crate::file_load::{FileLoad, FilePorts, raw_columns, raw_names, recorded, rows_error};
 use crate::file_pii::FilePii;
 use crate::file_plan::{Action, Planned, plan};
 use crate::file_prepare::prepare;
@@ -19,7 +17,7 @@ use crate::file_registry::PathState;
 use crate::file_rows::{RawTypes, held_types};
 use crate::file_types::raw_types;
 use crate::raw_reads::columns_at;
-use crate::registry_read::TableLoads;
+use crate::registry_read::{TableLoads, loads_of};
 
 /// The source columns of the raw tables of `load` once it is loaded, each raw name with its
 /// DuckDB type, in order: those raw holds, then those the new and changed files add. Nothing
@@ -39,11 +37,11 @@ pub(crate) fn file_columns(
             table: load.table.name.clone(),
         })?;
     let loads = match &load.version {
-        Some(version) => registry(stores.store, version, load)?,
+        Some(version) => loads_of(stores.store, version, &load.source.name, load.table)?,
         None => TableLoads::default(),
     };
     let (states, recorded) = recorded(stores, load, &loads)?;
-    let changes = load.table.raw(&load.source.name).changes;
+    let changes = load.table.raw().changes;
     let history = columns_at(stores.store, &changes, load.version.as_ref())?;
     let pii = FilePii::of(load)?.with_existing(history.as_ref().map(raw_columns));
     let read = to_read(ports.fs, load, &options, &states)?;

@@ -18,7 +18,7 @@
 //!
 //! [`declared_tables`] lists the tables a source declares, the only ones extracted
 //! (MG-REQ-0402), and [`DeclaredTable::raw`] names the raw tables each lands in
-//! (MG-REQ-0403). [`read_table`] reads one table in chunks, with the caller's projection and
+//! (MG-REQ-0387.2). [`read_table`] reads one table in chunks, with the caller's projection and
 //! incremental mark pushed down (MG-REQ-0404), completely when it has no `incremental`
 //! (MG-REQ-0411), and by keyset pagination when chunks are asked (MG-REQ-0417);
 //! [`extract_source`] reads every declared table of a source.

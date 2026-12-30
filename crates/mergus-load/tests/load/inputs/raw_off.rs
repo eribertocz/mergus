@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arrow::datatypes::{DataType, Field, Schema};
-use mergus_cycle::{Executed, InPlace, InPlaceFile, InPlaceTable, ModelWork, Run, SqlWork, Work};
+use mergus_cycle::{
+    Executed, InPlace, InPlaceFile, InPlaceTable, ModelWork, Run, SqlRead, SqlWork, Work,
+};
 use mergus_load::RunInputs;
 use mergus_plan::StepFailure;
 use mergus_ports::{CancelToken, Database, DatabaseLocation, FileSystem, sql};
@@ -48,9 +50,16 @@ fn mg_req_0517_raw_off_source_read_in_same_run() {
         ("code/project.toml", "name = \"sales\"\n"),
         ("code/sources/erp.toml", &erp),
         (
-            "code/models/sales.sql",
-            "SELECT sale_id FROM raw.erp__sales",
+            "code/sources/sales.model.yaml",
+            "pauta: 1\nname: raw.sales\nexternal: true\n\
+             columns: {sale_id: int64, amount: int64, updated_at: timestamp, removed: boolean}\n",
         ),
+        (
+            "code/models/sales.model.yaml",
+            "pauta: 1\nname: intermediate.sales\ninputs: {raw_sales: raw.sales}\n\
+             code: {duckdb: sales.sql}\ncolumns: {sale_id: int64}\n",
+        ),
+        ("code/models/sales.sql", "SELECT sale_id FROM raw_sales"),
     ]);
     let path = erp_file(&world.database);
     let project = world.read();
@@ -59,6 +68,7 @@ fn mg_req_0517_raw_off_source_read_in_same_run() {
     let adopted = run.adopt(&plan).unwrap();
     let mut attach = |source: &Source, _care: &SourceCare| {
         attach_duckdb_file(&world.database, &source.name, &path).map_err(|error| StepFailure {
+            rule: None,
             name: source.name.clone(),
             code: error.code(),
             message: Text::verbatim(error.to_string()),
@@ -73,7 +83,7 @@ fn mg_req_0517_raw_off_source_read_in_same_run() {
     let source_table = inputs.raw_off()[0].source_table.clone();
     let mut models: BTreeMap<String, Box<dyn ModelWork + '_>> = BTreeMap::new();
     models.insert(
-        "sales".to_owned(),
+        "intermediate.sales".to_owned(),
         Box::new(read_in_place(&world, &path, source_table)),
     );
     let mut work = Work {
@@ -88,11 +98,11 @@ fn mg_req_0517_raw_off_source_read_in_same_run() {
     let Executed::Finished { rows } = executed else {
         panic!("not finished: {executed:?}");
     };
-    assert_eq!(rows["sales"], 2);
+    assert_eq!(rows["intermediate.sales"], 2);
     // Its load gave a token of its own (MG-REQ-0711.1).
     let tokens = inputs.direct_tokens();
-    assert_eq!(tokens.keys().collect::<Vec<_>>(), ["raw.erp__sales"]);
-    assert!(!tokens["raw.erp__sales"].is_empty());
+    assert_eq!(tokens.keys().collect::<Vec<_>>(), ["raw.sales"]);
+    assert!(!tokens["raw.sales"].is_empty());
     recorded_raw_off(&world, &inputs);
 }
 
@@ -100,7 +110,7 @@ fn mg_req_0517_raw_off_source_read_in_same_run() {
 #[cfg(test)]
 fn columns_and_tables(inputs: &RunInputs<'_>) {
     assert_eq!(
-        column_names(&inputs.columns()["raw.erp__sales"]),
+        column_names(&inputs.columns()["raw.sales"]),
         [
             "sale_id BIGINT",
             "amount BIGINT",
@@ -112,7 +122,7 @@ fn columns_and_tables(inputs: &RunInputs<'_>) {
     assert_eq!(read.len(), 1);
     assert_eq!(
         (read[0].table.as_str(), read[0].source.as_str()),
-        ("raw.erp__sales", "erp")
+        ("raw.sales", "erp")
     );
 }
 
@@ -127,16 +137,25 @@ fn read_in_place<'a>(world: &'a World, path: &Path, source_table: String) -> Sql
         }],
         postgres: Vec::new(),
         tables: vec![InPlaceTable {
-            name: "erp__sales".to_owned(),
+            name: "raw.sales".to_owned(),
             place: vec!["mergus_source_erp".to_owned(), source_table],
         }],
     };
     SqlWork {
         database: &world.database,
         files: &world.files,
-        sql: sql!("SELECT sale_id FROM raw.erp__sales WHERE NOT removed"),
-        params: Vec::new(),
-        macros: Vec::new(),
+        sql: sql!("SELECT sale_id FROM sales WHERE NOT removed"),
+        shaped: None,
+        path: None,
+        personal: false,
+        reads: vec![SqlRead {
+            name: "sales".to_owned(),
+            table: "raw.sales".to_owned(),
+            columns: Arc::new(Schema::new(vec![
+                Field::new("sale_id", DataType::Int64, true),
+                Field::new("removed", DataType::Boolean, true),
+            ])),
+        }],
         inputs: Vec::new(),
         catalogs: Vec::new(),
         in_place,
@@ -179,8 +198,10 @@ fn a_source_that_cannot_be_attached_is_named_without_its_text() {
         database: &world.database,
         files: &world.files,
         sql: sql!("SELECT 1 AS id"),
-        params: Vec::new(),
-        macros: Vec::new(),
+        shaped: None,
+        path: None,
+        personal: false,
+        reads: Vec::new(),
         inputs: Vec::new(),
         catalogs: Vec::new(),
         in_place,
@@ -191,7 +212,7 @@ fn a_source_that_cannot_be_attached_is_named_without_its_text() {
     world.files.create_dir_all(&scratch).unwrap();
     let output = scratch.join("result.arrow");
     let context = mergus_cycle::StepContext {
-        model: "sales",
+        model: "intermediate.sales",
         inputs: &inputs,
         output: &output,
         scratch: &scratch,

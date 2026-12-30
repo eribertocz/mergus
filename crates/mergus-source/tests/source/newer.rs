@@ -34,6 +34,7 @@ fn source(rows: &str) -> AttachedSource {
 fn orders(incremental: Option<&str>) -> DeclaredTable {
     DeclaredTable {
         name: "orders".to_owned(),
+        raw_name: "orders".to_owned(),
         key: vec!["id".to_owned()],
         incremental: incremental.map(str::to_owned),
     }

@@ -10,6 +10,7 @@ use mergus_ports::CancelToken;
 use crate::inputs::world::{self, ERP, World};
 use crate::inputs::{COUNTRIES, PROJECT};
 
+// size: one project over the runs that read less each time
 #[test]
 fn mg_req_0718_bytes_scanned_are_of_the_computed_steps_only() {
     let world = World::new(&[
@@ -17,12 +18,30 @@ fn mg_req_0718_bytes_scanned_are_of_the_computed_steps_only() {
         ("code/sources/erp.toml", ERP),
         ("code/seeds/countries.csv", COUNTRIES),
         (
-            "code/models/sales.sql",
-            "SELECT sale_id FROM raw.erp__sales",
+            "code/sources/sales.model.yaml",
+            "pauta: 1\nname: raw.sales\nexternal: true\ncolumns: {id: int64, sale_id: int64}\n",
         ),
         (
-            "code/models/codes.sql",
-            "SELECT code FROM raw.seed__countries",
+            "code/models/sales.model.yaml",
+            "pauta: 1\nname: intermediate.sales\ninputs: {raw_sales: raw.sales}\n\
+             code: {duckdb: sales.sql}\ncolumns: {sale_id: int64}\n",
+        ),
+        ("code/models/sales.sql", "SELECT sale_id FROM raw_sales"),
+        (
+            "code/sources/seed__countries.model.yaml",
+            "pauta: 1\nname: raw.seed__countries\nexternal: true\n\
+             columns: {code: string, population: int64}\n",
+        ),
+        (
+            "code/models/codes.model.yaml",
+            "pauta: 1\nname: intermediate.codes\ninputs: {seed__countries: raw.seed__countries}\n\
+             code: {duckdb: codes.sql}\ncolumns: {code: string}\n",
+        ),
+        ("code/models/codes.sql", "SELECT code FROM seed__countries"),
+        (
+            "code/models/fixed.model.yaml",
+            "pauta: 1\nname: intermediate.fixed\ncode: {duckdb: fixed.sql}\n\
+             columns: {id: int32}\n",
         ),
         ("code/models/fixed.sql", "SELECT 1 AS id"),
     ]);
@@ -31,10 +50,7 @@ fn mg_req_0718_bytes_scanned_are_of_the_computed_steps_only() {
     let plan = world::plan(&project, run.available());
     let adopted = run.adopt(&plan).unwrap();
     let inputs = world.inputs(&project, &plan);
-    assert_eq!(
-        inputs.scanned(&plan),
-        ["raw.erp__sales", "raw.seed__countries"]
-    );
+    assert_eq!(inputs.scanned(&plan), ["raw.sales", "raw.seed__countries"]);
     let mut work = Work {
         extractions: inputs.extractions(),
         raw_snapshot: None,

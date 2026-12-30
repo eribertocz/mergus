@@ -11,7 +11,7 @@
 | `attach_duckdb_file`, `attach_postgres` | Attach a database source read-only and identify its engine (MG-REQ-0421, MG-REQ-0410) |
 | `AttachedSource`, `DatabaseEngine` | The connection, the alias and the `EngineIdentity` of an attached source; `postgresql` or `duckdb`, the databases Mergus reads (MG-REQ-0409.4) |
 | `declared_tables`, `DeclaredTable` | The tables a source declares, with their key and incremental column (MG-REQ-0402) |
-| `RawTables` | The raw tables a declared table lands in (MG-REQ-0403) |
+| `RawTables` | The raw tables a declared table lands in (MG-REQ-0387.2) |
 | `read_table`, `TableReader` | The chunks of one table, read on demand (MG-REQ-0404, MG-REQ-0411, MG-REQ-0417) |
 | `ReadOptions`, `Projection` | The caller's columns, incremental mark and chunk size |
 | `extract_source`, `TableExtraction` | Every declared table of a source, with its raw tables |

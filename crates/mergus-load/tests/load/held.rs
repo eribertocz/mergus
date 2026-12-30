@@ -224,10 +224,10 @@ fn mg_req_1031_2_flagged_column_held_from_first_load() {
     let (outcome, sent) = world.load(&source(json!({})), &setup, Some(1));
     // MG-REQ-0406.1: a column its name flags is never read.
     assert!(sent.iter().all(|sql| !sql.contains("email")), "{sent:?}");
-    for table in ["raw.erp__customers", "raw.erp__customers__changes"] {
+    for table in ["raw.customers", "raw.customers__changes"] {
         assert_eq!(world.columns(table), ["id", "city"], "{table}");
     }
-    assert_eq!(world.store.latest("raw.erp__customers").num_rows(), 3);
+    assert_eq!(world.store.latest("raw.customers").num_rows(), 3);
     assert_eq!(
         incidents(&outcome),
         [incident("email", "email"), incident("contact", "email")]
@@ -255,8 +255,8 @@ fn mg_req_0406_suspected_pii_column_held() {
     ];
     let (outcome, sent) = world.load(&source(json!({})), &added, None);
     assert!(sent.iter().all(|sql| !sql.contains("mobile")), "{sent:?}");
-    assert_eq!(world.columns("raw.erp__customers"), ["id", "city"]);
-    assert_eq!(world.store.latest("raw.erp__customers").num_rows(), 3);
+    assert_eq!(world.columns("raw.customers"), ["id", "city"]);
+    assert_eq!(world.store.latest("raw.customers").num_rows(), 3);
     assert_eq!(
         incidents(&outcome),
         [incident("mobile", "phone"), incident("memo", "email")]
@@ -274,7 +274,7 @@ fn mg_req_0406_suspected_pii_column_held() {
     }));
     let (outcome, _) = world.load(&decided, &added, None);
     assert!(outcome.held.is_empty(), "{:?}", outcome.held);
-    assert_eq!(world.columns("raw.erp__customers"), ["id", "city"]);
+    assert_eq!(world.columns("raw.customers"), ["id", "city"]);
 }
 
 #[cfg(test)]
@@ -344,6 +344,6 @@ fn mg_req_0460_1_a_long_sample_is_read_again() {
         let first = sent.iter().find(|sql| sql.contains("LIMIT")).unwrap();
         let found = sent.iter().filter(|sql| *sql == first).count();
         assert_eq!(found, reads, "{rows} rows: {sent:#?}");
-        assert_eq!(world.store.latest("raw.erp__customers").num_rows(), rows);
+        assert_eq!(world.store.latest("raw.customers").num_rows(), rows);
     }
 }

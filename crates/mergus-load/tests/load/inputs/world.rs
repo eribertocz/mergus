@@ -41,7 +41,7 @@ const ALL: [&str; 4] = ["sale_id", "amount", "updated_at", "removed"];
 pub type Seen = Arc<Mutex<Vec<(String, Vec<String>)>>>;
 
 /// The raw tables a probe looks for.
-const LOOKED_FOR: [&str; 2] = ["raw.erp__sales", "raw.seed__countries"];
+const LOOKED_FOR: [&str; 2] = ["raw.sales", "raw.seed__countries"];
 
 #[cfg(test)]
 pub fn root() -> &'static Path {
@@ -187,8 +187,10 @@ impl World {
                         database: &self.database,
                         files: &self.files,
                         sql: sql!("SELECT 1 AS id"),
-                        params: Vec::new(),
-                        macros: Vec::new(),
+                        shaped: None,
+                        path: None,
+                        personal: false,
+                        reads: Vec::new(),
                         inputs: Vec::new(),
                         catalogs: Vec::new(),
                         in_place: InPlace::default(),
@@ -262,6 +264,8 @@ pub fn plan_with(project: &ReadProject, available: &BTreeSet<String>, token: Opt
         .filter(|input| input.starts_with("raw."))
         .map(|input| (input.clone(), token.map(str::to_owned)))
         .collect();
+    // A result in work is enough: no store holds one here.
+    request.stores = false;
     plan_project(project, &request, available).unwrap()
 }
 

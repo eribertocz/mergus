@@ -53,7 +53,7 @@ fn mg_req_0305_column_names_as_the_table_gives_them() {
     assert!(resumed.resumed);
     assert_eq!(resumed.watermark.as_deref(), Some("2026-01-01 12:00:00"));
     assert_eq!(ids(&world), ["1", "2", "3", "4", "5", "6", "7"]);
-    let current = world.store.latest("raw.erp__sales");
+    let current = world.store.latest("raw.sales");
     assert!(current.column_by_name("Fecha Modificación").is_some());
 }
 
@@ -78,7 +78,7 @@ fn validated() -> Source {
 /// The sorted `Sale ID` of the current rows of `sales`.
 #[cfg(test)]
 fn ids(world: &World) -> Vec<String> {
-    let current = world.store.latest("raw.erp__sales");
+    let current = world.store.latest("raw.sales");
     let mut ids: Vec<String> = texts(&current, "Sale ID").into_iter().flatten().collect();
     ids.sort();
     ids

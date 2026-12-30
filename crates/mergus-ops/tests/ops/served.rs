@@ -124,7 +124,10 @@ fn mg_req_0536_5_a_writer_of_a_server_is_tried_again() {
 
     let mut store = OpsStore::open(&server, &FILES, &settings, &clock()).unwrap();
     let mut tried = 0;
-    let full = || PortError::Refused("the disk is full".to_owned());
+    let full = || PortError::Refused {
+        said: "the disk is full".to_owned(),
+        line: None,
+    };
     let failed = store.transaction(|_| -> Result<(), OpsError> {
         tried += 1;
         Err(OpsError::Database {

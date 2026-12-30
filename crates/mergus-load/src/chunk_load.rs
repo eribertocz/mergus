@@ -27,7 +27,7 @@ use crate::mask::read_whole;
 use crate::pii::TablePii;
 use crate::raw_reads::{after_load, columns_at, rows_at};
 use crate::raw_rows::METADATA;
-use crate::registry_read::{TableLoads, table_loads};
+use crate::registry_read::{TableLoads, loads_of};
 use crate::{RawError, chunk_bound};
 
 /// The stores and ports a load writes through.
@@ -135,7 +135,7 @@ pub fn load_table(
         table: whole.as_ref().unwrap_or(load.table),
         ..load.clone()
     };
-    let names = load.table.raw(&load.source.name);
+    let names = load.table.raw();
     let (changes, current) = (names.changes, names.current);
     let (mut step, resume) = prepare(stores, load, &changes)?;
     let version = load.version.as_ref();
@@ -247,7 +247,7 @@ fn prepare<'a>(
     changes: &str,
 ) -> Result<(Step<'a>, Option<Unfinished>), LoadError> {
     let loads = match &load.version {
-        Some(version) => registry(stores.store, version, load)?,
+        Some(version) => loads_of(stores.store, version, &load.source.name, load.table)?,
         None => TableLoads::default(),
     };
     let last = loads.recorded.last().cloned().unwrap_or_default();
@@ -290,21 +290,6 @@ fn prepare<'a>(
         named: Named::default(),
     };
     Ok((step, resume))
-}
-
-/// The loads of the table recorded at `version` of the ops store; none when `mergus.loads` does
-/// not exist yet.
-fn registry(
-    ops: &dyn StorageAdapter,
-    version: &VersionRef,
-    load: &TableLoad<'_>,
-) -> Result<TableLoads, RawError> {
-    match table_loads(ops, version, &load.source.name, &load.table.name) {
-        Err(RawError::Registry(mergus_adapter::AdapterError::VersionUnavailable { .. })) => {
-            Ok(TableLoads::default())
-        }
-        other => other,
-    }
 }
 
 /// The schema of the source's columns: that of the rows read, else that of the current

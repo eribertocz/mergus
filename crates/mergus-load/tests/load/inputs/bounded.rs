@@ -16,8 +16,9 @@ use mergus_cycle::{ReadPorts, read_project};
 use mergus_load::{InputPorts, InputStores, LOADS, RunInputs, table_loads};
 use mergus_plan::StepFailure;
 use mergus_ports::real::{RealFileSystem, RealSqlParser};
-use mergus_ports::{CancelToken, Clock, FileSystem, quote_qualified, sql};
+use mergus_ports::{CancelToken, Clock, FileSystem};
 use mergus_project::{ReadProject, Source};
+use mergus_sim::WrittenModel;
 use mergus_source::{DEFAULT_OVERLAP, SourceCare};
 
 use crate::inputs::fixture::{self, row};
@@ -122,21 +123,32 @@ impl Project {
         project.write("code/project.toml", "name = \"sales\"\n");
         let mut files = "kind = \"files\"\nlocation = \"data\"\n".to_owned();
         for at in 0..count {
-            let off = ERP.replace("engine", "raw = false\nengine");
-            project.write(&format!("code/sources/db{at}.toml"), ERP);
+            let named = |connection: &str| format!("{ERP}name = \"{connection}{at}_sales\"\n");
+            let off = named("off").replace("engine", "raw = false\nengine");
+            project.write(&format!("code/sources/db{at}.toml"), &named("db"));
             project.write(&format!("code/sources/off{at}.toml"), &off);
             files.push_str(&format!(
                 "\n[tables.f{at}]\npath = \"f{at}.csv\"\nformat = \"csv\"\nkey = \"id\"\n"
             ));
             project.write(&format!("data/f{at}.csv"), "id,amount\n1,10\n");
             for table in [
-                format!("db{at}__sales"),
-                format!("off{at}__sales"),
-                format!("exports__f{at}"),
+                format!("db{at}_sales"),
+                format!("off{at}_sales"),
+                format!("f{at}"),
             ] {
-                let raw = quote_qualified(&["raw", &table]);
-                let query = sql!("SELECT * FROM {raw}", raw);
-                project.write(&format!("code/models/m_{table}.sql"), query.as_str());
+                let raw = format!("raw.{table}");
+                let (columns, code) = (["amount: int64"], "SELECT amount FROM loaded");
+                let model = WrittenModel::sql(
+                    &format!("intermediate.{table}"),
+                    &[&format!("loaded: {raw}")],
+                    &columns,
+                    code,
+                );
+                for written in [WrittenModel::external(&raw, &columns), model] {
+                    for (path, text) in written.files() {
+                        project.write(&path, &text);
+                    }
+                }
             }
         }
         project.write("code/sources/exports.toml", &files);
@@ -217,7 +229,7 @@ impl Project {
             row[key].as_str().unwrap().to_owned()
         };
         Done {
-            columns: world::column_names(&inputs.columns()["raw.exports__f0"]),
+            columns: world::column_names(&inputs.columns()["raw.f0"]),
             result,
             reads: reads.lock().unwrap().clone(),
             journal: inputs
@@ -334,7 +346,11 @@ fn mg_req_1355_a_crash_before_the_last_commit_repeats_no_load() {
             if source.starts_with("off") {
                 continue;
             }
-            let name = format!("raw.{source}__{table}");
+            let table_name = |connection: &str| format!("raw.{connection}_{table}");
+            let name = match source.as_str() {
+                "exports" => format!("raw.{table}"),
+                connection => table_name(connection),
+            };
             let rows = if source == "exports" { 1 } else { 2 };
             assert_eq!(project.world.store.latest(&name).num_rows(), rows, "{name}");
             let changes = project.world.store.latest(&format!("{name}__changes"));

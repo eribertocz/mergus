@@ -31,8 +31,27 @@ fn world(pii: &str) -> World {
     World::new(&[
         ("code/project.toml", "name = \"sales\"\n"),
         ("code/sources/erp.toml", &erp(pii)),
-        ("code/models/c.sql", "SELECT id FROM raw.erp__customers"),
-        ("code/models/o.sql", "SELECT id FROM raw.erp__orders"),
+        (
+            "code/sources/customers.model.yaml",
+            "pauta: 1\nname: raw.customers\nexternal: true\n\
+             columns: {id: int64, email: string, phone: string}\n",
+        ),
+        (
+            "code/models/c.model.yaml",
+            "pauta: 1\nname: intermediate.c\ninputs: {customers: raw.customers}\n\
+             code: {duckdb: c.sql}\ncolumns: {id: int64}\n",
+        ),
+        ("code/models/c.sql", "SELECT id FROM customers"),
+        (
+            "code/sources/orders.model.yaml",
+            "pauta: 1\nname: raw.orders\nexternal: true\ncolumns: {id: int64, amount: int64}\n",
+        ),
+        (
+            "code/models/o.model.yaml",
+            "pauta: 1\nname: intermediate.o\ninputs: {orders: raw.orders}\n\
+             code: {duckdb: o.sql}\ncolumns: {id: int64}\n",
+        ),
+        ("code/models/o.sql", "SELECT id FROM orders"),
     ])
 }
 
@@ -68,10 +87,10 @@ fn mg_req_1031_models_see_decided_columns() {
     let mut attach = |_: &Source, _: &SourceCare| Ok(attached(&world.database));
     let inputs = world.inputs_with(&project, &plan, &mut attach);
     let columns = inputs.columns();
-    let customers = column_names(&columns["raw.erp__customers"]);
+    let customers = column_names(&columns["raw.customers"]);
     assert_eq!(customers[..2], ["id BIGINT", "email VARCHAR"]);
     assert!(!customers.iter().any(|column| column.starts_with("phone")));
-    let orders = column_names(&columns["raw.erp__orders"]);
+    let orders = column_names(&columns["raw.orders"]);
     assert_eq!(orders[..2], ["id BIGINT", "amount VARCHAR"]);
 }
 
@@ -97,8 +116,8 @@ fn mg_req_1031_other_tables_load_after_a_missing_column() {
         panic!("{outcome:?}");
     };
     assert_eq!(failure.code, Some("MG-1005"));
-    assert!(world.store.has("raw.erp__orders"));
-    assert!(!world.store.has("raw.erp__customers"));
+    assert!(world.store.has("raw.orders"));
+    assert!(!world.store.has("raw.customers"));
     let report = run.finish(outcome);
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
 }

@@ -222,3 +222,51 @@ fn mg_req_0420_overlap_covers_late_rows() {
 fn source_with_overlap(overlap: &str) -> mergus_project::Source {
     source(json!({ "deletes": "compare", "delete_check": "every_run", "overlap": overlap }))
 }
+
+/// The store of a developer has the loads of a table whose rows it holds under a former name: it
+/// is read whole again under the new one, and goes on from there.
+#[test]
+fn mg_req_0390_3_a_table_renamed_elsewhere_is_read_whole() {
+    let source = source(json!({ "deletes": "none" }));
+    let table = declared(&source);
+    let mut world = first_load(&source, &table);
+    let renamed = mergus_source::DeclaredTable {
+        raw_name: "sold".to_owned(),
+        ..table
+    };
+    let rows = [row(1, 10, Some(8)), row(5, 50, Some(11))];
+    let mut load = || {
+        let mut attached = attach(&rows, None, DEFAULT_OVERLAP, &ALL);
+        world.load(&mut attached, &source, &renamed, None, None)
+    };
+    assert_eq!(load().unwrap().rows, 2);
+    assert_eq!(load().unwrap().rows, 1);
+    let modes = texts(&world.registry(), "mode");
+    let modes: Vec<&str> = modes.iter().flatten().map(String::as_str).collect();
+    assert_eq!(modes, ["full", "full", "incremental"]);
+}
+
+/// A load that reads whole a table renamed elsewhere, and that a crash stops, reads the rest of it
+/// too, though they are before the last mark of the former name.
+#[test]
+fn mg_req_0390_3_a_renamed_table_is_read_whole_after_a_crash() {
+    let source = source(json!({ "deletes": "none" }));
+    let table = declared(&source);
+    let mut world = first_load(&source, &table);
+    let renamed = mergus_source::DeclaredTable {
+        raw_name: "sold".to_owned(),
+        ..table
+    };
+    let rows = [
+        row(1, 10, Some(1)),
+        row(2, 20, Some(1)),
+        row(5, 50, Some(2)),
+    ];
+    let mut load = |crash| {
+        let mut attached = attach(&rows, Some(1), DEFAULT_OVERLAP, &ALL);
+        world.load(&mut attached, &source, &renamed, Some(1), crash)
+    };
+    load(Some(1)).unwrap_err();
+    assert_eq!(load(None).unwrap().rows, 3);
+    assert_eq!(world.store.latest("raw.sold").num_rows(), 3);
+}

@@ -10,6 +10,7 @@ use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ports::{SqlText, SqlValue, sql};
 
 use crate::error::OpsError;
+use crate::freshness::RawTable;
 use crate::store::OpsStore;
 
 /// The `lineage` rows of the newest run of an environment that published, not started
@@ -30,12 +31,11 @@ const READINGS: SqlText = sql!(
  ORDER BY l.model, l.column_name, l.input_table, l.input_column"
 );
 
-/// The newest `loads` row with status `succeeded` of the raw table `<source>__<table>`
-/// that a run wrote or that finished before that run started: its run, when it finished, its
+/// The newest `loads` row with status `succeeded` of the table of a source that a run wrote or that finished before that run started: its run, when it finished, its
 /// rows (MG-REQ-1122.3).
 const NEWEST_LOAD: SqlText = sql!(
     "SELECT run_id, strftime(finished_at, '%Y-%m-%dT%H:%M:%S.%gZ'), rows \
- FROM loads WHERE status = 'succeeded' AND source || '__' || table_name = ? \
+ FROM loads WHERE status = 'succeeded' AND source = ? AND table_name = ? \
  AND (run_id = ? OR finished_at < CAST(? AS TIMESTAMP)) \
  ORDER BY finished_at DESC, run_id DESC LIMIT 1"
 );
@@ -106,15 +106,16 @@ pub(super) fn readings(
     Ok(readings)
 }
 
-/// The version of the raw table `raw.<table>` that the run `reader` read: the newest succeeded
-/// load that it wrote or that finished before it started, or `None`.
+/// The version of the table `(source, table)` that the run `reader` read: the newest succeeded load
+/// that it wrote or that finished before it started, or `None`.
 pub(super) fn raw_version(
     store: &mut OpsStore,
-    table: &str,
+    (source, table): &RawTable,
     reader: &Reader,
 ) -> Result<Option<Version>, OpsError> {
     let params = [
-        SqlValue::Text(table.strip_prefix(RAW).unwrap_or(table).to_owned()),
+        SqlValue::Text(source.clone()),
+        SqlValue::Text(table.clone()),
         SqlValue::Text(reader.run_id.clone()),
         SqlValue::Text(reader.started_at.clone()),
     ];

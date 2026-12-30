@@ -2,8 +2,6 @@
 //! environment named at a time, with the quality and the source loads of that manifest's
 //! run, as long as retention kept them (MG-REQ-1123). Nothing is written.
 
-use std::collections::BTreeMap;
-
 use arrow::array::{Array, Int64Array, RecordBatch, StringArray};
 use mergus_contracts::generated::mergus_audit_at_v1::{Entry, Load, MergusAuditAt, Test};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
@@ -12,7 +10,7 @@ use mergus_ports::{Database, FileSystem, SqlText, SqlValue, sql};
 use serde_json::Value;
 
 use crate::error::OpsError;
-use crate::lineage::raw_upstream;
+use crate::lineage::{LoadedNames, raw_upstream};
 use crate::settings::OpsSettings;
 use crate::store::OpsStore;
 
@@ -35,14 +33,12 @@ const ENTRY: [&str; 5] = ["physical", "data_version", "freshness", "quality", "h
 pub struct Audited<'a> {
     /// The manifest the pointer named at the time (MG-REQ-1123.2).
     pub manifest: &'a MergusManifest,
+    /// The table of a source that each raw table holds.
+    pub loaded: &'a LoadedNames,
     /// Whether that manifest was withdrawn later (MG-REQ-0256).
     pub withdrawn: bool,
     /// The entry of the table in that manifest.
     pub entry: &'a Table,
-    /// The model of the table.
-    pub model: &'a str,
-    /// The model of each table, by its name; a table it does not name is its own model.
-    pub models: &'a BTreeMap<String, String>,
 }
 
 /// The `mergus_audit_at` document of `audited`, against the ops tables of `settings`
@@ -74,8 +70,8 @@ pub fn audit_at(
         && is_retained(store, &manifest.run_id)?
     {
         retained = true;
-        quality = tests(store, &manifest.run_id, audited.model)?;
-        loads = raw_upstream(store, manifest, audited.models, audited.model)?
+        quality = tests(store, &manifest.run_id, &audited.entry.name)?;
+        loads = raw_upstream(store, (manifest, audited.loaded), &audited.entry.name)?
             .into_iter()
             .map(|node| {
                 let version = node.version;

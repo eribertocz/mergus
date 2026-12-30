@@ -172,12 +172,12 @@ impl World {
 
     /// The current table of `orders`.
     pub fn current(&self) -> RecordBatch {
-        self.store.latest("raw.exports__orders")
+        self.store.latest("raw.orders")
     }
 
     /// Every row of `__changes` of `orders`.
     pub fn changes(&self) -> RecordBatch {
-        self.store.latest("raw.exports__orders__changes")
+        self.store.latest("raw.orders__changes")
     }
 
     /// Every row of `mergus.load_files`.

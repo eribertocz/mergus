@@ -131,11 +131,11 @@ fn mg_req_0711_1_a_token_is_the_last_load_that_changed_a_row() {
     };
     let place = (&project, root.as_path());
     let token = || {
-        let inputs = BTreeSet::from(["raw.app__orders".to_owned()]);
+        let inputs = BTreeSet::from(["raw.orders".to_owned()]);
         let tokens = with_check(&database, &project, &root, |check| {
             check.raw_tokens(&[], &inputs).unwrap()
         });
-        tokens["raw.app__orders"].clone()
+        tokens["raw.orders"].clone()
     };
     assert_eq!(token().as_deref(), Some("l1"));
     load(&database, place, "l2", &[(1, "CL")]).unwrap();
@@ -271,14 +271,14 @@ fn mg_req_0711_2_the_tokens_before_a_load_need_no_store() {
         let files = (&RealFileSystem as &dyn FileSystem, root.as_path());
         TriggerCheck::tokens_before_loads(files, &project, &[], &inputs)
     };
-    let none = BTreeMap::from([("raw.app__orders".to_owned(), None)]);
-    assert_eq!(known(&["raw.app__orders", "raw.other"]), Some(none));
+    let none = BTreeMap::from([("raw.orders".to_owned(), None)]);
+    assert_eq!(known(&["raw.orders", "raw.other"]), Some(none));
     let store = root.join("store");
     RealFileSystem.create_dir_all(&store).unwrap();
     RealFileSystem
         .write(&store.join("catalog.sqlite"), b"")
         .unwrap();
-    assert_eq!(known(&["raw.app__orders"]), None);
+    assert_eq!(known(&["raw.orders"]), None);
     // What no source declares was never loaded.
     assert_eq!(known(&["raw.other"]), Some(BTreeMap::new()));
 }
@@ -295,7 +295,10 @@ fn mg_req_1002_the_kind_of_a_failed_attach_is_told() {
     let kinds = [
         PortError::NotFound(place),
         extension,
-        PortError::Refused("hunter2".to_owned()),
+        PortError::Refused {
+            said: "hunter2".to_owned(),
+            line: None,
+        },
     ];
     let told = kinds.map(|error| attach_kind(&error).to_string());
     assert!(
@@ -319,8 +322,26 @@ fn mg_req_0704_the_columns_of_a_loaded_table_are_those_of_raw() {
     let world = World::new(&[
         ("code/project.toml", "name = \"sales\"\n"),
         ("code/sources/app.toml", source),
-        ("code/models/orders.sql", "SELECT id FROM raw.app__orders"),
-        ("code/models/visits.sql", "SELECT id FROM raw.app__visits"),
+        (
+            "code/sources/orders.model.yaml",
+            "pauta: 1\nname: raw.orders\nexternal: true\ncolumns: {id: int64, changed: string}\n",
+        ),
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ninputs: {raw_orders: raw.orders}\n\
+             code: {duckdb: orders.sql}\ncolumns: {id: int64}\n",
+        ),
+        ("code/models/orders.sql", "SELECT id FROM raw_orders"),
+        (
+            "code/sources/visits.model.yaml",
+            "pauta: 1\nname: raw.visits\nexternal: true\ncolumns: {id: int64}\n",
+        ),
+        (
+            "code/models/visits.model.yaml",
+            "pauta: 1\nname: intermediate.visits\ninputs: {raw_visits: raw.visits}\n\
+             code: {duckdb: visits.sql}\ncolumns: {id: int64}\n",
+        ),
+        ("code/models/visits.sql", "SELECT id FROM raw_visits"),
     ]);
     let read = world.read();
     let plan = world::plan(&read, &BTreeSet::new());
@@ -334,13 +355,9 @@ fn mg_req_0704_the_columns_of_a_loaded_table_are_those_of_raw() {
     let mut attach = |_: &mergus_project::Source, _: &SourceCare| panic!("nothing is attached");
     let inputs = RunInputs::as_loaded(&ports, &read, &plan, Some(&store), &mut attach).unwrap();
     let columns = inputs.columns();
-    assert!(!columns.contains_key("raw.app__visits"), "{columns:?}");
-    assert!(
-        columns
-            .keys()
-            .all(|name| name.starts_with("raw.app__orders"))
-    );
-    let names = world::column_names(&columns["raw.app__orders"]);
+    assert!(!columns.contains_key("raw.visits"), "{columns:?}");
+    assert!(columns.keys().all(|name| name.starts_with("raw.orders")));
+    let names = world::column_names(&columns["raw.orders"]);
     assert_eq!(names[0], "id BIGINT", "{names:?}");
     assert!(names.contains(&"_load_id VARCHAR".to_owned()), "{names:?}");
 }

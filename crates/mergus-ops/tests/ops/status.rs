@@ -128,14 +128,14 @@ const RUNS: [Run; 5] = [
         "prod",
         "2026-11-22T09:00:00Z",
         "failed",
-        &[("shops", "09:00:01", "failed")],
+        &[("gold.sales.shops", "09:00:01", "failed")],
     ),
     (
         PUBLISHER,
         "prod",
         "2026-11-22T10:00:00Z",
         "succeeded",
-        &[("shops", "10:00:01", "succeeded")],
+        &[("gold.sales.shops", "10:00:01", "succeeded")],
     ),
     (
         FAILED,
@@ -143,8 +143,8 @@ const RUNS: [Run; 5] = [
         "2026-11-22T11:00:00Z",
         "failed",
         &[
-            ("orders", "11:00:01", "failed"),
-            ("revenue", "11:00:02", "failed"),
+            ("gold.sales.orders", "11:00:01", "failed"),
+            ("gold.sales.revenue", "11:00:02", "failed"),
         ],
     ),
     (
@@ -152,14 +152,14 @@ const RUNS: [Run; 5] = [
         "prod",
         "2026-11-22T12:00:00Z",
         "succeeded",
-        &[("revenue", "12:00:01", "succeeded")],
+        &[("gold.sales.revenue", "12:00:01", "succeeded")],
     ),
     (
         ELSEWHERE,
         "staging",
         "2026-11-22T13:00:00Z",
         "failed",
-        &[("shops", "13:00:01", "failed")],
+        &[("gold.sales.shops", "13:00:01", "failed")],
     ),
 ];
 
@@ -234,10 +234,6 @@ fn mg_req_1121_status_combines_three_signals() {
             1,
         ),
     ]);
-    let models: BTreeMap<String, String> = ["orders", "revenue", "shops", "stock"]
-        .into_iter()
-        .map(|model| (format!("gold.sales.{model}"), model.to_owned()))
-        .collect();
     // The caller judged `stock` and `orders` in breach (MG-REQ-0732.1).
     let breaches: BTreeMap<String, String> = [
         ("gold.sales.orders", "2026-11-21T00:00:00.000Z", "6h"),
@@ -248,7 +244,6 @@ fn mg_req_1121_status_combines_three_signals() {
     .collect();
     let checked = Checked {
         manifest: &manifest,
-        models: &models,
         breaches: &breaches,
         now: Timestamp::from_unix_nanos(NOW),
     };
@@ -263,7 +258,6 @@ fn mg_req_1121_status_without_ops_database_changes_nothing() {
     let manifest = manifest(vec![table("gold.sales.shops", None, None, 0)]);
     let checked = Checked {
         manifest: &manifest,
-        models: &BTreeMap::new(),
         breaches: &BTreeMap::new(),
         now: Timestamp::from_unix_nanos(NOW),
     };
