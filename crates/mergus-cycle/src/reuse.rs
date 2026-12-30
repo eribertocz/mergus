@@ -262,9 +262,8 @@ pub fn reused_entry<'m>(
     prod: &'m MergusManifest,
     model: &str,
 ) -> Option<&'m Table> {
-    let published = published(layout);
-    let mut tables = prod.tables.iter();
-    tables.find(|table| table.name == model && published.contains(model))
+    let published = published(layout).take(model)?;
+    prod.tables.iter().find(|table| table.name == published)
 }
 
 /// The project as `prod` sees it, which [`read_reused`] reads the `prod` gold of.

@@ -166,7 +166,7 @@ fn mg_req_0180_undeclarable_output_fails_before_the_session() {
 
     let twice = Arc::new(Schema::new(vec![
         Field::new("id", DataType::Int64, true),
-        Field::new("id", DataType::Utf8, true),
+        Field::new("id", DataType::Int64, true),
     ]));
     let output = table(
         "orders_out",
@@ -176,6 +176,7 @@ fn mg_req_0180_undeclarable_output_fails_before_the_session() {
     );
     let error = run_segment(&database, &files, &segment(output, vec![])).unwrap_err();
     assert_eq!(error.code(), Some("MG-0101"), "{error}");
+    assert!(error.to_string().contains("twice"), "{error}");
     assert!(database.executed().is_empty());
 }
 

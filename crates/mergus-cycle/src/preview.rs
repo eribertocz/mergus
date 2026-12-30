@@ -189,8 +189,7 @@ impl<'a> StepModels<'a> {
     fn spelled(&self, input: &Input) -> BTreeSet<String> {
         let query = self.model.query.as_ref();
         let names = query.and_then(|query| query.names.get(&input.local));
-        let is_table = |own: &Input| own.local == input.local && own.table == input.table;
-        match names.filter(|_| self.model.declaration.inputs.iter().any(is_table)) {
+        match names.filter(|_| self.model.declaration.inputs.contains(input)) {
             Some(names) => names.clone(),
             None => BTreeSet::from([input.local.clone()]),
         }

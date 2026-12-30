@@ -87,3 +87,24 @@ fn mg_req_0814_incremental_tests_on_changed_periods() {
     // No changed period: no row is checked; the row count still covers the table.
     assert_eq!(run(&changed(&[])), [0, 0, 0, 0, 0, 0]);
 }
+
+/// MG-REQ-0600.4: `one_row` counts every row of the table, whatever changed.
+#[test]
+fn mg_req_0600_4_one_row_counts_the_whole_table() {
+    let tests = [common::test(&json!({ "one_row": true }))];
+    let (name, columns) = (["totals".to_owned()], ["day".to_owned()]);
+    let relation = Relation {
+        name: &name,
+        columns: &columns,
+        references: &BTreeMap::new(),
+    };
+    for (rows, violations) in [(0, 1), (1, 0), (2, 1)] {
+        let setup = "CREATE TABLE totals AS SELECT DATE '2026-11-28' AS day FROM range(<rows>)";
+        let mut connection = common::connection(&setup.replace("<rows>", &rows.to_string()));
+        for (scope, checked) in [(Scope::Full, rows), (changed(&[]), 0)] {
+            let query = compile(&relation, &tests, &scope).unwrap().unwrap();
+            let found = common::counts(&mut connection, &query, &query.bind(RUN_TIME, None));
+            assert_eq!(found, [violations, checked], "{rows} rows");
+        }
+    }
+}
