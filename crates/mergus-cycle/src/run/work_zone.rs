@@ -60,8 +60,12 @@ pub(crate) fn open_scratch(
 /// The ids of the runs that left an entry in `runs`: a scratch directory, a lock file, or
 /// any other entry, which is deleted as a dead run's.
 fn run_ids(files: &dyn FileSystem, runs: &Path) -> Result<BTreeSet<String>, PortError> {
-    Ok(files
-        .list_dir(runs)?
+    let entries = match files.list_dir(runs) {
+        // No run was ever here.
+        Err(PortError::NotFound(_)) => Vec::new(),
+        entries => entries?,
+    };
+    Ok(entries
         .iter()
         .filter(|entry| entry.starts_with(runs) && entry.as_path() != runs)
         .filter_map(|entry| entry.file_name())
@@ -247,10 +251,10 @@ impl Drop for RunLock<'_> {
 mod tests {
     use std::path::Path;
 
-    use mergus_ports::FileSystem;
-    use mergus_sim::SimFileSystem;
+    use mergus_ports::{FileSystem, Timestamp};
+    use mergus_sim::{ClockFaults, SimClock, SimFileSystem};
 
-    use super::{RunLock, open_scratch};
+    use super::{RunLock, open_scratch, runs_ended};
     use crate::RunError;
 
     #[test]
@@ -280,6 +284,15 @@ mod tests {
         };
         assert_eq!(failed.code(), Some("MG-0508"));
         assert!(failed.to_string().contains("runs`"), "{failed}");
+    }
+
+    /// MG-REQ-0503.3: on a computer where no run ever was, none is alive.
+    #[test]
+    fn mg_req_0503_3_a_folder_without_runs_has_none_alive() {
+        let files = SimFileSystem::new();
+        let clock = SimClock::new(1, Timestamp::from_unix_nanos(0), ClockFaults::default());
+        let work = Path::new("/p/work");
+        assert_eq!(runs_ended(&files, &clock, work), Ok(true));
     }
 
     /// MG-REQ-0503: a lock that cannot be deleted is told by the command that releases it.

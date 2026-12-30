@@ -133,10 +133,10 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = WhyRequest::new([Argument::Positional("orders")]).unwrap();
+    /// let request = WhyRequest::new([Argument::Positional("intermediate.orders")]).unwrap();
     /// let done = why(ports, call, &request, listener).unwrap();
     /// let Some(Outcome::Document(document)) = done.outcome else { panic!() };
-    /// assert_eq!(document.value()["model"], "orders");
+    /// assert_eq!(document.value()["model"], "intermediate.orders");
     /// # }) }
     /// ```
     pub fn why(WhyRequest) is Why;
