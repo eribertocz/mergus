@@ -296,7 +296,7 @@ impl Review<'_> {
             spelled.insert(name.to_owned());
             return;
         }
-        let at = at.or_else(|| self.after_a_word(name));
+        let at = at.or_else(|| self.after_a_word());
         let detail = self.undeclared(&[
             member(node, "catalog_name"),
             member(node, "schema_name"),

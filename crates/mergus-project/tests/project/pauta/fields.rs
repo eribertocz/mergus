@@ -244,3 +244,20 @@ fn mg_req_0600_4_what_separates_the_parts() {
         assert_eq!(found, rules, "{part} {parts}");
     }
 }
+
+/// A value of another type is told as it was written.
+#[test]
+fn mg_req_0600_4_a_value_of_another_type_is_told_as_written() {
+    for (value, told) in [("a", "`a`"), ("1.5", "`1.5`"), ("true", "`true`")] {
+        let text = format!(
+            "pauta: 1\nname: gold.a\ncode: {{duckdb: a.sql}}\ncolumns: {{id: int32}}\n\
+             checks: [{{type: allowed, column: id, values: [{value}]}}]\n"
+        );
+        let (_, faults) = declared(&[
+            ("code/models/a.model.yaml", &text),
+            ("code/models/a.sql", "SELECT 1 AS id"),
+        ]);
+        let faults: Vec<String> = faults.iter().map(|it| it.detail.to_string()).collect();
+        assert!(faults.len() == 1 && faults[0].contains(told), "{faults:?}");
+    }
+}

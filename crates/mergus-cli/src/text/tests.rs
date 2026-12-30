@@ -42,6 +42,23 @@ fn mg_req_1054_5_whole_chains_say_their_lengths() {
 }
 
 #[test]
+fn mg_req_0390_2_a_rename_says_what_changes_and_that_it_ended() {
+    let told = |renamed| {
+        text(&Outcome::TableRenamed {
+            lines: vec![Text::verbatim("one")],
+            renamed,
+        })
+    };
+    assert_eq!(told(None), "one\n");
+    let names = ("raw.orders".to_owned(), "raw.sold".to_owned());
+    let done = told(Some(names));
+    assert!(
+        done.starts_with("one\n") && done.contains("`raw.sold`"),
+        "{done}"
+    );
+}
+
+#[test]
 fn mg_req_1551_3_a_whole_copy_says_so() {
     let directory = PathBuf::from("/copy");
     assert_eq!(

@@ -44,3 +44,18 @@ fn yaml(text: &str) -> String {
         serde_json::Value::from(text).to_string()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::yaml;
+
+    /// MG-REQ-1350.1: a name that YAML would read as something else is in quotes.
+    #[test]
+    fn mg_req_1350_1_a_name_is_quoted_only_when_it_must() {
+        for plain in ["gold.sales", "año_1"] {
+            assert_eq!(yaml(plain), plain);
+        }
+        assert_eq!(yaml("2026"), "\"2026\"");
+        assert_eq!(yaml("the: sales"), "\"the: sales\"");
+    }
+}

@@ -112,11 +112,40 @@ fn mg_req_0680_3_a_step_that_a_run_cannot_carry_is_shown() {
     let wide = String::from_utf8(wide.unwrap()).unwrap();
     let odd = wide.replace("USING count(*)", "USING max(to_days(id))");
     machine.write("code/models/large.sql", &odd);
-    machine.preview(&asked("intermediate.large", Some("wide")));
+    // They are not kept as text for the next one.
+    for _ in 0..2 {
+        machine.preview(&asked("intermediate.large", Some("wide")));
+    }
+    // DuckDB prepares no step that nothing reads, until it is shown.
+    machine.write(
+        "code/models/large.sql",
+        "WITH unread AS (\n  SELECT nothing FROM orders\n)\n\
+         SELECT CAST(count(*) AS INTEGER) AS total FROM orders\n",
+    );
+    machine.preview(&asked("intermediate.large", Some("unread")));
     machine.write(
         "code/models/large.sql",
         "PIVOT (SELECT 'total' AS name, id FROM orders) ON name USING CAST(sum(id) AS BIGINT)\n",
     );
     machine.preview(&asked("intermediate.large", None));
     assert_story!(machine, "not_carried");
+}
+
+/// A step sees an input by the name that the model writes, whose letters may be of the other case:
+/// DuckDB takes for one only those of ASCII (MG-REQ-0608).
+#[test]
+fn mg_req_0608_a_step_reads_an_input_however_it_is_written() {
+    let machine = Machine::new(&SHOP);
+    machine.write(
+        "code/models/year.model.yaml",
+        "pauta: 1\nname: gold.year\ninputs: {\"año\": intermediate.large}\n\
+         code: {duckdb: year.sql}\ncolumns: {total: int64}\n",
+    );
+    machine.write(
+        "code/models/year.sql",
+        "WITH a AS (\n  SELECT total FROM \"AÑO\"\n)\nSELECT total FROM a\n",
+    );
+    machine.preview(&asked("gold.year", Some("a")));
+    let story = machine.story();
+    assert!(story.contains("PreviewedStep"), "{story}");
 }

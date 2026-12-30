@@ -169,12 +169,14 @@ fn rows(parser: &dyn SqlParser, model: &ReadModel, columns: &Columns) -> Result<
         let output = comparable(output);
         own.iter().find(|name| comparable(name) == output).cloned()
     };
-    if own.len() == outputs.len() && outputs.iter().all(|(name, _)| declared(name).is_some()) {
-        for (output, _) in &mut outputs {
-            *output = declared(output).unwrap_or_default();
+    let names: Option<Vec<String>> = outputs.iter().map(|(name, _)| declared(name)).collect();
+    match names.filter(|names| names.len() == own.len()) {
+        Some(names) => {
+            for ((output, _), name) in outputs.iter_mut().zip(names) {
+                *output = name;
+            }
         }
-    } else {
-        outputs.clear();
+        None => outputs.clear(),
     }
     let mut rows = Rows::new();
     for (column, sources) in &outputs {

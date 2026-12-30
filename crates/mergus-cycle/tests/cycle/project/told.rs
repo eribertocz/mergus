@@ -44,6 +44,54 @@ fn mg_req_1122_6_a_run_writes_the_lineage_of_what_it_publishes() {
     assert_story!(machine, "told");
 }
 
+/// What a model asks for and Mergus does not run yet stops the run, a model that no report sees is
+/// told (MG-REQ-0389.2), and a wrong name says what to do.
+#[test]
+fn mg_req_0600_what_stops_a_model_is_told() {
+    let mut machine = Machine::new(&SHOP);
+    let warned = |machine: &Machine| -> Vec<(String, String)> {
+        let warnings = machine.view().unwrap().read.warnings;
+        let warnings = warnings.iter();
+        warnings
+            .map(|it| (it.path().to_owned(), it.to_string()))
+            .collect()
+    };
+    let warnings = warned(&machine);
+    let [(path, text)] = warnings.as_slice() else {
+        panic!("{warnings:?}");
+    };
+    assert_eq!(path, "code/models/apart.model.yaml");
+    assert!(text.contains("other.apart"), "{text}");
+    machine.write(SHOP[7].0, &format!("{}stored: false\n", SHOP[7].1));
+    machine.run(&["other.apart"]);
+    assert!(machine.story().contains("T214"), "{}", machine.story());
+    machine.write(
+        "code/sources/CRM.toml",
+        "kind = \"files\"\nlocation = \"crm\"\n",
+    );
+    machine.check();
+    let hint = "Rename it to the valid name the message suggests.";
+    assert!(machine.story().contains(hint), "{}", machine.story());
+}
+
+/// A model reads the results of two models, each by its own name (MG-REQ-0388).
+#[test]
+fn mg_req_0388_a_model_reads_two_results() {
+    let mut machine = Machine::new(&SHOP);
+    machine.write(
+        "code/models/both.model.yaml",
+        "pauta: 1\nname: gold.both\ninputs: {base: gold.base, total: intermediate.counted}\n\
+         code: {duckdb: both.sql}\ncolumns: {both: int64}\n",
+    );
+    machine.write(
+        "code/models/both.sql",
+        "SELECT base.id + \"count_star()\" AS both FROM base, total\n",
+    );
+    machine.run(&["gold.base", "intermediate.counted", "gold.both"]);
+    let story = machine.story();
+    assert!(story.contains("finished gold.both true"), "{story}");
+}
+
 /// MG-REQ-1038.2: what DuckDB says of a model that reads or gives personal data is not told.
 #[test]
 fn mg_req_1038_2_what_duckdb_says_of_personal_data_is_not_told() {

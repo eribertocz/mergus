@@ -6,8 +6,7 @@ use serde_json::{Map, Value};
 use super::Review;
 use crate::names::closest_name;
 use crate::pauta::{Declaration, comparable};
-use crate::sql::lex::{Token, TokenKind, tokens};
-use crate::sql::unquoted;
+use crate::sql::lex::tokens;
 
 /// The words that a table follows whose place the tree does not give.
 const BEFORE_A_TABLE: [&str; 3] = ["DESCRIBE", "SHOW", "SUMMARIZE"];
@@ -68,17 +67,14 @@ impl Review<'_> {
         (at < self.text.text.len()).then(|| self.text.written_at(at))
     }
 
-    /// The place of the name `table` after one of [`BEFORE_A_TABLE`].
-    pub(super) fn after_a_word(&self, table: &str) -> Option<usize> {
+    /// The place of the name after one of [`BEFORE_A_TABLE`], when the text begins with it: DuckDB
+    /// says no place there.
+    pub(super) fn after_a_word(&self) -> Option<usize> {
         let text = &self.file.text;
         let all = tokens(text)?;
-        let found: Vec<&Token> = all.iter().filter(|token| token.is_significant()).collect();
-        found.windows(2).find_map(|pair| {
-            let [word, name] = pair else { return None };
-            let shows = BEFORE_A_TABLE.iter().any(|it| word.is_word(text, it));
-            let is_name = matches!(name.kind, TokenKind::Word | TokenKind::Quoted);
-            let named = is_name && unquoted(name.of(text)).eq_ignore_ascii_case(table);
-            (shows && named).then_some(name.start)
-        })
+        let mut found = all.iter().filter(|token| token.is_significant());
+        let word = found.next()?;
+        let shows = BEFORE_A_TABLE.iter().any(|it| word.is_word(text, it));
+        found.next().filter(|_| shows).map(|name| name.start)
     }
 }

@@ -157,6 +157,45 @@ PreviewedStep {
     },
     warnings: [],
 }
+$ StepRequest { model: "intermediate.large", step: Some("wide"), offset: 0, limit: 10 }
+PreviewedStep {
+    step: "wide",
+    page: Page {
+        columns: [
+            ResultColumn {
+                name: "1",
+                data_type: "INTERVAL",
+            },
+            ResultColumn {
+                name: "2",
+                data_type: "INTERVAL",
+            },
+            ResultColumn {
+                name: "3",
+                data_type: "INTERVAL",
+            },
+        ],
+        rows: [
+            [
+                Some(
+                    "1 day",
+                ),
+                Some(
+                    "2 days",
+                ),
+                Some(
+                    "3 days",
+                ),
+            ],
+        ],
+        row_count: 1,
+    },
+    warnings: [],
+}
+$ StepRequest { model: "intermediate.large", step: Some("unread"), offset: 0, limit: 10 }
+refused:
+Diagnostic { code: "MG-0661", rule: Some("T202"), warning: false, message: "model `intermediate.large`, step `unread`: DuckDB cannot prepare the query: Binder Error: Referenced column \"nothing\" not found in FROM clause!\nCandidate bindings: \"id\"", location: None, hint: None, next: [], source: None }
+
 $ StepRequest { model: "intermediate.large", step: None, offset: 0, limit: 10 }
 PreviewedStep {
     step: "intermediate.large",

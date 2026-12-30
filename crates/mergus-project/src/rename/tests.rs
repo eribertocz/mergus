@@ -262,6 +262,7 @@ fn mg_req_0387_4_only_the_key_of_the_path_changes() {
         ),
         ("[\"a b\".x]\n", &["a b", "x"], "y", Some("[\"a b\".y]\n")),
         ("[x]\n", &["x"], "", Some("[\"\"]\n")),
+        ("[a_b.x-y]\n", &["a_b", "x-y"], "z", Some("[a_b.z]\n")),
         // The other key is there.
         ("[x]\n[y]\n", &["x"], "y", None),
         ("x = {}\ny = 1\n", &["x"], "y", None),
@@ -326,4 +327,50 @@ fn mg_req_0387_4_code_in_a_folder_and_the_identifier_follow_the_name() {
     );
     assert!(texts[1].2.contains("code: {duckdb: sql/b.sql}"));
     assert!(texts[0].2.starts_with("[model]\n\"gold.b\" = "));
+}
+
+/// Two models of a folder with one table share the section of its options: a person divides it.
+#[test]
+fn mg_req_0387_4_a_shared_section_changes_by_hand() {
+    let other = |folder: &str| {
+        let declared =
+            "pauta: 1\nname: silver.A\ncode: {duckdb: other.sql}\ncolumns: {id: int32}\n";
+        [
+            (format!("{folder}/A.model.yaml"), declared.to_owned()),
+            (format!("{folder}/other.sql"), "SELECT 1 AS id".to_owned()),
+            (
+                "code/models/mergus.toml".to_owned(),
+                "[a]\nevery = \"1h\"\n".to_owned(),
+            ),
+        ]
+    };
+    let planned = |folder: &str| {
+        let more = other(folder);
+        let more: Vec<(&str, &str)> = more.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+        let own = WrittenModel::sql("gold.a", &[], &["id: int32"], "SELECT 1 AS id");
+        plan(&project(&[own], &more), "gold.a", "gold.b")
+    };
+    let path = "code/models/mergus.toml".to_owned();
+    assert_eq!(
+        planned("code/models"),
+        Err(RenameError::ByHand { path, line: 1 })
+    );
+    let apart = planned("code/models/apart").unwrap();
+    let changed = texts(&apart)
+        .into_iter()
+        .find(|(path, ..)| path.ends_with("toml"));
+    assert!(changed.unwrap().2.starts_with("[b]\n"));
+}
+
+/// The line that a connection gains at the end of its file is told by its number.
+#[test]
+fn mg_req_0390_2_a_line_added_at_the_end_is_told() {
+    let source = "kind = \"database\"\nconnection = { secret = \"db\" }\n[tables.items]\n";
+    let items = WrittenModel::external("raw.items", &["id: int64"]);
+    let files = project(&[items], &[("code/sources/db.toml", source)]);
+    let found = plan(&files, "raw.items", "raw.things").unwrap();
+    let line = found.lines.iter().find(|it| it.path.ends_with("toml"));
+    let line = line.unwrap();
+    assert_eq!((line.line, line.before.as_str()), (4, ""));
+    assert_eq!(line.after, "name = \"things\"");
 }

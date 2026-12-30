@@ -3,7 +3,7 @@
 use mergus_adapter_ducklake::{manifest_location, qualified_table, store_catalog};
 use mergus_catalog::{CatalogStore, Publication, seal};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_cycle::{Asked, StepRequest, check_run, plan_run, publishes};
+use mergus_cycle::{Asked, ProjectView, StepRequest, check_run, plan_run, publishes};
 use mergus_plan::{Backfill, physical_name};
 use mergus_ports::{
     Database as _, DatabaseLocation, FileSystem as _, SqlText, Timestamp, quote_qualified, sql,
@@ -49,9 +49,13 @@ impl Machine {
     /// Publishes to `prod` a manifest of `tables`, each a model as the project defines it now and
     /// the query of its rows, in the store of `prod` when it has DuckLake.
     pub(super) fn publish(&self, tables: &[(&str, &str)]) {
-        let view = self.view().unwrap();
-        let asked = Asked::of(&self.ports(), &view, &[], None).unwrap();
-        let plan = plan_run(&self.ports(), &view, asked).unwrap().plan;
+        self.publish_as(&self.view().unwrap(), tables);
+    }
+
+    /// [`Self::publish`], with each model as `view` defines it.
+    fn publish_as(&self, view: &ProjectView, tables: &[(&str, &str)]) {
+        let asked = Asked::of(&self.ports(), view, &[], None).unwrap();
+        let plan = plan_run(&self.ports(), view, asked).unwrap().plan;
         let mut session = self.database.connect(&DatabaseLocation::InMemory).unwrap();
         let lake = store_catalog(&view.every.warehouse(&self.root()), None).unwrap();
         let location = manifest_location(&lake);
@@ -132,19 +136,23 @@ impl Machine {
         publishes(&view.every, self.env, &planned.plan)
     }
 
+    /// The project with a period of `daily`, which no declaration gives a table yet.
+    fn by_day(&self) -> ProjectView {
+        let mut view = self.view().unwrap();
+        let mut models = view.read.models.iter_mut();
+        let daily = models.find(|model| model.options.name == "gold.trade.daily");
+        let period = Setting {
+            value: json!("date_trunc('day', sold_at)"),
+            origin: Origin::Default,
+        };
+        let options = &mut daily.unwrap().options.options;
+        options.insert("partition_by".to_owned(), Effective::Single(period));
+        view
+    }
+
     /// The check of a backfill of `daily`.
     fn check_backfill(&self) {
-        let given = self.view().and_then(|mut view| {
-            // No declaration gives a table its periods yet.
-            let day = json!("date_trunc('day', sold_at)");
-            for model in &mut view.read.models {
-                let period = Setting {
-                    value: day.clone(),
-                    origin: Origin::Default,
-                };
-                let options = &mut model.options.options;
-                options.insert("partition_by".to_owned(), Effective::Single(period));
-            }
+        let given = Ok(self.by_day()).and_then(|view| {
             let ports = self.ports();
             let mut request = Asked::of(&ports, &view, &["gold.trade.daily"], None)?.request;
             let to = request.run_start.unwrap();
@@ -163,10 +171,8 @@ fn mg_req_1202_2_no_environment_writes_a_table_of_prod() {
     machine.env = "staging";
     machine.check_backfill();
     machine.env = "prod";
-    machine.publish(&[(
-        "gold.trade.daily",
-        "SELECT DATE '2026-01-02' AS sold_at, 1 AS n",
-    )]);
+    let daily = "SELECT DATE '2026-01-02' AS sold_at, 1 AS n";
+    machine.publish_as(&machine.by_day(), &[("gold.trade.daily", daily)]);
     machine.check_backfill();
     machine.env = "staging";
     machine.check();

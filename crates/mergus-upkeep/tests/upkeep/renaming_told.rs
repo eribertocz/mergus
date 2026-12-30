@@ -72,6 +72,9 @@ fn mg_req_0390_2_what_changes_is_told_before() {
         lines.contains(&"  +   orders: raw.sold".to_owned()),
         "{lines:?}"
     );
+    let moved = rename.files.iter().filter(|file| file.path != file.to);
+    let named = lines.iter().filter(|line| line.contains(" → ")).count();
+    assert!(moved.count() == named && named > 0, "{lines:?}");
     let result = told.result(copied, false);
     assert_eq!(
         (result.rows, result.changes, result.renamed),
@@ -147,6 +150,32 @@ fn mg_req_0390_1_the_files_of_a_model_say_that_its_rename_ended() {
     assert!(ends.is_sorted(), "{ends:?}");
     let count = ends.iter().filter(|it| **it).count();
     assert!(1 < count && count < ends.len(), "{ends:?}");
+}
+
+/// The rename of a model to another schema leaves each file where it is: what they say tells whether
+/// it ended.
+#[test]
+fn mg_req_0390_1_a_rename_that_changed_no_file_goes_back() {
+    let Some(database) = database() else { return };
+    let root = project(&database, "schema");
+    let names = ("gold.sales.ids", "gold.shop.ids");
+    let rename = plan(&root, names.0, names.1);
+    assert!(rename.files.iter().all(|file| file.path == file.to));
+    let before = state(&database, &root).1;
+    // The folder and the file of what changes are there, and the program ends.
+    let files = Ending::after(4);
+    let stopped = Renaming {
+        files: &files,
+        root: &root,
+        store: None,
+    };
+    stopped.apply(names, &rename, false).unwrap_err();
+    let next = Renaming {
+        files: &RealFileSystem,
+        ..stopped
+    };
+    assert!(next.settle().unwrap());
+    assert_eq!(state(&database, &root).1, before);
 }
 
 /// What the database says of a failure keeps its code.

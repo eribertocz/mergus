@@ -17,10 +17,9 @@ $ check
     "code/models/gold/trade/orders.sql": "gold.trade.orders",
 }
 $ check a backfill
-{
-    "code/models/gold/trade/daily.sql": "gold.trade.daily",
-    "code/models/gold/trade/orders.sql": "gold.trade.orders",
-}
+refused:
+Diagnostic { code: "MG-1202", rule: None, warning: false, message: "model `gold.trade.daily` would write the physical table `gold.trade.daily__be13a85e`, which the current `prod` manifest names; only `prod` writes it", location: None, hint: None, next: [], source: None }
+
 $ check a backfill
 {
     "code/models/gold/trade/daily.sql": "gold.trade.daily",

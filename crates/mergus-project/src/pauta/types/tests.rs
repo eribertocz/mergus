@@ -57,6 +57,7 @@ fn mg_req_0600_4_a_written_value_is_of_its_type() {
         ("int32", "1e3"),
         ("int8", "0"),
         ("decimal(4,2)", "5e-1"),
+        ("decimal(9,8)", "15e-7"),
         ("decimal(38,0)", "1e10"),
         ("float32", "0.5"),
         ("float64", "\"NaN\""),
@@ -79,11 +80,16 @@ fn mg_req_0600_4_a_written_value_is_of_its_type() {
         ("{map: {key: int32, value: string}}", "{\"1\": a}"),
         ("{map: {key: date, value: string}}", "{\"2026-01-01\": a}"),
         ("{map: {key: boolean, value: string}}", "{\"true\": a}"),
+        ("{map: {key: string, value: string}}", "{\"1\": a}"),
         ("int8", "null"),
     ];
     for (of, value) in good {
         assert!(holds(of, value), "{value} is a {of}");
     }
+    // An exponent of 1,000 is read, and no larger one.
+    let one = |zeros: usize| format!("0.{}1e{}", "0".repeat(zeros - 1), zeros);
+    assert!(holds("int8", &one(1000)));
+    assert!(!holds("int8", &one(1001)));
 }
 
 #[test]
@@ -116,6 +122,7 @@ fn mg_req_0600_4_a_written_value_of_another_type_is_told() {
         ("time", "\"13:45:00.\""),
         ("time", "\"13:45:00.1234567\""),
         ("timestamp", "\"2026-01-31 13:45:00\""),
+        ("timestamp", "\"2026-01-31T\""),
         ("timestamp", "\"2026-02-31T13:45:00\""),
         ("timestamp", "\"2026-01-31T25:45:00\""),
         ("timestamptz", "\"2026-01-31T13:45:00\""),
