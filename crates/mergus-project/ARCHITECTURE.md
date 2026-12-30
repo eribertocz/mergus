@@ -4,9 +4,14 @@
 
 | Type | Role |
 |---|---|
-| `Layout` | The models of a project |
-| `Model`, `ModelLanguage` | One model file: name, path, SQL or Python, publication |
-| `Publication` | `Gold { schema, table }` or `Intermediate` |
+| `Declaration`, `Column`, `Input`, `Code` | One `*.model.yaml` of Pauta, with the lines of its fields and the text of its code |
+| `Rule`, `Fault` | A rule of Pauta, and what breaks one: its file, line, column and text |
+| `Query` | The SQL of a model once read: the names of each input, its tree, and whether its data say its columns |
+| `DataType` | A type of Pauta and its equivalences with DuckDB |
+| `Layout` | The declarations and the models of a project |
+| `Model`, `ModelLanguage` | One declaration that is computed: name, path, SQL or Python |
+| `LoadedTable` | A table of a connection and its name in `raw` |
+| `Renamed`, `Rename`, `RenameError` | What a rename reads, the lines that it changes, and why there is none |
 | `ProjectError` | A problem with its `MG-####` code, message and path |
 | `NameKind` | What an invalid name names: model, folder, schema, source or seed |
 | `LayoutError` | A port failure, a broken bundled schema, or every `ProjectError` found |
@@ -15,12 +20,11 @@
 | `SecretForm`, `SecretUse` | How a secret reference is written; one reference of a file: key, form and line (MG-REQ-1008) |
 | `Source` | One source: the stem of its file, and the file |
 | `ConfigKind` | Project, source or folder, which picks the schema of `schemas/` of this crate |
-| `ModelOptions` | The effective options of one model, and its effective publication |
+| `ModelOptions` | The effective options of one model |
 | `Effective` | One option: a single `Setting`, or the `Setting` of each list item |
-| `Setting`, `Origin` | A JSON value and where it comes from: file and line, convention or default |
+| `Setting`, `Origin` | A JSON value and where it comes from: file and line, or default |
 | `Identifier`, `IdKind` | A stable identifier and the kind that picks its prefix |
 | `Renames` | The entries of `ids.toml`: current name to stored identifier |
-| `Macros`, `Macro` | The macros of `macros/`, by lowercase name: file, kind, definition, hash and the macros each calls |
 | `Seeds`, `Seed` | The seeds, their problems and warnings; each seed's columns, delimiter, header and hash |
 | `ProjectWarning` | A warning with its `MG-####` code and path, which never fails a read |
 | `PythonModel`, `PythonStep` | A `.py` model: its steps in file order, its result, its `lib` fingerprint inputs |
@@ -30,18 +34,22 @@
 | `ReadProject`, `ReadModel` | The whole project as stage 1 of a run gives it, and one model of it |
 | `Identifiers` | Gives each object its identifier and collects the ones given twice |
 
-Functions: `read_layout`, `read_configuration`, `read_model_options`, `is_valid_name`, `suggest_valid_name`, `closest_name`, `read_renames`, `derive_identifier`, `read_model_reads`, `read_macros`, `sql_calls`, `read_seeds`, `read_python_model` and `read_python_lib`.
+Functions: `read_layout`, `read_declarations`, `read_query`, `prepare_queries`, `check_result`, `declared_result`, `read_configuration`, `read_model_options`, `comparable`, `is_valid_name`, `suggest_valid_name`, `closest_name`, `read_renames`, `derive_identifier`, `read_sql_steps`, `read_seeds`, `read_python_model` and `read_python_lib`.
 
 ## Data flow
 
-1. The caller passes a `FileSystem` and the project root to `read_layout`.
-2. It lists `models/` depth first, entries in the port's sorted order. An entry the port can
-   list is a directory; any other is a file, and a model when it ends in `.sql` or `.py`.
-3. Each folder, schema and model name is checked as it is met; then the stems of
-   `sources/*.toml` and `seeds/*.csv`.
-4. Duplicate model names are found last, the first file in walking order being the original.
-5. With no problem it returns the `Layout`; otherwise every `ProjectError`, in that order.
-   Paths are relative to the root and separated by `/`.
+1. `files.rs` walks `models/` and `sources/`, entries in the port's sorted order, and reads every
+   `*.model.yaml` and the code that each names. `yaml.rs` keeps the line of every value.
+2. `schema.rs` checks each against the JSON schema of `vendor/pauta/` (`T002`), and `script.rs` the
+   restrictions of YAML that Pauta has (`T001`). With no fault it is a `Declaration`.
+3. `names.rs` writes the tables and columns that one says of another as they are declared.
+4. `fields.rs` and `values.rs` check each field against the whole project: `T0xx` and `T1xx`.
+5. `read_query` parses the SQL with the `SqlParser` port and walks its tree: a relation that is no
+   input or `WITH` in sight, a function out of the list and a statement that is no query are
+   `T202` and `T203`, with the line and the column in the file. `pivot.rs` reads each `PIVOT`, whose
+   tree says nothing of its source, from the text.
+6. `prepare_queries` makes an empty table for each input in one locked session, and compares what
+   DuckDB describes with the declared columns: `T202`, `T204` and `T205`.
 
 ## Configuration flow
 
@@ -56,14 +64,13 @@ Functions: `read_layout`, `read_configuration`, `read_model_options`, `is_valid_
 
 1. `read_model_options` takes the `Layout` and walks `models/` and its folders, sorted, reading
    each `mergus.toml` like the other configuration files.
-2. Top-level keys other than `all` that name no model of the folder are reported and removed;
+2. Top-level keys other than `all` that name no model of the folder, by its file, are reported
+   and removed;
    the rest is validated against `folder.schema.json`. Problems of a file are sorted by line,
    code and key.
 3. With no problem, each model gets its levels, most specific first: its section, `[all]` of
    its folder, then `[all]` of each parent up to `models/`, unless `inherit = false`.
-4. Each option of the phase takes the first level that sets it, else the convention
-   (`publish`) or its default; `checks` and `tags` take every level's items, first one wins.
-   `null` stands for an option with no value.
+4. Each option takes the first level that sets it, else its default; `null` stands for an option with no value.
 
 ## Identifiers flow
 
@@ -76,20 +83,11 @@ Functions: `read_layout`, `read_configuration`, `read_model_options`, `is_valid_
    MG-REQ-0369 with the first `<n>` from 0 whose result is not reserved.
 4. `finish` returns every identifier given to a second object, naming both and their files.
 
-## Reuse flow
+## Seeds flow
 
-1. `read_macros` lists `macros/*.sql`, sorted, and gives each file's text to
-   `Database::run_macros`, one fresh sandboxed session per file. A refusal or a changed
-   catalog row is `MG-0611`; the file's macros are grouped by lowercase name, overloads
-   together, and checked against that session's built-ins and the earlier files (`MG-0612`).
-2. With no problem, the calls of each macro are the function names of the `SqlParser` tree of
-   `SELECT <definition>` (scalar) or `<definition>` (table) that name a macro.
-3. `Macros::fingerprint_inputs` takes the calls of a model, from `sql_calls` on its text, and
-   follows them through the macros.
-4. `read_seeds` reads the valid configuration's `[seeds.*]` and the `seeds/*.csv` stems:
-   undeclared files, declarations without files and unknown types are problems; each declared
-   file is hashed and warns above `LARGE_SEED_BYTES`. Unknown seed keys are found by the
-   schema and reported as `MG-0615`.
+`read_seeds` reads the valid configuration's `[seeds.*]` and the `seeds/*.csv` stems: undeclared
+files, declarations without files and unknown types are problems; each declared file is hashed and
+warns above `LARGE_SEED_BYTES`. Unknown seed keys are found by the schema and reported as `MG-0615`.
 
 ## Python models flow
 
@@ -111,12 +109,14 @@ A file that does not parse stops at its syntax error, `MG-0626`, with its path.
 
 ## Dependencies
 
-- `mergus-ports`: the `FileSystem`, `SqlParser`, `Database` and `Python` ports and the Python tree, `MacroRun`, `is_column_type` and `PortError`.
+- `mergus-ports`: the `FileSystem`, `SqlParser`, `Database` and `Python` ports and the Python tree, `is_column_type` and `PortError`.
 - `mergus-contracts`: `canonical_json`, the RFC 8785 serializer, and `hash::sha256`, the
-  SHA-256 of derived identifiers, macros and seeds behind a Mergus interface (MG-REQ-0186).
+  SHA-256 of derived identifiers and seeds behind a Mergus interface (MG-REQ-0186).
 - `toml` 0.9.8, with `toml_parser` 1.0.4 in `Cargo.lock`: the last releases that parse TOML
   1.0 rather than 1.1.
 - `jsonschema` 0.63 without default features (no file or network resolution).
+- `saphyr-parser`: the events of YAML 1.2, with the place of each.
+- `icu_normalizer`: Unicode NFC, in which names are compared.
 - `serde_json`: the JSON values.
 - `thiserror`: derives the error types.
 - Base32 is written in this crate and tested against the vectors of RFC 4648.

@@ -1,5 +1,5 @@
 //! The environments of `project.toml` (MG-REQ-1206): `prod`, which always exists, and each
-//! `[environments.<name>]`, which overrides the store and the values of the parameters.
+//! `[environments.<name>]`, which overrides the store.
 
 use mergus_contracts::{Text, Told, displayed, text};
 use std::path::PathBuf;
@@ -82,8 +82,7 @@ impl Configuration {
     }
 
     /// The configuration seen from the environment `name`: its `[warehouse]` is the one of the
-    /// environment, or that of `prod` when it has none (MG-REQ-1206.2). A parameter has the
-    /// environment's value when it gives one (MG-REQ-0693.4). Nothing else changes
+    /// environment, or that of `prod` when it has none (MG-REQ-1206.2). Nothing else changes
     /// (MG-REQ-1206.1, MG-REQ-1206.4).
     ///
     /// # Errors
@@ -102,7 +101,6 @@ impl Configuration {
             });
         }
         Ok(Self {
-            parameters: self.parameters.for_environment(name),
             own_store: None,
             environment: Some(name.to_owned()),
             ..self.clone()

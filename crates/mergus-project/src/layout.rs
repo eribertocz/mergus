@@ -1,12 +1,50 @@
 //! Walking the project folders into a [`Layout`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use mergus_contracts::text;
 use mergus_ports::{FileSystem, PortError};
 
 use crate::error::{LayoutError, NameKind, ProjectError};
 use crate::names::{is_valid_name, suggest_valid_name};
+use crate::pauta::{Declaration, Fault, SUFFIX, comparable, read_declarations, relative};
+
+/// The folder of the files that people write.
+const CODE: &str = "code";
+
+/// The folder of the declarations and the code of the models.
+const MODELS: &str = "code/models";
+
+/// The folder of the connections and of what is said of the tables they load.
+const SOURCES: &str = "code/sources";
+
+/// The schema whose tables are published (MG-REQ-0389.1).
+const GOLD: &str = "gold";
+
+/// The schema of the loaded tables, whose declarations are external (MG-REQ-0387.2).
+pub const RAW: &str = "raw";
+
+/// The schemas that are not for models: those of Mergus and those that DuckDB and DuckLake keep
+/// for themselves (MG-REQ-0387.3).
+const RESERVED: [&str; 6] = [
+    "mergus",
+    RAW,
+    "main",
+    "temp",
+    "pg_catalog",
+    "information_schema",
+];
+
+/// Whether the table `name` is in a schema that is not for models.
+pub(crate) fn is_reserved(name: &str) -> bool {
+    let schema = comparable(name.split('.').next().unwrap_or_default());
+    RESERVED.contains(&schema.as_str())
+}
+
+/// The folders that a project had before its models were written in Pauta, and the text that says
+/// what takes the place of each (MG-REQ-0600.3).
+const FORMER: [&str; 2] = ["code/functions", "code/macros"];
 
 /// The language of a model file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -18,8 +56,7 @@ pub enum ModelLanguage {
 }
 
 impl ModelLanguage {
-    /// The engine of every step of a model in this language (MG-REQ-0671): `duckdb` or
-    /// `polars`.
+    /// The engine that computes a model in this language (MG-REQ-0671): `duckdb` or `polars`.
     #[must_use]
     pub fn engine(self) -> &'static str {
         match self {
@@ -29,78 +66,94 @@ impl ModelLanguage {
     }
 }
 
-/// Whether a model is published (MG-REQ-0304).
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Publication {
-    /// Published as `gold.<schema>.<table>`.
-    Gold {
-        /// The schema: the folder under `code/models/gold/`.
-        schema: String,
-        /// The table: the model name.
-        table: String,
-    },
-    /// Not published.
-    Intermediate,
-}
-
-/// One model: one `.sql` or `.py` file under `models/` (MG-REQ-0302).
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// One model: a declaration and the code it names (MG-REQ-0600.2).
+#[derive(Clone, Debug, PartialEq)]
 pub struct Model {
-    /// The file stem.
+    /// The name of its table, `<schema>.<table>` (MG-REQ-0387).
     pub name: String,
-    /// The path of the file, relative to the project root, separated by `/`.
+    /// The path of its code, relative to the project root, separated by `/`.
     pub path: String,
-    /// The language of the file.
+    /// The language of its code.
     pub language: ModelLanguage,
-    /// Whether and where it is published.
-    pub publication: Publication,
+    /// What it says of its table.
+    pub declaration: Declaration,
 }
 
 impl Model {
-    /// Returns the published name `gold.<schema>.<table>`, or `None` for an intermediate
-    /// model.
+    /// Whether the table `name` is published: every one of `gold`, and no other (MG-REQ-0389.1).
     #[must_use]
-    pub fn published_name(&self) -> Option<String> {
-        match &self.publication {
-            Publication::Gold { schema, table } => Some(format!("gold.{schema}.{table}")),
-            Publication::Intermediate => None,
+    pub fn is_published(name: &str) -> bool {
+        let schema = name.split('.').next().unwrap_or_default();
+        name.contains('.') && comparable(schema) == GOLD
+    }
+
+    /// The function that is this model, with the table that each of its parameters reads; `None`
+    /// for a model that is not of Python.
+    #[must_use]
+    pub fn python(&self) -> Option<(&str, BTreeMap<String, String>)> {
+        if self.language != ModelLanguage::Python {
+            return None;
         }
+        let code = self.declaration.code_of(crate::pauta::PYTHON)?;
+        let inputs = self.declaration.inputs.iter();
+        let inputs = inputs.map(|input| (input.local.clone(), input.table.clone()));
+        Some((&code.function, inputs.collect()))
+    }
+
+    /// The model of `declaration`; `None` when it is of an external table or has no code that
+    /// Mergus runs.
+    fn of(declaration: &Declaration) -> Option<Self> {
+        let sql = declaration.code_of(crate::pauta::DUCKDB);
+        let language = match sql {
+            Some(_) => ModelLanguage::Sql,
+            None => ModelLanguage::Python,
+        };
+        let code = sql.or_else(|| declaration.code_of(crate::pauta::PYTHON))?;
+        Some(Self {
+            name: declaration.name.clone(),
+            path: code.file.path.clone(),
+            language,
+            declaration: declaration.clone(),
+        })
     }
 }
 
 /// The files of a project.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layout {
-    /// The models, in walking order: the entries of each folder sorted by name, each folder
-    /// walked where it sorts.
+    /// The models, in the order of the paths of their declarations.
     pub models: Vec<Model>,
+    /// Every declaration, those of external tables included, in the order of their paths.
+    pub declarations: Vec<Declaration>,
 }
 
 /// Reads the layout of the project at `root` through `files`. A missing `models/`,
-/// `sources/` or `seeds/` folder is empty. File contents are never read (MG-REQ-0301).
+/// `sources/` or `seeds/` folder is empty.
 ///
 /// # Errors
 ///
 /// Fails with [`LayoutError::Port`] when the port fails, and with [`LayoutError::Invalid`]
-/// carrying every problem found: invalid names in walking order (`models/`, `sources/`,
-/// `seeds/`), then duplicate models.
+/// carrying every problem found: what the declarations break of Pauta, the names that are not
+/// for models, the files of `models/` that no declaration names, the folders of a former form,
+/// and the invalid names of `sources/` and `seeds/`.
 pub fn read_layout(files: &dyn FileSystem, root: &Path) -> Result<Layout, LayoutError> {
+    let (declarations, faults) = read_declarations(files, root, CODE, &[MODELS, SOURCES])?;
     let mut walk = Walk {
         files,
         root,
-        models: Vec::new(),
         problems: Vec::new(),
     };
-    let models = root.join("code/models");
-    if files.exists(&models)? {
-        walk.folder(files.list_dir(&models)?, &mut Vec::new())?;
-    }
-    walk.stems("code/sources", "toml", NameKind::Source)?;
+    walk.places(&declarations);
+    walk.unnamed(&declarations, &faults)?;
+    walk.problems
+        .splice(0..0, faults.into_iter().map(ProjectError::Pauta));
+    walk.former()?;
+    walk.stems(SOURCES, "toml", NameKind::Source)?;
     walk.stems("code/seeds", "csv", NameKind::Seed)?;
-    walk.duplicates();
     if walk.problems.is_empty() {
         Ok(Layout {
-            models: walk.models,
+            models: declarations.iter().filter_map(Model::of).collect(),
+            declarations,
         })
     } else {
         Err(LayoutError::Invalid(walk.problems))
@@ -111,54 +164,94 @@ pub fn read_layout(files: &dyn FileSystem, root: &Path) -> Result<Layout, Layout
 struct Walk<'a> {
     files: &'a dyn FileSystem,
     root: &'a Path,
-    models: Vec<Model>,
     problems: Vec<ProjectError>,
 }
 
 impl Walk<'_> {
-    /// Walks the `entries` of the folder `code/models/<folders>`. An entry is a directory when the
-    /// port can list it, and a file otherwise: the port has no other way to tell them apart.
-    fn folder(
-        &mut self,
-        entries: Vec<PathBuf>,
-        folders: &mut Vec<String>,
-    ) -> Result<(), PortError> {
-        for entry in entries {
-            let name = file_name(&entry);
-            if let Ok(children) = self.files.list_dir(&entry) {
-                let kind = if folders.len() == 1 && folders[0] == "gold" {
-                    NameKind::Schema
-                } else {
-                    NameKind::Folder
-                };
-                self.check_name(kind, &name, &entry);
-                folders.push(name);
-                self.folder(children, folders)?;
-                folders.pop();
-            } else if let Some(language) = model_language(&entry) {
-                self.model(&entry, language, folders);
+    /// Records an error for each of `declarations` whose table is in a schema that is not for it:
+    /// a model in one of Mergus, of DuckDB or of the loaded tables, and an external table out of
+    /// `raw` (MG-REQ-0387.3).
+    fn places(&mut self, declarations: &[Declaration]) {
+        for declaration in declarations {
+            let first = declaration.name.split('.').next().unwrap_or_default();
+            let wrong = if declaration.external {
+                comparable(first) != RAW
+            } else {
+                is_reserved(&declaration.name)
+            };
+            if wrong {
+                self.problems.push(ProjectError::WrongSchema {
+                    path: declaration.path.clone(),
+                    line: declaration.line_of(&["name"]),
+                    name: declaration.name.clone(),
+                    schema: first.to_owned(),
+                    external: declaration.external,
+                });
+            }
+        }
+    }
+
+    /// Records an error for each `.sql` and `.py` file of `models/` that none of `declarations`
+    /// names (MG-REQ-0600.2). The code beside a declaration of `faults` is not looked at, because
+    /// that one may name it.
+    fn unnamed(&mut self, declarations: &[Declaration], faults: &[Fault]) -> Result<(), PortError> {
+        let named: BTreeSet<&str> = declarations
+            .iter()
+            .flat_map(|declaration| declaration.files.iter().map(String::as_str))
+            .collect();
+        let broken: BTreeSet<&str> = faults
+            .iter()
+            .filter_map(|fault| fault.path.strip_suffix(SUFFIX))
+            .collect();
+        for path in self.code(MODELS)? {
+            let path = relative(self.root, &path);
+            let without = path
+                .rsplit_once('.')
+                .map_or(path.as_str(), |(stem, _)| stem);
+            if !named.contains(path.as_str()) && !broken.contains(without) {
+                self.problems.push(undeclared(&path));
             }
         }
         Ok(())
     }
 
-    /// Records the model file at `path`, in the folder `code/models/<folders>`.
-    fn model(&mut self, path: &Path, language: ModelLanguage, folders: &[String]) {
-        let name = stem(path);
-        self.check_name(NameKind::Model, &name, path);
-        let publication = match folders {
-            [gold, schema] if gold == "gold" => Publication::Gold {
-                schema: schema.clone(),
-                table: name.clone(),
-            },
-            _ => Publication::Intermediate,
-        };
-        self.models.push(Model {
-            name,
-            path: self.relative(path),
-            language,
-            publication,
-        });
+    /// The `.sql` and `.py` files of `folder`, at any depth, in walking order.
+    fn code(&self, folder: &str) -> Result<Vec<PathBuf>, PortError> {
+        let mut found = Vec::new();
+        let start = self.root.join(folder);
+        if self.files.exists(&start)? {
+            self.code_in(&start, &mut found)?;
+        }
+        Ok(found)
+    }
+
+    /// Adds to `found` the `.sql` and `.py` files of `folder`. An entry is a directory when the
+    /// port can list it, and a file otherwise: the port has no other way to tell them apart.
+    fn code_in(&self, folder: &Path, found: &mut Vec<PathBuf>) -> Result<(), PortError> {
+        for entry in self.files.list_dir(folder)? {
+            if self.files.list_dir(&entry).is_ok() {
+                self.code_in(&entry, found)?;
+            } else if entry
+                .extension()
+                .is_some_and(|extension| extension == "sql" || extension == "py")
+            {
+                found.push(entry);
+            }
+        }
+        Ok(())
+    }
+
+    /// Records an error for each file of code in a folder of a former form (MG-REQ-0600.3).
+    fn former(&mut self) -> Result<(), PortError> {
+        for folder in FORMER {
+            for path in self.code(folder)? {
+                let path = relative(self.root, &path);
+                let accepted = text!("project-former-macros");
+                self.problems
+                    .push(ProjectError::FormerForm { path, accepted });
+            }
+        }
+        Ok(())
     }
 
     /// Checks the stems of the `*.<extension>` files directly in the folder `folder`.
@@ -183,70 +276,35 @@ impl Walk<'_> {
             self.problems.push(ProjectError::InvalidName {
                 kind,
                 name: name.to_owned(),
-                path: self.relative(path),
+                path: relative(self.root, path),
                 suggestion: suggest_valid_name(name),
             });
         }
     }
+}
 
-    /// Records an error for every model whose name an earlier model has: the two files of one
-    /// model when they differ only in their extension (MG-REQ-0677.4), two models otherwise
-    /// (MG-REQ-0303).
-    fn duplicates(&mut self) {
-        let mut first: BTreeMap<&str, &str> = BTreeMap::new();
-        for model in &self.models {
-            if let Some(earlier) = first.get(model.name.as_str()) {
-                let (name, first, second) = (
-                    model.name.clone(),
-                    (*earlier).to_owned(),
-                    model.path.clone(),
-                );
-                let same = Path::new(earlier).with_extension("")
-                    == Path::new(&model.path).with_extension("");
-                self.problems.push(if same {
-                    ProjectError::TwoLanguages {
-                        name,
-                        first,
-                        second,
-                    }
-                } else {
-                    ProjectError::DuplicateModel {
-                        name,
-                        first,
-                        second,
-                    }
-                });
-            } else {
-                first.insert(&model.name, &model.path);
-            }
+/// The error of the code at `path` that no declaration names, with the one it lacks: its name is
+/// that of the file, in the schema `gold` or `intermediate` that its folders say.
+fn undeclared(path: &str) -> ProjectError {
+    let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
+    let (table, extension) = file.rsplit_once('.').unwrap_or((file, ""));
+    let schema = match folder.split_once(&format!("/{GOLD}")) {
+        Some((_, below)) if below.is_empty() || below.starts_with('/') => {
+            format!("{GOLD}{}", below.replace('/', "."))
         }
+        _ => "intermediate".to_owned(),
+    };
+    let engine = match extension {
+        "py" => crate::pauta::PYTHON,
+        _ => crate::pauta::DUCKDB,
+    };
+    ProjectError::Undeclared {
+        path: path.to_owned(),
+        declaration: format!("{folder}/{table}{SUFFIX}"),
+        lines: format!(
+            "pauta: 1\nname: {schema}.{table}\ncode: {{{engine}: {file}}}\ncolumns:\n  id: int64"
+        ),
     }
-
-    /// Returns `path` relative to the project root, its components separated by `/`.
-    fn relative(&self, path: &Path) -> String {
-        let relative = path.strip_prefix(self.root).unwrap_or(path);
-        relative
-            .components()
-            .map(|component| component.as_os_str().to_string_lossy())
-            .collect::<Vec<_>>()
-            .join("/")
-    }
-}
-
-/// Returns the language of a model file, from its extension.
-fn model_language(path: &Path) -> Option<ModelLanguage> {
-    match path.extension()?.to_str()? {
-        "sql" => Some(ModelLanguage::Sql),
-        "py" => Some(ModelLanguage::Python),
-        _ => None,
-    }
-}
-
-/// Returns the last component of `path` as text.
-fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
 }
 
 /// Returns the stem of `path` as text.

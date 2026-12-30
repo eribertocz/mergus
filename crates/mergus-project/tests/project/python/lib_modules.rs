@@ -5,10 +5,10 @@ use std::path::Path;
 
 use mergus_contracts::hash::sha256_hex;
 use mergus_ports::FileSystem;
-use mergus_project::{LayoutError, Parameters, PythonModel, read_python_lib, read_python_model};
+use mergus_project::{LayoutError, PythonModel, read_python_lib, read_python_model};
 use mergus_sim::SimFileSystem;
 
-use super::{MODELS, fixture, known, python};
+use super::{MODELS, fixture, inputs, python};
 
 /// The root of the project of this test.
 const ROOT: &str = "/project";
@@ -45,13 +45,7 @@ pub(super) fn read(name: &str, modules: &[(&str, &str)]) -> Result<PythonModel, 
     let found = MODELS.iter().find(|(fixture, _, _)| *fixture == name);
     let source = found.map_or("", |(_, text, _)| *text);
     let path = format!("code/models/{name}.py");
-    read_python_model(
-        &path,
-        source.as_bytes(),
-        &known(Parameters::default()),
-        &lib,
-        &python,
-    )
+    read_python_model((&path, name), source.as_bytes(), &inputs(), &lib, &python)
 }
 
 fn hash(fixture: &str) -> String {

@@ -106,20 +106,6 @@
       "examples": [{"webhook": {"secret": "alerts_url"}, "signing_key": {"secret": "alerts_key"}}],
       "$ref": "#/$defs/alerts"
     },
-    "parameters": {
-      "description": "The parameters the steps read, each by its name, a lowercase identifier other than a run parameter; its literal gives its type and its value (MG-REQ-0693).",
-      "default": {},
-      "examples": [{"country": "PE", "threshold": 1000, "countries": ["PE", "BO", "CL"]}],
-      "type": "object",
-      "additionalProperties": false,
-      "patternProperties": {
-        "^[a-z][a-z0-9_]{0,62}$": {
-          "description": "One parameter.",
-          "examples": ["PE", 1000, ["PE", "BO", "CL"]],
-          "$ref": "#/$defs/parameter"
-        }
-      }
-    },
     "strict_integrity": {
       "description": "Whether a failed Menura integrity check also blocks the publication; false by default (MG-REQ-0805).",
       "default": false,
@@ -161,7 +147,7 @@
       "additionalProperties": false,
       "patternProperties": {
         "^[a-z][a-z0-9-]{0,39}$": {
-          "description": "One environment: its store, that of `prod` when it has none, and its values of the parameters (MG-REQ-1206.1, MG-REQ-1206.2, MG-REQ-0693.2).",
+          "description": "One environment: its store, that of `prod` when it has none (MG-REQ-1206.1, MG-REQ-1206.2).",
           "examples": [{"warehouse": {"location": "partner"}}],
           "type": "object",
           "additionalProperties": false,
@@ -170,20 +156,6 @@
               "description": "The store of the environment, with the keys of `[warehouse]`; that of `prod` when it has none (MG-REQ-1206.1).",
               "examples": [{"location": "partner"}],
               "$ref": "#/$defs/warehouse"
-            },
-            "parameters": {
-              "description": "The environment's value of each parameter that differs from `[parameters]`, which declares it, of the same type (MG-REQ-0693.2).",
-              "default": {},
-              "examples": [{"country": "BO"}],
-              "type": "object",
-              "additionalProperties": false,
-              "patternProperties": {
-                "^[a-z][a-z0-9_]{0,62}$": {
-                  "description": "The value of one parameter.",
-                  "examples": ["BO"],
-                  "$ref": "#/$defs/parameter"
-                }
-              }
             }
           }
         }
@@ -285,14 +257,6 @@
     }
   },
   "$defs": {
-    "parameter": {
-      "description": "The value of a parameter: a string, a number, a boolean, a local date, a date-time, or an array of values of one of these types (MG-REQ-0693).",
-      "type": ["string", "number", "boolean", "array"],
-      "items": {
-        "description": "One value of the list.",
-        "type": ["string", "number", "boolean"]
-      }
-    },
     "warehouse": {
       "description": "A store: its folder, its catalog, its data and whether it is encrypted (MG-REQ-0538.5).",
       "type": "object",

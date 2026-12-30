@@ -178,7 +178,6 @@ fn arrays_and_references() {
 fn mg_req_0363_folder_files_are_checked() {
     let fs = project(&[
         ("code/project.toml", "name = \"sales\"\n"),
-        ("code/models/sales/orders.sql", "select 1\n"),
         ("code/models/sales/mergus.toml", "[all]\ntoken = \"abc\"\n"),
     ])
     .unwrap();

@@ -7,8 +7,8 @@ use std::sync::Arc;
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
-    Extension, LoadedExtension, MacroRun, PortError, PostgresSource, Resources, ResultColumn,
-    SessionLimit, SessionLock, SqlText, SqlValue,
+    Extension, LoadedExtension, PortError, PostgresSource, Resources, ResultColumn, SessionLimit,
+    SessionLock, SqlText, SqlValue,
 };
 
 use super::SimCrash;
@@ -80,11 +80,6 @@ impl Database for CrashingDatabase {
 
     fn session_limit(&self) -> Option<SessionLimit> {
         self.inner.session_limit()
-    }
-
-    fn run_macros(&self, script: &SqlText) -> Result<MacroRun, PortError> {
-        self.crash.enter("macros")?;
-        self.inner.run_macros(script)
     }
 }
 

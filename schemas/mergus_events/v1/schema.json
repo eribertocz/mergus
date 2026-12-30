@@ -126,6 +126,10 @@
       "description": "One sentence that says what to do next.",
       "type": "string"
     },
+    "rule": {
+      "description": "The rule of Pauta that the diagnostic is about, such as `T203`; absent when it is about none.",
+      "type": "string"
+    },
     "next": {
       "description": "Command-line invocations that address the diagnostic; never run automatically.",
       "type": "array",
@@ -284,7 +288,7 @@
           "$ref": "#/$defs/preview"
         },
         "parameters": {
-          "description": "`ls --parameters`: the parameters of the project.",
+          "description": "No command gives it: a project has no parameters since models are declarations.",
           "type": "array",
           "items": {
             "description": "One parameter.",
@@ -298,6 +302,10 @@
         "catalog_move": {
           "description": "`catalog move`: the catalog and operations moved, or with `--dry-run` what would be.",
           "$ref": "#/$defs/catalog_move"
+        },
+        "table_renamed": {
+          "description": "`mv`: the table that has another name, or with `--dry-run` what would change.",
+          "$ref": "#/$defs/table_renamed"
         }
       }
     },
@@ -331,6 +339,41 @@
           "description": "Whether the catalog is on a server, whose user and password each reader gives.",
           "type": "boolean"
         }
+      }
+    },
+    "table_renamed": {
+      "description": "Another name for a table, in the files of the project and in the store.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to", "rows", "changes", "readers", "lines", "renamed"],
+      "properties": {
+        "from": { "description": "The name it had.", "type": "string" },
+        "to": { "description": "The name it takes.", "type": "string" },
+        "rows": { "description": "The rows copied; 0 for a model, whose table is computed again.", "type": "integer" },
+        "changes": { "description": "The rows of its changes copied.", "type": "integer" },
+        "readers": {
+          "description": "The models that read it, whose `inputs` change.",
+          "type": "array",
+          "items": { "description": "The name of one model.", "type": "string" }
+        },
+        "lines": {
+          "description": "The lines that change.",
+          "type": "array",
+          "items": { "description": "One line.", "$ref": "#/$defs/changed_line" }
+        },
+        "renamed": { "description": "Whether it was renamed: `false` with `--dry-run`.", "type": "boolean" }
+      }
+    },
+    "changed_line": {
+      "description": "One line of a file that changes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "line", "before", "after"],
+      "properties": {
+        "file": { "description": "The path of the file, relative to the project root, with `/`.", "type": "string" },
+        "line": { "description": "The line, from 1.", "type": "integer" },
+        "before": { "description": "What it says.", "type": "string" },
+        "after": { "description": "What it will say.", "type": "string" }
       }
     },
     "catalog_move": {
@@ -600,7 +643,7 @@
           }
         },
         "numbered": {
-          "description": "The columns stored under a numbered name.",
+          "description": "Always empty: no column is stored under a numbered name since models are declarations.",
           "type": "array",
           "items": {
             "description": "One line, as printed for a person.",
@@ -740,7 +783,7 @@
           }
         },
         "parameters": {
-          "description": "The parameters the step was run with.",
+          "description": "Always empty: a step has no parameters since models are declarations.",
           "type": "array",
           "items": {
             "description": "One parameter.",

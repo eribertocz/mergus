@@ -33,13 +33,7 @@
           {}
         ]
       ],
-      "parameters": [
-        {
-          "name": "region",
-          "value": "\"north\"",
-          "origin": "--param"
-        }
-      ]
+      "parameters": []
     }
   }
 }

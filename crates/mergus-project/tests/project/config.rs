@@ -65,6 +65,7 @@ fn mg_req_0306_source_name_is_file_stem() {
             line: 3,
             key: "sources".to_owned(),
             suggestion: None,
+            instead: None,
         }]
     );
 }
@@ -83,12 +84,14 @@ fn mg_req_0316_unknown_key_rejected_with_suggestion() {
                 line: 2,
                 key: "mergos".to_owned(),
                 suggestion: Some("mergus".to_owned()),
+                instead: None,
             },
             ProjectError::UnknownKey {
                 path: "code/project.toml".to_owned(),
                 line: 5,
                 key: "warehouse.locatio".to_owned(),
                 suggestion: Some("location".to_owned()),
+                instead: None,
             },
         ]
     );
@@ -171,7 +174,7 @@ fn mg_req_0361_configuration_schemas_are_closed() {
 
 /// The keywords MG-REQ-0361 allows: those of contract schemas and its additions, and the
 /// `examples` that MG-REQ-0733.7 asks of every key of `[schedule]` and `[[triggers]]`.
-const KEYWORDS: [&str; 20] = [
+const KEYWORDS: [&str; 22] = [
     "$schema",
     "$id",
     "$defs",
@@ -190,6 +193,8 @@ const KEYWORDS: [&str; 20] = [
     "patternProperties",
     "minimum",
     "maximum",
+    "minItems",
+    "uniqueItems",
     "default",
     "examples",
 ];
@@ -265,10 +270,13 @@ fn mg_req_0362_only_due_keys_are_known() {
     let project: serde_json::Value = serde_json::from_str(ConfigKind::Project.schema()).unwrap();
     let keys = project["properties"].as_object().unwrap().keys();
     // MG-REQ-1124.1 adds `[alerts]`; MG-REQ-0733 adds `[schedule]` and `[[triggers]]`.
-    // MG-REQ-1550.2 adds `[cache]`, MG-REQ-0682 `[python]` and MG-REQ-0693 `[parameters]`.
-    let due = "alerts cache environments files limits mergus name operations parameters promotion \
+    // MG-REQ-1550.2 adds `[cache]` and MG-REQ-0682 `[python]`.
+    let due = "alerts cache environments files limits mergus name operations promotion \
                python schedule seeds strict_integrity triggers warehouse";
-    assert!(keys.eq(due.split_whitespace()));
+    assert_eq!(
+        keys.collect::<Vec<_>>(),
+        due.split_whitespace().collect::<Vec<_>>()
+    );
     assert_eq!(project["required"], serde_json::json!(["name"]));
     let store = &project["$defs"]["warehouse"]["properties"];
     let store_keys: Vec<&String> = store.as_object().unwrap().keys().collect();

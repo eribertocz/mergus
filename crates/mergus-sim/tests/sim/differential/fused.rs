@@ -116,21 +116,18 @@ fn steps() -> Vec<ModelStep> {
             engine: Engine::Duckdb,
             columns: columns(SQL[0].2),
             reads: Vec::new(),
-            detected: Vec::new(),
         },
         ModelStep {
             name: SQL[1].0.to_owned(),
             engine: Engine::Duckdb,
             columns: columns(SQL[1].2),
             reads: reads("usd", &["id", "usd"]),
-            detected: Vec::new(),
         },
         ModelStep {
             name: "score".to_owned(),
             engine: Engine::Polars,
             columns: columns(&[("id", "BIGINT"), ("score", "DOUBLE")]),
             reads: reads("twice", &["id", "twice"]),
-            detected: Vec::new(),
         },
     ]
 }
@@ -217,16 +214,8 @@ fn duckdb(
     output: (&str, SchemaRef, std::path::PathBuf),
 ) -> Segment {
     Segment {
-        sql,
-        params: Vec::new(),
-        macros: Vec::new(),
-        catalogs: Vec::new(),
-        snapshot: None,
-        duckdb_files: Vec::new(),
-        postgres: Vec::new(),
-        in_place: Vec::new(),
         inputs: vec![shared(input.0, input.1, input.2)],
-        output: shared(output.0, output.1, output.2),
+        ..Segment::new(sql, shared(output.0, output.1, output.2))
     }
 }
 

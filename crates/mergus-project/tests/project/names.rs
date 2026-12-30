@@ -1,6 +1,18 @@
 //! Tests of the name rules.
 
-use mergus_project::{closest_name, is_valid_name, suggest_valid_name};
+use mergus_project::{
+    NameKind, closest_name, closest_table, is_table_name, is_valid_name, suggest_valid_name,
+};
+
+#[test]
+fn mg_req_0359_a_table_without_its_schema_finds_the_whole_name() {
+    let names = ["gold.sales.orders", "intermediate.orders", "raw.lines"];
+    assert_eq!(closest_table("raw.line", names), Some("raw.lines"));
+    assert_eq!(closest_table("odrers", names), Some("gold.sales.orders"));
+    assert_eq!(closest_table("lines", names), Some("raw.lines"));
+    assert_eq!(closest_table("x.lines", ["raw.sales.lines"]), None);
+    assert_eq!(closest_table("customers", names), None);
+}
 
 #[test]
 fn mg_req_0359_closest_name_by_edit_distance() {
@@ -47,6 +59,32 @@ fn mg_req_0360_invalid_name_gets_valid_suggestion() {
     }
     let long = "A".repeat(70);
     assert_eq!(suggest_valid_name(&long), "a".repeat(63));
+}
+
+/// MG-REQ-0608: a table has a name in any language, short enough for a file.
+#[test]
+fn mg_req_0608_a_table_name_is_in_any_language() {
+    for valid in ["a", "Año", "2024-x", &"ñ".repeat(63)] {
+        assert!(is_table_name(valid), "{valid:?}");
+    }
+    for invalid in [
+        "",
+        "two words",
+        "a.b",
+        "a/b",
+        "a\tb",
+        "a\u{0}",
+        &"ñ".repeat(64),
+    ] {
+        assert!(!is_table_name(invalid), "{invalid:?}");
+    }
+}
+
+/// MG-REQ-0305: the error of a name says what it names.
+#[test]
+fn mg_req_0305_what_a_name_is_of() {
+    assert_eq!(NameKind::Source.to_string(), "source");
+    assert_eq!(NameKind::Seed.to_string(), "seed");
 }
 
 #[test]

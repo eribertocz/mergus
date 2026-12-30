@@ -2,14 +2,13 @@
 
 use std::path::Path;
 
-use mergus_ports::{FileSystem, PortError};
 use mergus_project::{
     IdKind, Identifier, Identifiers, LayoutError, Renames, derive_identifier, read_layout,
     read_renames,
 };
-use mergus_sim::SimFileSystem;
+use mergus_sim::WrittenModel;
 
-const ROOT: &str = "/project";
+use crate::declared::{ROOT, model, project};
 
 /// The derived identifiers of MG-REQ-0369, computed outside Mergus with Python's `hashlib`
 /// and `base64.b32encode`.
@@ -21,23 +20,12 @@ const ERP_ORDERS: &str = "stb_uvqsge53kt6pqv4s";
 const ERP_ORDERS_AMOUNT: &str = "col_fnaymokm4mwblmaz";
 const FACT_SALES_AMOUNT: &str = "col_2tx5cwlgfpqk77cy";
 
-/// Writes `files`, given relative to the root, into a simulated file system.
-fn project(files: &[(&str, &str)]) -> Result<SimFileSystem, PortError> {
-    let fs = SimFileSystem::new();
-    fs.create_dir_all(Path::new(ROOT))?;
-    for (path, contents) in files {
-        let path = Path::new(ROOT).join(path);
-        if let Some(parent) = path.parent() {
-            fs.create_dir_all(parent)?;
-        }
-        fs.write(&path, contents.as_bytes())?;
-    }
-    Ok(fs)
-}
-
 /// Returns the identifiers of the models of a simulated project, by model name.
-fn model_ids(files: &[(&str, &str)]) -> Result<Vec<(String, String)>, String> {
-    let fs = project(files).map_err(|error| error.to_string())?;
+fn model_ids(
+    models: &[WrittenModel],
+    more: &[(&str, &str)],
+) -> Result<Vec<(String, String)>, String> {
+    let fs = project(models, more);
     let layout = read_layout(&fs, Path::new(ROOT)).map_err(|error| error.to_string())?;
     let renames = read_renames(&fs, Path::new(ROOT)).map_err(|error| error.to_string())?;
     let mut ids = Identifiers::new(&renames);
@@ -72,21 +60,19 @@ macro_rules! id {
 
 #[test]
 fn mg_req_0209_identifiers_survive_renames() {
-    let before = model_ids(&[("code/models/staging/fact_sales.sql", "")]).unwrap();
-    let moved = model_ids(&[("code/models/marts/deep/fact_sales.sql", "")]).unwrap();
+    let sales = |folder| [model("gold.fact_sales").at(folder)];
+    let before = model_ids(&sales("code/models/staging"), &[]).unwrap();
+    let moved = model_ids(&sales("code/models/marts/deep"), &[]).unwrap();
     assert_eq!(before, moved);
-    assert_eq!(before[0].1, FACT_SALES);
 
-    let ids_toml = format!("[model]\nfact_orders = \"{FACT_SALES}\"\n");
-    let renamed = model_ids(&[
-        ("code/models/staging/fact_orders.sql", ""),
-        ("code/ids.toml", &ids_toml),
-    ])
-    .unwrap();
+    let ids_toml = format!("[model]\n\"gold.fact_orders\" = \"{}\"\n", before[0].1);
+    let more = [("code/ids.toml", ids_toml.as_str())];
+    let renamed = model_ids(&[model("gold.fact_orders")], &more).unwrap();
     assert_eq!(
         renamed,
-        vec![("fact_orders".to_owned(), FACT_SALES.to_owned())]
+        [("gold.fact_orders".to_owned(), before[0].1.clone())]
     );
+    let ids_toml = format!("[model]\nfact_orders = \"{FACT_SALES}\"\n");
 
     // A column keeps its identifier when its table is renamed.
     let renames = Renames::parse("code/ids.toml", &ids_toml).unwrap();
@@ -245,12 +231,12 @@ fn mg_req_0370_renamed_object_keeps_identifier() {
 /// `ids.toml` is read at the project root; a missing file has no entry (MG-REQ-0370.1).
 #[test]
 fn mg_req_0370_ids_toml_read_at_project_root() {
-    let fs = project(&[]).unwrap();
+    let fs = project(&[], &[]);
     assert_eq!(
         read_renames(&fs, Path::new(ROOT)).unwrap(),
         Renames::default()
     );
-    let fs = project(&[("code/ids.toml", "[other]\n")]).unwrap();
+    let fs = project(&[], &[("code/ids.toml", "[other]\n")]);
     match read_renames(&fs, Path::new(ROOT)) {
         Err(LayoutError::Invalid(found)) => assert_eq!(found[0].code(), "MG-0310"),
         other => panic!("expected problems, got {other:?}"),

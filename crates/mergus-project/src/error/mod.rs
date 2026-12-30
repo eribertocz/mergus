@@ -2,36 +2,23 @@
 
 // size: every problem of a configuration file is a variant of one enum
 
-use mergus_contracts::{Text, Told, Value, displayed, text};
+use mergus_contracts::{Text, Told, displayed, text};
 use std::fmt;
 
 use mergus_ports::PortError;
 
+use crate::pauta::Fault;
+
 mod access;
-mod edit;
-mod parameters;
 mod python;
-mod steps;
 mod warning;
 
-pub use edit::{StepEditError, StepEditRefusal};
-pub use parameters::ParameterError;
 pub use python::PythonModelError;
-pub use steps::StepError;
 pub use warning::ProjectWarning;
-mod format;
-
-use format::{cycle_names, cycle_references};
 
 /// The kind of a name checked by MG-REQ-0305.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum NameKind {
-    /// A model: the stem of a `.sql` or `.py` file under `models/`.
-    Model,
-    /// A folder: a directory under `models/`, other than a schema.
-    Folder,
-    /// A schema: a directory directly under `code/models/gold/`.
-    Schema,
     /// A source: the stem of a `code/sources/*.toml` file.
     Source,
     /// A seed: the stem of a `code/seeds/*.csv` file.
@@ -41,9 +28,6 @@ pub enum NameKind {
 impl fmt::Display for NameKind {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
-            Self::Model => "model",
-            Self::Folder => "folder",
-            Self::Schema => "schema",
             Self::Source => "source",
             Self::Seed => "seed",
         })
@@ -53,24 +37,6 @@ impl fmt::Display for NameKind {
 /// A problem of the project. Paths are relative to the project root, separated by `/`.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ProjectError {
-    /// Two model files have the same stem (MG-REQ-0303).
-    DuplicateModel {
-        /// The model name.
-        name: String,
-        /// The path of the first file, in walking order.
-        first: String,
-        /// The path of the later file.
-        second: String,
-    },
-    /// A model has a `.sql` and a `.py` file (MG-REQ-0677.4).
-    TwoLanguages {
-        /// The model name.
-        name: String,
-        /// The path of the first file, in walking order.
-        first: String,
-        /// The path of the later file.
-        second: String,
-    },
     /// A name is not a lowercase identifier (MG-REQ-0305).
     InvalidName {
         /// What the name names.
@@ -101,6 +67,8 @@ pub enum ProjectError {
         key: String,
         /// The closest key allowed at that place (MG-REQ-0359).
         suggestion: Option<String>,
+        /// For a key that a former version had, what says it now (MG-REQ-0391.2).
+        instead: Option<Text>,
     },
     /// A value has the wrong type, is invalid, or a required key is missing (MG-REQ-0316).
     InvalidValue {
@@ -126,15 +94,6 @@ pub enum ProjectError {
         code: &'static str,
         /// What is wrong.
         message: Text,
-    },
-    /// The value of `partition_by` is not a period of a column (MG-REQ-0658.1).
-    InvalidPartition {
-        /// The path of the file.
-        path: String,
-        /// The line of the value, from 1.
-        line: usize,
-        /// The key, dotted from the root of the file.
-        key: String,
     },
     /// A string value contains `${`, `{{` or `{%` (MG-REQ-0364).
     Expression {
@@ -184,7 +143,7 @@ pub enum ProjectError {
         /// The key, dotted from the root of the file.
         key: String,
     },
-    /// A section of a folder `mergus.toml` names no model file of its folder (MG-REQ-0331).
+    /// A section of a folder `mergus.toml` names no model of its folder (MG-REQ-0331).
     UnknownSection {
         /// The path of the file.
         path: String,
@@ -233,83 +192,6 @@ pub enum ProjectError {
         /// The path of the file that declares the later object.
         path: String,
     },
-    /// A `.sql` model reads a table the project does not know (MG-REQ-0307, MG-REQ-0373).
-    UnknownReference {
-        /// The path of the model.
-        path: String,
-        /// The line of the reference, from 1.
-        line: usize,
-        /// The column of the reference, from 1, in Unicode scalar values.
-        column: usize,
-        /// The reference as written, its parts joined by `.`.
-        name: String,
-        /// The closest known table (MG-REQ-0359).
-        suggestion: Option<String>,
-    },
-    /// A `.sql` model is not one read-only `SELECT` (MG-REQ-0308, MG-REQ-0374).
-    ForbiddenSql {
-        /// The path of the model.
-        path: String,
-        /// The line of the construct, from 1.
-        line: usize,
-        /// The column of the construct, from 1, in Unicode scalar values.
-        column: usize,
-        /// The rejected construct.
-        construct: Text,
-    },
-    /// The references of `.sql` models form a cycle (MG-REQ-0375).
-    ModelCycle {
-        /// Every model of the cycle in reference order, from the first in name order.
-        models: Vec<String>,
-        /// For each model of `models`, the path of its file and the line, from 1, of its
-        /// reference to the next model of the cycle.
-        references: Vec<(String, usize)>,
-    },
-    /// DuckDB refuses to bind a `.sql` model against its inputs (MG-REQ-0604).
-    UnpreparableSql {
-        /// The path of the model.
-        path: String,
-        /// What DuckDB reports.
-        message: Text,
-    },
-    /// A `.sql` model has a positional parameter (MG-REQ-0603).
-    PositionalParameter {
-        /// The path of the model.
-        path: String,
-        /// The line of the parameter, from 1.
-        line: usize,
-        /// The column of the parameter, from 1.
-        column: usize,
-        /// The parameter as written, such as `?` or `$1`.
-        written: String,
-    },
-    /// A macro file holds a statement DuckDB refuses, or creates an object other than a
-    /// macro (MG-REQ-0641.2).
-    ForbiddenMacroFile {
-        /// The path of the macro file.
-        path: String,
-        /// DuckDB's refusal, or the objects the file creates.
-        reason: Text,
-    },
-    /// Two macros have one name, compared without case (MG-REQ-0642).
-    DuplicateMacro {
-        /// The name of the later macro.
-        name: String,
-        /// The path of the earlier file, in the sorted order of `macros/`.
-        first: String,
-        /// The path of the later file.
-        path: String,
-    },
-    /// A macro has the name of a DuckDB built-in function or of a macro of Mergus, such as
-    /// `as_of`, compared without case (MG-REQ-0642).
-    MacroShadowsBuiltin {
-        /// The name of the macro.
-        name: String,
-        /// The path of its file.
-        path: String,
-        /// The name of the built-in, as DuckDB or Mergus gives it.
-        builtin: String,
-    },
     /// A `code/seeds/<name>.csv` has no `[seeds.<name>]` in `project.toml` (MG-REQ-0645.2).
     UndeclaredSeed {
         /// The seed name.
@@ -350,12 +232,56 @@ pub enum ProjectError {
         /// The type given.
         type_name: String,
     },
-    /// A problem of a parameter (MG-REQ-0693 to MG-REQ-0695).
-    Parameter(#[from] Box<ParameterError>),
-    /// A problem of the steps of a model (MG-REQ-0671, MG-REQ-0672, MG-REQ-0676).
-    Step(#[from] StepError),
-    /// A step operation that cannot be done (MG-REQ-0377.8).
-    StepEdit(#[from] StepEditError),
+    /// What a declaration or its code breaks of Pauta (MG-REQ-0600.4).
+    Pauta(#[from] Fault),
+    /// A `.sql` or `.py` file of `models/` that no declaration names (MG-REQ-0600.2).
+    Undeclared {
+        /// The path of the file.
+        path: String,
+        /// The path of the declaration that it lacks.
+        declaration: String,
+        /// How that declaration begins.
+        lines: String,
+    },
+    /// A file of a form that models had before they were written in Pauta (MG-REQ-0600.3).
+    FormerForm {
+        /// The path of the file.
+        path: String,
+        /// The form accepted.
+        accepted: Text,
+    },
+    /// A table is declared in a schema that is not for it (MG-REQ-0387.3).
+    WrongSchema {
+        /// The path of the declaration.
+        path: String,
+        /// The line of its name, from 1.
+        line: usize,
+        /// The name of the table.
+        name: String,
+        /// The first part of its name.
+        schema: String,
+        /// Whether it is of an external table, whose schema is `raw`.
+        external: bool,
+    },
+    /// Two connections load a table of one name (MG-REQ-0387.2).
+    RepeatedTable {
+        /// The path of the later connection.
+        path: String,
+        /// The line of the table, from 1.
+        line: usize,
+        /// The name of both, `raw.<table>`.
+        name: String,
+        /// The earlier connection.
+        first: String,
+        /// The path of the earlier connection.
+        first_path: String,
+        /// The later connection.
+        second: String,
+        /// The table in the later connection.
+        table: String,
+        /// The name proposed for the later one, without its schema.
+        proposed: String,
+    },
     /// A problem of a `.py` model (MG-REQ-0612 to MG-REQ-0616).
     Python(#[from] PythonModelError),
 }
@@ -364,16 +290,6 @@ impl Told for ProjectError {
     // size: one table: the message of each error
     fn text(&self) -> Text {
         match self {
-            Self::DuplicateModel {
-                name,
-                first,
-                second,
-            } => text!("project-duplicate-model", name, first, second),
-            Self::TwoLanguages {
-                name,
-                first,
-                second,
-            } => text!("project-two-languages", name, first, second),
             Self::InvalidName {
                 kind,
                 name,
@@ -395,7 +311,15 @@ impl Told for ProjectError {
                 path,
                 line,
                 key,
+                instead: Some(instead),
+                ..
+            } => text!("project-former-key", path, line, key, instead),
+            Self::UnknownKey {
+                path,
+                line,
+                key,
                 suggestion,
+                ..
             } => text!("project-unknown-key", path, line, key).suggesting(suggestion.as_deref()),
             Self::InvalidValue {
                 path,
@@ -411,9 +335,6 @@ impl Told for ProjectError {
                 message,
                 ..
             } => text!("project-invalid-test", path, line, message),
-            Self::InvalidPartition { path, line, key } => {
-                text!("project-invalid-partition", path, line, key)
-            }
             Self::Expression { path, line, key } => text!("project-expression", path, line, key),
             Self::LiteralSecret { path, line, key } => {
                 text!("project-literal-secret", path, line, key)
@@ -478,45 +399,6 @@ impl Told for ProjectError {
                 path,
                 identifier
             ),
-            Self::UnknownReference {
-                path,
-                line,
-                column,
-                name,
-                suggestion,
-            } => text!("project-unknown-reference", path, line, column, name)
-                .suggesting(suggestion.as_deref()),
-            Self::ForbiddenSql {
-                path,
-                line,
-                column,
-                construct,
-            } => text!("project-forbidden-sql", path, line, column, construct),
-            Self::ModelCycle { models, references } => text!(
-                "project-model-cycle",
-                models = cycle_names(models),
-                references = Value::Listed(cycle_references(models, references), "; ")
-            ),
-            Self::UnpreparableSql { path, message } => {
-                text!("project-unpreparable-sql", path, message)
-            }
-            Self::PositionalParameter {
-                path,
-                line,
-                column,
-                written,
-            } => text!("project-positional-parameter", path, line, column, written),
-            Self::ForbiddenMacroFile { path, reason } => {
-                text!("project-forbidden-macro-file", path, reason)
-            }
-            Self::DuplicateMacro { name, first, path } => {
-                text!("project-duplicate-macro", name, first, path)
-            }
-            Self::MacroShadowsBuiltin {
-                name,
-                path,
-                builtin,
-            } => text!("project-macro-shadows-builtin", path, name, builtin),
             Self::UndeclaredSeed { name, path } => text!("project-undeclared-seed", path, name),
             Self::SeedWithoutFile { name, path, line } => {
                 text!("project-seed-without-file", path, line, name)
@@ -535,9 +417,47 @@ impl Told for ProjectError {
                 key,
                 type_name,
             } => text!("project-unknown-seed-type", path, line, key, type_name),
-            Self::Parameter(error) => error.text(),
-            Self::Step(error) => error.text(),
-            Self::StepEdit(error) => error.text(),
+            Self::Pauta(fault) => fault.text(),
+            Self::Undeclared {
+                path,
+                declaration,
+                lines,
+            } => text!("project-undeclared", path, declaration, lines),
+            Self::FormerForm { path, accepted } => text!("project-former", path, accepted),
+            Self::WrongSchema {
+                path,
+                line,
+                name,
+                external: true,
+                ..
+            } => text!("project-external-schema", path, line, name),
+            Self::WrongSchema {
+                path,
+                line,
+                name,
+                schema,
+                ..
+            } => text!("project-wrong-schema", path, line, name, schema),
+            Self::RepeatedTable {
+                path,
+                line,
+                name,
+                first,
+                first_path,
+                second,
+                table,
+                proposed,
+            } => text!(
+                "project-repeated-table",
+                path,
+                line,
+                name,
+                first,
+                first_path,
+                second,
+                table,
+                proposed
+            ),
             Self::Python(error) => error.text(),
         }
     }

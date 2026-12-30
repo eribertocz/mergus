@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::{
-    Configuration, Identifier, KnownTables, Layout, Macros, ModelOptions, ProjectWarning, Seeds,
+    Configuration, Declaration, Identifier, Layout, ModelOptions, ProjectWarning, Query, Seeds,
 };
 
 /// One model of the read project.
@@ -12,22 +12,21 @@ use crate::{
 pub struct ReadModel {
     /// Its effective options.
     pub options: ModelOptions,
+    /// What it says of its table.
+    pub declaration: Declaration,
     /// Its stable identifier.
     pub identifier: Identifier,
-    /// The text of its file.
+    /// The text of its code.
     pub code: String,
+    /// What its SQL reads; `None` for a model in Python.
+    pub query: Option<Query>,
     /// The code its fingerprint and definition hash take: its parsed tree for a
     /// `.sql` model, its text for a `.py` one (MG-REQ-1204.1, MG-REQ-1204.2).
     pub definition_code: String,
     /// The texts of its tests its fingerprint and definition hash take (MG-REQ-0806.8).
     pub tests: Vec<String>,
-    /// The tables it reads: a model bare, a raw table as `raw.<table>`.
+    /// The tables it reads, each once, in the order of their names.
     pub inputs: Vec<String>,
-    /// The parameters it reads, of the project and of the run (MG-REQ-0696).
-    pub parameters: Vec<String>,
-    /// `macro:<name>` to the hash of each macro of the project it calls, directly or through
-    /// other macros (MG-REQ-0644.1).
-    pub macros: BTreeMap<String, String>,
 }
 
 /// The output of stage 1: the project in canonical form.
@@ -41,8 +40,6 @@ pub struct ReadProject {
     pub configuration: Configuration,
     /// Its models, in walking order.
     pub models: Vec<ReadModel>,
-    /// Its macros; empty when `macros/` was not read.
-    pub macros: Macros,
     /// Its seeds.
     pub seeds: Seeds,
     /// Whether its `.py` models were read with the project's Python; without, what they
@@ -53,13 +50,21 @@ pub struct ReadProject {
     pub warnings: Vec<ProjectWarning>,
 }
 
-impl ReadProject {
-    /// What the steps of its models may name, with the values of its configuration.
+impl ReadModel {
+    /// The table of each input by its local name (MG-REQ-0388).
     #[must_use]
-    pub fn known(&self) -> KnownTables {
-        let options: Vec<ModelOptions> = self.models.iter().map(|m| m.options.clone()).collect();
-        KnownTables::new(&self.layout, &self.configuration)
-            .with_options(&options)
-            .with_macros(&self.macros)
+    pub fn tables(&self) -> BTreeMap<String, String> {
+        let inputs = self.declaration.inputs.iter();
+        inputs
+            .map(|it| (it.local.clone(), it.table.clone()))
+            .collect()
+    }
+}
+
+impl ReadProject {
+    /// The declaration of the table `name`.
+    #[must_use]
+    pub fn declaration(&self, name: &str) -> Option<&Declaration> {
+        self.layout.declarations.iter().find(|it| it.name == name)
     }
 }

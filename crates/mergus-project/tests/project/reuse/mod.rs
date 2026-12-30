@@ -1,9 +1,5 @@
-//! Tests of macros (MG-REQ-0641, MG-REQ-0642, MG-REQ-0644) and seeds (MG-REQ-0645,
-//! MG-REQ-0646). The sandboxed sessions are those of the real `Database` (see
-//! `mg_req_0641_macros_read_from_the_catalog` in `mergus-ports`); the trees are written by
-//! hand in the shape `json_serialize_sql` gives: only the nodes the walk reads.
+//! Tests of seeds (MG-REQ-0645, MG-REQ-0646).
 
-mod macros;
 mod seeds;
 
 use std::path::Path;

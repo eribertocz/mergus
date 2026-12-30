@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
-    Extension, FileSystem, LoadedExtension, MacroRun, PortError, Resources, ResultColumn,
-    SessionLimit, SessionLock, SqlText, SqlValue,
+    Extension, FileSystem, LoadedExtension, PortError, Resources, ResultColumn, SessionLimit,
+    SessionLock, SqlText, SqlValue,
 };
 
 use crate::rng::lock;
@@ -149,10 +149,6 @@ impl Database for SeenDatabase<'_> {
     fn session_limit(&self) -> Option<SessionLimit> {
         self.database.session_limit()
     }
-
-    fn run_macros(&self, script: &SqlText) -> Result<MacroRun, PortError> {
-        self.database.run_macros(script)
-    }
 }
 
 /// A database that [`SeenDatabase`] gave with a limit or a folder of its own.
@@ -198,10 +194,6 @@ impl Database for Telling {
 
     fn session_limit(&self) -> Option<SessionLimit> {
         self.database.session_limit()
-    }
-
-    fn run_macros(&self, script: &SqlText) -> Result<MacroRun, PortError> {
-        self.database.run_macros(script)
     }
 }
 

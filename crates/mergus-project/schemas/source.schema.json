@@ -116,7 +116,7 @@
       "type": "object",
       "additionalProperties": false,
       "patternProperties": {
-        "^[a-z][a-z0-9_]{0,62}$": { "description": "The options of the table of this name.", "examples": [{"key": "sale_id", "incremental": "updated_at", "deletes": {"column": "is_deleted"}}], "$ref": "#/$defs/table" }
+        "^[^.\\s/\\\\:*?\"<>|\\u0000-\\u001f]{1,63}$": { "description": "The options of the table of this name.", "examples": [{"key": "sale_id", "incremental": "updated_at", "deletes": {"column": "is_deleted"}}], "$ref": "#/$defs/table" }
       }
     },
     "file_tables": {
@@ -124,7 +124,7 @@
       "type": "object",
       "additionalProperties": false,
       "patternProperties": {
-        "^[a-z][a-z0-9_]{0,62}$": { "description": "The options of the table of this name.", "examples": [{"path": "orders/*.parquet", "format": "parquet", "key": "order_id"}], "$ref": "#/$defs/file_table" }
+        "^[^.\\s/\\\\:*?\"<>|\\u0000-\\u001f]{1,63}$": { "description": "The options of the table of this name.", "examples": [{"path": "orders/*.parquet", "format": "parquet", "key": "order_id"}], "$ref": "#/$defs/file_table" }
       }
     },
     "table": {
@@ -132,6 +132,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "name": { "description": "The name of the table in raw, when it is not that of the table itself: raw.<name> (MG-REQ-0387.2).", "examples": ["shop_orders"], "$ref": "#/$defs/table_name" },
         "key": { "description": "The business key.", "examples": ["sale_id", ["country", "day"]], "$ref": "#/$defs/key" },
         "incremental": { "description": "The column that marks new and changed rows, as the table gives it (MG-REQ-0305.1).", "examples": ["updated_at"], "$ref": "#/$defs/column" },
         "overlap": { "description": "How far before the last mark a read starts.", "default": "1 hour", "examples": ["6 hours"], "$ref": "#/$defs/duration" },
@@ -149,6 +150,7 @@
           "additionalProperties": false,
           "required": ["path", "format"],
           "properties": {
+            "name": { "description": "The name of the table in raw, when it is not that of the table itself: raw.<name> (MG-REQ-0387.2).", "examples": ["shop_orders"], "$ref": "#/$defs/table_name" },
             "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "examples": ["order_id", ["Order ID", "Line"]], "$ref": "#/$defs/raw_key" },
             "deletes": { "description": "How deleted rows are found, a logical-delete column or none: the file is the unit of change (MG-REQ-0451.4).", "default": "none", "examples": [{"column": "is_deleted"}], "$ref": "#/$defs/file_deletes" },
             "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "examples": ["orders/*.parquet", ["2025/*.parquet", "2026/*.parquet"]], "$ref": "#/$defs/globs" },
@@ -165,6 +167,7 @@
           "additionalProperties": false,
           "required": ["path", "format", "header", "names"],
           "properties": {
+            "name": { "description": "The name of the table in raw, when it is not that of the table itself: raw.<name> (MG-REQ-0387.2).", "examples": ["shop_orders"], "$ref": "#/$defs/table_name" },
             "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "examples": ["order_id", ["Order ID", "Line"]], "$ref": "#/$defs/raw_key" },
             "deletes": { "description": "How deleted rows are found, a logical-delete column or none: the file is the unit of change (MG-REQ-0451.4).", "default": "none", "examples": [{"column": "is_deleted"}], "$ref": "#/$defs/file_deletes" },
             "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "examples": ["orders/*.parquet", ["2025/*.parquet", "2026/*.parquet"]], "$ref": "#/$defs/globs" },
@@ -190,6 +193,7 @@
           "additionalProperties": false,
           "required": ["path", "format"],
           "properties": {
+            "name": { "description": "The name of the table in raw, when it is not that of the table itself: raw.<name> (MG-REQ-0387.2).", "examples": ["shop_orders"], "$ref": "#/$defs/table_name" },
             "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "examples": ["order_id", ["Order ID", "Line"]], "$ref": "#/$defs/raw_key" },
             "deletes": { "description": "How deleted rows are found, a logical-delete column or none: the file is the unit of change (MG-REQ-0451.4).", "default": "none", "examples": [{"column": "is_deleted"}], "$ref": "#/$defs/file_deletes" },
             "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "examples": ["orders/*.parquet", ["2025/*.parquet", "2026/*.parquet"]], "$ref": "#/$defs/globs" },
@@ -214,6 +218,7 @@
           "additionalProperties": false,
           "required": ["path", "format", "range"],
           "properties": {
+            "name": { "description": "The name of the table in raw, when it is not that of the table itself: raw.<name> (MG-REQ-0387.2).", "examples": ["shop_orders"], "$ref": "#/$defs/table_name" },
             "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "examples": ["order_id", ["Order ID", "Line"]], "$ref": "#/$defs/raw_key" },
             "deletes": { "description": "How deleted rows are found, a logical-delete column or none: the file is the unit of change (MG-REQ-0451.4).", "default": "none", "examples": [{"column": "is_deleted"}], "$ref": "#/$defs/file_deletes" },
             "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "examples": ["orders/*.parquet", ["2025/*.parquet", "2026/*.parquet"]], "$ref": "#/$defs/globs" },
@@ -237,6 +242,7 @@
           "additionalProperties": false,
           "required": ["path", "format"],
           "properties": {
+            "name": { "description": "The name of the table in raw, when it is not that of the table itself: raw.<name> (MG-REQ-0387.2).", "examples": ["shop_orders"], "$ref": "#/$defs/table_name" },
             "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "examples": ["order_id", ["Order ID", "Line"]], "$ref": "#/$defs/raw_key" },
             "deletes": { "description": "How deleted rows are found, a logical-delete column or none: the file is the unit of change (MG-REQ-0451.4).", "default": "none", "examples": [{"column": "is_deleted"}], "$ref": "#/$defs/file_deletes" },
             "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "examples": ["orders/*.parquet", ["2025/*.parquet", "2026/*.parquet"]], "$ref": "#/$defs/globs" },
@@ -261,7 +267,7 @@
       "type": "object",
       "additionalProperties": false,
       "patternProperties": {
-        "^[a-z][a-z0-9_]{0,62}\\.[\\s\\S]+$": { "description": "The decision of the column `<table>.<column>`: a table name of MG-REQ-0305, then the column exactly as the table gives it (MG-REQ-0305.1).", "examples": ["block", {"allow": true, "reason": "needed to answer support requests"}], "$ref": "#/$defs/pii_decision" }
+        "^[^.\\s/\\\\:*?\"<>|\\u0000-\\u001f]{1,63}\\.[\\s\\S]+$": { "description": "The decision of the column `<table>.<column>`: a table name of MG-REQ-0608, then the column exactly as the table gives it (MG-REQ-0305.1).", "examples": ["block", {"allow": true, "reason": "needed to answer support requests"}], "$ref": "#/$defs/pii_decision" }
       }
     },
     "pii_decision": {
@@ -303,6 +309,11 @@
       "description": "A lowercase identifier (MG-REQ-0305).",
       "type": "string",
       "pattern": "^[a-z][a-z0-9_]{0,62}$"
+    },
+    "table_name": {
+      "description": "The name of a table, of any language: from 1 to 63 characters, without a dot, a space or a character that a file name cannot hold (MG-REQ-0608).",
+      "type": "string",
+      "pattern": "^[^.\\s/\\\\:*?\"<>|\\u0000-\\u001f]{1,63}$"
     },
     "key": {
       "description": "A column, or a non-empty list of columns, as the table gives them (MG-REQ-0305.1).",

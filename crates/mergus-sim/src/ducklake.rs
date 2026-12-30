@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, MacroRun, Message, PortError, PostgresSource, ResultColumn, SqlText, SqlValue,
+    LoadedExtension, Message, PortError, PostgresSource, ResultColumn, SqlText, SqlValue,
 };
 
 use crate::rng::{Rate, SimRng, lock};
@@ -87,10 +87,6 @@ impl Database for SimDuckLake {
 
     fn connect_files(&self, location: &Path) -> Result<Box<dyn DatabaseConnection>, PortError> {
         Ok(self.connection(self.database.connect_files(location)?))
-    }
-
-    fn run_macros(&self, script: &SqlText) -> Result<MacroRun, PortError> {
-        self.database.run_macros(script)
     }
 }
 

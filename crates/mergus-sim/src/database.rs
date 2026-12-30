@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, MacroRun, Message, Operation, Place, PortError, PortName, ResultColumn,
-    SqlText, SqlValue,
+    LoadedExtension, Message, Operation, Place, PortError, PortName, ResultColumn, SqlText,
+    SqlValue,
 };
 
 use crate::rng::{Rate, SimRng, lock};
@@ -43,7 +43,6 @@ struct Shared {
     schemas: Mutex<Vec<(String, Vec<SqlValue>, Described)>>,
     described: Mutex<Vec<(String, Vec<SqlValue>)>>,
     created: Mutex<Vec<CreatedTable>>,
-    macro_runs: Mutex<BTreeMap<String, MacroRun>>,
 }
 
 /// What the real database answered when it described a query: its columns, or its refusal.
@@ -103,7 +102,6 @@ impl SimDatabase {
                 schemas: Mutex::new(Vec::new()),
                 described: Mutex::new(Vec::new()),
                 created: Mutex::new(Vec::new()),
-                macro_runs: Mutex::new(BTreeMap::new()),
             }),
         }
     }
@@ -221,12 +219,6 @@ impl SimDatabase {
         known.push((metadata, encrypted));
     }
 
-    /// Records what the real database's sandboxed session showed when it ran the macro file
-    /// `script` (MG-REQ-0641), replacing an earlier answer.
-    pub fn record_macro_run(&self, script: impl Into<String>, run: MacroRun) {
-        lock(&self.shared.macro_runs).insert(script.into(), run);
-    }
-
     /// Records `answer` for `sql` with `params`, replacing an earlier one.
     fn record(&self, sql: String, params: Vec<SqlValue>, answer: Answer) {
         let mut answers = lock(&self.shared.answers);
@@ -244,15 +236,6 @@ impl Database for SimDatabase {
             shared: Arc::clone(&self.shared),
             loaded: Vec::new(),
         }))
-    }
-
-    /// Fails with [`PortError::NotFound`] when nothing was recorded for `script`.
-    fn run_macros(&self, script: &SqlText) -> Result<MacroRun, PortError> {
-        self.shared.enter(script.as_str())?;
-        lock(&self.shared.macro_runs)
-            .get(script.as_str())
-            .cloned()
-            .ok_or_else(|| unrecorded(format!("a recorded macro run for `{script}`")))
     }
 }
 
@@ -317,7 +300,10 @@ impl DatabaseConnection for SimConnection {
         lock(&self.shared.schemas)
             .iter()
             .find(|(recorded, bound, _)| recorded == sql.as_str() && bound.as_slice() == params)
-            .map(|(_, _, answer)| answer.clone().map_err(PortError::Refused))
+            .map(|(_, _, answer)| {
+                let refused = |said| PortError::Refused { said, line: None };
+                answer.clone().map_err(refused)
+            })
             .unwrap_or_else(|| Err(unrecorded(format!("a recorded schema for `{sql}`"))))
     }
 

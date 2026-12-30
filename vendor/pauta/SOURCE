@@ -1,0 +1,15 @@
+# Pauta files vendored by Mergus, copied byte for byte from the commit below (MG-REQ-0600.1).
+# Each file line gives the SHA-256 of the copied bytes and the path of the file, here and there.
+repository https://github.com/eribertocz/pauta-spec
+commit 5951f0186e941fa4b69fd240c0035574c74e86bc
+file cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 LICENSE
+file 50d33b783f7fe0b762e32a1fc303d91866e962b1b7535ae11e14ba22098178de conformance/README.md
+file a0ae58ccf7684befde0c4cc01545c67f4ab8bad553404d949e3d4689c2f4c241 conformance/execute.yaml
+file 7c727e9ca5f670ff363e6bf0fe6a27d57b369657adbf6fbfe94677e71ea0080b conformance/validate.yaml
+file ee17f1f31c5350471dafaea61fa6c38d661f13adde9702ddda51380d26bb04e2 schema/model.schema.json
+file 83f262f9041517984d34171a7887f7b34b20599368e1d554a5df6ee36f670050 spec/0-purpose.md
+file f3bc4e035d9407980422658425b7b22014d492cd80a599514c59853ab278acdf spec/1-core.md
+file f8b674e9e2f6d5f3dc708c002c233ee319fa589ca88de851cabd4734c7e0ae29 spec/2-parts.md
+file 9890b7533e69c56d35d10c624cbb80381826d639389e5240aa66a2207a95aa5b spec/3-history.md
+file 2db528b0e8f57a9af9d81367b531dd886c5c02de0cdce93bbf0ba7c2f9a0035a spec/errors.md
+file 54a8cd61ca29435e8f7d443ed33597004a9c67ab8b758c0a53af01ec9b5510fe spec/types.md

@@ -10,7 +10,7 @@ use mergus_engine_polars::{
     Input, Model, Output, Parameter, Rows as ReadRows, Source, Step, execute_model,
 };
 use mergus_ports::real::{RealFileSystem, RealPython};
-use mergus_ports::{CancelToken, Message, PortError, SqlText, SqlValue};
+use mergus_ports::{CancelToken, Message, PortError, SqlText};
 
 use crate::differential::draw::{Draw, orders, orders_schema};
 use crate::differential::real::{Real, read_ipc, scratch, write, write_ipc};
@@ -37,7 +37,6 @@ def ranked(orders):
 struct Sql {
     name: &'static str,
     sql: &'static str,
-    params: fn() -> Vec<SqlValue>,
     output: fn() -> SchemaRef,
     ordered: bool,
 }
@@ -46,8 +45,7 @@ struct Sql {
 const STEPS: [Sql; 2] = [
     Sql {
         name: "usd",
-        sql: "SELECT id, amount * rate AS amount_usd FROM orders WHERE amount > ?",
-        params: || vec![SqlValue::Double(250.0)],
+        sql: "SELECT id, amount * rate AS amount_usd FROM orders WHERE amount > 250.0",
         output: || {
             Arc::new(Schema::new(vec![
                 Field::new("id", DataType::Int64, true),
@@ -60,7 +58,6 @@ const STEPS: [Sql; 2] = [
         name: "ranked",
         sql: "SELECT id, amount, rate FROM orders WHERE rate IS NOT NULL \
               ORDER BY amount DESC NULLS LAST, id",
-        params: Vec::new,
         output: orders_schema,
         ordered: true,
     },
@@ -98,16 +95,11 @@ pub fn agree(real: &Real, seed: u64) {
 /// The result of `step` run by DuckDB on the orders at `input`, through `output`.
 fn in_duckdb(real: &Real, step: &Sql, input: &Path, output: &Path) -> Rows {
     let segment = Segment {
-        sql: SqlText::external(step.sql),
-        params: (step.params)(),
-        macros: Vec::new(),
-        catalogs: Vec::new(),
-        snapshot: None,
-        duckdb_files: Vec::new(),
-        postgres: Vec::new(),
-        in_place: Vec::new(),
         inputs: vec![shared("orders", orders_schema(), input.to_path_buf())],
-        output: shared(step.name, (step.output)(), output.to_path_buf()),
+        ..Segment::new(
+            SqlText::external(step.sql),
+            shared(step.name, (step.output)(), output.to_path_buf()),
+        )
     };
     run_segment(
         &real.database,

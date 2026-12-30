@@ -1,5 +1,6 @@
-//! The effective options of each model, from the folder `mergus.toml` files, with the origin
-//! of every value (MG-REQ-0332 to MG-REQ-0335, MG-REQ-0367).
+//! The effective options of each model: when and how it runs, from the folder `mergus.toml` files
+//! (MG-REQ-0332, MG-REQ-0391), and what its declaration says of its table, with the origin of
+//! every value (MG-REQ-0367).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -9,21 +10,19 @@ use serde_json::{Map, Value, json};
 
 use super::convert::Segment;
 use super::folder::{ALL, FolderFile, parent, read_folders};
-use crate::sql::PARTITION_BY;
-use crate::{Layout, LayoutError, Model, PartitionBy, Publication};
+use crate::pauta::comparable;
+use crate::{Declaration, Layout, LayoutError, Model};
 
 /// Where the effective value of an option comes from (MG-REQ-0367).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Origin {
-    /// A folder `mergus.toml`.
+    /// A declaration or a folder `mergus.toml`.
     File {
         /// The path of the file, relative to the project root, separated by `/`.
         path: String,
         /// The line of the key, from 1.
         line: usize,
     },
-    /// The folder of the model: `publish` of MG-REQ-0304.
-    Convention,
     /// The default of the option.
     Default,
 }
@@ -42,10 +41,9 @@ pub struct Setting {
 pub enum Effective {
     /// An option taken whole from the most specific level that sets it.
     Single(Setting),
-    /// A list option, `checks`, `warnings` or `tags`: the union of every level, one origin per
-    /// item (MG-REQ-0333). It is empty, its default, when no level sets it. An item of
-    /// `checks` or `warnings` written as a table is the table of that test alone, such as
-    /// `{ "not_null": "*_id" }` (MG-REQ-0806.5).
+    /// A list option, `checks`, `warnings` or `tags`, with one origin per item. An item of
+    /// `checks` or `warnings` is the table of that test alone, such as
+    /// `{ "row_count_change": 20 }` (MG-REQ-0806.5).
     List(Vec<Setting>),
 }
 
@@ -54,55 +52,42 @@ pub enum Effective {
 pub struct ModelOptions {
     /// The model name.
     pub name: String,
-    /// The path of its file, relative to the project root.
+    /// The path of its code, relative to the project root.
     pub path: String,
-    /// Its publication: the effective `publish`, which overrides the folder rule.
-    pub publication: Publication,
-    /// Every option of the phase, by name; `warnings` only when some level sets a test in it.
+    /// Every option, by name; `warnings` only when some level sets a test in it.
     pub options: BTreeMap<String, Effective>,
 }
 
-/// How the effective value of an option is found.
-enum Rule {
-    /// The first level that sets it, or this default.
-    First(fn() -> Value),
-    /// The union of every level.
-    Union,
-    /// The first level that sets it, or the folder convention.
-    Convention,
+impl ModelOptions {
+    /// Whether the table of the model is published: every one of `gold` (MG-REQ-0389.1).
+    #[must_use]
+    pub fn is_published(&self) -> bool {
+        Model::is_published(&self.name)
+    }
 }
 
-/// The test that takes one target or a list of them for a column (MG-REQ-0806.3).
-const RELATIONSHIP: &str = "relationship";
+/// The option with the tests that publish with a warning (MG-REQ-0808).
+pub(super) const WARNINGS: &str = "warnings";
 
-/// The option with the tests that block (MG-REQ-0806.1).
-const CHECKS: &str = "checks";
-
-/// The option with the tests that publish with a warning (MG-REQ-0806.1).
-const WARNINGS: &str = "warnings";
-
-/// The options of the phase and their defaults (section 1, MG-REQ-0366).
-const OPTIONS: [(&str, Rule); 17] = [
-    ("by", Rule::First(|| Value::Null)),
-    (CHECKS, Rule::Union),
-    ("deletes", Rule::First(|| Value::from("ignore"))),
-    ("fresh", Rule::First(|| Value::Null)),
-    ("inherit", Rule::First(|| Value::Bool(true))),
-    ("key", Rule::First(|| Value::Null)),
-    ("lookback", Rule::First(|| Value::from(0))),
-    ("materialize", Rule::First(|| Value::Bool(false))),
-    ("nondeterministic", Rule::First(|| Value::Array(Vec::new()))),
-    ("output", Rule::First(|| Value::Null)),
-    ("owner", Rule::First(|| Value::Null)),
-    (PARTITION_BY, Rule::First(|| Value::Null)),
-    // Only a model's own section may set `pii`, so no `[all]` level is ever read for it
-    // (MG-REQ-1035.5).
-    ("pii", Rule::First(|| Value::Null)),
-    ("publish", Rule::Convention),
-    ("refresh", Rule::First(|| Value::from("full"))),
-    ("tags", Rule::Union),
-    ("wall_time", Rule::First(|| Value::Null)),
+/// The options of a folder `mergus.toml` besides `warnings`, each with its default: when and how
+/// a model runs, and never which table comes out, so none is in a fingerprint (MG-REQ-0391.3).
+const WHEN_AND_HOW: [(&str, Value); 8] = [
+    ("every", Value::Null),
+    ("fresh", Value::Null),
+    ("inherit", Value::Bool(true)),
+    ("memory", Value::Null),
+    ("order_by", Value::Null),
+    ("partitioned_by", Value::Null),
+    ("run_alone", Value::Bool(false)),
+    ("wall_time", Value::Null),
 ];
+
+/// Whether the option `name` says when and how a model runs, and not which table comes out: it
+/// is in no fingerprint (MG-REQ-0391.3).
+#[must_use]
+pub fn is_when_or_how(name: &str) -> bool {
+    name == WARNINGS || WHEN_AND_HOW.iter().any(|(option, _)| *option == name)
+}
 
 /// Reads the folder `mergus.toml` files of the project at `root` and returns the effective
 /// options of every model of `layout`, in its order.
@@ -122,18 +107,19 @@ pub fn read_model_options(
     if !problems.is_empty() {
         return Err(LayoutError::Invalid(problems));
     }
-    let by_folder: BTreeMap<&str, &FolderFile> = folders
-        .iter()
-        .map(|file| (file.folder.as_str(), file))
-        .collect();
+    let sections = sections(&folders);
     Ok(layout
         .models
         .iter()
-        .map(|model| resolve(model, &by_folder))
+        .map(|model| resolve(model, &sections))
         .collect())
 }
 
+/// The tables of the folder files of a project.
+type Sections<'a> = BTreeMap<(&'a str, String), Level<'a>>;
+
 /// One table of a folder file that may set options of a model.
+#[derive(Clone, Copy)]
 struct Level<'a> {
     file: &'a FolderFile,
     section: &'a str,
@@ -160,49 +146,30 @@ impl Level<'_> {
 }
 
 impl Level<'_> {
-    /// Each test of `tests`, the table `option` of this level: a table of that test alone, at
-    /// the line that writes it (MG-REQ-0806.5). `not_null`, `unique` and `expect` are lists of
-    /// tests; `relationship`, `accepted_values` and `freshness` hold them by column, and a
-    /// list of targets of `relationship` is one test each.
-    fn tests(&self, option: &str, tests: &Map<String, Value>) -> Vec<Setting> {
+    /// Each test of `tests`, the table `warnings` of this level: a table of that test alone, at the
+    /// line that writes it. `freshness` holds one for each column.
+    fn tests(&self, tests: &Map<String, Value>) -> Vec<Setting> {
         let mut found = Vec::new();
         for (test, value) in tests {
-            let at = vec![test.as_str()];
             match value {
-                Value::Array(items) => {
-                    for (index, item) in items.iter().enumerate() {
-                        let item = json!({ test: item });
-                        found.push(self.test(option, &at, Some(index), item));
-                    }
-                }
                 Value::Object(columns) => {
                     for (column, value) in columns {
-                        let at = [test.as_str(), column.as_str()];
-                        let one = |value: &Value| json!({ test: { column: value } });
-                        match value {
-                            Value::Array(targets) if test == RELATIONSHIP => {
-                                for (index, target) in targets.iter().enumerate() {
-                                    found.push(self.test(option, &at, Some(index), one(target)));
-                                }
-                            }
-                            value => found.push(self.test(option, &at, None, one(value))),
-                        }
+                        let one = json!({ test: { column: value } });
+                        found.push(self.test(&[test, column], one));
                     }
                 }
-                value => found.push(self.test(option, &at, None, json!({ test: value }))),
+                value => found.push(self.test(&[test], json!({ test: value }))),
             }
         }
         found
     }
 
-    /// The test `value`, written at the keys `at` of the table `option`, and at `index` when
-    /// it is an item of a list.
-    fn test(&self, option: &str, at: &[&str], index: Option<usize>, value: Value) -> Setting {
-        let path: Vec<Segment> = [self.section, option]
+    /// The test `value`, written at the keys `at` of the table `warnings`.
+    fn test(&self, at: &[&str], value: Value) -> Setting {
+        let path: Vec<Segment> = [self.section, WARNINGS]
             .iter()
             .chain(at)
             .map(|key| Segment::Key((*key).to_owned()))
-            .chain(index.map(Segment::Index))
             .collect();
         let line = self.file.converted.lines.get(&path);
         Setting {
@@ -216,53 +183,122 @@ impl Level<'_> {
 }
 
 /// The effective options of `model`.
-fn resolve(model: &Model, folders: &BTreeMap<&str, &FolderFile>) -> ModelOptions {
-    let levels = levels(model, folders);
-    let mut options: BTreeMap<String, Effective> = OPTIONS
-        .iter()
-        .map(|(option, rule)| {
-            (
-                (*option).to_owned(),
-                effective(model, &levels, option, rule),
-            )
-        })
-        .collect();
-    if let Some(Effective::Single(setting)) = options.get_mut(PARTITION_BY)
-        && let Some(by) = setting.value.as_str().and_then(PartitionBy::parse)
-    {
-        // MG-REQ-0658.3: any spelling of the expression is one value.
-        setting.value = Value::from(by.to_string());
+fn resolve(model: &Model, sections: &Sections<'_>) -> ModelOptions {
+    let levels = levels(model, sections);
+    let mut options = declared(&model.declaration);
+    for (option, default) in WHEN_AND_HOW {
+        let first = levels.iter().find_map(|level| {
+            let value = level.table.get(option)?.clone();
+            let origin = level.origin(option);
+            Some(Setting { value, origin })
+        });
+        let setting = first.unwrap_or(Setting {
+            value: default,
+            origin: Origin::Default,
+        });
+        options.insert(option.to_owned(), Effective::Single(setting));
     }
-    let warnings = union(&levels, WARNINGS);
-    if !warnings.is_empty() {
+    // Of the levels that set tests, only the most specific one counts (MG-REQ-0332).
+    let warnings = levels.iter().find_map(|level| {
+        let tests = level.table.get(WARNINGS)?.as_object()?;
+        Some(level.tests(tests))
+    });
+    if let Some(warnings) = warnings.filter(|warnings| !warnings.is_empty()) {
         options.insert(WARNINGS.to_owned(), Effective::List(warnings));
     }
-    let publication = match &options.get("publish") {
-        Some(Effective::Single(setting)) => publication(&setting.value),
-        _ => model.publication.clone(),
-    };
     ModelOptions {
         name: model.name.clone(),
         path: model.path.clone(),
-        publication,
         options,
+    }
+}
+
+/// What `declaration` says of its table, as options, each at its line: what identifies a row and
+/// what is never empty as the tests that hold them, what is about a person as its decision, and
+/// who answers for it.
+fn declared(declaration: &Declaration) -> BTreeMap<String, Effective> {
+    let at = |line: usize| Origin::File {
+        path: declaration.path.clone(),
+        line,
+    };
+    let setting = |field: &str, value: Value| {
+        let written = (!value.is_null()).then(|| at(declaration.line_of(&[field])));
+        let origin = written.unwrap_or(Origin::Default);
+        Setting { value, origin }
+    };
+    let single = |field: &str, value: Value| Effective::Single(setting(field, value));
+    let text = |field: &str, value: &Option<String>| single(field, json!(value));
+    let key = declaration.key.as_ref();
+    let shown_key = key.map_or(Value::Null, |key| json!(key));
+    let mut checks: Vec<Setting> = key
+        .map(|key| match key.as_slice() {
+            [] => json!({ "one_row": true }),
+            key => json!({ "unique": key }),
+        })
+        .map(|test| setting("key", test))
+        .into_iter()
+        .collect();
+    for column in &declaration.columns {
+        let named = |name: &String| comparable(name) == comparable(&column.name);
+        if column.required || key.is_some_and(|key| key.iter().any(named)) {
+            // `[` begins a set in the patterns of the test, and is a letter like any other here.
+            let pattern = column.name.replace('[', "\\[");
+            checks.push(Setting {
+                value: json!({ "not_null": pattern }),
+                origin: at(column.line),
+            });
+        }
+    }
+    let tags = declaration
+        .tags
+        .iter()
+        .map(|tag| setting("tags", json!(tag)));
+    BTreeMap::from([
+        ("checks".to_owned(), Effective::List(checks)),
+        (
+            "description".to_owned(),
+            text("description", &declaration.description),
+        ),
+        ("key".to_owned(), single("key", shown_key)),
+        ("owner".to_owned(), text("owner", &declaration.owner)),
+        ("pii".to_owned(), single("columns", personal(declaration))),
+        ("tags".to_owned(), Effective::List(tags.collect())),
+    ])
+}
+
+/// The decision about each column of which `declaration` says whether it is about a person.
+fn personal(declaration: &Declaration) -> Value {
+    let columns = declaration.columns.iter();
+    let decisions: Map<String, Value> = columns
+        .filter_map(|column| {
+            let personal = column.personal_data?;
+            let decision = if personal { "allow" } else { "none" };
+            let reason = format!("personal_data: {personal}");
+            let decision = json!({ decision: true, "reason": reason });
+            Some((column.name.clone(), decision))
+        })
+        .collect();
+    match decisions.is_empty() {
+        true => Value::Null,
+        false => Value::Object(decisions),
     }
 }
 
 /// The levels of `model`, most specific first (MG-REQ-0332): its section, `[all]` of its
 /// folder, then `[all]` of each parent folder, nearest first, unless the section says
 /// `inherit = false` (MG-REQ-0334).
-fn levels<'a>(model: &'a Model, folders: &BTreeMap<&str, &'a FolderFile>) -> Vec<Level<'a>> {
-    let own = parent(&model.path);
+fn levels<'a>(model: &'a Model, sections: &Sections<'a>) -> Vec<Level<'a>> {
+    let own = parent(&model.declaration.path);
+    let level = |folder: &'a str, section: &str| sections.get(&(folder, comparable(section)));
     let mut levels: Vec<Level<'a>> = Vec::new();
     let mut inherit = true;
-    if let Some(level) = level(folders, own, &model.name) {
+    if let Some(level) = level(own, model.declaration.table()) {
         inherit = level.table.get("inherit") != Some(&Value::Bool(false));
-        levels.push(level);
+        levels.push(*level);
     }
     let mut folder = own;
     loop {
-        levels.extend(level(folders, folder, ALL));
+        levels.extend(level(folder, ALL));
         if !inherit || folder == "code/models" || folder.is_empty() {
             break;
         }
@@ -271,78 +307,19 @@ fn levels<'a>(model: &'a Model, folders: &BTreeMap<&str, &'a FolderFile>) -> Vec
     levels
 }
 
-/// The table `section` of the file of `folder`, when there is one.
-fn level<'a>(
-    folders: &BTreeMap<&str, &'a FolderFile>,
-    folder: &str,
-    section: &'a str,
-) -> Option<Level<'a>> {
-    let file = *folders.get(folder)?;
-    let (section, value) = file.converted.value.as_object()?.get_key_value(section)?;
-    Some(Level {
-        file,
-        section,
-        table: value.as_object()?,
-    })
-}
-
-/// The effective value of `option` for `model` under `rule`.
-fn effective(model: &Model, levels: &[Level<'_>], option: &str, rule: &Rule) -> Effective {
-    let first = levels.iter().find_map(|level| {
-        level.table.get(option).map(|value| Setting {
-            value: value.clone(),
-            origin: level.origin(option),
+/// Each table of the files `folders`, by its folder and its name as names are compared.
+fn sections(folders: &[FolderFile]) -> Sections<'_> {
+    let tables = folders.iter().flat_map(|file| {
+        let sections = file.converted.value.as_object().into_iter().flatten();
+        sections.filter_map(|(section, value)| {
+            let table = value.as_object()?;
+            let level = Level {
+                file,
+                section,
+                table,
+            };
+            Some(((file.folder.as_str(), comparable(section)), level))
         })
     });
-    match rule {
-        Rule::Union => Effective::List(union(levels, option)),
-        Rule::First(default) => Effective::Single(first.unwrap_or_else(|| Setting {
-            value: default(),
-            origin: Origin::Default,
-        })),
-        Rule::Convention => Effective::Single(first.unwrap_or_else(|| {
-            Setting {
-                value: model
-                    .published_name()
-                    .map_or(Value::Bool(false), Value::String),
-                origin: Origin::Convention,
-            }
-        })),
-    }
-}
-
-/// The items of the list `option` of every level, in precedence order, without duplicates
-/// (MG-REQ-0333).
-fn union(levels: &[Level<'_>], option: &str) -> Vec<Setting> {
-    let mut items: Vec<Setting> = Vec::new();
-    for level in levels {
-        let found = match level.table.get(option) {
-            Some(Value::Array(values)) => values
-                .iter()
-                .map(|value| Setting {
-                    value: value.clone(),
-                    origin: level.origin(option),
-                })
-                .collect(),
-            Some(Value::Object(tests)) => level.tests(option, tests),
-            _ => Vec::new(),
-        };
-        for item in found {
-            if !items.iter().any(|known| known.value == item.value) {
-                items.push(item);
-            }
-        }
-    }
-    items
-}
-
-/// The publication a valid `publish` value gives: `gold.<schema>.<table>` or `false`.
-fn publication(value: &Value) -> Publication {
-    let parts = value.as_str().and_then(|name| {
-        let mut parts = name.splitn(3, '.').skip(1);
-        Some((parts.next()?.to_owned(), parts.next()?.to_owned()))
-    });
-    parts.map_or(Publication::Intermediate, |(schema, table)| {
-        Publication::Gold { schema, table }
-    })
+    tables.collect()
 }

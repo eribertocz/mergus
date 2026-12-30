@@ -52,6 +52,7 @@ fn scheduled(problem: &mut ProjectError) {
             line,
             key,
             suggestion,
+            ..
         } => (
             path,
             line,
@@ -208,6 +209,7 @@ impl Report<'_> {
             let line = self.line(&child, true);
             let suggestion =
                 closest_name(key, allowed.iter().map(String::as_str)).map(str::to_owned);
+            let instead = former(self.kind, &child);
             let key = dotted(&child);
             problems.push(if self.is_seed_key(&child) {
                 ProjectError::UnknownSeedKey {
@@ -222,6 +224,7 @@ impl Report<'_> {
                     line,
                     key,
                     suggestion,
+                    instead,
                 }
             });
         }
@@ -302,6 +305,34 @@ impl Report<'_> {
             .and_then(|reference| reference.strip_prefix('#'))
             .and_then(|target| self.schema.pointer(target))
             .unwrap_or(node)
+    }
+}
+
+/// What says now what the key at `at` of a file of `kind` said in a former version, when it was
+/// one: the field of the declaration that has it, or that there is none (MG-REQ-0391.2).
+fn former(kind: ConfigKind, at: &[Segment]) -> Option<Text> {
+    let field = |field: &str| Some(text!("project-former-field", field));
+    match (kind, at) {
+        (ConfigKind::Project, [Segment::Key(key)])
+        | (ConfigKind::Project, [Segment::Key(_), Segment::Key(_), Segment::Key(key)])
+            if key == "parameters" =>
+        {
+            Some(text!("project-former-parameters"))
+        }
+        (ConfigKind::Folder, [Segment::Key(_), Segment::Key(key)]) => match key.as_str() {
+            "refresh" => field("parts` / `history"),
+            "partition_by" => field("parts"),
+            "by" => field("history"),
+            "materialize" => field("stored"),
+            "nondeterministic" => field("repeatable"),
+            "pii" => field("personal_data"),
+            "publish" => field("name"),
+            "output" => field("columns"),
+            "key" | "checks" | "owner" | "description" | "tags" | "inputs" => field(key),
+            "lookback" | "deletes" => Some(text!("project-former-none")),
+            _ => None,
+        },
+        _ => None,
     }
 }
 

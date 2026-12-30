@@ -7,7 +7,6 @@ impl ProjectError {
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
-            Self::DuplicateModel { .. } => "MG-0301",
             Self::InvalidName { .. } => "MG-0302",
             Self::InvalidToml { .. } => "MG-0303",
             Self::UnknownKey { .. } => "MG-0304",
@@ -20,24 +19,26 @@ impl ProjectError {
             Self::InvalidIds { .. } => "MG-0310",
             Self::DuplicateIdsEntry { .. } => "MG-0311",
             Self::DuplicateIdentifier { .. } => "MG-0312",
-            Self::UnknownReference { .. } => "MG-0313",
-            Self::ForbiddenSql { .. } => "MG-0314",
-            Self::ModelCycle { .. } => "MG-0315",
-            Self::UnpreparableSql { .. } => "MG-0601",
-            Self::PositionalParameter { .. } => "MG-0603",
-            Self::ForbiddenMacroFile { .. } => "MG-0611",
-            Self::DuplicateMacro { .. } | Self::MacroShadowsBuiltin { .. } => "MG-0612",
             Self::UndeclaredSeed { .. } => "MG-0613",
             Self::SeedWithoutFile { .. } => "MG-0614",
             Self::UnknownSeedKey { .. } => "MG-0615",
             Self::UnknownSeedType { .. } => "MG-0616",
-            Self::TwoLanguages { .. } => "MG-0639",
-            Self::InvalidPartition { .. } => "MG-0640",
             Self::InvalidTest { code, .. } => code,
-            Self::Parameter(error) => error.code(),
-            Self::Step(error) => error.code(),
-            Self::StepEdit(error) => error.code(),
+            Self::Pauta(fault) => fault.rule.code(),
+            Self::Undeclared { .. } | Self::FormerForm { .. } => "MG-0662",
+            Self::RepeatedTable { .. } => "MG-0317",
+            Self::WrongSchema { .. } => "MG-0318",
             Self::Python(error) => error.code(),
+        }
+    }
+
+    /// Returns the rule of Pauta that the model breaks, such as `T203`, when it is one
+    /// (MG-REQ-0600.4).
+    #[must_use]
+    pub fn rule(&self) -> Option<String> {
+        match self {
+            Self::Pauta(fault) => Some(fault.rule.to_string()),
+            _ => None,
         }
     }
 
@@ -45,12 +46,10 @@ impl ProjectError {
     #[must_use]
     pub fn path(&self) -> &str {
         match self {
-            Self::DuplicateModel { second, .. } | Self::TwoLanguages { second, .. } => second,
             Self::InvalidName { path, .. }
             | Self::InvalidToml { path, .. }
             | Self::UnknownKey { path, .. }
             | Self::InvalidValue { path, .. }
-            | Self::InvalidPartition { path, .. }
             | Self::InvalidTest { path, .. }
             | Self::Expression { path, .. }
             | Self::NonFiniteFloat { path, .. }
@@ -60,22 +59,16 @@ impl ProjectError {
             | Self::InvalidIds { path, .. }
             | Self::DuplicateIdsEntry { path, .. }
             | Self::DuplicateIdentifier { path, .. }
-            | Self::UnknownReference { path, .. }
-            | Self::ForbiddenSql { path, .. }
-            | Self::UnpreparableSql { path, .. }
-            | Self::PositionalParameter { path, .. }
-            | Self::ForbiddenMacroFile { path, .. }
-            | Self::DuplicateMacro { path, .. }
-            | Self::MacroShadowsBuiltin { path, .. }
             | Self::UndeclaredSeed { path, .. }
             | Self::SeedWithoutFile { path, .. }
             | Self::UnknownSeedKey { path, .. }
             | Self::InvalidSchedule { path, .. }
+            | Self::Undeclared { path, .. }
+            | Self::FormerForm { path, .. }
+            | Self::WrongSchema { path, .. }
+            | Self::RepeatedTable { path, .. }
             | Self::UnknownSeedType { path, .. } => path,
-            Self::ModelCycle { references, .. } => references.first().map_or("", |(path, _)| path),
-            Self::Parameter(error) => error.path(),
-            Self::Step(error) => error.path(),
-            Self::StepEdit(error) => &error.path,
+            Self::Pauta(fault) => &fault.path,
             Self::Python(error) => error.path(),
         }
     }
@@ -84,20 +77,12 @@ impl ProjectError {
     #[must_use]
     pub fn line(&self) -> Option<usize> {
         match self {
-            Self::DuplicateModel { .. }
-            | Self::TwoLanguages { .. }
-            | Self::StepEdit(_)
-            | Self::InvalidName { .. }
+            Self::InvalidName { .. }
             | Self::DuplicateIdentifier { .. }
-            | Self::UnpreparableSql { .. }
-            | Self::ForbiddenMacroFile { .. }
-            | Self::DuplicateMacro { .. }
-            | Self::MacroShadowsBuiltin { .. }
             | Self::UndeclaredSeed { .. } => None,
             Self::InvalidToml { line, .. }
             | Self::UnknownKey { line, .. }
             | Self::InvalidValue { line, .. }
-            | Self::InvalidPartition { line, .. }
             | Self::InvalidTest { line, .. }
             | Self::Expression { line, .. }
             | Self::NonFiniteFloat { line, .. }
@@ -106,16 +91,14 @@ impl ProjectError {
             | Self::MalformedReference { line, .. }
             | Self::InvalidIds { line, .. }
             | Self::DuplicateIdsEntry { line, .. }
-            | Self::UnknownReference { line, .. }
-            | Self::ForbiddenSql { line, .. }
-            | Self::PositionalParameter { line, .. }
             | Self::SeedWithoutFile { line, .. }
             | Self::UnknownSeedKey { line, .. }
             | Self::InvalidSchedule { line, .. }
+            | Self::WrongSchema { line, .. }
+            | Self::RepeatedTable { line, .. }
             | Self::UnknownSeedType { line, .. } => Some(*line),
-            Self::ModelCycle { references, .. } => references.first().map(|(_, line)| *line),
-            Self::Parameter(error) => error.line(),
-            Self::Step(error) => error.at().map(|(line, _)| line),
+            Self::Undeclared { .. } | Self::FormerForm { .. } => Some(1),
+            Self::Pauta(fault) => fault.line,
             Self::Python(error) => error.line(),
         }
     }
@@ -124,11 +107,7 @@ impl ProjectError {
     #[must_use]
     pub fn column(&self) -> Option<usize> {
         match self {
-            Self::UnknownReference { column, .. }
-            | Self::ForbiddenSql { column, .. }
-            | Self::PositionalParameter { column, .. } => Some(*column),
-            Self::Parameter(error) => error.column(),
-            Self::Step(error) => error.at().map(|(_, column)| column),
+            Self::Pauta(fault) => fault.column,
             Self::Python(error) => error.column(),
             _ => None,
         }
@@ -138,30 +117,21 @@ impl ProjectError {
     #[must_use]
     pub fn key(&self) -> Option<&str> {
         match self {
-            Self::DuplicateModel { .. }
-            | Self::TwoLanguages { .. }
-            | Self::StepEdit(_)
-            | Self::InvalidName { .. }
+            Self::InvalidName { .. }
             | Self::InvalidToml { .. }
             | Self::DuplicateIdentifier { .. }
-            | Self::UnknownReference { .. }
-            | Self::ForbiddenSql { .. }
-            | Self::ModelCycle { .. }
-            | Self::UnpreparableSql { .. }
-            | Self::PositionalParameter { .. }
-            | Self::ForbiddenMacroFile { .. }
-            | Self::DuplicateMacro { .. }
-            | Self::MacroShadowsBuiltin { .. }
             | Self::UndeclaredSeed { .. }
             | Self::SeedWithoutFile { .. }
             | Self::InvalidTest { .. }
-            | Self::Step(_)
+            | Self::Pauta(_)
+            | Self::Undeclared { .. }
+            | Self::FormerForm { .. }
+            | Self::WrongSchema { .. }
+            | Self::RepeatedTable { .. }
             | Self::Python(_) => None,
-            Self::Parameter(error) => error.key(),
             Self::InvalidIds { key, .. } => key.as_deref(),
             Self::UnknownKey { key, .. }
             | Self::InvalidValue { key, .. }
-            | Self::InvalidPartition { key, .. }
             | Self::Expression { key, .. }
             | Self::NonFiniteFloat { key, .. }
             | Self::UnknownSection { section: key, .. }

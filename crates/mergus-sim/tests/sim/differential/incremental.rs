@@ -197,7 +197,7 @@ impl Loaded {
         let version = self.store.latest().unwrap().unwrap();
         let batches: Vec<RecordBatch> = self
             .store
-            .read_at("raw.erp__sales", &version)
+            .read_at("raw.sales", &version)
             .unwrap()
             .map(Result::unwrap)
             .collect();

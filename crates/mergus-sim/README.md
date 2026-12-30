@@ -8,8 +8,8 @@ Deterministic simulator.
   `SimFileSystem`, `SimObjectStore`, `SimNetwork`, `SimSourceConnector`, `SimRandom`,
   `SimProcess`, `SimEnvironment`, `SimKeychain`, `SimPython`, which replays Python trees
   recorded with the real `Python` port and runs nothing (MG-REQ-0611), and `SimDatabase`, which
-  answers from results recorded with the real `Database`, macro runs included, and logs the
-  statements run (MG-REQ-0194, MG-REQ-0196, MG-REQ-0641).
+  answers from results recorded with the real `Database`, and logs the
+  statements run (MG-REQ-0194, MG-REQ-0196).
 - Gives `SimFileSystem` exclusive locks, as the operating system's: a lock is held until it
   is dropped, which a process that dies does, so concurrent writers meet the lock of a
   pointer as they do on a real disk.
