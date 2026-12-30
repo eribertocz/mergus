@@ -2519,6 +2519,7 @@ dependencies = [
 name = "mergus-project"
 version = "0.9.1"
 dependencies = [
+ "arrow",
  "icu_normalizer",
  "jiff",
  "jsonschema",

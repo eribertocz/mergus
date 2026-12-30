@@ -6,6 +6,7 @@ mod names;
 mod prepared;
 mod query;
 mod schema;
+mod together;
 mod tool;
 
 use std::path::Path;

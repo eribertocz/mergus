@@ -26,6 +26,8 @@ toml = { version = "=0.9.8", default-features = false, features = ["std", "parse
 workspace = true
 
 [dev-dependencies]
+# MG-REQ-0604.1: a database of the tests, which counts what it is asked, takes rows of Arrow.
+arrow = { version = "60.2.0", default-features = false }
 # MG-REQ-0604: the tests that ask DuckDB of the release, and those that read files on disk.
 mergus-ports = { path = "../mergus-ports", features = ["real"] }
 mergus-sim = { path = "../mergus-sim" }
