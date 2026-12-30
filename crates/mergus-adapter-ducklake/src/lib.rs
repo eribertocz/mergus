@@ -19,6 +19,7 @@
 mod adapter;
 mod error;
 mod files;
+mod held;
 mod intermediate;
 mod opening;
 mod read;

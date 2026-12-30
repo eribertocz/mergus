@@ -14,7 +14,7 @@ pub trait SqlParser: Send + Sync {
     fn parse(&self, sql: &str) -> Result<String, PortError>;
 
     /// Returns the tree of `SELECT <expression>`, as [`SqlParser::parse`] does, for
-    /// `expression`, such as the definition of a scalar macro (MG-REQ-0644.1). The statement
+    /// `expression`, such as the condition of a test. The statement
     /// is composed by DuckDB from the bound `expression`, never by Mergus (MG-REQ-0184).
     ///
     /// The default fails: only a parser that can compose the statement implements it.

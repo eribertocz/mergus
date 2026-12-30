@@ -2,87 +2,30 @@
 //! the step fails (MG-REQ-0180).
 
 use mergus_contracts::{Text, text};
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use arrow::array::{Array, ArrayRef, AsArray, make_array};
-use arrow::compute::{CastOptions, cast, cast_with_options};
-use arrow::datatypes::{DataType, Decimal128Type, Field, Schema, SchemaRef};
+use arrow::array::{Array, ArrayRef, make_array};
+use arrow::compute::{CastOptions, cast_with_options};
+use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use arrow::record_batch::RecordBatch;
 use mergus_ports::SqlText;
-use mergus_ports::types::{self, Carried};
+use mergus_ports::types;
 
 use crate::EngineError;
 
-/// Returns the type DuckDB describes for the column that holds every value of `data_type`
-/// exactly, or why there is none.
-pub(crate) fn duckdb_type(data_type: &DataType) -> Result<SqlText, Text> {
-    types::duckdb_type(data_type).ok_or_else(|| {
+/// The type DuckDB describes for the column that holds every value of `field` exactly, which is
+/// what a result carried from one segment to another needs (MG-REQ-0604).
+///
+/// # Errors
+///
+/// Fails with why DuckDB has none.
+pub fn duckdb_type(field: &Field) -> Result<SqlText, Text> {
+    types::duckdb_type(field).ok_or_else(|| {
         text!(
             "engine-duckdb-no-exact-type",
-            data_type = data_type.to_string()
+            data_type = field.data_type().to_string()
         )
     })
-}
-
-/// The digits of a `DECIMAL(38,0)`, the widest type a run holds an integer in.
-const DIGITS: u8 = 38;
-
-/// `batch`, rows DuckDB gives, with each column of a type a run holds as another one
-/// (MG-REQ-0604.2) in that other type: `described` gives the DuckDB type of each column, by
-/// name. DuckDB gives a 128-bit integer to Arrow as a decimal of 38 digits whatever its
-/// value, and the largest unsigned ones as negative ones, so each value is checked. `table`
-/// names the table in errors.
-pub(crate) fn held(
-    table: &str,
-    batch: &RecordBatch,
-    described: &BTreeMap<String, String>,
-) -> Result<RecordBatch, EngineError> {
-    let schema = batch.schema();
-    let mut fields = Vec::with_capacity(schema.fields().len());
-    let mut columns = Vec::with_capacity(schema.fields().len());
-    for (field, column) in schema.fields().iter().zip(batch.columns()) {
-        let actual = described.get(field.name()).map_or("", String::as_str);
-        let column = match types::carried(actual) {
-            Carried::As(_) => {
-                held_values(column, actual).map_err(|e| unrepresentable(table, field.name(), e))?
-            }
-            _ => Arc::clone(column),
-        };
-        let data_type = column.data_type().clone();
-        fields.push(field.as_ref().clone().with_data_type(data_type));
-        columns.push(column);
-    }
-    RecordBatch::try_new(Arc::new(Schema::new(fields)), columns)
-        .map_err(|error| unrepresentable(table, "", Text::verbatim(error.to_string())))
-}
-
-/// The values of `column`, of the DuckDB type `actual`, in the type a run holds them in.
-fn held_values(column: &ArrayRef, actual: &str) -> Result<ArrayRef, Text> {
-    if let Some(integers) = column.as_primitive_opt::<Decimal128Type>() {
-        let limit = 10_u128.pow(u32::from(DIGITS));
-        for value in integers.iter().flatten() {
-            let (fits, shown) = if actual == "UHUGEINT" {
-                let value = value.cast_unsigned();
-                (value < limit, value.to_string())
-            } else {
-                (value.unsigned_abs() < limit, value.to_string())
-            };
-            if !fits {
-                return Err(text!(
-                    "engine-duckdb-too-many-digits",
-                    actual,
-                    shown,
-                    digits = DIGITS
-                ));
-            }
-        }
-        return Ok(Arc::clone(column));
-    }
-    if *column.data_type() == DataType::Null {
-        return cast(column, &DataType::Int32).map_err(|error| Text::verbatim(error.to_string()));
-    }
-    Ok(Arc::clone(column))
 }
 
 /// Returns `batch` with each column in the type `schema` declares for it, matched by name.
@@ -103,7 +46,7 @@ pub(crate) fn conform(
         let column = batch
             .column_by_name(field.name())
             .ok_or_else(|| fail(text!("engine-duckdb-rows-lack-column")))?;
-        duckdb_type(field.data_type()).map_err(fail)?;
+        duckdb_type(field).map_err(fail)?;
         columns.push(convert(column, field).map_err(fail)?);
     }
     RecordBatch::try_new(nullable(schema), columns)
@@ -165,6 +108,10 @@ fn convert(column: &ArrayRef, field: &Field) -> Result<ArrayRef, Text> {
         cast_with_options(array, to, &options).map_err(|_| unlike("engine-duckdb-not-exact"))
     };
     let converted = cast(column, target)?;
+    // The same values: only the names Arrow gives to the parts differ.
+    if target.is_nested() && alike(source, target) {
+        return Ok(converted);
+    }
     let back = cast(&converted, source)?;
     for row in 0..column.len() {
         let lost = converted.is_null(row) && !column.is_null(row);
@@ -173,6 +120,31 @@ fn convert(column: &ArrayRef, field: &Field) -> Result<ArrayRef, Text> {
         }
     }
     Ok(converted)
+}
+
+/// Whether `source` and `target` differ only in the names of the elements of a list or of the
+/// entries of a map, and in what else Arrow says of the parts of a value.
+fn alike(source: &DataType, target: &DataType) -> bool {
+    let part = |source: &Field, target: &Field| alike(source.data_type(), target.data_type());
+    match (source, target) {
+        (DataType::List(source), DataType::List(target)) => part(source, target),
+        (DataType::Struct(source), DataType::Struct(target)) => {
+            let mut parts = source.iter().zip(target);
+            source.len() == target.len()
+                && parts
+                    .all(|(source, target)| source.name() == target.name() && part(source, target))
+        }
+        (DataType::Map(source, _), DataType::Map(target, _)) => {
+            match (source.data_type(), target.data_type()) {
+                (DataType::Struct(source), DataType::Struct(target)) => {
+                    let mut parts = source.iter().zip(target);
+                    parts.all(|(source, target)| part(source, target))
+                }
+                _ => false,
+            }
+        }
+        _ => source == target,
+    }
 }
 
 /// Returns whether row `row` of `left` and `right` holds the same value, or NULL in both.

@@ -1,7 +1,6 @@
 //! The output of a segment: the step's rows streamed from DuckDB one batch at a time,
 //! conformed to the declared schema, and left at the output boundary (MG-REQ-0633).
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use arrow::datatypes::Schema;
@@ -12,26 +11,22 @@ use mergus_ports::{
 };
 
 use crate::error::rejected;
-use crate::exact::{conform, duckdb_type, held, nullable, unrepresentable};
+use crate::exact::{conform, duckdb_type, nullable, unrepresentable};
 use crate::segment::{path_value, unless_cancelled};
-use crate::stored::stored_batch;
 use crate::transport::ArrowSink;
 use crate::{EngineError, Segment};
 
 /// The table of the output session a Parquet output is gathered in before it is written.
 const OUTPUT_TABLE: &str = "mergus_output";
 
-/// The result of a segment: what computes it, the DuckDB type of each of its columns, by its
-/// declared name, and what stops it.
+/// The result of a segment: what computes it and what stops it.
 pub(crate) struct StepResult<'s> {
     pub(crate) segment: &'s Segment,
-    pub(crate) types: BTreeMap<String, String>,
     pub(crate) cancel: &'s CancelToken,
 }
 
-/// Streams the rows of the step's SQL out of `session`, names its columns as the declared
-/// output schema does when DuckDB cannot tell two of them apart (MG-REQ-0639), conforms each
-/// batch to that schema and gives it to `sink`, so that Rust never holds more than one batch. It
+/// Streams the rows of the step's SQL out of `session`, conforms each batch to the declared
+/// output schema and gives it to `sink`, so that Rust never holds more than one batch. It
 /// stops at the first batch that comes once `cancel` is set (MG-REQ-0708.1). DuckDB failing
 /// while it computes the rows, for example on a value it cannot convert, is a failure of the
 /// step's SQL (MG-REQ-0134.1); a failure of `sink` keeps its kind.
@@ -43,11 +38,9 @@ pub(crate) fn stream(
     let (segment, cancel) = (result.segment, result.cancel);
     let output = &segment.output;
     let mut failure = None;
-    let streamed = session.query_arrow_each(&segment.sql, &segment.params, &mut |batch| {
+    let streamed = session.query_arrow_each(&segment.sql, &[], &mut |batch| {
         let handled = unless_cancelled(cancel)
-            .and_then(|()| stored_batch(&output.name, batch, &output.schema))
-            .and_then(|batch| held(&output.name, &batch, &result.types))
-            .and_then(|batch| conform(&output.name, &batch, &output.schema))
+            .and_then(|()| conform(&output.name, &batch, &output.schema))
             .and_then(|batch| sink(&batch));
         handled.map_err(|error| {
             failure = Some(error);
@@ -131,7 +124,7 @@ fn gather_and_copy(
     result: &StepResult<'_>,
 ) -> Result<(), EngineError> {
     let (output, cancel) = (&result.segment.output, result.cancel);
-    // This session runs no step SQL, only the statements below, so it needs no macros.
+    // This session runs no step SQL, only the statements below, so it needs no lock.
     let mut gathered = database.connect(&DatabaseLocation::File(scratch.to_path_buf()))?;
     gathered.interrupt_on(cancel);
     create_table(
@@ -195,8 +188,8 @@ pub(crate) fn create_table(
 ) -> Result<(), EngineError> {
     let mut columns = Vec::with_capacity(schema.fields().len());
     for field in schema.fields() {
-        let data_type = duckdb_type(field.data_type())
-            .map_err(|reason| unrepresentable(label, field.name(), reason))?;
+        let data_type =
+            duckdb_type(field).map_err(|reason| unrepresentable(label, field.name(), reason))?;
         let name = quote_identifier(field.name());
         columns.push(sql!("{name} {data_type}", name, data_type));
     }

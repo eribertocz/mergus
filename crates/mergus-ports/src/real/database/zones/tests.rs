@@ -62,8 +62,7 @@ fn mg_req_0605_every_connection_is_in_utc() {
     }
 }
 
-/// The text of a project cannot change the zone: neither a step, in a locked session, nor a
-/// macro file.
+/// The text of a project cannot change the zone in a locked session.
 #[test]
 fn mg_req_0605_a_locked_session_stays_in_utc() {
     let dir = scratch();
@@ -80,8 +79,6 @@ fn mg_req_0605_a_locked_session_stays_in_utc() {
         sql!("SET default_collation = 'de'"),
     ] {
         assert!(connection.execute(&sql, &[]).is_err(), "{sql}");
-        let run = database.run_macros(&sql).unwrap();
-        assert!(run.refused.is_some(), "{sql}");
     }
     let zone = text(
         connection.as_mut(),

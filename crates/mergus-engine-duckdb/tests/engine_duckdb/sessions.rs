@@ -1,4 +1,4 @@
-//! MG-REQ-0643: every DuckDB session that runs a segment loads the project's macros first.
+//! The sessions of a segment: its own, and the one that gathers a Parquet output.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -7,7 +7,7 @@ use arrow::array::{ArrayRef, Int64Array, StringArray};
 use arrow::datatypes::{DataType, Field, Schema};
 use arrow::record_batch::RecordBatch;
 use mergus_engine_duckdb::{
-    AS_OF, Boundary, EngineError, Segment, Table, Transport, run_segment, table_hash,
+    Boundary, EngineError, Segment, Table, Transport, run_segment, table_hash,
 };
 use mergus_ports::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, Message, PortError,
@@ -16,10 +16,6 @@ use mergus_ports::{
 use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
 
 const SQL: &str = "SELECT id FROM orders";
-const MACROS: [&str; 2] = [
-    "CREATE MACRO safe_div(a, b) AS CASE WHEN b = 0 THEN NULL ELSE a / b END;",
-    "CREATE MACRO clean(t) AS TABLE SELECT * FROM query_table(t) WHERE status <> 'VOID';",
-];
 const CREATE_OUTPUT: &str = "CREATE TABLE \"mergus_output\" (\"id\" BIGINT)";
 const COPY: &str = "COPY \"mergus_output\" TO ? (FORMAT parquet)";
 
@@ -42,10 +38,6 @@ fn describe(columns: &[(&str, &str)]) -> Vec<RecordBatch> {
 #[cfg(test)]
 fn database() -> SimDatabase {
     let database = SimDatabase::new(7, DatabaseFaults::default());
-    database.record_execute(AS_OF, vec![], 0);
-    for text in MACROS {
-        database.record_execute(text, vec![], 0);
-    }
     let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, true)]));
     let ids: ArrayRef = Arc::new(Int64Array::from(vec![1, 2]));
     let batch = RecordBatch::try_new(schema, vec![ids]).unwrap();
@@ -70,13 +62,11 @@ fn segment() -> Segment {
     };
     Segment {
         sql: SqlText::external(SQL),
-        params: vec![],
-        macros: MACROS.iter().map(|text| (*text).to_owned()).collect(),
         catalogs: Vec::new(),
         snapshot: None,
         duckdb_files: Vec::new(),
         postgres: Vec::new(),
-        in_place: Vec::new(),
+        views: Vec::new(),
         inputs: vec![],
         output: Table {
             name: "orders_out".to_owned(),
@@ -105,7 +95,7 @@ impl Database for Counted {
 }
 
 #[test]
-fn mg_req_0643_macros_loaded_in_each_session() {
+fn mg_req_0633_each_segment_has_sessions_of_its_own() {
     let files = SimFileSystem::new();
     files.create_dir_all(Path::new("/zone/work")).unwrap();
     let database = Counted {
@@ -122,8 +112,7 @@ fn mg_req_0643_macros_loaded_in_each_session() {
         *database.locations.lock().unwrap(),
         [expected.clone(), expected].concat()
     );
-    let as_of = AS_OF;
-    let session = [as_of.as_str(), MACROS[0], MACROS[1], CREATE_OUTPUT, COPY];
+    let session = [CREATE_OUTPUT, COPY];
     let expected: Vec<String> = session
         .iter()
         .chain(session.iter())

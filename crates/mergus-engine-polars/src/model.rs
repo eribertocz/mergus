@@ -3,7 +3,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use mergus_ports::{EntryKind, FileSystem, SqlValue};
+use mergus_ports::{EntryKind, FileSystem};
 
 use crate::PolarsError;
 
@@ -56,10 +56,6 @@ pub enum Source {
     Step(String),
     /// An input of the model, by its name, such as another model of the project.
     Input(String),
-    /// A parameter of the project or of the run, by its value: the function receives a `str`,
-    /// an `int`, a `float`, a `bool`, a `datetime.date`, a `datetime.datetime`, in UTC for an
-    /// instant, or a `list` of one of them (MG-REQ-0695).
-    Value(SqlValue),
 }
 
 /// Returns the working directory of `model` in the run whose work directory is `work_dir`:

@@ -368,7 +368,7 @@ fn mg_req_0511_timestamps_and_decimals_are_stored_natively() {
             .contains(&DataType::Decimal128(39, 0))
     );
 
-    let create = "CREATE TABLE \"mergus_stage_0\" (\"at\" TIMESTAMPTZ, \"local\" TIMESTAMP, \
+    let create = "CREATE TABLE \"mergus_stage_0\" (\"at\" TIMESTAMP WITH TIME ZONE, \"local\" TIMESTAMP, \
                   \"amount\" DECIMAL(18,2))";
     database.inner.record_execute(create, Vec::new(), 0);
     let at: ArrayRef =

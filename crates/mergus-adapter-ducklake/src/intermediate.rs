@@ -5,10 +5,13 @@
 use arrow::array::{AsArray, RecordBatch};
 use arrow::datatypes::SchemaRef;
 use mergus_adapter::{AdapterError, BatchStream};
-use mergus_ports::{CancelToken, DatabaseConnection, PortError, SqlText, SqlValue, Timestamp};
+use mergus_ports::{
+    CancelToken, DatabaseConnection, Message, PortError, SqlText, SqlValue, Timestamp,
+};
 
 use crate::adapter::described;
 use crate::error::port;
+use crate::held::{typed, with_types};
 use crate::session::{DuckLakeSession, transaction};
 use crate::snapshots::{int_column, single_int};
 use crate::{DuckLakeError, sql};
@@ -160,20 +163,18 @@ impl IntermediateTables {
         Ok(true)
     }
 
-    /// Sets `used_at` to `at` in the row of each of `tables`, in one transaction
+    /// Sets `used_at` to `at` in the row of each of `tables`, in one statement.
     ///
     /// # Errors
     ///
     /// Returns [`AdapterError::Storage`] when a statement fails.
     pub fn used(&self, tables: &[String], at: Timestamp) -> Result<(), AdapterError> {
         let mut connection = self.session.connection();
-        let update = sql::use_stored(self.session.alias());
+        let update = sql::use_stored(self.session.alias(), tables.len());
+        let named = tables.iter().map(|table| SqlValue::Text(table.clone()));
+        let params: Vec<SqlValue> = std::iter::once(bound(at)).chain(named).collect();
         transaction(connection.as_mut(), |connection| {
-            for table in tables {
-                let params = [bound(at), SqlValue::Text(table.clone())];
-                run(connection, &update, &params)?;
-            }
-            Ok(())
+            run(connection, &update, &params)
         })
     }
 
@@ -190,17 +191,16 @@ impl IntermediateTables {
     ) -> Result<SchemaRef, AdapterError> {
         let mut connection = self.session.connection();
         let query = sql::read_all(&sql::intermediate(self.session.alias(), table));
+        let described = described(connection.as_mut(), &query, &[])?;
+        let unread = |error| PortError::Failed(Message::said(error));
         let mut schema = None;
         connection
             .query_arrow_each(&query, &[], &mut |batch| {
-                schema.get_or_insert_with(|| batch.schema());
-                each(batch)
+                let schema = schema.get_or_insert_with(|| typed(&batch.schema(), &described));
+                each(with_types(batch, schema).map_err(unread)?)
             })
             .map_err(port)?;
-        match schema {
-            Some(schema) => Ok(schema),
-            None => described(connection.as_mut(), &query, &[]),
-        }
+        Ok(schema.unwrap_or(described))
     }
 
     /// Whether the catalog has the table `mergus.stored`.

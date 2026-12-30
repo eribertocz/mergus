@@ -10,6 +10,7 @@ use arrow::error::ArrowError;
 use mergus_ports::{DatabaseConnection, PortError, SqlText, SqlValue, message};
 
 use crate::DuckLakeError;
+use crate::held::with_types;
 
 /// The rows of a query that runs on a connection of its own, in a thread of its own. The
 /// thread hands over each batch before the database produces the next one, so the stream
@@ -124,10 +125,15 @@ impl Iterator for Stream {
 
     fn next(&mut self) -> Option<Self::Item> {
         if let Some(first) = self.rows.first.take() {
-            return Some(Ok(first));
+            return Some(with_types(first, &self.schema));
         }
         let batch = self.rows.receive()?;
-        Some(batch.map_err(|error| ArrowError::ExternalError(Box::new(DuckLakeError::Port(error)))))
+        let failed = |error| ArrowError::ExternalError(Box::new(DuckLakeError::Port(error)));
+        Some(
+            batch
+                .map_err(failed)
+                .and_then(|batch| with_types(batch, &self.schema)),
+        )
     }
 }
 

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use arrow::array::{Array, ArrayRef, Int32Array, Int64Array, StringArray};
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use arrow::record_batch::RecordBatch;
-use mergus_engine_duckdb::{AS_OF, Boundary, EngineError, Segment, Table, Transport};
+use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport};
 use mergus_ports::{CancelToken, Database, FileSystem, PortError, SeekRead, SqlText, SqlValue};
 use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
 
@@ -23,7 +23,6 @@ fn run_segment(
 }
 
 const SQL: &str = "SELECT id FROM orders";
-const MACRO: &str = "CREATE MACRO twice(a) AS a * 2;";
 
 #[cfg(test)]
 fn ids(data_type: DataType) -> SchemaRef {
@@ -47,13 +46,11 @@ fn table(name: &str, schema: SchemaRef, transport: Transport, path: &str) -> Tab
 fn segment(output: Table, inputs: Vec<Table>) -> Segment {
     Segment {
         sql: SqlText::external(SQL),
-        params: vec![],
-        macros: vec![MACRO.to_owned()],
         catalogs: Vec::new(),
         snapshot: None,
         duckdb_files: Vec::new(),
         postgres: Vec::new(),
-        in_place: Vec::new(),
+        views: Vec::new(),
         inputs,
         output,
     }
@@ -74,8 +71,6 @@ fn arrow_output() -> Table {
 #[cfg(test)]
 fn database(described: &str) -> SimDatabase {
     let database = SimDatabase::new(7, DatabaseFaults::default());
-    database.record_execute(AS_OF, vec![], 0);
-    database.record_execute(MACRO, vec![], 0);
     let names: ArrayRef = Arc::new(StringArray::from(vec!["id"]));
     let types: ArrayRef = Arc::new(StringArray::from(vec![described]));
     let description =

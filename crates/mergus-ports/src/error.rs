@@ -26,8 +26,13 @@ pub enum PortError {
     /// exists, or it changed since it was read.
     Conflict(String),
     /// DuckDB refused a statement: a parser, catalog or binder error in its text, which the
-    /// user can fix. The message is DuckDB's.
-    Refused(String),
+    /// user can fix.
+    Refused {
+        /// The message of DuckDB.
+        said: String,
+        /// The line of the statement where DuckDB found it, from 1.
+        line: Option<usize>,
+    },
     /// A column type that is not a DuckDB scalar type Mergus writes into DDL.
     UnsupportedType(String),
     /// A DuckDB extension is not in its cache directory and cannot be downloaded from its
@@ -159,7 +164,7 @@ impl PortError {
             Self::Undecodable(cause) => cause.message("ports-undecodable"),
             Self::Failed(message) | Self::Unconfined(message) => message.clone(),
             Self::Conflict(target) => message!("ports-conflict", target),
-            Self::Refused(detail) => message!("ports-refused", detail),
+            Self::Refused { said, .. } => message!("ports-refused", detail = said),
             Self::UnsupportedType(name) => {
                 message!("ports-unsupported-type", name)
             }
@@ -256,7 +261,7 @@ impl PortError {
             | Self::Unconfined(_)
             | Self::Failed(_)
             | Self::Conflict(_)
-            | Self::Refused(_)
+            | Self::Refused { .. }
             | Self::UnsupportedType(_)
             | Self::OtherEncryption { .. }
             | Self::Contended { .. }
@@ -288,5 +293,28 @@ fn timed_out(place: &Place, after: Option<Duration>) -> Message {
         Some(after) => place
             .message("ports-stopped")
             .with("after", format!("{after:?}")),
+    }
+}
+
+/// What DuckDB says in `text`, without the lines that show the statement, and the line of the
+/// statement that it names, from 1.
+#[must_use]
+pub fn said_of(text: &str) -> (&str, Option<usize>) {
+    let (said, place) = text.split_once("\n\nLINE ").unwrap_or((text, ""));
+    let line = place.split_once(':').map(|(line, _)| line.parse().ok());
+    (said, line.flatten())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::said_of;
+
+    #[test]
+    fn mg_req_0604_what_duckdb_says_names_its_line() {
+        let said = "Binder Error: no column\nCandidates: \"id\"\n\nLINE 12: SELECT x\n   ^";
+        let words = "Binder Error: no column\nCandidates: \"id\"";
+        assert_eq!(said_of(said), (words, Some(12)));
+        assert_eq!(said_of(words), (words, None));
+        assert_eq!(said_of("Error\n\nLINE here: x"), ("Error", None));
     }
 }

@@ -1,25 +1,23 @@
-//! MG-REQ-0633, MG-REQ-0180 and MG-REQ-0643 on the real DuckDB and file system: the statements
+//! MG-REQ-0633, MG-REQ-0180 and MG-REQ-0604 on the real DuckDB and file system: the statements
 //! the simulated tests record are the ones DuckDB runs. Parquet is built into the bundled
 //! DuckDB, so no extension is needed.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use arrow::array::{
-    Array, ArrayRef, AsArray, Decimal128Array, Int64Array, TimestampMicrosecondArray,
-};
-use arrow::datatypes::{DataType, Decimal128Type, Field, Schema, SchemaRef, TimeUnit};
+use arrow::array::{ArrayRef, Decimal128Array, Int64Array, TimestampMicrosecondArray};
+use arrow::datatypes::{DataType, Field, Schema, SchemaRef, TimeUnit};
 use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use arrow::record_batch::RecordBatch;
 use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
 use mergus_ports::real::{RealDatabase, RealFileSystem};
 use mergus_ports::{
-    CancelToken, Database, DatabaseLocation, FileSystem, SqlText, SqlValue, quote_literal, sql,
+    CancelToken, Database, DatabaseLocation, FileSystem, SqlText, SqlValue, quote_identifier, sql,
+    types,
 };
 
 const MADRID: &str = "Europe/Madrid";
-const MACRO: &str = "CREATE MACRO twice(a) AS a * 2;";
 
 /// Returns a new, empty directory under the target directory of the tests.
 #[cfg(test)]
@@ -69,13 +67,11 @@ pub fn table(name: &str, schema: SchemaRef, transport: Transport, path: &Path) -
 pub fn segment(sql: &str, inputs: Vec<Table>, output: Table) -> Segment {
     Segment {
         sql: SqlText::external(sql),
-        params: vec![],
-        macros: vec![MACRO.to_owned()],
         catalogs: Vec::new(),
         snapshot: None,
         duckdb_files: Vec::new(),
         postgres: Vec::new(),
-        in_place: Vec::new(),
+        views: Vec::new(),
         inputs,
         output,
     }
@@ -89,9 +85,16 @@ pub fn read_ipc(path: &Path) -> (SchemaRef, Vec<RecordBatch>) {
     (schema, reader.map(|batch| batch.unwrap()).collect())
 }
 
+/// The rows of the Arrow file `path`, however many batches it has.
+#[cfg(test)]
+fn whole(path: &Path) -> RecordBatch {
+    let (schema, batches) = read_ipc(path);
+    arrow::compute::concat_batches(&schema, &batches).unwrap()
+}
+
 /// Writes the events as Arrow IPC in a new scratch directory, then runs a segment that reads
-/// them from shared memory with a macro of the session and writes them as Parquet. Returns
-/// the directory and the Parquet file.
+/// them from shared memory and writes them as Parquet. Returns the directory and the Parquet
+/// file.
 #[cfg(test)]
 fn staged() -> (PathBuf, PathBuf) {
     let dir = scratch();
@@ -106,7 +109,7 @@ fn staged() -> (PathBuf, PathBuf) {
     let input = table("events", schema.clone(), Transport::SharedMemory, &source);
     let staged = dir.join("staged.parquet");
     let output = table("staged", schema, Transport::Parquet, &staged);
-    let sql = "SELECT twice(id) // 2 AS id, amount, \"at\" FROM events";
+    let sql = "SELECT id * 2 // 2 AS id, amount, \"at\" FROM events";
     run(&dir, &segment(sql, vec![input], output)).unwrap();
     assert!(
         !RealFileSystem
@@ -181,80 +184,83 @@ fn mg_req_0180_parquet_input_of_another_type_fails_on_duckdb() {
     assert!(!RealFileSystem.exists(&out).unwrap());
 }
 
-/// The rows of `sql`, a query of the one column `n`, held as `held`, or why it failed.
-#[cfg(test)]
-fn held(sql: &SqlText, held: DataType) -> Result<ArrayRef, EngineError> {
+// size: one row per type, through each kind of file
+/// Every type of Pauta goes from a segment to the next one, and is the same there.
+#[test]
+fn mg_req_0604_every_type_crosses_a_boundary_on_duckdb() {
     let dir = scratch();
-    let out = dir.join("held.arrow");
-    let schema = Arc::new(Schema::new(vec![Field::new("n", held, true)]));
-    let output = table("held", schema, Transport::SharedMemory, &out);
-    run(&dir, &segment(sql.as_str(), vec![], output))?;
-    let (_, batches) = read_ipc(&out);
-    assert_eq!(batches.len(), 1);
-    Ok(Arc::clone(batches[0].column(0)))
-}
-
-/// MG-REQ-0604.2: a 128-bit integer is held as a decimal of 38 digits, exactly, or fails.
-#[test]
-fn mg_req_0604_2_an_integer_of_more_than_38_digits_fails() {
-    let decimal = DataType::Decimal128(38, 0);
-    let most = "9".repeat(38);
-    for (value, data_type) in [
-        (most.clone(), sql!("HUGEINT")),
-        (format!("-{most}"), sql!("HUGEINT")),
-        (most.clone(), sql!("UHUGEINT")),
-    ] {
-        let sql = sql!(
-            "SELECT {value}::{data_type} AS n",
-            value = quote_literal(&value),
-            data_type
-        );
-        let found = held(&sql, decimal.clone()).unwrap();
-        let found = found.as_primitive::<Decimal128Type>();
-        assert_eq!(found.value(0).to_string(), value);
-    }
-    let one_more = format!("1{}", "0".repeat(38));
-    for (value, data_type) in [
-        (one_more.clone(), sql!("HUGEINT")),
-        (format!("-{one_more}"), sql!("HUGEINT")),
-        (one_more, sql!("UHUGEINT")),
-        // What Arrow takes for -1.
-        (u128::MAX.to_string(), sql!("UHUGEINT")),
-    ] {
-        let sql = sql!(
-            "SELECT NULL::{data_type} AS n UNION ALL SELECT {value}::{data_type}",
-            value = quote_literal(&value),
-            data_type
-        );
-        let error = held(&sql, decimal.clone()).unwrap_err();
-        assert_eq!(error.code(), Some("MG-0101"));
-        let expected = format!(
-            "table `held`, column `n`: the {data_type} value {value} has more than 38 digits, \
-             the most a run holds"
-        );
-        assert_eq!(error.to_string(), expected);
-    }
-}
-
-#[test]
-fn mg_req_0604_2_text_and_untyped_nulls_are_held_on_duckdb() {
-    let id = "00000000-0000-0000-0000-0000000000ff";
-    for (sql, expected) in [
-        (sql!("SELECT {id}::UUID AS n", id = quote_literal(id)), id),
+    let values = [
+        ("UUID", "'00000000-0000-0000-0000-0000000000ff'"),
+        ("JSON", "json('{\"a\": [1, null]}')"),
+        ("TIME", "TIME '13:45:00.000001'"),
+        ("INTEGER[]", "[1, NULL, 3]"),
+        ("JSON[]", "['1', 'null']"),
+        ("UUID[]", "['00000000-0000-0000-0000-0000000000ff', NULL]"),
         (
-            sql!(
-                "SELECT {json}::JSON AS n",
-                json = quote_literal("{\"a\": 1}")
-            ),
-            "{\"a\": 1}",
+            "STRUCT(\"id\" BIGINT, \"el año\" STRUCT(\"at\" TIMESTAMP WITH TIME ZONE))",
+            "{'id': 1, 'el año': {'at': '2026-01-31 13:45:00+00'}}",
         ),
-        (sql!("SELECT 'b'::ENUM('a', 'b') AS n"), "b"),
-    ] {
-        let found = held(&sql, DataType::Utf8).unwrap();
-        assert_eq!(found.as_string::<i32>().value(0), expected);
+        (
+            "MAP(VARCHAR, DECIMAL(18,2)[])",
+            "MAP {'a': [1.25, NULL], 'b': NULL}",
+        ),
+    ];
+    let mut fields = Vec::new();
+    let (mut columns, mut nulls) = (Vec::new(), Vec::new());
+    for (at, (data_type, value)) in values.iter().enumerate() {
+        fields.push(types::field(&format!("c{at}"), data_type).unwrap());
+        let [value, data_type] = [value, data_type].map(|text| SqlText::external(*text));
+        nulls.push(sql!("CAST(NULL AS {data_type})", data_type));
+        let name = quote_identifier(&format!("c{at}"));
+        let column = sql!(
+            "CAST({value} AS {data_type}) AS {name}",
+            value,
+            data_type,
+            name
+        );
+        columns.push(column);
     }
-    let found = held(&sql!("SELECT NULL AS n"), DataType::Int32).unwrap();
-    assert_eq!((found.len(), found.null_count()), (1, 1));
+    let schema = Arc::new(Schema::new(fields));
+    let [columns, nulls] = [columns, nulls].map(|row| SqlText::join(row, &sql!(", ")));
+    let sql = sql!("SELECT {columns} UNION ALL SELECT {nulls}", columns, nulls);
+    let first = dir.join("first.arrow");
+    let output = table("first", schema.clone(), Transport::SharedMemory, &first);
+    run(&dir, &segment(sql.as_str(), vec![], output)).unwrap();
+    for transport in [Transport::SharedMemory, Transport::Parquet] {
+        let given = dir.join("given");
+        let input = table("first", schema.clone(), Transport::SharedMemory, &first);
+        let output = table("given", schema.clone(), transport, &given);
+        run(&dir, &segment("SELECT * FROM first", vec![input], output)).unwrap();
+        let input = table("given", schema.clone(), transport, &given);
+        let out = dir.join("out.arrow");
+        let output = table("out", schema.clone(), Transport::SharedMemory, &out);
+        run(&dir, &segment("SELECT * FROM given", vec![input], output)).unwrap();
+        assert_eq!(whole(&out), whole(&first));
+        // The SQL sees the type, not a text.
+        let sql = "SELECT 'n' AS n FROM given WHERE c1->>'$.a[0]' = '1' AND c3[3] = 3 \
+                   AND c6.\"el año\".at IS NOT NULL AND c7['a'][1] = 1.25";
+        let input = table("given", schema.clone(), transport, &given);
+        let text = Arc::new(Schema::new(vec![Field::new("n", DataType::Utf8, true)]));
+        let output = table("seen", text, Transport::SharedMemory, &out);
+        run(&dir, &segment(sql, vec![input], output)).unwrap();
+        assert_eq!(read_ipc(&out).1[0].num_rows(), 1);
+    }
+}
+
+/// A value DuckDB gives in a type its schema does not declare is never converted.
+#[test]
+fn mg_req_0604_a_type_without_an_equivalent_fails_on_duckdb() {
+    let dir = scratch();
+    let schema = Arc::new(Schema::new(vec![Field::new("n", DataType::Int64, true)]));
+    for data_type in ["HUGEINT", "VARCHAR", "DECIMAL(18,0)", "INTEGER[]"] {
+        let out = dir.join("held.arrow");
+        let output = table("held", schema.clone(), Transport::SharedMemory, &out);
+        let held = SqlText::external(data_type);
+        let sql = sql!("SELECT CAST(NULL AS {held}) AS n", held);
+        let error = run(&dir, &segment(sql.as_str(), vec![], output)).unwrap_err();
+        assert_eq!(error.code(), Some("MG-0101"), "{data_type}: {error}");
+        assert!(error.to_string().contains(data_type), "{error}");
+    }
 }
 
 #[test]

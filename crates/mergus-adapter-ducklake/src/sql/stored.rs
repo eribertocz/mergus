@@ -76,13 +76,15 @@ pub(crate) fn insert_stored(alias: &str) -> SqlText {
     )
 }
 
-/// The statement that sets `used_at` to the time bound first in the row of the table bound
-/// second.
-pub(crate) fn use_stored(alias: &str) -> SqlText {
+/// The statement that sets `used_at` to the time bound first in the rows of the `tables` tables
+/// bound after it.
+pub(crate) fn use_stored(alias: &str, tables: usize) -> SqlText {
     let stored = stored(alias);
+    let named = SqlText::join((0..tables).map(|_| sql!("?")), &sql!(", "));
     sql!(
-        "UPDATE {stored} SET used_at = CAST(? AS TIMESTAMPTZ) WHERE physical = ?",
-        stored
+        "UPDATE {stored} SET used_at = CAST(? AS TIMESTAMPTZ) WHERE physical IN ({named})",
+        stored,
+        named
     )
 }
 

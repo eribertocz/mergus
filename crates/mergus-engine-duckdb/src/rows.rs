@@ -53,7 +53,7 @@ pub fn read_segment(
     // It writes no file: what it reads is attached, in place.
     let held = Held::default();
     let mut session = locked_session(database, &segment, &held, cancel)?;
-    let types = prepare(session.as_mut(), files, (&segment, &held), cancel)
+    prepare(session.as_mut(), files, (&segment, None, &held), cancel)
         .map_err(|error| refused(&segment.output.name, error))?;
     let stop = CancelToken::new();
     session.interrupt_on(&stop);
@@ -65,7 +65,6 @@ pub fn read_segment(
         .spawn(move || {
             let result = StepResult {
                 segment: &segment,
-                types,
                 cancel: &watched,
             };
             let read = stream(session.as_mut(), &result, &mut |batch| {

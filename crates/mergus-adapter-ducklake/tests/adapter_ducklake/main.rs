@@ -7,6 +7,7 @@ mod intermediate;
 mod latest;
 #[cfg(test)]
 mod named;
+mod nested;
 mod real;
 mod restore;
 mod row_forms;

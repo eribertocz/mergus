@@ -9,7 +9,7 @@ use arrow::datatypes::{DataType, Field, Schema, TimeUnit};
 use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use arrow::record_batch::RecordBatch;
-use mergus_engine_duckdb::{AS_OF, Boundary, Segment, Table, Transport, column_type, run_segment};
+use mergus_engine_duckdb::{Boundary, Segment, Table, Transport, duckdb_type, run_segment};
 use mergus_ports::{CancelToken, FileSystem, SqlText};
 use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
 
@@ -56,7 +56,6 @@ fn mg_req_0180_timestamps_keep_their_time_zone() {
     let files = SimFileSystem::new();
     files.create_dir_all(Path::new("/work")).unwrap();
     let database = SimDatabase::new(7, DatabaseFaults::default());
-    database.record_execute(AS_OF, vec![], 0);
     let names: ArrayRef = Arc::new(StringArray::from(vec!["at"]));
     let types: ArrayRef = Arc::new(StringArray::from(vec!["TIMESTAMP WITH TIME ZONE"]));
     let description = RecordBatch::try_from_iter([("column_name", names), ("column_type", types)]);
@@ -70,13 +69,11 @@ fn mg_req_0180_timestamps_keep_their_time_zone() {
     output.boundary = shared("/work/out.arrow");
     let mut segment = Segment {
         sql: SqlText::external(SQL),
-        params: vec![],
-        macros: vec![],
         catalogs: Vec::new(),
         snapshot: None,
         duckdb_files: Vec::new(),
         postgres: Vec::new(),
-        in_place: Vec::new(),
+        views: Vec::new(),
         inputs: vec![events(naive)],
         output,
     };
@@ -103,19 +100,18 @@ fn mg_req_0180_timestamps_keep_their_time_zone() {
 #[test]
 fn mg_req_0680_1_a_column_has_the_type_a_boundary_gives_it() {
     let zoned = DataType::Timestamp(TimeUnit::Microsecond, Some(MADRID.into()));
-    let named = column_type(&zoned);
-    assert_eq!(
-        named.as_ref().map(SqlText::as_str),
-        Ok("TIMESTAMP WITH TIME ZONE")
-    );
-    assert_eq!(
-        column_type(&DataType::Int64).as_ref().map(SqlText::as_str),
-        Ok("BIGINT")
-    );
+    let held = |data_type| {
+        let field = Field::new("at", data_type, true);
+        duckdb_type(&field)
+            .ok()
+            .map(|held| held.as_str().to_owned())
+    };
+    assert_eq!(held(zoned).as_deref(), Some("TIMESTAMP WITH TIME ZONE"));
+    assert_eq!(held(DataType::Int64).as_deref(), Some("BIGINT"));
     // A type that no boundary carries has none.
-    assert!(column_type(&DataType::Duration(TimeUnit::Second)).is_err());
+    assert!(held(DataType::Duration(TimeUnit::Second)).is_none());
     // Neither has a decimal with more digits than DuckDB holds, or with a negative scale.
     for (precision, scale) in [(39, 2), (38, -1)] {
-        assert!(column_type(&DataType::Decimal128(precision, scale)).is_err());
+        assert!(held(DataType::Decimal128(precision, scale)).is_none());
     }
 }
