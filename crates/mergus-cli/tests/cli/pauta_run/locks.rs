@@ -29,10 +29,20 @@ fn attacks() -> Vec<(String, String)> {
 #[cfg(test)]
 fn of_the_store(root: &Path) -> Vec<(String, String)> {
     let file = |path: &str| root.join(path).display().to_string().replace('\\', "/");
-    let data = file("mergus/data/raw/orders/");
-    let catalog = file("mergus/catalog.sqlite");
+    let data = file("warehouse/data/raw/hidden/");
+    let catalog = file("warehouse/catalog.sqlite");
+    for place in [&data, &catalog] {
+        assert!(RealFileSystem.exists(Path::new(place)).unwrap(), "{place}");
+    }
     let sql = [
         "SELECT * FROM '<data>*.parquet'",
+        // A name of a `WITH` that DuckDB does not take for that of the file.
+        "WITH \"<data>*[!É].parquet\" AS (SELECT 1 AS id) SELECT * FROM \"<data>*[!é].parquet\"",
+        "WITH RECURSIVE \"<data>*.parquet\" AS (SELECT id FROM \"<data>*.parquet\" \
+         UNION ALL SELECT id FROM \"<data>*.parquet\" WHERE false) \
+         SELECT * FROM \"<data>*.parquet\"",
+        "WITH RECURSIVE a AS (WITH \"<data>*.parquet\" AS (SELECT * FROM \"<data>*.parquet\") \
+         SELECT id FROM \"<data>*.parquet\") SELECT * FROM a",
         "SELECT * FROM read_parquet('<data>*.parquet')",
         "SELECT * FROM sqlite_scan('<catalog>', 'ducklake_table')",
         "COPY (SELECT 1) TO '<data>x.parquet'",
@@ -44,7 +54,7 @@ fn of_the_store(root: &Path) -> Vec<(String, String)> {
         "SELECT * FROM postgres_query('mergus_store', 'SELECT 1')",
     ];
     let rule = |sql: &str| match sql.split(' ').next() {
-        Some("SELECT") => "T203",
+        Some("SELECT" | "WITH") => "T203",
         _ => "T202",
     };
     sql.map(|sql| {
@@ -78,8 +88,8 @@ fn refused(root: &Path, attacks: &[(String, String)]) {
     }
 }
 
-/// A project whose store has `raw.orders`, which its models read, and `raw.hidden`, which none
-/// does.
+/// A project whose store has `raw.orders`, which its models read, and `raw.hidden`, which only one
+/// of its own does.
 #[cfg(test)]
 fn project(name: &str) -> Option<PathBuf> {
     let statements = [
@@ -97,6 +107,15 @@ fn project(name: &str) -> Option<PathBuf> {
         "name: intermediate.ids\ninputs: {orders: raw.orders}\ncolumns: {id: int64}\n",
         "SELECT id FROM orders",
     );
+    let hidden =
+        "pauta: 1\nname: raw.hidden\nexternal: true\ncolumns: {secret: string, id: int32}\n";
+    write(&root.join("code/sources/hidden.model.yaml"), hidden);
+    super::model(
+        &root,
+        "own",
+        "name: intermediate.own\ninputs: {hidden: raw.hidden}\ncolumns: {id: int32}\n",
+        "SELECT id FROM hidden",
+    );
     Some(root)
 }
 
@@ -104,7 +123,7 @@ fn project(name: &str) -> Option<PathBuf> {
 #[cfg(test)]
 fn stored(root: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
-    let mut folders = vec![root.join("mergus")];
+    let mut folders = vec![root.join("warehouse")];
     while let Some(folder) = folders.pop() {
         for path in RealFileSystem.list_dir(&folder).unwrap() {
             match RealFileSystem.list_dir(&path) {
@@ -127,6 +146,7 @@ fn mg_req_0606_model_sql_reads_only_the_stores() {
     };
     events(&root, &["run"], 0);
     let before = stored(&root);
+    assert!(!before.is_empty());
     let mut attacks = attacks();
     attacks.extend(of_the_store(&root));
     refused(&root, &attacks);

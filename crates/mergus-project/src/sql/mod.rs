@@ -6,6 +6,7 @@ pub(crate) mod name;
 mod partition_by;
 mod step;
 mod steps;
+mod with;
 mod write;
 
 pub(crate) use name::{identifier, unquoted};
@@ -13,6 +14,7 @@ pub use partition_by::{PARTITION_BY, PartitionBy};
 pub use step::model_sql;
 pub(crate) use step::type_sql;
 pub use steps::{SqlSteps, StepHeader, WrittenStep, read_sql_steps};
+pub use with::{WithNames, is_one_with};
 pub use write::canonical_sql;
 
 /// A line and a column of a text, both from 1, the column counted in Unicode scalar values.

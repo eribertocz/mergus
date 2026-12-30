@@ -92,7 +92,7 @@ pub use read::{ReadModel, ReadProject};
 pub use rename::{Rename, RenameError, Renamed, RenamedFile, RenamedLine};
 pub use reuse::{LARGE_SEED_BYTES, Seed, Seeds, read_seeds};
 pub use sql::{
-    PARTITION_BY, PartitionBy, SqlSteps, StepHeader, WrittenStep, canonical_sql, model_sql,
-    read_sql_steps,
+    PARTITION_BY, PartitionBy, SqlSteps, StepHeader, WithNames, WrittenStep, canonical_sql,
+    is_one_with, model_sql, read_sql_steps,
 };
 pub use tables::{CHANGES, LoadedTable};

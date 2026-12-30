@@ -19,7 +19,10 @@ use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, FileSystem, Operation, Place, PortError,
     PortName, ResultColumn, SqlParser, SqlText, message, quote_identifier, sql, types,
 };
-use mergus_project::{Input, ModelOptions, Query, ReadModel, SqlSteps, WrittenStep, comparable};
+use mergus_project::{
+    Input, ModelOptions, Query, ReadModel, SqlSteps, WithNames, WrittenStep, comparable,
+    is_one_with,
+};
 use serde_json::Value;
 
 use crate::COMPLETE;
@@ -52,7 +55,7 @@ struct Reads {
     steps: BTreeSet<usize>,
     /// The local names of the inputs it reads.
     inputs: BTreeSet<String>,
-    /// Whether it reads itself, as one of a `WITH RECURSIVE` can.
+    /// Whether it has a part that is repeated, which reads it, as one of a `WITH RECURSIVE` can.
     itself: bool,
     /// Whether only its data say its columns.
     shaped_by_data: bool,
@@ -71,15 +74,23 @@ impl<'a> StepModels<'a> {
     ) -> Result<Self, PortError> {
         let mut reads = Vec::with_capacity(steps.steps.len());
         for (position, step) in steps.steps.iter().enumerate() {
+            let can_repeat = steps.recursive && !step.name.is_empty();
+            let text = match can_repeat {
+                true => alone(step),
+                false => step.text.clone(),
+            };
             // DuckDB gives no tree of a `PIVOT` without values: the step then reads all it can.
-            let named = tree(parser, &step.text)?.map(|tree| {
+            let tree = tree(parser, &text)?;
+            let named = tree.as_ref().map(|tree| {
                 let mut named = BTreeSet::new();
-                tables(&tree, &mut named);
+                tables(tree, &mut WithNames::default(), &mut named);
                 named
             });
-            let earlier = &steps.steps[..position];
-            let itself = steps.recursive.then_some(step.name.as_str());
-            reads.push(resolved(model, (earlier, itself), named.as_ref()));
+            let reads_of = resolved(model, &steps.steps[..position], named.as_ref());
+            reads.push(Reads {
+                itself: can_repeat && tree.as_ref().is_some_and(is_repeated),
+                ..reads_of
+            });
         }
         Ok(Self {
             model,
@@ -315,47 +326,62 @@ pub fn salted(model: ReadModel, salt: &[String]) -> ReadModel {
     }
 }
 
-/// Adds to `found` the name of each table `tree` names without a schema, as names are compared.
-fn tables(tree: &Value, found: &mut BTreeSet<String>) {
+/// `step`, one of a `WITH RECURSIVE`, as the only one of a query: DuckDB then says which part of it
+/// is repeated.
+fn alone(step: &WrittenStep) -> String {
+    let query = sql!(
+        "WITH RECURSIVE {name} AS (\n{text}\n) SELECT 1",
+        name = quote_identifier(&step.name),
+        text = SqlText::external(&step.text)
+    );
+    query.into()
+}
+
+/// Whether `tree`, that of a step [`alone`], has a part that is repeated.
+fn is_repeated(tree: &Value) -> bool {
+    let step = tree.pointer("/statements/0/node/cte_map/map/0/value/query_node/type");
+    step.and_then(Value::as_str) == Some("RECURSIVE_CTE_NODE")
+}
+
+/// Adds to `found` the name of each table that `tree` reads without a schema, but for those that a
+/// `WITH` of its own gives. `visible` has the names of the `WITH` around it.
+fn tables(tree: &Value, visible: &mut WithNames, found: &mut BTreeSet<String>) {
     match tree {
         Value::Object(node) => {
             let text = |key: &str| node.get(key).and_then(Value::as_str).unwrap_or_default();
             let table = text("table_name");
-            if !table.is_empty() && text("schema_name").is_empty() {
-                found.insert(comparable(table));
+            if !table.is_empty() && text("schema_name").is_empty() && !visible.give(table) {
+                found.insert(table.to_owned());
             }
-            node.values().for_each(|value| tables(value, found));
+            visible.each(node, |visible, _, part| tables(part, visible, found));
         }
-        Value::Array(items) => items.iter().for_each(|item| tables(item, found)),
+        Value::Array(items) => items.iter().for_each(|item| tables(item, visible, found)),
         _ => {}
     }
 }
 
-/// What the names `named` of a step of `model` are: one of the steps `earlier`, the step itself,
-/// `itself`, when it may read itself, or else an input. A name that is none is a table expression
-/// of the step's own. Without `named` nothing says what it reads: it may be everything.
-fn resolved(
-    model: &ReadModel,
-    (earlier, itself): (&[WrittenStep], Option<&str>),
-    named: Option<&BTreeSet<String>>,
-) -> Reads {
-    let is_read = |name: &str| named.is_none_or(|named| named.contains(&comparable(name)));
-    let steps = earlier.iter().enumerate();
-    let steps: BTreeSet<usize> = steps
-        .filter(|(_, step)| is_read(&step.name))
-        .map(|(position, _)| position)
-        .collect();
-    let itself = itself.filter(|_| named.is_some()).filter(|it| is_read(it));
-    let hidden = |local: &str| {
-        let mut names = earlier.iter().map(|step| step.name.as_str()).chain(itself);
-        names.any(|name| comparable(name) == comparable(local))
+/// What the names `named` of a step of `model` are: one of the steps `earlier`, or else an input.
+/// Without `named` nothing says what it reads: it may be everything.
+fn resolved(model: &ReadModel, earlier: &[WrittenStep], named: Option<&BTreeSet<String>>) -> Reads {
+    let is_step = |name: &str| earlier.iter().any(|step| is_one_with(&step.name, name));
+    let is_read = |step: &WrittenStep| {
+        named.is_none_or(|named| named.iter().any(|name| is_one_with(&step.name, name)))
     };
+    let steps = earlier.iter().enumerate();
+    let steps = steps.filter(|(_, step)| is_read(step));
+    let read: Option<BTreeSet<String>> = named.map(|named| {
+        let others = named.iter().filter(|name| !is_step(name));
+        others.map(|name| comparable(name)).collect()
+    });
     let inputs = model.declaration.inputs.iter().map(|input| &input.local);
-    let inputs = inputs.filter(|local| is_read(local) && !hidden(local));
+    let inputs = inputs.filter(|local| match &read {
+        Some(read) => read.contains(&comparable(local)),
+        None => !is_step(local),
+    });
     Reads {
         inputs: inputs.cloned().collect(),
-        steps,
-        itself: itself.is_some(),
+        steps: steps.map(|(position, _)| position).collect(),
+        itself: false,
         shaped_by_data: named.is_none(),
     }
 }

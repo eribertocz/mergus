@@ -15,8 +15,8 @@ use serde_json::{Map, Value};
 use super::pivot::{Valued, valued};
 use super::{CodeFile, DUCKDB, Declaration, Fault, Rule, comparable};
 use crate::LayoutError;
-use crate::sql::Position;
 use crate::sql::lex::tokens;
+use crate::sql::{Position, WithNames};
 
 /// The queries that change nothing, as the tree names them.
 const QUERIES: [&str; 4] = [
@@ -75,7 +75,7 @@ pub fn read_query(
             .collect(),
         columns: columns_read(declaration, declarations),
         text: Valued::plain(&file.text),
-        visible: Vec::new(),
+        visible: WithNames::default(),
         names: BTreeMap::new(),
         aliases: BTreeSet::new(),
         faults: Vec::new(),
@@ -124,7 +124,7 @@ struct Review<'a> {
     columns: BTreeSet<String>,
     text: Valued,
     /// The names that a `WITH` gives and that are seen where the walk is.
-    visible: Vec<String>,
+    visible: WithNames,
     names: BTreeMap<String, BTreeSet<String>>,
     /// The names the query gives to its own columns.
     aliases: BTreeSet<String>,
@@ -232,19 +232,10 @@ impl Review<'_> {
         }
     }
 
-    /// Walks one node, whose nearest place is `at`. The names of its `WITH` are seen in its body
-    /// and in those after them; that of a recursive one also in itself.
+    /// Walks one node, whose nearest place is `at`.
     fn node(&mut self, node: &Map<String, Value>, at: Option<usize>) {
         let at = self.place(node).or(at);
-        let outer = self.visible.len();
         let kind = member(node, "type");
-        if kind == "RECURSIVE_CTE_NODE" {
-            self.visible.push(comparable(member(node, "cte_name")));
-        }
-        for (name, query) in with(node) {
-            self.value(query, at);
-            self.visible.push(comparable(name));
-        }
         if kind.ends_with("_NODE") && !QUERIES.contains(&kind) {
             let construct = kind.trim_end_matches("_NODE").trim_end_matches("_QUERY");
             self.fault(Rule::T202, at, text!("project-pauta-changes", construct));
@@ -256,9 +247,10 @@ impl Review<'_> {
             "PIVOT" => self.pivot(node, at),
             _ => self.expression(node, at),
         }
-        let walked = node.iter().filter(|(key, _)| *key != "cte_map");
-        for (key, child) in walked {
-            match key.as_str() {
+        let mut visible = std::mem::take(&mut self.visible);
+        visible.each(node, |visible, key, child| {
+            std::mem::swap(&mut self.visible, visible);
+            match key {
                 "function" if kind == "TABLE_FUNCTION" => self.arguments(child, at),
                 "from_table" | "left" | "right" | "source" => {
                     self.source(child, at);
@@ -266,8 +258,9 @@ impl Review<'_> {
                 }
                 _ => self.value(child, at),
             }
-        }
-        self.visible.truncate(outer);
+            std::mem::swap(&mut self.visible, visible);
+        });
+        self.visible = visible;
     }
 
     /// Checks that `value`, what a query reads its rows from, is of a known kind.
@@ -288,36 +281,40 @@ impl Review<'_> {
 
     /// Checks a table: a name that a `WITH` gives, or an input.
     fn table(&mut self, node: &Map<String, Value>, at: Option<usize>) {
-        let name = member(node, "table_name");
-        let parts = [
-            member(node, "catalog_name"),
-            member(node, "schema_name"),
-            name,
-        ];
-        let own = comparable(name);
-        let bare = parts.iter().filter(|part| !part.is_empty()).count() == 1;
-        if bare && self.visible.contains(&own) {
-            return;
+        if !is_bare(node) || !self.visible.give(member(node, "table_name")) {
+            self.input(node, at);
         }
-        if bare && let Some(local) = self.inputs.get(&own) {
+    }
+
+    /// Checks a table that no `WITH` gives.
+    fn input(&mut self, node: &Map<String, Value>, at: Option<usize>) {
+        let name = member(node, "table_name");
+        if is_bare(node)
+            && let Some(local) = self.inputs.get(&comparable(name))
+        {
             let spelled = self.names.entry((*local).to_owned()).or_default();
             spelled.insert(name.to_owned());
             return;
         }
         let at = at.or_else(|| self.after_a_word(name));
-        let detail = self.undeclared(&parts);
+        let detail = self.undeclared(&[
+            member(node, "catalog_name"),
+            member(node, "schema_name"),
+            name,
+        ]);
         self.fault(Rule::T203, at, detail);
     }
 
     /// Checks what `DESCRIBE`, `SHOW` or `SUMMARIZE` shows: a query, or a table by its name. The
-    /// lists of tables and of databases are of the catalog.
+    /// lists of tables and of databases are of the catalog. `SHOW` finds a table in the catalog
+    /// alone: it does not see those of a `WITH`.
     fn shown(&mut self, node: &Map<String, Value>, at: Option<usize>) {
         if node.get("query").is_some_and(Value::is_object) {
             return;
         }
         // The lists have a name that no table can: `"tables"`, its quotes included.
         let name = member(node, "table_name");
-        if name.is_empty() || name.starts_with(['"', '_']) && !self.is_known(name) {
+        if name.is_empty() || name.starts_with(['"', '_']) && !self.is_input(name) {
             let word = tokens(&self.file.text).unwrap_or_default();
             let show = word
                 .iter()
@@ -326,26 +323,24 @@ impl Review<'_> {
             self.fault(Rule::T203, at, text!("project-pauta-reads-catalog"));
             return;
         }
-        self.table(node, at);
+        self.input(node, at);
     }
 
-    /// Whether `name` is that of an input or of a `WITH`.
-    fn is_known(&self, name: &str) -> bool {
-        let name = comparable(name);
-        self.inputs.contains_key(&name) || self.visible.contains(&name)
+    /// Whether `name` is that of an input.
+    fn is_input(&self, name: &str) -> bool {
+        self.inputs.contains_key(&comparable(name))
     }
+}
+
+/// Whether `node` names its table with no schema and no catalog.
+fn is_bare(node: &Map<String, Value>) -> bool {
+    let is_empty = |key: &str| member(node, key).is_empty();
+    is_empty("catalog_name") && is_empty("schema_name")
 }
 
 /// The text of the key `key` of `node`, empty when it has none.
 fn member<'a>(node: &'a Map<String, Value>, key: &str) -> &'a str {
     node.get(key).and_then(Value::as_str).unwrap_or("")
-}
-
-/// The name and the query of each `WITH` of `node`, in order.
-fn with(node: &Map<String, Value>) -> impl Iterator<Item = (&str, &Value)> {
-    let map = node.get("cte_map").and_then(|ctes| ctes.get("map"));
-    let entries = map.and_then(Value::as_array).into_iter().flatten();
-    entries.filter_map(|cte| Some((cte.get("key")?.as_str()?, cte.get("value")?)))
 }
 
 /// Adds to `found` the names that `value` gives to columns.

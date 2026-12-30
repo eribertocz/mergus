@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use mergus_project::is_one_with;
 use serde_json::{Map, Value};
 
 use super::join::Join;
@@ -255,9 +256,14 @@ fn base_table(from: &Map<String, Value>, ctes: &[Cte]) -> Option<Relation> {
     if !catalog.is_empty() {
         return None;
     }
+    let written = text(from, "table_name");
     let cte = schema
         .is_empty()
-        .then(|| ctes.iter().rev().find(|(name, _)| *name == table))
+        .then(|| {
+            ctes.iter()
+                .rev()
+                .find(|(name, _)| is_one_with(name, written))
+        })
         .flatten();
     let entries = match cte {
         Some((_, entries)) => entries.clone(),

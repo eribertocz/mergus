@@ -124,6 +124,47 @@ fn mg_req_0680_3_a_step_is_a_model_of_what_it_reads() {
     assert_ne!(base.definition_code, step(&split, 1).definition_code);
 }
 
+/// The steps of a `WITH` read as DuckDB reads them: one that repeats reads an input of its name in
+/// its first part, a name of its own is not one of outside, and `É` is not `é`.
+#[test]
+fn mg_req_0680_3_a_step_reads_what_duckdb_reads() {
+    let (mut model, _) = totals();
+    let sales = model
+        .declaration
+        .inputs
+        .iter()
+        .find(|it| it.local == "sales");
+    let mut other = sales.unwrap().clone();
+    other.local = "é".to_owned();
+    model.declaration.inputs.push(other);
+    let steps = read_sql_steps(
+        "WITH RECURSIVE Numbers AS (\n\
+         SELECT id FROM numbers UNION ALL SELECT id + 1 FROM numbers WHERE id < 3\n\
+         ), plain AS (\nSELECT id FROM numbers\n\
+         ), own AS (\nWITH plain AS (SELECT 1 AS id) SELECT id FROM plain\n\
+         ), \"É\" AS (\nSELECT id FROM own\n\
+         )\nSELECT id FROM \"é\"",
+    )
+    .unwrap();
+    let split = StepModels::new(&model, &steps, &RealSqlParser::new()).unwrap();
+    let inputs: Vec<Vec<String>> = (0..5).map(|at| step(&split, at).inputs).collect();
+    assert_eq!(
+        inputs,
+        [
+            vec!["intermediate.numbers"],
+            vec!["Numbers"],
+            vec![],
+            vec!["own"],
+            vec!["raw.sales"],
+        ]
+    );
+    let repeated = step(&split, 0).code;
+    let whole =
+        "WITH numbers AS (SELECT 1 AS id) SELECT * FROM (<step>)".replace("<step>", &repeated);
+    assert_eq!(rows(&whole), ["1", "2", "3"]);
+    assert_eq!(step(&split, 1).code, "SELECT id FROM numbers");
+}
+
 #[test]
 fn mg_req_0680_3_a_held_step_is_written_into_its_readers() {
     let (model, steps) = totals();

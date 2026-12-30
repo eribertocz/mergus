@@ -71,6 +71,35 @@ fn mg_req_1035_2_a_column_takes_the_columns_its_expression_reads() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// `É` and `é` are two names for DuckDB, so that the second is a table.
+#[test]
+fn mg_req_1035_2_a_with_has_its_name_as_duckdb_reads_it() {
+    let parser = RealSqlParser::new();
+    let of = |name: &str| {
+        let query = "WITH \"É\" AS (SELECT 1 AS id), A AS (SELECT 2 AS id) SELECT id FROM <name>"
+            .replace("<name>", name);
+        match column_lineage(&tree(&parser, &query)) {
+            ColumnLineage::Resolved(entries) => entries,
+            ColumnLineage::Opaque { .. } => panic!("{query} is not followed"),
+        }
+    };
+    let column = |sources: &[(&str, &str)]| {
+        let sources = sources.iter().map(|(input, column)| InputColumn {
+            input: (*input).to_owned(),
+            column: (*column).to_owned(),
+        });
+        let sources = sources.collect();
+        vec![LineageEntry::Column {
+            name: "id".to_owned(),
+            sources,
+        }]
+    };
+    assert_eq!(of("\"é\""), column(&[("é", "id")]));
+    for own in ["\"É\"", "a"] {
+        assert_eq!(of(own), column(&[]), "{own}");
+    }
+}
+
 #[test]
 fn mg_req_1035_3_a_query_that_is_not_followed_is_opaque() {
     let parser = RealSqlParser::new();
