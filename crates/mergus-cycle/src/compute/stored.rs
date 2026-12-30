@@ -36,8 +36,7 @@ pub(crate) fn of_project<'a>(
 }
 
 /// `adopted` with the stored tables its computed steps read, and those of `tested`, which the
-/// tests of the run name (MG-REQ-0803.4), copied into `scratch`, each marked as used now
-/// (MG-REQ-0526.3); `request` is what the plan was made from.
+/// tests of the run name (MG-REQ-0803.4), copied into `scratch`; `request` is what the plan was made from.
 pub(crate) fn given<'p>(
     store: Option<&Intermediates<'_>>,
     (request, tested): (&PlanRequest, &BTreeSet<String>),
@@ -51,6 +50,5 @@ pub(crate) fn given<'p>(
     let mut wanted = needed_results(plan);
     wanted.extend(tested.iter().cloned());
     let files = store.stored_files(plan, &request.stored, &wanted, scratch)?;
-    store.mark_used(plan, &request.stored)?;
     Ok(adopted.with_pinned(files))
 }

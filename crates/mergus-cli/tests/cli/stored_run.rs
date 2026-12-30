@@ -45,13 +45,13 @@ fn in_store(root: &Path, query: &SqlText) -> Vec<Vec<String>> {
 }
 
 /// The one row of `mergus.stored`: the table, the model, the environment, the
-/// fingerprint and when it was used.
+/// fingerprint and when it was written.
 #[cfg(test)]
 fn row(root: &Path) -> [String; 5] {
     let rows = in_store(
         root,
         &sql!(
-            "SELECT physical, model, environment, fingerprint, used_at FROM mergus_store.mergus.stored"
+            "SELECT physical, model, environment, fingerprint, written_at FROM mergus_store.mergus.stored"
         ),
     );
     assert_eq!(rows.len(), 1, "{rows:?}");
@@ -97,7 +97,7 @@ fn mg_req_0531_stored_intermediates_in_the_store() {
 
     // 1, 2. The table is in the schema `intermediate`, with its row, and only it.
     assert_eq!(actions(&succeeded(&root)), both("compute"));
-    let [table, model, environment, fingerprint, used] = row(&root);
+    let [table, model, environment, fingerprint, written] = row(&root);
     let hash = table.strip_prefix("codes__").unwrap();
     assert!(
         hash.len() == 8 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()),
@@ -123,13 +123,13 @@ fn mg_req_0531_stored_intermediates_in_the_store() {
     );
     assert_eq!(in_store(&root, &tables), [[table.clone()]]);
 
-    // 3. Nothing changed: it is skipped, and its use is recorded. Without its candidate, the
+    // 3. Nothing changed: it is skipped, and nothing is written of it. Without its candidate, the
     // model that reads it reads the stored table.
     RealFileSystem
         .remove_dir_all(&work_of(&root).join("candidates"))
         .unwrap();
     write(&doubled, "SELECT id * 3 AS id FROM codes");
-    // A plan reads the store too, and uses nothing.
+    // A plan reads the store too.
     let (planned, code, stderr) = mergus(&root, &["plan", "--json"]);
     assert_eq!(code, Some(0), "{planned:?}\n{stderr}");
     let expected = [
@@ -137,11 +137,9 @@ fn mg_req_0531_stored_intermediates_in_the_store() {
         step("gold.sales.doubled", "compute"),
     ];
     assert_eq!(actions(&planned), expected);
-    assert_eq!(row(&root)[4], used);
     assert_eq!(actions(&succeeded(&root)), expected);
-    let [same, _, _, still, later] = row(&root);
-    assert_eq!((&same, &still), (&table, &fingerprint));
-    assert!(later > used, "{later} {used}");
+    let [same, _, _, still, when] = row(&root);
+    assert_eq!((&same, &still, &when), (&table, &fingerprint, &written));
 
     // A change of its inputs replaces the table and its row together.
     write(&root.join("code/seeds").join("codes.csv"), "id\n9\n");

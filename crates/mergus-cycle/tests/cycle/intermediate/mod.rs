@@ -45,7 +45,7 @@ fn mg_req_0531_a_computed_intermediate_is_stored_then_read() {
         "intermediate.doubled"
     ]));
     assert!(rows.iter().all(|(_, owner, _)| owner == "prod"));
-    let used = rows[1].2;
+    let written = rows[1].2;
 
     // The plan made before the run computes its models: it reads no stored table.
     let stored = store.stored("prod");
@@ -55,17 +55,14 @@ fn mg_req_0531_a_computed_intermediate_is_stored_then_read() {
     let files = open().stored_files(&plan, &stored, &wanted, &store.dir);
     assert_eq!(files.unwrap(), BTreeMap::new());
     store.clock.advance(Duration::from_secs(60));
-    open().mark_used(&plan, &stored).unwrap();
-    assert_eq!(store.rows()[1].2, used);
 
-    // The next one skips it, reads its rows and marks it as used.
+    // The next one skips it and reads its rows, and writes nothing.
     let plan = store.plan("prod", &stored);
     let files = open().stored_files(&plan, &stored, &BTreeSet::new(), &store.dir);
     assert_eq!(files.unwrap(), BTreeMap::new());
     assert_eq!(store.values(&open(), &plan, &stored), [1, 2]);
-    assert_eq!(store.rows()[1].2, used);
-    open().mark_used(&plan, &stored).unwrap();
-    assert!(store.rows()[1].2 >= used + 60_000_000, "{:?}", store.rows());
+    store.run("prod", &plan, works(&[])).unwrap();
+    assert_eq!(store.rows()[1].2, written);
 }
 
 #[test]

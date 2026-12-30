@@ -1,7 +1,7 @@
 //! A store that cannot be attached: the failure keeps its kind (MG-REQ-0153), and never
 //! DuckDB's text, which can hold the connection of the catalog.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use mergus_plan::{StoredTable, stored_name};
@@ -85,7 +85,9 @@ fn mg_req_0153_a_store_not_attached_keeps_the_kind_of_its_failure() {
     for (error, part) in failures() {
         let database = Refusing(error);
         let raw = store.open_on(&database, "prod");
-        let message = raw.mark_used(&plan, &stored).unwrap_err().message;
+        let wanted = BTreeSet::from(["intermediate.codes".to_owned()]);
+        let files = raw.stored_files(&plan, &stored, &wanted, &store.dir);
+        let message = files.unwrap_err().message;
         assert!(message.to_string().contains(part), "{part}: {message}");
         assert!(message.to_string().contains("catalog.sqlite"), "{message}");
         assert!(!message.to_string().contains(SECRET), "{message}");

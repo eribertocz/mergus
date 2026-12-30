@@ -47,7 +47,7 @@ pub struct IntermediatePorts<'a> {
     pub database: &'a dyn Database,
     /// The project's files.
     pub files: &'a dyn FileSystem,
-    /// The wall clock: `written_at` and `used_at`.
+    /// The wall clock: `written_at`.
     pub clock: &'a dyn Clock,
 }
 
@@ -118,26 +118,6 @@ impl<'a> Intermediates<'a> {
                 (row.physical, table)
             })
             .collect())
-    }
-
-    /// Marks as used now each stored table whose fingerprint made `plan` skip its model
-    /// (MG-REQ-0526.3). `stored` is what the plan was made from.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the store cannot be written.
-    pub fn mark_used(
-        &self,
-        plan: &Plan,
-        stored: &BTreeMap<String, StoredTable>,
-    ) -> Result<(), StepFailure> {
-        let names: Vec<String> = current(plan, stored).map(|(_, table)| table).collect();
-        if names.is_empty() {
-            return Ok(());
-        }
-        self.attach(&WRITE)
-            .and_then(|tables| Ok(tables.used(&names, self.ports.clock.now())?))
-            .map_err(|error| self.failure(RAW, &error))
     }
 
     /// Reads into the run's `scratch` directory the stored table of each model of `wanted` that
@@ -228,14 +208,12 @@ impl<'a> Intermediates<'a> {
         let attach = |database: &dyn Database| self.attach_on(database, &WRITE);
         let tables = context.on(self.ports.database, attach)?;
         tables.interrupt_on(context.cancel);
-        let now = self.ports.clock.now();
         let row = StoredRow {
             physical: target.table.clone(),
             model: context.model.to_owned(),
             fingerprint: target.fingerprint.clone(),
             environment: self.environment.clone(),
-            written_at: now,
-            used_at: now,
+            written_at: self.ports.clock.now(),
         };
         tables.replace(&row, &|owner| self.replaces(owner), rows)?;
         Ok(())

@@ -250,11 +250,11 @@ impl Store {
         result
     }
 
-    /// The model, the environment and the use, in microseconds, of each stored table.
+    /// The model, the environment and the time of writing, in microseconds, of each stored table.
     pub fn rows(&self) -> Vec<(String, String, i64)> {
         let mut session = self.attach(&self.dir.join("store"), true).unwrap();
         let query = sql!(
-            "SELECT model, environment, epoch_us(used_at) \
+            "SELECT model, environment, epoch_us(written_at) \
                      FROM mergus_store.mergus.stored ORDER BY model"
         );
         let mut rows = Vec::new();

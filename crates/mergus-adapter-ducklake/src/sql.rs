@@ -11,7 +11,7 @@ use crate::DuckLakeError;
 
 pub(crate) use stored::{
     HAS_TABLE, MERGUS_SCHEMA, STORED_TABLE, create_filled, create_stored, delete_stored,
-    drop_table, insert_stored, intermediate, read_all, stored_environment, stored_rows, use_stored,
+    drop_table, insert_stored, intermediate, read_all, stored_environment, stored_rows,
 };
 
 /// The scalar Arrow types the adapter stores exactly: the ones a run carries (MG-REQ-0604), by the
