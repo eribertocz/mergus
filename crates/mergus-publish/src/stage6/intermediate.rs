@@ -79,12 +79,13 @@ pub fn store_results(
     (location, store): (&str, &DuckLakeCatalog),
 ) -> Result<(), PublishError> {
     let mut steps = plan.document().steps.iter();
-    if !steps.any(|step| plan.storage(&step.model) == Some(Storage::Internal)) {
+    let none = !steps.any(|step| plan.storage(&step.model) == Some(Storage::Internal));
+    if none || ports.cancel.is_cancelled() {
         return Ok(());
     }
     let gold = gold::open(ports, (location, store), (&Tables::default(), None))?;
     let results = results(ports, plan, (location, &gold))?;
-    if results.is_empty() || ports.cancel.is_cancelled() {
+    if results.is_empty() {
         return Ok(());
     }
     let mut adapter = DuckLakeAdapter::on(gold.session.clone(), Arc::clone(&ports.adapter_clock));

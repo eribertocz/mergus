@@ -161,7 +161,7 @@ pub(crate) fn loads_in(rows: BatchStream) -> Result<TableLoads, RawError> {
             let at = started[index].map_or(i64::MIN, |at| micros(at).saturating_add(took));
             loads.add(&row, at);
             if let (false, Some(started)) = (row.ok, started[index]) {
-                failed.push((at, started));
+                failed.push(((at, row.load_id.clone()), started));
             }
             let ended = |found: &(i64, LastLoad)| (found.0, found.1.load_id.clone());
             last = last.into_iter().chain([(at, row)]).max_by_key(ended);
@@ -174,13 +174,13 @@ pub(crate) fn loads_in(rows: BatchStream) -> Result<TableLoads, RawError> {
 }
 
 /// Since when the table of `loads` fails, whose loads that did not end well are `failed`, each when
-/// it ended and when it began; `None` when its last one ended well.
-fn failing_since(loads: &TableLoads, failed: &[(i64, Timestamp)]) -> Option<Timestamp> {
+/// it ended, with its id, and when it began; `None` when its last one ended well.
+fn failing_since(loads: &TableLoads, failed: &[((i64, String), Timestamp)]) -> Option<Timestamp> {
     if loads.last.as_ref().is_none_or(|last| last.ok) {
         return None;
     }
-    let ended = loads.ok_order.last().map(|(at, _)| *at);
-    let after = failed.iter().filter(|(at, _)| Some(*at) >= ended);
+    let ended = loads.ok_order.last();
+    let after = failed.iter().filter(|(at, _)| Some(at).cmp(&ended).is_gt());
     after.map(|(_, started)| *started).min()
 }
 

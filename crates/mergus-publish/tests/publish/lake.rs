@@ -14,6 +14,8 @@ mod prod;
 #[cfg(test)]
 mod results;
 #[cfg(test)]
+mod stored;
+#[cfg(test)]
 mod tables;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,6 +42,7 @@ use mergus_project::{Configuration, Effective, Origin, ReadProject, Setting};
 use mergus_publish::{
     MonitorHistory, PublishError, PublishTarget, Published, QualityRecord, QualityRecorder,
     ResultPorts, RunPublication, StageTests, Stores, TestPlan, publication_target, publish_run,
+    store_results,
 };
 use mergus_sim::{SimEnvironment, SimFileSystem, SimKeychain};
 use serde_json::{Value, json};
@@ -367,6 +370,36 @@ impl Lake {
         environment: &str,
         selected: &[&str],
     ) -> (Result<Option<Published>, PublishError>, Vec<String>) {
+        let publishes = |publication: &RunPublication<'_>, of: &Computed<'_>| {
+            publish_run(publication, &of.read, &of.plan, &of.target)
+        };
+        self.after((id, environment), selected, &CancelToken::new(), publishes)
+    }
+
+    /// Runs `model` alone in `environment`, as the run `id`, and stores its result without a
+    /// publication, `cancelled` or not.
+    fn store(&self, id: &str, environment: &str, model: &str, cancelled: bool) {
+        let cancel = CancelToken::new();
+        if cancelled {
+            cancel.cancel();
+        }
+        let stores = |publication: &RunPublication<'_>, of: &Computed<'_>| {
+            let store = &of.target.stores.own.catalog;
+            store_results(publication, &of.plan, ("the store", store))
+        };
+        let (stored, _) = self.after((id, environment), &[model], &cancel, stores);
+        stored.unwrap();
+    }
+
+    /// What `ends` gives for the run `id` of the models `selected` in `environment`, after its
+    /// stage 5, and what was recorded.
+    fn after<T>(
+        &self,
+        (id, environment): (&str, &str),
+        selected: &[&str],
+        cancel: &CancelToken,
+        ends: impl FnOnce(&RunPublication<'_>, &Computed<'_>) -> T,
+    ) -> (T, Vec<String>) {
         let of = self.compute(id, environment, selected);
         let (recorded, random) = (Recorded::default(), RealRandom::new());
         let publication = RunPublication {
@@ -378,7 +411,7 @@ impl Lake {
             clock: &RealClock::new(),
             adapter_clock: Arc::new(RealClock::new()),
             random: &random,
-            cancel: &CancelToken::new(),
+            cancel,
             run_id: &format!("{:032x}", random.next_u64() | 1),
             environment,
             prod: of.prod.as_ref(),
@@ -401,9 +434,9 @@ impl Lake {
                     .map_err(|error| error.text())
             },
         };
-        let published = publish_run(&publication, &of.read, &of.plan, &of.target);
+        let ended = ends(&publication, &of);
         end(of.run);
-        (published, recorded.0.into_inner().unwrap())
+        (ended, recorded.0.into_inner().unwrap())
     }
 
     /// As [`Self::try_publish`], for a publication that must not fail nor omit a check.

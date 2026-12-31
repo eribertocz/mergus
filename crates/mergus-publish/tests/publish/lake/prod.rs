@@ -162,35 +162,6 @@ fn mg_req_1209_1_the_same_store_keeps_the_tables_of_prod() {
     assert_eq!(lake.named("gold.sales.a"), [2]);
 }
 
-/// MG-REQ-0531.3: what `prod` computes takes the place of the result that another environment of
-/// its store left, which leaves that of `prod` as it is.
-#[test]
-fn mg_req_0531_3_prod_replaces_the_intermediates_of_others() {
-    let model = "pauta: 1\nname: intermediate.c\ncode: {duckdb: c.sql}\ncolumns: {id: int32}\n";
-    let mut files = FILES.to_vec();
-    files.extend([
-        ("code/models/c.model.yaml", model),
-        ("code/models/c.sql", "SELECT 1 AS id"),
-    ]);
-    let Some(mut lake) = Lake::new("intermediates", &files) else {
-        return;
-    };
-    lake.menura.0.push(orphans());
-    let stored = || lake.stored_by("intermediate.c");
-    let of = |environment: &str, other: bool| vec![(environment.to_owned(), other)];
-    lake.publish("dev1", SHARED, &[]);
-    assert_eq!(stored(), of(SHARED, false));
-    lake.publish("prod1", PROD, &[]);
-    assert_eq!(stored(), of(PROD, false));
-    lake.publish("dev2", SHARED, &[]);
-    assert_eq!(stored(), of(PROD, true));
-    // It is stored also when nothing of gold is new (MG-REQ-0757.4).
-    let published = lake.manifest(PROD).manifest_id;
-    lake.publish("prod2", PROD, &[]);
-    assert_eq!(lake.manifest(PROD).manifest_id, published);
-    assert_eq!(stored(), of(PROD, false));
-}
-
 /// MG-REQ-0544.1: the names go to the tables that a manifest pins in this store, and those that it
 /// pins in another one move nothing.
 #[test]
