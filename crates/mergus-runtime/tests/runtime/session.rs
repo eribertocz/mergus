@@ -8,6 +8,7 @@ mod git;
 mod keyed;
 mod loaded;
 mod metrics;
+mod raw_first;
 mod reading;
 mod running;
 mod scheduling;

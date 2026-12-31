@@ -158,7 +158,12 @@ pub fn load_raw(
         Err(error) => Loaded::ending(Err(error)),
         Ok(extracted) if extracted.cancelled => Loaded::ending(Ok(Executed::Cancelled)),
         Ok(extracted) => {
-            let ended = completed(context, project, (loading, &loads), extracted.failed)?;
+            let ended = completed(
+                context,
+                project,
+                (loading, &loads, tables.as_ref()),
+                extracted.failed,
+            )?;
             phase.end().map_err(CycleError::Port)?;
             ended
         }
@@ -197,12 +202,13 @@ fn wanted(
     Ok(Some(tables))
 }
 
-/// Ends `loads`, of which `failed` did not end well: records the complete raw, or says what is
-/// missing.
+/// Ends `loads` of `tables`, of which `failed` did not end well: records the complete raw, or says
+/// what is missing. One of no table leaves the last complete raw, which its models read
+/// (MG-REQ-0757.2).
 fn completed(
     context: &WorkContext<'_>,
     project: Loadable<'_>,
-    (loading, loads): (&Loading<'_>, &RawLoads<'_>),
+    (loading, loads, tables): (&Loading<'_>, &RawLoads<'_>, Option<&BTreeSet<String>>),
     mut failed: Vec<StepFailure>,
 ) -> Result<Loaded, Stop> {
     let (configuration, seeds) = (project.configuration, project.seeds);
@@ -220,6 +226,11 @@ fn completed(
         return Err(Diagnostic::of_code("MG-0722", text!("cycle-never-loaded", table)).into());
     }
     let last = loads.last_complete()?;
+    let none = tables.is_some_and(BTreeSet::is_empty) && loading.without.is_empty();
+    if none && last.is_some() {
+        loads.end(None)?;
+        return Ok(Loaded::default());
+    }
     let optional = optional_tables(configuration);
     let stands = |table: &str| optional.contains(table) && state(table).loaded_at.is_some();
     let (stops, warns): (Vec<_>, Vec<_>) = failed

@@ -61,7 +61,7 @@ fn till() -> Option<Machine> {
 }
 
 /// Runs `statements` on the till of `machine`.
-fn sell(machine: &Machine, statements: &[&'static str]) {
+pub(super) fn sell(machine: &Machine, statements: &[&'static str]) {
     let till = DatabaseLocation::File(machine.directory.join("till.duckdb"));
     let mut session = machine.database.connect(&till).unwrap();
     for &statement in statements {
@@ -71,7 +71,7 @@ fn sell(machine: &Machine, statements: &[&'static str]) {
 
 /// Runs `statement`, which fails when it does not find what it looks for, on the operations of
 /// `machine`.
-fn operations_say(machine: &Machine, statement: &'static str) {
+pub(super) fn operations_say(machine: &Machine, statement: &'static str) {
     let mut session = operations(machine);
     session.execute(&SqlText::external(statement), &[]).unwrap();
 }

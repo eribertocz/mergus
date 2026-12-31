@@ -82,4 +82,25 @@ commands! {
     /// # }) }
     /// ```
     pub fn preview(PreviewRequest) is Preview;
+
+    /// Lists the versions that the store keeps, the newest first, or those that changed a table
+    /// (MG-REQ-0552.2).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let request = VersionsRequest::new([]).unwrap();
+    /// let done = versions(ports, call, &request, listener).unwrap();
+    /// let Some(Outcome::Result(result)) = done.outcome else { panic!() };
+    /// // Nothing was written in its store yet.
+    /// assert!(result.versions.unwrap().is_empty());
+    /// # }) }
+    /// ```
+    pub fn versions(VersionsRequest) is Versions;
 }
