@@ -116,6 +116,8 @@ struct Lake {
     database: RealDatabase,
     files: SimFileSystem,
     menura: Menura,
+    /// A model, and the test that warns of it.
+    warns: Option<(&'static str, Value)>,
 }
 
 /// A run whose stage 5 ended.
@@ -174,6 +176,7 @@ impl Lake {
             database,
             files: system,
             menura: Menura(Vec::new(), Vec::new()),
+            warns: None,
         };
         lake.write("code/project.toml", &toml);
         lake.write("code/ossie/latest", "shop.yaml");
@@ -250,6 +253,17 @@ impl Lake {
                 origin: Origin::Default,
             });
             model.options.options.insert("partition_by".to_owned(), by);
+        }
+        let warned = |name: &str| self.warns.as_ref().filter(|(model, _)| *model == name);
+        for model in &mut project.models {
+            if let Some((_, test)) = warned(&model.options.name) {
+                let test = Setting {
+                    value: test.clone(),
+                    origin: Origin::Default,
+                };
+                let tests = Effective::List(vec![test]);
+                model.options.options.insert("warnings".to_owned(), tests);
+            }
         }
         project.configuration = project.configuration.for_environment(environment).unwrap();
         project
