@@ -1,5 +1,5 @@
-//! An incremental read of one table whose position moves only once the caller has committed
-//! each chunk (MG-REQ-0412, MG-REQ-0413, MG-REQ-0418).
+//! An incremental read of one table whose position moves only once the caller has kept each
+//! chunk (MG-REQ-0412, MG-REQ-0413, MG-REQ-0469).
 
 use mergus_contracts::{Text, text};
 use std::num::NonZeroU32;
@@ -218,9 +218,9 @@ impl<'a> IncrementalReader<'a> {
         }
     }
 
-    /// Reads the chunk after the last committed one, or `None` once the last chunk is
-    /// committed. Until [`committed`](Self::committed) is called, the next call reads the
-    /// same chunk again (MG-REQ-0418).
+    /// Reads the chunk after the last one kept, or `None` once the last chunk is kept. Until
+    /// [`committed`](Self::committed) is called, the next call reads the same chunk again
+    /// (MG-REQ-0469.2).
     ///
     /// # Errors
     ///
@@ -277,8 +277,8 @@ impl<'a> IncrementalReader<'a> {
         key.map(Some).map_err(failed)
     }
 
-    /// Records that the caller committed the chunk read last: only now does the read move
-    /// past it (MG-REQ-0413, MG-REQ-0418).
+    /// Records that the caller kept the chunk read last: only now does the read move
+    /// past it (MG-REQ-0413, MG-REQ-0469).
     pub fn committed(&mut self) {
         if let Some(pending) = self.pending.take() {
             self.done = pending.last;

@@ -30,8 +30,8 @@
 //! records the start and the end of each table's read and their spread (MG-REQ-0419).
 //!
 //! [`IncrementalReader`] reads an incremental table from `watermark − overlap`
-//! (MG-REQ-0412), chunk by chunk, and moves past a chunk only once the caller committed it
-//! (MG-REQ-0413, MG-REQ-0418), and stops before the first chunk when rows of a keyed table
+//! (MG-REQ-0412), chunk by chunk, and moves past a chunk only once the caller kept it
+//! (MG-REQ-0413, MG-REQ-0469), and stops before the first chunk when rows of a keyed table
 //! have a NULL in a key column (MG-REQ-0417.1). [`IncrementalReader::project`]
 //! leaves out the columns a `[pii]` decision blocks and reads those it pseudonymizes as
 //! `VARCHAR` (MG-REQ-1031, MG-REQ-1033.2). It detects

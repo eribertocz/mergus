@@ -42,7 +42,7 @@ Run one cycle: plan, compute and preview the models.
 - Checks where the parts of a project may be (MG-REQ-0538.4, MG-REQ-0532.2, MG-REQ-0528), that the
   store is the one its catalog remembers (MG-REQ-0530), and that no other project uses its places.
 - Stores every table that is not of `gold` in the schema `intermediate` of the
-  store (MG-REQ-0526), and
+  store, known by its fingerprint (MG-REQ-0531), and
   previews a model or one of its steps (MG-REQ-0680).
 - Decides what an environment reuses from `prod`, and compares, promotes and rolls back its
   manifests (MG-REQ-1202, MG-REQ-1221 to MG-REQ-1226).

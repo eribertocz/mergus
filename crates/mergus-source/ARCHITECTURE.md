@@ -28,7 +28,7 @@
 | `breaking_changes`, `ColumnChange`, `SchemaChange` | The dropped, renamed or retyped columns since the last load, which stop the table (`MG-0405`, MG-REQ-0407) |
 | `extract_source_timed`, `SourceExtraction`, `TableRead` | A source read with its changes checked and each table's read times and spread (MG-REQ-0419) |
 | `load_options`, `LoadOptions`, `DeletePolicy`, `DeleteCheck` | A table's `overlap`, `deletes`, `delete_check` and `delete_window` |
-| `IncrementalReader`, `Start`, `Chunk` | An incremental read whose position moves on commit (MG-REQ-0412, MG-REQ-0413, MG-REQ-0418) |
+| `IncrementalReader`, `Start`, `Chunk` | An incremental read whose position moves once a chunk is kept (MG-REQ-0412, MG-REQ-0413, MG-REQ-0469) |
 | `Temporal` | The dates and times of an incremental column, in DuckDB's text (MG-REQ-0413) |
 | `Comparison` | The deletes and very late rows a `compare` found (MG-REQ-0415.3, MG-REQ-0420) |
 | `ExtractError`, `LateRows` | `MG-0411`, a missing delete column, `MG-0413`, and the `MG-0412` warning |
