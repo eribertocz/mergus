@@ -236,3 +236,35 @@ fn mg_req_0754_3_the_days_that_a_table_fails_are_whole() {
     );
     assert_eq!(days(78, 5), 0);
 }
+
+/// Each published table that comes from the older rows, through others too, says so, and no other.
+#[test]
+fn mg_req_0755_3_a_published_table_names_its_older_rows() {
+    let Some(mut machine) = till("") else {
+        return;
+    };
+    for (path, name, input) in [
+        ("step", "intermediate.step", "raw.t07"),
+        ("gold/shop/late", "gold.shop.late", "intermediate.step"),
+        ("gold/shop/fresh", "gold.shop.fresh", "raw.t01"),
+    ] {
+        let file = path.rsplit('/').next().unwrap();
+        let declared = format!(
+            "pauta: 1\nname: {name}\ninputs: {{it: {input}}}\ncode: {{duckdb: {file}.sql}}\n\
+             columns: {{id: int64}}\n"
+        );
+        machine.write(&format!("code/models/{path}.model.yaml"), &declared);
+        machine.write(&format!("code/models/{path}.sql"), "SELECT id FROM it\n");
+    }
+    machine.run(&[]);
+    assert!(!machine.story().contains("older"), "{}", machine.story());
+    sold(&machine, &["DROP TABLE t07"]);
+    machine.clock.advance(Duration::from_secs(86_400));
+    machine.without = named(&["t07"]);
+    machine.run(&[]);
+    let story = machine.story();
+    let (_, older) = story.split_once("$ older ").unwrap();
+    let told: Vec<&str> = older.lines().take(2).collect();
+    assert_eq!(told, ["gold.shop.late", "raw.t07 2026-11-22T23:15:14.000Z"]);
+    assert!(!older.contains("$ older"), "{older}");
+}

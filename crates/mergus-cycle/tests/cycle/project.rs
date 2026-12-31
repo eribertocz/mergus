@@ -18,6 +18,7 @@ mod told;
 mod versions;
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
@@ -72,6 +73,8 @@ struct Machine {
     /// Set before a run to cancel it.
     cancel: CancelToken,
     limits: Limits,
+    /// The tables of raw that its runs go on without.
+    without: BTreeSet<String>,
     runs: u8,
     story: RefCell<String>,
 }
@@ -101,6 +104,7 @@ impl Machine {
             python: None,
             cancel: CancelToken::new(),
             limits: Limits::default(),
+            without: BTreeSet::new(),
             runs: 0,
             story: RefCell::default(),
         };
@@ -289,6 +293,7 @@ impl Machine {
         loading.read = Some(raw_inputs(&view.read, every));
         loading.wanted = asked.raw.clone();
         loading.needed = raw_inputs(&view.read, &asked.request.selected);
+        loading.without.clone_from(&self.without);
         let ran = run_stages(&stage, &asked.request, &loading, &mut told);
         self.story.borrow_mut().push_str(&told.0);
         let ran = ran?;
@@ -302,6 +307,13 @@ impl Machine {
             lines(&ran.diagnostics),
             ran.named,
         );
+        for (model, older) in &ran.older {
+            let older = older
+                .iter()
+                .map(|it| format!("{} {}", it.table, it.loaded_at));
+            let older: Vec<String> = older.collect();
+            self.tell(&format!("older {model}"), &Ok(older.join(", ")));
+        }
         Ok(format!("{said}{:#?}", run.finish(ran.outcome)))
     }
 

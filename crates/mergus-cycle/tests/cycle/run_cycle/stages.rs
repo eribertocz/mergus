@@ -5,10 +5,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use mergus_cycle::{ReadError, ReadPorts, read_project};
+use mergus_cycle::{ReadError, ReadPorts, read_laid_out, read_loads, read_project};
 use mergus_ports::real::RealSqlParser;
 use mergus_ports::{FileSystem, PortError, SeekRead};
-use mergus_project::{ProjectError, ProjectWarning};
+use mergus_project::{Layout, ProjectError, ProjectWarning};
 use mergus_sim::SimPython;
 
 use crate::run_cycle::fixture::{COUNT, at, cleared, orders, plan, project, read, root};
@@ -316,4 +316,44 @@ fn mg_req_0689_a_row_function_is_a_warning_of_the_project() {
         method: "map_rows".to_owned(),
     };
     assert_eq!(read_project(&ports, root()).unwrap().warnings, [expected]);
+}
+
+/// MG-REQ-1355.1: the layout that a caller read is not read again.
+#[test]
+fn mg_req_1355_1_a_layout_is_read_once() {
+    let files = orders(COUNT);
+    let parser = RealSqlParser::new();
+    let ports = ReadPorts {
+        files: &files,
+        parser: &parser,
+        python: None,
+        database: None,
+    };
+    let whole = read_project(&ports, root()).unwrap();
+    assert!(!whole.models.is_empty());
+    let layout = Some(whole.layout.clone());
+    assert_eq!(read_laid_out(&ports, root(), layout).unwrap(), whole);
+    let none = read_laid_out(&ports, root(), Some(Layout::default())).unwrap();
+    assert_eq!(none.models, []);
+}
+
+/// MG-REQ-0756.3: seeds with an error stop their own load alone, under no name.
+#[test]
+fn mg_req_0756_3_the_errors_of_the_seeds_are_theirs() {
+    let of = |toml: &str| {
+        let files = project(&[("code/project.toml", toml)]);
+        let (read, broken) = read_loads(&files, root()).unwrap();
+        assert_eq!(read.seeds.problems, []);
+        broken.into_iter().collect::<Vec<_>>()
+    };
+    assert_eq!(of("name = \"sales\"\n"), []);
+    let lost = "name = \"sales\"\n[seeds.shops]\ncolumns = { id = \"int\" }\n";
+    let path = "code/project.toml".to_owned();
+    let name = "shops".to_owned();
+    let error = ProjectError::SeedWithoutFile {
+        name,
+        path,
+        line: 2,
+    };
+    assert_eq!(of(lost), [(String::new(), vec![error])]);
 }
