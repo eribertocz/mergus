@@ -13,6 +13,7 @@ mod deletes;
 mod faulty;
 pub(crate) mod fixture;
 mod names;
+mod repeated;
 mod resume;
 mod simulation;
 mod world;

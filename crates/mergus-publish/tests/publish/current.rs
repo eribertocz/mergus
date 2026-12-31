@@ -7,16 +7,18 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use mergus_catalog::{CatalogStore, manifest_hash};
+use mergus_catalog::{CatalogStore, DocumentId, DocumentKind, manifest_hash};
 use mergus_contracts::canonical_json;
+use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_cycle::{ReadPorts, plan_project, read_project};
 use mergus_plan::PlanRequest;
 use mergus_ports::FileSystem;
 use mergus_ports::real::RealSqlParser;
 use mergus_project::{ReadProject, read_configuration};
 use mergus_publish::{
-    ManifestChain, ManifestChainError, TestPlan, chain_from, current_manifest, manifest_chain,
-    prod_warehouse, publication_target, publish, semantic_model, writable,
+    ManifestChain, ManifestChainError, TestPlan, chain_from, current_manifest, lost_by_prod,
+    lost_metrics, manifest_chain, prod_warehouse, publication_target, publish, published_columns,
+    semantic_model, without_metrics, writable,
 };
 use mergus_sim::{SimFileSystem, SimRandom};
 use serde_json::Value;
@@ -202,6 +204,82 @@ fn mg_req_0712_a_result_is_tested_until_it_is_published() {
     assert!(tested());
     publish_orders(&files, &random, &fingerprint);
     assert!(!tested());
+}
+
+/// MG-REQ-0751.4: a project that lost its semantic model says so while what is published has one.
+#[test]
+fn mg_req_0751_4_the_model_that_the_published_tables_had_is_lost() {
+    let files = Files::new(&Log::default());
+    let configuration = project(&files).configuration;
+    let root = Path::new(ROOT);
+    let lost = || {
+        let found = lost_metrics(&files, root, &configuration, "prod");
+        assert_eq!(lost_by_prod(&files, root, &configuration), found);
+        found.map(|lost| (lost.code, lost.message.to_string()))
+    };
+    let set_up = |there: bool| {
+        for (path, text) in [("latest", "model.yaml"), ("model.yaml", "name: sales")] {
+            let path = root.join("code/ossie").join(path);
+            if there {
+                files.write(&path, text.as_bytes()).unwrap();
+            } else {
+                files.remove_file(&path).unwrap();
+            }
+        }
+        assert_eq!(without_metrics(&files, root), !there);
+    };
+    set_up(false);
+    assert_eq!(lost(), None);
+    set_up(true);
+    let manifest = publish_orders(&files, &SimRandom::new(7), "sha256:1");
+    assert_eq!(lost(), None);
+    set_up(false);
+    let (code, message) = lost().unwrap();
+    assert_eq!(code, "MG-0721");
+    assert!(message.contains(&manifest) && message.contains("prod"));
+}
+
+/// MG-REQ-1122.1: the columns of a published table are those of its document.
+#[test]
+fn mg_req_1122_1_the_columns_of_a_published_table() {
+    let files = Files::new(&Log::default());
+    let configuration = project(&files).configuration;
+    publish_orders(&files, &SimRandom::new(7), "sha256:1");
+    let root = Path::new(ROOT);
+    let current = current_manifest(&files, root, &configuration, "prod");
+    let mut manifest = current.unwrap().unwrap();
+    let warehouse = prod_warehouse(&configuration, root);
+    let columns = |manifest: &MergusManifest, table: &str| {
+        published_columns(&files, &warehouse, manifest, table)
+    };
+    assert_eq!(columns(&manifest, "orders").unwrap(), Vec::<String>::new());
+
+    let store = CatalogStore::local(&files, Path::new("/p/mergus/published"));
+    let mut write = |snapshot: &str, bytes: &[u8]| {
+        manifest.schema_document_id.snapshot = snapshot.to_owned();
+        let id = DocumentId {
+            origin: manifest.schema_document_id.origin.clone(),
+            snapshot: snapshot.to_owned(),
+        };
+        store
+            .write_document(DocumentKind::Schema, &id, bytes)
+            .unwrap();
+        manifest.clone()
+    };
+    let whole = write(
+        "70",
+        br#"{"relations": [
+            {"source": "items", "columns": [{"name": "code"}]},
+            {"source": "orders", "columns": [{"name": "id"}, {"name": "day"}]}
+        ]}"#,
+    );
+    assert_eq!(columns(&whole, "orders").unwrap(), ["id", "day"]);
+    let mut absent = whole.clone();
+    absent.schema_document_id.snapshot = "72".to_owned();
+    for unreadable in [write("71", b"?"), absent] {
+        let told = columns(&unreadable, "orders").unwrap_err();
+        assert!(!told.to_string().is_empty());
+    }
 }
 
 #[test]

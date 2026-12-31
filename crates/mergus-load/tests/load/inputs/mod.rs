@@ -4,6 +4,7 @@
 
 mod files;
 use crate::incremental::fixture;
+mod attached;
 mod bounded;
 mod in_place_errors;
 use crate::raw::memory;

@@ -39,6 +39,7 @@ fn plan(range: bool) -> SummaryPlan {
     }
 }
 
+// size: one publication and every summary it must hold
 #[test]
 fn mg_req_0237_summaries_built_from_requirements_only() {
     let mut world = World::new();

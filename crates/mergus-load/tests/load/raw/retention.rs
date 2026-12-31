@@ -1,8 +1,12 @@
 //! Tests of the immutable versions of raw (MG-REQ-0513) and of its retention (MG-REQ-0516).
 
+use std::sync::Arc;
 use std::time::Duration;
 
-use mergus_adapter::{Retention, VersionRef, WriteMode};
+use arrow::array::{
+    ArrayRef, Int64Array, RecordBatch, RecordBatchIterator, StringArray, TimestampMicrosecondArray,
+};
+use mergus_adapter::{Retention, StorageAdapter as _, VersionRef, WriteMode};
 use mergus_load::{
     DEFAULT_RETENTION, LOADS, expire_raw, raw_off_sources, raw_retention, show_retention,
     source_retention,
@@ -85,13 +89,44 @@ fn versions_unchanged(raw: &Memory) {
 fn expired_by_maintenance(raw: &mut Memory) {
     let configuration = configuration(&[("erp", json!({"kind": "database"}))]);
     let live = vec![VersionRef::new("3")];
-    expire_raw(raw, &configuration, live.clone()).unwrap();
+    expire_raw(raw, &configuration, None, live.clone()).unwrap();
     assert_eq!(
         raw.expired,
         [Retention {
             live,
             rollback_window: 30 * DAY
         }]
+    );
+}
+
+/// The last complete raw is kept whatever its age, and no older one.
+#[test]
+fn mg_req_0757_3_the_last_complete_raw_is_not_expired() {
+    let mut raw = Memory::default();
+    let at = TimestampMicrosecondArray::from(vec![1, 2]).with_timezone("UTC");
+    let rows = RecordBatch::try_from_iter([
+        (
+            "version",
+            Arc::new(Int64Array::from(vec![4, 7])) as ArrayRef,
+        ),
+        ("completed_at", Arc::new(at) as ArrayRef),
+        (
+            "older_inputs",
+            Arc::new(StringArray::from(vec!["[]", "[]"])) as ArrayRef,
+        ),
+    ])
+    .unwrap();
+    let schema = rows.schema();
+    let rows = Box::new(RecordBatchIterator::new([Ok(rows)], schema));
+    raw.write("mergus.complete_raw", WriteMode::Append, rows)
+        .unwrap();
+    let latest = raw.commit().unwrap();
+    let configuration = configuration(&[("erp", json!({"kind": "database"}))]);
+    let live = vec![VersionRef::new("3")];
+    expire_raw(&mut raw, &configuration, Some(&latest), live).unwrap();
+    assert_eq!(
+        raw.expired[0].live,
+        [VersionRef::new("3"), VersionRef::new("7")]
     );
 }
 
@@ -125,7 +160,7 @@ fn mg_req_0516_raw_retention_default_and_override() {
     // MG-REQ-0516.2: the shared catalog keeps the longest retention of the sources kept in raw.
     assert_eq!(raw_retention(&sources), Some(45 * DAY));
     let mut raw = Memory::default();
-    expire_raw(&mut raw, &sources, Vec::new()).unwrap();
+    expire_raw(&mut raw, &sources, None, Vec::new()).unwrap();
     assert_eq!(raw.expired[0].rollback_window, 45 * DAY);
     assert_eq!(
         raw_retention(&configuration(&[("erp", json!({"kind": "database"}))])),

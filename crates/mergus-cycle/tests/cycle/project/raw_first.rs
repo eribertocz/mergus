@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use mergus_cycle::{Executed, GoesOn, Loaded, Loading, Run, RunError, WorkContext, run_loads};
-use mergus_ports::Clock as _;
+use mergus_ports::{Clock as _, quote_identifier, sql};
 
 use super::Machine;
 use super::computed::sold;
@@ -54,10 +54,9 @@ fn till(lost: &str) -> Option<Machine> {
 
 /// Makes the table `name` of the till, with one row.
 fn made(machine: &Machine, name: &str) {
-    sold(
-        machine,
-        &[&format!("CREATE TABLE {name} AS SELECT 1::BIGINT AS id")],
-    );
+    let table = quote_identifier(name);
+    let made = sql!("CREATE TABLE {table} AS SELECT 1::BIGINT AS id", table);
+    sold(machine, &[made.as_str()]);
 }
 
 /// The loads of the run `run_id`, which `change` says more of.

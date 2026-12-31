@@ -6,8 +6,8 @@
 
 use std::path::Path;
 
-use mergus_ports::real::RealEnvironment;
-use mergus_ports::{Environment as _, SqlText};
+use mergus_ports::real::{RealEnvironment, RealFileSystem};
+use mergus_ports::{Environment as _, FileSystem as _, quote_identifier, sql};
 use mergus_sim::WrittenModel;
 use serde_json::{Value, json};
 
@@ -94,7 +94,7 @@ fn mg_req_0552_the_versions_of_two_runs_are_listed_and_read() {
         &root.join("code/models").join("codes.sql"),
         "SELECT id * 10 AS id FROM seed__codes",
     );
-    let before = std::fs::read_dir(published_in(&root)).unwrap().count();
+    let before = RealFileSystem.list_dir(&published_in(&root)).unwrap().len();
     let rows = |args: &[&str]| result(&root, args)["preview"].clone();
     let now = rows(&["preview", "intermediate.codes"]);
     assert_eq!(now["untrusted_rows"], json!([[{ "text": "90" }]]));
@@ -113,7 +113,7 @@ fn mg_req_0552_the_versions_of_two_runs_are_listed_and_read() {
         "{human}"
     );
     assert!(human.contains("\n7\n8\n"), "{human}");
-    let after = std::fs::read_dir(published_in(&root)).unwrap().count();
+    let after = RealFileSystem.list_dir(&published_in(&root)).unwrap().len();
     assert_eq!(before, after);
 
     // Neither a version that never was, nor a text that names none.
@@ -129,7 +129,8 @@ fn mg_req_0552_the_versions_of_two_runs_are_listed_and_read() {
 
     // A person's own table in the store is a version of another program.
     let (mut session, store) = store_of(&root);
-    let made = SqlText::external(format!("CREATE TABLE {store}.main.notes (id INTEGER)"));
+    let store = quote_identifier(&store);
+    let made = sql!("CREATE TABLE {store}.main.notes (id INTEGER)", store);
     session.execute(&made, &[]).unwrap();
     let (human, ..) = said(&root, &["versions", "--limit", "1"]);
     assert!(human.contains("written by another program"), "{human}");

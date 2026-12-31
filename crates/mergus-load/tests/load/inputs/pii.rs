@@ -145,6 +145,7 @@ fn codes(loads: &RawLoads<'_>) -> Vec<Option<&'static str>> {
     codes
 }
 
+// size: one project, with the literals of the ports of its loads
 /// Opens the loads of the source `erp` with `pii`, whose keychain is empty, beside the files of a
 /// source `exports`: the code of the failure of each table, and how many times a source was
 /// attached. `None` outside CI when an extension is not cached and cannot be downloaded.

@@ -8,7 +8,7 @@ use mergus_catalog::CatalogStore;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ops::alerts::{AlertKind, Findings, Incident};
 use mergus_ports::{ParseOnce, ReadOnce, Timestamp};
-use mergus_publish::{FreshTable, Taker, acquire};
+use mergus_publish::{FreshTable, Taker, acquire, breach_findings};
 use mergus_schedule::{ScheduleWorld as _, ScheduledTable};
 use serde_json::json;
 
@@ -16,7 +16,6 @@ use super::{FileOps, ROOT, START, environment, on_a_project, operations, project
 use crate::commands::ops::alerts::Alerts;
 use crate::commands::ports::Ports;
 use crate::commands::project::is_project_file;
-use crate::commands::schedule::breach_findings;
 use crate::commands::schedule::world::{Turn, World};
 
 const PROJECT: &str = "name = \"sales\"\n";

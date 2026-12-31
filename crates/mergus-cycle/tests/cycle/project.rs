@@ -248,6 +248,7 @@ impl Machine {
         self.tell(&format!("run {words:?}"), &given);
     }
 
+    // size: one run of stages 1 to 5, whose length is the literals of its stage
     fn ran(&self, words: &[&str], run_id: &str) -> Result<String, Stop> {
         let view = self.view()?;
         let ports = self.ports();

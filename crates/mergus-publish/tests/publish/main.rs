@@ -9,6 +9,7 @@ mod lease_races;
 mod menura_contract;
 mod pii_labels;
 mod pii_lineage;
+mod quality_rows;
 mod schema_gate;
 #[cfg(test)]
 #[path = "../../../mergus-ports/tests/scratch/mod.rs"]

@@ -21,6 +21,7 @@ mod python_interpreter;
 mod references;
 mod reuse;
 mod schedule;
+mod schedule_loads;
 mod secrets;
 mod sources;
 mod standard_values;

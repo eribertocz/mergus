@@ -1,18 +1,19 @@
 //! MG-REQ-0286 and MG-REQ-0288 on the simulated `Database`: it answers each statement with the
 //! result recorded for it, and a wrapper logs every call the adapter makes.
 
-use std::sync::{Arc, Mutex};
+mod logged;
+
+use std::sync::Arc;
 use std::time::Duration;
 
 use arrow::array::{ArrayRef, AsArray, Int64Array, RecordBatch, RecordBatchIterator, StringArray};
 use arrow::datatypes::{DataType, Field, Int64Type, Schema};
 use mergus_adapter::{AdapterError, BatchStream, Retention, StorageAdapter, VersionRef, WriteMode};
 use mergus_adapter_ducklake::DuckLakeAdapter;
-use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, PortError, SqlText, SqlValue, Timestamp,
-};
-use mergus_sim::{ClockFaults, DatabaseFaults, SimClock, SimDatabase};
+use mergus_ports::{DuckLakeCatalog, SqlValue, Timestamp};
+use mergus_sim::{ClockFaults, SimClock, SimDatabase};
+
+use logged::Logged;
 
 const SNAPSHOT_EXISTS: &str =
     "SELECT count(*) AS found FROM ducklake_snapshots(?) WHERE snapshot_id = ?";
@@ -41,99 +42,6 @@ const COMMIT_APPEND: [&str; 8] = [
 
 /// The query of the names given to the tables of the store: none here.
 const VIEWS: &str = "SELECT schema_name || '.' || view_name, sql FROM duckdb_views() WHERE NOT internal AND database_name = ?";
-
-/// A `Database` that logs the SQL of every call of its connections, then delegates.
-#[derive(Clone)]
-struct Logged {
-    inner: SimDatabase,
-    log: Arc<Mutex<Vec<String>>>,
-}
-
-#[cfg(test)]
-impl Logged {
-    fn new() -> Self {
-        Self {
-            inner: SimDatabase::new(1, DatabaseFaults::default()),
-            log: Arc::default(),
-        }
-    }
-
-    fn take_log(&self) -> Vec<String> {
-        std::mem::take(&mut *self.log.lock().unwrap())
-    }
-}
-
-#[cfg(test)]
-impl Database for Logged {
-    fn connect(
-        &self,
-        location: &DatabaseLocation,
-    ) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        Ok(Box::new(LoggedConnection {
-            inner: self.inner.connect(location)?,
-            log: Arc::clone(&self.log),
-        }))
-    }
-}
-
-struct LoggedConnection {
-    inner: Box<dyn DatabaseConnection>,
-    log: Arc<Mutex<Vec<String>>>,
-}
-
-#[cfg(test)]
-impl LoggedConnection {
-    fn push(&self, entry: String) {
-        self.log.lock().unwrap().push(entry);
-    }
-}
-
-#[cfg(test)]
-impl DatabaseConnection for LoggedConnection {
-    fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        Ok(Box::new(Self {
-            inner: self.inner.connect_again()?,
-            log: Arc::clone(&self.log),
-        }))
-    }
-
-    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
-        self.push(sql.to_string());
-        self.inner.execute(sql, params)
-    }
-
-    fn query_arrow(
-        &mut self,
-        sql: &SqlText,
-        params: &[SqlValue],
-    ) -> Result<Vec<RecordBatch>, PortError> {
-        self.push(sql.to_string());
-        self.inner.query_arrow(sql, params)
-    }
-
-    fn append_arrow(&mut self, table: &str, batch: &RecordBatch) -> Result<(), PortError> {
-        self.push(format!("append to {table}"));
-        self.inner.append_arrow(table, batch)
-    }
-
-    fn attach_ducklake(
-        &mut self,
-        catalog: &DuckLakeCatalog,
-        access: &DuckLakeAccess,
-    ) -> Result<(), PortError> {
-        self.push(format!("catalog {} attached", catalog.alias));
-        self.inner.attach_ducklake(catalog, access)
-    }
-
-    fn load_extension(&mut self, extension: Extension) -> Result<(), PortError> {
-        self.push(format!("extension {extension:?} loaded"));
-        self.inner.load_extension(extension)
-    }
-
-    fn loaded_extensions(&self) -> Vec<LoadedExtension> {
-        self.inner.loaded_extensions()
-    }
-}
 
 #[cfg(test)]
 fn catalog() -> DuckLakeCatalog {

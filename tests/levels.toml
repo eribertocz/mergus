@@ -116,11 +116,6 @@ file = "crates/mergus-catalog/tests/catalog/properties.rs"
 test = "mg_req_0157_path_parts_round_trip"
 
 [[parser]]
-function = "mergus_catalog::CatalogStore::read_pending"
-file = "crates/mergus-catalog/tests/catalog/properties.rs"
-test = "mg_req_0157_pending_records_round_trip"
-
-[[parser]]
 function = "mergus_catalog::CatalogStore::read_document"
 file = "crates/mergus-catalog/tests/catalog/properties.rs"
 test = "mg_req_0157_stored_documents_round_trip"

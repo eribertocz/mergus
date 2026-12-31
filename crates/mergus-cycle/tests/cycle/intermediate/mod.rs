@@ -121,6 +121,7 @@ fn mg_req_0531_a_store_that_cannot_be_read_stops_the_plan() {
     );
 }
 
+// size: one story: raw never written, with another table, and with this one
 #[test]
 fn mg_req_0680_raw_is_described_as_the_last_loads_left_it() {
     let Some(store) = Store::new() else {

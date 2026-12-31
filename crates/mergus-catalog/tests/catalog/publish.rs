@@ -181,6 +181,36 @@ fn mg_req_0247_publication_without_structure_change() {
     assert_eq!(puts, expected);
 }
 
+/// MG-REQ-0906.4: a command that ends what another left may find it ended, or ended in part.
+#[test]
+fn mg_req_0906_4_a_publication_is_ended_once() {
+    let fs = SimFileSystem::new();
+    let recording = Recording::new(&fs);
+    let store = CatalogStore::local(&recording, Path::new("/gold"));
+    let first = sealed('1', None);
+    // The other command stopped before the pointer moved: what it wrote is kept.
+    let schema = first.schema_document_id();
+    store
+        .write_document(DocumentKind::Schema, schema, b"schema")
+        .unwrap();
+    recording.calls();
+    store.publish(&publication(&first)).unwrap();
+    assert_eq!(
+        store.latest("prod").unwrap().as_ref(),
+        Some(first.manifest_id())
+    );
+    // Its pointer moved: nothing is written again.
+    let before = fs.read(Path::new(POINTER)).unwrap();
+    let wrote = written(recording.calls()).len();
+    let later = Publication {
+        moved_at: Timestamp::from_unix_nanos(1_795_000_001_000_000_000),
+        ..publication(&first)
+    };
+    store.publish(&later).unwrap();
+    assert_eq!(fs.read(Path::new(POINTER)).unwrap(), before);
+    assert_eq!(written(recording.calls()).len(), wrote);
+}
+
 #[test]
 fn mg_req_0247_unchanged_state_publishes_again() {
     // A publication that wrote no gold table keeps the previous snapshot, so its
