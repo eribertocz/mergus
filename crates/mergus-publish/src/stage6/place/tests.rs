@@ -66,6 +66,7 @@ fn mg_req_1202_1_a_table_that_changes_gold_is_told() {
         metadata: "/prod.ducklake".to_owned(),
         data_path: "/data/".to_owned(),
         encrypted: false,
+        writer: None,
     });
     let at = prod.at();
     let before = [
@@ -124,6 +125,7 @@ fn gold_of_prod(root: &Path) -> Option<(RealDatabase, ProdGold)> {
         metadata: root.join("catalog.sqlite").display().to_string(),
         data_path: [root.join("data").to_str().unwrap(), "/"].concat(),
         encrypted: false,
+        writer: None,
     };
     writer
         .attach_ducklake(&catalog, &mergus_ports::DuckLakeAccess::default())
@@ -205,6 +207,7 @@ fn mg_req_0530_2_each_table_is_placed_in_its_gold() {
         metadata: ["/now/", folder, "/catalog.sqlite"].concat(),
         data_path: ["/now/", folder, "/data/"].concat(),
         encrypted: false,
+        writer: None,
     };
     let own = lake("dev");
     let gold = named(lake("gold"));
@@ -232,6 +235,7 @@ fn mg_req_0530_2_the_catalogs_of_a_manifest_are_placed() {
         metadata: "/now/catalog.sqlite".to_owned(),
         data_path: "/now/data/".to_owned(),
         encrypted: false,
+        writer: None,
     };
     let (here, old) = (
         manifest_location(&lake),

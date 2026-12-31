@@ -16,3 +16,5 @@ mod row_forms;
 mod scratch;
 mod stores;
 mod streaming;
+#[cfg(test)]
+mod versions;

@@ -32,6 +32,39 @@ impl VersionRef {
     }
 }
 
+/// The number of the version that [`VersionRef::next`] stands for, the largest a storage gives.
+const NEXT: &str = "9223372036854775807";
+
+impl VersionRef {
+    /// The version that the next commit makes, whose name only that commit knows: what is written
+    /// about it before is given its name afterwards, with [`VersionRef::put_in`].
+    ///
+    /// ```
+    /// use mergus_adapter::VersionRef;
+    ///
+    /// let next = VersionRef::next();
+    /// assert!(next.is_next() && !VersionRef::new("7").is_next());
+    /// let about = format!(r#"{{"version":"{}"}}"#, next.as_str());
+    /// assert_eq!(VersionRef::new("7").put_in(&about), r#"{"version":"7"}"#);
+    /// ```
+    #[must_use]
+    pub fn next() -> Self {
+        Self::new(NEXT)
+    }
+
+    /// Whether it is [`VersionRef::next`].
+    #[must_use]
+    pub fn is_next(&self) -> bool {
+        self.0 == NEXT
+    }
+
+    /// `text`, written about [`VersionRef::next`], once this version is that one.
+    #[must_use]
+    pub fn put_in(&self, text: &str) -> String {
+        text.replace(NEXT, &self.0)
+    }
+}
+
 /// How to read one version pinned, as the adapter describes it; stored in the manifest.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PinRecipe(String);

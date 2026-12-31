@@ -15,6 +15,27 @@ use crate::ProjectError;
 use crate::layout::RAW;
 use crate::pauta::comparable;
 
+/// A version of the store, as `--at` names it (MG-REQ-0552.3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VersionName {
+    /// Its number.
+    Number(i64),
+    /// The last one of a day, `YYYY-MM-DD`, of the time zone of the project.
+    Day(String),
+    /// The one in force at an instant, in nanoseconds since the epoch.
+    Instant(i128),
+}
+
+impl Schedule {
+    /// The day, `YYYY-MM-DD`, that it is in the time zone of the project `unix_nanos` after the
+    /// Unix epoch (MG-REQ-0552.3); `None` for a time out of every calendar.
+    #[must_use]
+    pub fn day_of(&self, unix_nanos: i128) -> Option<String> {
+        let instant = jiff::Timestamp::from_nanosecond(unix_nanos).ok()?;
+        Some(self.time_zone.to_datetime(instant).date().to_string())
+    }
+}
+
 /// The time zone of every `cron` when `[schedule] time_zone` is unset.
 pub const DEFAULT_TIME_ZONE: &str = "UTC";
 /// The consecutive failed runs that pause the schedule when `pause_after` is unset.

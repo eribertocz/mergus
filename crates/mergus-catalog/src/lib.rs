@@ -11,9 +11,8 @@
 //! [`check_location`] refuses a table location that carries a credential (MG-REQ-0254).
 //!
 //! [`CatalogStore::publish`] writes a [`Publication`] in the order of MG-REQ-0247 and moves
-//! the pointer `envs/<environment>/latest` by compare-and-swap (MG-REQ-0248). A run writes its
-//! [`Pending`] record under `envs/<environment>/pending/` before its data commit
-//! (MG-REQ-0902.2). [`CatalogStore::roll_back`] writes the marker
+//! the pointer `envs/<environment>/latest` by compare-and-swap (MG-REQ-0248). Writing one that a
+//! stopped command left half written ends it (MG-REQ-0906.4). [`CatalogStore::roll_back`] writes the marker
 //! `envs/<environment>/withdrawn/<manifest_id>.json` of each manifest a [`Rollback`] withdraws
 //! before it moves the pointer (MG-REQ-0256), and [`CatalogStore::manifests`] lists every
 //! manifest of an environment with its marker, [`StoredManifest`];
@@ -42,7 +41,7 @@
 //! `catalog_schema` it names (MG-REQ-0210.3).
 //!
 //! The state version, [`STATE_VERSION`], is carried by a file [`STATE_FILE`] at the catalog
-//! root, and by each pending record (MG-REQ-1541.1);
+//! root (MG-REQ-1541.1);
 //! [`CatalogStore::check_state`] checks the catalog root. State of another version is refused
 //! and left as it is (MG-REQ-1546.2).
 
@@ -58,7 +57,6 @@ mod layout;
 mod lease;
 mod location;
 mod menura;
-mod pending;
 mod pin;
 mod pointer;
 mod read;
@@ -87,7 +85,6 @@ pub use menura::{
     add_checks, catalog_schema, catalog_state, check_document, check_live_relations,
     check_state_rules, copy_hash, document_id, logical_type, period_tokens,
 };
-pub use pending::Pending;
 pub use pin::{PinError, check_catalogs, ducklake_catalogs, pin};
 pub use pointer::Publication;
 pub use read::ReadError;

@@ -22,6 +22,8 @@ pub enum DuckLakeError {
     },
     /// The version is not a snapshot of the catalog.
     UnknownVersion(VersionRef),
+    /// Another publication of the environment was committed since this one began.
+    Overtaken,
     /// DuckDB answered a query with rows of an unexpected shape.
     UnexpectedRows(String),
 }
@@ -42,6 +44,7 @@ impl Told for DuckLakeError {
             Self::UnknownVersion(detail) => {
                 text!("adapter-ducklake-unknown-version", value = detail.as_str())
             }
+            Self::Overtaken => text!("adapter-ducklake-overtaken"),
             Self::UnexpectedRows(detail) => text!("adapter-ducklake-unexpected-rows", detail),
         }
     }

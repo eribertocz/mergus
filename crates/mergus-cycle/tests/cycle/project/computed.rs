@@ -7,7 +7,7 @@ use mergus_sim::SimKeychain;
 use super::{Machine, assert_story};
 
 /// A project of a seed, a source and the models that read them.
-const SHOP: [(&str, &str); 15] = [
+pub(super) const SHOP: [(&str, &str); 15] = [
     (
         "code/project.toml",
         "name = \"shop\"\n[warehouse]\nlocation = \"<directory>/raw\"\n[environments.dev-ana]\n\
@@ -70,7 +70,7 @@ const SHOP: [(&str, &str); 15] = [
 ];
 
 /// Runs `statements` on the source.
-fn sold(machine: &Machine, statements: &[&str]) {
+pub(super) fn sold(machine: &Machine, statements: &[&str]) {
     machine.on_file("till.duckdb", statements);
 }
 
@@ -138,6 +138,7 @@ fn mg_req_1205_a_developer_loads_raw_of_their_own() {
         step: None,
         offset: 0,
         limit: 10,
+        at: None,
     };
     // Nothing was loaded, and the source has no such table.
     machine.preview(&orders);

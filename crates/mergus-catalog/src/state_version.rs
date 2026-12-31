@@ -1,7 +1,6 @@
 //! The state version (MG-REQ-1541): the version of the state format, separate from the
 //! version of Mergus. A file `state_version` holding `{"state_version": <n>}` carries it at
-//! the catalog root, and each pending record carries it in its member
-//! `state_version` (MG-REQ-1541.1). State without a marker is of the version `0`. State of any
+//! the catalog root (MG-REQ-1541.1). State without a marker is of the version `0`. State of any
 //! other version than [`STATE_VERSION`] is refused and left as it is (MG-REQ-1546.2).
 
 use std::path::Path;
@@ -19,8 +18,8 @@ pub use mergus_contracts::names::STATE_VERSION;
 /// The name of the file that carries the state version of a state root (MG-REQ-1541.1).
 pub const STATE_FILE: &str = "state_version";
 
-/// The member of a marker and of a pending record that holds the state version.
-pub(crate) const MEMBER: &str = "state_version";
+/// The member of a marker that holds the state version.
+const MEMBER: &str = "state_version";
 
 /// The state version found at a state root.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,7 +78,7 @@ pub fn parse_marker(bytes: &[u8]) -> Option<u32> {
 }
 
 /// The positive state version `value` holds, `None` when it holds none.
-pub(crate) fn version_member(value: &Value) -> Option<u32> {
+fn version_member(value: &Value) -> Option<u32> {
     value
         .as_u64()
         .filter(|version| *version > 0)

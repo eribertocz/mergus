@@ -10,6 +10,7 @@ fn catalog(metadata: &str) -> DuckLakeCatalog {
         metadata: metadata.to_owned(),
         data_path: "/data/".to_owned(),
         encrypted: false,
+        writer: None,
     }
 }
 

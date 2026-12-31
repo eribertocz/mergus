@@ -195,8 +195,8 @@ fn mg_req_0719_3_a_run_says_what_it_computed_and_published() {
     );
     assert_eq!(
         ran(None),
-        "run: 2 computed, 1 skipped; nothing was published, the results stay as candidates in \
-         work\n"
+        "run: 2 computed, 1 skipped; nothing was published, the results are kept for the next \
+         run\n"
     );
 }
 

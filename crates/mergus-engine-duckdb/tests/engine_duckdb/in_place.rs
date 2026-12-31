@@ -202,6 +202,7 @@ fn a_catalog_that_cannot_be_attached_is_named_without_its_connection() {
         metadata: "postgres:host=nowhere.invalid password=hunter2".to_owned(),
         data_path: dir.join("data").display().to_string(),
         encrypted: false,
+        writer: None,
     }];
     let error = run_segment(&database, &RealFileSystem, &segment, &CancelToken::new()).unwrap_err();
     let message = error.to_string();

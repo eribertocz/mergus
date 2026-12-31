@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use mergus_cycle::{CycleError, CyclePorts};
 use mergus_ports::real::RealClock;
-use mergus_ports::{CancelToken, Database, Environment, FileSystem, SqlParser};
+use mergus_ports::{CancelToken, Database, Environment, FileSystem, SqlParser, Writer};
 use mergus_security::SecretPlaces;
 use mergus_upkeep::UpkeepPorts;
 
@@ -27,6 +27,8 @@ pub(crate) struct Ports<'a> {
     pub(crate) person: Option<&'a dyn Person>,
     /// What serves the interface of a project to a browser.
     pub(crate) interface: Option<&'a dyn Interface>,
+    /// Who the versions of the store say wrote them (MG-REQ-0552.1).
+    writer: Option<&'a Writer>,
     /// The environment the command works on: `prod` until `--env` selects another
     /// (MG-REQ-1206.3).
     pub(crate) env: &'a str,
@@ -49,6 +51,7 @@ impl<'a> Ports<'a> {
             cancel_again: call.cancel_again.clone(),
             person: call.person,
             interface: call.interface,
+            writer: None,
             env: mergus_project::PROD,
         }
     }
@@ -92,6 +95,17 @@ impl<'a> Ports<'a> {
         }
     }
 
+    /// These ports, whose versions of the store say that `writer` wrote them (MG-REQ-0552.1).
+    pub(crate) fn written_by<'b>(&self, writer: &'b Writer) -> Ports<'b>
+    where
+        'a: 'b,
+    {
+        Ports {
+            writer: Some(writer),
+            ..self.clone()
+        }
+    }
+
     /// Where the secret references of the project at `root` are resolved (MG-REQ-1001,
     /// MG-REQ-1008.4).
     pub(crate) fn secrets<'b>(&self, root: &'b Path) -> SecretPlaces<'b>
@@ -128,6 +142,7 @@ impl<'a> Ports<'a> {
             sql_parser: self.sql_parser,
             database: self.database,
             witness: self.witness,
+            writer: self.writer,
             env: self.env,
         }
     }

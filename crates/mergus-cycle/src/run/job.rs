@@ -52,7 +52,7 @@ impl Stage<'_> {
             let work = given.work.ok_or_else(|| RunError::NoWork(model.clone()))?;
             match &job {
                 Job::Compute(step) => self.run_step(step, work, given, &mut records),
-                Job::Last(step, copied) => self.last(step, work, (given, copied), &mut records),
+                Job::Last(step, copied) => self.last(step, (given, copied), &mut records),
             }
         };
         let ended = panic::catch_unwind(AssertUnwindSafe(run))
@@ -107,7 +107,7 @@ impl Stage<'_> {
             return self.failed(failure);
         }
         if given.later.is_empty() {
-            return self.keep(step, work, &context, copied);
+            return self.keep(step, copied).map(Some);
         }
         Ok(Some(Ran {
             copied,
@@ -121,7 +121,6 @@ impl Stage<'_> {
     fn last(
         &self,
         step: &Step,
-        work: &dyn ModelWork,
         (given, copied): (&JobInputs<'_>, &Copied),
         records: &mut Vec<ResultRecord>,
     ) -> Result<Option<Ran>, RunError> {
@@ -131,7 +130,7 @@ impl Stage<'_> {
         if let Err(failure) = self.test((given, true), &context, records) {
             return self.failed(failure);
         }
-        self.keep(step, work, &context, copied.clone())
+        self.keep(step, copied.clone()).map(Some)
     }
 
     /// What the work of `step` sees on `given`, with its scratch directory and its output.
@@ -185,25 +184,16 @@ impl Stage<'_> {
         verdict.blocked.map_or(Ok(()), Err)
     }
 
-    /// Keeps the rows `copied` of `step`, which passed its tests: where `work` stores them, and
-    /// as its candidate, a result available to the next runs.
-    fn keep(
-        &self,
-        step: &Step,
-        work: &dyn ModelWork,
-        context: &StepContext<'_>,
-        copied: Copied,
-    ) -> Result<Option<Ran>, RunError> {
-        if let Err(failure) = work.keep(context) {
-            return self.failed(failure);
-        }
+    /// Keeps the rows `copied` of `step`, which passed its tests, as its candidate: a result
+    /// available to the next runs, which the publication stores.
+    fn keep(&self, step: &Step, copied: Copied) -> Result<Ran, RunError> {
         let left = self.tests.is_some_and(|tests| tests.left(&step.model));
         let candidate = (step.model.as_str(), step.fingerprint.as_str(), left);
         self.candidates.complete(candidate, self.run_id, &copied)?;
-        Ok(Some(Ran {
+        Ok(Ran {
             copied,
             result: self.candidates.result(&step.fingerprint),
             waits: false,
-        }))
+        })
     }
 }

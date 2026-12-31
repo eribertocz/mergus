@@ -77,7 +77,7 @@ pub use gate::{
     RequiredSecret, evaluate,
 };
 pub use input::{
-    Backfill, DEFAULT_MAX_PARALLEL, PlanModel, PlanRequest, StoredTable, effective_config, lf_text,
+    Backfill, DEFAULT_MAX_PARALLEL, PlanModel, PlanRequest, effective_config, lf_text,
 };
 pub use lineage::{ColumnLineage, InputColumn, LineageEntry, column_lineage};
 pub use period::{Grain, Instant, Range};

@@ -21,7 +21,7 @@ RunReport {
     ),
     warnings: [],
 }
-$ StepRequest { model: "gold.trade.large", step: None, offset: 0, limit: 10 }
+$ StepRequest { model: "gold.trade.large", step: None, offset: 0, limit: 10, at: None }
 PreviewedStep {
     step: "gold.trade.large",
     page: Page {

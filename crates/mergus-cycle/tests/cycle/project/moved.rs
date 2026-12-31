@@ -25,6 +25,7 @@ impl Machine {
             metadata: format!("sqlite:{}", folder.join("catalog.sqlite").display()),
             data_path: format!("{}/", data.display()),
             encrypted: false,
+            writer: None,
         };
         let mut session = self.database.connect(&DatabaseLocation::InMemory).unwrap();
         session

@@ -234,10 +234,7 @@ impl Database for Telling {
 }
 
 /// `inner`, which adds to `made` the files it makes.
-fn told(
-    inner: Box<dyn DatabaseConnection>,
-    made: &Arc<Made>,
-) -> Box<dyn DatabaseConnection> {
+fn told(inner: Box<dyn DatabaseConnection>, made: &Arc<Made>) -> Box<dyn DatabaseConnection> {
     let moved = Moved::Told(Arc::clone(made));
     Box::new(Attaching { inner, moved })
 }

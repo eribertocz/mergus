@@ -156,6 +156,7 @@ impl Harness for DuckLake {
             metadata: format!("sqlite:{}", dir.join("catalog.sqlite").display()),
             data_path: dir.join("data").display().to_string(),
             encrypted: false,
+            writer: None,
         })
     }
 

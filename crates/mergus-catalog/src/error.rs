@@ -38,12 +38,6 @@ pub enum CatalogError {
         /// Its path or key.
         key: String,
     },
-    /// The pending record of an environment is not a JSON object with exactly a `run_id`, a
-    /// `manifest_id` and `tables` (MG-REQ-0902.2).
-    MalformedPending {
-        /// Its path or key.
-        key: String,
-    },
     /// A withdrawn marker is not a JSON object with exactly a `manifest_id`, a
     /// `withdrawn_at`, a `replaced_by` and a `reason` (MG-REQ-0256).
     MalformedWithdrawal {
@@ -92,7 +86,6 @@ impl CatalogError {
             Self::StateVersion { found, binary, .. } if found > binary => Some(NEWER_STATE),
             Self::StateVersion { .. } => Some(OLDER_STATE),
             Self::AlreadyExists { .. }
-            | Self::MalformedPending { .. }
             | Self::MalformedWithdrawal { .. }
             | Self::MalformedStateVersion { .. }
             | Self::NotFound { .. }
@@ -121,7 +114,6 @@ impl Told for CatalogError {
             Self::AlreadyExists { key } => text!("catalog-already-exists", key),
             Self::Conflict { environment } => text!("catalog-conflict", environment),
             Self::MalformedPointer { key } => text!("catalog-malformed-pointer", key),
-            Self::MalformedPending { key } => text!("catalog-malformed-pending", key),
             Self::MalformedWithdrawal { key } => text!("catalog-malformed-withdrawal", key),
             Self::NotFound { key } => text!("catalog-not-found", key),
             Self::StateVersion { key, found, binary } => {

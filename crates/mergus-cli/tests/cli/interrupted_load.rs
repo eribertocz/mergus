@@ -12,15 +12,15 @@ use mergus_ports::real::RealProcess;
 use mergus_ports::{Process, ProcessCommand};
 
 use crate::new_rows_run::{COLUMNS, in_shop, shop_source};
-use crate::support::{declare, has_extensions, mergus, new_project, run, texts};
+use crate::support::{declare, has_extensions, mergus, new_project, run, texts, work_of};
 use mergus_sim::WrittenModel;
 
-/// Starts a run and kills it once raw has 12 data files, some of the 60 chunks of the load. It
+/// Starts a run and kills it once the work folder, the first argument, has a part of the load. It
 /// fails when the run ends before.
 const KILLED: &str = r#"
 "$0" run --json > killed.log 2>&1 &
 run=$!
-until find ../cache -name load.json -exec grep -E '"read":[1-9]' {} + > /dev/null 2>&1; do
+until grep -rqE --include=load.json '"read":[1-9]' "$1" 2> /dev/null; do
   kill -0 $run || exit 1
   sleep 0.02
 done
@@ -63,9 +63,10 @@ fn mg_req_0465_change_during_a_killed_load_is_not_lost() {
             "INSERT INTO orders SELECT range, 1, TIMESTAMP '2026-01-01' FROM range(600000)",
         ],
     );
+    let work = work_of(&root).display().to_string();
     let killed = ProcessCommand {
         program: "sh".to_owned(),
-        args: ["-c", KILLED, env!("CARGO_BIN_EXE_mergus")]
+        args: ["-c", KILLED, env!("CARGO_BIN_EXE_mergus"), &work]
             .map(str::to_owned)
             .to_vec(),
         current_dir: Some(root.clone()),

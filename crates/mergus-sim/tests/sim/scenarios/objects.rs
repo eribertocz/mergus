@@ -125,6 +125,9 @@ fn apply(state: &mut Stored, step: &Step) -> Result<(), Violation> {
     state.runs += 1;
     let store = Arc::clone(&state.store);
     let faultless: &dyn ObjectStore = &*store;
+    state
+        .world
+        .end_left_in(&CatalogStore::object(faultless, GOLD))?;
     let before = state
         .world
         .check_in(&CatalogStore::object(faultless, GOLD))?;

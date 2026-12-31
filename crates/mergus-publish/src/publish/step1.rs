@@ -11,7 +11,7 @@ use super::stage::{GoldTable, PublicationChecks, Stage6, Stop, proceed};
 pub(super) fn step1(
     stage: &Stage6<'_>,
     checks: &mut dyn PublicationChecks,
-    tables: &mut [GoldTable],
+    tables: &mut [GoldTable<'_>],
 ) -> Result<(), Stop> {
     let gate = checks
         .run_tests()
@@ -30,7 +30,11 @@ pub(super) fn step1(
 /// Step 1, decided: a failing blocking test stops the run with [`Gate::code`] and the manifest
 /// that stays visible (MG-REQ-0803, MG-REQ-0816); otherwise each tested table carries the
 /// counts of its tests, whose status [`qualities`] sets.
-fn gated(stage: &Stage6<'_>, gate: &Gate, tables: &mut [GoldTable]) -> Result<(), PublishError> {
+fn gated(
+    stage: &Stage6<'_>,
+    gate: &Gate,
+    tables: &mut [GoldTable<'_>],
+) -> Result<(), PublishError> {
     let visible = stage.previous.map(|previous| previous.id().as_str());
     if let Some(failure) = blocked(gate, visible) {
         return Err(PublishError::Check {

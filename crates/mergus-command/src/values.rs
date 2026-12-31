@@ -2,7 +2,7 @@
 //! of `audit --at` (MG-REQ-1123.1) and the reason of `--reason` (MG-REQ-0233.1).
 
 use mergus_contracts::time::parse_rfc3339;
-use mergus_project::{parse_positive as positive, parse_wall_time as wall_time};
+use mergus_project::{VersionName, parse_positive as positive, parse_wall_time as wall_time};
 
 use crate::UsageError;
 use crate::args::Invocation;
@@ -94,6 +94,18 @@ pub fn forced(invocation: &Invocation) -> Result<(), UsageError> {
             }
         }
     }
+}
+
+/// The version that `text` names: a number, a date or a time of RFC 3339; `None` for another text.
+#[must_use]
+pub fn version(text: &str) -> Option<VersionName> {
+    if let Some(number) = count(text) {
+        return i64::try_from(number).ok().map(VersionName::Number);
+    }
+    if parse_rfc3339(&format!("{text}T00:00:00Z")).is_some() {
+        return Some(VersionName::Day(text.to_owned()));
+    }
+    instant(text).map(VersionName::Instant)
 }
 
 /// The instant `text` names, in nanoseconds since the epoch, when it is RFC 3339 with an offset, `Z` or `±HH:MM`, such as

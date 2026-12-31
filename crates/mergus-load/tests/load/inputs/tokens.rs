@@ -47,6 +47,7 @@ fn with_secrets<T>(read: impl FnOnce(&CatalogSecrets<'_>) -> T) -> T {
         keychain: &keychain,
         clock: clock(),
         witness: None,
+        writer: None,
     })
 }
 
@@ -379,6 +380,7 @@ fn mg_req_1002_the_connection_of_a_catalog_is_its_secret() {
             keychain: &keychain,
             clock: clock(),
             witness: None,
+            writer: None,
         };
         let mut project = configuration(&[]);
         project.project.value = json!({ "warehouse": { "catalog": catalog } });

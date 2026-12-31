@@ -110,6 +110,7 @@ fn gold() -> Option<Box<dyn DatabaseConnection>> {
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
         encrypted: false,
+        writer: None,
     };
     match connection.attach_ducklake(&catalog, &mergus_ports::DuckLakeAccess::default()) {
         Ok(()) => Some(connection),
@@ -142,6 +143,7 @@ fn pinned(name: &str, table: &str, version: &str) -> PinnedTable {
         name: name.to_owned(),
         table: table.to_owned(),
         version: VersionRef::new(version),
+        staged: None,
     }
 }
 

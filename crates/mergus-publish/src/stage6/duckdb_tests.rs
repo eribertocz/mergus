@@ -5,9 +5,10 @@ use mergus_contracts::Text;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use arrow::array::{ArrayRef, Int64Array, RecordBatch, StringArray};
+use arrow::ipc::writer::FileWriter;
 use mergus_adapter::VersionRef;
 use mergus_adapter_ducklake::{DuckLakeSession, STORE, SqlCatalog, store_catalog};
 use mergus_catalog::{CatalogStore, SchemaColumn};
@@ -24,7 +25,7 @@ use mergus_project::ReadProject;
 use mergus_quality::Scope;
 use mergus_sim::{SimFileSystem, SimProcess};
 
-use super::candidate::{Rows, load};
+use super::candidate::{Rows, load, read_file};
 use super::checks::ProjectChecks;
 use super::documents::{gold_columns, local_columns, schema};
 use super::gold::GoldLake;
@@ -40,10 +41,16 @@ pub(super) fn rows() -> Rows {
     let ids: ArrayRef = Arc::new(Int64Array::from(vec![1, 2, 3]));
     let notes: ArrayRef = Arc::new(StringArray::from(vec![Some("a"), None, Some("b")]));
     let batch = RecordBatch::try_from_iter([("id", ids), ("no\"te", notes)]).unwrap();
-    Rows {
-        schema: batch.schema(),
-        batches: vec![batch],
-    }
+    static ROWS: OnceLock<PathBuf> = OnceLock::new();
+    let path = ROWS.get_or_init(|| {
+        let path = scratch("stage6-rows").join("rows.arrow");
+        let file = RealFileSystem.create(&path).unwrap();
+        let mut writer = FileWriter::try_new(file, &batch.schema()).unwrap();
+        writer.write(&batch).unwrap();
+        writer.finish().unwrap();
+        path
+    });
+    read_file(&RealFileSystem, path).unwrap()
 }
 
 /// A new directory of the tests, for `name`.
@@ -75,6 +82,7 @@ pub(super) fn gold(name: &str) -> Option<(GoldLake, VersionRef)> {
         metadata: format!("sqlite:{}", dir.join("catalog.sqlite").display()),
         data_path: format!("{}/", dir.join("data").display()),
         encrypted: false,
+        writer: None,
     };
     let database = RealDatabase::new(&cache);
     let mut probe = database.connect(&DatabaseLocation::InMemory).unwrap();
@@ -128,7 +136,7 @@ fn column(name: &str, storage_type: &str) -> SchemaColumn {
 #[test]
 fn mg_req_0719_2_the_schema_describes_candidates_and_gold() {
     let mut connection = memory();
-    load(connection.as_mut(), "s.orders", &rows()).unwrap();
+    load(connection.as_mut(), "s.orders", (&RealFileSystem, &rows())).unwrap();
     assert_eq!(
         local_columns(connection.as_mut(), "s.orders").unwrap(),
         [column("id", "BIGINT"), column("no\"te", "VARCHAR")]
@@ -149,12 +157,19 @@ fn mg_req_0719_2_the_schema_describes_candidates_and_gold() {
         return;
     };
     let mut gold = lake.session.connection();
+    let none = |_: &str| None;
     assert_eq!(
-        gold_columns(gold.as_mut(), Place::own("gold.sales__1"), Some(&version)).unwrap(),
+        gold_columns(
+            gold.as_mut(),
+            Place::own("gold.sales__1"),
+            Some(&version),
+            &none
+        )
+        .unwrap(),
         [column("id", "BIGINT")]
     );
     assert_eq!(
-        gold_columns(gold.as_mut(), Place::own("gold.sales__1"), None).unwrap(),
+        gold_columns(gold.as_mut(), Place::own("gold.sales__1"), None, &none).unwrap(),
         [column("id", "BIGINT"), column("late", "DATE")]
     );
 }
@@ -187,7 +202,7 @@ impl QualityRecorder for Profiles {
 #[test]
 fn mg_req_0818_every_column_of_a_candidate_is_profiled() {
     let mut connection = memory();
-    load(connection.as_mut(), "orders", &rows()).unwrap();
+    load(connection.as_mut(), "orders", (&RealFileSystem, &rows())).unwrap();
     let profiles = Profiles::default();
     let outputs = Outputs {
         recorder: &profiles,
@@ -258,6 +273,7 @@ pub(super) fn with_ports<T>(
         force_schema: None,
         lease: None,
         breaches: &BTreeMap::new(),
+        older: &BTreeMap::new(),
         extracted: &BTreeMap::new(),
         named: &BTreeMap::new(),
         judge,

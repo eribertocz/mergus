@@ -58,7 +58,7 @@ pub use column::{ResultColumn, is_column_type};
 pub use database::{Database, DatabaseConnection, DatabaseLocation, SqlValue};
 pub use disk::Disk;
 pub use download::{Undownloaded, download, host_of};
-pub use ducklake::{DuckLakeAccess, DuckLakeCatalog, catalog_tables};
+pub use ducklake::{DuckLakeAccess, DuckLakeCatalog, Writer, catalog_tables};
 pub use environment::Environment;
 pub use error::{PortError, said_of};
 pub use extension::{Extension, LoadedExtension};

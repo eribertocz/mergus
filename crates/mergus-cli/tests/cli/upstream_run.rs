@@ -191,13 +191,19 @@ fn mg_req_0717_a_published_model_without_a_result_stops_the_run() {
 }
 
 #[test]
-fn mg_req_0717_a_result_deleted_from_work_is_not_at_hand() {
+fn mg_req_0717_a_result_deleted_from_work_is_read_from_the_store() {
     let Some(root) = published("upstream-deleted") else {
         return;
     };
     let work = work_of(&root).join("candidates");
     RealFileSystem.remove_dir_all(&work).unwrap();
-    assert_stale(&refused(&root, &["run", "intermediate.after"]));
+    model(
+        &root,
+        "after.sql",
+        "SELECT count(*) + 5 AS total FROM orders",
+    );
+    let events = ok(&root, &["run", "intermediate.after"]);
+    assert_eq!(computed(&events), ["intermediate.after"]);
 }
 
 /// The fingerprint of a published model is the one after the extractions of the run

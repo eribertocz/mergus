@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 
 use mergus_adapter::{StorageAdapter, VersionRef};
 use mergus_catalog::{
-    CatalogStore, ChainError, ManifestId, TableData, data_token, ducklake_catalogs, pin,
-    readable_until, rfc3339,
+    CatalogStore, ChainError, DocumentId, DocumentKind, ManifestId, TableData, data_token,
+    ducklake_catalogs, pin, readable_until, rfc3339,
 };
 use mergus_contracts::generated::mergus_manifest_v1::{
     MergusManifest, Pin, PinKind, Quality, Table, TableLevel,
@@ -34,8 +34,6 @@ const WITHOUT_METRICS: i64 = 2;
 pub struct Previous {
     id: ManifestId,
     manifest: MergusManifest,
-    /// The location of another gold it copied tables from; see [`Self::beside`].
-    beside: Option<String>,
 }
 
 impl Previous {
@@ -61,11 +59,7 @@ impl Previous {
             .read_manifest(&id)
             .map_err(PublishError::catalog(step))?;
         let manifest = read_manifest(&id, &bytes).map_err(PublishError::chain(step))?;
-        Ok(Some(Self {
-            id,
-            manifest,
-            beside: None,
-        }))
+        Ok(Some(Self { id, manifest }))
     }
 
     /// Its identifier.
@@ -80,14 +74,6 @@ impl Previous {
         &self.manifest
     }
 
-    /// Whether it names the table stored as `physical`.
-    pub(super) fn names(&self, physical: &str) -> bool {
-        self.manifest
-            .tables
-            .iter()
-            .any(|table| table.physical == physical)
-    }
-
     /// It, once `place` gave its tables the place their gold has today (MG-REQ-0530.2). Its hash
     /// stays that of the published document.
     pub(crate) fn with_places(mut self, place: impl FnOnce(&mut MergusManifest)) -> Self {
@@ -95,28 +81,17 @@ impl Previous {
         self
     }
 
-    /// It, for a publication into a gold other than the one of `prod` at `location`: a table it
-    /// copied from there is none of the gold published to.
-    pub(crate) fn beside(mut self, location: Option<String>) -> Self {
-        self.beside = location;
-        self
-    }
-
-    /// The version it pins the table stored as `physical` at, `None` when it pins none in the
-    /// gold published to.
-    pub(super) fn pinned(&self, physical: &str) -> Option<VersionRef> {
-        self.manifest
-            .tables
-            .iter()
-            .filter(|table| self.beside.as_ref() != Some(&table.location))
-            .find(|table| table.physical == physical)
-            .and_then(|table| table.data_version.as_deref())
-            .map(VersionRef::new)
-    }
-
-    /// Its `hash`, the `previous_hash` of the new manifest.
-    pub(super) fn hash(&self) -> &str {
-        &self.manifest.hash
+    /// Whether `state`, the `catalog_state` of [`VersionRef::next`], is the one of `catalog` that it
+    /// names, but for the version. One that cannot be read is another.
+    pub(super) fn state_is(&self, catalog: &CatalogStore<'_>, state: &[u8]) -> bool {
+        let id = &self.manifest.state_document_id;
+        let at = VersionRef::new(id.snapshot.as_str());
+        let id = DocumentId {
+            origin: id.origin.clone(),
+            snapshot: id.snapshot.clone(),
+        };
+        let held = catalog.read_document(DocumentKind::State, &id);
+        held.is_ok_and(|held| at.put_in(&String::from_utf8_lossy(state)).as_bytes() == held)
     }
 
     /// The `quality` of the table `name` in it.
@@ -231,7 +206,6 @@ fn table_pin(
 pub(super) fn manifest(
     stage: &Stage6<'_>,
     id: &ManifestId,
-    previous: Option<&Previous>,
     documents: &Documents,
     tables: Vec<Table>,
     now: Timestamp,
@@ -245,7 +219,9 @@ pub(super) fn manifest(
         },
         manifest_id: id.as_str().to_owned(),
         environment: stage.environment.to_owned(),
-        previous_manifest_id: previous.map(|previous| previous.id.as_str().to_owned()),
+        previous_manifest_id: stage
+            .previous
+            .map(|previous| previous.id.as_str().to_owned()),
         base_manifest_id: stage.base_manifest_id.map(str::to_owned),
         schema_document_id: documents.schema_document_id.clone(),
         state_document_id: documents.state_document_id.clone(),

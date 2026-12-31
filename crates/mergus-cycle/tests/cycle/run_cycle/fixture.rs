@@ -82,7 +82,6 @@ pub fn plan_of(
     let mut request = PlanRequest::new("0.4.0", "dev", names);
     request.max_parallel = max_parallel.try_into().unwrap();
     // Its environment has no store of its own: the results are those of the work folder.
-    request.stores = false;
     // Before the first load of each raw table (MG-REQ-0711.1).
     request.versions = project
         .models

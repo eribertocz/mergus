@@ -12,10 +12,6 @@ use mergus_ports::{EntryKind, FileSystem, Process, ProcessCommand};
 /// A project whose places are the default ones.
 const PROJECT: &str = "name = \"sales\"\n";
 
-/// A pending record as 0.8 wrote it: no `state_version`.
-const RECORD_0_8: &str =
-    r#"{"manifest_id":"1111111111111111111111111111111a","run_id":"r08","tables":["gold.a"]}"#;
-
 /// What the real binary did: its exit code, standard output and standard error.
 pub struct Ran {
     pub code: Option<i32>,
@@ -92,18 +88,14 @@ pub fn write(path: &Path, bytes: &[u8]) {
     RealFileSystem.write(path, bytes).unwrap();
 }
 
-/// A project whose published documents are as 0.8 left them: a manifest, a pending record and
-/// no `state_version` file.
+/// A project whose published documents are as 0.8 left them: a manifest and no
+/// `state_version` file.
 fn project_0_8(name: &str) -> PathBuf {
     let root = scratch(name);
     write(&root.join("code/project.toml"), PROJECT.as_bytes());
     write(
         &at(&root, "mergus/published/catalog/manifests/m.json"),
         b"{}",
-    );
-    write(
-        &at(&root, "mergus/published/catalog/envs/prod/pending/r08.json"),
-        RECORD_0_8.as_bytes(),
     );
     root
 }

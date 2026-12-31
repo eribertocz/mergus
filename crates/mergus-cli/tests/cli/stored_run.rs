@@ -1,4 +1,4 @@
-//! MG-REQ-0531: `mergus run` keeps every intermediate in the store, with
+//! MG-REQ-0531: `mergus run` keeps every result in the store, with
 //! the real binary on a real DuckLake catalog. The test skips when the DuckDB extensions
 //! are not cached and cannot be downloaded and `CI` is unset; in CI it fails instead.
 
@@ -44,16 +44,16 @@ fn in_store(root: &Path, query: &SqlText) -> Vec<Vec<String>> {
     rows
 }
 
-/// The one row of `mergus.stored`: the table, the model, the environment, the
+/// The one row of `mergus.stored` of `model`: the table, the model, the environment, the
 /// fingerprint and when it was written.
 #[cfg(test)]
-fn row(root: &Path) -> [String; 5] {
-    let rows = in_store(
-        root,
-        &sql!(
-            "SELECT physical, model, environment, fingerprint, written_at FROM mergus_store.mergus.stored"
-        ),
+fn row(root: &Path, model: &str) -> [String; 5] {
+    let query = sql!(
+        "SELECT physical, model, environment, fingerprint, written_at \
+         FROM mergus_store.mergus.stored"
     );
+    let mut rows = in_store(root, &query);
+    rows.retain(|row| row[1] == model);
     assert_eq!(rows.len(), 1, "{rows:?}");
     rows[0].clone().try_into().unwrap()
 }
@@ -95,9 +95,10 @@ fn mg_req_0531_stored_intermediates_in_the_store() {
         ]
     };
 
-    // 1, 2. The table is in the schema `intermediate`, with its row, and only it.
+    // The table is in the schema `intermediate`, with its row, and only it; that of gold has one
+    // too.
     assert_eq!(actions(&succeeded(&root)), both("compute"));
-    let [table, model, environment, fingerprint, written] = row(&root);
+    let [table, model, environment, fingerprint, written] = row(&root, "intermediate.codes");
     let hash = table.strip_prefix("codes__").unwrap();
     assert!(
         hash.len() == 8 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()),
@@ -117,13 +118,15 @@ fn mg_req_0531_stored_intermediates_in_the_store() {
         )
     };
     assert_eq!(ids(&table), [["7"], ["8"]]);
+    let [sold, ..] = row(&root, "gold.sales.doubled");
+    assert!(sold.starts_with("gold.sales.doubled__"), "{sold}");
     let tables = sql!(
         "SELECT table_name FROM duckdb_tables() WHERE database_name = 'mergus_store' \
                   AND schema_name = 'intermediate' ORDER BY table_name"
     );
     assert_eq!(in_store(&root, &tables), [[table.clone()]]);
 
-    // 3. Nothing changed: it is skipped, and nothing is written of it. Without its candidate, the
+    // Nothing changed: it is skipped, and nothing is written of it. Without its candidate, the
     // model that reads it reads the stored table.
     RealFileSystem
         .remove_dir_all(&work_of(&root).join("candidates"))
@@ -138,13 +141,13 @@ fn mg_req_0531_stored_intermediates_in_the_store() {
     ];
     assert_eq!(actions(&planned), expected);
     assert_eq!(actions(&succeeded(&root)), expected);
-    let [same, _, _, still, when] = row(&root);
+    let [same, _, _, still, when] = row(&root, "intermediate.codes");
     assert_eq!((&same, &still, &when), (&table, &fingerprint, &written));
 
     // A change of its inputs replaces the table and its row together.
     write(&root.join("code/seeds").join("codes.csv"), "id\n9\n");
     assert_eq!(actions(&succeeded(&root)), both("compute"));
-    let [same, _, _, other, _] = row(&root);
+    let [same, _, _, other, _] = row(&root, "intermediate.codes");
     assert_eq!(same, table);
     assert_ne!(other, fingerprint);
     assert_eq!(ids(&table), [["9"]]);

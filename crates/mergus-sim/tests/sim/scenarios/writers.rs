@@ -164,6 +164,7 @@ fn overlapped(log: &[(usize, String)]) -> bool {
 
 fn apply(state: &mut Raced, race: &Race) -> Result<(), Violation> {
     state.races += 1;
+    state.world.end_left()?;
     let before = state.world.check_pointer()?;
     let (results, log, crash) = run_race(state, race, before.is_some());
     state
@@ -232,15 +233,4 @@ fn mg_req_0147_most_races_overlap() {
         overlapped * 2 > races,
         "{overlapped} of {races} races overlapped"
     );
-}
-
-#[test]
-fn mg_req_0147_pending_record_deleted_by_the_winner() {
-    // The seed of #498: the loser listed the winner's pending record, which the winner
-    // deleted when it published, before the loser read it.
-    let seed = 4_759_261_454_600_131_373;
-    let simulator = Simulator::new(OneWriterPublishes);
-    if let mergus_sim::Outcome::Failed(failure) = simulator.run(seed) {
-        panic!("seed {seed}: {}", failure.violation);
-    }
 }

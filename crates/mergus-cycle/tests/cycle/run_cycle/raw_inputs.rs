@@ -282,6 +282,7 @@ fn mg_req_0532_segment_errors_hide_the_connection_of_the_store() {
             metadata: "postgres:password=hunter2".to_owned(),
             data_path: "s3://raw/".to_owned(),
             encrypted: false,
+            writer: None,
         },
         name: "{ secret = \"warehouse_catalog\" }".to_owned(),
         snapshot: None,

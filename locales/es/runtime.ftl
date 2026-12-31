@@ -133,3 +133,4 @@ runtime-size-unknown = no se puede saber su tamaño
 runtime-bytes = { $bytes } bytes, guardado de antes de mover el catálogo
 runtime-only-the-disk = solo lo protege el disco
 runtime-disk-not-encrypted = El disco de esta carpeta no está cifrado, o Mergus no puede saberlo. Solo el disco protege el catálogo, `files/` y los datos sin cifrar.
+runtime-publication-ended = se terminó la publicación de un comando que se detuvo antes de su fin: `{ $environment }` apunta al manifiesto { $manifest }

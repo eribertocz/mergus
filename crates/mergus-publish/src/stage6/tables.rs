@@ -4,7 +4,7 @@
 //! and every other gold table the current manifest names, kept while the project has its model.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use mergus_adapter::WriteMode;
 use mergus_contracts::generated::mergus_manifest_v1::{
@@ -13,7 +13,7 @@ use mergus_contracts::generated::mergus_manifest_v1::{
 };
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Plan, Storage, physical_name};
-use mergus_ports::{FileSystem, PortError};
+use mergus_ports::{FileSystem, PortError, message};
 use mergus_project::ReadProject;
 
 use super::candidate::{self, Rows};
@@ -52,6 +52,7 @@ pub(super) struct PlanTable {
 }
 
 /// What stage 6 publishes.
+#[derive(Default)]
 pub(super) struct Tables {
     /// The gold models of the plan, in plan order.
     pub(super) planned: Vec<PlanTable>,
@@ -85,13 +86,13 @@ pub(super) type Start<'m> = (Manifests<'m>, bool, Option<&'m ProdGold>);
 ///
 /// Fails when a candidate cannot be read.
 pub(super) fn tables(
-    (files, work): (&dyn FileSystem, &Path),
+    results: Kept<'_>,
     read: &ReadProject,
     plan: &Plan,
     start: Start<'_>,
 ) -> Result<Tables, PortError> {
     let ((previous, _), _, gold) = start;
-    let mut planned = planned((files, work), read, plan, start)?;
+    let mut planned = planned(results, read, plan, start)?;
     let left = left_out(read, &planned, start);
     planned.extend(left);
     let names: BTreeSet<&str> = planned.iter().map(|t| t.name.as_str()).collect();
@@ -138,20 +139,36 @@ pub(super) struct Chosen {
     pub(super) write: bool,
 }
 
+/// The files of the results of a run: those of the project, its work folder, and the file of each
+/// result read from elsewhere, by model.
+pub(super) type Kept<'k> = (&'k dyn FileSystem, &'k Path, &'k BTreeMap<String, PathBuf>);
+
+/// The failure of a result that `table` is written from and nothing holds.
+fn missing(table: &PlanTable) -> PortError {
+    PortError::Failed(message!("publish-no-candidate", model = &table.model))
+}
+
 /// The gold models of `plan`, each with the rows of its candidate when it is written.
 ///
 /// # Errors
 ///
 /// Fails when a candidate cannot be read.
 fn planned(
-    (files, work): (&dyn FileSystem, &Path),
+    (files, work, given): Kept<'_>,
     read: &ReadProject,
     plan: &Plan,
     start: Start<'_>,
 ) -> Result<Vec<PlanTable>, PortError> {
     let with_rows = |mut chosen: Chosen| {
         if chosen.write {
-            let rows = candidate::read(files, work, &chosen.table.fingerprint)?;
+            let rows = match candidate::read(files, work, &chosen.table.fingerprint)? {
+                Some(rows) => rows,
+                // The store has it, and not the work folder (MG-REQ-0531.2).
+                None => given
+                    .get(&chosen.table.model)
+                    .ok_or_else(|| missing(&chosen.table))
+                    .and_then(|file| candidate::read_file(files, file))?,
+            };
             chosen.table.rows = Some(rows);
         }
         Ok(chosen.table)
@@ -289,15 +306,15 @@ impl Tables {
     }
 
     /// The gold tables of stage 6, in the order planned then kept. The model of a kept table
-    /// is its name. Each entry says whether gold is `encrypted` (MG-REQ-1053.1) and, unless
+    /// is its name, and the rows of the others are in `files`. Each entry says whether gold is `encrypted` (MG-REQ-1053.1) and, unless
     /// it is copied from another environment's manifest, has the `location` of the gold
     /// catalog (MG-REQ-0254.8) and the `freshness` the project declares (MG-REQ-0259).
-    pub(super) fn gold(
+    pub(super) fn gold<'f>(
         &self,
-        location: &str,
-        encrypted: bool,
+        files: &'f dyn FileSystem,
+        (location, encrypted): (&str, bool),
         declared: &Members,
-    ) -> Vec<GoldTable> {
+    ) -> Vec<GoldTable<'f>> {
         let planned = self.planned.iter().map(|table| {
             let mut entry = table
                 .previous
@@ -315,8 +332,8 @@ impl Tables {
                 entry.physical.clone_from(&table.physical);
                 entry.definition = Some(table.definition.clone());
                 entry.fingerprint = Some(table.fingerprint.clone());
-                entry.row_count = Some(rows.count());
-                (WriteMode::Replace, rows.stream())
+                entry.row_count = Some(rows.count);
+                (WriteMode::Replace, rows.stream(files))
             });
             GoldTable {
                 model: table.model.clone(),

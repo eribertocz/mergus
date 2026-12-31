@@ -30,6 +30,7 @@ fn store(dir: &Path, encrypted: bool) -> SqlCatalog {
             metadata: format!("sqlite:{file}"),
             data_path: format!("{}/", dir.join("data").display()),
             encrypted,
+            writer: None,
         },
         name: file,
         snapshot: None,

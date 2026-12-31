@@ -147,6 +147,7 @@ impl Lake {
             metadata: format!("sqlite:{}", dir.join("probe.sqlite").display()),
             data_path: format!("{}/", dir.display()),
             encrypted: false,
+            writer: None,
         };
         match connection.attach_ducklake(&probe, &mergus_ports::DuckLakeAccess::default()) {
             Ok(()) => {}
@@ -242,6 +243,7 @@ impl Lake {
             database: Some(&self.database),
             witness: None,
             env: environment,
+            writer: None,
         };
         let view = ProjectView::of(&ports, read(&self.files)).unwrap();
         let reuse = reused(&ports, &view).unwrap()?;
@@ -360,6 +362,7 @@ impl Lake {
             force_schema: None,
             lease: None,
             breaches: &BTreeMap::new(),
+            older: &BTreeMap::new(),
             extracted: &BTreeMap::new(),
             named: &results(&of.run, &of.plan),
             judge: &|judged| {

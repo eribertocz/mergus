@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use mergus_load::CatalogSecrets;
 use mergus_ports::{
-    Clock, Database, Environment, FileSystem, Keychain, PortError, Random, SqlParser,
+    Clock, Database, Environment, FileSystem, Keychain, PortError, Random, SqlParser, Writer,
 };
 use mergus_project::{
     Configuration, ReadModel, ReadProject, UndeclaredEnvironment, called, dev_folder, is_dev,
@@ -42,6 +42,9 @@ pub struct CyclePorts<'a> {
     pub database: Option<&'a dyn Database>,
     /// Remembers each secret value read (MG-REQ-0145); `None` checks nothing.
     pub witness: Option<&'a Witness>,
+    /// Who the versions of the store say wrote them (MG-REQ-0552.1); `None` for a command that
+    /// writes none.
+    pub writer: Option<&'a Writer>,
     /// The name of the environment (MG-REQ-1206.3).
     pub env: &'a str,
 }
@@ -83,6 +86,7 @@ impl<'a> CyclePorts<'a> {
             keychain: self.keychain,
             clock: Arc::clone(&self.adapter_clock),
             witness: self.witness,
+            writer: self.writer,
         }
     }
 

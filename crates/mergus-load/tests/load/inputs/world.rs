@@ -312,7 +312,6 @@ pub fn plan_with(project: &ReadProject, available: &BTreeSet<String>, token: Opt
         .map(|input| (input.clone(), token.map(str::to_owned)))
         .collect();
     // A result in work is enough: no store holds one here.
-    request.stores = false;
     plan_project(project, &request, available).unwrap()
 }
 

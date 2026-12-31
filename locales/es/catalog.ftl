@@ -10,7 +10,6 @@ catalog-location = el manifiesto `{ $manifest_id }` tiene en `{ $pointer }` una 
 catalog-already-exists = el documento del catálogo `{ $key }` ya existe y nunca se sobrescribe
 catalog-conflict = otra publicación movió antes el puntero del entorno `{ $environment }`; esta ejecución no publicó nada
 catalog-malformed-pointer = el puntero `{ $key }` está mal formado
-catalog-malformed-pending = el registro pendiente `{ $key }` está mal formado
 catalog-malformed-withdrawal = la marca de retirada `{ $key }` está mal formada
 catalog-not-found = el documento del catálogo `{ $key }` no existe
 catalog-state-version = `{ $key }` tiene la versión de estado { $found }, y este binario usa la versión de estado { $binary }

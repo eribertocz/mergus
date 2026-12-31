@@ -41,6 +41,7 @@ fn mg_req_0532_a_catalog_without_its_secret_is_not_opened() {
         keychain: &SimKeychain::new(),
         clock: std::sync::Arc::new(clock_at(FIRST_AT)),
         witness: None,
+        writer: None,
     };
     let refused = |catalog: &str| {
         let mut project = configuration(&[]);

@@ -150,6 +150,7 @@ impl Scenario for ChainsVerify {
 fn apply(state: &mut Chained, step: &Publication) -> Result<(), Violation> {
     state.runs += 1;
     let world = &state.world;
+    world.end_left()?;
     let before = world.check_pointer()?;
     let crash = Arc::new(crash_of(&step.fault));
     let files = RunFiles::new(&world.files, &crash, None);
@@ -180,6 +181,7 @@ fn apply(state: &mut Chained, step: &Publication) -> Result<(), Violation> {
         actor: None,
         host: None,
         exit_code: u8::from(result),
+        without: None,
     };
     let ports: (_, &dyn FileSystem, _) = (&state.operations as _, &files, &*world.clock as _);
     let appended = append_audit(ports, &settings(), &entry, None);

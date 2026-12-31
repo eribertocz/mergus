@@ -2,7 +2,7 @@
 
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_cycle::{Executed, RunError};
-use mergus_ops::{CANCELLED, NO_GOLD};
+use mergus_ops::{CANCELLED, NO_GOLD, NOTHING_TO_PUBLISH};
 use mergus_plan::Plan;
 
 use super::publication::Stage6;
@@ -43,6 +43,11 @@ pub(super) fn ended(
             }),
         ) => {
             output.outcome(ran(plan, Some(manifest_id)))?;
+            (exit::SUCCESS, warnings)
+        }
+        (Ok(Executed::Finished { .. }), Some(Stage6::Unchanged { warnings })) => {
+            output.planned(|planned| planned.not_published = Some(NOTHING_TO_PUBLISH.to_owned()));
+            output.outcome(ran(plan, None))?;
             (exit::SUCCESS, warnings)
         }
         (Ok(_), Some(Stage6::Failed(diagnostics))) => {

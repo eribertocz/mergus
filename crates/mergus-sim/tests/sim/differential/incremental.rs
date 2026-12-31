@@ -157,6 +157,7 @@ impl Loaded {
             metadata: dir.join("catalog.ducklake").display().to_string(),
             data_path: dir.join("data").display().to_string(),
             encrypted: true,
+            writer: None,
         };
         let start = Timestamp::from_unix_nanos(i128::from(DAY_ONE + 100 * HOUR) * 1_000);
         Some(Self {

@@ -170,6 +170,7 @@ fn mg_req_0532_a_store_that_a_command_makes_is_seen() {
         metadata: format!("sqlite:{}", file.display()),
         data_path: format!("{}/", folder.join("data").display()),
         encrypted: false,
+        writer: None,
     };
     let real = engine();
     for read_only in [false, true] {
@@ -240,6 +241,7 @@ fn mg_req_0128_attaching_the_store_is_a_step() {
         metadata: format!("sqlite:{}", folder.join("catalog.sqlite").display()),
         data_path: format!("{}/", folder.join("data").display()).replace('\\', "/"),
         encrypted: false,
+        writer: None,
     };
     let attached = |crash: SimCrash| {
         let database = CrashingDatabase::new(Arc::new(engine()), Arc::new(crash));

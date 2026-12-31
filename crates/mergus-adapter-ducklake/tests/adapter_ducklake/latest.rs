@@ -18,6 +18,7 @@ fn latest_is_none_until_the_first_commit_of_mergus() {
         metadata: "metadata.ducklake".to_owned(),
         data_path: "data/".to_owned(),
         encrypted: false,
+        writer: None,
     };
     let clock = Arc::new(SimClock::new(
         1,

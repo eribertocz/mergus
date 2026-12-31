@@ -1,6 +1,6 @@
-//! MG-REQ-0902.3 on a real DuckLake catalog: stage 6 restores a table listed by the pending
-//! record of a failed run by reading it at its pinned version and writing it back. A table
-//! that held no row at that version is restored too: its read keeps the table's columns.
+//! A table written back as it was in an earlier version, on a real DuckLake catalog, as a publication
+//! does with one that another left otherwise (MG-REQ-0906.4). One that held no row at that version
+//! is written back too: its read keeps the table's columns.
 
 use std::sync::Arc;
 
@@ -22,13 +22,14 @@ fn ids(ids: Vec<i64>) -> BatchStream {
 }
 
 #[test]
-fn mg_req_0902_an_empty_table_is_restored_from_its_version() {
+fn mg_req_0906_4_an_empty_table_is_written_back_from_its_version() {
     let dir = scratch();
     let catalog = DuckLakeCatalog {
         alias: "lake".to_owned(),
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
         encrypted: false,
+        writer: None,
     };
     let Some(mut adapter) = open(&catalog) else {
         return;
@@ -46,7 +47,7 @@ fn mg_req_0902_an_empty_table_is_restored_from_its_version() {
     let schema = restored.schema();
     assert_eq!(schema.fields().len(), 1);
     assert_eq!(schema.field(0).name(), "id");
-    // Written back as the restore does, it replaces the rows of the failed run.
+    // Written back, it replaces the rows of the version after it.
     adapter
         .write("orders", WriteMode::Replace, restored)
         .unwrap();

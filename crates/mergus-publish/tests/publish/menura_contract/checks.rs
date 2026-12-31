@@ -40,6 +40,7 @@ fn lake(dir: &Path) -> Option<Box<dyn DatabaseConnection>> {
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
         encrypted: false,
+        writer: None,
     };
     match connection.attach_ducklake(&catalog, &mergus_ports::DuckLakeAccess::default()) {
         Ok(()) => Some(connection),
@@ -135,6 +136,7 @@ fn runs(test: &str, kind: &Kind, document: &Value) {
             name: relation.source.to_owned(),
             table,
             version: version.clone(),
+            staged: None,
         });
         pin_sources(connection, LAKE, &pinned.collect::<Vec<_>>()).unwrap();
         let results = results(connection, document);

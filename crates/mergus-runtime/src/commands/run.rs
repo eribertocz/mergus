@@ -40,6 +40,7 @@ use crate::commands::metrics;
 use crate::commands::models::{self, Opened};
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
+use crate::commands::table::REASON;
 use publication::{Origin, RunContext, Stage6};
 
 /// Runs stages 1 to 6 for `invocation` and returns the exit code the run itself ends with,
@@ -154,6 +155,7 @@ fn execute<'s>(
     let loading = loads::of_run(invocation, read, &stage1.asked)?;
     if let Some(ops) = output.ops() {
         ops.keep_project(read);
+        ops.goes_on_without(&loading.without, invocation.value(REASON));
     }
     let python = stage1.python.as_deref();
     let (worked, lease) = hold.working(ports, python, |context, cycle, held| {
@@ -215,6 +217,7 @@ fn stages(
     let facts = freshness::facts(ports, &read.root, &ran.loads);
     let breaches = freshness::breaches(ports, read, &facts);
     run.breaches = Some(&breaches);
+    run.older = ran.older.clone();
     run.extracted = facts.last_checked;
     run.named = ran.named.clone();
     let outcome = &ran.outcome;

@@ -35,6 +35,7 @@ fn asked<'a>(model: &'a str, step: Option<&'a str>) -> StepRequest<'a> {
         step,
         offset: 0,
         limit: 10,
+        at: None,
     }
 }
 
@@ -48,6 +49,7 @@ fn mg_req_0680_each_step_is_shown_with_what_it_reads() {
     machine.preview(&StepRequest {
         offset: 1,
         limit: 1,
+        at: None,
         ..asked("intermediate.orders", None)
     });
     machine.run(&["intermediate.orders"]);

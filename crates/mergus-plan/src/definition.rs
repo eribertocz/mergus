@@ -6,6 +6,7 @@ use mergus_contracts::canonical_json;
 use mergus_contracts::hash::sha256_hex;
 use serde_json::{Map, Value};
 
+use crate::Storage;
 use crate::graph::Graph;
 use crate::period::hashed;
 
@@ -30,6 +31,15 @@ pub fn stored_name(model: &str, definition: &str) -> String {
     let own = model.strip_prefix("intermediate.");
     let own = own.filter(|table| !table.contains('.'));
     physical_name(own.unwrap_or(model), definition)
+}
+
+/// The name of the table that `storage` keeps the result of `model` in, whose definition hash is
+/// `definition`: that of [`physical_name`] in gold, that of [`stored_name`] for an intermediate.
+pub(crate) fn table_name(storage: Storage, model: &str, definition: &str) -> String {
+    match storage {
+        Storage::Internal => stored_name(model, definition),
+        Storage::Published => physical_name(model, definition),
+    }
 }
 
 /// The definition hash of every model of `graph`, upstream models first (MG-REQ-1201.1): the

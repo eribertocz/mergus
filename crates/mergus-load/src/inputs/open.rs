@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use mergus_contracts::{Text, Told};
 use mergus_plan::StepFailure;
-use mergus_ports::{Clock, Environment, Keychain};
+use mergus_ports::{Clock, Environment, Keychain, Writer};
 use mergus_security::{PiiDecisions, PiiKey, Witness, run_pii_key};
 use mergus_source::check_pii;
 
@@ -25,6 +25,8 @@ pub struct CatalogSecrets<'a> {
     /// The witness of the secret values the process read, which checks every mark written
     /// (MG-REQ-0145); `None` checks nothing.
     pub witness: Option<&'a Witness>,
+    /// Who the versions of the store say wrote them (MG-REQ-0552.1).
+    pub writer: Option<&'a Writer>,
 }
 
 impl<'a> RawLoads<'a> {

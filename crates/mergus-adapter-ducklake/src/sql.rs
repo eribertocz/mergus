@@ -10,8 +10,9 @@ use mergus_ports::{SqlText, quote_identifier, quote_qualified, sql};
 use crate::DuckLakeError;
 
 pub(crate) use stored::{
-    HAS_TABLE, MERGUS_SCHEMA, STORED_TABLE, create_filled, create_stored, delete_stored,
-    drop_table, insert_stored, intermediate, read_all, stored_environment, stored_rows,
+    HAS_TABLE, HAS_VIEW, INTERMEDIATE, PUBLICATION, STORED, create_publication, create_stored,
+    delete_publication, delete_stored, drop_table, insert_publication, insert_stored, publication,
+    read_all, stored_environments, stored_rows, withdraw_publication,
 };
 
 /// The scalar Arrow types the adapter stores exactly: the ones a run carries (MG-REQ-0604), by the
@@ -83,11 +84,28 @@ pub(crate) const SNAPSHOT_EXISTS: SqlText =
 /// The newest snapshot of the catalog bound first.
 pub(crate) const LATEST: SqlText =
     sql!("SELECT max(snapshot_id) AS snapshot_id FROM ducklake_snapshots(?)");
+/// The count, at most one, of the rows of the table of the catalog bound first, in its schema
+/// bound second, named third, that the snapshots from the fourth to the fifth changed.
+pub(crate) const CHANGES: SqlText = sql!(
+    "SELECT count(*) AS changes FROM (SELECT 1 FROM \
+     ducklake_table_changes(?, ?, ?, ?, ?) LIMIT 1)"
+);
+/// The last snapshot that the connection committed in the catalog bound first.
+pub(crate) const COMMITTED: SqlText =
+    sql!("SELECT CAST(id AS BIGINT) AS id FROM ducklake_last_committed_snapshot(?)");
 /// Every snapshot of the catalog bound first, with its time in microseconds since the epoch.
 pub(crate) const SNAPSHOTS: SqlText = sql!(
     "SELECT snapshot_id, epoch_us(snapshot_time) AS micros \
                                     FROM ducklake_snapshots(?) ORDER BY snapshot_id"
 );
+/// The statement that says of the open transaction on the catalog `alias` who asked for it, bound
+/// first, what it did, second, and what else its version keeps, third (MG-REQ-0552.1).
+pub(crate) fn sign(alias: &str) -> SqlText {
+    sql!(
+        "CALL {alias}.set_commit_message(?, ?, extra_info => ?)",
+        alias = quote_identifier(alias)
+    )
+}
 /// Expires one snapshot of a catalog.
 pub(crate) const EXPIRE: SqlText = sql!("CALL ducklake_expire_snapshots(?, versions => [?])");
 /// Deletes the files of expired snapshots of a catalog.
@@ -278,18 +296,4 @@ pub(crate) fn read_loads(target: &SqlText, column: &str, after: bool) -> SqlText
 /// The query that reads `target` at the snapshot bound first.
 pub(crate) fn read_at(target: &SqlText) -> SqlText {
     sql!("SELECT * FROM {target} AT (VERSION => ?)", target)
-}
-
-/// The schema that [`empty_schema`] creates and drops.
-const EMPTY_SCHEMA: &str = "mergus_snapshot";
-
-/// The statements that make a snapshot of the catalog `alias` without changing a table: they
-/// create an empty schema and drop it, after one that an interrupted run left.
-pub(crate) fn empty_schema(alias: &str) -> [SqlText; 3] {
-    let schema = quote_qualified(&[alias, EMPTY_SCHEMA]);
-    [
-        sql!("DROP SCHEMA IF EXISTS {schema}", schema),
-        sql!("CREATE SCHEMA {schema}", schema),
-        sql!("DROP SCHEMA {schema}", schema),
-    ]
 }

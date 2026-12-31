@@ -2,10 +2,16 @@
 //! lock and before it changes anything, renewed while it works, removed by its finalizer.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use mergus_cycle::{RunLock, SharedLock, ended, shared_lock, shared_store};
+use mergus_load::store_of;
+use mergus_ports::real::RealClock;
 use mergus_project::{Configuration, Warehouse};
-use mergus_publish::{Held, LeaseError, PointerLease as _, Taker, acquire, published_in};
+use mergus_publish::{
+    Held, LeaseError, LeftPorts, PointerLease as _, Taker, acquire, finish_publication,
+    published_in,
+};
 
 use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
@@ -13,7 +19,7 @@ use crate::commands::moving;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
-use mergus_contracts::{Diagnostic, Told};
+use mergus_contracts::{Diagnostic, Told, text};
 
 /// The code of a store that failed, when the failure has none of its own.
 const STORE_FAILED: &str = "MG-0506";
@@ -113,6 +119,50 @@ fn take_on<'a>(
     }
 }
 
+/// Ends the publication that a stopped command left in the store of the project at `root` for
+/// `environment`, once its lease is `held` and before anything is planned or changed
+/// (MG-REQ-0906.4), and says so on `output`; why it cannot, if it cannot.
+///
+/// # Errors
+///
+/// Fails when the output cannot be written.
+pub(crate) fn end_left(
+    ports: &Ports<'_>,
+    (root, configuration): (&Path, &Configuration),
+    environment: &str,
+    held: &Held<'_>,
+    output: &mut Output<'_>,
+) -> Result<Result<(), Box<Diagnostic>>, CommandError> {
+    let (cycle, warehouse) = (ports.cycle(), configuration.warehouse(root));
+    let store = store_of(configuration, root, &cycle.catalog_secrets(), ports.files);
+    // A store whose secret has no value is not opened: what uses it says why.
+    let (Some(database), Ok(store)) = (ports.database, store) else {
+        return Ok(Ok(()));
+    };
+    let of_left = LeftPorts {
+        files: ports.files,
+        database,
+        clock: ports.clock,
+        adapter_clock: Arc::new(RealClock::new()),
+    };
+    match finish_publication(&of_left, (&store, &warehouse), environment, held) {
+        Ok(None) => Ok(Ok(())),
+        Ok(Some(manifest)) => {
+            let ended = text!(
+                "runtime-publication-ended",
+                manifest = manifest.as_str(),
+                environment
+            );
+            output.progress(&ended)?;
+            Ok(Ok(()))
+        }
+        Err(error) => Ok(Err(Box::new(Diagnostic::of_code(
+            error.code(),
+            error.text(),
+        )))),
+    }
+}
+
 /// Runs `body` while the lease, if any, is renewed every 30 seconds (MG-REQ-0734.3).
 pub(crate) fn renewing<R>(held: Option<&Held<'_>>, body: impl FnOnce() -> R) -> R {
     match held {
@@ -174,6 +224,10 @@ pub(crate) fn under_lease<T>(
     if let Some(moved) = moving::moved_meanwhile(ports, root, configuration)? {
         output.keep_lease(warehouse, (held.detach(), shared));
         return Ok(Err(Box::new(moved)));
+    }
+    if let Err(left) = end_left(ports, (root, configuration), holder.1, &held, output)? {
+        output.keep_lease(warehouse, (held.detach(), shared));
+        return Ok(Err(left));
     }
     let renewed = held.renew_before_move();
     output.keep_lease(warehouse, (held.detach(), shared));

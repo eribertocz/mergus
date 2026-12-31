@@ -4,7 +4,7 @@
 
 pub(crate) mod alerts;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Duration;
 
@@ -55,6 +55,8 @@ pub(crate) struct Ops<'a> {
     /// The `command` of the run's `run_started` event, the `action` of its audit entry
     /// (MG-REQ-1055.1).
     action: String,
+    /// The tables of raw it goes on without, and why (MG-REQ-0755.5).
+    without: Option<(Vec<String>, Option<String>)>,
     /// The host name the operating system reports, the `host` of its audit entry.
     host: Option<String>,
     /// The witness that checks the audit entry (MG-REQ-0145).
@@ -112,6 +114,7 @@ impl<'a> Ops<'a> {
             started_at: None,
             warnings,
             action: String::new(),
+            without: None,
             host: ports.environment.host_name(),
             witness: ports.witness,
             planned: Planned::default(),
@@ -122,6 +125,13 @@ impl<'a> Ops<'a> {
     /// Keeps, for the run report, what the run takes from its plan and stage 4.
     pub(crate) fn planned(&mut self) -> &mut Planned {
         &mut self.planned
+    }
+
+    /// Keeps, for its audit entry, the `tables` that a person goes on without, and the `reason`
+    /// they gave (MG-REQ-0755.5).
+    pub(crate) fn goes_on_without(&mut self, tables: &BTreeSet<String>, reason: Option<&str>) {
+        let tables: Vec<String> = tables.iter().cloned().collect();
+        self.without = (!tables.is_empty()).then(|| (tables, reason.map(str::to_owned)));
     }
 
     /// The warnings of opening, once.
@@ -316,6 +326,10 @@ impl<'a> Ops<'a> {
             actor: actor.as_ref(),
             host: self.host.as_deref(),
             exit_code: code,
+            without: self
+                .without
+                .as_ref()
+                .map(|(tables, reason)| (tables.as_slice(), reason.as_deref())),
         };
         match append_audit(
             (database, self.files, self.clock),

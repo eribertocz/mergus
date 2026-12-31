@@ -26,6 +26,7 @@ pub fn agree(real: &Real, seed: u64) {
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
         encrypted: true,
+        writer: None,
     };
     let Some(mut adapter) = open(real, &catalog) else {
         return;

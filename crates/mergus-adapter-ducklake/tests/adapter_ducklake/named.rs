@@ -23,7 +23,7 @@ const FIRST: &str = "gold.shop.sales__0a1b";
 const SECOND: &str = "gold.shop.sales__2c3d";
 
 /// A store in SQLite in a new folder.
-fn store() -> DuckLakeCatalog {
+pub fn store() -> DuckLakeCatalog {
     let folder = scratch();
     RealFileSystem.create_dir_all(&folder).unwrap();
     DuckLakeCatalog {
@@ -31,11 +31,12 @@ fn store() -> DuckLakeCatalog {
         metadata: format!("sqlite:{}", folder.join("catalog.sqlite").display()),
         data_path: format!("{}/", folder.join("data").display()),
         encrypted: false,
+        writer: None,
     }
 }
 
 /// One row with the number `id` and the text `text`.
-fn row(id: i64, text: &str) -> BatchStream {
+pub fn row(id: i64, text: &str) -> BatchStream {
     let ids: ArrayRef = Arc::new(Int64Array::from(vec![id]));
     let texts: ArrayRef = Arc::new(StringArray::from(vec![Some(text)]));
     let batch =

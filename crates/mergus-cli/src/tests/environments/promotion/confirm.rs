@@ -178,7 +178,7 @@ fn mg_req_1307_2_a_promotion_that_runs_again_says_how_many_models() {
     world.changed("staging", 3, 8);
     world.changed("prod", 2, 9);
     // The results of `intermediate` are in the store: the two gold tables changed again run.
-    change_big_orders(&world.files, 1);
+    change_big_orders(&world.files, 4);
     let revenue = "SELECT count(*) + 1 AS n FROM stg_orders";
     write(
         &world.files,

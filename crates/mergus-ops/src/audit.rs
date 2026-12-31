@@ -40,6 +40,9 @@ pub struct AuditEntry<'a> {
     pub host: Option<&'a str>,
     /// The exit code of the action.
     pub exit_code: u8,
+    /// The tables of raw that a person went on without (MG-REQ-0755.5), sorted, and why, when it
+    /// was given.
+    pub without: Option<(&'a [String], Option<&'a str>)>,
 }
 
 impl AuditEntry<'_> {
@@ -58,6 +61,12 @@ impl AuditEntry<'_> {
             members.insert("host".to_owned(), json!(host));
         }
         members.insert("exit_code".to_owned(), json!(self.exit_code));
+        if let Some((tables, reason)) = self.without {
+            members.insert("without".to_owned(), json!(tables));
+            if let Some(reason) = reason {
+                members.insert("reason".to_owned(), json!(reason));
+            }
+        }
         members
     }
 }

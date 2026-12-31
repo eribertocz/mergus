@@ -73,21 +73,23 @@ pub use names::move_names;
 pub use pii_labels::{PiiModel, ProjectPii};
 pub use prod_store::{PROD_UNREADABLE, ProdUnreadable, prod_warehouse, published_in};
 pub use publish::{
-    BuiltSummary, CHECK_OMITTED, CHECK_TIME_LIMIT, CheckEvent, CheckResult, CheckSession,
-    CheckStatus, Documents, ExpireError, GOLD_STORAGE, GoldTable, Guarantee, Integrity, OmitCause,
-    OmittedCheck, PinnedTable, Previous, PublicationChecks, PublicationStep, PublishError,
-    Published, SUMMARY_GRAIN, SUMMARY_MEMBER_MISSING, Stage6, Summaries, SummaryPlan, SummaryRows,
-    TableMode, TableTests, UNSTORABLE_TYPE, Verified, expire_gold, gold_capabilities, guarantee,
-    pin_sources, plan_levels, publish, run_checks, table_level, test_candidates,
+    BuiltSummary, CHECK_OMITTED, CHECK_TIME_LIMIT, Candidate, CheckEvent, CheckResult,
+    CheckSession, CheckStatus, Documents, Ending, ExpireError, GOLD_STORAGE, GoldTable, Guarantee,
+    Integrity, Intermediate, OmitCause, OmittedCheck, PinnedTable, Previous, PublicationChecks,
+    PublicationStep, PublicationStore, PublishError, Published, Results, SUMMARY_GRAIN,
+    SUMMARY_MEMBER_MISSING, Stage6, Summaries, SummaryPlan, SummaryRows, TableMode, TableTests,
+    UNSTORABLE_TYPE, Verified, expire_gold, finish_left, gold_capabilities, guarantee, pin_sources,
+    plan_levels, publish, run_checks, table_level, test_candidates,
 };
 pub use result_tests::{ResultRecord, ResultTests, ResultVerdict, TestedResult};
 pub use schema_gate::{
     PublishedSchema, SCHEMA_GATE_FORCED, SchemaChange, SchemaForce, SchemaGateError, schema_gate,
 };
 pub use stage6::{
-    ColumnProfile, JudgedResults, MonitorHistory, NoRecorder, PublishTarget, QualityRecord,
-    QualityRecorder, ResultPorts, RunPublication, StageTests, Stores, TargetError, TestPlan,
-    placed_today, publication_target, publish_run, published_results, semantic_model, writable,
+    ColumnProfile, JudgedResults, LeftPorts, MonitorHistory, NoRecorder, PublishTarget,
+    QualityRecord, QualityRecorder, ResultPorts, RunPublication, StageTests, Stores, TargetError,
+    TestPlan, finish_publication, placed_today, publication_target, publish_run, published_results,
+    semantic_model, store_results, writable,
 };
 pub use work_zone::{CANDIDATES, RESULT, RUNS, scratch_dir};
 

@@ -1,16 +1,20 @@
 //! The one connection where a DuckLake catalog is attached, shared by the adapter and every
 //! reader of the same publication.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use mergus_adapter::AdapterError;
 use mergus_ports::{
-    Database, DatabaseConnection, DuckLakeAccess, DuckLakeCatalog, PortError, SqlText,
+    Database, DatabaseConnection, DuckLakeAccess, DuckLakeCatalog, PortError, SqlText, SqlValue,
+    Writer, quote_identifier,
 };
+use serde_json::json;
 
 use crate::adapter::Named;
 use crate::error::port;
 use crate::sql;
+use crate::versions::RUN;
 use crate::views::move_names;
 
 /// An in-memory DuckDB connection where one DuckLake catalog is attached, once. Its clones
@@ -21,6 +25,10 @@ pub struct DuckLakeSession {
     connection: Arc<Mutex<Box<dyn DatabaseConnection>>>,
     alias: String,
     tables: SqlText,
+    /// Who its versions say wrote them.
+    writer: Option<Writer>,
+    /// The staging table of each table written whole and not committed yet, by its name.
+    stages: Arc<Mutex<BTreeMap<String, String>>>,
 }
 
 impl DuckLakeSession {
@@ -48,6 +56,8 @@ impl DuckLakeSession {
             connection: Arc::new(Mutex::new(connection)),
             alias: catalog.alias.clone(),
             tables: catalog.tables(),
+            writer: catalog.writer.clone(),
+            stages: Arc::default(),
         }
     }
 
@@ -82,9 +92,47 @@ impl DuckLakeSession {
                 version: version.parse().ok(),
             })
             .collect();
-        transaction(self.connection().as_mut(), |connection| {
+        self.transaction("names", |connection| {
             move_names(connection, &self.alias, &names, &[])
         })
+    }
+
+    /// Where the rows of `table` are, quoted, when they were written and not committed yet: what the
+    /// next commit puts in it (MG-REQ-0906.1).
+    #[must_use]
+    pub fn staged(&self, table: &str) -> Option<SqlText> {
+        self.stages()
+            .get(table)
+            .map(|stage| quote_identifier(stage))
+    }
+
+    /// Runs `work` in a transaction whose version says that it did `what`, and who asked for it
+    /// (MG-REQ-0552.1).
+    ///
+    /// # Errors
+    ///
+    /// As [`transaction`].
+    pub(crate) fn transaction<T>(
+        &self,
+        what: &str,
+        mut work: impl FnMut(&mut dyn DatabaseConnection) -> Result<T, AdapterError>,
+    ) -> Result<T, AdapterError> {
+        let signed = self.writer.as_ref().map(|writer| {
+            let run = json!({ RUN: writer.run_id }).to_string();
+            let values = [&writer.who, what, &run].map(|it| SqlValue::Text((*it).to_owned()));
+            (sql::sign(&self.alias), values)
+        });
+        transaction(self.connection().as_mut(), |connection| {
+            if let Some((sign, values)) = &signed {
+                connection.execute(sign, values).map_err(port)?;
+            }
+            work(connection)
+        })
+    }
+
+    /// The staging tables of the session.
+    pub(crate) fn stages(&self) -> MutexGuard<'_, BTreeMap<String, String>> {
+        self.stages.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The tables of the catalog itself, quoted.
@@ -103,7 +151,7 @@ const TRIES: usize = 5;
 /// # Errors
 ///
 /// Returns the failure of the last try; nothing of it was written.
-pub(crate) fn transaction<T>(
+fn transaction<T>(
     connection: &mut dyn DatabaseConnection,
     mut work: impl FnMut(&mut dyn DatabaseConnection) -> Result<T, AdapterError>,
 ) -> Result<T, AdapterError> {

@@ -1,28 +1,30 @@
-//! Stage 6: the eight steps of a publication, in order, stopping at the first failure
-//! (MG-REQ-0901); the pointer moves last, so a run publishes every table or none, and the
-//! tables a failed run committed are restored before the next commit (MG-REQ-0902). Only
-//! this stage writes gold (MG-REQ-0502).
+//! Stage 6: the steps of a publication, in order, stopping at the first failure (MG-REQ-0901):
+//! everything that can fail is done on the candidates, then one transaction writes every result
+//! (MG-REQ-0906), and the pointer moves last. Only this stage writes gold (MG-REQ-0502).
 
 use mergus_contracts::text;
 use mergus_security::Witness;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use mergus_adapter::{BatchStream, StorageAdapter, VersionRef, WriteMode};
+use arrow::datatypes::SchemaRef;
+use mergus_adapter::{BatchStream, VersionRef, WriteMode};
+use mergus_adapter_ducklake::StoredRow;
 use mergus_catalog::{CatalogStore, DocumentId, ManifestId};
-use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
+use mergus_contracts::generated::mergus_manifest_v1::{OlderInput, Table, TableLevel};
 use mergus_menura::Check;
 use mergus_plan::{GateError, StepFailure};
 use mergus_ports::{CancelToken, Clock, Random};
 use mergus_quality::Gate;
 
-use super::error::PublishError;
+use super::error::{PublicationStep, PublishError};
 use super::integrity::{Integrity, OmitCause, OmittedCheck};
 use super::manifest::Previous;
-use super::pending::restore;
+use super::record::committed_last;
 use super::step1::step1;
-use super::steps::{check_reused, commit, finish, levels, verify};
+use super::steps::{finish, levels, verify, write};
 use super::storable::storable;
+use super::store::PublicationStore;
 use super::summary::{Entries, Summaries, SummaryPlan, SummaryRows, step4};
 
 /// The steps of stage 6 that the caller gives: the tests of the candidates, Menura's
@@ -44,35 +46,29 @@ pub trait PublicationChecks {
     /// Fails when the gate cannot decide.
     fn check_schema(&mut self) -> Result<Vec<GateError>, StepFailure>;
 
-    /// Step 3: runs Menura's integrity checks on the committed `version` and returns their
-    /// results, as [`crate::run_checks`] does, with the `catalog_schema` they read and the
-    /// model hash.
+    /// Step 4, first: the `catalog_schema` of `version`, which the publication is about to commit,
+    /// and the checks Menura generates from it, none of which ran yet.
     ///
     /// # Errors
     ///
     /// Fails when the version cannot be published.
-    fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure>;
+    fn describe(&mut self, version: &VersionRef) -> Result<Verified, StepFailure>;
 
-    /// Step 2, after the commit: whether the table stored as `physical` holds at the
-    /// committed `version` the data it held at the version `since`, so that its `data_token`
-    /// there is still `since` (MG-REQ-1209.1). The default says it does.
+    /// Step 3: runs Menura's integrity checks, those of `verified`, on `version`, and returns
+    /// their results, as [`crate::run_checks`] does.
     ///
     /// # Errors
     ///
-    /// Fails when the files of the table cannot be read.
-    fn unchanged_since(
+    /// Fails when the run is cancelled, or a result cannot be recorded.
+    fn check_integrity(
         &mut self,
-        physical: &str,
-        since: &VersionRef,
         version: &VersionRef,
-    ) -> Result<bool, StepFailure> {
-        let _ = (physical, since, version);
-        Ok(true)
-    }
+        verified: &Verified,
+    ) -> Result<Integrity, StepFailure>;
 
-    /// Step 4: the summaries to build on the `version` committed in step 2, from the checks
-    /// of kind `summary` that step 3 `verified` read, given the logical names of the tables
-    /// that publication `written` (MG-REQ-0237.4). The default builds none.
+    /// Step 4: the summaries to build on `version`, from the checks of kind `summary` of
+    /// `verified`, given the logical names of the tables that this publication `written`
+    /// (MG-REQ-0237.4). The default builds none.
     ///
     /// # Errors
     ///
@@ -103,7 +99,7 @@ pub trait PublicationChecks {
         Err(no_summaries(plan))
     }
 
-    /// Step 4: runs the check of `plan` on the `version` holding its summary, with the same
+    /// Step 4: runs the check of `plan` on `version`, which holds its summary, with the same
     /// bindings as its build (MG-REQ-0237.6), and returns the number of rows it returned.
     /// `Err` inside `Ok` when it does not run to completion (MG-REQ-0237.9).
     ///
@@ -120,7 +116,7 @@ pub trait PublicationChecks {
     }
 
     /// The catalog documents of `version`, whose table entries are `tables`, that step 6
-    /// writes, from what steps 3 and 4 `verified`.
+    /// writes, from what steps 4 and 3 `verified`.
     ///
     /// # Errors
     ///
@@ -133,7 +129,7 @@ pub trait PublicationChecks {
     ) -> Result<Documents, StepFailure>;
 }
 
-/// What step 3 gives the documents of step 6.
+/// What steps 4 and 3 give the documents of step 6.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Verified {
     /// The results of the integrity checks.
@@ -146,8 +142,9 @@ pub struct Verified {
     /// The `model_hash` of `integrity_checks` (MG-REQ-0214); `None` for a project with no
     /// semantic model, which has no check (MG-REQ-0751).
     pub model_hash: Option<String>,
-    /// The checks of kind `summary` of `integrity_checks`, which step 4 builds from.
-    pub summary_checks: Vec<Check>,
+    /// The checks of `integrity_checks`, those of kind `summary` included, which step 4 builds
+    /// from.
+    pub checks: Vec<Check>,
     /// What step 4 did; empty until it ran.
     pub summaries: Summaries,
 }
@@ -180,14 +177,77 @@ pub struct Documents {
 }
 
 /// One gold table of the plan.
-pub struct GoldTable {
+pub struct GoldTable<'a> {
     /// The model that computes it, whose level stage 2 gave.
     pub model: String,
     /// Its manifest entry; stage 6 sets its `level`, `data_version`, `data_token` and `pin`.
     pub entry: Table,
     /// The candidate this run computed, and how it is written; `None` when this run did not
     /// compute the table.
-    pub write: Option<(WriteMode, BatchStream)>,
+    pub write: Option<(WriteMode, Candidate<'a>)>,
+}
+
+/// What a publication writes.
+pub struct Results<'a> {
+    /// The gold tables of the plan.
+    pub gold: Vec<GoldTable<'a>>,
+    /// The intermediates of the plan that the store does not hold yet (MG-REQ-0531.1).
+    pub intermediate: Vec<Intermediate<'a>>,
+}
+
+impl<'a> From<Vec<GoldTable<'a>>> for Results<'a> {
+    fn from(gold: Vec<GoldTable<'a>>) -> Self {
+        Self {
+            gold,
+            intermediate: Vec::new(),
+        }
+    }
+}
+
+/// One intermediate to store.
+pub struct Intermediate<'a> {
+    /// Its row of `mergus.stored`, which names its table.
+    pub row: StoredRow,
+    /// Its rows.
+    pub rows: Candidate<'a>,
+}
+
+/// The rows of a result, opened only when they are written: a run has as many results as models,
+/// and none is held in memory.
+pub struct Candidate<'a> {
+    /// Their schema.
+    schema: SchemaRef,
+    /// Opens them.
+    open: Box<dyn FnOnce() -> Result<BatchStream, StepFailure> + 'a>,
+}
+
+impl<'a> Candidate<'a> {
+    /// The rows of `schema` that `open` opens.
+    pub fn new(
+        schema: SchemaRef,
+        open: impl FnOnce() -> Result<BatchStream, StepFailure> + 'a,
+    ) -> Self {
+        Self {
+            schema,
+            open: Box::new(open),
+        }
+    }
+
+    /// Their schema.
+    pub(super) fn schema(&self) -> &SchemaRef {
+        &self.schema
+    }
+
+    /// Opens them.
+    pub(crate) fn open(self) -> Result<BatchStream, PublishError> {
+        (self.open)().map_err(PublishError::check(PublicationStep::Commit))
+    }
+}
+
+impl From<BatchStream> for Candidate<'_> {
+    fn from(rows: BatchStream) -> Self {
+        Self::new(rows.schema(), || Ok(rows))
+    }
 }
 
 /// What a publication needs besides its tables and the gold adapter.
@@ -245,32 +305,37 @@ pub struct Stage6<'a> {
     /// The publisher lease the run holds, renewed once more immediately before the pointer
     /// moves (MG-REQ-0734.3); `None` when the run takes none.
     pub lease: Option<&'a dyn crate::PointerLease>,
+    /// Whether it replaces the stored intermediates of another environment (MG-REQ-0526.4).
+    pub replaces_others: bool,
     /// The reason of each table in breach at publication, by name: its `health.status` is
     /// `stale` (MG-REQ-0259.3, MG-REQ-0732.2).
     pub breaches: &'a BTreeMap<String, String>,
+    /// The tables of raw whose rows are of an earlier load than the others that each table comes
+    /// from, by name (MG-REQ-0755.3).
+    pub older: &'a BTreeMap<String, Vec<OlderInput>>,
 }
 
-/// A publication that moved the pointer.
+/// A publication that ended.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Published {
-    /// The manifest the pointer now names.
+    /// The manifest the pointer names.
     pub manifest_id: ManifestId,
-    /// The data version committed in step 2.
-    pub version: VersionRef,
+    /// The data version it committed; `None` when nothing changed, so that nothing was published
+    /// and the pointer still names the manifest it named (MG-REQ-0757.4).
+    pub version: Option<VersionRef>,
     /// The integrity checks, and the builds and checks of summaries, that could not run
     /// (MG-REQ-0235, MG-REQ-0237.9): each an `MG-0210` warning.
     pub omitted: Vec<OmittedCheck>,
 }
 
-/// Runs stage 6: publishes `tables` to `gold` and the catalog of `stage` in the eight steps
-/// of MG-REQ-0901, stopping at the first failure. Every table this run computed is written
-/// before the one commit of step 2, and the pointer moves last, so a failure publishes
-/// nothing; data committed without a manifest is left for `expire` (MG-REQ-0902). Before
-/// step 1, every candidate column must have a type stores exactly (MG-REQ-0905.3).
-/// Before step 2, the run writes its pending record and restores the tables a failed run
-/// left in one (MG-REQ-0902.2, MG-REQ-0902.3). The run's cancel token is checked before each
-/// step, and a step that fails once it is set ends the publication as cancelled
-/// (MG-REQ-0905.4).
+/// Runs stage 6: publishes `results` to `gold` and the catalog of `stage` in the steps of
+/// MG-REQ-0901, stopping at the first failure. Everything that can block runs on the candidates
+/// before one transaction writes every table, the summaries, the rows of `mergus.stored` and what
+/// the manifest will say (MG-REQ-0906); the manifest and the pointer come after it, and
+/// [`finish_left`](crate::finish_left) writes them when the process died in between. Before step 1,
+/// every candidate column must have a type that `gold` stores exactly (MG-REQ-0905.3). The run's
+/// cancel token is checked before each step up to the commit, and a step that fails once it is set
+/// ends the publication as cancelled (MG-REQ-0905.4).
 ///
 /// Returns `None` when the publication was cancelled: the pointer did not move.
 ///
@@ -278,13 +343,13 @@ pub struct Published {
 ///
 /// Fails with [`PublishError::NoLevel`] or [`PublishError::UnstorableType`] before any step,
 /// and otherwise with the error of the step that failed.
-pub fn publish(
+pub fn publish<'r>(
     stage: &Stage6<'_>,
-    gold: &mut dyn StorageAdapter,
-    tables: Vec<GoldTable>,
+    gold: &mut dyn PublicationStore,
+    results: impl Into<Results<'r>>,
     checks: &mut dyn PublicationChecks,
 ) -> Result<Option<Published>, PublishError> {
-    match steps(stage, gold, tables, checks) {
+    match steps(stage, gold, results.into(), checks) {
         Ok(published) => Ok(Some(published)),
         Err(Stop::Cancelled) => Ok(None),
         Err(Stop::Failed(_)) if stage.cancel.is_cancelled() => Ok(None),
@@ -318,39 +383,41 @@ pub(super) fn proceed(stage: &Stage6<'_>) -> Result<(), Stop> {
 /// The steps of [`publish`], in order.
 fn steps(
     stage: &Stage6<'_>,
-    gold: &mut dyn StorageAdapter,
-    mut tables: Vec<GoldTable>,
+    gold: &mut dyn PublicationStore,
+    results: Results<'_>,
     checks: &mut dyn PublicationChecks,
 ) -> Result<Published, Stop> {
+    let mut tables = results.gold;
     let levels = levels(stage, &tables)?;
-    storable(gold, &tables)?;
+    storable(gold, &tables, &results.intermediate)?;
     let expected: Vec<String> = tables.iter().map(|t| t.entry.name.clone()).collect();
     let models: Vec<String> = tables.iter().map(|t| t.model.clone()).collect();
     proceed(stage)?;
     step1(stage, checks, &mut tables)?;
     proceed(stage)?;
-    let restored = restore(stage, gold, &tables, stage.previous)?;
-    let (committed, written) = commit(stage, gold, tables, &restored)?;
-    check_reused(stage, checks, &committed, &written)?;
-    proceed(stage)?;
-    let mut verified = verify(stage, checks, &committed)?;
-    proceed(stage)?;
+    let after = committed_last(stage, gold)?;
+    let (written, back) = write(stage, gold, tables)?;
     let mut entries = Entries {
         written,
+        back,
         levels,
         models,
         expected,
     };
-    let (version, summaries) = step4(
+    let next = VersionRef::next();
+    let mut verified = checks
+        .describe(&next)
+        .map_err(PublishError::check(PublicationStep::Integrity))?;
+    proceed(stage)?;
+    verified.summaries = step4(stage, gold, checks, &next, &verified, &mut entries)?;
+    proceed(stage)?;
+    verify(stage, checks, &next, &mut verified)?;
+    proceed(stage)?;
+    finish(
         stage,
         gold,
         checks,
-        &committed,
-        &verified,
-        &mut entries,
-        &restored,
-    )?;
-    verified.summaries = summaries;
-    proceed(stage)?;
-    finish(stage, gold, checks, &entries, verified, &version, &restored)
+        (&entries, verified),
+        (results.intermediate, after),
+    )
 }

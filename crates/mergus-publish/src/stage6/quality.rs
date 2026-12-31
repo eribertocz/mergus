@@ -46,7 +46,7 @@ pub(super) fn load_named<'e>(
             continue;
         };
         candidate::read_file(files, path)
-            .and_then(|rows| candidate::load(connection, model, &rows))
+            .and_then(|rows| candidate::load(connection, model, (files, &rows)))
             .map_err(|error| (model, error))?;
         references.insert(model.to_owned(), vec![model.to_owned()]);
     }
@@ -98,7 +98,7 @@ pub(super) fn run_tests(
         .collect();
     let mut references = BTreeMap::new();
     for (table, rows) in &written {
-        candidate::load(connection.as_mut(), &table.model, rows)
+        candidate::load(connection.as_mut(), &table.model, (named.0, rows))
             .map_err(|error| failed(&table.model, error))?;
         references.insert(table.model.clone(), vec![table.model.clone()]);
     }

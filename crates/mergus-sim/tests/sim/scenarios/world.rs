@@ -16,8 +16,8 @@ use mergus_contracts::{Text, validate_manifest};
 use mergus_plan::StepFailure;
 use mergus_ports::{CancelToken, Clock, FileSystem, Random, Timestamp};
 use mergus_publish::{
-    Documents, GoldTable, Integrity, Previous, PublicationChecks, PublicationStep, PublishError,
-    Published, Stage6, Verified, publish,
+    Documents, Ending, GoldTable, Integrity, Previous, PublicationChecks, PublicationStep,
+    PublicationStore, PublishError, Published, Stage6, Verified, finish_left, publish,
 };
 use mergus_quality::Gate;
 use mergus_sim::{ClockFaults, SimClock, SimCrash, SimFileSystem, SimRandom, Violation};
@@ -127,7 +127,7 @@ impl World {
     pub fn publish(
         &self,
         files: &dyn FileSystem,
-        gold: &mut dyn mergus_adapter::StorageAdapter,
+        gold: &mut dyn PublicationStore,
         manifest_seed: u64,
         writes: &[Write],
         checks: &mut Checks,
@@ -139,13 +139,13 @@ impl World {
     pub fn publish_to(
         &self,
         catalog: &CatalogStore<'_>,
-        gold: &mut dyn mergus_adapter::StorageAdapter,
+        gold: &mut dyn PublicationStore,
         manifest_seed: u64,
         writes: &[Write],
         checks: &mut Checks,
     ) -> Result<Published, PublishError> {
         let random = SimRandom::new(manifest_seed);
-        // Each run has an identifier of its own (MG-REQ-0902.2).
+        // Each run has an identifier of its own.
         let run_id = format!("{manifest_seed:032x}");
         let previous = Previous::read(catalog, ENVIRONMENT)?;
         let stage = Stage6 {
@@ -170,7 +170,9 @@ impl World {
             base_manifest_id: None,
             source_commit: None,
             lease: None,
+            replaces_others: true,
             breaches: Box::leak(Box::default()),
+            older: Box::leak(Box::default()),
         };
         let tables = self
             .levels
@@ -179,11 +181,32 @@ impl World {
             .map(|(name, write)| GoldTable {
                 model: name.clone(),
                 entry: entry(name),
-                write: write.clone().map(|(mode, rows)| (mode, stream(rows))),
+                write: write
+                    .clone()
+                    .map(|(mode, rows)| (mode, stream(rows).into())),
             })
-            .collect();
+            .collect::<Vec<_>>();
         publish(&stage, gold, tables, checks)
             .map(|published| published.expect("the publication was not cancelled"))
+    }
+
+    /// Ends the publication that a stopped run left between its commit and its pointer, as the
+    /// next command does before anything else (MG-REQ-0906.4), and returns its manifest.
+    pub fn end_left(&self) -> Result<Option<ManifestId>, Violation> {
+        self.end_left_in(&catalog(&*self.files))
+    }
+
+    /// Ends what [`World::end_left`] does, into `catalog`.
+    pub fn end_left_in(&self, catalog: &CatalogStore<'_>) -> Result<Option<ManifestId>, Violation> {
+        let ending = Ending {
+            catalog,
+            environment: ENVIRONMENT,
+            location: GOLD,
+            clock: &*self.clock,
+            lease: None,
+        };
+        finish_left(&ending, &mut self.lake.reader())
+            .map_err(|error| Violation::new(format!("what a run left cannot be ended: {error}")))
     }
 
     /// Checks INV-01 on what the pointer names and returns it: a manifest whose chain
@@ -343,9 +366,17 @@ impl PublicationChecks for Checks {
         Ok(Vec::new())
     }
 
-    fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
-        self.step(PublicationStep::Integrity)?;
+    fn describe(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
         Ok(verified(version))
+    }
+
+    fn check_integrity(
+        &mut self,
+        _version: &VersionRef,
+        _verified: &Verified,
+    ) -> Result<Integrity, StepFailure> {
+        self.step(PublicationStep::Integrity)?;
+        Ok(Integrity::default())
     }
 
     fn documents(
@@ -380,7 +411,7 @@ fn verified(version: &VersionRef) -> Verified {
         },
         schema: None,
         model_hash: Some("sha256:00".to_owned()),
-        summary_checks: Vec::new(),
+        checks: Vec::new(),
         summaries: mergus_publish::Summaries::default(),
     }
 }

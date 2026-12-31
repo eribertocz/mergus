@@ -27,6 +27,7 @@ command-hint-lineage = Da `--upstream` o `--downstream`.
 command-hint-give = Da `{ $argument }`.
 command-hint-from-zero = Da un entero desde 0, como `3`.
 command-hint-duration = Da un entero positivo y `s`, `m` o `h`, como `30m`.
+command-hint-version = Da el número de una versión, como `41`, una fecha, como `2026-11-22`, o una hora RFC 3339 con desfase, como `2026-11-22T10:00:00Z`. `mergus versions` las lista.
 command-hint-time = Da una hora RFC 3339 con desfase, como `2026-11-22T10:00:00Z`.
 command-hint-port = Da un puerto del 1 al 65535, como `4173`.
 command-hint-base = Da una dirección `https`, como `https://mergus.example.com`.

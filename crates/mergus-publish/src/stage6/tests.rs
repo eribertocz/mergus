@@ -17,7 +17,7 @@ use mergus_project::ReadProject;
 use mergus_sim::SimFileSystem;
 use serde_json::{Value, json};
 
-use super::duckdb_tests::with_ports;
+use super::duckdb_tests::{gold, with_ports};
 use super::freshness::members;
 use super::pii::labels;
 use super::place::ProdGold;
@@ -148,7 +148,7 @@ fn mg_req_1201_a_publication_reads_the_kept_results_it_writes() {
     // Both are kept and published: both are in the publication, and neither has rows.
     let skips = plan(&read, &["gold.sales.one", "gold.sales.two"], &[]);
     let found = tables(
-        (&files, Path::new(WORK)),
+        (&files, Path::new(WORK), &BTreeMap::new()),
         &read,
         &skips,
         ((Some(&published), None), false, None),
@@ -185,13 +185,16 @@ fn mg_req_1036_2_a_gold_model_is_checked_by_its_columns() {
     let files = SimFileSystem::new();
     let read = project(&files);
     let none = RealDatabase::new(Path::new("/none"));
+    let Some((lake, _)) = gold("stage6-columns") else {
+        return;
+    };
     let error = |plan: &Plan| {
         let labels = with_ports((&files, &none), &|_| Ok(()), |ports| {
-            labels(ports, &read, plan)
+            labels(ports, &read, plan, &lake)
         });
         labels.err().map(|error| error.to_string())
     };
-    // No result is there.
+    // No result is there, neither in work nor in the store.
     let kept = error(&plan(
         &read,
         &["gold.sales.one", "gold.sales.two"],
@@ -349,9 +352,14 @@ fn mg_req_1202_1_only_a_table_copied_from_another_gold_is_read_elsewhere() {
         (None, false, [false, false]),
     ] {
         let start = ((Some(&published), Some(&prod)), shares_prod, gold);
-        let found = tables((&files, Path::new(WORK)), &read, &skips, start)
-            .unwrap()
-            .planned;
+        let found = tables(
+            (&files, Path::new(WORK), &BTreeMap::new()),
+            &read,
+            &skips,
+            start,
+        )
+        .unwrap()
+        .planned;
         let elsewhere: Vec<bool> = found.iter().map(|table| table.elsewhere).collect();
         assert_eq!(elsewhere, expected, "{shares_prod}");
     }

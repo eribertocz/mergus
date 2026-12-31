@@ -24,6 +24,9 @@ const SNAPSHOTS: &str = "SELECT snapshot_id, epoch_us(snapshot_time) AS micros \
 const EXPIRE: &str = "CALL ducklake_expire_snapshots(?, versions => [?])";
 const CLEANUP: &str = "CALL ducklake_cleanup_old_files(?, cleanup_all => true)";
 
+/// The query of the last snapshot that the connection committed.
+const COMMITTED: &str = "SELECT CAST(id AS BIGINT) AS id FROM ducklake_last_committed_snapshot(?)";
+
 /// The statements `commit` runs to publish the rows staged for `orders` with append.
 const COMMIT_APPEND: [&str; 8] = [
     "BEGIN TRANSACTION",
@@ -139,6 +142,7 @@ fn catalog() -> DuckLakeCatalog {
         metadata: "metadata.ducklake".to_owned(),
         data_path: "data/".to_owned(),
         encrypted: false,
+        writer: None,
     }
 }
 
@@ -226,14 +230,18 @@ fn mg_req_0286_write_invisible_before_commit() {
     database
         .inner
         .record_query(VIEWS, vec![text("lake")], Vec::new());
-    let latest = vec![int_batch(&[("snapshot_id", vec![2])])];
-    database
-        .inner
-        .record_query(LATEST, vec![text("lake")], latest);
+    // The connection committed nothing before, and nothing by this one either as this database
+    // tells it: the version is then the latest one.
+    let committed = |id: Vec<i64>| vec![int_batch(&[("id", id)])];
+    let (of_lake, latest) = (vec![text("lake")], int_batch(&[("snapshot_id", vec![2])]));
+    let inner = &database.inner;
+    inner.record_query(COMMITTED, of_lake.clone(), committed(Vec::new()));
+    inner.record_query(LATEST, of_lake, vec![latest]);
     database.take_log();
     assert_eq!(adapter.commit().unwrap(), VersionRef::new("2"));
-    let mut expected: Vec<&str> = COMMIT_APPEND.to_vec();
-    expected.push(LATEST);
+    let mut expected = vec![COMMITTED];
+    expected.extend(COMMIT_APPEND);
+    expected.extend([COMMITTED, LATEST]);
     assert_eq!(database.take_log(), expected);
 }
 
@@ -245,6 +253,10 @@ fn mg_req_0286_failed_commit_publishes_nothing() {
     adapter
         .write("orders", WriteMode::Replace, orders(vec![5]))
         .unwrap();
+    let committed = int_batch(&[("id", vec![1])]);
+    database
+        .inner
+        .record_query(COMMITTED, vec![text("lake")], vec![committed]);
     // The transaction starts, then the catalog refuses the table: the adapter rolls back.
     database
         .inner
@@ -253,7 +265,7 @@ fn mg_req_0286_failed_commit_publishes_nothing() {
     database.take_log();
     assert!(matches!(adapter.commit(), Err(AdapterError::Storage(_))));
     let log = database.take_log();
-    assert_eq!(log.first().map(String::as_str), Some(COMMIT_APPEND[0]));
+    assert_eq!(log[..2], [COMMITTED, COMMIT_APPEND[0]]);
     assert_eq!(log.last().map(String::as_str), Some("ROLLBACK"));
     assert!(
         !log.iter().any(|statement| statement == "COMMIT"),

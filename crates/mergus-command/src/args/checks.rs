@@ -16,7 +16,15 @@ pub(super) fn check_value(command: Command, name: &str, value: &str) -> Result<(
             given: value.to_owned(),
         });
     }
-    if spec.name == crate::table::AT && crate::values::instant(value).is_none() {
+    if command == Command::Preview && spec.name == table::AT {
+        return match crate::values::version(value) {
+            Some(_) => Ok(()),
+            None => Err(UsageError::InvalidVersion {
+                given: value.to_owned(),
+            }),
+        };
+    }
+    if spec.name == table::AT && crate::values::instant(value).is_none() {
         return Err(UsageError::InvalidLimit {
             option: spec.name,
             given: value.to_owned(),

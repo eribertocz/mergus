@@ -33,6 +33,8 @@ mod lake;
 #[cfg(test)]
 mod objects;
 #[cfg(test)]
+mod one_transaction;
+#[cfg(test)]
 mod pointer;
 #[cfg(test)]
 mod readers;

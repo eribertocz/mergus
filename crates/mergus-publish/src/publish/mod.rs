@@ -16,13 +16,14 @@ mod invariant;
 mod level;
 mod lineage;
 mod manifest;
-mod pending;
 mod quality;
+mod record;
 mod sources;
 mod stage;
 mod step1;
 mod steps;
 mod storable;
+mod store;
 mod summary;
 mod write;
 
@@ -36,9 +37,15 @@ pub(crate) use integrity::{Ended, count_rows, timed};
 pub use level::{Guarantee, TableMode, gold_capabilities, guarantee, plan_levels, table_level};
 pub use manifest::Previous;
 pub use quality::{TableTests, test_candidates};
+pub use record::{Ending, finish_left};
+pub(crate) use sources::unpin_sources;
 pub use sources::{PinnedTable, pin_sources};
-pub use stage::{Documents, GoldTable, PublicationChecks, Published, Stage6, Verified, publish};
+pub use stage::{
+    Candidate, Documents, GoldTable, Intermediate, PublicationChecks, Published, Results, Stage6,
+    Verified, publish,
+};
 pub(crate) use step1::blocked;
+pub use store::PublicationStore;
 pub use summary::{
     BuiltSummary, SUMMARY_GRAIN, SUMMARY_MEMBER_MISSING, Summaries, SummaryPlan, SummaryRows,
 };

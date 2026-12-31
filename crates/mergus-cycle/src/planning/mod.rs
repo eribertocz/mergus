@@ -146,10 +146,8 @@ fn basis(
         reuse.give(&mut request);
     }
     request.versions = last_raw(ports, &view.read, None)?.tokens;
-    if let Some(database) = ports.database
-        && let Some(store) = stored::of_project(ports, database, &view.read)?
-    {
-        request.stored = store.stored()?;
+    if let Some(database) = ports.database {
+        request.stored = stored::of_project(ports, database, &view.read)?.stored()?;
     }
     Ok(Basis::new(
         request,

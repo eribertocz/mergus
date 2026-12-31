@@ -2,7 +2,7 @@
 //! events, its diagnostics and its exit code.
 
 use mergus_ops::JournalLock;
-use mergus_ports::{FileSystem, ParseOnce, ReadOnce};
+use mergus_ports::{FileSystem, ParseOnce, ReadOnce, Writer};
 
 use crate::{Done, Listener, Message, Outcome};
 
@@ -201,6 +201,7 @@ fn reported(
     listener: &mut dyn Listener,
 ) -> Ended {
     let asked = Presentation::of(words);
+    let writer;
     let mut output = Output::new(
         Box::new(listener),
         asked.json,
@@ -210,6 +211,12 @@ fn reported(
     .traced(trace::of(ports.environment))
     .spoken(asked.language);
     output.hide(words);
+    // A command that writes to the store fails when the system does not say whose process it is.
+    writer = Writer {
+        who: ports.environment.account().unwrap_or_default(),
+        run_id: output.run_id().to_owned(),
+    };
+    let ports = &ports.written_by(&writer);
     // MG-REQ-1541.2, MG-REQ-1541.3: state of another version stops a command that needs it.
     let failure = failure.or_else(|| super::state::refused(ports, words));
     let code = match drive(ports, words, failure, &mut output) {
@@ -314,6 +321,7 @@ fn dispatch(
                 Command::Preview => preview::command(ports, invocation, output),
                 Command::Dev => dev::command(ports, invocation, output),
                 Command::Why => why::command(ports, invocation, output),
+                Command::Versions => super::versions::command(ports, invocation, output),
                 _ => execute(ports, invocation, output).map_err(Halt::from),
             };
             found.map_or_else(Halt::ending, |found| Ok((exit::SUCCESS, found)))

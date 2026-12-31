@@ -186,6 +186,7 @@ mod tests {
             metadata: root.join("raw.ducklake").display().to_string(),
             data_path: format!("{}/", root.join("data").display()),
             encrypted: false,
+            writer: None,
         };
         drop(session);
         let named = SqlCatalog {

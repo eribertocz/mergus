@@ -4,13 +4,15 @@
 
 mod again;
 mod lineage;
+mod older;
 mod tested;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use mergus_contracts::generated::mergus_manifest_v1::OlderInput;
 use mergus_contracts::{Diagnostic, Text};
-use mergus_load::{OlderInput, RawRead, RunInputs};
+use mergus_load::{RawRead, RunInputs};
 use mergus_plan::{Cleared, GateReport, Plan, PlanRequest};
 use mergus_project::{Configuration, ReadProject};
 use mergus_publish::{PublishTarget, TestPlan};
@@ -20,8 +22,8 @@ use crate::planning::{
     Basis, Files, Left, blocked, give_raw, joined, not_shared, plan_and_gates, results, schemas,
 };
 use crate::{
-    Adopted, CycleError, Executed, Intermediates, Loading, Missing, Reuse, Run, RunError,
-    StepEvents, Stop, Work, run_loads,
+    Adopted, CycleError, Executed, Loading, Missing, Reuse, Run, RunError, StepEvents, Stop,
+    StoredResults, Work, run_loads,
 };
 use again::Again;
 
@@ -108,8 +110,9 @@ pub struct Ran {
     pub loads: Rows,
     /// The tables that raw lacks to be complete (MG-REQ-0754.3).
     pub missing: Vec<Missing>,
-    /// The tables whose rows are of an earlier load than the others (MG-REQ-0755.3).
-    pub older: Vec<OlderInput>,
+    /// The tables whose rows are of an earlier load than the others that each published model
+    /// comes from (MG-REQ-0755.3).
+    pub older: BTreeMap<String, Vec<OlderInput>>,
     /// The result file of each model the tests name (MG-REQ-0803.4).
     pub named: BTreeMap<String, PathBuf>,
 }
@@ -137,7 +140,7 @@ pub fn run_stages<P: RunProgress>(
         diagnostics: loaded.diagnostics,
         loads: loaded.rows,
         missing: loaded.missing,
-        older: Vec::new(),
+        older: BTreeMap::new(),
         named: BTreeMap::new(),
     };
     if let Some(ended) = loaded.ended {
@@ -173,11 +176,15 @@ fn computed<P: RunProgress>(
         reuse.give(&mut basis.request);
     }
     let store = stored::of_project(&context.ports, context.database, read)?;
-    let from = (store.as_ref(), direct);
+    let from = (&store, direct);
     let (first, cleared, raw) = checked(stage, from, &mut basis, progress)?;
     let tests = tested::of_run(stage)?;
     let of_first = tested::of_plan(stage, &tests, &first);
-    let left = results(stage, (&basis.request, &first, &of_first), &Left::default())?;
+    let left = results(
+        (stage, &store),
+        (&basis.request, &first, &of_first),
+        &Left::default(),
+    )?;
     let inputs = run_inputs(context, read, &first, raw.version.as_ref())?;
     let schemas = schemas(context.ports.files, &left)?;
     let described = work(context, read, &first, &inputs, schemas)?;
@@ -193,7 +200,7 @@ fn computed<P: RunProgress>(
     let mut ended = stage5(stage, basis, ready, progress)?;
     ended.older = raw
         .complete
-        .map(|complete| complete.older)
+        .map(|complete| older::of_published(read, &complete.older))
         .unwrap_or_default();
     Ok(ended)
 }
@@ -207,7 +214,7 @@ fn say<P: RunProgress>(progress: &mut P, lines: &[Text]) -> Result<(), CycleErro
 /// `direct`, the proof that it passed the gates, and that raw.
 fn checked<P: RunProgress>(
     stage: &Stage<'_, '_>,
-    (store, direct): (Option<&Intermediates<'_>>, &BTreeMap<String, String>),
+    (store, direct): (&StoredResults<'_>, &BTreeMap<String, String>),
     basis: &mut Basis,
     progress: &mut P,
 ) -> Result<(Plan, Cleared, RawRead), Stop> {
@@ -220,7 +227,7 @@ fn checked<P: RunProgress>(
             *token = Some(own.clone());
         }
     }
-    if let (Some(store), None) = (store, &unread) {
+    if unread.is_none() {
         match store.stored() {
             Ok(found) => basis.request.stored = found,
             Err(failure) => unread = Some(refused(failure.into())?),
@@ -256,8 +263,8 @@ struct Ready<'r, 'w> {
     /// Its inputs and the works of its models.
     inputs: &'r RunInputs<'w>,
     described: Described<'w>,
-    /// The raw store of the intermediates (MG-REQ-0526).
-    store: Option<Intermediates<'w>>,
+    /// The results that the store holds (MG-REQ-0531).
+    store: StoredResults<'w>,
     /// The result of each model it reads and leaves out (MG-REQ-0717.1).
     left: Left,
     /// The tests of the run.
@@ -269,10 +276,10 @@ struct Ended {
     /// The plan it executed.
     plan: Plan,
     outcome: Result<Executed, RunError>,
-    /// The result file of each model its tests name.
+    /// The result file of each model its tests name, or that its publication writes from the store.
     named: Files,
-    /// The tables whose rows are of an earlier load than the others.
-    older: Vec<OlderInput>,
+    /// The tables whose rows are of an earlier load than the others, by published model.
+    older: BTreeMap<String, Vec<OlderInput>>,
 }
 
 /// Stage 5: executes the first plan, or the one made again without the results in work that are
@@ -288,6 +295,7 @@ fn stage5<'w, 'a: 'w, P: RunProgress>(
     let (cleared, inputs, tests) = (ready.cleared, ready.inputs, ready.tests);
     let mut again = Again {
         stage,
+        store: &ready.store,
         basis: &mut basis,
         tests: &tests,
         progress,
@@ -295,28 +303,32 @@ fn stage5<'w, 'a: 'w, P: RunProgress>(
     let (plan, left) = again.whole((ready.first, ready.left))?;
     let tests = tested::of_plan(stage, &tests, &plan);
     let named = tests.named(&plan);
-    let results = (ready.store.as_ref(), left);
-    let adopted = with_results(stage, (&plan, &basis.request), &named, results)?;
+    // What its publication writes from the store is read as what its tests name is.
+    let held = tested::held(stage, &plan, &basis.request);
+    let read_too = (&named, &held);
+    let adopted = with_results(
+        stage,
+        (&plan, &basis.request),
+        read_too,
+        (&ready.store, left),
+    )?;
     let of_stage5 = tested::of_stage5(stage, &plan, &tests)?;
     let adopted = adopted.with_tests(&of_stage5);
     let columns = lineage::Columns::of(&ready.described);
     progress.executing(&plan)?;
     say(progress, &joined(read, stage.asked, &plan))?;
-    let mut work = ready.described.of_plan(context, &plan, inputs);
-    if let Some(store) = ready.store {
-        work.models = store.storing(&plan, work.models);
-    }
+    let work = ready.described.of_plan(context, &plan, inputs);
     let (outcome, computed) = executed(stage, (&adopted, cleared), work, progress)?;
     let ended = matches!(outcome, Ok(Executed::Finished { .. }));
     let written = lineage::written(read, &plan, &computed, ended);
     let parser = context.ports.sql_parser;
     progress.read(&lineage::of_models(parser, (read, &columns), &written)?)?;
-    let named = tested::files(stage, &adopted, &named);
+    let named = tested::files(stage, &adopted, &named.union(&held).cloned().collect());
     Ok(Ended {
         plan,
         outcome,
         named,
-        older: Vec::new(),
+        older: BTreeMap::new(),
     })
 }
 
@@ -341,18 +353,23 @@ fn executed<P: RunProgress>(
 
 /// `plan`, made of `request`, adopted by the run cycle (MG-REQ-0707.2) with the results that are
 /// not in work: those of `prod` (MG-REQ-1203.2) and of the raw `store` that its steps read or
-/// that are in `named`, and those of the models it leaves out, `left`.
+/// that are in `named` or `held`, and those of the models it leaves out, `left`.
 fn with_results<'p>(
     stage: &Stage<'_, '_>,
     (plan, request): (&'p Plan, &PlanRequest),
-    named: &BTreeSet<String>,
-    (store, left): (Option<&Intermediates<'_>>, Left),
+    (named, held): (&BTreeSet<String>, &BTreeSet<String>),
+    (store, left): (&StoredResults<'_>, Left),
 ) -> Result<Adopted<'p>, Stop> {
     let scratch = stage.cycle.scratch();
     let mut adopted = stage.cycle.adopt(plan)?;
     if let Some(reuse) = stage.reuse {
         adopted = adopted.with_pinned(reuse.pinned(stage.context, (plan, named), scratch)?);
     }
-    let adopted = stored::given(store, (request, named), adopted, scratch)?;
+    let adopted = stored::given(
+        store,
+        (request, &named.union(held).cloned().collect()),
+        adopted,
+        scratch,
+    )?;
     Ok(adopted.with_pinned(left.files))
 }

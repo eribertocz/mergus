@@ -1,25 +1,15 @@
-//! MG-REQ-1541: the state version of a catalog root and of its pending records. State of
+//! MG-REQ-1541: the state version of a catalog root. State of
 //! another version is refused and left as it is (MG-REQ-1546.2).
 
 #![cfg(test)]
 
-use crate::common;
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use common::{manifest_id, objects};
-use mergus_catalog::{
-    CatalogError, CatalogStore, Pending, STATE_VERSION, StateFound, marker, parse_marker,
-};
+use crate::common::objects;
+use mergus_catalog::{CatalogError, CatalogStore, STATE_VERSION, StateFound, marker, parse_marker};
 use mergus_ports::{FileSystem, Message, ObjectStore, PortError};
 use mergus_sim::SimFileSystem;
-
-const RUN: &str = "0af7651916cd43dd8448eb211c80319c";
-
-/// A pending record without a `state_version`.
-const UNMARKED: &str =
-    r#"{"manifest_id":"1111111111111111111111111111111a","run_id":"r08","tables":["gold.a"]}"#;
 
 fn path(parts: &[&str]) -> PathBuf {
     parts
@@ -27,14 +17,11 @@ fn path(parts: &[&str]) -> PathBuf {
         .fold(PathBuf::from("/gold"), |path, part| path.join(part))
 }
 
-/// A catalog root under `/gold` with a manifest and its pending record, neither marked.
+/// A catalog root under `/gold` with a manifest and no marker.
 fn unmarked(fs: &SimFileSystem) {
     let manifest = path(&["catalog", "manifests", "m.json"]);
     fs.create_dir_all(manifest.parent().unwrap()).unwrap();
     fs.write(&manifest, b"{}").unwrap();
-    let record = path(&["catalog", "envs", "prod", "pending", "r08.json"]);
-    fs.create_dir_all(record.parent().unwrap()).unwrap();
-    fs.write(&record, UNMARKED.as_bytes()).unwrap();
 }
 
 #[test]
@@ -84,30 +71,6 @@ fn mg_req_1541_catalog_root_state_is_checked() {
         assert_eq!(store.mark_state().unwrap_err().code(), Some(code));
         assert_eq!(fs.read(&marked).unwrap(), marker(version));
     }
-}
-
-#[test]
-fn mg_req_1541_pending_record_carries_the_state_version() {
-    let fs = SimFileSystem::new();
-    unmarked(&fs);
-    let store = CatalogStore::local(&fs, Path::new("/gold"));
-    // A record without a version is older state: MG-1504, not a malformed record.
-    let error = store.pending("prod").unwrap_err();
-    assert_eq!(error.code(), Some("MG-1504"), "{error:?}");
-    assert_eq!(
-        store.read_pending("prod", "r08").unwrap_err().code(),
-        Some("MG-1504")
-    );
-    // A record of a newer state version: MG-1501.
-    let record = path(&["catalog", "envs", "prod", "pending", "r08.json"]);
-    let newer = r#"{"manifest_id":null,"run_id":"r08","state_version":3,"tables":[]}"#;
-    fs.write(&record, newer.as_bytes()).unwrap();
-    assert_eq!(store.pending("prod").unwrap_err().code(), Some("MG-1501"));
-    // A record written now carries the state version and is read back.
-    fs.remove_file(&record).unwrap();
-    let written = Pending::new(RUN, Some(&manifest_id('2')), ["gold.a".to_owned()]);
-    store.write_pending("prod", &written).unwrap();
-    assert_eq!(store.pending("prod").unwrap(), [written]);
 }
 
 #[test]

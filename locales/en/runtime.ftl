@@ -130,3 +130,4 @@ runtime-size-unknown = its size cannot be known
 runtime-bytes = { $bytes } bytes, kept from before the catalog moved
 runtime-only-the-disk = only the disk protects it
 runtime-disk-not-encrypted = The disk of this folder is not encrypted, or Mergus cannot tell. Only the disk protects the catalog, `files/` and data that is not encrypted.
+runtime-publication-ended = the publication of a command that stopped before its end is finished: `{ $environment }` points to the manifest { $manifest }

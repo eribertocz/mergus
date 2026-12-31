@@ -16,7 +16,7 @@ use mergus_contracts::{Text, Told, canonical_json, text};
 use mergus_ports::{DatabaseConnection, SqlText, SqlValue, quote_identifier, sql};
 use serde_json::Value;
 
-use super::place::Place;
+use super::place::{Place, Staged};
 use crate::{CheckResult, CheckStatus};
 
 /// The engine of the gold's origin (MG-REQ-0211.1).
@@ -95,29 +95,18 @@ fn engine_version(connection: &mut dyn DatabaseConnection) -> Result<String, Tex
     Ok(text.trim_start_matches('v').to_owned())
 }
 
-/// The columns of the gold table `physical` at `version`, or at the latest version when
-/// `None`, with their storage types.
+/// The columns of the gold table at `place` at `version`, whose rows are those `staged` when the
+/// publication is about to commit it, or at the latest version when `None`, with their storage
+/// types.
 pub(super) fn gold_columns(
     connection: &mut dyn DatabaseConnection,
     place: Place<'_>,
     version: Option<&VersionRef>,
+    staged: Staged<'_>,
 ) -> Result<Vec<SchemaColumn>, Text> {
-    let (table, physical) = (place.relation(), place.physical);
-    let version = place.pinned().or_else(|| version.cloned());
-    let Some(version) = version else {
-        return describe(
-            connection,
-            physical,
-            &sql!("SELECT * FROM {table}", table),
-            &[],
-        );
-    };
-    let snapshot: i64 = version
-        .as_str()
-        .parse()
-        .map_err(|_| text!("publish-not-a-snapshot", version = version.as_str()))?;
-    let sql = sql!("SELECT * FROM {table} AT (VERSION => ?)", table);
-    describe(connection, physical, &sql, &[SqlValue::Integer(snapshot)])
+    let (source, params) = place.source(version, staged)?;
+    let sql = sql!("SELECT * FROM {source}", source);
+    describe(connection, place.physical, &sql, &params)
 }
 
 /// The columns of the table `table` of the main schema of `connection`, with their storage

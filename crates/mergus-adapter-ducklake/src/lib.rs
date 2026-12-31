@@ -29,9 +29,10 @@ mod sql;
 mod sql_catalog;
 mod store;
 mod stream;
+mod versions;
 mod views;
 
-pub use adapter::{DuckLakeAdapter, latest_snapshot};
+pub use adapter::{Beside, DuckLakeAdapter, Left, Publication, latest_snapshot};
 pub use error::DuckLakeError;
 pub use files::file_bytes;
 pub use intermediate::{IntermediateTables, StoredRow};
@@ -40,4 +41,5 @@ pub use session::DuckLakeSession;
 pub use sql::{in_utc, parts as schema_and_name, qualified as qualified_table, storage_type};
 pub use sql_catalog::SqlCatalog;
 pub use store::{STORE, manifest_location, store_catalog, store_code};
+pub use versions::Version;
 pub use views::reads_own;

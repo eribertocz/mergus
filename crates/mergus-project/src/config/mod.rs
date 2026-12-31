@@ -26,7 +26,7 @@ pub use options::{Effective, ModelOptions, Origin, Setting, is_when_or_how, read
 pub use reference::{SecretForm, SecretUse, secret_references};
 pub use schedule::{
     DEFAULT_EVERY, DEFAULT_PAUSE_AFTER, DEFAULT_TIME_ZONE, Schedule, Trigger, TriggerKind,
-    TriggerLoad,
+    TriggerLoad, VersionName,
 };
 pub use secret::secrets_of;
 pub use warehouse::{CODE, Catalog, MERGUS, Warehouse, plain};

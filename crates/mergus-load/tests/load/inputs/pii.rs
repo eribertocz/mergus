@@ -186,6 +186,7 @@ fn opened(pii: &str) -> Option<(Vec<Option<&'static str>>, usize)> {
         keychain: &SimKeychain::new(),
         clock: clock(),
         witness: None,
+        writer: None,
     };
     let count = Cell::new(0);
     let attach = |_: &Source, _: &SourceCare| {

@@ -86,6 +86,7 @@ fn mg_req_0704_a_python_model_reads_models_and_seeds() {
         step,
         offset: 0,
         limit: 10,
+        at: None,
     };
     machine.preview(&asked(None));
     machine.preview(&asked(Some("priced")));

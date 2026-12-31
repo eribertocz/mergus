@@ -67,6 +67,11 @@ pub enum UsageError {
         /// The value given.
         given: String,
     },
+    /// The value of an `--at` that takes a version of the store names none (MG-REQ-0552.3).
+    InvalidVersion {
+        /// The value given.
+        given: String,
+    },
     /// An argument that takes the name of a secret is given another text, which may be the value
     /// of the secret and is never shown (MG-REQ-1002).
     NotASecretName {
@@ -112,6 +117,7 @@ impl UsageError {
                 text!("command-hint-write-value", option)
             }
             Self::InvalidLimit { option, .. } => limit_hint(option),
+            Self::InvalidVersion { .. } => text!("command-hint-version"),
             Self::RepeatedOption { option } => {
                 text!("command-hint-give-once", option)
             }
@@ -158,6 +164,7 @@ impl Told for UsageError {
                 argument, given, ..
             } => text!("command-invalid-value", given, argument),
             Self::InvalidLimit { option, given } => text!("command-invalid-limit", given, option),
+            Self::InvalidVersion { given } => text!("command-invalid-limit", given, option = AT),
             Self::SecretArgument => text!("command-secret-argument"),
             Self::NotASecretName { argument } => text!("command-not-a-secret-name", argument),
             Self::InvalidReason { limit } => {

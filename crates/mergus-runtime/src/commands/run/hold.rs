@@ -72,6 +72,11 @@ impl<'s> Hold<'s> {
             return Err(misplaced.into());
         }
         let (held, shared) = taken.unzip();
+        if let Some(held) = &held {
+            let of_project = (read.root.as_path(), &read.configuration);
+            lease::end_left(ports, of_project, ports.env, held, output)?
+                .map_err(|diagnostic| *diagnostic)?;
+        }
         Ok(Self {
             cycle,
             database,

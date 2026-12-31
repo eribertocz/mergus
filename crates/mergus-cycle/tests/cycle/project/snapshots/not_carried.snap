@@ -1,7 +1,7 @@
 ---
 source: crates/mergus-cycle/tests/cycle/project/shown.rs
 ---
-$ StepRequest { model: "intermediate.large", step: None, offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.large", step: None, offset: 0, limit: 10, at: None }
 PreviewedStep {
     step: "intermediate.large",
     page: Page {
@@ -22,7 +22,7 @@ PreviewedStep {
     },
     warnings: [],
 }
-$ StepRequest { model: "intermediate.large", step: Some("spans"), offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.large", step: Some("spans"), offset: 0, limit: 10, at: None }
 PreviewedStep {
     step: "spans",
     page: Page {
@@ -66,7 +66,7 @@ PreviewedStep {
     },
     warnings: [],
 }
-$ StepRequest { model: "intermediate.large", step: Some("wide"), offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.large", step: Some("wide"), offset: 0, limit: 10, at: None }
 PreviewedStep {
     step: "wide",
     page: Page {
@@ -101,7 +101,7 @@ PreviewedStep {
     },
     warnings: [],
 }
-$ StepRequest { model: "intermediate.large", step: Some("days"), offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.large", step: Some("days"), offset: 0, limit: 10, at: None }
 PreviewedStep {
     step: "days",
     page: Page {
@@ -122,7 +122,7 @@ PreviewedStep {
     },
     warnings: [],
 }
-$ StepRequest { model: "intermediate.large", step: Some("wide"), offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.large", step: Some("wide"), offset: 0, limit: 10, at: None }
 PreviewedStep {
     step: "wide",
     page: Page {
@@ -157,7 +157,7 @@ PreviewedStep {
     },
     warnings: [],
 }
-$ StepRequest { model: "intermediate.large", step: Some("wide"), offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.large", step: Some("wide"), offset: 0, limit: 10, at: None }
 PreviewedStep {
     step: "wide",
     page: Page {
@@ -192,11 +192,11 @@ PreviewedStep {
     },
     warnings: [],
 }
-$ StepRequest { model: "intermediate.large", step: Some("unread"), offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.large", step: Some("unread"), offset: 0, limit: 10, at: None }
 refused:
 Diagnostic { code: "MG-0661", rule: Some("T202"), warning: false, message: "model `intermediate.large`, step `unread`: DuckDB cannot prepare the query: Binder Error: Referenced column \"nothing\" not found in FROM clause!\nCandidate bindings: \"id\"", location: None, hint: None, next: [], source: None }
 
-$ StepRequest { model: "intermediate.large", step: None, offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.large", step: None, offset: 0, limit: 10, at: None }
 PreviewedStep {
     step: "intermediate.large",
     page: Page {

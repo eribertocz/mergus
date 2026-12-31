@@ -47,6 +47,7 @@ pub(crate) fn side(root: &Path, name: &str) -> Side {
             ),
             data_path: format!("{}/", root.join("data").display()),
             encrypted: false,
+            writer: None,
         },
         name: name.to_owned(),
         snapshot: None,

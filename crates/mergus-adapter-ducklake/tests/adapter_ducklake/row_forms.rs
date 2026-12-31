@@ -24,6 +24,7 @@ fn adapter() -> Option<DuckLakeAdapter> {
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
         encrypted: false,
+        writer: None,
     })
 }
 

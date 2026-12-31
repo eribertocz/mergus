@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_catalog::{CatalogStore, DocumentKind, Pending, check_catalogs};
+use mergus_catalog::{CatalogStore, DocumentKind, check_catalogs};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_ports::real::RealFileSystem;
 use mergus_ports::{FileSystem, quote_integer, sql};
@@ -260,22 +260,8 @@ fn mg_req_1202_1_an_older_copy_becomes_its_own_table() {
     write(&code_of(&root, "a"), TWO);
     passes(&root, PROD);
     write(&code_of(&root, "a"), ONE);
-    // A run that failed after it wrote the table left its record: the gold of `dev-ana` holds no
-    // version of it to restore (MG-REQ-0902.3).
-    let older = entry(&of_dev(&root), "a").physical.clone();
-    let failed = Pending::new(&"a".repeat(32), None, [older]);
-    let catalog = CatalogStore::local(&RealFileSystem, &own(&root).join("published"));
-    catalog.write_pending("dev-ana", &failed).unwrap();
     for _ in 0..2 {
         let events = passes(&root, DEV);
-        eprintln!("ZZ {:?}", actions(&events));
-        eprintln!(
-            "ZZ {:?}",
-            events
-                .iter()
-                .filter(|e| e["type"] == "plan_ready" || e["type"] == "step_started")
-                .collect::<Vec<_>>()
-        );
         copies(&root, &["b"]);
         let dev = of_dev(&root);
         assert_ne!(entry(&dev, "a").location, entry(&dev, "b").location);

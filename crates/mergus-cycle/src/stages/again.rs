@@ -9,11 +9,13 @@ use mergus_publish::TestPlan;
 
 use super::{RunProgress, Stage, tested};
 use crate::planning::{Basis, Left, results};
-use crate::{Stop, needed_results};
+use crate::{Stop, StoredResults, needed_results};
 
 /// What makes the plan of a run again.
 pub(super) struct Again<'r, 's, 'a, P> {
     pub(super) stage: &'r Stage<'s, 'a>,
+    /// The results that the store holds.
+    pub(super) store: &'r StoredResults<'a>,
     /// What the last plan was made of.
     pub(super) basis: &'r mut Basis,
     /// The tests of the run.
@@ -30,7 +32,11 @@ impl<P: RunProgress> Again<'_, '_, '_, P> {
         let plan = self.basis.plan(stage.read, publishes)?;
         self.progress.planned(&plan, stage.read);
         let tests = tested::of_plan(stage, self.tests, &plan);
-        let now = results(stage, (&self.basis.request, &plan, &tests), left)?;
+        let now = results(
+            (stage, self.store),
+            (&self.basis.request, &plan, &tests),
+            left,
+        )?;
         Ok((plan, now))
     }
 

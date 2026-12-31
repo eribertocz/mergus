@@ -10,6 +10,7 @@ mod preview;
 mod recorded;
 mod schedule;
 mod status;
+mod versions;
 mod why;
 
 use mergus_contracts::generated::mergus_events_v1::{
@@ -174,6 +175,7 @@ fn verbatim(items: &[String]) -> Vec<Text> {
 fn ran((computed, skipped): (usize, usize), manifest: Option<&str>) -> Text {
     match manifest {
         Some(manifest) => text!("cli-ran-published", computed, skipped, manifest),
+        None if computed == 0 => text!("cli-ran-unchanged", skipped),
         None => text!("cli-ran", computed, skipped),
     }
 }
@@ -228,6 +230,9 @@ fn of_document(document: &Value) -> Vec<Text> {
 fn of_result(command: Option<Command>, result: &CommandResult) -> Vec<Text> {
     if let Some(models) = &result.models {
         return listing::models(models);
+    }
+    if let Some(versions) = &result.versions {
+        return versions::lines(versions);
     }
     if let Some(shown) = &result.preview {
         return preview::lines(shown);

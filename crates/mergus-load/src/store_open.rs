@@ -33,8 +33,9 @@ pub fn store_of(
     let secret = catalog_connection(&warehouse, secrets, files, root)?;
     let connection = secret.as_ref().map(ExposeSecret::expose_secret);
     let name = warehouse.catalog.name();
-    let catalog = store_catalog(&warehouse, connection)
+    let mut catalog = store_catalog(&warehouse, connection)
         .ok_or_else(|| InputError::Raw(RawError::MissingConnection(name.clone())))?;
+    catalog.writer = secrets.writer.cloned();
     Ok(SqlCatalog {
         catalog,
         name,

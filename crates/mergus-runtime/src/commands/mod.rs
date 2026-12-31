@@ -56,6 +56,7 @@ pub(crate) mod status;
 pub(crate) mod trace;
 pub(crate) mod ui;
 pub(crate) mod validate;
+pub(crate) mod versions;
 pub(crate) mod why;
 
 pub(crate) use mergus_command::{args, table};

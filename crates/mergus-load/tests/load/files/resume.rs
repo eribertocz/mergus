@@ -59,7 +59,10 @@ fn mg_req_0453_4_a_file_emptied_meanwhile_leaves_no_row() {
     assert!(resumed.resumed);
     assert_eq!(world.current().num_rows(), 0);
     let tables = world.store.tables();
-    assert!(!tables.contains(&"raw.orders__changes".to_owned()), "{tables:?}");
+    assert!(
+        !tables.contains(&"raw.orders__changes".to_owned()),
+        "{tables:?}"
+    );
 }
 
 /// The columns the path of a file with no row gives reach raw all the same (MG-REQ-0407).

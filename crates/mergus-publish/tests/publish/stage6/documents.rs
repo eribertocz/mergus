@@ -78,31 +78,33 @@ fn mg_req_0210_state_breaking_cat8_is_not_published() {
     assert_eq!(world.latest(), None);
 }
 
-/// MG-REQ-0211.2: a publication whose version already has other documents, of either kind, gives
-/// its own a version of their own and leaves the others as they are; one whose documents are the
-/// ones stored uses its version.
+/// MG-REQ-0211: a publication whose version already has other documents, of either kind, leaves
+/// them as they are and publishes nothing, and the next one has a version of its own.
 #[test]
 fn mg_req_0211_documents_never_replace_others_of_their_version() {
     let (id, schema, state) = documents(&VersionRef::new("1"), None);
-    let stored = [
-        (DocumentKind::Schema, schema.clone(), "1"),
-        (DocumentKind::State, state.clone(), "1"),
-        (DocumentKind::Schema, b"{}".to_vec(), "2"),
-        (DocumentKind::State, b"{}".to_vec(), "2"),
-    ];
-    for (kind, bytes, version) in stored {
+    for kind in [DocumentKind::Schema, DocumentKind::State] {
         let mut world = World::new();
-        catalog(&world.files)
-            .write_document(kind, &id, &bytes)
-            .unwrap();
+        let other = catalog(&world.files).write_document(kind, &id, b"{}");
+        other.unwrap();
+        let error = world.publish(vec![written("a"), written("b")]).unwrap_err();
+        assert_eq!(error.step(), Some(PublicationStep::Documents), "{error}");
+        assert_eq!(world.latest(), None);
+        let left = catalog(&world.files).read_document(kind, &id).unwrap();
+        assert_eq!(left, b"{}", "{kind:?}");
         world.publish(vec![written("a"), written("b")]).unwrap();
         let manifest = world.manifest(&world.latest().unwrap());
-        assert_eq!(manifest.state_document_id.snapshot.as_str(), version);
-        let left = catalog(&world.files).read_document(kind, &id).unwrap();
-        assert_eq!(left, bytes, "{kind:?}");
-        let commits = world.entries().iter().filter(|it| *it == "commit").count();
-        assert_eq!(commits.to_string(), version, "{kind:?}");
+        assert_eq!(manifest.state_document_id.snapshot.as_str(), "2");
     }
+    // Its own, which it wrote before it stopped, are kept.
+    let mut world = World::new();
+    for (kind, bytes) in [(DocumentKind::Schema, schema), (DocumentKind::State, state)] {
+        let own = catalog(&world.files).write_document(kind, &id, &bytes);
+        own.unwrap();
+    }
+    world.publish(vec![written("a"), written("b")]).unwrap();
+    let manifest = world.manifest(&world.latest().unwrap());
+    assert_eq!(manifest.state_document_id.snapshot.as_str(), "1");
 }
 
 /// The identifier of the documents of `version`, a `catalog_schema` of no relation, valid

@@ -12,14 +12,15 @@ use mergus_adapter::{
     AdapterError, BatchStream, Capabilities, PinRecipe, Retention, StorageAdapter, VersionRef,
     Versioning, WriteMode,
 };
-use mergus_catalog::CatalogStore;
+use mergus_adapter_ducklake::{Beside, DuckLakeError, Left, StoredRow};
+use mergus_catalog::{CatalogStore, DocumentId};
 use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
 use mergus_contracts::{Text, canonical_json};
 use mergus_plan::{GateError, StepFailure};
 use mergus_ports::{CancelToken, FileSystem, Timestamp};
 use mergus_publish::{
-    Documents, Integrity, OmitCause, Previous, PublicationChecks, PublishError, Published, Stage6,
-    SummaryPlan, SummaryRows, Verified,
+    Documents, Integrity, OmitCause, Previous, PublicationChecks, PublicationStore, PublishError,
+    Published, Stage6, SummaryPlan, SummaryRows, Verified,
 };
 use mergus_quality::Gate;
 use mergus_sim::{ClockFaults, SimClock, SimRandom};
@@ -48,6 +49,70 @@ impl Log {
     }
 }
 
+/// What the commits of a store left beside its tables.
+#[derive(Default)]
+pub struct Besides {
+    /// What the next commit leaves.
+    next: Beside,
+    /// The last publication of each environment.
+    left: BTreeMap<String, Left>,
+    /// The rows of `mergus.stored`, by table.
+    pub stored: BTreeMap<String, StoredRow>,
+    /// The physical tables `prod` wrote since the run planned: their data changed
+    /// (MG-REQ-1209.1).
+    pub moved: Vec<String>,
+}
+
+impl Besides {
+    pub fn set(&mut self, beside: Beside) {
+        self.next = beside;
+    }
+
+    /// Refuses the commit of a publication that another one came before, as the store does.
+    pub fn check(&self) -> Result<(), AdapterError> {
+        let after = self.next.publication.iter();
+        let taken = after.filter(|publication| {
+            let held = self.left.get(&publication.environment);
+            held.map(|held| held.manifest_id.clone()) != publication.after
+        });
+        match taken.count() {
+            0 => Ok(()),
+            _ => Err(DuckLakeError::Overtaken.into()),
+        }
+    }
+
+    /// Leaves what was set in the commit of `version`.
+    pub fn commit(&mut self, version: &VersionRef) {
+        let beside = std::mem::take(&mut self.next);
+        let rows = beside.stored.into_iter();
+        self.stored
+            .extend(rows.map(|row| (row.physical.clone(), row)));
+        if let Some(publication) = beside.publication {
+            let left = Left {
+                manifest_id: publication.manifest_id,
+                document: publication.document,
+                version: version.clone(),
+            };
+            self.left.insert(publication.environment, left);
+        }
+    }
+
+    pub fn left(&self, environment: &str) -> Option<Left> {
+        self.left.get(environment).cloned()
+    }
+
+    pub fn fingerprints(&self) -> BTreeMap<String, String> {
+        let rows = self.stored.values();
+        rows.map(|row| (row.physical.clone(), row.fingerprint.clone()))
+            .collect()
+    }
+
+    pub fn withdraw(&mut self, environment: &str, manifest_id: &str) {
+        self.left
+            .retain(|of, left| of != environment || left.manifest_id != manifest_id);
+    }
+}
+
 /// A gold adapter at level A that logs its calls and fails the call logged as `fail`.
 pub struct Gold {
     pub log: Log,
@@ -55,6 +120,9 @@ pub struct Gold {
     pub version: u64,
     pub written: Vec<(String, WriteMode, usize)>,
     pub retention: Option<Retention>,
+    pub besides: Besides,
+    /// Another publication that commits just before this one does.
+    pub first: Option<Beside>,
 }
 
 impl Gold {
@@ -65,6 +133,8 @@ impl Gold {
             version: 0,
             written: Vec::new(),
             retention: None,
+            besides: Besides::default(),
+            first: None,
         }
     }
 
@@ -105,8 +175,16 @@ impl StorageAdapter for Gold {
 
     fn commit(&mut self) -> Result<VersionRef, AdapterError> {
         self.call("commit".to_owned())?;
+        if let Some(first) = self.first.take() {
+            let mine = std::mem::replace(&mut self.besides.next, first);
+            self.besides.commit(&VersionRef::new("0"));
+            self.besides.set(mine);
+        }
+        self.besides.check()?;
         self.version += 1;
-        Ok(VersionRef::new(self.version.to_string()))
+        let version = VersionRef::new(self.version.to_string());
+        self.besides.commit(&version);
+        Ok(version)
     }
 
     fn discard(&mut self) -> Result<(), AdapterError> {
@@ -131,16 +209,48 @@ impl StorageAdapter for Gold {
     }
 }
 
+impl PublicationStore for Gold {
+    fn beside(&mut self, beside: Beside) {
+        self.besides.set(beside);
+    }
+
+    fn left(&self, environment: &str) -> Result<Option<Left>, AdapterError> {
+        Ok(self.besides.left(environment))
+    }
+
+    fn stored(&self) -> Result<BTreeMap<String, String>, AdapterError> {
+        Ok(self.besides.fingerprints())
+    }
+
+    fn withdraw(&mut self, environment: &str, manifest_id: &str) -> Result<(), AdapterError> {
+        self.log.push(format!("withdraw {environment}"));
+        self.besides.withdraw(environment, manifest_id);
+        Ok(())
+    }
+
+    fn unchanged_since(
+        &self,
+        physical: &str,
+        since: &VersionRef,
+        version: &VersionRef,
+    ) -> Result<bool, AdapterError> {
+        let (since, at) = (since.as_str(), version.as_str());
+        self.log.push(format!("unchanged {physical} {since} {at}"));
+        Ok(!self.besides.moved.iter().any(|moved| moved == physical))
+    }
+}
+
 /// Publication checks that log their calls and fail the step `fail`, by its log entry.
 pub struct Checks {
     pub log: Log,
     pub fail: Option<&'static str>,
-    pub snapshot: Option<String>,
+    /// The `catalog_schema` published before, when it says what this one would.
+    pub schema_kept: Option<DocumentId>,
     /// The results step 1 gives.
     pub gate: Gate,
     /// The errors the schema gate of step 1 gives.
     pub schema: Vec<GateError>,
-    /// The version step 3 was given, as `integrity <version>`.
+    /// The version step 3 was given, as [`shown`].
     pub checked: Vec<String>,
     /// The `catalog_state` the documents step gives instead of an empty one.
     pub state: Option<serde_json::Value>,
@@ -154,12 +264,9 @@ pub struct Checks {
     pub build_omitted: Option<OmitCause>,
     /// What the check of a summary gives: its number of returned rows.
     pub summary_check: Result<i64, OmitCause>,
-    /// The tables written in step 2 that step 4 was given, and each summary call with its
-    /// version.
+    /// The tables written that step 4 was given, and each summary call with its version, as
+    /// [`shown`].
     pub summary_calls: Vec<String>,
-    /// The physical tables `prod` wrote since the run planned: step 2 finds their data
-    /// changed (MG-REQ-1209.1).
-    pub moved: Vec<String>,
 }
 
 impl Checks {
@@ -167,7 +274,7 @@ impl Checks {
         Self {
             log: log.clone(),
             fail: None,
-            snapshot: None,
+            schema_kept: None,
             gate: Gate::default(),
             schema: Vec::new(),
             checked: Vec::new(),
@@ -178,7 +285,6 @@ impl Checks {
             build_omitted: None,
             summary_check: Ok(0),
             summary_calls: Vec::new(),
-            moved: Vec::new(),
         }
     }
 
@@ -213,29 +319,27 @@ impl PublicationChecks for Checks {
         Ok(self.schema.clone())
     }
 
-    fn unchanged_since(
-        &mut self,
-        physical: &str,
-        since: &VersionRef,
-        version: &VersionRef,
-    ) -> Result<bool, StepFailure> {
-        let (since, at) = (since.as_str(), version.as_str());
-        self.log.push(format!("unchanged {physical} {since} {at}"));
-        Ok(!self.moved.iter().any(|moved| moved == physical))
-    }
-
-    fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
-        self.checked.push(format!("integrity {}", version.as_str()));
-        self.call("integrity")?;
+    fn describe(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
+        self.call("describe")?;
         let (id, _, _) = super::documents::documents(version, None);
         Ok(Verified {
-            integrity: self.integrity.clone(),
+            integrity: Integrity::default(),
             schema_document_id: id,
             schema: None,
             model_hash: Some("sha256:00".to_owned()),
-            summary_checks: Vec::new(),
+            checks: Vec::new(),
             summaries: mergus_publish::Summaries::default(),
         })
+    }
+
+    fn check_integrity(
+        &mut self,
+        version: &VersionRef,
+        _verified: &Verified,
+    ) -> Result<Integrity, StepFailure> {
+        self.checked.push(shown(version).to_owned());
+        self.call("integrity")?;
+        Ok(self.integrity.clone())
     }
 
     fn plan_summaries(
@@ -245,7 +349,7 @@ impl PublicationChecks for Checks {
         written: &std::collections::BTreeSet<String>,
     ) -> Result<Vec<SummaryPlan>, StepFailure> {
         let written: Vec<&str> = written.iter().map(String::as_str).collect();
-        let call = format!("plan {} {}", version.as_str(), written.join(","));
+        let call = format!("plan {} {}", shown(version), written.join(","));
         self.summary_calls.push(call);
         self.summaries.clone()
     }
@@ -256,7 +360,7 @@ impl PublicationChecks for Checks {
         plan: &SummaryPlan,
     ) -> Result<Result<SummaryRows, OmitCause>, StepFailure> {
         self.log.push(format!("build {}", plan.name));
-        let call = format!("build {} {}", plan.name, version.as_str());
+        let call = format!("build {} {}", plan.name, shown(version));
         self.summary_calls.push(call);
         if let Some(cause) = &self.build_omitted {
             return Ok(Err(cause.clone()));
@@ -273,7 +377,7 @@ impl PublicationChecks for Checks {
         plan: &SummaryPlan,
     ) -> Result<Result<i64, OmitCause>, StepFailure> {
         self.log.push(format!("check {}", plan.name));
-        let call = format!("check {} {}", plan.name, version.as_str());
+        let call = format!("check {} {}", plan.name, shown(version));
         self.summary_calls.push(call);
         Ok(self.summary_check.clone())
     }
@@ -286,15 +390,23 @@ impl PublicationChecks for Checks {
     ) -> Result<Documents, StepFailure> {
         self.call("documents")?;
         let (id, schema, state) = super::documents::documents(version, self.state.as_ref());
-        let schema = (self.snapshot.as_deref() != Some(version.as_str())).then_some(schema);
-        self.snapshot = Some(version.as_str().to_owned());
+        let kept = self.schema_kept.clone();
         Ok(Documents {
-            schema_document_id: id.clone(),
-            schema,
+            schema: kept.is_none().then_some(schema),
+            schema_document_id: kept.unwrap_or_else(|| id.clone()),
             state_document_id: id,
             state,
             model_hash: Some("sha256:00".to_owned()),
         })
+    }
+}
+
+/// `next` for the version that the commit of the publication will make, and otherwise `version`.
+pub fn shown(version: &VersionRef) -> &str {
+    if version.is_next() {
+        "next"
+    } else {
+        version.as_str()
     }
 }
 
@@ -356,7 +468,9 @@ pub fn stage<'a>(
         base_manifest_id: None,
         source_commit: None,
         lease: None,
+        replaces_others: true,
         breaches: Box::leak(Box::default()),
+        older: Box::leak(Box::default()),
     }
 }
 

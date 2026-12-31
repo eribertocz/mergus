@@ -218,7 +218,8 @@ impl<'a> StageTests<'a> {
             .map_err(failed)?;
         connection.interrupt_on(tested.cancel);
         let rows = candidate::read_file(self.ports.files, tested.rows).map_err(failed)?;
-        candidate::load(connection.as_mut(), tested.model, &rows).map_err(failed)?;
+        candidate::load(connection.as_mut(), tested.model, (self.ports.files, &rows))
+            .map_err(failed)?;
         let name = vec![tested.model.to_owned()];
         let mut references = BTreeMap::from([(tested.model.to_owned(), name.clone())]);
         let results = (self.ports.files, tested.named);

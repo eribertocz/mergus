@@ -12,7 +12,8 @@ cli-row = { $parts }
 cli-none = ninguno
 cli-never = nunca
 cli-copy-whole = La copia en { $directory } está completa y se puede leer.
-cli-ran = run: { $computed } calculados, { $skipped } omitidos; no se publicó nada, los resultados quedan como candidatos en work
+cli-ran = run: { $computed } calculados, { $skipped } omitidos; no se publicó nada, los resultados se guardan para la próxima ejecución
+cli-ran-unchanged = run: 0 calculados, { $skipped } omitidos; no cambió nada, no se escribió nada
 cli-ran-published = run: { $computed } calculados, { $skipped } omitidos; se publicó el manifiesto { $manifest }
 cli-promoted = promote: el manifiesto { $source } de `{ $environment }` es ahora el manifiesto { $manifest } de `prod`, que apunta a { $tables } tablas
 cli-would-promote = promote: `prod` apuntaría a las { $tables } tablas del manifiesto { $source } de `{ $environment }`; no se cambió nada
@@ -101,6 +102,11 @@ cli-preview = modelo `{ $model }`, paso `{ $step }`: { $rows } { $rows ->
     [one] fila
    *[other] filas
   }
+cli-preview-at = sobre la versión { $number } del almacén, de { $at }
+cli-version = { $number }  { $at }  { $reason }  por { $by }, ejecución { $run }
+cli-version-elsewhere = { $number }  { $at }  escrita por otro programa
+cli-version-elsewhere-by = { $number }  { $at }  escrita por otro programa, por { $by }
+cli-versions-none = Ninguna versión del almacén.
 cli-preview-no-row = no se muestra ninguna fila después de { $offset }
 cli-preview-rows = filas { $first } a { $last }
 cli-schedule-trigger = disparador { $name } ({ $kind }): próximo { $next }, última activación { $last }

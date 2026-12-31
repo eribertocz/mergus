@@ -1,31 +1,26 @@
 //! The stored intermediates of a store: their tables, in the schema `intermediate`, and
-//! `mergus.stored`, one row for each table. A table's rows and its row are written in one
-//! transaction of the store.
+//! `mergus.stored`, one row for each stored result. [`crate::Beside`] writes a table and its row
+//! in one transaction.
 
 use arrow::array::{AsArray, RecordBatch};
 use arrow::datatypes::SchemaRef;
-use mergus_adapter::{AdapterError, BatchStream};
-use mergus_ports::{
-    CancelToken, DatabaseConnection, Message, PortError, SqlText, SqlValue, Timestamp,
-};
+use mergus_adapter::AdapterError;
+use mergus_ports::{CancelToken, Message, PortError, SqlText, SqlValue, Timestamp};
 
-use crate::adapter::described;
+use crate::adapter::{described, has_table};
 use crate::error::port;
 use crate::held::{typed, with_types};
-use crate::session::{DuckLakeSession, transaction};
+use crate::session::DuckLakeSession;
 use crate::snapshots::{int_column, single_int};
 use crate::{DuckLakeError, sql};
-
-/// The staging table of the rows of a stored intermediate, in the connection's memory.
-const STAGE: &str = "mergus_stage_intermediate";
 
 /// The nanoseconds of a microsecond, the unit of the times of the catalog.
 const NANOS: i128 = 1_000;
 
-/// One row of `mergus.stored`: one stored table.
+/// One row of `mergus.stored`: one stored result (MG-REQ-0531.1).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredRow {
-    /// Its table, in the schema `intermediate`: `<model>__<h>`.
+    /// Its table: `<model>__<h>` in the schema `intermediate`, `gold.<model>__<h>` in gold.
     pub physical: String,
     /// The model it is the result of.
     pub model: String,
@@ -35,6 +30,23 @@ pub struct StoredRow {
     pub environment: String,
     /// When it was written, to the microsecond.
     pub written_at: Timestamp,
+}
+
+impl StoredRow {
+    /// Its table with its schema.
+    #[must_use]
+    pub fn table(&self) -> String {
+        with_schema(&self.physical)
+    }
+}
+
+/// The table of the stored result `physical`, with its schema.
+fn with_schema(physical: &str) -> String {
+    if physical.contains('.') {
+        physical.to_owned()
+    } else {
+        format!("{}{physical}", sql::INTERMEDIATE)
+    }
 }
 
 /// The stored intermediates of the store a [`DuckLakeSession`] attached.
@@ -54,15 +66,15 @@ impl IntermediateTables {
         self.session.connection().interrupt_on(cancel);
     }
 
-    /// Every row of `mergus.stored`, by table name; none when the catalog has never stored an
-    /// intermediate. Creates nothing, so a catalog attached read-only is enough.
+    /// Every row of `mergus.stored`, by table name; none when the catalog has never stored a
+    /// result. Creates nothing, so a catalog attached read-only is enough.
     ///
     /// # Errors
     ///
     /// Returns [`AdapterError::Storage`] when the catalog cannot be read.
     pub fn rows(&self) -> Result<Vec<StoredRow>, AdapterError> {
         let mut connection = self.session.connection();
-        if !self.has_rows(connection.as_mut())? {
+        if !has_table(connection.as_mut(), (self.session.alias(), sql::STORED))? {
             return Ok(Vec::new());
         }
         let query = sql::stored_rows(self.session.alias());
@@ -90,77 +102,23 @@ impl IntermediateTables {
             .collect())
     }
 
-    /// Replaces the table and the row of `row` with `data`, in one transaction, creating the
-    /// schema and `mergus.stored` the first time. Writes nothing and returns
-    /// `false` when the table has a row whose environment `replaces` refuses,
-    /// read in that same transaction.
+    /// Whether the store gives a table the name `name`, with its schema (MG-REQ-0544.1).
     ///
     /// # Errors
     ///
-    /// Returns [`AdapterError::Storage`] when a column has a type the catalog does not store
-    /// exactly, or a statement fails; the catalog is then as it was.
-    pub fn replace(
-        &self,
-        row: &StoredRow,
-        replaces: &dyn Fn(&str) -> bool,
-        data: BatchStream,
-    ) -> Result<bool, AdapterError> {
+    /// Returns [`AdapterError::Storage`] when the catalog cannot be read.
+    pub fn has_name(&self, name: &str) -> Result<bool, AdapterError> {
+        let (schema, view) = sql::parts(name);
+        let params = [self.session.alias(), schema, view];
+        let params = params.map(|text| SqlValue::Text(text.to_owned()));
         let mut connection = self.session.connection();
-        let connection = connection.as_mut();
-        run(connection, &sql::create_stage(STAGE, &data.schema())?, &[])?;
-        for batch in data {
-            connection.append_arrow(STAGE, &batch?).map_err(port)?;
-        }
-        let replaced = transaction(connection, |connection| {
-            self.publish(connection, row, replaces)
-        });
-        // The connection holds the rows until the stage is gone, whatever the transaction
-        // did: its own error is the one to report.
-        let dropped = run(connection, &sql::drop_stage(&quoted_stage()), &[]);
-        let replaced = replaced?;
-        dropped.map(|()| replaced)
+        let rows = connection
+            .query_arrow(&sql::HAS_VIEW, &params)
+            .map_err(port)?;
+        Ok(single_int(&rows, &sql::HAS_VIEW)?.unwrap_or(0) > 0)
     }
 
-    /// Moves the stage into the table of `row`, inside the open transaction.
-    fn publish(
-        &self,
-        connection: &mut dyn DatabaseConnection,
-        row: &StoredRow,
-        replaces: &dyn Fn(&str) -> bool,
-    ) -> Result<bool, AdapterError> {
-        let alias = self.session.alias();
-        for statement in sql::create_stored(alias) {
-            run(connection, &statement, &[])?;
-        }
-        let physical = [SqlValue::Text(row.physical.clone())];
-        let query = sql::stored_environment(alias);
-        let batches = connection.query_arrow(&query, &physical).map_err(port)?;
-        let owners = text_column(&batches, 0, &query)?;
-        if owners.iter().any(|environment| !replaces(environment)) {
-            return Ok(false);
-        }
-        let target = sql::intermediate(alias, &row.physical);
-        run(connection, &sql::drop_table(&target), &[])?;
-        run(
-            connection,
-            &sql::create_filled(&target, &quoted_stage()),
-            &[],
-        )?;
-        run(connection, &sql::delete_stored(alias), &physical)?;
-        let values = [
-            &row.physical,
-            &row.model,
-            &row.fingerprint,
-            &row.environment,
-        ]
-        .map(|text| SqlValue::Text(text.clone()));
-        let written = std::iter::once(bound(row.written_at));
-        let params: Vec<SqlValue> = values.into_iter().chain(written).collect();
-        run(connection, &sql::insert_stored(alias), &params)?;
-        Ok(true)
-    }
-
-    /// Calls `each` with each batch of the rows of `table`, as DuckDB gives them, and returns
+    /// Calls `each` with each batch of the rows of the result `table`, as DuckDB gives them, and returns
     /// their schema, which a table of no row has too.
     ///
     /// # Errors
@@ -172,7 +130,10 @@ impl IntermediateTables {
         each: &mut dyn FnMut(RecordBatch) -> Result<(), PortError>,
     ) -> Result<SchemaRef, AdapterError> {
         let mut connection = self.session.connection();
-        let query = sql::read_all(&sql::intermediate(self.session.alias(), table));
+        let query = sql::read_all(&crate::qualified_table(
+            self.session.alias(),
+            &with_schema(table),
+        ));
         let described = described(connection.as_mut(), &query, &[])?;
         let unread = |error| PortError::Failed(Message::said(error));
         let mut schema = None;
@@ -184,45 +145,21 @@ impl IntermediateTables {
             .map_err(port)?;
         Ok(schema.unwrap_or(described))
     }
-
-    /// Whether the catalog has the table `mergus.stored`.
-    fn has_rows(&self, connection: &mut dyn DatabaseConnection) -> Result<bool, AdapterError> {
-        let params = [self.session.alias(), sql::MERGUS_SCHEMA, sql::STORED_TABLE]
-            .map(|text| SqlValue::Text(text.to_owned()));
-        let batches = connection
-            .query_arrow(&sql::HAS_TABLE, &params)
-            .map_err(port)?;
-        Ok(single_int(&batches, &sql::HAS_TABLE)?.unwrap_or(0) > 0)
-    }
-}
-
-/// Runs the statement `sql` with `params`.
-fn run(
-    connection: &mut dyn DatabaseConnection,
-    sql: &SqlText,
-    params: &[SqlValue],
-) -> Result<(), AdapterError> {
-    connection.execute(sql, params).map(|_| ()).map_err(port)
-}
-
-/// The staging table, quoted.
-fn quoted_stage() -> SqlText {
-    mergus_ports::quote_identifier(STAGE)
 }
 
 /// `at` as a bound `TIMESTAMPTZ`.
-fn bound(at: Timestamp) -> SqlValue {
+pub(crate) fn bound(at: Timestamp) -> SqlValue {
     let micros = at.unix_nanos().div_euclid(NANOS);
     SqlValue::TimestampTz(i64::try_from(micros).unwrap_or(i64::MAX))
 }
 
 /// The time `micros` microseconds after the Unix epoch.
-fn timestamp(micros: i64) -> Timestamp {
+pub(crate) fn timestamp(micros: i64) -> Timestamp {
     Timestamp::from_unix_nanos(i128::from(micros).saturating_mul(NANOS))
 }
 
 /// The values of column `index` of `batches`, which must be `VARCHAR` without NULL.
-fn text_column(
+pub(crate) fn text_column(
     batches: &[RecordBatch],
     index: usize,
     query: &SqlText,

@@ -17,6 +17,17 @@ pub struct DuckLakeCatalog {
     /// Whether its data files are encrypted, each with a key the catalog keeps
     /// (MG-REQ-0543.2). A new catalog is made so.
     pub encrypted: bool,
+    /// Who the versions it makes say wrote them (MG-REQ-0552.1); `None` when they say nobody.
+    pub writer: Option<Writer>,
+}
+
+/// Who writes to a DuckLake catalog, as its versions say (MG-REQ-0552.1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Writer {
+    /// Who asked for it, as the audit log names them.
+    pub who: String,
+    /// The id of its run.
+    pub run_id: String,
 }
 
 /// The schema of a PostgreSQL database that holds the catalog of a store (MG-REQ-0532.3).

@@ -8,11 +8,11 @@ use arrow::array::{Array, AsArray};
 use arrow::datatypes::Int64Type;
 use mergus_adapter::VersionRef;
 use mergus_catalog::{Grain, Partitioning, PeriodRows, PeriodVersion, period_tokens};
-use mergus_ports::{DatabaseConnection, SqlText, SqlValue, quote_identifier, sql};
+use mergus_ports::{DatabaseConnection, SqlText, quote_identifier, sql};
 use mergus_project::{Effective, PartitionBy, ReadProject};
 use serde_json::Value;
 
-use super::place::Place;
+use super::place::{Place, Staged};
 
 /// The `partition_by` of the model `model` of `read`: its column and its grain.
 pub(super) fn partition_by(read: &ReadProject, model: &str) -> Option<(String, Grain)> {
@@ -36,6 +36,8 @@ pub(super) fn partition_by(read: &ReadProject, model: &str) -> Option<(String, G
 pub(super) struct Partitioned<'a> {
     /// Where it is read.
     pub(super) place: Place<'a>,
+    /// Where the rows the publication wrote are, until it commits them.
+    pub(super) staged: Staged<'a>,
     /// The partition column.
     pub(super) column: &'a str,
     /// The grain of its periods.
@@ -111,26 +113,20 @@ fn period_counts(
     version: &VersionRef,
 ) -> Result<Vec<(String, u64)>, Text> {
     let period = period_expression(table);
-    let (source, version) = (table.place.relation(), table.place.at(version));
-    let snapshot: i64 = version
-        .as_str()
-        .parse()
-        .map_err(|_| text!("publish-not-a-snapshot", version = version.as_str()))?;
+    let (source, params) = table.place.source(Some(version), table.staged)?;
     let sql = sql!(
-        "SELECT period, count(*) AS rows FROM (SELECT {period} AS period FROM {source} \
-         AT (VERSION => ?)) WHERE period IS NOT NULL GROUP BY period ORDER BY period",
+        "SELECT period, count(*) AS rows FROM (SELECT {period} AS period FROM {source}) \
+         WHERE period IS NOT NULL GROUP BY period ORDER BY period",
         period,
         source
     );
-    let batches = connection
-        .query_arrow(&sql, &[SqlValue::Integer(snapshot)])
-        .map_err(|error| {
-            text!(
-                "publish-periods-unreadable",
-                table = table.place.physical,
-                error = error.text::<Text, _>()
-            )
-        })?;
+    let batches = connection.query_arrow(&sql, &params).map_err(|error| {
+        text!(
+            "publish-periods-unreadable",
+            table = table.place.physical,
+            error = error.text::<Text, _>()
+        )
+    })?;
     read_counts(&batches)
 }
 
@@ -211,6 +207,7 @@ mod tests {
             metadata: dir.join("metadata.ducklake").display().to_string(),
             data_path: dir.join("data").display().to_string(),
             encrypted: false,
+            writer: None,
         };
         match connection.attach_ducklake(&catalog, &mergus_ports::DuckLakeAccess::default()) {
             Ok(()) => Some(connection),
@@ -271,6 +268,7 @@ mod tests {
         let at = sales(connection);
         let table = |column, grain, token, written, previous| Partitioned {
             place: Place::own("gold.s.t"),
+            staged: &|_| None,
             column,
             grain,
             token,

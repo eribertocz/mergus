@@ -51,6 +51,7 @@ fn mg_req_1002_a_store_not_reached_does_not_tell_its_connection() {
             metadata: format!("postgres:{connection}"),
             data_path: "data".to_owned(),
             encrypted: false,
+            writer: None,
         };
         for read_only in [true, false] {
             let access = DuckLakeAccess {
@@ -106,6 +107,7 @@ fn mg_req_0543_3_a_store_is_encrypted_or_not_as_it_was_made() {
             metadata: format!("sqlite:{}", file.display()),
             data_path: format!("{}/", folder.join("data").display()),
             encrypted,
+            writer: None,
         };
         let detach = sql!("DETACH store");
         session.attach_ducklake(&catalog(made), &access).unwrap();

@@ -105,7 +105,7 @@ impl ProjectChecks<'_> {
         let mut connection = self.gold.session.connection();
         connection.interrupt_on(self.ports.cancel);
         let mut plans = Vec::new();
-        for check in checks {
+        for check in checks.iter().filter(|check| check.is_summary()) {
             let summary = check
                 .summary()
                 .map_err(|error| failure(&check.target, SUMMARY_MEMBER_MISSING, error.text()))?;
@@ -164,6 +164,7 @@ impl ProjectChecks<'_> {
         };
         let table = Partitioned {
             place: base.place,
+            staged: &|table| self.gold.session.staged(table),
             column: base.column,
             grain: base.grain,
             token,

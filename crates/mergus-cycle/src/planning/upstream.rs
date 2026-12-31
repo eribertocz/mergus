@@ -18,7 +18,7 @@ use mergus_quality::named_models;
 use super::plan;
 use crate::reuse::Reuse;
 use crate::stages::Stage;
-use crate::{CycleError, Stop, find_model, readers};
+use crate::{CycleError, Stop, StoredResults, find_model, readers};
 
 /// The code of a published model left out of a selection that has no current result
 /// (MG-REQ-0717.3).
@@ -165,15 +165,15 @@ pub(super) fn stale(
 
 /// The file of the current result of each published model that `planned`, made for `request`,
 /// reads, itself or through the tests of `tests`, and leaves out: its candidate in work, one of
-/// the results available to `request`, or its pinned table of `prod` when its definition is
-/// reused, which `earlier` holds once it was read.
+/// the results available to `request`, its table of `store` (MG-REQ-0531.2), or its pinned table of
+/// `prod` when its definition is reused; `earlier` holds what was read of the last two.
 ///
 /// # Errors
 ///
 /// Stops with the diagnostics of those that have none, or that cannot be read, and with
 /// [`CycleError::Internal`] for a plan that cannot be made.
 pub(crate) fn results(
-    stage: &Stage<'_, '_>,
+    (stage, store): (&Stage<'_, '_>, &StoredResults<'_>),
     (request, planned, tests): (&PlanRequest, &Plan, &TestPlan),
     earlier: &Left,
 ) -> Result<Left, Stop> {
@@ -189,7 +189,7 @@ pub(crate) fn results(
     if !stale.is_empty() {
         return Err(stale.into());
     }
-    let (mut found, mut pinned) = (Left::default(), BTreeSet::new());
+    let (mut found, mut elsewhere) = (Left::default(), BTreeSet::new());
     let steps = wide.document().steps.iter();
     for step in steps.filter(|step| left.contains(&step.model)) {
         let model = step.model.clone();
@@ -201,9 +201,16 @@ pub(crate) fn results(
         } else if let (Some(file), None) = (earlier.files.get(&model), earlier.kept.get(&model)) {
             found.files.insert(model, file.clone());
         } else {
-            pinned.insert(model);
+            elsewhere.insert(model);
         }
     }
+    let scratch = cycle.scratch();
+    let stored = store.stored_files(&wide, &request.stored, &elsewhere, scratch)?;
+    let pinned: BTreeSet<String> = elsewhere
+        .into_iter()
+        .filter(|model| !stored.contains_key(model))
+        .collect();
+    found.files.extend(stored);
     if let (Some(reuse), false) = (stage.reuse, pinned.is_empty()) {
         let read = pinned_results(stage, reuse, request, &pinned)?;
         found.files.extend(read);

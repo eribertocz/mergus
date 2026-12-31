@@ -1,31 +1,27 @@
-//! A project with a stored intermediate on a real DuckLake catalog, and its runs.
+//! A project with stored results on a real DuckLake catalog.
 
-use mergus_contracts::Text;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use arrow::array::{ArrayRef, AsArray, Int64Array, RecordBatch};
+use arrow::array::{ArrayRef, AsArray, Int64Array, RecordBatch, RecordBatchIterator};
 use arrow::datatypes::Int64Type;
 use arrow::ipc::reader::FileReader;
-use arrow::ipc::writer::FileWriter;
-use mergus_adapter_ducklake::STORE;
-use mergus_cycle::{
-    Executed, IntermediatePorts, Intermediates, ModelWork, ReadPorts, Run, RunError, StepContext,
-    Work, plan_project, read_project,
-};
+use mergus_adapter::{StorageAdapter, WriteMode};
+use mergus_adapter_ducklake::{Beside, DuckLakeAdapter, STORE, StoredRow};
+use mergus_cycle::{ReadPorts, StoredResults, plan_project, read_project};
 use mergus_load::CatalogSecrets;
-use mergus_plan::{Plan, PlanRequest, StepFailure, StoredTable};
+use mergus_plan::{Plan, PlanRequest};
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealSqlParser};
 use mergus_ports::{
-    CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
-    Environment, FileSystem, PortError, Timestamp, sql,
+    Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
+    Environment, FileSystem, PortError, Timestamp,
 };
 use mergus_project::ReadProject;
 use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimKeychain};
 
-use crate::run_cycle::fixture::{ERP, cleared};
+use crate::run_cycle::fixture::ERP;
 
 /// A project with a store outside it, and what its runs read and write through.
 pub struct Store {
@@ -34,43 +30,6 @@ pub struct Store {
     pub clock: SimClock,
     /// How many times the raw table `base` reads was loaded.
     pub loads: Cell<u32>,
-}
-
-/// The work of a model whose result is the column `id` with these values.
-struct Rows(Vec<i64>);
-
-impl ModelWork for Rows {
-    fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
-        let failed = |message: String| StepFailure {
-            rule: None,
-            name: context.model.to_owned(),
-            code: None,
-            message: Text::verbatim(message),
-        };
-        let column: ArrayRef = Arc::new(Int64Array::from(self.0.clone()));
-        let batch = RecordBatch::try_from_iter([("id", column)])
-            .map_err(|error| failed(error.to_string()))?;
-        let target = RealFileSystem
-            .create(context.output)
-            .map_err(|error| failed(error.to_string()))?;
-        FileWriter::try_new(target, &batch.schema())
-            .and_then(|mut writer| {
-                if batch.num_rows() > 0 {
-                    writer.write(&batch)?;
-                }
-                writer.finish()
-            })
-            .map_err(|error| failed(error.to_string()))
-    }
-}
-
-/// The works of `values`, by model.
-pub fn works(values: &[(&str, &[i64])]) -> BTreeMap<String, Box<dyn ModelWork>> {
-    let works = values.iter().map(|(model, ids)| {
-        let work: Box<dyn ModelWork> = Box::new(Rows(ids.to_vec()));
-        ((*model).to_owned(), work)
-    });
-    works.collect()
 }
 
 #[cfg(test)]
@@ -148,6 +107,7 @@ impl Store {
             metadata: format!("sqlite:{}", directory.join("catalog.sqlite").display()),
             data_path: format!("{}/", directory.join("data").display()),
             encrypted: false,
+            writer: None,
         }
     }
 
@@ -177,17 +137,13 @@ impl Store {
         read_project(&ports, &self.root()).unwrap()
     }
 
-    /// The store of the project, seen from `environment`.
-    pub fn open(&self, environment: &str) -> Intermediates<'_> {
-        self.open_on(&self.database, environment)
+    /// The store of the project.
+    pub fn open(&self) -> StoredResults<'_> {
+        self.open_on(&self.database)
     }
 
     /// [`Store::open`], through `database`.
-    pub fn open_on<'a>(
-        &'a self,
-        database: &'a dyn Database,
-        environment: &str,
-    ) -> Intermediates<'a> {
+    pub fn open_on<'a>(&'a self, database: &'a dyn Database) -> StoredResults<'a> {
         let (variables, keychain) = (
             SimEnvironment::new([] as [(&str, &str); 0], None),
             SimKeychain::new(),
@@ -201,24 +157,20 @@ impl Store {
                 ClockFaults::default(),
             )),
             witness: None,
-        };
-        let ports = IntermediatePorts {
-            database,
-            files: &RealFileSystem,
-            clock: &self.clock,
+            writer: None,
         };
         let project = self.read();
         let place = (project.root.as_path(), &project.configuration);
-        Intermediates::open(ports, &secrets, place, environment).unwrap()
+        StoredResults::open((database, &RealFileSystem), &secrets, place).unwrap()
     }
 
-    /// The tables the store holds, as `environment` sees them.
-    pub fn stored(&self, environment: &str) -> BTreeMap<String, StoredTable> {
-        self.open(environment).stored().unwrap()
+    /// The fingerprint of each table that the store holds.
+    pub fn stored(&self) -> BTreeMap<String, String> {
+        self.open().stored().unwrap()
     }
 
     /// The plan of every model in `environment`, made from the tables `stored`.
-    pub fn plan(&self, environment: &str, stored: &BTreeMap<String, StoredTable>) -> Plan {
+    pub fn plan(&self, environment: &str, stored: &BTreeMap<String, String>) -> Plan {
         let project = self.read();
         let names = project.models.iter().map(|m| m.options.name.clone());
         let mut request = PlanRequest::new("0.8.0", environment, names.collect());
@@ -228,54 +180,43 @@ impl Store {
         plan_project(&project, &request, &BTreeSet::new()).unwrap()
     }
 
-    /// Runs `plan` in `environment` with `works`.
-    pub fn run(
-        &self,
-        environment: &str,
-        plan: &Plan,
-        works: BTreeMap<String, Box<dyn ModelWork>>,
-    ) -> Result<Executed, RunError> {
-        let work = self.dir.join("work");
-        let run = Run::begin(&RealFileSystem, &work, "run1", CancelToken::new()).unwrap();
-        let adopted = run.adopt(plan).unwrap();
-        let mut work = Work {
-            raw_snapshot: None,
-            models: self.open(environment).storing(plan, works),
-            bytes_scanned: None,
-        };
-        let result = run.execute(&adopted, &cleared(), &mut work);
-        drop(work);
-        drop(run.finish(Ok(Executed::Cancelled)));
-        result
-    }
-
-    /// The model, the environment and the time of writing, in microseconds, of each stored table.
-    pub fn rows(&self) -> Vec<(String, String, i64)> {
-        let mut session = self.attach(&self.dir.join("store"), true).unwrap();
-        let query = sql!(
-            "SELECT model, environment, epoch_us(written_at) \
-                     FROM mergus_store.mergus.stored ORDER BY model"
-        );
-        let mut rows = Vec::new();
-        for batch in session.query_arrow(&query, &[]).unwrap() {
-            let (models, owners) = (batch.column(0), batch.column(1));
-            for row in 0..batch.num_rows() {
-                rows.push((
-                    models.as_string::<i32>().value(row).to_owned(),
-                    owners.as_string::<i32>().value(row).to_owned(),
-                    batch.column(2).as_primitive::<Int64Type>().value(row),
-                ));
-            }
+    /// Stores the results `values` of `plan`, by model, as a publication of `environment` does.
+    pub fn keep(&self, environment: &str, plan: &Plan, values: &[(&str, &[i64])]) {
+        let place = self.dir.join("store");
+        RealFileSystem.create_dir_all(&place).unwrap();
+        let clock = Arc::new(SimClock::new(1, self.clock.now(), ClockFaults::default()));
+        let mut store =
+            DuckLakeAdapter::open(&self.database, &Self::catalog(&place), clock).unwrap();
+        let mut beside = Beside::default();
+        for (model, ids) in values {
+            let steps = &plan.document().steps;
+            let step = steps.iter().find(|step| step.model == *model).unwrap();
+            let row = StoredRow {
+                physical: plan.table(model).unwrap(),
+                model: (*model).to_owned(),
+                fingerprint: step.fingerprint.clone(),
+                environment: environment.to_owned(),
+                written_at: self.clock.now(),
+            };
+            let column: ArrayRef = Arc::new(Int64Array::from(ids.to_vec()));
+            let batch = RecordBatch::try_from_iter([("id", column)]).unwrap();
+            let schema = batch.schema();
+            let batches = Box::new(RecordBatchIterator::new([Ok(batch)], schema));
+            store
+                .write(&row.table(), WriteMode::Replace, batches)
+                .unwrap();
+            beside.stored.push(row);
         }
-        rows
+        store.beside(beside);
+        store.commit().unwrap();
     }
 
     /// The values `plan`, made from the tables `stored` of `store`, reads for the model `codes`.
     pub fn values(
         &self,
-        store: &Intermediates<'_>,
+        store: &StoredResults<'_>,
         plan: &Plan,
-        stored: &BTreeMap<String, StoredTable>,
+        stored: &BTreeMap<String, String>,
     ) -> Vec<i64> {
         let wanted = BTreeSet::from(["intermediate.codes".to_owned()]);
         let files = store

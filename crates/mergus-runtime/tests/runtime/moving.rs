@@ -217,6 +217,7 @@ fn mg_req_0544_1_a_rollback_moves_the_names_back() {
             metadata: format!("sqlite:{}", folder.join("catalog.sqlite").display()),
             data_path: format!("{}/", folder.join("data").display()).replace('\\', "/"),
             encrypted: false,
+            writer: None,
         };
         let mut session = machine.server.connect(&DatabaseLocation::InMemory).unwrap();
         session

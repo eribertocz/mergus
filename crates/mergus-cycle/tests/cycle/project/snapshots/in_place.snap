@@ -42,7 +42,7 @@ RunReport {
     ),
     warnings: [],
 }
-$ StepRequest { model: "intermediate.cities", step: None, offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.cities", step: None, offset: 0, limit: 10, at: None }
 PreviewedStep {
     step: "intermediate.cities",
     page: Page {

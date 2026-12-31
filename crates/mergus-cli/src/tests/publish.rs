@@ -117,13 +117,8 @@ fn validation(args: &[String]) -> Value {
     })
 }
 
-/// A source (raw), intermediate models and gold models; the source is not read, so the run
-/// extracts nothing.
-const MODELS: [(&str, &str); 10] = [
-    (
-        "code/sources/shop.toml",
-        "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"shop\" }\n[tables.orders]\n",
-    ),
+/// Intermediate models and gold models that read no raw: a run loads nothing.
+const MODELS: [(&str, &str); 9] = [
     (
         "code/models/stg_orders.model.yaml",
         "pauta: 1\nname: intermediate.stg_orders\ncode: {duckdb: stg_orders.sql}\n\
@@ -200,6 +195,7 @@ pub(super) fn lake(test: &str) -> Option<(PathBuf, RealDatabase)> {
         metadata: format!("sqlite:{}", gold.join("probe.sqlite").display()),
         data_path: format!("{}/", gold.join("data").display()),
         encrypted: false,
+        writer: None,
     };
     match connection.attach_ducklake(&probe, &mergus_ports::DuckLakeAccess::default()) {
         Ok(()) => Some((gold, database)),
@@ -288,14 +284,12 @@ fn mg_req_0719_run_publishes_gold() {
         .find(|t| t.name == "gold.sales.orders");
     assert_eq!(orders.and_then(|t| t.row_count), Some(3));
 
-    // A second run computes nothing and publishes again, keeping every gold table.
+    // A second run finds nothing changed: it publishes nothing (MG-REQ-0757.4).
     let again = run_on(&files, &database, 8, &["run", "--json"]);
     assert_eq!(again.exit, 0, "{again:?}");
     assert!(again.of("step_started").is_empty(), "{again:?}");
-    let second = published(&files).unwrap();
-    assert_ne!(second.manifest_id, manifest.manifest_id);
-    let kept: BTreeSet<String> = second.tables.iter().map(|t| t.name.clone()).collect();
-    assert_eq!(kept, gold_names());
+    assert!(again.of("published").is_empty(), "{again:?}");
+    assert_eq!(published(&files).unwrap(), manifest);
 }
 
 #[test]

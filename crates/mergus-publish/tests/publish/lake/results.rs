@@ -69,7 +69,8 @@ fn mg_req_0803_4_a_run_tests_what_it_computes_or_publishes() {
     let all = ["gold.sales.sold", stored[0], stored[1]];
     assert_eq!(tested(&plan, &tests), all);
 
-    // Every result is in work, and none is published or in the store.
+    // Every result is in work, where its tests passed, and none is published: only what is
+    // published is tested again.
     let models = [
         "intermediate.customers",
         "intermediate.orders",
@@ -77,13 +78,13 @@ fn mg_req_0803_4_a_run_tests_what_it_computes_or_publishes() {
     ];
     let available: BTreeSet<String> = models.map(|model| fingerprint(&plan, model)).into();
     let (_, plan, tests) = planned(&lake, &available);
-    assert_eq!(tested(&plan, &tests), all);
+    assert_eq!(tested(&plan, &tests), ["gold.sales.sold"]);
     let withheld = tests.withheld();
-    assert_eq!(tested(&plan, &withheld), stored);
+    assert_eq!(tested(&plan, &withheld), [""; 0]);
 
     lake.publish("run1", PROD, &["gold.sales.sold"]);
     let (_, plan, tests) = planned(&lake, &available);
-    assert_eq!(tested(&plan, &tests), stored);
+    assert_eq!(tested(&plan, &tests), [""; 0]);
 
     // The table published holds another result of the same definition.
     let entry = lake.entry(PROD, "gold.sales.sold");
@@ -97,7 +98,7 @@ fn mg_req_0803_4_a_run_tests_what_it_computes_or_publishes() {
     let other = text.replace(&print, &"1".repeat(64));
     lake.files.write(&path, other.as_bytes()).unwrap();
     let (_, plan, tests) = planned(&lake, &available);
-    assert_eq!(tested(&plan, &tests), all);
+    assert_eq!(tested(&plan, &tests), ["gold.sales.sold"]);
     lake.publish("run2", PROD, &["gold.sales.sold"]);
     let now = lake.entry(PROD, "gold.sales.sold");
     assert_eq!(now.physical, entry.physical);

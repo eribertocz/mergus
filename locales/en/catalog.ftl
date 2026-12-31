@@ -10,7 +10,6 @@ catalog-location = the manifest `{ $manifest_id }` has a location at `{ $pointer
 catalog-already-exists = the catalog document `{ $key }` already exists and is never overwritten
 catalog-conflict = another publication moved the pointer of environment `{ $environment }` first; this run published nothing
 catalog-malformed-pointer = the pointer `{ $key }` is malformed
-catalog-malformed-pending = the pending record `{ $key }` is malformed
 catalog-malformed-withdrawal = the withdrawn marker `{ $key }` is malformed
 catalog-not-found = the catalog document `{ $key }` does not exist
 catalog-state-version = `{ $key }` holds state version { $found }, and this binary uses state version { $binary }

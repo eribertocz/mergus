@@ -1,13 +1,13 @@
 //! Step 4 of stage 6: the summary tables, built only from the checks of kind `summary` of
-//! `integrity_checks` (MG-REQ-0237), written with `replace` and committed in one more
-//! snapshot (MG-REQ-0258.2), then verified by their checks on that snapshot (MG-REQ-0237.6).
+//! `integrity_checks` (MG-REQ-0237), written with `replace` for the one commit of the publication
+//! (MG-REQ-0906), and verified by their checks before it (MG-REQ-0237.6).
 
 use mergus_contracts::text;
 use std::collections::BTreeSet;
 
 use arrow::array::{RecordBatch, RecordBatchIterator};
 use arrow::datatypes::SchemaRef;
-use mergus_adapter::{BatchStream, StorageAdapter, VersionRef, WriteMode};
+use mergus_adapter::{BatchStream, VersionRef, WriteMode};
 use mergus_catalog::PeriodVersion;
 use mergus_contracts::generated::mergus_manifest_v1::{QualityStatus, Table, TableLevel};
 use mergus_menura::{Check, SummaryRange};
@@ -15,8 +15,8 @@ use mergus_plan::StepFailure;
 
 use super::error::{PublicationStep, PublishError};
 use super::integrity::{CheckResult, CheckStatus, Integrity, OmitCause, OmittedCheck};
-use super::pending::{Restored, extend_record};
 use super::stage::{PublicationChecks, Stage6, Stop, Verified, proceed};
+use super::store::PublicationStore;
 
 /// The code of a check of kind `summary` that lacks `coverage_grain` or `base`
 /// (MG-REQ-0237.2): exit code 1.
@@ -66,7 +66,7 @@ impl SummaryRows {
     }
 }
 
-/// A summary that step 4 built and committed.
+/// A summary that step 4 built and wrote.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuiltSummary {
     /// What was built.
@@ -98,6 +98,8 @@ pub(super) type Written = Vec<(Table, Option<VersionRef>)>;
 pub(super) struct Entries {
     /// Each table, with the version at which this run wrote it.
     pub(super) written: Written,
+    /// The names of those that this run only wrote again as they were.
+    pub(super) back: BTreeSet<String>,
     /// The level of each table.
     pub(super) levels: Vec<TableLevel>,
     /// The model of each table; a summary's is its name.
@@ -106,23 +108,21 @@ pub(super) struct Entries {
     pub(super) expected: Vec<String>,
 }
 
-/// Step 4 on the `version` committed in step 2: plans the summaries to build, runs each
-/// build, writes the results with `replace` and commits them in one more snapshot, then runs
-/// each summary's check on that snapshot (MG-REQ-0237.6). A build or check that does not run
-/// to completion is omitted (MG-REQ-0237.9). Under `strict_integrity`, a summary check that
-/// returned rows blocks the publication (MG-REQ-0237.8).
+/// Step 4 on `version`, which the publication is about to commit: plans the summaries to build, runs
+/// each build, writes the results with `replace`, then runs each summary's check on them
+/// (MG-REQ-0237.6). A build or check that does not run to completion is omitted (MG-REQ-0237.9).
+/// Under `strict_integrity`, a summary check that returned rows blocks the publication
+/// (MG-REQ-0237.8).
 ///
-/// Returns the version the manifest pins, the new snapshot when a summary was committed
-/// (MG-REQ-0258.2), and what step 6 needs.
+/// Returns what step 6 needs.
 pub(super) fn step4(
     stage: &Stage6<'_>,
-    gold: &mut dyn StorageAdapter,
+    gold: &mut dyn PublicationStore,
     checks: &mut dyn PublicationChecks,
     version: &VersionRef,
     verified: &Verified,
     entries: &mut Entries,
-    restored: &Restored,
-) -> Result<(VersionRef, Summaries), Stop> {
+) -> Result<Summaries, Stop> {
     let written: BTreeSet<String> = entries
         .written
         .iter()
@@ -134,24 +134,15 @@ pub(super) fn step4(
         .map_err(PublishError::check(STEP))?;
     let mut summaries = Summaries::default();
     let rows = build(stage, checks, version, plans, &mut summaries)?;
-    if rows.is_empty() {
-        return Ok((version.clone(), summaries));
-    }
-    proceed(stage)?;
-    let names = rows.iter().map(|(plan, _)| plan.name.clone());
-    extend_record(stage, restored, names)?;
     for (plan, built) in &rows {
+        proceed(stage)?;
         let writing = text!("publish-to-write", table = &plan.name);
         gold.write(&plan.name, WriteMode::Replace, built.stream())
             .map_err(PublishError::gold(stage.location, STEP, writing))?;
     }
-    let committing = text!("publish-to-commit");
-    let snapshot = gold
-        .commit()
-        .map_err(PublishError::gold(stage.location, STEP, committing))?;
     for (plan, built) in rows {
-        entries.add(&plan, built.count(), &snapshot)?;
-        verify(stage, checks, &snapshot, plan, &mut summaries)?;
+        entries.add(&plan, built.count(), version)?;
+        verify(stage, checks, version, plan, &mut summaries)?;
     }
     if stage.strict_integrity
         && let Some(failure) = summaries.strict().strict_failure()
@@ -162,7 +153,7 @@ pub(super) fn step4(
         }
         .into());
     }
-    Ok((snapshot, summaries))
+    Ok(summaries)
 }
 
 /// Runs the build of each of `plans` on `version`; a build that does not run to completion
@@ -188,7 +179,7 @@ fn build(
     Ok(rows)
 }
 
-/// Runs the check of the summary of `plan`, committed at `snapshot`. When its base lists no
+/// Runs the check of the summary of `plan`, written in `snapshot`. When its base lists no
 /// period, the summary is empty, its check does not run and it is omitted from the state
 /// (MG-REQ-0237.5).
 fn verify(

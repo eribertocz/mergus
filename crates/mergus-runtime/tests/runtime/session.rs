@@ -211,6 +211,7 @@ impl Machine {
             metadata: format!("sqlite:{}", self.directory.join("probe.sqlite").display()),
             data_path: format!("{}/", self.directory.join("probe").display()),
             encrypted: false,
+            writer: None,
         };
         match connection.attach_ducklake(&probe, &mergus_ports::DuckLakeAccess::default()) {
             Ok(()) => true,

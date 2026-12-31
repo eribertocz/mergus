@@ -1,7 +1,7 @@
 ---
 source: crates/mergus-cycle/tests/cycle/project/computed.rs
 ---
-$ StepRequest { model: "intermediate.orders", step: None, offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.orders", step: None, offset: 0, limit: 10, at: None }
 refused:
 Diagnostic { code: "MG-0661", rule: Some("T217"), warning: false, message: "`code/sources/sales.model.yaml` line 2: nothing was loaded into `raw.sales` yet (Pauta T217)", location: Some(Location { file: "code/sources/sales.model.yaml", line: Some(2), column: None }), hint: None, next: [], source: None }
 
@@ -48,7 +48,7 @@ RunReport {
     ),
     warnings: [],
 }
-$ StepRequest { model: "intermediate.orders", step: None, offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.orders", step: None, offset: 0, limit: 10, at: None }
 PreviewedStep {
     step: "intermediate.orders",
     page: Page {
@@ -76,7 +76,7 @@ PreviewedStep {
     },
     warnings: [],
 }
-$ StepRequest { model: "intermediate.orders", step: None, offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.orders", step: None, offset: 0, limit: 10, at: None }
 refused:
 Diagnostic { code: "MG-0661", rule: Some("T217"), warning: false, message: "`code/sources/sales.model.yaml` line 2: nothing was loaded into `raw.sales` yet (Pauta T217)", location: Some(Location { file: "code/sources/sales.model.yaml", line: Some(2), column: None }), hint: None, next: [], source: None }
 
@@ -106,7 +106,7 @@ RunReport {
     ),
     warnings: [],
 }
-$ StepRequest { model: "intermediate.orders", step: None, offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.orders", step: None, offset: 0, limit: 10, at: None }
 PreviewedStep {
     step: "intermediate.orders",
     page: Page {

@@ -14,6 +14,7 @@ mod shared;
 mod shown;
 mod story;
 mod told;
+mod versions;
 
 use std::cell::RefCell;
 use std::fmt::Write as _;
@@ -23,8 +24,8 @@ use std::sync::Arc;
 
 use mergus_cycle::{
     Asked, CycleError, CyclePorts, Limits, Loading, ProjectView, ReadPorts, Reuse, Run, Stage,
-    StepRequest, Stop, WorkContext, check_run, plan_run, preview_step, raw_inputs, read_project, reused,
-    run_stages, selected, stores,
+    StepRequest, Stop, WorkContext, check_run, plan_run, preview_step, raw_inputs, read_project,
+    reused, run_stages, selected, stores,
 };
 use mergus_ports::real::{
     RealDatabase, RealEnvironment, RealFileSystem, RealPython, RealRandom, RealSqlParser,
@@ -157,6 +158,7 @@ impl Machine {
             database: Some(&self.database),
             witness: None,
             env: self.env,
+            writer: None,
         }
     }
 
