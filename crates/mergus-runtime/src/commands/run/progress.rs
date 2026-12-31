@@ -83,14 +83,11 @@ fn unwritten(error: CommandError) -> CycleError {
 
 impl RunProgress for Progress<'_, '_> {
     /// Keeps `plan` and its models for the run report (MG-REQ-1106.2, MG-REQ-1106.3).
-    fn planned(&mut self, plan: &Plan, read: &ReadProject) {
+    fn planned(&mut self, plan: &Plan, _: &ReadProject) {
         self.output.planned(|planned| {
             planned.plan_id = Some(plan.plan_id().to_owned());
             planned.models = report::models(plan);
         });
-        if let Some(ops) = self.output.ops() {
-            ops.keep_models(plan, read);
-        }
     }
 
     /// Keeps the gates checked for the run report (MG-REQ-1106.4).

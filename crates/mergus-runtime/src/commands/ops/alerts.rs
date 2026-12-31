@@ -12,7 +12,6 @@ use mergus_ops::alerts::{
 use mergus_ops::{
     FreshnessFacts, JournalLines, LOAD_FAILED, LineKind, OpsSettings, freshness_facts,
 };
-use mergus_plan::Plan;
 use mergus_ports::{Clock, Database, Environment, FileSystem, Keychain, Network, Random};
 use mergus_project::{Effective, ReadProject, SecretForm};
 use mergus_publish::{breach_findings, current_manifest, fresh_tables, in_breach, with_loads};
@@ -68,8 +67,8 @@ struct Place<'p> {
 }
 
 impl Ops<'_> {
-    /// Keeps the project `read`, for the check of alerts of a run that plans nothing because raw is
-    /// not complete.
+    /// Keeps the graph of the models of `read` and their owners for the check of alerts, also of a
+    /// run that plans nothing because raw is not complete.
     pub(crate) fn keep_project(&mut self, read: &ReadProject) {
         let models = read.models.iter();
         let inputs = models.map(|model| (model.options.name.clone(), model.inputs.clone()));
@@ -88,14 +87,6 @@ impl Ops<'_> {
             (table.table.clone(), lacking)
         });
         self.alerts.missing = tables.collect();
-    }
-
-    /// Keeps the model graph of `plan` and the owners of its models in `read` for the check
-    /// of alerts.
-    pub(crate) fn keep_models(&mut self, plan: &Plan, read: &ReadProject) {
-        let steps = plan.document().steps.iter();
-        let inputs = steps.map(|step| (step.model.clone(), step.inputs.clone()));
-        self.alerts.keep(inputs.collect(), read);
     }
 
     /// The ops of a run followed by `retries_left` retries, from `--retries-left`, for the

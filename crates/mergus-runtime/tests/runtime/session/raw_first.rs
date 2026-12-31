@@ -298,20 +298,22 @@ fn mg_req_0469_3_a_long_table_without_a_key_is_told() {
     machine.write(bank, &declared.replace("key = \"id\"\n", ""));
     ask!(machine, run, RunRequest, one());
     let told = |machine: &mut Machine| {
-        let told = machine.story.borrow().len();
-        ask!(machine, validate, ValidateRequest);
-        let said = machine.story.borrow_mut().split_off(told);
-        said.matches("\"code\":\"MG-0430\"").count()
+        let found = ask!(machine, validate, ValidateRequest).diagnostics;
+        let long = found.into_iter().filter(|found| found.code == "MG-0430");
+        let places = long.map(|found| found.location.unwrap());
+        places
+            .map(|place| (place.file, place.line))
+            .collect::<Vec<_>>()
     };
-    assert_eq!(told(&mut machine), 0);
+    assert_eq!(told(&mut machine), []);
     operations_change(
         &machine,
         "UPDATE operations.loads SET started_at = \
              strftime(finished_at::TIMESTAMP - INTERVAL 11 MINUTE, '%Y-%m-%dT%H:%M:%S.%gZ')",
     );
-    assert_eq!(told(&mut machine), 1);
+    assert_eq!(told(&mut machine), [(bank.to_owned(), Some(4))]);
     machine.write(bank, &declared);
-    assert_eq!(told(&mut machine), 0);
+    assert_eq!(told(&mut machine), []);
 }
 
 #[test]
