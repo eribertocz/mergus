@@ -193,6 +193,8 @@ fn mg_req_0906_4_a_publication_is_ended_once() {
     store
         .write_document(DocumentKind::Schema, schema, b"schema")
         .unwrap();
+    let id = first.manifest_id();
+    store.write_manifest(id, first.bytes()).unwrap();
     recording.calls();
     store.publish(&publication(&first)).unwrap();
     assert_eq!(
@@ -209,6 +211,13 @@ fn mg_req_0906_4_a_publication_is_ended_once() {
     store.publish(&later).unwrap();
     assert_eq!(fs.read(Path::new(POINTER)).unwrap(), before);
     assert_eq!(written(recording.calls()).len(), wrote);
+    // What another wrote under the same name is not of this publication.
+    let second = sealed('2', Some(&first));
+    let id = second.manifest_id();
+    store.write_manifest(id, b"of another").unwrap();
+    let refused = store.publish(&publication(&second));
+    assert!(matches!(refused, Err(CatalogError::AlreadyExists { .. })));
+    assert_eq!(fs.read(Path::new(POINTER)).unwrap(), before);
 }
 
 #[test]

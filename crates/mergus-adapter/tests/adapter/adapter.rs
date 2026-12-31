@@ -214,3 +214,13 @@ fn mg_req_0285_the_cause_of_a_told_failure_is_kept() {
     assert_eq!(cause.to_string(), "os error 28");
     assert!(failed.cause::<std::io::Error>().is_some());
 }
+
+/// MG-REQ-0906.2: what is written with a publication does not know its version until it is in.
+#[test]
+fn mg_req_0906_2_the_version_in_the_making_takes_its_name_later() {
+    let (next, seven) = (VersionRef::next(), VersionRef::new("7"));
+    assert!(next.is_next());
+    assert!(!seven.is_next());
+    let about = format!("a of {0}, b of {0}, c of 6", next.as_str());
+    assert_eq!(seven.put_in(&about), "a of 7, b of 7, c of 6");
+}

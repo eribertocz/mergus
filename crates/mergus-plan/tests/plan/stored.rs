@@ -1,7 +1,7 @@
 //! Stored results in the plan (MG-REQ-0531.2).
 
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
-use mergus_plan::{Plan, PlanRequest};
+use mergus_plan::{PHYSICAL_SUFFIX, Plan, PlanRequest};
 
 use crate::common::{fingerprint_of, planned, request, shop};
 
@@ -29,6 +29,12 @@ fn mg_req_0531_stored_result_known_by_its_fingerprint() {
     let models = shop();
     let plain = request(&["stg_orders", "fact_sales"]);
     let base = planned(&models, &plain);
+    let named = |model: &str| {
+        let suffix = &base.definition(model).unwrap()[..PHYSICAL_SUFFIX];
+        Some(format!("{model}__{suffix}"))
+    };
+    assert_eq!(base.table("stg_orders"), named("stg_orders"));
+    assert_eq!(base.table("fact_sales"), named("fact_sales"));
     for model in ["stg_orders", "fact_sales"] {
         let print = fingerprint_of(&base, model);
         assert_eq!(step(&base, model), compute);
