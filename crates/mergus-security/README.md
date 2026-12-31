@@ -32,6 +32,8 @@ Secret resolution, PII handling, hash chains.
   reaches it (MG-REQ-0006).
 - Returns every value as a `SecretString` (`secrecy`), which cannot be printed, formatted,
   serialized or logged (MG-REQ-1002).
+- Hides the values of the arguments of a command that look like a secret, in the arguments and in
+  any other text, with `arguments` and `Hidden` (MG-REQ-1002).
 - Verifies the hash chain of the audit log with `verify_audit`: every line that is not JSON,
   or whose `sequence` or `previous` does not follow the line before, is a finding
   (MG-REQ-1054.4).

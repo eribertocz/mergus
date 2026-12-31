@@ -32,8 +32,9 @@ Journal, ops tables, logs, OpenTelemetry, OpenLineage.
   `mergus_alert` document, with retries and the warning `MG-1104` (MG-REQ-1124, MG-REQ-1125).
 - Appends one entry per `run` or `backfill` to the audit log, the table
   `audit_log`: the canonical JSON of the entry with `sequence` and `previous`, the SHA-256 of
-  the line before (MG-REQ-1054, MG-REQ-1055). It never
-  expires.
+  the line before (MG-REQ-1054, MG-REQ-1055). It never expires. A run that a person let go on
+  without a table says which and why, in `without` and `reason` (MG-REQ-0755.1).
+- Finds the loads that take long, with `long_loads` (MG-REQ-0469.3).
 - Writes log lines of metadata only: names, counts, durations and codes, typed so that no
   free text or row value can be passed (MG-REQ-1103). `log_line` builds one without a file, and
   `Log::take_written` gives the lines written, for standard error with `--json`
