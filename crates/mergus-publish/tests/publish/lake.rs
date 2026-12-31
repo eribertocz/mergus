@@ -195,14 +195,18 @@ impl Lake {
         ids.flat_map(|ids| ids.iter().copied()).collect()
     }
 
-    /// Whose result of `model` the store of `prod` has, which from now on is of other data.
-    fn stored_by(&self, model: &str) -> Vec<String> {
+    /// Whose result of `model` the store of `prod` has, which from now on is of other data;
+    /// with whether it was so already.
+    fn stored_by(&self, model: &str) -> Vec<(String, bool)> {
         let mut session = self.database.connect(&DatabaseLocation::InMemory).unwrap();
         let store = own_store(&self.read(PROD)).own.catalog;
         let access = mergus_ports::DuckLakeAccess::default();
         session.attach_ducklake(&store, &access).unwrap();
         let table = mergus_ports::quote_qualified(&[&store.alias, "mergus", "stored"]);
-        let query = mergus_ports::sql!("SELECT environment FROM {table} WHERE model = ?", table);
+        let query = mergus_ports::sql!(
+            "SELECT environment, fingerprint FROM {table} WHERE model = ?",
+            table
+        );
         let model = [mergus_ports::SqlValue::Text(model.to_owned())];
         let rows = session.query_arrow(&query, &model).unwrap();
         let change = mergus_ports::sql!(
@@ -210,10 +214,16 @@ impl Lake {
             table
         );
         session.execute(&change, &model).unwrap();
-        let owners = rows
-            .iter()
-            .flat_map(|batch| batch.column(0).as_string::<i32>().iter().flatten());
-        owners.map(str::to_owned).collect()
+        let mut found = Vec::new();
+        for batch in &rows {
+            let [owners, prints] = [0, 1].map(|index| batch.column(index).as_string::<i32>());
+            let each = owners.iter().zip(prints).map(|(owner, print)| {
+                let owner = owner.unwrap().to_owned();
+                (owner, print == Some("other"))
+            });
+            found.extend(each);
+        }
+        found
     }
 
     fn write(&self, path: &str, text: &str) {

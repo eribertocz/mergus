@@ -14,7 +14,6 @@ use mergus_adapter_ducklake::{Beside, Left};
 use mergus_catalog::{DocumentKind, ManifestId, Rollback};
 use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_contracts::names::MENURA_CATALOG_STATE;
 use mergus_publish::{
     Ending, GoldTable, PublicationStep, PublicationStore, PublishError, Published, finish_left,
     publish,
@@ -26,6 +25,8 @@ use super::documents::documents;
 use super::fixture::{
     Besides, Checks, Files, GOLD, Log, catalog, clock, done, entry, levels, stage,
 };
+
+mod unchanged;
 
 /// The rows of every table at one version.
 type Contents = BTreeMap<String, Vec<i64>>;
@@ -365,44 +366,4 @@ fn mg_req_0906_4_a_record_that_cannot_be_read_stops() {
     world.lake.commit().unwrap();
     let error = world.end().unwrap_err();
     assert_eq!(error.code(), "MG-1304", "{error}");
-}
-
-/// A run that brings nothing new writes nothing: no version, no manifest (MG-REQ-0757.4).
-#[test]
-fn mg_req_0757_4_a_publication_that_changes_nothing_writes_nothing() {
-    let mut world = World::new();
-    world.schema_kept = true;
-    let first = world.run([Write(1), Write(10)], None).unwrap();
-    let from = world.log.entries().len();
-    world.clock.advance(std::time::Duration::from_secs(3_600));
-    let same = world.run([Keep(1), Keep(10)], None).unwrap();
-    assert_eq!((same.version, same.manifest_id), (None, first.manifest_id));
-    assert_eq!(world.lake.versions.len(), 1);
-    let log = world.log.entries().split_off(from);
-    assert!(
-        !log.iter().any(|entry| entry.starts_with("file ")),
-        "{log:?}"
-    );
-    // Another definition of the metrics, one table with other rows, or another state is published.
-    world.schema_kept = false;
-    assert!(
-        world
-            .run([Keep(1), Keep(10)], None)
-            .unwrap()
-            .version
-            .is_some()
-    );
-    world.schema_kept = true;
-    assert!(
-        world
-            .run([Write(2), Keep(10)], None)
-            .unwrap()
-            .version
-            .is_some()
-    );
-    let mut other = super::documents::state(MENURA_CATALOG_STATE);
-    other["document_id"]["origin"] = json!("ducklake:other");
-    world.state = Some(other);
-    let published = world.run([Keep(2), Keep(10)], None).unwrap();
-    assert!(published.version.is_some());
 }
