@@ -4,12 +4,16 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use mergus_cycle::{Executed, GoesOn, Loaded, Loading, Run, RunError, WorkContext, run_loads};
+use mergus_cycle::{
+    Executed, GoesOn, Loaded, Loading, Run, RunError, Stop, WorkContext, run_loads,
+};
 use mergus_ports::{Clock as _, quote_identifier, sql};
 
 use super::Machine;
 use super::computed::sold;
 use super::story::Told;
+
+mod lacks;
 
 /// The code of a table that its source does not have.
 const GONE: &str = "MG-0408";
@@ -66,6 +70,16 @@ fn load<'s>(
     transient: &'s dyn Fn(&str) -> bool,
     change: impl FnOnce(&mut Loading<'s>),
 ) -> Loaded {
+    asked(machine, run_id, transient, change).unwrap()
+}
+
+/// As [`load`], for a run that can be stopped before its loads end.
+fn asked<'s>(
+    machine: &'s Machine,
+    run_id: &str,
+    transient: &'s dyn Fn(&str) -> bool,
+    change: impl FnOnce(&mut Loading<'s>),
+) -> Result<Loaded, Stop> {
     let view = machine.view().unwrap();
     let work = machine.work();
     let run = Run::begin(&machine.files, &work, run_id, machine.cancel.clone()).unwrap();
@@ -80,7 +94,7 @@ fn load<'s>(
     change(&mut loading);
     let mut told = Told(String::new());
     let of = (&view.read, &view.every);
-    let loaded = run_loads(&context, &run, of, &loading, &mut told).unwrap();
+    let loaded = run_loads(&context, &run, of, &loading, &mut told);
     let _ = run.finish(Ok(Executed::Cancelled));
     loaded
 }

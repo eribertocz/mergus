@@ -145,7 +145,7 @@ pub fn load_raw(
     let phase = phase.map_err(CycleError::Port)?;
     let tables = wanted(context, project, loading)?;
     let wanted = Wanted {
-        tables: tables.as_ref(),
+        tables: Some(&tables),
         since: phase.since,
     };
     let loads = open_loads(context, project, (wanted, loading.stopped.clone()))?;
@@ -162,7 +162,7 @@ pub fn load_raw(
             let ended = completed(
                 context,
                 project,
-                (loading, &loads, tables.as_ref()),
+                (loading, &loads, &tables),
                 extracted.failed,
             )?;
             phase.end().map_err(CycleError::Port)?;
@@ -174,15 +174,14 @@ pub fn load_raw(
 }
 
 /// The names of the tables to load, those that the run does not go on without: the wanted ones,
-/// and the needed ones that never loaded. `None` for all of them.
+/// and the needed ones that never loaded.
 fn wanted(
     context: &WorkContext<'_>,
     project: Loadable<'_>,
     loading: &Loading<'_>,
-) -> Result<Option<BTreeSet<String>>, Stop> {
+) -> Result<BTreeSet<String>, Stop> {
     let (configuration, seeds) = (project.configuration, project.seeds);
     let mut tables = match &loading.wanted {
-        None if loading.without.is_empty() => return Ok(None),
         None => mergus_load::declared_names(configuration, seeds),
         Some(wanted) => {
             let mut tables = tables_read(configuration, seeds, wanted);
@@ -200,7 +199,7 @@ fn wanted(
         }
     };
     tables.retain(|table| !loading.without.contains(table));
-    Ok(Some(tables))
+    Ok(tables)
 }
 
 /// Ends `loads` of `tables`, of which `failed` did not end well: records the complete raw, or says
@@ -209,7 +208,7 @@ fn wanted(
 fn completed(
     context: &WorkContext<'_>,
     project: Loadable<'_>,
-    (loading, loads, tables): (&Loading<'_>, &RawLoads<'_>, Option<&BTreeSet<String>>),
+    (loading, loads, tables): (&Loading<'_>, &RawLoads<'_>, &BTreeSet<String>),
     mut failed: Vec<StepFailure>,
 ) -> Result<Loaded, Stop> {
     let (configuration, seeds) = (project.configuration, project.seeds);
@@ -227,7 +226,7 @@ fn completed(
         return Err(Diagnostic::of_code("MG-0722", text!("cycle-never-loaded", table)).into());
     }
     let last = loads.last_complete()?;
-    let none = tables.is_some_and(BTreeSet::is_empty) && loading.without.is_empty();
+    let none = tables.is_empty() && loading.without.is_empty();
     if none && last.is_some() {
         loads.end(None)?;
         return Ok(Loaded::default());
