@@ -4,6 +4,7 @@
 //! whole with a snapshot.
 
 mod authoring;
+mod failing;
 mod git;
 mod keyed;
 mod loaded;

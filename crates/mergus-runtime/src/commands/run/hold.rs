@@ -88,8 +88,7 @@ impl<'s> Hold<'s> {
 
     /// What `body` returns of the run cycle and what its works need, with DuckDB spilling into the
     /// private scratch directory of the run, which is removed with it (MG-REQ-1053.2), and the
-    /// lease, which the finalizer removes after the journal load and the report (MG-REQ-1102.6):
-    /// `None` when `body` failed, since then it expires.
+    /// lease, which the finalizer removes after the journal load and the report (MG-REQ-1102.6).
     pub(crate) fn working<R>(
         self,
         ports: &'s Ports<'_>,
@@ -111,10 +110,7 @@ impl<'s> Hold<'s> {
             work: self.work.to_path_buf(),
         };
         let worked = body(&context, &cycle, self.held.as_ref());
-        let left = match &worked {
-            Err(Halt::Failed(_)) => None,
-            _ => self.held.map(|held| (held.detach(), self.shared)),
-        };
+        let left = self.held.map(|held| (held.detach(), self.shared));
         (worked, left)
     }
 }
