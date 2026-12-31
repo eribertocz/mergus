@@ -53,7 +53,11 @@ fn mg_req_0755_1_a_run_goes_on_without_a_table() {
     assert!(loaded.ended.is_none(), "{:?}", loaded.ended);
     sold(&machine, &["DROP TABLE t07"]);
     let (failed, loaded) = after(&machine, ("r2", 1), |_| ());
-    assert!(error(&loaded).1.contains("fails since today"));
+    let (_, message) = error(&loaded);
+    assert!(message.contains("fails since today"), "{message}");
+    // It is told once, with why it failed.
+    assert!(message.contains("does not exist"), "{message}");
+    assert_eq!(loaded.diagnostics, []);
     let missing = &loaded.missing[0];
     assert_eq!(missing.failing_since, failed);
     let shown = missing.shown.unwrap();
