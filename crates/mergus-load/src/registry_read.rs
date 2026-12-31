@@ -180,7 +180,7 @@ fn failing_since(loads: &TableLoads, failed: &[(i64, Timestamp)]) -> Option<Time
         return None;
     }
     let ended = loads.ok_order.last().map(|(at, _)| *at);
-    let after = failed.iter().filter(|(at, _)| Some(*at) > ended);
+    let after = failed.iter().filter(|(at, _)| Some(*at) >= ended);
     after.map(|(_, started)| *started).min()
 }
 
