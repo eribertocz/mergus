@@ -254,6 +254,21 @@ mod system {
                 assert_eq!(Some(told), there, "{path}");
             }
         }
+
+        /// MG-REQ-0469.5: the room is the one that the system says, which other programs change a
+        /// little meanwhile.
+        #[test]
+        fn mg_req_0469_5_the_room_of_a_disk_is_what_the_system_says() {
+            let said = std::process::Command::new("stat")
+                .args(["--file-system", "--format=%a %S", "/"])
+                .output()
+                .unwrap();
+            let said = String::from_utf8(said.stdout).unwrap();
+            let (blocks, size) = said.trim().split_once(' ').unwrap();
+            let said = blocks.parse::<u64>().unwrap() * size.parse::<u64>().unwrap();
+            let told = super::super::free(Path::new("/")).unwrap();
+            assert!(told.abs_diff(said) < said / 4, "{told} and {said}");
+        }
     }
 }
 
