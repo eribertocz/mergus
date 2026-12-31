@@ -13,7 +13,7 @@ use super::World;
 use super::fixture::{catalog, written};
 
 /// A `catalog_state` of no relation with the contract `contract`.
-fn state(contract: &str) -> Value {
+pub fn state(contract: &str) -> Value {
     json!({
         "contract": contract,
         "contract_version": MENURA_CATALOG_STATE_VERSION,

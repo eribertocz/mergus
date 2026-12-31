@@ -195,6 +195,27 @@ impl Lake {
         ids.flat_map(|ids| ids.iter().copied()).collect()
     }
 
+    /// Whose result of `model` the store of `prod` has, which from now on is of other data.
+    fn stored_by(&self, model: &str) -> Vec<String> {
+        let mut session = self.database.connect(&DatabaseLocation::InMemory).unwrap();
+        let store = own_store(&self.read(PROD)).own.catalog;
+        let access = mergus_ports::DuckLakeAccess::default();
+        session.attach_ducklake(&store, &access).unwrap();
+        let table = mergus_ports::quote_qualified(&[&store.alias, "mergus", "stored"]);
+        let query = mergus_ports::sql!("SELECT environment FROM {table} WHERE model = ?", table);
+        let model = [mergus_ports::SqlValue::Text(model.to_owned())];
+        let rows = session.query_arrow(&query, &model).unwrap();
+        let change = mergus_ports::sql!(
+            "UPDATE {table} SET fingerprint = 'other' WHERE model = ?",
+            table
+        );
+        session.execute(&change, &model).unwrap();
+        let owners = rows
+            .iter()
+            .flat_map(|batch| batch.column(0).as_string::<i32>().iter().flatten());
+        owners.map(str::to_owned).collect()
+    }
+
     fn write(&self, path: &str, text: &str) {
         let path = at(path);
         self.files.create_dir_all(path.parent().unwrap()).unwrap();

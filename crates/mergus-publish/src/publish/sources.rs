@@ -189,7 +189,20 @@ fn quoted_part(text: &str) -> Option<(String, &str)> {
 
 #[cfg(test)]
 mod tests {
-    use super::relation_parts;
+    use mergus_sim::{DatabaseFaults, SimDatabase};
+
+    use super::{relation_parts, unpin_sources};
+
+    /// A name of one part is in no database of its own.
+    #[test]
+    fn mg_req_0234_3_only_the_databases_of_the_names_are_taken_off() {
+        let mut database = SimDatabase::new(1, DatabaseFaults::default());
+        let detach = "DETACH DATABASE IF EXISTS \"gold\"";
+        database.record_execute(detach, Vec::new(), 0);
+        let names = ["orders", "gold.sales.orders", "gold.sales.lines"];
+        unpin_sources(&mut database, names.into_iter()).unwrap();
+        assert_eq!(database.executed(), [(detach.to_owned(), Vec::new())]);
+    }
 
     #[test]
     fn mg_req_0234_3_a_source_is_read_as_menura_reads_it() {

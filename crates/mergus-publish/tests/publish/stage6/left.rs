@@ -14,6 +14,7 @@ use mergus_adapter_ducklake::{Beside, Left};
 use mergus_catalog::{DocumentKind, ManifestId, Rollback};
 use mergus_contracts::canonical_json;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_contracts::names::MENURA_CATALOG_STATE;
 use mergus_publish::{
     Ending, GoldTable, PublicationStep, PublicationStore, PublishError, Published, finish_left,
     publish,
@@ -156,6 +157,8 @@ struct World {
     random: SimRandom,
     /// The `catalog_schema` published before, kept.
     schema_kept: bool,
+    /// The `catalog_state` of the publications, instead of an empty one.
+    state: Option<serde_json::Value>,
 }
 
 #[cfg(test)]
@@ -168,6 +171,7 @@ impl World {
             clock: clock(),
             random: SimRandom::new(7),
             schema_kept: false,
+            state: None,
             log,
         }
     }
@@ -195,6 +199,7 @@ impl World {
             }
         });
         let mut checks = Checks::new(&self.log);
+        checks.state.clone_from(&self.state);
         if self.schema_kept {
             checks.schema_kept = current.as_ref().map(|it| it.schema_document_id.clone());
         }
@@ -299,6 +304,30 @@ fn mg_req_0906_4_a_withdrawn_publication_stays_so() {
     assert_eq!(world.lake.versions[2]["gold.b"], [10]);
 }
 
+/// One that began after the manifest that a rollback took away is not ended: the pointer no longer
+/// names the one before it, although nothing says that it was withdrawn itself.
+#[test]
+fn mg_req_0906_4_a_publication_after_a_withdrawn_one_is_not_ended() {
+    let mut world = World::new();
+    let first = world.run([Write(1), Write(10)], None).unwrap();
+    let second = world.run([Write(2), Write(20)], None).unwrap();
+    world.run([Write(3), Keep(20)], Some("latest")).unwrap_err();
+    let now = mergus_ports::Clock::now(&world.clock);
+    catalog(&world.files)
+        .roll_back(&Rollback {
+            environment: "prod",
+            current: &second.manifest_id,
+            target: &first.manifest_id,
+            withdrawn: std::slice::from_ref(&second.manifest_id),
+            reason: "wrong rows",
+            at: now,
+            clock: &world.clock,
+        })
+        .unwrap();
+    assert_eq!(world.end().unwrap(), None);
+    assert_eq!(world.latest(), Some(first.manifest_id));
+}
+
 /// One whose version has the documents of another store can never end: it is taken out, and the next
 /// one publishes.
 #[test]
@@ -354,7 +383,7 @@ fn mg_req_0757_4_a_publication_that_changes_nothing_writes_nothing() {
         !log.iter().any(|entry| entry.starts_with("file ")),
         "{log:?}"
     );
-    // Another definition of the metrics, or one table with other rows, is published.
+    // Another definition of the metrics, one table with other rows, or another state is published.
     world.schema_kept = false;
     assert!(
         world
@@ -371,4 +400,9 @@ fn mg_req_0757_4_a_publication_that_changes_nothing_writes_nothing() {
             .version
             .is_some()
     );
+    let mut other = super::documents::state(MENURA_CATALOG_STATE);
+    other["document_id"]["origin"] = json!("ducklake:other");
+    world.state = Some(other);
+    let published = world.run([Keep(2), Keep(10)], None).unwrap();
+    assert!(published.version.is_some());
 }
