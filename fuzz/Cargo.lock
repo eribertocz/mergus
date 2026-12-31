@@ -2000,7 +2000,9 @@ name = "mergus-command"
 version = "0.9.1"
 dependencies = [
  "mergus-contracts",
+ "mergus-ports",
  "mergus-project",
+ "serde_json",
  "thiserror",
 ]
 
@@ -2117,6 +2119,7 @@ dependencies = [
  "mergus-project",
  "mergus-security",
  "mergus-source",
+ "serde",
  "serde_json",
  "thiserror",
 ]
