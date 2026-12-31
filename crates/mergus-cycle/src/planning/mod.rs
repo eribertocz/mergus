@@ -276,7 +276,9 @@ pub fn plan_run(
     asked: Asked,
 ) -> Result<PlannedRun, Stop> {
     let Asked {
-        models, request, ..
+        models,
+        request,
+        raw,
     } = asked;
     let read = &view.read;
     let basis = basis(ports, view, request)?;
@@ -293,7 +295,7 @@ pub fn plan_run(
     }
     Ok(PlannedRun {
         joined: joined(read, &models, &plan),
-        extracted_first: extracted_first(&plan),
+        extracted_first: extracted_first(&plan, raw.as_ref()),
         missed,
         plan,
     })
@@ -322,13 +324,16 @@ fn missed(
     Ok(stale)
 }
 
-/// The steps of `plan` that read a raw table or a seed, directly or through other steps.
-fn extracted_first(plan: &Plan) -> Vec<String> {
+/// The steps of `plan` that read a table of `loaded`, the lowercase names of those that the run
+/// loads, or any of raw without it, directly or through other steps (MG-REQ-0757.1).
+fn extracted_first(plan: &Plan, loaded: Option<&BTreeSet<String>>) -> Vec<String> {
+    let loads = |input: &str| loaded.is_none_or(|tables| tables.contains(&input.to_lowercase()));
     let mut fed: BTreeSet<&str> = BTreeSet::new();
     let mut found = Vec::new();
     // Each step comes after the steps it reads.
     for step in &plan.document().steps {
-        let reads = |input: &String| is_raw(input) || fed.contains(input.as_str());
+        let reads =
+            |input: &String| (is_raw(input) && loads(input)) || fed.contains(input.as_str());
         if step.inputs.iter().any(reads) {
             fed.insert(&step.model);
             found.push(step.model.clone());

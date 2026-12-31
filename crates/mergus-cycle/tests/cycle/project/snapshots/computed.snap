@@ -127,4 +127,4 @@ $ plan ["intermediate.cities"]
   Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 6>", inputs: ["raw.sales"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
   Step { model: "intermediate.cities", model_id: "mdl_hdh7ehung6cwnxqc", fingerprint: "<hash 7>", inputs: ["intermediate.orders", "raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 joined []
-extracted first ["intermediate.orders", "intermediate.cities"]
+extracted first []
