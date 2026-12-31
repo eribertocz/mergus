@@ -1,6 +1,8 @@
 //! Raw first and whole, then the models (MG-REQ-0754 to MG-REQ-0757), on a project whose two
 //! connections have three tables.
 
+mod ended;
+
 use std::time::Duration;
 
 use mergus_ports::Clock as _;

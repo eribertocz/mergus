@@ -89,7 +89,10 @@ fn mg_req_1305_words_select_the_models_and_say_why() {
 #[test]
 fn mg_req_0757_1_the_tables_of_a_connection_are_loaded_by_its_name() {
     let machine = Machine::new(&SHOP);
-    for (source, table) in [("erp", "sales"), ("bank", "moves")] {
+    for (source, table, sql) in [
+        ("erp", "sales", "SELECT id FROM sales\n"),
+        ("bank", "moves", "SELECT id FROM moves\n"),
+    ] {
         let connection = format!(
             "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"<directory>/{source}.duckdb\"\n\
              [tables.{table}]\nkey = \"id\"\n"
@@ -103,8 +106,7 @@ fn mg_req_0757_1_the_tables_of_a_connection_are_loaded_by_its_name() {
              code: {{duckdb: of_{table}.sql}}\ncolumns: {{id: int64}}\n"
         );
         machine.write(&format!("code/models/of_{table}.model.yaml"), &read);
-        let sql = format!("SELECT id FROM {table}\n");
-        machine.write(&format!("code/models/of_{table}.sql"), &sql);
+        machine.write(&format!("code/models/of_{table}.sql"), sql);
     }
     let raw = |word: &str| {
         let asked = Asked::of(&machine.ports(), &machine.view().unwrap(), &[word], None);
