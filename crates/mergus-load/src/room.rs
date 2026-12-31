@@ -118,10 +118,16 @@ mod tests {
         };
         assert_eq!(room_of(0, &of(&["BIGINT"])), 0);
         assert_eq!(room_of(10, &of(&["BIGINT", "DATE", "VARCHAR"])), 1_000);
-        assert_eq!(
-            room_of(1, &of(&["DECIMAL(18,2)", "BOOLEAN", "SMALLINT"])),
-            83
-        );
+        for (data_type, width) in [
+            ("BOOLEAN", 1),
+            ("smallint", 2),
+            ("DATE", 4),
+            ("TIMESTAMP WITH TIME ZONE", 8),
+            ("DECIMAL(18,2)", 16),
+            ("VARCHAR", 24),
+        ] {
+            assert_eq!(room_of(1, &of(&[data_type])), 64 + width, "{data_type}");
+        }
         assert_eq!(room_of(u64::MAX, &of(&["BIGINT"])), u64::MAX);
     }
 }

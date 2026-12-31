@@ -8,7 +8,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use mergus_load::PartFiles;
-use mergus_ports::{Disk, Entry, FileSystem, Message, PortError, SeekRead};
+use mergus_ports::{
+    Disk, Entry, FileSystem, Message, Operation, Place, PortError, PortName, SeekRead,
+};
 use mergus_sim::SimFileSystem;
 
 /// The folder of the parts of the environment of a test.
@@ -32,6 +34,8 @@ pub struct Work {
     is_dead: AtomicBool,
     writes: AtomicUsize,
     kept: AtomicUsize,
+    /// Whether the disk has no more room for a part.
+    pub is_full: bool,
 }
 
 impl Work {
@@ -69,6 +73,14 @@ impl Work {
     pub fn holds_a_load(&self) -> bool {
         let folders = self.files.list_dir(Path::new(PARTS)).unwrap_or_default();
         !folders.is_empty()
+    }
+
+    /// Writes over the rows that the unfinished load keeps, so that they cannot be read.
+    pub fn spoil(&self) {
+        for folder in self.files.list_dir(Path::new(PARTS)).unwrap() {
+            let rows = folder.join("rows.arrow");
+            self.files.write(&rows, b"spoiled").unwrap();
+        }
     }
 
     /// Takes one write of the process; `is_part` when it keeps a part.
@@ -111,6 +123,10 @@ impl FileSystem for Work {
 
     fn append(&self, path: &Path, length: u64, contents: &[u8]) -> Result<(), PortError> {
         self.step(true)?;
+        if self.is_full {
+            let full = Place::new(PortName::FileSystem, Operation::Write, "rows");
+            return Err(PortError::StorageFull(full.unexplained()));
+        }
         self.files.append(path, length, contents)
     }
 

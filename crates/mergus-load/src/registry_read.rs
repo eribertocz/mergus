@@ -163,11 +163,8 @@ pub(crate) fn loads_in(rows: BatchStream) -> Result<TableLoads, RawError> {
             if let (false, Some(started)) = (row.ok, started[index]) {
                 failed.push((at, started));
             }
-            let newer =
-                |(known, load): &(i64, LastLoad)| (at, &row.load_id) > (*known, &load.load_id);
-            if last.as_ref().is_none_or(newer) {
-                last = Some((at, row));
-            }
+            let ended = |found: &(i64, LastLoad)| (found.0, found.1.load_id.clone());
+            last = last.into_iter().chain([(at, row)]).max_by_key(ended);
         }
     }
     loads.last = last.map(|(_, load)| load);

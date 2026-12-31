@@ -91,6 +91,7 @@ fn mg_req_0704_the_columns_of_a_loaded_table_are_those_of_raw() {
     };
     let mut attach = |_: &mergus_project::Source, _: &SourceCare| panic!("nothing is attached");
     let inputs = RunInputs::as_loaded(&ports, &read, &plan, Some(&store), &mut attach).unwrap();
+    assert!(inputs.store().is_some());
     let columns = inputs.columns();
     assert!(!columns.contains_key("raw.visits"), "{columns:?}");
     assert!(columns.keys().all(|name| name.starts_with("raw.orders")));
