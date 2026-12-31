@@ -75,6 +75,7 @@ impl Beside {
             } else {
                 owners(connection, alias)?
             };
+            let mut kept = Vec::new();
             for row in &self.stored {
                 let table = row.table();
                 let owner = owners.get(&row.physical);
@@ -84,8 +85,9 @@ impl Beside {
                     others.insert(table);
                     continue;
                 }
-                write_row(connection, alias, row)?;
+                kept.push(row);
             }
+            write_rows(connection, alias, &kept)?;
         }
         if let Some(publication) = &self.publication {
             publication.enter(connection, alias)?;
@@ -132,25 +134,29 @@ fn owners(
         .collect())
 }
 
-/// Puts `row` in the place of that of its table.
-fn write_row(
+/// Puts each of `rows` in the place of that of its table, all at once.
+fn write_rows(
     connection: &mut dyn DatabaseConnection,
     alias: &str,
-    row: &StoredRow,
+    rows: &[&StoredRow],
 ) -> Result<(), AdapterError> {
-    let values = [
-        &row.physical,
-        &row.model,
-        &row.fingerprint,
-        &row.environment,
-    ]
-    .map(|text| SqlValue::Text(text.clone()));
-    let [physical, ..] = &values;
-    let of_table = std::slice::from_ref(physical);
-    run(connection, &sql::delete_stored(alias), of_table)?;
-    let written = std::iter::once(bound(row.written_at));
-    let values: Vec<SqlValue> = values.into_iter().chain(written).collect();
-    run(connection, &sql::insert_stored(alias), &values)
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let text = |text: &String| SqlValue::Text(text.clone());
+    let tables: Vec<SqlValue> = rows.iter().map(|row| text(&row.physical)).collect();
+    run(connection, &sql::delete_stored(alias, rows.len()), &tables)?;
+    let values = rows.iter().flat_map(|row| {
+        [
+            text(&row.physical),
+            text(&row.model),
+            text(&row.fingerprint),
+            text(&row.environment),
+            bound(row.written_at),
+        ]
+    });
+    let values: Vec<SqlValue> = values.collect();
+    run(connection, &sql::insert_stored(alias, rows.len()), &values)
 }
 
 /// The publication of `environment` that the catalog `alias` holds, `None` without one.

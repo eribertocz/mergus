@@ -110,19 +110,22 @@ pub(crate) fn insert_publication(alias: &str) -> SqlText {
     sql!("INSERT INTO {publication} VALUES (?, ?, ?)", publication)
 }
 
-/// The statement that deletes the row of the table bound first.
-pub(crate) fn delete_stored(alias: &str) -> SqlText {
-    let stored = stored(alias);
-    sql!("DELETE FROM {stored} WHERE physical = ?", stored)
+/// The statement that deletes the rows of the `count` tables bound.
+pub(crate) fn delete_stored(alias: &str, count: usize) -> SqlText {
+    let (stored, tables) = (stored(alias), SqlText::placeholders(count));
+    sql!(
+        "DELETE FROM {stored} WHERE physical IN ({tables})",
+        stored,
+        tables
+    )
 }
 
-/// The statement that inserts a row of `mergus.stored`, its columns bound in order.
-pub(crate) fn insert_stored(alias: &str) -> SqlText {
+/// The statement that inserts `count` rows of `mergus.stored`, the columns of each bound in order.
+pub(crate) fn insert_stored(alias: &str, count: usize) -> SqlText {
     let stored = stored(alias);
-    sql!(
-        "INSERT INTO {stored} VALUES (?, ?, ?, ?, CAST(? AS TIMESTAMPTZ))",
-        stored
-    )
+    let row = sql!("(?, ?, ?, ?, CAST(? AS TIMESTAMPTZ))");
+    let rows = SqlText::join(std::iter::repeat_n(row, count), &sql!(", "));
+    sql!("INSERT INTO {stored} VALUES {rows}", stored, rows)
 }
 
 /// The statement that drops `target` when it exists.
