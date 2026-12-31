@@ -6,13 +6,13 @@ use std::path::Path;
 
 use mergus_contracts::{Text, text};
 use mergus_ports::{SqlText, sql};
-use mergus_project::{ConfigKind, SecretForm, plain};
+use mergus_project::{ConfigKind, SecretForm, plain, toml_string};
 use serde_json::json;
 
 use crate::Asked;
 use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
-use crate::commands::files::{Entry, Plan, toml_string};
+use crate::commands::files::{Entry, Plan};
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::scaffold::valid;

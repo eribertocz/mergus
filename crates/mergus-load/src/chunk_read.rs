@@ -71,11 +71,8 @@ pub(crate) fn read_chunks(
         }
         let changed = chunk_changes(load, &rows, source, schema, &metadata, &chunk)
             .map_err(|error| rows_error(load, error))?;
-        let part = (count, chunk.end.as_ref());
-        let added = step
-            .parts
-            .borrow_mut()
-            .add(&changed, part, &detector.decided());
+        let (part, decided) = ((count, chunk.end.as_ref()), detector.decided());
+        let added = step.parts.borrow_mut().add(&changed, part, &decided);
         added.map_err(LoadError::Parts)?;
         reader.committed();
     }

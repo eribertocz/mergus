@@ -39,7 +39,7 @@ pub(super) fn lines(document: &Value) -> Vec<Text> {
     lines
 }
 
-/// The lines of the scheduler, the pause, the failures, the lease and the runs.
+/// The lines of the scheduler, the pause, the failures, the lease, the runs and what waits.
 fn state(document: &Value) -> Vec<Text> {
     let mut lines = vec![
         if document["scheduler_running"] == true {
@@ -71,6 +71,13 @@ fn state(document: &Value) -> Vec<Text> {
     if let Some(run) = document.get("run_in_progress") {
         lines.push(text!("cli-schedule-run", run_id = text(&run["run_id"])));
     }
+    lines.extend(waiting(document));
+    lines
+}
+
+/// The lines of the run, the loads and the retry that wait.
+fn waiting(document: &Value) -> Vec<Text> {
+    let mut lines = Vec::new();
     if let Some(pending) = document.get("pending") {
         let reasons = pending["reasons"].as_array().into_iter().flatten();
         let reasons = reasons.map(|reason| recorded(text(reason))).collect();

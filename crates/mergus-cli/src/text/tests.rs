@@ -201,6 +201,20 @@ fn mg_req_0719_3_a_run_says_what_it_computed_and_published() {
     );
 }
 
+/// A run that computed nothing says that it wrote nothing.
+#[test]
+fn mg_req_0757_4_a_run_that_changed_nothing_says_so() {
+    let ran = Outcome::Ran {
+        computed: 0,
+        skipped: 3,
+        manifest_id: None,
+    };
+    assert_eq!(
+        text(&ran),
+        "run: 0 computed, 3 skipped; nothing changed, nothing was written\n"
+    );
+}
+
 #[test]
 fn mg_req_1222_4_a_promotion_says_what_prod_points_to() {
     let promoted = |manifest: Option<&str>| {

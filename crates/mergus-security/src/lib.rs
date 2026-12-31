@@ -35,6 +35,9 @@
 //! [`sign`] gives the `X-Mergus-Signature` of an alert, the HMAC-SHA256 of its exact bytes
 //! keyed by the secret `signing_key` of `[alerts]` (MG-REQ-1124.3).
 //!
+//! [`arguments`] shows the arguments of a command without their secrets, and [`Hidden`] takes them
+//! out of any other text (MG-REQ-1002).
+//!
 //! [`Witness`] asserts INV-06 at runtime (MG-REQ-0145): it remembers every secret value read
 //! through the environment and the keychain it wraps, and its [`Witness::writer`] refuses to
 //! write one to an output.
@@ -45,6 +48,7 @@
 
 #![forbid(unsafe_code)]
 
+mod arguments;
 mod audit;
 mod decision;
 mod detect;
@@ -60,6 +64,7 @@ mod signature;
 mod store;
 mod witness;
 
+pub use arguments::{Hidden, argument, arguments};
 pub use audit::{
     AuditCheck, AuditFinding, FIRST_PREVIOUS, PREVIOUS, SEQUENCE, line_hash, link_after,
     verify_audit,

@@ -123,3 +123,5 @@ publish-ossie-names-none = `code/ossie/latest` names no file of `ossie/`
 publish-ossie-names-missing = `code/ossie/latest` names `code/ossie/{ $name }`, which does not exist
 publish-object-store = the data of the warehouse, `{ $data }`, is in an object store, which is not available yet; set `[warehouse] data` to a folder
 publish-to-name = name the table `{ $table }`
+publish-model-lost = the current manifest { $manifest } of `{ $environment }` was published with a semantic model, and the project has none: `code/ossie/latest` does not exist, and its metrics would no longer be checked; nothing was executed
+publish-schema-unreadable = the `catalog_schema` of the current manifest: { $reason }

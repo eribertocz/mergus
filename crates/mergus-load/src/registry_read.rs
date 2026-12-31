@@ -163,23 +163,28 @@ pub(crate) fn loads_in(rows: BatchStream) -> Result<TableLoads, RawError> {
             if let (false, Some(started)) = (row.ok, started[index]) {
                 failed.push((at, started));
             }
-            if last
-                .as_ref()
-                .is_none_or(|(known, load)| (at, &row.load_id) > (*known, &load.load_id))
-            {
+            let newer =
+                |(known, load): &(i64, LastLoad)| (at, &row.load_id) > (*known, &load.load_id);
+            if last.as_ref().is_none_or(newer) {
                 last = Some((at, row));
             }
         }
     }
     loads.last = last.map(|(_, load)| load);
     loads.ok_order.sort();
-    let ended = loads.ok_order.last().map(|(at, _)| *at);
-    let since = failed
-        .iter()
-        .filter(|(at, _)| ended.is_none_or(|ended| *at > ended));
-    let since = since.map(|(_, started)| *started).min();
-    loads.failing_since = since.filter(|_| loads.last.as_ref().is_some_and(|last| !last.ok));
+    loads.failing_since = failing_since(&loads, &failed);
     Ok(loads)
+}
+
+/// Since when the table of `loads` fails, whose loads that did not end well are `failed`, each when
+/// it ended and when it began; `None` when its last one ended well.
+fn failing_since(loads: &TableLoads, failed: &[(i64, Timestamp)]) -> Option<Timestamp> {
+    if loads.last.as_ref().is_none_or(|last| last.ok) {
+        return None;
+    }
+    let ended = loads.ok_order.last().map(|(at, _)| *at);
+    let after = failed.iter().filter(|(at, _)| Some(*at) > ended);
+    after.map(|(_, started)| *started).min()
 }
 
 /// The timestamps of the column `name` of `batch`.

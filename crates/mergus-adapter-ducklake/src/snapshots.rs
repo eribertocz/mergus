@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use arrow::array::{AsArray, RecordBatch};
 use arrow::datatypes::Int64Type;
-use mergus_adapter::{Retention, VersionRef};
-use mergus_ports::{SqlText, Timestamp};
+use mergus_adapter::{AdapterError, Retention, VersionRef};
+use mergus_ports::{DatabaseConnection, SqlText, SqlValue, Timestamp};
 
 use crate::DuckLakeError;
 
@@ -101,4 +101,31 @@ pub(crate) fn expirable(snapshots: &[Snapshot], retention: &Retention, now: Time
     ids.sort_unstable();
     ids.dedup();
     ids
+}
+
+/// Returns the id of the latest snapshot of the DuckLake catalog attached to `connection` as
+/// `alias`, as [`crate::DuckLakeAdapter::latest`] names it: `None` when the catalog has no commit of
+/// Mergus yet. A reader that attached the catalog read-only finds it without an adapter.
+///
+/// # Errors
+///
+/// Returns [`AdapterError::Storage`] when the snapshots cannot be read.
+pub fn latest_snapshot(
+    connection: &mut dyn DatabaseConnection,
+    alias: &str,
+) -> Result<Option<i64>, AdapterError> {
+    let newest = newest(connection, alias)?;
+    Ok((newest > 0).then_some(newest))
+}
+
+/// Returns the id of the newest snapshot of the catalog attached as `alias`.
+pub(crate) fn newest(
+    connection: &mut dyn DatabaseConnection,
+    alias: &str,
+) -> Result<i64, AdapterError> {
+    let rows = connection
+        .query_arrow(&crate::sql::LATEST, &[SqlValue::Text(alias.to_owned())])
+        .map_err(crate::error::port)?;
+    Ok(single_int(&rows, &crate::sql::LATEST)?
+        .ok_or_else(|| DuckLakeError::UnexpectedRows(crate::sql::LATEST.to_string()))?)
 }

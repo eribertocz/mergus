@@ -1,35 +1,35 @@
 //! Running the extractions of a run, each from the version of the store the one before it
 //! left.
 
+mod attached;
+mod recorded;
+
 use mergus_contracts::{Text, Told};
 use std::cell::RefCell;
-use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
 
 use arrow::array::RecordBatch;
-use arrow::datatypes::Schema;
-use mergus_adapter::{AdapterError, Deferred, VersionRef};
+use mergus_adapter::{AdapterError, Deferred, StorageAdapter, VersionRef};
 use mergus_plan::StepFailure;
 use mergus_ports::{CancelToken, Timestamp};
-use mergus_project::{Seed, Source};
+use mergus_project::Source;
 use mergus_security::{PiiKey, Witness};
 use mergus_source::{AttachedSource, DeclaredTable, SourceCare};
 
+use attached::attached;
+
 use super::loading::{Attach, Loadable};
-use super::planned::{Item, SEED, chosen, file_location, seed_table, tables_read};
-use super::recording::{Committed, keep, keep_record};
+use super::planned::{Item, chosen, file_location, tables_read};
+use super::recording::{Committed, keep};
 use super::sheets::lines;
-use super::{InputPorts, LoadReport, TableState, seed};
+use super::{InputPorts, LoadReport, TableState};
 use crate::complete::{self, CompleteRaw, OlderInput, last_complete};
-use crate::raw_load::{Outcome, load_raw, record};
-use crate::registry::{LOADS, record_load};
+use crate::registry::LOADS;
 use crate::registry_read::loads_of;
 use crate::{
-    Detected, FileLoad, FilePorts, LoadMode, PartFiles, RawError, RawLoad, Stores, TableLoad,
-    TableLoads, Watermarks, load_files, load_table, new_load_id,
+    Detected, FileLoad, FilePorts, PartFiles, RawError, Stores, TableLoad, load_files, load_table,
 };
 
 /// The stores the loads of a run write through, with what the last load left.
@@ -293,17 +293,8 @@ impl<'a> Loader<'a> {
                 return Err(refused);
             }
         };
-        let mut stores = Stores {
-            store: &mut self.stores.store,
-            clock: self.ports.clock,
-            random: self.ports.random,
-            cancel: Some(cancel),
-            witness: self.stores.witness,
-            parts: PartFiles {
-                files: self.ports.files,
-                folder: &self.stores.parts,
-            },
-        };
+        let beside = (self.stores.witness, self.stores.parts.as_path());
+        let mut stores = stores_of(&self.ports, &mut self.stores.store, beside, cancel);
         let outcome = load_table(&mut stores, attached, &load)
             .map_err(|error| failure(error.code(), error.text()))?;
         let mut detected = self.detected.borrow_mut();
@@ -337,17 +328,8 @@ impl<'a> Loader<'a> {
             version: self.stores.store.version(),
             pii_key: self.stores.pii_key.as_ref(),
         };
-        let mut stores = Stores {
-            store: &mut self.stores.store,
-            clock: self.ports.clock,
-            random: self.ports.random,
-            cancel: Some(cancel),
-            witness: self.stores.witness,
-            parts: PartFiles {
-                files: self.ports.files,
-                folder: &self.stores.parts,
-            },
-        };
+        let beside = (self.stores.witness, self.stores.parts.as_path());
+        let mut stores = stores_of(&self.ports, &mut self.stores.store, beside, cancel);
         let ports = FilePorts {
             fs: self.ports.files,
             database: self.ports.database,
@@ -362,154 +344,25 @@ impl<'a> Loader<'a> {
         detected.passed.extend(outcome.passed);
         Ok(())
     }
+}
 
-    /// Records the extraction of `table` of `source`, which has `raw = false`: nothing is
-    /// written to the store, and operations gets its row, with `mode = 'raw_off'`
-    /// (MG-REQ-0517.1).
-    fn record_raw_off(&mut self, source: &Source, table: &DeclaredTable) -> Result<(), RawError> {
-        let load = RawLoad {
-            source: source.name.clone(),
-            table: table.clone(),
-            load_id: new_load_id(self.ports.clock, self.ports.random),
-            extracted_at: self.ports.clock.now(),
-            schema: Arc::new(Schema::empty()),
-            rows: Vec::new(),
-            deleted: Vec::new(),
-        };
-        let watermarks = Watermarks::default();
-        let row = record(
-            self.ports.clock,
-            &load,
-            LoadMode::RawOff,
-            &watermarks,
-            Outcome::Ok,
-        );
-        keep_record(&self.stores.committed, &row).map_err(|error| RawError::Rows {
-            table: table.name.clone(),
-            error,
-        })?;
-        let name = table.raw().current.to_lowercase();
-        self.stores.direct.borrow_mut().insert(name, load.load_id);
-        Ok(())
-    }
-
-    /// The load of `table` of `source` that begins now, still without rows.
-    fn begun(&self, source: &str, table: DeclaredTable) -> RawLoad {
-        RawLoad {
-            source: source.to_owned(),
-            table,
-            load_id: new_load_id(self.ports.clock, self.ports.random),
-            extracted_at: self.ports.clock.now(),
-            schema: Arc::new(Schema::empty()),
-            rows: Vec::new(),
-            deleted: Vec::new(),
-        }
-    }
-
-    /// Loads `seed` as `raw.seed__<name>`, unless its hash is the `watermark_after` of its
-    /// last load (MG-REQ-0645).
-    fn load_seed(
-        &mut self,
-        found: &Seed,
-        failure: &dyn Fn(Option<&'static str>, Text) -> StepFailure,
-    ) -> Result<(), StepFailure> {
-        let raw = |error: RawError| failure(error.code(), error.text());
-        let table = seed_table(found);
-        let previous = self.stores.store.version();
-        let loads = previous
-            .as_ref()
-            .map_or(Ok(TableLoads::default()), |version| {
-                loads_of(&self.stores.store, version, SEED, &table)
-            });
-        let last = loads.map_err(raw)?.last;
-        let failed = last.as_ref().is_some_and(|last| !last.ok);
-        let before = last.and_then(|last| last.watermark_after);
-        if before.as_deref() == Some(found.hash.as_str()) && !failed {
-            return Ok(());
-        }
-        let bytes = self
-            .ports
-            .files
-            .read(&self.project.root.join(&found.path))
-            .map_err(|error| failure(error.code(), error.text()))?;
-        let mut load = self.begun(SEED, table);
-        let watermarks = Watermarks {
-            before,
-            after: Some(found.hash.clone()),
-            deletes_checked_at: None,
-        };
-        let rows = match seed::typed(self.ports.database, found, &bytes) {
-            Ok(rows) => rows,
-            Err(error) => {
-                self.record_failed(&load, &watermarks).map_err(raw)?;
-                return Err(failure(Some(seed::SEED_FAILED), error.message(found)));
-            }
-        };
-        load.schema = rows.schema();
-        load.rows = vec![rows];
-        load_raw(
-            (&mut self.stores.store, self.stores.witness),
-            self.ports.clock,
-            &load,
-            previous.as_ref(),
-            &watermarks,
-        )
-        .map(drop)
-        .map_err(raw)
-    }
-
-    /// Records the load of `item`, whose source could not be read because of `code`, in
-    /// `mergus.loads`.
-    fn refuse(&mut self, item: &Item<'_>, code: Option<&'static str>) -> Result<(), StepFailure> {
-        if item.is_raw_off() {
-            return Ok(());
-        }
-        let (source, _) = item.recorded();
-        let recorded = self.record_refused(&source, &item.declared(), code);
-        recorded.map_err(|error| told(item, &error))
-    }
-
-    /// [`Loader::refuse`] of `table` of `source`.
-    fn record_refused(
-        &mut self,
-        source: &str,
-        table: &DeclaredTable,
-        code: Option<&'static str>,
-    ) -> Result<(), RawError> {
-        let load = self.begun(source, table.clone());
-        let loads = match self.stores.store.version() {
-            Some(version) => loads_of(&self.stores.store, &version, source, table)?,
-            None => TableLoads::default(),
-        };
-        let before = loads.last.and_then(|last| last.watermark_after);
-        let mode = match before.is_some() && table.incremental.is_some() {
-            true => LoadMode::Incremental,
-            false => LoadMode::Full,
-        };
-        let watermarks = Watermarks {
-            before,
-            ..Watermarks::default()
-        };
-        let row = record(
-            self.ports.clock,
-            &load,
-            mode,
-            &watermarks,
-            Outcome::Failed(code),
-        );
-        record_load(&mut self.stores.store, self.stores.witness, &row)
-            .map_err(RawError::Registry)?;
-        self.flush().map_err(RawError::Registry)
-    }
-
-    /// Records the seed load `load`, which failed, in `mergus.loads` with the code of a seed that
-    /// cannot be loaded, 0 rows and its `watermark_before` (MG-REQ-0645.4, MG-REQ-0514.1).
-    fn record_failed(&mut self, load: &RawLoad, watermarks: &Watermarks) -> Result<(), RawError> {
-        let outcome = Outcome::Failed(Some(seed::SEED_FAILED));
-        let row = record(self.ports.clock, load, LoadMode::Full, watermarks, outcome);
-        record_load(&mut self.stores.store, self.stores.witness, &row)
-            .map(drop)
-            .map_err(RawError::Registry)
+/// What a load of the run writes through, with its parts in `folder`.
+fn stores_of<'s>(
+    ports: &InputPorts<'s>,
+    store: &'s mut dyn StorageAdapter,
+    (witness, folder): (Option<&'s Witness>, &'s Path),
+    cancel: &'s CancelToken,
+) -> Stores<'s> {
+    Stores {
+        store,
+        clock: ports.clock,
+        random: ports.random,
+        cancel: Some(cancel),
+        witness,
+        parts: PartFiles {
+            files: ports.files,
+            folder,
+        },
     }
 }
 
@@ -520,41 +373,5 @@ fn told(item: &Item<'_>, error: &RawError) -> StepFailure {
         name: item.table(),
         code: error.code(),
         message: error.text(),
-    }
-}
-
-/// `source`, attached with `care` by `attach` unless it already is among `attached`, for `table`;
-/// or why it cannot be, which each table is told once before it is tried again.
-fn attached<'l, 'a>(
-    (attached, refused): (
-        &'l mut BTreeMap<String, AttachedSource>,
-        &mut BTreeMap<String, (StepFailure, BTreeSet<String>)>,
-    ),
-    (source, care): (&Source, &SourceCare),
-    (table, attach): (&str, &mut Box<Attach<'a>>),
-) -> Result<&'l mut AttachedSource, StepFailure> {
-    if let Some((failure, told)) = refused.get_mut(&source.name)
-        && told.insert(table.to_owned())
-    {
-        return Err(StepFailure {
-            name: table.to_owned(),
-            ..failure.clone()
-        });
-    }
-    refused.remove(&source.name);
-    match attached.entry(source.name.clone()) {
-        Entry::Occupied(entry) => Ok(entry.into_mut()),
-        Entry::Vacant(entry) => match attach(source, care) {
-            Ok(found) => Ok(entry.insert(found)),
-            Err(failure) => {
-                let failure = StepFailure {
-                    name: table.to_owned(),
-                    ..failure
-                };
-                let told = BTreeSet::from([table.to_owned()]);
-                refused.insert(source.name.clone(), (failure.clone(), told));
-                Err(failure)
-            }
-        },
     }
 }

@@ -1,10 +1,13 @@
 //! The one path every command goes through: its project, its idempotency key, its journal, its
 //! events, its diagnostics and its exit code.
 
+use std::cell::OnceCell;
+
+use mergus_command::answers::Answer;
 use mergus_ops::JournalLock;
 use mergus_ports::{FileSystem, ParseOnce, ReadOnce, Writer};
 
-use crate::{Done, Listener, Message, Outcome};
+use crate::{Done, Listener, Message, Outcome, Transcript};
 
 use super::args::{self, Invocation, Presentation};
 use super::audit::audit_verify;
@@ -13,7 +16,7 @@ use super::doctor::doctor;
 use super::environment::undeclared;
 use super::error::{CommandError, unexpected};
 use super::halt::Halt;
-use super::idempotency::{self, Found};
+use super::idempotency;
 use super::init::init;
 use super::name::VERSION;
 use super::output::{Output, diagnostic_line, internal_line};
@@ -117,11 +120,15 @@ fn in_project(
     let Some(invocation) = keyed else {
         return once(ports, words, None, listener).release(ports.files);
     };
-    let claim = match idempotency::find(ports, &invocation) {
-        Ok(Found::Claimed(claim)) => claim,
-        Ok(Found::Replay(kept)) => {
+    let claimed = match idempotency::find(ports, &invocation) {
+        Ok(Err(claimed)) => claimed,
+        Ok(Ok(kept)) => {
             let mut done = Done::default();
-            if listener.replay(&kept.transcript).is_ok() {
+            let transcript = Transcript {
+                stdout: kept.stdout,
+                stderr: kept.stderr,
+            };
+            if listener.replay(&transcript).is_ok() {
                 done.exit_code = kept.exit_code;
                 return done;
             }
@@ -134,22 +141,21 @@ fn in_project(
             done.exit_code = exit::INTERNAL;
             return done;
         }
-        Ok(Found::Refused(error)) | Err(error) => {
-            return once(ports, words, Some(error), listener).release(ports.files);
-        }
+        Err(error) => return once(ports, words, Some(error), listener).release(ports.files),
     };
     let ended = once(ports, words, None, listener);
     // MG-REQ-1313.3: neither a retryable result nor a refused confirmation is kept, and the
     // claim is released.
-    let settled = if !idempotency::is_kept(ended.done.exit_code) || ended.refused {
-        idempotency::release(ports, &claim)
-    } else {
-        let kept = idempotency::Kept {
-            transcript: listener.transcript(),
+    let kept = idempotency::is_kept(ended.done.exit_code) && !ended.refused;
+    let answer = kept.then(|| {
+        let transcript = listener.transcript();
+        Answer {
+            stdout: transcript.stdout,
+            stderr: transcript.stderr,
             exit_code: ended.done.exit_code,
-        };
-        idempotency::keep(ports, &invocation, &claim.path, &kept)
-    };
+        }
+    });
+    let settled = idempotency::settle(ports, &claimed, &invocation, answer.as_ref());
     finish(settled, ended, ports, listener)
 }
 
@@ -201,7 +207,7 @@ fn reported(
     listener: &mut dyn Listener,
 ) -> Ended {
     let asked = Presentation::of(words);
-    let writer;
+    let writer = OnceCell::new();
     let mut output = Output::new(
         Box::new(listener),
         asked.json,
@@ -212,11 +218,11 @@ fn reported(
     .spoken(asked.language);
     output.hide(words);
     // A command that writes to the store fails when the system does not say whose process it is.
-    writer = Writer {
+    let writer = writer.get_or_init(|| Writer {
         who: ports.environment.account().unwrap_or_default(),
         run_id: output.run_id().to_owned(),
-    };
-    let ports = &ports.written_by(&writer);
+    });
+    let ports = &ports.written_by(writer);
     // MG-REQ-1541.2, MG-REQ-1541.3: state of another version stops a command that needs it.
     let failure = failure.or_else(|| super::state::refused(ports, words));
     let code = match drive(ports, words, failure, &mut output) {

@@ -113,7 +113,7 @@ pub enum CommandError {
     /// A part of the project is where it cannot be (MG-REQ-0538.4).
     Misplaced(Box<Diagnostic>),
     /// The Python of the Polars steps cannot be used (MG-REQ-0681.5, MG-REQ-0682).
-    Python(#[from] crate::commands::python::PythonError),
+    Python(#[from] mergus_engine_polars::PythonError),
     /// A file or directory of the project cannot be read.
     Unreadable(Text),
     /// A port failed with a failure that has a code, such as that of its kind (MG-REQ-0153).

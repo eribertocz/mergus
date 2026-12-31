@@ -85,31 +85,7 @@ pub fn status(
     }
     let mut tables = Vec::with_capacity(manifest.tables.len());
     for entry in &manifest.tables {
-        let model = &entry.name;
-        let last_run = failed.get(model).cloned();
-        let freshness = checked.breaches.get(&entry.name).cloned();
-        let quality = quality_reason(entry);
-        let state = match (&last_run, &freshness, &quality) {
-            (Some(_), _, _) => TableState::Failing,
-            (None, None, None) => TableState::Healthy,
-            _ => TableState::Warning,
-        };
-        tables.push(Table {
-            name: entry.name.clone(),
-            state,
-            reasons: last_run
-                .into_iter()
-                .chain(freshness)
-                .chain(quality)
-                .collect(),
-            older_inputs: entry.older_inputs.as_ref().map(|older| {
-                let input = |input: &manifest::OlderInput| OlderInput {
-                    table: input.table.clone(),
-                    loaded_at: input.loaded_at.clone(),
-                };
-                older.iter().map(input).collect()
-            }),
-        });
+        tables.push(table(entry, checked, failed.get(&entry.name).cloned()));
     }
     tables.sort_by(|left, right| left.name.cmp(&right.name));
     let document = MergusStatus {
@@ -127,6 +103,33 @@ pub fn status(
         line: 0,
         reason: error.text(),
     })
+}
+
+/// What the document says of the table of `entry`, whose last run failed because of `last_run`.
+fn table(entry: &manifest::Table, checked: &Checked<'_>, last_run: Option<String>) -> Table {
+    let freshness = checked.breaches.get(&entry.name).cloned();
+    let quality = quality_reason(entry);
+    let state = match (&last_run, &freshness, &quality) {
+        (Some(_), _, _) => TableState::Failing,
+        (None, None, None) => TableState::Healthy,
+        _ => TableState::Warning,
+    };
+    Table {
+        name: entry.name.clone(),
+        state,
+        reasons: last_run
+            .into_iter()
+            .chain(freshness)
+            .chain(quality)
+            .collect(),
+        older_inputs: entry.older_inputs.as_ref().map(|older| {
+            let input = |input: &manifest::OlderInput| OlderInput {
+                table: input.table.clone(),
+                loaded_at: input.loaded_at.clone(),
+            };
+            older.iter().map(input).collect()
+        }),
+    }
 }
 
 /// What the document says of the tables `missing`; `None` when there is none.

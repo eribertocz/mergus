@@ -12,7 +12,6 @@ use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
 use crate::commands::freshness;
 use crate::commands::halt::Halt;
-use crate::commands::metrics;
 use crate::commands::ops::settings;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
@@ -137,7 +136,7 @@ pub(crate) fn report(
     }
     if invocation.command == Command::Status && document.is_ok() {
         let root = project::find(ports.environment, ports.files)?;
-        if metrics::none(ports.files, &root) {
+        if mergus_publish::without_metrics(ports.files, &root) {
             output.progress(&text!("runtime-no-metrics"))?;
         }
     }

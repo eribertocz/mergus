@@ -13,6 +13,7 @@ use arrow::error::ArrowError;
 use mergus_security::{PiiDecision, PiiKind, detect_name, detect_sample};
 use mergus_source::{DeclaredTable, DeletePolicy};
 
+use crate::pii_kinds::{kind_name, kind_of};
 use crate::raw_rows::offset_zone;
 
 /// The values of a column the detector samples (MG-REQ-0406.1).
@@ -385,33 +386,4 @@ pub(crate) fn required(table: &DeclaredTable, deletes: &DeletePolicy) -> Vec<(St
         _ => None,
     };
     key.chain(incremental).chain(deleted).collect()
-}
-
-/// The kinds of the detector.
-const KINDS: [PiiKind; 7] = [
-    PiiKind::Email,
-    PiiKind::Phone,
-    PiiKind::Document,
-    PiiKind::Iban,
-    PiiKind::Card,
-    PiiKind::Name,
-    PiiKind::Address,
-];
-
-/// The kind whose name in the incident is `name`.
-fn kind_of(name: &str) -> Option<PiiKind> {
-    KINDS.into_iter().find(|kind| kind_name(*kind) == name)
-}
-
-/// The name of `kind` in the incident (MG-REQ-0406.2).
-fn kind_name(kind: PiiKind) -> &'static str {
-    match kind {
-        PiiKind::Email => "email",
-        PiiKind::Phone => "phone",
-        PiiKind::Document => "document",
-        PiiKind::Iban => "iban",
-        PiiKind::Card => "card",
-        PiiKind::Name => "name",
-        PiiKind::Address => "address",
-    }
 }

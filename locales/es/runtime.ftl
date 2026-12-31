@@ -18,11 +18,6 @@ runtime-invalid-date = `{ $option }` es `{ $given }`, que no es una fecha `YYYY-
 runtime-inverted-backfill = el recálculo termina en `{ $to }`, antes de empezar en `{ $from }`
 runtime-unreadable = no se puede leer el proyecto: { $detail }
 runtime-internal = error interno: { $detail }
-runtime-not-created = no se pudo crear el entorno de Python de los pasos de Polars en la carpeta de caché `{ $cache }`: { $error }
-runtime-no-cache = no se pudo crear el entorno de Python de los pasos de Polars: no hay una carpeta de caché del usuario; pon `[cache] location` en `code/project.toml`
-runtime-not-installed = el entorno de Python en `{ $detail }` todavía no está creado; ejecuta `mergus python install`
-runtime-mismatch = `[python] interpreter` `{ $interpreter }` tiene polars { $found }, y Mergus { $version } necesita polars { $recorded }; instala en él polars { $recorded }, o quita `[python] interpreter` para usar el entorno que administra Mergus
-runtime-unusable = `[python] interpreter` `{ $interpreter }` no puede ejecutar los pasos de Polars ({ $detail }); pon uno con polars { $recorded }, o quita `[python] interpreter` para usar el entorno que administra Mergus
 runtime-in-use = otro programa usa el puerto
 runtime-unexpected = error[{ $code }]: { $error }
 runtime-stopped = { $code }: { $message }
@@ -75,13 +70,11 @@ runtime-data-place = Lugar de los archivos de datos
 runtime-encrypt-data = Cifrar los archivos de datos (`true` o `false`); el catálogo guarda sus claves y Mergus no añade ninguna
 runtime-who-reads-the-store = Quien puede abrir el almacén puede leerlo todo, también raw. Al catálogo lo protege el disco de este equipo, o los usuarios de PostgreSQL.
 runtime-never-published = el entorno `{ $environment }` nunca publicó: no tiene un manifiesto actual
-runtime-schema-unreadable = el `catalog_schema` del manifiesto actual: { $reason }
 runtime-unknown = { $kind ->
         [column] la columna
        *[model] el modelo
     } `{ $given }` no existe{ terms-did-you-mean }
 runtime-no-metrics = Este proyecto no tiene métricas: publica solo sus tablas, sin Menura; para añadir métricas, pon un modelo Ossie en `ossie/`.
-runtime-model-lost = el manifiesto actual { $manifest } de `{ $environment }` se publicó con un modelo semántico, y el proyecto no tiene ninguno: `code/ossie/latest` no existe, y sus métricas dejarían de comprobarse; no se ejecutó nada
 runtime-cannot-open-ops = ninguna base de datos puede abrir las operaciones
 runtime-audit-not-appended = no se añadió nada al registro de auditoría `{ $path }`: { $error }
 runtime-journal-kept = el diario `{ $path }` se conservó: { $error }
@@ -97,9 +90,6 @@ runtime-environment = Entorno: { $name }
 runtime-source = Desde: { $environment } { $manifest }
 runtime-tables = Tablas: { $count }
 runtime-prod-moved = promote: `prod` se movió de { $planned } a { $current } desde que se planificó el manifiesto { $manifest } de `{ $environment }`; `{ $environment }` se ejecuta de nuevo, con todas las barreras, y luego se promueve su nuevo manifiesto
-runtime-new-environment = el nuevo entorno no funciona: { $error }
-runtime-new-versions = el nuevo entorno tiene Python { $python } con polars { $polars }, no los registrados { $recorded_python } y { $recorded_polars }
-runtime-cancelled-waiting = se canceló mientras otro comando usaba el entorno
 runtime-elsewhere = el manifiesto `{ $manifest }` de `{ $environment }` nombra sus tablas en `{ $place }`, donde estaba el almacén antes de moverlo; no se cambió nada
 runtime-back-to = Volver a: { $manifest } (publicado { $published_at })
 runtime-run-cancelled = se canceló la ejecución; no se publicó nada

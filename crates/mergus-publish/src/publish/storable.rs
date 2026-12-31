@@ -6,7 +6,7 @@ use mergus_adapter::StorageAdapter;
 use mergus_adapter_ducklake::in_utc;
 
 use super::error::PublishError;
-use super::stage::{GoldTable, Intermediate};
+use super::results::{GoldTable, Intermediate};
 
 /// Whether every value of `data_type` is of a type in `exact`: those a list, a struct or a map
 /// holds, or its own.

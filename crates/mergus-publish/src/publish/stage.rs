@@ -7,9 +7,7 @@ use mergus_security::Witness;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use arrow::datatypes::SchemaRef;
-use mergus_adapter::{BatchStream, VersionRef, WriteMode};
-use mergus_adapter_ducklake::StoredRow;
+use mergus_adapter::VersionRef;
 use mergus_catalog::{CatalogStore, DocumentId, ManifestId};
 use mergus_contracts::generated::mergus_manifest_v1::{OlderInput, Table, TableLevel};
 use mergus_menura::Check;
@@ -21,6 +19,7 @@ use super::error::{PublicationStep, PublishError};
 use super::integrity::{Integrity, OmitCause, OmittedCheck};
 use super::manifest::Previous;
 use super::record::committed_last;
+use super::results::Results;
 use super::step1::step1;
 use super::steps::{finish, levels, verify, write};
 use super::storable::storable;
@@ -174,80 +173,6 @@ pub struct Documents {
     /// The `model_hash` of `integrity_checks` (MG-REQ-0214); `None` for a project with no
     /// semantic model, whose manifest is of version 2 (MG-REQ-0220).
     pub model_hash: Option<String>,
-}
-
-/// One gold table of the plan.
-pub struct GoldTable<'a> {
-    /// The model that computes it, whose level stage 2 gave.
-    pub model: String,
-    /// Its manifest entry; stage 6 sets its `level`, `data_version`, `data_token` and `pin`.
-    pub entry: Table,
-    /// The candidate this run computed, and how it is written; `None` when this run did not
-    /// compute the table.
-    pub write: Option<(WriteMode, Candidate<'a>)>,
-}
-
-/// What a publication writes.
-pub struct Results<'a> {
-    /// The gold tables of the plan.
-    pub gold: Vec<GoldTable<'a>>,
-    /// The intermediates of the plan that the store does not hold yet (MG-REQ-0531.1).
-    pub intermediate: Vec<Intermediate<'a>>,
-}
-
-impl<'a> From<Vec<GoldTable<'a>>> for Results<'a> {
-    fn from(gold: Vec<GoldTable<'a>>) -> Self {
-        Self {
-            gold,
-            intermediate: Vec::new(),
-        }
-    }
-}
-
-/// One intermediate to store.
-pub struct Intermediate<'a> {
-    /// Its row of `mergus.stored`, which names its table.
-    pub row: StoredRow,
-    /// Its rows.
-    pub rows: Candidate<'a>,
-}
-
-/// The rows of a result, opened only when they are written: a run has as many results as models,
-/// and none is held in memory.
-pub struct Candidate<'a> {
-    /// Their schema.
-    schema: SchemaRef,
-    /// Opens them.
-    open: Box<dyn FnOnce() -> Result<BatchStream, StepFailure> + 'a>,
-}
-
-impl<'a> Candidate<'a> {
-    /// The rows of `schema` that `open` opens.
-    pub fn new(
-        schema: SchemaRef,
-        open: impl FnOnce() -> Result<BatchStream, StepFailure> + 'a,
-    ) -> Self {
-        Self {
-            schema,
-            open: Box::new(open),
-        }
-    }
-
-    /// Their schema.
-    pub(super) fn schema(&self) -> &SchemaRef {
-        &self.schema
-    }
-
-    /// Opens them.
-    pub(crate) fn open(self) -> Result<BatchStream, PublishError> {
-        (self.open)().map_err(PublishError::check(PublicationStep::Commit))
-    }
-}
-
-impl From<BatchStream> for Candidate<'_> {
-    fn from(rows: BatchStream) -> Self {
-        Self::new(rows.schema(), || Ok(rows))
-    }
 }
 
 /// What a publication needs besides its tables and the gold adapter.

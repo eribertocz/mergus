@@ -20,7 +20,6 @@ use crate::commands::args::Invocation;
 use crate::commands::asked::asked;
 use crate::commands::error::CommandError;
 use crate::commands::halt::Halt;
-use crate::commands::metrics;
 use crate::commands::models::{self, Opened};
 use crate::commands::output::{Output, no_result};
 use crate::commands::ports::Ports;
@@ -61,7 +60,7 @@ pub(crate) fn command(
     let (impacts, warnings) = all_impacts(ports, &read.root, configuration);
     let mut models = read.layout.models.iter();
     let publishes = models.any(|model| Model::is_published(&model.name));
-    if publishes && metrics::none(ports.files, &read.root) {
+    if publishes && mergus_publish::without_metrics(ports.files, &read.root) {
         output.progress(&text!("runtime-no-metrics"))?;
     }
     let result = result(plan, written, configuration, &impacts);

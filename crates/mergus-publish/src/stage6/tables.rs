@@ -3,6 +3,8 @@
 //! entries of the `prod` manifest an environment reuses, copied unchanged (MG-REQ-1202.1);
 //! and every other gold table the current manifest names, kept while the project has its model.
 
+mod lineage;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -15,6 +17,8 @@ use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Plan, Storage, physical_name};
 use mergus_ports::{FileSystem, PortError, message};
 use mergus_project::ReadProject;
+
+use lineage::lineage;
 
 use super::candidate::{self, Rows};
 use super::freshness::{self, Members};
@@ -224,29 +228,6 @@ pub(super) fn chosen(
         found.push(Chosen { table, write });
     }
     found
-}
-
-/// The direct upstream models of each model of `plan`.
-fn lineage(plan: &Plan) -> BTreeMap<String, Vec<String>> {
-    let models: BTreeSet<&str> = plan
-        .document()
-        .steps
-        .iter()
-        .map(|step| step.model.as_str())
-        .collect();
-    plan.document()
-        .steps
-        .iter()
-        .map(|step| {
-            let upstream = step
-                .inputs
-                .iter()
-                .filter(|input| models.contains(input.as_str()))
-                .cloned()
-                .collect();
-            (step.model.clone(), upstream)
-        })
-        .collect()
 }
 
 impl PlanTable {

@@ -16,7 +16,6 @@ use mergus_schedule::{
 };
 
 use states::OpsSchedule;
-pub(crate) use world::breach_findings;
 use world::{Turn, World};
 
 use crate::Outcome;

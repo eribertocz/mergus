@@ -3,7 +3,7 @@
 //! the environment ends it when the process that began it stopped there.
 
 use mergus_adapter::VersionRef;
-use mergus_adapter_ducklake::Left;
+use mergus_adapter_ducklake::{Left, Publication};
 use mergus_catalog::{CatalogError, CatalogStore, ManifestId};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::{Text, text};
@@ -101,8 +101,24 @@ impl Record {
         }
     }
 
+    /// Its row in the store, for the manifest `manifest_id` of `environment`; `after` is the one
+    /// that the commit must find.
+    pub(super) fn publication(
+        &self,
+        environment: &str,
+        manifest_id: &ManifestId,
+        after: Option<String>,
+    ) -> Publication {
+        Publication {
+            environment: environment.to_owned(),
+            manifest_id: manifest_id.as_str().to_owned(),
+            document: self.text(),
+            after,
+        }
+    }
+
     /// It, as the store keeps it.
-    pub(super) fn text(&self) -> String {
+    fn text(&self) -> String {
         let reused = self.reused.iter().map(
             |table| json!({ "name": table.name, "physical": table.physical, "token": table.token }),
         );

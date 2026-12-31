@@ -326,16 +326,15 @@ fn prepare<'a>(
     }
     let resumed = parts.resumed(&what, after.as_deref());
     let resumed = resumed.map_err(LoadError::Parts)?.cloned();
-    let (load_id, extracted_at, bound) = match &resumed {
+    let (load_id, extracted_at) = match &resumed {
         Some(begun) => (
             begun.load_id.clone(),
             Timestamp::from_unix_nanos(i128::from(begun.extracted_at) * 1_000),
-            begun.bound.clone(),
         ),
         None => {
             let last = loads.recorded.last().cloned().unwrap_or_default();
             let load_id = crate::registry::load_id_after(stores.clock, stores.random, &last);
-            (load_id, stores.clock.now(), None)
+            (load_id, stores.clock.now())
         }
     };
     let version = load.version.as_ref();
@@ -343,7 +342,7 @@ fn prepare<'a>(
     let last = loads.last.as_ref();
     Ok(Step {
         load,
-        bound,
+        bound: resumed.as_ref().and_then(|begun| begun.bound.clone()),
         known: loads.recorded.contains(&load_id),
         load_id,
         extracted_at,

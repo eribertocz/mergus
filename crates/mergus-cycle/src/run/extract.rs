@@ -2,6 +2,7 @@
 //! that fails changes nothing of the others, and is tried again when its error can pass
 //! (MG-REQ-0753.3).
 
+use std::ops::Range;
 use std::time::Duration;
 
 use mergus_load::Extraction;
@@ -70,21 +71,10 @@ pub(crate) fn extract(
         if halted((cancel, engines), meter)? {
             return Ok(cancelled);
         }
-        let now = retries.clock.monotonic();
-        let due = waiting.iter().position(|again| again.due <= now);
-        let (index, attempt) = match due {
-            Some(due) => {
-                let again = waiting.remove(due);
-                (again.index, again.attempt)
-            }
-            None => match first.next() {
-                Some(index) => (index, 0),
-                None if waiting.is_empty() => break,
-                None => {
-                    wait(&waiting, now, retries.clock);
-                    continue;
-                }
-            },
+        let (index, attempt) = match next(&mut first, &mut waiting, retries.clock) {
+            Next::Run(index, attempt) => (index, attempt),
+            Next::Waited => continue,
+            Next::Done => break,
         };
         let Some(extraction) = extractions.get_mut(index) else {
             continue;
@@ -99,13 +89,7 @@ pub(crate) fn extract(
         }
         let code = failure.code.filter(|code| *code != BRAKED);
         if attempt < RETRIES && code.is_some_and(retries.transient) {
-            let now = retries.clock.monotonic().elapsed();
-            let due = now + retry_wait(attempt, retries.random);
-            waiting.push(Again {
-                index,
-                attempt: attempt + 1,
-                due: MonotonicTime::from_elapsed(due),
-            });
+            waiting.push(again(index, attempt, retries));
         } else {
             failed.push((index, failure));
         }
@@ -115,6 +99,44 @@ pub(crate) fn extract(
         cancelled: false,
         failed: failed.into_iter().map(|(_, failure)| failure).collect(),
     })
+}
+
+/// The extraction `index`, whose `attempt` failed, after its wait.
+fn again(index: usize, attempt: u32, retries: Retries<'_>) -> Again {
+    let now = retries.clock.monotonic().elapsed();
+    let due = now + retry_wait(attempt, retries.random);
+    Again {
+        index,
+        attempt: attempt + 1,
+        due: MonotonicTime::from_elapsed(due),
+    }
+}
+
+/// What to do next.
+enum Next {
+    /// Run the extraction, for this attempt.
+    Run(usize, u32),
+    /// Look again: a step of the wait passed.
+    Waited,
+    /// Nothing is left.
+    Done,
+}
+
+/// The extraction of `waiting` that is due by `clock`, else the first of `first`, else a wait.
+fn next(first: &mut Range<usize>, waiting: &mut Vec<Again>, clock: &dyn Clock) -> Next {
+    let now = clock.monotonic();
+    if let Some(due) = waiting.iter().position(|again| again.due <= now) {
+        let again = waiting.remove(due);
+        return Next::Run(again.index, again.attempt);
+    }
+    if let Some(index) = first.next() {
+        return Next::Run(index, 0);
+    }
+    if waiting.is_empty() {
+        return Next::Done;
+    }
+    wait(waiting, now, clock);
+    Next::Waited
 }
 
 /// Waits for the first of `waiting`, a step of [`WAIT`] at most.

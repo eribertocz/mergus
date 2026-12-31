@@ -107,10 +107,8 @@ pub fn preview_step(
     let raw = last_raw(ports, read, past.as_ref())?;
     request.versions = raw.tokens;
     // A version of before gives every table: nothing of another moment is read.
-    let reuse = match past {
-        Some(_) => None,
-        None => reused(ports, view)?,
-    };
+    let reuse = past.is_none().then(|| reused(ports, view));
+    let reuse = reuse.transpose()?.flatten();
     if let Some(reuse) = &reuse {
         reuse.give(&mut request);
     }
@@ -134,17 +132,21 @@ pub fn preview_step(
         reuse,
         model,
         request,
-        past: asked.at.map(|number| Past::new(number)),
+        past: asked.at.map(Past::new),
         at: raw.version,
     };
     let mut found = preview.shown(asked.step, (asked.offset, asked.limit))?;
     drop(preview);
+    found.warnings.extend(ended(cycle)?);
+    Ok(found)
+}
+
+/// Ends the cycle of a preview, which computed nothing to keep: its warnings.
+fn ended(cycle: Run<'_>) -> Result<Vec<Diagnostic>, Stop> {
     let nothing = Ok(Executed::Finished {
         rows: BTreeMap::new(),
     });
-    let left = &cycle.finish(nothing).warnings;
-    found.warnings.extend(warnings(left)?);
-    Ok(found)
+    Ok(warnings(&cycle.finish(nothing).warnings)?)
 }
 
 /// The name of `step` of the model `model`: that of the model for its final query, which has none

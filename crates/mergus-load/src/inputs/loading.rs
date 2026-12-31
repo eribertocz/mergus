@@ -111,13 +111,8 @@ impl<'a> RawLoads<'a> {
             })
             .collect();
         // A connection whose file has an error keeps what its loads read.
-        let known = |name: &String| {
-            project
-                .configuration
-                .sources
-                .iter()
-                .any(|it| it.name == *name)
-        };
+        let sources = &project.configuration.sources;
+        let known = |name: &String| sources.iter().any(|it| it.name == *name);
         if stores.stopped.keys().all(known) {
             prune_parts(ports.files, &loads, &declared)
                 .map_err(|error| InputError::Raw(RawError::Kept(error)))?;

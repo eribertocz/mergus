@@ -62,6 +62,7 @@ mod rename;
 mod reuse;
 mod sql;
 mod tables;
+mod toml_string;
 
 pub use config::{
     CODE, Catalog, ConfigFile, ConfigKind, Configuration, Cron, DEFAULT_EVERY, DEFAULT_PAUSE_AFTER,
@@ -96,3 +97,4 @@ pub use sql::{
     is_one_with, model_sql, read_sql_steps,
 };
 pub use tables::{CHANGES, LoadedTable};
+pub use toml_string::toml_string;

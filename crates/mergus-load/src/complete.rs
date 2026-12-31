@@ -1,7 +1,6 @@
 //! The complete raws of a store (MG-REQ-0757.3): each version of it that held every table that
 //! was to load and that a model reads, with the tables whose rows were then of an earlier load.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use arrow::array::{
@@ -39,17 +38,6 @@ pub struct CompleteRaw {
     pub at: Timestamp,
     /// The tables that it lacks and a person goes on without, sorted by name.
     pub older: Vec<OlderInput>,
-}
-
-impl CompleteRaw {
-    /// The tables of [`CompleteRaw::older`], by name.
-    #[must_use]
-    pub fn older_tables(&self) -> BTreeSet<&str> {
-        self.older
-            .iter()
-            .map(|input| input.table.as_str())
-            .collect()
-    }
 }
 
 /// Writes `complete` through `store`, for the next commit.

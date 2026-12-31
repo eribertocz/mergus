@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_adapter::{StorageAdapter, VersionRef, WriteMode};
-use mergus_adapter_ducklake::{Beside, DuckLakeError, Left, Publication, StoredRow};
+use mergus_adapter_ducklake::{Beside, DuckLakeError, Left, StoredRow};
 use mergus_catalog::ManifestId;
 use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
 use mergus_contracts::text;
@@ -18,10 +18,8 @@ use super::invariant::check_complete;
 use super::lineage::qualities;
 use super::manifest::{Previous, entries, manifest};
 use super::record::{Ending, Record, complete, overtaken};
-use super::stage::{
-    Documents, GoldTable, Intermediate, PublicationChecks, Published, Stage6, Stop, Verified,
-    proceed,
-};
+use super::results::{GoldTable, Intermediate};
+use super::stage::{Documents, PublicationChecks, Published, Stage6, Stop, Verified, proceed};
 use super::store::PublicationStore;
 use super::summary::{Entries, Written, follow_bases};
 
@@ -54,13 +52,11 @@ pub(super) fn finish(
     };
     if let Some(previous) = unchanged(stage, &tables, &documents) {
         // MG-REQ-0757.4: nothing new to publish, so no version and no manifest.
-        store(stage, gold, &mut beside, intermediate)?;
-        if !beside.stored.is_empty() {
-            commit(stage, gold, beside)?;
-        }
+        store_alone(stage, gold, beside, intermediate)?;
+        let (manifest_id, version) = (previous.id().clone(), None);
         return Ok(Published {
-            manifest_id: previous.id().clone(),
-            version: None,
+            manifest_id,
+            version,
             omitted,
         });
     }
@@ -68,29 +64,36 @@ pub(super) fn finish(
     check_complete(&manifest, (&entries_of.expected, &stage.copied), &next)?;
     let record = Record::new(stage, (manifest, documents), &entries_of.written);
     record.check_secrets(stage.witness)?;
-    let publication = Publication {
-        environment: stage.environment.to_owned(),
-        manifest_id: manifest_id.as_str().to_owned(),
-        document: record.text(),
-        after,
-    };
+    let publication = record.publication(stage.environment, &manifest_id, after);
     name(stage, gold, entries_of)?;
     store(stage, gold, &mut beside, intermediate)?;
     proceed(stage)?;
+    beside.publication = Some(publication.clone());
     let left = Left {
-        manifest_id: publication.manifest_id.clone(),
-        document: publication.document.clone(),
-        version: VersionRef::next(),
+        version: commit(stage, gold, beside)?,
+        manifest_id: publication.manifest_id,
+        document: publication.document,
     };
-    beside.publication = Some(publication);
-    let version = commit(stage, gold, beside)?;
-    let left = Left { version, ..left };
     complete(&Ending::of(stage), gold, &left)?;
     Ok(Published {
         manifest_id,
         version: Some(left.version),
         omitted,
     })
+}
+
+/// Commits `intermediate`, if there is something to store, without a publication.
+fn store_alone(
+    stage: &Stage6<'_>,
+    gold: &mut dyn PublicationStore,
+    mut beside: Beside,
+    intermediate: Vec<Intermediate>,
+) -> Result<(), Stop> {
+    store(stage, gold, &mut beside, intermediate)?;
+    if !beside.stored.is_empty() {
+        commit(stage, gold, beside)?;
+    }
+    Ok(())
 }
 
 /// The current manifest of the environment when what this publication would publish, `tables` and

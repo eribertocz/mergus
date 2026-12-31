@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use mergus_ops::RawTable;
 use mergus_plan::Plan;
-use mergus_project::{Configuration, ReadProject, Seed, Source};
+use mergus_project::{Configuration, RAW, ReadProject, Seed, Source};
 use mergus_source::{DeclaredTable, copied_tables};
 
 use crate::keeps_raw;
@@ -159,6 +159,53 @@ pub fn optional_tables(configuration: &Configuration) -> BTreeSet<String> {
         .collect()
 }
 
+/// The tables that a trigger with a list of its own loads (MG-REQ-0733.8), each by its lowercase
+/// name `raw.<table>`.
+#[must_use]
+pub fn own_schedule(configuration: &Configuration) -> BTreeSet<String> {
+    let triggers = configuration.schedule().triggers;
+    let named: BTreeSet<String> = triggers
+        .into_iter()
+        .filter_map(|trigger| trigger.load)
+        .flat_map(|load| load.names().unwrap_or_default().to_vec())
+        .collect();
+    let tables = configuration.loaded_tables().into_iter();
+    tables
+        .filter(|table| {
+            let names = [&table.source, &table.name, &table.raw()].map(|name| name.to_lowercase());
+            named
+                .iter()
+                .any(|name| names.contains(&name.to_lowercase()))
+        })
+        .map(|table| table.raw().to_lowercase())
+        .collect()
+}
+
+/// The tables of the `connections` of `configuration`, each by its lowercase name `raw.<table>`.
+#[must_use]
+pub fn tables_of(
+    configuration: &Configuration,
+    connections: &BTreeSet<String>,
+) -> BTreeSet<String> {
+    let tables = configuration.loaded_tables().into_iter();
+    tables
+        .filter(|table| connections.contains(&table.source))
+        .map(|table| table.raw().to_lowercase())
+        .collect()
+}
+
+/// The lowercase name `raw.<table>` of the table that a person names `given`, with its schema or
+/// without; `None` when the project does not load it.
+#[must_use]
+pub fn declared_name(configuration: &Configuration, seeds: &[Seed], given: &str) -> Option<String> {
+    let given = given.to_lowercase();
+    let name = match given.split_once('.') {
+        Some(_) => given,
+        None => format!("{RAW}.{given}"),
+    };
+    declared_names(configuration, seeds).take(&name)
+}
+
 /// The tables and seeds that are read by one of `names`, each by its lowercase name
 /// `raw.<table>`.
 #[must_use]
@@ -173,10 +220,14 @@ pub fn tables_read(
 
 #[cfg(test)]
 mod tests {
-    use mergus_project::{ConfigFile, Source};
+    use std::path::Path;
+
+    use mergus_ports::FileSystem as _;
+    use mergus_project::{ConfigFile, Configuration, Source, read_configuration};
+    use mergus_sim::SimFileSystem;
     use mergus_source::DeclaredTable;
 
-    use super::Item;
+    use super::{Item, declared_name, own_schedule, tables_of};
 
     fn source() -> Source {
         Source {
@@ -195,6 +246,59 @@ mod tests {
             raw_name: "Sales".to_owned(),
             key: Vec::new(),
             incremental: None,
+        }
+    }
+
+    /// The project whose triggers are `triggers`, with the connections `erp` and `Bank`.
+    fn configuration(triggers: &str) -> Configuration {
+        let files = SimFileSystem::new();
+        let of = |table: &str| {
+            format!("kind = \"database\"\nconnection = {{ secret = \"erp\" }}\n[tables.{table}]\n")
+        };
+        for (path, text) in [
+            ("project.toml", format!("name = \"sales\"\n{triggers}")),
+            ("sources/erp.toml", of("Sales") + "[tables.items]\n"),
+            ("sources/Bank.toml", of("rates")),
+        ] {
+            let path = Path::new("/p/code").join(path);
+            files.create_dir_all(path.parent().unwrap()).unwrap();
+            files.write(&path, text.as_bytes()).unwrap();
+        }
+        read_configuration(&files, Path::new("/p")).unwrap()
+    }
+
+    #[test]
+    fn mg_req_0733_8_the_tables_with_a_schedule_of_their_own() {
+        let own = |load: &str| {
+            let trigger = format!("[[triggers]]\nname = \"a\"\ncron = \"0 6 * * *\"\n{load}\n");
+            Vec::from_iter(own_schedule(&configuration(&trigger)))
+        };
+        assert_eq!(own(""), Vec::<String>::new());
+        assert_eq!(own("load = \"all\""), Vec::<String>::new());
+        assert_eq!(own("load = [\"SALES\"]"), ["raw.sales"]);
+        assert_eq!(own("load = [\"raw.items\"]"), ["raw.items"]);
+        assert_eq!(
+            own("load = [\"bank\", \"items\"]"),
+            ["raw.items", "raw.rates"]
+        );
+    }
+
+    #[test]
+    fn mg_req_0754_a_table_is_named_with_its_schema_or_without() {
+        let configuration = configuration("");
+        let of = |names: &[&str]| {
+            let names = names.iter().map(|name| (*name).to_owned()).collect();
+            Vec::from_iter(tables_of(&configuration, &names))
+        };
+        assert_eq!(of(&["erp"]), ["raw.items", "raw.sales"]);
+        assert_eq!(of(&["Bank"]), ["raw.rates"]);
+        assert_eq!(of(&["none"]), Vec::<String>::new());
+        let named = |given: &str| declared_name(&configuration, &[], given);
+        for given in ["sales", "SALES", "raw.sales", "Raw.Sales"] {
+            assert_eq!(named(given).as_deref(), Some("raw.sales"), "{given}");
+        }
+        for given in ["sale", "gold.sales", "erp.sales"] {
+            assert_eq!(named(given), None, "{given}");
         }
     }
 

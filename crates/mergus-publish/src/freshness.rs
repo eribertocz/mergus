@@ -3,6 +3,7 @@
 //! last checked, and it is due when its age plus the expected duration of a run reaches
 //! `fresh`.
 
+mod breach;
 mod lineage;
 #[cfg(test)]
 mod tests;
@@ -17,6 +18,7 @@ use mergus_ports::Timestamp;
 use mergus_project::{Effective, ModelLanguage, ReadModel, ReadProject};
 use serde_json::Value;
 
+pub use breach::{breach_findings, in_breach};
 pub use lineage::{Lineage, Readers};
 
 /// The warning of a `fresh` target on a table that reads no raw table (MG-REQ-0731.3).

@@ -10,7 +10,7 @@ use mergus_catalog::Lease;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_cycle::{ReadPorts, read_project, seen};
 use mergus_load::{ListedFile, SourceCheck};
-use mergus_ops::alerts::{AlertKind, Findings, Incident, Resolved};
+use mergus_ops::alerts::{AlertKind, Findings, Incident};
 use mergus_ops::{OpsSettings, freshness_facts};
 use mergus_ports::{ParseOnce, Python, ReadOnce, Timestamp};
 use mergus_project::{Configuration, Model, ReadProject, Schedule, read_configuration};
@@ -155,7 +155,7 @@ impl ScheduleWorld for World<'_, '_> {
         let Some(manifest) = self.manifest(&seen) else {
             return Ok(());
         };
-        let findings = breach_findings(&manifest, breached, fresh);
+        let findings = mergus_publish::breach_findings(&manifest, breached, fresh);
         if findings.opened.is_empty() && findings.resolved.is_empty() {
             return Ok(());
         }
@@ -228,52 +228,5 @@ impl ScheduleWorld for World<'_, '_> {
         // MG-REQ-0503.3: a run is alive while it holds its lock.
         let lock = scratch_dir(&settings.work, run_id).with_extension("lock");
         matches!(self.ports.files.lock_existing(&lock), Ok(None))
-    }
-}
-
-/// The incidents of `breached` and the resolutions of `fresh` (MG-REQ-0732, MG-REQ-1125.1):
-/// a `freshness_breach` rooted at the table, affecting it and its downstream tables in the
-/// current manifest `manifest`.
-pub(crate) fn breach_findings(
-    manifest: &MergusManifest,
-    breached: &[&FreshTable],
-    fresh: &[&FreshTable],
-) -> Findings {
-    let published: std::collections::BTreeSet<&str> = manifest
-        .tables
-        .iter()
-        .map(|table| table.name.as_str())
-        .collect();
-    let opened = breached
-        .iter()
-        .filter(|table| published.contains(table.table.as_str()))
-        .filter_map(|table| {
-            let affected = std::iter::once(table.table.clone())
-                .chain(
-                    table
-                        .downstream()
-                        .into_iter()
-                        .filter(|name| published.contains(name.as_str())),
-                )
-                .collect();
-            Incident::coded(
-                AlertKind::FreshnessBreach,
-                &table.table,
-                affected,
-                table.owner.clone(),
-            )
-        })
-        .collect();
-    let resolved = fresh
-        .iter()
-        .map(|table| Resolved {
-            kind: AlertKind::FreshnessBreach,
-            model: Some(table.table.clone()),
-        })
-        .collect();
-    Findings {
-        opened,
-        resolved,
-        duration_ms: None,
     }
 }

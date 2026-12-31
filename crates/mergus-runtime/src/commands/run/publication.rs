@@ -184,6 +184,7 @@ pub(super) fn after_stage5(
     }
 }
 
+// size: one literal of what a publication works with
 /// Runs stage 6 of `read`, whose stage 5 executed `plan` with no failed step, into `target`, or
 /// stores its intermediates alone without one, on the run's DuckDB, reporting its quality outputs on `output` as they end (MG-REQ-0813).
 /// Every failure of stage 6 is a [`Stage6::Failed`] diagnostic with its own code

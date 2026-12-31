@@ -53,8 +53,8 @@ pub use compute::{WorkContext, attach_source};
 pub use diff::{DiffError, DiffPorts, DiffProject, diff};
 
 pub use loads::{
-    GoesOn, Loaded, Loading, Missing, RawNow, days_since, forget_loads, load_raw, own_schedule,
-    raw_now, run_loads,
+    GoesOn, Loaded, Loading, Missing, RawNow, days_since, forget_loads, load_raw, raw_now,
+    run_loads,
 };
 pub use mergus_adapter_ducklake::Version;
 pub use places::{check_places, disks_to_tell};

@@ -1,7 +1,8 @@
 //! An incremental read of one table whose position moves only once the caller has kept each
 //! chunk (MG-REQ-0412, MG-REQ-0413, MG-REQ-0469).
 
-use mergus_contracts::{Text, text};
+mod asked;
+
 use std::num::NonZeroU32;
 
 use arrow::array::{Array, AsArray, BooleanArray};
@@ -11,10 +12,12 @@ use arrow::record_batch::RecordBatch;
 use mergus_ports::{Message, PortError, SqlValue, message};
 use mergus_project::Source;
 
+use asked::{options_of, refuse_no_delete_column, refuse_unrunnable};
+
 use crate::engine::AttachedSource;
 use crate::incremental_error::ExtractError;
 use crate::null_keys::refuse_null_keys;
-use crate::options::{DeletePolicy, LoadOptions, load_options};
+use crate::options::{DeletePolicy, LoadOptions};
 use crate::read::{Projection, ReadOptions, last_key, statement};
 use crate::schema_change::{SourceColumn, source_columns};
 use crate::table::DeclaredTable;
@@ -344,70 +347,5 @@ fn read_since(
         Some(temporal) => temporal.minus(watermark, options.overlap).ok_or_else(|| {
             PortError::Failed(message!("source-mark-not-a-value", watermark, column))
         }),
-    }
-}
-
-/// The load options of `table`; a table read `whole` has no key to compare or to window
-/// (MG-REQ-1205.4).
-fn options_of(source: &Source, table: &DeclaredTable, whole: bool) -> LoadOptions {
-    let mut options = load_options(source, table);
-    if whole {
-        options.delete_window = None;
-        if options.deletes == DeletePolicy::Compare {
-            options.deletes = DeletePolicy::None;
-        }
-    }
-    options
-}
-
-/// Refuses a delete column that is not one of `columns`, those of the source.
-fn refuse_no_delete_column(
-    source: &Source,
-    table: &DeclaredTable,
-    options: &LoadOptions,
-    columns: &[SourceColumn],
-) -> Result<(), ExtractError> {
-    match &options.deletes {
-        DeletePolicy::Column(column) if !columns.iter().any(|known| &known.name == column) => {
-            Err(ExtractError::MissingDeleteColumn {
-                source_name: source.name.clone(),
-                table: table.name.clone(),
-                column: column.clone(),
-            })
-        }
-        _ => Ok(()),
-    }
-}
-
-/// Refuses `compare` on a table without `key`, and `delete_window` on a table whose
-/// incremental column is missing or not a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ`
-/// (MG-REQ-0415.4).
-fn refuse_unrunnable(
-    source: &Source,
-    table: &DeclaredTable,
-    options: &LoadOptions,
-    columns: &[SourceColumn],
-) -> Result<(), ExtractError> {
-    let refuse = |option, reason: Text| ExtractError::DeletesNotRunnable {
-        source_name: source.name.clone(),
-        table: table.name.clone(),
-        option,
-        reason,
-    };
-    if options.deletes == DeletePolicy::Compare && table.key.is_empty() {
-        return Err(refuse("deletes", text!("source-compare-without-key")));
-    }
-    if options.delete_window.is_none() {
-        return Ok(());
-    }
-    let temporal = table.incremental.as_ref().and_then(|column| {
-        columns
-            .iter()
-            .find(|known| &known.name == column)
-            .and_then(|known| Temporal::of(&known.data_type))
-    });
-    match temporal {
-        Some(_) => Ok(()),
-        None => Err(refuse("delete_window", text!("source-window-not-a-date"))),
     }
 }

@@ -36,7 +36,9 @@ pub use tokens::{RawRead, TableState};
 use described::{described, raw_columns};
 pub(crate) use planned::file_location;
 use planned::{Item, planned};
-pub use planned::{declared_names, optional_tables, tables_read};
+pub use planned::{
+    declared_name, declared_names, optional_tables, own_schedule, tables_of, tables_read,
+};
 pub(crate) use registries::Registries;
 
 /// What the loads of a run report besides the PII detector.

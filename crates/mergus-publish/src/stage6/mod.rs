@@ -49,7 +49,9 @@ use mergus_ports::{
 };
 use mergus_project::{PROD, ReadProject, Warehouse};
 
-pub use record::{ColumnProfile, MonitorHistory, NoRecorder, QualityRecord, QualityRecorder};
+pub use record::{
+    CheckEnded, ColumnProfile, MonitorHistory, NoRecorder, QualityRecord, QualityRecorder,
+};
 pub use results::{ResultPorts, StageTests, TestPlan};
 pub use target::{PublishTarget, TargetError, publication_target, semantic_model, writable};
 

@@ -69,6 +69,7 @@ mod load_error;
 mod mask;
 mod parts;
 mod pii;
+mod pii_kinds;
 mod raw_error;
 mod raw_load;
 mod raw_reads;
@@ -93,8 +94,8 @@ pub use file_registry::{FileRecord, FileStatus};
 pub use held::{Detected, HeldColumn, PassedColumn, RequiredColumn};
 pub use inputs::{
     Attach, CatalogSecrets, InputError, InputPorts, InputStores, LoadReport, Loadable, RawLoads,
-    RawOffTable, RawRead, RunInputs, TableState, Wanted, declared_names, optional_tables,
-    tables_read,
+    RawOffTable, RawRead, RunInputs, TableState, Wanted, declared_name, declared_names,
+    optional_tables, own_schedule, tables_of, tables_read,
 };
 pub use load_error::LoadError;
 pub use mergus_adapter_ducklake::SqlCatalog;

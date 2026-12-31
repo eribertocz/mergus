@@ -1,27 +1,26 @@
 //! The loads of a run (MG-REQ-0754): raw first and alone, whatever its models are
 //! (MG-REQ-0756), and whether it is complete then, so that they can be computed.
 
+mod now;
 mod phase;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_contracts::{Diagnostic, Text, text};
-use mergus_load::{
-    CompleteRaw, Loadable, RawLoads, TableState, Wanted, optional_tables, tables_read,
-};
-use mergus_ops::{MissingTable, day};
+use mergus_load::{Loadable, RawLoads, TableState, Wanted, optional_tables, tables_read};
+use mergus_ops::day;
 use mergus_plan::StepFailure;
 use mergus_ports::Timestamp;
 use mergus_project::{Configuration, ReadProject};
 
+use now::failing;
+pub use now::{RawNow, days_since, raw_now};
 use phase::Phase;
 pub use phase::{GoesOn, forget_loads};
 
 use crate::compute::{WorkContext, open_loads};
-use crate::reported;
-use crate::selection::raw_inputs;
 use crate::view::prepare_own_store;
-use crate::{CycleError, CyclePorts, Executed, Retries, Rows, Run, RunError, RunProgress, Stop};
+use crate::{CycleError, Executed, Retries, Rows, Run, RunError, RunProgress, Stop, reported};
 
 /// What a run loads.
 pub struct Loading<'s> {
@@ -74,12 +73,14 @@ pub struct Missing {
     pub table: String,
     /// Since when it fails.
     pub failing_since: Timestamp,
+    /// The code of its last error, when the catalog has it.
+    pub code: Option<&'static str>,
     /// When the data that the reports show were loaded; `None` before the first complete raw.
     pub shown: Option<Timestamp>,
 }
 
 /// What the loads of a run did.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Loaded {
     /// How they ended the run; `None` when raw is complete and the models can be computed.
     pub ended: Option<Result<Executed, RunError>>,
@@ -243,134 +244,82 @@ fn completed(
         .collect();
     let whole = stops.is_empty() && left.is_empty() && !loading.broken;
     loads.end(whole.then_some((&read, &loading.without)))?;
-    let now = context.ports.clock.now();
-    let missing = |table: &str| Missing {
-        table: table.to_owned(),
-        failing_since: state(table).failing_since.unwrap_or(now),
-        shown: last.as_ref().map(|last| last.at),
+    let last = last.map(|last| last.at);
+    let told = Told {
+        states: &states,
+        last,
+        now: context.ports.clock.now(),
+        known: loading.known,
     };
-    let mut loaded = Loaded::default();
-    let mut errors = Vec::new();
-    for failure in stops {
-        let missing = missing(&failure.name);
-        errors.push(RunError::Extraction(missing.of(failure, now)));
-        loaded.missing.push(missing);
-    }
-    for table in left {
-        let missing = missing(table);
-        let code = state(table).code;
-        errors.push(RunError::Extraction(missing.of(
-            StepFailure {
-                rule: None,
-                name: table.clone(),
-                code: code.and_then(|code| (loading.known)(&code)),
-                message: text!("cycle-left-failing", table),
-            },
-            now,
-        )));
-        loaded.missing.push(missing);
-    }
-    let mut errors = errors.into_iter();
-    loaded.ended = errors.next().map(Err);
-    for error in errors {
-        loaded.diagnostics.push(error.diagnostic()?);
-    }
-    for failure in warns {
-        let state = state(&failure.name);
-        let mut warning = RunError::Extraction(older(failure, &state)).diagnostic()?;
-        warning.warning = true;
-        loaded.diagnostics.push(warning);
-    }
-    Ok(loaded)
+    told.of(stops, left, warns)
 }
 
-/// The tables of `read` that an earlier run left failing, so that raw lacks them until they load or
-/// a person goes on without them: a table that loads alone never makes a mix of two days
-/// (MG-REQ-0757.2). One with a schedule of its own is not among them (MG-REQ-0754.1), nor one that
-/// is optional, nor one that the `last` complete raw lacks already.
-fn failing<'r>(
-    configuration: &Configuration,
-    read: &'r BTreeSet<String>,
-    states: &BTreeMap<String, TableState>,
-    last: Option<&CompleteRaw>,
-) -> Vec<&'r String> {
-    let served: BTreeSet<String> = &optional_tables(configuration) | &own_schedule(configuration);
-    let accepted = |table: &String, state: &TableState| {
-        let older = last.into_iter().flat_map(|last| &last.older);
-        let mut of_table = older.filter(|older| older.table == *table);
-        of_table.any(|older| Some(older.loaded_at) == state.loaded_at)
-    };
-    let left = read.iter().filter(|table| {
-        states.get(*table).is_some_and(|state| {
-            let served = served.contains(*table) && state.loaded_at.is_some();
-            state.failing_since.is_some() && !served && !accepted(table, state)
-        })
-    });
-    left.collect()
+/// What a run says of the tables that did not load.
+struct Told<'s> {
+    states: &'s BTreeMap<String, TableState>,
+    /// When the last complete raw was.
+    last: Option<Timestamp>,
+    now: Timestamp,
+    /// The code of the catalog that a text is.
+    known: &'s dyn Fn(&str) -> Option<&'static str>,
 }
 
-/// The tables that a trigger with a list of its own loads (MG-REQ-0733.8), each by its lowercase
-/// name `raw.<table>`.
-#[must_use]
-pub fn own_schedule(configuration: &Configuration) -> BTreeSet<String> {
-    let triggers = configuration.schedule().triggers;
-    let named: BTreeSet<String> = triggers
-        .into_iter()
-        .filter_map(|trigger| trigger.load)
-        .flat_map(|load| load.names().unwrap_or_default().to_vec())
-        .collect();
-    let tables = configuration.loaded_tables().into_iter();
-    tables
-        .filter(|table| {
-            let names = [&table.source, &table.name, &table.raw()].map(|name| name.to_lowercase());
-            named
-                .iter()
-                .any(|name| names.contains(&name.to_lowercase()))
-        })
-        .map(|table| table.raw().to_lowercase())
-        .collect()
-}
-
-/// How raw is now.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RawNow {
-    /// When the raw that the reports show was complete; `None` before the first one.
-    pub completed_at: Option<Timestamp>,
-    /// The tables that it lacks to be complete.
-    pub missing: Vec<MissingTable>,
-}
-
-/// How raw of the project `read` is now, for who asks (MG-REQ-0754.3).
-///
-/// # Errors
-///
-/// Stops with why the store cannot be read.
-pub fn raw_now(ports: &CyclePorts<'_>, read: &ReadProject) -> Result<RawNow, Stop> {
-    let (configuration, seeds) = (&read.configuration, &read.seeds.seeds);
-    let models = read.models.iter().map(|model| &model.options.name);
-    let names = tables_read(configuration, seeds, &raw_inputs(read, models));
-    if names.is_empty() {
-        return Ok(RawNow::default());
+impl Told<'_> {
+    /// The end of loads of which `stops` failed and stop the run, `left` were left failing by an
+    /// earlier one, and `warns` failed and stop nothing.
+    fn of(
+        &self,
+        stops: Vec<StepFailure>,
+        left: Vec<&String>,
+        warns: Vec<StepFailure>,
+    ) -> Result<Loaded, Stop> {
+        let mut loaded = Loaded::default();
+        let left = left.into_iter().map(|table| self.left_failing(table));
+        let mut errors = Vec::new();
+        for failure in stops.into_iter().chain(left) {
+            let missing = self.missing(&failure);
+            errors.push(RunError::Extraction(missing.of(failure, self.now)));
+            loaded.missing.push(missing);
+        }
+        let mut errors = errors.into_iter();
+        loaded.ended = errors.next().map(Err);
+        for error in errors {
+            loaded.diagnostics.push(error.diagnostic()?);
+        }
+        for failure in warns {
+            let state = self.state(&failure.name);
+            let mut warning = RunError::Extraction(older(failure, &state)).diagnostic()?;
+            warning.warning = true;
+            loaded.diagnostics.push(warning);
+        }
+        Ok(loaded)
     }
-    let project = Loadable {
-        root: &read.root,
-        configuration,
-        seeds,
-    };
-    let (last, states) = crate::compute::states(ports, project, Some(&names))?;
-    let missing = failing(configuration, &names, &states, last.as_ref());
-    let missing = missing.into_iter().filter_map(|table| {
-        let state = states.get(table)?;
-        Some(MissingTable {
+
+    /// How the loads of `table` go.
+    fn state(&self, table: &str) -> TableState {
+        self.states.get(table).cloned().unwrap_or_default()
+    }
+
+    /// The table of `failure`, which is missing.
+    fn missing(&self, failure: &StepFailure) -> Missing {
+        let table = &failure.name;
+        Missing {
             table: table.clone(),
-            failing_since: state.failing_since?,
-            code: state.code.clone(),
-        })
-    });
-    Ok(RawNow {
-        completed_at: last.as_ref().map(|last| last.at),
-        missing: missing.collect(),
-    })
+            failing_since: self.state(table).failing_since.unwrap_or(self.now),
+            code: failure.code,
+            shown: self.last,
+        }
+    }
+
+    /// The failure of `table`, which an earlier run left failing.
+    fn left_failing(&self, table: &str) -> StepFailure {
+        StepFailure {
+            rule: None,
+            name: table.to_owned(),
+            code: self.state(table).code.and_then(|code| (self.known)(&code)),
+            message: text!("cycle-left-failing", table),
+        }
+    }
 }
 
 /// `failure` of a table that stops nothing, with the date of the rows that are used.
@@ -409,26 +358,6 @@ impl Missing {
             ),
         };
         StepFailure { message, ..failure }
-    }
-}
-
-/// The whole days from `since` to `now`.
-#[must_use]
-pub fn days_since(since: Timestamp, now: Timestamp) -> u64 {
-    let nanos = (now.unix_nanos() - since.unix_nanos()).max(0);
-    u64::try_from(nanos / 86_400_000_000_000).unwrap_or(u64::MAX)
-}
-
-impl Default for Loaded {
-    fn default() -> Self {
-        Self {
-            ended: None,
-            rows: Rows::new(),
-            lines: Vec::new(),
-            diagnostics: Vec::new(),
-            missing: Vec::new(),
-            direct: BTreeMap::new(),
-        }
     }
 }
 

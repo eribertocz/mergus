@@ -1,9 +1,9 @@
 //! What a run and `mergus load` load of raw, and how (MG-REQ-0753, MG-REQ-0756, MG-REQ-0757.1).
 
-use mergus_cycle::{Asked, CycleError, GoesOn, Loading, own_schedule, raw_inputs};
-use mergus_load::declared_names;
+use mergus_cycle::{Asked, CycleError, GoesOn, Loading, raw_inputs};
+use mergus_load::{declared_name, declared_names, own_schedule};
 use mergus_ports::RETRIES;
-use mergus_project::{Configuration, RAW, ReadProject, Seed};
+use mergus_project::{Configuration, ReadProject, Seed};
 
 use crate::commands::args::Invocation;
 use crate::commands::table::{RETRIES_LEFT, WITHOUT};
@@ -75,23 +75,8 @@ pub(crate) fn table(
     (configuration, seeds): (&Configuration, &[Seed]),
     given: &str,
 ) -> Result<String, CycleError> {
-    let declared = declared_names(configuration, seeds);
-    let name = raw_name(given);
-    if declared.contains(&name) {
-        return Ok(name);
-    }
-    Err(CycleError::unknown(
-        "table",
-        given,
-        declared.iter().map(String::as_str),
-    ))
-}
-
-/// The lowercase name `raw.<table>` that `given` says.
-fn raw_name(given: &str) -> String {
-    let given = given.to_lowercase();
-    match given.split_once('.') {
-        Some(_) => given,
-        None => format!("{RAW}.{given}"),
-    }
+    declared_name(configuration, seeds, given).ok_or_else(|| {
+        let declared = declared_names(configuration, seeds);
+        CycleError::unknown("table", given, declared.iter().map(String::as_str))
+    })
 }

@@ -123,3 +123,5 @@ publish-ossie-names-none = `code/ossie/latest` no nombra ningún archivo de `oss
 publish-ossie-names-missing = `code/ossie/latest` nombra `code/ossie/{ $name }`, que no existe
 publish-object-store = los datos del almacén, `{ $data }`, están en un almacenamiento de objetos, que todavía no está disponible; pon en `[warehouse] data` una carpeta
 publish-to-name = dar nombre a la tabla `{ $table }`
+publish-model-lost = el manifiesto actual { $manifest } de `{ $environment }` se publicó con un modelo semántico, y el proyecto no tiene ninguno: `code/ossie/latest` no existe, y sus métricas dejarían de comprobarse; no se ejecutó nada
+publish-schema-unreadable = el `catalog_schema` del manifiesto actual: { $reason }

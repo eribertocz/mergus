@@ -1,58 +1,11 @@
-//! What a command says and checks of a project without a semantic model, which publishes
-//! without Menura (MG-REQ-0751), and the Menura of a project with one (MG-REQ-0221).
+//! The Menura of a project with a semantic model (MG-REQ-0221).
 
 use std::path::Path;
 
-use mergus_contracts::{Diagnostic, text};
-use mergus_ports::FileSystem;
-use mergus_project::{Configuration, PROD};
-use mergus_publish::{Finder, Found, MenuraArchive, MenuraError, current_manifest, semantic_model};
+use mergus_publish::{Finder, Found, MenuraArchive, MenuraError};
 
 use crate::commands::ports::Ports;
 use crate::commands::project::cache_folder;
-
-/// The code of a project that lost the semantic model its environment was published with
-/// (MG-REQ-0751.4).
-const LOST: &str = "MG-0721";
-
-/// Whether the project at `root` has no semantic model. One half set up, or that cannot be read,
-/// is a model: the command that needs it says so.
-pub(crate) fn none(files: &dyn FileSystem, root: &Path) -> bool {
-    matches!(semantic_model(files, root), Ok(None))
-}
-
-/// The error of the project at `root`, without a semantic model, when the current manifest of
-/// `environment`, whose configuration is `configuration`, was published with one: its metrics
-/// would lose their protection. `None` when nothing is lost. A manifest that cannot be read is
-/// the error of the command that needs it.
-pub(crate) fn lost(
-    files: &dyn FileSystem,
-    root: &Path,
-    configuration: &Configuration,
-    environment: &str,
-) -> Option<Diagnostic> {
-    if !none(files, root) {
-        return None;
-    }
-    let manifest = current_manifest(files, root, configuration, environment).ok()??;
-    manifest.model_hash.as_ref()?;
-    let message = text!(
-        "runtime-model-lost",
-        manifest = &manifest.manifest_id,
-        environment
-    );
-    Some(Diagnostic::of_code(LOST, message))
-}
-
-/// [`lost`] of the environment `prod` of the project at `root`, which a promotion publishes to.
-pub(crate) fn lost_by_prod(
-    files: &dyn FileSystem,
-    root: &Path,
-    configuration: &Configuration,
-) -> Option<Diagnostic> {
-    let prod = configuration.for_environment(PROD).ok()?;
-    lost(files, root, &prod, PROD)
-}
 
 /// Finds the Menura that checks the semantic model `model` of the project at `root`, downloading
 /// it when `may_download` and none is on the machine (MG-REQ-0221).

@@ -18,11 +18,6 @@ runtime-invalid-date = `{ $option }` is `{ $given }`, which is not a date `YYYY-
 runtime-inverted-backfill = the backfill ends at `{ $to }`, before it starts at `{ $from }`
 runtime-unreadable = the project cannot be read: { $detail }
 runtime-internal = internal error: { $detail }
-runtime-not-created = the Python environment of the Polars steps could not be created in the cache directory `{ $cache }`: { $error }
-runtime-no-cache = the Python environment of the Polars steps could not be created: there is no user cache directory; set `[cache] location` in `code/project.toml`
-runtime-not-installed = the Python environment at `{ $detail }` is not created yet; run `mergus python install`
-runtime-mismatch = `[python] interpreter` `{ $interpreter }` has polars { $found }, and Mergus { $version } needs polars { $recorded }; install polars { $recorded } in it, or remove `[python] interpreter` to use the environment Mergus manages
-runtime-unusable = `[python] interpreter` `{ $interpreter }` cannot run the Polars steps ({ $detail }); set one with polars { $recorded }, or remove `[python] interpreter` to use the environment Mergus manages
 runtime-in-use = another program uses the port
 runtime-unexpected = error[{ $code }]: { $error }
 runtime-stopped = { $code }: { $message }
@@ -72,13 +67,11 @@ runtime-data-place = Place of the data files
 runtime-encrypt-data = Encrypt the data files (`true` or `false`); the catalog holds their keys, and Mergus adds none
 runtime-who-reads-the-store = Who can open the store can read all of it, raw too. The catalog is protected by the disk of this computer, or by the users of PostgreSQL.
 runtime-never-published = the environment `{ $environment }` never published: it has no current manifest
-runtime-schema-unreadable = the `catalog_schema` of the current manifest: { $reason }
 runtime-unknown = { $kind ->
         [column] column
        *[model] model
     } `{ $given }` does not exist{ terms-did-you-mean }
 runtime-no-metrics = This project has no metrics: it publishes its tables alone, without Menura; to add metrics, put an Ossie model in `ossie/`.
-runtime-model-lost = the current manifest { $manifest } of `{ $environment }` was published with a semantic model, and the project has none: `code/ossie/latest` does not exist, and its metrics would no longer be checked; nothing was executed
 runtime-cannot-open-ops = no database can open operations
 runtime-audit-not-appended = the audit log `{ $path }` was not appended to: { $error }
 runtime-journal-kept = the journal `{ $path }` was kept: { $error }
@@ -94,9 +87,6 @@ runtime-environment = Environment: { $name }
 runtime-source = Source: { $environment } { $manifest }
 runtime-tables = Tables: { $count }
 runtime-prod-moved = promote: `prod` moved from { $planned } to { $current } since the `{ $environment }` manifest { $manifest } was planned; `{ $environment }` runs again, with every gate, then its new manifest is promoted
-runtime-new-environment = the new environment does not work: { $error }
-runtime-new-versions = the new environment has Python { $python } with polars { $polars }, not the recorded { $recorded_python } and { $recorded_polars }
-runtime-cancelled-waiting = cancelled while another command used the environment
 runtime-elsewhere = the manifest `{ $manifest }` of `{ $environment }` names its tables in `{ $place }`, where the store was before it was moved; nothing was changed
 runtime-back-to = Back to: { $manifest } (published { $published_at })
 runtime-run-cancelled = run cancelled; nothing was published

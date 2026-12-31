@@ -2,7 +2,7 @@
 //!
 //! Every edge asks with words or with [`Argument`]s, and both are read against [`table`], where
 //! each command and its options are defined once (MG-REQ-0263). `mergus-runtime` runs what is
-//! read here.
+//! read here. [`answers::Answers`] keeps what a request given a key answered (MG-REQ-1313).
 //!
 //! ```
 //! use mergus_command::{Command, args};
@@ -15,6 +15,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod answers;
 pub mod args;
 mod error;
 pub mod request;

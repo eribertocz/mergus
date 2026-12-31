@@ -22,9 +22,8 @@ pub(super) fn of(path: &Path) -> Disk {
 fn free(path: &Path) -> Option<u64> {
     let found = nix::sys::statvfs::statvfs(path).ok()?;
     // Their types are not the same on every system.
-    let blocks = u64::try_from(found.blocks_available()).ok()?;
-    let size = u64::try_from(found.fragment_size()).ok()?;
-    Some(blocks.saturating_mul(size))
+    let blocks = u128::from(found.blocks_available());
+    u64::try_from(blocks * u128::from(found.fragment_size())).ok()
 }
 
 /// The bytes that can still be written on the disk of `path`, which exists: of the disks mounted

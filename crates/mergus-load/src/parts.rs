@@ -3,12 +3,14 @@
 //! interruption. A part counts once `load.json` says so, written whole or not at all; losing the
 //! folder only makes the load begin again.
 
+mod streams;
+
 use std::fmt::Write as _;
 use std::io::{Cursor, Read, Seek, SeekFrom, Take};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 
-use arrow::array::{RecordBatch, RecordBatchReader};
+use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
 use arrow::error::ArrowError;
 use arrow::ipc::reader::StreamReader;
@@ -22,7 +24,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::chunk_rows::count;
-use crate::raw_rows::{conform_added, holds};
+use crate::raw_rows::holds;
+
+use streams::{Rows, Shared};
 
 /// The folder of the work folder that holds what the loads read, one folder for each
 /// environment in it (MG-REQ-0540).
@@ -346,75 +350,6 @@ fn remove(files: &dyn FileSystem, folder: &Path) -> Result<(), PortError> {
     match files.exists(folder)? {
         true => files.remove_dir_all(folder),
         false => Ok(()),
-    }
-}
-
-/// The bytes of several Arrow streams, which one reader after another reads.
-#[derive(Clone)]
-struct Shared(Arc<Mutex<Take<Box<dyn SeekRead>>>>);
-
-impl Shared {
-    fn new(bytes: Take<Box<dyn SeekRead>>) -> Self {
-        Self(Arc::new(Mutex::new(bytes)))
-    }
-
-    /// What is left to read; a reader that panicked leaves it where it was.
-    fn left(&self) -> MutexGuard<'_, Take<Box<dyn SeekRead>>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-impl Read for Shared {
-    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        self.left().read(buffer)
-    }
-}
-
-/// The rows of several Arrow streams, one after another in one file.
-struct Rows {
-    schema: SchemaRef,
-    /// The streams; `None` once nothing is left to read.
-    source: Option<Shared>,
-    /// The one being read.
-    reader: Option<StreamReader<Shared>>,
-}
-
-impl Rows {
-    /// The next batch; the reader of a stream is made when the one before it ends.
-    fn read(&mut self) -> Result<Option<RecordBatch>, ArrowError> {
-        loop {
-            if let Some(reader) = &mut self.reader
-                && let Some(batch) = reader.next()
-            {
-                return conform_added(&batch?, &self.schema).map(Some);
-            }
-            self.reader = None;
-            match &self.source {
-                Some(source) if source.left().limit() > 0 => {
-                    self.reader = Some(StreamReader::try_new(source.clone(), None)?);
-                }
-                _ => return Ok(None),
-            }
-        }
-    }
-}
-
-impl Iterator for Rows {
-    type Item = Result<RecordBatch, ArrowError>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let read = self.read();
-        if read.is_err() {
-            // Nothing follows a stream that cannot be read.
-            (self.source, self.reader) = (None, None);
-        }
-        read.transpose()
-    }
-}
-
-impl RecordBatchReader for Rows {
-    fn schema(&self) -> SchemaRef {
-        Arc::clone(&self.schema)
     }
 }
 

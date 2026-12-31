@@ -17,7 +17,6 @@ use crate::commands::confirm::{confirm, current_line, refused};
 use crate::commands::error::CommandError;
 use crate::commands::exit;
 use crate::commands::halt::Halt;
-use crate::commands::metrics;
 use crate::commands::name::VERSION;
 use crate::commands::output::Output;
 use crate::commands::plan::{self, make};
@@ -62,7 +61,7 @@ pub(crate) fn command(
         configuration: &configuration,
     };
     // MG-REQ-0751.4: `prod` never loses the metrics it was published with.
-    if let Some(lost) = metrics::lost_by_prod(ports.files, &root, &configuration) {
+    if let Some(lost) = mergus_publish::lost_by_prod(ports.files, &root, &configuration) {
         return Ok(refused(lost));
     }
     let source = match invocation.value(TARGET_ENV) {

@@ -5,15 +5,12 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use mergus_catalog::{DocumentId, DocumentKind};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_contracts::names::catalog::{COLUMNS, NAME, RELATIONS, SOURCE};
 use mergus_ops::{Direction, Traced};
 use mergus_project::{
     Configuration, Layout, ModelLanguage, called, closest_table, read_configuration, read_layout,
 };
-use mergus_publish::{current_manifest, published_in};
-use serde_json::Value;
+use mergus_publish::{current_manifest, published_columns};
 
 use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
@@ -22,7 +19,7 @@ use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{TARGET, UPSTREAM};
 use crate::commands::validate::collect;
-use mergus_contracts::{Diagnostic, Text, Told, ValidDocument, text};
+use mergus_contracts::{Diagnostic, Told, ValidDocument, text};
 
 /// The code of an unknown model or column (MG-REQ-1122.1).
 const UNKNOWN: &str = "MG-1102";
@@ -144,7 +141,9 @@ fn named_column(
     model: &str,
     column: &str,
 ) -> Result<Result<String, Diagnostic>, CommandError> {
-    let columns = schema_columns(read, manifest, model)?;
+    let warehouse = read.configuration.warehouse(read.root);
+    let columns = published_columns(read.ports.files, &warehouse, manifest, model)
+        .map_err(CommandError::Unreadable)?;
     if let Some(name) = called(column, columns.iter().map(String::as_str)) {
         return Ok(Ok(name.to_owned()));
     }
@@ -185,37 +184,6 @@ fn walk(
     let database = ports.operations()?;
     mergus_ops::lineage(database, read.ports.files, &settings, &traced)
         .map_err(|error| CommandError::Unreadable(error.text()))
-}
-
-/// The columns of the relation of `table` in the `catalog_schema` document that `manifest`
-/// names, in the gold of the project; none when it has no such relation (MG-REQ-1122.1).
-fn schema_columns(
-    read: &Read<'_>,
-    manifest: &MergusManifest,
-    table: &str,
-) -> Result<Vec<String>, CommandError> {
-    let published = published_in(read.ports.files, &read.configuration.warehouse(read.root));
-    let id = DocumentId {
-        origin: manifest.schema_document_id.origin.clone(),
-        snapshot: manifest.schema_document_id.snapshot.clone(),
-    };
-    let unreadable =
-        |reason: Text| CommandError::Unreadable(text!("runtime-schema-unreadable", reason));
-    let bytes = published
-        .read_document(DocumentKind::Schema, &id)
-        .map_err(|error| unreadable(error.text()))?;
-    let schema: Value = serde_json::from_slice(&bytes)
-        .map_err(|error| unreadable(Text::verbatim(error.to_string())))?;
-    Ok(schema[RELATIONS]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|relation| relation[SOURCE] == table)
-        .and_then(|relation| relation[COLUMNS].as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|column| column[NAME].as_str().map(str::to_owned))
-        .collect())
 }
 
 /// The `MG-1102` diagnostic of the unknown `kind` `given`, naming the closest of `names`

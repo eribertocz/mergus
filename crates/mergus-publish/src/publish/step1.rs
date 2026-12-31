@@ -5,7 +5,8 @@ use mergus_plan::StepFailure;
 use mergus_quality::Gate;
 
 use super::error::{PublicationStep, PublishError};
-use super::stage::{GoldTable, PublicationChecks, Stage6, Stop, proceed};
+use super::results::GoldTable;
+use super::stage::{PublicationChecks, Stage6, Stop, proceed};
 
 /// Step 1: the tests, then the schema gate, blocking before any commit (MG-REQ-0720.2).
 pub(super) fn step1(
