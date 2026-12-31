@@ -18,7 +18,7 @@ pub(super) fn of(path: &Path) -> Disk {
 }
 
 /// The bytes the running user can still write on the disk of `path`, which exists.
-#[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn free(path: &Path) -> Option<u64> {
     let found = nix::sys::statvfs::statvfs(path).ok()?;
     // Their types are not the same on every system.
@@ -40,7 +40,7 @@ fn free(path: &Path) -> Option<u64> {
 }
 
 /// No other system says it.
-#[cfg(not(any(unix, windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn free(_: &Path) -> Option<u64> {
     None
 }
