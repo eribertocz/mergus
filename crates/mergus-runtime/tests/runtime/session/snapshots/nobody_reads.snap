@@ -2,18 +2,18 @@
 source: crates/mergus-runtime/tests/runtime/session/raw_first.rs
 ---
 
-$ run
-event {"actor":{"id":"sim","kind":"person"},"arguments":["run"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+$ run --max-parallel=1
+event {"actor":{"id":"sim","kind":"person"},"arguments":["run","--max-parallel=1"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
 event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"compute","model":"intermediate.left","reason":"no_result"},{"action":"compute","model":"intermediate.orders","reason":"no_result"},{"action":"compute","model":"gold.trade.sales","reason":"no_result"},{"action":"compute","model":"gold.trade.totals","reason":"no_result"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
 event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"intermediate.left","sequence":3,"step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
-event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"intermediate.orders","sequence":4,"step_id":"<hash 1>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
-Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"intermediate.orders\",\"rows\":2},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
-event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"intermediate.orders","rows":2,"sequence":5,"status":"succeeded","step_id":"<hash 1>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
-event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"gold.trade.sales","sequence":6,"step_id":"<hash 2>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
-Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"gold.trade.sales\",\"rows\":2},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
-event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"gold.trade.sales","rows":2,"sequence":7,"status":"succeeded","step_id":"<hash 2>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
 Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"intermediate.left\",\"rows\":2},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
-event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"intermediate.left","rows":2,"sequence":8,"status":"succeeded","step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"intermediate.left","rows":2,"sequence":4,"status":"succeeded","step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"intermediate.orders","sequence":5,"step_id":"<hash 1>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"intermediate.orders\",\"rows\":2},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"intermediate.orders","rows":2,"sequence":6,"status":"succeeded","step_id":"<hash 1>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"gold.trade.sales","sequence":7,"step_id":"<hash 2>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"gold.trade.sales\",\"rows\":2},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"gold.trade.sales","rows":2,"sequence":8,"status":"succeeded","step_id":"<hash 2>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
 event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"gold.trade.totals","sequence":9,"step_id":"<hash 3>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
 Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"gold.trade.totals\",\"rows\":1},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
 event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"gold.trade.totals","rows":1,"sequence":10,"status":"succeeded","step_id":"<hash 3>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}

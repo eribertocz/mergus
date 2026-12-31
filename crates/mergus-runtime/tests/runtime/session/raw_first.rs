@@ -8,7 +8,7 @@ use mergus_runtime::Outcome;
 
 use super::loaded::{operations_change, operations_say, sell};
 use super::running::SHOP;
-use super::{Machine, ask, assert_story, flag, option, word};
+use super::{Argument, Machine, ask, assert_story, flag, option, word};
 
 /// The connection of the till, a database of two tables, and that of the bank.
 fn connections(directory: &str) -> [(&'static str, String); 2] {
@@ -30,6 +30,7 @@ fn connections(directory: &str) -> [(&'static str, String); 2] {
     ]
 }
 
+// size: one project, written whole
 /// A shop whose gold comes from the sales and the stock of a till and from the rates of a bank;
 /// `None` without DuckLake.
 fn shop() -> Option<Machine> {
@@ -100,6 +101,12 @@ fn shop() -> Option<Machine> {
     Some(machine)
 }
 
+/// One model at a time, so that the steps end in the order of the plan.
+#[cfg(test)]
+fn one() -> Argument<'static> {
+    option("--max-parallel", "1")
+}
+
 /// A day later.
 fn next_day(machine: &Machine) {
     machine.clock.sleep(Duration::from_secs(24 * 3600));
@@ -111,7 +118,7 @@ fn mg_req_0754_models_wait_for_a_complete_raw() {
     let Some(mut machine) = shop() else {
         return;
     };
-    ask!(machine, run, RunRequest);
+    ask!(machine, run, RunRequest, one());
     sell(
         &machine,
         &[
@@ -121,7 +128,7 @@ fn mg_req_0754_models_wait_for_a_complete_raw() {
     );
     for _ in 0..3 {
         next_day(&machine);
-        ask!(machine, run, RunRequest);
+        ask!(machine, run, RunRequest, one());
     }
     ask!(machine, status, StatusRequest);
     // A change of a model reads the raw of before, not the sales of today.
@@ -129,11 +136,49 @@ fn mg_req_0754_models_wait_for_a_complete_raw() {
         "code/models/gold/trade/sales.sql",
         "SELECT id * 10 AS id FROM orders\n",
     );
-    ask!(machine, run, RunRequest, word("gold.trade.sales"));
+    ask!(machine, run, RunRequest, one(), word("gold.trade.sales"));
     sell(&machine, &["ALTER TABLE lost RENAME TO stock"]);
-    ask!(machine, run, RunRequest);
+    ask!(machine, run, RunRequest, one());
     ask!(machine, status, StatusRequest);
+    // One alert for the days that it failed, which its load resolved.
+    operations_say(
+        &machine,
+        "SELECT CASE WHEN count(*) <> 1 OR count(resolved_at) <> 1 THEN error('no alert') END \
+         FROM operations.main.alerts WHERE kind = 'run_failed' AND model = 'raw.stock'",
+    );
     assert_story!(machine, "complete_raw");
+}
+
+/// A run that the schedule starts does not load the tables that a trigger loads by themselves: one
+/// of those that fails is not waited for. A person's run loads them all.
+#[test]
+fn mg_req_0754_1_a_table_with_a_schedule_of_its_own_is_not_waited_for() {
+    let Some(mut machine) = shop() else {
+        return;
+    };
+    machine.write(
+        "code/project.toml",
+        "name = \"shop\"\n[warehouse]\nlocation = \"<gold>\"\n\
+         [[triggers]]\nname = \"stock\"\ncron = \"0 * * * *\"\nload = [\"stock\"]\n",
+    );
+    ask!(machine, run, RunRequest, one());
+    sell(
+        &machine,
+        &[
+            "ALTER TABLE stock RENAME TO lost",
+            "INSERT INTO sales VALUES (3)",
+        ],
+    );
+    next_day(&machine);
+    ask!(
+        machine,
+        run,
+        RunRequest,
+        one(),
+        option("--retries-left", "3")
+    );
+    ask!(machine, run, RunRequest, one());
+    assert_story!(machine, "own_schedule");
 }
 
 /// A table that no model reads, and one that never loaded.
@@ -147,7 +192,7 @@ fn mg_req_0754_1_a_table_that_nobody_reads_only_warns() {
         "code/sources/bank.toml",
         &format!("{}[tables.nobody]\n", connections(&directory)[1].1),
     );
-    ask!(machine, run, RunRequest);
+    ask!(machine, run, RunRequest, one());
     assert_story!(machine, "nobody_reads");
 }
 
@@ -157,10 +202,10 @@ fn mg_req_0755_only_a_person_goes_on_without_a_table() {
         return;
     };
     let without = option("--without", "stock");
-    // It never loaded: there are no rows to go on with.
-    ask!(machine, run, RunRequest, without);
-    ask!(machine, run, RunRequest, option("--without", "stoc"));
-    ask!(machine, run, RunRequest);
+    // It never loaded: there are no rows to go on with, which is `MG-0722`.
+    ask!(machine, run, RunRequest, one(), without);
+    ask!(machine, run, RunRequest, one(), option("--without", "stoc"));
+    ask!(machine, run, RunRequest, one());
     sell(
         &machine,
         &[
@@ -169,9 +214,9 @@ fn mg_req_0755_only_a_person_goes_on_without_a_table() {
         ],
     );
     next_day(&machine);
-    ask!(machine, run, RunRequest);
+    ask!(machine, run, RunRequest, one());
     let reason = option("--reason", "the till is being repaired");
-    ask!(machine, run, RunRequest, without, reason);
+    ask!(machine, run, RunRequest, one(), without, reason);
     ask!(machine, status, StatusRequest);
     let upstream = flag("--upstream");
     ask!(
@@ -188,12 +233,12 @@ fn mg_req_0755_only_a_person_goes_on_without_a_table() {
          '%\"reason\":\"the till is being repaired\"%\"without\":[\"raw.stock\"]%'",
     );
     // It held for that run alone; a change of a model reads the raw that the person accepted.
-    ask!(machine, run, RunRequest);
+    ask!(machine, run, RunRequest, one());
     machine.write(
         "code/models/gold/trade/sales.sql",
         "SELECT id * 10 AS id FROM orders\n",
     );
-    ask!(machine, run, RunRequest, word("gold.trade.sales"));
+    ask!(machine, run, RunRequest, one(), word("gold.trade.sales"));
     assert_story!(machine, "without");
 }
 
@@ -207,15 +252,15 @@ fn mg_req_0755_2_an_optional_table_stops_nothing() {
     let [(till, declared), _] = connections(&directory);
     machine.write(till, &format!("{declared}optional = true\n"));
     sell(&machine, &["ALTER TABLE stock RENAME TO lost"]);
-    ask!(machine, run, RunRequest);
+    ask!(machine, run, RunRequest, one());
     sell(&machine, &["ALTER TABLE lost RENAME TO stock"]);
-    ask!(machine, run, RunRequest);
+    ask!(machine, run, RunRequest, one());
     sell(&machine, &["ALTER TABLE stock RENAME TO lost"]);
     next_day(&machine);
-    ask!(machine, run, RunRequest);
+    ask!(machine, run, RunRequest, one());
     ask!(machine, status, StatusRequest);
     machine.write(till, &declared);
-    ask!(machine, run, RunRequest);
+    ask!(machine, run, RunRequest, one());
     assert_story!(machine, "optional");
 }
 
@@ -226,7 +271,7 @@ fn mg_req_0756_raw_loads_although_models_fail() {
     };
     // A model that no one can read: the loads are made, then it is said.
     machine.write("code/models/orders.model.yaml", "pauta: 1\n");
-    ask!(machine, run, RunRequest);
+    ask!(machine, run, RunRequest, one());
     ask!(machine, load, LoadRequest, flag("--dry-run"));
     ask!(machine, load, LoadRequest);
     ask!(machine, load, LoadRequest, word("stock"), word("bank"));
@@ -236,7 +281,7 @@ fn mg_req_0756_raw_loads_although_models_fail() {
     ask!(machine, load, LoadRequest);
     machine.write("code/project.toml", "name = 3\n");
     ask!(machine, load, LoadRequest);
-    ask!(machine, run, RunRequest);
+    ask!(machine, run, RunRequest, one());
     assert_story!(machine, "models_fail");
 }
 
@@ -249,7 +294,7 @@ fn mg_req_0469_3_a_long_table_without_a_key_is_told() {
     let directory = machine.directory.display().to_string().replace('\\', "/");
     let [_, (bank, declared)] = connections(&directory);
     machine.write(bank, &declared.replace("key = \"id\"\n", ""));
-    ask!(machine, run, RunRequest);
+    ask!(machine, run, RunRequest, one());
     let told = |machine: &mut Machine| {
         let told = machine.story.borrow().len();
         ask!(machine, validate, ValidateRequest);
@@ -273,8 +318,8 @@ fn mg_req_0757_nothing_computed_when_nothing_changed() {
         return;
     };
     // Only what never loaded.
-    ask!(machine, run, RunRequest, word("gold.trade.sales"));
-    ask!(machine, run, RunRequest);
+    ask!(machine, run, RunRequest, one(), word("gold.trade.sales"));
+    ask!(machine, run, RunRequest, one());
     let versions = |machine: &mut Machine| {
         let told = machine.story.borrow().len();
         let done = ask!(machine, versions, VersionsRequest);
@@ -289,10 +334,10 @@ fn mg_req_0757_nothing_computed_when_nothing_changed() {
     next_day(&machine);
     ask!(machine, plan, PlanRequest);
     ask!(machine, why, WhyRequest, word("gold.trade.sales"));
-    ask!(machine, run, RunRequest, word("gold.trade.sales"));
+    ask!(machine, run, RunRequest, one(), word("gold.trade.sales"));
     assert_eq!(versions(&mut machine), before);
     // A load that brings the same rows changes nothing that the models read.
-    ask!(machine, run, RunRequest);
+    ask!(machine, run, RunRequest, one());
     let after = versions(&mut machine);
     let added = &after[..after.len() - before.len()];
     assert!(
@@ -302,7 +347,7 @@ fn mg_req_0757_nothing_computed_when_nothing_changed() {
         "{added:?}"
     );
     sell(&machine, &["INSERT INTO rates VALUES (10)"]);
-    ask!(machine, run, RunRequest, word("+gold.trade.sales"));
-    ask!(machine, run, RunRequest, word("+gold.trade.totals"));
+    ask!(machine, run, RunRequest, one(), word("+gold.trade.sales"));
+    ask!(machine, run, RunRequest, one(), word("+gold.trade.totals"));
     assert_story!(machine, "nothing_changed");
 }

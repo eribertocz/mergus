@@ -10,7 +10,7 @@ use mergus_cycle::{
     CycleError, Executed, GoesOn, Loading, ProjectView, Stop, project_diagnostic, read_loads,
     run_loads,
 };
-use mergus_load::{declared_names, tables_read};
+use mergus_load::{declared_names, tables_of, tables_read};
 use mergus_project::ProjectError;
 
 use crate::Outcome;
@@ -107,7 +107,10 @@ pub(crate) fn before_errors(
             let name = word.trim_matches('+').strip_prefix("source:")?;
             Some(name.to_owned())
         });
-        source.loading.wanted = Some(of_connections(&source, &connections.collect()));
+        source.loading.wanted = Some(tables_of(
+            &source.view.read.configuration,
+            &connections.collect(),
+        ));
     }
     if to_load(&source).is_empty() {
         return Err(problems.into());
@@ -174,17 +177,8 @@ fn named(
             tables.insert(found?);
         }
     }
-    tables.extend(of_connections(source, &connections));
+    tables.extend(tables_of(configuration, &connections));
     Ok((tables, connections))
-}
-
-/// The lowercase names of the tables of `connections`.
-fn of_connections(source: &Source, connections: &BTreeSet<String>) -> BTreeSet<String> {
-    let tables = source.view.read.configuration.loaded_tables().into_iter();
-    tables
-        .filter(|table| connections.contains(&table.source))
-        .map(|table| table.raw().to_lowercase())
-        .collect()
 }
 
 /// The lowercase names of the tables that `source` loads.
@@ -239,7 +233,7 @@ fn loaded(
         Some(Ok(Executed::Cancelled)) => exit::CANCELLED,
         Some(Err(error)) => {
             diagnostics.push(error.diagnostic()?);
-            output.loads_failed();
+            output.loads_failed(&ended.missing);
             exit::SUCCESS
         }
         Some(Ok(Executed::Finished { .. })) | None => exit::SUCCESS,

@@ -7,15 +7,16 @@ use std::time::Duration;
 use mergus_contracts::generated::mergus_events_v1::{
     Actor, CommandResult, MergusEvents, MergusEventsFailedPart, MergusEventsType, Step,
 };
-use mergus_cycle::StepEnd;
+use mergus_cycle::{Missing, StepEnd};
 use mergus_ops::{Planned, rfc3339};
 use mergus_ports::{Clock, FileSystem, MonotonicTime, Random};
+use mergus_security::Hidden;
 
 use crate::commands::diagnostic::Resolved;
 use crate::commands::error::{CommandError, unexpected};
 use crate::commands::ops::Ops;
 use crate::commands::run_id;
-use crate::commands::table::{Command, LANG};
+use crate::commands::table::Command;
 use crate::{Done, Listener, Message, Outcome};
 use mergus_contracts::{Contract, Diagnostic, Language, Text, Told, TraceId, validate_event};
 
@@ -65,7 +66,7 @@ pub(crate) struct Output<'a> {
     /// What failed when a command that loads raw fails (MG-REQ-0737.4).
     failed_part: Option<MergusEventsFailedPart>,
     /// The secrets of the arguments, which nothing shows (MG-REQ-1002).
-    hidden: hidden::Hidden,
+    hidden: Hidden,
     /// What the command made, for its caller.
     outcome: Option<Outcome>,
     /// The errors and warnings reported, for its caller.
@@ -100,7 +101,7 @@ impl<'a> Output<'a> {
             handed: handover::Handed::default(),
             result: None,
             failed_part: None,
-            hidden: hidden::Hidden::default(),
+            hidden: Hidden::default(),
             outcome: None,
             diagnostics: Vec::new(),
         }
@@ -132,14 +133,17 @@ impl<'a> Output<'a> {
         }
     }
 
-    /// Says that what fails is a load of the command, and not its models.
-    pub(crate) fn loads_failed(&mut self) {
+    /// Says that what fails is a load of the command, and not its models: the tables `missing`.
+    pub(crate) fn loads_failed(&mut self, missing: &[Missing]) {
+        if let Some(ops) = self.ops() {
+            ops.keep_missing(missing);
+        }
         self.failed_part = Some(MergusEventsFailedPart::Loads);
     }
 
     /// Sets the environment every event names (MG-REQ-0296.5, MG-REQ-1206.3).
     pub(crate) fn set_environment(&mut self, environment: &str) {
-        self.environment = hidden::argument(environment);
+        self.environment = mergus_security::argument(environment);
     }
 
     /// Whether the run prints events (`--json`).
@@ -228,7 +232,7 @@ impl<'a> Output<'a> {
         self.failed_part = command.loads().then_some(MergusEventsFailedPart::Models);
         let mut event = self.event(MergusEventsType::RunStarted);
         event.command = Some(command.name().to_owned());
-        event.arguments = Some(hidden::arguments(&without_language(args)));
+        event.arguments = Some(mergus_security::arguments(&hidden::without_language(args)));
         event.environment = Some(self.environment.clone());
         self.emit(&event)
     }
@@ -390,18 +394,4 @@ impl<'a> Output<'a> {
         }
         self.listener.hear(Message::Event(&valid))
     }
-}
-
-/// `args` without `--lang`, which changes no result and so is in no event (MG-REQ-1320).
-fn without_language(args: &[String]) -> Vec<String> {
-    let mut kept = Vec::with_capacity(args.len());
-    let mut args = args.iter();
-    while let Some(arg) = args.next() {
-        if arg == LANG {
-            args.next();
-        } else if !arg.starts_with(&format!("{LANG}=")) {
-            kept.push(arg.clone());
-        }
-    }
-    kept
 }

@@ -16,7 +16,7 @@ pub use mergus_contracts::generated::mergus_alert_v1::{MergusAlertKind as AlertK
 use mergus_ports::{Clock, Database, FileSystem, Network, Random};
 use mergus_security::SecretString;
 
-pub use decide::{RunFacts, run_findings};
+pub use decide::{Lacking, RunFacts, run_findings};
 pub use send::AlertWarning;
 
 use crate::error::OpsError;

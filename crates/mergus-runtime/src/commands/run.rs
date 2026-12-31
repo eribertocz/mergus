@@ -127,7 +127,9 @@ fn without_metrics(
     read: &ReadProject,
     output: &mut Output<'_>,
 ) -> Result<(), Halt> {
-    if let Some(lost) = metrics::lost(ports.files, &read.root, &read.configuration, ports.env) {
+    if let Some(lost) =
+        mergus_publish::lost_metrics(ports.files, &read.root, &read.configuration, ports.env)
+    {
         let Some(reason) = force_schema::reason(invocation) else {
             return Err(lost.into());
         };
@@ -177,7 +179,7 @@ fn execute<'s>(
     }
     let (ran, stage6) = worked?;
     if !ran.missing.is_empty() {
-        output.loads_failed();
+        output.loads_failed(&ran.missing);
     }
     let held = (stage6, ran.diagnostics);
     Ok(ended(&ran.outcome, ran.plan.as_ref(), held, output)?)
