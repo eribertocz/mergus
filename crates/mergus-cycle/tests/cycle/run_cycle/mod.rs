@@ -7,7 +7,7 @@ mod cancel;
 mod events;
 mod execute;
 mod extractions;
-mod finalizer;
+pub mod finalizer;
 pub(crate) mod fixture;
 mod limits;
 mod live;
