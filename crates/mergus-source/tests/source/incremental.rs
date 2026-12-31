@@ -272,10 +272,14 @@ fn mg_req_0469_2_position_moves_once_a_chunk_is_kept() {
     };
     // Not kept: the same chunk is read again.
     assert_eq!(read(reader.next_chunk().unwrap().unwrap()), [1, 2]);
-    assert_eq!(read(reader.next_chunk().unwrap().unwrap()), [1, 2]);
+    let chunk = reader.next_chunk().unwrap().unwrap();
+    // The key of its last row, from which another read goes on.
+    assert_eq!(chunk.end, Some(ids(&[2])));
+    assert_eq!(read(chunk), [1, 2]);
     reader.committed();
     let last = reader.next_chunk().unwrap().unwrap();
     assert!(last.last);
+    assert_eq!(last.end, Some(ids(&[3])));
     assert_eq!(read(last), [3]);
     reader.committed();
     assert!(reader.next_chunk().unwrap().is_none());
@@ -306,4 +310,23 @@ fn mg_req_0469_2_resumed_read_starts_after_key() {
         chunk.rows[0].column(0).as_primitive::<Int64Type>().values(),
         &[8]
     );
+}
+
+/// A chunk without rows ends nowhere, and one whose last batch has none ends before it.
+#[test]
+fn mg_req_0469_2_a_chunk_ends_at_its_last_row() {
+    let source = source(json!({ "key": "sale_id" }), None);
+    let table = declared(&source);
+    let sql = "SELECT * FROM \"erp\".\"sales\"";
+    for (batches, end) in [
+        (vec![ids(&[])], None),
+        (vec![ids(&[4, 6]), ids(&[])], Some(ids(&[6]))),
+    ] {
+        let database = describe(&[("sale_id", "BIGINT")]);
+        database.record_query(sql, vec![], batches);
+        let mut attached = attach(&database);
+        let mut reader =
+            IncrementalReader::open(&mut attached, &source, &table, Start::default()).unwrap();
+        assert_eq!(reader.next_chunk().unwrap().unwrap().end, end);
+    }
 }

@@ -1,12 +1,14 @@
 //! The managed environment of the Polars steps (MG-REQ-0681, MG-REQ-0683.3).
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
 
 use mergus_contracts::Told as _;
 use mergus_engine_polars::{Managed, PythonError, RemoveError};
 use mergus_ports::{
-    CancelToken, FileSystem as _, Message, PythonInstallError, PythonInstaller as _,
-    PythonVersions, Timestamp,
+    CancelToken, Clock, FileLock, FileSystem as _, Message, MonotonicTime, PythonInstallError,
+    PythonInstaller as _, PythonVersions, Timestamp,
 };
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimPythonInstaller};
 
@@ -68,6 +70,7 @@ fn mg_req_0681_an_environment_is_created_once_and_removes_the_older_ones() {
     managed.install(&[]).unwrap();
     managed.install(&[]).unwrap();
     assert_eq!(world.python.installs(), [managed.directory()]);
+    assert!(world.exists("uv/uv"));
     assert_eq!(managed.versions(&[]), Some(world.python.recorded()));
     // The interpreter holds "3.13.0 2.2.0", and `complete` nothing.
     assert_eq!(managed.size(), 12);
@@ -89,6 +92,52 @@ fn mg_req_0681_an_environment_is_created_once_and_removes_the_older_ones() {
     assert!(!world.exists("python/0.10.0") && !world.exists("uv"));
     assert_eq!(managed.size(), 0);
     managed.remove().unwrap();
+}
+
+/// The clock of a command that waits for the lock of another one, which ends meanwhile.
+struct Ending {
+    clock: SimClock,
+    held: Mutex<Option<FileLock>>,
+    waits: Mutex<u32>,
+}
+
+impl Clock for Ending {
+    fn now(&self) -> Timestamp {
+        self.clock.now()
+    }
+
+    fn monotonic(&self) -> MonotonicTime {
+        self.clock.monotonic()
+    }
+
+    fn sleep(&self, _: Duration) {
+        *self.waits.lock().unwrap() += 1;
+        drop(self.held.lock().unwrap().take());
+    }
+}
+
+/// A command waits for the environment that another one creates.
+#[test]
+fn mg_req_0681_an_environment_waits_for_the_command_that_creates_one() {
+    let files = SimFileSystem::new();
+    let world = World::new(&files);
+    files
+        .create_dir_all(&Path::new(CACHE).join("python"))
+        .unwrap();
+    let lock = files.lock(&Path::new(CACHE).join("python/.lock")).unwrap();
+    assert!(lock.is_some());
+    let clock = Ending {
+        clock: SimClock::new(7, world.clock.now(), ClockFaults::default()),
+        held: Mutex::new(lock),
+        waits: Mutex::new(0),
+    };
+    let managed = Managed {
+        clock: &clock,
+        ..world.of("0.10.0")
+    };
+    managed.install(&[]).unwrap();
+    assert!(managed.is_right(&[]));
+    assert_eq!(*clock.waits.lock().unwrap(), 1);
 }
 
 #[test]

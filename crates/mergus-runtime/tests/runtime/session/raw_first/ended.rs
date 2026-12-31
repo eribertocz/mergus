@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use mergus_ports::FileSystem as _;
 
 use super::super::files_of;
-use super::super::loaded::sell;
+use super::super::loaded::{operations_say, sell};
 use super::{Machine, ask, connections, one, shop, word};
 
 /// What happened on `machine` while `does` ran.
@@ -89,4 +89,44 @@ fn mg_req_0906_4_the_next_command_that_writes_ends_a_publication() {
         !told.contains("stopped before its end is finished"),
         "{told}"
     );
+}
+
+/// A run whose models cannot be read loads raw whole, or the connections that it names, and says
+/// what else failed.
+#[test]
+fn mg_req_0756_1_what_a_run_loads_although_its_models_fail() {
+    let Some(mut machine) = shop() else {
+        return;
+    };
+    ask!(machine, run, RunRequest, one());
+    let path = Path::new(super::super::ROOT).join("code/models/orders.model.yaml");
+    let model = String::from_utf8(machine.files.read(&path).unwrap()).unwrap();
+    let model = move |machine: &mut Machine, reads: bool| {
+        let text = if reads { &model } else { "pauta: 1\n" };
+        machine.write("code/models/orders.model.yaml", text);
+    };
+    sell(&machine, &["INSERT INTO sales VALUES (3)"]);
+    model(&mut machine, false);
+    ask!(machine, run, RunRequest, one(), word("source:bank"));
+    operations_say(
+        &machine,
+        "SELECT CASE WHEN count(*) <> 4 OR count(*) FILTER (table_name = 'rates') <> 2 \
+         THEN error('it loads the bank alone') END FROM operations.main.loads",
+    );
+    ask!(machine, run, RunRequest, one());
+    model(&mut machine, true);
+    assert!(sales(&mut machine).contains("step_started"));
+
+    sell(&machine, &["ALTER TABLE stock RENAME TO lost"]);
+    model(&mut machine, false);
+    let done = ask!(machine, run, RunRequest, one());
+    let codes: Vec<&str> = done.diagnostics.iter().map(|it| it.code).collect();
+    assert_eq!(
+        codes,
+        ["MG-0659", "MG-0658", "MG-0658", "MG-0658", "MG-0408"]
+    );
+    // Raw still lacks it, with the code that it failed with, when another one loads.
+    let done = ask!(machine, load, LoadRequest, word("bank"));
+    let codes: Vec<&str> = done.diagnostics.iter().map(|it| it.code).collect();
+    assert_eq!(codes, ["MG-0408"]);
 }
