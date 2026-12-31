@@ -1,10 +1,13 @@
 //! What raw holds once the loads ended (MG-REQ-0757.3), and what it lacks (MG-REQ-0754.3).
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 use std::time::Duration;
 
+use arrow::array::AsArray;
 use mergus_contracts::text;
-use mergus_load::{Attach, InputStores, OlderInput, RawLoads, optional_tables};
+use mergus_load::{Attach, InputStores, LOADS, OlderInput, RawLoads, optional_tables};
 use mergus_plan::StepFailure;
 use mergus_ports::{CancelToken, Clock, FileSystem};
 use mergus_source::DEFAULT_OVERLAP;
@@ -215,4 +218,42 @@ fn mg_req_0757_3_a_complete_raw_is_recorded_when_something_changed() {
     let more = last();
     assert!(more.at > same.at && more.version != same.version);
     assert_eq!(world.store.latest("raw.sales").num_rows(), 3);
+}
+
+/// A source that does not answer is asked once for all its tables, each of which fails by its name
+/// and is recorded with the watermark it had.
+#[test]
+fn mg_req_0753_2_a_source_that_does_not_answer_fails_each_of_its_tables() {
+    let stock = "\n[tables.stock]\nkey = \"id\"\ndeletes = \"none\"\n";
+    let both = project(&format!("{ERP}{stock}"));
+    let read = both.read();
+    let asked = Rc::new(Cell::new(0));
+    let count = Rc::clone(&asked);
+    let attach: Box<Attach<'_>> = Box::new(move |_, _| {
+        count.set(count.get() + 1);
+        Err(no_answer())
+    });
+    let loads = both.loads_with(&read, attach);
+    assert_eq!(failing(&loads), ["raw.sales", "raw.stock"]);
+    assert_eq!(asked.get(), 1);
+    assert_eq!(failing(&loads), ["raw.sales", "raw.stock"]);
+    assert_eq!(asked.get(), 2);
+
+    let world = project(ERP);
+    let read = world.read();
+    let refused = || world.loads_with(&read, Box::new(|_, _| Err(no_answer())));
+    failing(&refused());
+    ended(&world.loads(&read), &[]);
+    failing(&refused());
+    let registry = world.store.latest(LOADS);
+    let of = |name: &str| -> Vec<Option<&str>> {
+        let column = registry.column_by_name(name).unwrap();
+        column.as_string::<i32>().iter().collect()
+    };
+    assert_eq!(of("result"), ["failed", "ok", "failed"].map(Some));
+    let mode = of("mode");
+    assert_eq!((mode[0], mode[2]), (Some("full"), Some("incremental")));
+    let (before, after) = (of("watermark_before"), of("watermark_after"));
+    assert!(after[1].is_some());
+    assert_eq!(before[2], after[1]);
 }
