@@ -10,7 +10,7 @@ use mergus_adapter::{StorageAdapter, VersionRef};
 use mergus_load::{
     LOADS, LoadError, LoadOutcome, Stores, TableLoad, TableLoads, load_table, table_loads,
 };
-use mergus_ports::Timestamp;
+use mergus_ports::{CancelToken, Timestamp};
 use mergus_project::Source;
 use mergus_sim::{ClockFaults, SimClock, SimRandom};
 use mergus_source::{AttachedSource, DeclaredTable};
@@ -27,6 +27,8 @@ pub struct World {
     pub work: Work,
     pub clock: SimClock,
     pub random: SimRandom,
+    /// Stops the loads, once it is set.
+    pub cancel: Option<CancelToken>,
 }
 
 #[cfg(test)]
@@ -46,6 +48,7 @@ impl World {
                 ClockFaults::default(),
             ),
             random: SimRandom::new(random),
+            cancel: None,
         }
     }
 
@@ -74,7 +77,7 @@ impl World {
             store: &mut self.store,
             clock: &self.clock,
             random: &self.random,
-            cancel: None,
+            cancel: self.cancel.as_ref(),
             witness: None,
             parts: self.work.parts(),
         };

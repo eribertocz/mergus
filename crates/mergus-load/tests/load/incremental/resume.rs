@@ -1,13 +1,14 @@
 //! MG-REQ-0469 and MG-REQ-0143: a load enters in one commit, and one that was interrupted goes on
 //! after its last part.
 
-use mergus_ports::FileSystem as _;
+use mergus_load::LoadError;
+use mergus_ports::{CancelToken, FileSystem as _};
 use mergus_source::DEFAULT_OVERLAP;
 use serde_json::json;
 
 use crate::incremental::ALL;
 
-use crate::incremental::faulty::{SourceFault, faulty};
+use crate::incremental::faulty::{SourceFault, faulty, stopped};
 use crate::incremental::fixture::{Row, attach, attach_after, declared, row, source};
 use crate::incremental::world::{World, flags, ints, texts, versions};
 use crate::work::Dies;
@@ -95,6 +96,29 @@ fn mg_req_0469_a_failed_load_leaves_the_table_and_is_gone_on_from() {
     assert_eq!(versions(&world.current()).len(), 5);
 }
 
+/// A load that a person stops did not fail, whatever its source answers then: nothing is
+/// recorded, and the next one goes on from its parts.
+#[test]
+fn mg_req_0469_a_cancelled_load_did_not_fail() {
+    let source = source(json!({ "deletes": "none" }));
+    let table = declared(&source);
+    let data = rows(5, 10);
+    let mut world = World::new();
+    let whole = || attach(&data, Some(2), DEFAULT_OVERLAP, &ALL);
+    let cancel = CancelToken::new();
+    world.cancel = Some(cancel.clone());
+    let mut attached = stopped(whole(), SourceFault::Fails(1), cancel);
+    let load =
+        |world: &mut World, attached: &mut _| world.load(attached, &source, &table, Some(2), None);
+    let error = load(&mut world, &mut attached).unwrap_err();
+    assert!(!matches!(error, LoadError::Cancelled), "{error}");
+    assert_eq!(world.store.commits(), 0);
+    assert!(world.work.holds_a_load());
+    world.cancel = None;
+    assert!(load(&mut world, &mut whole()).unwrap().resumed);
+    assert_eq!(versions(&world.current()).len(), 5);
+}
+
 /// A table without `key` begins again, whatever an interruption left.
 #[test]
 fn mg_req_0469_table_without_key_reads_again() {
@@ -146,6 +170,7 @@ fn mg_req_0469_parts_of_another_read_are_not_used() {
     assert!(next(&mut interrupted(), &options, &ALL));
     let other = json!({ "deletes": { "column": "removed" } });
     assert!(!next(&mut interrupted(), &other, &ALL));
+    assert!(!next(&mut interrupted(), &options, &ALL[..3]));
     let mut world = interrupted();
     let folder = world.work.parts().folder.to_path_buf();
     world.work.files.remove_dir_all(&folder).unwrap();

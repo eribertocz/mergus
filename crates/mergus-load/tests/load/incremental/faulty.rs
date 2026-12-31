@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use arrow::array::{ArrayRef, AsArray, Int64Array, RecordBatch};
 use arrow::datatypes::Int64Type;
-use mergus_ports::{DatabaseConnection, Message, PortError, SqlText, SqlValue};
+use mergus_ports::{CancelToken, DatabaseConnection, Message, PortError, SqlText, SqlValue};
 use mergus_source::AttachedSource;
 
 use crate::incremental::resume::Snapshot;
@@ -31,6 +31,15 @@ pub enum SourceFault {
 
 /// `attached`, whose reads meet `fault`.
 pub fn faulty(attached: AttachedSource, fault: SourceFault) -> AttachedSource {
+    stopped(attached, fault, CancelToken::new())
+}
+
+/// [`faulty`], whose first failure comes with `cancel`, as when a person stops the command.
+pub fn stopped(
+    attached: AttachedSource,
+    fault: SourceFault,
+    cancel: CancelToken,
+) -> AttachedSource {
     let AttachedSource {
         connection,
         alias,
@@ -41,6 +50,7 @@ pub fn faulty(attached: AttachedSource, fault: SourceFault) -> AttachedSource {
             inner: connection,
             fault,
             reads: 0,
+            cancel,
         }),
         alias,
         identity,
@@ -52,6 +62,7 @@ struct Faulty {
     inner: Box<dyn DatabaseConnection>,
     fault: SourceFault,
     reads: u64,
+    cancel: CancelToken,
 }
 
 /// A number drawn from the chunk read `sql` with `params` and `key`: the same read gives the
@@ -85,9 +96,11 @@ impl Faulty {
         let read = self.reads;
         self.reads += 1;
         match self.fault {
-            SourceFault::Fails(at) if at == read => Err(PortError::Failed(Message::said(
-                "simulated failure of the source mid-extraction",
-            ))),
+            SourceFault::Fails(at) if at == read => {
+                self.cancel.cancel();
+                let said = "simulated failure of the source mid-extraction";
+                Err(PortError::Failed(Message::said(said)))
+            }
             SourceFault::Partial(key) if drawn(sql, params, key).is_multiple_of(3) => Ok(batches
                 .into_iter()
                 .map(|batch| batch.slice(0, batch.num_rows() / 2))

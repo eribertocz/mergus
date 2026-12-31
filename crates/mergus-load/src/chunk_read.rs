@@ -42,7 +42,7 @@ pub(crate) fn read_chunks(
         let read = (&mut *reader, &mut *detector, &mut queue);
         let Some(chunk) = next_sampled(stores, read, step, &mut first)? else {
             // The rows of the parts are all there is, once the source gives no more.
-            if progress.shape.is_none() && kept.columns.is_some() {
+            if progress.shape.is_none() {
                 progress.shape = shape_of(&nothing(), kept.columns.as_ref(), columns);
                 progress.held = is_held(progress.shape.as_ref(), columns);
             }

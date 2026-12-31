@@ -332,7 +332,6 @@ fn own_rows(
     };
     load_rows(step, target)?
         .map(|batch| of_page(batch).map_err(arrow))
-        .filter(|batch| batch.as_ref().map_or(true, |batch| batch.num_rows() > 0))
         .collect()
 }
 
