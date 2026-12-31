@@ -73,7 +73,7 @@ pub use run::{
     PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, ReadError, ReadPorts,
     Retries, Run, RunError, RunLock, RunReport, Shaped, Share, Shared, SqlInput, SqlRead, SqlWork,
     StepContext, StepEnd, StepEvents, Work, WorkZone, judge_results, model_wall_times,
-    plan_project, publishes, read_loads, read_project, sharing, with_share,
+    plan_project, publishes, read_laid_out, read_loads, read_project, sharing, with_share,
 };
 pub use run::{SharedLock, ended, runs_ended, shared_lock, shared_store, store_alone};
 pub use selection::{Selected, raw_inputs, select};

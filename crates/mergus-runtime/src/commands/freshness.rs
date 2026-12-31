@@ -9,7 +9,7 @@ use std::path::Path;
 use mergus_engine_polars::child_environment;
 use mergus_ops::{FreshnessFacts, freshness_facts};
 use mergus_ports::Python;
-use mergus_project::{ReadProject, read_layout};
+use mergus_project::{Layout, ReadProject, read_layout};
 use mergus_publish::{breaches as judged, fresh_tables, scratch_dir, with_loads};
 use serde_json::{Map, Value};
 
@@ -31,8 +31,19 @@ pub(crate) fn project_python(
     root: &Path,
     run_id: &str,
 ) -> Result<Option<Box<dyn Python>>, Box<Diagnostic>> {
-    let has_models = read_layout(ports.files, root)
-        .is_ok_and(|layout| crate::commands::python::polars_models(&layout) > 0);
+    let layout = read_layout(ports.files, root).ok();
+    python_of(ports, (root, layout.as_ref()), run_id)
+}
+
+/// The Python of [`project_python`] for the project at `root`, whose layout is `layout` when it
+/// is valid.
+pub(crate) fn python_of(
+    ports: &Ports<'_>,
+    (root, layout): (&Path, Option<&Layout>),
+    run_id: &str,
+) -> Result<Option<Box<dyn Python>>, Box<Diagnostic>> {
+    let has_models =
+        layout.is_some_and(|layout| crate::commands::python::polars_models(layout) > 0);
     if !has_models {
         return Ok(None);
     }

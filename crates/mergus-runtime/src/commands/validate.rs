@@ -54,7 +54,7 @@ pub(crate) fn validate(
         diagnostics.extend(secret_files(ports, &root)?);
         diagnostics.extend(long_without_key(ports, &root, configuration));
     }
-    if let Some(read) = whole_project(ports, &root, run_id, &mut diagnostics)
+    if let Some(read) = whole_project(ports, (&root, layout.as_ref()), run_id, &mut diagnostics)
         // MG-REQ-1323: `MG-0718` needs a clean project.
         && diagnostics.iter().all(|found| found.warning)
     {
@@ -178,18 +178,18 @@ pub(crate) fn stage_1(
     Ok((layout, configuration))
 }
 
-/// Reads the whole project at `root`, its `.py` models with the project's Python, and adds
+/// Reads the whole project at `root`, of the layout `layout` when it has a valid one, its `.py` models with the project's Python, and adds
 /// to `diagnostics` each problem they do not have yet: those of the `.py` models and of
 /// `lib/` among them (MG-REQ-0687). When it reads, adds the Python functions its models apply
 /// to rows (MG-REQ-0689), and returns the project. When the Python cannot be started, the
 /// warning `MG-0719` comes first, and the `.py` models are not read (MG-REQ-0731.5).
 pub(crate) fn whole_project(
     ports: &Ports<'_>,
-    root: &Path,
+    (root, layout): (&Path, Option<&Layout>),
     run_id: &str,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<ReadProject> {
-    let python = crate::commands::freshness::project_python(ports, root, run_id)
+    let python = crate::commands::freshness::python_of(ports, (root, layout), run_id)
         .map_err(|warning| diagnostics.push(*warning))
         .ok()
         .flatten();
@@ -199,7 +199,7 @@ pub(crate) fn whole_project(
         python: python.as_deref(),
         database: ports.database,
     };
-    match mergus_cycle::read_project(&read_ports, root) {
+    match mergus_cycle::read_laid_out(&read_ports, root, layout.cloned()) {
         Ok(read) => {
             diagnostics.extend(read.warnings.iter().map(warning_diagnostic));
             Some(read)

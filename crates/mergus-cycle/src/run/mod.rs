@@ -46,7 +46,7 @@ pub use limits::{Limit, LimitStop, Limits, ModelTimeStop, model_wall_times};
 pub use plan::plan_project;
 pub use polars_work::{PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork};
 pub use proof::{Found, judge_results, publishes};
-pub use read::{ReadError, ReadPorts, read_project};
+pub use read::{ReadError, ReadPorts, read_laid_out, read_project};
 pub use read_errors::FileErrors;
 pub use read_loads::read_loads;
 pub use report::RunReport;

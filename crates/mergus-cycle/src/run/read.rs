@@ -82,6 +82,20 @@ impl Passes {
 /// Fails with [`ReadError::Invalid`] carrying every error, grouped by file in layout order
 /// (MG-REQ-0702.1), and with [`ReadError::Unreadable`] when a port fails.
 pub fn read_project(ports: &ReadPorts<'_>, root: &Path) -> Result<ReadProject, ReadError> {
+    read_laid_out(ports, root, None)
+}
+
+/// Reads the project at `root` as [`read_project`] does, whose layout its caller has read when it
+/// gives `layout`: the files of a large project are walked once.
+///
+/// # Errors
+///
+/// Fails as [`read_project`] does.
+pub fn read_laid_out(
+    ports: &ReadPorts<'_>,
+    root: &Path,
+    layout: Option<Layout>,
+) -> Result<ReadProject, ReadError> {
     let mut passes = Passes { errors: Vec::new() };
     let Found {
         layout: Some(layout),
@@ -92,7 +106,7 @@ pub fn read_project(ports: &ReadPorts<'_>, root: &Path) -> Result<ReadProject, R
         mut queries,
         seeds: Some(seeds),
         warnings,
-    } = find(ports, root, &mut passes)?
+    } = find(ports, (root, layout), &mut passes)?
     else {
         return Err(invalid(passes.errors));
     };
@@ -103,20 +117,7 @@ pub fn read_project(ports: &ReadPorts<'_>, root: &Path) -> Result<ReadProject, R
     let models = of_model.zip(identifiers).zip(tests);
     let models = models.map(|(((model, options), identifier), tests)| {
         let query = queries.remove(&model.name);
-        let code = text_of(model);
-        ReadModel {
-            options,
-            declaration: model.declaration.clone(),
-            identifier,
-            definition_code: match &query {
-                Some(query) => sql_code(&query.tree),
-                None => lf_text(&code),
-            },
-            code,
-            query,
-            tests,
-            inputs: tables_of(model),
-        }
+        read_model(model, (options, identifier, tests), query)
     });
     let models = models.collect();
     Ok(ReadProject {
@@ -128,6 +129,28 @@ pub fn read_project(ports: &ReadPorts<'_>, root: &Path) -> Result<ReadProject, R
         python_read: ports.python.is_some(),
         warnings,
     })
+}
+
+/// `model`, its SQL `query` when it has some, and what the project says of it.
+fn read_model(
+    model: &Model,
+    (options, identifier, tests): (ModelOptions, Identifier, Vec<String>),
+    query: Option<Query>,
+) -> ReadModel {
+    let code = text_of(model);
+    ReadModel {
+        options,
+        declaration: model.declaration.clone(),
+        identifier,
+        definition_code: match &query {
+            Some(query) => sql_code(&query.tree),
+            None => lf_text(&code),
+        },
+        code,
+        query,
+        tests,
+        inputs: tables_of(model),
+    }
 }
 
 /// The text of the code of `model`.
@@ -157,11 +180,19 @@ struct Found {
     warnings: Vec<ProjectWarning>,
 }
 
-/// Runs every pass of stage 1 whose inputs are valid, collecting their errors in `passes`.
-fn find(ports: &ReadPorts<'_>, root: &Path, passes: &mut Passes) -> Result<Found, ReadError> {
+/// Runs every pass of stage 1 whose inputs are valid, collecting their errors in `passes`. The
+/// layout is read when it is not given.
+fn find(
+    ports: &ReadPorts<'_>,
+    (root, layout): (&Path, Option<Layout>),
+    passes: &mut Passes,
+) -> Result<Found, ReadError> {
     let files = ports.files;
     let mut found = Found {
-        layout: passes.take(read_layout(files, root))?,
+        layout: match layout {
+            Some(layout) => Some(layout),
+            None => passes.take(read_layout(files, root))?,
+        },
         configuration: passes.take(read_configuration(files, root))?,
         ..Found::default()
     };
