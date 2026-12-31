@@ -86,7 +86,7 @@ pub(super) fn operations_change(machine: &Machine, statement: &'static str) {
 }
 
 /// A session that `attach` gives the operations of `machine`.
-fn operations(machine: &Machine, attach: &SqlText) -> Box<dyn DatabaseConnection> {
+pub(super) fn operations(machine: &Machine, attach: &SqlText) -> Box<dyn DatabaseConnection> {
     let mut session = machine
         .database
         .connect(&DatabaseLocation::InMemory)

@@ -3,11 +3,14 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::FileSystem as _;
+use arrow::array::AsArray as _;
+use arrow::datatypes::Int64Type;
+use mergus_ports::{FileSystem as _, RETRIES, sql};
+use mergus_runtime::{Done, Outcome};
 
 use super::super::files_of;
-use super::super::loaded::{operations_say, sell};
-use super::{Machine, ask, connections, one, shop, word};
+use super::super::loaded::{operations, operations_say, sell};
+use super::{Machine, ask, connections, one, option, shop, word};
 
 /// What happened on `machine` while `does` ran.
 #[cfg(test)]
@@ -129,4 +132,71 @@ fn mg_req_0756_1_what_a_run_loads_although_its_models_fail() {
     let done = ask!(machine, load, LoadRequest, word("bank"));
     let codes: Vec<&str> = done.diagnostics.iter().map(|it| it.code).collect();
     assert_eq!(codes, ["MG-0408"]);
+}
+
+/// How many times the sales loaded.
+#[cfg(test)]
+fn loads(machine: &Machine) -> i64 {
+    let mut session = operations(
+        machine,
+        &sql!("ATTACH ? AS operations (TYPE sqlite, READ_ONLY)"),
+    );
+    let count = sql!("SELECT count(*) FROM operations.main.loads WHERE table_name = 'sales'");
+    let rows = session.query_arrow(&count, &[]).unwrap();
+    rows[0].column(0).as_primitive::<Int64Type>().value(0)
+}
+
+/// A new try of a scheduled run goes on with the loads of the one before, which ends once its
+/// models are published.
+#[test]
+fn mg_req_0753_5_a_new_try_goes_on_with_the_loads() {
+    let Some(mut machine) = shop() else {
+        return;
+    };
+    let tried = |machine: &mut Machine, left: &str| {
+        let left = option("--retries-left", left);
+        ask!(machine, run, RunRequest, one(), left);
+        loads(machine)
+    };
+    sell(&machine, &["ALTER TABLE stock RENAME TO lost"]);
+    let first = RETRIES.to_string();
+    let second = (RETRIES - 1).to_string();
+    assert_eq!(tried(&mut machine, &first), 1);
+    assert_eq!(tried(&mut machine, &first), 2);
+    assert_eq!(tried(&mut machine, &second), 2);
+    sell(&machine, &["ALTER TABLE lost RENAME TO stock"]);
+    assert_eq!(tried(&mut machine, &second), 2);
+    // Its models were published: the next one begins again.
+    assert_eq!(tried(&mut machine, &second), 3);
+    machine.write(
+        "code/models/orders.sql",
+        "SELECT id + CAST(error('no orders') AS BIGINT) AS id FROM sales\n",
+    );
+    assert_eq!(tried(&mut machine, &first), 4);
+    assert_eq!(tried(&mut machine, &second), 4);
+}
+
+/// `preview --at` shows the rows that the version had.
+#[test]
+fn mg_req_0680_5_a_preview_shows_a_version() {
+    let Some(mut machine) = shop() else {
+        return;
+    };
+    ask!(machine, run, RunRequest, one());
+    let table = word("gold.trade.sales");
+    let versions = match ask!(machine, versions, VersionsRequest, table).outcome {
+        Some(Outcome::Result(result)) => result.versions.unwrap(),
+        outcome => panic!("{outcome:?}"),
+    };
+    let before = versions[0].number.to_string();
+    sell(&machine, &["INSERT INTO sales VALUES (3)"]);
+    ask!(machine, run, RunRequest, one());
+    let at = option("--at", &before);
+    let rows = |done: Done| match done.outcome {
+        Some(Outcome::Result(result)) => result.preview.unwrap().row_count,
+        outcome => panic!("{outcome:?}"),
+    };
+    let then = rows(ask!(machine, preview, PreviewRequest, table, at));
+    let now = rows(ask!(machine, preview, PreviewRequest, table));
+    assert_eq!((then, now), (2, 3));
 }
