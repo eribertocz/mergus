@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::LazyLock;
 
 use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
@@ -17,25 +18,46 @@ use mergus_ports::{CancelToken, FileSystem, PortError, ProcessOutput};
 use mergus_project::{
     parse_wall_time, read_configuration, read_layout, read_model_options, read_renames,
 };
-use mergus_sim::{SimFileSystem, SimPython};
+use mergus_sim::{SimFileSystem, SimPython, WrittenModel};
 
 /// The root of the project of every input.
 const ROOT: &str = "/project";
 
+/// A project of one model, with `bytes` as its file `path`.
+fn project(path: &str, bytes: &[u8]) -> SimFileSystem {
+    let files = SimFileSystem::new();
+    let root = Path::new(ROOT);
+    write(
+        &files,
+        &root.join("code/project.toml"),
+        b"name = \"shop\"\n",
+    );
+    let model = WrittenModel::sql("gold.orders", &[], &["id: int32"], "SELECT 1 AS id\n");
+    for (path, text) in model.files() {
+        write(&files, &root.join(path), text.as_bytes());
+    }
+    write(&files, &root.join(path), bytes);
+    files
+}
+
+/// Checks once that the project is one that the readers take, so that they reach the bytes.
+static IS_READ: LazyLock<()> = LazyLock::new(|| {
+    let root = Path::new(ROOT);
+    let files = project("code/models/mergus.toml", b"[orders]\nevery = \"1 hour\"\n");
+    read_configuration(&files, root).unwrap();
+    let layout = read_layout(&files, root).unwrap();
+    let options = read_model_options(&files, root, &layout).unwrap();
+    assert_eq!(options.len(), 1);
+});
+
 /// Reads `bytes` as each TOML file of a project, the others being valid.
 pub fn project_toml(bytes: &[u8]) {
+    LazyLock::force(&IS_READ);
     let root = Path::new(ROOT);
-    let project = |path: &str| {
-        let files = SimFileSystem::new();
-        write(&files, &root.join("project.toml"), b"name = \"shop\"\n");
-        write(&files, &root.join("models/orders.sql"), b"SELECT 1 AS id\n");
-        write(&files, &root.join(path), bytes);
-        files
-    };
-    read_configuration(&project("project.toml"), root).ok();
-    read_configuration(&project("sources/erp.toml"), root).ok();
-    read_renames(&project("ids.toml"), root).ok();
-    let files = project("models/mergus.toml");
+    read_configuration(&project("code/project.toml", bytes), root).ok();
+    read_configuration(&project("code/sources/erp.toml", bytes), root).ok();
+    read_renames(&project("code/ids.toml", bytes), root).ok();
+    let files = project("code/models/mergus.toml", bytes);
     if let Ok(layout) = read_layout(&files, root) {
         read_model_options(&files, root, &layout).ok();
     }
