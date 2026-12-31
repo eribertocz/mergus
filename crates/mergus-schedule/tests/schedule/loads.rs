@@ -5,11 +5,12 @@ use std::collections::BTreeSet;
 
 use mergus_load::SourceCheck;
 use mergus_ports::Timestamp;
-use mergus_project::{Trigger, TriggerLoad};
-use mergus_schedule::{ScheduleState, StateStore as _};
+use mergus_project::{Schedule, Trigger, TriggerLoad};
+use mergus_schedule::{ScheduleState, StateStore as _, StatusFacts, schedule_status};
 use mergus_sim::SimChildScript;
+use serde_json::json;
 
-use super::driver::{States, files};
+use super::driver::{States, files, judged};
 use super::safety::{ends, schedule, started};
 use super::world::{World, cron, source};
 
@@ -117,6 +118,50 @@ fn mg_req_0756_4_a_source_with_news_loads_while_models_are_paused() {
     // The models that read it wait.
     let waiting = state.pending.unwrap().selections;
     assert_eq!(waiting, Some(BTreeSet::from(["source:orders+".to_owned()])));
+}
+
+/// What the schedule loads is told by its names, or as `all`.
+#[test]
+fn mg_req_0750_1_the_status_tells_the_loads() {
+    let schedule = Schedule {
+        time_zone: jiff::tz::TimeZone::UTC,
+        time_zone_name: "UTC".to_owned(),
+        pause_after: 3,
+        triggers: vec![
+            loading(cron("some", "1 8 * * *"), Some(&["till", "raw.stock"])),
+            loading(cron("every", "1 8 * * *"), None),
+            cron("models", "1 8 * * *"),
+        ],
+    };
+    let now = Timestamp::from_unix_nanos(0);
+    let mut state = ScheduleState::default();
+    let fresh = [judged("revenue", false), judged("orders", true)];
+    let told = |state: &ScheduleState| {
+        let facts = StatusFacts {
+            environment: "prod",
+            scheduler_running: false,
+            state,
+            lease: None,
+            schedule: &schedule,
+            fresh: &fresh,
+            now,
+        };
+        schedule_status(&facts).unwrap().value().clone()
+    };
+    let before = told(&state);
+    let loads = |index: usize| before["triggers"][index].get("load").cloned();
+    assert_eq!(before["triggers"][0]["name"], "every");
+    assert_eq!(loads(0), Some(json!(["all"])));
+    assert_eq!(loads(1), None);
+    assert_eq!(loads(2), Some(json!(["till", "raw.stock"])));
+    assert_eq!(before.get("pending_loads"), None);
+    let hour = |model: &str| json!({"model": model, "fresh": "1h", "age_seconds": 3600});
+    assert_eq!(before["tables"], json!([hour("orders"), hour("revenue")]));
+
+    state.add_loads(now, "some", Some(&["till".to_owned()]));
+    assert_eq!(told(&state)["pending_loads"], json!(["till"]));
+    state.add_loads(now, "every", None);
+    assert_eq!(told(&state)["pending_loads"], json!(["all"]));
 }
 
 /// Each half is kept across a restart; a state of before had one pause, of both.

@@ -39,8 +39,7 @@ pub struct Asked {
     pub models: BTreeSet<String>,
     /// Its plan request, for a run that starts now.
     pub request: PlanRequest,
-    /// The lowercase names of the raw tables that the selection reaches; `None` for all of them
-    /// (MG-REQ-0757.1).
+    /// The lowercase names of the raw tables that the selection reaches; `None` for all of them.
     pub raw: Option<BTreeSet<String>>,
 }
 
@@ -324,16 +323,16 @@ fn missed(
     Ok(stale)
 }
 
-/// The steps of `plan` that read a table of `loaded`, the lowercase names of those that the run
-/// loads, or any of raw without it, directly or through other steps (MG-REQ-0757.1).
+/// The steps of `plan` that read, directly or through others, a table of `loaded`, the lowercase
+/// names of those that the run loads, or any of raw without it (MG-REQ-0757.1).
 fn extracted_first(plan: &Plan, loaded: Option<&BTreeSet<String>>) -> Vec<String> {
-    let loads = |input: &str| loaded.is_none_or(|tables| tables.contains(&input.to_lowercase()));
+    let named = |input: &str| loaded.is_none_or(|tables| tables.contains(&input.to_lowercase()));
+    let loads = |input: &str| is_raw(input) && named(input);
     let mut fed: BTreeSet<&str> = BTreeSet::new();
     let mut found = Vec::new();
     // Each step comes after the steps it reads.
     for step in &plan.document().steps {
-        let reads =
-            |input: &String| (is_raw(input) && loads(input)) || fed.contains(input.as_str());
+        let reads = |input: &String| loads(input) || fed.contains(input.as_str());
         if step.inputs.iter().any(reads) {
             fed.insert(&step.model);
             found.push(step.model.clone());

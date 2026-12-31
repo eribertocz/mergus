@@ -1,17 +1,20 @@
 //! MG-REQ-0749: the schedule state survives a restart.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
 
 use mergus_load::ListedFile;
 use mergus_schedule::{
     InProgress, Retry, ScheduleState, Scheduler, SchedulerPorts, Signals, StateStore as _,
     TriggerState,
 };
-use mergus_sim::{SimFileSystem, SimRandom, SimSpawner};
+use mergus_sim::{SimChildScript, SimFileSystem, SimRandom, SimSpawner};
 
-use super::driver::{Printed, States, clock, files};
-use super::world::World;
+use super::driver::{Printed, States, clock, files, scheduler};
+use super::world::{World, cron};
 
 #[cfg(test)]
 fn restart(states: &States, world: &World) -> Printed {
@@ -143,4 +146,58 @@ fn mg_req_0749_an_unreadable_state_is_set_aside() {
         Some("{not json")
     );
     assert_eq!(files(&states).read().unwrap(), ScheduleState::default());
+}
+
+/// The run that an earlier scheduler left is in progress until it ends, and only then another
+/// starts. The one that this scheduler starts tells its `run_id` while it runs.
+#[test]
+fn mg_req_0749_3_a_run_left_by_another_is_waited_for() {
+    let states = Rc::new(States::default());
+    files(&states)
+        .update(|stored| stored.run_in_progress = Some(in_progress(Some("left"))))
+        .unwrap();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let (read, tell) = (Rc::clone(&states), Rc::clone(&seen));
+    let spawner = Rc::new(SimSpawner::default());
+    spawner.push(SimChildScript {
+        stdout: "{\"type\":\"run_started\",\"run_id\":\"mine\"}\n".to_owned(),
+        code: Some(0),
+        hold: true,
+        interrupted_code: Some(7),
+    });
+    let signals = Signals::default();
+    let (release, stop) = (Rc::clone(&spawner), signals.interrupt.clone());
+    let world = World {
+        triggers: vec![cron("every_minute", "* * * * *")],
+        alive: ["left".to_owned()].into(),
+        all_ended_at: Some(3),
+        on_tick: Some(Box::new(move |tick| {
+            let run = files(&read).read().unwrap().run_in_progress;
+            let run_id = run.and_then(|run| run.run_id);
+            let last = run_id.as_deref() == Some("mine") || tick == 2000;
+            if let Some(run_id) = run_id {
+                tell.borrow_mut().push(run_id);
+            }
+            if last {
+                release.release(0, Some(0));
+                stop.cancel();
+            } else {
+                // What the run writes is read by a thread of its own.
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        })),
+        ..World::default()
+    };
+    let (fs, clock) = (SimFileSystem::new(), clock());
+    let ports = SchedulerPorts {
+        files: &fs,
+        clock: &clock,
+        spawner: &*spawner,
+        random: &SimRandom::new(1),
+    };
+    scheduler(ports, (&world, &states), true)
+        .run(&signals, &mut Printed::default())
+        .unwrap();
+    assert_eq!(spawner.spawned().len(), 1);
+    assert_eq!(*seen.borrow(), ["left", "left", "left", "mine"]);
 }
