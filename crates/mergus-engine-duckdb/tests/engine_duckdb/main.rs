@@ -8,7 +8,6 @@ mod hash;
 mod history;
 mod in_place;
 mod locked;
-mod numbered;
 mod real;
 mod rows;
 #[cfg(test)]

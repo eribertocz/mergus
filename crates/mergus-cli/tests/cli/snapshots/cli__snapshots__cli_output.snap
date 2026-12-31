@@ -5,42 +5,39 @@ expression: "printed(&root, &commands)"
 $ mergus validate
 exit code 0
 
-$ mergus ls +totals
+$ mergus ls +intermediate.totals
 exit code 0
-orders: upstream of `totals`
-totals: named
+intermediate.orders: upstream of `intermediate.totals`
+intermediate.totals: named
 
-$ mergus explain totals
+$ mergus explain intermediate.totals
 exit code 0
-model: totals
-identifier: mdl_yrp7fvpr6y64pj2e
+model: intermediate.totals
+identifier: mdl_e5tugry7llh4swpy
 file: code/models/totals.sql
-inputs: orders
+inputs: intermediate.orders
 read by: none
 options:
-  by = null (default)
   checks = [] (default)
-  deletes = "ignore" (default)
+  description = null (default)
+  every = null (default)
   fresh = null (default)
   inherit = true (default)
   key = null (default)
-  lookback = 0 (default)
-  materialize = false (default)
-  nondeterministic = [] (default)
-  output = null (default)
+  memory = null (default)
+  order_by = null (default)
   owner = null (default)
-  partition_by = null (default)
+  partitioned_by = null (default)
   pii = null (default)
-  publish = false (convention)
-  refresh = "full" (default)
+  run_alone = false (default)
   tags = [] (default)
   wall_time = null (default)
 
 $ mergus plan
 exit code 0
 plan <hash>: <work>/plans/<hash>.json
-compute orders (no_result)
-compute totals (no_result)
+compute intermediate.orders (no_result)
+compute intermediate.totals (no_result)
 
 $ mergus run
 exit code 0

@@ -26,7 +26,7 @@ Extract from databases (ADBC) and files.
 
 - Reads the tables a source declares under `[tables.<name>]`, and no other (MG-REQ-0402),
   from an attached source, and names the raw tables each lands in:
-  `raw.<source>__<table>` and `raw.<source>__<table>__changes` (MG-REQ-0403). The select
+  `raw.<table>` and `raw.<table>__changes` (MG-REQ-0387.2). The select
   list is the caller's column list, with the key and incremental columns added; the
   incremental filter `"<incremental>" >= ?` is sent to the source with the caller's mark
   (MG-REQ-0404). A table without `incremental`, or read without a mark, is read completely

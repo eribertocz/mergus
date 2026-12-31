@@ -27,12 +27,12 @@ expression: "events(&root, &[\"run\", \"--json\"])"
   "steps": [
     {
       "action": "compute",
-      "model": "orders",
+      "model": "intermediate.orders",
       "reason": "no_result"
     },
     {
       "action": "compute",
-      "model": "totals",
+      "model": "intermediate.totals",
       "reason": "no_result"
     }
   ],
@@ -44,7 +44,7 @@ expression: "events(&root, &[\"run\", \"--json\"])"
   "contract": "mergus_events",
   "contract_version": 1,
   "engine": "duckdb",
-  "model": "orders",
+  "model": "intermediate.orders",
   "run_id": "<run_id>",
   "sequence": 3,
   "step_id": "<hash>",
@@ -57,7 +57,7 @@ expression: "events(&root, &[\"run\", \"--json\"])"
   "contract": "mergus_events",
   "contract_version": 1,
   "duration_ms": "<duration_ms>",
-  "model": "orders",
+  "model": "intermediate.orders",
   "rows": 1,
   "run_id": "<run_id>",
   "sequence": 4,
@@ -71,7 +71,7 @@ expression: "events(&root, &[\"run\", \"--json\"])"
   "contract": "mergus_events",
   "contract_version": 1,
   "engine": "duckdb",
-  "model": "totals",
+  "model": "intermediate.totals",
   "run_id": "<run_id>",
   "sequence": 5,
   "step_id": "<hash>",
@@ -84,7 +84,7 @@ expression: "events(&root, &[\"run\", \"--json\"])"
   "contract": "mergus_events",
   "contract_version": 1,
   "duration_ms": "<duration_ms>",
-  "model": "totals",
+  "model": "intermediate.totals",
   "rows": 1,
   "run_id": "<run_id>",
   "sequence": 6,

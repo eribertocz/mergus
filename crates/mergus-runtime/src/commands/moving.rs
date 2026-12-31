@@ -11,8 +11,8 @@ use mergus_ports::{DuckLakeCatalog, FileLock};
 use mergus_project::{Catalog, Configuration, PROD, SecretForm, read_configuration};
 use mergus_publish::writable;
 use mergus_upkeep::{
-    Copied, MoveError, Moving, NOT_MOVED, ProjectMove, Side, hold_writers, left_behind,
-    moved_project, moved_since, used,
+    Copied, MoveError, Moving, NOT_MOVED, NOT_RENAMED, ProjectMove, Side, hold_writers,
+    left_behind, moved_project, moved_since, used,
 };
 use serde_json::json;
 
@@ -25,6 +25,7 @@ use crate::commands::ops;
 use crate::commands::output::{Output, no_result};
 use crate::commands::ports::Ports;
 use crate::commands::project;
+use crate::commands::renaming::Store;
 use crate::commands::table::{CATALOG_SECRET, DRY_RUN, KINDS, TO};
 use crate::commands::validate::collect;
 use mergus_command::UsageError;
@@ -248,6 +249,20 @@ pub(crate) fn moved_meanwhile(
     if moved_since(seen, (root, &work), configuration) {
         let moved = text!("runtime-the-catalog-moved");
         return Ok(Some(Diagnostic::of_code(CONTENDED, moved)));
+    }
+    let store = Store::of(ports, root, configuration)?;
+    if let Some(ended) = store.renaming(ports, root).unfinished() {
+        return Ok(Some(ended));
+    }
+    // One that ended while this command waited for it.
+    let tables = |of: &Configuration| -> Vec<String> {
+        let loaded = of.loaded_tables().into_iter();
+        loaded.map(|table| table.raw()).collect()
+    };
+    let now = read_configuration(ports.files, root);
+    if now.is_ok_and(|now| tables(&now) != tables(configuration)) {
+        let renamed = text!("upkeep-rename-ended");
+        return Ok(Some(Diagnostic::of_code(NOT_RENAMED, renamed)));
     }
     let side = || side_of(ports, root, configuration);
     used((ports.files, ports.database), root, configuration, side)?;

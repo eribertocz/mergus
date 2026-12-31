@@ -1,7 +1,7 @@
 //! The declared tables of a source (MG-REQ-0402) and the raw tables they land in
-//! (MG-REQ-0403).
+//! (MG-REQ-0387).
 
-use mergus_project::Source;
+use mergus_project::{CHANGES, RAW, Source};
 use serde_json::Value;
 
 /// A table declared under `[tables.<name>]` of a source file (MG-REQ-0402).
@@ -9,28 +9,30 @@ use serde_json::Value;
 pub struct DeclaredTable {
     /// The table name, the key of its section.
     pub name: String,
+    /// Its name in the schema `raw`: its own, or the one its option `name` gives.
+    pub raw_name: String,
     /// The columns of its `key`, in their declared order; empty when it declares none.
     pub key: Vec<String>,
     /// Its `incremental` column; `None` for a table loaded completely (MG-REQ-0411).
     pub incremental: Option<String>,
 }
 
-/// The raw tables a declared table lands in (MG-REQ-0403).
+/// The raw tables a declared table lands in (MG-REQ-0387.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RawTables {
-    /// `raw.<source>__<table>`: the current rows.
+    /// `raw.<table>`: the current rows.
     pub current: String,
-    /// `raw.<source>__<table>__changes`: every version and detected delete.
+    /// `raw.<table>__changes`: every version and detected delete.
     pub changes: String,
 }
 
 impl DeclaredTable {
-    /// Returns the raw tables this table of the source `source_name` lands in (MG-REQ-0403).
+    /// Returns the raw tables this table lands in (MG-REQ-0387.2).
     #[must_use]
-    pub fn raw(&self, source_name: &str) -> RawTables {
-        let current = format!("raw.{source_name}__{}", self.name);
+    pub fn raw(&self) -> RawTables {
+        let current = format!("{RAW}.{}", self.raw_name);
         RawTables {
-            changes: format!("{current}__changes"),
+            changes: format!("{current}{CHANGES}"),
             current,
         }
     }
@@ -48,6 +50,7 @@ pub fn declared_tables(source: &Source) -> Vec<DeclaredTable> {
         .iter()
         .map(|(name, options)| DeclaredTable {
             name: name.clone(),
+            raw_name: source.raw_name(name),
             key: key_columns(options.get("key")),
             incremental: options
                 .get("incremental")

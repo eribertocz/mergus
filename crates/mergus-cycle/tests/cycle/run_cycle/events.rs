@@ -80,8 +80,8 @@ fn mg_req_0710_step_events_of_computed_steps_only() {
 /// The rows the fixture's `orders` project writes for `step`.
 fn rows(step: &Step) -> u64 {
     match step.model.as_str() {
-        "stg_orders" => 3,
-        "orders_big" => 2,
+        "intermediate.stg_orders" => 3,
+        "intermediate.orders_big" => 2,
         _ => 1,
     }
 }

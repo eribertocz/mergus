@@ -126,7 +126,10 @@ fn mg_req_0153_3_a_cancellation_and_other_failures_have_no_kind() {
     let others = [
         PortError::Cancelled,
         PortError::Conflict("a".to_owned()),
-        PortError::Refused("Parser Error: x".to_owned()),
+        PortError::Refused {
+            said: "Parser Error: x".to_owned(),
+            line: None,
+        },
         place().failed("it is a directory"),
     ];
     for error in others {

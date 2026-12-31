@@ -121,6 +121,11 @@ fn mg_req_0530_5_a_rollback_past_a_move_is_refused() {
     if !machine.has_lake() {
         return;
     }
+    machine.write(
+        "code/models/gold/trade/totals.model.yaml",
+        "pauta: 1\nname: gold.trade.totals\ninputs: {sales: gold.trade.sales}\n\
+         code: {duckdb: totals.sql}\ncolumns: {\"n\": int64, one: int32}\n",
+    );
     for totals in [
         "SELECT count(*) AS n, 1 AS one FROM sales\n",
         "SELECT count(*) AS n, 2 AS one FROM sales\n",
@@ -155,10 +160,19 @@ fn mg_req_0530_5_a_rollback_past_a_move_is_refused() {
 fn mg_req_0751_5_a_plan_that_publishes_nothing_says_nothing_of_metrics() {
     let mut machine = Machine::new(&[
         ("code/project.toml", "name = \"shop\"\n"),
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
         ("code/models/orders.sql", "SELECT 1 AS id\n"),
     ]);
     assert_eq!(ask!(machine, plan, PlanRequest).exit_code, 0);
     machine.says(NONE, false);
+    machine.write(
+        "code/models/gold/trade/sales.model.yaml",
+        "pauta: 1\nname: gold.trade.sales\ncode: {duckdb: sales.sql}\ncolumns: {id: int32}\n",
+    );
     machine.write("code/models/gold/trade/sales.sql", "SELECT 1 AS id\n");
     assert_eq!(ask!(machine, plan, PlanRequest).exit_code, 0);
     machine.says(NONE, true);
@@ -174,6 +188,11 @@ fn mg_req_0538_4_the_places_of_the_environment_written_are_checked() {
             "name = \"shop\"\n[files]\nlocation = \"/share/files\"\n\
              [environments.qa]\nwarehouse = { location = \"code/store\" }\n\
              [environments.staging]\n",
+        ),
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
         ),
         ("code/models/orders.sql", "SELECT 1 AS id\n"),
     ]);

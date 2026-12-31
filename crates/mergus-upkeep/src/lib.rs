@@ -15,6 +15,7 @@ mod error;
 mod finding;
 mod moving;
 mod references;
+mod renaming;
 mod rollback;
 mod state;
 mod tables;
@@ -30,6 +31,7 @@ pub use moving::{
     moved_project, moved_since, remembered, set_catalog, used,
 };
 pub use references::references;
+pub use renaming::{NOT_RENAMED, RenameTold, Renaming, RenamingError, RowsCopied};
 pub use rollback::{RollbackError, RollbackPlan, find_rollback, roll_back};
 pub use state::State;
 pub use verify::{CopyToVerify, verify};

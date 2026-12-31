@@ -47,6 +47,7 @@ pub(super) fn described(
     };
     let found = source_columns(attached, table).map_err(|error| {
         InputError::Source(StepFailure {
+            rule: None,
             name: item.table(),
             code: error.code(),
             message: error.text(),
@@ -127,7 +128,8 @@ pub(super) fn described_files(
     };
     let types = file_columns(&found, file_ports, &load).map_err(|error| {
         InputError::Source(StepFailure {
-            name: table.raw(&source.name).current.to_lowercase(),
+            rule: None,
+            name: table.raw().current.to_lowercase(),
             code: error.code(),
             message: error.text(),
         })

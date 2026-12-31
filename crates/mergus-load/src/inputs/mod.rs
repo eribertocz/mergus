@@ -98,7 +98,7 @@ pub struct InputStores<'a> {
 /// source itself, under the name of its raw table (MG-REQ-0517).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RawOffTable {
-    /// The name the models read it by, `raw.<source>__<table>`.
+    /// The name the models read it by, `raw.<table>`.
     pub table: String,
     /// The source.
     pub source: String,
@@ -318,6 +318,7 @@ impl<'a> RunInputs<'a> {
                     let loaded = match held.as_mut() {
                         Some(open) => open.load(&item, cancel, index == last),
                         None => Err(StepFailure {
+                            rule: None,
                             name: item.table(),
                             code: None,
                             message: text!("load-stores-released"),

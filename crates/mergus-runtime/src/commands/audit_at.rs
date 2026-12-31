@@ -2,7 +2,6 @@
 //! quality and source loads a table had at a time, within retention (MG-REQ-1123). It changes
 //! nothing.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use mergus_catalog::ManifestAt;
@@ -10,7 +9,7 @@ use mergus_command::values::instant;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ops::Audited;
 use mergus_ports::Timestamp;
-use mergus_project::{Configuration, closest_name, read_configuration, read_layout};
+use mergus_project::{Configuration, called, closest_table, read_configuration};
 use mergus_publish::{published_in, writable};
 
 use crate::commands::args::Invocation;
@@ -61,17 +60,15 @@ pub(crate) fn document(
         let why = text!("runtime-no-pointer-then");
         return Ok(Err(vec![no_manifest(environment, given, why)]));
     };
-    let Some(entry) = manifest.tables.iter().find(|entry| entry.name == table) else {
+    let mut tables = manifest.tables.iter();
+    let Some(entry) = tables.find(|it| called(table, [it.name.as_str()]).is_some()) else {
         return Ok(Err(vec![no_table(&manifest, table, (environment, given))]));
     };
-    let models = published_models(ports, &root);
-    let model = models.get(table).map_or(table, String::as_str);
     let audited = Audited {
         manifest: &manifest,
+        loaded: &seen.loaded_names(),
         withdrawn,
         entry,
-        model,
-        models: &models,
     };
     let settings = settings(ports, &root)?;
     let database = ports.operations()?;
@@ -94,24 +91,10 @@ fn no_table(
     );
     let mut diagnostic = no_manifest(environment, given, reason);
     let names = manifest.tables.iter().map(|entry| entry.name.as_str());
-    if let Some(closest) = closest_name(table, names) {
+    if let Some(closest) = closest_table(table, names) {
         diagnostic.hint = Some(text!("runtime-use", name = closest));
     }
     diagnostic
-}
-
-/// The model of each published table of the project at `root`, by the table's name; a
-/// layout that cannot be read names none, and each table is then its own model.
-fn published_models(ports: &Ports<'_>, root: &Path) -> BTreeMap<String, String> {
-    read_layout(ports.files, root)
-        .map(|layout| {
-            layout
-                .models
-                .iter()
-                .filter_map(|model| Some((model.published_name()?, model.name.clone())))
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 /// The `MG-1103` diagnostic of `environment` at the time `given`, saying why.

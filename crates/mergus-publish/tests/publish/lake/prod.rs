@@ -11,13 +11,18 @@ use crate::small_project::{end, fingerprint, read, work};
 use crate::stores::own_store;
 
 /// `a` has a column that is never null; `b` names rows of `a`.
-const FILES: [(&str, &str); 3] = [
-    ("code/models/gold/sales/a.sql", ONE),
-    ("code/models/gold/sales/b.sql", "SELECT 10 AS id, 1 AS a_id"),
+const FILES: [(&str, &str); 4] = [
     (
-        "code/models/gold/sales/mergus.toml",
-        "[a]\nchecks = { not_null = [\"id\"] }\npartition_by = \"date_trunc('day', at)\"\n",
+        "code/models/gold/sales/a.model.yaml",
+        "pauta: 1\nname: gold.sales.a\ncode: {duckdb: a.sql}\n\
+         columns: {id: {type: int32, required: true}, at: date}\n",
     ),
+    ("code/models/gold/sales/a.sql", ONE),
+    (
+        "code/models/gold/sales/b.model.yaml",
+        "pauta: 1\nname: gold.sales.b\ncode: {duckdb: b.sql}\ncolumns: {id: int32, a_id: int32}\n",
+    ),
+    ("code/models/gold/sales/b.sql", "SELECT 10 AS id, 1 AS a_id"),
 ];
 const ONE: &str = "SELECT 1 AS id, DATE '2026-01-01' AS at";
 const TWO: &str = "SELECT 2 AS id, DATE '2026-01-02' AS at";
@@ -32,7 +37,7 @@ fn with_prod(test: &str) -> Option<Lake> {
 
 /// The days of `a` in the state of `environment`.
 fn days(lake: &Lake, environment: &str) -> Vec<String> {
-    let periods = lake.periods(environment, "a").into_iter();
+    let periods = lake.periods(environment, "gold.sales.a").into_iter();
     periods.map(|(day, _)| day).collect()
 }
 
@@ -44,10 +49,13 @@ fn mg_req_1202_1_another_store_reads_the_tables_of_prod() {
     let Some(lake) = with_prod("copied") else {
         return;
     };
-    let of_prod = ["a", "b"].map(|model| lake.entry(PROD, model));
+    let of_prod = ["gold.sales.a", "gold.sales.b"].map(|model| lake.entry(PROD, model));
     assert_eq!(lake.publish("dev1", OWN, &[]), ["orphans passed 0"]);
-    assert_eq!(["a", "b"].map(|model| lake.entry(OWN, model)), of_prod);
-    assert_eq!(lake.never_null(OWN, "a"), ["id"]);
+    assert_eq!(
+        ["gold.sales.a", "gold.sales.b"].map(|model| lake.entry(OWN, model)),
+        of_prod
+    );
+    assert_eq!(lake.never_null(OWN, "gold.sales.a"), ["id"]);
     assert_eq!(days(&lake, OWN), ["2026-01-01"]);
     let catalog = &lake.manifest(PROD).catalogs[0];
     assert!(catalog.data_path.is_some());
@@ -55,23 +63,26 @@ fn mg_req_1202_1_another_store_reads_the_tables_of_prod() {
 
     lake.write("code/models/gold/sales/a.sql", TWO);
     let recorded = lake.publish("dev2", OWN, &[]);
-    assert_eq!(recorded, ["a not_null = \"id\" 0", "orphans failed 1"]);
-    let own = lake.entry(OWN, "a");
+    assert_eq!(
+        recorded,
+        ["gold.sales.a not_null = \"id\" 0", "orphans failed 1"]
+    );
+    let own = lake.entry(OWN, "gold.sales.a");
     assert_ne!(own.location, of_prod[0].location);
     assert_eq!(lake.publish("dev3", OWN, &[]), ["orphans failed 1"]);
-    let kept = lake.entry(OWN, "a");
+    let kept = lake.entry(OWN, "gold.sales.a");
     assert_eq!(
         (kept.location, kept.data_token),
         (own.location, own.data_token)
     );
     assert_eq!(days(&lake, OWN), ["2026-01-02"]);
-    assert_eq!(lake.never_null(OWN, "a"), ["id"]);
-    assert_eq!(lake.entry(OWN, "b"), of_prod[1]);
-    assert_eq!(lake.entry(PROD, "a"), of_prod[0]);
+    assert_eq!(lake.never_null(OWN, "gold.sales.a"), ["id"]);
+    assert_eq!(lake.entry(OWN, "gold.sales.b"), of_prod[1]);
+    assert_eq!(lake.entry(PROD, "gold.sales.a"), of_prod[0]);
 
     // A plan that leaves it out keeps it.
-    lake.publish("dev4", OWN, &["b"]);
-    assert_eq!(lake.entry(OWN, "a").physical, own.physical);
+    lake.publish("dev4", OWN, &["gold.sales.b"]);
+    assert_eq!(lake.entry(OWN, "gold.sales.a").physical, own.physical);
 }
 
 /// MG-REQ-0258.4: a copied table that the plan leaves out is the one of `prod` too.
@@ -84,9 +95,18 @@ fn mg_req_1202_1_a_table_left_out_follows_prod() {
     lake.publish("dev1", OWN, &[]);
     lake.write("code/models/gold/sales/a.sql", TWO);
     lake.publish("prod2", PROD, &[]);
-    assert_eq!(lake.publish("dev2", OWN, &["b"]), ["orphans failed 1"]);
-    assert_eq!(lake.names(OWN), ["a", "b"].map(published));
-    assert_eq!(lake.entry(OWN, "a"), lake.entry(PROD, "a"));
+    assert_eq!(
+        lake.publish("dev2", OWN, &["gold.sales.b"]),
+        ["orphans failed 1"]
+    );
+    assert_eq!(
+        lake.names(OWN),
+        ["gold.sales.a", "gold.sales.b"].map(published)
+    );
+    assert_eq!(
+        lake.entry(OWN, "gold.sales.a"),
+        lake.entry(PROD, "gold.sales.a")
+    );
     assert_eq!(days(&lake, OWN), ["2026-01-02"]);
 }
 
@@ -122,24 +142,24 @@ fn mg_req_1209_1_the_same_store_keeps_the_tables_of_prod() {
     // A run of `prod` that computes both and ends before its stage 6.
     let Computed { run, plan, .. } = lake.compute("prod2", PROD, &[]);
     end(run);
-    let waits = BTreeSet::from([fingerprint(&plan, "a")]);
+    let waits = BTreeSet::from([fingerprint(&plan, "gold.sales.a")]);
     assert_eq!(unproved(), waits);
 
     assert_eq!(lake.publish("dev1", SHARED, &[]), ["orphans passed 0"]);
     assert_eq!(unproved(), waits);
-    for model in ["a", "b"] {
+    for model in ["gold.sales.a", "gold.sales.b"] {
         let (now, of_prod) = (lake.entry(SHARED, model), lake.entry(PROD, model));
         assert_eq!(now.physical, of_prod.physical);
         assert_eq!(now.data_token, of_prod.data_token);
     }
-    assert_eq!(lake.never_null(SHARED, "a"), ["id"]);
+    assert_eq!(lake.never_null(SHARED, "gold.sales.a"), ["id"]);
     // The names of the store are those of `prod`, which this environment does not move
     // (MG-REQ-0544.1).
     lake.write("code/models/gold/sales/a.sql", TWO);
     lake.publish("dev2", SHARED, &[]);
-    assert_eq!(lake.named("a"), [1]);
+    assert_eq!(lake.named("gold.sales.a"), [1]);
     lake.publish("prod3", PROD, &[]);
-    assert_eq!(lake.named("a"), [2]);
+    assert_eq!(lake.named("gold.sales.a"), [2]);
 }
 
 /// MG-REQ-0544.1: the names go to the tables that a manifest pins in this store, and those that it
@@ -152,15 +172,15 @@ fn mg_req_0544_1_the_names_go_back_to_a_manifest() {
     let mut before = lake.manifest(PROD);
     lake.write("code/models/gold/sales/a.sql", TWO);
     lake.publish("prod2", PROD, &[]);
-    assert_eq!(lake.named("a"), [2]);
+    assert_eq!(lake.named("gold.sales.a"), [2]);
     let store = own_store(&lake.read(PROD)).own.catalog;
     let mut elsewhere = before.clone();
     for table in &mut elsewhere.tables {
         table.location = "another store".to_owned();
     }
     move_names(&lake.database, &store, &elsewhere).unwrap();
-    assert_eq!(lake.named("a"), [2]);
+    assert_eq!(lake.named("gold.sales.a"), [2]);
     before.tables.retain(|table| table.name.ends_with(".a"));
     move_names(&lake.database, &store, &before).unwrap();
-    assert_eq!(lake.named("a"), [1]);
+    assert_eq!(lake.named("gold.sales.a"), [1]);
 }

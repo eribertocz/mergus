@@ -1,0 +1,286 @@
+# Cases that are checked without running anything. The format is explained in README.md.
+common:
+  a/source.model.yaml: |
+    pauta: 1
+    name: a.source
+    external: true
+    columns: {id: int64, day: date, moment: timestamptz, amount: int64}
+  b/one.model.yaml: |
+    pauta: 1
+    name: b.one
+    inputs: {source: a.source}
+    code: {duckdb: one.sql}
+    columns: {id: int64, amount: int64}
+  b/one.sql: select id, amount from source
+
+cases:
+  - name: a correct project
+    errors: []
+  - name: two code files for the same model
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql, postgres: one.sql}\ncolumns: {id: int64, amount: int64}"
+    errors: []
+  - name: names with ñ, accents and capitals
+    files:
+      b/Año.model.yaml: "pauta: 1\nname: b.Año\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {Señal: int64, módulo: int64}"
+    errors: []
+  - name: not YAML
+    files: {b/one.model.yaml: "pauta: [1"}
+    errors: [{file: b/one.model.yaml, rule: T001}]
+  - name: repeated key
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\nname: b.one\nexternal: true\ncolumns: {id: int64}"}
+    errors: [{file: b/one.model.yaml, rule: T001}]
+  - name: repeated column
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\nexternal: true\ncolumns:\n  id: int64\n  id: date"}
+    errors: [{file: b/one.model.yaml, rule: T001}]
+  - name: YAML anchor
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\nexternal: true\ncolumns: {id: &t int64, other: *t}"}
+    errors: [{file: b/one.model.yaml, rule: T001}]
+  - name: the word no is text, not false
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\nexternal: true\nowner: no\ncolumns: {on: int64, yes: date}"}
+    errors: []
+  - name: unknown field
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\nexternal: true\ndueño: ann\ncolumns: {id: int64}"}
+    errors: [{file: b/one.model.yaml, rule: T002}]
+  - name: another version of the format
+    files: {b/one.model.yaml: "pauta: 2\nname: b.one\nexternal: true\ncolumns: {id: int64}"}
+    errors: [{file: b/one.model.yaml, rule: T002}]
+  - name: neither code nor external
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ncolumns: {id: int64}"}
+    errors: [{file: b/one.model.yaml, rule: T002}]
+  - name: external with code
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\nexternal: true\ncode: {duckdb: one.sql}\ncolumns: {id: int64}"}
+    errors: [{file: b/one.model.yaml, rule: T002}]
+  - name: name without a group
+    files: {b/one.model.yaml: "pauta: 1\nname: one\nexternal: true\ncolumns: {id: int64}"}
+    errors: [{file: b/one.model.yaml, rule: T002}]
+  - name: no columns
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\nexternal: true\ncolumns: {}"}
+    errors: [{file: b/one.model.yaml, rule: T002}]
+  - name: a type that does not exist
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\nexternal: true\ncolumns: {id: varchar}"}
+    errors: [{file: b/one.model.yaml, rule: T002}]
+  - name: part without parts
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: {from: a.source, part: id}}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}"}
+    errors: [{file: b/one.model.yaml, rule: T002}]
+  - name: before without every
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}\nparts: {by: id, before: 1}"}
+    errors: [{file: b/one.model.yaml, rule: T002}]
+  - name: parts in a table that is not stored
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\nstored: false\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}\nparts: {by: id}"}
+    errors: [{file: b/one.model.yaml, rule: T002}]
+  - name: parts in a calculation that does not repeat the same
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\nrepeatable: false\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}\nparts: {by: id}"}
+    errors: [{file: b/one.model.yaml, rule: T002}]
+  - name: a calculation that does not repeat the same and is not stored
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\nrepeatable: false\nstored: false\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}"}
+    errors: [{file: b/one.model.yaml, rule: T002}]
+  - name: range without limits
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}\nchecks: [{type: range, column: id}]"}
+    errors: [{file: b/one.model.yaml, rule: T002}]
+  - name: the file is not named after the table
+    files:
+      b/two.model.yaml: "pauta: 1\nname: b.three\nexternal: true\ncolumns: {id: int64}"
+    errors: [{file: b/two.model.yaml, rule: T003}]
+  - name: two files with the same table name
+    files:
+      c/one.model.yaml: "pauta: 1\nname: b.one\nexternal: true\ncolumns: {id: int64}"
+    errors: [{file: c/one.model.yaml, rule: T004}]
+  - name: the code file is missing
+    files: {b/one.sql: null}
+    errors: [{file: b/one.model.yaml, rule: T005}]
+  - name: the code is outside the project
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: ../../one.sql}\ncolumns: {id: int64, amount: int64}"}
+    errors: [{file: b/one.model.yaml, rule: T005}]
+  - name: the input does not exist
+    files: {a/source.model.yaml: null}
+    errors: [{file: b/one.model.yaml, rule: T101}]
+  - name: two tables that read each other
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: b.two}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}"
+      b/two.model.yaml: "pauta: 1\nname: b.two\ninputs: {source: b.one}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}"
+    errors: [{file: b/one.model.yaml, rule: T102}, {file: b/two.model.yaml, rule: T102}]
+  - name: key names a column that does not exist
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}\nkey: [missing]"}
+    errors: [{file: b/one.model.yaml, rule: T103}]
+  - name: the part column is not in the input
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: {from: a.source, part: customer}}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}\nparts: {by: id}"}
+    errors: [{file: b/one.model.yaml, rule: T104}]
+  - name: the part uses by default a column the input does not have
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {customer: int64, amount: int64}\nparts: {by: customer}"}
+    errors: [{file: b/one.model.yaml, rule: T104}]
+  - name: different number of columns in the part
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: {from: a.source, part: [id]}}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}\nparts: {by: [id, amount]}"}
+    errors: [{file: b/one.model.yaml, rule: T105}]
+  - name: every on a number
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}\nparts: {by: id, every: month}"}
+    errors: [{file: b/one.model.yaml, rule: T106}]
+  - name: hours on a date without time
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {day: date, amount: int64}\nparts: {by: day, every: hour}"}
+    errors: [{file: b/one.model.yaml, rule: T106}]
+  - name: every input is read whole
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: {from: a.source, whole: true}}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}\nparts: {by: id}"}
+    errors: [{file: b/one.model.yaml, rule: T107}]
+  - name: a required extension that is not there
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}\nrequires: [org.example]"}
+    errors: [{file: b/one.model.yaml, rule: T108}]
+  - name: the example fills an input that does not exist
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}\nexamples: [{name: x, given: {other: []}, expect: []}]"}
+    errors: [{file: b/one.model.yaml, rule: T109}]
+  - name: the example expects a column that does not exist
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}\nexamples: [{name: x, given: {source: []}, expect: [{total: 1}]}]"}
+    errors: [{file: b/one.model.yaml, rule: T109}]
+  - name: two columns that differ only in case
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\nexternal: true\ncolumns: {id: int64, ID: int64}"}
+    errors: [{file: b/one.model.yaml, rule: T110}]
+  - name: reference to a table that does not exist
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}\nchecks: [{type: reference, columns: [id], to: {table: a.nothing, columns: [id]}}]"}
+    errors: [{file: b/one.model.yaml, rule: T111}]
+  - name: the history stores its dates as date
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64, since: date, until: timestamptz}\nhistory: {by: id, valid_from: since, valid_to: until}"}
+    errors: [{file: b/one.model.yaml, rule: T112}]
+  - name: a value in checks that is not of the type of the column
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}\nchecks: [{type: range, column: id, min: 0.5}]"}
+    errors: [{file: b/one.model.yaml, rule: T113}]
+  - name: a value in examples that is not of the type of the column
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}\nexamples: [{name: x, given: {source: [{day: january}]}, expect: []}]"}
+    errors: [{file: b/one.model.yaml, rule: T113}]
+  - name: an integer too large for its type
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}\nexamples: [{name: x, given: {}, expect: [{id: 9223372036854775808}]}]"}
+    errors: [{file: b/one.model.yaml, rule: T113}]
+  - name: a time zone that does not exist
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, moment: timestamptz}\nparts: {by: moment, every: day, timezone: Mars/North}"}
+    errors: [{file: b/one.model.yaml, rule: T114}]
+  - name: a decimal with more decimals than digits
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\nexternal: true\ncolumns:\n  id: decimal(5,10)\n"}
+    errors: [{file: b/one.model.yaml, rule: T002}]
+  - name: a reference check that forms a cycle
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}\nchecks: [{type: reference, columns: [id], to: {table: b.two, columns: [id]}}]"
+      b/two.model.yaml: "pauta: 1\nname: b.two\ninputs: {source: b.one}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}"
+    errors: [{file: b/one.model.yaml, rule: T102}, {file: b/two.model.yaml, rule: T102}]
+  - name: a table can reference itself
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, amount: int64}\nchecks: [{type: reference, columns: [amount], to: {table: b.one, columns: [id]}}]"
+    errors: []
+  - name: the second file with the same name, even if the first lacks its code
+    files:
+      b/a/one.model.yaml: "pauta: 1\nname: b.one\ncode: {duckdb: missing.sql}\ncolumns: {id: int64}"
+    errors: [{file: b/a/one.model.yaml, rule: T005}, {file: b/one.model.yaml, rule: T004}]
+  - name: map keys, and integers written as 1.0
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: int64, m: {type: {map: {key: int32, value: string}}}}\nexamples: [{name: x, given: {}, expect: [{id: 1.0, m: {\"1\": a}}]}, {name: y, given: {}, expect: [{m: {\"a\": a}}]}]"
+    errors: [{file: b/one.model.yaml, rule: T113}]
+  - name: the Python script block cannot be understood
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\ncode: {python: one.py}\ncolumns: {id: int64}"
+      b/one.py: "# /// script\n# dependencies = [\n# ///\ndef model(): pass\n"
+    errors: [{file: b/one.model.yaml, rule: T115}]
+  - name: two Python files with the same name
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\ncode: {python: {file: one.py, includes: [c/one.py]}}\ncolumns: {id: int64}"
+      b/one.py: "def model(): pass\n"
+      b/c/one.py: "x = 1\n"
+    errors: [{file: b/one.model.yaml, rule: T115}]
+  - name: an includes file that does not exist
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\ncode: {python: {file: one.py, includes: [missing.py]}}\ncolumns: {id: int64}"
+      b/one.py: "def model(): pass\n"
+    errors: [{file: b/one.model.yaml, rule: T005}]
+  - name: the long form of code only works for Python
+    files: {b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: {file: one.sql}}\ncolumns: {id: int64}"}
+    errors: [{file: b/one.model.yaml, rule: T002}]
+  - name: a column with the same letters in another Unicode form
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\nexternal: true\ncolumns: {año: int64, año: int64}"
+    errors: [{"file": "b/one.model.yaml", "rule": "T110"}]
+  - name: two groups that differ only in case
+    files:
+      c/two.model.yaml: "pauta: 1\nname: B.two\nexternal: true\ncolumns: {id: int64}"
+    errors: [{"file": "c/two.model.yaml", "rule": "T110"}]
+  - name: a name that ends in a line break
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\nexternal: true\ncolumns: {\"id\\n\": int64}"
+    errors: [{"file": "b/one.model.yaml", "rule": "T002"}]
+  - name: a long decimal without quotes, which YAML rounds
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: \"decimal(18,2)\"}\nchecks: [{type: range, column: id, min: 1.5}]"
+    errors: [{"file": "b/one.model.yaml", "rule": "T113"}]
+  - name: the same decimal with quotes, and a short one without them
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: \"decimal(18,2)\", x: \"decimal(10,8)\"}\nchecks: [{type: range, column: id, min: \"1.5\"}, {type: range, column: x, min: 0.00000010}]"
+    errors: []
+  - name: an includes file that would hide a Python module
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\ncode: {python: {file: one.py, includes: [json.py]}}\ncolumns: {id: int64}"
+      b/one.py: "def model(): pass\n"
+      b/json.py: "x = 1\n"
+    errors: [{"file": "b/one.model.yaml", "rule": "T115"}]
+  - name: dependencies that is not a list
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\ncode: {python: one.py}\ncolumns: {id: int64}"
+      b/one.py: "# /// script\n# dependencies = \"numpy\"\n# ///\ndef model(): pass\n"
+    errors: [{"file": "b/one.model.yaml", "rule": "T115"}]
+  - name: an hour has no time zone
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {m: timestamptz}\nparts: {by: m, every: hour, timezone: Asia/Kolkata}"
+    errors: [{"file": "b/one.model.yaml", "rule": "T002"}]
+  - name: reference between types that cannot be compared
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: string, amount: int32}\nchecks: [{type: reference, columns: [id], to: {table: b.two, columns: [id]}}, {type: reference, columns: [amount], to: {table: b.two, columns: [id]}}]"
+      b/two.model.yaml: "pauta: 1\nname: b.two\nexternal: true\ncolumns: {id: int64}"
+    errors: [{file: b/one.model.yaml, rule: T111}]
+  - name: range on json
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: json}\nchecks: [{type: range, column: id, min: 1}]"
+    errors: [{file: b/one.model.yaml, rule: T113}]
+  - name: a script block in an includes file
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\ncode: {python: {file: one.py, includes: [common.py]}}\ncolumns: {id: int64}"
+      b/one.py: "def model(): pass\n"
+      b/common.py: "# /// script\n# dependencies = []\n# ///\nx = 1\n"
+    errors: [{file: b/one.model.yaml, rule: T115}]
+  - name: json cannot be a key
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\nexternal: true\nkey: [id]\ncolumns: {id: json}"
+    errors: [{file: b/one.model.yaml, rule: T113}]
+  - name: a query check in Python
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\ninputs: {source: a.source}\ncode: {duckdb: one.sql}\ncolumns: {id: int64}\nchecks: [{type: query, name: q, code: {python: one.py}}]"
+      b/one.py: "x = 1\n"
+    errors: [{file: b/one.model.yaml, rule: T002}]
+  - name: the script block is not closed
+    files:
+      b/one.model.yaml: "pauta: 1\nname: b.one\ncode: {python: one.py}\ncolumns: {id: int64}"
+      b/one.py: "# /// script\n# dependencies = []\ndef model(): pass\n"
+    errors: [{file: b/one.model.yaml, rule: T115}]
+  - name: a personal column that stays marked
+    files:
+      a/people.model.yaml: "pauta: 1\nname: a.people\nexternal: true\ncolumns: {id: int64, email: {type: string, personal_data: true}}"
+      b/p.model.yaml: "pauta: 1\nname: b.p\ninputs: {people: a.people}\ncode: {duckdb: p.sql}\ncolumns: {id: int64, email: {type: string, personal_data: true}}"
+      b/p.sql: select * from people
+    errors: []
+  - name: a column that a person says is not personal
+    files:
+      a/people.model.yaml: "pauta: 1\nname: a.people\nexternal: true\ncolumns: {id: int64, email: {type: string, personal_data: true}}"
+      b/p.model.yaml: "pauta: 1\nname: b.p\ninputs: {people: a.people}\ncode: {duckdb: p.sql}\ncolumns: {id: int64, email: {type: string, personal_data: false}}"
+      b/p.sql: select * from people
+    errors: []
+  - name: a personal column that loses its mark in silence
+    files:
+      a/people.model.yaml: "pauta: 1\nname: a.people\nexternal: true\ncolumns: {id: int64, email: {type: string, personal_data: true}}"
+      b/p.model.yaml: "pauta: 1\nname: b.p\ninputs: {people: a.people}\ncode: {duckdb: p.sql}\ncolumns: {id: int64, email: string}"
+      b/p.sql: select * from people
+    errors: [{file: b/p.model.yaml, rule: T116}]
+  - name: a personal column that loses its mark, with other capitals
+    files:
+      a/people.model.yaml: "pauta: 1\nname: a.people\nexternal: true\ncolumns: {id: int64, email: {type: string, personal_data: true}}"
+      b/p.model.yaml: "pauta: 1\nname: b.p\ninputs: {people: a.people}\ncode: {duckdb: p.sql}\ncolumns: {id: int64, Email: {type: string, required: true}}"
+      b/p.sql: select * from people
+    errors: [{file: b/p.model.yaml, rule: T116}]
+  - name: a mark that is not true or false
+    files:
+      a/people.model.yaml: "pauta: 1\nname: a.people\nexternal: true\ncolumns: {id: int64, email: {type: string, personal_data: true}}"
+      b/p.model.yaml: "pauta: 1\nname: b.p\ninputs: {people: a.people}\ncode: {duckdb: p.sql}\ncolumns: {id: int64, email: {type: string, personal_data: high}}"
+      b/p.sql: select * from people
+    errors: [{file: b/p.model.yaml, rule: T002}]

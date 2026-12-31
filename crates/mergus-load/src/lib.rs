@@ -4,8 +4,8 @@
 //!
 //! - [`store_of`] gives the store of a project, [`open_store`] opens it to write and
 //!   [`read_store`] only to read;
-//! - [`load_raw`] writes one [`RawLoad`] into `raw.<source>__<table>__changes` and
-//!   `raw.<source>__<table>`, with the source's native types and the metadata columns, and its
+//! - [`load_raw`] writes one [`RawLoad`] into `raw.<table>__changes` and
+//!   `raw.<table>`, with the source's native types and the metadata columns, and its
 //!   row of `mergus.loads`, in one commit (MG-REQ-0542.1).
 //!
 //! It keeps the retention of raw (MG-REQ-0513, MG-REQ-0516, MG-REQ-0517):

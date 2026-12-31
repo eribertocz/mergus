@@ -5,10 +5,13 @@
 use arrow::array::{AsArray, RecordBatch};
 use arrow::datatypes::SchemaRef;
 use mergus_adapter::{AdapterError, BatchStream};
-use mergus_ports::{CancelToken, DatabaseConnection, PortError, SqlText, SqlValue, Timestamp};
+use mergus_ports::{
+    CancelToken, DatabaseConnection, Message, PortError, SqlText, SqlValue, Timestamp,
+};
 
 use crate::adapter::described;
 use crate::error::port;
+use crate::held::{typed, with_types};
 use crate::session::{DuckLakeSession, transaction};
 use crate::snapshots::{int_column, single_int};
 use crate::{DuckLakeError, sql};
@@ -32,8 +35,6 @@ pub struct StoredRow {
     pub environment: String,
     /// When it was written, to the microsecond.
     pub written_at: Timestamp,
-    /// When a run last read it or found it current, to the microsecond.
-    pub used_at: Timestamp,
 }
 
 /// The stored intermediates of the store a [`DuckLakeSession`] attached.
@@ -69,22 +70,21 @@ impl IntermediateTables {
         let texts = |index| text_column(&batches, index, &query);
         let times = |index| int_column(&batches, index, &query);
         let columns = [texts(0)?, texts(1)?, texts(2)?, texts(3)?];
-        let (written, used) = (times(4)?, times(5)?);
+        let written = times(4)?;
         let [physicals, models, fingerprints, environments] = columns;
         let rows = physicals
             .into_iter()
             .zip(models)
             .zip(fingerprints.into_iter().zip(environments))
-            .zip(written.into_iter().zip(used));
+            .zip(written);
         Ok(rows
             .map(
-                |(((physical, model), (fingerprint, environment)), (written, used))| StoredRow {
+                |(((physical, model), (fingerprint, environment)), written)| StoredRow {
                     physical,
                     model,
                     fingerprint,
                     environment,
                     written_at: timestamp(written),
-                    used_at: timestamp(used),
                 },
             )
             .collect())
@@ -154,27 +154,10 @@ impl IntermediateTables {
             &row.environment,
         ]
         .map(|text| SqlValue::Text(text.clone()));
-        let times = [row.written_at, row.used_at].map(bound);
-        let params: Vec<SqlValue> = values.into_iter().chain(times).collect();
+        let written = std::iter::once(bound(row.written_at));
+        let params: Vec<SqlValue> = values.into_iter().chain(written).collect();
         run(connection, &sql::insert_stored(alias), &params)?;
         Ok(true)
-    }
-
-    /// Sets `used_at` to `at` in the row of each of `tables`, in one transaction
-    ///
-    /// # Errors
-    ///
-    /// Returns [`AdapterError::Storage`] when a statement fails.
-    pub fn used(&self, tables: &[String], at: Timestamp) -> Result<(), AdapterError> {
-        let mut connection = self.session.connection();
-        let update = sql::use_stored(self.session.alias());
-        transaction(connection.as_mut(), |connection| {
-            for table in tables {
-                let params = [bound(at), SqlValue::Text(table.clone())];
-                run(connection, &update, &params)?;
-            }
-            Ok(())
-        })
     }
 
     /// Calls `each` with each batch of the rows of `table`, as DuckDB gives them, and returns
@@ -190,17 +173,16 @@ impl IntermediateTables {
     ) -> Result<SchemaRef, AdapterError> {
         let mut connection = self.session.connection();
         let query = sql::read_all(&sql::intermediate(self.session.alias(), table));
+        let described = described(connection.as_mut(), &query, &[])?;
+        let unread = |error| PortError::Failed(Message::said(error));
         let mut schema = None;
         connection
             .query_arrow_each(&query, &[], &mut |batch| {
-                schema.get_or_insert_with(|| batch.schema());
-                each(batch)
+                let schema = schema.get_or_insert_with(|| typed(&batch.schema(), &described));
+                each(with_types(batch, schema).map_err(unread)?)
             })
             .map_err(port)?;
-        match schema {
-            Some(schema) => Ok(schema),
-            None => described(connection.as_mut(), &query, &[]),
-        }
+        Ok(schema.unwrap_or(described))
     }
 
     /// Whether the catalog has the table `mergus.stored`.

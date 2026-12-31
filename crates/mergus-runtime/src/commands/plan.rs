@@ -12,7 +12,7 @@ use mergus_cycle::{PlannedRun, attach_source, plan_run, warning_diagnostic};
 use mergus_load::{raw_off_sources, raw_retention, show_retention};
 use mergus_plan::Plan;
 use mergus_ports::{FileSystem, PortError};
-use mergus_project::{Configuration, ReadProject, Source};
+use mergus_project::{Configuration, Model, ReadProject, Source};
 use mergus_source::{ImpactUnknown, SourceCare, TableImpact, declared_tables, source_impact};
 
 use crate::Outcome;
@@ -60,7 +60,7 @@ pub(crate) fn command(
     output.plan_ready(steps(plan))?;
     let (impacts, warnings) = all_impacts(ports, &read.root, configuration);
     let mut models = read.layout.models.iter();
-    let publishes = models.any(|model| model.published_name().is_some());
+    let publishes = models.any(|model| Model::is_published(&model.name));
     if publishes && metrics::none(ports.files, &read.root) {
         output.progress(&text!("runtime-no-metrics"))?;
     }
@@ -142,7 +142,7 @@ fn result(
         plan_id: plan.plan_id().to_string(),
         file,
         impacts: impacts.collect(),
-        numbered: plan.numbered().iter().map(ToString::to_string).collect(),
+        numbered: Vec::new(),
         raw_off: raw_off.into_iter().map(str::to_owned).collect(),
         raw_retention: raw_retention(configuration).map(show_retention),
     }

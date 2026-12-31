@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use mergus_ports::real::{RealFileSystem, RealProcess};
 use mergus_ports::{FileSystem, Process, ProcessCommand};
 
-use crate::support::{new_project, write};
+use crate::support::{declare, new_project};
+use mergus_sim::WrittenModel;
 
 #[cfg(test)]
 #[path = "../../../../fuzz/src/inputs.rs"]
@@ -76,10 +77,9 @@ fn mg_req_0158_corpora_replay() {
 #[test]
 fn mg_req_0158_corpora_replay_through_the_binary() {
     let root = new_project("corpus");
-    write(
-        &root.join("code/models").join("orders.sql"),
-        "SELECT 1 AS id\n",
-    );
+    let orders = "SELECT 1 AS id\n";
+    let orders = WrittenModel::sql("intermediate.orders", &[], &["id: int32"], orders);
+    declare(&root, &[orders]);
     let home = root.with_file_name("home");
     RealFileSystem.create_dir_all(&home).unwrap();
     for (path, bytes) in corpus("selectors") {

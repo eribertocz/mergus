@@ -88,7 +88,6 @@ runtime-no-journal = the folder `{ $path }` cannot hold the journal of this run,
 runtime-alerts-not-recorded = the alerts of this run were not recorded: { $error }
 runtime-breaches-not-recorded = the freshness breaches of this run were not recorded: { $error }
 runtime-no-exit-code = exit code { $code } is not in the table
-runtime-not-a-parameter = `{ $option }`: `{ $given }` is not `<name>=<value>`
 runtime-instant = Instant: prod did not move
 runtime-re-plan = Re-plan: { $runs } models run before publication
 runtime-environment = Environment: { $name }

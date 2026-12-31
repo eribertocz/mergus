@@ -7,7 +7,8 @@ use serde_json::Value;
 
 use super::super::super::Outcome;
 use super::super::super::ops::FileOps;
-use super::{PROMOTE, World, forget_candidates};
+use super::super::write;
+use super::{PROMOTE, World, change_big_orders};
 
 /// The arguments of the rollback of `prod`, without `--yes`.
 const ROLLBACK: [&str; 2] = ["rollback", "prod"];
@@ -176,7 +177,14 @@ fn mg_req_1307_2_a_promotion_that_runs_again_says_how_many_models() {
     world.ran(7, &["run", "--json"]);
     world.changed("staging", 3, 8);
     world.changed("prod", 2, 9);
-    forget_candidates(&world.files);
+    // The results of `intermediate` are in the store: the two gold tables changed again run.
+    change_big_orders(&world.files, 1);
+    let revenue = "SELECT count(*) + 1 AS n FROM stg_orders";
+    write(
+        &world.files,
+        "code/models/gold/finance/revenue.sql",
+        revenue,
+    );
     let prod = world.manifest("prod");
     let args = &PROMOTE[..4];
     let stopped = world.typed(10, args, Some("staging\n"), CancelToken::new());

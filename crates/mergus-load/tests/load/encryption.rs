@@ -44,7 +44,7 @@ fn loaded(database: &RealDatabase, dir: &Path, encrypted: bool) -> Result<(), Ra
     // The second load reads the current rows back from the files.
     let second = load_raw((&mut adapter, None), &time, &notes(2), Some(&first), &marks);
     let current: usize = adapter
-        .read_at("raw.app__notes", &second.unwrap())
+        .read_at("raw.notes", &second.unwrap())
         .unwrap()
         .map(|batch| batch.unwrap().num_rows())
         .sum();
@@ -129,6 +129,7 @@ fn notes(load: i64) -> RawLoad {
         source: "app".to_owned(),
         table: DeclaredTable {
             name: "notes".to_owned(),
+            raw_name: "notes".to_owned(),
             key: vec!["id".to_owned()],
             incremental: None,
         },

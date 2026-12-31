@@ -5,10 +5,10 @@ use std::collections::BTreeMap;
 
 use mergus_contracts::canonical_json;
 use mergus_contracts::hash::sha256_hex;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::period::hashed;
-use crate::{PlanRequest, Storage, physical_name};
+use crate::{PlanRequest, Storage, stored_name};
 
 /// Everything a model's fingerprint is made of, and nothing else (MG-REQ-0743).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,19 +17,16 @@ pub struct FingerprintInputs<'a> {
     pub code: &'a str,
     /// The effective option values, without origins.
     pub config: &'a BTreeMap<String, Value>,
-    /// Each input name to the upstream fingerprint, the version the caller gives, or `None`.
+    /// Each local name of an input to the upstream fingerprint, the version the caller gives, or
+    /// `None`. The name of the table is not there: a renamed one changes nothing (MG-REQ-0390.3).
     pub inputs: &'a BTreeMap<String, Option<String>>,
-    /// Each parameter the model reads to its [`parameter_entry`]: the project's (MG-REQ-0696)
-    /// and those of the run (MG-REQ-0711).
-    pub parameters: &'a BTreeMap<String, Value>,
     /// Each engine name to its version, as the caller gives.
     pub engines: &'a BTreeMap<String, String>,
-    /// The version of the output contract: `None` until locked outputs exist.
-    pub output_contract: Option<&'a str>,
 }
 
 /// Returns the fingerprint of `of`: the lowercase hexadecimal SHA-256 of the canonical JSON
-/// of the object `code`, `config`, `inputs`, `parameters`, `engines`, `output_contract`.
+/// of the object `code`, `config`, `inputs`, `parameters`, `engines`, `output_contract`. A model
+/// has neither parameters nor an output contract, so the first is empty and the last `null`.
 #[must_use]
 pub fn fingerprint(of: &FingerprintInputs<'_>) -> String {
     let optional = |text: Option<&str>| text.map_or(Value::Null, Value::from);
@@ -40,24 +37,13 @@ pub fn fingerprint(of: &FingerprintInputs<'_>) -> String {
         "inputs".to_owned(),
         map(of.inputs, |_, version| optional(version.as_deref())),
     );
-    object.insert(
-        "parameters".to_owned(),
-        map(of.parameters, |_, value| value.clone()),
-    );
+    object.insert("parameters".to_owned(), Value::Object(Map::new()));
     object.insert(
         "engines".to_owned(),
         map(of.engines, |_, version| Value::from(version.as_str())),
     );
-    object.insert("output_contract".to_owned(), optional(of.output_contract));
+    object.insert("output_contract".to_owned(), Value::Null);
     sha256_hex(canonical_json(&Value::Object(object)).as_bytes())
-}
-
-/// The entry of a parameter in the fingerprint of a model that reads it: its DuckDB
-/// type and its value, a JSON value (MG-REQ-0696). The type is there because a date and its
-/// text, or `1` and `1.0`, are one value in canonical JSON.
-#[must_use]
-pub fn parameter_entry(data_type: &str, value: &Value) -> Value {
-    json!({ "type": data_type, "value": value })
 }
 
 /// The results the request gives, against the fingerprint, the definition hash and the storage
@@ -87,7 +73,7 @@ impl Results<'_, '_> {
         }
         self.definitions
             .get(model)
-            .and_then(|definition| self.request.stored.get(&physical_name(model, definition)))
+            .and_then(|definition| self.request.stored.get(&stored_name(model, definition)))
             .is_some_and(|row| row.fingerprint == *print || (row.kept && in_work))
     }
 }

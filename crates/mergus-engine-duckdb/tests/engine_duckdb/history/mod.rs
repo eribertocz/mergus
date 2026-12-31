@@ -9,8 +9,8 @@ use arrow::array::{Array, AsArray};
 use arrow::compute::cast;
 use arrow::datatypes::DataType;
 use mergus_engine_duckdb::{
-    AS_OF, ChangeDetection, Deletes, EngineError, History, HistoryInput, RebuildHistory,
-    apply_history, rebuild_history,
+    ChangeDetection, Deletes, EngineError, History, HistoryInput, RebuildHistory, apply_history,
+    rebuild_history,
 };
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{
@@ -323,38 +323,6 @@ fn mg_req_0665_history_rebuild_needs_flag() {
             .query_arrow(&sql!("SELECT * FROM dim"), &[])
             .is_err()
     );
-}
-
-#[test]
-fn mg_req_0666_as_of_returns_valid_versions() {
-    let mut session = session();
-    let run = |at| history(segment_city(), Deletes::Tombstone, HistoryInput::Other, at);
-    input(session.as_mut(), "(1, NULL, 'a', 'x'), (2, NULL, 'b', 'y')");
-    apply_history(session.as_mut(), &run(MARCH)).unwrap();
-    input(session.as_mut(), "(1, NULL, 'c', 'x')");
-    apply_history(session.as_mut(), &run(APRIL)).unwrap();
-    session.execute(&AS_OF, &[]).unwrap();
-    let segments = |session: &mut dyn DatabaseConnection, at: i128| {
-        let at = SqlValue::TimestampTz(i64::try_from(at).unwrap() * 1_000_000);
-        let sql = sql!("SELECT id, segment FROM as_of('dim', CAST(? AS TIMESTAMPTZ)) ORDER BY id");
-        let batches = session.query_arrow(&sql, &[at]).unwrap();
-        let mut rows = Vec::new();
-        for batch in batches {
-            let ids = batch
-                .column(0)
-                .as_primitive::<arrow::datatypes::Int64Type>();
-            let names = batch.column(1).as_string::<i32>();
-            for row in 0..batch.num_rows() {
-                rows.push((ids.value(row), names.value(row).to_owned()));
-            }
-        }
-        rows
-    };
-    let before_april = segments(session.as_mut(), APRIL - 1);
-    assert_eq!(before_april, vec![(1, "a".to_owned()), (2, "b".to_owned())]);
-    // At the change instant, the new version of 1 and no row for the tombstoned 2.
-    assert_eq!(segments(session.as_mut(), APRIL), vec![(1, "c".to_owned())]);
-    assert!(segments(session.as_mut(), MARCH - 1).is_empty());
 }
 
 #[test]

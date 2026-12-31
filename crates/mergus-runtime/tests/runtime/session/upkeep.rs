@@ -17,6 +17,11 @@ fn mg_req_1551_a_copy_is_whole_or_says_what_it_lacks() {
     let mut machine = Machine::new(&[
         ("code/project.toml", PROJECT),
         (VERSION, "{\"state_version\":2}"),
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
         ("code/models/orders.sql", "SELECT 1 AS id\n"),
     ]);
     let (project, copy) = (Path::new(ROOT), Path::new("/copy"));
@@ -57,6 +62,11 @@ fn mg_req_1541_only_the_roots_a_command_writes_are_marked() {
 fn mg_req_1541_2_state_of_another_version_is_left_alone() {
     let mut machine = Machine::new(&[
         ("code/project.toml", "name = \"shop\"\n"),
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
         ("code/models/orders.sql", "SELECT 1 AS id\n"),
         (VERSION, "{\"state_version\":3}"),
     ]);

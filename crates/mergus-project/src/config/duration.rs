@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use super::ConfigKind;
 use super::convert::{Converted, Segment, dotted};
+use super::options::WARNINGS;
 use crate::ProjectError;
 
 /// What a key of a project file holds.
@@ -175,18 +176,17 @@ fn keys(kind: ConfigKind, value: &Value) -> Vec<Key<'_>> {
         ConfigKind::Folder => {
             for section in names(Some(value)) {
                 push(value, &[section, "fresh"], DAYS, &mut found);
+                push(value, &[section, EVERY], DAYS, &mut found);
                 push(value, &[section, "wall_time"], HOURS, &mut found);
-                for tests in ["checks", "warnings"] {
-                    push(value, &[section, tests], Form::Tests, &mut found);
-                    let table = value.get(section).and_then(|table| table.get(tests));
-                    for column in names(table.and_then(|table| table.get(FRESHNESS))) {
-                        push(
-                            value,
-                            &[section, tests, FRESHNESS, column],
-                            DAYS,
-                            &mut found,
-                        );
-                    }
+                push(value, &[section, WARNINGS], Form::Tests, &mut found);
+                let table = value.get(section).and_then(|table| table.get(WARNINGS));
+                for column in names(table.and_then(|table| table.get(FRESHNESS))) {
+                    push(
+                        value,
+                        &[section, WARNINGS, FRESHNESS, column],
+                        DAYS,
+                        &mut found,
+                    );
                 }
             }
         }

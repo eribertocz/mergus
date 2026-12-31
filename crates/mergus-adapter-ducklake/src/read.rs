@@ -7,6 +7,7 @@ use mergus_ports::{SqlText, SqlValue, quote_identifier};
 
 use crate::adapter::described;
 use crate::error::port;
+use crate::held::{has_text, typed};
 use crate::snapshots::{single_int, snapshot_id};
 use crate::stream::Rows;
 use crate::{DuckLakeAdapter, sql};
@@ -80,13 +81,15 @@ impl DuckLakeAdapter {
             Err(_) if !self.holds(table, id)? => return Err(unavailable()),
             Err(error) => return Err(port(error)),
         };
+        let said = || {
+            let query = sql::read_at(&sql::qualified(self.alias_name(), table));
+            let mut connection = self.connection();
+            described(connection.as_mut(), &query, &[SqlValue::Integer(id)])
+        };
         let schema = match rows.schema() {
-            Some(schema) => schema,
-            None => {
-                let query = sql::read_at(&sql::qualified(self.alias_name(), table));
-                let mut connection = self.connection();
-                described(connection.as_mut(), &query, &[SqlValue::Integer(id)])?
-            }
+            Some(given) if has_text(&given) => typed(&given, said()?.as_ref()),
+            Some(given) => given,
+            None => said()?,
         };
         Ok(Box::new(rows.with_schema(schema)))
     }

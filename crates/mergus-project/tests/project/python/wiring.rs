@@ -13,6 +13,11 @@ fn input(parameter: &str, line: usize, source: InputSource) -> StepInput {
     }
 }
 
+/// The table `name` of an input.
+fn table(name: &str) -> InputSource {
+    InputSource::Table(name.to_owned())
+}
+
 #[test]
 fn mg_req_0614_parameters_resolve_inputs() {
     let model = read("wiring").unwrap();
@@ -20,30 +25,21 @@ fn mg_req_0614_parameters_resolve_inputs() {
         let found = model.steps.iter().find(|step| step.name == name);
         found.map(|step| step.inputs.clone()).unwrap_or_default()
     };
-    // A step never reads itself: the parameter `stg_orders` of step `stg_orders` is the model.
+    // A step never reads itself: the parameter `stg_orders` of step `stg_orders` is the input.
     assert_eq!(
         step("stg_orders"),
-        [input(
-            "stg_orders",
-            1,
-            InputSource::Model("stg_orders".to_owned())
-        )]
+        [input("stg_orders", 1, table("intermediate.stg_orders"))]
     );
-    // A step of the file comes before the model of the same name; raw tables and seeds are
-    // named without their schema; keyword-only parameters and those with a default value are
+    // A step of the file comes before the input of the same name; keyword-only parameters and those with a default value are
     // inputs.
     assert_eq!(
         step("wiring"),
         [
             input("stg_orders", 5, InputSource::Step("stg_orders".to_owned())),
-            input("erp__orders", 5, InputSource::Raw("erp__orders".to_owned())),
-            input(
-                "seed__countries",
-                5,
-                InputSource::Raw("seed__countries".to_owned())
-            ),
-            input("fact_sales", 5, InputSource::Model("fact_sales".to_owned())),
-            input("abc", 5, InputSource::Model("abc".to_owned())),
+            input("erp__orders", 5, table("raw.erp__orders")),
+            input("seed__countries", 5, table("raw.seed__countries")),
+            input("fact_sales", 5, table("intermediate.fact_sales")),
+            input("abc", 5, table("intermediate.abc")),
         ]
     );
     assert_miswired();
@@ -88,7 +84,7 @@ fn assert_miswired() {
             unresolved("miswired", "abx", (1, 37), Some("abc")),
             variadic("*rest", 43),
             variadic("**options", 51),
-            // The step itself and the model of this file are not candidates.
+            // The step itself is no candidate.
             unresolved("miswired_too", "miswired_too", (5, 18), None),
             // Mergus passes inputs by keyword.
             PythonModelError::PositionalOnlyParameter {
@@ -119,8 +115,7 @@ fn assert_miswired_messages(found: &[PythonModelError]) {
     let messages = summary(found);
     assert_eq!(
         messages[0].2,
-        "`code/models/miswired.py` line 1 column 14: parameter `stg_ordrs` of step `miswired` is not \
-         a parameter, a step of this file, a model, a raw table or a seed; did you mean `stg_orders`?"
+        "`code/models/miswired.py` line 1 column 14: parameter `stg_ordrs` of step `miswired` is neither a name of `inputs` nor a function of this file; did you mean `stg_orders`?"
     );
     assert_eq!(
         messages[3].2,

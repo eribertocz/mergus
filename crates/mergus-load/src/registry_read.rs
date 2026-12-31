@@ -9,9 +9,10 @@ use arrow::datatypes::TimestampMicrosecondType;
 use arrow::error::ArrowError;
 use mergus_adapter::{AdapterError, BatchStream, StorageAdapter, VersionRef};
 use mergus_ports::Timestamp;
+use mergus_source::DeclaredTable;
 
 use crate::RawError;
-use crate::raw_reads::of_table;
+use crate::raw_reads::{columns_at, of_table};
 use crate::registry::{LOADS, micros, utc};
 
 /// The last recorded load of a table.
@@ -74,6 +75,34 @@ pub fn table_loads(
     let of_table = of_table(source, table).map_err(unreadable)?;
     let rows = store.read_rows_at(LOADS, version, &of_table);
     loads_in(rows.map_err(RawError::Registry)?)
+}
+
+/// The loads that the next one of `table` goes on from: those recorded at `version` of `store`,
+/// none before `mergus.loads` exists. When the store has no rows of theirs under the name of the
+/// table, as one that another store than this one was renamed for, it is read whole again: only
+/// what they are called is kept. The current table says so, and not its changes: a load writes it
+/// only when it ends, so one that a crash stopped goes on as it began.
+///
+/// # Errors
+///
+/// Fails as [`table_loads`] does.
+pub(crate) fn loads_of(
+    store: &dyn StorageAdapter,
+    version: &VersionRef,
+    source: &str,
+    table: &DeclaredTable,
+) -> Result<TableLoads, RawError> {
+    let loads = match table_loads(store, version, source, &table.name) {
+        Err(RawError::Registry(AdapterError::VersionUnavailable { .. })) => TableLoads::default(),
+        loads => loads?,
+    };
+    if loads.ok.is_empty() || columns_at(store, &table.raw().current, Some(version))?.is_some() {
+        return Ok(loads);
+    }
+    Ok(TableLoads {
+        recorded: loads.recorded,
+        ..TableLoads::default()
+    })
 }
 
 /// The loads of the one table whose rows of `mergus.loads` are `rows`.

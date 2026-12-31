@@ -132,6 +132,7 @@ pub(super) fn check_reused(
             return Err(PublishError::Check {
                 step: PublicationStep::Commit,
                 failure: StepFailure {
+                    rule: None,
                     name: table.name.clone(),
                     code: Some(PROD_MOVED),
                     message: text!("publish-prod-wrote", table = &table.name, token),

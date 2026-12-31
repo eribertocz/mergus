@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use mergus_contracts::generated::mergus_plan_v1::Step;
 use mergus_plan::{ColumnLineage, InputColumn, LineageEntry, Plan, Storage, column_lineage};
 use mergus_ports::{PortError, SqlParser};
-use mergus_project::{Publication, ReadModel, ReadProject};
+use mergus_project::{ReadModel, ReadProject, comparable};
 use mergus_publish::ResultRecord;
 use serde_json::{Map, Value, json};
 
@@ -20,16 +20,16 @@ pub(super) struct Columns(BTreeMap<String, Vec<String>>);
 impl Columns {
     /// Those of `described`.
     pub(super) fn of(described: &Described<'_>) -> Self {
-        let sql = described.columns.iter().map(|(name, columns)| {
+        let raw = described.tables.raw.iter().map(|(name, columns)| {
             let columns = columns.iter().map(|column| column.name.clone()).collect();
             (name.to_lowercase(), columns)
         });
-        let polars = described.schemas.iter().map(|(name, schema)| {
+        let models = described.tables.models.iter().map(|(name, schema)| {
             let fields = schema.fields().iter();
             let columns = fields.map(|field| field.name().clone()).collect();
             (name.to_lowercase(), columns)
         });
-        Self(sql.chain(polars).collect())
+        Self(raw.chain(models).collect())
     }
 
     /// The columns of `table`; `None` when they are not known.
@@ -131,8 +131,7 @@ pub(super) fn written<'r>(
             .inputs
             .iter()
             .filter_map(|input| models.get(input.as_str()));
-        let unpublished =
-            inputs.filter(|input| input.options.publication == Publication::Intermediate);
+        let unpublished = inputs.filter(|input| !input.options.is_published());
         pending.extend(unpublished.map(|input| input.options.name.as_str()));
     }
     written
@@ -163,16 +162,21 @@ pub(super) fn of_models(
 fn rows(parser: &dyn SqlParser, model: &ReadModel, columns: &Columns) -> Result<Rows, PortError> {
     let name = model.options.name.as_str();
     let mut outputs = columns.expanded(parsed(parser, model)?).unwrap_or_default();
-    // The columns of the result are named by position: a repeated name is stored numbered. A
-    // parse that does not give one entry per column does not say which one each entry is.
-    if let Some(own) = columns.of_table(name) {
-        if own.len() == outputs.len() {
-            for ((output, _), stored) in outputs.iter_mut().zip(own) {
-                stored.clone_into(output);
+    // Each has the name that the declaration gives it. A parse that does not give one entry per
+    // column does not say which one each entry is.
+    let own = columns.of_table(name).unwrap_or_default();
+    let declared = |output: &str| {
+        let output = comparable(output);
+        own.iter().find(|name| comparable(name) == output).cloned()
+    };
+    let names: Option<Vec<String>> = outputs.iter().map(|(name, _)| declared(name)).collect();
+    match names.filter(|names| names.len() == own.len()) {
+        Some(names) => {
+            for ((output, _), name) in outputs.iter_mut().zip(names) {
+                *output = name;
             }
-        } else {
-            outputs.clear();
         }
+        None => outputs.clear(),
     }
     let mut rows = Rows::new();
     for (column, sources) in &outputs {
@@ -203,7 +207,7 @@ fn parsed(parser: &dyn SqlParser, model: &ReadModel) -> Result<Vec<LineageEntry>
         .map_or(ColumnLineage::Opaque { part: None }, |tree| {
             column_lineage(&tree)
         });
-    Ok(match lineage.qualified(&model.inputs) {
+    Ok(match lineage.qualified(&model.tables()) {
         ColumnLineage::Resolved(entries) => entries,
         ColumnLineage::Opaque { .. } => Vec::new(),
     })

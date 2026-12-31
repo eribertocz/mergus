@@ -24,7 +24,7 @@ security-audit-hash = su `{ $previous }` no es el hash de la línea anterior: es
 security-wildcard = un `*` sobre `{ $table }`, cuyo propio código no se sigue
 security-gold-pii = la columna gold `{ $column }` lleva la etiqueta `pii` y no está permitida
 security-part-of-query = una parte de su consulta
-security-entry = pii = { "{" } { $column } = { "{" } { $decision } = true, reason = "<why>" { "}" } { "}" }
+security-entry = escribe `personal_data: { $decision }` en la columna `{ $column }` de la declaración
 security-gold-pii-unfollowed = la columna gold `{ $column }` lleva la etiqueta `pii` y no está permitida: Mergus no sigue { $part }, así que cada columna del modelo toma las etiquetas de todo lo que lee
 security-entry-or-name = { $allow }; o, si la columna no es personal, { $none }, o nombra la columna por su tabla en una consulta que Mergus siga
 security-audit-no-number = falta su `{ $sequence }` y la línea anterior pide { $expected_sequence }

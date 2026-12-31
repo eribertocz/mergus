@@ -15,6 +15,7 @@ use mergus_sim::SimFileSystem;
 const HOUR: i128 = 3_600_000_000_000;
 const T: i128 = 1_800_000_000_000_000_000;
 
+// size: one project, a file a line
 #[cfg(test)]
 fn project() -> SimFileSystem {
     let files = SimFileSystem::new();
@@ -22,29 +23,60 @@ fn project() -> SimFileSystem {
         ("code/project.toml", "name = \"sales\"\n"),
         (
             "code/sources/erp.toml",
-            "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\nincremental = \"at\"\n[tables.items]\n",
+            "kind = \"database\"\nmode = \"copy\"\nconnection = { secret = \"erp\" }\n[tables.orders]\nincremental = \"at\"\n[tables.items]\n",
         ),
         (
             "code/sources/crm.toml",
             "kind = \"database\"\nmode = \"connect\"\nengine = \"postgresql\"\nconnection = { secret = \"crm\" }\n[tables.leads]\n",
         ),
         (
-            "code/models/stg_orders.sql",
-            "SELECT * FROM raw.erp__orders",
+            "code/sources/orders.model.yaml",
+            "pauta: 1\nname: raw.orders\nexternal: true\ncolumns: {id: int64}\n",
         ),
-        ("code/models/stg_items.sql", "SELECT * FROM raw.erp__items"),
+        (
+            "code/models/stg_orders.model.yaml",
+            "pauta: 1\nname: intermediate.stg_orders\ninputs: {raw_orders: raw.orders}\n\
+             code: {duckdb: stg_orders.sql}\ncolumns: {id: int64}\n",
+        ),
+        ("code/models/stg_orders.sql", "SELECT * FROM raw_orders"),
+        (
+            "code/sources/items.model.yaml",
+            "pauta: 1\nname: raw.items\nexternal: true\ncolumns: {id: int64}\n",
+        ),
+        (
+            "code/models/stg_items.model.yaml",
+            "pauta: 1\nname: intermediate.stg_items\ninputs: {items: raw.items}\n\
+             code: {duckdb: stg_items.sql}\ncolumns: {id: int64}\n",
+        ),
+        ("code/models/stg_items.sql", "SELECT * FROM items"),
+        (
+            "code/models/gold/sales/orders.model.yaml",
+            "pauta: 1\nname: gold.sales.orders\n\
+             inputs: {stg_items: intermediate.stg_items, stg_orders: intermediate.stg_orders}\n\
+             code: {duckdb: orders.sql}\ncolumns: {id: int64}\nowner: ana\n",
+        ),
         (
             "code/models/gold/sales/orders.sql",
             "SELECT o.* FROM stg_orders o JOIN stg_items i ON true",
         ),
         (
+            "code/models/gold/sales/totals.model.yaml",
+            "pauta: 1\nname: gold.sales.totals\ninputs: {orders: gold.sales.orders}\n\
+             code: {duckdb: totals.sql}\ncolumns: {\"n\": int64}\n",
+        ),
+        (
             "code/models/gold/sales/totals.sql",
             "SELECT count(*) AS n FROM orders",
+        ),
+        (
+            "code/models/gold/sales/calendar.model.yaml",
+            "pauta: 1\nname: gold.sales.calendar\ncode: {duckdb: calendar.sql}\n\
+             columns: {day: int32}\n",
         ),
         ("code/models/gold/sales/calendar.sql", "SELECT 1 AS day"),
         (
             "code/models/gold/sales/mergus.toml",
-            "[orders]\nfresh = \"6 hours\"\nowner = \"ana\"\n[calendar]\nfresh = \"1 day\"\n",
+            "[orders]\nfresh = \"6 hours\"\n[calendar]\nfresh = \"1 day\"\n",
         ),
     ] {
         let path = Path::new("/p").join(path);
@@ -84,7 +116,7 @@ fn mg_req_0731_fresh_runs_only_with_new_data() {
     let read = read_project(&ports, Path::new("/p")).unwrap();
     let tables = fresh_tables(&read);
     let names: Vec<&str> = tables.iter().map(|table| table.model.as_str()).collect();
-    assert_eq!(names, ["calendar", "orders"]);
+    assert_eq!(names, ["gold.sales.calendar", "gold.sales.orders"]);
     let orders = &tables[1];
     assert_eq!(orders.table, "gold.sales.orders");
     assert_eq!(orders.fresh, Duration::from_secs(6 * 3600));
@@ -102,7 +134,7 @@ fn mg_req_0731_fresh_runs_only_with_new_data() {
     assert_eq!(
         fresh_without_raw(&read),
         [(
-            "calendar".to_owned(),
+            "gold.sales.calendar".to_owned(),
             "code/models/gold/sales/calendar.sql".to_owned()
         )]
     );

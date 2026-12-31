@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use mergus_contracts::generated::mergus_manifest_v1::{PiiColumn, PiiColumnLabelsItem};
 use mergus_ports::real::RealSqlParser;
-use mergus_project::{ConfigFile, Effective, ModelOptions, Origin, Publication, Setting, Source};
+use mergus_project::{ConfigFile, Effective, ModelOptions, Origin, Setting, Source};
 use mergus_publish::{PiiModel, ProjectPii};
 use serde_json::{Value, json};
 
@@ -40,15 +40,11 @@ fn options(name: &str, path: &str, pii: Value) -> ModelOptions {
     ModelOptions {
         name: name.to_owned(),
         path: path.to_owned(),
-        publication: Publication::Gold {
-            schema: "crm".to_owned(),
-            table: name.to_owned(),
-        },
         options: BTreeMap::from([("pii".to_owned(), Effective::Single(setting))]),
     }
 }
 
-const SQL: &str = "SELECT id, tax_id, email AS contact FROM raw.erp__customers";
+const SQL: &str = "SELECT id, tax_id, email AS contact FROM raw.customers";
 const PY: &str = "def scored(customers):\n    return customers\n";
 
 /// The labels of a resolved `.sql` model and a Python model reading the raw table, with
@@ -58,19 +54,25 @@ fn project(
     py_pii: Value,
     columns: &BTreeMap<String, Vec<String>>,
 ) -> Result<ProjectPii, Vec<String>> {
-    let inputs = vec!["raw.erp__customers".to_owned()];
-    let sql = options("customers", "code/models/gold/crm/customers.sql", sql_pii);
-    let py = options("scored", "code/models/gold/crm/scored.py", py_pii);
+    let inputs = vec!["raw.customers".to_owned()];
+    let sql = options(
+        "gold.crm.customers",
+        "code/models/gold/crm/customers.sql",
+        sql_pii,
+    );
+    let py = options("gold.crm.scored", "code/models/gold/crm/scored.py", py_pii);
     let models = [
         PiiModel {
             options: &sql,
             code: SQL,
             inputs: &inputs,
+            tables: BTreeMap::new(),
         },
         PiiModel {
             options: &py,
             code: PY,
             inputs: &inputs,
+            tables: BTreeMap::new(),
         },
     ];
     ProjectPii::of(&models, &[source()], &RealSqlParser::new(), columns)
@@ -89,11 +91,11 @@ fn mg_req_1035_7_unresolved_models_are_checked_in_stage6() {
     // Stage 2: only the resolved `.sql` model gets `MG-1012`.
     let errors = before.unknown_columns();
     assert_eq!(codes(&errors, |error| error.code()), ["MG-1012"]);
-    assert!(errors[0].to_string().contains("model `customers`"));
+    assert!(errors[0].to_string().contains("model `gold.crm.customers`"));
     // Stage 4: only the resolved gold model is gated, on its named `contact`.
     let gate = before.gold_gate();
     assert_eq!(codes(&gate, |error| error.code), ["MG-1010"]);
-    assert_eq!(gate[0].model.as_deref(), Some("customers"));
+    assert_eq!(gate[0].model.as_deref(), Some("gold.crm.customers"));
     assert!(
         gate[0].message.to_string().contains("`contact`"),
         "{}",
@@ -101,7 +103,7 @@ fn mg_req_1035_7_unresolved_models_are_checked_in_stage6() {
     );
 
     // Stage 6: the Python model, on its real columns, gets both.
-    let columns = BTreeMap::from([("scored".to_owned(), vec!["id".to_owned()])]);
+    let columns = BTreeMap::from([("gold.crm.scored".to_owned(), vec!["id".to_owned()])]);
     let after = project(
         Value::Null,
         json!({ "nothing": { "none": true, "reason": "x" } }),
@@ -111,7 +113,7 @@ fn mg_req_1035_7_unresolved_models_are_checked_in_stage6() {
     let (unknown, gate) = after.stage6_errors(&columns);
     assert_eq!(codes(&unknown, |error| error.code()), ["MG-1012"]);
     assert_eq!(codes(&gate, |error| error.code), ["MG-1010"]);
-    assert_eq!(gate[0].model.as_deref(), Some("scored"));
+    assert_eq!(gate[0].model.as_deref(), Some("gold.crm.scored"));
 
     // With its `allow` entries, nothing blocks.
     let allow = json!({ "id": { "allow": true, "reason": "derived" } });
@@ -128,13 +130,13 @@ fn mg_req_1035_7_unresolved_models_are_checked_in_stage6() {
 #[test]
 fn mg_req_1037_labels_in_manifest() {
     let columns = BTreeMap::from([(
-        "scored".to_owned(),
+        "gold.crm.scored".to_owned(),
         vec!["score".to_owned(), "id".to_owned()],
     )]);
     let allow = json!({ "contact": { "allow": true, "reason": "the CRM" } });
     let pii = project(allow, Value::Null, &columns).unwrap();
     let sql_columns = ["id", "tax_id", "contact"].map(str::to_owned);
-    let member = pii.member("customers", &sql_columns).unwrap();
+    let member = pii.member("gold.crm.customers", &sql_columns).unwrap();
     let expected = [
         ("contact", PiiColumnLabelsItem::Pii),
         ("tax_id", PiiColumnLabelsItem::Pseudonymized),
@@ -146,7 +148,9 @@ fn mg_req_1037_labels_in_manifest() {
     assert_eq!(member, expected, "only labelled columns, sorted by name");
     // The Python model: every real column takes `pii` (the labels of both input columns,
     // `pii` alone when a column holds both).
-    let member = pii.member("scored", &columns["scored"]).unwrap();
+    let member = pii
+        .member("gold.crm.scored", &columns["gold.crm.scored"])
+        .unwrap();
     let names: Vec<&str> = member.iter().map(|column| column.column.as_str()).collect();
     assert_eq!(names, ["id", "score"]);
     assert!(
@@ -154,11 +158,11 @@ fn mg_req_1037_labels_in_manifest() {
             .iter()
             .all(|column| column.labels == [PiiColumnLabelsItem::Pii])
     );
-    let labels = pii.labels("customers").unwrap();
+    let labels = pii.labels("gold.crm.customers").unwrap();
     assert!(!labels.of("contact").is_empty());
     assert!(pii.labels("none").is_none());
     // No labelled column: the member is absent.
-    assert_eq!(pii.member("customers", &["id".to_owned()]), None);
+    assert_eq!(pii.member("gold.crm.customers", &["id".to_owned()]), None);
     // The member reads back as the manifest writes it.
     let json = serde_json::to_value(&expected).unwrap();
     assert_eq!(
@@ -171,59 +175,68 @@ fn mg_req_1037_labels_in_manifest() {
 }
 
 #[test]
-fn mg_req_0676_1_a_raw_table_named_without_its_schema_keeps_its_labels() {
+fn mg_req_0388_1_a_raw_table_read_by_a_local_name_keeps_its_labels() {
     let customers = options(
-        "customers",
+        "gold.crm.customers",
         "code/models/gold/crm/customers.sql",
         Value::Null,
     );
-    let inputs = vec!["raw.erp__customers".to_owned()];
-    let bare = SQL.replace("raw.", "");
-    let star = "WITH _step1 AS (SELECT * FROM erp__customers) SELECT * FROM _step1".to_owned();
+    let inputs = vec!["raw.customers".to_owned()];
+    let bare = SQL.replace("raw.customers", "Clients");
+    let star = "WITH _step1 AS (SELECT * FROM clients) SELECT * FROM _step1".to_owned();
     let columns = ["id", "tax_id", "contact", "email"].map(str::to_owned);
     let member = |code: &str| {
         let model = PiiModel {
             options: &customers,
             code,
             inputs: &inputs,
+            tables: BTreeMap::from([("clients".to_owned(), "raw.customers".to_owned())]),
         };
         let parser = RealSqlParser::new();
         let labels = ProjectPii::of(&[model], &[source()], &parser, &BTreeMap::new()).unwrap();
-        labels.unwrap().member("customers", &columns)
+        labels.unwrap().member("gold.crm.customers", &columns)
     };
     for (code, labelled) in [(bare, "contact"), (star, "email")] {
         let found = member(&code).unwrap();
         assert_eq!(found[0].column, labelled, "{code}: {found:?}");
         assert_eq!(found[0].labels, [PiiColumnLabelsItem::Pii]);
-        let same = code.replace("erp__customers", "raw.erp__customers");
-        assert_eq!(member(&same).unwrap(), found, "{code}");
     }
 }
 
-/// The columns of a join that has two of them named `email`: the second one, which is personal,
-/// is stored as `email_1` (MG-REQ-0639).
+/// The columns of a query over a join that has two of them named `email`: DuckDB names the second
+/// one, which is personal, `email_1`.
 const NUMBERED: [&str; 4] = ["id", "email", "email_1", "tax_id"];
 
 /// The labels of `pairs`, that join, whose `pii` option is `pairs_pii`, and of `after`, which
 /// reads it; `columns` is whether the real columns of both are known.
 fn numbered(pairs_pii: Value, columns: bool) -> ProjectPii {
-    let raw = ["raw.erp__contacts", "raw.erp__customers"].map(str::to_owned);
-    let pairs = ["pairs".to_owned()];
+    let raw = ["raw.contacts", "raw.customers"].map(str::to_owned);
+    let pairs = ["gold.crm.pairs".to_owned()];
     let models = [
-        options("pairs", "code/models/gold/crm/pairs.sql", pairs_pii),
-        options("after", "code/models/gold/crm/after.sql", Value::Null),
+        options(
+            "gold.crm.pairs",
+            "code/models/gold/crm/pairs.sql",
+            pairs_pii,
+        ),
+        options(
+            "gold.crm.after",
+            "code/models/gold/crm/after.sql",
+            Value::Null,
+        ),
     ];
     let models = [
         PiiModel {
             options: &models[0],
-            code: "SELECT c.*, t.* FROM raw.erp__contacts AS c \
-                   JOIN raw.erp__customers AS t USING (id)",
+            code: "SELECT * FROM (SELECT c.*, t.* EXCLUDE (id) FROM raw.contacts AS c \
+                   JOIN raw.customers AS t USING (id))",
             inputs: &raw,
+            tables: BTreeMap::new(),
         },
         PiiModel {
             options: &models[1],
             code: "SELECT * EXCLUDE (email) FROM pairs",
             inputs: &pairs,
+            tables: [("pairs".to_owned(), pairs[0].clone())].into(),
         },
     ];
     let columns = if columns { real() } else { BTreeMap::new() };
@@ -236,7 +249,7 @@ fn numbered(pairs_pii: Value, columns: bool) -> ProjectPii {
 /// The real columns of the models of [`numbered`].
 fn real() -> BTreeMap<String, Vec<String>> {
     let columns = NUMBERED.map(str::to_owned).to_vec();
-    ["pairs", "after"]
+    ["gold.crm.pairs", "gold.crm.after"]
         .map(|model| (model.to_owned(), columns.clone()))
         .into()
 }
@@ -250,7 +263,7 @@ fn listed(pii: &ProjectPii, model: &str) -> Vec<String> {
 /// The models the gate of stage 6 stops, each for the column `email_1`.
 fn gated(pii: &ProjectPii) -> Vec<String> {
     let gate = pii.stage6_errors(&real()).1;
-    let fix = "pii = { email_1 = { allow = true, reason = \"<why>\" } }";
+    let fix = "write `personal_data: true` in the column `email_1` of the declaration";
     assert!(gate.iter().all(|error| error.fix == fix), "{gate:?}");
     gate.into_iter().filter_map(|error| error.model).collect()
 }
@@ -258,18 +271,21 @@ fn gated(pii: &ProjectPii) -> Vec<String> {
 #[test]
 fn mg_req_1037_a_numbered_column_is_labelled_allowed_and_listed() {
     let pii = numbered(Value::Null, true);
-    assert_eq!(listed(&pii, "pairs"), ["email", "email_1", "tax_id"]);
-    assert_eq!(listed(&pii, "after"), ["email_1", "tax_id"]);
-    assert_eq!(gated(&pii), ["after", "pairs"]);
+    assert_eq!(
+        listed(&pii, "gold.crm.pairs"),
+        ["email", "email_1", "tax_id"]
+    );
+    assert_eq!(listed(&pii, "gold.crm.after"), ["email_1", "tax_id"]);
+    assert_eq!(gated(&pii), ["gold.crm.after", "gold.crm.pairs"]);
     let allowed = numbered(
         json!({ "email_1": { "allow": true, "reason": "x" } }),
         false,
     );
-    assert_eq!(gated(&allowed), ["after"]);
+    assert_eq!(gated(&allowed), ["gold.crm.after"]);
     // A label removed there is not back in what reads it.
     let cleared = numbered(json!({ "email_1": { "none": true, "reason": "x" } }), true);
-    assert_eq!(listed(&cleared, "pairs"), ["email", "tax_id"]);
-    assert_eq!(listed(&cleared, "after"), ["tax_id"]);
+    assert_eq!(listed(&cleared, "gold.crm.pairs"), ["email", "tax_id"]);
+    assert_eq!(listed(&cleared, "gold.crm.after"), ["tax_id"]);
     assert_eq!(gated(&cleared), Vec::<String>::new());
 }
 

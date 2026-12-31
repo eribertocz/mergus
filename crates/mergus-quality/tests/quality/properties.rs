@@ -39,6 +39,7 @@ fn tests() -> impl Strategy<Value = Test> {
             column,
             max_minutes
         }),
+        Just(Test::OneRow),
     ]
 }
 
@@ -57,6 +58,7 @@ fn literal(value: &SqlValue) -> Value {
 fn written(test: &Test) -> Value {
     match test {
         Test::NotNull { pattern } => json!({ "not_null": pattern }),
+        Test::OneRow => json!({ "one_row": true }),
         Test::Unique { columns } => json!({ "unique": columns }),
         Test::AcceptedValues { column, values } => {
             let values: Vec<Value> = values.iter().map(literal).collect();

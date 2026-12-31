@@ -4,7 +4,7 @@
 // size: one constant, a module name per line.
 
 /// The names, in the order of their bytes.
-pub(super) const STDLIB: [&str; 290] = [
+pub(crate) const STDLIB: [&str; 290] = [
     "__future__",
     "_abc",
     "_aix_support",

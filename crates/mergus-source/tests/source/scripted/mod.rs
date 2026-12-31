@@ -146,6 +146,7 @@ pub fn clock_at(start: i128) -> Arc<SimClock> {
 pub fn orders() -> DeclaredTable {
     DeclaredTable {
         name: "orders".to_owned(),
+        raw_name: "orders".to_owned(),
         key: vec!["id".to_owned()],
         incremental: None,
     }

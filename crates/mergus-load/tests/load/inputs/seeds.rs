@@ -34,9 +34,17 @@ fn mg_req_0645_seed_that_cannot_be_loaded_fails_with_its_line() {
         let world = World::new(&[
             ("code/project.toml", PROJECT),
             (
-                "code/models/codes.sql",
-                "SELECT code FROM raw.seed__countries",
+                "code/sources/seed__countries.model.yaml",
+                "pauta: 1\nname: raw.seed__countries\nexternal: true\n\
+                 columns: {code: string, population: int64}\n",
             ),
+            (
+                "code/models/codes.model.yaml",
+                "pauta: 1\nname: intermediate.codes\n\
+                 inputs: {seed__countries: raw.seed__countries}\ncode: {duckdb: codes.sql}\n\
+                 columns: {code: string}\n",
+            ),
+            ("code/models/codes.sql", "SELECT code FROM seed__countries"),
         ]);
         world.write("code/seeds/countries.csv", &bytes);
         let failure = world.try_extract().unwrap_err();
@@ -68,40 +76,29 @@ fn mg_req_0704_a_model_reading_changes_extracts_the_table() {
         ("code/project.toml", "name = \"sales\"\n"),
         ("code/sources/erp.toml", ERP),
         (
+            "code/sources/sales__changes.model.yaml",
+            "pauta: 1\nname: raw.sales__changes\nexternal: true\n\
+             columns: {id: int64, sale_id: int64}\n",
+        ),
+        (
+            "code/models/history.model.yaml",
+            "pauta: 1\nname: intermediate.history\ninputs: {sales__changes: raw.sales__changes}\n\
+             code: {duckdb: history.sql}\ncolumns: {sale_id: int64}\n",
+        ),
+        (
             "code/models/history.sql",
-            "SELECT sale_id FROM raw.erp__sales__changes",
+            "SELECT sale_id FROM sales__changes",
         ),
     ]);
     // Stage 1 knows the `__changes` of a source that keeps raw (MG-REQ-0667).
     let project = world.read();
     let plan = world::plan(&project, &Default::default());
     let inputs = world.inputs(&project, &plan);
-    let columns = &inputs.columns()["raw.erp__sales__changes"];
+    let columns = &inputs.columns()["raw.sales__changes"];
     assert_eq!(columns.len(), 8);
-    assert_eq!(columns, &inputs.columns()["raw.erp__sales"]);
+    assert_eq!(columns, &inputs.columns()["raw.sales"]);
     let mut extractions = inputs.extractions();
     assert_eq!(extractions.len(), 1);
     extractions[0](&CancelToken::new()).unwrap();
-    assert!(world.store.has("raw.erp__sales__changes"));
-}
-
-#[test]
-fn mg_req_0667_changes_of_a_raw_off_source_are_unknown() {
-    let erp = ERP.replace(
-        "kind = \"database\"\n",
-        "kind = \"database\"\nraw = false\n",
-    );
-    let world = World::new(&[
-        ("code/project.toml", "name = \"sales\"\n"),
-        ("code/sources/erp.toml", &erp),
-        (
-            "code/models/history.sql",
-            "SELECT sale_id FROM raw.erp__sales__changes",
-        ),
-    ]);
-    let error = world.try_read().unwrap_err();
-    assert!(
-        format!("{error:?}").contains("UnknownReference"),
-        "{error:?}"
-    );
+    assert!(world.store.has("raw.sales__changes"));
 }

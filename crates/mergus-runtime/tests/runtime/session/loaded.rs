@@ -35,7 +35,21 @@ fn till() -> Option<Machine> {
              [tables.sales]\nkey = \"id\"\nincremental = \"sold_at\"\ndeletes = \"none\"\n"
         ),
     );
-    machine.write("code/models/orders.sql", "SELECT id FROM raw.till__sales\n");
+    machine.write(
+        "code/sources/sales.model.yaml",
+        "pauta: 1\nname: raw.sales\nexternal: true\ncolumns: {id: int64, sold_at: timestamp}\n",
+    );
+    machine.write(
+        "code/models/orders.model.yaml",
+        "pauta: 1\nname: intermediate.orders\ninputs: {raw_sales: raw.sales}\n\
+         code: {duckdb: orders.sql}\ncolumns: {id: int64}\n",
+    );
+    machine.write("code/models/orders.sql", "SELECT id FROM raw_sales\n");
+    machine.write(
+        "code/models/gold/trade/sales.model.yaml",
+        "pauta: 1\nname: gold.trade.sales\ninputs: {orders: intermediate.orders}\n\
+         code: {duckdb: sales.sql}\ncolumns: {id: int64}\n",
+    );
     sell(
         &machine,
         &[
@@ -80,8 +94,15 @@ fn mg_req_1331_the_loads_of_a_model_say_how_far_they_read() {
     let Some(mut machine) = till() else {
         return;
     };
+    // It reads nothing that is loaded.
+    machine.write(
+        "code/models/gold/trade/alone.model.yaml",
+        "pauta: 1\nname: gold.trade.alone\ncode: {duckdb: alone.sql}\ncolumns: {id: int32}\n",
+    );
+    machine.write("code/models/gold/trade/alone.sql", "SELECT 1 AS id\n");
     ask!(machine, run, RunRequest);
-    ask!(machine, why, WhyRequest, word("sales"));
+    ask!(machine, why, WhyRequest, word("gold.trade.sales"));
+    ask!(machine, why, WhyRequest, word("gold.trade.alone"));
     ask!(machine, status, StatusRequest);
     assert_story!(machine, "watermarks");
 }
@@ -91,11 +112,6 @@ fn mg_req_1121_2_a_table_that_is_not_fresh_is_in_breach() {
     let Some(mut machine) = till() else {
         return;
     };
-    machine.write("code/macros/one.sql", "CREATE MACRO same(a) AS a;\n");
-    machine.write(
-        "code/models/gold/trade/sales.sql",
-        "SELECT same(id) AS id FROM orders\n",
-    );
     machine.write(
         "code/models/gold/trade/mergus.toml",
         "[sales]\nfresh = \"1 hour\"\n",
@@ -105,9 +121,9 @@ fn mg_req_1121_2_a_table_that_is_not_fresh_is_in_breach() {
         .clock
         .sleep(std::time::Duration::from_secs(3 * 3600));
     ask!(machine, status, StatusRequest);
-    ask!(machine, why, WhyRequest, word("sales"));
-    // A project that cannot be read, here for its macros, judges no table.
-    machine.write("code/macros/one.sql", "CREATE MACRO same(a) AS;\n");
+    ask!(machine, why, WhyRequest, word("gold.trade.sales"));
+    // A project that cannot be read, here for one declaration, judges no table.
+    machine.write("code/models/orders.model.yaml", "pauta: 1\n");
     ask!(machine, status, StatusRequest);
     assert_story!(machine, "breach");
 }
@@ -122,6 +138,10 @@ fn mg_req_0732_1_a_breach_at_the_end_of_a_run_opens_an_incident() {
         "code/models/gold/trade/mergus.toml",
         "[sales]\nfresh = \"1 hour\"\n",
     );
+    machine.write(
+        "code/models/gold/trade/apart.model.yaml",
+        "pauta: 1\nname: gold.trade.apart\ncode: {duckdb: apart.sql}\ncolumns: {id: int32}\n",
+    );
     machine.write("code/models/gold/trade/apart.sql", "SELECT 1 AS id\n");
     ask!(machine, run, RunRequest);
     operations_say(
@@ -132,7 +152,7 @@ fn mg_req_0732_1_a_breach_at_the_end_of_a_run_opens_an_incident() {
     machine
         .clock
         .sleep(std::time::Duration::from_secs(3 * 3600));
-    ask!(machine, run, RunRequest, word("apart"));
+    ask!(machine, run, RunRequest, word("gold.trade.apart"));
     operations_say(
         &machine,
         "SELECT CASE WHEN count(*) <> 1 THEN error('no breach') END FROM operations.main.alerts \
@@ -147,7 +167,7 @@ fn mg_req_1102_2_a_run_writes_down_what_it_loads_and_checks() {
     };
     machine.write(
         "code/models/mergus.toml",
-        "[orders.warnings]\nnot_null = [\"id\"]\n",
+        "[orders.warnings]\nrow_count_change = 10\n",
     );
     ask!(machine, run, RunRequest);
     sell(
@@ -162,6 +182,11 @@ fn mg_req_1102_2_a_run_writes_down_what_it_loads_and_checks() {
     machine.git.refuses = true;
     let totals = "SELECT count(*) AS total FROM sales\n";
     machine.write("code/models/gold/trade/totals.sql", totals);
+    machine.write(
+        "code/models/gold/trade/totals.model.yaml",
+        "pauta: 1\nname: gold.trade.totals\ninputs: {sales: gold.trade.sales}\n\
+         code: {duckdb: totals.sql}\ncolumns: {total: int64}\n",
+    );
     ask!(machine, run, RunRequest);
     let reason = option("--reason", "agreed");
     ask!(machine, run, RunRequest, flag("--force-schema"), reason);

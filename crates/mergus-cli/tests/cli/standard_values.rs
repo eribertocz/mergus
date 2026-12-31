@@ -7,7 +7,8 @@ use mergus_ports::real::{RealFileSystem, RealProcess};
 use mergus_ports::{FileSystem, Process, ProcessCommand};
 use serde_json::Value;
 
-use crate::support::{new_project, work_of, write};
+use crate::support::{declare, new_project, work_of, write};
+use mergus_sim::WrittenModel;
 
 /// What `mergus <args>` printed in `root`, one JSON value per line, and its exit code.
 #[cfg(test)]
@@ -94,8 +95,17 @@ pub fn folder(root: &Path) -> PathBuf {
 #[cfg(test)]
 pub fn project(name: &str, text: &str) -> PathBuf {
     let root = new_project(name);
-    let models = root.join("code/models");
-    write(&models.join("orders.sql"), "SELECT 1 AS id, 1 AS amount");
+    let columns = ["id: int32", "amount: int32"];
+    let orders = "SELECT 1 AS id, 1 AS amount";
+    declare(
+        &root,
+        &[WrittenModel::sql(
+            "intermediate.orders",
+            &[],
+            &columns,
+            orders,
+        )],
+    );
     write(&folder(&root), text);
     root
 }

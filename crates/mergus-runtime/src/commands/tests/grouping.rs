@@ -9,6 +9,7 @@ use crate::commands::diagnostic::group;
 #[test]
 fn mg_req_1323_interleaved_errors_are_grouped() {
     let of = |file: Option<&str>, message: &str| Diagnostic {
+        rule: None,
         code: "MG-0304",
         warning: false,
         message: Text::verbatim(message),

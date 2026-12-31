@@ -19,13 +19,11 @@ fn mg_req_0134_a_value_the_sql_cannot_convert_is_mg_0708() {
         let segment = Segment {
             // The types are right: DuckDB fails only once it reads the third row.
             sql: sql!("SELECT value::BIGINT AS id FROM (VALUES ('1'), ('2'), ('x')) AS v (value)"),
-            params: Vec::new(),
-            macros: Vec::new(),
             catalogs: Vec::new(),
             snapshot: None,
             duckdb_files: Vec::new(),
             postgres: Vec::new(),
-            in_place: Vec::new(),
+            views: Vec::new(),
             inputs: Vec::new(),
             output: Table {
                 name: "amounts".to_owned(),

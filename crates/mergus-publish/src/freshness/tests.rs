@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use mergus_cycle::{ReadPorts, read_project};
 use mergus_ports::real::RealSqlParser;
-use mergus_ports::{FileSystem as _, SqlText, quote_identifier, quote_qualified, sql};
+use mergus_ports::{FileSystem as _, SqlText, quote_identifier, sql};
 use mergus_project::ReadProject;
-use mergus_sim::SimFileSystem;
+use mergus_sim::{SimFileSystem, WrittenModel};
 
 use super::{Lineage, fresh_tables, fresh_without_raw, published_names};
 
@@ -24,6 +24,7 @@ pub(super) fn visit(more: usize) {
     VISITS.set(VISITS.get() + more);
 }
 
+// size: one project, a file a line
 /// The project of `count` models, model `at` reading `inputs(at)`: every second one is gold, and
 /// half of the gold ones have `fresh`.
 fn project(count: usize, inputs: impl Fn(usize) -> Vec<String>) -> ReadProject {
@@ -38,27 +39,33 @@ fn project(count: usize, inputs: impl Fn(usize) -> Vec<String>) -> ReadProject {
         "code/sources/erp.toml",
         "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n[tables.items]\n",
     );
+    for table in ["raw.orders", "raw.items"] {
+        for (path, text) in WrittenModel::external(table, &["id: int64"]).files() {
+            write(&path, &text);
+        }
+    }
     let mut options = String::new();
     for at in 0..count {
-        let reads = inputs(at).into_iter().enumerate().map(|(alias, input)| {
-            sql!(
-                "(SELECT 1 FROM {input} AS {alias})",
-                input = quote_qualified(&input.split('.').collect::<Vec<_>>()),
-                alias = quote_identifier(&format!("i{alias}"))
-            )
+        let inputs = inputs(at);
+        let reads = inputs.iter().map(|input| {
+            let input = input.rsplit('.').next().unwrap();
+            sql!("(SELECT 1 FROM {input})", input = quote_identifier(input))
         });
         let reads = SqlText::join(reads, &sql!(" + "));
-        let folder = if at % 2 == 0 {
+        let inputs: Vec<&str> = inputs.iter().map(String::as_str).collect();
+        let folder = if at.is_multiple_of(2) {
             "code/models/gold/sales"
         } else {
             "code/models"
         };
-        write(
-            &format!("{folder}/{}.sql", name(at)),
-            sql!("SELECT {reads} AS n", reads).as_str(),
-        );
+        let sql = sql!("SELECT {reads} AS n", reads);
+        let columns = ["\"n\": int32"];
+        let model = WrittenModel::sql(&name(at), &inputs, &columns, sql.as_str()).at(folder);
+        for (path, text) in model.files() {
+            write(&path, &text);
+        }
         if at % 4 == 0 {
-            writeln!(options, "[{}]\nfresh = \"6 hours\"", name(at)).unwrap();
+            writeln!(options, "[m{at:04}]\nfresh = \"6 hours\"").unwrap();
         }
     }
     write("code/models/gold/sales/mergus.toml", &options);
@@ -74,29 +81,34 @@ fn project(count: usize, inputs: impl Fn(usize) -> Vec<String>) -> ReadProject {
 
 /// The name of the model `at`.
 fn name(at: usize) -> String {
-    format!("m{at:04}")
+    let schema = if at.is_multiple_of(2) {
+        "gold.sales"
+    } else {
+        "intermediate"
+    };
+    format!("{schema}.m{at:04}")
 }
 
 /// Each model reads the one before; the first reads a raw table.
 fn chain(at: usize) -> Vec<String> {
-    vec![at.checked_sub(1).map_or("raw.erp__orders".to_owned(), name)]
+    vec![at.checked_sub(1).map_or("raw.orders".to_owned(), name)]
 }
 
 /// Each model reads a raw table and the first model.
 fn wide(at: usize) -> Vec<String> {
     let first = if at == 0 {
-        "raw.erp__items".to_owned()
+        "raw.items".to_owned()
     } else {
         name(0)
     };
-    vec!["raw.erp__orders".to_owned(), first]
+    vec!["raw.orders".to_owned(), first]
 }
 
 /// Models in layers of 10, each reading two of the layer before.
 fn layered(at: usize) -> Vec<String> {
     match at.checked_sub(10) {
         Some(above) => vec![name(above), name(above / 10 * 10 + (above + 1) % 10)],
-        None => vec!["raw.erp__orders".to_owned(), "raw.erp__items".to_owned()],
+        None => vec!["raw.orders".to_owned(), "raw.items".to_owned()],
     }
 }
 
@@ -108,7 +120,7 @@ fn visits(read: &ReadProject) -> usize {
     assert!(fresh_without_raw(read).is_empty());
     let (lineage, gold) = (Lineage::new(read), published_names(read));
     assert_eq!(gold.len(), read.models.len() / 2);
-    assert!(gold.keys().all(|name| !lineage.raw(name).is_empty()));
+    assert!(gold.iter().all(|name| !lineage.raw(name).is_empty()));
     VISITS.get()
 }
 
@@ -124,9 +136,9 @@ fn mg_req_1355_work_grows_with_the_change_in_freshness() {
 #[test]
 fn mg_req_1355_one_walk_finds_what_each_model_reaches() {
     let reads: Vec<(&str, Vec<String>)> = [
-        ("one", vec!["raw.erp__a"]),
-        ("two", vec!["raw.erp__b", "raw.erp__c"]),
-        ("both", vec!["one", "two", "raw.erp__a"]),
+        ("one", vec!["raw.a"]),
+        ("two", vec!["raw.b", "raw.c"]),
+        ("both", vec!["one", "two", "raw.a"]),
         ("wider", vec!["one", "both"]),
         ("after", vec!["both", "one"]),
         ("py", vec![]),
@@ -140,8 +152,12 @@ fn mg_req_1355_one_walk_finds_what_each_model_reaches() {
         .map(|(name, inputs)| (*name, inputs.as_slice()))
         .collect();
     let unread = BTreeSet::from(["py".to_owned()]);
-    let copied = BTreeSet::from(["erp".to_owned()]);
-    let lineage = Lineage::of(inputs, BTreeMap::new(), &copied, &unread);
+    let copied = ["a", "b", "c"].map(|table| {
+        let raw = ("erp".to_owned(), table.to_owned());
+        (format!("raw.{table}"), raw)
+    });
+    let copied = BTreeMap::from(copied);
+    let lineage = Lineage::of(inputs, BTreeSet::new(), &copied, &unread);
     let raw = |model: &str| -> Vec<String> {
         let raw = lineage.raw(model);
         raw.iter().map(|(_, table)| table.clone()).collect()

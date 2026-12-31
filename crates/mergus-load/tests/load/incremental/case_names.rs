@@ -88,7 +88,7 @@ fn attached(
 fn raw_columns(world: &World) -> Vec<String> {
     world
         .store
-        .latest("raw.erp__people")
+        .latest("raw.people")
         .schema()
         .fields()
         .iter()
@@ -150,7 +150,7 @@ fn mg_req_0408_source_columns_equal_but_for_case_numbered() {
     assert!(second.renumbered.is_empty(), "{:?}", second.renumbered);
     assert!(recorded(&world, &second.load_id).is_empty());
     assert_eq!(raw_columns(&world), ["id", "City", "city_1"]);
-    let current = world.store.latest("raw.erp__people");
+    let current = world.store.latest("raw.people");
     assert_eq!(texts(&current, "City"), [Some("Eva".to_owned())]);
     assert_eq!(texts(&current, "city_1"), [Some("eva".to_owned())]);
 }
@@ -183,7 +183,7 @@ fn mg_req_1033_a_numbered_column_keeps_its_decision() {
         witness: None,
     };
     load_table(&mut stores, &mut attached, &load).unwrap();
-    let current = world.store.latest("raw.erp__people");
+    let current = world.store.latest("raw.people");
     assert_eq!(texts(&current, "City"), [Some("Ana".to_owned())]);
     let pseudonym = key.pseudonym(None, Some("ana"));
     assert!(pseudonym.is_some());

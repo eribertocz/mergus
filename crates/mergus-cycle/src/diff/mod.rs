@@ -6,7 +6,6 @@ mod ops;
 mod rows;
 mod sections;
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use mergus_catalog::{DocumentId, DocumentKind};
@@ -42,9 +41,6 @@ pub struct DiffProject<'a> {
     pub configuration: &'a Configuration,
     /// Its ops settings.
     pub ops: &'a OpsSettings,
-    /// The model of each published table, by the table's name; a table it does not name is
-    /// its own model.
-    pub models: &'a BTreeMap<String, String>,
 }
 
 /// Why `mergus diff` cannot compare two environments.
@@ -113,8 +109,8 @@ pub fn diff(
     let schema = sections::schema(&older, &newer, &models);
     let rows = rows::rows(ports, project.root, &older, &newer)?;
     let quality = ops::OpsRuns::read(ports, project, &older, &newer)?;
-    let tests = sections::tests(&models, project.models, &quality);
-    let cost = sections::cost(&older, &newer, project.models, &quality);
+    let tests = sections::tests(&models, &quality);
+    let cost = sections::cost(&older, &newer, &quality);
     let document = MergusDiff {
         contract: MergusDiff::NAME.to_owned(),
         contract_version: i64::from(MergusDiff::VERSION),

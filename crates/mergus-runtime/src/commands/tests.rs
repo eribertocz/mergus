@@ -2,7 +2,6 @@
 
 mod dev;
 mod diagnostics;
-mod diff;
 mod errors;
 mod freshness;
 mod grouping;

@@ -5,7 +5,6 @@
 
 #![cfg(test)]
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -247,9 +246,9 @@ fn record_ops(database: &RealDatabase, settings: &OpsSettings) {
     let mut store = OpsStore::open(database, &RealFileSystem, settings, &RealClock::new()).unwrap();
     let text = |value: &str| SqlValue::Text(value.to_owned());
     for (run, model, test, status) in [
-        (PROD_RUN, "orders", "not_null_id", "passed"),
-        (STAGING_RUN, "orders", "not_null_id", "failed"),
-        (STAGING_RUN, "items", "unique_id", "passed"),
+        (PROD_RUN, "gold.sales.orders", "not_null_id", "passed"),
+        (STAGING_RUN, "gold.sales.orders", "not_null_id", "failed"),
+        (STAGING_RUN, "gold.sales.items", "unique_id", "passed"),
         (STAGING_RUN, "shops", "unique_id", "passed"),
     ] {
         let values = [text(run), text(model), text(test), text(status)];
@@ -264,7 +263,11 @@ fn record_ops(database: &RealDatabase, settings: &OpsSettings) {
             )
             .unwrap();
     }
-    for (model, duration) in [("orders", 1000), ("items", 250), ("shops", 5000)] {
+    for (model, duration) in [
+        ("gold.sales.orders", 1000),
+        ("gold.sales.items", 250),
+        ("gold.sales.shops", 5000),
+    ] {
         let values = [
             text(STAGING_RUN),
             text(model),
@@ -293,10 +296,6 @@ fn compare(database: &RealDatabase, root: &Path, from: &str, to: &str) -> Result
         SimEnvironment::new([] as [(&str, &str); 0], None),
         SimKeychain::new(),
     );
-    let models: BTreeMap<String, String> = ["orders", "shops", "items"]
-        .into_iter()
-        .map(|model| (format!("gold.sales.{model}"), model.to_owned()))
-        .collect();
     let ports = DiffPorts {
         files: &RealFileSystem,
         database,
@@ -312,7 +311,6 @@ fn compare(database: &RealDatabase, root: &Path, from: &str, to: &str) -> Result
         root,
         configuration: &configuration,
         ops: &ops,
-        models: &models,
     };
     diff(&ports, &project, from, to).map(|document| document.value().clone())
 }

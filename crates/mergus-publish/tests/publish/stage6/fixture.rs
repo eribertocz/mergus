@@ -191,6 +191,7 @@ impl Checks {
         }
         if self.fail == Some(entry) {
             return Err(StepFailure {
+                rule: None,
                 name: entry.to_owned(),
                 // As a Menura command that fails (MG-REQ-0905.2).
                 code: Some("MG-0207"),

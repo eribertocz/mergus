@@ -33,7 +33,7 @@ const LINUX_X86_64: &[u8] = include_bytes!("../../fixtures/determinism/linux-x86
 const PROJECT: [(&str, TableLevel, &[&str]); 3] = [
     ("dim_customer", TableLevel::A, &[]),
     ("fact_sales", TableLevel::C, &["dim_customer", "stg_orders"]),
-    ("stg_orders", TableLevel::B, &["raw.erp__orders"]),
+    ("stg_orders", TableLevel::B, &["raw.orders"]),
 ];
 
 /// What each publication writes, by model: the rows replacing the table; a model absent
@@ -59,7 +59,7 @@ fn outputs(seed: u64) -> Vec<u8> {
     shuffle(&random, &mut models);
     let selected: BTreeSet<String> = models.iter().map(|model| model.name.clone()).collect();
     let mut request = PlanRequest::new(VERSION, ENVIRONMENT, selected);
-    request.versions.insert("raw.erp__orders".to_owned(), None);
+    request.versions.insert("raw.orders".to_owned(), None);
     let planned = plan(&models, &request).unwrap();
     let mut out = Vec::new();
     section(&mut out, "plan", &planned.bytes());
@@ -203,7 +203,10 @@ fn model((name, _, inputs): &(&str, TableLevel, &[&str])) -> PlanModel {
         )
         .into(),
         config: BTreeMap::from([("refresh".to_owned(), Value::from("full"))]),
-        inputs: inputs.iter().map(|input| (*input).to_owned()).collect(),
+        inputs: inputs
+            .iter()
+            .map(|input| ((*input).to_owned(), (*input).to_owned()))
+            .collect(),
         published: true,
         steps: Vec::new(),
     }

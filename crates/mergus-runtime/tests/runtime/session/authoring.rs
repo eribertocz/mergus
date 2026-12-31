@@ -78,10 +78,25 @@ fn mg_req_1304_a_source_and_a_model_are_added_once() {
 fn mg_req_0699_the_models_take_their_canonical_form() {
     let mut machine = Machine::new(&[
         ("code/project.toml", "name = \"shop\"\n"),
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
         ("code/models/orders.sql", "select 1 as id"),
+        (
+            "code/models/broken.model.yaml",
+            "pauta: 1\nname: intermediate.broken\ncode: {duckdb: broken.sql}\n\
+             columns: {id: int32}\n",
+        ),
         ("code/models/broken.sql", "select from from"),
     ]);
     ask!(machine, fmt, FmtRequest);
+    machine.write(
+        "code/models/broken.model.yaml",
+        "pauta: 1\nname: intermediate.broken\ninputs: {orders: intermediate.orders}\n\
+         code: {duckdb: broken.sql}\ncolumns: {id: int32}\n",
+    );
     machine.write("code/models/broken.sql", "SELECT id FROM orders\n");
     ask!(machine, fmt, FmtRequest, flag("--check"));
     ask!(machine, fmt, FmtRequest, flag("--dry-run"));
@@ -121,12 +136,22 @@ fn mg_req_1346_doctor_says_where_each_setting_comes_from() {
              [environments.staging.warehouse]\nlocation = \"staging\"\n\
              [environments.dev-ana]\n",
         ),
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
         ("code/models/orders.sql", "SELECT 1 AS id\n"),
     ]);
     ask!(machine, doctor, DoctorRequest);
     ask!(machine, doctor, DoctorRequest, option("--env", "staging"));
     ask!(machine, doctor, DoctorRequest, option("--env", "dev-ana"));
     // No program of this machine can be confined.
+    machine.write(
+        "code/models/rated.model.yaml",
+        "pauta: 1\nname: intermediate.rated\ninputs: {orders: intermediate.orders}\n\
+         code: {python: {file: rated.py, function: rated}}\ncolumns: {id: int32}\n",
+    );
     machine.write(
         "code/models/rated.py",
         "def rated(orders):\n    return orders\n",

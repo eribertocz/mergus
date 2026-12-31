@@ -23,6 +23,7 @@ pub struct Failing;
 impl ModelWork for Failing {
     fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
         Err(StepFailure {
+            rule: None,
             name: context.model.to_owned(),
             code: Some("MG-0101"),
             message: Text::verbatim("broken"),
@@ -57,14 +58,14 @@ fn mg_req_0709_finalizer_runs_on_failure() {
     let partial = run
         .scratch()
         .join("candidates")
-        .join(fingerprint(&planned, "orders_count"));
+        .join(fingerprint(&planned, "intermediate.orders_count"));
     files.create_dir_all(&partial).unwrap();
     files
         .write(&partial.join("result.arrow.tmp"), b"rows")
         .unwrap();
     let mut work = models(&files, &database, &project, &Log::default(), None);
     work.models
-        .insert("orders_big".to_owned(), Box::new(Failing));
+        .insert("intermediate.orders_big".to_owned(), Box::new(Failing));
     let failed = run.execute(&adopted, &cleared(), &mut work);
     let scratch = run.scratch().to_path_buf();
     let report = run.finish(failed);
@@ -76,7 +77,7 @@ fn mg_req_0709_finalizer_runs_on_failure() {
         !files.exists(&scratch).unwrap(),
         "the scratch directory is kept"
     );
-    only_stg_kept(&files, &fingerprint(&planned, "stg_orders"));
+    only_stg_kept(&files, &fingerprint(&planned, "intermediate.stg_orders"));
     // The run's lock is released and its file deleted; the live run's work is untouched.
     assert_eq!(tree(&files, &at(RUNS)), live_entries("live"));
     assert!(
@@ -102,7 +103,7 @@ fn mg_req_0709_finalizer_failure_is_a_warning_after_the_error() {
     let adopted = run.adopt(&planned).unwrap();
     let mut work = models(&files, &database, &project, &Log::default(), None);
     work.models
-        .insert("stg_orders".to_owned(), Box::new(Failing));
+        .insert("intermediate.stg_orders".to_owned(), Box::new(Failing));
     let failed = run.execute(&adopted, &cleared(), &mut work);
     let report = run.finish(failed);
 

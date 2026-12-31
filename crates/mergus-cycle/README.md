@@ -6,7 +6,7 @@ Run one cycle: plan, compute and preview the models.
 
 - Runs the cycle of a run (MG-REQ-0701): stage 1, `read_project`, reads the project and
   returns every error at once, grouped by file in the order of the layout (`project.toml`,
-  `ids.toml`, `sources/`, `models/`, `macros/`, `lib/`, `seeds/`, `contracts/`, then the
+  `ids.toml`, `sources/`, `models/`, `lib/`, `seeds/`, then the
   other files), each file's errors by line (MG-REQ-0702); a cycle between models, `.sql` or
   `.py`, is one error listing them in reference order (MG-REQ-0703). Stages 2 and 3,
   `plan_project`, plan it with `mergus-plan`; stage 4 is `mergus_plan::evaluate`.
@@ -41,7 +41,7 @@ Run one cycle: plan, compute and preview the models.
   on drop. Notifications are a no-op (MG-REQ-0503.1, MG-REQ-0708, MG-REQ-0709).
 - Checks where the parts of a project may be (MG-REQ-0538.4, MG-REQ-0532.2, MG-REQ-0528), that the
   store is the one its catalog remembers (MG-REQ-0530), and that no other project uses its places.
-- Stores the intermediates with `materialize = true` in the schema `intermediate` of the
+- Stores every table that is not of `gold` in the schema `intermediate` of the
   store (MG-REQ-0526), and
   previews a model or one of its steps (MG-REQ-0680).
 - Decides what an environment reuses from `prod`, and compares, promotes and rolls back its

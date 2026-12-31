@@ -11,7 +11,8 @@ use serde_json::Value;
 
 use super::{POSTGRES, output};
 use crate::moved_store::committed;
-use crate::support::{new_project, published_in, write};
+use crate::support::{declare, new_project, published_in, write};
+use mergus_sim::WrittenModel;
 
 /// A password that no output may hold. PostgreSQL ignores it here.
 pub(super) const PASSWORD: &str = "a-password-that-is-told";
@@ -79,14 +80,16 @@ pub(super) fn done(root: &Path, lake: &str, args: &[&str]) -> String {
 /// A project that publishes `gold.sales.codes`, the rows of a seed.
 pub(super) fn project(name: &str) -> PathBuf {
     let root = new_project(name);
-    let model = root.join("code/models/gold/sales/codes.sql");
-    write(&model, "SELECT id FROM raw.seed__codes\n");
+    let (seed, id) = ("raw.seed__codes", ["id: int64"]);
+    let codes = "SELECT id FROM seed__codes\n";
+    let codes = WrittenModel::sql("gold.sales.codes", &[seed], &id, codes);
+    declare(&root, &[WrittenModel::external(seed, &id), codes]);
     root
 }
 
 /// The ids that `mergus preview` gives of the model of [`project`].
 pub(super) fn ids(root: &Path, lake: &str) -> Vec<String> {
-    let printed = done(root, lake, &["preview", "codes", "--json"]);
+    let printed = done(root, lake, &["preview", "gold.sales.codes", "--json"]);
     let last: Value = serde_json::from_str(printed.lines().last().unwrap()).unwrap();
     let rows = &last["result"]["preview"]["untrusted_rows"];
     let mut ids: Vec<_> = rows

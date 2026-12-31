@@ -7,11 +7,11 @@ use mergus_sim::SimKeychain;
 use super::{Machine, assert_story};
 
 /// A project of a seed, a source and the models that read them.
-const SHOP: [(&str, &str); 9] = [
+const SHOP: [(&str, &str); 15] = [
     (
         "code/project.toml",
-        "name = \"shop\"\n[parameters]\nleast = 2\n[warehouse]\n\
-         location = \"<directory>/raw\"\n[environments.dev-ana]\n[seeds.codes]\ncolumns = { id = \"BIGINT\", city = \"VARCHAR\" }\n",
+        "name = \"shop\"\n[warehouse]\nlocation = \"<directory>/raw\"\n[environments.dev-ana]\n\
+         [seeds.codes]\ncolumns = { id = \"BIGINT\", city = \"VARCHAR\" }\n",
     ),
     ("code/seeds/codes.csv", "id,city\n1,Lima\n2,Cusco\n"),
     (
@@ -20,23 +20,52 @@ const SHOP: [(&str, &str); 9] = [
          [tables.sales]\nkey = \"id\"\n",
     ),
     (
+        "code/sources/sales.model.yaml",
+        "pauta: 1\nname: raw.sales\nexternal: true\ncolumns: {id: int64, amount: int64}\n",
+    ),
+    (
+        "code/models/orders.model.yaml",
+        "pauta: 1\nname: intermediate.orders\ninputs: {sales: raw.sales}\n\
+         code: {duckdb: orders.sql}\ncolumns: {id: int64, amount: int64}\nkey: [id]\n",
+    ),
+    (
         "code/models/orders.sql",
-        "SELECT id, amount FROM raw.till__sales WHERE id >= $least\n",
+        "SELECT id, amount FROM sales WHERE id >= 2\n",
+    ),
+    (
+        "code/sources/seed__codes.model.yaml",
+        "pauta: 1\nname: raw.seed__codes\nexternal: true\ncolumns: {id: int64, city: string}\n",
+    ),
+    (
+        "code/models/cities.model.yaml",
+        "pauta: 1\nname: intermediate.cities\n\
+         inputs: {orders: intermediate.orders, seed__codes: raw.seed__codes}\n\
+         code: {duckdb: cities.sql}\ncolumns: {city: string, total: \"decimal(38,0)\"}\n",
     ),
     (
         "code/models/cities.sql",
-        "SELECT c.city, sum(o.amount) AS total FROM orders o JOIN raw.seed__codes c USING (id) \
-         GROUP BY c.city\n",
+        "SELECT c.city, CAST(sum(o.amount) AS DECIMAL(38, 0)) AS total \
+         FROM orders o JOIN seed__codes c USING (id) GROUP BY c.city\n",
+    ),
+    (
+        "code/models/copied.model.yaml",
+        "pauta: 1\nname: intermediate.copied\ninputs: {orders: intermediate.orders}\n\
+         code: {duckdb: copied.sql}\ncolumns: {id: int64, \"1\": int64, Total: int64}\n",
     ),
     (
         "code/models/copied.sql",
         "SELECT id, amount AS \"1\", amount AS \"Total\" FROM orders\n",
     ),
     (
-        "code/models/mergus.toml",
-        "[orders.checks]\nnot_null = [\"id\"]\nunique = [\"id\"]\n[copied.warnings]\nexpect = [\"id > 5\"]\n[cities]\nmaterialize = true\n",
+        "code/models/apart.model.yaml",
+        "pauta: 1\nname: intermediate.apart\ncode: {duckdb: apart.sql}\ncolumns: {id: int32}\n",
     ),
     ("code/models/apart.sql", "SELECT 1 AS id\n"),
+    (
+        "code/models/after.model.yaml",
+        "pauta: 1\nname: intermediate.after\ninputs: {apart: intermediate.apart}\n\
+         code: {duckdb: after.sql}\ncolumns: {id: int32}\n",
+    ),
     ("code/models/after.sql", "SELECT id FROM apart\n"),
 ];
 
@@ -60,32 +89,38 @@ fn mg_req_0704_a_run_extracts_computes_and_tests() {
     );
     machine.run(&[]);
     machine.plan(&[]);
-    machine.run(&["cities"]);
+    machine.run(&["intermediate.cities"]);
     sold(&machine, &["INSERT INTO sales VALUES (3, 30)"]);
-    machine.run(&["cities"]);
-    machine.plan(&["cities"]);
+    machine.run(&["intermediate.cities"]);
+    machine.plan(&["intermediate.cities"]);
     assert_story!(machine, "computed");
 }
 
 #[test]
 fn mg_req_0705_a_run_that_stops_keeps_what_ended() {
     let mut machine = Machine::new(&SHOP);
-    machine.write("code/models/apart.sql", "SELECT error('apart') AS id\n");
-    machine.run(&["apart", "after"]);
     machine.write(
         "code/models/apart.sql",
-        "SELECT 1 AS id UNION ALL SELECT 2\n",
+        "SELECT CAST(error('apart') AS INTEGER) AS id\n",
     );
+    machine.run(&["intermediate.apart", "intermediate.after"]);
+    // Two rows with one value of its `key`.
+    let keyed = "pauta: 1\nname: intermediate.apart\ncode: {duckdb: apart.sql}\n\
+                 columns: {id: int32}\nkey: [id]\n";
+    machine.write("code/models/apart.model.yaml", keyed);
     machine.write(
-        "code/models/mergus.toml",
-        "[apart.checks]\nexpect = [\"id > 1\"]\n",
+        "code/models/apart.sql",
+        "SELECT 1 AS id UNION ALL SELECT 1\n",
     );
-    machine.run(&["apart", "after"]);
+    machine.run(&["intermediate.apart", "intermediate.after"]);
     machine.limits.rows_written = Some(1);
-    machine.write("code/models/mergus.toml", "");
-    machine.run(&["apart"]);
+    machine.write(
+        "code/models/apart.model.yaml",
+        &keyed.replace("key: [id]\n", ""),
+    );
+    machine.run(&["intermediate.apart"]);
     machine.cancel.cancel();
-    machine.run(&["after"]);
+    machine.run(&["intermediate.after"]);
     assert_story!(machine, "stopped");
 }
 
@@ -96,7 +131,7 @@ fn mg_req_1205_a_developer_loads_raw_of_their_own() {
         return;
     }
     let orders = StepRequest {
-        model: "orders",
+        model: "intermediate.orders",
         step: None,
         offset: 0,
         limit: 10,
@@ -104,7 +139,7 @@ fn mg_req_1205_a_developer_loads_raw_of_their_own() {
     // Nothing was loaded, and the source has no such table.
     machine.preview(&orders);
     sold(&machine, &["CREATE TABLE sale (id BIGINT)"]);
-    machine.run(&["orders"]);
+    machine.run(&["intermediate.orders"]);
     sold(
         &machine,
         &[
@@ -112,13 +147,13 @@ fn mg_req_1205_a_developer_loads_raw_of_their_own() {
             "INSERT INTO sales VALUES (1, 10), (2, 20)",
         ],
     );
-    machine.run(&["orders"]);
+    machine.run(&["intermediate.orders"]);
     machine.preview(&orders);
     machine.env = "dev-ana";
     machine.preview(&orders);
-    machine.run(&["orders"]);
+    machine.run(&["intermediate.orders"]);
     machine.preview(&orders);
-    machine.plan(&["orders"]);
+    machine.plan(&["intermediate.orders"]);
     assert_story!(machine, "own_raw");
 }
 
@@ -134,12 +169,17 @@ fn mg_req_0604_a_type_no_run_carries_is_found_through_raw() {
         "INSERT INTO sales VALUES (1, 10)",
     ];
     sold(&machine, &made);
-    machine.run(&["orders"]);
+    machine.run(&["intermediate.orders"]);
+    machine.write(
+        "code/models/apart.model.yaml",
+        "pauta: 1\nname: intermediate.apart\ninputs: {sales: raw.sales}\n\
+         code: {duckdb: apart.sql}\ncolumns: {odd: json}\n",
+    );
     machine.write(
         "code/models/apart.sql",
-        "SELECT id::VARIANT AS odd FROM raw.till__sales\n",
+        "SELECT id::VARIANT AS odd FROM sales\n",
     );
-    machine.plan(&["apart"]);
+    machine.plan(&["intermediate.apart"]);
     machine.check();
     assert_story!(machine, "carried");
 }
@@ -149,6 +189,7 @@ const LABELLED: &str = "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"<
                   [tables.sales]\nkey = \"id\"\n[pii]\n\
                   \"sales.phone\" = { allow = true, reason = \"support\" }\n";
 
+// size: one project over its loads, one after the other
 /// What the loads and the detector of personal data say is in the report of the run, and the
 /// examples of a failed test hide the values of a labelled column under the key.
 #[test]
@@ -171,22 +212,44 @@ fn mg_req_0406_a_run_says_what_its_loads_found() {
          format = \"csv\"\ncolumns = { id = \"BIGINT\" }\n",
     );
     machine.write(
-        "code/models/noted.sql",
-        "SELECT _load_id FROM raw.files__notes\n",
+        "code/sources/notes.model.yaml",
+        "pauta: 1\nname: raw.notes\nexternal: true\ncolumns: {id: int64, _load_id: string}\n",
+    );
+    machine.write(
+        "code/models/noted.model.yaml",
+        "pauta: 1\nname: intermediate.noted\ninputs: {notes: raw.notes}\n\
+         code: {duckdb: noted.sql}\ncolumns: {_load_id: string}\n",
+    );
+    machine.write("code/models/noted.sql", "SELECT _load_id FROM notes\n");
+    machine.write(
+        "code/sources/sales.model.yaml",
+        "pauta: 1\nname: raw.sales\nexternal: true\n\
+         columns: {id: int64, amount: int64, phone: {type: string, personal_data: true}}\n",
+    );
+    machine.write(
+        "code/models/apart.model.yaml",
+        "pauta: 1\nname: intermediate.apart\ninputs: {sales: raw.sales}\n\
+         code: {duckdb: apart.sql}\n\
+         columns: {id: int64, phone: {type: string, personal_data: true}, \
+         shown: {type: int64, required: true}}\n",
+    );
+    machine.write(
+        "code/models/after.model.yaml",
+        &SHOP[13].1.replace("int32", "int64"),
     );
     machine.write(
         "code/models/apart.sql",
-        "SELECT id, phone FROM raw.till__sales\n",
-    );
-    machine.write(
-        "code/models/mergus.toml",
-        "[apart]\nwarnings = { expect = [\"id > 1\"] }\n",
+        "SELECT id, phone, nullif(id, 1) AS shown FROM sales\n",
     );
     machine
         .files
         .create_dir_all(&machine.directory.join("files"))
         .unwrap();
-    machine.run(&["apart", "noted"]);
+    // No file matches: nothing is there to read.
+    machine.run(&["intermediate.apart", "intermediate.noted"]);
+    let notes = machine.directory.join("files/notes.csv");
+    machine.files.write(&notes, b"id\n1\n").unwrap();
+    machine.run(&["intermediate.apart", "intermediate.noted"]);
     let key = "k".repeat(32);
     machine.keychain = SimKeychain::with_entries([("mergus", "pii_key", key)]);
     sold(
@@ -198,7 +261,7 @@ fn mg_req_0406_a_run_says_what_its_loads_found() {
              FROM range(3, 60) AS r(i)",
         ],
     );
-    machine.run(&["apart", "noted"]);
+    machine.run(&["intermediate.apart", "intermediate.noted"]);
     assert_story!(machine, "found");
 }
 
@@ -209,10 +272,18 @@ fn mg_req_0526_3_a_stored_result_is_not_computed_again() {
         SHOP[0],
         SHOP[1],
         (
-            "code/models/cities.sql",
-            "SELECT id, city FROM raw.seed__codes\n",
+            "code/sources/seed__codes.model.yaml",
+            "pauta: 1\nname: raw.seed__codes\nexternal: true\ncolumns: {id: int64, city: string}\n",
         ),
-        ("code/models/mergus.toml", "[cities]\nmaterialize = true\n"),
+        (
+            "code/models/cities.model.yaml",
+            "pauta: 1\nname: intermediate.cities\ninputs: {seed__codes: raw.seed__codes}\n\
+             code: {duckdb: cities.sql}\ncolumns: {id: int64, city: string}\n",
+        ),
+        (
+            "code/models/cities.sql",
+            "SELECT id, city FROM seed__codes\n",
+        ),
     ]);
     if !machine.has_ducklake() {
         return;

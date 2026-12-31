@@ -7,7 +7,7 @@ use mergus_load::{
     DEFAULT_RETENTION, LOADS, expire_raw, raw_off_sources, raw_retention, show_retention,
     source_retention,
 };
-use mergus_project::{ConfigFile, Configuration, Parameters, Source};
+use mergus_project::{ConfigFile, Configuration, Source};
 use serde_json::{Value, json};
 
 use super::memory::Memory;
@@ -36,7 +36,6 @@ pub(crate) fn configuration(sources: &[(&str, Value)]) -> Configuration {
                 file: file(&format!("code/sources/{name}.toml"), value.clone()),
             })
             .collect(),
-        parameters: Parameters::default(),
         own_store: None,
         environment: None,
     }
@@ -66,21 +65,18 @@ fn mg_req_0513_loads_are_immutable_versions() {
 #[cfg(test)]
 fn versions_unchanged(raw: &Memory) {
     assert_eq!(raw.commits(), 3);
-    assert_eq!(ints(&raw.at("raw.erp__sales", 1), "sale_id"), [1]);
-    assert_eq!(ints(&raw.at("raw.erp__sales", 2), "sale_id"), [1, 2]);
-    assert_eq!(ints(&raw.at("raw.erp__sales__changes", 1), "sale_id"), [1]);
+    assert_eq!(ints(&raw.at("raw.sales", 1), "sale_id"), [1]);
+    assert_eq!(ints(&raw.at("raw.sales", 2), "sale_id"), [1, 2]);
+    assert_eq!(ints(&raw.at("raw.sales__changes", 1), "sale_id"), [1]);
+    assert_eq!(ints(&raw.at("raw.sales__changes", 2), "sale_id"), [1, 1, 2]);
     assert_eq!(
-        ints(&raw.at("raw.erp__sales__changes", 2), "sale_id"),
-        [1, 1, 2]
-    );
-    assert_eq!(
-        ints(&raw.at("raw.erp__sales__changes", 3), "sale_id"),
+        ints(&raw.at("raw.sales__changes", 3), "sale_id"),
         [1, 1, 2, 3]
     );
     // A run only appends to `__changes` and replaces the current table; it never expires.
     assert!(raw.writes.iter().all(|(table, mode)| match mode {
-        WriteMode::Append => table == "raw.erp__sales__changes" || table == LOADS,
-        _ => table == "raw.erp__sales",
+        WriteMode::Append => table == "raw.sales__changes" || table == LOADS,
+        _ => table == "raw.sales",
     }));
 }
 

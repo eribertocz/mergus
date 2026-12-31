@@ -1,1 +1,0 @@
-FROM stg_orders

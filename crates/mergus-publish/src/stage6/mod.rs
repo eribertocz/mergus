@@ -328,6 +328,7 @@ fn failed(step: PublicationStep, name: &str, code: &'static str, message: Text) 
 /// A failure of a step of stage 6, naming `name`, with `code`.
 fn failure(name: &str, code: &'static str, message: Text) -> StepFailure {
     StepFailure {
+        rule: None,
         name: name.to_owned(),
         code: Some(code),
         message,

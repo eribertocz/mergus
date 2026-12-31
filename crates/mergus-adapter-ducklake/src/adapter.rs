@@ -14,7 +14,7 @@ use mergus_adapter::{
 };
 use mergus_contracts::canonical_json;
 use mergus_ports::{
-    Clock, Database, DatabaseConnection, DuckLakeAccess, DuckLakeCatalog, SqlText, SqlValue,
+    Clock, Database, DatabaseConnection, DuckLakeAccess, DuckLakeCatalog, SqlText, SqlValue, types,
 };
 use serde_json::json;
 
@@ -190,10 +190,7 @@ pub(crate) fn described(
     let fields = columns
         .iter()
         .map(|column| {
-            sql::TYPES
-                .iter()
-                .find(|(_, stored)| stored.as_str() == sql::stored_name(&column.data_type))
-                .map(|(data_type, _)| Field::new(&column.name, data_type.clone(), true))
+            types::field(&column.name, &column.data_type)
                 .ok_or_else(|| DuckLakeError::UnexpectedRows(query.to_string()))
         })
         .collect::<Result<Vec<Field>, DuckLakeError>>()?;
@@ -233,10 +230,7 @@ impl StorageAdapter for DuckLakeAdapter {
             versioning: Versioning::Native,
             multi_table_transactions: true,
             concurrent_clients: true,
-            exact_types: sql::TYPES
-                .iter()
-                .map(|(data_type, _)| data_type.clone())
-                .collect(),
+            exact_types: sql::exact_types(),
             write_modes: WRITE_MODES.to_vec(),
         }
     }

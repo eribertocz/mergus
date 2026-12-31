@@ -218,7 +218,10 @@ impl DatabaseConnection for Busy {
         } else if self.is_contended {
             Err(PortError::Contended { detail })
         } else {
-            Err(PortError::Refused(detail))
+            Err(PortError::Refused {
+                said: detail,
+                line: None,
+            })
         }
     }
 

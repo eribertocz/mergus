@@ -15,10 +15,10 @@ use mergus_ports::{
     Database, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem, Operation, Place,
     PortError, PortName, Process, ProcessCommand, ProcessOutput,
 };
-use mergus_sim::{SimFileSystem, SimKeychain, SimRandom};
+use mergus_sim::{SimFileSystem, SimKeychain, SimRandom, WrittenModel};
 use serde_json::{Value, json};
 
-use super::{NoInput, Outcome, ROOT, Setup, project};
+use super::{NoInput, Outcome, ROOT, Setup, declare, project};
 
 /// The `model_hash` the fake Menura prints.
 pub(crate) const MODEL_HASH: &str =
@@ -119,22 +119,42 @@ fn validation(args: &[String]) -> Value {
 
 /// A source (raw), intermediate models and gold models; the source is not read, so the run
 /// extracts nothing.
-const MODELS: [(&str, &str); 6] = [
+const MODELS: [(&str, &str); 10] = [
     (
         "code/sources/shop.toml",
         "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"shop\" }\n[tables.orders]\n",
+    ),
+    (
+        "code/models/stg_orders.model.yaml",
+        "pauta: 1\nname: intermediate.stg_orders\ncode: {duckdb: stg_orders.sql}\n\
+         columns: {id: int32}\n",
     ),
     (
         "code/models/stg_orders.sql",
         "SELECT 1 AS id UNION ALL SELECT 2 AS id UNION ALL SELECT 3 AS id",
     ),
     (
+        "code/models/marts/gold/not_gold.model.yaml",
+        "pauta: 1\nname: intermediate.not_gold\ninputs: {stg_orders: intermediate.stg_orders}\n\
+         code: {duckdb: not_gold.sql}\ncolumns: {id: int32}\n",
+    ),
+    (
         "code/models/marts/gold/not_gold.sql",
         "SELECT id FROM stg_orders",
     ),
     (
+        "code/models/gold/sales/orders.model.yaml",
+        "pauta: 1\nname: gold.sales.orders\ninputs: {stg_orders: intermediate.stg_orders}\n\
+         code: {duckdb: orders.sql}\ncolumns: {id: int32}\n",
+    ),
+    (
         "code/models/gold/sales/orders.sql",
         "SELECT id FROM stg_orders",
+    ),
+    (
+        "code/models/gold/finance/revenue.model.yaml",
+        "pauta: 1\nname: gold.finance.revenue\ninputs: {stg_orders: intermediate.stg_orders}\n\
+         code: {duckdb: revenue.sql}\ncolumns: {\"n\": int64}\n",
     ),
     (
         "code/models/gold/finance/revenue.sql",
@@ -296,18 +316,17 @@ fn mg_req_0719_failed_stage6_publishes_nothing() {
         return;
     };
     let files = publishing(&gold);
-    let checks = "[orders.checks]\naccepted_values = { id = [1, 2] }\n";
-    files
-        .write(
-            &Path::new(ROOT).join("code/models/gold/sales/mergus.toml"),
-            checks.as_bytes(),
-        )
-        .unwrap();
+    // Each `id` comes twice.
+    let sql = "SELECT id FROM stg_orders UNION ALL SELECT id FROM stg_orders";
+    let stg = ["intermediate.stg_orders"];
+    let orders = WrittenModel::sql("gold.sales.orders", &stg, &["id: int32"], sql);
+    let orders = orders.with("key: [id]").at("code/models/gold/sales");
+    declare(&files, &[orders]);
     let outcome = run_on(&files, &database, 7, &["run", "--json"]);
     assert_ne!(outcome.exit, 0, "{outcome:?}");
     let diagnostics = outcome.of("diagnostic");
     assert_eq!(diagnostics.len(), 1, "{outcome:?}");
-    assert_eq!(diagnostics[0]["code"], "MG-0804", "{outcome:?}");
+    assert_eq!(diagnostics[0]["code"], "MG-0660", "{outcome:?}");
     assert_eq!(outcome.exit, 2, "{outcome:?}");
     let finished = outcome.of("run_finished");
     assert_eq!(finished[0]["exit_code"], outcome.exit);

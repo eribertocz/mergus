@@ -3,8 +3,6 @@
 
 mod stored;
 
-use std::sync::LazyLock;
-
 use arrow::datatypes::{DataType, Field, Schema, TimeUnit};
 use mergus_ports::types::duckdb_type;
 use mergus_ports::{SqlText, quote_identifier, quote_qualified, sql};
@@ -13,13 +11,13 @@ use crate::DuckLakeError;
 
 pub(crate) use stored::{
     HAS_TABLE, MERGUS_SCHEMA, STORED_TABLE, create_filled, create_stored, delete_stored,
-    drop_table, insert_stored, intermediate, read_all, stored_environment, stored_rows, use_stored,
+    drop_table, insert_stored, intermediate, read_all, stored_environment, stored_rows,
 };
 
-/// The Arrow types the adapter stores exactly, with their DuckDB type: the ones a run carries
-/// (MG-REQ-0604), by the one table of types, every instant with a time zone in UTC, and every
-/// decimal DuckDB stores, of precision 1 to 38.
-pub(crate) static TYPES: LazyLock<Vec<(DataType, SqlText)>> = LazyLock::new(|| {
+/// The scalar Arrow types the adapter stores exactly: the ones a run carries (MG-REQ-0604), by the
+/// one table of types, every instant with a time zone in UTC, and every decimal DuckDB stores, of
+/// precision 1 to 38. A list, a struct or a map of them is stored exactly too.
+pub(crate) fn exact_types() -> Vec<DataType> {
     let units = [
         TimeUnit::Microsecond,
         TimeUnit::Second,
@@ -33,30 +31,16 @@ pub(crate) static TYPES: LazyLock<Vec<(DataType, SqlText)>> = LazyLock::new(|| {
     let decimals = (1..=MAX_DECIMAL_PRECISION).flat_map(|precision| {
         (0..=precision).map(move |scale| DataType::Decimal128(precision, scale.cast_signed()))
     });
-    FIXED
-        .into_iter()
-        .chain(instants)
-        .chain(decimals)
-        .filter_map(|data_type| {
-            let stored = match data_type {
-                DataType::Timestamp(TimeUnit::Microsecond, Some(_)) => sql!("TIMESTAMPTZ"),
-                _ => duckdb_type(&data_type)?,
-            };
-            Some((data_type, stored))
-        })
+    let all = FIXED.into_iter().chain(instants).chain(decimals);
+    all.filter(|data_type| storage_type(&Field::new("", data_type.clone(), true)).is_some())
         .collect()
-});
+}
 
-/// The DuckDB type the adapter stores a column of `data_type` as, `None` for a type it does
-/// not store exactly: the one mapping of Arrow types to gold storage types. An instant is
-/// stored without the zone it is shown in.
+/// The DuckDB type the adapter stores the column `field` as, `None` for one it does not store
+/// exactly. An instant is stored without the zone it is shown in.
 #[must_use]
-pub fn storage_type(data_type: &DataType) -> Option<&'static SqlText> {
-    let data_type = in_utc(data_type);
-    TYPES
-        .iter()
-        .find(|(stored, _)| *stored == data_type)
-        .map(|(_, duckdb_type)| duckdb_type)
+pub fn storage_type(field: &Field) -> Option<SqlText> {
+    duckdb_type(field)
 }
 
 /// `data_type`, an instant with a time zone in UTC, as the adapter gives it back.
@@ -65,14 +49,6 @@ pub fn in_utc(data_type: &DataType) -> DataType {
     match data_type {
         DataType::Timestamp(unit, Some(_)) => DataType::Timestamp(*unit, Some(UTC.into())),
         other => other.clone(),
-    }
-}
-
-/// The name [`TYPES`] gives the DuckDB type `described`, which a description spells out.
-pub(crate) fn stored_name(described: &str) -> &str {
-    match described {
-        "TIMESTAMP WITH TIME ZONE" => "TIMESTAMPTZ",
-        name => name,
     }
 }
 
@@ -145,15 +121,14 @@ pub(crate) const ROLLBACK: SqlText = sql!("ROLLBACK");
 ///
 /// # Errors
 ///
-/// Fails with [`DuckLakeError::UnsupportedType`] for a column of a type not in [`TYPES`].
+/// Fails with [`DuckLakeError::UnsupportedType`] for a column of a type not stored exactly.
 pub(crate) fn create_stage(stage: &str, schema: &Schema) -> Result<SqlText, DuckLakeError> {
     let mut columns = Vec::new();
     for field in schema.fields() {
-        let duckdb_type =
-            storage_type(field.data_type()).ok_or_else(|| DuckLakeError::UnsupportedType {
-                column: field.name().clone(),
-                data_type: field.data_type().clone(),
-            })?;
+        let duckdb_type = storage_type(field).ok_or_else(|| DuckLakeError::UnsupportedType {
+            column: field.name().clone(),
+            data_type: field.data_type().clone(),
+        })?;
         let name = quote_identifier(field.name());
         columns.push(sql!("{name} {duckdb_type}", name, duckdb_type));
     }
@@ -205,13 +180,12 @@ pub(crate) fn column_names(target: &SqlText) -> SqlText {
 ///
 /// # Errors
 ///
-/// Fails with [`DuckLakeError::UnsupportedType`] for a column of a type not in [`TYPES`].
+/// Fails with [`DuckLakeError::UnsupportedType`] for a column of a type not stored exactly.
 pub(crate) fn add_column(target: &SqlText, field: &Field) -> Result<SqlText, DuckLakeError> {
-    let duckdb_type =
-        storage_type(field.data_type()).ok_or_else(|| DuckLakeError::UnsupportedType {
-            column: field.name().clone(),
-            data_type: field.data_type().clone(),
-        })?;
+    let duckdb_type = storage_type(field).ok_or_else(|| DuckLakeError::UnsupportedType {
+        column: field.name().clone(),
+        data_type: field.data_type().clone(),
+    })?;
     let column = quote_identifier(field.name());
     let sql = sql!(
         "ALTER TABLE {target} ADD COLUMN {column} {duckdb_type}",

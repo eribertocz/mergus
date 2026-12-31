@@ -5,7 +5,7 @@ use mergus_cycle::StepRequest;
 use super::{Machine, assert_story};
 
 /// A project of a seed, a source read in place and a model that joins them.
-const SHOP: [(&str, &str); 5] = [
+const SHOP: [(&str, &str); 10] = [
     (
         "code/project.toml",
         "name = \"shop\"\n[warehouse]\nlocation = \"<directory>/raw\"\n\
@@ -19,14 +19,34 @@ const SHOP: [(&str, &str); 5] = [
          [tables.shops]\nkey = \"id\"\ndeletes = \"none\"\n",
     ),
     (
-        "code/models/cities.sql",
-        "SELECT c.city, s.amount, p.name FROM raw.till__sales s JOIN raw.seed__codes c USING (id) \
-         JOIN raw.till__shops p USING (id)\n",
+        "code/sources/sales.model.yaml",
+        "pauta: 1\nname: raw.sales\nexternal: true\ncolumns: {id: int64, amount: int64}\n",
     ),
     (
-        "code/models/sold.sql",
-        "SELECT id, amount FROM raw.till__sales\n",
+        "code/sources/seed__codes.model.yaml",
+        "pauta: 1\nname: raw.seed__codes\nexternal: true\ncolumns: {id: int64, city: string}\n",
     ),
+    (
+        "code/sources/shops.model.yaml",
+        "pauta: 1\nname: raw.shops\nexternal: true\ncolumns: {id: int64, name: string}\n",
+    ),
+    (
+        "code/models/cities.model.yaml",
+        "pauta: 1\nname: intermediate.cities\n\
+         inputs: {sales: raw.sales, seed__codes: raw.seed__codes, shops: raw.shops}\n\
+         code: {duckdb: cities.sql}\ncolumns: {city: string, amount: int64, name: string}\n",
+    ),
+    (
+        "code/models/cities.sql",
+        "SELECT c.city, s.amount, p.name FROM sales s JOIN seed__codes c USING (id) \
+         JOIN shops p USING (id)\n",
+    ),
+    (
+        "code/models/sold.model.yaml",
+        "pauta: 1\nname: intermediate.sold\ninputs: {sales: raw.sales}\n\
+         code: {duckdb: sold.sql}\ncolumns: {id: int64, amount: int64}\n",
+    ),
+    ("code/models/sold.sql", "SELECT id, amount FROM sales\n"),
 ];
 
 #[test]
@@ -45,7 +65,7 @@ fn mg_req_0517_1_a_source_is_read_in_place_beside_raw() {
     );
     machine.run(&[]);
     machine.preview(&StepRequest {
-        model: "cities",
+        model: "intermediate.cities",
         step: None,
         offset: 0,
         limit: 10,
@@ -67,9 +87,9 @@ fn mg_req_1052_1_a_source_in_place_verifies_its_connection() {
          raw = false\n[tables.sales]\nkey = \"id\"\ndeletes = \"none\"\n\
          [tables.shops]\nkey = \"id\"\ndeletes = \"none\"\n",
     );
-    machine.run(&["sold"]);
+    machine.run(&["intermediate.sold"]);
     let unverified = "host=db.shop.example sslmode=disable";
     machine.keychain = mergus_sim::SimKeychain::with_entries([("mergus", "till", unverified)]);
-    machine.run(&["sold"]);
+    machine.run(&["intermediate.sold"]);
     assert_story!(machine, "unverified");
 }

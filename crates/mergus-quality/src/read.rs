@@ -1,4 +1,4 @@
-//! The tests of a model, from its effective options (MG-REQ-0333, MG-REQ-0806).
+//! The tests of a model, from its effective options (MG-REQ-0806).
 
 use mergus_contracts::{Text, Told, displayed, text};
 use std::collections::BTreeSet;
@@ -97,7 +97,8 @@ pub fn named_models(model: &ModelOptions, models: &BTreeSet<String>) -> BTreeSet
 }
 
 /// Checks the tests of every model of `models`, the whole project (MG-REQ-0806.7), and returns
-/// for each, in order, the texts its fingerprint takes (MG-REQ-0806.8).
+/// for each, in order, the texts its fingerprint takes (MG-REQ-0806.8): what a `mergus.toml` says of
+/// the health of a table is not there, for it changes no row (MG-REQ-0391.3).
 ///
 /// # Errors
 ///
@@ -118,7 +119,8 @@ pub fn model_tests(
     for model in models {
         match read_checks(model, &context) {
             Ok(entries) => {
-                tests.push(texts(entries.iter().map(|entry| &entry.check)));
+                let checks = entries.iter().map(|entry| &entry.check);
+                tests.push(texts(checks.filter(|check| !check.test.is_health())));
             }
             Err(ReadError::Port(error)) => return Err(LayoutError::Port(error)),
             Err(ReadError::Invalid(errors)) => {

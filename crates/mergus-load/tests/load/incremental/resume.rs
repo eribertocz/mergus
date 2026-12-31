@@ -25,7 +25,7 @@ fn mg_req_0418_extraction_resumes_from_last_chunk() {
     world
         .load(&mut attached, &source, &table, Some(2), Some(2))
         .unwrap_err();
-    assert_eq!(world.store.at("raw.erp__sales__changes", 2).num_rows(), 4);
+    assert_eq!(world.store.at("raw.sales__changes", 2).num_rows(), 4);
     let unfinished = world.every_change();
     assert_eq!(versions(&unfinished).len(), 4);
     let load_id = texts(&unfinished, "_load_id")[0].clone().unwrap();
@@ -336,7 +336,7 @@ fn mg_req_0542_load_mark_written_with_its_rows() {
         for version in 1..=last {
             // Each chunk is a commit of its own (MG-REQ-0418.1), of a load that is not finished
             // yet; the last rows are those of the current table.
-            let rows = world.store.held("raw.erp__sales", version);
+            let rows = world.store.held("raw.sales", version);
             let marks = world.store.held("mergus.loads", version);
             assert_eq!(marks == 1, rows == 5, "crash {crash}, version {version}");
         }

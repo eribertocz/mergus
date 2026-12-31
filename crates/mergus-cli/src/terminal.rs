@@ -218,10 +218,21 @@ impl Listener for Terminal<'_> {
             let name = event.value()["command"].as_str().unwrap_or_default();
             self.command = Command::named(name);
         }
-        // `--version` and `--help` print text in every style (MG-REQ-1354.1).
+        // `--version` and `--help` are no events in any style (MG-REQ-1354.1).
         match message {
-            Message::Outcome(Outcome::Version(version)) => {
-                return write(&mut self.stdout, &format!("{BINARY} {version}\n"));
+            Message::Outcome(Outcome::Version {
+                mergus,
+                pauta,
+                pauta_commit,
+            }) => {
+                let shown = if self.style.mode == Mode::Events {
+                    // For a program, with the Pauta that this version follows (MG-REQ-0600.1).
+                    let pauta = json!({ "version": pauta, "commit": pauta_commit });
+                    json!({ "mergus": mergus, "pauta": pauta }).to_string()
+                } else {
+                    format!("{BINARY} {mergus}")
+                };
+                return write(&mut self.stdout, &format!("{shown}\n"));
             }
             Message::Outcome(Outcome::Help(help)) => {
                 return write(&mut self.stdout, &help.render(self.style.language));

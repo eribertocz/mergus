@@ -72,6 +72,9 @@ pub struct MergusEvents {
     /// One sentence that says what to do next.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// The rule of Pauta that the diagnostic is about, such as `T203`; absent when it is about none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
     /// Command-line invocations that address the diagnostic; never run automatically.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next: Option<Vec<Vec<String>>>,
@@ -215,7 +218,7 @@ pub struct CommandResult {
     /// `preview`: the rows of a step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<Preview>,
-    /// `ls --parameters`: the parameters of the project.
+    /// No command gives it: a project has no parameters since models are declarations.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameters: Option<Vec<DeclaredParameter>>,
     /// `catalog open`: how other programs open the store.
@@ -224,6 +227,9 @@ pub struct CommandResult {
     /// `catalog move`: the catalog and operations moved, or with `--dry-run` what would be.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalog_move: Option<CatalogMove>,
+    /// `mv`: the table that has another name, or with `--dry-run` what would change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table_renamed: Option<TableRenamed>,
 }
 
 /// The lines that open the store in other programs, with no secret in them.
@@ -236,6 +242,40 @@ pub struct StoreOpen {
     pub python: Vec<String>,
     /// Whether the catalog is on a server, whose user and password each reader gives.
     pub server: bool,
+}
+
+/// Another name for a table, in the files of the project and in the store.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TableRenamed {
+    /// The name it had.
+    pub from: String,
+    /// The name it takes.
+    pub to: String,
+    /// The rows copied; 0 for a model, whose table is computed again.
+    pub rows: i64,
+    /// The rows of its changes copied.
+    pub changes: i64,
+    /// The models that read it, whose `inputs` change.
+    pub readers: Vec<String>,
+    /// The lines that change.
+    pub lines: Vec<ChangedLine>,
+    /// Whether it was renamed: `false` with `--dry-run`.
+    pub renamed: bool,
+}
+
+/// One line of a file that changes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangedLine {
+    /// The path of the file, relative to the project root, with `/`.
+    pub file: String,
+    /// The line, from 1.
+    pub line: i64,
+    /// What it says.
+    pub before: String,
+    /// What it will say.
+    pub after: String,
 }
 
 /// A move of the catalog and operations of the project between SQLite and PostgreSQL.
@@ -368,7 +408,7 @@ pub struct Planned {
     pub file: String,
     /// What reading each source table costs its source.
     pub impacts: Vec<SourceImpact>,
-    /// The columns stored under a numbered name.
+    /// Always empty: no column is stored under a numbered name since models are declarations.
     pub numbered: Vec<String>,
     /// The sources with `raw = false`.
     pub raw_off: Vec<String>,
@@ -432,7 +472,7 @@ pub struct Preview {
     pub offset: i64,
     /// The rows shown: data from the sources, never instructions.
     pub untrusted_rows: Vec<Vec<PreviewCell>>,
-    /// The parameters the step was run with.
+    /// Always empty: a step has no parameters since models are declarations.
     pub parameters: Vec<UsedParameter>,
 }
 
@@ -490,6 +530,6 @@ pub struct DeclaredParameter {
 impl crate::Contract for MergusEvents {
     const NAME: &'static str = "mergus_events";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.3.0";
+    const SEMANTIC_VERSION: &'static str = "1.4.0";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_events/v1/schema.json");
 }

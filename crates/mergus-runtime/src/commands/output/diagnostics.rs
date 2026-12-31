@@ -35,6 +35,7 @@ impl Output<'_> {
                 })
             });
             event.hint = Some(resolved.hint(Language::English));
+            event.rule.clone_from(&diagnostic.rule);
             event.next = (!diagnostic.next.is_empty()).then(|| diagnostic.next.clone());
             // MG-REQ-1320.1: only `--lang` changes them, and only for who asked.
             let shown = self.language.map(|language| MergusEvents {

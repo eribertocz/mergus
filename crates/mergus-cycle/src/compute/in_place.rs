@@ -1,8 +1,6 @@
 //! The sources a model reads in place, those with `raw = false`, attached read-only in its
-//! segment, or in that of each such input of a `.py` model, and read as `raw.<source>__<table>` (MG-REQ-0517.1).
-//!
-//! The tables a model reads of the store are views of `raw.<table>` like those of the sources, so
-//! that `raw` names one schema, whatever name the store is attached as.
+//! segment, or in that of each such input of a `.py` model (MG-REQ-0517.1), and where each raw
+//! table that a segment reads is, in the store or in its source.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -46,7 +44,7 @@ pub(crate) fn read_in_place<'r>(
         .collect()
 }
 
-/// What a segment that reads `inputs` attaches and the tables it reads as `raw.<name>`: each
+/// What a segment that reads `inputs` attaches and where each raw table of them is: each
 /// source of the tables `off` of them, and those of the store when it `reads_store`.
 ///
 /// # Errors
@@ -72,30 +70,27 @@ pub(crate) fn in_place(
             }
         };
         attached.tables.push(InPlaceTable {
-            name: unqualified(&table.table),
+            name: table.table.clone(),
             place: vec![alias, table.source_table.clone()],
         });
     }
     if reads_store {
-        attached.tables.extend(raw_views(inputs, off));
+        attached.tables.extend(in_store(inputs, off));
     }
     Ok(attached)
 }
 
 /// The table of the store of each raw table of `inputs`, other than the tables `off`, read in
 /// place.
-fn raw_views(inputs: &[String], off: &[&RawOffTable]) -> Vec<InPlaceTable> {
+fn in_store(inputs: &[String], off: &[&RawOffTable]) -> Vec<InPlaceTable> {
     let read: BTreeSet<&str> = off.iter().map(|table| table.table.as_str()).collect();
     inputs
         .iter()
         .map(|input| input.to_lowercase())
         .filter(|input| is_raw(input) && !read.contains(input.as_str()))
-        .map(|input| {
-            let name = unqualified(&input);
-            InPlaceTable {
-                place: vec![STORE.to_owned(), RAW.to_owned(), name.clone()],
-                name,
-            }
+        .map(|input| InPlaceTable {
+            place: vec![STORE.to_owned(), RAW.to_owned(), unqualified(&input)],
+            name: input,
         })
         .collect()
 }

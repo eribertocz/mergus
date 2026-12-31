@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use super::Stores;
 use mergus_contracts::names::MENURA_PROGRAM;
 use mergus_ports::{FileSystem, PortError};
-use mergus_project::{Configuration, ReadProject, Warehouse};
+use mergus_project::{Configuration, Model, ReadProject, Warehouse};
 
 /// The code of a publishing run whose project has a semantic model half set up: files under
 /// `ossie/` and no valid `code/ossie/latest` (MG-REQ-0719.4, MG-REQ-0751.3).
@@ -98,7 +98,7 @@ pub fn publication_target(
         .layout
         .models
         .iter()
-        .any(|model| model.published_name().is_some());
+        .any(|model| Model::is_published(&model.name));
     if !has_gold_model {
         return Ok(None);
     }

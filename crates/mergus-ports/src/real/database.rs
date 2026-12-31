@@ -17,8 +17,8 @@ use duckdb::Connection;
 use crate::quote::quote_identifier;
 use crate::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
-    Extension, LoadedExtension, MacroRun, Message, Operation, PortError, Resources, ResultColumn,
-    SessionLimit, SessionLock, SqlText, SqlValue, message, sql,
+    Extension, LoadedExtension, Message, Operation, PortError, Resources, ResultColumn,
+    SessionLimit, SessionLock, SqlText, SqlValue, message, said_of, sql,
 };
 use locked::checked;
 use protection::not_loaded;
@@ -35,9 +35,6 @@ mod locked;
 mod missing;
 mod protection;
 mod resources;
-mod sandbox;
-#[cfg(test)]
-mod sandbox_tests;
 mod store;
 #[cfg(test)]
 mod store_tests;
@@ -209,12 +206,6 @@ impl Database for RealDatabase {
 
     fn session_limit(&self) -> Option<SessionLimit> {
         self.limit
-    }
-
-    /// Opens the session with the configuration of every connection, then turns external
-    /// access off and locks the configuration.
-    fn run_macros(&self, script: &SqlText) -> Result<MacroRun, PortError> {
-        sandbox::run(self.config()?, script)
     }
 }
 
@@ -499,13 +490,16 @@ const UNPREPARED: [&str; 11] = [
 ];
 
 /// Converts a DuckDB error of a query DuckDB only prepares into [`PortError::Refused`] when
-/// its text caused it, keeping DuckDB's message without the statement it quotes, else into
+/// its text caused it, keeping DuckDB's message and its line without the statement it quotes, else into
 /// [`PortError::Failed`].
 fn unprepared(error: duckdb::Error) -> PortError {
     let text = error.to_string();
     if UNPREPARED.iter().any(|kind| text.starts_with(kind)) {
-        let message = text.split("\n\nLINE ").next().unwrap_or(&text);
-        PortError::Refused(message.trim_end().to_owned())
+        let (said, line) = said_of(&text);
+        PortError::Refused {
+            said: said.trim_end().to_owned(),
+            line,
+        }
     } else {
         failed(error)
     }

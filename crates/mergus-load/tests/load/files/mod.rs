@@ -156,7 +156,7 @@ fn duplicates_and_moves(world: &mut World, orders: &mergus_project::Source) {
     assert_eq!(
         world
             .store
-            .at("raw.exports__orders", world.store.commits())
+            .at("raw.orders", world.store.commits())
             .num_rows(),
         3
     );

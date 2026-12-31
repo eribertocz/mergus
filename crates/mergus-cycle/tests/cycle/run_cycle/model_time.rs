@@ -23,8 +23,25 @@ use crate::run_cycle::fixture::{
 fn limited_project() -> SimFileSystem {
     project(&[
         ("code/project.toml", "name = \"sales\"\n"),
+        (
+            "code/models/stg_orders.model.yaml",
+            "pauta: 1\nname: intermediate.stg_orders\ncode: {duckdb: stg_orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
         ("code/models/stg_orders.sql", STG),
+        (
+            "code/models/orders_big.model.yaml",
+            "pauta: 1\nname: intermediate.orders_big\n\
+             inputs: {stg_orders: intermediate.stg_orders}\ncode: {duckdb: orders_big.sql}\n\
+             columns: {id: int32}\n",
+        ),
         ("code/models/orders_big.sql", BIG),
+        (
+            "code/models/orders_count.model.yaml",
+            "pauta: 1\nname: intermediate.orders_count\n\
+             inputs: {stg_orders: intermediate.stg_orders}\ncode: {duckdb: orders_count.sql}\n\
+             columns: {\"n\": int64}\n",
+        ),
         ("code/models/orders_count.sql", COUNT),
         (
             "code/models/mergus.toml",
@@ -69,7 +86,11 @@ fn ran(
         .into_iter()
         .filter_map(|event| event.strip_prefix("start ").map(str::to_owned))
         .collect();
-    (report, started, fingerprint(&planned, "stg_orders"))
+    (
+        report,
+        started,
+        fingerprint(&planned, "intermediate.stg_orders"),
+    )
 }
 
 /// A work that moves the clock `by` forward while it runs.
@@ -96,7 +117,10 @@ fn mg_req_0739_time_limit_stops_run() {
     let read_back = model_wall_times(&read(&files));
     assert_eq!(
         read_back,
-        BTreeMap::from([("orders_big".to_owned(), Duration::from_secs(10))])
+        BTreeMap::from([(
+            "intermediate.orders_big".to_owned(),
+            Duration::from_secs(10)
+        )])
     );
 
     // MG-REQ-0739.2: `orders_big` takes 11 seconds of its 10: its step and the run stop with
@@ -104,7 +128,7 @@ fn mg_req_0739_time_limit_stops_run() {
     let (report, started, stg) = ran(
         &files,
         Limits::default(),
-        &[("orders_big", Duration::from_secs(11))],
+        &[("intermediate.orders_big", Duration::from_secs(11))],
     );
     assert_eq!(report.error_code(), Some("MG-0715"));
     let Err(RunError::ModelTime(stopped)) = &report.outcome else {
@@ -113,16 +137,24 @@ fn mg_req_0739_time_limit_stops_run() {
     assert_eq!(
         stopped,
         &ModelTimeStop {
-            model: "orders_big".to_owned(),
+            model: "intermediate.orders_big".to_owned(),
             value: 10_000,
             reached: 11_000,
         }
     );
     let message = report.outcome.clone().unwrap_err().to_string();
-    for part in ["`orders_big`", "`wall_time`", "10000 ms", "11000 ms"] {
+    for part in [
+        "`intermediate.orders_big`",
+        "`wall_time`",
+        "10000 ms",
+        "11000 ms",
+    ] {
         assert!(message.contains(part), "{part}: {message}");
     }
-    assert_eq!(started, ["stg_orders", "orders_big"]);
+    assert_eq!(
+        started,
+        ["intermediate.stg_orders", "intermediate.orders_big"]
+    );
     only_stg_kept(&files, &stg);
 
     // Measured from the start of the model's step: 11 seconds of `stg_orders` before it do
@@ -131,12 +163,19 @@ fn mg_req_0739_time_limit_stops_run() {
         &limited_project(),
         Limits::default(),
         &[
-            ("stg_orders", Duration::from_secs(11)),
-            ("orders_big", Duration::from_secs(10)),
+            ("intermediate.stg_orders", Duration::from_secs(11)),
+            ("intermediate.orders_big", Duration::from_secs(10)),
         ],
     );
     assert_eq!(report.error_code(), None, "{:?}", report.outcome);
-    assert_eq!(started, ["stg_orders", "orders_big", "orders_count"]);
+    assert_eq!(
+        started,
+        [
+            "intermediate.stg_orders",
+            "intermediate.orders_big",
+            "intermediate.orders_count"
+        ]
+    );
 
     // MG-REQ-0739.1: per run, the limit is `[limits] wall_time`, which stops the run as a run
     // limit does (MG-REQ-0718).
@@ -147,7 +186,7 @@ fn mg_req_0739_time_limit_stops_run() {
     let (report, _, _) = ran(
         &limited_project(),
         run_limit,
-        &[("stg_orders", Duration::from_secs(6))],
+        &[("intermediate.stg_orders", Duration::from_secs(6))],
     );
     assert_eq!(report.error_code(), Some("MG-0705"));
     let Err(RunError::Limit(stop)) = &report.outcome else {

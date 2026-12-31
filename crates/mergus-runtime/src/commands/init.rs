@@ -164,19 +164,31 @@ const DEMO_DATA: [SqlText; 2] = [
 
 /// The files of the demo: the source, a transformation, a gold model and the Ossie model
 /// over it, named by `code/ossie/latest` (MG-REQ-0719.4).
-const DEMO_FILES: [(&str, &str); 5] = [
+const DEMO_FILES: [(&str, &str); 8] = [
     (
         "code/sources/shop.toml",
         "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"files/shop.duckdb\"\n\n\
          [tables.orders]\nkey = \"id\"\ndeletes = \"none\"\n",
     ),
     (
-        "code/models/stg_orders.sql",
-        "SELECT id, ordered_on, amount FROM raw.shop__orders\n",
+        "code/sources/orders.model.yaml",
+        include_str!("demo/sources/orders.model.yaml"),
+    ),
+    (
+        "code/models/intermediate/orders.model.yaml",
+        include_str!("demo/models/intermediate/orders.model.yaml"),
+    ),
+    (
+        "code/models/intermediate/orders.sql",
+        "SELECT id, ordered_on, amount FROM orders WHERE amount > 0\n",
+    ),
+    (
+        "code/models/gold/sales/orders.model.yaml",
+        include_str!("demo/models/gold/sales/orders.model.yaml"),
     ),
     (
         "code/models/gold/sales/orders.sql",
-        "SELECT id, ordered_on, amount FROM stg_orders WHERE amount > 0\n",
+        "SELECT id, ordered_on, amount FROM orders\n",
     ),
     ("code/ossie/latest", "shop.yaml\n"),
     ("code/ossie/shop.yaml", include_str!("demo/shop.yaml")),

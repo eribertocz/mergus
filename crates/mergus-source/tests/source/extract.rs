@@ -1,4 +1,4 @@
-//! MG-REQ-0402, MG-REQ-0403, MG-REQ-0404, MG-REQ-0411 and MG-REQ-0417: the reads of an
+//! MG-REQ-0402, MG-REQ-0387.2, MG-REQ-0404, MG-REQ-0411 and MG-REQ-0417: the reads of an
 //! extraction, checked on the statements sent to the simulated `Database` port.
 
 use std::num::NonZeroU32;
@@ -113,6 +113,7 @@ fn rows(batches: &[RecordBatch]) -> usize {
 fn table(name: &str, key: &[&str], incremental: Option<&str>) -> DeclaredTable {
     DeclaredTable {
         name: name.to_owned(),
+        raw_name: name.to_owned(),
         key: key.iter().map(|&column| column.to_owned()).collect(),
         incremental: incremental.map(str::to_owned),
     }
@@ -156,12 +157,12 @@ fn mg_req_0402_undeclared_tables_not_extracted() {
 }
 
 #[test]
-fn mg_req_0403_raw_table_names() {
+fn mg_req_0387_2_raw_table_names() {
     let expected = RawTables {
-        current: "raw.erp__sales".to_owned(),
-        changes: "raw.erp__sales__changes".to_owned(),
+        current: "raw.sales".to_owned(),
+        changes: "raw.sales__changes".to_owned(),
     };
-    assert_eq!(table("sales", &[], None).raw("erp"), expected);
+    assert_eq!(table("sales", &[], None).raw(), expected);
 
     let source = source(&json!({ "sales": {} }));
     let database = sim();

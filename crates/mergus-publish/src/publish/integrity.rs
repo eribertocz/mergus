@@ -169,6 +169,7 @@ impl Integrity {
         });
         let checks: Vec<Text> = checks.collect();
         Some(StepFailure {
+            rule: None,
             name: first.check_id.clone(),
             code: Some(INTEGRITY_BLOCKED),
             message: text!("publish-strict-integrity", checks),
@@ -208,6 +209,7 @@ pub fn run_checks(
         // A cancelled run ends as cancelled, not with this failure (MG-REQ-0905.4); a
         // parameter Mergus cannot bind is a defect of Mergus.
         let failed = |message: Text| StepFailure {
+            rule: None,
             name: check.check_id.clone(),
             code: Some(INTERNAL),
             message,

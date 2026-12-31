@@ -18,13 +18,16 @@ pub(crate) const CURRENT_PHASE: &str = "0.6";
 /// One gate of stage 4, in the order of the gate table of `run/gates.md`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Gate {
-    /// A boundary loses information (MG-REQ-0634).
+    /// A boundary loses information. Nothing checks it: a model is one step.
     TypePassport,
-    /// A step reads something undeclared, writes, attaches or uses the network (MG-REQ-0308).
+    /// A step reads something undeclared, writes, attaches or uses the network. The reader of the project
+    /// refuses it before (MG-REQ-0606).
     SqlSafety,
-    /// A published model uses undeclared non-deterministic operations (MG-REQ-0637).
+    /// A published model uses undeclared non-deterministic operations. Nothing checks it: a model
+    /// runs as it is written (MG-REQ-0630).
     Determinism,
-    /// The computed schema differs from `contracts/<model>.json` (MG-REQ-0802).
+    /// The computed schema differs from the declared one. The reader of the project says it before
+    /// (MG-REQ-0604).
     OutputContract,
     /// Menura `validate` reports errors or new `W0*` warnings (MG-REQ-0232).
     SchemaGate,

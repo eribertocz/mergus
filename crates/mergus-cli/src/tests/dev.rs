@@ -133,7 +133,16 @@ fn dev_showing(files: &SimFileSystem, args: &[&str], steps: &[Step]) -> (String,
 fn two_models() -> SimFileSystem {
     project(&[
         ("code/project.toml", PROJECT),
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
         ("code/models/orders.sql", "SELECT 1 AS id"),
+        (
+            "code/models/slow.model.yaml",
+            "pauta: 1\nname: intermediate.slow\ncode: {duckdb: slow.sql}\ncolumns: {id: int32}\n",
+        ),
         ("code/models/slow.sql", "SELECT 2 AS id"),
     ])
 }

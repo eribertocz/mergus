@@ -19,7 +19,8 @@ Commands:
   fmt              Write every SQL model of the project in its one canonical form.
   init             Create a project in the current folder.
   lineage          Show the lineage of a model or a column, with the version each node came from.
-  ls               List the selected models and why each one is selected; with `--parameters`, the parameters a step may use.
+  ls               List the selected models and why each one is selected.
+  mv               Give a table another name, in every file that says it and in the store.
   new model        Create a model file with a minimal example.
   plan             Write the plan of the selected models; execute nothing.
   preview          Show the rows of a step of a model, computed in work on all the rows of its inputs; publish nothing.
@@ -163,7 +164,6 @@ Usage: mergus dev [<options>]
 Watch the project: after each save, check it and show the rows of the saved models; publish nothing.
 
 Options:
-  --param <value>    Another value of a parameter of the project, `<name>=<value>`.
   --env <value>      The environment to work on. Default: `prod`.
   --project <value>  The folder of the project, instead of the one found from here.
   --json             Print events in JSON.
@@ -272,20 +272,37 @@ Options:
 ----
 Usage: mergus ls [<selection>...] [<options>]
 
-List the selected models and why each one is selected; with `--parameters`, the parameters a step may use.
+List the selected models and why each one is selected.
 
 Arguments:
   <selection>...  The models to select: names, `tag:<tag>`, `path:<path>`; all by default.
 
 Options:
   --exclude <selection>  The models to leave out of the selection.
-  --parameters           List the parameters a step may use instead of the models.
   --env <value>          The environment to work on. Default: `prod`.
   --project <value>      The folder of the project, instead of the one found from here.
   --json                 Print events in JSON.
   --quiet                Show only errors.
   --verbose              Add a line per stage.
   --lang <en|es>         The language of the text for a person.
+
+----
+Usage: mergus mv <table> <new_name> [<options>]
+
+Give a table another name, in every file that says it and in the store.
+
+Arguments:
+  <table>     The table, `<schema>.<table>`. Required.
+  <new_name>  The name it takes, `<schema>.<table>`. Required.
+
+Options:
+  --dry-run          Show what would change; write nothing.
+  --yes              Do not ask for confirmation.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
 
 ----
 Usage: mergus new model <name> [<options>]
@@ -337,7 +354,6 @@ Options:
   --step <value>     The step to show; the last one by default.
   --limit <number>   The most rows to show. Default: `100`.
   --offset <number>  The rows to skip before the first one shown. Default: `0`.
-  --param <value>    Another value of a parameter of the project, `<name>=<value>`.
   --env <value>      The environment to work on. Default: `prod`.
   --project <value>  The folder of the project, instead of the one found from here.
   --json             Print events in JSON.

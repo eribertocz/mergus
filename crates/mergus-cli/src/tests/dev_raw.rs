@@ -10,8 +10,12 @@ use super::{OPS_DATABASE, ROOT, Setup, project};
 fn mg_req_0526_3_a_plan_reads_the_stored_intermediates() {
     let files = project(&[
         ("code/project.toml", super::PROJECT),
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
         ("code/models/orders.sql", "SELECT 1 AS id"),
-        ("code/models/mergus.toml", "[orders]\nmaterialize = true\n"),
         // A store that was written, and is not one.
         ("warehouse/catalog.sqlite", ""),
     ]);

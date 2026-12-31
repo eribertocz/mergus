@@ -1,28 +1,11 @@
 # The texts of `mergus-project` (MG-REQ-1318).
 
 project-undeclared-environment = el entorno `{ $name }` no está declarado; el declarado más parecido es `{ $closest }`
-project-unknown = `--param`: `[parameters]` de `code/project.toml` no declara `{ $name }`{ terms-did-you-mean }
-project-invalid = `--param`: el valor de `{ $name }`, un `{ $declared }`, { $reason }
-project-other-type = `--param`: `{ $name }` es un `{ $declared }`, pero el valor es un `{ $given }`
-project-step-edit-error = `{ $path }`: { $reason }; no se escribió nada
-project-python = los pasos de un modelo `.py` se editan en su texto; guárdalo con `save_python_model`
-project-sql = un modelo `.sql` se edita paso a paso, no se guarda como un texto
-project-no-model = el proyecto no tiene un modelo `{ $detail }`
-project-no-step = el modelo no tiene un paso `{ $detail }`
-project-after-itself = el paso `{ $detail }` no se puede poner después de sí mismo
-project-empty-name = el nombre de un paso no puede estar vacío
-project-last-step = el último paso siempre es `{ $detail }`; cambia el nombre del modelo para cambiar el de su resultado
-project-columns-last = el paso `{ $detail }` tiene una lista de columnas, así que no puede ser el último paso
-project-hidden = el paso `{ $step }` leería otra tabla: una tabla o un alias dentro de él oculta `{ $name }`; pon otro nombre a uno de los dos
-project-unreadable = no se pueden leer los pasos del archivo: { $detail }
-project-duplicate-model = el modelo `{ $name }` está definido dos veces: `{ $first }` y `{ $second }`
-project-two-languages = el modelo `{ $name }` tiene dos archivos, `{ $first }` y `{ $second }`; conserva uno de ellos
 project-invalid-name = el nombre `{ $name }` de `{ $path }` ({ $kind }) no es un identificador en minúsculas; usa `{ $suggestion }`
 project-invalid-toml = `{ $path }` línea { $line } no es TOML 1.0: { $message }
 project-unknown-key = `{ $path }` línea { $line }: clave desconocida `{ $key }`{ terms-did-you-mean }
 project-invalid-value = `{ $path }` línea { $line }: clave `{ $key }`: { $message }{ terms-did-you-mean }
 project-invalid-test = `{ $path }` línea { $line }: { $message }
-project-invalid-partition = `{ $path }` línea { $line }: la clave `{ $key }` no es un período; escribe `date_trunc('<grain>', <column>)`, con el grano `day`, `week`, `month`, `quarter` o `year`
 project-expression = `{ $path }` línea { $line }: la clave `{ $key }` tiene una expresión; los valores de configuración son literales
 project-literal-secret = `{ $path }` línea { $line }: la clave `{ $key }` tiene un secreto literal; escribe en su lugar una referencia `{ "{" } secret = "<name>" { "}" }`
 project-malformed-reference = `{ $path }` línea { $line }: la clave `{ $key }` no es una referencia de secreto; escribe exactamente `{ "{" } secret = "<name>" { "}" }` o `{ "{" } file = "<path>" { "}" }`
@@ -35,14 +18,6 @@ project-invalid-ids = `{ $path }` línea { $line }: { $keyed ->
   }{ $message }
 project-duplicate-ids-entry = `{ $path }` línea { $line }: el identificador `{ $identifier }` se da a la vez a `{ $first }` y a `{ $second }`
 project-duplicate-identifier = { $first } (`{ $first_path }`) y { $second } (`{ $path }`) tienen el mismo identificador `{ $identifier }`
-project-unknown-reference = `{ $path }` línea { $line } columna { $column }: `{ $name }` no es un modelo, una tabla de un origen ni una semilla del proyecto{ terms-did-you-mean }
-project-forbidden-sql = `{ $path }` línea { $line } columna { $column }: { $construct }: no se permite; un modelo es exactamente un SELECT de solo lectura
-project-model-cycle = los modelos { $models } forman un ciclo: { $references }
-project-unpreparable-sql = `{ $path }`: DuckDB no puede preparar el modelo: { $message }
-project-positional-parameter = `{ $path }` línea { $line } columna { $column }: el parámetro `{ $written }` va por posición; los parámetros de ejecución van por nombre: `$run_date`, `$period_start` o `$period_end`
-project-forbidden-macro-file = `{ $path }`: { $reason }; un archivo de macros solo contiene instrucciones CREATE MACRO
-project-duplicate-macro = la macro `{ $name }` está definida dos veces: `{ $first }` y `{ $path }`
-project-macro-shadows-builtin = `{ $path }`: la macro `{ $name }` oculta la función propia de DuckDB `{ $builtin }`
 project-undeclared-seed = la semilla `{ $path }` no está declarada; añade `[seeds.{ $name }]` con los tipos de sus columnas a `code/project.toml`
 project-seed-without-file = `{ $path }` línea { $line }: la semilla `{ $name }` está declarada, pero falta `code/seeds/{ $name }.csv`
 project-unknown-seed-key = `{ $path }` línea { $line }: clave de semilla desconocida `{ $key }`{ terms-did-you-mean }
@@ -52,32 +27,13 @@ project-layout-invalid = el proyecto tiene { $count } { $count ->
     [one] problema
    *[other] problemas
   }
-project-parameter-invalid = `{ $path }` línea { $line }: la clave `{ $key }` { $reason }
-project-undeclared = `{ $path }` línea { $line }: clave `{ $key }`: el entorno `{ $environment }` da a `{ $name }` el tipo `{ $given }`, pero `[parameters]` no declara `{ $name }`, así que allí no tiene tipo{ terms-did-you-mean }
-project-parameter-other-type = `{ $path }` línea { $line }: clave `{ $key }`: el entorno `{ $environment }` da un `{ $given }`, pero `[parameters]` declara `{ $name }` como `{ $declared }`
-project-name-taken = `{ $path }`{ $located ->
-    [yes] { " " }línea { $line }
-   *[no] { "" }
-  }: { $object ->
-    [model] el modelo
-    [raw-table] la tabla raw
-    [step] el paso
-    [macro] la macro
-   *[seed] la semilla
-  } `{ $name }` se llama como el { $like ->
-    [run] parámetro de ejecución
-   *[project] parámetro de `code/project.toml`
-  } `{ $name }`; cambia el nombre de uno de los dos
-project-parameter-unknown = `{ $path }` línea { $line } columna { $column }: el paso `{ $step }` nombra el parámetro `{ $name }`, que { $period ->
-    [yes] solo tiene un modelo incremental con `partition_by`
-   *[no] no da ni una ejecución ni `code/project.toml`
-  }{ terms-did-you-mean }; puede usar { $usable }
-project-annotation = `{ $path }` línea { $line } columna { $column }: el argumento `{ $argument }` del paso `{ $step }` está anotado `{ $annotation }`, pero recibe un `{ $received }`
+project-undeclared = `{ $path }`: ninguna declaración nombra este archivo. Escribe `{ $declaration }` con su tabla, sus entradas y sus columnas, por ejemplo:
+    { $lines }
 project-async-step = `{ $path }` línea { $line }: el paso `{ $step }` es un `async def`; un paso es un `def` simple, o llámalo `_{ $step }` para que sea una función auxiliar privada
 project-sql-step = `{ $path }` línea { $line }: el paso `{ $step }` devuelve SQL, y un modelo `.py` es solo de Polars; escribe esa consulta como un modelo `.sql`, y lee aquí ese modelo
 project-foreign-import = `{ $path }` línea { $line } columna { $column }: el módulo `{ $module }` no se puede importar; { $fix }
 project-invalid-return = `{ $path }` línea { $line }: el paso `{ $step }` { $problem }
-project-unresolved-parameter = `{ $path }` línea { $line } columna { $column }: el parámetro `{ $parameter }` del paso `{ $step }` no es un parámetro, un paso de este archivo, un modelo, una tabla raw ni una semilla{ terms-did-you-mean }
+project-unresolved-parameter = `{ $path }` línea { $line } columna { $column }: el parámetro `{ $parameter }` del paso `{ $step }` no es un nombre de `inputs` ni una función de este archivo{ terms-did-you-mean }
 project-variadic-parameter = `{ $path }` línea { $line } columna { $column }: el parámetro `{ $parameter }` del paso `{ $step }` admite cualquier número de entradas; nombra cada entrada como un parámetro propio
 project-positional-only-parameter = `{ $path }` línea { $line } columna { $column }: el parámetro `{ $parameter }` del paso `{ $step }` es solo por posición; Mergus pasa cada entrada por nombre, así que ponlo después de la `/`
 project-step-cycle = `{ $path }` línea { $line }: los pasos { $steps } forman un ciclo
@@ -88,19 +44,6 @@ project-python-syntax = `{ $path }`{ $located ->
    *[no] { "" }
   }: no es Python válido: { $message }
 project-eager-call = `{ $path }` línea { $line } columna { $column }: `{ $call }` calcula los datos de inmediato; devuelve el LazyFrame
-project-recursive = `{ $path }` línea { $line }: los pasos de un modelo no pueden ser `WITH RECURSIVE`; escribe la expresión recursiva dentro de un paso
-project-none = `{ $path }` no tiene ningún paso; un modelo necesita al menos uno
-project-position = `{ $path }` línea { $line }: el paso { $position } se llama `{ $name }`, el nombre de otra posición; llámalo `{ $expected }`
-project-name = `{ $path }` línea { $line }: el nombre de paso `{ $name }` { $reason }; llámalo `{ $expected }`
-project-repeated = `{ $path }` línea { $line }: el nombre de paso `{ $name }` se usa dos veces en el modelo; llámalo `{ $expected }`
-project-skips-previous = `{ $path }` línea { $line }: el paso `{ $step }` no lee `{ $expected }`, el paso anterior
-project-not-before = `{ $path }` línea { $line }: el paso `{ $step }` lee `{ $name }`, que es { $itself ->
-    [yes] el propio paso
-   *[no] un paso posterior
-  }; lee { $first ->
-    [yes] un modelo, una tabla raw o una semilla
-   *[no] `{ $expected }`, el paso anterior
-  }
 project-large-seed = la semilla `{ $path }` tiene { $bytes } bytes, más de 10.000.000; carga datos de este tamaño desde un origen
 project-row-function = `{ $path }` línea { $line } columna { $column }: `.{ $method }()` ejecuta una función de Python fila por fila: es lento, y su memoria no puede pasar al disco; usa expresiones de Polars
 
@@ -124,19 +67,6 @@ project-deletes = `{ $value }` no es una forma de encontrar borrados; escribe `{
 project-tests = `{ $value }` no es una tabla de pruebas; escribe cada prueba como una clave de `[<model>.checks]` o `[<model>.warnings]`, como `not_null = ["id"]`
 project-deletes-files = `{ $value }` no es una forma de encontrar borrados en archivos; escribe `{"{"} column = "<name>" {"}"}` o `"none"`
 project-file-not-utf8 = el archivo no es UTF-8
-project-not-toml-value = no es un valor de TOML; un texto lleva comillas, como en `country='"PE"'`
-project-not-parameters = no es una tabla de parámetros; escribe `<name> = <value>` en ella
-project-run-parameter-name = es el nombre de un parámetro de ejecución; elige otro nombre
-project-not-identifier = no es un identificador en minúsculas; usa `{ $valid }`
-project-secret-parameter = es un secreto; un parámetro es un ajuste que todos leen, nunca un secreto
-project-array-types = es una lista de un `{ $first }` y un `{ $other }`; sus valores tienen un solo tipo
-project-array-empty = es una lista vacía, que no da ningún tipo a sus valores
-project-integer-out-of-range = es un entero fuera del rango de 64 bits
-project-nan = es NaN o infinito
-project-array-nested = contiene una lista dentro de otra; un parámetro es como mucho una lista
-project-parameter-table = es una tabla; un parámetro es un valor, o una lista de valores de un solo tipo
-project-local-time = es una hora local, que no es un tipo de parámetro; escríbela con una fecha
-project-date-out-of-range = es una fecha fuera de rango
 project-fix-secret = ejecuta `mergus secret set { $name }`
 project-fix-secret-file = escribe el archivo de secreto `{ $path }`
 project-not-a-reference = no es una referencia de secreto; escribe `{"{"} secret = "<name>" {"}"}` o `{"{"} file = "<path>" {"}"}`
@@ -169,35 +99,108 @@ project-f-string = una f-string
 project-binary-operation = una operación binaria
 project-bare-variable = una variable sola
 project-format-literal = `.format(...)` de un texto literal
-project-macro-not-utf8 = su texto no es UTF-8
-project-macro-refused = DuckDB rechaza una instrucción ({ $message })
-project-macro-other-objects = crea objetos que no son macros, vistos en { $functions }
-project-in-the-macro = { $construct } en la macro `{ $name }`
-project-step-reserved = empieza por `_step`, que está reservado para Mergus
-project-step-pattern = no cumple `^[a-z][a-z0-9_]*$`
-project-step-taken = es el nombre de un modelo, una tabla raw o una semilla del proyecto
-project-starts-recursive = empieza por `WITH RECURSIVE`
-project-has-no-step = no tiene ningún paso
-project-no-list-of-queries = no es una lista de consultas
-project-text-not-utf8 = un texto que no es UTF-8
-project-table-named = el nombre de tabla `{ $table }`
-project-no-statement = ninguna instrucción
-project-statements = { $count } instrucciones
-project-no-tree = ningún árbol
-project-not-a-select = una instrucción que DuckDB no analiza como un SELECT ({ $message })
-project-unreadable-steps = unos pasos que no se pueden leer
-project-table-function = la función de tabla `{ $name }`
-project-function = la función `{ $name }`
 project-import-instead = un módulo de `lib/` se importa por su nombre: escribe `import { $module }`
 project-import-only = importa solo `polars`, la biblioteca estándar de Python y los módulos de `lib/`, por su nombre
-project-reads = `{ $path }` línea { $line } lee `{ $name }`
 project-returns-none = `None`
 project-trigger-source = el origen `{ $name }` { $why }, así que no puede ser un disparador; usa un disparador `cron` u otro origen
 project-ports-tree = el analizador de SQL devolvió un árbol que no es JSON: { $error }
-project-ports-not-read = el analizador de SQL no lee `{ $text }`
-project-ports-steps = los pasos escritos para `{ $path }` no se leen de vuelta como se dieron
 project-run-date = La fecha UTC en que empezó la ejecución
 project-run-time = La hora UTC en que empezó la ejecución
 project-period-start = Inicio del período que se recalcula, solo en modelos incrementales
 project-period-end = Final de ese período, sin incluirlo
 project-the-identifier = `{ $identifier }`
+project-pauta = `{ $path }`: { $detail } (Pauta { $rule })
+project-pauta-line = `{ $path }` línea { $line }: { $detail } (Pauta { $rule })
+project-pauta-column = `{ $path }` línea { $line } columna { $column }: { $detail } (Pauta { $rule })
+project-pauta-not-utf8 = el archivo no está en UTF-8
+project-pauta-anchor = no se aceptan anclas ni alias; escribe el valor otra vez
+project-pauta-tag = no se aceptan etiquetas como `!!str`; pon el texto entre comillas
+project-pauta-documents = el archivo tiene un segundo documento; una declaración es un archivo
+project-pauta-key-not-text = una clave no es un texto; ponla entre comillas
+project-pauta-key-repeated = la clave `{ $key }` está escrita dos veces
+project-pauta-too-deep = los valores están anidados demasiado hondo
+project-pauta-unknown-field = no existe el campo `{ $field }`{ terms-did-you-mean }
+project-pauta-missing-field = falta el campo `{ $field }`
+project-pauta-missing-field-of = `{ $of }` no tiene `{ $field }`, que necesita
+project-pauta-wrong-value = `{ $field }` no puede ser `{ $value }`
+project-pauta-not-together = `{ $field }` no puede estar con los otros campos de la declaración
+project-pauta-document = la declaración no es válida: { $error }
+project-pauta-value = `{ $field }` no es válido: { $error }
+project-pauta-decimal = un `decimal(p,s)` no puede tener más decimales que dígitos
+project-pauta-file-name = la tabla es `{ $name }`, así que el archivo debe llamarse `{ $expected }`
+project-pauta-name-taken = `{ $first }` ya declara la tabla `{ $name }`; dale otro nombre a esta
+project-pauta-no-file = no hay un archivo `{ $file }` en el proyecto; su ruta empieza en la carpeta de la declaración
+project-pauta-file-not-utf8 = el archivo `{ $file }` no está en UTF-8
+project-pauta-schema-case = el esquema `{ $schema }` solo se distingue de `{ $first }` por las mayúsculas; escribe los dos igual
+project-pauta-same-name = `{ $field }` tiene `{ $name }` y `{ $first }`, que son un solo nombre; las mayúsculas no distinguen nombres
+project-pauta-no-table = la entrada `{ $input }` lee `{ $table }`, que ninguna declaración del proyecto nombra{ terms-did-you-mean }
+project-pauta-loop = la tabla depende de sí misma, directamente o por otras tablas
+project-pauta-no-column = `{ $field }` nombra `{ $column }`, que no está en `columns`{ terms-did-you-mean }
+project-pauta-no-extension = `requires` nombra `{ $extension }`, que no está en `extensions`
+project-pauta-personal = `{ $column }` es una columna personal de `{ $table }`: escribe `personal_data: true`, o `personal_data: false` si aquí no lo es
+project-pauta-no-part = ninguna entrada se separa en partes; deja al menos una sin `whole: true`
+project-pauta-timezone = no existe la zona horaria `{ $zone }`
+project-pauta-every = `every` necesita una sola columna en `parts.by`, de tipo `date`, `timestamp` o `timestamptz`
+project-pauta-part-count = la entrada `{ $input }` se separa por { $its } columnas, y `parts.by` tiene { $by }
+project-pauta-part-column = la entrada `{ $input }` se separa por `{ $column }`, que no está en `{ $table }`; nombra en `part` la columna de esa tabla, o escribe `whole: true`
+project-pauta-part-type = la entrada `{ $input }` se separa por `{ $column }`, un `{ $its }`, y la tabla por `{ $by }`, un `{ $own }`: no son las mismas partes
+project-pauta-history-columns = `by`, `valid_from` y `valid_to` deben ser columnas distintas
+project-pauta-history-type = `{ $column }` de `history` debe ser `timestamptz`
+project-pauta-history-required = `{ $column }` no puede ser `required`: está vacía en la versión vigente de una fila
+project-pauta-identifies = `{ $column }` es un `{ $kind }`, un tipo que no puede identificar filas ni partes
+project-pauta-reference = la comprobación `reference` no encuentra `{ $table }` con esas mismas columnas
+project-pauta-reference-type = la comprobación `reference` compara `{ $column }`, un `{ $own }`, con `{ $other }`, un `{ $its }`
+project-pauta-check-type = la comprobación `{ $check }` no sirve para el tipo `{ $kind }`
+project-pauta-not-of-type = `{ $value }` no es un `{ $kind }`, el tipo de `{ $column }`
+project-pauta-example-input = el ejemplo llena `{ $input }`, que no es una entrada
+project-pauta-example-column = el ejemplo usa la columna `{ $column }`, que no existe{ terms-did-you-mean }
+project-pauta-python-twice = dos archivos de Python tienen el nombre `{ $name }`
+project-pauta-script-in-include = `{ $file }` tiene un bloque `script`, que va en el archivo principal
+project-pauta-hides-python = `{ $file }` taparía el módulo `{ $name }` de Python; dale otro nombre
+project-pauta-script = no se puede leer el bloque `script` de `{ $file }`: { $why }
+project-pauta-script-open = no se cierra con una línea `# ///`
+project-pauta-script-twice = hay más de uno
+project-pauta-script-python = `requires-python` no es una lista de versiones como `">=3.12"`
+project-pauta-script-list = `dependencies` no es una lista de textos
+project-pauta-script-package = `{ $package }` no es un paquete como `"polars>=1.0"`
+project-pauta-not-one-query = el código debe ser una sola consulta
+project-pauta-no-query = el archivo no tiene ninguna consulta
+project-pauta-changes = `{ $construct }` no es una consulta. Solo Mergus crea y cambia tablas: escribe el `SELECT` que da las filas. Los datos de fuera entran por una conexión de `sources/`
+project-pauta-not-sql = DuckDB no puede leer la consulta: { $error }
+project-pauta-pivot = Mergus no puede saber qué lee este `PIVOT`: escribe sus valores, por ejemplo `ON month IN (1, 2, 3)`
+project-pauta-unknown-construct = Mergus no sabe qué lee `{ $construct }`
+project-pauta-undeclared = la consulta lee `{ $name }`, que no está en `inputs`{ terms-did-you-mean }
+project-pauta-undeclared-table = la consulta lee `{ $name }`, que no está en `inputs`: agrega ahí { $lines }, y léela con el nombre de la izquierda
+project-pauta-whole-name = la consulta lee `{ $name }`: escribe `{ $local }`, su nombre en `inputs`
+project-pauta-reads-catalog = la consulta lee la lista de tablas de la base, que no está en `inputs`
+project-pauta-function = `{ $name }` no es una función que un modelo pueda usar: solo las de DuckDB que no leen nada fuera de `inputs`. Los archivos y las direcciones entran por una conexión de `sources/`
+project-pauta-session-value = `{ $name }` es un valor de la sesión, que no está en `inputs`
+project-pauta-parameter = la consulta tiene el parámetro `${ $name }`, y no hay parámetros: escribe el valor, o léelo de un modelo de una fila
+project-pauta-column-twice = el código da dos veces la columna `{ $column }`; las mayúsculas no distinguen nombres
+project-pauta-column-extra = el código da la columna `{ $column }`, que no está en `columns`{ terms-did-you-mean }
+project-pauta-column-missing = el código no da la columna `{ $column }`, que está en `columns`
+project-pauta-column-type = el código da `{ $column }` como `{ $given }`, y `columns` dice `{ $declared }`: escribe `CAST({ $name } AS { $duckdb })`
+project-former-key = `{ $path }` línea { $line }: `{ $key }` ya no es una opción: { $instead }
+project-former-field = lo dice la declaración del modelo, en `{ $field }`
+project-former-none = nada lo dice, porque la declaración del modelo no lo necesita; quítala
+project-former-parameters = no hay parámetros; escribe el valor en el modelo, o en un modelo de una fila que los demás lean
+project-former = `{ $path }`: Mergus no lee este archivo: { $accepted }
+project-former-macros = un modelo usa solo las funciones de DuckDB; lo que varios modelos comparten es un modelo que leen
+project-wrong-schema = `{ $path }` línea { $line }: `{ $name }` no puede ser un modelo, porque Mergus o DuckDB se reserva el esquema `{ $schema }`; usa `intermediate`, `gold` u otro
+project-external-schema = `{ $path }` línea { $line }: `{ $name }` es externa, y una tabla externa es la que carga una conexión: `raw.<tabla>`
+project-repeated-table = `{ $path }` línea { $line }: las conexiones `{ $first }` (`{ $first_path }`) y `{ $second }` cargan una tabla llamada `{ $name }`; escribe `name = "{ $proposed }"` en `[tables.{ $table }]`
+project-pauta-not-loaded = ninguna conexión carga `{ $table }`{ terms-did-you-mean }
+project-pauta-refused = DuckDB no puede preparar la consulta: { $error }
+project-pauta-extension = Mergus no conoce la extensión `{ $extension }` de `requires`
+project-pauta-no-engine = `code` no tiene un archivo para un motor que Mergus use: escribe `duckdb` o `python`
+project-pauta-not-yet = esta versión de Mergus lee `{ $field }` y no lo ejecuta
+project-pauta-external-missing = la tabla `{ $table }` no tiene la columna `{ $column }`{ terms-did-you-mean }
+project-pauta-external-twice = la tabla `{ $table }` tiene dos columnas `{ $column }`; las mayúsculas no distinguen un nombre de otro
+project-pauta-external-type = la tabla `{ $table }` tiene `{ $column }` como `{ $given }`, cuyos valores no caben en `{ $declared }`
+project-unpublished = `{ $path }` línea { $line }: ningún reporte ve `{ $name }`, porque solo se publica el esquema `gold`
+project-pauta-external-none = todavía no se cargó nada en `{ $table }`
+project-rename-unknown = el proyecto no tiene la tabla `{ $name }`
+project-rename-taken = `{ $name }` ya está en uso: lo tiene `{ $path }`
+project-rename-by-hand = no se puede cambiar el nombre en su sitio en `{ $path }`, línea { $line }: cámbialo a mano
+project-rename-not-model-name = `{ $name }` no puede ser el nombre de un modelo: escribe `<schema>.<table>`, en un esquema que no sea `raw`, `mergus` ni uno de la base
+project-rename-not-loaded-name = `{ $name }` no puede ser el nombre de una tabla que una conexión carga: escribe `raw.<table>`

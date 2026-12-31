@@ -45,7 +45,7 @@ struct Tables {
 }
 
 /// Writes `load` into its raw tables through `adapter`, for the next commit: its rows
-/// are appended to `raw.<source>__<table>__changes` and `raw.<source>__<table>` keeps the
+/// are appended to `raw.<table>__changes` and `raw.<table>` keeps the
 /// current rows. Both keep the source's columns with their native types (MG-REQ-0511),
 /// followed by `_load_id`, `_extracted_at`, `_deleted` and `_deleted_at` (MG-REQ-0512).
 ///
@@ -66,7 +66,7 @@ pub(crate) fn write_raw(
     load: &RawLoad,
     previous: Option<&VersionRef>,
 ) -> Result<(), RawError> {
-    let names = load.table.raw(&load.source);
+    let names = load.table.raw();
     let current_table = names.current;
     let tables = tables(adapter, load, previous, &current_table)?;
     adapter.write(&names.changes, WriteMode::Append, stream(tables.changes))?;

@@ -150,8 +150,11 @@ fn current_steps(events: &[Value]) -> Vec<CurrentStep> {
         .iter()
         .filter(|event| event["type"] == "step_started")
         .filter(|started| {
+            // Two models with the same code and the same inputs have one step id.
             !events.iter().any(|event| {
-                event["type"] == "step_finished" && event["step_id"] == started["step_id"]
+                event["type"] == "step_finished"
+                    && event["step_id"] == started["step_id"]
+                    && event["model"] == started["model"]
             })
         })
         .map(|event| CurrentStep {

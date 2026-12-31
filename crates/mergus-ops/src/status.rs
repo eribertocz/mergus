@@ -36,8 +36,6 @@ const FAILED_STEPS: SqlText = sql!(
 pub struct Checked<'a> {
     /// The current manifest of the environment.
     pub manifest: &'a MergusManifest,
-    /// The model of each table, by its name; a table it does not name is its own model.
-    pub models: &'a BTreeMap<String, String>,
     /// The reason of each table in breach at `now`, by name, judged by the caller
     /// (MG-REQ-1121.2, MG-REQ-0732.1).
     pub breaches: &'a BTreeMap<String, String>,
@@ -70,7 +68,7 @@ pub fn status(
     }
     let mut tables = Vec::with_capacity(manifest.tables.len());
     for entry in &manifest.tables {
-        let model = checked.models.get(&entry.name).unwrap_or(&entry.name);
+        let model = &entry.name;
         let last_run = failed.get(model).cloned();
         let freshness = checked.breaches.get(&entry.name).cloned();
         let quality = quality_reason(entry);

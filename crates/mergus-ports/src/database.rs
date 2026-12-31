@@ -9,7 +9,6 @@ use arrow::record_batch::RecordBatch;
 
 use crate::column::ResultColumn;
 use crate::ducklake::{DuckLakeAccess, DuckLakeCatalog};
-use crate::macros::MacroRun;
 use crate::quote::quote_identifier;
 use crate::session::{PostgresSource, drop_secret, protected_connection, secret_name};
 use crate::tls::verified_connection;
@@ -123,23 +122,6 @@ pub trait Database: Send + Sync {
     /// The limit of every connection it opens, when [`Database::limited_to`] set one.
     fn session_limit(&self) -> Option<SessionLimit> {
         None
-    }
-
-    /// Runs `script`, the text of one macro file, in a fresh in-memory session opened with
-    /// external access off and the configuration locked, so that no file, network, `ATTACH`,
-    /// `INSTALL`, `LOAD` or `SET` can succeed (MG-REQ-0641.1); and returns what the session
-    /// shows before and after it ran (MG-REQ-0641.2, MG-REQ-0641.3, MG-REQ-0642.2). A refused
-    /// statement is part of the answer, not a failure.
-    ///
-    /// The default fails: only a database that can open such a session implements it.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`PortError::Failed`] when the session cannot be opened or its catalog
-    /// cannot be read.
-    fn run_macros(&self, script: &SqlText) -> Result<MacroRun, PortError> {
-        let _ = script;
-        Err(PortError::Failed(message!("ports-no-macro-files")))
     }
 }
 

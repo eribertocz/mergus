@@ -18,6 +18,7 @@ use crate::run_cycle::fixture::{
     work as folder,
 };
 
+// size: one plan and what each of its steps ran
 #[test]
 fn mg_req_0704_execution_matches_plan() {
     let files = orders(COUNT);
@@ -41,22 +42,32 @@ fn mg_req_0704_execution_matches_plan() {
         panic!("not finished");
     };
     let expected: Vec<(String, u64)> = vec![
-        ("orders_big".to_owned(), 2),
-        ("orders_count".to_owned(), 1),
-        ("stg_orders".to_owned(), 3),
+        ("intermediate.orders_big".to_owned(), 2),
+        ("intermediate.orders_count".to_owned(), 1),
+        ("intermediate.stg_orders".to_owned(), 3),
     ];
     assert_eq!(rows.into_iter().collect::<Vec<_>>(), expected);
     let events = log.events();
     assert_eq!(
         events[..3],
-        ["extract", "start stg_orders", "end stg_orders"]
+        [
+            "extract",
+            "start intermediate.stg_orders",
+            "end intermediate.stg_orders"
+        ]
     );
     let mut readers: Vec<&String> = events[3..]
         .iter()
         .filter(|e| e.starts_with("start"))
         .collect();
     readers.sort();
-    assert_eq!(readers, ["start orders_big", "start orders_count"]);
+    assert_eq!(
+        readers,
+        [
+            "start intermediate.orders_big",
+            "start intermediate.orders_count"
+        ]
+    );
     let most = log.most_at_once.load(Ordering::SeqCst);
     assert!(most <= 2, "{most} segments ran at once");
 
@@ -74,13 +85,17 @@ fn one_at_a_time(
 ) {
     let run = Run::begin(files, folder(), "run2", CancelToken::new()).unwrap();
     let mut available = run.available().clone();
-    available.remove(&fingerprint(planned, "orders_big"));
-    available.remove(&fingerprint(planned, "orders_count"));
+    available.remove(&fingerprint(planned, "intermediate.orders_big"));
+    available.remove(&fingerprint(planned, "intermediate.orders_count"));
     files
-        .remove_dir_all(&at("work/candidates").join(fingerprint(planned, "orders_big")))
+        .remove_dir_all(
+            &at("work/candidates").join(fingerprint(planned, "intermediate.orders_big")),
+        )
         .unwrap();
     files
-        .remove_dir_all(&at("work/candidates").join(fingerprint(planned, "orders_count")))
+        .remove_dir_all(
+            &at("work/candidates").join(fingerprint(planned, "intermediate.orders_count")),
+        )
         .unwrap();
     let planned = plan(project, &available, 1);
     let stg = &planned.document().steps[0];
@@ -98,10 +113,10 @@ fn one_at_a_time(
     assert_eq!(
         log.events(),
         [
-            "start orders_big",
-            "end orders_big",
-            "start orders_count",
-            "end orders_count"
+            "start intermediate.orders_big",
+            "end intermediate.orders_big",
+            "start intermediate.orders_count",
+            "end intermediate.orders_count"
         ]
     );
     assert_eq!(log.most_at_once.load(Ordering::SeqCst), 1);
@@ -122,12 +137,15 @@ fn mg_req_0705_candidates_invisible() {
     let failed = run.execute(&run.adopt(&planned).unwrap(), &cleared(), &mut work);
     assert_eq!(failed.unwrap_err().code(), Some("MG-0704"));
     // The incomplete candidate is in the run's scratch directory, not among the others.
-    let stg = at("work/candidates").join(fingerprint(&planned, "stg_orders"));
+    let stg = at("work/candidates").join(fingerprint(&planned, "intermediate.stg_orders"));
     assert!(
         !files.exists(&stg).unwrap(),
         "an incomplete candidate is among the others"
     );
-    let staged = run.scratch().join("candidates").join("stg_orders");
+    let staged = run
+        .scratch()
+        .join("candidates")
+        .join("intermediate.stg_orders");
     assert!(files.exists(&staged).unwrap());
     end(run);
     assert!(
@@ -184,6 +202,7 @@ impl ModelWork for Broken {
             panic!("the work of `{}` panics", context.model);
         };
         Err(StepFailure {
+            rule: None,
             name: context.model.to_owned(),
             code: Some(code),
             message: Text::verbatim("broken"),
@@ -200,10 +219,13 @@ fn mg_req_0704_a_panicking_step_fails_the_run() {
     let planned = plan(&project, run.available(), 4);
     let mut work = models(&files, &database, &project, &Log::default(), None);
     work.models
-        .insert("orders_big".to_owned(), Box::new(Broken(None)));
+        .insert("intermediate.orders_big".to_owned(), Box::new(Broken(None)));
     let adopted = run.adopt(&planned).unwrap();
     let failed = run.execute(&adopted, &cleared(), &mut work);
-    assert_eq!(failed, Err(RunError::Panicked("orders_big".to_owned())));
+    assert_eq!(
+        failed,
+        Err(RunError::Panicked("intermediate.orders_big".to_owned()))
+    );
     end(run);
 }
 
@@ -216,10 +238,14 @@ fn mg_req_0704_first_failure_in_plan_order() {
         let run = Run::begin(&files, folder(), "run1", CancelToken::new()).unwrap();
         let planned = plan(&project, run.available(), 2);
         let mut work = models(&files, &database, &project, &Log::default(), None);
-        work.models
-            .insert("orders_big".to_owned(), Box::new(Broken(Some("MG-0101"))));
-        work.models
-            .insert("orders_count".to_owned(), Box::new(Broken(Some("MG-0103"))));
+        work.models.insert(
+            "intermediate.orders_big".to_owned(),
+            Box::new(Broken(Some("MG-0101"))),
+        );
+        work.models.insert(
+            "intermediate.orders_count".to_owned(),
+            Box::new(Broken(Some("MG-0103"))),
+        );
         let adopted = run.adopt(&planned).unwrap();
         let failed = run.execute(&adopted, &cleared(), &mut work).unwrap_err();
         assert_eq!(failed.code(), Some("MG-0101"), "attempt {attempt}");
@@ -241,7 +267,8 @@ fn an_extraction_stopped_by_the_token_cancels_the_run() {
     work.extractions.push(Box::new(move |cancel: &CancelToken| {
         cancel.cancel();
         Err(StepFailure {
-            name: "raw.erp__sales".to_owned(),
+            rule: None,
+            name: "raw.sales".to_owned(),
             code: None,
             message: Text::verbatim("the load was cancelled"),
         })

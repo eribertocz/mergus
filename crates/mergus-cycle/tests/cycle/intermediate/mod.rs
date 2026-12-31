@@ -29,32 +29,40 @@ fn mg_req_0531_a_computed_intermediate_is_stored_then_read() {
     assert!(!RealFileSystem.exists(&store.dir.join("store")).unwrap());
 
     let plan = store.plan("prod", &none);
-    let read = ["base", "codes", "raw.erp__sales"].map(str::to_owned);
+    let read = ["intermediate.base", "intermediate.codes", "raw.sales"].map(str::to_owned);
     assert_eq!(needed_results(&plan), BTreeSet::from(read));
-    let all = works(&[("base", &[1]), ("codes", &[1, 2]), ("doubled", &[2])]);
+    let all = works(&[
+        ("intermediate.base", &[1]),
+        ("intermediate.codes", &[1, 2]),
+        ("intermediate.doubled", &[2]),
+    ]);
     store.run("prod", &plan, all).unwrap();
-    let [(model, owner, used)] = store.rows().try_into().unwrap();
-    assert_eq!((model.as_str(), owner.as_str()), ("codes", "prod"));
+    let rows = store.rows();
+    let models = rows.iter().map(|(model, ..)| model.as_str());
+    assert!(models.eq([
+        "intermediate.base",
+        "intermediate.codes",
+        "intermediate.doubled"
+    ]));
+    assert!(rows.iter().all(|(_, owner, _)| owner == "prod"));
+    let written = rows[1].2;
 
     // The plan made before the run computes its models: it reads no stored table.
     let stored = store.stored("prod");
-    assert_eq!(stored.len(), 1);
+    assert_eq!(stored.len(), 3);
     let wanted = needed_results(&plan);
     let open = || store.open("prod");
     let files = open().stored_files(&plan, &stored, &wanted, &store.dir);
     assert_eq!(files.unwrap(), BTreeMap::new());
     store.clock.advance(Duration::from_secs(60));
-    open().mark_used(&plan, &stored).unwrap();
-    assert_eq!(store.rows()[0].2, used);
 
-    // The next one skips it, reads its rows and marks it as used.
+    // The next one skips it and reads its rows, and writes nothing.
     let plan = store.plan("prod", &stored);
     let files = open().stored_files(&plan, &stored, &BTreeSet::new(), &store.dir);
     assert_eq!(files.unwrap(), BTreeMap::new());
     assert_eq!(store.values(&open(), &plan, &stored), [1, 2]);
-    assert_eq!(store.rows()[0].2, used);
-    open().mark_used(&plan, &stored).unwrap();
-    assert!(store.rows()[0].2 >= used + 60_000_000, "{:?}", store.rows());
+    store.run("prod", &plan, works(&[])).unwrap();
+    assert_eq!(store.rows()[1].2, written);
 }
 
 #[test]
@@ -63,7 +71,11 @@ fn mg_req_0531_an_empty_intermediate_keeps_its_columns() {
         return;
     };
     let plan = store.plan("prod", &BTreeMap::new());
-    let all = works(&[("base", &[]), ("codes", &[]), ("doubled", &[])]);
+    let all = works(&[
+        ("intermediate.base", &[]),
+        ("intermediate.codes", &[]),
+        ("intermediate.doubled", &[]),
+    ]);
     store.run("prod", &plan, all).unwrap();
     let seen = store.open("prod");
     let stored = seen.stored().unwrap();
@@ -87,27 +99,27 @@ fn mg_req_0531_4_an_environment_replaces_only_its_own_tables() {
         store.loads.set(store.loads.get() + 1);
         let plan = store.plan(environment, &BTreeMap::new());
         let all = works(&[
-            ("base", &[value]),
-            ("codes", &[value]),
-            ("doubled", &[value]),
+            ("intermediate.base", &[value]),
+            ("intermediate.codes", &[value]),
+            ("intermediate.doubled", &[value]),
         ]);
         store.run(environment, &plan, all).unwrap();
         let owners = store.rows().into_iter().map(|(_, owner, _)| owner);
         owners.collect::<Vec<String>>()
     };
-    assert_eq!(run("dev", 1), ["dev"]);
-    assert_eq!(kept("dev"), [false]);
-    assert_eq!(kept("prod"), [false]);
-    assert_eq!(kept("qa"), [true]);
+    assert_eq!(run("dev", 1), ["dev"; 3]);
+    assert_eq!(kept("dev"), [false; 3]);
+    assert_eq!(kept("prod"), [false; 3]);
+    assert_eq!(kept("qa"), [true; 3]);
     // Its own table, that of another environment, then as `prod`.
     let first = store.stored("dev");
-    assert_eq!(run("dev", 2), ["dev"]);
+    assert_eq!(run("dev", 2), ["dev"; 3]);
     let second = store.stored("dev");
     assert_ne!(second, first);
-    assert_eq!(run("qa", 3), ["dev"]);
+    assert_eq!(run("qa", 3), ["dev"; 3]);
     assert_eq!(store.stored("dev"), second);
-    assert_eq!(run("prod", 4), ["prod"]);
-    assert_eq!(kept("dev"), [true]);
+    assert_eq!(run("prod", 4), ["prod"; 3]);
+    assert_eq!(kept("dev"), [true; 3]);
 }
 
 #[test]
@@ -119,9 +131,9 @@ fn mg_req_0531_3_a_plan_reads_the_rows_it_was_made_from() {
         store.loads.set(store.loads.get() + 1);
         let plan = store.plan(environment, &BTreeMap::new());
         let all = works(&[
-            ("base", &[value]),
-            ("codes", &[value]),
-            ("doubled", &[value]),
+            ("intermediate.base", &[value]),
+            ("intermediate.codes", &[value]),
+            ("intermediate.doubled", &[value]),
         ]);
         store.run(environment, &plan, all).unwrap();
     };
@@ -151,11 +163,15 @@ fn mg_req_0531_7_a_result_that_cannot_be_stored_fails_its_step() {
     let catalog = place.join("catalog.sqlite");
     RealFileSystem.write(&catalog, b"not a catalog").unwrap();
     let plan = store.plan("prod", &BTreeMap::new());
-    let all = works(&[("base", &[1]), ("codes", &[1]), ("doubled", &[1])]);
+    let all = works(&[
+        ("intermediate.base", &[1]),
+        ("intermediate.codes", &[1]),
+        ("intermediate.doubled", &[1]),
+    ]);
     let error = store.run("prod", &plan, all).unwrap_err().to_string();
-    assert!(error.contains("codes"), "{error}");
+    assert!(error.contains("intermediate.base"), "{error}");
     assert!(
-        error.contains("its result cannot be stored in `intermediate.codes__"),
+        error.contains("its result cannot be stored in `intermediate.base__"),
         "{error}"
     );
     assert!(error.contains("DuckLake"), "{error}");
@@ -200,20 +216,20 @@ fn mg_req_0680_raw_is_described_as_the_last_loads_left_it() {
     // Raw holds another table only.
     for create in [
         sql!("CREATE SCHEMA mergus_store.raw"),
-        sql!("CREATE TABLE mergus_store.raw.erp__orders AS SELECT 1 AS order_id"),
+        sql!("CREATE TABLE mergus_store.raw.orders AS SELECT 1 AS order_id"),
     ] {
         session.execute(&create, &[]).unwrap();
     }
     drop(session);
     assert_eq!(columns(Some(&catalog)), BTreeMap::new());
     let mut session = store.attach(&place, false).unwrap();
-    let create = sql!("CREATE TABLE mergus_store.raw.erp__sales AS SELECT 1::BIGINT AS sale_id");
+    let create = sql!("CREATE TABLE mergus_store.raw.sales AS SELECT 1::BIGINT AS sale_id");
     session.execute(&create, &[]).unwrap();
     drop(session);
     let expected = ResultColumn {
         name: "sale_id".to_owned(),
         data_type: "BIGINT".to_owned(),
     };
-    let expected = BTreeMap::from([("raw.erp__sales".to_owned(), vec![expected])]);
+    let expected = BTreeMap::from([("raw.sales".to_owned(), vec![expected])]);
     assert_eq!(columns(Some(&catalog)), expected);
 }

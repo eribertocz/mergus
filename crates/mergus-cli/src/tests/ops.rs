@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use arrow::array::Array;
 use arrow::util::display::array_value_to_string;
 use mergus_ops::{OpsPlace, OpsSettings, OpsStore};
-use mergus_ports::real::{RealDatabase, RealFileSystem};
+use mergus_ports::real::RealFileSystem;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, FileSystem, Message, PortError, SqlText,
     SqlValue, Timestamp, sql,
@@ -132,7 +132,7 @@ fn run(files: &dyn FileSystem, args: &[&str], ops: &dyn Database) -> Outcome {
 
 /// [`run`] with the random seed `seed`, which draws the run id.
 fn run_seeded(files: &dyn FileSystem, args: &[&str], ops: &dyn Database, seed: u64) -> Outcome {
-    let database = RealDatabase::new(Path::new("/nonexistent"));
+    let database = extended();
     run_full(files, args, (ops, &database), seed)
 }
 

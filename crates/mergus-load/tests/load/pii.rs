@@ -171,7 +171,7 @@ impl World {
 
     /// The current rows of `customers` in raw.
     pub fn current(&self) -> RecordBatch {
-        self.store.latest("raw.erp__customers")
+        self.store.latest("raw.customers")
     }
 }
 
@@ -231,7 +231,7 @@ fn decisions_reach_raw(key: &PiiKey, raw: &Memory, sent: &[String]) {
     // MG-REQ-1031.3: a blocked column never leaves the source and is absent from raw.
     assert!(sent.iter().all(|sql| !sql.contains("phone")), "{sent:?}");
     let pseudonym = |form, value| key.pseudonym(form, Some(value));
-    for table in ["raw.erp__customers", "raw.erp__customers__changes"] {
+    for table in ["raw.customers", "raw.customers__changes"] {
         let rows = raw.latest(table);
         assert!(rows.column_by_name("phone").is_none(), "{table}");
         // MG-REQ-1033.2: the short form hashes the value exactly as cast; `digits` and
@@ -284,7 +284,7 @@ fn same_pseudonyms_in_every_load(key: &PiiKey, expected: &RecordBatch) {
         .load(&source, Some(key), &changed, (None, None))
         .0
         .unwrap();
-    let history = world.store.latest("raw.erp__customers__changes");
+    let history = world.store.latest("raw.customers__changes");
     assert_eq!(history.num_rows(), 4);
     for name in names {
         assert_eq!(

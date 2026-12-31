@@ -10,6 +10,7 @@ use mergus_ports::{
     FileSystem, PortError, Process, ProcessCommand, quote_literal, sql,
 };
 use mergus_project::{read_configuration, work_folder};
+use mergus_sim::WrittenModel;
 use serde_json::Value;
 
 /// `code/project.toml`: a store in its default place, and the seed `codes`.
@@ -22,6 +23,14 @@ pub fn new_project(name: &str) -> PathBuf {
     write(&root.join("code/project.toml"), PROJECT);
     write(&root.join("code/seeds").join("codes.csv"), CODES);
     root
+}
+
+/// Writes the files of `models` in the project at `root`.
+#[cfg(test)]
+pub fn declare(root: &Path, models: &[WrittenModel]) {
+    for (path, text) in models.iter().flat_map(WrittenModel::files) {
+        write(&root.join(path), &text);
+    }
 }
 
 /// The operations of the project at `root`, opened to read them, attached as `operations`.

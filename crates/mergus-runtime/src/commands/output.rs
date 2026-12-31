@@ -343,6 +343,7 @@ impl<'a> Output<'a> {
             message: None,
             location: None,
             hint: None,
+            rule: None,
             next: None,
             test: None,
             failing_rows: None,

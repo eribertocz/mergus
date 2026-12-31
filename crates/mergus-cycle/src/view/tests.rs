@@ -150,6 +150,7 @@ fn mg_req_1205_1_the_store_of_dev_is_in_the_user_cache() {
     assert!(files.exists(&own()).unwrap());
 }
 
+// size: one project seen from `prod` and from `dev`
 /// MG-REQ-1203.6: `dev-ana` computes the model that reads its own raw and what reads that
 /// model, and reuses the others; `staging` reuses every one, and `prod` none.
 #[test]
@@ -166,17 +167,35 @@ fn mg_req_1203_6_dev_reuses_all_but_what_reads_its_raw() {
              [pii]\n\"orders.email\" = \"pseudonymize\"\n",
         ),
         (
+            "code/sources/orders.model.yaml",
+            "pauta: 1\nname: raw.orders\nexternal: true\ncolumns: {id: int64, email: int64}\n",
+        ),
+        (
+            "code/models/gold/sales/orders.model.yaml",
+            "pauta: 1\nname: gold.sales.orders\ninputs: {raw_orders: raw.orders}\n\
+             code: {duckdb: orders.sql}\ncolumns: {email: int64}\n",
+        ),
+        (
             "code/models/gold/sales/orders.sql",
-            "SELECT email FROM raw.erp__orders",
+            "SELECT email FROM raw_orders",
+        ),
+        (
+            "code/models/gold/sales/emails.model.yaml",
+            "pauta: 1\nname: gold.sales.emails\ninputs: {orders: gold.sales.orders}\n\
+             code: {duckdb: emails.sql}\ncolumns: {\"n\": int64}\n",
         ),
         (
             "code/models/gold/sales/emails.sql",
             "SELECT count(email) AS n FROM orders",
         ),
+        (
+            "code/models/gold/sales/shops.model.yaml",
+            "pauta: 1\nname: gold.sales.shops\ncode: {duckdb: shops.sql}\ncolumns: {id: int32}\n",
+        ),
         ("code/models/gold/sales/shops.sql", "SELECT 1 AS id"),
     ]);
-    let names = ["emails", "orders", "shops"];
-    let tables = names.map(|name| table(&format!("gold.sales.{name}"), &name.repeat(2)));
+    let names = ["gold.sales.emails", "gold.sales.orders", "gold.sales.shops"];
+    let tables = names.map(|name| table(name, &name.repeat(2)));
     publish_tables(&files, &tables);
     let reuse = |env: &str| {
         in_environment(&files, env, |ports| {
@@ -196,7 +215,7 @@ fn mg_req_1203_6_dev_reuses_all_but_what_reads_its_raw() {
         })
     };
     let entry = |name: &str| (name.to_owned(), name.repeat(2));
-    assert_eq!(reuse("dev-ana"), [entry("shops")]);
+    assert_eq!(reuse("dev-ana"), [entry("gold.sales.shops")]);
     assert_eq!(reuse("staging"), names.map(entry));
     assert_eq!(reuse(PROD), []);
 }

@@ -377,7 +377,10 @@ fn simulated_database_replays_described_schemas() {
     assert_eq!(described.unwrap(), columns);
     assert_eq!(
         connection.describe(&sql!("SELECT nope"), &[]),
-        Err(PortError::Refused("Binder Error".to_owned()))
+        Err(PortError::Refused {
+            said: "Binder Error".to_owned(),
+            line: None,
+        })
     );
     assert!(matches!(
         connection.describe(&sql!("SELECT id FROM items"), &[]),

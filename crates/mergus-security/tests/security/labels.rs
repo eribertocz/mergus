@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use mergus_plan::{ColumnLineage, column_lineage};
 use mergus_ports::SqlParser;
 use mergus_ports::real::RealSqlParser;
-use mergus_project::{ConfigFile, Effective, ModelOptions, Origin, Publication, Setting, Source};
+use mergus_project::{ConfigFile, Effective, ModelOptions, Origin, Setting, Source};
 use mergus_security::{
     GOLD_PII, LabelModel, ModelPii, PiiLabel, PiiOptionError, TableLabels, gold_gate,
     project_labels,
@@ -37,16 +37,8 @@ fn source() -> Source {
     }
 }
 
-/// The options of the model `name`, gold when `gold`, with `pii` as its `pii` option.
-fn options(name: &str, gold: bool, pii: Value) -> ModelOptions {
-    let publication = if gold {
-        Publication::Gold {
-            schema: "crm".to_owned(),
-            table: name.to_owned(),
-        }
-    } else {
-        Publication::Intermediate
-    };
+/// The options of the model `name` with `pii` as its `pii` option.
+fn options(name: &str, pii: Value) -> ModelOptions {
     let setting = Setting {
         value: pii,
         origin: Origin::Default,
@@ -54,7 +46,6 @@ fn options(name: &str, gold: bool, pii: Value) -> ModelOptions {
     ModelOptions {
         name: name.to_owned(),
         path: format!("code/models/{name}.sql"),
-        publication,
         options: BTreeMap::from([("pii".to_owned(), Effective::Single(setting))]),
     }
 }
@@ -79,7 +70,7 @@ fn model(name: &'static str, inputs: &[&str], sql: &str, pii: Value) -> Model {
         name,
         inputs: inputs.iter().map(|input| (*input).to_owned()).collect(),
         lineage: lineage(sql),
-        pii: ModelPii::of(&options(name, false, pii)).unwrap(),
+        pii: ModelPii::of(&options(name, pii)).unwrap(),
         columns: None,
     }
 }
@@ -102,22 +93,22 @@ fn set(labels: &[PiiLabel]) -> BTreeSet<PiiLabel> {
     labels.iter().copied().collect()
 }
 
-const RAW: &str = "raw.erp__customers";
+const RAW: &str = "raw.customers";
 
 /// Through a CTE, `*` with `EXCLUDE`, a function and an alias; `email` only in `WHERE` and
 /// `phone` only in `ORDER BY` pass nothing (MG-REQ-1035.2).
-const STG: &str = "WITH c AS (SELECT email AS contact, * EXCLUDE (notes) FROM raw.erp__customers) \
+const STG: &str = "WITH c AS (SELECT email AS contact, * EXCLUDE (notes) FROM raw.customers) \
      SELECT contact, lower(tax_id) AS tax, id FROM c WHERE email IS NOT NULL ORDER BY phone";
 
 /// `*` passes every labelled column under its own name; a subquery and a join.
-const EVERYTHING: &str = "SELECT s.*, t.tax FROM (SELECT * FROM raw.erp__customers) AS s \
+const EVERYTHING: &str = "SELECT s.*, t.tax FROM (SELECT * FROM raw.customers) AS s \
      JOIN stg_customers AS t ON s.id = t.id";
 
 /// A union takes the labels of each branch, by position.
 const UNIONED: &str =
-    "SELECT id AS v FROM raw.erp__customers UNION ALL SELECT tax_id FROM raw.erp__customers";
+    "SELECT id AS v FROM raw.customers UNION ALL SELECT tax_id FROM raw.customers";
 
-/// The labels of a chain of models over `raw.erp__customers`.
+/// The labels of a chain of models over `raw.customers`.
 fn chain() -> BTreeMap<String, TableLabels> {
     let models = [
         model("stg_customers", &[RAW], STG, Value::Null),
@@ -132,7 +123,7 @@ fn chain() -> BTreeMap<String, TableLabels> {
         model(
             "mixed",
             &[RAW],
-            "SELECT email || tax_id AS both_labels, email AS cleared FROM raw.erp__customers",
+            "SELECT email || tax_id AS both_labels, email AS cleared FROM raw.customers",
             json!({ "cleared": { "none": true, "reason": "masked upstream" } }),
         ),
         // A column the parse does not name: every column takes every input label
@@ -205,7 +196,7 @@ fn mg_req_1035_5_pii_option_entries() {
         "d": { "allow": true },
         "e": { "none": true, "reason": "fine" },
     });
-    let errors = ModelPii::of(&options("m", false, malformed)).unwrap_err();
+    let errors = ModelPii::of(&options("m", malformed)).unwrap_err();
     let columns: Vec<(&str, &str)> = errors
         .iter()
         .map(|error| match error {
@@ -223,7 +214,7 @@ fn mg_req_1035_5_pii_option_entries() {
         ]
     );
     let valid = json!({ "email": { "allow": true, "reason": "contact" } });
-    let pii = ModelPii::of(&options("m", true, valid)).unwrap();
+    let pii = ModelPii::of(&options("m", valid)).unwrap();
     let unknown = pii.unknown("m", &["id".to_owned()]);
     assert_eq!(unknown.len(), 1);
     assert_eq!(unknown[0].code(), "MG-1012");
@@ -237,7 +228,7 @@ fn mg_req_1035_5_pii_option_entries() {
 
 #[test]
 fn mg_req_1036_gold_gate_blocks_allowed_pii() {
-    let sql = "SELECT email, tax_id, id FROM raw.erp__customers";
+    let sql = "SELECT email, tax_id, id FROM raw.customers";
     let blocked = model("customers", &[RAW], sql, Value::Null);
     let labels = labels(&[blocked]);
     let table = &labels["customers"];
@@ -250,7 +241,7 @@ fn mg_req_1036_gold_gate_blocks_allowed_pii() {
     assert_eq!(error.model.as_deref(), Some("customers"));
     assert_eq!(
         error.fix,
-        "pii = { email = { allow = true, reason = \"<why>\" } }"
+        "write `personal_data: true` in the column `email` of the declaration"
     );
     assert!(
         error.message.to_string().contains("`email`"),
@@ -259,6 +250,6 @@ fn mg_req_1036_gold_gate_blocks_allowed_pii() {
     );
 
     let allowed = json!({ "email": { "allow": true, "reason": "the CRM needs it" } });
-    let pii = ModelPii::of(&options("customers", true, allowed)).unwrap();
+    let pii = ModelPii::of(&options("customers", allowed)).unwrap();
     assert!(gold_gate("customers", table, &pii, table.names()).is_empty());
 }

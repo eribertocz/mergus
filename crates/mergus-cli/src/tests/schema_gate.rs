@@ -5,10 +5,10 @@ use std::path::Path;
 
 use mergus_ports::FileSystem;
 use mergus_ports::real::RealFileSystem;
-use mergus_sim::SimFileSystem;
+use mergus_sim::{SimFileSystem, WrittenModel};
 
 use super::publish::{lake, published, publishing, run_on};
-use super::{Outcome, ROOT};
+use super::{Outcome, ROOT, declare};
 
 mod force_schema;
 
@@ -57,8 +57,12 @@ fn mg_req_0720_2_blocked_schema_gate_commits_nothing() {
     assert_eq!(data_files(&gold), 0, "{outcome:?}");
 }
 
-/// The number of Parquet files under `dir` of the real file system.
+/// The number of Parquet files of gold tables under `dir` of the real file system: a table of
+/// `intermediate` is stored as soon as it is computed, with its row in `mergus`.
 fn data_files(dir: &Path) -> usize {
+    if dir.ends_with("intermediate") || dir.ends_with("mergus") {
+        return 0;
+    }
     RealFileSystem.list_dir(dir).map_or(0, |entries| {
         entries
             .iter()
@@ -100,10 +104,13 @@ fn mg_req_0232_schema_gate_blocks_new_errors_and_warnings() {
     let manifest = published(&files).unwrap();
 
     // The schema changes: `orders` gains a column.
-    let orders = Path::new(ROOT).join("code/models/gold/sales/orders.sql");
-    files
-        .write(&orders, b"SELECT id, id * 2 AS twice FROM stg_orders")
-        .unwrap();
+    let orders = WrittenModel::sql(
+        "gold.sales.orders",
+        &["intermediate.stg_orders"],
+        &["id: int32", "twice: int32"],
+        "SELECT id, id * 2 AS twice FROM stg_orders",
+    );
+    declare(&files, &[orders.at("code/models/gold/sales")]);
     ossie(&files, "breaks.yaml");
     let blocked = run_on(&files, &database, 9, &["run", "--json"]);
     assert_only_error_and_new_warning(&blocked);

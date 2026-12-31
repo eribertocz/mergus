@@ -7,7 +7,7 @@ use crate::commands::cycle::Ending;
 use mergus_contracts::{Diagnostic, Told, text};
 use mergus_cycle::{
     Asked, ProjectView, Ran, Reuse, Run, RunError, SharedLock, Stage, Stop, WorkContext,
-    check_stores, reused, run_parameters, run_stages, sharing, warning_diagnostic, with_share,
+    check_stores, reused, run_stages, sharing, warning_diagnostic, with_share,
 };
 use mergus_ports::{Database, Python};
 use mergus_project::ReadProject;
@@ -200,7 +200,6 @@ fn execute<'s>(
         database,
         python: python.as_deref(),
         scratch: cycle.scratch().to_path_buf(),
-        parameters: run_parameters(&asked.request),
     };
     let stage = Stage {
         context: &context,

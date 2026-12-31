@@ -37,8 +37,18 @@ fn mg_req_0748_5_the_scheduler_says_its_decisions_and_relays_its_runs() {
             "code/project.toml",
             "name = \"shop\"\n[[triggers]]\nname = \"often\"\ncron = \"* * * * *\"\n",
         ),
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
         ("code/models/orders.sql", "SELECT 1 AS id\n"),
         // No Python reads the inputs of the model.
+        (
+            "code/models/rated.model.yaml",
+            "pauta: 1\nname: intermediate.rated\ninputs: {orders: intermediate.orders}\n\
+             code: {python: {file: rated.py, function: rated}}\ncolumns: {id: int32}\n",
+        ),
         (
             "code/models/rated.py",
             "def rated(orders):\n    return orders\n",

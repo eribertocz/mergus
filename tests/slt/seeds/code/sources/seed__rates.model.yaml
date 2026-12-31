@@ -1,0 +1,4 @@
+pauta: 1
+name: raw.seed__rates
+external: true
+columns: {currency: string, rate: float64}

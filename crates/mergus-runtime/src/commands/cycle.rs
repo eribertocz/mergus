@@ -63,7 +63,11 @@ impl Ended {
 /// (MG-REQ-1354.1), and `--help` what the binary or a command accepts (MG-REQ-1356).
 pub(crate) fn perform(ports: &Ports<'_>, words: &[String], listener: &mut dyn Listener) -> Done {
     let asked = if args::wants_version(words) {
-        Some(Outcome::Version(VERSION))
+        Some(Outcome::Version {
+            mergus: VERSION,
+            pauta: mergus_project::PAUTA_VERSION,
+            pauta_commit: mergus_project::PAUTA_COMMIT,
+        })
     } else {
         args::help(words).map(Outcome::Help)
     };
@@ -294,6 +298,7 @@ fn dispatch(
         Command::Run | Command::Backfill => run::command(ports, invocation, output),
         Command::Rollback => rollback::command(ports, invocation, output),
         Command::CatalogMove => moving::command(ports, invocation, output),
+        Command::Mv => super::renaming::command(ports, invocation, output),
         Command::RunStatus => run_status::command(ports, invocation, output),
         Command::Schedule
         | Command::SchedulePause

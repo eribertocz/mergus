@@ -5,16 +5,16 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use mergus_ports::real::{RealDatabase, RealSqlParser};
+use mergus_ports::real::RealSqlParser;
 use mergus_ports::{
     CancelToken, Entry, FileLock, FileSystem, PortError, SqlParser, SqlText, quote_identifier,
-    quote_integer, quote_qualified, sql,
+    quote_integer, sql,
 };
-use mergus_sim::{SimFileSystem, SimKeychain, SimPythonInstaller, SimRandom};
+use mergus_sim::{SimFileSystem, SimKeychain, SimPythonInstaller, SimRandom, WrittenModel};
 
-use crate::tests::{NoInput, ROOT, Setup, project};
+use crate::tests::{NoInput, ROOT, Setup, declare, extended, project};
 
 thread_local! {
     /// How many times each text was parsed on this thread.
@@ -51,6 +51,8 @@ struct Counted {
     reads: Mutex<BTreeMap<PathBuf, usize>>,
     turns: usize,
     writes: AtomicUsize,
+    /// Whether the scheduler has its lock: what it reads from then on is its turns.
+    is_turn: AtomicBool,
     stop: CancelToken,
 }
 
@@ -59,7 +61,11 @@ impl FileSystem for Counted {
         let mut reads = self.reads.lock().unwrap();
         let times = reads.entry(path.to_path_buf()).or_default();
         *times += 1;
-        if *times == self.turns && path.starts_with(Path::new(ROOT).join("code/models/gold")) {
+        let is_turn = self.is_turn.load(Ordering::Relaxed);
+        if is_turn
+            && *times == self.turns
+            && path.starts_with(Path::new(ROOT).join("code/models/gold"))
+        {
             self.stop.cancel();
         }
         self.files.read(path)
@@ -77,6 +83,7 @@ impl FileSystem for Counted {
         // The scheduler takes its lock once it started: what it reads after is its turn.
         if path.ends_with("schedule/prod.lock") {
             self.reads.lock().unwrap().clear();
+            self.is_turn.store(true, Ordering::Relaxed);
         }
         self.files.lock(path)
     }
@@ -103,44 +110,49 @@ impl FileSystem for Counted {
 /// A project of `count` models in a chain that starts at raw, then `count` gold tables that
 /// read the last one, half of them with `fresh`.
 fn shop(count: usize) -> SimFileSystem {
-    let mut files = vec![
-        ("code/project.toml".to_owned(), "name = \"sales\"\n".to_owned()),
-        (
-            "code/sources/erp.toml".to_owned(),
-            "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n\
-             key = \"id\"\nincremental = \"at\"\n"
-                .to_owned(),
-        ),
-        (
-            "code/macros/net.sql".to_owned(),
-            "CREATE MACRO net(x) AS x * 2;\n".to_owned(),
-        ),
-    ];
-    for at in 0..count {
-        let from = match at {
-            0 => quote_qualified(&["raw", "erp__orders"]),
-            _ => quote_identifier(&format!("m{:03}", at - 1)),
-        };
-        files.push((
-            format!("code/models/m{at:03}.sql"),
-            sql!("SELECT * FROM {from}\n", from).into(),
-        ));
-        files.push((
-            format!("code/models/gold/sales/g{at:03}.sql"),
-            sql!(
-                "SELECT *, {at} AS g FROM {last}\n",
-                at = quote_integer(at),
-                last = quote_identifier(&format!("m{:03}", count - 1))
-            )
-            .into(),
-        ));
-    }
     let fresh: String = (0..count / 2)
         .map(|at| format!("[g{at:03}]\nfresh = \"1 day\"\n"))
         .collect();
-    files.push(("code/models/gold/sales/mergus.toml".to_owned(), fresh));
-    let files: Vec<(&str, &str)> = files.iter().map(|(a, b)| (&**a, &**b)).collect();
-    project(&files)
+    let files = project(&[
+        ("code/project.toml", "name = \"sales\"\n"),
+        (
+            "code/sources/erp.toml",
+            "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n\
+             key = \"id\"\nincremental = \"at\"\n",
+        ),
+        ("code/models/gold/sales/mergus.toml", &fresh),
+    ]);
+    let mut models = vec![WrittenModel::external("raw.orders", &["id: int64"])];
+    for at in 0..count {
+        let from = match at {
+            0 => "raw.orders".to_owned(),
+            _ => format!("intermediate.m{:03}", at - 1),
+        };
+        let last = format!("intermediate.m{:03}", count - 1);
+        let local = |table: &str| quote_identifier(table.rsplit('.').next().unwrap_or_default());
+        models.push(WrittenModel::sql(
+            &format!("intermediate.m{at:03}"),
+            &[&from],
+            &["id: int64"],
+            sql!("SELECT * FROM {from}\n", from = local(&from)).as_str(),
+        ));
+        let gold = sql!(
+            "SELECT *, {at} AS g FROM {last}\n",
+            at = quote_integer(at),
+            last = local(&last)
+        );
+        models.push(
+            WrittenModel::sql(
+                &format!("gold.sales.g{at:03}"),
+                &[&last],
+                &["id: int64", "g: int32"],
+                gold.as_str(),
+            )
+            .at("code/models/gold/sales"),
+        );
+    }
+    declare(&files, &models);
+    files
 }
 
 /// Pauses the schedule of the project in `files`.
@@ -155,7 +167,7 @@ fn pause(files: &SimFileSystem, operations: &super::ops::FileOps) -> super::Outc
         input: None,
         terminal: false,
     };
-    setup.run_with_ops_and_database(operations, &RealDatabase::new(Path::new("/nonexistent")))
+    setup.run_with_ops_and_database(operations, &extended())
 }
 
 /// Runs `args` on a project of `count` models of each kind until `turns` turns of the scheduler end, and
@@ -170,6 +182,7 @@ fn counted(
         reads: Mutex::default(),
         turns,
         writes: AtomicUsize::new(0),
+        is_turn: AtomicBool::new(false),
         stop: CancelToken::new(),
     };
     let operations = super::ops::FileOps::new();
@@ -190,7 +203,7 @@ fn counted(
         input: None,
         terminal: false,
     };
-    let database = RealDatabase::new(Path::new("/nonexistent"));
+    let database = extended();
     let python = SimPythonInstaller::new(&files);
     let outcome = setup.run_all_ports(
         None,

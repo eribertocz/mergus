@@ -10,11 +10,9 @@ use arrow::array::{ArrayRef, AsArray, RecordBatch, StringArray};
 use arrow::datatypes::{DataType, Field, Int64Type, Schema, SchemaRef};
 use arrow::ipc::reader::FileReader;
 use mergus_adapter::{StorageAdapter, WriteMode};
-use mergus_adapter_ducklake::{DuckLakeAdapter, STORE, latest_snapshot, store_catalog};
-use mergus_cycle::{Executed, InPlace, InPlaceTable, ModelWork, Run, RunError, SqlWork, Work};
-use mergus_load::{
-    RAW, SqlCatalog, Watermarks, load_raw, open_store, read_store, take_raw_snapshot,
-};
+use mergus_adapter_ducklake::{DuckLakeAdapter, STORE, store_catalog};
+use mergus_cycle::{Executed, InPlace, InPlaceTable, ModelWork, Run, SqlRead, SqlWork, Work};
+use mergus_load::{RAW, SqlCatalog, Watermarks, load_raw, open_store, take_raw_snapshot};
 use mergus_plan::StepFailure;
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{CancelToken, Environment, FileSystem, SqlText};
@@ -26,11 +24,8 @@ use crate::run_cycle::fixture::{cleared, fingerprint, plan, project, read, work 
 use crate::run_cycle::on_disk::{clock, extension_unavailable, orders, scratch};
 
 /// The model: each order with the name of its country.
-const NAMED: &str = "SELECT o.id, c.name FROM raw.app__orders AS o \
-                     JOIN raw.seed__countries AS c ON o.country = c.code";
-
-/// A macro that tries to write to the store.
-const INTRUDER: &str = "CREATE TABLE mergus_store.raw.intruder AS SELECT 1 AS id";
+const NAMED: &str = "SELECT o.id, c.name FROM orders AS o \
+                     JOIN countries AS c ON o.country = c.code";
 
 #[test]
 fn mg_req_0704_sql_segment_reads_raw_read_only() {
@@ -51,7 +46,6 @@ fn mg_req_0704_sql_segment_reads_raw_read_only() {
     }
     let files = raw_project();
     run_reads_raw(&files, &database, &store);
-    segment_cannot_write_raw(&files, &database, &store);
 }
 
 /// The project: the model `named_orders` reads the source table `app.orders` and the seed
@@ -70,6 +64,21 @@ pub(crate) fn raw_project() -> SimFileSystem {
             "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"data/app.duckdb\"\n\
              [tables.orders]\nkey = \"id\"\n",
         ),
+        (
+            "code/sources/orders.model.yaml",
+            "pauta: 1\nname: raw.orders\nexternal: true\ncolumns: {id: int64, country: string}\n",
+        ),
+        (
+            "code/sources/seed__countries.model.yaml",
+            "pauta: 1\nname: raw.seed__countries\nexternal: true\n\
+             columns: {code: string, name: string}\n",
+        ),
+        (
+            "code/models/named_orders.model.yaml",
+            "pauta: 1\nname: intermediate.named_orders\n\
+             inputs: {orders: raw.orders, countries: raw.seed__countries}\n\
+             code: {duckdb: named_orders.sql}\ncolumns: {id: int64, name: string}\n",
+        ),
         ("code/models/named_orders.sql", NAMED),
     ])
 }
@@ -84,7 +93,7 @@ fn run_reads_raw(files: &SimFileSystem, database: &RealDatabase, store: &SqlCata
     let planned = plan(&project, run.available(), 1);
     let adopted = run.adopt(&planned).unwrap();
     let taken = std::cell::Cell::new(None);
-    let mut work = named_work(files, database, store, Vec::new());
+    let mut work = named_work(files, database, store);
     work.extractions.push(Box::new(|_cancel: &CancelToken| {
         let mut raw = open_store(database, &RealFileSystem, store, clock()).unwrap();
         load_orders(&mut raw, &[(1, "PE"), (2, "CL")]);
@@ -106,10 +115,10 @@ fn run_reads_raw(files: &SimFileSystem, database: &RealDatabase, store: &SqlCata
     let Executed::Finished { rows } = executed else {
         panic!("not finished");
     };
-    assert_eq!(rows.get("named_orders"), Some(&2));
+    assert_eq!(rows.get("intermediate.named_orders"), Some(&2));
     let result = folder()
         .join(CANDIDATES)
-        .join(fingerprint(&planned, "named_orders"))
+        .join(fingerprint(&planned, "intermediate.named_orders"))
         .join(RESULT);
     let mut named = named_rows(files, &result);
     named.sort();
@@ -124,49 +133,12 @@ fn run_reads_raw(files: &SimFileSystem, database: &RealDatabase, store: &SqlCata
     );
 }
 
-/// A segment whose macro writes to raw fails, even with raw attached at its latest snapshot,
-/// and raw keeps its snapshots and tables.
-#[cfg(test)]
-fn segment_cannot_write_raw(files: &SimFileSystem, database: &RealDatabase, store: &SqlCatalog) {
-    let project = read(files);
-    let run = Run::begin(files, folder(), "run2", CancelToken::new()).unwrap();
-    // Nothing is available, so that the model runs again.
-    let planned = plan(&project, &std::collections::BTreeSet::new(), 1);
-    let adopted = run.adopt(&planned).unwrap();
-    let before = latest(database, store);
-    let mut work = named_work(files, database, store, vec![INTRUDER.to_owned()]);
-    work.raw_snapshot = Some(Box::new(|| Ok(None)));
-    let outcome = run.execute(&adopted, &cleared(), &mut work);
-    drop(work);
-    let error = outcome.clone().err().unwrap();
-    let RunError::Step(failure) = &error else {
-        panic!("{error}");
-    };
-    // DuckDB rejects the write itself: raw is attached read-only.
-    assert!(
-        failure
-            .message
-            .to_string()
-            .contains("attached in read-only mode"),
-        "{failure:?}"
-    );
-    let _ = run.finish(outcome);
-    assert_eq!(latest(database, store), before, "raw was written");
-    // The snapshot the CLI takes after the extractions is raw's latest.
-    let take = take_raw_snapshot(database, store.clone());
-    assert_eq!(take().unwrap(), before);
-    let raw = open_store(database, &RealFileSystem, store, clock()).unwrap();
-    let version = raw.latest().unwrap().unwrap();
-    assert!(raw.read_at("raw.intruder", &version).is_err());
-}
-
-/// The work of the run: the model `named_orders`, which reads raw directly, with `macros`.
+/// The work of the run: the model `named_orders`, which reads raw directly.
 #[cfg(test)]
 pub(crate) fn named_work<'a>(
     files: &'a SimFileSystem,
     database: &'a RealDatabase,
     store: &SqlCatalog,
-    macros: Vec<String>,
 ) -> Work<'a> {
     let output: SchemaRef = Arc::new(Schema::new(vec![
         Field::new("id", DataType::Int64, true),
@@ -176,8 +148,10 @@ pub(crate) fn named_work<'a>(
         database,
         files,
         sql: SqlText::external(NAMED),
-        params: Vec::new(),
-        macros,
+        shaped: None,
+        path: None,
+        personal: false,
+        reads: raw_reads(),
         inputs: Vec::new(),
         catalogs: vec![store.clone()],
         in_place: raw_tables(),
@@ -185,7 +159,7 @@ pub(crate) fn named_work<'a>(
     };
     let mut models: std::collections::BTreeMap<String, Box<dyn ModelWork + 'a>> =
         std::collections::BTreeMap::new();
-    models.insert("named_orders".to_owned(), Box::new(named));
+    models.insert("intermediate.named_orders".to_owned(), Box::new(named));
     Work {
         extractions: Vec::new(),
         raw_snapshot: None,
@@ -197,8 +171,8 @@ pub(crate) fn named_work<'a>(
 /// The two tables of raw the model reads, in the store.
 #[cfg(test)]
 fn raw_tables() -> InPlace {
-    let tables = ["app__orders", "seed__countries"].map(|name| InPlaceTable {
-        name: name.to_owned(),
+    let tables = ["orders", "seed__countries"].map(|name| InPlaceTable {
+        name: format!("raw.{name}"),
         place: vec![STORE.to_owned(), RAW.to_owned(), name.to_owned()],
     });
     InPlace {
@@ -207,7 +181,29 @@ fn raw_tables() -> InPlace {
     }
 }
 
-/// Loads `rows` as `raw.app__orders`, as a run does.
+/// The names that the model reads them by, with the columns that it declares.
+#[cfg(test)]
+fn raw_reads() -> Vec<SqlRead> {
+    let text = |name: &str| Field::new(name, DataType::Utf8, true);
+    let id = Field::new("id", DataType::Int64, true);
+    [
+        ("orders", "raw.orders", vec![id, text("country")]),
+        (
+            "countries",
+            "raw.seed__countries",
+            vec![text("code"), text("name")],
+        ),
+    ]
+    .into_iter()
+    .map(|(name, table, columns)| SqlRead {
+        name: name.to_owned(),
+        table: table.to_owned(),
+        columns: Arc::new(Schema::new(columns)),
+    })
+    .collect()
+}
+
+/// Loads `rows` as `raw.orders`, as a run does.
 #[cfg(test)]
 pub(crate) fn load_orders(store: &mut DuckLakeAdapter, rows: &[(i64, &str)]) {
     let previous = store.latest().unwrap();
@@ -242,13 +238,6 @@ fn named_rows(files: &SimFileSystem, path: &Path) -> Vec<(i64, String)> {
         }
     }
     rows
-}
-
-/// The latest snapshot of the store.
-#[cfg(test)]
-pub(crate) fn latest(database: &RealDatabase, store: &SqlCatalog) -> Option<i64> {
-    let mut session = read_store(database, store).unwrap();
-    latest_snapshot(session.as_mut(), STORE).unwrap()
 }
 
 /// Writes the seed `countries` to `raw.seed__countries`, as a seed load would.
@@ -303,8 +292,10 @@ fn mg_req_0532_segment_errors_hide_the_connection_of_the_store() {
         database: &database,
         files: &files,
         sql: SqlText::external(NAMED),
-        params: Vec::new(),
-        macros: Vec::new(),
+        shaped: None,
+        path: None,
+        personal: false,
+        reads: Vec::new(),
         inputs: Vec::new(),
         catalogs: vec![raw.clone()],
         in_place: InPlace::default(),
@@ -313,7 +304,7 @@ fn mg_req_0532_segment_errors_hide_the_connection_of_the_store() {
     let inputs = std::collections::BTreeMap::new();
     let cancel = CancelToken::new();
     let context = mergus_cycle::StepContext {
-        model: "named_orders",
+        model: "intermediate.named_orders",
         inputs: &inputs,
         output: Path::new("/work/result"),
         scratch: Path::new("/work"),

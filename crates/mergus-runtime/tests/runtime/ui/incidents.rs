@@ -117,6 +117,10 @@ fn mg_req_1432_1_the_incidents_that_move_are_told() {
         held(&machine).busy = false;
         told(3);
         // Nothing moves, so nobody opens it.
+        machine.write(
+            "code/models/new.model.yaml",
+            "pauta: 1\nname: intermediate.new\ncode: {duckdb: new.sql}\ncolumns: {id: int32}\n",
+        );
         machine.write("code/models/new.sql", "SELECT 1 AS id\n");
         machine.until(|| site.told("project_changed").len() == 1);
         let opened = held(&machine).opened;

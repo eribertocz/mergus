@@ -50,12 +50,14 @@ fn attached(
                 detail: text!("cycle-extracts"),
             };
             Err(StepFailure {
+                rule: None,
                 name: source.name.clone(),
                 code: Some(error.code()),
                 message: error.text(),
             })
         }
         Err(diagnostic) => Err(StepFailure {
+            rule: None,
             name: source.name.clone(),
             code: Some(diagnostic.code),
             message: diagnostic.message,

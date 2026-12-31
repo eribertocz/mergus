@@ -6,13 +6,12 @@ use std::path::Path;
 
 use mergus_plan::{Plan, PlanRequest};
 use mergus_ports::Database;
-use mergus_project::{ModelOptions, ReadProject};
+use mergus_project::{Model, ReadProject};
 
 use crate::{Adopted, CyclePorts, IntermediatePorts, Intermediates, Stop, needed_results};
 
-/// The store of the project `read`, for a command in the environment of `ports`; `None` when none
-/// of its models asks to be stored, so that nothing is
-/// attached.
+/// The store of the project `read`, for a command in the environment of `ports`; `None` when it
+/// publishes all its models, so that nothing is attached.
 ///
 /// # Errors
 ///
@@ -22,11 +21,8 @@ pub(crate) fn of_project<'a>(
     database: &'a dyn Database,
     read: &ReadProject,
 ) -> Result<Option<Intermediates<'a>>, Stop> {
-    let asks = |options: &ModelOptions| {
-        mergus_plan::effective_config(options).get("materialize")
-            == Some(&serde_json::Value::Bool(true))
-    };
-    if !read.models.iter().any(|model| asks(&model.options)) {
+    let mut names = read.models.iter().map(|model| &model.options.name);
+    if names.all(|name| Model::is_published(name)) {
         return Ok(None);
     }
     let intermediate = IntermediatePorts {
@@ -40,8 +36,7 @@ pub(crate) fn of_project<'a>(
 }
 
 /// `adopted` with the stored tables its computed steps read, and those of `tested`, which the
-/// tests of the run name (MG-REQ-0803.4), copied into `scratch`, each marked as used now
-/// (MG-REQ-0526.3); `request` is what the plan was made from.
+/// tests of the run name (MG-REQ-0803.4), copied into `scratch`; `request` is what the plan was made from.
 pub(crate) fn given<'p>(
     store: Option<&Intermediates<'_>>,
     (request, tested): (&PlanRequest, &BTreeSet<String>),
@@ -55,6 +50,5 @@ pub(crate) fn given<'p>(
     let mut wanted = needed_results(plan);
     wanted.extend(tested.iter().cloned());
     let files = store.stored_files(plan, &request.stored, &wanted, scratch)?;
-    store.mark_used(plan, &request.stored)?;
     Ok(adopted.with_pinned(files))
 }

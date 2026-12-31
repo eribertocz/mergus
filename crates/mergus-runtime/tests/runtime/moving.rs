@@ -1,7 +1,7 @@
 //! `mergus catalog move` and `mergus catalog open` (MG-REQ-0535, MG-REQ-0544.4) on real files, with
 //! a PostgreSQL that needs no server.
 
-mod machine;
+pub(crate) mod machine;
 
 use std::path::{Path, PathBuf};
 
@@ -62,6 +62,10 @@ fn mg_req_0535_a_project_goes_to_a_server_and_comes_back() {
     // It is there already.
     let stays = machine.runs(THERE);
     assert!(matches!(stays.outcome, Some(Outcome::CatalogStays)));
+    machine.write(
+        "code/models/gold/shop/orders.model.yaml",
+        "pauta: 1\nname: gold.shop.orders\ncode: {duckdb: orders.sql}\ncolumns: {id: int32}\n",
+    );
     machine.write("code/models/gold/shop/orders.sql", "SELECT 2 AS id\n");
     machine.runs("run");
     // Its history is there too (MG-REQ-0536.1).

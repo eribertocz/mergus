@@ -5,14 +5,14 @@ use std::path::Path;
 
 use mergus_ports::real::RealSqlParser;
 use mergus_ports::{FileSystem as _, quote_identifier, sql};
-use mergus_sim::SimFileSystem;
+use mergus_sim::{SimFileSystem, WrittenModel};
 
 use super::{VISITS, select};
 use crate::{ReadPorts, read_project};
 
 /// The name of the model `at`.
 fn name(at: usize) -> String {
-    format!("m{at:04}")
+    format!("intermediate.m{at:04}")
 }
 
 /// Each model reads the one before.
@@ -41,12 +41,16 @@ fn files(count: usize, inputs: fn(usize) -> Vec<usize>) -> Vec<(String, String)>
     )];
     for at in 0..count {
         let mut sum = sql!("1");
-        for input in inputs(at) {
-            let input = quote_identifier(&name(input));
-            sum.push(&sql!(" + (SELECT max(n) FROM {input})", input));
+        let inputs: Vec<String> = inputs(at).into_iter().map(name).collect();
+        for input in &inputs {
+            let local = quote_identifier(input.rsplit('.').next().unwrap());
+            sum.push(&sql!(" + (SELECT max(n) FROM {local})", local));
         }
         let query = sql!("SELECT {sum} AS n\n", sum);
-        files.push((format!("code/models/{}.sql", name(at)), query.into()));
+        let inputs: Vec<&str> = inputs.iter().map(String::as_str).collect();
+        let columns = ["\"n\": int32"];
+        let model = WrittenModel::sql(&name(at), &inputs, &columns, query.as_str());
+        files.extend(model.files());
     }
     files
 }

@@ -97,14 +97,30 @@ impl FileSystem for ReadOnly {
     }
 }
 
+// size: one project with an error of each kind, told together
 #[test]
 fn mg_req_1345_validate_reports_all_and_writes_nothing() {
     let files = ReadOnly {
         inner: project(&[
             ("code/project.toml", "name = \"sales\"\nnmae = 1\n"),
             ("code/sources/crm.toml", "kind = \n"),
+            (
+                "code/models/Orders.model.yaml",
+                "pauta: 1\nname: intermediate.Orders\ncode: {duckdb: Orders.sql}\n\
+                 columns: {\"1\": int32}\n",
+            ),
             ("code/models/Orders.sql", "select 1"),
+            (
+                "code/models/a/dup.model.yaml",
+                "pauta: 1\nname: intermediate.dup\ncode: {duckdb: dup.sql}\n\
+                 columns: {\"1\": int32}\n",
+            ),
             ("code/models/a/dup.sql", "select 1"),
+            (
+                "code/models/b/dup.model.yaml",
+                "pauta: 1\nname: intermediate.dup\ncode: {duckdb: dup.sql}\n\
+                 columns: {\"1\": int32}\n",
+            ),
             ("code/models/b/dup.sql", "select 1"),
         ]),
         changes: Mutex::new(Vec::new()),
@@ -115,11 +131,7 @@ fn mg_req_1345_validate_reports_all_and_writes_nothing() {
         .iter()
         .map(|d| d["code"].as_str().unwrap().to_owned())
         .collect();
-    assert_eq!(
-        codes,
-        ["MG-0302", "MG-0301", "MG-0304", "MG-0303"],
-        "{outcome:?}"
-    );
+    assert_eq!(codes, ["MG-0658", "MG-0304", "MG-0303"], "{outcome:?}");
     assert_eq!(outcome.exit, 1);
     assert_eq!(*files.changes.lock().unwrap(), Vec::<PathBuf>::new());
 
@@ -127,6 +139,11 @@ fn mg_req_1345_validate_reports_all_and_writes_nothing() {
 
     let valid = project(&[
         ("code/project.toml", PROJECT),
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {\"1\": int32}\n",
+        ),
         ("code/models/orders.sql", "select 1"),
     ]);
     let ok = mergus(&valid, &["validate", "--json"]);
@@ -143,11 +160,27 @@ fn sql_models_checked_by_the_real_parser() {
     let unknown = ReadOnly {
         inner: project(&[
             ("code/project.toml", PROJECT),
+            (
+                "code/models/orders.model.yaml",
+                "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+                 columns: {\"1\": int32}\n",
+            ),
             ("code/models/orders.sql", "SELECT *\nFROM stg_order\n"),
             (
-                "code/models/stg_orders.sql",
-                "SELECT * FROM raw.erp__orders",
+                "code/sources/erp.toml",
+                "kind = \"database\"\nengine = \"postgresql\"\n\
+                 connection = { secret = \"erp\" }\n[tables.orders]\n",
             ),
+            (
+                "code/sources/orders.model.yaml",
+                "pauta: 1\nname: raw.orders\nexternal: true\ncolumns: {id: int64}\n",
+            ),
+            (
+                "code/models/stg_orders.model.yaml",
+                "pauta: 1\nname: intermediate.stg_orders\ninputs: {raw_orders: raw.orders}\n\
+                 code: {duckdb: stg_orders.sql}\ncolumns: {id: int64}\n",
+            ),
+            ("code/models/stg_orders.sql", "SELECT id FROM orders"),
         ]),
         changes: Mutex::new(Vec::new()),
     };
@@ -164,8 +197,8 @@ fn sql_models_checked_by_the_real_parser() {
         })
         .collect();
     let expected = [
-        ("MG-0313", "code/models/orders.sql", 2),
-        ("MG-0313", "code/models/stg_orders.sql", 1),
+        ("MG-0661", "code/models/orders.sql", 2),
+        ("MG-0661", "code/models/stg_orders.sql", 1),
     ]
     .map(|(code, file, line)| (code.to_owned(), file.to_owned(), line));
     assert_eq!(found, expected, "{sql:?}");

@@ -14,8 +14,7 @@ use mergus_security::{ExposeSecret, Reference, SecretPlaces, SecretString};
 
 use crate::{CatalogSecrets, InputError, RawError, RawSnapshot, SqlCatalog};
 
-/// The schema of the data as it arrived, the first part of the name of each of its tables.
-pub const RAW: &str = "raw";
+pub use mergus_project::RAW;
 
 /// The store of the project at `root` as `configuration` sees it, with the secret of a catalog
 /// in PostgreSQL resolved. Nothing is opened.
@@ -146,6 +145,7 @@ pub fn take_raw_snapshot<'a>(database: &'a dyn Database, store: SqlCatalog) -> R
 /// The failure `error` of a read of raw.
 pub(crate) fn raw_failure(error: &RawError) -> StepFailure {
     StepFailure {
+        rule: None,
         name: RAW.to_owned(),
         code: error.code(),
         message: error.text(),

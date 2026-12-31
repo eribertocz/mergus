@@ -84,6 +84,7 @@ fn columns(
 /// A failure of the PII checks of step 1.
 fn failure(code: &'static str, message: Text) -> StepFailure {
     StepFailure {
+        rule: None,
         name: "pii".to_owned(),
         code: Some(code),
         message,

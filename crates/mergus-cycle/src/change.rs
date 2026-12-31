@@ -1,13 +1,9 @@
-//! Change classification (MG-REQ-1204): the code a model's hashes take, so that a change of
-//! form only of a `.sql` model rebuilds nothing, and the class of every other change, from
-//! what the consumers of its table see.
+//! The class of a change of a model, from what the consumers of its table see (MG-REQ-1204).
 
 use std::collections::BTreeMap;
 
 use mergus_contracts::generated::mergus_manifest_v1::Table;
 use mergus_contracts::names::catalog::{COLUMNS, LOGICAL_TYPE, NAME, NULLABLE, RELATIONS, SOURCE};
-use mergus_plan::{lf_text, sql_code};
-use mergus_ports::{PortError, SqlParser, message};
 use serde_json::Value;
 
 /// The class of a change of a model, from what the consumers of its table see
@@ -28,24 +24,6 @@ pub struct ManifestSchema<'a> {
     pub tables: &'a [Table],
     /// The `catalog_schema` document the manifest names.
     pub schema: &'a Value,
-}
-
-/// The code the fingerprint and the definition hash of the model at `path` take, `text`
-/// being its file (MG-REQ-0743, MG-REQ-1201.1): for a `.sql` model the [`sql_code`] of the
-/// tree `parser` returns for it (MG-REQ-1204.1), for a `.py` model `text` with CRLF turned
-/// into LF (MG-REQ-1204.2).
-///
-/// # Errors
-///
-/// Fails when the parser fails, or returns a tree that is not JSON.
-pub fn model_code(parser: &dyn SqlParser, path: &str, text: &str) -> Result<String, PortError> {
-    if !path.ends_with(".sql") {
-        return Ok(lf_text(text));
-    }
-    let tree = parser.parse(text)?;
-    let tree: Value = serde_json::from_str(&tree)
-        .map_err(|error| PortError::Failed(message!("cycle-tree-not-json", error)))?;
-    Ok(sql_code(&tree))
 }
 
 /// The class of each table, by name, whose `definition` differs between `older` and `newer`

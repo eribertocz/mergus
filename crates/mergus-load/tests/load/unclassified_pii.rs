@@ -149,7 +149,7 @@ impl Scenario for UnclassifiedPii {
         world
             .load(load)
             .map_err(|error| Violation::new(format!("the load failed: {error}")))?;
-        for table in ["raw.erp__customers", "raw.erp__customers__changes"] {
+        for table in ["raw.customers", "raw.customers__changes"] {
             let schema = world.store.latest(table).schema();
             for field in schema.fields() {
                 let Some((_, looks)) = COLUMNS.iter().find(|(name, _)| name == field.name()) else {

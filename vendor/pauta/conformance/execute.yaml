@@ -1,0 +1,816 @@
+# Cases that are checked by running. The format is explained in README.md.
+common:
+  t/sales.model.yaml: |
+    pauta: 1
+    name: t.sales
+    external: true
+    columns: {id: int64, customer: int64, day: date, moment: timestamptz, amount: int64}
+
+cases:
+  # ------------------------------------------------------------ core
+  - name: a complete table and one that is not stored
+    level: core
+    files:
+      r/total.model.yaml: "pauta: 1\nname: r.total\ninputs: {v: t.sales}\ncode: {duckdb: total.sql, postgres: total.sql}\nkey: [customer]\ncolumns: {customer: int64, total: int64}"
+      r/total.sql: "select customer, cast(sum(amount) as bigint) as total from v group by customer;"
+      r/big.model.yaml: "pauta: 1\nname: r.big\nstored: false\ninputs: {totals: r.total}\ncode: {duckdb: big.sql, postgres: big.sql}\ncolumns: {customer: int64}"
+      r/big.sql: "select customer from totals where total > 100 -- a comment at the end"
+    steps:
+      - data: {t.sales: [{id: 1, customer: 7, amount: 60}, {id: 2, customer: 7, amount: 50}, {id: 3, customer: 8, amount: 5}]}
+        tables: {r.total: [{customer: 7, total: 110}, {customer: 8, total: 5}], r.big: [{customer: 7}]}
+      - data: {t.sales: [{id: 3, customer: 8, amount: 500}]}
+        tables: {r.total: [{customer: 8, total: 500}], r.big: [{customer: 8}]}
+  - name: the code reads something without declaring it
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"
+      r/x.sql: "select v.id from v join t.sales as w on w.id = v.id"
+    steps: [{data: {t.sales: [{id: 1}]}, errors: {r.x: T203}}]
+  - name: the code is not a query
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"
+      r/x.sql: "delete from v"
+    steps: [{data: {t.sales: []}, errors: {r.x: T202}}]
+  - name: one column too many
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"
+      r/x.sql: "select id, amount from v"
+    steps: [{data: {t.sales: []}, errors: {r.x: T204}}]
+  - name: a different type, and one that widens without loss
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: string}"
+      r/x.sql: "select id from v"
+      r/y.model.yaml: "pauta: 1\nname: r.y\ninputs: {v: t.sales}\ncode: {duckdb: y.sql, postgres: y.sql}\ncolumns: {id: int64, d: \"decimal(20,4)\"}"
+      r/y.sql: "select cast(id as integer) as id, cast(1.5 as decimal(10,2)) as d from v"
+    steps: [{data: {t.sales: [{id: 1}]}, tables: {r.y: [{id: 1, d: "1.5000"}]}, errors: {r.x: T205}}]
+  - name: there is no code for the engine, and what reads that table does not run
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {other-engine: x.sql}\ncolumns: {id: int64}"
+      r/x.sql: "select id from v"
+      r/y.model.yaml: "pauta: 1\nname: r.y\ninputs: {x: r.x}\ncode: {duckdb: y.sql, postgres: y.sql}\ncolumns: {id: int64}"
+      r/y.sql: "select id from x"
+    steps: [{data: {t.sales: []}, errors: {r.x: T201, r.y: T216}}]
+  - name: a check that fails leaves the table as it was
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: {type: int64, required: true}, amount: int64}\nkey: [id]\nchecks:\n  - {type: range, column: amount, min: 0}\n  - {type: rows, min: 1}\n  - {type: allowed, column: amount, values: [10, 20], severity: warn}"
+      r/x.sql: "select id, amount from v"
+    steps:
+      - {data: {t.sales: [{id: 1, amount: 10}]}, tables: {r.x: [{id: 1, amount: 10}]}, warnings: []}
+      - {data: {t.sales: [{id: 1, amount: -1}]}, tables: {r.x: [{id: 1, amount: 10}]}, errors: {r.x: T209}}
+      - {data: {t.sales: []}, tables: {r.x: [{id: 1, amount: 10}]}, errors: {r.x: T209}}
+      - {data: {t.sales: [{id: 1, amount: 10}, {id: 1, amount: 20}]}, tables: {r.x: [{id: 1, amount: 10}]}, errors: {r.x: T207}}
+      - {data: {t.sales: [{amount: 10}]}, tables: {r.x: [{id: 1, amount: 10}]}, errors: {r.x: T206}}
+      - {data: {t.sales: [{id: 2, amount: 99}, {id: 3}]}, tables: {r.x: [{id: 2, amount: 99}, {id: 3, amount: null}]}, warnings: [r.x]}
+  - name: reference and query checks
+    level: core
+    files:
+      t/customers.model.yaml: "pauta: 1\nname: t.customers\nexternal: true\ncolumns: {customer: int64}"
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {customer: int64, amount: int64}\nchecks:\n  - {type: reference, columns: [customer], to: {table: t.customers, columns: [customer]}}\n  - {type: query, name: no odd amounts, code: {duckdb: odd.sql, postgres: odd.sql}, severity: warn}"
+      r/x.sql: "select customer, amount from v"
+      r/odd.sql: "select * from result where amount % 2 = 1"
+    steps:
+      - {data: {t.customers: [{customer: 1}], t.sales: [{customer: 1, amount: 3}, {amount: 4}]}, tables: {r.x: [{customer: 1, amount: 3}, {customer: null, amount: 4}]}, warnings: [r.x]}
+      - {data: {t.sales: [{customer: 2, amount: 4}]}, tables: {r.x: [{customer: 1, amount: 3}, {customer: null, amount: 4}]}, errors: {r.x: T209}}
+  - name: an empty key means a single row
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\nkey: []\ncolumns: {amount: int64}"
+      r/x.sql: "select amount from v"
+    steps:
+      - {data: {t.sales: [{amount: 1}]}, tables: {r.x: [{amount: 1}]}}
+      - {data: {t.sales: [{amount: 1}, {amount: 2}]}, errors: {r.x: T207}}
+      - {data: {t.sales: []}, errors: {r.x: T207}}
+  - name: an example that is not met
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {amount: int64}\nexamples:\n  - {name: ok, given: {v: [{amount: 2}]}, expect: [{amount: 4}]}\n  - {name: bad, given: {v: [{amount: 3}]}, expect: [{amount: 7}]}"
+      r/x.sql: "select amount * 2 as amount from v"
+    steps: [{data: {t.sales: []}, errors: {r.x: T210}}]
+  - name: an extension that changes the result and nobody understands
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}\nextensions: {org.example.nobody: {}}\nrequires: [org.example.nobody]"
+      r/x.sql: "select id from v"
+    steps: [{data: {t.sales: []}, errors: {r.x: T211}}]
+  - name: removing a column stops until someone accepts it
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64, amount: int64}"
+      r/x.sql: "select id, amount from v"
+    steps:
+      - {data: {t.sales: [{id: 1, amount: 5}]}, tables: {r.x: [{id: 1, amount: 5}]}}
+      - files:
+          r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"
+          r/x.sql: "select id from v"
+        tables: {r.x: [{id: 1, amount: 5}]}
+        errors: {r.x: T213}
+      - {accept: true, tables: {r.x: [{id: 1}]}}
+  - name: names with ñ, and varied types
+    level: core
+    files:
+      r/Año.model.yaml: "pauta: 1\nname: r.Año\ninputs: {v: t.sales}\ncode: {duckdb: a.sql, postgres: a.sql}\ncolumns: {Señal: int64, moment: timestamptz, day: date, txt: string, truth: boolean, real: float64}"
+      r/a.sql: "select id as \"Señal\", moment, day, 'ñ''\"' as txt, true as truth, cast(0.1 as double precision) as real from v"
+    steps:
+      - data: {t.sales: [{id: 1, moment: "2026-01-01T05:00:00-05:00", day: "2026-01-01"}]}
+        tables: {r.Año: [{Señal: 1, moment: "2026-01-01T10:00:00Z", day: "2026-01-01", txt: "ñ'\"", truth: true, real: 0.1}]}
+  - name: aliases, and a WITH named like the input
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"
+      r/x.sql: "with v as (select id + 1 as id from v as c) select z.id from v as z"
+    steps: [{data: {t.sales: [{id: 1}]}, tables: {r.x: [{id: 2}]}}]
+  - name: the code reads a file
+    level: core
+    engines: [duckdb]
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"
+      r/x.sql: "select cast(1 as bigint) as id from read_text('/etc/hostname')"
+    steps: [{data: {t.sales: []}, errors: {r.x: T203}}]
+  - name: the case of what the code returns does not matter
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {Total: int64}"
+      r/x.sql: "select id as total from v"
+    steps: [{data: {t.sales: [{id: 1}]}, tables: {r.x: [{Total: 1}]}}]
+  - name: without parts, the time zone is UTC
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {day: date}"
+      r/x.sql: "select cast(moment as date) as day from v"
+    steps: [{data: {t.sales: [{moment: "2026-01-01T23:30:00-05:00"}]}, tables: {r.x: [{day: "2026-01-02"}]}}]
+  - name: an external table is missing
+    level: core
+    files:
+      t/other.model.yaml: "pauta: 1\nname: t.other\nexternal: true\ncolumns: {id: int64}"
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.other}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"
+      r/x.sql: "select id from v"
+    steps: [{data: {t.sales: []}, errors: {t.other: T217, r.x: T216}}]
+  - name: the external table has extra columns, and another is not of the declared type
+    level: core
+    files:
+      t/wide.model.yaml: "pauta: 1\nname: t.wide\nexternal: true\ncolumns: {id: int64, extra: string}"
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.wide}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"
+      r/x.sql: "select * from v"
+    steps:
+      - {data: {t.sales: [], t.wide: [{id: 1, extra: a}]}, errors: {r.x: T204}}
+      - {files: {t/wide.model.yaml: "pauta: 1\nname: t.wide\nexternal: true\ncolumns: {id: int64}"}, tables: {r.x: [{id: 1}]}}
+      - {files: {t/wide.model.yaml: "pauta: 1\nname: t.wide\nexternal: true\ncolumns: {id: date}"}, errors: {t.wide: T205, r.x: T216}}
+  - name: reference waits for the table it looks at, even if it is not an input
+    level: core
+    files:
+      r/a.model.yaml: "pauta: 1\nname: r.a\ninputs: {v: t.sales}\ncode: {duckdb: a.sql, postgres: a.sql}\ncolumns: {id: int64}\nchecks: [{type: reference, columns: [id], to: {table: r.z, columns: [id]}}]"
+      r/a.sql: "select id from v"
+      r/z.model.yaml: "pauta: 1\nname: r.z\ninputs: {v: t.sales}\ncode: {duckdb: z.sql, postgres: z.sql}\ncolumns: {id: int64}"
+      r/z.sql: "select id from v where amount > 0"
+    steps:
+      - {data: {t.sales: [{id: 1, amount: 1}]}, tables: {r.a: [{id: 1}]}}
+      - {data: {t.sales: [{id: 1, amount: 1}, {id: 2, amount: 0}]}, tables: {r.a: [{id: 1}], r.z: [{id: 1}]}, errors: {r.a: T209}}
+  - name: the query check reads something other than result
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}\nchecks: [{type: query, name: q, code: {duckdb: q.sql, postgres: q.sql}}]"
+      r/x.sql: "select id from v"
+      r/q.sql: "select * from v"
+    steps: [{data: {t.sales: []}, errors: {r.x: T203}}]
+  - name: badly written code is reported before the example that is not met
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}\nexamples: [{name: x, given: {v: [{id: 1}]}, expect: []}]"
+      r/x.sql: "select id, amount from v"
+    steps: [{data: {t.sales: []}, errors: {r.x: T204}}]
+  - name: examples with floating point, empty values and repeated rows
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64, f: float64}\nexamples:\n  - {name: ok, given: {v: [{id: 1, amount: 3}, {id: 1, amount: 3}, {}]}, expect: [{}, {id: 1, f: 0.3333333333}, {id: 1, f: 0.3333333333333}]}"
+      r/x.sql: "select id, 1 / cast(amount as double precision) as f from v"
+    steps: [{data: {t.sales: []}, tables: {r.x: []}}]
+  - name: a calculation that does not repeat the same
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64, ok: boolean}\nrepeatable: false"
+      r/x.sql: "select id, random() between 0 and 1 as ok from v"
+    steps: [{data: {t.sales: [{id: 1}]}, tables: {r.x: [{id: 1, ok: true}]}}]
+  - name: a table that is not stored stops passing a check
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}\nstored: false\nchecks: [{type: rows, max: 1}]"
+      r/x.sql: "select id from v"
+    steps:
+      - {data: {t.sales: [{id: 1}]}, tables: {r.x: [{id: 1}]}}
+      - {data: {t.sales: [{id: 1}, {id: 2}]}, tables: {r.x: [{id: 1}, {id: 2}]}, errors: {r.x: T209}}
+  - name: from stored to not stored, and back
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"
+      r/x.sql: "select id from v"
+    steps:
+      - {data: {t.sales: [{id: 1}]}, tables: {r.x: [{id: 1}]}}
+      - {files: {r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}\nstored: false"}, tables: {r.x: [{id: 1}]}}
+      - {files: {r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"}, data: {t.sales: [{id: 2}]}, tables: {r.x: [{id: 2}]}}
+  - name: compound types
+    level: core
+    engines: [duckdb]
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {l: {list: int64}, s: {type: {struct: {a: int64, b: string}}}, j: json, b: binary, u: uuid}"
+      r/x.sql: "select [id, 2] as l, {'a': id, 'b': 'x'} as s, cast('{\"k\": [1, null]}' as json) as j, '\\x00\\xFF'::blob as b, cast('6f1c0000-0000-0000-0000-000000000001' as uuid) as u from v"
+    steps: [{data: {t.sales: [{id: 1}]}, tables: {r.x: [{l: [1, 2], s: {a: 1, b: x}, j: {k: [1, null]}, b: 00ff, u: 6f1c0000-0000-0000-0000-000000000001}]}}]
+  - name: the code fails when calculating an example
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}\nexamples: [{name: x, given: {v: [{id: 1}]}, expect: []}]"
+      r/x.sql: "select cast(cast(id as varchar(9)) || 'x' as bigint) as id from v"
+    steps: [{data: {t.sales: []}, errors: {r.x: T202}}]
+  - name: a map with integer keys
+    level: core
+    engines: [duckdb]
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql}\ncolumns: {m: {type: {map: {key: int32, value: string}}}}\nexamples: [{name: x, given: {v: [{id: 1}]}, expect: [{m: {\"1\": a}}]}]"
+      r/x.sql: "select map([1::int], ['a']) as m from v"
+    steps: [{data: {t.sales: [{id: 1}]}, tables: {r.x: [{m: {"1": a}}]}}]
+  - name: the code ends in a semicolon and a comment
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"
+      r/x.sql: "select id from v; -- the end; really"
+    steps:
+      - {"data": {"t.sales": [{"id": 1}]}, "tables": {"r.x": [{"id": 1}]}}
+  - name: the code closes the parenthesis around it to slip in another statement
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"
+      r/x.sql: "select id from v) select * from v; drop table t.sales; select * from (select 1 as id"
+    steps:
+      - {"data": {"t.sales": [{"id": 1}]}, "errors": {"r.x": "T202"}}
+  - name: the code reads the catalog of the engine
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"
+      r/x.sql: "select cast(count(*) as bigint) as id from information_schema.tables"
+    steps:
+      - {"data": {"t.sales": []}, "errors": {"r.x": "T203"}}
+  - name: the code reads a real table written with its group
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"
+      r/x.sql: "select id from t.sales"
+    steps:
+      - {"data": {"t.sales": []}, "errors": {"r.x": "T203"}}
+  - name: the code reads a session setting
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"
+      r/x.sql: "select cast(length(current_setting('timezone')) as bigint) as id from v"
+    steps:
+      - {"data": {"t.sales": []}, "errors": {"r.x": "T203"}}
+  - name: the code reads a file or changes something with a function
+    level: core
+    engines: [postgres]
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: string}"
+      r/x.sql: "select pg_read_file('/etc/hostname') as id from v"
+      r/y.model.yaml: "pauta: 1\nname: r.y\ninputs: {v: t.sales}\ncode: {duckdb: y.sql, postgres: y.sql}\ncolumns: {id: string}"
+      r/y.sql: "select cast(pg_advisory_lock(1) as text) as id from v"
+    steps:
+      - {"data": {"t.sales": []}, "errors": {"r.x": "T203", "r.y": "T203"}}
+  - name: two columns of the code differ only in case
+    level: core
+    engines: [postgres]
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"
+      r/x.sql: "select id, amount as \"ID\" from v"
+    steps:
+      - {"data": {"t.sales": []}, "errors": {"r.x": "T204"}}
+  - name: a name the engine would cut
+    level: core
+    engines: [postgres]
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64, ññññññññññññññññññññññññññññññññññññññññ: int64}"
+      r/x.sql: "select id, id as ññññññññññññññññññññññññññññññññññññññññ from v"
+    steps:
+      - {"data": {"t.sales": []}, "errors": {"r.x": "T214"}}
+  - name: lists
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {l: {list: string}, d: {list: \"decimal(10,2)\"}}\nexamples: [{name: x, given: {v: [{id: 1}]}, expect: [{l: [a, null], d: [1.5]}]}]"
+      r/x.sql: "select cast(array['a', null] as varchar[]) as l, cast(array[1.5] as decimal(10,2)[]) as d from v"
+    steps:
+      - {"data": {"t.sales": [{"id": 1}]}, "tables": {"r.x": [{"l": ["a", null], "d": [1.5]}]}}
+  - name: a list is not text
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {l: string}"
+      r/x.sql: "select cast(array['a'] as varchar[]) as l from v"
+    steps:
+      - {"data": {"t.sales": []}, "errors": {"r.x": "T205"}}
+  - name: a table that did not come from this model already exists
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\nexternal: true\ncolumns: {id: int64}"
+    steps:
+      - {"data": {"t.sales": [{"id": 1}], "r.x": [{"id": 99}]}}
+      - {"files": {"r/x.model.yaml": "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}", "r/x.sql": "select id from v"}, "errors": {"r.x": "T213"}, "tables": {"r.x": [{"id": 99}]}}
+      - {"accept": true, "tables": {"r.x": [{"id": 1}]}}
+  - name: changing a table does not delete those calculated when read
+    level: core
+    files:
+      r/a.model.yaml: "pauta: 1\nname: r.a\ninputs: {v: t.sales}\ncode: {duckdb: a.sql, postgres: a.sql}\ncolumns: {id: int64}\nstored: false"
+      r/a.sql: "select id from v"
+      r/b.model.yaml: "pauta: 1\nname: r.b\ninputs: {v: r.a}\ncode: {duckdb: b.sql, postgres: b.sql}\ncolumns: {id: int64}\nstored: false\nchecks: [{type: rows, max: 1}]"
+      r/b.sql: "select id from v"
+    steps:
+      - {"data": {"t.sales": [{"id": 1}]}, "tables": {"r.b": [{"id": 1}]}}
+      - {"files": {"r/a.model.yaml": "pauta: 1\nname: r.a\ninputs: {v: t.sales}\ncode: {duckdb: a.sql, postgres: a.sql}\ncolumns: {id: int64, amount: int64}", "r/a.sql": "select id, amount from v"}, "data": {"t.sales": [{"id": 1}, {"id": 2}]}, "errors": {"r.b": "T209"}, "tables": {"r.b": [{"id": 1}, {"id": 2}]}}
+  - name: removing a column that a table that is not stored reads, in the same run
+    level: core
+    files:
+      r/a.model.yaml: "pauta: 1\nname: r.a\ninputs: {v: t.sales}\ncode: {duckdb: a.sql, postgres: a.sql}\ncolumns: {id: int64, amount: int64}"
+      r/a.sql: "select id, amount from v"
+      r/b.model.yaml: "pauta: 1\nname: r.b\ninputs: {v: r.a}\ncode: {duckdb: b.sql, postgres: b.sql}\ncolumns: {id: int64, amount: int64}\nstored: false"
+      r/b.sql: "select id, amount from v"
+    steps:
+      - {"data": {"t.sales": [{"id": 1, "amount": 2}]}, "tables": {"r.b": [{"id": 1, "amount": 2}]}}
+      - {"files": {"r/a.model.yaml": "pauta: 1\nname: r.a\ninputs: {v: t.sales}\ncode: {duckdb: a.sql, postgres: a.sql}\ncolumns: {id: int64}", "r/a.sql": "select id from v", "r/b.model.yaml": "pauta: 1\nname: r.b\ninputs: {v: r.a}\ncode: {duckdb: b.sql, postgres: b.sql}\ncolumns: {id: int64}\nstored: false", "r/b.sql": "select id from v"}, "accept": true, "tables": {"r.b": [{"id": 1}]}}
+  - name: the engine has its own code and there is Python too
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {python: x.py, duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"
+      r/x.sql: "select id from v"
+      r/x.py: "def model(v): raise ValueError\n"
+    steps:
+      - {"data": {"t.sales": [{"id": 1}]}, "tables": {"r.x": [{"id": 1}]}}
+  - name: struct fields go by name, not by order
+    level: core
+    engines: [duckdb]
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {s: {type: {struct: {a: int64, b: string}}}}"
+      r/x.sql: "select {'b': 'z', 'a': id} as s from v"
+    steps:
+      - {"data": {"t.sales": [{"id": 1}]}, "tables": {"r.x": [{"s": {"a": 1, "b": "z"}}]}}
+  - name: comparing zero with zero, and a JSON boolean with a one
+    level: core
+    engines: [duckdb]
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {f: float64, j: json}\nexamples: [{name: x, given: {v: [{id: 0}]}, expect: [{f: 0.0, j: {a: true}}]}]"
+      r/x.sql: "select cast(id as double precision) as f, cast('{\"a\": 1}' as json) as j from v"
+    steps:
+      - {"data": {"t.sales": []}, "errors": {"r.x": "T210"}}
+  - name: a WITH named like the catalog does not hide it
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"
+      r/x.sql: "with pg_class as (select cast(count(*) as bigint) as id from pg_class) select id from pg_class"
+      r/y.model.yaml: "pauta: 1\nname: r.y\ninputs: {v: t.sales}\ncode: {duckdb: y.sql, postgres: y.sql}\ncolumns: {id: string}"
+      r/y.sql: "select cast(current_user as varchar) as id from v"
+    steps:
+      - {"data": {"t.sales": []}, "errors": {"r.x": "T203", "r.y": "T203"}}
+  - name: a WITH that calls itself, another that reads the previous one, and one inside another
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"
+      r/x.sql: "with recursive z as (select id from v union all select id + 1 from z where id < 3), y as (select id from z where id in (with w as (select 2 as k) select k from w)) select cast(id as bigint) as id from y"
+    steps:
+      - {"data": {"t.sales": [{"id": 1}]}, "tables": {"r.x": [{"id": 2}]}}
+  - name: show all tables
+    level: core
+    engines: [duckdb]
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {name: string}"
+      r/x.sql: "select name from (show all tables)"
+    steps:
+      - {"data": {"t.sales": []}, "errors": {"r.x": "T203"}}
+  - name: text inside json
+    level: core
+    engines: [duckdb]
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {j: json}\nexamples: [{name: x, given: {v: [{}]}, expect: [{j: \"5\"}]}]"
+      r/x.sql: "select cast('\"5\"' as json) as j from v"
+    steps:
+      - {"data": {"t.sales": [{}]}, "tables": {"r.x": [{"j": "5"}]}}
+  - name: text inside jsonb
+    level: core
+    engines: [postgres]
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {j: json}\nexamples: [{name: x, given: {v: [{}]}, expect: [{j: hello}]}]"
+      r/x.sql: "select cast('\"hello\"' as jsonb) as j from v"
+    steps:
+      - {"data": {"t.sales": [{}]}, "tables": {"r.x": [{"j": "hello"}]}}
+  - name: a code file that starts with the UTF-8 mark
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"
+      r/x.sql: "﻿select id from v"
+    steps:
+      - {"data": {"t.sales": [{"id": 1}]}, "tables": {"r.x": [{"id": 1}]}}
+  - name: the external table writes its columns with other capitals
+    level: core
+    files:
+      t/caps.model.yaml: "pauta: 1\nname: t.caps\nexternal: true\ncolumns: {ID: int64}"
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.caps}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64}"
+      r/x.sql: "select * from v"
+    steps:
+      - {"data": {"t.sales": [], "t.caps": [{"ID": 1}]}, "files": {"r/x.sql": "select \"ID\" as id from v"}, "tables": {"r.x": [{"id": 1}]}}
+      - {"files": {"t/caps.model.yaml": "pauta: 1\nname: t.caps\nexternal: true\ncolumns: {id: int64}", "r/x.sql": "select id from v"}, "tables": {"r.x": [{"id": 1}]}}
+
+  - name: an error of the engine does not show a personal value
+    level: core
+    files:
+      t/people.model.yaml: "pauta: 1\nname: t.people\nexternal: true\ncolumns: {id: int64, email: {type: string, personal_data: true}}"
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {p: t.people}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64, n: int64}"
+      r/x.sql: "select id, cast(email as bigint) as n from p"
+    steps: [{data: {t.sales: [], t.people: [{id: 1, email: secret-ana}]}, errors: {r.x: T202}, hidden: [secret-ana]}]
+  - name: a check does not show a personal value
+    level: core
+    files:
+      t/people.model.yaml: "pauta: 1\nname: t.people\nexternal: true\ncolumns: {id: int64, email: {type: string, personal_data: true}}"
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {p: t.people}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64, email: {type: string, personal_data: true}}\nchecks: [{type: allowed, column: email, values: [other], severity: warn}]"
+      r/x.sql: "select id, email from p"
+    steps: [{data: {t.sales: [], t.people: [{id: 1, email: secret-ana}]}, warnings: [r.x], hidden: [secret-ana], tables: {r.x: [{id: 1, email: secret-ana}]}}]
+  - name: marking a column as personal changes nothing in the table
+    level: core
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64, customer: int64}"
+      r/x.sql: "select id, customer from v"
+    steps:
+      - data: {t.sales: [{id: 1, customer: 7}]}
+        tables: {r.x: [{id: 1, customer: 7}]}
+      - files: {r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64, customer: {type: int64, personal_data: true}}"}
+        tables: {r.x: [{id: 1, customer: 7}]}
+      - files: {r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64, customer: int64}"}
+        tables: {r.x: [{id: 1, customer: 7}]}
+  # ------------------------------------------------------------ parts
+  - name: each month with the previous one, and a row that changes month
+    level: parts
+    files:
+      r/month.model.yaml: "pauta: 1\nname: r.month\ninputs: {v: {from: t.sales, part: day}}\ncode: {duckdb: month.sql, postgres: month.sql}\nkey: [month]\ncolumns: {month: date, total: int64, previous: int64}\nparts: {by: month, every: month, before: 1}"
+      r/month.sql: "with m as (select cast(date_trunc('month', day) as date) as month, cast(sum(amount) as bigint) as total from v group by 1) select m.month, m.total, a.total as previous from m left join m as a on a.month = m.month - interval '1 month'"
+    steps:
+      - data: {t.sales: [{id: 1, day: "2026-01-10", amount: 10}, {id: 2, day: "2026-02-10", amount: 20}, {id: 3, day: "2026-03-10", amount: 30}]}
+        tables: {r.month: [{month: "2026-01-01", total: 10, previous: null}, {month: "2026-02-01", total: 20, previous: 10}, {month: "2026-03-01", total: 30, previous: 20}]}
+      - data: {t.sales: [{id: 1, day: "2026-01-10", amount: 10}, {id: 2, day: "2026-04-10", amount: 20}, {id: 3, day: "2026-03-10", amount: 30}]}
+        tables: {r.month: [{month: "2026-01-01", total: 10, previous: null}, {month: "2026-03-01", total: 30, previous: null}, {month: "2026-04-01", total: 20, previous: 30}]}
+      - data: {t.sales: [{id: 3, day: "2026-03-10", amount: 31}]}
+        tables: {r.month: [{month: "2026-03-01", total: 31, previous: null}]}
+      - data: {t.sales: []}
+        tables: {r.month: []}
+  - name: each part is calculated alone even if the code looks at all the rows
+    level: parts
+    files:
+      r/c.model.yaml: "pauta: 1\nname: r.c\ninputs: {v: t.sales}\ncode: {duckdb: c.sql, postgres: c.sql}\ncolumns: {customer: int64, id: int64, place: int64, total: int64}\nparts: {by: customer}"
+      r/c.sql: "select customer, id, row_number() over (order by amount desc, id) as place, cast(sum(amount) over () as bigint) as total from v"
+    steps:
+      - data: {t.sales: [{id: 1, customer: 7, amount: 5}, {id: 2, customer: 7, amount: 9}, {id: 3, customer: 8, amount: 100}]}
+        tables: {r.c: [{customer: 7, id: 2, place: 1, total: 14}, {customer: 7, id: 1, place: 2, total: 14}, {customer: 8, id: 3, place: 1, total: 100}]}
+      - data: {t.sales: [{id: 1, customer: 7, amount: 5}, {id: 2, customer: 8, amount: 9}, {id: 3, customer: 8, amount: 100}]}
+        tables: {r.c: [{customer: 7, id: 1, place: 1, total: 5}, {customer: 8, id: 3, place: 1, total: 109}, {customer: 8, id: 2, place: 2, total: 109}]}
+  - name: a part without rows does not exist, even if the code returns one
+    level: parts
+    files:
+      r/n.model.yaml: "pauta: 1\nname: r.n\ninputs: {v: {from: t.sales, part: day}}\ncode: {duckdb: n.sql, postgres: n.sql}\ncolumns: {day: date, n: int64}\nparts: {by: day, every: day}"
+      r/n.sql: "select coalesce(max(day), date '2026-01-02') as day, count(*) as n from v"
+    steps:
+      - {data: {t.sales: [{id: 1, day: "2026-01-01"}, {id: 2, day: "2026-01-02"}]}, tables: {r.n: [{day: "2026-01-01", n: 1}, {day: "2026-01-02", n: 1}]}}
+      - {data: {t.sales: [{id: 1, day: "2026-01-01"}]}, tables: {r.n: [{day: "2026-01-01", n: 1}]}}
+  - name: before and after together, and a neighboring part that only reads context
+    level: parts
+    files:
+      r/k.model.yaml: "pauta: 1\nname: r.k\ninputs: {v: {from: t.sales, part: day}}\ncode: {duckdb: k.sql, postgres: k.sql}\ncolumns: {day: date, nearby: int64}\nkey: [day]\nparts: {by: day, every: day, before: 1, after: 1}"
+      r/k.sql: "select day, cast(sum(amount) over () as bigint) as nearby from v"
+    steps:
+      - data: {t.sales: [{day: "2026-01-01", amount: 1}, {day: "2026-01-02", amount: 2}, {day: "2026-01-04", amount: 4}]}
+        tables: {r.k: [{day: "2026-01-01", nearby: 3}, {day: "2026-01-02", nearby: 3}, {day: "2026-01-04", nearby: 4}]}
+      - data: {t.sales: [{day: "2026-01-01", amount: 1}, {day: "2026-01-02", amount: 2}, {day: "2026-01-03", amount: 8}, {day: "2026-01-04", amount: 4}]}
+        tables: {r.k: [{day: "2026-01-01", nearby: 3}, {day: "2026-01-02", nearby: 11}, {day: "2026-01-03", nearby: 14}, {day: "2026-01-04", nearby: 12}]}
+  - name: an input that is read whole changes
+    level: parts
+    files:
+      t/rate.model.yaml: "pauta: 1\nname: t.rate\nexternal: true\ncolumns: {rate: int64}"
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales, rate: {from: t.rate, whole: true}}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {customer: int64, total: int64}\nparts: {by: customer}"
+      r/x.sql: "select customer, cast(sum(amount * rate) as bigint) as total from v cross join rate group by customer"
+    steps:
+      - {data: {t.rate: [{rate: 2}], t.sales: [{customer: 1, amount: 3}, {customer: 2, amount: 4}]}, tables: {r.x: [{customer: 1, total: 6}, {customer: 2, total: 8}]}}
+      - {data: {t.rate: [{rate: 10}]}, tables: {r.x: [{customer: 1, total: 30}, {customer: 2, total: 40}]}}
+  - name: two parts change and one does not pass the check
+    level: parts
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {customer: int64, amount: int64}\nparts: {by: customer}\nchecks: [{type: range, column: amount, min: 0}, {type: rows, min: 2}]"
+      r/x.sql: "select customer, amount from v"
+    steps:
+      - {data: {t.sales: [{customer: 1, amount: 1}, {customer: 2, amount: 2}]}, tables: {r.x: [{customer: 1, amount: 1}, {customer: 2, amount: 2}]}}
+      - {data: {t.sales: [{customer: 1, amount: 9}, {customer: 2, amount: -2}]}, tables: {r.x: [{customer: 1, amount: 1}, {customer: 2, amount: 2}]}, errors: {r.x: T209}}
+      - {data: {t.sales: [{customer: 1, amount: 9}, {customer: 2, amount: 2}]}, tables: {r.x: [{customer: 1, amount: 9}, {customer: 2, amount: 2}]}}
+      - {tables: {r.x: [{customer: 1, amount: 9}, {customer: 2, amount: 2}]}}
+  - name: a row that does not belong to any part
+    level: parts
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {customer: int64}\nparts: {by: customer}"
+      r/x.sql: "select customer from v"
+    steps: [{data: {t.sales: [{id: 1}]}, errors: {r.x: T208}}]
+  - name: days of a time zone, and the hour that repeats
+    level: parts
+    files:
+      r/d.model.yaml: "pauta: 1\nname: r.d\ninputs: {v: {from: t.sales, part: moment}}\ncode: {duckdb: d.sql, postgres: d.sql}\ncolumns: {day: date, n: int64}\nparts: {by: day, every: day, timezone: America/New_York}"
+      r/d.sql: "select cast(moment as date) as day, count(*) as n from v group by 1"
+      r/h.model.yaml: "pauta: 1\nname: r.h\ninputs: {v: t.sales}\ncode: {duckdb: h.sql, postgres: h.sql}\ncolumns: {moment: timestamptz, n: int64}\nparts: {by: moment, every: hour}"
+      r/h.sql: "select min(moment) as moment, count(*) as n from v"
+    steps:
+      - data: {t.sales: [{moment: "2025-11-02T03:30:00Z"}, {moment: "2025-11-02T05:30:00Z"}, {moment: "2025-11-02T06:30:00Z"}]}
+        tables:
+          r.d: [{day: "2025-11-01", n: 1}, {day: "2025-11-02", n: 2}]
+          r.h: [{moment: "2025-11-02T03:30:00Z", n: 1}, {moment: "2025-11-02T05:30:00Z", n: 1}, {moment: "2025-11-02T06:30:00Z", n: 1}]
+  - name: changing the code recalculates every part
+    level: parts
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {customer: int64, amount: int64}\nparts: {by: customer}"
+      r/x.sql: "select customer, amount from v"
+    steps:
+      - {data: {t.sales: [{customer: 1, amount: 1}]}, tables: {r.x: [{customer: 1, amount: 1}]}}
+      - {files: {r/x.sql: "select customer, amount * 100 as amount from v"}, tables: {r.x: [{customer: 1, amount: 100}]}}
+  - name: weeks, quarters and years
+    level: parts
+    files:
+      r/week.model.yaml: "pauta: 1\nname: r.week\ninputs: {v: t.sales}\ncode: {duckdb: week.sql, postgres: week.sql}\ncolumns: {day: date, n: int64}\nparts: {by: day, every: week}"
+      r/week.sql: "select min(day) as day, count(*) as n from v"
+      r/quarter.model.yaml: "pauta: 1\nname: r.quarter\ninputs: {v: t.sales}\ncode: {duckdb: quarter.sql, postgres: quarter.sql}\ncolumns: {day: date, n: int64}\nparts: {by: day, every: quarter}"
+      r/quarter.sql: "select min(day) as day, count(*) as n from v"
+      r/year.model.yaml: "pauta: 1\nname: r.year\ninputs: {v: t.sales}\ncode: {duckdb: year.sql, postgres: year.sql}\ncolumns: {day: date, n: int64}\nparts: {by: day, every: year}"
+      r/year.sql: "select min(day) as day, count(*) as n from v"
+    steps:
+      - data: {t.sales: [{day: "2025-12-28"}, {day: "2025-12-29"}, {day: "2026-01-04"}, {day: "2026-03-31"}, {day: "2026-04-01"}]}
+        tables:
+          r.week: [{day: "2025-12-28", n: 1}, {day: "2025-12-29", n: 2}, {day: "2026-03-31", n: 2}]
+          r.quarter: [{day: "2025-12-28", n: 2}, {day: "2026-01-04", n: 2}, {day: "2026-04-01", n: 1}]
+          r.year: [{day: "2025-12-28", n: 2}, {day: "2026-01-04", n: 3}]
+  - name: two columns separate the parts, and the examples follow the same rule
+    level: parts
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: {from: t.sales, part: [customer, day]}}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {Customer: int64, day: date, n: int64}\nparts: {by: [Customer, day]}\nexamples:\n  - name: each part alone\n    given: {v: [{customer: 1, day: \"2026-01-01\"}, {customer: 1, day: \"2026-01-02\"}]}\n    expect: [{Customer: 1, day: \"2026-01-01\", n: 1}, {Customer: 1, day: \"2026-01-02\", n: 1}]"
+      r/x.sql: "select customer, day, count(*) over () as n from v"
+    steps:
+      - {data: {t.sales: [{customer: 1, day: "2026-01-01"}, {customer: 2, day: "2026-01-01"}]}, tables: {r.x: [{Customer: 1, day: "2026-01-01", n: 1}, {Customer: 2, day: "2026-01-01", n: 1}]}}
+      - {data: {t.sales: [{customer: 1, day: "2026-01-01"}, {customer: 1, day: "2026-01-01"}]}, tables: {r.x: [{Customer: 1, day: "2026-01-01", n: 2}, {Customer: 1, day: "2026-01-01", n: 2}]}}
+  - name: a column with a name the tool could use inside
+    level: parts
+    files:
+      t/o.model.yaml: "pauta: 1\nname: t.o\nexternal: true\ncolumns: {id: int64, o: int64, l: int64, u: int64, m: int64}"
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.o}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64, s: int64}\nparts: {by: id}"
+      r/x.sql: "select id, cast(sum(m) as bigint) as s from v group by id"
+    steps:
+      - {"data": {"t.sales": [], "t.o": [{"id": 1, "o": 5, "l": 1, "u": 1, "m": 1}]}, "tables": {"r.x": [{"id": 1, "s": 1}]}}
+      - {"data": {"t.o": [{"id": 1, "o": 5, "l": 1, "u": 1, "m": 999}]}, "tables": {"r.x": [{"id": 1, "s": 999}]}}
+  - name: changes that are hard to notice, such as an empty list for null, and zero for minus zero
+    level: parts
+    engines: [duckdb]
+    files:
+      t/l.model.yaml: "pauta: 1\nname: t.l\nexternal: true\ncolumns: {id: int64, l: {list: int64}, f: float64}"
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.l}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64, empty: boolean, t: string}\nparts: {by: id}"
+      r/x.sql: "select id, l is null as empty, cast(f as varchar) as t from v"
+    steps:
+      - {"data": {"t.sales": [], "t.l": [{"id": 1, "l": [], "f": 0.0}]}, "tables": {"r.x": [{"id": 1, "empty": false, "t": "0.0"}]}}
+      - {"data": {"t.l": [{"id": 1, "f": -0.0}]}, "tables": {"r.x": [{"id": 1, "empty": true, "t": "-0.0"}]}}
+  - name: the declared type of a column that is read changes
+    level: parts
+    engines: [postgres]
+    files:
+      t/n.model.yaml: "pauta: 1\nname: t.n\nexternal: true\ncolumns: {id: int64, n: int64}"
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.n}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64, m: {type: \"decimal(10,2)\"}}\nparts: {by: id}"
+      r/x.sql: "select id, cast(n / 2 as decimal(10,2)) as m from v"
+    steps:
+      - {"data": {"t.sales": [], "t.n": [{"id": 1, "n": 7}]}, "tables": {"r.x": [{"id": 1, "m": 3}]}}
+  - name: a day that starts at one, because the clock changes at midnight
+    level: parts
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: {from: t.sales, part: moment}}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {m: timestamptz, n: int64}\nparts: {by: m, every: day, timezone: America/Santiago}"
+      r/x.sql: "select min(moment) as m, count(*) as n from v"
+    steps:
+      - {"data": {"t.sales": [{"id": 1, "moment": "2026-09-06T04:30:00Z"}, {"id": 2, "moment": "2026-09-07T03:30:00Z"}]}, "tables": {"r.x": [{"m": "2026-09-06T04:30:00Z", "n": 1}, {"m": "2026-09-07T03:30:00Z", "n": 1}]}}
+  - name: the code returns rows of a part it did not read
+    level: parts
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {day: date, n: int64}\nparts: {by: day, every: week}"
+      r/x.sql: "select cast(min(day) - interval '3 days' as date) as day, count(*) as n from v"
+    steps:
+      - {"data": {"t.sales": [{"day": "2026-01-05"}, {"day": "2026-01-06"}]}, "errors": {"r.x": "T208"}}
+  - name: not with before either if it is further away
+    level: parts
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {day: date, n: int64}\nparts: {by: day, every: day, before: 1}"
+      r/x.sql: "select cast(day - interval '2 days' as date) as day, cast(1 as bigint) as n from v"
+    steps:
+      - {"data": {"t.sales": [{"day": "2026-01-05"}]}, "errors": {"r.x": "T208"}}
+  - name: the code returns a row that does not belong to any part
+    level: parts
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {customer: int64, n: int64}\nparts: {by: customer}"
+      r/x.sql: "select cast(null as bigint) as customer, count(*) as n from v"
+    steps:
+      - {"data": {"t.sales": [{"customer": 1}]}, "errors": {"r.x": "T208"}}
+  - name: a table that is not stored is read in UTC, even if the parts have another zone
+    level: parts
+    files:
+      r/w.model.yaml: "pauta: 1\nname: r.w\ninputs: {v: t.sales}\ncode: {duckdb: w.sql, postgres: w.sql}\ncolumns: {day: date}\nstored: false"
+      r/w.sql: "select cast(moment as date) as day from v"
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: r.w}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {day: date}\nparts: {by: day, every: day, timezone: America/New_York}"
+      r/x.sql: "select day from v"
+    steps:
+      - {"data": {"t.sales": [{"moment": "2026-01-02T02:00:00Z"}]}, "tables": {"r.w": [{"day": "2026-01-02"}], "r.x": [{"day": "2026-01-02"}]}}
+
+  # ------------------------------------------------------------ history
+  - name: a row changes, another disappears and comes back
+    level: history
+    files:
+      r/h.model.yaml: "pauta: 1\nname: r.h\ninputs: {v: t.sales}\ncode: {duckdb: h.sql, postgres: h.sql}\ncolumns: {customer: int64, amount: int64, since: timestamptz, until: timestamptz}\nhistory: {by: customer, valid_from: since, valid_to: until}"
+      r/h.sql: "select customer, amount from v"
+    steps:
+      - at: "2026-01-01T00:00:00Z"
+        data: {t.sales: [{customer: 1, amount: 10}, {customer: 2, amount: 20}]}
+        tables: {r.h: [{customer: 1, amount: 10, since: "2026-01-01T00:00:00Z", until: null}, {customer: 2, amount: 20, since: "2026-01-01T00:00:00Z", until: null}]}
+      - at: "2026-01-02T00:00:00Z"
+        data: {t.sales: [{customer: 1, amount: 11}]}
+        tables:
+          r.h:
+            - {customer: 1, amount: 10, since: "2026-01-01T00:00:00Z", until: "2026-01-02T00:00:00Z"}
+            - {customer: 1, amount: 11, since: "2026-01-02T00:00:00Z", until: null}
+            - {customer: 2, amount: 20, since: "2026-01-01T00:00:00Z", until: "2026-01-02T00:00:00Z"}
+      - at: "2026-01-03T00:00:00Z"
+        data: {t.sales: [{customer: 1, amount: 11}, {customer: 2, amount: 20}]}
+        tables:
+          r.h:
+            - {customer: 1, amount: 10, since: "2026-01-01T00:00:00Z", until: "2026-01-02T00:00:00Z"}
+            - {customer: 1, amount: 11, since: "2026-01-02T00:00:00Z", until: null}
+            - {customer: 2, amount: 20, since: "2026-01-01T00:00:00Z", until: "2026-01-02T00:00:00Z"}
+            - {customer: 2, amount: 20, since: "2026-01-03T00:00:00Z", until: null}
+      - {at: "2026-01-02T12:00:00Z", errors: {r.h: T215}}
+  - name: what disappears is kept if asked
+    level: history
+    files:
+      r/h.model.yaml: "pauta: 1\nname: r.h\ninputs: {v: t.sales}\ncode: {duckdb: h.sql, postgres: h.sql}\ncolumns: {customer: int64, amount: int64, since: timestamptz, until: timestamptz}\nhistory: {by: customer, valid_from: since, valid_to: until, deleted: keep}"
+      r/h.sql: "select customer, amount from v"
+    steps:
+      - {at: "2026-01-01T00:00:00Z", data: {t.sales: [{customer: 1, amount: 10}]}, tables: {r.h: [{customer: 1, amount: 10, since: "2026-01-01T00:00:00Z", until: null}]}}
+      - {at: "2026-01-02T00:00:00Z", data: {t.sales: []}, tables: {r.h: [{customer: 1, amount: 10, since: "2026-01-01T00:00:00Z", until: null}]}}
+  - name: the code repeats what identifies the row
+    level: history
+    files:
+      r/h.model.yaml: "pauta: 1\nname: r.h\ninputs: {v: t.sales}\ncode: {duckdb: h.sql, postgres: h.sql}\ncolumns: {customer: int64, amount: int64, since: timestamptz, until: timestamptz}\nhistory: {by: customer, valid_from: since, valid_to: until}"
+      r/h.sql: "select customer, amount from v"
+    steps: [{at: "2026-01-01T00:00:00Z", data: {t.sales: [{customer: 1, amount: 1}, {customer: 1, amount: 2}]}, errors: {r.h: T207}}]
+  - name: adding, renaming and removing columns without losing history
+    level: history
+    files:
+      r/h.model.yaml: "pauta: 1\nname: r.h\ninputs: {v: t.sales}\ncode: {duckdb: h.sql, postgres: h.sql}\ncolumns: {customer: int64, amount: int64, since: timestamptz, until: timestamptz}\nhistory: {by: customer, valid_from: since, valid_to: until}"
+      r/h.sql: "select customer, amount from v"
+    steps:
+      - {at: "2026-01-01T00:00:00Z", data: {t.sales: [{customer: 1, amount: 10, id: 5}]}, tables: {r.h: [{customer: 1, amount: 10, since: "2026-01-01T00:00:00Z", until: null}]}}
+      - at: "2026-01-02T00:00:00Z"
+        files:
+          r/h.model.yaml: "pauta: 1\nname: r.h\ninputs: {v: t.sales}\ncode: {duckdb: h.sql, postgres: h.sql}\ncolumns: {customer: int64, price: {type: int64, renamed_from: amount}, id: int64, since: timestamptz, until: timestamptz}\nhistory: {by: customer, valid_from: since, valid_to: until}"
+          r/h.sql: "select customer, amount as price, id from v"
+        tables:
+          r.h:
+            - {customer: 1, price: 10, id: null, since: "2026-01-01T00:00:00Z", until: "2026-01-02T00:00:00Z"}
+            - {customer: 1, price: 10, id: 5, since: "2026-01-02T00:00:00Z", until: null}
+      - at: "2026-01-03T00:00:00Z"
+        files:
+          r/h.model.yaml: "pauta: 1\nname: r.h\ninputs: {v: t.sales}\ncode: {duckdb: h.sql, postgres: h.sql}\ncolumns: {customer: int64, amount: int64, since: timestamptz, until: timestamptz}\nhistory: {by: customer, valid_from: since, valid_to: until}"
+          r/h.sql: "select customer, amount from v"
+        errors: {r.h: T212}
+  - name: checks look only at the current versions
+    level: history
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {customer: int64, amount: int64, since: timestamptz, until: timestamptz}\nhistory: {by: customer, valid_from: since, valid_to: until}"
+      r/x.sql: "select customer, amount from v"
+    steps:
+      - {at: "2026-01-01T00:00:00Z", data: {t.sales: [{customer: 1, amount: -5}]}}
+      - at: "2026-01-02T00:00:00Z"
+        files: {r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {customer: int64, amount: int64, since: timestamptz, until: timestamptz}\nhistory: {by: customer, valid_from: since, valid_to: until}\nchecks: [{type: range, column: amount, min: 0}, {type: rows, max: 1}]"}
+        errors: {r.x: T209}
+      - at: "2026-01-03T00:00:00Z"
+        data: {t.sales: [{customer: 1, amount: 5}]}
+        tables: {r.x: [{customer: 1, amount: -5, since: "2026-01-01T00:00:00Z", until: "2026-01-03T00:00:00Z"}, {customer: 1, amount: 5, since: "2026-01-03T00:00:00Z", until: null}]}
+  - name: starting to keep history is accepted, and stopping is rejected
+    level: history
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {customer: int64, amount: int64}"
+      r/x.sql: "select customer, amount from v"
+    steps:
+      - {data: {t.sales: [{customer: 1, amount: 5}]}, tables: {r.x: [{customer: 1, amount: 5}]}}
+      - {at: "2026-07-01T00:00:00Z", files: {r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {customer: int64, amount: int64, since: timestamptz, until: timestamptz}\nhistory: {by: customer, valid_from: since, valid_to: until}"}, errors: {r.x: T213}}
+      - {at: "2026-07-01T00:00:00Z", accept: true, tables: {r.x: [{customer: 1, amount: 5, since: "2026-07-01T00:00:00Z", until: null}]}}
+      - {at: "2026-07-02T00:00:00Z", accept: true, files: {r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {customer: int64, amount: int64}"}, errors: {r.x: T212}}
+  - name: swapping valid_from and valid_to is rejected, and renaming by is not
+    level: history
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {customer: int64, amount: int64, since: timestamptz, until: timestamptz}\nhistory: {by: customer, valid_from: since, valid_to: until}"
+      r/x.sql: "select customer, amount from v"
+    steps:
+      - {"at": "2026-01-01T00:00:00Z", "data": {"t.sales": [{"customer": 1, "amount": 5}]}, "tables": {"r.x": [{"customer": 1, "amount": 5, "since": "2026-01-01T00:00:00Z", "until": null}]}}
+      - {"at": "2026-01-02T00:00:00Z", "files": {"r/x.model.yaml": "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {customer: int64, amount: int64, since: timestamptz, until: timestamptz}\nhistory: {by: customer, valid_from: until, valid_to: since}"}, "errors": {"r.x": "T212"}, "tables": {"r.x": [{"customer": 1, "amount": 5, "since": "2026-01-01T00:00:00Z", "until": null}]}}
+      - {"at": "2026-01-03T00:00:00Z", "files": {"r/x.model.yaml": "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {who: {type: int64, renamed_from: customer}, amount: int64, since: timestamptz, until: timestamptz}\nhistory: {by: who, valid_from: since, valid_to: until}", "r/x.sql": "select customer as who, amount from v"}, "tables": {"r.x": [{"who": 1, "amount": 5, "since": "2026-01-01T00:00:00Z", "until": null}]}}
+  - name: the instant of the last closed version does not repeat either
+    level: history
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {customer: int64, amount: int64, since: timestamptz, until: timestamptz}\nhistory: {by: customer, valid_from: since, valid_to: until}"
+      r/x.sql: "select customer, amount from v"
+    steps:
+      - {"at": "2026-01-01T00:00:00Z", "data": {"t.sales": [{"customer": 1, "amount": 5}]}}
+      - {"at": "2026-01-02T00:00:00Z", "data": {"t.sales": []}}
+      - {"at": "2026-01-02T00:00:00Z", "data": {"t.sales": [{"customer": 1, "amount": 5}]}, "errors": {"r.x": "T215"}}
+  - name: a json with the keys in another order is not a change
+    level: history
+    engines: [duckdb]
+    files:
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {v: t.sales}\ncode: {duckdb: x.sql, postgres: x.sql}\ncolumns: {id: int64, j: json, since: timestamptz, until: timestamptz}\nhistory: {by: id, valid_from: since, valid_to: until}"
+      r/x.sql: "select id, case when amount = 1 then cast('{\"a\": 1, \"b\": 2}' as json) else cast('{\"b\": 2, \"a\": 1}' as json) end as j from v"
+    steps:
+      - {"at": "2026-01-01T00:00:00Z", "data": {"t.sales": [{"id": 1, "amount": 1}]}}
+      - {"at": "2026-01-02T00:00:00Z", "data": {"t.sales": [{"id": 1, "amount": 2}]}, "tables": {"r.x": [{"id": 1, "j": {"a": 1, "b": 2}, "since": "2026-01-01T00:00:00Z", "until": null}]}}
+
+  # ------------------------------------------------------------ python
+  - name: a Python function, whole and by parts
+    level: python
+    engines: [duckdb]
+    files:
+      r/p.model.yaml: "pauta: 1\nname: r.p\ninputs: {v: t.sales}\ncode: {python: {file: p.py, function: totals}}\ncolumns: {customer: int64, n: int64}"
+      r/p.py: "import pyarrow as pa\n\ndef totals(v):\n    v = pa.table(v)\n    return v.group_by('customer').aggregate([('id', 'count')]).rename_columns(['customer', 'n'])\n"
+      r/q.model.yaml: "pauta: 1\nname: r.q\ninputs: {v: {from: t.sales, part: day}}\ncode: {python: q.py}\ncolumns: {day: date, n: int64}\nparts: {by: day, every: day, before: 1}"
+      r/q.py: "import pyarrow as pa\n\ndef model(v):\n    v = pa.table(v)\n    return pa.table({'day': v['day'], 'n': pa.array([v.num_rows] * v.num_rows, pa.int64())})\n"
+    steps:
+      - data: {t.sales: [{id: 1, customer: 1, day: "2026-01-01"}, {id: 2, customer: 1, day: "2026-01-02"}]}
+        tables: {r.p: [{customer: 1, n: 2}], r.q: [{day: "2026-01-01", n: 1}, {day: "2026-01-02", n: 2}]}
+      - data: {t.sales: [{id: 1, customer: 1, day: "2026-01-05"}, {id: 2, customer: 2, day: "2026-01-02"}]}
+        tables: {r.p: [{customer: 1, n: 1}, {customer: 2, n: 1}], r.q: [{day: "2026-01-05", n: 1}, {day: "2026-01-02", n: 1}]}
+  - name: the function does not exist
+    level: python
+    engines: [duckdb]
+    files:
+      r/p.model.yaml: "pauta: 1\nname: r.p\ninputs: {v: t.sales}\ncode: {python: p.py}\ncolumns: {customer: int64}"
+      r/p.py: "def other(v):\n    return v\n"
+    steps: [{data: {t.sales: []}, errors: {r.p: T202}}]
+  - name: Python returns an empty column, and uuid and json as text
+    level: python
+    engines: [duckdb]
+    files:
+      r/p.model.yaml: "pauta: 1\nname: r.p\ninputs: {v: t.sales}\ncode: {python: p.py}\ncolumns: {id: int64, nothing: date, u: uuid, j: json}"
+      r/p.py: "import pyarrow as pa\n\ndef model(v):\n    return pa.table({'id': pa.table(v)['id'], 'nothing': [None], 'u': ['6f1c0000-0000-0000-0000-000000000001'], 'j': ['[1]']})\n"
+    steps: [{data: {t.sales: [{id: 1}]}, tables: {r.p: [{id: 1, nothing: null, u: 6f1c0000-0000-0000-0000-000000000001, j: [1]}]}}]
+  - name: Python imports another file of the project, and if that file changes it is recalculated
+    level: python
+    engines: [duckdb]
+    files:
+      r/p.model.yaml: "pauta: 1\nname: r.p\ninputs: {v: t.sales}\ncode: {python: {file: p.py, includes: [../common/rates.py]}}\ncolumns: {id: int64, rate: int64}\nparts: {by: id}"
+      r/p.py: "# /// script\n# requires-python = \">=3.8\"\n# dependencies = [\"pyarrow\"]\n# ///\nimport pyarrow as pa\nimport rates\n\ndef model(v):\n    v = pa.table(v)\n    return pa.table({'id': v['id'], 'rate': [rates.RATE] * v.num_rows})\n"
+      common/rates.py: "RATE = 7\n"
+    steps:
+      - {data: {t.sales: [{id: 1}]}, tables: {r.p: [{id: 1, rate: 7}]}}
+      - {files: {common/rates.py: "RATE = 8\n"}, tables: {r.p: [{id: 1, rate: 8}]}}
+  - name: a package the code asks for is missing
+    level: python
+    engines: [duckdb]
+    files:
+      r/p.model.yaml: "pauta: 1\nname: r.p\ncode: {python: p.py}\ncolumns: {id: int64}"
+      r/p.py: "# /// script\n# dependencies = [\"pyarrow<1\"]\n# ///\nimport pyarrow as pa\n\ndef model():\n    return pa.table({'id': [1]})\n"
+    steps: [{data: {t.sales: []}, errors: {r.p: T202}}]
+  - name: Python by parts that are bytes or floating point
+    level: python
+    engines: [duckdb]
+    files:
+      t/k.model.yaml: "pauta: 1\nname: t.k\nexternal: true\ncolumns: {k: binary, f: float64}"
+      r/p.model.yaml: "pauta: 1\nname: r.p\ninputs: {v: t.k}\ncode: {python: p.py}\ncolumns: {k: binary, f: float64}\nparts: {by: k}"
+      r/p.py: "def model(v):\n    return v\n"
+      r/q.model.yaml: "pauta: 1\nname: r.q\ninputs: {v: t.k}\ncode: {python: q.py}\ncolumns: {k: binary, f: float64}\nparts: {by: f}"
+      r/q.py: "def model(v):\n    return v\n"
+    steps:
+      - {"data": {"t.sales": [], "t.k": [{"k": "00ff", "f": "NaN"}, {"k": "01", "f": 1.5}]}, "tables": {"r.p": [{"k": "00ff", "f": "NaN"}, {"k": "01", "f": 1.5}], "r.q": [{"k": "00ff", "f": "NaN"}, {"k": "01", "f": 1.5}]}}
+  - name: an argument can be read twice, and only through Arrow
+    level: python
+    engines: [duckdb]
+    files:
+      r/p.model.yaml: "pauta: 1\nname: r.p\ninputs: {v: t.sales}\ncode: {python: p.py}\ncolumns: {id: int64}"
+      r/p.py: "import pyarrow as pa\n\ndef model(v):\n    pa.table(v)\n    return pa.table(v).select(['id'])\n"
+      r/q.model.yaml: "pauta: 1\nname: r.q\ninputs: {v: t.sales}\ncode: {python: q.py}\ncolumns: {id: int64}"
+      r/q.py: "def model(v):\n    return v.select(['id'])\n"
+    steps:
+      - {"data": {"t.sales": [{"id": 1}]}, "tables": {"r.p": [{"id": 1}]}, "errors": {"r.q": "T202"}}
+  - name: the code ends the program or uses dataclass
+    level: python
+    engines: [duckdb]
+    files:
+      r/p.model.yaml: "pauta: 1\nname: r.p\ninputs: {v: t.sales}\ncode: {python: p.py}\ncolumns: {id: int64}\nexamples: [{name: x, given: {}, expect: []}]"
+      r/p.py: "import sys\n\ndef model(v):\n    sys.exit()\n"
+      r/q.model.yaml: "pauta: 1\nname: r.q\ninputs: {v: t.sales}\ncode: {python: q.py}\ncolumns: {id: int64}"
+      r/q.py: "from __future__ import annotations\nfrom dataclasses import dataclass\nimport pyarrow as pa\n\n@dataclass\nclass A:\n    x: int\n\ndef model(v):\n    return pa.table({'id': [A(7).x]})\n"
+    steps:
+      - {"data": {"t.sales": [{"id": 1}]}, "tables": {"r.q": [{"id": 7}]}, "errors": {"r.p": "T202"}}
+  - name: an error of the Python code does not show a personal value
+    level: python
+    engines: [duckdb]
+    files:
+      t/people.model.yaml: "pauta: 1\nname: t.people\nexternal: true\ncolumns: {id: int64, email: {type: string, personal_data: true}}"
+      r/x.model.yaml: "pauta: 1\nname: r.x\ninputs: {p: t.people}\ncode: {python: x.py}\ncolumns: {id: int64}"
+      r/x.py: "import pyarrow as pa\ndef model(p):\n    raise ValueError(pa.table(p)['email'][0].as_py())"
+    steps: [{data: {t.sales: [], t.people: [{id: 1, email: secret-ana}]}, errors: {r.x: T202}, hidden: [secret-ana]}]

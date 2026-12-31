@@ -45,13 +45,26 @@ fn mg_req_0704_extraction_runs_before_segments() {
         ("code/sources/erp.toml", ERP),
         ("code/seeds/countries.csv", COUNTRIES),
         (
-            "code/models/sales.sql",
-            "SELECT sale_id FROM raw.erp__sales",
+            "code/sources/sales.model.yaml",
+            "pauta: 1\nname: raw.sales\nexternal: true\ncolumns: {id: int64, sale_id: int64}\n",
         ),
         (
-            "code/models/codes.sql",
-            "SELECT code FROM raw.seed__countries",
+            "code/models/sales.model.yaml",
+            "pauta: 1\nname: intermediate.sales\ninputs: {raw_sales: raw.sales}\n\
+             code: {duckdb: sales.sql}\ncolumns: {sale_id: int64}\n",
         ),
+        ("code/models/sales.sql", "SELECT sale_id FROM raw_sales"),
+        (
+            "code/sources/seed__countries.model.yaml",
+            "pauta: 1\nname: raw.seed__countries\nexternal: true\n\
+             columns: {code: string, population: int64}\n",
+        ),
+        (
+            "code/models/codes.model.yaml",
+            "pauta: 1\nname: intermediate.codes\ninputs: {seed__countries: raw.seed__countries}\n\
+             code: {duckdb: codes.sql}\ncolumns: {code: string}\n",
+        ),
+        ("code/models/codes.sql", "SELECT code FROM seed__countries"),
     ]);
     let project = world.read();
     let run = Run::begin(&world.files, world::root(), "run1", CancelToken::new()).unwrap();
@@ -61,7 +74,7 @@ fn mg_req_0704_extraction_runs_before_segments() {
 
     columns_before_anything_runs(&inputs);
     // Nothing is extracted before stage 5.
-    assert!(!world.store.has("raw.erp__sales"));
+    assert!(!world.store.has("raw.sales"));
 
     let seen = Arc::new(Mutex::new(Vec::new()));
     let mut work = Work {
@@ -80,17 +93,18 @@ fn mg_req_0704_extraction_runs_before_segments() {
     assert_eq!(
         seen,
         [
-            Probe::saw("codes", &["raw.erp__sales", "raw.seed__countries"]),
-            Probe::saw("sales", &["raw.erp__sales", "raw.seed__countries"]),
+            Probe::saw("intermediate.codes", &["raw.sales", "raw.seed__countries"]),
+            Probe::saw("intermediate.sales", &["raw.sales", "raw.seed__countries"]),
         ]
     );
     let ops = world.store.version().unwrap();
     let loads = table_loads(&world.store, &ops, "erp", "sales").unwrap();
     assert_eq!(loads.ok.len(), 1);
-    let sales = world.store.latest("raw.erp__sales");
+    let sales = world.store.latest("raw.sales");
     assert_eq!(sales.num_rows(), 2);
 }
 
+// size: one project: its loads, its plan and what ran
 /// The plan made after the extractions, with the token they left, is the one executed: its
 /// fingerprints differ from the first's, and nothing is extracted twice (MG-REQ-0704.3).
 #[test]
@@ -99,9 +113,16 @@ fn mg_req_0704_execution_matches_plan_made_after_extractions() {
         ("code/project.toml", "name = \"sales\"\n"),
         ("code/sources/erp.toml", ERP),
         (
-            "code/models/sales.sql",
-            "SELECT sale_id FROM raw.erp__sales",
+            "code/sources/sales.model.yaml",
+            "pauta: 1\nname: raw.sales\nexternal: true\n\
+             columns: {sale_id: int64, amount: int64}\n",
         ),
+        (
+            "code/models/sales.model.yaml",
+            "pauta: 1\nname: intermediate.sales\ninputs: {raw_sales: raw.sales}\n\
+             code: {duckdb: sales.sql}\ncolumns: {sale_id: int64}\n",
+        ),
+        ("code/models/sales.sql", "SELECT sale_id FROM raw_sales"),
     ]);
     let project = world.read();
     let run = Run::begin(&world.files, world::root(), "run1", CancelToken::new()).unwrap();
@@ -110,7 +131,7 @@ fn mg_req_0704_execution_matches_plan_made_after_extractions() {
     let cleared = world::cleared();
     let ended = run.extract(&cleared, inputs.extractions()).unwrap();
     assert!(ended.is_none(), "{ended:?}");
-    assert!(world.store.has("raw.erp__sales"));
+    assert!(world.store.has("raw.sales"));
     let commits = world.commits();
 
     let ops = world.store.version().unwrap();
@@ -145,7 +166,7 @@ fn mg_req_0704_execution_matches_plan_made_after_extractions() {
 /// the four metadata columns; a seed's, from its declaration.
 fn columns_before_anything_runs(inputs: &RunInputs<'_>) {
     assert_eq!(
-        column_names(&inputs.columns()["raw.erp__sales"]),
+        column_names(&inputs.columns()["raw.sales"]),
         [
             "sale_id BIGINT",
             "amount BIGINT",
@@ -170,9 +191,16 @@ fn mg_req_0645_unchanged_seed_not_loaded_again() {
         ("code/project.toml", PROJECT),
         ("code/seeds/countries.csv", COUNTRIES),
         (
-            "code/models/codes.sql",
-            "SELECT code FROM raw.seed__countries",
+            "code/sources/seed__countries.model.yaml",
+            "pauta: 1\nname: raw.seed__countries\nexternal: true\n\
+             columns: {code: string, population: int64}\n",
         ),
+        (
+            "code/models/codes.model.yaml",
+            "pauta: 1\nname: intermediate.codes\ninputs: {seed__countries: raw.seed__countries}\n\
+             code: {duckdb: codes.sql}\ncolumns: {code: string}\n",
+        ),
+        ("code/models/codes.sql", "SELECT code FROM seed__countries"),
     ]);
     world.extract();
 
@@ -223,9 +251,16 @@ fn a_seed_of_a_header_only_loads_no_rows() {
         ("code/project.toml", PROJECT),
         ("code/seeds/countries.csv", "code,population\n"),
         (
-            "code/models/codes.sql",
-            "SELECT code FROM raw.seed__countries",
+            "code/sources/seed__countries.model.yaml",
+            "pauta: 1\nname: raw.seed__countries\nexternal: true\n\
+             columns: {code: string, population: int64}\n",
         ),
+        (
+            "code/models/codes.model.yaml",
+            "pauta: 1\nname: intermediate.codes\ninputs: {seed__countries: raw.seed__countries}\n\
+             code: {duckdb: codes.sql}\ncolumns: {code: string}\n",
+        ),
+        ("code/models/codes.sql", "SELECT code FROM seed__countries"),
     ]);
     world.extract();
     let countries = world.store.latest("raw.seed__countries");
@@ -243,9 +278,16 @@ fn a_cancelled_load_stops_between_chunks_and_resumes() {
         ("code/project.toml", "name = \"sales\"\n"),
         ("code/sources/erp.toml", ERP),
         (
-            "code/models/sales.sql",
-            "SELECT sale_id FROM raw.erp__sales",
+            "code/sources/sales.model.yaml",
+            "pauta: 1\nname: raw.sales\nexternal: true\n\
+             columns: {sale_id: int64, amount: int64}\n",
         ),
+        (
+            "code/models/sales.model.yaml",
+            "pauta: 1\nname: intermediate.sales\ninputs: {raw_sales: raw.sales}\n\
+             code: {duckdb: sales.sql}\ncolumns: {sale_id: int64}\n",
+        ),
+        ("code/models/sales.sql", "SELECT sale_id FROM raw_sales"),
     ]);
     let project = world.read();
     let plan = world::plan(&project, &Default::default());
@@ -255,8 +297,8 @@ fn a_cancelled_load_stops_between_chunks_and_resumes() {
     assert!(extractions[0](&cancelled).is_err());
 
     // The first chunk is committed to `__changes`, and the load is not recorded.
-    assert!(world.store.has("raw.erp__sales__changes"));
-    assert!(!world.store.has("raw.erp__sales"));
+    assert!(world.store.has("raw.sales__changes"));
+    assert!(!world.store.has("raw.sales"));
     assert!(!world.store.has(LOADS));
 
     // The next run resumes it and records it.
@@ -264,7 +306,7 @@ fn a_cancelled_load_stops_between_chunks_and_resumes() {
     let ops = world.store.version().unwrap();
     let loads = table_loads(&world.store, &ops, "erp", "sales").unwrap();
     assert_eq!(loads.ok.len(), 1);
-    assert_eq!(world.store.latest("raw.erp__sales").num_rows(), 2);
+    assert_eq!(world.store.latest("raw.sales").num_rows(), 2);
 }
 
 #[test]
@@ -274,13 +316,27 @@ fn the_last_extraction_releases_the_stores() {
         ("code/sources/erp.toml", ERP),
         ("code/seeds/countries.csv", COUNTRIES),
         (
-            "code/models/sales.sql",
-            "SELECT sale_id FROM raw.erp__sales",
+            "code/sources/sales.model.yaml",
+            "pauta: 1\nname: raw.sales\nexternal: true\n\
+             columns: {sale_id: int64, amount: int64}\n",
         ),
         (
-            "code/models/codes.sql",
-            "SELECT code FROM raw.seed__countries",
+            "code/sources/seed__countries.model.yaml",
+            "pauta: 1\nname: raw.seed__countries\nexternal: true\n\
+             columns: {code: string, population: int64}\n",
         ),
+        (
+            "code/models/sales.model.yaml",
+            "pauta: 1\nname: intermediate.sales\ninputs: {raw_sales: raw.sales}\n\
+             code: {duckdb: sales.sql}\ncolumns: {sale_id: int64}\n",
+        ),
+        ("code/models/sales.sql", "SELECT sale_id FROM raw_sales"),
+        (
+            "code/models/codes.model.yaml",
+            "pauta: 1\nname: intermediate.codes\ninputs: {seed__countries: raw.seed__countries}\n\
+             code: {duckdb: codes.sql}\ncolumns: {code: string}\n",
+        ),
+        ("code/models/codes.sql", "SELECT code FROM seed__countries"),
     ]);
     let project = world.read();
     let plan = world::plan(&project, &Default::default());

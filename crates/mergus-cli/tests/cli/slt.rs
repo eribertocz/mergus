@@ -1,10 +1,10 @@
 //! MG-REQ-0105: transformations end to end. Each directory of `tests/slt/` is a project and
 //! the `sqllogictest` file of its name: the real binary runs the project, then the queries of
-//! the file read what each model gave, as the table of its name.
+//! the file read what each model gave, as the table of its name without its schema.
 //!
-//! A project that uses raw needs the DuckDB extensions, and one with a `.py` model needs an
-//! interpreter with `polars`. Without them its case is skipped when `CI` is unset; in CI it
-//! fails instead.
+//! Every project keeps its tables in the store, which needs the DuckDB extensions, and one
+//! with a `.py` model needs an interpreter with `polars`. Without them its case is skipped when
+//! `CI` is unset; in CI it fails instead.
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -113,7 +113,8 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
-/// Runs the project at `root` and loads the result of each model into a table of its name.
+/// Runs the project at `root` and loads the result of each model into a table of its name without its
+/// schema.
 #[cfg(test)]
 fn results(root: &Path) -> Results {
     let (events, code, stderr) = run(root, &[]);
@@ -127,6 +128,7 @@ fn results(root: &Path) -> Results {
     {
         let (model, id) = (&step["model"], &step["step_id"]);
         let (model, id) = (model.as_str().unwrap(), id.as_str().unwrap());
+        let model = model.rsplit('.').next().unwrap();
         let bytes = RealFileSystem
             .read(&candidates.join(id).join("result.arrow"))
             .unwrap();
@@ -174,9 +176,7 @@ fn case(name: &str) {
     let root = scratch.with_file_name(name);
     copy(&source, &root);
     let uses = |path: &str| RealFileSystem.exists(&root.join(path)).unwrap();
-    if uses("code/seeds") && !has_extensions()
-        || uses("code/models/regions.py") && !has_polars(&root)
-    {
+    if !has_extensions() || uses("code/models/regions.py") && !has_polars(&root) {
         return;
     }
     let mut runner = Runner::new(|| {

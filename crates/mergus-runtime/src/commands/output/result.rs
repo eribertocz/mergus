@@ -17,6 +17,7 @@ pub(crate) fn no_result() -> CommandResult {
         parameters: None,
         store_open: None,
         catalog_move: None,
+        table_renamed: None,
     }
 }
 

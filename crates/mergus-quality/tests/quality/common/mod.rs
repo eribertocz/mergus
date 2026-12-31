@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use arrow::array::{Array, Int64Array};
 use mergus_ports::real::{RealDatabase, RealSqlParser};
 use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, SqlText, SqlValue};
-use mergus_project::{Effective, ModelOptions, Origin, Publication, Setting};
+use mergus_project::{Effective, ModelOptions, Origin, Setting};
 use mergus_quality::{Check, CheckContext, CheckError, QualityQuery, ReadError, Test, read_checks};
 use serde_json::{Value, json};
 
@@ -37,7 +37,6 @@ pub fn model(checks: &[Value], warnings: &[Value]) -> ModelOptions {
     ModelOptions {
         name: "orders".to_owned(),
         path: "code/models/orders.sql".to_owned(),
-        publication: Publication::Intermediate,
         options: BTreeMap::from([
             ("checks".to_owned(), list(checks)),
             ("warnings".to_owned(), list(warnings)),

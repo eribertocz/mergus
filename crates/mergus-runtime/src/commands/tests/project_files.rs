@@ -18,11 +18,13 @@ fn mg_req_1355_the_files_read_once() {
         "p/code/project.toml",
         "p/code/models/a.sql",
         "p/code/models/b.py",
+        "p/code/models/a.model.yaml",
     ] {
         assert!(once(path), "{path}");
     }
     for path in [
         "p/data/a.csv",
+        "p/code/ossie/sales.yaml",
         "p/toml",
         "p/mergus/published/a.sql",
         "p/mergus/x",

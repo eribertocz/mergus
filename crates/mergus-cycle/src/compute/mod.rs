@@ -1,58 +1,42 @@
 //! The read project mapped onto the [`Work`] of a run: one [`SqlWork`] per `.sql` model the
-//! plan can compute, through `mergus-engine-duckdb`, with each output schema as DuckDB
-//! describes it against empty inputs (MG-REQ-0604), and one Polars work per `.py` model
-//! ([`polars`]). A model that reads `raw.<table>` gets the store, attached
+//! plan can compute, through `mergus-engine-duckdb`, whose text reads each input by its local
+//! name (MG-REQ-0388) and gives the declared columns (MG-REQ-0604), and one Polars work per
+//! `.py` model ([`polars`]). A model that reads `raw.<table>` gets the store, attached
 //! read-only at the snapshot of raw the run takes once after its extractions
 //! (MG-REQ-0704, MG-REQ-0515). The bytes the computed steps scan are measured at that
 //! snapshot (MG-REQ-0718.2).
 
-use mergus_contracts::text;
 mod columns;
 mod in_place;
 mod inputs;
-mod numbering;
-mod parameters;
 mod polars;
 mod source;
 pub(crate) mod stored;
-mod uncarried;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use arrow::datatypes::SchemaRef;
 
 use mergus_contracts::generated::mergus_plan_v1::Step as PlanStep;
+use mergus_contracts::text;
 use mergus_load::{
     RAW, RawOffTable, RunInputs, SqlCatalog, measure_raw, store_of, take_raw_snapshot,
 };
-use mergus_plan::{Numbered, Plan};
-use mergus_ports::{Database, Python, ResultColumn, SqlText};
-use mergus_project::{
-    KnownTables, ReadModel, ReadProject, RunParameters, read_sql_step, sql_schema,
-};
+use mergus_plan::Plan;
+use mergus_ports::{Database, Python, SqlText};
+use mergus_project::{ReadModel, ReadProject, declared_result, model_sql};
 
-pub(crate) use columns::carried;
+pub(crate) use columns::{Tables, declared};
 pub(crate) use inputs::{Tokens, loaded_inputs, raw_tokens, run_inputs};
-pub(crate) use numbering::stored_columns;
-pub use parameters::run_parameters;
-pub(crate) use polars::{polars_work, python_model, step_parameters, steps_to};
+pub(crate) use polars::{polars_work, python_model, steps_to};
 pub use source::attach_source;
-pub use uncarried::uncarried_columns;
 
 use crate::{
-    CycleError, CyclePorts, InPlace, ModelWork, SqlInput, SqlWork, Stop, Work, find_model,
+    CycleError, CyclePorts, InPlace, ModelWork, Shaped, SqlInput, SqlRead, SqlWork, Stop, Work,
+    find_model,
 };
-use columns::{columns_of, declared, input_schema};
 use in_place::{in_place, read_in_place};
-use numbering::stored_result;
-
-/// The results already described: the columns of the `.sql` steps, of the raw tables and of the
-/// seeds, and the schemas of the `.py` steps, as their results are stored.
-pub(crate) type Found<'f> = (
-    &'f BTreeMap<String, Vec<ResultColumn>>,
-    &'f BTreeMap<String, SchemaRef>,
-);
 
 /// What the work of a run needs besides the project.
 pub struct WorkContext<'a> {
@@ -64,8 +48,6 @@ pub struct WorkContext<'a> {
     pub python: Option<&'a dyn Python>,
     /// The run's scratch directory, where the Polars steps are planned.
     pub scratch: PathBuf,
-    /// The run parameters every step binds (MG-REQ-0603).
-    pub parameters: RunParameters,
 }
 
 /// The works of the models of a run, described once, before anything is extracted.
@@ -74,83 +56,61 @@ pub(crate) struct Described<'w> {
     pub(crate) models: BTreeMap<String, Box<dyn ModelWork + 'w>>,
     /// The store the models read raw from, when one does.
     pub(crate) raw: Option<SqlCatalog>,
-    /// The columns of the result of each `.sql` model, and of each raw table and seed.
-    pub(crate) columns: BTreeMap<String, Vec<ResultColumn>>,
-    /// The schema of the result of each `.py` model.
-    pub(crate) schemas: BTreeMap<String, SchemaRef>,
-    /// The columns of the models' results stored under a numbered name.
-    pub(crate) numbered: Vec<Numbered>,
+    /// The tables that they read and give.
+    pub(crate) tables: Tables,
 }
 
-// size: one walk over the plan: each model described with the columns of those before it
 /// The work of every step of `plan` that is not reused from another environment, whose raw
-/// tables and seeds `inputs` extracts first, and the columns of the models' results stored
-/// under a numbered name, in the order of the plan (MG-REQ-0639). `schemas` are those of the
-/// results of the models the plan reads and leaves out (MG-REQ-0717.1). A step `plan` skips has its
-/// work too: the plan made after the extractions can compute it (MG-REQ-0704.3). Every model
-/// is described before anything executes, a raw input with the columns `inputs` gives it, and
-/// its result is stored, carried to the models that read it and published under its stored
-/// names. Returns the diagnostics of a model whose schema cannot be described or carried.
+/// tables and seeds `inputs` extracts first. `schemas` are those of the results of the models the
+/// plan reads and leaves out (MG-REQ-0717.1). A step `plan` skips has its work too: the plan made
+/// after the extractions can compute it (MG-REQ-0704.3). Every model is described before anything
+/// executes, and every external table that one reads is checked against its declaration.
 ///
 /// # Errors
 ///
-/// Fails with [`CycleError::Internal`] for a plan that does not fit `project`, and when a port
-/// fails.
+/// Stops with the diagnostics of the external tables, and of a Python model that does not give its
+/// declared columns. Fails with [`CycleError::Internal`] for a plan that does not fit `project`,
+/// and when a port fails.
 pub(crate) fn work<'w, 'a: 'w>(
     context: &WorkContext<'a>,
     project: &ReadProject,
     plan: &Plan,
     inputs: &RunInputs<'w>,
-    mut schemas: BTreeMap<String, SchemaRef>,
+    schemas: BTreeMap<String, SchemaRef>,
 ) -> Result<Described<'w>, Stop> {
-    let known = project.known();
-    let macros = project.macros.texts();
-    let mut columns: BTreeMap<String, Vec<ResultColumn>> = inputs.columns().clone();
-    // A seed has its declared columns, whatever its table of raw has more.
-    for seed in &project.seeds.seeds {
-        if let Some(found) = columns.get_mut(&seed.table().to_lowercase()) {
-            found.clone_from(&seed.columns);
-        }
-    }
+    let mut tables = Tables {
+        raw: inputs.columns().clone(),
+        models: schemas,
+    };
+    let steps = &plan.document().steps;
+    let read: BTreeSet<&String> = steps.iter().flat_map(|step| &step.inputs).collect();
+    tables.checked(project, read.into_iter())?;
     let mut models: BTreeMap<String, Box<dyn ModelWork + 'w>> = BTreeMap::new();
     let mut raw = None;
-    let mut numbered = Vec::new();
-    for step in &plan.document().steps {
+    for step in steps {
         let model = model_of(project, step)?;
+        let works = !plan.reused(&step.model);
         if model.options.path.ends_with(".py") {
-            let (work, schema) = polars_work(
-                context,
-                project,
-                (model, None),
-                (&columns, &schemas),
-                inputs,
-                &mut raw,
-            )?;
-            let result = work.result();
-            let schema = stored_result(&step.model, result, &schema, &mut numbered);
-            if !plan.reused(&step.model) {
+            let from = (&tables, inputs);
+            let work = polars_work(context, project, (model, None), from, &mut raw)?;
+            if works {
                 models.insert(step.model.clone(), Box::new(work));
             }
-            schemas.insert(step.model.clone(), schema);
-            continue;
-        }
-        let mut sql = described(context, &known, project, model, &columns, &schemas)?;
-        // The one step of a `.sql` model is named like the model (MG-REQ-0631.2).
-        let stored = stored_columns(&step.model, &step.model, sql.columns, &mut numbered);
-        sql.columns = carried(model, stored)?;
-        if !plan.reused(&step.model) {
-            let found = (&sql, (&columns, &schemas), macros.clone());
-            let work = computed(context, project, model, inputs, found, &mut raw)?;
+        } else if works {
+            let sql = SqlModel {
+                personal: is_personal(project, model),
+                ..SqlModel::of(model)?
+            };
+            let work = computed(context, project, (&sql, &tables), inputs, &mut raw)?;
             models.insert(step.model.clone(), Box::new(work));
         }
-        columns.insert(step.model.clone(), sql.columns);
+        let given = declared(&model.declaration)?;
+        tables.models.insert(step.model.clone(), given);
     }
     Ok(Described {
         models,
         raw,
-        columns,
-        schemas,
-        numbered,
+        tables,
     })
 }
 
@@ -176,23 +136,119 @@ impl<'w> Described<'w> {
     }
 }
 
-/// The DuckDB work of the `.sql` model `model`, described as `sql` against
-/// `columns` and `schemas`, with `macros`: the store it reads raw from, resolved once into `raw`,
-/// and the sources it reads in place.
+/// A query of a model, and what it reads and gives.
+pub(crate) struct SqlModel {
+    /// The query that runs: the text of the person in one that gives the declared columns.
+    pub(crate) sql: SqlText,
+    /// The columns that the text of the person has to give, when only its data say which ones it
+    /// gives.
+    pub(crate) shaped: Option<Shaped>,
+    /// Each name that the text reads a table by, with the table.
+    pub(crate) reads: Vec<(String, String)>,
+    /// The file of the text of the person; `None` when the text is of Mergus.
+    pub(crate) path: Option<String>,
+    /// Whether it reads or gives a column of personal data.
+    pub(crate) personal: bool,
+    /// Its columns.
+    pub(crate) output: SchemaRef,
+}
+
+impl SqlModel {
+    /// The query of `model`, which gives its declared columns.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`declared`] does.
+    pub(crate) fn of(model: &ReadModel) -> Result<Self, CycleError> {
+        let declaration = &model.declaration;
+        let shaped = model.query.as_ref().is_some_and(|it| it.shaped_by_data);
+        Ok(Self {
+            sql: declared_result(declaration, &model.code),
+            shaped: shaped.then(|| Shaped::Declared(Box::new(declaration.clone()))),
+            reads: Self::names(model),
+            path: Some(model.options.path.clone()),
+            personal: false,
+            output: declared(declaration)?,
+        })
+    }
+
+    /// The query of the step `model` of a preview, which gives the columns `output`.
+    pub(crate) fn giving(model: &ReadModel, output: SchemaRef) -> Self {
+        Self {
+            sql: model_sql(&model.code),
+            shaped: None,
+            reads: Self::names(model),
+            path: Some(model.options.path.clone()),
+            personal: false,
+            output,
+        }
+    }
+
+    /// Each name that the SQL of `model` reads a table by, with the table: a local name may be
+    /// written in more than one way.
+    pub(crate) fn names(model: &ReadModel) -> Vec<(String, String)> {
+        let Some(query) = &model.query else {
+            return Vec::new();
+        };
+        let tables = model.tables();
+        let names = query.names.iter();
+        let names = names.filter_map(|(local, names)| Some((names, tables.get(local)?)));
+        names
+            .flat_map(|(names, table)| names.iter().map(|name| (name.clone(), table.clone())))
+            .collect()
+    }
+}
+
+/// Whether a column that `model` of `project` gives or reads is of personal data: then no message
+/// may hold a value of a table (`vendor/pauta/spec/1-core.md`).
+pub(crate) fn is_personal(project: &ReadProject, model: &ReadModel) -> bool {
+    let read = model.inputs.iter();
+    let read = read.filter_map(|table| project.declaration(table));
+    read.chain([&model.declaration])
+        .flat_map(|declaration| &declaration.columns)
+        .any(|column| column.personal_data == Some(true))
+}
+
+/// The DuckDB work of the query `sql`, which reads `tables` and those of `inputs`: the store it
+/// reads raw from, resolved once into `raw`, and the sources it reads in place.
 pub(crate) fn computed<'a>(
     context: &WorkContext<'a>,
     project: &ReadProject,
-    model: &ReadModel,
+    (sql, tables): (&SqlModel, &Tables),
     inputs: &RunInputs<'_>,
-    (sql, found, macros): (&SqlModel, Found<'_>, Vec<String>),
     raw: &mut Option<SqlCatalog>,
 ) -> Result<SqlWork<'a>, Stop> {
-    let (in_place, catalogs) = attached(context, project, &model.inputs, inputs, raw)?;
-    let work = sql_work(context, model, sql, found, macros)?;
+    let read: BTreeSet<String> = sql.reads.iter().map(|(_, table)| table.clone()).collect();
+    let read: Vec<String> = read.into_iter().collect();
+    let (in_place, catalogs) = attached(context, project, &read, inputs, raw)?;
+    let mut results = Vec::new();
+    // A raw table is read from the store, not from a boundary.
+    for name in read.iter().filter(|table| !is_raw(table)) {
+        results.push(SqlInput {
+            schema: tables.result(name)?,
+            name: name.clone(),
+            boundary: None,
+        });
+    }
+    let reads = sql.reads.iter().map(|(name, table)| {
+        Ok(SqlRead {
+            name: name.clone(),
+            columns: tables.seen(project, table)?,
+            table: table.clone(),
+        })
+    });
     Ok(SqlWork {
+        database: context.database,
+        files: context.ports.files,
+        sql: sql.sql.clone(),
+        shaped: sql.shaped.clone(),
+        path: sql.path.clone(),
+        personal: sql.personal,
+        reads: reads.collect::<Result<_, CycleError>>()?,
         catalogs,
         in_place,
-        ..work
+        inputs: results,
+        output: sql.output.clone(),
     })
 }
 
@@ -256,86 +312,4 @@ fn raw_input(context: &WorkContext<'_>, project: &ReadProject) -> Result<SqlCata
     let secrets = ports.catalog_secrets();
     let store = store_of(&project.configuration, &project.root, &secrets, ports.files);
     Ok(store?)
-}
-
-/// A `.sql` model read as a step, with the columns of its result.
-pub(crate) struct SqlModel {
-    sql: SqlText,
-    params: Vec<mergus_ports::SqlValue>,
-    /// The names of the parameters it reads, of the project and of the run.
-    pub(crate) parameters: Vec<String>,
-    pub(crate) columns: Vec<ResultColumn>,
-}
-
-/// Reads `model` as a step and describes its result against the columns of its inputs:
-/// steps already described, those of Polars with the DuckDB types that hold their results
-/// exactly, and seeds, with their declared columns. Returns the diagnostic of an input DuckDB
-/// has no such type for.
-pub(crate) fn described(
-    context: &WorkContext<'_>,
-    known: &KnownTables,
-    project: &ReadProject,
-    model: &ReadModel,
-    columns: &BTreeMap<String, Vec<ResultColumn>>,
-    schemas: &BTreeMap<String, SchemaRef>,
-) -> Result<SqlModel, Stop> {
-    let path = &model.options.path;
-    let mut inputs = BTreeMap::new();
-    for input in &model.inputs {
-        if let Some(schema) = schemas.get(input) {
-            inputs.insert(input.clone(), columns_of(input, schema)?);
-            continue;
-        }
-        let seed = project
-            .seeds
-            .seeds
-            .iter()
-            .find(|seed| seed.table() == *input);
-        let found = columns
-            .get(input)
-            .or_else(|| seed.map(|seed| &seed.columns))
-            .ok_or_else(|| CycleError::Internal(text!("cycle-read-in-place", path, input)))?;
-        inputs.insert(input.clone(), found.clone());
-    }
-    let parser = context.ports.sql_parser;
-    let step = read_sql_step(path, model.code.as_bytes(), known, parser)?;
-    let described = sql_schema(context.database, &step, &inputs)?;
-    Ok(SqlModel {
-        params: step.bind(&context.parameters),
-        parameters: step.parameters,
-        sql: step.sql,
-        columns: described,
-    })
-}
-
-/// The DuckDB work of `model`, whose inputs are the described steps of `columns` and the
-/// planned ones of `schemas`.
-fn sql_work<'a>(
-    context: &WorkContext<'a>,
-    model: &ReadModel,
-    sql: &SqlModel,
-    found: Found<'_>,
-    macros: Vec<String>,
-) -> Result<SqlWork<'a>, Stop> {
-    let mut inputs = Vec::with_capacity(model.inputs.len());
-    // A raw table is read from the store, not from a boundary.
-    for input in model.inputs.iter().filter(|input| !is_raw(input)) {
-        let schema = input_schema(input, found)?;
-        inputs.push(SqlInput {
-            name: input.clone(),
-            schema,
-            boundary: None,
-        });
-    }
-    Ok(SqlWork {
-        database: context.database,
-        files: context.ports.files,
-        sql: sql.sql.clone(),
-        params: sql.params.clone(),
-        macros,
-        catalogs: Vec::new(),
-        in_place: InPlace::default(),
-        inputs,
-        output: declared(&model.options.name, &sql.columns)?,
-    })
 }

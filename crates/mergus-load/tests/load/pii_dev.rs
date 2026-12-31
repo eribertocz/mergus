@@ -33,10 +33,7 @@ fn loaded_twice(source: &Source, key: &PiiKey, changes: &[&str]) -> World {
         let (outcome, _) = world.load(source, Some(key), changes, (Some(2), None));
         outcome.unwrap();
     }
-    assert_eq!(
-        world.store.latest("raw.erp__customers__changes").num_rows(),
-        3
-    );
+    assert_eq!(world.store.latest("raw.customers__changes").num_rows(), 3);
     world
 }
 
@@ -181,8 +178,8 @@ fn mg_req_1203_6_models_of_masked_tables_are_never_reused() {
         |inputs: &[&str]| -> Vec<String> { inputs.iter().map(|&input| input.to_owned()).collect() };
     let models = [
         ("report", reads(&["clients", "days"])),
-        ("clients", reads(&["raw.ERP__Customers"])),
-        ("history", reads(&["raw.erp__customers__changes"])),
+        ("clients", reads(&["raw.Customers"])),
+        ("history", reads(&["raw.customers__changes"])),
         ("days", reads(&["raw.seed__days"])),
         ("weeks", reads(&["days"])),
     ];

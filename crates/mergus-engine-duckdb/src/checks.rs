@@ -5,11 +5,11 @@ use mergus_contracts::{Text, text};
 use std::collections::{BTreeMap, BTreeSet};
 
 use arrow::array::AsArray;
-use mergus_ports::types::{self, Carried};
-use mergus_ports::{DatabaseConnection, SqlText, SqlValue};
+use arrow::datatypes::Field;
+use mergus_ports::types;
+use mergus_ports::{DatabaseConnection, SqlText};
 
 use crate::exact::{duckdb_type, unrepresentable};
-use crate::stored::declared_names;
 use crate::{EngineError, Table};
 
 /// Checks that every column of `table` has a DuckDB type that holds it exactly, and that no
@@ -17,8 +17,7 @@ use crate::{EngineError, Table};
 pub(crate) fn declared(table: &Table) -> Result<(), EngineError> {
     let mut names = BTreeSet::new();
     for field in table.schema.fields() {
-        duckdb_type(field.data_type())
-            .map_err(|reason| unrepresentable(&table.name, field.name(), reason))?;
+        duckdb_type(field).map_err(|reason| unrepresentable(&table.name, field.name(), reason))?;
         if !names.insert(field.name()) {
             let reason = text!("engine-duckdb-declared-twice");
             return Err(unrepresentable(&table.name, field.name(), reason));
@@ -27,22 +26,18 @@ pub(crate) fn declared(table: &Table) -> Result<(), EngineError> {
     Ok(())
 }
 
-/// Checks that the statement `describe`, a `DESCRIBE` run with `params`, gives every declared
-/// column of `table` in the DuckDB type of its declared type, or, with `widen`, in a type
-/// every value of which the declared type holds exactly ([`widens`]); the rows are then
-/// converted, value by value, when they are read. Columns described with two names equal
-/// letter case aside, as many as the declared ones, are taken in order under the declared
-/// names (MG-REQ-0639). `source` names what is described in errors, such as "the Parquet
-/// file". Returns the DuckDB type of each column, by its declared name.
+/// Checks that the statement `describe`, a `DESCRIBE`, gives every declared column of `table` in
+/// the DuckDB type of its declared type, or, with `widen`, in a type every value of which the
+/// declared type holds exactly ([`widens`]); the rows are then converted, value by value, when
+/// they are read. `source` names what is described in errors, such as "the Parquet file".
 pub(crate) fn described(
     session: &mut dyn DatabaseConnection,
     describe: &SqlText,
-    params: &[SqlValue],
     table: &Table,
     (source, widen): (Text, bool),
-) -> Result<BTreeMap<String, String>, EngineError> {
-    let mut found = Vec::new();
-    for batch in &session.query_arrow(describe, params)? {
+) -> Result<(), EngineError> {
+    let mut found = BTreeMap::new();
+    for batch in &session.query_arrow(describe, &[])? {
         let text = |name: &str| batch.column_by_name(name)?.as_string_opt::<i32>().cloned();
         let (Some(names), Some(types)) = (text("column_name"), text("column_type")) else {
             let reason = text!("engine-duckdb-not-described", source);
@@ -50,22 +45,16 @@ pub(crate) fn described(
         };
         for (name, data_type) in names.iter().zip(types.iter()) {
             let (name, data_type) = (name.unwrap_or_default(), data_type.unwrap_or_default());
-            found.push((name.to_owned(), data_type.to_owned()));
-        }
-    }
-    let names: Vec<&str> = found.iter().map(|(name, _)| name.as_str()).collect();
-    if let Some(declared) = declared_names(&names, &table.schema) {
-        for ((name, _), stored) in found.iter_mut().zip(declared) {
-            *name = stored;
+            found.insert(name.to_owned(), data_type.to_owned());
         }
     }
     for field in table.schema.fields() {
-        let declared = duckdb_type(field.data_type())
+        let declared = duckdb_type(field)
             .map_err(|reason| unrepresentable(&table.name, field.name(), reason))?;
-        let reason = match found.iter().find(|(name, _)| name == field.name()) {
-            Some((_, actual)) if actual == declared.as_str() => continue,
-            Some((_, actual)) if widen && widens(actual, declared.as_str()) => continue,
-            Some((_, actual)) => text!(
+        let reason = match found.get(field.name()) {
+            Some(actual) if same_type(actual, field) => continue,
+            Some(actual) if widen && widens(actual, declared.as_str()) => continue,
+            Some(actual) => text!(
                 "engine-duckdb-holds-other",
                 source,
                 actual,
@@ -75,18 +64,20 @@ pub(crate) fn described(
         };
         return Err(unrepresentable(&table.name, field.name(), reason));
     }
-    Ok(found.into_iter().collect())
+    Ok(())
+}
+
+/// Whether `actual`, a DuckDB type as it describes it, is the one that holds `field`: DuckDB
+/// quotes the names of a struct only when they need it.
+fn same_type(actual: &str, field: &Field) -> bool {
+    let held = types::field(field.name(), actual);
+    held.is_some_and(|held| types::duckdb_type(&held) == types::duckdb_type(field))
 }
 
 /// Returns whether every value of the DuckDB type `actual` is held exactly by the DuckDB type
 /// `declared`: an integer by a wider integer (an unsigned one by a strictly wider signed one),
-/// `FLOAT` by `DOUBLE`, `DECIMAL(p,s)` by `DECIMAL(p',s)` with `p' >= p`, and a type a run
-/// holds as another one by that one (MG-REQ-0604.2), its values checked when they are read.
-/// Any other pair, a narrowing or a change of scale among them, does not widen.
+/// `FLOAT` by `DOUBLE`, and `DECIMAL(p,s)` by `DECIMAL(p',s)` with `p' >= p`. Any other pair, a narrowing or a change of scale among them, does not widen.
 pub(crate) fn widens(actual: &str, declared: &str) -> bool {
-    if matches!(types::carried(actual), Carried::As(held) if held == declared) {
-        return true;
-    }
     if let (Some(from), Some(to)) = (integer(actual), integer(declared)) {
         return match (from, to) {
             ((false, from), (false, to)) | ((true, from), (true, to)) => to >= from,
@@ -139,19 +130,6 @@ mod tests {
         assert!(widens("UINTEGER", "UBIGINT"));
         assert!(widens("DECIMAL(10,2)", "DECIMAL(14,2)"));
         assert!(widens("FLOAT", "DOUBLE"));
-    }
-
-    #[test]
-    fn mg_req_0604_a_type_widens_to_the_one_a_run_holds_it_in() {
-        assert!(widens("HUGEINT", "DECIMAL(38,0)"));
-        assert!(widens("UHUGEINT", "DECIMAL(38,0)"));
-        assert!(widens("UUID", "VARCHAR"));
-        assert!(widens("JSON", "VARCHAR"));
-        assert!(widens("ENUM('a', 'b')", "VARCHAR"));
-        assert!(widens("\"NULL\"", "INTEGER"));
-        assert!(!widens("HUGEINT", "BIGINT"));
-        assert!(!widens("UUID", "BLOB"));
-        assert!(!widens("INTEGER[]", "VARCHAR"));
     }
 
     #[test]

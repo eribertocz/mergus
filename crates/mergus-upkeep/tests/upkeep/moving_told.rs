@@ -118,7 +118,13 @@ fn mg_req_0535_a_failure_that_says_what_to_put_right_keeps_its_code() {
         code(PortError::OtherEncryption { catalog, encrypted }),
         "MG-0512"
     );
-    assert_eq!(code(PortError::Refused("full".to_owned())), "MG-0516");
+    assert_eq!(
+        code(PortError::Refused {
+            said: "full".to_owned(),
+            line: None,
+        }),
+        "MG-0516"
+    );
     assert_eq!(MoveError::Busy.code(), "MG-0516");
 }
 

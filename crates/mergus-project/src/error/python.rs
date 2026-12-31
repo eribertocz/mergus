@@ -1,6 +1,5 @@
 //! The problems of a `.py` model (MG-REQ-0612 to MG-REQ-0616, MG-REQ-0687).
 
-use super::format::cycle_names;
 use mergus_contracts::{Text, Told, displayed, text};
 
 /// A problem of a `.py` model. Paths are relative to the project root, separated by `/`;
@@ -313,4 +312,11 @@ fn import_fix(instead: Option<&str>) -> Text {
         Some(module) => text!("project-import-instead", module),
         None => text!("project-import-only"),
     }
+}
+
+/// The steps of a cycle, back to the first.
+fn cycle_names(steps: &[String]) -> String {
+    let names = steps.iter().chain(steps.first());
+    let names: Vec<String> = names.map(|name| format!("`{name}`")).collect();
+    names.join(" -> ")
 }

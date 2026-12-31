@@ -56,6 +56,7 @@ impl<'a> RunInputs<'a> {
         let problems =
             check_pii(ports.files, &project.root, &project.configuration).map_err(|error| {
                 InputError::Source(StepFailure {
+                    rule: None,
                     name: "sources".to_owned(),
                     code: error.code(),
                     message: error.text(),

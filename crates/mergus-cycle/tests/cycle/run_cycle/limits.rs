@@ -60,7 +60,7 @@ fn limited(
         .into_iter()
         .filter_map(|event| event.strip_prefix("start ").map(str::to_owned))
         .collect();
-    let stg = fingerprint(&planned, "stg_orders");
+    let stg = fingerprint(&planned, "intermediate.stg_orders");
     (report, started, files, stg)
 }
 
@@ -95,7 +95,10 @@ fn mg_req_0718_run_stops_at_limit_without_publishing() {
     let message = RunError::Limit(stopped).to_string();
     assert!(message.contains("`rows_written`"), "{message}");
     assert!(message.contains('4') && message.contains('5'), "{message}");
-    assert_eq!(started, ["stg_orders", "orders_big"]);
+    assert_eq!(
+        started,
+        ["intermediate.stg_orders", "intermediate.orders_big"]
+    );
     // Only the candidate written before the stop is complete; nothing else is kept.
     only_stg_kept(&files, &stg);
     assert!(files.list_dir(&at("work/runs")).unwrap().is_empty());
@@ -109,7 +112,14 @@ fn mg_req_0718_rows_up_to_the_limit_are_written() {
     };
     let (report, started, _, _) = limited(rows, 0, None);
     assert_eq!(report.error_code(), None, "{:?}", report.outcome);
-    assert_eq!(started, ["stg_orders", "orders_big", "orders_count"]);
+    assert_eq!(
+        started,
+        [
+            "intermediate.stg_orders",
+            "intermediate.orders_big",
+            "intermediate.orders_count"
+        ]
+    );
 }
 
 #[test]
@@ -143,8 +153,11 @@ fn mg_req_0718_wall_time_checked_before_each_segment_and_between_batches() {
     };
     // `orders_big` runs past the limit: its rows are not written, and no other segment
     // starts.
-    let (report, started, files, stg) =
-        limited(wall, 0, Some(("orders_big", Duration::from_secs(11))));
+    let (report, started, files, stg) = limited(
+        wall,
+        0,
+        Some(("intermediate.orders_big", Duration::from_secs(11))),
+    );
     let stopped = stop(&report);
     assert_eq!(
         stopped,
@@ -156,7 +169,10 @@ fn mg_req_0718_wall_time_checked_before_each_segment_and_between_batches() {
     );
     let message = RunError::Limit(stopped).to_string();
     assert!(message.contains("`wall_time`"), "{message}");
-    assert_eq!(started, ["stg_orders", "orders_big"]);
+    assert_eq!(
+        started,
+        ["intermediate.stg_orders", "intermediate.orders_big"]
+    );
     only_stg_kept(&files, &stg);
 }
 
@@ -184,12 +200,19 @@ fn mg_req_0718_wall_time_boundary() {
         ..Limits::default()
     };
     // Exactly at the limit, the run goes on.
-    let at_limit = Some(("orders_big", Duration::from_secs(10)));
+    let at_limit = Some(("intermediate.orders_big", Duration::from_secs(10)));
     let (report, started, _, _) = limited(wall, 0, at_limit);
     assert_eq!(report.error_code(), None, "{:?}", report.outcome);
-    assert_eq!(started, ["stg_orders", "orders_big", "orders_count"]);
+    assert_eq!(
+        started,
+        [
+            "intermediate.stg_orders",
+            "intermediate.orders_big",
+            "intermediate.orders_count"
+        ]
+    );
     // One millisecond past it, the run stops.
-    let past = Some(("orders_big", Duration::from_millis(10_001)));
+    let past = Some(("intermediate.orders_big", Duration::from_millis(10_001)));
     let (report, _, _, _) = limited(wall, 0, past);
     assert_eq!(
         stop(&report),
@@ -223,7 +246,8 @@ fn mg_req_0718_wall_time_checked_before_each_segment() {
         files: &files,
         clock: &clock,
     };
-    work.models.insert("stg_orders".to_owned(), Box::new(empty));
+    work.models
+        .insert("intermediate.stg_orders".to_owned(), Box::new(empty));
     let executed = run.execute(&adopted, &cleared(), &mut work);
     drop(work);
     let report = run.finish(executed);
@@ -274,7 +298,8 @@ fn mg_req_0718_long_statement_stopped_at_deadline() {
     // `orders_big` is one statement that passes the deadline and runs until its token stops
     // it: no batch or segment boundary comes to check the wall time.
     let hung = Hung { clock: &clock };
-    work.models.insert("orders_big".to_owned(), Box::new(hung));
+    work.models
+        .insert("intermediate.orders_big".to_owned(), Box::new(hung));
     let executed = run.execute(&adopted, &cleared(), &mut work);
     drop(work);
     let report = run.finish(executed);
@@ -318,6 +343,7 @@ impl ModelWork for Hung<'_> {
             let _ = never.recv_timeout(HUNG_POLL);
         }
         Err(StepFailure {
+            rule: None,
             name: context.model.to_owned(),
             code: None,
             message: Text::verbatim(message),

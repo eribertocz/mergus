@@ -17,14 +17,27 @@ use super::Machine;
 use super::shared::SHOP;
 
 /// A project with a published table and a seed, and a store that `prod` and `staging` do not share.
-const NAMED: [(&str, &str); 4] = [
+const NAMED: [(&str, &str); 7] = [
     (
         "code/project.toml",
         "name = \"shop\"\n[seeds.codes]\ncolumns = { id = \"BIGINT\" }\n\
          [environments.staging]\nwarehouse = { location = \"<directory>/staging\" }\n",
     ),
     ("code/seeds/codes.csv", "id\n7\n"),
-    ("code/models/reads.sql", "SELECT id FROM raw.seed__codes\n"),
+    (
+        "code/sources/seed__codes.model.yaml",
+        "pauta: 1\nname: raw.seed__codes\nexternal: true\ncolumns: {id: int64}\n",
+    ),
+    (
+        "code/models/reads.model.yaml",
+        "pauta: 1\nname: intermediate.reads\ninputs: {seed__codes: raw.seed__codes}\n\
+         code: {duckdb: reads.sql}\ncolumns: {id: int64}\n",
+    ),
+    ("code/models/reads.sql", "SELECT id FROM seed__codes\n"),
+    (
+        "code/models/gold/shop/sales.model.yaml",
+        "pauta: 1\nname: gold.shop.sales\ncode: {duckdb: sales.sql}\ncolumns: {id: int32}\n",
+    ),
     ("code/models/gold/shop/sales.sql", "SELECT 1 AS id\n"),
 ];
 
@@ -104,7 +117,10 @@ fn mg_req_0544_1_the_names_of_a_store_follow_a_manifest() {
     let view = machine.view().unwrap();
     let root = machine.root();
     let of = (root.as_path(), &view.every);
-    machine.publish(&[("orders", "SELECT i::INTEGER AS id FROM range(1, 4) AS r(i)")]);
+    machine.publish(&[(
+        "gold.trade.orders",
+        "SELECT i::INTEGER AS id FROM range(1, 4) AS r(i)",
+    )]);
     let ports = machine.ports();
     let id = ManifestId::parse("00f067aa0ba902b7a3ce929d0e0e4736").unwrap();
     let published = published_in(&machine.files, &view.every.warehouse(&root));

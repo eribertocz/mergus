@@ -12,8 +12,8 @@ Load extracted rows into raw: chunks, files, resume and PII at load.
 
   | Table | Holds | Write |
   |---|---|---|
-  | `raw.<source>__<table>__changes` | every version, and each detected delete with the last known values | `append` |
-  | `raw.<source>__<table>` | the current, not deleted row per key; without `key`, the rows of the latest load | `replace` |
+  | `raw.<table>__changes` | every version, and each detected delete with the last known values | `append` |
+  | `raw.<table>` | the current, not deleted row per key; without `key`, the rows of the latest load | `replace` |
 
   Both keep the source's columns with their native types (MG-REQ-0511), followed by
   `_load_id VARCHAR`, `_extracted_at TIMESTAMPTZ`, `_deleted BOOLEAN` and

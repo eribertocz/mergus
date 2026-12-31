@@ -35,8 +35,7 @@ pub(crate) fn create_stored(alias: &str) -> [SqlText; 3] {
         create_schema(alias, MERGUS_SCHEMA),
         sql!(
             "CREATE TABLE IF NOT EXISTS {stored} (physical VARCHAR, model VARCHAR, \
-             fingerprint VARCHAR, environment VARCHAR, written_at TIMESTAMPTZ, \
-             used_at TIMESTAMPTZ)",
+             fingerprint VARCHAR, environment VARCHAR, written_at TIMESTAMPTZ)",
             stored
         ),
     ]
@@ -46,8 +45,8 @@ pub(crate) fn create_stored(alias: &str) -> [SqlText; 3] {
 pub(crate) fn stored_rows(alias: &str) -> SqlText {
     let stored = stored(alias);
     sql!(
-        "SELECT physical, model, fingerprint, environment, epoch_us(written_at) AS written, \
-         epoch_us(used_at) AS used FROM {stored} ORDER BY physical",
+        "SELECT physical, model, fingerprint, environment, epoch_us(written_at) AS written \
+         FROM {stored} ORDER BY physical",
         stored
     )
 }
@@ -71,17 +70,7 @@ pub(crate) fn delete_stored(alias: &str) -> SqlText {
 pub(crate) fn insert_stored(alias: &str) -> SqlText {
     let stored = stored(alias);
     sql!(
-        "INSERT INTO {stored} VALUES (?, ?, ?, ?, CAST(? AS TIMESTAMPTZ), CAST(? AS TIMESTAMPTZ))",
-        stored
-    )
-}
-
-/// The statement that sets `used_at` to the time bound first in the row of the table bound
-/// second.
-pub(crate) fn use_stored(alias: &str) -> SqlText {
-    let stored = stored(alias);
-    sql!(
-        "UPDATE {stored} SET used_at = CAST(? AS TIMESTAMPTZ) WHERE physical = ?",
+        "INSERT INTO {stored} VALUES (?, ?, ?, ?, CAST(? AS TIMESTAMPTZ))",
         stored
     )
 }

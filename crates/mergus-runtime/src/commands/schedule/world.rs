@@ -13,7 +13,7 @@ use mergus_load::{ListedFile, SourceCheck};
 use mergus_ops::alerts::{AlertKind, Findings, Incident, Resolved};
 use mergus_ops::{OpsSettings, freshness_facts};
 use mergus_ports::{ParseOnce, Python, ReadOnce, Timestamp};
-use mergus_project::{Configuration, ReadProject, Schedule, read_configuration};
+use mergus_project::{Configuration, Model, ReadProject, Schedule, read_configuration};
 use mergus_publish::{
     FreshTable, Judged, Lineage, Taker, current_manifest, fresh_tables, judge, live_for_reader,
     published_in, scratch_dir,
@@ -209,7 +209,7 @@ impl ScheduleWorld for World<'_, '_> {
             .layout
             .models
             .iter()
-            .filter(|model| model.published_name().is_some())
+            .filter(|model| Model::is_published(&model.name))
             .map(|model| ScheduledTable {
                 model: model.name.clone(),
                 sources: lineage

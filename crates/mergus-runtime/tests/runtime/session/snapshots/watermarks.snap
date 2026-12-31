@@ -4,24 +4,29 @@ source: crates/mergus-runtime/tests/runtime/session/loaded.rs
 
 $ run
 event {"actor":{"id":"sim","kind":"person"},"arguments":["run"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
-event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"compute","model":"orders","reason":"no_result"},{"action":"compute","model":"sales","reason":"no_result"},{"action":"compute","model":"totals","reason":"no_result"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
-event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"orders","sequence":3,"step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
-Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"orders\",\"rows\":2},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
-event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"orders","rows":2,"sequence":4,"status":"succeeded","step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
-event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"sales","sequence":5,"step_id":"<hash 1>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
-Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"sales\",\"rows\":2},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
-event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"sales","rows":2,"sequence":6,"status":"succeeded","step_id":"<hash 1>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
-event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"totals","sequence":7,"step_id":"<hash 2>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
-Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"totals\",\"rows\":1},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
-event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"totals","rows":1,"sequence":8,"status":"succeeded","step_id":"<hash 2>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
-event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"sales","sequence":9,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
-event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"sales","sequence":10,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
-event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"totals","sequence":11,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
-event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"totals","sequence":12,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
-event {"actor":{"id":"sim","kind":"person"},"environment":"prod","manifest_id":"da211e6a663bd37311aabecb86beda3f","sequence":13,"timestamp":"2026-11-22T23:15:14.000Z","type":"published"}
-event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":0,"retryable":false,"sequence":14,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"compute","model":"gold.trade.alone","reason":"no_result"},{"action":"compute","model":"intermediate.orders","reason":"no_result"},{"action":"compute","model":"gold.trade.sales","reason":"no_result"},{"action":"compute","model":"gold.trade.totals","reason":"no_result"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"gold.trade.alone","sequence":3,"step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"intermediate.orders","sequence":4,"step_id":"<hash 1>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"gold.trade.alone\",\"rows\":1},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"gold.trade.alone","rows":1,"sequence":5,"status":"succeeded","step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"intermediate.orders\",\"rows\":2},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"intermediate.orders","rows":2,"sequence":6,"status":"succeeded","step_id":"<hash 1>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"gold.trade.sales","sequence":7,"step_id":"<hash 2>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"gold.trade.sales\",\"rows\":2},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"gold.trade.sales","rows":2,"sequence":8,"status":"succeeded","step_id":"<hash 2>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"gold.trade.totals","sequence":9,"step_id":"<hash 3>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"gold.trade.totals\",\"rows\":1},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"gold.trade.totals","rows":1,"sequence":10,"status":"succeeded","step_id":"<hash 3>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"gold.trade.alone","sequence":11,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"gold.trade.alone","sequence":12,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"gold.trade.sales","sequence":13,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"gold.trade.sales","sequence":14,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"gold.trade.totals","sequence":15,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"gold.trade.totals","sequence":16,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","manifest_id":"da211e6a663bd37311aabecb86beda3f","sequence":17,"timestamp":"2026-11-22T23:15:14.000Z","type":"published"}
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":0,"retryable":false,"sequence":18,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
 Ran {
-    computed: 3,
+    computed: 4,
     skipped: 0,
     manifest_id: Some(
         "da211e6a663bd37311aabecb86beda3f",
@@ -29,19 +34,19 @@ Ran {
 }
 exit code 0
 
-$ why sales
-event {"arguments":["why","sales"],"command":"why","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+$ why gold.trade.sales
+event {"arguments":["why","gold.trade.sales"],"command":"why","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
 event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
 document {
   "changed_inputs": [
-    "orders"
+    "intermediate.orders"
   ],
   "contract": "mergus_why",
   "contract_version": 1,
   "data_as_of": "2026-11-22T23:15:14.000Z",
   "decision": "ran",
   "environment": "prod",
-  "model": "sales",
+  "model": "gold.trade.sales",
   "reasons": [
     "manual"
   ],
@@ -57,6 +62,24 @@ document {
 }
 exit code 0
 
+$ why gold.trade.alone
+event {"arguments":["why","gold.trade.alone"],"command":"why","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+document {
+  "changed_inputs": [],
+  "contract": "mergus_why",
+  "contract_version": 1,
+  "decision": "ran",
+  "environment": "prod",
+  "model": "gold.trade.alone",
+  "reasons": [
+    "manual"
+  ],
+  "run_id": "d70d3259e4e1cb631c663cf4d73c4c04",
+  "sources": []
+}
+exit code 0
+
 $ status
 event {"arguments":["status"],"command":"status","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
 event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
@@ -67,6 +90,11 @@ document {
   "environment": "prod",
   "manifest_id": "da211e6a663bd37311aabecb86beda3f",
   "tables": [
+    {
+      "name": "gold.trade.alone",
+      "reasons": [],
+      "state": "healthy"
+    },
     {
       "name": "gold.trade.sales",
       "reasons": [],

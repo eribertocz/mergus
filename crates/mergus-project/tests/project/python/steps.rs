@@ -1,4 +1,4 @@
-//! Public functions are steps (MG-REQ-0612); the one named like the file is the result
+//! Public functions are steps (MG-REQ-0612); the one that the declaration names is the result
 //! (MG-REQ-0615).
 
 use mergus_project::{InputSource, ProjectError, PythonModelError};
@@ -46,7 +46,7 @@ fn mg_req_0612_public_functions_are_steps() {
 
 #[test]
 fn mg_req_0615_result_function_required() {
-    // The result is the step named like the file, wherever it is written.
+    // The result is the function of that name, wherever it is written.
     let model = read("sales_by_segment").unwrap();
     assert_eq!(model.name, "sales_by_segment");
     let result = model.result().unwrap();

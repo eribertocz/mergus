@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use arrow::datatypes::{DataType, Field, Schema};
 use mergus_cycle::{
-    InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, ModelWork, SqlWork, StepContext,
+    InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, ModelWork, SqlRead, SqlWork, StepContext,
 };
 use mergus_plan::StepFailure;
 use mergus_ports::real::RealEnvironment;
@@ -70,9 +70,19 @@ fn failure(world: &World, in_place: InPlace) -> StepFailure {
     let work = SqlWork {
         database: &world.database,
         files: &world.files,
-        sql: sql!("SELECT sale_id FROM raw.erp__sales"),
-        params: Vec::new(),
-        macros: Vec::new(),
+        sql: sql!("SELECT sale_id FROM sales"),
+        shaped: None,
+        path: None,
+        personal: false,
+        reads: vec![SqlRead {
+            name: "sales".to_owned(),
+            table: "raw.sales".to_owned(),
+            columns: Arc::new(Schema::new(vec![Field::new(
+                "sale_id",
+                DataType::Int64,
+                true,
+            )])),
+        }],
         inputs: Vec::new(),
         catalogs: Vec::new(),
         in_place,
@@ -111,7 +121,7 @@ fn mg_req_0517_in_place_errors_name_the_source() {
             path,
         }],
         tables: vec![InPlaceTable {
-            name: "erp__sales".to_owned(),
+            name: "raw.sales".to_owned(),
             place: vec![ALIAS.to_owned(), "orders".to_owned()],
         }],
         ..InPlace::default()

@@ -23,13 +23,11 @@ use mergus_ports::{
 fn segment(sql: &str, data_type: DataType) -> Segment {
     Segment {
         sql: SqlText::external(sql),
-        params: Vec::new(),
-        macros: Vec::new(),
         catalogs: Vec::new(),
         snapshot: None,
         duckdb_files: Vec::new(),
         postgres: Vec::new(),
-        in_place: Vec::new(),
+        views: Vec::new(),
         inputs: Vec::new(),
         output: Table {
             name: "ids".to_owned(),

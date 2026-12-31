@@ -59,6 +59,7 @@ impl ProjectChecks<'_> {
         self.menura()
             .integrity_checks(None, &inputs)
             .map_err(|error| StepFailure {
+                rule: None,
                 name: "integrity_checks".to_owned(),
                 code: Some(error.code()),
                 message: error.text(),

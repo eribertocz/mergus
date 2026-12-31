@@ -201,7 +201,7 @@ fn mg_req_0528_a_simulated_folder_has_the_disk_it_is_given() {
     assert_eq!(files.disk(Path::new("/work")), Disk::default());
 }
 
-/// What the engine says of a query and of a file of macros is what is told, seen or not.
+/// What the engine says of a query is what is told, seen or not.
 #[test]
 fn mg_req_0536_what_the_engine_says_goes_through_as_it_is() {
     let real = engine();
@@ -212,12 +212,8 @@ fn mg_req_0536_what_the_engine_says_goes_through_as_it_is() {
         threads: std::num::NonZeroU32::MIN,
     };
     let limited = seen.limited_to(limit).unwrap();
-    let macros = sql!("CREATE MACRO one() AS 1;");
-    let said = real.run_macros(&macros).unwrap();
-    assert_eq!(said.macros.len(), 1);
     let query = sql!("SELECT 7::BIGINT AS id");
     for database in [&seen as &dyn Database, limited.as_ref()] {
-        assert_eq!(database.run_macros(&macros).unwrap(), said);
         let columns = connected(database).describe(&query, &[]).unwrap();
         assert_eq!(columns.len(), 1);
         assert_eq!(columns[0].name, "id");

@@ -11,7 +11,7 @@ use mergus_contracts::generated::mergus_plan_v1::{Step, StepAction};
 use mergus_contracts::{Diagnostic, Text, text};
 use mergus_plan::{Plan, PlanRequest};
 use mergus_ports::FileSystem;
-use mergus_project::ReadProject;
+use mergus_project::{Model, ReadProject};
 use mergus_publish::TestPlan;
 use mergus_quality::named_models;
 
@@ -52,7 +52,7 @@ pub(super) fn with_unpublished(
     asked: &BTreeSet<String>,
 ) -> BTreeSet<String> {
     let layout = project.layout.models.iter();
-    let published = layout.filter(|model| model.published_name().is_some());
+    let published = layout.filter(|model| Model::is_published(&model.name));
     let published: BTreeSet<&str> = published.map(|model| model.name.as_str()).collect();
     let mut joined = asked.clone();
     let mut pending: Vec<String> = asked.iter().cloned().collect();

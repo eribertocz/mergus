@@ -1,5 +1,5 @@
 //! What a plan reads before its segments: the copied tables of sources and the seeds named by
-//! the inputs of its steps, compared lowercase as references resolve (MG-REQ-0373).
+//! the inputs of its steps, compared as names are (MG-REQ-0608).
 
 use std::collections::BTreeSet;
 
@@ -27,11 +27,11 @@ pub(crate) enum Item<'a> {
 }
 
 impl Item<'_> {
-    /// The lowercase name the models read the item by: `raw.<source>__<table>`, or
+    /// The lowercase name the models read the item by: `raw.<table>`, or
     /// `raw.seed__<name>`.
     pub(crate) fn table(&self) -> String {
         match self {
-            Self::Table { source, table, .. } => table.raw(&source.name).current.to_lowercase(),
+            Self::Table { table, .. } => table.raw().current.to_lowercase(),
             Self::Seed(seed) => seed.table().to_lowercase(),
         }
     }
@@ -45,15 +45,13 @@ impl Item<'_> {
     }
 
     /// Every lowercase name the models can read the item by: a table kept in raw also as
-    /// `raw.<source>__<table>__changes`.
+    /// `raw.<table>__changes`.
     pub(crate) fn names(&self) -> Vec<String> {
         match self {
             Self::Table {
-                source,
-                table,
-                raw: true,
+                table, raw: true, ..
             } => {
-                let names = table.raw(&source.name);
+                let names = table.raw();
                 vec![names.current.to_lowercase(), names.changes.to_lowercase()]
             }
             Self::Table { .. } | Self::Seed(_) => vec![self.table()],
@@ -79,6 +77,7 @@ pub(crate) fn file_location(source: &Source) -> Option<&str> {
 pub(crate) fn seed_table(seed: &Seed) -> DeclaredTable {
     DeclaredTable {
         name: seed.name.to_lowercase(),
+        raw_name: format!("seed__{}", seed.name.to_lowercase()),
         key: Vec::new(),
         incremental: None,
     }
@@ -136,6 +135,7 @@ mod tests {
     fn table() -> DeclaredTable {
         DeclaredTable {
             name: "Sales".to_owned(),
+            raw_name: "Sales".to_owned(),
             key: Vec::new(),
             incremental: None,
         }
@@ -149,12 +149,12 @@ mod tests {
             table: table(),
             raw: true,
         };
-        assert_eq!(kept.names(), ["raw.erp__sales", "raw.erp__sales__changes"]);
+        assert_eq!(kept.names(), ["raw.sales", "raw.sales__changes"]);
         let off = Item::Table {
             source: &source,
             table: table(),
             raw: false,
         };
-        assert_eq!(off.names(), ["raw.erp__sales"]);
+        assert_eq!(off.names(), ["raw.sales"]);
     }
 }

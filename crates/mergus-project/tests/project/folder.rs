@@ -1,75 +1,59 @@
-// size: one reader: each rule of a folder `mergus.toml` on the same helpers
-//! Tests of folder `mergus.toml` files through the simulated file system.
+//! Tests of the folder `mergus.toml` files, which say when and how models run (MG-REQ-0391), and
+//! of the options of a model with the origin of each.
 
 use std::path::Path;
 
-use mergus_ports::FileSystem;
 use mergus_project::{
-    ConfigKind, Effective, LayoutError, ModelOptions, Origin, ProjectError, Publication,
+    ConfigKind, Effective, LayoutError, ModelOptions, Origin, ProjectError, is_when_or_how,
     read_layout, read_model_options,
 };
-use mergus_sim::SimFileSystem;
+use mergus_sim::WrittenModel;
 use serde_json::{Value, json};
 
-const ROOT: &str = "/project";
+use crate::declared::{ROOT, model, problems, project};
 
-/// A simulated project holding `files`, relative to the root.
-fn project(files: &[(&str, &str)]) -> Result<SimFileSystem, LayoutError> {
-    let fs = SimFileSystem::new();
-    for (path, contents) in files {
-        let path = Path::new(ROOT).join(path);
-        if let Some(parent) = path.parent() {
-            fs.create_dir_all(parent)?;
-        }
-        fs.write(&path, contents.as_bytes())?;
+/// The options of the models of the project of `models` and `more`.
+#[cfg(test)]
+fn read(models: &[WrittenModel], more: &[(&str, &str)]) -> Result<Vec<ModelOptions>, LayoutError> {
+    let (files, root) = (project(models, more), Path::new(ROOT));
+    read_model_options(&files, root, &read_layout(&files, root)?)
+}
+
+/// The problems of the model `gold.orders` whose folder file is `text`.
+#[cfg(test)]
+fn wrong(text: &str) -> Vec<ProjectError> {
+    problems(read(
+        &[model("gold.orders")],
+        &[("code/models/mergus.toml", text)],
+    ))
+}
+
+/// The options of the model `name`.
+#[cfg(test)]
+fn of<'a>(models: &'a [ModelOptions], name: &str) -> &'a ModelOptions {
+    let mut models = models.iter();
+    models.find(|model| model.name == name).unwrap()
+}
+
+/// The value and the origin of `option`.
+#[cfg(test)]
+fn single<'a>(model: &'a ModelOptions, option: &str) -> (&'a Value, &'a Origin) {
+    match &model.options[option] {
+        Effective::Single(setting) => (&setting.value, &setting.origin),
+        Effective::List(_) => panic!("{option} is a list"),
     }
-    Ok(fs)
 }
 
-/// Reads the model options of a simulated project holding `files`, relative to the root.
-fn read(files: &[(&str, &str)]) -> Result<Vec<ModelOptions>, LayoutError> {
-    let fs = project(files)?;
-    let layout = read_layout(&fs, Path::new(ROOT))?;
-    read_model_options(&fs, Path::new(ROOT), &layout)
+/// The items of the list `option`, each with its origin.
+#[cfg(test)]
+fn list<'a>(model: &'a ModelOptions, option: &str) -> Vec<(&'a Value, &'a Origin)> {
+    match &model.options[option] {
+        Effective::List(items) => items.iter().map(|it| (&it.value, &it.origin)).collect(),
+        Effective::Single(_) => panic!("{option} is no list"),
+    }
 }
 
-/// Returns the problems of a project that has some.
-macro_rules! problems {
-    ($files:expr) => {
-        match read($files) {
-            Err(LayoutError::Invalid(problems)) => problems,
-            other => panic!("expected problems, got {other:?}"),
-        }
-    };
-}
-
-/// Returns the options of the model `name`.
-macro_rules! model {
-    ($models:expr, $name:expr) => {
-        $models.iter().find(|model| model.name == $name).unwrap()
-    };
-}
-
-/// Returns the single setting of `option`.
-macro_rules! single {
-    ($model:expr, $option:expr) => {
-        match &$model.options[$option] {
-            Effective::Single(setting) => setting,
-            Effective::List(_) => panic!("{} is a list", $option),
-        }
-    };
-}
-
-/// Returns the items of the list option `option`.
-macro_rules! list {
-    ($model:expr, $option:expr) => {
-        match &$model.options[$option] {
-            Effective::List(items) => items.as_slice(),
-            Effective::Single(_) => panic!("{} is not a list", $option),
-        }
-    };
-}
-
+#[cfg(test)]
 fn file(path: &str, line: usize) -> Origin {
     Origin::File {
         path: path.to_owned(),
@@ -80,346 +64,295 @@ fn file(path: &str, line: usize) -> Origin {
 const SALES: &str = "code/models/gold/sales/mergus.toml";
 
 /// A project with three levels of `[all]` and two models in `code/models/gold/sales/`.
-fn nested(sales: &str) -> Result<Vec<ModelOptions>, LayoutError> {
-    read(&[
-        (
-            "code/models/mergus.toml",
-            "[all]\nlookback = 1\nfresh = \"1 day\"\nowner = \"root\"\n",
-        ),
-        (
-            "code/models/gold/mergus.toml",
-            "[all]\nlookback = 2\nfresh = \"2 hours\"\n",
-        ),
-        (SALES, sales),
-        ("code/models/gold/sales/orders.sql", ""),
-        ("code/models/gold/sales/items.sql", ""),
-    ])
+#[cfg(test)]
+fn nested(sales: &str) -> Vec<ModelOptions> {
+    let folder = "code/models/gold/sales";
+    read(
+        &[
+            model("gold.Orders").at(folder),
+            model("gold.items").at(folder),
+        ],
+        &[
+            (
+                "code/models/mergus.toml",
+                "[all]\nwall_time = \"1 hour\"\nfresh = \"1 day\"\nrun_alone = true\n",
+            ),
+            (
+                "code/models/gold/mergus.toml",
+                "[all]\nwall_time = \"2 hours\"\nfresh = \"2 hours\"\n",
+            ),
+            (SALES, sales),
+        ],
+    )
+    .unwrap()
 }
 
 #[test]
 fn mg_req_0331_section_for_missing_model_rejected() {
-    let found = problems!(&[
-        ("code/models/sales/fact_sales.sql", ""),
-        (
-            "code/models/sales/mergus.toml",
-            "[all]\nlookback = 1\n\n[fact_sale]\nlookback = 2\n",
-        ),
-    ]);
+    let found = wrong("[all]\nfresh = \"1 day\"\n\n[order]\nfresh = \"1 day\"\n");
     assert_eq!(
         found,
         [ProjectError::UnknownSection {
-            path: "code/models/sales/mergus.toml".to_owned(),
+            path: "code/models/mergus.toml".to_owned(),
             line: 4,
-            section: "fact_sale".to_owned(),
-            suggestion: Some("fact_sales".to_owned()),
+            section: "order".to_owned(),
+            suggestion: Some("orders".to_owned()),
         }]
     );
     assert_eq!(found[0].code(), "MG-0308");
-    let other_folder = problems!(&[
-        ("code/models/a/orders.sql", ""),
-        ("code/models/b/mergus.toml", "[orders]\nlookback = 1\n"),
-    ]);
-    assert_eq!(other_folder[0].code(), "MG-0308");
-    assert_eq!(other_folder[0].key(), Some("orders"));
+    // A model of another folder has no section here.
+    let other = problems(read(
+        &[model("gold.orders").at("code/models/a")],
+        &[("code/models/b/mergus.toml", "[orders]\nfresh = \"1 day\"\n")],
+    ));
+    assert_eq!(
+        (other[0].code(), other[0].key()),
+        ("MG-0308", Some("orders"))
+    );
 }
 
 #[test]
 fn mg_req_0332_option_precedence() {
-    let models = nested("[all]\nlookback = 3\n\n[orders]\nlookback = 4\n").unwrap();
-    let orders = model!(&models, "orders");
-    let items = model!(&models, "items");
-    assert_eq!(single!(orders, "lookback").value, 4);
-    assert_eq!(single!(items, "lookback").value, 3);
-    assert_eq!(single!(items, "fresh").value, "2 hours");
-    assert_eq!(single!(items, "owner").value, "root");
-    assert_eq!(single!(items, "refresh").value, "full");
-    assert_eq!(single!(items, "publish").value, "gold.sales.items");
+    // A section is the table of a model whatever its capitals.
+    let models = nested("[all]\nwall_time = \"3 hours\"\n\n[orders]\nwall_time = \"4 hours\"\n");
+    let (orders, items) = (of(&models, "gold.Orders"), of(&models, "gold.items"));
+    assert_eq!(single(orders, "wall_time").0, "4 hours");
+    assert_eq!(single(items, "wall_time").0, "3 hours");
+    assert_eq!(single(items, "fresh").0, "2 hours");
+    assert_eq!(single(items, "run_alone").0, &json!(true));
+    assert_eq!(single(items, "every").0, &Value::Null);
 }
 
+/// Of the levels that set `warnings`, the most specific one counts whole.
 #[test]
-fn mg_req_0333_list_options_accumulate() {
-    let models = read(&[
-        (
-            "code/models/mergus.toml",
-            "[all]\nchecks.expect = [\"c\"]\ntags = [\"t\"]\n",
-        ),
-        (
-            "code/models/sales/mergus.toml",
-            "[all]\nchecks.expect = [\"b\", \"a\"]\nnondeterministic = [\"x\"]\n\
-             [orders]\nchecks.expect = [\"a\"]\nnondeterministic = [\"y\"]\n",
-        ),
-        ("code/models/sales/orders.sql", ""),
-    ])
-    .unwrap();
-    let orders = model!(&models, "orders");
-    let checks: Vec<&Value> = list!(orders, "checks")
-        .iter()
-        .map(|item| &item.value)
-        .collect();
-    let expect = |sql: &str| json!({ "expect": sql });
-    assert_eq!(checks, [&expect("a"), &expect("b"), &expect("c")]);
-    let tags: Vec<&Value> = list!(orders, "tags")
-        .iter()
-        .map(|item| &item.value)
-        .collect();
-    assert_eq!(tags, [&json!("t")]);
-    assert_eq!(single!(orders, "nondeterministic").value, json!(["y"]));
+fn mg_req_0332_warnings_are_those_of_one_level() {
+    let models = nested(
+        "[all.warnings]\nrow_count_change = 20\n[Orders.warnings.freshness]\nid = \"6 hours\"\n\
+         day = \"1 day\"\n",
+    );
+    assert_eq!(
+        list(of(&models, "gold.Orders"), "warnings"),
+        [
+            (&json!({"freshness": {"day": "1 day"}}), &file(SALES, 5)),
+            (&json!({"freshness": {"id": "6 hours"}}), &file(SALES, 4)),
+        ]
+    );
+    assert_eq!(
+        list(of(&models, "gold.items"), "warnings"),
+        [(&json!({"row_count_change": 20}), &file(SALES, 2))]
+    );
 }
 
 #[test]
 fn mg_req_0334_inherit_false_skips_parents() {
-    let models = nested("[all]\nchecks.expect = [\"own\"]\n\n[orders]\ninherit = false\n").unwrap();
-    let orders = model!(&models, "orders");
-    assert_eq!(single!(orders, "lookback").value, 0);
-    assert_eq!(single!(orders, "fresh").value, Value::Null);
-    assert_eq!(list!(orders, "checks")[0].value["expect"], "own");
-    assert_eq!(single!(orders, "inherit").value, false);
-    let items = model!(&models, "items");
-    assert_eq!(single!(items, "lookback").value, 2);
-    assert_eq!(single!(items, "inherit").value, true);
+    let models = nested("[all]\nevery = \"1 day\"\n\n[Orders]\ninherit = false\n");
+    let orders = of(&models, "gold.Orders");
+    assert_eq!(single(orders, "wall_time").0, &Value::Null);
+    assert_eq!(single(orders, "every").0, "1 day");
+    assert_eq!(single(orders, "inherit").0, &json!(false));
+    let items = of(&models, "gold.items");
+    assert_eq!(single(items, "wall_time").0, "2 hours");
+    assert_eq!(single(items, "inherit").0, &json!(true));
 }
 
 #[test]
 fn mg_req_0335_origin_recorded_for_each_value() {
-    let models = nested("[orders]\nrefresh = \"incremental\"\n").unwrap();
-    let orders = model!(&models, "orders");
-    let keys: Vec<&String> = orders.options.keys().collect();
+    let models = nested("[Orders]\norder_by = [\"id\"]\n");
+    let orders = of(&models, "gold.Orders");
+    let keys: Vec<&str> = orders.options.keys().map(String::as_str).collect();
+    let options = [
+        "checks",
+        "description",
+        "every",
+        "fresh",
+        "inherit",
+        "key",
+        "memory",
+        "order_by",
+        "owner",
+        "partitioned_by",
+        "pii",
+        "run_alone",
+        "tags",
+        "wall_time",
+    ];
+    assert_eq!(keys, options);
+    assert_eq!(single(orders, "order_by").1, &file(SALES, 2));
+    let gold = file("code/models/gold/mergus.toml", 2);
+    assert_eq!(single(orders, "wall_time").1, &gold);
+    let first = file("code/models/mergus.toml", 4);
+    assert_eq!(single(orders, "run_alone").1, &first);
+    assert_eq!(single(orders, "memory").1, &Origin::Default);
+}
+
+/// What a declaration says of its table is an option at the line that says it.
+#[test]
+fn mg_req_0367_origin_shape() {
+    let written = WrittenModel::sql(
+        "gold.a",
+        &[],
+        &[
+            "id: int32",
+            "\"note[x\": {type: string, required: true}",
+            "mail: {type: string, personal_data: true}",
+            "city: {type: string, personal_data: false}",
+        ],
+        "SELECT 1 AS id",
+    );
+    let models = read(
+        &[
+            written
+                .with("key: [ID]")
+                .with("owner: ana")
+                .with("tags: [daily]"),
+            model("gold.one").with("key: []"),
+        ],
+        &[],
+    );
+    let models = models.unwrap();
+    let path = "code/models/a.model.yaml";
+    let a = of(&models, "gold.a");
+    assert!(a.is_published());
+    assert_eq!(single(a, "key"), (&json!(["id"]), &file(path, 9)));
+    assert_eq!(single(a, "owner"), (&json!("ana"), &file(path, 10)));
+    assert_eq!(single(a, "description"), (&Value::Null, &Origin::Default));
+    assert_eq!(list(a, "tags"), [(&json!("daily"), &file(path, 11))]);
     assert_eq!(
-        keys,
+        list(a, "checks"),
         [
-            "by",
-            "checks",
-            "deletes",
-            "fresh",
-            "inherit",
-            "key",
-            "lookback",
-            "materialize",
-            "nondeterministic",
-            "output",
-            "owner",
-            "partition_by",
-            "pii",
-            "publish",
-            "refresh",
-            "tags",
-            "wall_time",
+            (&json!({"unique": ["id"]}), &file(path, 9)),
+            (&json!({"not_null": "id"}), &file(path, 5)),
+            (&json!({"not_null": "note\\[x"}), &file(path, 6)),
         ]
     );
-    assert_eq!(single!(orders, "refresh").origin, file(SALES, 2));
-    assert_eq!(
-        single!(orders, "lookback").origin,
-        file("code/models/gold/mergus.toml", 2)
-    );
-    assert_eq!(
-        single!(orders, "owner").origin,
-        file("code/models/mergus.toml", 4)
-    );
-    assert_eq!(single!(orders, "materialize").origin, Origin::Default);
+    let decisions = json!({
+        "mail": {"allow": true, "reason": "personal_data: true"},
+        "city": {"none": true, "reason": "personal_data: false"},
+    });
+    assert_eq!(single(a, "pii"), (&decisions, &file(path, 4)));
+    let one = of(&models, "gold.one");
+    let tests: Vec<&Value> = list(one, "checks").into_iter().map(|it| it.0).collect();
+    assert_eq!(tests, [&json!({"one_row": true})]);
 }
 
 #[test]
 fn mg_req_0362_only_due_keys_are_known() {
     let schema: Value = serde_json::from_str(ConfigKind::Folder.schema()).unwrap();
-    let top: Vec<&String> = schema["properties"].as_object().unwrap().keys().collect();
-    assert_eq!(top, ["all"]);
-    let options = [
-        "checks",
+    let keys = |of: &str| -> Vec<String> {
+        let properties = schema.pointer(of).and_then(Value::as_object).unwrap();
+        properties.keys().cloned().collect()
+    };
+    assert_eq!(keys("/properties"), ["all"]);
+    let all = [
+        "every",
         "fresh",
-        "key",
-        "lookback",
-        "materialize",
-        "nondeterministic",
-        "output",
-        "owner",
-        "partition_by",
-        "publish",
-        "refresh",
-        "tags",
+        "memory",
+        "run_alone",
         "wall_time",
         "warnings",
     ];
-    let all: Vec<&String> = schema["$defs"]["all"]["properties"]
-        .as_object()
-        .unwrap()
-        .keys()
-        .collect();
-    assert_eq!(all, options);
-    let model: Vec<&String> = schema["$defs"]["model"]["properties"]
-        .as_object()
-        .unwrap()
-        .keys()
-        .collect();
-    let mut with_model_only = options.to_vec();
-    with_model_only.extend(["by", "deletes", "inherit", "pii"]);
-    with_model_only.sort_unstable();
-    assert_eq!(model, with_model_only);
-    // `pii` is set only in a model's own section, never in `[all]` (MG-REQ-1035.5).
-    for later in ["[orders]\ninputs = {}", "[all]\npii = {}"] {
-        let text = format!("{later}\n");
-        let found = problems!(&[
-            ("code/models/orders.sql", ""),
-            ("code/models/mergus.toml", &text)
-        ]);
-        assert_eq!(found[0].code(), "MG-0304", "{later}");
-    }
+    assert_eq!(keys("/$defs/all/properties"), all);
+    let own = keys("/$defs/model/properties");
+    assert_eq!(
+        own,
+        [
+            "every",
+            "fresh",
+            "inherit",
+            "memory",
+            "order_by",
+            "partitioned_by",
+            "run_alone",
+            "wall_time",
+            "warnings",
+        ]
+    );
+    // None of them is in a fingerprint (MG-REQ-0391.3), and what a declaration says is.
+    assert!(own.iter().all(|option| is_when_or_how(option)));
+    assert!(!is_when_or_how("key"));
 }
 
 #[test]
-fn mg_req_0661_by_and_deletes_are_model_options() {
-    let valid = "[orders]\nrefresh = \"history\"\nkey = \"id\"\nby = [\"segment\", \"city\"]\n\
-                 deletes = \"tombstone\"\n[items]\nby = \"updated_at\"\n";
-    let models = read(&[
-        ("code/models/orders.sql", ""),
-        ("code/models/items.sql", ""),
-        ("code/models/mergus.toml", valid),
-    ])
-    .unwrap();
-    let orders = model!(&models, "orders");
-    assert_eq!(single!(orders, "by").value, json!(["segment", "city"]));
-    assert_eq!(single!(orders, "deletes").value, "tombstone");
-    let items = model!(&models, "items");
-    assert_eq!(single!(items, "by").value, "updated_at");
-    assert_eq!(single!(items, "deletes").value, "ignore");
-    assert_eq!(single!(items, "deletes").origin, Origin::Default);
-    for option in ["by = []", "by = \"Updated\"", "deletes = \"soft\""] {
-        let text = format!("[orders]\n{option}\n");
-        let found = problems!(&[
-            ("code/models/orders.sql", ""),
-            ("code/models/mergus.toml", &text)
-        ]);
+fn mg_req_0391_1_each_option_takes_only_its_values() {
+    let valid = "[all]\nfresh = \"30 minutes\"\nevery = \"1 day 12 hours\"\nmemory = \"1.5 GB\"\n\
+                 run_alone = true\nwall_time = \"90 seconds\"\n[all.warnings]\nrow_count_change = 0\n\
+                 [orders]\npartitioned_by = [\"País\"]\norder_by = [\"id\", \"day\"]\ninherit = false\n";
+    assert!(
+        read(
+            &[model("gold.orders")],
+            &[("code/models/mergus.toml", valid)]
+        )
+        .is_ok()
+    );
+    for option in [
+        "fresh = \"0 hours\"",
+        "fresh = \"6h\"",
+        "every = \"6 seconds\"",
+        "every = 3",
+        "wall_time = \"0 minutes\"",
+        "wall_time = \"1000000000000000 hours\"",
+        "memory = \"4\"",
+        "memory = \"0 GB\"",
+        "run_alone = \"yes\"",
+        "order_by = []",
+        "partitioned_by = \"country\"",
+        "partitioned_by = [\"a\", \"a\"]",
+        "warnings.row_count_change = -1",
+    ] {
+        let found = wrong(&format!("[orders]\n{option}\n"));
         assert_eq!(found.len(), 1, "{option}");
-        assert_eq!(found[0].code(), "MG-0305", "{option}");
+        assert_eq!(
+            (found[0].code(), found[0].line()),
+            ("MG-0305", Some(2)),
+            "{option}"
+        );
     }
-    for option in ["by = \"updated_at\"", "deletes = \"close\""] {
-        let text = format!("[all]\n{option}\n");
-        let found = problems!(&[
-            ("code/models/orders.sql", ""),
-            ("code/models/mergus.toml", &text)
-        ]);
+    // What is of one model is not of a folder.
+    for option in [
+        "inherit = false",
+        "order_by = [\"id\"]",
+        "partitioned_by = [\"id\"]",
+    ] {
+        let found = wrong(&format!("[all]\n{option}\n"));
         assert_eq!(found[0].code(), "MG-0304", "{option}");
     }
 }
 
-// size: one table: each option with a wrong value, and its problem
+/// MG-REQ-0391.2: an option of a former version says the field of the declaration that has it.
 #[test]
-fn mg_req_0366_option_values_validated() {
-    let valid = "[all]\npublish = false\nrefresh = \"history\"\nkey = [\"id\", \"day\"]\n\
-                 partition_by = \"date_trunc('quarter', day)\"\nlookback = 0\nfresh = \"30 minutes\"\n\
-                 checks = { not_null = [\"*_id\"] }\nnondeterministic = [\"random()\"]\n\
-                 tags = [\"daily\"]\nowner = \"team\"\nmaterialize = true\noutput = \"locked\"\n\
-                 wall_time = \"90 seconds\"\n[orders]\npublish = \"gold.a.b\"\nkey = \"id\"\ninherit = false\n";
-    assert!(
-        read(&[
-            ("code/models/orders.sql", ""),
-            ("code/models/mergus.toml", valid)
-        ])
-        .is_ok()
-    );
-    let invalid = [
-        "publish = \"silver.a.b\"",
-        "publish = true",
-        "refresh = \"partial\"",
-        "key = []",
-        "key = \"Id\"",
-        "lookback = -1",
-        "fresh = \"0 hours\"",
-        // MG-REQ-1546.1: the forms of a former version.
-        "fresh = \"6h\"",
-        "checks = [\"not_null(id)\"]",
-        "fresh = \"6 seconds\"",
-        "checks = { not_null = [\"\"] }",
-        "tags = [\"Daily\"]",
-        "owner = \"\"",
-        "materialize = \"yes\"",
-        "output = \"open\"",
-        // MG-REQ-0366.5 (phase 0.8): `wall_time` in the form of MG-REQ-0718.1.
-        "wall_time = \"0 minutes\"",
-        "wall_time = \"30m\"",
-        "wall_time = \"1000000000000000 hours\"",
-        "wall_time = 30",
-    ];
-    for option in invalid {
-        let text = format!("[orders]\n{option}\n");
-        let found = problems!(&[
-            ("code/models/orders.sql", ""),
-            ("code/models/mergus.toml", &text)
-        ]);
-        assert_eq!(found.len(), 1, "{option}");
-        assert_eq!(found[0].code(), "MG-0305", "{option}");
-        assert_eq!(found[0].line(), Some(2), "{option}");
-    }
-    let all = "[all]\ninherit = false\n";
-    let inherit_in_all = problems!(&[
-        ("code/models/orders.sql", ""),
-        ("code/models/mergus.toml", all)
-    ]);
-    assert_eq!(inherit_in_all[0].code(), "MG-0304");
-    assert_eq!(inherit_in_all[0].key(), Some("all.inherit"));
-    for wall_time in ["30 minutes", "2 hours", "045 seconds", "6 days"] {
-        let text = format!("[orders]\nwall_time = \"{wall_time}\"\n");
-        let files = [
-            ("code/models/orders.sql", ""),
-            ("code/models/mergus.toml", &text),
-        ];
-        assert!(read(&files).is_ok(), "{wall_time}");
+fn mg_req_0391_2_a_former_option_names_its_field() {
+    for (option, field) in [
+        ("refresh = \"incremental\"", "`parts` / `history`"),
+        ("partition_by = \"date_trunc('day', d)\"", "`parts`"),
+        ("by = \"d\"", "`history`"),
+        ("key = \"id\"", "`key`"),
+        ("checks = { not_null = [\"id\"] }", "`checks`"),
+        ("materialize = false", "`stored`"),
+        ("nondeterministic = [\"x\"]", "`repeatable`"),
+        ("pii = {}", "`personal_data`"),
+        ("publish = false", "`name`"),
+        ("output = \"locked\"", "`columns`"),
+        ("owner = \"ana\"", "`owner`"),
+        ("lookback = 3", "remove it"),
+        ("deletes = \"close\"", "remove it"),
+    ] {
+        let found = wrong(&format!("[orders]\n{option}\n"));
+        assert_eq!(found.len(), 1, "{option}: {found:?}");
+        assert_eq!(
+            (found[0].code(), found[0].line()),
+            ("MG-0304", Some(2)),
+            "{option}"
+        );
+        let message = found[0].to_string();
+        assert!(message.contains(field), "{message}");
+        assert!(!message.contains("did you mean"), "{message}");
     }
 }
 
-#[test]
-fn mg_req_0367_origin_shape() {
-    let models =
-        nested("[all]\nchecks.expect = [\"x\"]\n[orders]\npublish = false\nchecks.expect = [\"x\", \"y\"]\n")
-            .unwrap();
-    let orders = model!(&models, "orders");
-    assert_eq!(single!(orders, "publish").value, false);
-    assert_eq!(single!(orders, "publish").origin, file(SALES, 4));
-    assert_eq!(orders.publication, Publication::Intermediate);
-    let origins: Vec<&Origin> = list!(orders, "checks")
-        .iter()
-        .map(|item| &item.origin)
-        .collect();
-    assert_eq!(origins, [&file(SALES, 5), &file(SALES, 5)]);
-    let items = model!(&models, "items");
-    assert_eq!(single!(items, "publish").origin, Origin::Convention);
-    assert_eq!(list!(items, "checks")[0].origin, file(SALES, 2));
-    assert!(list!(items, "tags").is_empty());
-    assert_eq!(single!(items, "refresh").origin, Origin::Default);
-
-    let moved = read(&[
-        ("code/models/staging/orders.sql", ""),
-        (
-            "code/models/staging/mergus.toml",
-            "[orders]\npublish = \"gold.sales.orders\"\n",
-        ),
-        ("code/models/staging/lines.sql", ""),
-    ])
-    .unwrap();
-    let orders = model!(&moved, "orders");
-    assert_eq!(
-        orders.publication,
-        Publication::Gold {
-            schema: "sales".to_owned(),
-            table: "orders".to_owned(),
-        }
-    );
-    assert_eq!(
-        single!(orders, "publish").origin,
-        file("code/models/staging/mergus.toml", 2)
-    );
-    let lines = model!(&moved, "lines");
-    assert_eq!(single!(lines, "publish").value, false);
-    assert_eq!(single!(lines, "publish").origin, Origin::Convention);
-}
-
-/// A value of no form an option takes is one problem of that option, whatever its forms are.
+/// A value of no form an option takes is one problem of that option.
 #[test]
 fn mg_req_0316_a_value_of_no_form_is_one_problem() {
-    let found = problems!(&[
-        ("code/models/a.sql", "SELECT 1 AS id"),
-        ("code/models/mergus.toml", "[a]\nkey = 3\npublish = 4\n"),
-    ]);
+    let found = wrong("[orders]\norder_by = 3\nwarnings = 4\n");
     let keys: Vec<_> = found.iter().map(ProjectError::key).collect();
-    assert_eq!(keys, [Some("a.key"), Some("a.publish")]);
-    assert!(found[0].to_string().contains("is not valid under any"));
+    assert_eq!(keys, [Some("orders.order_by"), Some("orders.warnings")]);
 }

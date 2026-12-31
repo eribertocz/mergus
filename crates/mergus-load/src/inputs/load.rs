@@ -23,9 +23,10 @@ use super::sheets::lines;
 use super::{InputPorts, LoadReport, seed};
 use crate::raw_load::{Outcome, load_raw, record};
 use crate::registry::{LOADS, record_load};
+use crate::registry_read::loads_of;
 use crate::{
     Detected, FileLoad, FilePorts, LoadMode, RawError, RawLoad, Stores, TableLoad, TableLoads,
-    Watermarks, load_files, load_table, new_load_id, table_loads,
+    Watermarks, load_files, load_table, new_load_id,
 };
 
 /// The stores the loads of a run write through, with what the last load left.
@@ -93,6 +94,7 @@ impl<'a> Loader<'a> {
     ) -> Result<(), StepFailure> {
         let name = item.table();
         let failure = |code: Option<&'static str>, message: Text| StepFailure {
+            rule: None,
             name: name.clone(),
             code,
             message,
@@ -243,7 +245,7 @@ impl<'a> Loader<'a> {
             table: table.name.clone(),
             error,
         })?;
-        let name = table.raw(&source.name).current.to_lowercase();
+        let name = table.raw().current.to_lowercase();
         self.stores.direct.borrow_mut().insert(name, load.load_id);
         Ok(())
     }
@@ -270,11 +272,14 @@ impl<'a> Loader<'a> {
     ) -> Result<(), StepFailure> {
         let raw = |error: RawError| failure(error.code(), error.text());
         let table = seed_table(found);
-        let before = self
-            .recorded(&table.name)
-            .map_err(raw)?
-            .last
-            .and_then(|last| last.watermark_after);
+        let previous = self.stores.store.version();
+        let loads = previous
+            .as_ref()
+            .map_or(Ok(TableLoads::default()), |version| {
+                loads_of(&self.stores.store, version, SEED, &table)
+            });
+        let last = loads.map_err(raw)?.last;
+        let before = last.and_then(|last| last.watermark_after);
         if before.as_deref() == Some(found.hash.as_str()) {
             return Ok(());
         }
@@ -298,7 +303,6 @@ impl<'a> Loader<'a> {
         };
         load.schema = rows.schema();
         load.rows = vec![rows];
-        let previous = self.stores.store.version();
         load_raw(
             (&mut self.stores.store, self.stores.witness),
             self.ports.clock,
@@ -318,18 +322,5 @@ impl<'a> Loader<'a> {
         record_load(&mut self.stores.store, self.stores.witness, &row)
             .map(drop)
             .map_err(RawError::Registry)
-    }
-
-    /// The loads of the seed table `table` recorded in `mergus.loads`; none before its first.
-    fn recorded(&self, table: &str) -> Result<TableLoads, RawError> {
-        let Some(version) = self.stores.store.version() else {
-            return Ok(TableLoads::default());
-        };
-        match table_loads(&self.stores.store, &version, SEED, table) {
-            Err(RawError::Registry(AdapterError::VersionUnavailable { .. })) => {
-                Ok(TableLoads::default())
-            }
-            other => other,
-        }
     }
 }

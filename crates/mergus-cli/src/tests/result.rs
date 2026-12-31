@@ -41,8 +41,11 @@ fn mg_req_0265_result_in_run_finished() {
 
 fn models_of_ls() {
     let files = shop();
-    let models = member(&mergus(&files, &["ls", "+fact_sales", "--json"]), "models");
-    let printed = mergus(&files, &["ls", "+fact_sales"]).stdout;
+    let models = member(
+        &mergus(&files, &["ls", "+gold.sales.fact_sales", "--json"]),
+        "models",
+    );
+    let printed = mergus(&files, &["ls", "+gold.sales.fact_sales"]).stdout;
     let models = models.as_array().unwrap();
     assert_eq!(models.len(), printed.lines().count());
     for (model, line) in models.iter().zip(printed.lines()) {
@@ -74,14 +77,17 @@ fn explained_code() {
 fn explained_model() {
     let files = shop();
     let model = member(
-        &mergus(&files, &["explain", "stg_customers", "--json"]),
+        &mergus(&files, &["explain", "intermediate.stg_customers", "--json"]),
         "model",
     );
-    assert_eq!(model["name"], "stg_customers");
+    assert_eq!(model["name"], "intermediate.stg_customers");
     assert!(model["identifier"].as_str().unwrap().starts_with("mdl_"));
     assert_eq!(model["file"], "code/models/staging/stg_customers.sql");
-    assert_eq!(model["inputs"], json!(["raw.crm__customers"]));
-    assert_eq!(model["read_by"], json!(["dim_customer", "fact_sales"]));
+    assert_eq!(model["inputs"], json!(["raw.customers"]));
+    assert_eq!(
+        model["read_by"],
+        json!(["gold.sales.dim_customer", "gold.sales.fact_sales"])
+    );
     let options = model["options"].as_array().unwrap();
     let option = |name: &str| {
         let found = options.iter().find(|option| option["name"] == name);
@@ -92,12 +98,12 @@ fn explained_model() {
         json!({"name": "tags", "list": true, "values": [{
             "value": "\"staging\"",
             "origin": "file",
-            "location": {"file": "code/models/staging/mergus.toml", "line": 2},
+            "location": {"file": "code/models/staging/stg_customers.model.yaml", "line": 8},
         }]})
     );
     assert_eq!(
-        option("materialize"),
-        json!({"name": "materialize", "list": false,
+        option("run_alone"),
+        json!({"name": "run_alone", "list": false,
                "values": [{"value": "false", "origin": "default"}]})
     );
     assert_eq!(
@@ -105,7 +111,7 @@ fn explained_model() {
         json!({"name": "checks", "list": true, "values": []})
     );
     // In the order printed.
-    let printed = mergus(&files, &["explain", "stg_customers"]).stdout;
+    let printed = mergus(&files, &["explain", "intermediate.stg_customers"]).stdout;
     let names = printed
         .lines()
         .skip_while(|line| *line != "options:")

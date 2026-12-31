@@ -17,6 +17,7 @@ use super::outputs::{self, Outputs};
 use super::quality::{checks, key, load_named, named, options};
 use super::record::{MonitorHistory, QualityRecord, QualityRecorder};
 use super::{INTERNAL, PublishTarget, failure};
+use crate::freshness::published_names;
 use crate::publish::blocked;
 use crate::published_in;
 use crate::{
@@ -31,8 +32,8 @@ pub struct TestPlan {
     visible: Option<String>,
     /// The fingerprint of each table of that manifest that has one, by published name.
     current: BTreeMap<String, String>,
-    /// The published name of each gold model, by model.
-    published: BTreeMap<String, String>,
+    /// The names of the published models.
+    published: BTreeSet<String>,
     /// The other models the tests of each model name.
     named: BTreeMap<String, BTreeSet<String>>,
     /// Whether the run publishes.
@@ -65,9 +66,9 @@ impl TestPlan {
             current: tables
                 .filter_map(|table| Some((table.name.clone(), table.fingerprint.clone()?)))
                 .collect(),
-            published: super::tables::published_names(read)
+            published: published_names(read)
                 .into_iter()
-                .map(|(model, name)| (model.to_owned(), name))
+                .map(str::to_owned)
                 .collect(),
             named: models
                 .map(|m| (m.options.name.clone(), named_models(&m.options, &names)))

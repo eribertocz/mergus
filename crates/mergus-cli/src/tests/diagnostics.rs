@@ -72,17 +72,14 @@ fn mg_req_0297_invalid_command_line() {
 fn mg_req_1324_diagnostics_structured() {
     let outcome = mergus(&broken(), &["validate", "--json"]);
     let diagnostics = outcome.of("diagnostic");
-    assert_eq!(diagnostics[0]["code"], "MG-0302");
+    assert_eq!(diagnostics[0]["code"], "MG-0662");
     assert_eq!(diagnostics[0]["severity"], "error");
-    assert!(
-        diagnostics[0].get("location").is_none(),
-        "a directory entry has no line"
-    );
+    assert_eq!(diagnostics[0]["location"]["file"], "code/models/Orders.sql");
     assert!(
         diagnostics[0]["message"]
             .as_str()
             .unwrap()
-            .contains("`orders`"),
+            .contains("name: intermediate.Orders"),
         "the suggestion is in the message: {}",
         diagnostics[0]
     );
@@ -97,7 +94,7 @@ fn mg_req_1324_diagnostics_structured() {
             .contains("`name`")
     );
     let human = mergus(&broken(), &["validate"]);
-    assert!(human.stderr.contains("MG-0302") && human.stderr.contains("MG-0304"));
+    assert!(human.stderr.contains("MG-0662") && human.stderr.contains("MG-0304"));
     assert!(
         human.stderr.contains("code/project.toml:2"),
         "{}",

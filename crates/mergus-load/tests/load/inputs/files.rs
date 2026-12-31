@@ -23,7 +23,16 @@ fn written() -> PathBuf {
              format = \"csv\"\n[pii]\n\"orders.phone\" = \"block\"\n",
         ),
         ("exports/a.csv", "id,city,phone\n1,Lima,555\n"),
-        ("code/models/o.sql", "SELECT id FROM raw.exports__orders"),
+        (
+            "code/sources/orders.model.yaml",
+            "pauta: 1\nname: raw.orders\nexternal: true\ncolumns: {id: int64}\n",
+        ),
+        (
+            "code/models/o.model.yaml",
+            "pauta: 1\nname: intermediate.o\ninputs: {orders: raw.orders}\n\
+             code: {duckdb: o.sql}\ncolumns: {id: int64}\n",
+        ),
+        ("code/models/o.sql", "SELECT id FROM orders"),
     ] {
         let path = root.join(path);
         RealFileSystem
@@ -63,7 +72,7 @@ fn mg_req_0704_the_columns_of_files_are_known_before_their_load() {
     let plan = plan(&project, &BTreeSet::new());
     let mut attach = |_: &_, _: &_| panic!("files are not attached");
     let inputs = RunInputs::with_stores(&ports, &project, &plan, stores, &mut attach).unwrap();
-    let columns = column_names(&inputs.columns()["raw.exports__orders"]);
+    let columns = column_names(&inputs.columns()["raw.orders"]);
     assert_eq!(columns[..2], ["id BIGINT", "city VARCHAR"]);
     assert_eq!(
         columns[2..4],

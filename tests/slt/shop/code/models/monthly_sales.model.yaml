@@ -1,0 +1,6 @@
+pauta: 1
+name: intermediate.monthly_sales
+code: {duckdb: monthly_sales.sql}
+inputs: {stg_orders: intermediate.stg_orders, dim_customer: intermediate.dim_customer}
+key: [month]
+columns: {month: date, orders: int64, customers: int64, amount: "decimal(18,2)"}

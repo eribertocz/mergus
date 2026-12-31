@@ -115,7 +115,7 @@ fn token(
     }
     let mut changed = match read.told {
         Told::Never => loads.ok.clone(),
-        Told::ByRows | Told::ByFiles => loads_in(store, &read.table.raw(source).changes)?,
+        Told::ByRows | Told::ByFiles => loads_in(store, &read.table.raw().changes)?,
     };
     if matches!(read.told, Told::ByFiles) {
         let files = registries.files((store, version), of);
@@ -170,7 +170,7 @@ fn declared(configuration: &Configuration) -> BTreeMap<String, Read<'_>> {
     let mut found = BTreeMap::new();
     for source in &configuration.sources {
         for table in declared_tables(source) {
-            let names = table.raw(&source.name);
+            let names = table.raw();
             let keyed = !table.key.is_empty();
             let told = match file_location(source) {
                 _ if !keeps_raw(source) => Told::Never,

@@ -202,8 +202,9 @@ fn table_options() {
         let source = format!("{DATABASE}[tables.orders]\n{line}");
         assert_eq!(one(&source), invalid(key), "{line}");
     }
-    let bad_name = format!("{DATABASE}[tables.Orders]\n");
-    assert_eq!(one(&bad_name), unknown("tables.Orders"));
+    let bad_name = format!("{DATABASE}[tables.\"two words\"]\n");
+    assert_eq!(one(&bad_name), unknown("tables.two words"));
+    assert_eq!(found(&format!("{DATABASE}[tables.\"Año\"]\n")), []);
     let extra = format!("{DATABASE}[tables.orders]\nfilter = \"x\"\n");
     assert_eq!(one(&extra), unknown("tables.orders.filter"));
     let files_only = format!("{DATABASE}[tables.orders]\nformat = \"csv\"\n");

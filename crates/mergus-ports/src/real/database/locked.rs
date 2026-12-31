@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use duckdb::Connection;
 
 use super::failed;
-use crate::{PortError, RefusedAccess, SessionLock, SqlText, message, sql};
+use crate::{PortError, RefusedAccess, SessionLock, SqlText, message, said_of, sql};
 
 /// The number of the next locked session of this process, which names its temporary
 /// directory.
@@ -83,7 +83,7 @@ pub(super) fn refused_access(locked: bool, text: &str) -> Option<RefusedAccess> 
         return None;
     }
     // DuckDB may quote the statement after its message.
-    let message = text.split("\n\nLINE ").next().unwrap_or(text).trim_end();
+    let message = said_of(text).0.trim_end();
     if message.starts_with("Invalid Input Error: ") && message.ends_with(LOCKED) {
         return Some(RefusedAccess::Setting);
     }

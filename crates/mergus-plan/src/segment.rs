@@ -3,8 +3,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::Detected;
-
 /// The engine that runs a step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Engine {
@@ -20,7 +18,7 @@ pub struct OutputColumn {
     /// The column name.
     pub name: String,
     /// Its DuckDB type name, as `DESCRIBE` writes it; for a Polars step, the type of its
-    /// empty frame mapped to a DuckDB name (MG-REQ-0634.1).
+    /// empty frame mapped to a DuckDB name.
     pub data_type: String,
 }
 
@@ -44,8 +42,6 @@ pub struct ModelStep {
     pub columns: Vec<OutputColumn>,
     /// The columns it reads from earlier steps of the model.
     pub reads: Vec<ColumnRead>,
-    /// The non-deterministic operations found in its code (MG-REQ-0637).
-    pub detected: Vec<Detected>,
 }
 
 /// Consecutive steps of one engine, fused (MG-REQ-0631).
@@ -89,13 +85,6 @@ pub struct Segments {
     pub segments: Vec<Fused>,
     /// The crossings, sorted by `from`, then `to`.
     pub boundaries: Vec<Crossing>,
-}
-
-impl Segments {
-    /// The engine of the segment `index`.
-    pub(crate) fn engine(&self, index: usize) -> Option<Engine> {
-        self.segments.get(index).map(|segment| segment.engine)
-    }
 }
 
 /// Fuses consecutive steps of the same engine into one segment (MG-REQ-0631) and finds, for

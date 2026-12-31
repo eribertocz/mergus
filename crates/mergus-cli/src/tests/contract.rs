@@ -10,6 +10,11 @@ use super::{Outcome, PROJECT, ROOT, Setup, broken, mergus, project};
 fn outcomes() -> Vec<Outcome> {
     let valid = project(&[
         ("code/project.toml", PROJECT),
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {\"1\": int32}\n",
+        ),
         ("code/models/orders.sql", "select 1"),
     ]);
     vec![
@@ -46,7 +51,7 @@ fn mg_req_0261_json_stdout_contains_only_events() {
     }
     let without = mergus(&broken(), &["validate"]);
     assert_eq!(without.stdout, "", "human diagnostics go to standard error");
-    assert!(without.stderr.contains("MG-0302"), "{}", without.stderr);
+    assert!(without.stderr.contains("MG-0662"), "{}", without.stderr);
 }
 
 #[test]

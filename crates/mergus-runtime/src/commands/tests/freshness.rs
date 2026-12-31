@@ -24,14 +24,30 @@ fn two_sources() -> SimFileSystem {
             "name = \"sales\"\n[environments.dev-ana]\n",
         ),
         ("code/sources/erp.toml", source),
-        ("code/sources/crm.toml", source),
+        (
+            "code/sources/crm.toml",
+            &source.replace("key", "name = \"crm_orders\"\nkey"),
+        ),
+        (
+            "code/sources/crm_orders.model.yaml",
+            "pauta: 1\nname: raw.crm_orders\nexternal: true\ncolumns: {id: int64}\n",
+        ),
         (
             "code/models/gold/sales/mergus.toml",
             "[orders]\nfresh = \"1 hour\"\n",
         ),
         (
+            "code/sources/orders.model.yaml",
+            "pauta: 1\nname: raw.orders\nexternal: true\ncolumns: {id: int64}\n",
+        ),
+        (
+            "code/models/gold/sales/orders.model.yaml",
+            "pauta: 1\nname: gold.sales.orders\ninputs: {raw_orders: raw.orders, crm: raw.crm_orders}\n\
+             code: {duckdb: orders.sql}\ncolumns: {id: int64}\n",
+        ),
+        (
             "code/models/gold/sales/orders.sql",
-            "SELECT o.id FROM raw.erp__orders AS o JOIN raw.crm__orders AS c ON o.id = c.id",
+            "SELECT o.id FROM raw_orders AS o JOIN crm AS c ON o.id = c.id",
         ),
     ])
 }

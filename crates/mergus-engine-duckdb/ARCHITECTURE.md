@@ -4,12 +4,12 @@
 
 | Item | Role |
 |---|---|
-| `Segment` | What a segment runs: SQL, parameters, macro texts, inputs and output |
-| `Table` | An input the SQL reads by name, or the output, with its declared schema |
+| `Segment` | What a segment runs: its SQL, inputs, views and output |
+| `Table` | An input the views read, or the output, with its declared schema |
+| `View` | A name the SQL reads a table by, with the columns and the types it sees (MG-REQ-0388) |
 | `Boundary` | A boundary file and its `Transport` |
 | `Transport`, `MEMORY_BUDGET` | Arrow in shared memory or Parquet in the work zone (MG-REQ-0633) |
 | `run_segment` | Runs one segment in a new DuckDB session |
-| `AS_OF` | The built-in table macro `as_of(table, ts)`, executed in every segment session (MG-REQ-0666) |
 | `History`, `HistoryInput`, `ChangeDetection`, `Deletes` | One run of a history model: its table, input, key, `by`, `deletes` and detection time |
 | `apply_history` | Applies a run to its history table in one transaction (MG-REQ-0662 to MG-REQ-0664, MG-REQ-0667) |
 | `rebuild_history`, `RebuildHistory` | Drops a history table only for a confirmed rebuild (MG-REQ-0665) |
@@ -21,15 +21,14 @@
 ```
 Segment ─► check every declared schema                  (MG-REQ-0180)
         ─► Database::connect (in memory, `icu` in it, `TimeZone` UTC)
-        ─► execute AS_OF, then each macro text          (MG-REQ-0666, MG-REQ-0643)
         ─► each input:
              SharedMemory: FileSystem::open ─► CREATE TABLE <name> ─► per Arrow IPC batch:
                            conform to schema (MG-REQ-0180) ─► append_arrow
              Parquet:      SET VARIABLE ─► DESCRIBE, check declared types (MG-REQ-0180)
                            ─► CREATE VIEW <name> AS SELECT <columns> FROM read_parquet(...)
+        ─► each view: CREATE VIEW <name> AS SELECT <columns in their types> FROM <table>
         ─► DESCRIBE <SQL>, check declared or exactly widened types
-        ─► query_arrow_each(SQL, parameters), per batch:
-             hold each type a run converts (MG-REQ-0604.2),
+        ─► query_arrow_each(SQL), per batch:
              conform to the output schema, zones restored, then
              SharedMemory: write to the Arrow IPC file of FileSystem::create
                            (on failure: FileSystem::remove_file)

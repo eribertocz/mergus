@@ -1,6 +1,8 @@
 //! Name rules: valid names (MG-REQ-0305), suggestions (MG-REQ-0360) and the closest known
 //! name (MG-REQ-0359).
 
+use crate::pauta::comparable;
+
 /// The longest valid name, in bytes (MG-REQ-0305).
 const MAX_NAME_LENGTH: usize = 63;
 
@@ -11,6 +13,37 @@ pub fn is_valid_name(name: &str) -> bool {
     bytes.next().is_some_and(|first| first.is_ascii_lowercase())
         && name.len() <= MAX_NAME_LENGTH
         && bytes.all(is_name_byte)
+}
+
+/// Whether `name` can be the name of a table inside its schema, in any language, as Pauta says
+/// (MG-REQ-0608).
+#[must_use]
+pub fn is_table_name(name: &str) -> bool {
+    (1..=MAX_NAME_LENGTH).contains(&name.chars().count()) && name.chars().all(is_table_character)
+}
+
+/// Whether the name of a table can have `character`.
+fn is_table_character(character: char) -> bool {
+    !character.is_whitespace() && !character.is_control() && !r#"./\:*?"<>|"#.contains(character)
+}
+
+/// The one of `names` that a person writes as `given`, whatever its capitals and the form of its
+/// accents (MG-REQ-0608).
+#[must_use]
+pub fn called<'a>(given: &str, names: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let given = comparable(given);
+    names.into_iter().find(|name| comparable(name) == given)
+}
+
+/// The name of a table suggested for `name`: `_` where it has characters that no table can have.
+#[must_use]
+pub fn suggest_table_name(name: &str) -> String {
+    let parts = name.split(|character| !is_table_character(character));
+    let parts: Vec<&str> = parts.filter(|part| !part.is_empty()).collect();
+    match parts.as_slice() {
+        [] => "table".to_owned(),
+        parts => parts.join("_").chars().take(MAX_NAME_LENGTH).collect(),
+    }
 }
 
 /// Returns whether `byte` is one of `a-z`, `0-9` and `_`.
@@ -62,6 +95,19 @@ where
         .min()
         .filter(|(distance, _)| *distance <= limit)
         .map(|(_, candidate)| candidate)
+}
+
+/// The table of `names` closest to `given`, as [`closest_name`] says; one written without its schema
+/// is also compared with the last part of each, so that `orders` finds `gold.sales.orders`.
+#[must_use]
+pub fn closest_table<'a>(given: &str, names: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let names: Vec<&str> = names.into_iter().collect();
+    let table = |name: &&'a str| name.rsplit_once('.').map(|(_, table)| table);
+    closest_name(given, names.iter().copied()).or_else(|| {
+        let bare = !given.contains('.');
+        let near = closest_name(given, names.iter().filter(|_| bare).filter_map(table))?;
+        names.into_iter().find(|name| table(name) == Some(near))
+    })
 }
 
 /// Returns the candidate closest to `given` by Levenshtein distance counted in Unicode scalar

@@ -173,7 +173,7 @@ fn mg_req_0460_loads_filter_in_sql() {
     assert!(second <= 30, "{read:?}");
     assert!(read[1..].iter().all(|read| *read == second), "{read:?}");
     // Every row is current, those read twice with their last amount.
-    let current = raw.inner.latest("raw.erp__sales");
+    let current = raw.inner.latest("raw.sales");
     assert_eq!(current.num_rows(), 451);
     let current = versions(&current);
     assert!(current.contains(&(9, 10, false)) && current.contains(&(450, 499, false)));

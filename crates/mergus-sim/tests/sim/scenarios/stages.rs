@@ -28,7 +28,11 @@ use crate::scenarios::world::World;
 /// The project root.
 pub const ROOT: &str = "/p";
 /// The models, in name order, the order of the gold tables.
-pub const MODELS: [&str; 3] = ["orders_big", "orders_count", "stg_orders"];
+pub const MODELS: [&str; 3] = [
+    "gold.sales.orders_big",
+    "gold.sales.orders_count",
+    "gold.sales.stg_orders",
+];
 
 /// The parser of every run: its DuckDB opens once per process, not once per seed.
 static PARSER: OnceLock<RealSqlParser> = OnceLock::new();
@@ -107,7 +111,7 @@ pub fn gate(blocked: bool) -> Option<Cleared> {
                 GateCheck::Checked(vec![GateError {
                     gate,
                     code: "MG-0308",
-                    model: Some("stg_orders".to_owned()),
+                    model: Some("gold.sales.stg_orders".to_owned()),
                     step: None,
                     message: Text::verbatim("the step writes"),
                     fix: Text::verbatim("remove the write"),
@@ -138,6 +142,7 @@ struct Rows {
 impl ModelWork for Rows {
     fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
         let failure = |message: String| StepFailure {
+            rule: None,
             name: context.model.to_owned(),
             code: Some("MG-0101"),
             message: Text::verbatim(message),

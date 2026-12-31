@@ -29,7 +29,6 @@ mod lost_metrics;
 mod once;
 mod ops;
 mod ops_failures;
-mod partition_by;
 mod plan;
 mod plan_reads;
 mod preview;
@@ -52,20 +51,20 @@ mod settings;
 mod sources;
 mod stage6_errors;
 mod storage;
-mod summaries;
 mod typing;
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use mergus_catalog::CatalogStore;
-use mergus_ports::real::{RealDatabase, RealEnvironment};
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
     Database, Environment as _, FileSystem, Keychain, PythonInstaller, Random, Timestamp,
+    quote_identifier, sql,
 };
 use mergus_sim::{
     ClockFaults, SeenDatabase, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimOperations,
-    SimPythonInstaller, SimRandom,
+    SimPythonInstaller, SimRandom, WrittenModel,
 };
 use serde_json::Value;
 
@@ -172,6 +171,22 @@ pub(crate) fn project(entries: &[(&str, &str)]) -> SimFileSystem {
         files.create_dir_all(path.parent().unwrap()).unwrap();
         files.write(&path, contents.as_bytes()).unwrap();
     }
+    files
+}
+
+/// `files`, whose store is in a folder of the real file system, where DuckLake writes: a run keeps
+/// the tables of `intermediate` there.
+pub(crate) fn storing(files: SimFileSystem) -> SimFileSystem {
+    let base = RealEnvironment.cache_dir().unwrap();
+    let store = publish::scratch::new_in(base.join("mergus-tests"), "store");
+    RealFileSystem.create_dir_all(&store.join("data")).unwrap();
+    let path = Path::new(ROOT).join("code/project.toml");
+    let mut toml = String::from_utf8(files.read(&path).unwrap()).unwrap();
+    let store = store.display().to_string().replace('\\', "/");
+    for part in ["[warehouse]\nlocation = \"", &store, "\"\n"] {
+        toml.push_str(part);
+    }
+    files.write(&path, toml.as_bytes()).unwrap();
     files
 }
 
@@ -381,6 +396,15 @@ pub(crate) fn mergus_in(
     .run()
 }
 
+/// Writes the files of each of `models` in the project of `files`.
+pub(crate) fn declare(files: &SimFileSystem, models: &[WrittenModel]) {
+    for (path, text) in models.iter().flat_map(WrittenModel::files) {
+        let path = Path::new(ROOT).join(path);
+        files.create_dir_all(path.parent().unwrap()).unwrap();
+        files.write(&path, text.as_bytes()).unwrap();
+    }
+}
+
 /// The text of the file at `path`, relative to [`ROOT`], or `None` when it does not exist.
 pub(crate) fn text(files: &dyn FileSystem, path: &str) -> Option<String> {
     files
@@ -402,11 +426,12 @@ pub(crate) fn broken() -> SimFileSystem {
     ])
 }
 
-/// A valid project of four `.sql` models reading two sources:
-/// `stg_orders` and `stg_customers` (tag `staging`) read `erp` and `crm`; `fact_sales` (tag
-/// `finance`) reads both; `dim_customer` reads `stg_customers`.
+/// A valid project of four models in SQL reading two sources:
+/// `intermediate.stg_orders` and `intermediate.stg_customers` (tag `staging`) read `erp` and
+/// `crm`; `gold.sales.fact_sales` (tag `finance`) reads both; `gold.sales.dim_customer` reads
+/// `stg_customers`.
 pub(crate) fn shop() -> SimFileSystem {
-    project(&[
+    let files = project(&[
         ("code/project.toml", PROJECT),
         (
             "code/sources/erp.toml",
@@ -416,29 +441,30 @@ pub(crate) fn shop() -> SimFileSystem {
             "code/sources/crm.toml",
             "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"crm\" }\n[tables.customers]\n",
         ),
-        (
-            "code/models/staging/mergus.toml",
-            "[all]\ntags = [\"staging\"]\n",
-        ),
-        (
-            "code/models/staging/stg_orders.sql",
-            "select * from raw.erp__orders\n",
-        ),
-        (
-            "code/models/staging/stg_customers.sql",
-            "select * from raw.crm__customers\n",
-        ),
-        (
-            "code/models/gold/sales/mergus.toml",
-            "[fact_sales]\ntags = [\"finance\"]\n",
-        ),
-        (
-            "code/models/gold/sales/fact_sales.sql",
-            "select o.id from stg_orders o join stg_customers c on o.id = c.id\n",
-        ),
-        (
-            "code/models/gold/sales/dim_customer.sql",
-            "select * from stg_customers\n",
-        ),
-    ])
+    ]);
+    let id = ["id: int64"];
+    let stg = |name: &str, table: &str| {
+        let sql = sql!("select id from {table}\n", table = quote_identifier(table));
+        WrittenModel::sql(name, &[&format!("raw.{table}")], &id, sql.as_str())
+            .with("tags: [staging]")
+            .at("code/models/staging")
+    };
+    let both = ["intermediate.stg_orders", "intermediate.stg_customers"];
+    let fact = "select o.id from stg_orders o join stg_customers c on o.id = c.id\n";
+    let dim = "select id from stg_customers\n";
+    let sales = "code/models/gold/sales";
+    declare(
+        &files,
+        &[
+            WrittenModel::external("raw.orders", &id),
+            WrittenModel::external("raw.customers", &id),
+            stg("intermediate.stg_orders", "orders"),
+            stg("intermediate.stg_customers", "customers"),
+            WrittenModel::sql("gold.sales.fact_sales", &both, &id, fact)
+                .with("tags: [finance]")
+                .at(sales),
+            WrittenModel::sql("gold.sales.dim_customer", &both[1..], &id, dim).at(sales),
+        ],
+    );
+    files
 }

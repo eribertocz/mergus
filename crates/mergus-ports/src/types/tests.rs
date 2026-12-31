@@ -1,19 +1,18 @@
 //! The table of types against the types DuckDB describes.
 
-use arrow::datatypes::{DataType, TimeUnit};
+use arrow::datatypes::{DataType, Field, TimeUnit};
 
-use super::{Carried, carried, change, duckdb_type, held, is_scalar, is_type, members};
+use super::{duckdb_type, field, is_scalar, is_type};
 use crate::{SqlText, is_column_type};
 
-/// What a person reads of the change that a column `name` of the type `declared` needs.
-fn said(name: &str, declared: &str) -> String {
-    let change = change(name, declared);
-    let text = change.text::<mergus_contracts::Text, mergus_contracts::Value>();
-    text.to_string()
+/// The type that DuckDB holds a field of `data_type` in.
+fn held(data_type: DataType) -> Option<String> {
+    let held = duckdb_type(&Field::new("c", data_type, true));
+    held.as_ref().map(|held| SqlText::as_str(held).to_owned())
 }
 
 #[test]
-fn mg_req_0604_1_a_type_carried_as_it_is_is_the_type_of_its_arrow_type() {
+fn mg_req_0604_a_type_is_the_one_of_its_field() {
     for name in [
         "BOOLEAN",
         "TINYINT",
@@ -39,70 +38,55 @@ fn mg_req_0604_1_a_type_carried_as_it_is_is_the_type_of_its_arrow_type() {
         "TIMESTAMP_NS",
         "TIMESTAMP WITH TIME ZONE",
         "TIMESTAMPTZ_NS",
+        "UUID",
+        "JSON",
+        "INTEGER[]",
+        "JSON[][]",
+        "MAP(VARCHAR, TIMESTAMP WITH TIME ZONE)",
+        "STRUCT(\"a\" DECIMAL(4,1), \"b \"\"c\"\", (d\" UUID[], \"año\" MAP(INTEGER, JSON))",
     ] {
-        let Carried::Same(arrow) = carried(name) else {
-            panic!("{name} is not carried as it is");
-        };
-        assert_eq!(
-            duckdb_type(&arrow).as_ref().map(SqlText::as_str),
-            Some(name),
-            "{arrow}"
-        );
-        assert_eq!(held(name), Some((name, arrow)));
+        let found = field("c", name).unwrap_or_else(|| panic!("{name} has no field"));
+        assert_eq!(found.name(), "c");
+        assert_eq!(duckdb_type(&found).unwrap().as_str(), name);
     }
 }
 
+/// DuckDB quotes the names of a struct only when they need it.
 #[test]
-fn mg_req_0604_2_a_converted_type_is_held_in_a_type_carried_as_it_is() {
-    let decimal = ("DECIMAL(38,0)", DataType::Decimal128(38, 0));
-    let text = ("VARCHAR", DataType::Utf8);
-    for (name, expected) in [
-        ("HUGEINT", &decimal),
-        ("UHUGEINT", &decimal),
-        ("UUID", &text),
-        ("JSON", &text),
-        ("ENUM('a', 'it''s', 'x)]')", &text),
-        ("\"NULL\"", &("INTEGER", DataType::Int32)),
-    ] {
-        assert_eq!(held(name).as_ref(), Some(expected), "{name}");
-    }
+fn mg_req_0604_a_struct_is_one_type_quoted_or_not() {
+    let bare = field("c", "STRUCT(id_1 INTEGER, año DATE, 😀 DATE)");
+    let quoted = "STRUCT(\"id_1\" INTEGER, \"año\" DATE, \"😀\" DATE)";
+    assert!(bare.is_some());
+    assert_eq!(bare, field("c", quoted));
+    assert!(bare.is_some());
 }
 
 #[test]
-fn mg_req_0604_3_every_other_type_is_refused_with_a_change() {
-    let text = "`CAST(tags AS VARCHAR) AS tags` to keep it as text";
-    let whole = "`to_json(tags) AS tags` to keep it whole, as text";
-    let list = "`to_json(tags) AS tags` to keep it whole, as text, or \
-                `unnest(tags) AS tags` for one row per element";
-    for (name, expected) in [
-        ("INTEGER[]", list),
-        ("DECIMAL(4,1)[2]", list),
-        ("STRUCT(a INTEGER)[]", list),
-        ("STRUCT(a INTEGER)", whole),
-        ("TUPLE(INTEGER, INTEGER)", whole),
-        ("MAP(VARCHAR, INTEGER)", whole),
-        ("UNION(a INTEGER)", whole),
-        ("VARIANT", whole),
-        ("INTERVAL", text),
-        ("BIT", text),
-        ("BIGNUM", text),
-        ("GEOMETRY", text),
-        ("TIME WITH TIME ZONE", text),
-        ("TIME_NS", text),
-        ("TYPE", text),
-        ("DECIMAL(39,0)", text),
-        ("DECIMAL(2,3)", text),
-        ("DECIMAL(+1,0)", text),
-        ("A TYPE OF ANOTHER DUCKDB", text),
+fn mg_req_0604_a_type_without_an_equivalent_has_no_field() {
+    for name in [
+        "HUGEINT",
+        "UHUGEINT",
+        "ENUM('a', 'it''s', 'x)]')",
+        "\"NULL\"",
+        "DECIMAL(4,1)[2]",
+        "HUGEINT[]",
+        "STRUCT(a INTERVAL)",
+        "STRUCT(a)",
+        "TUPLE(INTEGER, INTEGER)",
+        "MAP(VARCHAR)",
+        "MAP(BIT, INTEGER)",
+        "UNION(a INTEGER)",
+        "VARIANT",
+        "INTERVAL",
+        "BIT",
+        "TIME WITH TIME ZONE",
+        "DECIMAL(39,0)",
+        "DECIMAL(2,3)",
+        "DECIMAL(+1,0)",
+        "A TYPE OF ANOTHER DUCKDB",
     ] {
-        assert_eq!(held(name), None, "{name}");
-        assert_eq!(said("tags", name), expected, "{name}");
+        assert_eq!(field("c", name), None, "{name}");
     }
-    for name in ["Tags", "2tags", "my tags", "", "año"] {
-        let quoted = format!("`CAST(\"{name}\" AS VARCHAR) AS \"{name}\"` to keep it as text");
-        assert_eq!(said(name, "BIT"), quoted);
-    }
-    assert!(said("_tags_2", "BIT").contains("CAST(_tags_2 AS"));
 }
 
 #[test]
@@ -116,11 +100,9 @@ fn mg_req_0604_an_arrow_type_without_an_exact_duckdb_type_has_none() {
         (zone(TimeUnit::Microsecond), "TIMESTAMP WITH TIME ZONE"),
         (zone(TimeUnit::Nanosecond), "TIMESTAMPTZ_NS"),
     ] {
-        assert_eq!(
-            duckdb_type(&arrow).as_ref().map(SqlText::as_str),
-            Some(name)
-        );
+        assert_eq!(held(arrow).as_deref(), Some(name));
     }
+    let list = |element| DataType::List(Field::new("item", element, true).into());
     for arrow in [
         zone(TimeUnit::Second),
         DataType::Time64(TimeUnit::Nanosecond),
@@ -129,8 +111,10 @@ fn mg_req_0604_an_arrow_type_without_an_exact_duckdb_type_has_none() {
         DataType::Decimal256(40, 0),
         DataType::Date64,
         DataType::Null,
+        list(DataType::Null),
+        DataType::Struct(vec![Field::new("a", DataType::Date64, true)].into()),
     ] {
-        assert_eq!(duckdb_type(&arrow), None, "{arrow}");
+        assert_eq!(held(arrow.clone()), None, "{arrow}");
     }
 }
 
@@ -164,18 +148,4 @@ fn mg_req_0007_only_a_type_duckdb_describes_is_written_in_a_statement() {
     }
     assert!(is_column_type("HUGEINT") && is_scalar("DECIMAL(4,1)"));
     assert!(!is_column_type("\"NULL\"") && !is_scalar("INTEGER[]") && !is_scalar("ENUM('a')"));
-}
-
-#[test]
-fn mg_req_0634_the_members_of_a_nested_type_are_its_inner_types() {
-    assert_eq!(members("BIGINT[]"), Some(vec!["BIGINT"]));
-    assert_eq!(members("BIGINT[3][]"), Some(vec!["BIGINT[3]"]));
-    assert_eq!(members("MAP(DATE, BIT[])"), Some(vec!["DATE", "BIT[]"]));
-    let nested = "STRUCT(\"a, b\" DECIMAL(4,1), c TIME WITH TIME ZONE)";
-    assert_eq!(
-        members(nested),
-        Some(vec!["DECIMAL(4,1)", "TIME WITH TIME ZONE"])
-    );
-    assert_eq!(members("DECIMAL(4,1)"), None);
-    assert_eq!(members("STRUCT(a)"), None);
 }

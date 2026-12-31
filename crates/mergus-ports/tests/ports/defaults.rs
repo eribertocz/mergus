@@ -199,8 +199,6 @@ fn mg_req_0454_a_database_without_limits_opens_no_limited_session() {
         error.contains("cannot limit a connection to `landing`"),
         "{error}"
     );
-    let error = failure(Bare.run_macros(&sql!("SELECT 1")));
-    assert!(error.contains("cannot run macro files"), "{error}");
     let limit = SessionLimit {
         memory: 1,
         threads: NonZeroU32::MIN,

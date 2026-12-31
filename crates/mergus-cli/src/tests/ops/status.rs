@@ -22,6 +22,11 @@ fn files() -> SimFileSystem {
             "name = \"sales\"\n[warehouse]\nlocation = \"/srv/gold\"\n\
              [environments.staging]\nwarehouse = { location = \"/srv/st\" }\n",
         ),
+        (
+            "code/models/gold/sales/orders.model.yaml",
+            "pauta: 1\nname: gold.sales.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
         ("code/models/gold/sales/orders.sql", "SELECT 1 AS id"),
     ])
 }

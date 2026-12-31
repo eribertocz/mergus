@@ -17,8 +17,7 @@ pub struct StepHeader {
 /// One step of a model as its file writes it (MG-REQ-0671).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WrittenStep {
-    /// Its name. The last step of a `.sql` model is `_step<N>`, which its file does not write
-    /// (MG-REQ-0672.2).
+    /// Its name; empty for the last of a `.sql` model, its final query, which has none.
     pub name: String,
     /// The language of its model, which gives its engine.
     pub language: ModelLanguage,
@@ -30,58 +29,40 @@ pub struct WrittenStep {
     pub header: StepHeader,
 }
 
-/// A step and where its file writes it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Located {
-    pub(crate) step: WrittenStep,
-    /// The byte offset of its name, or of the first token of the last step.
-    pub(crate) at: usize,
+/// The common table expressions of the top of a `.sql` model and its final query.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SqlSteps {
+    /// Whether it starts with `WITH RECURSIVE` (MG-REQ-0630.2).
+    pub recursive: bool,
+    /// Its common table expressions in order, then its final query.
+    pub steps: Vec<WrittenStep>,
 }
 
-/// Why the steps of a text cannot be read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Unread {
-    /// The text starts with `WITH RECURSIVE`, at this byte offset (MG-REQ-0671.3).
-    Recursive(usize),
-    /// The text holds no statement (MG-REQ-0671.4).
-    Empty,
-    /// The text is not a list of steps: DuckDB does not parse it either.
-    Malformed,
-}
-
-/// The name Mergus gives the step at `position`, from 1 (MG-REQ-0672).
-pub(crate) fn automatic(position: usize) -> String {
-    format!("_step{position}")
-}
-
-/// The steps of the `.sql` model whose text is `text`, in order, each with its place.
-pub(crate) fn locate(text: &str) -> Result<Vec<Located>, Unread> {
+/// The common table expressions of the `.sql` model whose text is `text` and its final query, in
+/// order; `None` for one that is not a list of them, such as a text that is not SQL.
+#[must_use]
+pub fn read_sql_steps(text: &str) -> Option<SqlSteps> {
     let mut reader = Reader {
         text,
-        tokens: tokens(text).ok_or(Unread::Malformed)?,
+        tokens: tokens(text)?,
         next: 0,
         comments: Vec::new(),
     };
     while reader.peek().is_some_and(|token| token.is_symbol(';')) {
         reader.next += 1;
     }
-    let first = reader.peek().ok_or(Unread::Empty)?;
-    let mut steps = Vec::new();
-    if first.is_word(text, "WITH") {
-        reader.next += 1;
-        if reader.peek().is_some_and(|t| t.is_word(text, "RECURSIVE")) {
-            return Err(Unread::Recursive(first.start));
-        }
+    let mut found = SqlSteps::default();
+    if reader.takes_word("WITH") {
+        found.recursive = reader.takes_word("RECURSIVE");
         loop {
-            steps.push(reader.common_table().ok_or(Unread::Malformed)?);
+            found.steps.push(reader.common_table()?);
             if !reader.takes_symbol(',') || reader.starts_query() {
                 break;
             }
         }
     }
-    let position = steps.len() + 1;
-    steps.push(reader.last(position).ok_or(Unread::Malformed)?);
-    Ok(steps)
+    found.steps.push(reader.last()?);
+    Some(found)
 }
 
 /// A read of the tokens of a text, which gathers the comments between the steps.
@@ -146,7 +127,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Reads `<name>[(<columns>)] AS [[NOT] MATERIALIZED] (<text>)`.
-    fn common_table(&mut self) -> Option<Located> {
+    fn common_table(&mut self) -> Option<WrittenStep> {
         let name = self.take()?;
         if !matches!(name.kind, TokenKind::Word | TokenKind::Quoted) {
             return None;
@@ -170,15 +151,12 @@ impl<'a> Reader<'a> {
         }
         self.takes_symbol('(').then_some(())?;
         let inside = self.enclosed()?;
-        Some(Located {
-            step: WrittenStep {
-                name: unquoted(name.of(self.text)),
-                language: ModelLanguage::Sql,
-                title: self.title(),
-                text: normal(inside, true),
-                header,
-            },
-            at: name.start,
+        Some(WrittenStep {
+            name: unquoted(name.of(self.text)),
+            language: ModelLanguage::Sql,
+            title: self.title(),
+            text: normal(inside, true),
+            header,
         })
     }
 
@@ -203,7 +181,7 @@ impl<'a> Reader<'a> {
 
     /// The last step: what is left of the text, without its final `;` (MG-REQ-0677.2). A
     /// comment after it belongs to it (MG-REQ-0677.6).
-    fn last(&mut self, position: usize) -> Option<Located> {
+    fn last(&mut self) -> Option<WrittenStep> {
         let first = self.peek()?;
         let line = self.text[..first.start]
             .rfind('\n')
@@ -222,15 +200,12 @@ impl<'a> Reader<'a> {
             .map(|token| token.of(self.text))
             .collect();
         let text = format!("{}{after}", &self.text[start..ends]);
-        Some(Located {
-            step: WrittenStep {
-                name: automatic(position),
-                language: ModelLanguage::Sql,
-                title: self.title(),
-                text: normal(&text, !whole_line),
-                header: StepHeader::default(),
-            },
-            at: first.start,
+        Some(WrittenStep {
+            name: String::new(),
+            language: ModelLanguage::Sql,
+            title: self.title(),
+            text: normal(&text, !whole_line),
+            header: StepHeader::default(),
         })
     }
 }

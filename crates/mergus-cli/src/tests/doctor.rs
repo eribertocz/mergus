@@ -247,6 +247,7 @@ fn mg_req_1033_doctor_lists_pii_key() {
     );
 }
 
+// size: one report, whole, before and after a model needs Python
 /// A project with a `.py` model on a machine that cannot confine its child: `doctor` reports
 /// what a run would stop with (MG-REQ-0688.5).
 #[test]
@@ -276,19 +277,33 @@ fn mg_req_0688_doctor_reports_a_machine_that_cannot_confine() {
             CancelToken::new(),
         )
     };
-    let sql = ("code/models/orders.sql", "SELECT 1 AS id\n");
-    let python = (
-        "code/models/totals.py",
-        "def totals(orders):\n    return orders\n",
-    );
-    let found = outcome(&[sql, python], false);
+    let sql = [
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\ncolumns: {id: int32}\n",
+        ),
+        ("code/models/orders.sql", "SELECT 1 AS id\n"),
+    ];
+    let python = [
+        (
+            "code/models/totals.model.yaml",
+            "pauta: 1\nname: intermediate.totals\ninputs: {orders: intermediate.orders}\n\
+         code: {python: {file: totals.py, function: totals}}\ncolumns: {id: int32}\n",
+        ),
+        (
+            "code/models/totals.py",
+            "def totals(orders):\n    return orders\n",
+        ),
+    ];
+    let both = [sql, python].concat();
+    let found = outcome(&both, false);
     assert_eq!(found.exit, 1, "{found:?}");
     assert!(found.stderr.starts_with("error[MG-0649]"), "{found:?}");
     assert!(
         found.stderr.contains("Landlock is not available"),
         "{found:?}"
     );
-    assert_eq!(outcome(&[sql, python], true).exit, 0);
+    assert_eq!(outcome(&both, true).exit, 0);
     // A project without Python needs no confinement.
-    assert_eq!(outcome(&[sql], false).exit, 0);
+    assert_eq!(outcome(&sql, false).exit, 0);
 }

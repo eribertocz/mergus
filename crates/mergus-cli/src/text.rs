@@ -108,6 +108,7 @@ fn of(command: Option<Command>, outcome: &Outcome) -> Vec<Text> {
     }
 }
 
+// size: one sentence per kind of change, in one table
 /// What a person reads of `outcome`, the files or the state `command` changed.
 fn of_change(command: Option<Command>, outcome: &Outcome) -> Vec<Text> {
     match outcome {
@@ -131,6 +132,13 @@ fn of_change(command: Option<Command>, outcome: &Outcome) -> Vec<Text> {
             if let Some(kept) = kept {
                 lines.extend(kept.iter().map(|place| text!("cli-former-catalog", place)));
                 lines.push(text!("cli-catalog-moved"));
+            }
+            lines
+        }
+        Outcome::TableRenamed { lines, renamed } => {
+            let mut lines = lines.clone();
+            if let Some((from, to)) = renamed {
+                lines.push(text!("cli-table-renamed", from, to));
             }
             lines
         }
@@ -226,9 +234,6 @@ fn of_result(command: Option<Command>, result: &CommandResult) -> Vec<Text> {
     }
     if let Some(model) = &result.model {
         return explained::lines(model);
-    }
-    if let Some(parameters) = &result.parameters {
-        return listing::parameters(parameters);
     }
     if let Some(python) = &result.python {
         let removed = match command {

@@ -13,6 +13,7 @@ mod served;
 mod shared;
 mod shown;
 mod story;
+mod told;
 
 use std::cell::RefCell;
 use std::fmt::Write as _;
@@ -22,8 +23,8 @@ use std::sync::Arc;
 
 use mergus_cycle::{
     Asked, CycleError, CyclePorts, Limits, ProjectView, ReadPorts, Reuse, Run, Stage, StepRequest,
-    Stop, WorkContext, check_run, plan_run, preview_step, read_project, reused, run_parameters,
-    run_stages, selected, stores,
+    Stop, WorkContext, check_run, plan_run, preview_step, read_project, reused, run_stages,
+    selected, stores,
 };
 use mergus_ports::real::{
     RealDatabase, RealEnvironment, RealFileSystem, RealPython, RealRandom, RealSqlParser,
@@ -267,7 +268,6 @@ impl Machine {
             database: &self.database,
             python: self.python(),
             scratch: run.scratch().to_path_buf(),
-            parameters: run_parameters(&asked.request),
         };
         let stage = Stage {
             context: &context,

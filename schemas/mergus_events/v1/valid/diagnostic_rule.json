@@ -1,0 +1,30 @@
+{
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "run_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "timestamp": "2026-11-22T23:15:14.123Z",
+  "type": "diagnostic",
+  "sequence": 2,
+  "code": "MG-0660",
+  "severity": "error",
+  "message": "`code/models/sales.model.yaml` line 7: T207: the rows of `gold.sales` repeat its key `id`.",
+  "location": {
+    "file": "code/models/sales.model.yaml",
+    "line": 7,
+    "column": 1
+  },
+  "hint": "Correct the rows or the declaration.",
+  "next": [
+    [
+      "mergus",
+      "explain",
+      "MG-0660"
+    ]
+  ],
+  "actor": {
+    "id": "u-1",
+    "kind": "agent",
+    "on_behalf_of": "u-2"
+  },
+  "rule": "T207"
+}

@@ -36,7 +36,7 @@ use mergus_ports::{
     CancelToken, Database, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem, PortError,
     Process, ProcessCommand, ProcessOutput, Random, SqlText,
 };
-use mergus_project::{Configuration, ReadProject};
+use mergus_project::{Configuration, Effective, Origin, ReadProject, Setting};
 use mergus_publish::{
     MonitorHistory, PublishError, PublishTarget, Published, QualityRecord, QualityRecorder,
     ResultPorts, RunPublication, StageTests, Stores, TestPlan, publication_target, publish_run,
@@ -183,8 +183,9 @@ impl Lake {
         let store = own_store(&self.read(PROD)).own.catalog;
         let access = mergus_ports::DuckLakeAccess::default();
         session.attach_ducklake(&store, &access).unwrap();
-        let name = format!("sales.{model}");
-        let table = mergus_ports::quote_qualified(&[&store.alias, "gold", &name]);
+        // `gold.sales.a` is the table `sales.a` of the schema `gold`.
+        let name = model.trim_start_matches("gold.");
+        let table = mergus_ports::quote_qualified(&[&store.alias, "gold", name]);
         let query = mergus_ports::sql!("SELECT id FROM {table}", table);
         let rows = session.query_arrow(&query, &[]).unwrap();
         let ids = rows
@@ -206,6 +207,15 @@ impl Lake {
     /// The project as `environment` sees it.
     fn read(&self, environment: &str) -> ReadProject {
         let mut project = read(&self.files);
+        // The day of each row of `a` is its period, which a declaration says with `parts`.
+        let models = project.models.iter_mut();
+        for model in models.filter(|model| model.options.name == "gold.sales.a") {
+            let by = Effective::Single(Setting {
+                value: "date_trunc('day', at)".into(),
+                origin: Origin::Default,
+            });
+            model.options.options.insert("partition_by".to_owned(), by);
+        }
         project.configuration = project.configuration.for_environment(environment).unwrap();
         project
     }
@@ -271,8 +281,10 @@ impl Lake {
             let work = SqlWork {
                 database: &self.database,
                 files: &self.files,
-                params: Vec::new(),
-                macros: Vec::new(),
+                shaped: None,
+                path: None,
+                personal: false,
+                reads: Vec::new(),
                 catalogs: Vec::new(),
                 in_place: InPlace::default(),
                 inputs: Vec::new(),
@@ -388,10 +400,7 @@ impl Lake {
 #[cfg(test)]
 fn definitions(prod: &MergusManifest) -> BTreeMap<String, String> {
     let tables = prod.tables.iter();
-    let definition = |table: &Table| {
-        let model = table.name.rsplit('.').next()?;
-        Some((model.to_owned(), table.definition.clone()?))
-    };
+    let definition = |table: &Table| Some((table.name.clone(), table.definition.clone()?));
     tables.filter_map(definition).collect()
 }
 
@@ -408,9 +417,12 @@ fn results(run: &Run<'_>, plan: &Plan) -> BTreeMap<String, PathBuf> {
     steps.filter_map(result).collect()
 }
 
-/// The name `model` is published as.
+/// The name of `model`, or of a summary of `gold.sales`.
 #[cfg(test)]
 fn published(model: &str) -> String {
+    if model.contains('.') {
+        return model.to_owned();
+    }
     ["gold.sales.", model].concat()
 }
 

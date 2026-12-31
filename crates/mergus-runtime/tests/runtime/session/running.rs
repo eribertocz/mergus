@@ -1,4 +1,5 @@
 //! The commands that compute and publish, and what is known of them after.
+// size: one harness: a session, and what each command tells while it runs
 
 use std::path::{Path, PathBuf};
 
@@ -9,19 +10,33 @@ use mergus_runtime::{CommandError, Listener, Message, Request as _, RunRequest, 
 use super::{Answer, Answering, Machine, ROOT, ask, assert_story, flag, option, word, work};
 
 /// A project whose environment `staging` writes to the gold of `prod`.
-pub(super) const SHOP: [(&str, &str); 6] = [
+pub(super) const SHOP: [(&str, &str); 9] = [
     (
         "code/project.toml",
         "name = \"shop\"\n[warehouse]\nlocation = \"<gold>\"\n\
          [environments.staging]\nwarehouse = { location = \"<gold>\" }\n",
     ),
     (
+        "code/models/orders.model.yaml",
+        "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\ncolumns: {id: int32}\n",
+    ),
+    (
         "code/models/orders.sql",
         "SELECT 1 AS id UNION ALL SELECT 2 UNION ALL SELECT 3\n",
     ),
     (
+        "code/models/gold/trade/sales.model.yaml",
+        "pauta: 1\nname: gold.trade.sales\ninputs: {orders: intermediate.orders}\n\
+         code: {duckdb: sales.sql}\ncolumns: {id: int32}\n",
+    ),
+    (
         "code/models/gold/trade/sales.sql",
         "SELECT id FROM orders\n",
+    ),
+    (
+        "code/models/gold/trade/totals.model.yaml",
+        "pauta: 1\nname: gold.trade.totals\ninputs: {sales: gold.trade.sales}\n\
+         code: {duckdb: totals.sql}\ncolumns: {\"n\": int64}\n",
     ),
     (
         "code/models/gold/trade/totals.sql",
@@ -38,23 +53,23 @@ fn mg_req_0710_a_run_publishes_and_the_next_one_reuses() {
         return;
     }
     let first = ask!(machine, run, RunRequest);
-    ask!(machine, run, RunRequest, word("orders"));
+    ask!(machine, run, RunRequest, word("intermediate.orders"));
     ask!(machine, status, StatusRequest);
     ask!(
         machine,
         lineage,
         LineageRequest,
-        word("sales"),
+        word("gold.trade.sales"),
         flag("--upstream")
     );
     ask!(
         machine,
         lineage,
         LineageRequest,
-        word("sales.id"),
+        word("gold.trade.sales.id"),
         flag("--downstream")
     );
-    ask!(machine, why, WhyRequest, word("sales"));
+    ask!(machine, why, WhyRequest, word("gold.trade.sales"));
     ask!(
         machine,
         audit,
@@ -79,7 +94,7 @@ fn mg_req_0710_a_run_that_cannot_publish_says_why() {
         machine,
         run,
         RunRequest,
-        word("orders"),
+        word("intermediate.orders"),
         option("--max-rows-written", "1")
     );
     ask!(
@@ -93,7 +108,7 @@ fn mg_req_0710_a_run_that_cannot_publish_says_why() {
         machine,
         backfill,
         BackfillRequest,
-        word("sales"),
+        word("gold.trade.sales"),
         option("--from", "2026-01-01"),
         option("--to", "2026-01-02")
     );
@@ -102,7 +117,7 @@ fn mg_req_0710_a_run_that_cannot_publish_says_why() {
             machine,
             backfill,
             BackfillRequest,
-            word("sales"),
+            word("gold.trade.sales"),
             option("--from", "2026-01-01"),
             option("--to", to)
         );
@@ -112,7 +127,7 @@ fn mg_req_0710_a_run_that_cannot_publish_says_why() {
             machine,
             backfill,
             BackfillRequest,
-            word("sales"),
+            word("gold.trade.sales"),
             option("--from", from)
         );
     }
@@ -127,10 +142,10 @@ fn mg_req_0710_a_run_that_fails_says_why() {
     }
     machine.write(
         "code/models/orders.sql",
-        "SELECT error('no orders') AS id\n",
+        "SELECT CAST(error('no orders') AS INTEGER) AS id\n",
     );
-    let failed = ask!(machine, run, RunRequest, word("orders"));
-    ask!(machine, why, WhyRequest, word("orders"));
+    let failed = ask!(machine, run, RunRequest, word("intermediate.orders"));
+    ask!(machine, why, WhyRequest, word("intermediate.orders"));
     let run_id = failed.run_id.unwrap();
     ask!(
         machine,
@@ -147,22 +162,25 @@ fn mg_req_0710_a_run_that_fails_says_why() {
     );
     machine.write(
         "code/project.toml",
-        "name = \"shop\"\n[warehouse]\nlocation = \"<gold>/raw\"\n\
-         ",
+        "name = \"shop\"\n[warehouse]\nlocation = \"<gold>/raw\"\n",
     );
     machine.write(
-        "code/models/arrivals.sql",
-        "SELECT id FROM raw.till__sales\n",
+        "code/sources/sales.model.yaml",
+        "pauta: 1\nname: raw.sales\nexternal: true\ncolumns: {id: int64}\n",
     );
-    for zone in ["gold/raw", "gold/ops"] {
-        let directory = machine.directory.join(zone);
-        RealFileSystem.create_dir_all(&directory).unwrap();
-    }
+    machine.write(
+        "code/models/arrivals.model.yaml",
+        "pauta: 1\nname: intermediate.arrivals\ninputs: {raw_sales: raw.sales}\n\
+         code: {duckdb: arrivals.sql}\ncolumns: {id: int64}\n",
+    );
+    machine.write("code/models/arrivals.sql", "SELECT id FROM raw_sales\n");
+    let store = machine.directory.join("gold/raw");
+    RealFileSystem.create_dir_all(&store).unwrap();
     let till = DatabaseLocation::File(machine.directory.join("gold/till.duckdb"));
     drop(machine.database.connect(&till).unwrap());
-    ask!(machine, run, RunRequest, word("arrivals"));
+    ask!(machine, run, RunRequest, word("intermediate.arrivals"));
     machine.cancelled = true;
-    ask!(machine, run, RunRequest, word("orders"));
+    ask!(machine, run, RunRequest, word("intermediate.orders"));
     assert_story!(machine, "run_failed");
 }
 
@@ -173,6 +191,11 @@ fn mg_req_1222_an_environment_is_compared_and_promoted() {
         return;
     }
     ask!(machine, run, RunRequest);
+    machine.write(
+        "code/models/gold/trade/totals.model.yaml",
+        "pauta: 1\nname: gold.trade.totals\ninputs: {sales: gold.trade.sales}\n\
+         code: {duckdb: totals.sql}\ncolumns: {\"n\": int64, one: int32}\n",
+    );
     machine.write(
         "code/models/gold/trade/totals.sql",
         "SELECT count(*) AS n, 1 AS one FROM sales\n",
@@ -284,17 +307,23 @@ fn mg_req_1222_a_promotion_of_an_old_plan_runs_again() {
     }
     ask!(machine, run, RunRequest);
     // Each reads the one before, so that they run in order.
-    for (path, text) in [
-        ("totals.sql", "SELECT count(*) AS n, 1 AS one FROM sales\n"),
-        ("best.sql", "SELECT max(n) AS n FROM totals\n"),
-        ("worst.sql", "SELECT min(n) AS n FROM best\n"),
+    for (name, input, text) in [
+        ("totals", "sales", "SELECT 1 + count(*) AS n FROM sales\n"),
+        ("best", "totals", "SELECT max(n) AS n FROM totals\n"),
+        ("worst", "best", "SELECT min(n) AS n FROM best\n"),
     ] {
-        machine.write(&format!("code/models/gold/trade/{path}"), text);
+        let path = format!("code/models/gold/trade/{name}");
+        let declared = format!(
+            "pauta: 1\nname: gold.trade.{name}\ninputs: {{{input}: gold.trade.{input}}}\n\
+             code: {{duckdb: {name}.sql}}\ncolumns: {{\"n\": int64}}\n"
+        );
+        machine.write(&format!("{path}.model.yaml"), &declared);
+        machine.write(&format!("{path}.sql"), text);
     }
     ask!(machine, run, RunRequest, option("--env", "staging"));
     // `prod` moves after `staging` was planned.
     machine.write("code/models/orders.sql", "SELECT 4 AS id\n");
-    ask!(machine, run, RunRequest, word("+sales"));
+    ask!(machine, run, RunRequest, word("+gold.trade.sales"));
     // The question says how many models run again.
     machine.person = Answering(Answer::Text("no".to_owned()));
     let to = option("--to", "prod");
@@ -332,7 +361,7 @@ impl Listener for Watching<'_> {
 }
 
 /// The finalizer removes the lease: it is there when the run tells its diagnostics, here that
-/// of the test that blocks it.
+/// of the key that blocks it.
 #[test]
 fn mg_req_1102_6_a_run_holds_its_lease_until_it_is_reported() {
     let mut machine = Machine::new(&SHOP);
@@ -340,8 +369,13 @@ fn mg_req_1102_6_a_run_holds_its_lease_until_it_is_reported() {
         return;
     }
     machine.write(
-        "code/models/mergus.toml",
-        "[orders.checks]\nexpect = [\"id > 5\"]\n",
+        "code/models/orders.model.yaml",
+        "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+         columns: {id: int32}\nkey: [id]\n",
+    );
+    machine.write(
+        "code/models/orders.sql",
+        "SELECT 1 AS id UNION ALL SELECT 1\n",
     );
     let lease = Path::new(ROOT).join("mergus/published/catalog/envs/prod/.lease");
     let mut held = None;

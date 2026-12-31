@@ -11,8 +11,9 @@ use mergus_ports::{
 use mergus_publish::{Taker, acquire};
 
 use super::{PRIVATE, Reader, add, done, files, holds, opening, refused, shop, told};
-use crate::new_rows_run::{can_publish, in_shop};
-use crate::support::{operations_of, published_in, work_of, write};
+use crate::new_rows_run::{can_publish, gold_orders, in_shop};
+use crate::support::{declare, operations_of, published_in, work_of, write};
+use mergus_sim::WrittenModel;
 
 /// MG-REQ-0532: raw, the stored intermediates, gold and the marks of the loads are schemas of one
 /// catalog, in one file; the keys of the former kinds are refused.
@@ -77,6 +78,7 @@ fn assert_kept(root: &Path, table: &[&str]) {
     );
 }
 
+// size: one table of a person, over what Mergus does near it
 /// MG-REQ-0532.5: a table that a person made in the store is left as it is.
 #[test]
 fn mg_req_0532_5_a_table_of_a_person_is_not_touched() {
@@ -91,21 +93,36 @@ fn mg_req_0532_5_a_table_of_a_person_is_not_touched() {
     done(&root, &["run"]);
     assert_kept(&root, &targets);
     // Its name is refused to a model and to a source, and it keeps its rows.
-    for (schema, name, file, text) in [
+    let (id, stg, seed) = (
+        ["order_id: int64"],
+        "intermediate.stg_orders",
+        "raw.seed__notes",
+    );
+    let second = "SELECT order_id FROM stg_orders";
+    let notes = "SELECT order_id FROM seed__notes";
+    for (schema, name, tables) in [
         (
             "gold",
             "sales.second",
-            "code/models/gold/sales/second.sql",
-            "SELECT order_id FROM stg_orders",
+            [WrittenModel::sql("gold.sales.second", &[stg], &id, second)].as_slice(),
         ),
-        ("raw", "seed__notes", "code/seeds/notes.csv", "id\n1\n"),
+        (
+            "raw",
+            "seed__notes",
+            &[
+                WrittenModel::external(seed, &id),
+                WrittenModel::sql("intermediate.reads_notes", &[seed], &id, notes),
+            ],
+        ),
     ] {
         a_person_makes(&root, &["store", schema, name]);
-        write(&root.join(file), text);
-        let reads = root.join("code/models/reads_notes.sql");
-        if file.starts_with("code/seeds") {
-            add(&root, "[seeds.notes]\ncolumns = { id = \"BIGINT\" }\n");
-            write(&reads, "SELECT id FROM raw.seed__notes");
+        declare(&root, tables);
+        if schema == "raw" {
+            write(&root.join("code/seeds/notes.csv"), "order_id\n1\n");
+            add(
+                &root,
+                "[seeds.notes]\ncolumns = { order_id = \"BIGINT\" }\n",
+            );
         }
         let errors = refused(&root, &["run"]);
         assert_eq!(errors.len(), 1, "{errors:?}");
@@ -113,7 +130,9 @@ fn mg_req_0532_5_a_table_of_a_person_is_not_touched() {
         let refused_name = format!("{schema}.{name}");
         assert!(errors[0].1.contains(&refused_name), "{errors:?}");
         assert_kept(&root, &["store", schema, name]);
-        RealFileSystem.remove_file(&root.join(file)).unwrap();
+        for (file, _) in tables.iter().flat_map(WrittenModel::files) {
+            RealFileSystem.remove_file(&root.join(file)).unwrap();
+        }
     }
 }
 
@@ -175,10 +194,8 @@ fn mg_req_0536_operations_apart_and_expendable() {
     let root = shop("one-store-operations", "");
     let source = "key = \"order_id\"\nincremental = \"order_id\"\ndeletes = \"none\"\n";
     crate::new_rows_run::shop_source(&root, source);
-    write(
-        &root.join("code/models/gold/sales/mergus.toml"),
-        "[orders.warnings]\naccepted_values = { amount = [1] }\n",
-    );
+    let gold = gold_orders("SELECT order_id, amount FROM stg_orders").with("key: [order_id]");
+    declare(&root, &[gold]);
     done(&root, &["run"]);
     let operations = root.join("mergus/operations");
     assert!(!holds(&files(&operations), PRIVATE));

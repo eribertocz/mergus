@@ -89,7 +89,7 @@ pub fn column_lineage(tree: &Value) -> ColumnLineage {
     }
 }
 
-/// A common table expression visible at a node: its name, lowercase, and its entries.
+/// A common table expression visible at a node: its name, as it is written, and its entries.
 type Cte = (String, Vec<LineageEntry>);
 
 /// The entries of the query node `node`, with the CTEs `outer_ctes` and the relations of
@@ -102,7 +102,7 @@ fn query(node: &Value, outer_ctes: &[Cte], outer: Option<&Scope<'_>>) -> Option<
     members::query(map)?;
     for cte in members::list(map, "map")? {
         let (name, value) = members::pair(cte)?;
-        let (name, value) = (name.as_str()?.to_lowercase(), value.as_object()?);
+        let (name, value) = (name.as_str()?.to_owned(), value.as_object()?);
         members::cte(value)?;
         if !members::list(value, "aliases")?.is_empty() {
             return None;

@@ -100,7 +100,6 @@ fn option_value(setting: &Setting) -> OptionValue {
             };
             (OptionValueOrigin::File, Some(location))
         }
-        Origin::Convention => (OptionValueOrigin::Convention, None),
         Origin::Default => (OptionValueOrigin::Default, None),
     };
     OptionValue {

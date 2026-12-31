@@ -1,20 +1,19 @@
-//! One segment: a DuckDB session that loads the project's macros, opens its inputs, runs the
-//! step's SQL and leaves its rows at its output boundary.
+//! One segment: a DuckDB session that opens its inputs, runs the step's SQL, which reads each one
+//! by a name of its own, and leaves its rows at its output boundary.
 
 use mergus_contracts::{Text, text};
 use mergus_ports::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
-    FileSystem, Operation, PortError, PostgresSource, SessionLock, SqlText, SqlValue, message,
-    quote_identifier, quote_qualified, sql,
+    FileSystem, Operation, PortError, PostgresSource, ResultColumn, SessionLock, SqlText, SqlValue,
+    message, quote_identifier, quote_qualified, sql,
 };
-use std::collections::BTreeMap;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 
 use arrow::datatypes::SchemaRef;
 
 use crate::checks::{declared, described};
 use crate::error::{refused, rejected};
-use crate::history::AS_OF;
+use crate::exact::{duckdb_type, unrepresentable};
 use crate::input::{Held, open_inputs};
 use crate::output::{StepResult, write_parquet, write_shared};
 use crate::transport::place;
@@ -25,29 +24,52 @@ use crate::{Boundary, EngineError, Transport};
 pub struct Segment {
     /// The step's SQL.
     pub sql: SqlText,
-    /// The values bound to its parameters, in order (MG-REQ-0007).
-    pub params: Vec<SqlValue>,
-    /// The text of each of the project's macro files, in the order they are loaded.
-    pub macros: Vec<String>,
-    /// The stores the tables of [`Segment::in_place`] are in, each attached read-only before the
-    /// macros.
+    /// The stores the views read, each attached read-only.
     pub catalogs: Vec<DuckLakeCatalog>,
     /// The snapshot every catalog is attached at; `None` attaches each at its latest.
     pub snapshot: Option<i64>,
-    /// The DuckDB files of the sources the SQL reads in place (MG-REQ-0517.1), each as
+    /// The DuckDB files of the sources the views read in place (MG-REQ-0517.1), each as
     /// `(alias, path, name)`: attached read-only as `alias`, with the name its errors give
     /// it.
     pub duckdb_files: Vec<(String, PathBuf, String)>,
-    /// The PostgreSQL sources the SQL reads in place, each attached read-only with the name
+    /// The PostgreSQL sources the views read in place, each attached read-only with the name
     /// its errors give it: the source and the reference of its secret, never its value.
     pub postgres: Vec<(PostgresSource, String)>,
-    /// The tables the SQL reads as `raw.<name>`, each as `(name, place)`: a view of the table at
-    /// `place`, the parts of its name from the alias its catalog or source is attached as.
-    pub in_place: Vec<(String, Vec<String>)>,
-    /// The boundaries the SQL reads, each as a table of its name.
+    /// The boundaries the views read, each as a table of its name.
     pub inputs: Vec<Table>,
+    /// What the SQL reads, by the names it reads them by (MG-REQ-0388).
+    pub views: Vec<View>,
     /// The step's output: its name, its declared columns and where its rows go.
     pub output: Table,
+}
+
+impl Segment {
+    /// The segment that runs `sql`, which reads nothing, into `output`.
+    #[must_use]
+    pub fn new(sql: SqlText, output: Table) -> Self {
+        Self {
+            sql,
+            catalogs: Vec::new(),
+            snapshot: None,
+            duckdb_files: Vec::new(),
+            postgres: Vec::new(),
+            inputs: Vec::new(),
+            views: Vec::new(),
+            output,
+        }
+    }
+}
+
+/// A name the SQL of a segment reads a table by.
+#[derive(Clone, Debug, PartialEq)]
+pub struct View {
+    /// The name.
+    pub name: String,
+    /// Where the table is: the alias its catalog or source is attached as, then its schema when
+    /// it has one, and its name there; or the name of an input of the segment.
+    pub place: Vec<String>,
+    /// The columns the SQL sees, each in the type it sees it in; it sees no other.
+    pub columns: SchemaRef,
 }
 
 /// A table at a boundary: an input a segment reads, or the output it writes.
@@ -63,17 +85,14 @@ pub struct Table {
 }
 
 /// Runs `segment` in a new in-memory DuckDB session of `database`: attaches each of its
-/// catalogs read-only and at its snapshot, so that the session cannot write to
-/// them, executes the built-in `as_of` macro (MG-REQ-0666), locks the session
-/// (MG-REQ-0134), then executes each macro text (MG-REQ-0643), opens each input, runs the
-/// SQL, conforms its rows
+/// catalogs read-only and at its snapshot, so that the session cannot write to them, locks the
+/// session (MG-REQ-0134), opens each input, makes each view, runs the SQL, conforms its rows
 /// to the declared output schema and writes them with the transport the plan recorded
 /// (MG-REQ-0633).
 ///
 /// Every declared schema is checked first. The step's result is described before it runs, and
 /// every declared column must have its declared type, or a type it widens exactly, even when
-/// there are no rows. A type a run holds as another one, such as `HUGEINT` as `DECIMAL(38,0)`,
-/// widens to it, and each of its values must fit (MG-REQ-0604.2).
+/// there are no rows.
 ///
 /// A shared-memory input is read as Arrow, conformed to its schema and appended to a table of
 /// its name; one that does not fit in the memory limit of a session of `database` is appended
@@ -105,13 +124,45 @@ pub struct Table {
 /// with [`EngineError::Sql`] (`MG-0708`) when DuckDB rejects the step's SQL or fails to
 /// compute its rows, naming the output; with [`EngineError::Boundary`] when a boundary file is not Arrow IPC; and with
 /// [`EngineError::Port`] when DuckDB or the file system fails. Fails with
-/// [`EngineError::Locked`] (`MG-0103`) when the locked session refuses a macro, an input or
-/// the step's SQL. Stops with
+/// [`EngineError::Locked`] (`MG-0103`) when the locked session refuses an input or the step's
+/// SQL. Stops with
 /// [`EngineError::Cancelled`] when `cancel` is set.
 pub fn run_segment(
     database: &dyn Database,
     files: &dyn FileSystem,
     segment: &Segment,
+    cancel: &CancelToken,
+) -> Result<(), EngineError> {
+    run(database, files, (segment, None), cancel)
+}
+
+/// A query that only its data say the columns of, such as a `PIVOT` without values, and what gives,
+/// by the ones it has, the SQL that the segment runs and the columns of its output; `None` when
+/// they are not the expected ones.
+pub type Shape<'a> = (
+    &'a SqlText,
+    &'a dyn Fn(&[ResultColumn]) -> Option<(SqlText, SchemaRef)>,
+);
+
+/// [`run_segment`], once the query of `shape` is described over the data of the inputs, with the
+/// SQL and the output that it gives.
+///
+/// # Errors
+///
+/// Fails as [`run_segment`] does, and with [`EngineError::OtherColumns`] when it has others.
+pub fn run_shaped_segment(
+    database: &dyn Database,
+    files: &dyn FileSystem,
+    (segment, shape): (&Segment, Shape<'_>),
+    cancel: &CancelToken,
+) -> Result<(), EngineError> {
+    run(database, files, (segment, Some(shape)), cancel)
+}
+
+fn run(
+    database: &dyn Database,
+    files: &dyn FileSystem,
+    (segment, shape): (&Segment, Option<Shape<'_>>),
     cancel: &CancelToken,
 ) -> Result<(), EngineError> {
     for table in segment.inputs.iter().chain([&segment.output]) {
@@ -120,7 +171,8 @@ pub fn run_segment(
     unless_cancelled(cancel)?;
     let held = Held::gather(database, files, segment, cancel)?;
     let ran = locked_session(database, segment, &held, cancel).and_then(|mut session| {
-        run_locked(session.as_mut(), (database, files), segment, &held, cancel)
+        let run = (segment, shape);
+        run_locked(session.as_mut(), (database, files), run, &held, cancel)
     });
     let removed = held.remove(files);
     // A failure of the segment is the one reported.
@@ -153,7 +205,6 @@ pub(crate) fn locked_session(
     }
     attach_in_place(session.as_mut(), segment)?;
     held.attach(session.as_mut())?;
-    session.execute(&AS_OF, &[])?;
     let mut lock = SessionLock::default();
     for input in &segment.inputs {
         if input.boundary.transport == Transport::Parquet
@@ -176,50 +227,81 @@ pub(crate) fn locked_session(
     Ok(session)
 }
 
-/// Runs the macros, inputs and SQL of `segment` in its locked `session`, and writes its
+/// Runs the inputs and the SQL of `segment` in its locked `session`, and writes its
 /// output.
 fn run_locked(
     session: &mut dyn DatabaseConnection,
     (database, files): (&dyn Database, &dyn FileSystem),
-    segment: &Segment,
+    (segment, shape): (&Segment, Option<Shape<'_>>),
     held: &Held,
     cancel: &CancelToken,
 ) -> Result<(), EngineError> {
-    let result = StepResult {
-        segment,
-        types: prepare(session, files, (segment, held), cancel)?,
-        cancel,
-    };
+    let shaped = prepare(session, files, (segment, shape, held), cancel)?;
+    let segment = shaped.as_ref().unwrap_or(segment);
+    let result = StepResult { segment, cancel };
     match segment.output.boundary.transport {
         Transport::SharedMemory => write_shared(session, files, &result),
         Transport::Parquet => write_parquet(session, database, files, &result),
     }
 }
 
-/// Runs the macros of `segment` in its locked `session`, opens its inputs and checks the
-/// described result of its SQL against its output: what comes before its rows are read. Returns
-/// the DuckDB type of each column of the result, by its declared name.
+/// Opens the inputs of `segment` in its locked `session`, makes its views and checks the
+/// described result of its SQL against its output: what comes before its rows are read. With a
+/// `shape`, returns the segment with the SQL and the output that it gives.
 pub(crate) fn prepare(
     session: &mut dyn DatabaseConnection,
     files: &dyn FileSystem,
-    (segment, held): (&Segment, &Held),
+    (segment, shape, held): (&Segment, Option<Shape<'_>>, &Held),
     cancel: &CancelToken,
-) -> Result<BTreeMap<String, String>, EngineError> {
-    for text in &segment.macros {
-        session.execute(&SqlText::external(text), &[])?;
-    }
+) -> Result<Option<Segment>, EngineError> {
     open_inputs(session, files, segment, held, cancel)?;
+    let output = &segment.output;
+    for view in &segment.views {
+        // It fails when there is no such table, or when it lacks a column.
+        create_view(session, view).map_err(|error| rejected(&output.name, error))?;
+    }
+    let mut shaped = shape.map(|_| segment.clone());
+    if let (Some((query, by_columns)), Some(segment)) = (shape, &mut shaped) {
+        let given = session.describe(query, &[]);
+        let given = given.map_err(|error| rejected(&output.name, error.into()))?;
+        let model = output.name.clone();
+        let shaped = by_columns(&given).ok_or(EngineError::OtherColumns { model })?;
+        (segment.sql, segment.output.schema) = shaped;
+    }
+    let segment = shaped.as_ref().unwrap_or(segment);
     let output = &segment.output;
     let describe = sql!("DESCRIBE {query}", query = segment.sql);
     let result = (text!("engine-duckdb-the-result"), true);
     // `DESCRIBE` is the first statement that runs the step's SQL: DuckDB failing it is
     // DuckDB rejecting that SQL.
-    described(session, &describe, &segment.params, output, result)
-        .map_err(|error| rejected(&output.name, error))
+    described(session, &describe, output, result).map_err(|error| rejected(&output.name, error))?;
+    Ok(shaped)
 }
 
-/// Attaches each source `segment` reads in place read-only, then makes each table it reads
-/// in place readable as `raw.<name>` (MG-REQ-0517.1). A source that cannot be attached is
+/// Makes `view` in `session`.
+fn create_view(session: &mut dyn DatabaseConnection, view: &View) -> Result<(), EngineError> {
+    let mut columns = Vec::with_capacity(view.columns.fields().len());
+    for field in view.columns.fields() {
+        let data_type = duckdb_type(field)
+            .map_err(|reason| unrepresentable(&view.name, field.name(), reason))?;
+        let name = quote_identifier(field.name());
+        columns.push(sql!(
+            "CAST({name} AS {data_type}) AS {name}",
+            name,
+            data_type
+        ));
+    }
+    let create = sql!(
+        "CREATE VIEW {name} AS SELECT {columns} FROM {table}",
+        name = quote_identifier(&view.name),
+        columns = SqlText::join(columns, &sql!(", ")),
+        table = quote_qualified(&view.place)
+    );
+    session.execute(&create, &[])?;
+    Ok(())
+}
+
+/// Attaches each source `segment` reads in place read-only (MG-REQ-0517.1). A source that cannot be attached is
 /// named, with the kind of the failure only: DuckDB's text can hold its connection.
 fn attach_in_place(
     session: &mut dyn DatabaseConnection,
@@ -244,22 +326,6 @@ fn attach_in_place(
                     reason: reason(&error),
                 },
             })?;
-    }
-    if segment.in_place.is_empty() {
-        return Ok(());
-    }
-    session.execute(&sql!("CREATE SCHEMA raw"), &[])?;
-    for (name, place) in &segment.in_place {
-        let parts: Vec<&str> = place.iter().map(String::as_str).collect();
-        let view = sql!(
-            "CREATE VIEW raw.{name} AS SELECT * FROM {table}",
-            name = quote_identifier(name),
-            table = quote_qualified(&parts)
-        );
-        // It fails when there is no such table, as the step's SQL would.
-        session
-            .execute(&view, &[])
-            .map_err(|error| rejected(&segment.output.name, error.into()))?;
     }
     Ok(())
 }
@@ -331,43 +397,4 @@ pub(crate) fn path_value(boundary: &Boundary) -> Result<SqlValue, EngineError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use mergus_contracts::{Text, text};
-    use mergus_ports::{Message, Operation, Place, PortError, PortName};
-
-    #[test]
-    fn mg_req_0153_a_catalog_that_refuses_access_says_so() {
-        let place = Place::new(PortName::FileSystem, Operation::Open, "/gold.db");
-        let error = super::not_attached(
-            Text::verbatim("gold"),
-            &PortError::AccessDenied(place.because("")),
-        );
-        assert!(error.to_string().contains("access to it was denied"));
-        assert_eq!(error.code(), Some("MG-0107"));
-    }
-
-    #[test]
-    fn mg_req_0153_a_source_that_is_not_attached_says_why_without_its_connection() {
-        let place = Place::new(PortName::Database, Operation::Open, "host=erp password=x");
-        let unavailable = PortError::ExtensionUnavailable {
-            extension: "ducklake".to_owned(),
-            host: "extensions.duckdb.org".to_owned(),
-            cache_dir: "/cache".into(),
-        };
-        let other = PortError::OtherEncryption {
-            encrypted: false,
-            catalog: "host=erp password=x".to_owned(),
-        };
-        for (error, expected) in [
-            (PortError::NotFound(place), text!("engine-duckdb-not-found")),
-            (unavailable, text!("engine-duckdb-no-extension")),
-            (other, text!("engine-duckdb-other-encryption")),
-            (
-                PortError::Failed(Message::said("host=erp password=x")),
-                text!("engine-duckdb-connection-failed"),
-            ),
-        ] {
-            assert_eq!(super::reason(&error), expected);
-        }
-    }
-}
+mod tests;

@@ -19,6 +19,7 @@ use mergus_project::ReadProject;
 use super::candidate::{self, Rows};
 use super::freshness::{self, Members};
 use super::place::{Place, ProdGold, crossed, left_out};
+use crate::freshness::published_names;
 use crate::{GoldTable, gold_capabilities, plan_levels};
 
 /// The engine of every gold table: the DuckLake adapter.
@@ -94,7 +95,7 @@ pub(super) fn tables(
     let left = left_out(read, &planned, start);
     planned.extend(left);
     let names: BTreeSet<&str> = planned.iter().map(|t| t.name.as_str()).collect();
-    let models: BTreeSet<String> = published_names(read).into_values().collect();
+    let models = published_names(read);
     let kept: Vec<Table> = previous
         .map(|manifest| manifest.tables.as_slice())
         .unwrap_or_default()
@@ -103,7 +104,7 @@ pub(super) fn tables(
         .filter(|table| {
             // A model the project no longer has leaves the publication (MG-REQ-0211.2); a
             // summary has no definition, and no model of the project (MG-REQ-0237).
-            table.definition.is_none() || models.contains(&table.name)
+            table.definition.is_none() || models.contains(table.name.as_str())
         })
         .filter(|table| !gold.is_some_and(|gold| gold.holds(table)))
         .cloned()
@@ -127,15 +128,6 @@ pub(super) fn tables(
         crossed,
         lineage,
     })
-}
-
-/// The published name of each gold model of `read`, by model.
-pub(super) fn published_names(read: &ReadProject) -> BTreeMap<&str, String> {
-    read.layout
-        .models
-        .iter()
-        .filter_map(|model| Some((model.name.as_str(), model.published_name()?)))
-        .collect()
 }
 
 /// One gold model of a plan, before its candidate is read.
@@ -185,10 +177,8 @@ pub(super) fn chosen(
         if plan.storage(&step.model) != Some(Storage::Published) {
             continue;
         }
-        let (Some(name), Some(definition)) = (
-            published.get(step.model.as_str()),
-            plan.definition(&step.model),
-        ) else {
+        let name = step.model.as_str();
+        let Some(definition) = plan.definition(name).filter(|_| published.contains(name)) else {
             continue;
         };
         let physical = physical_name(name, definition);
@@ -204,7 +194,7 @@ pub(super) fn chosen(
         let write = !from_prod && (step.action == StepAction::Compute || !same);
         let table = PlanTable {
             model: step.model.clone(),
-            name: name.clone(),
+            name: name.to_owned(),
             physical,
             definition: definition.to_owned(),
             fingerprint: step.fingerprint.clone(),

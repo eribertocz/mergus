@@ -14,6 +14,10 @@ mod moving_told;
 #[cfg(test)]
 mod references;
 #[cfg(test)]
+mod renaming;
+#[cfg(test)]
+mod renaming_told;
+#[cfg(test)]
 mod rollback;
 #[cfg(test)]
 #[path = "../../../mergus-ports/tests/scratch/mod.rs"]

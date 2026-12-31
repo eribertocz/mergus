@@ -1,0 +1,5 @@
+pauta: 1
+name: intermediate.stg_orders
+code: {duckdb: stg_orders.sql}
+key: [order_id]
+columns: {order_id: int64, customer: string, ordered_on: date, amount: "decimal(9,2)"}

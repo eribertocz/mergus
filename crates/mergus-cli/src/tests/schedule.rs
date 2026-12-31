@@ -3,12 +3,11 @@
 use std::path::Path;
 
 use mergus_ports::FileSystem;
-use mergus_ports::real::RealDatabase;
 use mergus_sim::SimFileSystem;
 use serde_json::Value;
 
 use super::ops::{FileOps, run_full};
-use super::{OPS_DATABASE, Outcome, ROOT, Setup, mergus, project, work};
+use super::{OPS_DATABASE, Outcome, ROOT, Setup, extended, mergus, project, work};
 
 const SCHEDULED: &str = "name = \"sales\"\n\
     [environments.staging.warehouse]\nlocation = \"/srv/staging\"\n\
@@ -23,13 +22,18 @@ fn scheduled() -> SimFileSystem {
             "code/sources/orders.toml",
             "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\nincremental = \"at\"\n",
         ),
+        (
+            "code/models/stg_orders.model.yaml",
+            "pauta: 1\nname: intermediate.stg_orders\ncode: {duckdb: stg_orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
         ("code/models/stg_orders.sql", "SELECT 1 AS id"),
     ])
 }
 
 /// Runs `mergus <args>` with the operations `ops`, which keep the state of the schedule.
 fn keeping(files: &SimFileSystem, ops: &FileOps, args: &[&str]) -> Outcome {
-    let database = RealDatabase::new(Path::new("/nonexistent"));
+    let database = extended();
     run_full(files, args, (ops, &database), 7)
 }
 
@@ -172,6 +176,11 @@ fn mg_req_0748_schedule_prints_only_its_runs() {
 fn mg_req_0731_fresh_on_a_table_without_raw_warns() {
     let files = project(&[
         ("code/project.toml", "name = \"sales\"\n"),
+        (
+            "code/models/gold/sales/calendar.model.yaml",
+            "pauta: 1\nname: gold.sales.calendar\ncode: {duckdb: calendar.sql}\n\
+             columns: {day: int32}\n",
+        ),
         ("code/models/gold/sales/calendar.sql", "SELECT 1 AS day"),
         (
             "code/models/gold/sales/mergus.toml",
@@ -195,8 +204,20 @@ fn mg_req_0731_fresh_without_python_says_so() {
     let files = project(&[
         ("code/project.toml", "name = \"sales\"\n"),
         (
+            "code/models/stg_forecast.model.yaml",
+            "pauta: 1\nname: intermediate.stg_forecast\n\
+             code: {python: {file: stg_forecast.py, function: stg_forecast}}\n\
+             columns: {id: int64}\n",
+        ),
+        (
             "code/models/stg_forecast.py",
-            "def model(ctx):\n    return ctx.ref(\"stg\")\n",
+            "def stg_forecast():\n    return None\n",
+        ),
+        (
+            "code/models/gold/sales/forecast.model.yaml",
+            "pauta: 1\nname: gold.sales.forecast\n\
+             inputs: {stg_forecast: intermediate.stg_forecast}\ncode: {duckdb: forecast.sql}\n\
+             columns: {id: int64}\n",
         ),
         (
             "code/models/gold/sales/forecast.sql",

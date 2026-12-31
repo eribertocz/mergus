@@ -13,10 +13,11 @@ use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess};
 use mergus_ports::{
     Database, DatabaseLocation, EntryKind, Environment, Extension, FileSystem, Process,
-    ProcessCommand, quote_literal, quote_qualified, sql,
+    ProcessCommand, quote_identifier, quote_literal, quote_qualified, sql,
 };
 
-use crate::support::{has_extensions, mergus, new_project, published_in, write};
+use crate::support::{declare, has_extensions, mergus, new_project, published_in, write};
+use mergus_sim::WrittenModel;
 
 /// The ids of the table `kept`: more than DuckLake keeps in the catalog itself, so that they are in
 /// a data file.
@@ -71,12 +72,13 @@ fn home(name: &str) -> PathBuf {
     );
     write(&root.join("code/seeds").join("codes.csv"), "id\n1\n2\n");
     write(&root.join("code/seeds").join("kept.csv"), &many());
-    let models = root.join("code/models").join("gold").join("sales");
-    write(
-        &models.join("codes.sql"),
-        "SELECT id FROM raw.seed__codes\n",
-    );
-    write(&models.join("kept.sql"), "SELECT id FROM raw.seed__kept\n");
+    for table in ["codes", "kept"] {
+        let (seed, id) = (format!("raw.seed__{table}"), ["id: int64"]);
+        let local = quote_identifier(seed.trim_start_matches("raw."));
+        let sql = sql!("SELECT id FROM {local}\n", local);
+        let gold = WrittenModel::sql(&format!("gold.sales.{table}"), &[&seed], &id, sql.as_str());
+        declare(&root, &[WrittenModel::external(&seed, &id), gold]);
+    }
     ran(&root, &["run"]);
     home
 }
@@ -185,10 +187,9 @@ pub fn committed(root: &Path) {
 
 /// Changes what the model `codes` of `root` gives, to ids from 11.
 fn change(root: &Path) {
-    let models = root.join("code/models").join("gold").join("sales");
     write(
-        &models.join("codes.sql"),
-        "SELECT id + 10 AS id FROM raw.seed__codes\n",
+        &root.join("code/models").join("codes.sql"),
+        "SELECT id + 10 AS id FROM seed__codes\n",
     );
 }
 
@@ -250,7 +251,7 @@ fn mg_req_0530_every_command_and_environment_reads_the_new_place() {
     let root = moved.join("shop");
     for args in [
         &["plan"][..],
-        &["preview", "codes"],
+        &["preview", "gold.sales.codes"],
         &["status"],
         &["audit", "gold.sales.codes", "--at", "2999-01-01T00:00:00Z"],
     ] {

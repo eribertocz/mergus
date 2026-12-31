@@ -344,6 +344,7 @@ fn no_base(plan: &SummaryPlan) -> PublishError {
     PublishError::Check {
         step: STEP,
         failure: StepFailure {
+            rule: None,
             name: plan.name.clone(),
             code: Some("MG-1304"),
             message: text!("publish-no-base", base = &plan.base, summary = &plan.name),

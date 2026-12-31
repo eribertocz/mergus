@@ -322,6 +322,7 @@ impl Checks {
     fn step(&self, step: PublicationStep) -> Result<(), StepFailure> {
         if self.fail == Some(step) {
             return Err(StepFailure {
+                rule: None,
                 name: step.to_string(),
                 code: None,
                 message: Text::verbatim(format!("the {step} failed")),

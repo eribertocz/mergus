@@ -1,19 +1,9 @@
 //! Stored intermediates in the plan (MG-REQ-0526.3, MG-REQ-0526.4).
 
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
-use mergus_plan::{Plan, PlanModel, PlanRequest, StoredTable, physical_name};
-use serde_json::Value;
+use mergus_plan::{Plan, PlanRequest, StoredTable, physical_name};
 
 use crate::common::{fingerprint_of, planned, request, shop};
-
-/// The shop project whose `stg_orders` has `materialize = true`.
-fn stored_shop() -> Vec<PlanModel> {
-    let mut models = shop();
-    models[0]
-        .config
-        .insert("materialize".to_owned(), Value::from(true));
-    models
-}
 
 /// The action and the reason of the step of `stg_orders` in `plan`.
 #[cfg(test)]
@@ -38,8 +28,9 @@ fn with_row(request: &PlanRequest, base: &Plan, fingerprint: &str, kept: bool) -
 fn mg_req_0526_3_the_row_of_a_stored_intermediate_decides_its_step() {
     let compute = (StepAction::Compute, StepReason::NoResult);
     let skip = (StepAction::Skip, StepReason::ResultAvailable);
-    let models = stored_shop();
-    let plain = request(&["stg_orders", "fact_sales"]);
+    let models = shop();
+    let mut plain = request(&["stg_orders", "fact_sales"]);
+    plain.stores = true;
     let base = planned(&models, &plain);
     let print = fingerprint_of(&base, "stg_orders");
     assert_eq!(step(&base), compute);
@@ -61,21 +52,11 @@ fn mg_req_0526_3_the_row_of_a_stored_intermediate_decides_its_step() {
     assert_eq!(step(&planned(&models, &kept)), skip);
     let kept = with_row(&plain, &base, "other", true);
     assert_eq!(step(&planned(&models, &kept)), compute);
-
-    // A model that is not stored takes its result from work, and never from a row.
-    let shop = shop();
-    let base = planned(&shop, &plain);
-    let print = fingerprint_of(&base, "stg_orders");
-    let row = with_row(&plain, &base, &print, false);
-    assert_eq!(step(&planned(&shop, &row)), compute);
-    let mut in_work = plain;
-    in_work.available.insert(print);
-    assert_eq!(step(&planned(&shop, &in_work)), skip);
 }
 
 #[test]
 fn mg_req_0526_3_a_stored_intermediate_left_out_is_not_stale() {
-    let models = stored_shop();
+    let models = shop();
     let plain = request(&["fact_sales"]);
     let base = planned(&models, &request(&["stg_orders"]));
     let stale = |request: &PlanRequest| -> Vec<String> {

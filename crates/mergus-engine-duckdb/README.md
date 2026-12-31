@@ -5,11 +5,10 @@ Execute DuckDB steps.
 ## What it does
 
 - Runs one segment (`Segment`) in its own in-memory DuckDB session, reached only through the
-  `Database` port (MG-REQ-0194): the step's SQL, its bound parameters (MG-REQ-0007), the
-  project's macro texts, its input tables and its output table (`Table`), each with its
-  declared schema.
-- Executes every macro text in each session before anything else, so every session that runs
-  a segment has the project's macros (MG-REQ-0643).
+  `Database` port (MG-REQ-0194): the step's SQL as it was written, its input
+  tables and its output table (`Table`), each with its declared schema.
+- Makes each table the SQL reads a view of the name it reads it by (`View`), with its declared
+  columns alone, each in its declared type (MG-REQ-0388).
 - Applies the transport the plan chose for each boundary (MG-REQ-0633, MG-REQ-0704):
   - `SharedMemory`: an Arrow IPC file in the run's work directory, written and read one
     record batch at a time through the streaming `FileSystem::create` and `FileSystem::open`
@@ -32,18 +31,13 @@ Execute DuckDB steps.
   the declared one widens exactly: a wider integer, `DOUBLE` for `FLOAT`, `DECIMAL(p',s)` for
   `DECIMAL(p,s)` with `p' >= p`), and the output is conformed before it is written. Decimals keep their precision, NULL stays NULL,
   and a value that would overflow or lose a digit is never rounded, truncated or cast.
-- Holds a result column of a type a run carries as another one in that one (MG-REQ-0604.2):
-  `HUGEINT` and `UHUGEINT` as `DECIMAL(38,0)`, `ENUM`, `UUID` and `JSON` as `VARCHAR`, an
-  untyped `NULL` as `INTEGER`. A value of more than 38 digits fails with `MG-0101`.
+- Carries every type of Pauta, lists, structs, maps, `UUID` and `JSON` included (MG-REQ-0604).
 - Removes a shared-memory boundary file whose write failed, so that no reader finds it
   truncated.
 - Keeps time zones: DuckDB's `TIMESTAMPTZ` keeps only the instant and gives it back in UTC,
   the zone of every session (MG-REQ-0605); a zoned column gets the declared zone back on the
   same instants. A column never gains or loses a zone.
 - Writes the declared columns even when the step returns no rows.
-- Executes the built-in table macro `as_of(table, ts)` (`AS_OF`) in every segment session,
-  before the project's macros: the version of each key valid at `ts`, with
-  `_valid_from <= ts AND ts < _valid_to`, without tombstones (MG-REQ-0666).
 - Applies one run of a history model (`apply_history`, `History`) to its history table in a
   session, in one transaction, creating the table on the first run with the model's columns
   followed by `_valid_from`, `_valid_to` (`TIMESTAMPTZ`), `_is_current` and `_is_deleted`

@@ -29,8 +29,14 @@ pub enum EngineError {
         /// DuckDB's message.
         message: Text,
     },
-    /// The locked session of the segment refused a text of the project: a macro, or the
-    /// step's SQL, asked for a file, a URL, an attach, an install, a load or a setting
+    /// The query of the step has not the columns that its caller expects, which only its data
+    /// say. Its rows were not read.
+    OtherColumns {
+        /// The model, the name of the segment's output.
+        model: String,
+    },
+    /// The locked session of the segment refused the step's SQL, which
+    /// asked for a file, a URL, an attach, an install, a load or a setting
     /// (MG-REQ-0134.1). DuckDB's text, which can quote a path or a URL, is not carried. No
     /// output was written; the run ends with exit code 6.
     Locked {
@@ -170,6 +176,7 @@ impl EngineError {
             }
             Self::CatalogNotAttached { code, .. } => *code,
             Self::Hash { .. }
+            | Self::OtherColumns { .. }
             | Self::DuckDbFileNotAttached { .. }
             | Self::PostgresNotAttached { .. }
             | Self::Cancelled => None,
@@ -187,6 +194,7 @@ impl Told for EngineError {
                 reason,
             } => text!("engine-duckdb-unrepresentable", table, column, reason),
             Self::Sql { model, message } => text!("engine-duckdb-sql", model, message),
+            Self::OtherColumns { model } => text!("engine-duckdb-other-columns", model),
             Self::Locked { model, access } => {
                 text!(
                     "engine-duckdb-locked",
@@ -252,7 +260,7 @@ displayed!(EngineError);
 /// MG-REQ-0134.1), else `error`.
 pub(crate) fn rejected(model: &str, error: EngineError) -> EngineError {
     match error {
-        EngineError::Port(error @ (PortError::Refused(_) | PortError::Failed(_))) => {
+        EngineError::Port(error @ (PortError::Refused { .. } | PortError::Failed(_))) => {
             EngineError::Sql {
                 model: model.to_owned(),
                 message: error.text(),

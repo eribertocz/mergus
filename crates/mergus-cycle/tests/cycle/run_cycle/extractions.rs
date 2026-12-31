@@ -18,7 +18,8 @@ fn mg_req_0704_extraction_that_does_not_end_stops_the_run() {
     assert_eq!(ended.unwrap(), None);
     let fails: Extraction<'_> = Box::new(|_cancel| {
         Err(StepFailure {
-            name: "raw.erp__sales".to_owned(),
+            rule: None,
+            name: "raw.sales".to_owned(),
             code: None,
             message: Text::verbatim("no network"),
         })

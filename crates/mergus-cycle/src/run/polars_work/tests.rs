@@ -4,15 +4,17 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use arrow::array::{ArrayRef, Int64Array, RecordBatch, TimestampMicrosecondArray};
-use arrow::datatypes::{DataType, Field, Schema, TimeUnit};
-use mergus_engine_polars::{Input, Output};
+use arrow::array::{
+    ArrayRef, AsArray, Decimal128Array, Int32Array, Int64Array, RecordBatch,
+    TimestampMicrosecondArray,
+};
+use arrow::datatypes::{DataType, Decimal128Type, Field, Int64Type, Schema, TimeUnit};
+use mergus_contracts::Text;
+use mergus_engine_polars::{Input, Output, PolarsError, StepFailure as Raised};
 use mergus_ports::{CancelToken, FileSystem, PortError};
 use mergus_sim::{SimFileSystem, SimPython};
 
-use super::{
-    Failed, PolarsModel, PolarsWork, ResultFile, StepContext, StoredResult, stored_schema,
-};
+use super::{Failed, PolarsModel, PolarsWork, ResultFile, StepContext, StoredResult};
 
 /// The result of a model is a file that the next model reads.
 #[test]
@@ -22,6 +24,7 @@ fn mg_req_0679_a_polars_result_is_the_input_of_the_next_model() {
     let result = || StoredResult {
         files: &files,
         path,
+        declared: None,
         writer: None,
     };
     let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, true)]));
@@ -56,6 +59,7 @@ fn mg_req_0180_a_stored_result_is_read_in_its_zone() {
     let mut output = StoredResult {
         files: &files,
         path,
+        declared: None,
         writer: None,
     };
     output.start(&stored.schema()).unwrap();
@@ -90,6 +94,8 @@ fn mg_req_0153_an_input_that_is_missing_or_damaged_keeps_its_kind() {
         },
         schemas: BTreeMap::from([("stg".to_owned(), Arc::new(Schema::empty()))]),
         raw: BTreeMap::new(),
+        output: None,
+        personal: false,
     };
     let failure = |inputs: &BTreeMap<String, PathBuf>| {
         let context = StepContext {
@@ -117,16 +123,98 @@ fn mg_req_0153_an_input_that_is_missing_or_damaged_keeps_its_kind() {
     assert!(matches!(opened, Some(PortError::Undecodable(_))));
 }
 
+/// MG-REQ-1038.2: what Python says of a model that may read personal data is not told: its values may
+/// be in it. The code of the failure stays.
 #[test]
-fn mg_req_0639_a_polars_result_is_stored_under_numbered_names() {
-    let schema = Schema::new(vec![
-        Field::new("nombre", DataType::Utf8, true),
-        Field::new("Nombre", DataType::Int64, false),
-        Field::new("id", DataType::Int64, true),
-    ]);
-    let stored = stored_schema(&schema);
-    let names: Vec<&str> = stored.fields().iter().map(|f| f.name().as_str()).collect();
-    assert_eq!(names, ["nombre", "Nombre_1", "id"]);
-    assert_eq!(stored.field(1).data_type(), &DataType::Int64);
-    assert!(!stored.field(1).is_nullable());
+fn mg_req_1038_2_what_python_says_of_personal_data_is_not_told() {
+    let (files, python) = (SimFileSystem::new(), SimPython::new());
+    let said = |personal, error: &PolarsError| {
+        let work = PolarsWork {
+            python: &python,
+            files: &files,
+            model: PolarsModel {
+                name: "orders".to_owned(),
+                module: PathBuf::from("/orders.py"),
+                lib: PathBuf::from("/lib"),
+                steps: Vec::new(),
+            },
+            schemas: BTreeMap::new(),
+            raw: BTreeMap::new(),
+            output: None,
+            personal,
+        };
+        let failure = work.failure(error);
+        (failure.code, failure.message.to_string().contains("ana"))
+    };
+    let step = PolarsError::StepFailed {
+        model: "orders".to_owned(),
+        step: "orders".to_owned(),
+        failure: Raised::Exception {
+            kind: "ValueError".to_owned(),
+            message: "ana is not a number".to_owned(),
+        },
+    };
+    let child = PolarsError::Child {
+        model: "orders".to_owned(),
+        reason: Text::verbatim("ana is not a number"),
+    };
+    let load = PolarsError::LoadFailed {
+        model: "orders".to_owned(),
+        file: "/orders.py".to_owned(),
+        kind: "NameError".to_owned(),
+        message: "ana is not defined".to_owned(),
+    };
+    for (error, code, told) in [
+        (&step, Some("MG-0627"), false),
+        (&child, None, false),
+        (&load, Some("MG-0628"), true),
+    ] {
+        assert_eq!(said(true, error), (code, told), "{error}");
+        assert_eq!(said(false, error), (code, true), "{error}");
+    }
+}
+
+/// A result is written with the declared columns, in their order and their types, whatever order
+/// and capitals the steps give them (MG-REQ-0604.4).
+#[test]
+fn mg_req_0604_a_polars_result_has_the_declared_columns() {
+    let declared = Arc::new(Schema::new(vec![
+        Field::new("Año", DataType::Int64, true),
+        Field::new("total", DataType::Decimal128(18, 2), true),
+    ]));
+    let total: ArrayRef = Arc::new(
+        Decimal128Array::from(vec![150])
+            .with_precision_and_scale(5, 2)
+            .unwrap(),
+    );
+    let year: ArrayRef = Arc::new(Int32Array::from(vec![2026]));
+    let given = RecordBatch::try_from_iter([("total", total), ("año", year)]).unwrap();
+    let files = SimFileSystem::new();
+    let path = Path::new("/result.arrow");
+    let mut output = StoredResult {
+        files: &files,
+        path,
+        declared: Some(declared.clone()),
+        writer: None,
+    };
+    output.start(&given.schema()).unwrap();
+    output.write(&given).unwrap();
+    output.finish().unwrap();
+    let input = ResultFile::new(&files, path).unwrap();
+    assert_eq!(input.schema(), declared);
+    let read: Vec<RecordBatch> = input.read(&[0, 1]).unwrap().map(Result::unwrap).collect();
+    let year = read[0].column(0).as_primitive::<Int64Type>().value(0);
+    let total = read[0].column(1).as_primitive::<Decimal128Type>().value(0);
+    assert_eq!((year, total), (2026, 150));
+
+    // A value that does not fit is an error, and not a NULL.
+    let narrow = Schema::new(vec![Field::new("año", DataType::Int8, true)]);
+    let mut output = StoredResult {
+        files: &files,
+        path,
+        declared: Some(Arc::new(narrow)),
+        writer: None,
+    };
+    output.start(&given.schema()).unwrap();
+    assert!(output.write(&given).is_err());
 }

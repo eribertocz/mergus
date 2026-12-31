@@ -199,7 +199,7 @@ fn models() -> impl Strategy<Value = (String, Vec<String>)> {
     let steps = proptest::collection::vec(step, 0..4);
     (steps, comments(), queries()).prop_map(|(steps, comment, last)| {
         let mut names: Vec<String> = steps.iter().map(|step| step.1.clone()).collect();
-        names.push(format!("_step{}", steps.len() + 1));
+        names.push(String::new());
         let steps: Vec<String> = steps
             .into_iter()
             .map(|(comment, name, columns, materialized, query)| {
@@ -324,13 +324,13 @@ proptest! {
     /// its own canonical text.
     #[test]
     fn mg_req_0157_sql_steps_round_trip((text, names) in models()) {
-        let steps = read_sql_steps("code/models/m.sql", &text).unwrap();
-        let read: Vec<&str> = steps.iter().map(|step| step.name.as_str()).collect();
+        let steps = read_sql_steps(&text).unwrap();
+        let read: Vec<&str> = steps.steps.iter().map(|step| step.name.as_str()).collect();
         prop_assert_eq!(read, names);
-        let canonical = canonical_sql("code/models/m.sql", &steps).unwrap();
-        let again = read_sql_steps("code/models/m.sql", &canonical).unwrap();
+        let canonical = canonical_sql(&steps).unwrap();
+        let again = read_sql_steps(&canonical).unwrap();
         prop_assert_eq!(&again, &steps);
-        prop_assert_eq!(canonical_sql("code/models/m.sql", &again).unwrap(), canonical);
+        prop_assert_eq!(canonical_sql(&again).unwrap(), canonical);
     }
 }
 

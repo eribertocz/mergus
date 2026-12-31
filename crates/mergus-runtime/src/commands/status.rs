@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use mergus_cycle::{ReadPorts, read_project};
 use mergus_ops::Checked;
-use mergus_project::{Configuration, read_configuration, read_layout};
+use mergus_project::{Configuration, read_configuration};
 use mergus_publish::current_manifest;
 
 use crate::Outcome;
@@ -56,24 +56,12 @@ pub(crate) fn document(
             text!("runtime-never-published", environment),
         )]));
     };
-    // The model of each published table; a layout that cannot be read names none, and each
-    // table is then its own model.
-    let models: BTreeMap<String, String> = read_layout(ports.files, &root)
-        .map(|layout| {
-            layout
-                .models
-                .iter()
-                .filter_map(|model| Some((model.published_name()?, model.name.clone())))
-                .collect()
-        })
-        .unwrap_or_default();
     let settings = settings(ports, &root)?;
     let database = ports.operations()?;
     let now = ports.clock.now();
     let breaches = breaches(ports, (&root, run_id), &seen, warnings);
     let checked = Checked {
         manifest: &manifest,
-        models: &models,
         breaches: &breaches,
         now,
     };
@@ -111,7 +99,7 @@ fn breaches(
         .unwrap_or_default()
 }
 
-/// The DuckDB of `ports`, which reads `macros/`.
+/// The DuckDB of `ports`.
 fn database_of<'p>(ports: &'p Ports<'_>) -> Option<&'p dyn mergus_ports::Database> {
     ports.database
 }

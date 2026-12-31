@@ -4,6 +4,8 @@
 //! real binary extracts it.
 
 #[cfg(test)]
+mod locks;
+#[cfg(test)]
 mod refused;
 #[cfg(test)]
 mod store;
@@ -15,7 +17,8 @@ use mergus_ports::{Environment, Process, ProcessCommand};
 use mergus_security::SecretRef;
 use serde_json::Value;
 
-use crate::support::{new_project, write};
+use crate::support::{declare, new_project, write};
+use mergus_sim::WrittenModel;
 
 /// The variable that holds the connection string of the container.
 const POSTGRES: &str = "MERGUS_E2E_POSTGRES";
@@ -26,7 +29,7 @@ const SOURCE: &str = "kind = \"database\"\nengine = \"postgresql\"\n\
                       incremental = \"updated_at\"\ndeletes = \"none\"\n";
 
 /// The orders above an amount.
-const MODEL: &str = "SELECT order_id, amount FROM raw.shop__mergus_e2e_orders WHERE amount > ";
+const MODEL: &str = "SELECT order_id, amount FROM mergus_e2e_orders WHERE amount > ";
 
 /// Runs `program` in `root` with `args` and the variables `env`, and returns what it printed.
 #[cfg(test)]
@@ -59,6 +62,7 @@ fn rows(root: &Path, connection: &str) -> Value {
     finished.next().unwrap()["rows"].clone()
 }
 
+// size: one server, from its container to the model that reads it
 #[test]
 fn mg_req_0107_postgresql_container_to_model() {
     let Some(connection) = RealEnvironment.var(POSTGRES) else {
@@ -66,9 +70,20 @@ fn mg_req_0107_postgresql_container_to_model() {
     };
     let root = new_project("containers");
     write(&root.join("code/sources").join("shop.toml"), SOURCE);
+    let raw = "raw.mergus_e2e_orders";
+    let columns = ["order_id: int64", "amount: decimal(9,2)"];
+    declare(&root, &[WrittenModel::external(raw, &columns)]);
     let model = |least: &str| {
-        let path = root.join("code/models").join("orders.sql");
-        write(&path, &format!("{MODEL}{least}"));
+        let sql = format!("{MODEL}{least}");
+        declare(
+            &root,
+            &[WrittenModel::sql(
+                "intermediate.orders",
+                &[raw],
+                &columns,
+                &sql,
+            )],
+        );
     };
     model("1");
     let psql = |sql: &str| {

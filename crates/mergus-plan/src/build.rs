@@ -14,12 +14,7 @@ use crate::definition::definitions;
 use crate::fingerprint::{FingerprintInputs, Results, fingerprint, is_reused};
 use crate::graph::Graph;
 use crate::incremental::{self, Fields, Refreshes};
-use crate::names::numbered_of;
-use crate::{Numbered, PlanError, PlanModel, PlanRequest, Storage, execution};
-
-/// The prefix of a macro among the inputs of a model, `macro:<name>` (MG-REQ-0644.2): an input
-/// of its fingerprint, valued by the caller's version, but not a table the step reads.
-pub(crate) const MACRO_INPUT: &str = "macro:";
+use crate::{PlanError, PlanModel, PlanRequest, Storage, execution};
 
 /// A plan: a `mergus_plan` document valid against its schema, identified by its hash
 /// (MG-REQ-0714). It cannot be changed once made.
@@ -28,7 +23,6 @@ pub struct Plan {
     document: MergusPlan,
     valid: ValidDocument,
     storage: BTreeMap<String, Storage>,
-    numbered: Vec<Numbered>,
     definitions: BTreeMap<String, String>,
     reused: BTreeSet<String>,
 }
@@ -52,29 +46,11 @@ impl Plan {
         &self.document.plan_id
     }
 
-    /// Where the result of the step of `model` is stored (MG-REQ-0656), or `None` when the
+    /// Where the result of the step of `model` is stored (MG-REQ-0389), or `None` when the
     /// plan has no step of that model.
     #[must_use]
     pub fn storage(&self, model: &str) -> Option<Storage> {
         self.storage.get(model).copied()
-    }
-
-    /// The models whose step produces stored output: published, or intermediate with
-    /// `materialize = true` (MG-REQ-0656).
-    #[must_use]
-    pub fn stored(&self) -> BTreeSet<String> {
-        self.storage
-            .iter()
-            .filter(|(_, storage)| **storage != Storage::NotStored)
-            .map(|(model, _)| model.clone())
-            .collect()
-    }
-
-    /// The output columns of the planned models stored under a numbered name, in the order
-    /// of the plan's steps, then of each model's steps and columns (MG-REQ-0639.4).
-    #[must_use]
-    pub fn numbered(&self) -> &[Numbered] {
-        &self.numbered
     }
 
     /// The definition hash of `model` (MG-REQ-1201.1), or `None` when the plan has no step
@@ -123,7 +99,7 @@ fn plan_graph(graph: &Graph<'_>, request: &PlanRequest) -> Result<Plan, PlanErro
     }
     let refreshes = incremental::resolve(graph, request)?;
     let fingerprints = fingerprints(graph, request)?;
-    let definitions = definitions(graph, request);
+    let definitions = definitions(graph);
     let results = Results {
         request,
         fingerprints: &fingerprints,
@@ -147,18 +123,11 @@ fn plan_graph(graph: &Graph<'_>, request: &PlanRequest) -> Result<Plan, PlanErro
     document.plan_id = plan_id(&validate(&document)?);
     let valid = validate(&document)?;
     let storage = storage_of(&document.steps, &refreshes);
-    let numbered = document
-        .steps
-        .iter()
-        .filter_map(|step| graph.models.get(step.model.as_str()).copied())
-        .flat_map(numbered_of)
-        .collect();
     let (definitions, reused) = planned_definitions(&document.steps, request, &definitions);
     Ok(Plan {
         document,
         valid,
         storage,
-        numbered,
         definitions,
         reused,
     })
@@ -179,7 +148,7 @@ fn fingerprints<'a>(
             continue;
         };
         let mut inputs: BTreeMap<String, Option<String>> = BTreeMap::new();
-        for input in &model.inputs {
+        for (local, input) in &model.inputs {
             let version = match (found.get(input.as_str()), request.versions.get(input)) {
                 (Some(upstream), _) => Some(upstream.clone()),
                 (None, Some(version)) => version.clone(),
@@ -190,26 +159,20 @@ fn fingerprints<'a>(
                     });
                 }
             };
-            inputs.insert(input.clone(), version);
+            inputs.insert(local.clone(), version);
         }
-        let given = [&request.parameters, &request.run_parameters];
-        let given = given.into_iter().filter_map(|all| all.get(&model.name));
-        let parameters: BTreeMap<String, Value> =
-            given.flat_map(|of_model| of_model.clone()).collect();
         let of = FingerprintInputs {
             code: &model.code,
             config: &model.config,
             inputs: &inputs,
-            parameters: &parameters,
             engines: &request.engines,
-            output_contract: None,
         };
         found.insert(name, fingerprint(&of));
     }
     Ok(found)
 }
 
-/// Where the result of each step is stored (MG-REQ-0656).
+/// Where the result of each step is stored (MG-REQ-0389).
 fn storage_of(steps: &[Step], refreshes: &Refreshes<'_>) -> BTreeMap<String, Storage> {
     steps
         .iter()
@@ -289,12 +252,7 @@ fn step(model: &PlanModel, print: String, group: i64, available: bool, fields: F
         model: model.name.clone(),
         model_id: model.model_id.clone(),
         fingerprint: print,
-        inputs: model
-            .inputs
-            .iter()
-            .filter(|input| !input.starts_with(MACRO_INPUT))
-            .cloned()
-            .collect(),
+        inputs: model.tables().map(str::to_owned).collect(),
         action,
         reason,
         refresh: StepRefresh::Full,

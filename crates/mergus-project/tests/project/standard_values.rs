@@ -18,7 +18,9 @@ fn read(kind: ConfigKind, text: &str) -> Result<(), LayoutError> {
     let root = Path::new("/project");
     fs.create_dir_all(&root.join("code/sources"))?;
     fs.create_dir_all(&root.join("code/models"))?;
-    fs.write(&root.join("code/models/orders.sql"), b"")?;
+    for (path, text) in crate::declared::model("gold.orders").files() {
+        fs.write(&root.join(path), text.as_bytes())?;
+    }
     fs.write(&root.join("code/project.toml"), b"name = \"sales\"\n")?;
     let path = match kind {
         ConfigKind::Project => "code/project.toml",
@@ -87,7 +89,7 @@ fn valid_values() {
     );
     assert_eq!(problems(ConfigKind::Source, &files), []);
     let folder = "[orders]\nfresh = \"1 day 12 hours\"\nwall_time = \"45 seconds\"\n\
-                  [orders.checks]\nfreshness = { day = \"6 hours\" }\n";
+                  [orders.warnings]\nfreshness = { day = \"6 hours\" }\n";
     assert_eq!(problems(ConfigKind::Folder, folder), []);
 }
 
@@ -228,8 +230,8 @@ const OF_MODEL: [Former; 3] = [
     ("fresh = \"6h\"", "orders.fresh", DURATION),
     ("wall_time = \"45s\"", "orders.wall_time", SECONDS),
     (
-        "checks.freshness = { day = \"1d\" }",
-        "orders.checks.freshness.day",
+        "warnings.freshness = { day = \"1d\" }",
+        "orders.warnings.freshness.day",
         DURATION,
     ),
 ];
@@ -277,4 +279,16 @@ fn flags_keep_the_short_form() {
     assert_eq!(parse_wall_time("2h"), Some(hours));
     assert_eq!(parse_wall_time("2 hours"), None);
     assert_eq!(parse_wall_time("2d"), None);
+}
+
+/// MG-REQ-0391.2: the parameters of a former version, of the project and of an environment.
+#[test]
+fn mg_req_0391_2_former_parameters_say_what_to_write() {
+    for text in [
+        "name = \"sales\"\n[parameters]\nlimit = 3\n",
+        "name = \"sales\"\n[environments.dev.parameters]\nlimit = 3\n",
+    ] {
+        let (_, _, _, message) = one(ConfigKind::Project, text);
+        assert!(message.contains("there are no parameters"), "{message}");
+    }
 }

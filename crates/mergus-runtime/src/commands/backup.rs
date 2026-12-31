@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use mergus_ports::Environment;
 use mergus_project::plain;
-use mergus_project::{ConfigFile, Configuration, Parameters, toml_to_json};
+use mergus_project::{ConfigFile, Configuration, toml_to_json};
 use mergus_upkeep::{CopyToVerify, PROJECT};
 
 use crate::Outcome;
@@ -148,7 +148,6 @@ fn written(ports: &Ports<'_>, root: &Path) -> Option<Configuration> {
     Some(Configuration {
         project,
         sources: Vec::new(),
-        parameters: Parameters::default(),
         own_store: None,
         environment: None,
     })

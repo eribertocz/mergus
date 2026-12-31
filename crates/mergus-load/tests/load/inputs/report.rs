@@ -96,14 +96,23 @@ fn mg_req_0408_run_reports_source_columns_equal_but_for_case() {
     let world = World::new(&[
         ("code/project.toml", "name = \"hr\"\n"),
         ("code/sources/erp.toml", PEOPLE),
-        ("code/models/people.sql", "SELECT id FROM raw.erp__people"),
+        (
+            "code/sources/people.model.yaml",
+            "pauta: 1\nname: raw.people\nexternal: true\ncolumns: {id: int64}\n",
+        ),
+        (
+            "code/models/people.model.yaml",
+            "pauta: 1\nname: intermediate.people\ninputs: {raw_people: raw.people}\n\
+             code: {duckdb: people.sql}\ncolumns: {id: int64}\n",
+        ),
+        ("code/models/people.sql", "SELECT id FROM raw_people"),
     ]);
     let project = world.read();
     let plan = world::plan(&project, &BTreeSet::new());
     let mut attach = |_: &Source, care: &SourceCare| Ok(people(care.budget().chunk_rows.get()));
     let inputs = world.inputs_with(&project, &plan, &mut attach);
     // The models see the raw names, before anything is loaded.
-    let columns = column_names(&inputs.columns()["raw.erp__people"]);
+    let columns = column_names(&inputs.columns()["raw.people"]);
     assert_eq!(
         columns[..3],
         ["id BIGINT", "City VARCHAR", "city_1 VARCHAR"]
@@ -122,9 +131,15 @@ fn mg_req_0420_run_reports_very_late_rows() {
         ("code/project.toml", "name = \"sales\"\n"),
         ("code/sources/erp.toml", SALES),
         (
-            "code/models/sales.sql",
-            "SELECT sale_id FROM raw.erp__sales",
+            "code/sources/sales.model.yaml",
+            "pauta: 1\nname: raw.sales\nexternal: true\ncolumns: {id: int64, sale_id: int64}\n",
         ),
+        (
+            "code/models/sales.model.yaml",
+            "pauta: 1\nname: intermediate.sales\ninputs: {raw_sales: raw.sales}\n\
+             code: {duckdb: sales.sql}\ncolumns: {sale_id: int64}\n",
+        ),
+        ("code/models/sales.sql", "SELECT sale_id FROM raw_sales"),
     ]);
     let all = ["sale_id", "amount", "updated_at", "removed"];
     let project = world.read();

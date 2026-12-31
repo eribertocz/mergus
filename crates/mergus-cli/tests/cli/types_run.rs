@@ -1,5 +1,5 @@
-//! MG-REQ-0604: a value of every type a run carries is the same everywhere, and a type no run
-//! carries is refused by every command, with a change that solves it. With the real binary,
+//! MG-REQ-0604.4: a value of every type of Pauta is the same everywhere, and a column of another
+//! type is refused by every command, with the cast that solves it. With the real binary,
 //! DuckLake, Menura and Polars: a test skips without them, unless `CI` is set; then it fails.
 // size: the value of each type and the columns of each refused one, in two tables
 
@@ -8,109 +8,106 @@
 use std::path::{Path, PathBuf};
 
 use arrow::array::AsArray;
-use mergus_ports::real::{RealDatabase, RealFileSystem};
-use mergus_ports::{
-    Database, DatabaseLocation, FileSystem, SqlText, SqlValue, quote_identifier, quote_literal,
-    quote_qualified, sql,
-};
+use mergus_ports::{SqlText, SqlValue, quote_identifier, quote_literal, quote_qualified, sql};
+use mergus_sim::WrittenModel;
 use serde_json::Value;
 
 use crate::new_rows_run::can_publish;
+use crate::polars_inputs_run::append;
 use crate::polars_run::polars_python;
-use crate::support::{has_extensions, mergus, new_project, run, store_of, texts, write};
+use crate::support::{declare, has_extensions, mergus, new_project, run, store_of, texts, write};
 
-/// A type as the model writes it.
+/// A type as the model declares it.
 struct Case {
     /// The name of its model and of its column in the readers.
     name: &'static str,
-    /// The DuckDB type of the column.
+    /// The type of Pauta.
+    pauta: &'static str,
+    /// The type DuckDB gives it.
     data_type: &'static str,
-    /// The type the result is held in, when it is another one (MG-REQ-0604.2).
-    held: Option<&'static str>,
     /// Its smallest and its largest value, as DuckDB writes them.
     values: [&'static str; 2],
 }
 
-const fn case(name: &'static str, data_type: &'static str, values: [&'static str; 2]) -> Case {
-    Case {
-        name,
-        data_type,
-        held: None,
-        values,
-    }
-}
-
-const fn as_other(
+const fn case(
     name: &'static str,
+    pauta: &'static str,
     data_type: &'static str,
-    held: &'static str,
     values: [&'static str; 2],
 ) -> Case {
     Case {
-        held: Some(held),
-        ..case(name, data_type, values)
+        name,
+        pauta,
+        data_type,
+        values,
     }
 }
 
 const NINES: &str = "99999999999999999999999999999999999999";
 const MINUS_NINES: &str = "-99999999999999999999999999999999999999";
 
-/// Every type of MG-REQ-0604.1, then those of MG-REQ-0604.2.
-const CASES: [Case; 28] = [
-    case("boolean", "BOOLEAN", ["false", "true"]),
-    case("tinyint", "TINYINT", ["-128", "127"]),
-    case("smallint", "SMALLINT", ["-32768", "32767"]),
-    case("integer", "INTEGER", ["-2147483648", "2147483647"]),
+/// Every type of Pauta.
+const CASES: [Case; 21] = [
+    case("boolean", "boolean", "BOOLEAN", ["false", "true"]),
+    case("tiny", "int8", "TINYINT", ["-128", "127"]),
+    case("small", "int16", "SMALLINT", ["-32768", "32767"]),
+    case("whole", "int32", "INTEGER", ["-2147483648", "2147483647"]),
     case(
-        "bigint",
+        "big",
+        "int64",
         "BIGINT",
         ["-9223372036854775808", "9223372036854775807"],
     ),
-    case("utinyint", "UTINYINT", ["0", "255"]),
-    case("usmallint", "USMALLINT", ["0", "65535"]),
-    case("uinteger", "UINTEGER", ["0", "4294967295"]),
-    case("ubigint", "UBIGINT", ["0", "18446744073709551615"]),
-    case("float", "FLOAT", ["-3.4028235e+38", "3.4028235e+38"]),
+    case(
+        "single",
+        "float32",
+        "FLOAT",
+        ["-3.4028235e+38", "3.4028235e+38"],
+    ),
     case(
         "double",
+        "float64",
         "DOUBLE",
         ["-1.7976931348623157e+308", "1.7976931348623157e+308"],
     ),
-    case("small_decimal", "DECIMAL(4,1)", ["-999.9", "999.9"]),
-    case("decimal", "DECIMAL(38,0)", [MINUS_NINES, NINES]),
+    case(
+        "small_decimal",
+        "decimal(4,1)",
+        "DECIMAL(4,1)",
+        ["-999.9", "999.9"],
+    ),
+    case(
+        "big_decimal",
+        "decimal(38,0)",
+        "DECIMAL(38,0)",
+        [MINUS_NINES, NINES],
+    ),
     case(
         "fraction",
+        "decimal(38,38)",
         "DECIMAL(38,38)",
         [
             "-.99999999999999999999999999999999999999",
             ".99999999999999999999999999999999999999",
         ],
     ),
-    case("varchar", "VARCHAR", ["", "zß水🦆"]),
-    case("blob", "BLOB", ["", "\\x00\\xFFa"]),
-    case("date", "DATE", ["5877642-06-25 (BC)", "5881580-07-10"]),
-    case("time", "TIME", ["00:00:00", "23:59:59.999999"]),
+    case("text", "string", "VARCHAR", ["", "zß水🦆"]),
+    case("bytes", "binary", "BLOB", ["", "\\x00\\xFFa"]),
     case(
+        "day",
+        "date",
+        "DATE",
+        ["5877642-06-25 (BC)", "5881580-07-10"],
+    ),
+    case("hour", "time", "TIME", ["00:00:00", "23:59:59.999999"]),
+    case(
+        "moment",
         "timestamp",
         "TIMESTAMP",
         ["290309-12-22 (BC) 00:00:00", "294247-01-10 04:00:54.775806"],
     ),
     case(
-        "timestamp_s",
-        "TIMESTAMP_S",
-        ["290309-12-22 (BC) 00:00:00", "294247-01-10 04:00:54"],
-    ),
-    case(
-        "timestamp_ms",
-        "TIMESTAMP_MS",
-        ["290309-12-22 (BC) 00:00:00", "294247-01-10 04:00:54.775"],
-    ),
-    case(
-        "timestamp_ns",
-        "TIMESTAMP_NS",
-        ["1677-09-22 00:00:00", "2262-04-11 23:47:16.854775806"],
-    ),
-    case(
+        "instant",
         "timestamptz",
         "TIMESTAMP WITH TIME ZONE",
         [
@@ -119,34 +116,51 @@ const CASES: [Case; 28] = [
         ],
     ),
     case(
-        "timestamptz_ns",
-        "TIMESTAMPTZ_NS",
-        ["1677-09-22 00:00:00+00", "2262-04-11 23:47:16.854775806+00"],
-    ),
-    as_other("hugeint", "HUGEINT", "DECIMAL(38,0)", [MINUS_NINES, NINES]),
-    as_other("uhugeint", "UHUGEINT", "DECIMAL(38,0)", ["0", NINES]),
-    as_other(
+        "identifier",
         "uuid",
         "UUID",
-        "VARCHAR",
         [
             "00000000-0000-0000-0000-000000000000",
             "ffffffff-ffff-ffff-ffff-ffffffffffff",
         ],
     ),
-    as_other("json", "JSON", "VARCHAR", ["{\"a\":[1,null]}", "\"z\""]),
+    case("document", "json", "JSON", ["{\"a\":[1,null]}", "\"z\""]),
+    case("list", "{list: int32}", "INTEGER[]", ["[]", "[1, 2]"]),
+    case(
+        "parts",
+        "{struct: {id: int32, name: string}}",
+        "STRUCT(id INTEGER, \"name\" VARCHAR)",
+        ["{'id': 1, 'name': a}", "{'id': 2, 'name': b}"],
+    ),
+    case(
+        "pairs",
+        "{map: {key: string, value: int32}}",
+        "MAP(VARCHAR, INTEGER)",
+        ["{a=1}", "{b=2}"],
+    ),
 ];
 
 /// The model of `case`: its smallest value, its largest one and none, by position.
-fn case_model(case: &Case) -> SqlText {
+fn case_model(case: &Case) -> WrittenModel {
     let [smallest, largest] = case.values.map(quote_literal);
-    sql!(
+    let sql = sql!(
         "SELECT position, value::{data_type} AS value FROM (VALUES (1, {smallest}), \
          (2, {largest}), (3, NULL)) AS v (position, value)",
         data_type = SqlText::external(case.data_type),
         smallest,
         largest
-    )
+    );
+    let columns = ["position: int32", &format!("value: {}", case.pauta)];
+    let name = format!("intermediate.t_{}", case.name);
+    WrittenModel::sql(&name, &[], &columns, sql.as_str())
+}
+
+/// The tables that both readers of the cases read, and the columns they give.
+fn read() -> (Vec<String>, Vec<String>) {
+    let inputs = CASES.iter().map(|it| format!("intermediate.t_{}", it.name));
+    let columns = CASES.iter().map(|it| format!("{}: {}", it.name, it.pauta));
+    let columns = std::iter::once("position: int32".to_owned()).chain(columns);
+    (inputs.collect(), columns.collect())
 }
 
 /// The gold model that reads every case by its position, in SQL.
@@ -185,11 +199,6 @@ fn from_py() -> String {
     }
     body.push_str("    return found.select(pl.all())\n");
     body
-}
-
-/// The file of the gold model `name` of `root`.
-fn gold(root: &Path, name: &str) -> PathBuf {
-    root.join("code/models").join("gold").join("t").join(name)
 }
 
 /// The rows of the gold table `table` of `root`, as text, by position, and the type of each
@@ -244,7 +253,7 @@ fn expected() -> Vec<Vec<Option<String>>> {
 
 /// The type each column of a reader is held in.
 fn held() -> Vec<String> {
-    let types = CASES.iter().map(|case| case.held.unwrap_or(case.data_type));
+    let types = CASES.iter().map(|case| case.data_type);
     std::iter::once("INTEGER")
         .chain(types)
         .map(str::to_owned)
@@ -273,30 +282,28 @@ fn preview(root: &Path, model: &str) -> (Vec<String>, Vec<Vec<Option<String>>>) 
 /// the interpreter `python`, `from_py`.
 fn typed_project(python: Option<&str>) -> PathBuf {
     let root = new_project("types");
-    let file = root.join("code/project.toml");
-    let mut project = String::from_utf8(RealFileSystem.read(&file).unwrap()).unwrap();
+    let (inputs, columns) = read();
+    let inputs: Vec<&str> = inputs.iter().map(String::as_str).collect();
+    let columns: Vec<&str> = columns.iter().map(String::as_str).collect();
     if let Some(python) = python {
-        project.push_str(&format!("\n[python]\ninterpreter = '{python}'\n"));
-        write(&gold(&root, "from_py.py"), &from_py());
+        let file = root.join("code/project.toml");
+        append(&file, &format!("\n[python]\ninterpreter = '{python}'\n"));
+        let code = from_py();
+        // Polars has neither of these: it gives their text.
+        let text = columns.iter().map(|column| match *column {
+            "identifier: uuid" => "identifier: string",
+            "document: json" => "document: string",
+            other => other,
+        });
+        let columns: Vec<&str> = text.collect();
+        let reader = ("from_py", code.as_str());
+        let reader = WrittenModel::python("gold.t.from_py", &inputs, &columns, reader);
+        declare(&root, &[reader]);
     }
-    write(&file, &project);
-    for case in &CASES {
-        let model = root
-            .join("code/models")
-            .join(format!("t_{}.sql", case.name));
-        write(&model, case_model(case).as_str());
-    }
-    write(&gold(&root, "from_sql.sql"), from_sql().as_str());
-    // The tests of a model read the candidate in the types stores.
-    let nulls = CASES.iter().map(|case| {
-        let name = quote_identifier(case.name);
-        sql!("(position = 3) = ({name} IS NULL)", name)
-    });
-    let nulls = SqlText::join(nulls, &sql!(" AND "));
-    write(
-        &gold(&root, "mergus.toml"),
-        &format!("[from_sql.checks]\nexpect = ['{nulls}']\n"),
-    );
+    let models: Vec<WrittenModel> = CASES.iter().map(case_model).collect();
+    declare(&root, &models);
+    let reader = WrittenModel::sql("gold.t.from_sql", &inputs, &columns, from_sql().as_str());
+    declare(&root, &[reader]);
     write(&root.join("code/ossie").join("latest"), "t.yaml\n");
     write(&root.join("code/ossie").join("t.yaml"), OSSIE);
     root
@@ -315,17 +322,17 @@ semantic_model:
         fields:
           - name: position
             expression: {dialects: [{dialect: ANSI_SQL, expression: position}]}
-          - name: hugeint
-            expression: {dialects: [{dialect: ANSI_SQL, expression: hugeint}]}
-          - name: timestamptz_ns
-            expression: {dialects: [{dialect: ANSI_SQL, expression: timestamptz_ns}]}
+          - name: big_decimal
+            expression: {dialects: [{dialect: ANSI_SQL, expression: big_decimal}]}
+          - name: instant
+            expression: {dialects: [{dialect: ANSI_SQL, expression: instant}]}
         custom_extensions:
           - vendor_name: COMMON
             data: '{"namespace": "menura", "version": 1, "access": {"mode": "roles", "roles": ["analyst"]}}'
 "#;
 
 #[test]
-fn mg_req_0604_1_2_a_value_of_every_type_is_the_same_everywhere() {
+fn mg_req_0604_4_a_value_of_every_type_is_the_same_everywhere() {
     let anywhere = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     if !has_extensions() || !can_publish() {
         return;
@@ -338,25 +345,24 @@ fn mg_req_0604_1_2_a_value_of_every_type_is_the_same_everywhere() {
     assert_eq!(rows, expected());
     if python.is_some() {
         assert_eq!(published(&root, "from_py").1, expected());
-        assert_eq!(preview(&root, "from_py").1, expected());
+        assert_eq!(preview(&root, "gold.t.from_py").1, expected());
     }
-    assert_eq!(preview(&root, "from_sql"), (held(), expected()));
+    assert_eq!(preview(&root, "gold.t.from_sql"), (held(), expected()));
     for case in &CASES {
-        let (types, rows) = preview(&root, &format!("t_{}", case.name));
-        assert_eq!(types[1], case.held.unwrap_or(case.data_type));
+        let (types, rows) = preview(&root, &format!("intermediate.t_{}", case.name));
+        assert_eq!(types[1], case.data_type);
         let values = case.values.map(|value| Some(value.to_owned()));
         let found: Vec<Option<String>> = rows.iter().map(|row| row[1].clone()).collect();
         let [smallest, largest] = values;
         assert_eq!(found, [smallest, largest, None], "{}", case.name);
     }
     // The readers alone run again, on the results kept.
-    write(
-        &gold(&root, "from_sql.sql"),
-        &format!("{} WHERE true", from_sql()),
-    );
+    let models = root.join("code/models");
+    let changed = format!("{} WHERE true", from_sql());
+    write(&models.join("from_sql.sql"), &changed);
     if python.is_some() {
         let changed = from_py().replace("pl.all()", "\"position\", pl.exclude(\"position\")");
-        write(&gold(&root, "from_py.py"), &changed);
+        write(&models.join("from_py.py"), &changed);
     }
     let (events, code, stderr) = run(&root, &[]);
     assert_eq!(code, Some(0), "{events:?}\n{stderr}");
@@ -368,59 +374,10 @@ fn mg_req_0604_1_2_a_value_of_every_type_is_the_same_everywhere() {
     assert!(
         computed
             .iter()
-            .all(|model| model.as_str().unwrap().starts_with("from_")),
+            .all(|model| model.as_str().unwrap().starts_with("gold.t.from_")),
         "{computed:?}"
     );
     assert_eq!(published(&root, "from_sql").1, expected());
-}
-
-/// The most common query, and the values a run converts from: an `ENUM` and an untyped `NULL`.
-#[test]
-fn mg_req_0604_2_a_sum_of_integers_runs() {
-    if !has_extensions() {
-        return;
-    }
-    let root = new_project("types-sum");
-    let model = root.join("code/models").join("sums.sql");
-    write(
-        &model,
-        "SELECT id % 2 AS k, sum(id) AS n, sum(sum(id)) OVER () AS total, NULL AS none, \
-         'b'::ENUM('a', 'b') AS kind FROM raw.seed__codes GROUP BY 1 ORDER BY 1",
-    );
-    runs(&root);
-    let (types, rows) = preview(&root, "sums");
-    let decimal = "DECIMAL(38,0)";
-    assert_eq!(types, ["BIGINT", decimal, decimal, "INTEGER", "VARCHAR"]);
-    let row = |cells: [&str; 3]| {
-        let [k, n, total] = cells.map(|cell| Some(cell.to_owned()));
-        vec![k, n, total, None, Some("b".to_owned())]
-    };
-    assert_eq!(rows, [row(["0", "8", "15"]), row(["1", "7", "15"])]);
-}
-
-#[test]
-fn mg_req_0604_2_a_value_of_more_than_38_digits_fails_the_step() {
-    if !has_extensions() {
-        return;
-    }
-    let root = new_project("types-overflow");
-    let sql = "SELECT 99999999999999999999999999999999999999::HUGEINT + max(id)::HUGEINT AS n \
-               FROM raw.seed__codes";
-    write(&root.join("code/models").join("big.sql"), sql);
-    let (events, code, stderr) = run(&root, &[]);
-    assert_eq!(code, Some(1), "{events:?}\n{stderr}");
-    let errors = errors(&events);
-    assert_eq!(errors.len(), 1, "{events:?}");
-    assert_eq!(errors[0]["code"], "MG-0101");
-    let message = errors[0]["message"].as_str().unwrap();
-    assert!(
-        message.contains("`big`") && message.contains("`n`"),
-        "{message}"
-    );
-    assert!(
-        message.contains("100000000000000000000000000000000000007"),
-        "{message}"
-    );
 }
 
 /// The error diagnostics of `events`.
@@ -429,171 +386,99 @@ fn errors(events: &[Value]) -> Vec<Value> {
     events.iter().filter(is_error).cloned().collect()
 }
 
-/// A value of each kind of type no run carries, with its type and the changes the message must
-/// propose, each of which solves it.
-const REFUSED: [(&str, &str, &[&str]); 14] = [
+/// A value of each kind of type that Pauta has not, or that does not fit in the declared one,
+/// with the declared type and the cast the message must propose, which solves it.
+const REFUSED: [(&str, &str, &str); 12] = [
+    ("sum(id)", "int64", "BIGINT"),
+    ("sum(id)", "decimal(38,0)", "DECIMAL(38,0)"),
+    ("any_value('b'::ENUM('a', 'b'))", "string", "VARCHAR"),
+    ("any_value(INTERVAL 1 DAY)", "string", "VARCHAR"),
+    ("any_value('101'::BIT)", "string", "VARCHAR"),
+    ("any_value('10:00:00+02'::TIMETZ)", "string", "VARCHAR"),
     (
-        "['a', 'b']",
-        "VARCHAR[]",
-        &["to_json(tags)", "unnest(tags)"],
+        "any_value('2026-01-01'::TIMESTAMP_NS)",
+        "timestamp",
+        "TIMESTAMP",
     ),
     (
-        "[1, 2]::INTEGER[2]",
-        "INTEGER[2]",
-        &["to_json(tags)", "unnest(tags)"],
+        "any_value([1, 2]::INTEGER[2])",
+        "{list: int32}",
+        "INTEGER[]",
     ),
-    ("{'a': 1}", "STRUCT(a INTEGER)", &["to_json(tags)"]),
-    ("MAP {'k': 1}", "MAP(VARCHAR, INTEGER)", &["to_json(tags)"]),
+    ("list(id)", "{list: int32}", "INTEGER[]"),
+    ("any_value('1')", "int32", "INTEGER"),
+    ("any_value(1::BIGINT)", "int32", "INTEGER"),
     (
-        "union_value(a := 1)",
-        "UNION(a INTEGER)",
-        &["to_json(tags)"],
+        "any_value(1.55::DECIMAL(3,2))",
+        "decimal(4,1)",
+        "DECIMAL(4,1)",
     ),
-    ("INTERVAL 1 DAY", "INTERVAL", &["CAST(tags AS VARCHAR)"]),
-    ("'101'::BIT", "BIT", &["CAST(tags AS VARCHAR)"]),
-    ("'1'::BIGNUM", "BIGNUM", &["CAST(tags AS VARCHAR)"]),
-    (
-        "'10:00:00+02'::TIMETZ",
-        "TIME WITH TIME ZONE",
-        &["CAST(tags AS VARCHAR)"],
-    ),
-    (
-        "'10:00:00.000000001'::TIME_NS",
-        "TIME_NS",
-        &["CAST(tags AS VARCHAR)"],
-    ),
-    ("1::VARIANT", "VARIANT", &["to_json(tags)"]),
-    ("[[1]]", "INTEGER[][]", &["to_json(tags)", "unnest(tags)"]),
-    (
-        "[{'a': 1}]",
-        "STRUCT(a INTEGER)[]",
-        &["to_json(tags)", "unnest(tags)"],
-    ),
-    ("[]", "\"NULL\"[]", &["to_json(tags)", "unnest(tags)"]),
 ];
 
-/// The one error the command `args` gives in `root`, with exit code 1.
-fn refused(root: &Path, args: &[&str]) -> Value {
-    let (events, code, stderr) = mergus(root, args);
-    assert_eq!(code, Some(1), "{args:?}: {events:?}\n{stderr}");
-    let errors = errors(&events);
-    assert_eq!(errors.len(), 1, "{args:?}: {events:?}");
-    errors[0].clone()
+/// A project whose one model `tagged` gives `value` as `tags`, declared of the type `pauta`.
+fn tag(root: &Path, value: &str, pauta: &str) {
+    let columns = ["\"n\": int64", &format!("tags: {pauta}")];
+    let value = SqlText::external(value);
+    let sql = sql!(
+        "SELECT count(*) AS n, {value} AS tags FROM seed__codes",
+        value
+    );
+    let seed = "raw.seed__codes";
+    let tagged = WrittenModel::sql("intermediate.tagged", &[seed], &columns, sql.as_str());
+    declare(
+        root,
+        &[WrittenModel::external(seed, &["id: int64"]), tagged],
+    );
 }
 
 #[test]
-fn mg_req_0604_3_a_type_no_run_carries_is_refused_with_a_change_that_runs() {
+fn mg_req_0604_4_another_type_is_refused_with_a_cast_that_runs() {
     if !has_extensions() {
         return;
     }
     let root = new_project("types-refused");
-    let model = root.join("code/models").join("tagged.sql");
-    for (value, data_type, changes) in REFUSED {
-        let first = sql!(
-            "WITH found AS (SELECT 1 AS id, {value} AS tags)\nSELECT id, ",
-            value = SqlText::external(value)
-        );
-        write(&model, &format!("{first}tags FROM found"));
-        let error = refused(&root, &["validate", "--json"]);
-        assert_eq!(error["code"], "MG-0657", "{error}");
-        let message = error["message"].as_str().unwrap();
-        for part in [
-            "`code/models/tagged.sql`",
-            "`tagged`",
-            "`tags`",
-            &format!("`{data_type}`"),
+    for (value, pauta, duckdb) in REFUSED {
+        tag(&root, value, pauta);
+        let cast = format!("CAST(tags AS {duckdb})");
+        for command in [
+            &["validate", "--json"][..],
+            &["plan", "--json"],
+            &["run", "--json"],
+            &["preview", "intermediate.tagged", "--json"],
         ] {
-            assert!(message.contains(part), "{part}: {message}");
+            let (events, code, stderr) = mergus(&root, command);
+            assert_eq!(code, Some(1), "{value} {command:?}: {events:?}\n{stderr}");
+            let errors = errors(&events);
+            assert_eq!(errors.len(), 1, "{value} {command:?}: {events:?}");
+            assert_eq!(errors[0]["code"], "MG-0661", "{events:?}");
+            assert_eq!(errors[0]["rule"], "T205", "{events:?}");
+            let message = errors[0]["message"].as_str().unwrap();
+            assert!(message.starts_with("`code/models/tagged.sql`"), "{message}");
+            assert!(message.contains(&cast), "{cast}: {message}");
         }
-        for command in ["plan", "run"] {
-            let found = refused(&root, &[command, "--json"]);
-            assert_eq!(found["message"], error["message"]);
-        }
-        let found = refused(&root, &["preview", "tagged", "--json"]);
-        assert_eq!(found["code"], "MG-0657", "{found}");
-        // Exactly what the message proposes, run after run.
-        let proposed: Vec<&str> = message
-            .split('`')
-            .filter(|part| part.ends_with(" AS tags"))
-            .collect();
-        assert_eq!(proposed.len(), changes.len(), "{message}");
-        for (proposed, change) in proposed.iter().zip(changes) {
-            assert_eq!(*proposed, format!("{change} AS tags"));
-            write(&model, &format!("{first}{proposed} FROM found"));
-            let (events, code, stderr) = mergus(&root, &["validate", "--json"]);
-            if data_type.ends_with("[][]") || data_type.ends_with(")[]") {
-                // One level less, whose own error proposes the next change.
-                assert!(code == Some(0) || *change == "unnest(tags)", "{events:?}");
-                continue;
-            }
-            assert_eq!(code, Some(0), "{proposed}: {events:?}\n{stderr}");
-            runs(&root);
-        }
+        // Exactly what the message proposes, over the value.
+        tag(&root, &cast.replace("tags", value), pauta);
+        runs(&root);
     }
 }
 
-/// A list between two steps of one model, and every refused column of a result, each once.
+/// Any type is allowed inside of a model.
 #[test]
-fn mg_req_0604_3_any_type_is_allowed_between_two_steps() {
+fn mg_req_0604_4_any_type_is_allowed_inside_of_a_model() {
     if !has_extensions() {
         return;
     }
     let root = new_project("types-steps");
-    let model = root.join("code/models").join("counted.sql");
-    let steps = "WITH lists AS (SELECT list(id) AS ids, map([1], [2]) AS m FROM raw.seed__codes)\n";
-    write(&model, &format!("{steps}SELECT len(ids) AS n FROM lists"));
-    runs(&root);
-    assert_eq!(preview(&root, "counted").1, [[Some("2".to_owned())]]);
-
-    // Raw is loaded now, so every command knows the columns of the seed.
-    write(
-        &model,
-        &format!("{steps}SELECT ids, 1 AS one, m AS \"My map\" FROM lists"),
+    let seed = "raw.seed__codes";
+    let sql = "WITH lists AS (SELECT list(id) AS ids, INTERVAL 1 DAY AS day FROM seed__codes)\n\
+               SELECT len(ids) AS total, CAST(epoch(day) AS BIGINT) AS seconds FROM lists";
+    let columns = ["total: int64", "seconds: int64"];
+    let counted = WrittenModel::sql("intermediate.counted", &[seed], &columns, sql);
+    declare(
+        &root,
+        &[WrittenModel::external(seed, &["id: int64"]), counted],
     );
-    for command in ["validate", "plan", "run"] {
-        let (events, code, stderr) = mergus(&root, &[command, "--json"]);
-        assert_eq!(code, Some(1), "{command}: {events:?}\n{stderr}");
-        let errors = errors(&events);
-        assert_eq!(errors.len(), 2, "{command}: {events:?}");
-        let message = |at: usize| errors[at]["message"].as_str().unwrap().to_owned();
-        assert!(message(0).contains("`BIGINT[]`"), "{}", message(0));
-        assert!(
-            message(1).contains("`to_json(\"My map\") AS \"My map\"`"),
-            "{}",
-            message(1)
-        );
-    }
-}
-
-/// The columns of a raw table are known from its last load, and before any load the type of
-/// a model that reads it is not.
-#[test]
-fn mg_req_0604_3_the_last_load_gives_the_types_of_raw() {
-    if !has_extensions() {
-        return;
-    }
-    let root = new_project("types-raw");
-    let database = RealDatabase::new(&root.join("cache"));
-    let location = DatabaseLocation::File(root.join("erp.duckdb"));
-    let mut erp = database.connect(&location).unwrap();
-    let table = sql!("CREATE TABLE orders AS SELECT 1::BIGINT AS id, 2::BIGINT AS amount");
-    erp.execute(&table, &[]).unwrap();
-    drop(erp);
-    let source = "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"erp.duckdb\"\n\n\
-                  [tables.orders]\nkey = \"id\"\n";
-    write(&root.join("code/sources").join("erp.toml"), source);
-    let model = root.join("code/models").join("amounts.sql");
-    let list = "SELECT list(amount) AS amounts FROM raw.erp__orders";
-    write(&model, list);
-    let (events, code, stderr) = mergus(&root, &["validate", "--json"]);
-    assert_eq!(code, Some(0), "{events:?}\n{stderr}");
-    write(&model, "SELECT sum(amount) AS amounts FROM raw.erp__orders");
     runs(&root);
-    write(&model, list);
-    for command in ["validate", "plan"] {
-        let error = refused(&root, &[command, "--json"]);
-        assert_eq!(error["code"], "MG-0657", "{command}: {error}");
-        let message = error["message"].as_str().unwrap();
-        assert!(message.contains("`BIGINT[]`"), "{command}: {message}");
-    }
+    let row = ["2", "86400"].map(|cell| Some(cell.to_owned()));
+    assert_eq!(preview(&root, "intermediate.counted").1, [row]);
 }

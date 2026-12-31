@@ -17,6 +17,7 @@ fn failing(model: &str, action: Action) -> TestResult {
         model: model.to_owned(),
         test: "unique(id)".to_owned(),
         action,
+        rule: None,
         failing_rows: 1,
         total_rows: 3,
         examples: Examples::NoKey,

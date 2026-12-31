@@ -36,7 +36,6 @@ fn row(fingerprint: &str, environment: &str, micros: i128) -> StoredRow {
         fingerprint: fingerprint.to_owned(),
         environment: environment.to_owned(),
         written_at: at(micros),
-        used_at: at(micros),
     }
 }
 
@@ -55,7 +54,7 @@ fn stored(tables: &IntermediateTables) -> (Vec<String>, Vec<i64>) {
     (names, values)
 }
 
-// size: one catalog: a table created, replaced with other columns, refused and used
+// size: one catalog: a table created, replaced with other columns, and refused
 #[test]
 fn mg_req_0526_2_table_and_row_are_replaced_together() {
     let dir = scratch();
@@ -109,11 +108,6 @@ fn mg_req_0526_2_table_and_row_are_replaced_together() {
             .unwrap()
     );
     assert_eq!(stored(&tables), (vec!["code".to_owned()], vec![]));
-
-    // MG-REQ-0526.3: a use moves the time.
-    tables.used(&[TABLE.to_owned()], at(20)).unwrap();
-    assert_eq!(tables.rows().unwrap()[0].used_at, at(20));
-    assert_eq!(tables.rows().unwrap()[0].written_at, at(2));
 
     // A cancelled run stores nothing more.
     let cancel = CancelToken::new();

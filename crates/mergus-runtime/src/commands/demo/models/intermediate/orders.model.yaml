@@ -1,0 +1,11 @@
+pauta: 1
+name: intermediate.orders
+description: The orders of the demo shop with an amount.
+inputs:
+  orders: raw.orders
+code: {duckdb: orders.sql}
+columns:
+  id: int64
+  ordered_on: date
+  amount: decimal(18,2)
+key: [id]
