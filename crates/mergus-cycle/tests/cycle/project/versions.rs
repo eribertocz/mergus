@@ -10,9 +10,11 @@ use mergus_contracts::time::rfc3339;
 use mergus_cycle::{CyclePorts, StepRequest, Stop, Version, preview_step, version_at, versions};
 use mergus_ports::real::RealClock;
 use mergus_ports::{
-    Clock as _, Database as _, DatabaseLocation, DuckLakeAccess, FileSystem as _, SqlText, Writer,
+    Clock as _, Database as _, DatabaseLocation, DuckLakeAccess, FileSystem as _, SqlText,
+    Timestamp, Writer,
 };
 use mergus_project::{VersionName, read_configuration};
+use mergus_sim::{ClockFaults, SimClock};
 
 use super::Machine;
 use super::computed::{SHOP, sold};
@@ -200,6 +202,16 @@ fn mg_req_0552_versions_named_by_number_or_date() {
     assert_eq!(time(RealClock::new().now().unix_nanos()), Ok(last));
     let zone = machine.view().unwrap().read.configuration.schedule();
     assert_eq!(day(&zone.day_of(at(0)).unwrap()), Ok(last));
+
+    // This instant is not to come.
+    let clock = SimClock::new(1, Timestamp::from_unix_nanos(at(0)), ClockFaults::default());
+    let ports = CyclePorts {
+        clock: &clock,
+        ..machine.ports()
+    };
+    let (read, now) = (machine.view().unwrap().read, VersionName::Instant(at(0)));
+    let found = version_at(&ports, &read, ("it", &now)).unwrap();
+    assert_eq!(found.number, last);
 
     // One that never was: a number, a day without one, a time before them all, and one to come.
     let oldest = rfc3339(at(4));

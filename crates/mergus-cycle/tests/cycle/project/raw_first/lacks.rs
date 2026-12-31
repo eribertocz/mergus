@@ -4,11 +4,17 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use mergus_cycle::{GoesOn, Loaded, Loading};
+use mergus_cycle::{GoesOn, Loaded, Loading, RawNow, days_since, raw_now};
 use mergus_ports::{Clock as _, FileSystem as _, Timestamp};
 
 use super::{GONE, Machine, asked, error, load, made, names, till, with};
 use crate::project::computed::sold;
+
+/// The text of the file `path` of the project.
+fn text_of(machine: &Machine, path: &str) -> String {
+    let text = machine.files.read(&machine.root().join(path)).unwrap();
+    String::from_utf8(text).unwrap()
+}
 
 /// The names that the models read `names` by.
 fn named(names: &[&str]) -> BTreeSet<String> {
@@ -124,8 +130,7 @@ fn mg_req_0755_2_an_optional_table_warns() {
         return;
     };
     let path = "code/sources/till.toml";
-    let declared = machine.files.read(&machine.root().join(path)).unwrap();
-    let declared = String::from_utf8(declared).unwrap();
+    let declared = text_of(&machine, path);
     let optional = declared.replace("[tables.t05]\n", "[tables.t05]\noptional = true\n");
     machine.write(path, &optional);
     let (_, loaded) = after(&machine, ("r1", 0), |_| ());
@@ -146,4 +151,88 @@ fn mg_req_0755_2_an_optional_table_warns() {
         told.contains("does not exist") && told.contains(used),
         "{told}"
     );
+}
+
+/// Says that `t05` and `t08` are optional and that `t08` and `t09` have a schedule of their own.
+fn with_exceptions(machine: &Machine) {
+    let path = "code/sources/till.toml";
+    let mut declared = text_of(machine, path);
+    for table in ["t05", "t08"] {
+        let named = format!("[tables.{table}]\n");
+        declared = declared.replace(&named, &format!("{named}optional = true\n"));
+    }
+    machine.write(path, &declared);
+    let shop = text_of(machine, "code/project.toml");
+    let trigger = "[[triggers]]\nname = \"own\"\nload = [\"t08\", \"t09\"]\ncron = \"0 6 * * *\"\n";
+    machine.write("code/project.toml", &format!("{shop}{trigger}"));
+}
+
+/// Declares a model that reads `t05`, `t07`, `t08` and `t09`.
+fn with_reader(machine: &Machine) {
+    let model = "pauta: 1\nname: intermediate.all\n\
+                 inputs: {t05: raw.t05, t07: raw.t07, t08: raw.t08, t09: raw.t09}\n\
+                 code: {duckdb: all.sql}\ncolumns: {id: int64}\n";
+    machine.write("code/models/all.model.yaml", model);
+    let sql = "SELECT id FROM t05 JOIN t07 USING (id) JOIN t08 USING (id) JOIN t09 USING (id)\n";
+    machine.write("code/models/all.sql", sql);
+}
+
+/// Raw as `status` tells it: the tables that a model reads and that fail, but for one that serves
+/// its older rows, by `optional` or by a schedule of its own, and one that a person accepted.
+#[test]
+fn mg_req_0754_3_what_raw_lacks_now() {
+    let Some(machine) = till("t05") else {
+        return;
+    };
+    with_exceptions(&machine);
+    let now = || raw_now(&machine.ports(), &machine.view().unwrap().read).unwrap();
+    assert_eq!(now(), RawNow::default());
+    with_reader(&machine);
+    let lacks = |table: &str, since: Timestamp| {
+        let found = now();
+        assert_eq!(found.missing.len(), 1, "{:?}", found.missing);
+        assert_eq!(found.missing[0].table, format!("raw.{table}"));
+        assert_eq!(found.missing[0].failing_since, since);
+        assert_eq!(found.missing[0].code.as_deref(), Some(GONE));
+        found.completed_at
+    };
+
+    // One that never loaded has no older rows.
+    let (since, _) = after(&machine, ("r1", 0), |_| ());
+    assert_eq!(lacks("t05", since), None);
+    made(&machine, "t05");
+    let (complete, _) = after(&machine, ("r2", 0), |_| ());
+    assert_eq!(now().missing, []);
+    assert_eq!(now().completed_at, Some(complete));
+    sold(
+        &machine,
+        &[
+            "DROP TABLE t05",
+            "DROP TABLE t07",
+            "DROP TABLE t08",
+            "DROP TABLE t09",
+        ],
+    );
+    let (since, _) = after(&machine, ("r3", 1), |_| ());
+    assert_eq!(lacks("t07", since), Some(complete));
+    after(&machine, ("r4", 1), |loading| {
+        loading.without = named(&["t07"]);
+        loading.read = Some(named(&["t07"]));
+    });
+    assert_eq!(now().missing, []);
+    assert!(now().completed_at > Some(complete));
+}
+
+#[test]
+fn mg_req_0754_3_the_days_that_a_table_fails_are_whole() {
+    let hour = 3_600_000_000_000;
+    let days = |since: i128, now: i128| {
+        let [since, now] = [since, now].map(|hours| Timestamp::from_unix_nanos(hours * hour));
+        days_since(since, now)
+    };
+    assert_eq!(
+        [days(5, 5), days(5, 28), days(5, 29), days(5, 78)],
+        [0, 0, 1, 3]
+    );
+    assert_eq!(days(78, 5), 0);
 }

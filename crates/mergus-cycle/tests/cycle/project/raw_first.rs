@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use mergus_cycle::{
-    Executed, GoesOn, Loaded, Loading, Run, RunError, Stop, WorkContext, run_loads,
+    Executed, GoesOn, Loaded, Loading, Run, RunError, Stop, WorkContext, forget_loads, run_loads,
 };
 use mergus_ports::{Clock as _, quote_identifier, sql};
 
@@ -223,13 +223,19 @@ fn mg_req_0753_5_a_load_by_name_goes_on_with_nothing() {
         with(&load(&machine, "r4", &never, on), "succeeded").len(),
         0
     );
-    machine
-        .clock
-        .advance(std::time::Duration::from_secs(12 * 3600));
-    assert_eq!(
-        with(&load(&machine, "r5", &never, on), "succeeded"),
-        names()
-    );
+    let loads = |run: &str, after: u64| {
+        let after = std::time::Duration::from_secs(after);
+        machine.clock.advance(after);
+        with(&load(&machine, run, &never, on), "succeeded")
+    };
+    assert_eq!(loads("r5", 12 * 3600 - 1), [""; 0]);
+    assert_eq!(loads("r6", 1), names());
+    // Once its models are published, nobody goes on with it.
+    assert_eq!(loads("r7", 0), [""; 0]);
+    forget_loads(&machine.ports(), &machine.work()).unwrap();
+    assert_eq!(loads("r8", 0), names());
+    forget_loads(&machine.ports(), &machine.work()).unwrap();
+    forget_loads(&machine.ports(), &machine.work()).unwrap();
 }
 
 /// A table that is needed loads only when it never did, and none leaves the last complete raw.
