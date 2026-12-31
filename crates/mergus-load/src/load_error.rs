@@ -20,8 +20,8 @@ pub enum LoadError {
     Parts(PortError),
     /// The disk has no room for what the load would read (`MG-0429`, MG-REQ-0469.5).
     NoRoom(#[from] NoRoom),
-    /// The run's cancel token was set between two chunks: the chunks committed stay for the
-    /// next load to resume (MG-REQ-0708, MG-REQ-0418.2).
+    /// The run's cancel token was set between two chunks: the parts kept stay for the next
+    /// load to go on from (MG-REQ-0708, MG-REQ-0469.2).
     Cancelled,
     /// A decision of the table pseudonymizes and the run resolved no `pii_key`
     /// (MG-REQ-1033.1). Nothing of the table was read.

@@ -271,7 +271,7 @@ fn mg_req_0406_a_run_says_what_its_loads_found() {
 
 /// A model stored in raw is not computed again when work holds no result of it.
 #[test]
-fn mg_req_0526_3_a_stored_result_is_not_computed_again() {
+fn mg_req_0531_2_a_stored_result_is_not_computed_again() {
     let mut machine = Machine::new(&[
         SHOP[0],
         SHOP[1],

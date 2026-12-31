@@ -32,7 +32,6 @@ load-passed-column = tabla { $source_name }.{ $table }: la columna nueva { $colu
 load-role-key = clave
 load-role-incremental = columna incremental
 load-role-deletes = columna de borrados
-load-source-not-attached = error interno: el origen `{ $source_name }` no está conectado
 load-stores-released = error interno: los almacenes de la ejecución están liberados
 load-attach-not-found = no se encontró
 load-attach-no-extension = su extensión de DuckDB no está disponible

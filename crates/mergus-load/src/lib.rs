@@ -13,14 +13,14 @@
 //! - [`expire_raw`] expires raw, as maintenance only, with [`raw_retention`]: the longest
 //!   retention of the sources that keep raw, 30 days by default.
 //!
-//! [`load_table`] loads an incremental table by chunks, each a commit, records it only once
-//! with its last commit, and resumes an interrupted load from its last committed chunk
-//! (MG-REQ-0412, MG-REQ-0413, MG-REQ-0415, MG-REQ-0418, MG-REQ-0420, MG-REQ-0143). It applies
-//! the source's `[pii]` decisions to every chunk before raw is written (MG-REQ-1031), with
+//! [`load_table`] reads a table by chunks, each kept as a part in the work folder until one
+//! commit writes them all with its record, and goes on after the last part of a load that was
+//! interrupted (MG-REQ-0469, MG-REQ-0412, MG-REQ-0413, MG-REQ-0415, MG-REQ-0420, MG-REQ-0143). It
+//! applies the source's `[pii]` decisions to every chunk before it is kept (MG-REQ-1031), with
 //! the key [`RunInputs::open`] resolves once, before any source is read (MG-REQ-1033.1).
 //!
 //! [`load_files`] loads a table of a `files` source: content decides what is read, each file
-//! read is one commit, the current table is defined by file, `mergus.load_files` records
+//! read is a part of one commit, the current table is defined by file, `mergus.load_files` records
 //! every file considered, and `mergus.raw_columns` the name each new raw column holds
 //! (MG-REQ-0453 to MG-REQ-0459).
 //!
@@ -98,7 +98,7 @@ pub use inputs::{
 };
 pub use load_error::LoadError;
 pub use mergus_adapter_ducklake::SqlCatalog;
-pub use parts::{LOADS_FOLDER, PartFiles, forget_parts, prune_parts};
+pub use parts::{LOADS_FOLDER, PartFiles, prune_parts};
 pub use raw_error::RawError;
 pub use raw_load::{Watermarks, load_raw};
 pub use raw_scan::measure_raw;

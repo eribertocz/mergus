@@ -61,7 +61,7 @@ fn branch(
     path.pop();
 }
 
-/// The version and the note of `node`.
+/// The version, the note and the older inputs of `node`.
 fn describe(node: &Value) -> Vec<Text> {
     let version = &node["version"];
     let mut words = Vec::new();
@@ -83,6 +83,7 @@ fn describe(node: &Value) -> Vec<Text> {
     if let Some(note) = node["note"].as_str() {
         words.push(text!("cli-note", note = recorded(note)));
     }
+    words.extend(super::status::older(node));
     words
 }
 

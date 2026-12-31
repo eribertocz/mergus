@@ -138,9 +138,9 @@ fn mg_req_0252_a_version_before_the_table_is_unavailable() {
     assert!(matches!(error, AdapterError::Storage(_)), "{error}");
 }
 
-/// MG-REQ-0902.3: a version of no row keeps its columns.
+/// MG-REQ-0906.4: a version of no row keeps its columns.
 #[test]
-fn mg_req_0902_3_a_table_of_no_row_keeps_its_schema() {
+fn mg_req_0906_4_a_table_of_no_row_keeps_its_schema() {
     let Some(mut adapter) = adapter() else {
         return;
     };

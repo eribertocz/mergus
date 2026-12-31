@@ -40,3 +40,42 @@ fn mg_req_0711_1_rows_replaced_are_committed_at_once() {
     assert_ne!(after, version);
     assert_eq!(ids(ops.read_at("raw.orders", &after).unwrap()), ["9"]);
 }
+
+/// MG-REQ-0469: the mark that takes the place of the one of a failure goes after the marks kept
+/// before it, in the same commit; a load that fails takes it back.
+#[test]
+fn mg_req_0469_a_mark_takes_the_place_of_another_in_the_next_commit() {
+    let (store, version) = filled();
+    let mut ops = Deferred::new(Box::new(store.clone()), Some(version.clone()), held());
+    let mark = |id: &str| stream(rows(&[("erp", "orders", id)]));
+    let key = ["id".to_owned()];
+    let replace = |ops: &mut Deferred<'_>, id: &str| {
+        let data = mark(id);
+        ops.write_rows("loads", Some(&version), &key, mark("2"), data)
+            .unwrap();
+    };
+    replace(&mut ops, "8");
+    assert!(ops.waits());
+    ops.discard().unwrap();
+    assert!(!ops.waits());
+
+    ops.write("loads", WriteMode::Append, mark("6")).unwrap();
+    replace(&mut ops, "9");
+    // Nothing of them is in the store until the commit.
+    assert_eq!(store.state().commits, [0; 0]);
+    let after = ops.commit().unwrap();
+    assert_eq!(store.state().commits.len(), 1);
+    let written: Vec<String> = ops
+        .take_committed()
+        .into_iter()
+        .flat_map(|(table, batch)| {
+            assert_eq!(table, "loads");
+            ids(stream(batch))
+        })
+        .collect();
+    assert_eq!(written, ["6", "9"]);
+    let orders = about("erp", "orders");
+    let found = ids(ops.read_rows_at("loads", &after, &orders).unwrap());
+    // This store replaces the whole table: what it holds after says that the mark went last.
+    assert_eq!(found.last().map(String::as_str), Some("9"));
+}

@@ -13,8 +13,8 @@ use mergus_load::{
 };
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
-    Database, DatabaseLocation, Environment, FileSystem, Operation, Place, PortError, PortName,
-    SqlValue, sql,
+    Clock as _, Database, DatabaseLocation, Environment, FileSystem, Operation, Place, PortError,
+    PortName, SqlValue, Timestamp, sql,
 };
 use mergus_project::Configuration;
 use mergus_security::{ExposeSecret as _, SecretRef};
@@ -55,8 +55,20 @@ fn with_secrets<T>(read: impl FnOnce(&CatalogSecrets<'_>) -> T) -> T {
 #[cfg(test)]
 pub(super) fn load(
     database: &RealDatabase,
-    (project, root): (&Configuration, &Path),
+    place: (&Configuration, &Path),
     id: &str,
+    rows: &[(i64, &str)],
+) -> Result<(), RawError> {
+    let start = Timestamp::from_unix_nanos(0);
+    load_from(database, place, (id, start), rows)
+}
+
+/// [`load`], of a load that began at `start` and ends now.
+#[cfg(test)]
+fn load_from(
+    database: &RealDatabase,
+    (project, root): (&Configuration, &Path),
+    (id, start): (&str, Timestamp),
     rows: &[(i64, &str)],
 ) -> Result<(), RawError> {
     let files = &RealFileSystem;
@@ -70,6 +82,7 @@ pub(super) fn load(
     };
     let mut load = orders(rows);
     id.clone_into(&mut load.load_id);
+    load.extracted_at = start;
     let clock = RealClock::new();
     load_raw((&mut store, None), &clock, &load, previous.as_ref(), &marks)?;
     Ok(())
@@ -144,6 +157,29 @@ fn mg_req_0711_1_a_token_is_the_last_load_that_changed_a_row() {
     // A load without a changed row keeps the token.
     load(&database, place, "l3", &[]).unwrap();
     assert_eq!(token().as_deref(), Some("l2"));
+}
+
+/// Two loads that overlap: the one that began first ends last, and its rows are those that raw
+/// holds. The token is its id, although the other one began after it.
+#[test]
+fn mg_req_0711_1_the_load_that_ended_last_gives_the_token() {
+    let Some((database, project, root)) = first_load() else {
+        return;
+    };
+    let place = (&project, root.as_path());
+    let inputs = BTreeSet::from(["raw.orders".to_owned()]);
+    let token = || {
+        with_check(&database, &project, &root, |check| {
+            let tokens = check.raw(&[], &inputs, None).unwrap().tokens;
+            tokens["raw.orders"].clone()
+        })
+    };
+    let now = RealClock::new().now();
+    load_from(&database, place, ("newer", now), &[(1, "CL")]).unwrap();
+    assert_eq!(token().as_deref(), Some("newer"));
+    let before = Timestamp::from_unix_nanos(now.unix_nanos() - 3_600_000_000_000);
+    load_from(&database, place, ("older", before), &[(1, "BO")]).unwrap();
+    assert_eq!(token().as_deref(), Some("older"));
 }
 
 /// The check asks the source for its newest rows only when `mergus.loads` says that it was

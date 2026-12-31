@@ -201,7 +201,10 @@ fn mg_req_1036_2_a_gold_model_is_checked_by_its_columns() {
         &["gold.sales.one"],
     ))
     .unwrap();
-    assert!(kept.contains("result.arrow` was not found"), "{kept}");
+    assert!(
+        kept.contains("two__4de322c5` cannot be described"),
+        "{kept}"
+    );
     assert_eq!(
         error(&plan(&read, &[], &["gold.sales.one", "gold.sales.two"])),
         None

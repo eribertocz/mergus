@@ -56,7 +56,6 @@ cycle-not-there-yet = `{ $table }` was not there yet in version { $version } of 
 cycle-no-version = the store has no version `{ $given }`: the oldest one kept is { $oldest }, of { $at }
 cycle-no-version-yet = the store has no version `{ $given }`: nothing was written in it yet
 cycle-list-versions = `mergus versions` lists the versions the store keeps.
-cycle-not-stored = its result cannot be stored in `intermediate.{ $table }`: { $message }
 cycle-clock = the clock is out of range
 cycle-computed-too = `{ $model }` is computed too: `{ $reader }` needs it and it has no current result
 cycle-not-selected = model `{ $model }` is published and not selected, and there is no result at hand with its current fingerprint; `{ $reader }` needs it: select it too, with `+{ $reader }`

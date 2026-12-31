@@ -69,7 +69,7 @@ mod withdrawn;
 pub use chain::{ChainError, Sealed, manifest_hash, seal};
 pub use encode::encode;
 pub use error::CatalogError;
-pub use freshness::{FreshnessError, TableFreshness, freshness, stale_at};
+pub use freshness::{FreshnessError, TableFreshness, freshness};
 pub use history::{ManifestAt, StoredManifest};
 pub use id::ManifestId;
 pub use layout::{DocumentId, DocumentKind};

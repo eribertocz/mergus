@@ -1143,8 +1143,7 @@ impl Command {
         matches!(self, Self::Validate | Self::Ls | Self::Plan)
     }
 
-    /// Whether the command opens operations, a pending record or a catalog store, so
-    /// that the state version is checked before it runs (MG-REQ-1541.2); `schema`,
+    /// Whether the command opens operations or a catalog store, so that the state version is checked before it runs (MG-REQ-1541.2); `schema`,
     /// `validate`, `explain` and the commands that only read or write project
     /// files do not check it.
     pub fn needs_state(self) -> bool {

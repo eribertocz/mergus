@@ -122,6 +122,7 @@ runtime-cannot-listen = el servidor no puede escuchar: { $error }
 runtime-pieces-not-json = el manifiesto de las piezas no es JSON: { $error }
 runtime-pieces-no-backend = el manifiesto de las piezas no nombra un `backend`
 runtime-did-not-start = la ejecución no se inició
+runtime-long-without-key = la tabla `{ $table }` del origen `{ $source }` no tiene `key` y su última carga duró { $minutes } minutos o más: cuando una carga suya se interrumpe, la siguiente empieza de nuevo
 runtime-fresh-without-raw = el modelo `{ $model }` tiene `fresh` y no lee ninguna tabla raw, así que el objetivo no tiene efecto: nunca le toca y nunca lo incumple
 runtime-guarantee = garantía de { $table }: { $guarantee } (nivel { $level })
 runtime-guarantee-because = { $guarantee }: { $reason }

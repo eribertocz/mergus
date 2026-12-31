@@ -73,12 +73,6 @@ fn target(text: &str) -> Option<Interval> {
     Interval::parse(text).filter(|target| target.shortest_unit() >= Unit::Minute)
 }
 
-/// The duration of a `fresh` target; `None` for any text that is not one.
-#[must_use]
-pub fn fresh_duration(text: &str) -> Option<Duration> {
-    target(text).map(|target| target.duration())
-}
-
 /// The gold tables of `read` with `fresh`, sorted by model. A table whose lineage passes
 /// through a `.py` model whose lineage `read` holds not, because the project's Python could
 /// not be started, is not judged (MG-REQ-0731.5).

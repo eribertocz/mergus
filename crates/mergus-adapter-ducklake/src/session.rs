@@ -117,11 +117,8 @@ impl DuckLakeSession {
         what: &str,
         mut work: impl FnMut(&mut dyn DatabaseConnection) -> Result<T, AdapterError>,
     ) -> Result<T, AdapterError> {
-        let signed = self.writer.as_ref().map(|writer| {
-            let run = json!({ RUN: writer.run_id }).to_string();
-            let values = [&writer.who, what, &run].map(|it| SqlValue::Text((*it).to_owned()));
-            (sql::sign(&self.alias), values)
-        });
+        let signed = self.writer.as_ref();
+        let signed = signed.map(|writer| signature(&self.alias, writer, what));
         transaction(self.connection().as_mut(), |connection| {
             if let Some((sign, values)) = &signed {
                 connection.execute(sign, values).map_err(port)?;
@@ -139,6 +136,16 @@ impl DuckLakeSession {
     pub(crate) fn tables(&self) -> &SqlText {
         &self.tables
     }
+}
+
+/// The statement, with its values, that says of the open transaction on the catalog attached as
+/// `alias` that `writer` asked for it and that it did `what`: its version keeps both
+/// (MG-REQ-0552.1).
+#[must_use]
+pub fn signature(alias: &str, writer: &Writer, what: &str) -> (SqlText, [SqlValue; 3]) {
+    let run = json!({ RUN: writer.run_id }).to_string();
+    let values = [&writer.who, what, &run].map(|it| SqlValue::Text((*it).to_owned()));
+    (sql::sign(alias), values)
 }
 
 /// How many times a transaction that other writers stopped is tried (MG-REQ-0532.4). Each try

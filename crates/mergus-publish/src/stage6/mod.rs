@@ -15,7 +15,6 @@ mod gold;
 mod gold_tests;
 mod integrity;
 mod intermediate;
-mod left;
 #[cfg(test)]
 mod options_tests;
 mod outputs;
@@ -56,7 +55,6 @@ pub use target::{PublishTarget, TargetError, publication_target, semantic_model,
 
 pub use gold::placed_today;
 pub use intermediate::store_results;
-pub use left::{LeftPorts, finish_publication};
 
 use crate::published_in;
 use crate::{

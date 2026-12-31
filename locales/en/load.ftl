@@ -32,7 +32,6 @@ load-passed-column = table { $source_name }.{ $table }: new column { $column } p
 load-role-key = key
 load-role-incremental = incremental column
 load-role-deletes = deletes column
-load-source-not-attached = internal error: source `{ $source_name }` is not attached
 load-stores-released = internal error: the stores of the run are released
 load-attach-not-found = it was not found
 load-attach-no-extension = its DuckDB extension is unavailable

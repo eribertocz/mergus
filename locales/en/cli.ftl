@@ -119,7 +119,21 @@ cli-schedule-pending = pending since { $since }: { $reasons }
 cli-schedule-pending-loads = loads pending: { $names }
 cli-schedule-retry = retry at { $at }, { $left } left
 cli-health = { $state }
+cli-older = `{ $table }` is of { $date }
+cli-missing = raw is not complete: `{ $table }` { $days ->
+    [0] fails since today
+    [one] has failed for 1 day
+   *[other] has failed for { $days } days
+    }
+cli-missing-code = raw is not complete: `{ $table }` { $days ->
+    [0] fails since today
+    [one] has failed for 1 day
+   *[other] has failed for { $days } days
+    } ({ $code })
+cli-raw-of = the reports show the data of { $date }
+cli-plan-unchanged = nothing changed: no model is to be computed
 cli-why-decision = decision: { $decision }
+cli-why-unchanged = nothing changed: its result is that of its inputs and its code
 cli-why-run = run: { $run_id }
 cli-why-reasons = reasons: { $reasons }
 cli-why-changed = changed inputs: { $inputs }

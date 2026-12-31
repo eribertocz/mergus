@@ -53,12 +53,26 @@ impl VersionRef {
     }
 
     /// Whether it is [`VersionRef::next`].
+    ///
+    /// ```
+    /// use mergus_adapter::VersionRef;
+    ///
+    /// assert!(VersionRef::next().is_next());
+    /// assert!(!VersionRef::new("7").is_next());
+    /// ```
     #[must_use]
     pub fn is_next(&self) -> bool {
         self.0 == NEXT
     }
 
     /// `text`, written about [`VersionRef::next`], once this version is that one.
+    ///
+    /// ```
+    /// use mergus_adapter::VersionRef;
+    ///
+    /// let about = format!("version {}", VersionRef::next().as_str());
+    /// assert_eq!(VersionRef::new("7").put_in(&about), "version 7");
+    /// ```
     #[must_use]
     pub fn put_in(&self, text: &str) -> String {
         text.replace(NEXT, &self.0)

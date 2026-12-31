@@ -5,12 +5,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use mergus_cycle::{RunLock, SharedLock, ended, shared_lock, shared_store};
-use mergus_load::store_of;
+use mergus_load::{open_store, store_of};
 use mergus_ports::real::RealClock;
-use mergus_project::{Configuration, Warehouse};
+use mergus_project::{Catalog, Configuration, Warehouse};
 use mergus_publish::{
-    Held, LeaseError, LeftPorts, PointerLease as _, Taker, acquire, finish_publication,
-    published_in,
+    Ending, Held, LeaseError, PointerLease as _, Taker, acquire, finish_left, published_in,
 };
 
 use crate::commands::args::Invocation;
@@ -139,13 +138,28 @@ pub(crate) fn end_left(
     let (Some(database), Ok(store)) = (ports.database, store) else {
         return Ok(Ok(()));
     };
-    let of_left = LeftPorts {
-        files: ports.files,
-        database,
-        clock: ports.clock,
-        adapter_clock: Arc::new(RealClock::new()),
+    if let Catalog::Sqlite { file } = &warehouse.catalog
+        && !ports.files.exists(file).unwrap_or(true)
+    {
+        return Ok(Ok(()));
+    }
+    let failed = |code, text| Ok(Err(Box::new(Diagnostic::of_code(code, text))));
+    let opened = open_store(database, ports.files, &store, Arc::new(RealClock::new()));
+    let mut store = match opened {
+        Ok(store) => store,
+        // As the loads of the run say it, which would open it next.
+        Err(error) => {
+            return failed(error.code().unwrap_or(STORE_FAILED), error.text());
+        }
     };
-    match finish_publication(&of_left, (&store, &warehouse), environment, held) {
+    let ending = Ending {
+        catalog: &published_in(ports.files, &warehouse),
+        environment,
+        location: &warehouse.location.display().to_string(),
+        clock: ports.clock,
+        lease: Some(held),
+    };
+    match finish_left(&ending, &mut store) {
         Ok(None) => Ok(Ok(())),
         Ok(Some(manifest)) => {
             let ended = text!(
@@ -156,10 +170,7 @@ pub(crate) fn end_left(
             output.progress(&ended)?;
             Ok(Ok(()))
         }
-        Err(error) => Ok(Err(Box::new(Diagnostic::of_code(
-            error.code(),
-            error.text(),
-        )))),
+        Err(error) => failed(error.code(), error.text()),
     }
 }
 

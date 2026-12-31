@@ -1,11 +1,11 @@
-//! Stage 6, the publication (MG-REQ-0901, MG-REQ-0902, MG-REQ-0502), the level and the
+//! Stage 6, the publication (MG-REQ-0901, MG-REQ-0906, MG-REQ-0502), the level and the
 //! guarantee of each gold table (MG-REQ-0911, MG-REQ-0522) and the expiry of gold within the
 //! rollback window (MG-REQ-0904), and the tests of the candidates before the commit
-//! (MG-REQ-0811, MG-REQ-0803, MG-REQ-0816), Menura's integrity checks on the committed version
-//! on a session that reads the pinned versions (MG-REQ-0234, MG-REQ-0235), which block the
+//! (MG-REQ-0811, MG-REQ-0803, MG-REQ-0816), Menura's integrity checks on the candidates and,
+//! for the tables kept, on their pinned versions (MG-REQ-0234, MG-REQ-0235), which block the
 //! publication under `strict_integrity` (MG-REQ-0805), and the quality each table carries,
 //! with the warnings it inherits through lineage (MG-REQ-0819), and the summaries built from
-//! the checks of kind `summary` in step 4 (MG-REQ-0237).
+//! the checks of kind `summary` (MG-REQ-0237).
 
 mod conform;
 mod error;

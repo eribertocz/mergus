@@ -14,7 +14,9 @@ RunReport {
         Extraction(
             StepFailure {
                 name: "raw.sales",
-                code: None,
+                code: Some(
+                    "MG-0408",
+                ),
                 rule: None,
                 message: "the database cannot run a statement: DuckDB failed: Catalog Error: Table with name sales does not exist!\nDid you mean \"sale\"?. `raw.sales` fails since today, so no model was computed",
             },

@@ -8,7 +8,9 @@ mod locks;
 #[cfg(test)]
 mod refused;
 #[cfg(test)]
-mod store;
+pub(crate) mod store;
+#[cfg(test)]
+mod transaction;
 
 use std::path::Path;
 

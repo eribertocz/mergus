@@ -238,8 +238,7 @@ mod tests {
 
     use super::*;
 
-    /// A load of a clock that went back has an id after the last one all the same
-    /// (MG-REQ-0418.2).
+    /// A load of a clock that went back has an id after the last one all the same.
     #[test]
     fn mg_req_0514_a_load_id_is_after_the_last() {
         let clock = |hours: i128| {

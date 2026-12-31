@@ -238,7 +238,7 @@ impl DuckLakeAdapter {
 
 /// The schema of the result of `query` on `connection`, from its description: DuckDB returns no
 /// batch for a result of no row, and a table restored from such a read keeps its columns
-/// (MG-REQ-0902.3).
+/// (MG-REQ-0906.4).
 pub(crate) fn described(
     connection: &mut dyn DatabaseConnection,
     query: &SqlText,

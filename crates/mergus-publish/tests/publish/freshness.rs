@@ -9,7 +9,7 @@ use mergus_cycle::{ReadPorts, read_project};
 use mergus_ops::FreshnessFacts;
 use mergus_ports::real::RealSqlParser;
 use mergus_ports::{FileSystem, Timestamp};
-use mergus_publish::{fresh_duration, fresh_tables, fresh_without_raw, judge};
+use mergus_publish::{fresh_tables, fresh_without_raw, judge};
 use mergus_sim::SimFileSystem;
 
 const HOUR: i128 = 3_600_000_000_000;
@@ -164,12 +164,6 @@ fn mg_req_0731_fresh_runs_only_with_new_data() {
     // A new check that brought no rows still makes the data fresh: nothing is due.
     let rechecked = checked(&[("orders", 5), ("items", 5)]);
     assert!(!judge(orders, &rechecked, at(6)).due);
-    assert_eq!(
-        fresh_duration("90 minutes"),
-        Some(Duration::from_secs(5400))
-    );
-    assert_eq!(fresh_duration("2 days"), Some(Duration::from_secs(172_800)));
-    assert_eq!(fresh_duration("6 seconds"), None);
 }
 
 #[test]

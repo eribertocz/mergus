@@ -35,6 +35,7 @@ arrow = { version = "60.2.0", default-features = false }
 divan = "0.1.21"
 # MG-REQ-0105: the snapshots.
 insta = { version = "1.49.0", default-features = false }
+mergus-adapter = { path = "../mergus-adapter" }
 mergus-adapter-ducklake = { path = "../mergus-adapter-ducklake" }
 # The tests read the manifest and the documents a run publishes (MG-REQ-0719).
 mergus-catalog = { path = "../mergus-catalog" }

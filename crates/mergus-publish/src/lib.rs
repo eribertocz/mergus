@@ -1,7 +1,10 @@
 //! Stage 6: judge the candidates and publish gold, catalog and manifest.
 //!
-//! [`publish`] runs the eight steps of MG-REQ-0901 in order, stopping at the first
-//! failure, the pointer last, so a run publishes every table or none (MG-REQ-0902); it is the
+//! [`publish`] tests the candidates, builds the summaries and runs the checks of Menura on them,
+//! then copies all of it to the store in one transaction, writes the documents and the manifest
+//! and moves the pointer, stopping at the first failure, so a run publishes every table or none
+//! (MG-REQ-0901, MG-REQ-0906). [`finish_left`] ends a publication that stopped after its commit
+//! (MG-REQ-0906.4). It is the
 //! only writer of gold (MG-REQ-0502). [`plan_levels`] gives each gold table its level at
 //! stage 2 (MG-REQ-0911), which the manifest stores, and [`guarantee`] its guarantee
 //! (MG-REQ-0522). [`expire_gold`] keeps every version a manifest inside the rollback window
@@ -9,8 +12,8 @@
 //! kind `summary`, on a session where [`pin_sources`] makes each source name read its pinned
 //! version: zero rows pass, only the row count is reported, and a check that errors or runs
 //! past [`CHECK_TIME_LIMIT`] is omitted with an `MG-0210` warning (MG-REQ-0234,
-//! MG-REQ-0235). Step 4 builds each summary from its check of kind `summary`, commits them
-//! in one more snapshot and runs their checks on it (MG-REQ-0237, MG-REQ-0258.2).
+//! MG-REQ-0235). Each summary is built from its check of kind `summary`, and its checks run on
+//! it, before the transaction (MG-REQ-0237, MG-REQ-0258.2).
 //!
 //! A run publishes with [`publish_run`] once stage 5 has no failed step (MG-REQ-0719): the gold
 //! models of the plan from their candidates, with the tests, the integrity checks of the
@@ -55,16 +58,15 @@ mod stage6;
 mod work_zone;
 
 pub use freshness::{
-    FRESH_WITHOUT_RAW, FreshTable, Judged, Lineage, Readers, add, breaches, fresh_duration,
-    fresh_tables, fresh_without_raw, judge, with_loads,
+    FRESH_WITHOUT_RAW, FreshTable, Judged, Lineage, Readers, add, breaches, fresh_tables,
+    fresh_without_raw, judge, with_loads,
 };
 pub use lease::{
     Detached, Ended, Held, LEASE_HELD, LEASE_LOST, LeaseError, PointerLease, Taker, acquire,
     live_for_reader,
 };
 pub use manifest_chain::{
-    BrokenManifest, ManifestChain, ManifestChainError, chain_from, current_manifest,
-    manifest_chain, stale_tables,
+    BrokenManifest, ManifestChain, ManifestChainError, chain_from, current_manifest, manifest_chain,
 };
 pub use mergus_menura::{
     Archive as MenuraArchive, Finder, Found, MenuraError, Origin as MenuraOrigin,
@@ -86,10 +88,10 @@ pub use schema_gate::{
     PublishedSchema, SCHEMA_GATE_FORCED, SchemaChange, SchemaForce, SchemaGateError, schema_gate,
 };
 pub use stage6::{
-    ColumnProfile, JudgedResults, LeftPorts, MonitorHistory, NoRecorder, PublishTarget,
-    QualityRecord, QualityRecorder, ResultPorts, RunPublication, StageTests, Stores, TargetError,
-    TestPlan, finish_publication, placed_today, publication_target, publish_run, published_results,
-    semantic_model, store_results, writable,
+    ColumnProfile, JudgedResults, MonitorHistory, NoRecorder, PublishTarget, QualityRecord,
+    QualityRecorder, ResultPorts, RunPublication, StageTests, Stores, TargetError, TestPlan,
+    placed_today, publication_target, publish_run, published_results, semantic_model,
+    store_results, writable,
 };
 pub use work_zone::{CANDIDATES, RESULT, RUNS, scratch_dir};
 

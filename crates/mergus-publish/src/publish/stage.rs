@@ -305,7 +305,7 @@ pub struct Stage6<'a> {
     /// The publisher lease the run holds, renewed once more immediately before the pointer
     /// moves (MG-REQ-0734.3); `None` when the run takes none.
     pub lease: Option<&'a dyn crate::PointerLease>,
-    /// Whether it replaces the stored intermediates of another environment (MG-REQ-0526.4).
+    /// Whether it replaces the stored intermediates of another environment (MG-REQ-0531.3).
     pub replaces_others: bool,
     /// The reason of each table in breach at publication, by name: its `health.status` is
     /// `stale` (MG-REQ-0259.3, MG-REQ-0732.2).

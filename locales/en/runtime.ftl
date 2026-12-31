@@ -119,6 +119,7 @@ runtime-cannot-listen = the server cannot listen: { $error }
 runtime-pieces-not-json = the manifest of the pieces is not JSON: { $error }
 runtime-pieces-no-backend = the manifest of the pieces names no `backend`
 runtime-did-not-start = the run did not start
+runtime-long-without-key = table `{ $table }` of source `{ $source }` has no `key` and its last load took { $minutes } minutes or more: when a load of it is interrupted, the next one begins again
 runtime-fresh-without-raw = model `{ $model }` has `fresh` and reads no raw table, so the target has no effect: it is never due and never in breach
 runtime-guarantee = guarantee { $table }: { $guarantee } (level { $level })
 runtime-guarantee-because = { $guarantee }: { $reason }

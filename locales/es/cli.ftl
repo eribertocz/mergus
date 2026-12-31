@@ -122,7 +122,21 @@ cli-schedule-pending = pendiente desde { $since }: { $reasons }
 cli-schedule-pending-loads = cargas pendientes: { $names }
 cli-schedule-retry = reintento a las { $at }, quedan { $left }
 cli-health = { $state }
+cli-older = `{ $table }` es del { $date }
+cli-missing = raw no está completo: `{ $table }` { $days ->
+    [0] falla desde hoy
+    [one] falla desde hace 1 día
+   *[other] falla desde hace { $days } días
+    }
+cli-missing-code = raw no está completo: `{ $table }` { $days ->
+    [0] falla desde hoy
+    [one] falla desde hace 1 día
+   *[other] falla desde hace { $days } días
+    } ({ $code })
+cli-raw-of = los informes muestran los datos del { $date }
+cli-plan-unchanged = nada cambió: no hay ningún modelo por calcular
 cli-why-decision = decisión: { $decision }
+cli-why-unchanged = nada cambió: su resultado es el de sus entradas y su código
 cli-why-run = ejecución: { $run_id }
 cli-why-reasons = motivos: { $reasons }
 cli-why-changed = entradas que cambiaron: { $inputs }

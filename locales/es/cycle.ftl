@@ -59,7 +59,6 @@ cycle-not-there-yet = `{ $table }` todavía no estaba en la versión { $version 
 cycle-no-version = el almacén no tiene la versión `{ $given }`: la más antigua que conserva es la { $oldest }, de { $at }
 cycle-no-version-yet = el almacén no tiene la versión `{ $given }`: todavía no se escribió nada en él
 cycle-list-versions = `mergus versions` lista las versiones que conserva el almacén.
-cycle-not-stored = su resultado no se puede guardar en `intermediate.{ $table }`: { $message }
 cycle-clock = el reloj está fuera de rango
 cycle-computed-too = `{ $model }` también se calcula: `{ $reader }` lo necesita y no tiene un resultado actual
 cycle-not-selected = el modelo `{ $model }` está publicado y no seleccionado, y no hay a mano un resultado con su huella actual; `{ $reader }` lo necesita: selecciónalo también, con `+{ $reader }`

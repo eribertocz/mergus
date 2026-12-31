@@ -6,7 +6,7 @@ use std::time::Duration;
 use mergus_ports::Clock as _;
 use mergus_runtime::Outcome;
 
-use super::loaded::{operations_say, sell};
+use super::loaded::{operations_change, operations_say, sell};
 use super::running::SHOP;
 use super::{Machine, ask, assert_story, flag, option, word};
 
@@ -238,6 +238,33 @@ fn mg_req_0756_raw_loads_although_models_fail() {
     ask!(machine, load, LoadRequest);
     ask!(machine, run, RunRequest);
     assert_story!(machine, "models_fail");
+}
+
+/// `validate` says that a table begins again, once a load of it took long and until it has a key.
+#[test]
+fn mg_req_0469_3_a_long_table_without_a_key_is_told() {
+    let Some(mut machine) = shop() else {
+        return;
+    };
+    let directory = machine.directory.display().to_string().replace('\\', "/");
+    let [_, (bank, declared)] = connections(&directory);
+    machine.write(bank, &declared.replace("key = \"id\"\n", ""));
+    ask!(machine, run, RunRequest);
+    let told = |machine: &mut Machine| {
+        let told = machine.story.borrow().len();
+        ask!(machine, validate, ValidateRequest);
+        let said = machine.story.borrow_mut().split_off(told);
+        said.matches("\"code\":\"MG-0430\"").count()
+    };
+    assert_eq!(told(&mut machine), 0);
+    operations_change(
+        &machine,
+        "UPDATE operations.loads SET started_at = \
+             strftime(finished_at::TIMESTAMP - INTERVAL 11 MINUTE, '%Y-%m-%dT%H:%M:%S.%gZ')",
+    );
+    assert_eq!(told(&mut machine), 1);
+    machine.write(bank, &declared);
+    assert_eq!(told(&mut machine), 0);
 }
 
 #[test]

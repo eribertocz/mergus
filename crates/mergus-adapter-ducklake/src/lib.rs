@@ -37,7 +37,7 @@ pub use error::DuckLakeError;
 pub use files::file_bytes;
 pub use intermediate::{IntermediateTables, StoredRow};
 pub use opening::{opening, opening_statements};
-pub use session::DuckLakeSession;
+pub use session::{DuckLakeSession, signature};
 pub use sql::{in_utc, parts as schema_and_name, qualified as qualified_table, storage_type};
 pub use sql_catalog::SqlCatalog;
 pub use store::{STORE, manifest_location, store_catalog, store_code};

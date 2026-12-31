@@ -418,23 +418,6 @@ impl RecordBatchReader for Rows {
     }
 }
 
-/// Deletes what an unfinished load of `table` of `source` read, in every environment of `loads`,
-/// the folder [`LOADS_FOLDER`] of a work folder: the table changed otherwise than by a load.
-///
-/// # Errors
-///
-/// Fails with the [`PortError`] of a folder that cannot be listed or deleted.
-pub fn forget_parts(
-    files: &dyn FileSystem,
-    loads: &Path,
-    (source, table): (&str, &str),
-) -> Result<(), PortError> {
-    for environment in environments(files, loads)? {
-        remove(files, &environment.join(folder_name(source, table)))?;
-    }
-    Ok(())
-}
-
 /// Deletes what unfinished loads read of tables that are not among `declared`, each a source
 /// and its table, in every environment of `loads` (MG-REQ-0469.4).
 ///

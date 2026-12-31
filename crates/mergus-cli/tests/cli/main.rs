@@ -21,6 +21,7 @@ mod new_rows_kinds;
 mod new_rows_run;
 mod no_metrics;
 mod one_store;
+mod one_transaction_run;
 mod pauta_run;
 mod pii_gate_run;
 mod polars_inputs_run;

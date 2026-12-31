@@ -58,7 +58,7 @@ impl Told for PublicationStep {
 
 displayed!(PublicationStep);
 
-/// Why stage 6 stopped. The pointer did not move: the run published nothing (MG-REQ-0902).
+/// Why stage 6 stopped. The pointer did not move: the run published nothing (MG-REQ-0906).
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum PublishError {
