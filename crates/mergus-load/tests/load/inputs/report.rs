@@ -39,13 +39,13 @@ fn text(values: [&str; 3]) -> ArrayRef {
     Arc::new(StringArray::from(values.to_vec()))
 }
 
-/// `people` with the columns `id`, `City` and `city`, holding one row read in chunks of
+/// `people` with the columns `id`, `City` and `third`, holding one row read in chunks of
 /// `chunk` rows, attached as `erp` to a simulated database.
 #[cfg(test)]
-fn people(chunk: u32) -> AttachedSource {
+fn people(chunk: u32, third: &str) -> AttachedSource {
     let database = SimDatabase::new(1, DatabaseFaults::default());
     let described = RecordBatch::try_from_iter([
-        ("column_name", text(["id", "City", "city"])),
+        ("column_name", text(["id", "City", third])),
         ("column_type", text(["BIGINT", "VARCHAR", "VARCHAR"])),
     ])
     .unwrap();
@@ -67,6 +67,13 @@ fn people(chunk: u32) -> AttachedSource {
         ),
     ])
     .unwrap();
+    if third != "city" {
+        // Its name is enough for it not to be read.
+        let rows = rows.project(&[0, 1]).unwrap();
+        let select = "SELECT \"id\", \"City\" FROM \"erp\".\"people\" ORDER BY \"id\" LIMIT ?";
+        let limit = SqlValue::Integer(i64::from(chunk));
+        database.record_query(select, vec![limit], vec![rows]);
+    }
     let select = "SELECT \"id\", \"City\", \"city\" AS \"city_1\" FROM \"erp\".\"people\" \
                   ORDER BY \"id\" LIMIT ?";
     let limit = SqlValue::Integer(i64::from(chunk));
@@ -105,7 +112,7 @@ fn mg_req_0408_run_reports_source_columns_equal_but_for_case() {
         ("code/models/people.sql", "SELECT id FROM raw_people"),
     ]);
     let project = world.read();
-    let attach = |_: &Source, care: &SourceCare| Ok(people(care.budget().chunk_rows.get()));
+    let attach = |_: &Source, care: &SourceCare| Ok(people(care.budget().chunk_rows.get(), "city"));
     let report = extracted(&world.loads_with(&project, Box::new(attach)));
     let schema = world.store.latest("raw.people").schema();
     let names: Vec<&String> = schema.fields().iter().map(|field| field.name()).collect();
@@ -115,6 +122,23 @@ fn mg_req_0408_run_reports_source_columns_equal_but_for_case() {
         ["people: city is stored as city_1, because City exists"]
     );
     assert!(report.late.is_empty());
+}
+
+/// MG-REQ-0406.2: the run is told each column that its loads held.
+#[test]
+fn mg_req_0406_2_the_columns_held_reach_the_run() {
+    let world = World::new(&[
+        ("code/project.toml", "name = \"hr\"\n"),
+        ("code/sources/erp.toml", PEOPLE),
+    ]);
+    let project = world.read();
+    let attach =
+        |_: &Source, care: &SourceCare| Ok(people(care.budget().chunk_rows.get(), "email"));
+    let loads = world.loads_with(&project, Box::new(attach));
+    world::run_all(&loads).unwrap();
+    let held = loads.detected().held;
+    let held: Vec<&str> = held.iter().map(|held| held.column.as_str()).collect();
+    assert_eq!(held, ["email"]);
 }
 
 #[test]

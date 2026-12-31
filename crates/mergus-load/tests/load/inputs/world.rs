@@ -148,13 +148,35 @@ impl World {
         attach: Box<Attach<'a>>,
     ) -> RawLoads<'a> {
         let stores = InputStores {
+            pii_key,
+            ..self.stores()
+        };
+        self.loads_of(project, None, stores, attach)
+    }
+
+    /// The store of the loads, with nothing stopped.
+    pub fn stores(&self) -> InputStores<'_> {
+        InputStores {
             store: Box::new(self.store.clone()),
             version: self.store.version(),
-            pii_key,
+            pii_key: None,
             witness: None,
             stopped: BTreeMap::new(),
+        }
+    }
+
+    /// The loads that go on with those of a run that began at `since`, through `stores`.
+    pub fn loads_of<'a>(
+        &'a self,
+        project: &'a ReadProject,
+        since: Option<Timestamp>,
+        stores: InputStores<'a>,
+        attach: Box<Attach<'a>>,
+    ) -> RawLoads<'a> {
+        let every = Wanted {
+            since,
+            ..Wanted::default()
         };
-        let every = Wanted::default();
         RawLoads::with_stores(&self.ports(), loadable(project), every, stores, attach).unwrap()
     }
 

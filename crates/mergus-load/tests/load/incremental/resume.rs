@@ -1,15 +1,18 @@
 //! MG-REQ-0469 and MG-REQ-0143: a load enters in one commit, and one that was interrupted goes on
 //! after its last part.
 
+use std::sync::Arc;
+
+use arrow::array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use mergus_load::LoadError;
-use mergus_ports::{CancelToken, FileSystem as _};
+use mergus_ports::{CancelToken, FileSystem as _, SqlValue};
 use mergus_source::DEFAULT_OVERLAP;
 use serde_json::json;
 
 use crate::incremental::ALL;
 
 use crate::incremental::faulty::{SourceFault, faulty, stopped};
-use crate::incremental::fixture::{Row, attach, attach_after, declared, row, source};
+use crate::incremental::fixture::{Row, attach, attach_after, attach_with, declared, row, source};
 use crate::incremental::world::{World, flags, ints, texts, versions};
 use crate::work::Dies;
 
@@ -348,4 +351,33 @@ fn mg_req_0143_resume_is_exactly_once() {
             }
         }
     }
+}
+
+/// The estimate of a first load is the one that the source gives of its rows.
+#[test]
+fn mg_req_0469_5_a_first_load_needs_the_room_of_the_estimate() {
+    let source = source(json!({ "deletes": "none" }));
+    let table = declared(&source);
+    let sql = "SELECT table_name, CAST(estimated_size AS BIGINT) \
+               FROM duckdb_tables() WHERE database_name = ? AND schema_name = ?";
+    let names: ArrayRef = Arc::new(StringArray::from(vec!["sales"]));
+    let sizes: ArrayRef = Arc::new(Int64Array::from(vec![100]));
+    let answer = RecordBatch::try_from_iter([("table_name", names), ("rows", sizes)]).unwrap();
+    let of = ["erp", "main"].map(|text| SqlValue::Text(text.to_owned()));
+    let load = |free: u64| {
+        let mut world = World::new();
+        let disk = mergus_ports::Disk {
+            free: Some(free),
+            ..mergus_ports::Disk::default()
+        };
+        world.work.files.set_disk(std::path::Path::new("/"), disk);
+        let estimates = vec![(sql.to_owned(), of.to_vec(), vec![answer.clone()])];
+        let data = rows(5, 10);
+        let mut attached = attach_with(&data, Some(2), DEFAULT_OVERLAP, &ALL, estimates);
+        let loaded = world.load(&mut attached, &source, &table, Some(2), None);
+        loaded.map(|_| ()).map_err(|error| error.code())
+    };
+    // A row takes three values of 8 bytes, one of 1 and its metadata.
+    assert_eq!(load(8_899), Err(Some("MG-0429")));
+    assert_eq!(load(8_900), Ok(()));
 }

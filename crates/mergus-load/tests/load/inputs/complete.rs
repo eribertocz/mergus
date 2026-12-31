@@ -1,14 +1,16 @@
 //! What raw holds once the loads ended (MG-REQ-0757.3), and what it lacks (MG-REQ-0754.3).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use mergus_contracts::text;
-use mergus_load::{Attach, OlderInput, RawLoads};
+use mergus_load::{Attach, InputStores, OlderInput, RawLoads, optional_tables};
 use mergus_plan::StepFailure;
-use mergus_ports::{CancelToken, Clock};
+use mergus_ports::{CancelToken, Clock, FileSystem};
+use mergus_source::DEFAULT_OVERLAP;
 
-use crate::inputs::world::{ERP, World};
+use crate::inputs::fixture::{attach_after, row};
+use crate::inputs::world::{ERP, World, at};
 
 /// The names `tables`.
 #[cfg(test)]
@@ -28,15 +30,105 @@ fn ended(loads: &RawLoads<'_>, without: &[&str]) {
         .unwrap();
 }
 
+/// The project with the source `erp`, as `erp`.
+#[cfg(test)]
+fn project(erp: &str) -> World {
+    World::new(&[
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/sources/erp.toml", erp),
+    ])
+}
+
+/// The failure of a source that does not answer.
+#[cfg(test)]
+fn no_answer() -> StepFailure {
+    StepFailure {
+        rule: None,
+        name: "erp".to_owned(),
+        code: Some("MG-0504"),
+        message: text!("load-cancelled"),
+    }
+}
+
+/// The name of each load of `loads` that fails.
+#[cfg(test)]
+fn failing(loads: &RawLoads<'_>) -> Vec<String> {
+    let mut loads = loads.extractions();
+    let failed = loads
+        .iter_mut()
+        .filter_map(|load| load.run(&CancelToken::new()).err());
+    failed.map(|failed| failed.name).collect()
+}
+
+/// A run that goes on with an earlier one loads again only what did not load well since.
+#[test]
+fn mg_req_0753_5_what_loaded_since_is_not_loaded_again() {
+    let world = project(ERP);
+    let project = world.read();
+    let began = world.clock.now();
+    ended(&world.loads(&project), &[]);
+    let after = |since| {
+        let attach: Box<Attach<'_>> = Box::new(|_, _| Err(no_answer()));
+        let loads = world.loads_of(&project, Some(since), world.stores(), attach);
+        failing(&loads)
+    };
+    assert!(after(began).is_empty());
+    world.clock.advance(Duration::from_secs(3600));
+    let later = world.clock.now();
+    assert_eq!(after(later).len(), 1);
+    // It fails since then, although it loaded well after `began`.
+    assert_eq!(after(began).len(), 1);
+}
+
+/// Nothing of a stopped source is read, and each of its tables says so with its own name; one that
+/// is read in place has no load to record. What an unfinished load kept stays while the file of
+/// some connection cannot be read, since nobody knows what it declares.
+#[test]
+fn mg_req_0756_3_the_tables_of_a_stopped_source_fail() {
+    let in_place = ERP.replace("kind =", "raw = false\nkind =");
+    for (erp, recorded) in [(ERP, 1), (in_place.as_str(), 0)] {
+        let world = project(erp);
+        let project = world.read();
+        let left = at("loads/dev/left");
+        let stopped = |source: &str| {
+            world.files.create_dir_all(&left).unwrap();
+            let stores = InputStores {
+                stopped: BTreeMap::from([(source.to_owned(), no_answer())]),
+                ..world.stores()
+            };
+            let attach: Box<Attach<'_>> = Box::new(|_, _| Err(no_answer()));
+            world.loads_of(&project, None, stores, attach)
+        };
+        let loads = stopped("erp");
+        assert!(!world.files.exists(&left).unwrap());
+        assert_eq!(failing(&loads), ["raw.sales"]);
+        assert_eq!(world.commits(), recorded, "{erp}");
+        stopped("another");
+        assert!(world.files.exists(&left).unwrap());
+    }
+}
+
+/// Only a table that says `optional = true` is one that the models can go on without.
+#[test]
+fn mg_req_0755_2_a_table_says_that_it_is_optional() {
+    let table = |name: &str, optional: &str| {
+        format!("[tables.{name}]\nkey = \"id\"\ndeletes = \"none\"\n{optional}\n")
+    };
+    let erp = [
+        ERP.to_owned(),
+        table("Rates", "optional = true"),
+        table("stock", "optional = false"),
+    ];
+    let project = project(&erp.concat()).read();
+    let optional = optional_tables(&project.configuration);
+    assert_eq!(optional, names(&["raw.rates"]));
+}
+
 /// A complete raw is recorded with the tables whose rows are of an earlier load, and only when
 /// something of it changed.
 #[test]
 fn mg_req_0757_3_a_complete_raw_says_what_is_of_an_earlier_load() {
-    let project = "name = \"sales\"\n";
-    let world = World::new(&[
-        ("code/project.toml", project),
-        ("code/sources/erp.toml", ERP),
-    ]);
+    let world = project(ERP);
     let project = world.read();
     let last = || world.loads(&project).last_complete().unwrap();
     assert_eq!(last(), None);
@@ -56,14 +148,7 @@ fn mg_req_0757_3_a_complete_raw_says_what_is_of_an_earlier_load() {
     // The source does not answer: raw goes on with the rows of before, which it says.
     world.clock.advance(Duration::from_secs(3600));
     let refused = || {
-        let attach: Box<Attach<'_>> = Box::new(|_, _| {
-            Err(StepFailure {
-                name: "raw.sales".to_owned(),
-                rule: None,
-                code: Some("MG-0504"),
-                message: text!("load-cancelled"),
-            })
-        });
+        let attach: Box<Attach<'_>> = Box::new(|_, _| Err(no_answer()));
         world.loads_with(&project, attach)
     };
     let failed = world.clock.now();
@@ -76,4 +161,58 @@ fn mg_req_0757_3_a_complete_raw_says_what_is_of_an_earlier_load() {
     assert!(sales.failing_since.is_some_and(|since| since >= failed));
     assert_eq!(sales.loaded_at, Some(loaded_at));
     assert_eq!(sales.code.as_deref(), Some("MG-0504"));
+}
+
+/// Nothing is recorded again while raw is as it was: only another table of an earlier load, a load
+/// that ended, although it changed nothing, or one that changed a row, make another complete raw.
+#[test]
+fn mg_req_0757_3_a_complete_raw_is_recorded_when_something_changed() {
+    let world = project(ERP);
+    let project = world.read();
+    let last = || world.loads(&project).last_complete().unwrap().unwrap();
+    ended(&world.loads(&project), &[]);
+    let first = last();
+    let end = |without: &[&str]| {
+        world.clock.advance(Duration::from_secs(60));
+        let (read, without) = (names(&["raw.sales"]), names(without));
+        world.loads(&project).end(Some((&read, &without))).unwrap();
+        last()
+    };
+    let commits = world.commits();
+    assert_eq!(end(&[]), first);
+    assert_eq!(world.commits(), commits);
+    let without = end(&["raw.sales"]);
+    assert_eq!(without.older.len(), 1);
+    assert_eq!(end(&["raw.sales"]), without);
+    let again = end(&[]);
+    assert!(again.older.is_empty() && again.at > without.at);
+
+    // The same rows.
+    world.clock.advance(Duration::from_secs(60));
+    ended(&world.loads(&project), &[]);
+    let same = last();
+    assert!(same.at > again.at);
+    // Another row.
+    world.clock.advance(Duration::from_secs(60));
+    let rows = [
+        row(1, 10, Some(1)),
+        row(2, 20, Some(2)),
+        row(3, 30, Some(3)),
+    ];
+    let attach: Box<Attach<'_>> = Box::new(move |_, care| {
+        let chunk = care.budget().chunk_rows.get();
+        let columns = ["sale_id", "amount", "updated_at", "removed"];
+        Ok(attach_after(
+            &rows,
+            &[2],
+            Some(chunk),
+            DEFAULT_OVERLAP,
+            &columns,
+            Vec::new(),
+        ))
+    });
+    ended(&world.loads_with(&project, attach), &[]);
+    let more = last();
+    assert!(more.at > same.at && more.version != same.version);
+    assert_eq!(world.store.latest("raw.sales").num_rows(), 3);
 }

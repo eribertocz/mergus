@@ -151,3 +151,22 @@ fn mg_req_0457_2_a_file_that_was_emptied_deletes_its_rows() {
     let deleted = sorted(&world.changes(), "_deleted");
     assert_eq!(deleted, ["false", "false", "true", "true"]);
 }
+
+/// The rows of a file that changed are replaced, not deleted: without a key nothing says that they
+/// are gone, and `vanished = "delete"` is of the files that are.
+#[test]
+fn mg_req_0457_2_a_changed_file_without_a_key_deletes_nothing() {
+    let options = json!({ "path": "*.csv", "format": "csv", "vanished": "delete" });
+    let orders = source(options);
+    let mut world = World::new("changed-keyless");
+    world.write("d.csv", b"id,amount\n4,40\n");
+    world.load(&orders).unwrap();
+    world.write("d.csv", b"id,amount\n4,41\n5,50\n");
+    world.load(&orders).unwrap();
+    assert_eq!(sorted(&world.current(), "amount"), ["41", "50"]);
+    let deleted = sorted(&world.changes(), "_deleted");
+    assert!(
+        deleted.iter().all(|deleted| deleted == "false"),
+        "{deleted:?}"
+    );
+}

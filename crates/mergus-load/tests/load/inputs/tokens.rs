@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use mergus_contracts::{Text, text};
 use mergus_load::{
-    CatalogSecrets, InputError, ListedFile, RawError, SourceCheck, TriggerCheck, Watermarks,
-    check_source, load_raw, open_store, store_of,
+    CatalogSecrets, InputError, ListedFile, RawError, SourceCheck, TableState, TriggerCheck,
+    Watermarks, check_source, load_raw, open_store, store_of,
 };
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
@@ -314,4 +314,33 @@ fn mg_req_0711_2_the_tokens_before_a_load_need_no_store() {
     assert_eq!(known(&["raw.orders"]), None);
     // What no source declares was never loaded.
     assert_eq!(known(&["raw.other"]), Some(BTreeMap::new()));
+}
+
+/// MG-REQ-0754.3: how each declared table goes, before its first load and after it.
+#[test]
+fn mg_req_0754_3_how_each_table_goes_is_read_from_the_store() {
+    let empty = scratch();
+    let database = RealDatabase::new(&empty);
+    let inputs = BTreeSet::from(["raw.orders".to_owned()]);
+    let project = stored(&empty);
+    with_check(&database, &project, &empty, |check| {
+        let raw = check.raw(&[], &inputs, None).unwrap();
+        assert_eq!(
+            raw.tokens,
+            BTreeMap::from([("raw.orders".to_owned(), None)])
+        );
+        let (complete, states) = check.states(&[], None).unwrap();
+        let never = BTreeMap::from([("raw.orders".to_owned(), TableState::default())]);
+        assert_eq!((complete, states), (None, never));
+    });
+    let Some((database, project, root)) = first_load() else {
+        return;
+    };
+    with_check(&database, &project, &root, |check| {
+        let (complete, states) = check.states(&[], Some(&inputs)).unwrap();
+        assert_eq!(complete, None);
+        assert_eq!(states.len(), 1);
+        assert!(states["raw.orders"].loaded_at.is_some());
+        assert_eq!(states["raw.orders"].failing_since, None);
+    });
 }

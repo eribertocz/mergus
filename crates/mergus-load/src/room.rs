@@ -103,7 +103,23 @@ pub(crate) fn estimated(attached: &mut AttachedSource, table: &DeclaredTable) ->
 mod tests {
     use mergus_source::SourceColumn;
 
-    use super::room_of;
+    use super::{NoRoom, room_of};
+
+    /// What is needed and missing is never told smaller than it is.
+    #[test]
+    fn mg_req_0469_5_the_room_that_is_missing_is_told() {
+        let error = NoRoom {
+            source_name: "erp".to_owned(),
+            table: "sales".to_owned(),
+            needed: 5_100_000,
+            free: 1_900_000,
+            folder: "/work".to_owned(),
+        };
+        let told = error.to_string();
+        for part in ["about 6 MB", "has 1 MB free", "4 MB are missing"] {
+            assert!(told.contains(part), "{told}");
+        }
+    }
 
     #[test]
     fn mg_req_0469_the_room_is_that_of_every_column_of_every_row() {
