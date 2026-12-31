@@ -49,6 +49,14 @@ fn in_progress(run: &Value) -> Option<InProgress> {
         reasons: run.get("reasons").map(texts).unwrap_or_default(),
         selection: run.get("selection").map(texts).unwrap_or_default(),
         retries_left: run.get("retries_left").and_then(number).unwrap_or_default(),
+        loads: run
+            .get("loads")
+            .and_then(Value::as_bool)
+            .unwrap_or_default(),
+        loads_failed: run
+            .get("loads_failed")
+            .and_then(Value::as_bool)
+            .unwrap_or_default(),
     })
 }
 
@@ -121,6 +129,15 @@ fn triggers_json(triggers: &BTreeMap<String, TriggerState>) -> Map<String, Value
         .collect()
 }
 
+/// The JSON of what waits.
+fn pending_json(pending: &Pending) -> Value {
+    json!({
+        "since": rfc3339(pending.since),
+        "reasons": pending.reasons,
+        "selections": pending.selections,
+    })
+}
+
 /// The JSON of `decision`.
 fn decision_json(decision: &TableDecision) -> Value {
     match decision {
@@ -170,6 +187,7 @@ impl ScheduleState {
         let triggers = triggers_json(&self.triggers);
         json!({
             "paused": self.paused,
+            "loads_paused": self.loads_paused,
             "paused_reason": self.paused_reason,
             "failed_runs": self.failed_runs,
             "last_tick": times(self.last_tick),
@@ -180,13 +198,12 @@ impl ScheduleState {
                 "reasons": run.reasons,
                 "selection": run.selection,
                 "retries_left": run.retries_left,
+                "loads": run.loads,
+                "loads_failed": run.loads_failed,
             })),
             "triggers": triggers,
-            "pending": self.pending.as_ref().map(|pending| json!({
-                "since": rfc3339(pending.since),
-                "reasons": pending.reasons,
-                "selections": pending.selections,
-            })),
+            "pending": self.pending.as_ref().map(pending_json),
+            "pending_loads": self.pending_loads.as_ref().map(pending_json),
             "retry": self.retry.as_ref().map(|retry| json!({
                 "at": rfc3339(retry.at),
                 "retries_left": retry.retries_left,
@@ -210,16 +227,22 @@ impl ScheduleState {
         let object = value.as_object()?;
         let run_in_progress = optional(object.get("run_in_progress"), in_progress)?;
         let triggers = triggers(object.get("triggers")?)?;
-        let pending = optional(object.get("pending"), pending)?;
+        let waiting = |name: &str| optional(object.get(name), pending);
+        let (pending, pending_loads) = (waiting("pending")?, waiting("pending_loads")?);
+        let paused = object.get("paused")?.as_bool()?;
+        // The state of a release before the two halves: its pause was of both.
+        let loads_paused = object.get("loads_paused").and_then(Value::as_bool);
         let retry = optional(object.get("retry"), retry)?;
         Some(Self {
-            paused: object.get("paused")?.as_bool()?,
+            paused,
+            loads_paused: loads_paused.unwrap_or(paused),
             paused_reason: object.get("paused_reason").and_then(text),
             failed_runs: number(object.get("failed_runs")?)?,
             last_tick: object.get("last_tick").and_then(time),
             run_in_progress,
             triggers,
             pending,
+            pending_loads,
             retry,
             last_run_id: object.get("last_run_id").and_then(text),
             brake_unrecorded: object

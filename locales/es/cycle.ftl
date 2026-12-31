@@ -25,6 +25,7 @@ cycle-invalid-selector = `{ $given }` no es un selector: { $reason }
 cycle-unknown-name = { $kind ->
         [source] el origen
         [step] el paso
+        [table] la tabla
        *[model] el modelo
     } `{ $given }` no existe{ terms-did-you-mean }
 cycle-no-database = no hay un DuckDB disponible: no existe una carpeta de caché del usuario para sus extensiones
@@ -108,3 +109,16 @@ cycle-no-project-name = la tabla `mergus.project` del almacén no contiene texto
 cycle-not-told = DuckDB no puede calcular la consulta. No se muestra lo que dice, porque el modelo lee o entrega datos personales y podría contener un valor
 cycle-not-computed = DuckDB no puede calcular la consulta: { $error }
 cycle-python-not-told = falló el paso `{ $step }` de `{ $model }`. No se muestra lo que dice Python, porque el modelo lee o entrega datos personales y podría contener un valor
+cycle-missing = { $message }. `{ $table }` { $days ->
+    [0] falla desde hoy
+    [one] falla desde hace 1 día
+   *[other] falla desde hace { $days } días
+    }, así que no se calculó ningún modelo: los reportes muestran los datos del { $date }
+cycle-missing-first = { $message }. `{ $table }` { $days ->
+    [0] falla desde hoy
+    [one] falla desde hace 1 día
+   *[other] falla desde hace { $days } días
+    }, así que no se calculó ningún modelo
+cycle-used-older = { $message }. Los modelos usan las filas de `{ $table }` del { $date }
+cycle-left-failing = `{ $table }` no se cargó en una ejecución anterior, y esta no la carga
+cycle-never-loaded = `{ $table }` nunca se cargó, así que no hay filas suyas con las que seguir

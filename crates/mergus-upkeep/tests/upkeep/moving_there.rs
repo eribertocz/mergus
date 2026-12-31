@@ -65,6 +65,7 @@ impl World {
                 ..side(&self.root, "old").store.catalog
             },
             name: LAKE.to_owned(),
+            snapshot: None,
         };
         let place = OpsPlace::Postgres {
             connection: Arc::new(SecretString::from(CONNECTION)),

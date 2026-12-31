@@ -33,7 +33,7 @@
       "type": "boolean"
     },
     "paused": {
-      "description": "Whether the schedule is paused.",
+      "description": "Whether the computing of models is paused.",
       "type": "boolean"
     },
     "paused_reason": {
@@ -41,7 +41,7 @@
       "type": "string"
     },
     "failed_runs": {
-      "description": "The count of consecutive failed runs.",
+      "description": "The count of consecutive runs whose models failed.",
       "type": "integer"
     },
     "lease": {
@@ -75,6 +75,18 @@
         "$ref": "#/$defs/table",
         "description": "One table."
       }
+    },
+    "loads_paused": {
+      "description": "Whether the loads are paused too: a person pauses both, and the brake only the computing of models (MG-REQ-0756.4).",
+      "type": "boolean"
+    },
+    "pending_loads": {
+      "description": "The tables and connections of the loads that wait, `all` for every one; absent when none waits.",
+      "type": "array",
+      "items": {
+        "description": "One table or connection, or `all`.",
+        "type": "string"
+      }
     }
   },
   "$defs": {
@@ -82,7 +94,12 @@
       "description": "A publisher lease.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["run_id", "command", "host", "expires_at"],
+      "required": [
+        "run_id",
+        "command",
+        "host",
+        "expires_at"
+      ],
       "properties": {
         "run_id": {
           "description": "The run that holds it.",
@@ -118,7 +135,10 @@
       "description": "The pending run.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["since", "reasons"],
+      "required": [
+        "since",
+        "reasons"
+      ],
       "properties": {
         "since": {
           "description": "When its first reason came, RFC 3339 in UTC.",
@@ -138,7 +158,10 @@
       "description": "A retry planned.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["at", "retries_left"],
+      "required": [
+        "at",
+        "retries_left"
+      ],
       "properties": {
         "at": {
           "description": "When it is due, RFC 3339 in UTC.",
@@ -154,7 +177,10 @@
       "description": "One trigger.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "kind"],
+      "required": [
+        "name",
+        "kind"
+      ],
       "properties": {
         "name": {
           "description": "Its name.",
@@ -163,7 +189,10 @@
         "kind": {
           "description": "What fires it.",
           "type": "string",
-          "enum": ["cron", "source"]
+          "enum": [
+            "cron",
+            "source"
+          ]
         },
         "next_at": {
           "description": "Its next time for a `cron` trigger, its next check for a `source` trigger, RFC 3339 in UTC.",
@@ -172,6 +201,14 @@
         "last_fired_at": {
           "description": "When it last fired, RFC 3339 in UTC.",
           "type": "string"
+        },
+        "load": {
+          "description": "The connections and tables it loads, `all` for every one, computing no model; absent when it runs the models (MG-REQ-0733.8).",
+          "type": "array",
+          "items": {
+            "description": "One connection or table, or `all`.",
+            "type": "string"
+          }
         }
       }
     },
@@ -179,7 +216,10 @@
       "description": "One gold table with `fresh` (MG-REQ-0731).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["model", "fresh"],
+      "required": [
+        "model",
+        "fresh"
+      ],
       "properties": {
         "model": {
           "description": "Its model.",

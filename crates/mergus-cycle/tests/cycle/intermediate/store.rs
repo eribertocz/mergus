@@ -239,7 +239,6 @@ impl Store {
         let run = Run::begin(&RealFileSystem, &work, "run1", CancelToken::new()).unwrap();
         let adopted = run.adopt(plan).unwrap();
         let mut work = Work {
-            extractions: Vec::new(),
             raw_snapshot: None,
             models: self.open(environment).storing(plan, works),
             bytes_scanned: None,

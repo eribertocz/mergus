@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use arrow::datatypes::Schema;
+use mergus_adapter::VersionRef;
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_contracts::{Diagnostic, Text, Told, text};
 use mergus_load::{RunInputs, SqlCatalog, take_raw_snapshot};
@@ -23,10 +24,10 @@ use mergus_project::{
 
 use super::{Page, StepModels, as_text, crosses, read_page, salted};
 use crate::compute::{
-    Described, SqlModel, Tables, WorkContext, computed, is_personal, is_raw, loaded_inputs,
-    polars_work, python_model, steps_to, stored, work,
+    Described, SqlModel, Tables, WorkContext, computed, is_personal, is_raw, polars_work,
+    python_model, run_inputs, steps_to, stored, work,
 };
-use crate::planning::{last_tokens, request as plan_request, unplanned};
+use crate::planning::{last_raw, request as plan_request, unplanned};
 use crate::{
     CycleError, CyclePorts, Executed, ModelWork, ProjectView, Reuse, Run, RunError, Shaped, Stop,
     Work, find_model, named_model, needed_results, plan_project, project_diagnostic, reused,
@@ -94,11 +95,12 @@ pub fn preview_step(
 ) -> Result<PreviewedStep, Stop> {
     let read = &view.read;
     let (model, database) = asked.found(ports, read)?;
-    // The raw tokens are those of the last loads (MG-REQ-0711.1): nothing is extracted, and no
-    // intermediate is stored.
+    // Raw is the last complete one (MG-REQ-0757.2): nothing is loaded, and no intermediate is
+    // stored.
     let mut request = plan_request(ports, BTreeSet::new())?;
     request.stores = false;
-    request.versions = last_tokens(ports, read)?;
+    let raw = last_raw(ports, read, None)?;
+    request.versions = raw.tokens;
     let reuse = reused(ports, view)?;
     if let Some(reuse) = &reuse {
         reuse.give(&mut request);
@@ -116,12 +118,14 @@ pub fn preview_step(
             database,
             python,
             scratch: cycle.scratch().to_path_buf(),
+            work: work.clone(),
         },
         cycle: &cycle,
         read,
         reuse,
         model,
         request,
+        at: raw.version,
     };
     let mut found = preview.shown(asked.step, (asked.offset, asked.limit))?;
     drop(preview);
@@ -161,6 +165,8 @@ struct Preview<'p> {
     reuse: Option<Reuse<'p>>,
     model: &'p ReadModel,
     request: PlanRequest,
+    /// The version of the store that raw is read at; `None` before the first one.
+    at: Option<VersionRef>,
 }
 
 /// The steps up to the one shown, as models, and the models they read, each with its work.
@@ -428,7 +434,7 @@ impl<'p> Preview<'p> {
         }
         let every = models.iter().chain(drafts).cloned().collect();
         let plan = self.plan(every, &BTreeSet::new())?;
-        let inputs = loaded_inputs(&self.context, self.read, &plan)?;
+        let inputs = run_inputs(&self.context, self.read, &plan, self.at.as_ref())?;
         self.loaded(&plan, &inputs)?;
         let plan = self.plan(models.clone(), &BTreeSet::new())?;
         let found = work(&self.context, self.read, &plan, &inputs, BTreeMap::new())?;
@@ -585,7 +591,6 @@ impl<'p> Preview<'p> {
         };
         let database = self.context.database;
         let mut work = Work {
-            extractions: Vec::new(),
             bytes_scanned: None,
             raw_snapshot: (steps.raw).map(|raw| take_raw_snapshot(database, raw)),
             models: steps.works,

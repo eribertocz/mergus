@@ -29,12 +29,6 @@ fn mg_req_0704_execution_matches_plan() {
     let adopted = run.adopt(&planned).unwrap();
     let log = Log::default();
     let mut work = models(&files, &database, &project, &log, None);
-    let extraction_log = log.clone();
-    work.extractions
-        .push(Box::new(move |_cancel: &CancelToken| {
-            extraction_log.push("extract".to_owned());
-            Ok(())
-        }));
     let executed = run.execute(&adopted, &cleared(), &mut work).unwrap();
     end(run);
 
@@ -49,14 +43,13 @@ fn mg_req_0704_execution_matches_plan() {
     assert_eq!(rows.into_iter().collect::<Vec<_>>(), expected);
     let events = log.events();
     assert_eq!(
-        events[..3],
+        events[..2],
         [
-            "extract",
             "start intermediate.stg_orders",
             "end intermediate.stg_orders"
         ]
     );
-    let mut readers: Vec<&String> = events[3..]
+    let mut readers: Vec<&String> = events[2..]
         .iter()
         .filter(|e| e.starts_with("start"))
         .collect();
@@ -251,30 +244,4 @@ fn mg_req_0704_first_failure_in_plan_order() {
         assert_eq!(failed.code(), Some("MG-0101"), "attempt {attempt}");
         end(run);
     }
-}
-
-#[test]
-fn an_extraction_stopped_by_the_token_cancels_the_run() {
-    let files = orders(COUNT);
-    let database = database();
-    let project = read(&files);
-    let token = CancelToken::new();
-    let run = Run::begin(&files, folder(), "run1", token.clone()).unwrap();
-    let planned = plan(&project, run.available(), 2);
-    let adopted = run.adopt(&planned).unwrap();
-    let log = Log::default();
-    let mut work = models(&files, &database, &project, &log, None);
-    work.extractions.push(Box::new(move |cancel: &CancelToken| {
-        cancel.cancel();
-        Err(StepFailure {
-            rule: None,
-            name: "raw.sales".to_owned(),
-            code: None,
-            message: Text::verbatim("the load was cancelled"),
-        })
-    }));
-    let executed = run.execute(&adopted, &cleared(), &mut work).unwrap();
-    end(run);
-    assert_eq!(executed, Executed::Cancelled);
-    assert!(log.events().is_empty());
 }

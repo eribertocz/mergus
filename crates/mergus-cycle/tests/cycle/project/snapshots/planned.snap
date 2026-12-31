@@ -15,6 +15,7 @@ $ check
     "code/models/orders.sql": "intermediate.orders",
     "code/models/other.sql": "intermediate.other",
 }
+loaded []
 planned
   Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
   Step { model: "intermediate.large", model_id: "mdl_sn3jaw7xafs62mhd", fingerprint: "<hash 1>", inputs: ["intermediate.orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
@@ -30,7 +31,6 @@ finished gold.trade.best true
 executed
 read {"column_name": Null, "input_column": Null, "input_table": String("intermediate.large"), "model": String("gold.trade.best")}
 read {"column_name": String("id"), "input_column": String("id"), "input_table": String("intermediate.orders"), "model": String("intermediate.large")}
-loaded []
 $ run ["+gold.trade.best"]
   Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
   Step { model: "intermediate.large", model_id: "mdl_sn3jaw7xafs62mhd", fingerprint: "<hash 1>", inputs: ["intermediate.orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }

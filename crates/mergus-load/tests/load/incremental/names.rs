@@ -13,6 +13,7 @@ use mergus_source::{AttachedSource, attach_duckdb_file, check_sources, declared_
 
 use crate::incremental::fixture::{DAY_ONE, HOUR};
 use crate::incremental::world::{World, texts};
+use crate::work::Dies;
 
 /// The source file: the key and the incremental column as the table names them.
 const SOURCE: &str = "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"erp.duckdb\"\n\
@@ -85,7 +86,7 @@ fn ids(world: &World) -> Vec<String> {
 }
 
 /// Loads `table` from `file`, attached afresh, by chunks of `chunk` rows, crashing after
-/// `crash` commits.
+/// `crash` parts.
 #[cfg(test)]
 fn load(
     world: &mut World,
@@ -97,7 +98,8 @@ fn load(
 ) -> Result<LoadOutcome, mergus_load::LoadError> {
     let mut attached: AttachedSource =
         attach_duckdb_file(&file.database, "erp", &file.path).unwrap();
-    world.load(&mut attached, source, table, chunk, crash)
+    let dies = crash.map(Dies::AfterParts);
+    world.load(&mut attached, source, table, chunk, dies)
 }
 
 /// The DuckDB file `erp.duckdb` of the source, holding the table `sales`.

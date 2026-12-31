@@ -50,7 +50,7 @@ pub fn load_raw(
     };
     let done = write_raw(store, load, previous).and_then(|()| {
         let row = record(clock, load, mode, watermarks, Outcome::Ok);
-        write_record(store, witness, &row).map_err(RawError::Registry)?;
+        write_record(store, witness, (&row, None)).map_err(RawError::Registry)?;
         Ok(store.commit()?)
     });
     if let Err(error) = &done {

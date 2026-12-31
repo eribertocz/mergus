@@ -47,6 +47,8 @@ fn in_progress(run_id: Option<&str>) -> InProgress {
         reasons: vec!["`orders` is due: fresh `6h`".to_owned()],
         selection: vec!["+orders".to_owned()],
         retries_left: 2,
+        loads: false,
+        loads_failed: false,
     }
 }
 

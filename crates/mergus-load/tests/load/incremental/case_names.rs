@@ -181,6 +181,7 @@ fn mg_req_1033_a_numbered_column_keeps_its_decision() {
         random: &world.random,
         cancel: None,
         witness: None,
+        parts: world.work.parts(),
     };
     load_table(&mut stores, &mut attached, &load).unwrap();
     let current = world.store.latest("raw.people");

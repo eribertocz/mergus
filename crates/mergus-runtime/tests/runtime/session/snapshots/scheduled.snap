@@ -23,6 +23,7 @@ document {
   "contract_version": 1,
   "environment": "prod",
   "failed_runs": 0,
+  "loads_paused": false,
   "paused": false,
   "scheduler_running": false,
   "tables": [],

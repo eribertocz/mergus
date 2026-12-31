@@ -192,7 +192,6 @@ pub fn execute(
         })
         .collect();
     let mut work = Work {
-        extractions: Vec::new(),
         raw_snapshot: None,
         models,
         bytes_scanned: None,

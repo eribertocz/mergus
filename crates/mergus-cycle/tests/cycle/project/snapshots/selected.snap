@@ -70,6 +70,7 @@ $ words ["changed"] without None
         "changed: no result of `prod` is available",
     },
 }
+loaded []
 planned
   Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 gated 8
@@ -77,7 +78,6 @@ executing 1
 started intermediate.orders
 finished intermediate.orders true
 executed
-loaded []
 $ run ["intermediate.orders"]
   Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 named {}

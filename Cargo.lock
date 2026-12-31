@@ -2447,6 +2447,7 @@ dependencies = [
  "mergus-security",
  "mergus-sim",
  "mergus-source",
+ "serde",
  "serde_json",
  "thiserror",
 ]

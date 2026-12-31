@@ -100,7 +100,7 @@ fn mg_req_0453_content_decides_what_is_read() {
 
     unchanged_and_touched(&mut world, &orders);
     duplicates_and_moves(&mut world, &orders);
-    resume_skips_committed_files(&mut world, &orders);
+    resume_skips_kept_files(&mut world, &orders);
     changed_while_read(&mut world, &orders);
 }
 
@@ -163,15 +163,15 @@ fn duplicates_and_moves(world: &mut World, orders: &mergus_project::Source) {
 }
 
 #[cfg(test)]
-/// MG-REQ-0453.4: each file read is one commit; an interrupted load resumes with its load id
-/// and does not read again the files it committed.
-fn resume_skips_committed_files(world: &mut World, orders: &mergus_project::Source) {
+/// MG-REQ-0453.4: each file read is a part of the load; an interrupted load resumes with its
+/// load id and does not read again the files it kept.
+fn resume_skips_kept_files(world: &mut World, orders: &mergus_project::Source) {
     world.write("d.csv", b"id,amount\n4,40\n");
     world.write("e.csv", b"id,amount\n5,50\n");
     let commits = world.store.commits();
     assert!(world.load_with(&RealFileSystem, orders, Some(1)).is_err());
-    assert_eq!(world.store.commits(), commits + 1);
-    // `d.csv` changed after its rows were committed: it is read again, its old rows dropped.
+    assert_eq!(world.store.commits(), commits);
+    // `d.csv` changed after its rows were kept: it is read again, its old rows dropped.
     world.write("d.csv", b"id,amount\n4,41\n");
     let resumed = world.load(orders).unwrap();
     assert!(resumed.resumed);
@@ -209,8 +209,8 @@ fn changed_while_read(world: &mut World, orders: &mergus_project::Source) {
     assert_eq!(statuses(world, &again.load_id), ["f.csv read 1"]);
 }
 
-/// A crash between the commit of the last file and the last commit of the load: the next load
-/// reads no file again, and its rows reach the current table.
+/// A crash between the last file and the commit of the load: the next load reads no file again,
+/// and its rows reach the current table.
 #[test]
 fn mg_req_1355_a_crash_before_the_last_commit_loses_no_row() {
     let mut world = World::new("last-commit");
@@ -222,7 +222,7 @@ fn mg_req_1355_a_crash_before_the_last_commit_loses_no_row() {
     world.write("b.csv", b"id,amount\n2,20\n");
     let commits = world.store.commits();
     assert!(world.load_with(&RealFileSystem, &orders, Some(1)).is_err());
-    assert_eq!(world.store.commits(), commits + 1);
+    assert_eq!(world.store.commits(), commits);
     assert_eq!(sorted(&world.current(), "id"), ["1"]);
 
     let resumed = world.load(&orders).unwrap();
@@ -236,8 +236,8 @@ fn mg_req_1355_a_crash_before_the_last_commit_loses_no_row() {
     assert_eq!(world.store.writes[writes].0, LOADS);
 }
 
-/// MG-REQ-0514.1 and MG-REQ-0453.4: a load that failed after a file was committed is not recorded,
-/// and neither is one that a person cancelled: the next one goes on with it.
+/// MG-REQ-0514.1 and MG-REQ-0453.4: a load that a person cancelled is not recorded; one that
+/// failed after a file was kept is, until the next one goes on with it.
 #[test]
 fn mg_req_0514_1_a_load_to_go_on_with_is_not_recorded_as_failed() {
     let mut world = World::new("unrecorded");
@@ -260,8 +260,9 @@ fn mg_req_0514_1_a_load_to_go_on_with_is_not_recorded_as_failed() {
     };
     let error = world.load_with(&shifting, &orders, None).unwrap_err();
     assert!(matches!(error, FileLoadError::Changed { .. }), "{error}");
-    assert_eq!(sorted(&world.changes(), "id"), ["1", "2"]);
-    assert_eq!(world.loads().num_rows(), recorded);
+    assert_eq!(sorted(&world.changes(), "id"), ["1"]);
+    assert_eq!(world.loads().num_rows(), recorded + 1);
     assert!(world.load(&orders).unwrap().resumed);
+    assert_eq!(world.loads().num_rows(), recorded + 1);
     assert_eq!(sorted(&world.current(), "id"), ["1", "2", "6"]);
 }

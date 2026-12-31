@@ -49,6 +49,7 @@ pub(crate) fn side(root: &Path, name: &str) -> Side {
             encrypted: false,
         },
         name: name.to_owned(),
+        snapshot: None,
     };
     let place = OpsPlace::Sqlite(root.join(name).join("operations.sqlite"));
     Side::new(store, OpsSettings::new(place, root.join("work"), None))

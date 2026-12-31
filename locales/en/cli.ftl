@@ -110,6 +110,7 @@ cli-schedule-failed-runs = failed runs: { $count }
 cli-schedule-lease = lease: `{ $command }` run { $run_id } on `{ $host }` until { $until }
 cli-schedule-run = run in progress: { $run_id }
 cli-schedule-pending = pending since { $since }: { $reasons }
+cli-schedule-pending-loads = loads pending: { $names }
 cli-schedule-retry = retry at { $at }, { $left } left
 cli-health = { $state }
 cli-why-decision = decision: { $decision }

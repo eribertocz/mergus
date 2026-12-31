@@ -137,10 +137,14 @@ pub(crate) fn create_stage(stage: &str, schema: &Schema) -> Result<SqlText, Duck
     Ok(sql!("CREATE TABLE {stage} ({columns})", stage, columns))
 }
 
-/// The query of the different values of `column` in `target`.
+/// The query of the different values of `column` in `target` at the snapshot bound.
 pub(crate) fn distinct(target: &SqlText, column: &str) -> SqlText {
     let column = quote_identifier(column);
-    sql!("SELECT DISTINCT {column} FROM {target}", column, target)
+    sql!(
+        "SELECT DISTINCT {column} FROM {target} AT (VERSION => ?)",
+        column,
+        target
+    )
 }
 
 /// The schema and the name of `table`, `<schema>.<name>`; one with no schema is in `main`.

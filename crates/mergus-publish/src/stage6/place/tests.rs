@@ -34,7 +34,11 @@ fn entry(name: &str, physical: &str, location: &str) -> Table {
 fn named(catalog: DuckLakeCatalog) -> ProdGold {
     let name = "gold".to_owned();
     ProdGold {
-        store: SqlCatalog { catalog, name },
+        store: SqlCatalog {
+            catalog,
+            name,
+            snapshot: None,
+        },
     }
 }
 

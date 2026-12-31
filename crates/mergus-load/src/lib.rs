@@ -45,8 +45,8 @@ mod chunk_names;
 mod chunk_read;
 mod chunk_rows;
 mod chunk_step;
+mod complete;
 mod file_current;
-mod file_describe;
 mod file_error;
 mod file_excel;
 mod file_forms;
@@ -58,17 +58,16 @@ mod file_plan;
 mod file_prepare;
 mod file_read;
 mod file_registry;
-mod file_resume;
 mod file_rows;
 mod file_sample;
 mod file_step;
 mod file_types;
-mod file_write;
 mod held;
 mod inputs;
 mod leak;
 mod load_error;
 mod mask;
+mod parts;
 mod pii;
 mod raw_error;
 mod raw_load;
@@ -79,6 +78,7 @@ mod raw_write;
 mod registry;
 mod registry_read;
 mod retention;
+mod room;
 mod source_check;
 mod stage5;
 mod store_open;
@@ -86,15 +86,19 @@ mod unclassified;
 mod watermarks;
 
 pub use chunk_load::{LoadOutcome, Stores, TableLoad, load_table};
+pub use complete::{CompleteRaw, OlderInput, last_complete};
 pub use file_error::FileLoadError;
 pub use file_load::{FileLoad, FileOutcome, FilePorts, load_files};
 pub use file_registry::{FileRecord, FileStatus};
 pub use held::{Detected, HeldColumn, PassedColumn, RequiredColumn};
 pub use inputs::{
-    Attach, CatalogSecrets, InputError, InputPorts, InputStores, LoadReport, RawOffTable, RunInputs,
+    Attach, CatalogSecrets, InputError, InputPorts, InputStores, LoadReport, Loadable, RawLoads,
+    RawOffTable, RawRead, RunInputs, TableState, Wanted, declared_names, optional_tables,
+    tables_read,
 };
 pub use load_error::LoadError;
 pub use mergus_adapter_ducklake::SqlCatalog;
+pub use parts::{LOADS_FOLDER, PartFiles, forget_parts, prune_parts};
 pub use raw_error::RawError;
 pub use raw_load::{Watermarks, load_raw};
 pub use raw_scan::measure_raw;
@@ -104,6 +108,7 @@ pub use registry_read::{LastLoad, TableLoads, table_loads};
 pub use retention::{
     DEFAULT_RETENTION, expire_raw, raw_off_sources, raw_retention, show_retention, source_retention,
 };
+pub use room::NoRoom;
 pub use source_check::{
     AttachSource, ListedFile, Registry as TriggerRegistry, SourceCheck, TriggerCheck, check_source,
     check_source_in,

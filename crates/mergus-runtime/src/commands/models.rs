@@ -55,7 +55,7 @@ pub(crate) fn read(ports: &Ports<'_>, run_id: &str) -> Result<Whole, Halt> {
 /// # Errors
 ///
 /// Halts with every problem of the project, and when it cannot be read.
-fn read_with(
+pub(crate) fn read_with(
     ports: &Ports<'_>,
     root: &Path,
     python: Option<&dyn Python>,

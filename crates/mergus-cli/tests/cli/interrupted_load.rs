@@ -20,7 +20,7 @@ use mergus_sim::WrittenModel;
 const KILLED: &str = r#"
 "$0" run --json > killed.log 2>&1 &
 run=$!
-until [ "$(find warehouse/data -name '*.parquet' 2> /dev/null | wc -l)" -ge 12 ]; do
+until find ../cache -name load.json -exec grep -E '"read":[1-9]' {} + > /dev/null 2>&1; do
   kill -0 $run || exit 1
   sleep 0.02
 done

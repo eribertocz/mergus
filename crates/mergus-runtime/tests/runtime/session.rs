@@ -278,7 +278,7 @@ impl Machine {
                 random: &self.random,
                 sql_parser: &RealSqlParser::new(),
                 keychain: &self.keychain,
-                database: Some(&SeenDatabase::new(&self.database, &self.files)),
+                database: Some(&SeenDatabase::at_once(&self.database, &self.files)),
                 ops_database: Some(&SeenDatabase::new(&self.ops, &self.files)),
                 spawner: &Interrupting(&self.spawner, call.cancel.clone()),
                 python: &SimPythonInstaller::new(&self.files),

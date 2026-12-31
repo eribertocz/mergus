@@ -19,6 +19,7 @@ Commands:
   fmt              Write every SQL model of the project in its one canonical form.
   init             Create a project in the current folder.
   lineage          Show the lineage of a model or a column, with the version each node came from.
+  load             Load the tables of the sources, or those named, without computing any model.
   ls               List the selected models and why each one is selected.
   mv               Give a table another name, in every file that says it and in the store.
   new model        Create a model file with a minimal example.
@@ -40,6 +41,7 @@ Commands:
   status           Show each table of the current manifest as healthy, warning or failing, with why.
   ui               Serve the interface of the project in a browser until Ctrl-C; whoever opens its address can see and do everything, as you.
   validate         Check the layout and the configuration of the project.
+  versions         List the versions of the store: when each was written, what for and by whom.
   why              Explain the last decision about a model: ran, skipped, failed or waiting, and why.
 
 Run `mergus <command> --help` for the arguments of one, or `mergus --version` for the version.
@@ -270,6 +272,24 @@ Options:
   --lang <en|es>     The language of the text for a person.
 
 ----
+Usage: mergus load [<loaded>...] [<options>]
+
+Load the tables of the sources, or those named, without computing any model.
+
+Arguments:
+  <loaded>...  A table, such as `raw.orders`, or a connection to load; without one, all of them.
+
+Options:
+  --dry-run                  Show what would change; write nothing.
+  --env <value>              The environment to work on. Default: `prod`.
+  --idempotency-key <value>  Run at most once for this key and these arguments.
+  --project <value>          The folder of the project, instead of the one found from here.
+  --json                     Print events in JSON.
+  --quiet                    Show only errors.
+  --verbose                  Add a line per stage.
+  --lang <en|es>             The language of the text for a person.
+
+----
 Usage: mergus ls [<selection>...] [<options>]
 
 List the selected models and why each one is selected.
@@ -352,6 +372,7 @@ Arguments:
 
 Options:
   --step <value>     The step to show; the last one by default.
+  --at <value>       The version of the store to read, by its number, a date such as `2026-01-31` or a time such as `2026-01-31T10:00:00Z`.
   --limit <number>   The most rows to show. Default: `100`.
   --offset <number>  The rows to skip before the first one shown. Default: `0`.
   --env <value>      The environment to work on. Default: `prod`.
@@ -455,7 +476,8 @@ Options:
   --idempotency-key <value>     Run at most once for this key and these arguments.
   --retries-left <number>       The retries that follow this run.
   --force-schema                Publish despite the schema gate; needs `--reason`.
-  --reason <value>              Why the schema gate is forced.
+  --without <value>             A table to go on without in this run: its rows of before are used.
+  --reason <value>              Why the schema gate is forced, or why the run goes on without a table.
   --project <value>             The folder of the project, instead of the one found from here.
   --json                        Print events in JSON.
   --quiet                       Show only errors.
@@ -601,6 +623,23 @@ Usage: mergus validate [<options>]
 Check the layout and the configuration of the project.
 
 Options:
+  --env <value>      The environment to work on. Default: `prod`.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
+
+----
+Usage: mergus versions [<table>] [<options>]
+
+List the versions of the store: when each was written, what for and by whom.
+
+Arguments:
+  <table>  The table whose versions are listed; without one, those of the whole store.
+
+Options:
+  --limit <number>   The most versions to list. Default: `20`.
   --env <value>      The environment to work on. Default: `prod`.
   --project <value>  The folder of the project, instead of the one found from here.
   --json             Print events in JSON.

@@ -113,6 +113,7 @@ cli-schedule-failed-runs = ejecuciones fallidas: { $count }
 cli-schedule-lease = reserva: ejecución { $run_id } de `{ $command }` en `{ $host }` hasta { $until }
 cli-schedule-run = ejecución en curso: { $run_id }
 cli-schedule-pending = pendiente desde { $since }: { $reasons }
+cli-schedule-pending-loads = cargas pendientes: { $names }
 cli-schedule-retry = reintento a las { $at }, quedan { $left }
 cli-health = { $state }
 cli-why-decision = decisión: { $decision }

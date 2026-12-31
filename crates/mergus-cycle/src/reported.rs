@@ -9,7 +9,7 @@ use mergus_load::{Detected, LoadReport};
 
 /// The report lines of the columns that passed, one each (MG-REQ-0406.3), and the warning of
 /// each column held, which does not change the exit code (MG-REQ-0406.2).
-pub(super) fn detected(detected: &Detected) -> (Vec<Text>, Vec<Diagnostic>) {
+pub(crate) fn detected(detected: &Detected) -> (Vec<Text>, Vec<Diagnostic>) {
     let lines = detected.passed.iter().map(Told::text).collect();
     let warnings = detected
         .held
@@ -21,7 +21,7 @@ pub(super) fn detected(detected: &Detected) -> (Vec<Text>, Vec<Diagnostic>) {
 
 /// The report lines of the loads, one each, and the warning of each table with very late
 /// rows, which does not change the exit code (MG-REQ-0420.2).
-pub(super) fn loads(report: &LoadReport) -> (Vec<Text>, Vec<Diagnostic>) {
+pub(crate) fn loads(report: &LoadReport) -> (Vec<Text>, Vec<Diagnostic>) {
     let lines = report.lines.clone();
     let warnings = report
         .late

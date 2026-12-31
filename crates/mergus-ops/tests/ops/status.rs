@@ -246,6 +246,8 @@ fn mg_req_1121_status_combines_three_signals() {
         manifest: &manifest,
         breaches: &breaches,
         now: Timestamp::from_unix_nanos(NOW),
+        raw_completed_at: None,
+        missing: &[],
     };
     let document = status(&database(), &FILES, &settings(&root), &checked).unwrap();
     assert_eq!(document.value(), &expected());
@@ -260,6 +262,8 @@ fn mg_req_1121_status_without_ops_database_changes_nothing() {
         manifest: &manifest,
         breaches: &BTreeMap::new(),
         now: Timestamp::from_unix_nanos(NOW),
+        raw_completed_at: None,
+        missing: &[],
     };
     let document = status(&database(), &FILES, &settings, &checked).unwrap();
     assert_eq!(

@@ -40,6 +40,7 @@ pub struct World {
 pub fn cron(name: &str, expression: &str) -> Trigger {
     Trigger {
         name: name.to_owned(),
+        load: None,
         kind: TriggerKind::Cron(Cron::parse(expression).unwrap()),
     }
 }
@@ -49,6 +50,7 @@ pub fn cron(name: &str, expression: &str) -> Trigger {
 pub fn source(name: &str, source: &str, minutes: u64) -> Trigger {
     Trigger {
         name: name.to_owned(),
+        load: None,
         kind: TriggerKind::Source {
             source: source.to_owned(),
             every: std::time::Duration::from_secs(minutes * 60),

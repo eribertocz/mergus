@@ -199,6 +199,7 @@ fn mg_req_0680_raw_is_described_as_the_last_loads_left_it() {
             clock: &store.clock,
             random: &random,
             environment: "dev",
+            work: &store.dir,
         };
         let mut attach = |_: &Source, _: &SourceCare| panic!("a source kept in raw is not read");
         let inputs = RunInputs::as_loaded(&ports, &project, &plan, catalog, &mut attach).unwrap();
@@ -207,6 +208,7 @@ fn mg_req_0680_raw_is_described_as_the_last_loads_left_it() {
     let catalog = SqlCatalog {
         catalog: Store::catalog(&place),
         name: "store".to_owned(),
+        snapshot: None,
     };
     // Raw was never written, and stays so.
     assert_eq!(columns(None), BTreeMap::new());

@@ -324,7 +324,7 @@ fn mg_req_0733_schedule_keys_document_themselves() {
     for (name, node) in nodes {
         assert!(node["description"].is_string(), "{name}");
         assert!(!node["examples"].as_array().unwrap().is_empty(), "{name}");
-        let has_default = !matches!(name, "name" | "cron" | "source");
+        let has_default = !matches!(name, "name" | "cron" | "source" | "load");
         assert_eq!(node.get("default").is_some(), has_default, "{name}");
     }
     assert_eq!(schedule["properties"]["time_zone"]["default"], "UTC");

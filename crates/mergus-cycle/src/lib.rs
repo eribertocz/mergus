@@ -33,11 +33,13 @@ mod change;
 mod compute;
 mod diff;
 mod intermediate;
+mod loads;
 mod names;
 mod places;
 mod planning;
 mod preview;
 mod promote;
+mod reported;
 mod reuse;
 mod run;
 mod selection;
@@ -50,6 +52,10 @@ pub use change::{ChangeClass, ManifestSchema, change_classes};
 pub use compute::{WorkContext, attach_source};
 pub use diff::{DiffError, DiffPorts, DiffProject, diff};
 pub use intermediate::{IntermediatePorts, Intermediates, needed_results};
+pub use loads::{
+    GoesOn, Loaded, Loading, Missing, RawNow, days_since, forget_loads, load_raw, own_schedule,
+    raw_now, run_loads,
+};
 pub use places::{check_places, disks_to_tell};
 pub use planning::{Asked, PlannedRun, check_run, plan_run, selected};
 pub use preview::{
@@ -61,15 +67,15 @@ pub use promote::{
 };
 pub use reuse::{MIXED_RUN, MixedRun, Reuse, ReuseError, masked_models, reused, shares_prod_gold};
 pub use run::{
-    Adopted, CANCELLED_EXIT_CODE, COMPLETE, Executed, FileErrors, Found, InPlace, InPlaceFile,
-    InPlacePostgres, InPlaceTable, Limit, LimitStop, Limits, ModelTimeStop, ModelWork, PolarsModel,
-    PolarsParameter, PolarsSource, PolarsStep, PolarsWork, ReadError, ReadPorts, Run, RunError,
-    RunLock, RunReport, Shaped, Share, Shared, SqlInput, SqlRead, SqlWork, StepContext, StepEnd,
-    StepEvents, Work, WorkZone, judge_results, model_wall_times, plan_project, publishes,
-    read_project, sharing, with_share,
+    Adopted, CANCELLED_EXIT_CODE, COMPLETE, Executed, Extracted, FileErrors, Found, InPlace,
+    InPlaceFile, InPlacePostgres, InPlaceTable, Limit, LimitStop, Limits, ModelTimeStop, ModelWork,
+    PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, ReadError, ReadPorts,
+    Retries, Run, RunError, RunLock, RunReport, Shaped, Share, Shared, SqlInput, SqlRead, SqlWork,
+    StepContext, StepEnd, StepEvents, Work, WorkZone, judge_results, model_wall_times,
+    plan_project, publishes, read_loads, read_project, sharing, with_share,
 };
 pub use run::{SharedLock, ended, runs_ended, shared_lock, shared_store, store_alone};
-pub use selection::{Selected, select};
+pub use selection::{Selected, raw_inputs, select};
 pub use stages::{Ran, Rows, RunProgress, Stage, run_stages};
 pub use stop::{
     CycleError, Stop, project_diagnostic, publication_diagnostics, secret_diagnostic,

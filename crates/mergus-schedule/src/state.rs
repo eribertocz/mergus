@@ -28,6 +28,11 @@ pub struct InProgress {
     pub selection: Vec<String>,
     /// The retries that follow it, its `--retries-left` (MG-REQ-0736.2).
     pub retries_left: u32,
+    /// Whether it is a `mergus load`, which computes no model (MG-REQ-0733.8).
+    pub loads: bool,
+    /// Whether what failed in it is a load, as its `run_finished` said, so that its models are
+    /// not to blame (MG-REQ-0737.4).
+    pub loads_failed: bool,
 }
 
 /// What the scheduler remembers of one trigger.
@@ -68,8 +73,10 @@ pub struct Retry {
 /// The schedule state (MG-REQ-0749.1).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ScheduleState {
-    /// Whether the schedule is paused.
+    /// Whether the computing of models is paused: by the brake, or by a person.
     pub paused: bool,
+    /// Whether the loads are paused too, which only a person does (MG-REQ-0737.4).
+    pub loads_paused: bool,
     /// Why.
     pub paused_reason: Option<String>,
     /// The count of consecutive failed runs.
@@ -82,6 +89,8 @@ pub struct ScheduleState {
     pub triggers: BTreeMap<String, TriggerState>,
     /// The pending run.
     pub pending: Option<Pending>,
+    /// The loads that wait, whose selections are connections and tables (MG-REQ-0733.8).
+    pub pending_loads: Option<Pending>,
     /// The retry planned.
     pub retry: Option<Retry>,
     /// The `run_id` of the last scheduled run whose `run_started` was seen, which the brake's
@@ -198,20 +207,40 @@ impl ScheduleState {
     /// Adds `reason`, with its `selection`, `None` for the whole environment, to the one
     /// pending run, created at `now` when there is none (MG-REQ-0735.1).
     pub fn add_pending(&mut self, now: Timestamp, reason: &str, selection: Option<&str>) {
-        let pending = self.pending.get_or_insert_with(|| Pending {
-            since: now,
-            reasons: Vec::new(),
-            selections: Some(BTreeSet::new()),
-        });
-        if !pending.reasons.iter().any(|known| known == reason) {
-            pending.reasons.push(reason.to_owned());
-        }
-        match (selection, pending.selections.as_mut()) {
-            (Some(selection), Some(selections)) => {
-                selections.insert(selection.to_owned());
-            }
-            (None, _) => pending.selections = None,
-            (Some(_), None) => {}
-        }
+        let selection = selection.map(|selection| vec![selection.to_owned()]);
+        join(&mut self.pending, now, reason, selection);
+    }
+
+    /// Adds `reason`, with the connections and tables `names` it loads, `None` for every one, to
+    /// the loads that wait, created at `now` when there is none (MG-REQ-0733.8).
+    pub fn add_loads(&mut self, now: Timestamp, reason: &str, names: Option<&[String]>) {
+        join(
+            &mut self.pending_loads,
+            now,
+            reason,
+            names.map(<[String]>::to_vec),
+        );
+    }
+}
+
+/// Adds `reason` with `selections`, `None` for all, to what waits in `pending` since `now`.
+fn join(
+    pending: &mut Option<Pending>,
+    now: Timestamp,
+    reason: &str,
+    selections: Option<Vec<String>>,
+) {
+    let pending = pending.get_or_insert_with(|| Pending {
+        since: now,
+        reasons: Vec::new(),
+        selections: Some(BTreeSet::new()),
+    });
+    if !pending.reasons.iter().any(|known| known == reason) {
+        pending.reasons.push(reason.to_owned());
+    }
+    match (selections, pending.selections.as_mut()) {
+        (Some(added), Some(selections)) => selections.extend(added),
+        (None, _) => pending.selections = None,
+        (Some(_), None) => {}
     }
 }

@@ -7,6 +7,7 @@ joined []
 extracted first []
 Diagnostic { code: "MG-0720", rule: None, warning: true, message: "model `gold.trade.best` is published and not selected, and there is no result at hand with its current fingerprint; `intermediate.report` needs it: select it too, with `+intermediate.report`", location: None, hint: None, next: [], source: None }
 
+loaded []
 planned
   Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 1>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
   Step { model: "intermediate.large", model_id: "mdl_sn3jaw7xafs62mhd", fingerprint: "<hash 2>", inputs: ["intermediate.orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
@@ -26,7 +27,6 @@ executed
 read {"column_name": Null, "input_column": Null, "input_table": String("intermediate.large"), "model": String("gold.trade.best")}
 read {"column_name": String("id"), "input_column": String("id"), "input_table": String("intermediate.orders"), "model": String("intermediate.large")}
 read {"column_name": String("n"), "input_column": String("n"), "input_table": String("gold.trade.best"), "model": String("intermediate.report")}
-loaded []
 $ run ["+intermediate.report"]
   Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 1>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
   Step { model: "intermediate.large", model_id: "mdl_sn3jaw7xafs62mhd", fingerprint: "<hash 2>", inputs: ["intermediate.orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }

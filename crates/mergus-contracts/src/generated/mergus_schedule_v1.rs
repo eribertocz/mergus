@@ -15,12 +15,12 @@ pub struct MergusSchedule {
     pub environment: String,
     /// Whether a scheduler of the environment runs with this ops directory.
     pub scheduler_running: bool,
-    /// Whether the schedule is paused.
+    /// Whether the computing of models is paused.
     pub paused: bool,
     /// Why it is paused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused_reason: Option<String>,
-    /// The count of consecutive failed runs.
+    /// The count of consecutive runs whose models failed.
     pub failed_runs: i64,
     /// The live publisher lease of the environment (MG-REQ-0734).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -38,6 +38,12 @@ pub struct MergusSchedule {
     pub triggers: Vec<Trigger>,
     /// Every gold table with `fresh`, sorted by model.
     pub tables: Vec<Table>,
+    /// Whether the loads are paused too: a person pauses both, and the brake only the computing of models (MG-REQ-0756.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loads_paused: Option<bool>,
+    /// The tables and connections of the loads that wait, `all` for every one; absent when none waits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_loads: Option<Vec<String>>,
 }
 
 /// A publisher lease.
@@ -97,6 +103,9 @@ pub struct Trigger {
     /// When it last fired, RFC 3339 in UTC.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_fired_at: Option<String>,
+    /// The connections and tables it loads, `all` for every one, computing no model; absent when it runs the models (MG-REQ-0733.8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load: Option<Vec<String>>,
 }
 
 /// What fires it.
@@ -129,6 +138,6 @@ pub struct Table {
 impl crate::Contract for MergusSchedule {
     const NAME: &'static str = "mergus_schedule";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.0.0";
+    const SEMANTIC_VERSION: &'static str = "1.1.0";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_schedule/v1/schema.json");
 }

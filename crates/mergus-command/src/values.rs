@@ -7,7 +7,7 @@ use mergus_project::{parse_positive as positive, parse_wall_time as wall_time};
 use crate::UsageError;
 use crate::args::Invocation;
 use crate::table::{
-    BASE, Command, FORCE_SCHEMA, LIMIT, LIMITS, OFFSET, PORT, REASON, RETRIES_LEFT,
+    BASE, Command, FORCE_SCHEMA, LIMIT, LIMITS, OFFSET, PORT, REASON, RETRIES_LEFT, WITHOUT,
 };
 
 /// Fails when `value`, given to the limit option `name`, is not in its format.
@@ -68,9 +68,9 @@ fn is_base(value: &str) -> bool {
 /// The most characters a reason may have (MG-REQ-0233.1).
 const MAX_REASON: usize = 500;
 
-/// Fails when `invocation` gives one of `--force-schema` and `--reason` without the other,
-/// or a reason that is empty, only white space or longer than 500 characters
-/// (MG-REQ-0233.1). Only `run` takes them, which the table of commands enforces.
+/// Fails when `invocation` gives `--force-schema` without `--reason`, `--reason` without what it is
+/// for, `--force-schema` or `--without`, or a reason that is empty, only white space or longer than
+/// 500 characters (MG-REQ-0233.1, MG-REQ-0755.1). Only `run` takes them, which the table of commands enforces.
 ///
 /// # Errors
 ///
@@ -81,11 +81,12 @@ pub fn forced(invocation: &Invocation) -> Result<(), UsageError> {
         argument,
         command: Command::Run.name(),
     };
+    let without = invocation.value(WITHOUT).is_some();
     match (invocation.flag(FORCE_SCHEMA), invocation.value(REASON)) {
         (false, None) => Ok(()),
         (true, None) => Err(missing(REASON)),
-        (false, Some(_)) => Err(missing(FORCE_SCHEMA)),
-        (true, Some(reason)) => {
+        (false, Some(_)) if !without => Err(missing(FORCE_SCHEMA)),
+        (_, Some(reason)) => {
             if reason.trim().is_empty() || reason.chars().count() > MAX_REASON {
                 Err(UsageError::InvalidReason { limit: MAX_REASON })
             } else {

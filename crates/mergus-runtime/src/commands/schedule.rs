@@ -144,6 +144,7 @@ fn change(
 ) -> Result<(), CommandError> {
     let changed = files.update(|state| {
         state.paused = paused;
+        state.loads_paused = paused;
         if paused {
             state.paused_reason = Some(text!("schedule-paused").to_string());
         } else {

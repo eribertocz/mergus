@@ -32,6 +32,7 @@ exit code 0
 
 $ run
 event {"actor":{"id":"sim","kind":"person"},"arguments":["run"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+Progress("table till.sales: new column quantity passed the PII detector")
 event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"compute","model":"intermediate.orders","reason":"no_result"},{"action":"compute","model":"gold.trade.sales","reason":"no_result"},{"action":"compute","model":"gold.trade.totals","reason":"no_result"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
 event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"intermediate.orders","sequence":3,"step_id":"<hash 3>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
 Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"intermediate.orders\",\"rows\":3},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"f6d0c233a1c4cb77febe023d51d6fc53\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
@@ -43,7 +44,6 @@ event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"mode
 event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"gold.trade.totals","sequence":8,"step_id":"<hash 5>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
 Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"gold.trade.totals\",\"rows\":1},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"f6d0c233a1c4cb77febe023d51d6fc53\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
 event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"gold.trade.totals","rows":1,"sequence":9,"status":"succeeded","step_id":"<hash 5>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
-Progress("table till.sales: new column quantity passed the PII detector")
 event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"gold.trade.sales","sequence":10,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
 event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"gold.trade.sales","sequence":11,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
 event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"gold.trade.totals","sequence":12,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
@@ -71,7 +71,7 @@ event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"gold.trade
 event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"gold.trade.totals","sequence":8,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
 event {"actor":{"id":"sim","kind":"person"},"code":"MG-0209","hint":"Read Menura's message.","message":"MG-0209: gate `schema_gate`: Menura `validate` reports `E0B-01` at `catalog_schema/relations/0`: no such column; fix: change the model or the tables so that Menura accepts the new schema","sequence":9,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
 Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0209", rule: None, warning: false, message: "MG-0209: gate `schema_gate`: Menura `validate` reports `E0B-01` at `catalog_schema/relations/0`: no such column; fix: change the model or the tables so that Menura accepts the new schema", location: None, hint: None, next: [], source: None }, hint: "Read Menura's message.", why: "The run would publish a `catalog_schema` that differs from the published one. Before committing, Mergus runs Menura `validate` with the current model and the new schema. Its report has an error, or a `W0*` warning that the report of the published schema does not have with the same code and location. Each such error or warning is one diagnostic, naming Menura's code, its location and its message. Nothing was published: no data, schema or state changed. A run given `--force-schema` and `--reason` reports each one as a warning instead, followed by `MG-0214`, and publishes.", exit_code: 5 })
-event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":5,"retryable":false,"sequence":10,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":5,"failed_part":"models","retryable":false,"sequence":10,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
 Diagnostic { code: "MG-0209", rule: None, warning: false, message: "MG-0209: gate `schema_gate`: Menura `validate` reports `E0B-01` at `catalog_schema/relations/0`: no such column; fix: change the model or the tables so that Menura accepts the new schema", location: None, hint: None, next: [], source: None }
 exit code 5
 

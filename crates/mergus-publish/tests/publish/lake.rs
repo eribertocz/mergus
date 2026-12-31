@@ -294,7 +294,6 @@ impl Lake {
             models.insert(model.options.name.clone(), Box::new(work));
         }
         Work {
-            extractions: Vec::new(),
             raw_snapshot: None,
             models,
             bytes_scanned: None,

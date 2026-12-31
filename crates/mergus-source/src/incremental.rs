@@ -28,8 +28,8 @@ pub struct Start {
     pub chunk_rows: Option<NonZeroU32>,
     /// The `watermark_after` of the table's last recorded load; `None` for a first load.
     pub watermark: Option<String>,
-    /// The key of the last row an unfinished load committed, as a batch whose last row holds
-    /// the key columns: the read resumes after it (MG-REQ-0418.2).
+    /// The key an unfinished load was read up to, as a batch whose last row holds the key
+    /// columns: the read goes on after it (MG-REQ-0469.2).
     pub resume_after: Option<RecordBatch>,
     /// Whether the table is read whole and compared with nothing, although its options say
     /// otherwise (MG-REQ-1205.4): the rows its delete column marks are left out.
@@ -43,6 +43,9 @@ pub struct Chunk {
     pub rows: Vec<RecordBatch>,
     /// The rows the delete column marks deleted (MG-REQ-0415.2), with every column.
     pub deleted: Vec<RecordBatch>,
+    /// The row of the largest key read, of its key columns only; `None` without a row or for a
+    /// table without `key`.
+    pub end: Option<RecordBatch>,
     /// Whether it is the last chunk of the read.
     pub last: bool,
 }
@@ -243,6 +246,7 @@ impl<'a> IncrementalReader<'a> {
             Some(last_key(&batches, &self.table.key)?)
         };
         self.pending = Some(Pending { after, last });
+        let end = self.end(&batches)?;
         let (rows, mut deleted) = self.split(batches)?;
         if self.whole {
             deleted.clear();
@@ -250,8 +254,27 @@ impl<'a> IncrementalReader<'a> {
         Ok(Some(Chunk {
             rows,
             deleted,
+            end,
             last,
         }))
+    }
+
+    /// The key columns of the last row of `batches`, rows in the order of the key.
+    fn end(&self, batches: &[RecordBatch]) -> Result<Option<RecordBatch>, PortError> {
+        let last = batches.iter().rev().find(|batch| batch.num_rows() > 0);
+        let Some(last) = last.filter(|_| !self.table.key.is_empty()) else {
+            return Ok(None);
+        };
+        let failed = |error: arrow::error::ArrowError| PortError::Failed(Message::said(error));
+        let schema = last.schema();
+        let columns: Vec<usize> = self
+            .table
+            .key
+            .iter()
+            .map(|column| schema.index_of(column).map_err(failed))
+            .collect::<Result<_, _>>()?;
+        let key = last.slice(last.num_rows() - 1, 1).project(&columns);
+        key.map(Some).map_err(failed)
     }
 
     /// Records that the caller committed the chunk read last: only now does the read move

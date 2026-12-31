@@ -136,23 +136,29 @@ impl DuckLakeAdapter {
         Ok((newest > 0).then(|| VersionRef::new(newest.to_string())))
     }
 
-    /// The values the text column `column` has in the rows of `table`, at its latest version.
+    /// The values the text column `column` has in the rows of `table` at `version`.
     ///
     /// # Errors
     ///
-    /// Returns [`AdapterError::VersionUnavailable`] when the store does not hold the table, and
+    /// Returns [`AdapterError::VersionUnavailable`] when `version` does not hold the table, and
     /// [`AdapterError::Storage`] when it cannot be read.
-    pub fn distinct(&self, table: &str, column: &str) -> Result<BTreeSet<String>, AdapterError> {
-        let newest = self.newest()?;
-        if !self.holds(table, newest)? {
-            return Err(AdapterError::VersionUnavailable {
-                table: table.to_owned(),
-                version: VersionRef::new(newest.to_string()),
-            });
+    pub fn distinct(
+        &self,
+        table: &str,
+        column: &str,
+        version: &VersionRef,
+    ) -> Result<BTreeSet<String>, AdapterError> {
+        let unavailable = || AdapterError::VersionUnavailable {
+            table: table.to_owned(),
+            version: version.clone(),
+        };
+        let id = snapshot_id(version).ok_or_else(unavailable)?;
+        if !self.holds(table, id)? {
+            return Err(unavailable());
         }
         let query = sql::distinct(&sql::qualified(self.alias_name(), table), column);
         let mut found = BTreeSet::new();
-        for batch in self.query(&query, &[])? {
+        for batch in self.query(&query, &[SqlValue::Integer(id)])? {
             let values = batch
                 .column(0)
                 .as_string_opt::<i32>()

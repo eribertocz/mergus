@@ -1,6 +1,6 @@
-//! A load of one file table: each file read is one commit to `__changes`, the last commit
-//! changes the current table by file, and only then are the load's `mergus.loads` row and its
-//! `mergus.load_files` rows written (MG-REQ-0453 to MG-REQ-0459).
+//! A load of one file table: each file read is a part in the work folder, and one commit adds
+//! them all to `__changes`, changes the current table by file and writes the load's
+//! `mergus.loads` row and its `mergus.load_files` rows (MG-REQ-0453 to MG-REQ-0459, MG-REQ-0469).
 
 use mergus_contracts::Text;
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,10 +23,10 @@ use crate::file_plan::{Action, plan};
 use crate::file_read::{Ctx, finish, read_files};
 use crate::file_registry::{FileRecord, PathState, recorded_files};
 use crate::file_rows::{FILE_COLUMNS, RawTypes, held_types};
-use crate::file_step::{FileStep, fail, unfinished};
+use crate::file_step::{FileStep, fail};
 use crate::held::{HeldColumn, PassedColumn};
 use crate::mask::read_whole;
-use crate::raw_reads::{after_load, columns_at, rows_at};
+use crate::raw_reads::columns_at;
 use crate::raw_rows::METADATA;
 use crate::registry_read::{TableLoads, loads_of};
 use crate::{LoadMode, RawError, Stores};
@@ -65,9 +65,9 @@ pub struct FilePorts<'a> {
 /// What a file load did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileOutcome {
-    /// The load id, that of the unfinished load it resumed if any (MG-REQ-0453.4).
+    /// The load id, that of the unfinished load it went on from if any (MG-REQ-0453.4).
     pub load_id: String,
-    /// Whether it resumed an unfinished load.
+    /// Whether it went on from the files an unfinished load read.
     pub resumed: bool,
     /// Its `mode`: `full` for the table's first load, `incremental` after (MG-REQ-0453.6).
     pub mode: LoadMode,
@@ -106,26 +106,27 @@ pub struct FileOutcome {
 ///   not opened; any other is hashed, and read only when its content is not loaded: a hash
 ///   recorded for its path is a touched file, one of another current file a duplicate
 ///   (MG-REQ-0453.1 to .3).
-/// - Each file read is one commit to `__changes`; an interrupted load resumes with the same
-///   load id and skips the files it committed (MG-REQ-0453.4). A file that changed while it
-///   was read fails the table with `MG-0416` before its rows are committed (MG-REQ-0453.5).
+/// - Each file read is a part in `stores.parts`; an interrupted load goes on with the same load
+///   id and does not read again the files it kept whose bytes are the same (MG-REQ-0453.4). A
+///   file that changed while it was read fails the table with `MG-0416` before its rows are kept
+///   (MG-REQ-0453.5).
 /// - Files are read by DuckDB, strictly, through a connection limited to the location
 ///   (MG-REQ-0454); types are inferred on the first load and held after (MG-REQ-0456).
-/// - The last commit changes the current table by file (MG-REQ-0457): only the rows of the
-///   files the load read or that left, or of their keys (MG-REQ-0460.4).
+/// - One commit adds the rows of the files to `__changes` and changes the current table by file
+///   (MG-REQ-0469, MG-REQ-0457): only the rows of the files the load read or that left, or of
+///   their keys (MG-REQ-0460.4).
 /// - The `[pii]` decisions of the table apply from the first load (MG-REQ-1031): a blocked
 ///   column is not read and is absent from raw, a pseudonymized one is read as `VARCHAR` and
 ///   replaced by its pseudonyms with `load.pii_key` (MG-REQ-1033) before raw is written. A
 ///   decided column a file lacks stops the table with `MG-1005`.
 /// - A raw column the load adds, with no decision, passes through the PII detector
 ///   (MG-REQ-0406.5): one its name flags is not read; one the first 100 non-null values of
-///   the files read flag, read ahead before any file is committed, is left out of raw. Each
+///   the files read flag, read ahead before any file is kept, is left out of raw. Each
 ///   column held is an `MG-1008` warning of the outcome; each that passes a report line, but
 ///   at the table's first load.
 ///
-/// A load that fails before any commit is recorded as `failed` with its code; one that fails
-/// later is left unfinished for the next load to resume, except a repeated key, recorded
-/// `failed` with `MG-0504`.
+/// A load that fails is recorded as `failed` with its code, in a commit of its own, and changes
+/// nothing else in the store. A repeated key, `MG-0504`, makes the next load begin again.
 ///
 /// # Errors
 ///
@@ -155,13 +156,11 @@ pub fn load_files(
     // Its columns only: the rows are read by load and by file (MG-REQ-0460).
     let version = load.version.as_ref();
     let history = columns_at(stores.store, &changes, version)?;
-    let last = loads.recorded.last().cloned().unwrap_or_default();
-    let resume = rows_at(stores.store, &changes, version, Some(&after_load(&last)))?
-        .map_or(Ok(None), |rows| unfinished(rows, &loads.recorded))?;
-    let step = FileStep::new(stores, load, mode_after(&loads), (resume, &last));
+    let step = FileStep::new(stores, stores.parts, load, (mode_after(&loads), &loads));
+    let step = step.map_err(FileLoadError::Parts)?;
     let pii = match FilePii::of(load) {
         Ok(pii) => pii.with_existing(history.as_ref().map(raw_columns)),
-        Err(error) => return Err(fail(stores, &step, false, error)),
+        Err(error) => return Err(fail(stores, &step, error)),
     };
     let mut ctx = Ctx {
         options: &options,
@@ -170,13 +169,11 @@ pub fn load_files(
         pii: &pii,
         changes,
         current: names.current,
-        version: load.version.clone(),
-        committed: false,
         names: RawNames::default(),
     };
     match run(stores, ports, &mut ctx, (&states, &recorded), history) {
         Ok(outcome) => Ok(outcome),
-        Err(error) => Err(fail(stores, &step, ctx.committed, error)),
+        Err(error) => Err(fail(stores, &step, error)),
     }
 }
 

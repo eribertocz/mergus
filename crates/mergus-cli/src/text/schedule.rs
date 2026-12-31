@@ -80,6 +80,13 @@ fn state(document: &Value) -> Vec<Text> {
             reasons = Variable::Listed(reasons, "; ")
         ));
     }
+    if let Some(names) = document["pending_loads"].as_array() {
+        let names: Vec<&str> = names.iter().map(text).collect();
+        lines.push(text!(
+            "cli-schedule-pending-loads",
+            names = names.join(", ")
+        ));
+    }
     if let Some(retry) = document.get("retry") {
         lines.push(text!(
             "cli-schedule-retry",

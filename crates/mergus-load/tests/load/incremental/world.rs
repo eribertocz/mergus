@@ -1,8 +1,6 @@
 //! The store of one world, which outlives the processes that load it.
 
 use std::num::NonZeroU32;
-use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 
 use arrow::array::{Array, AsArray, BooleanArray, RecordBatch, RecordBatchReader};
@@ -21,10 +19,12 @@ use serde_json::json;
 
 use crate::incremental::fixture::{DAY_ONE, HOUR, declared, source};
 use crate::incremental::memory::Memory;
+use crate::work::{Dies, Work};
 
-/// The store, which outlives a process, and the clock of the world.
+/// The store and the work folder, which outlive a process, and the clock of the world.
 pub struct World {
     pub store: Memory,
+    pub work: Work,
     pub clock: SimClock,
     pub random: SimRandom,
 }
@@ -39,6 +39,7 @@ impl World {
     pub fn seeded(clock: u64, random: u64) -> Self {
         Self {
             store: Memory::default(),
+            work: Work::default(),
             clock: SimClock::new(
                 clock,
                 Timestamp::from_unix_nanos(i128::from(DAY_ONE + 12 * HOUR) * 1_000),
@@ -52,18 +53,16 @@ impl World {
         version(self.store.commits())
     }
 
-    /// Loads `table` of `source` from `attached` in a process that crashes after `crash`
-    /// commits; `None` never crashes.
+    /// Loads `table` of `source` from `attached` in a process that dies as `dies` says.
     pub fn load(
         &mut self,
         attached: &mut AttachedSource,
         source: &Source,
         table: &DeclaredTable,
         chunk: Option<u32>,
-        crash: Option<usize>,
+        dies: Option<Dies>,
     ) -> Result<LoadOutcome, LoadError> {
-        let left = crash.map(|left| Arc::new(AtomicUsize::new(left)));
-        self.store.crash = left;
+        self.store.crash = self.work.start(dies);
         let load = TableLoad {
             source,
             table,
@@ -77,6 +76,7 @@ impl World {
             random: &self.random,
             cancel: None,
             witness: None,
+            parts: self.work.parts(),
         };
         let outcome = load_table(&mut stores, attached, &load);
         self.store.crash = None;
@@ -132,12 +132,6 @@ impl World {
     /// The loads of `sales` recorded.
     pub fn loads(&self) -> TableLoads {
         table_loads(&self.store, &self.version().unwrap(), "erp", "sales").unwrap()
-    }
-
-    /// Whether a load left its mark in `mergus.loads`.
-    pub fn has_marks(&self) -> bool {
-        self.version()
-            .is_some_and(|version| self.store.read_at(LOADS, &version).is_ok())
     }
 
     /// Every row of `mergus.loads`.

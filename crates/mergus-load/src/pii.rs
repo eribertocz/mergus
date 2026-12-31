@@ -7,7 +7,6 @@ use std::sync::Arc;
 use arrow::array::{ArrayRef, AsArray, RecordBatch, StringArray};
 use arrow::datatypes::{DataType, Field, Schema};
 use arrow::error::ArrowError;
-use mergus_ports::ResultColumn;
 use mergus_project::Source;
 use mergus_security::{PiiDecision, PiiDecisions, PiiKey};
 use mergus_source::{Chunk, ColumnChange, SchemaChange, SourceColumn};
@@ -15,7 +14,6 @@ use mergus_source::{Chunk, ColumnChange, SchemaChange, SourceColumn};
 use crate::file_rows::duckdb_type;
 use crate::load_error::LoadError;
 use crate::mask::Mask;
-use crate::raw_rows::METADATA;
 
 /// The decisions of one table, with the key of its pseudonyms.
 pub(crate) struct TablePii<'a> {
@@ -163,6 +161,7 @@ impl<'a> TablePii<'a> {
         Ok(Chunk {
             rows,
             deleted,
+            end: chunk.end,
             last: chunk.last,
         })
     }
@@ -212,35 +211,6 @@ impl<'a> TablePii<'a> {
     }
 }
 
-/// The columns of a raw table of `table` of `source`, as the source gives `columns`: without
-/// its blocked columns, its pseudonymized ones as `VARCHAR` (MG-REQ-1031.3) and, when `key` is
-/// that of a `dev-*` environment, its `allow` ones as they are masked (MG-REQ-1205.3).
-pub(crate) fn raw_columns(
-    source: &Source,
-    table: &str,
-    columns: Vec<ResultColumn>,
-    key: Option<&PiiKey>,
-) -> Vec<ResultColumn> {
-    let masks = key.is_some_and(PiiKey::masks);
-    let decisions = PiiDecisions::of(source).table(table);
-    columns
-        .into_iter()
-        .filter_map(|column| match decisions.get(&column.name) {
-            _ if METADATA.contains(&column.name.as_str()) => Some(column),
-            Some(PiiDecision::Block) => None,
-            Some(PiiDecision::Pseudonymize(_)) => Some(ResultColumn {
-                name: column.name,
-                data_type: "VARCHAR".to_owned(),
-            }),
-            Some(PiiDecision::Allow) if masks => Some(ResultColumn {
-                data_type: Mask::raw_type(&column.data_type),
-                name: column.name,
-            }),
-            _ => Some(column),
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use mergus_project::ConfigFile;
@@ -280,29 +250,5 @@ mod tests {
         let value = |column: usize| masked.column(column).as_string::<i32>().value(0).to_owned();
         assert_eq!(Some(value(0)), key.pseudonym(None, Some("first")));
         assert_eq!(value(1), "first");
-    }
-
-    /// MG-REQ-1205.3: a model is described with the type raw holds an `allow` column in: any
-    /// integer is a `BIGINT` where the key masks, and keeps its type everywhere else.
-    #[test]
-    fn mg_req_1205_3_an_allowed_integer_is_described_as_raw_holds_it() {
-        let source = source(serde_json::json!({ "allow": true, "reason": "needed" }));
-        let types = |key: Option<PiiKey>| {
-            let columns = ["floor", "size"].map(|name| ResultColumn {
-                name: name.to_owned(),
-                data_type: "SMALLINT".to_owned(),
-            });
-            let found = raw_columns(&source, "sales", columns.to_vec(), key.as_ref());
-            found
-                .into_iter()
-                .map(|column| column.data_type)
-                .collect::<Vec<_>>()
-        };
-        let dev = PiiKey::dev(secret()).unwrap();
-        assert_eq!(types(Some(dev)), ["BIGINT", "SMALLINT"]);
-        let prod = PiiKey::new(secret()).unwrap();
-        for key in [Some(prod), None] {
-            assert_eq!(types(key), ["SMALLINT", "SMALLINT"]);
-        }
     }
 }

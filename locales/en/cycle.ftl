@@ -22,6 +22,7 @@ cycle-invalid-selector = `{ $given }` is not a selector: { $reason }
 cycle-unknown-name = { $kind ->
         [source] source
         [step] step
+        [table] table
        *[model] model
     } `{ $given }` does not exist{ terms-did-you-mean }
 cycle-no-database = no DuckDB is available: there is no user cache directory for its extensions
@@ -105,3 +106,16 @@ cycle-no-project-name = the table `mergus.project` of the warehouse does not hol
 cycle-not-told = DuckDB cannot compute the query. What it says is not shown, because the model reads or gives personal data and it could hold a value
 cycle-not-computed = DuckDB cannot compute the query: { $error }
 cycle-python-not-told = the step `{ $step }` of `{ $model }` failed. What Python says is not shown, because the model reads or gives personal data and it could hold a value
+cycle-missing = { $message }. `{ $table }` { $days ->
+    [0] fails since today
+    [one] has failed for 1 day
+   *[other] has failed for { $days } days
+    }, so no model was computed: the reports show the data of { $date }
+cycle-missing-first = { $message }. `{ $table }` { $days ->
+    [0] fails since today
+    [one] has failed for 1 day
+   *[other] has failed for { $days } days
+    }, so no model was computed
+cycle-used-older = { $message }. The models use the rows of `{ $table }` of { $date }
+cycle-left-failing = `{ $table }` did not load in an earlier run, and this one does not load it
+cycle-never-loaded = `{ $table }` never loaded, so there are no rows of it to go on with

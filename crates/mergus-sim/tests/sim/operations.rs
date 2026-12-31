@@ -193,6 +193,7 @@ fn mg_req_0528_a_simulated_folder_has_the_disk_it_is_given() {
     let disk = |kind: &str| Disk {
         network: Some(kind.to_owned()),
         encrypted: None,
+        ..Disk::default()
     };
     files.set_disk(Path::new("/share"), disk("nfs4"));
     files.set_disk(Path::new("/share/inner"), disk("cifs"));

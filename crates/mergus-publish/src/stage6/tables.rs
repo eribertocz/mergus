@@ -380,6 +380,7 @@ fn new_entry(name: &str, location: &str) -> Table {
             reason: None,
         },
         pii: None,
+        older_inputs: None,
     }
 }
 

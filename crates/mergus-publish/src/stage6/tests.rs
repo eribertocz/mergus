@@ -270,6 +270,7 @@ fn target(read: &ReadProject, environment: &str) -> PublishTarget {
         let catalog = SqlCatalog {
             catalog: store_catalog(&warehouse, None).unwrap(),
             name: warehouse.catalog.name(),
+            snapshot: None,
         };
         (warehouse, catalog)
     };

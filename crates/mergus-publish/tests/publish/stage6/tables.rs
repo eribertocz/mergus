@@ -24,6 +24,7 @@ pub fn entry(name: &str) -> Table {
         data_token: None,
         row_count: Some(3),
         live: false,
+        older_inputs: None,
         freshness: Freshness {
             data_as_of: None,
             fresh: None,

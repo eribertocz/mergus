@@ -196,7 +196,6 @@ pub fn models<'a>(
         models.insert(name.to_owned(), Box::new(logged));
     }
     Work {
-        extractions: Vec::new(),
         raw_snapshot: None,
         models,
         bytes_scanned: None,

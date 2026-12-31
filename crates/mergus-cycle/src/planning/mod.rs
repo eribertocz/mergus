@@ -8,8 +8,10 @@ mod upstream;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use mergus_adapter::VersionRef;
 use mergus_contracts::generated::mergus_plan_v1::{Step, StepAction};
 use mergus_contracts::{Diagnostic, Location, Text, Told, text};
+use mergus_load::RawRead;
 use mergus_plan::{
     Gate, GateReport, GateResult, Instant, Plan, PlanError, PlanRequest, RefreshError,
 };
@@ -20,9 +22,9 @@ pub(crate) use basis::Basis;
 pub(crate) use gates::{blocked, gates};
 pub(crate) use upstream::{Files, Left, joined, results, schemas};
 
-use crate::compute::{Tokens, is_raw, raw_tokens, stored};
+use crate::compute::{Tokens, is_raw, raw_read, stored};
 use crate::reuse::{Reuse, reused};
-use crate::selection::{Selected, asks_changed, select};
+use crate::selection::{Selected, asks_changed, raw_reached, select};
 use crate::{
     CycleError, CyclePorts, Found, ProjectView, Run, Stop, find_model, plan_project,
     project_diagnostic, publishes,
@@ -37,6 +39,9 @@ pub struct Asked {
     pub models: BTreeSet<String>,
     /// Its plan request, for a run that starts now.
     pub request: PlanRequest,
+    /// The lowercase names of the raw tables that the selection reaches; `None` for all of them
+    /// (MG-REQ-0757.1).
+    pub raw: Option<BTreeSet<String>>,
 }
 
 impl Asked {
@@ -52,10 +57,17 @@ impl Asked {
         words: &[&str],
         exclude: Option<&str>,
     ) -> Result<Self, Stop> {
-        let models: BTreeSet<String> = selected(ports, view, words, exclude)?.into_keys().collect();
+        let changed = changed(ports, view, words, exclude)?;
+        let selected = select(&view.read, words, exclude, &changed)?;
+        let raw = raw_reached(&view.read, (words, exclude), &changed, &selected)?;
+        let models: BTreeSet<String> = selected.into_keys().collect();
         let names = with_unpublished(&view.read, &models);
         let request = request(ports, names)?;
-        Ok(Self { models, request })
+        Ok(Self {
+            models,
+            request,
+            raw,
+        })
     }
 }
 
@@ -92,6 +104,18 @@ pub fn selected(
     words: &[&str],
     exclude: Option<&str>,
 ) -> Result<Selected, Stop> {
+    let changed = changed(ports, view, words, exclude)?;
+    Ok(select(&view.read, words, exclude, &changed)?)
+}
+
+/// The models that a run of `view` that starts now would compute, when `words` or `exclude` ask
+/// for them.
+fn changed(
+    ports: &CyclePorts<'_>,
+    view: &ProjectView,
+    words: &[&str],
+    exclude: Option<&str>,
+) -> Result<BTreeSet<String>, Stop> {
     let mut changed = BTreeSet::new();
     if asks_changed(words, exclude) {
         let models = view.read.models.iter();
@@ -102,7 +126,7 @@ pub fn selected(
         let computed = steps.filter(|step| step.action == StepAction::Compute);
         changed = computed.map(|step| step.model.clone()).collect();
     }
-    Ok(select(&view.read, words, exclude, &changed)?)
+    Ok(changed)
 }
 
 /// Whether the run of `view` that a plan is for publishes.
@@ -111,8 +135,8 @@ fn publishing(ports: &CyclePorts<'_>, view: &ProjectView) -> impl Fn(&Plan) -> b
 }
 
 /// `request` with what a run of `view` that starts now would plan with: the results in work, in
-/// the store and in `prod` (MG-REQ-0712), and the raw tokens of the last loads, since nothing
-/// is extracted (MG-REQ-0711.2).
+/// the store and in `prod` (MG-REQ-0712), and the raw tokens of the last complete raw, since nothing
+/// is loaded (MG-REQ-0757.2).
 fn basis(
     ports: &CyclePorts<'_>,
     view: &ProjectView,
@@ -121,7 +145,7 @@ fn basis(
     if let Some(reuse) = reused(ports, view)? {
         reuse.give(&mut request);
     }
-    request.versions = last_tokens(ports, &view.read)?;
+    request.versions = last_raw(ports, &view.read, None)?.tokens;
     if let Some(database) = ports.database
         && let Some(store) = stored::of_project(ports, database, &view.read)?
     {
@@ -133,10 +157,14 @@ fn basis(
     ))
 }
 
-/// The version of each raw table and seed the models of `read` read, selected or not, as the
-/// loads recorded so far leave them (MG-REQ-0711.1).
-pub(crate) fn last_tokens(ports: &CyclePorts<'_>, read: &ReadProject) -> Result<Tokens, Stop> {
-    raw_tokens(ports, read, inputs(read))
+/// Raw as a run that starts now reads it, or as the version `at` of the store holds it, with the
+/// version of each table and seed the models of `read` read, selected or not (MG-REQ-0711.1).
+pub(crate) fn last_raw(
+    ports: &CyclePorts<'_>,
+    read: &ReadProject,
+    at: Option<&VersionRef>,
+) -> Result<RawRead, Stop> {
+    raw_read(ports, read, inputs(read), at)
 }
 
 /// No version of any raw table of `read`, for a plan that executes nothing: that of a run that
@@ -148,25 +176,25 @@ pub(crate) fn unknown_tokens(read: &ReadProject) -> Tokens {
         .collect()
 }
 
-/// Gives `request` the [`last_tokens`] of `read`, or none and why they cannot be read, which a
-/// run says only once the gates passed: a gate can name the cause.
+/// Gives `request` the tokens of the [`last_raw`] of `read`, which it returns, or none and why
+/// they cannot be read, which a run says only once the gates passed: a gate can name the cause.
 ///
 /// # Errors
 ///
 /// Fails when no DuckDB is available, or for a defect of Mergus.
-pub(crate) fn give_tokens(
+pub(crate) fn give_raw(
     ports: &CyclePorts<'_>,
     read: &ReadProject,
     request: &mut PlanRequest,
-) -> Result<Option<Stop>, Stop> {
-    match last_tokens(ports, read) {
-        Ok(tokens) => {
-            request.versions = tokens;
-            Ok(None)
+) -> Result<(RawRead, Option<Stop>), Stop> {
+    match last_raw(ports, read, None) {
+        Ok(raw) => {
+            request.versions = raw.tokens.clone();
+            Ok((raw, None))
         }
         Err(refused @ Stop::Refused(_)) => {
             request.versions = unknown_tokens(read);
-            Ok(Some(refused))
+            Ok((RawRead::default(), Some(refused)))
         }
         Err(stop) => Err(stop),
     }
@@ -249,7 +277,9 @@ pub fn plan_run(
     view: &ProjectView,
     asked: Asked,
 ) -> Result<PlannedRun, Stop> {
-    let Asked { models, request } = asked;
+    let Asked {
+        models, request, ..
+    } = asked;
     let read = &view.read;
     let basis = basis(ports, view, request)?;
     let missed = |plan: &Plan| missed(read, &models, plan, &basis.request);
@@ -341,7 +371,7 @@ pub fn check_run(
     if let Some(reuse) = &reuse {
         reuse.give(&mut request);
     }
-    let unread = give_tokens(ports, read, &mut request)?;
+    let (_, unread) = give_raw(ports, read, &mut request)?;
     let shared = |plan: &Plan| not_shared(reuse.as_ref(), ports.env, plan);
     let basis = Basis::new(request, Found::default());
     let publishing = publishing(ports, view);

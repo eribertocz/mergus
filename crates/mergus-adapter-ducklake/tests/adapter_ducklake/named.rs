@@ -176,22 +176,27 @@ fn mg_req_0542_1_what_is_discarded_is_not_committed() {
     );
 }
 
-/// The texts of a column are read once each, at the latest version.
+/// The texts of a column are read once each, at the version asked.
 #[test]
 fn mg_req_0711_1_the_values_of_a_column_are_read_once() {
     let catalog = store();
     let Some(mut adapter) = open(&catalog) else {
         return;
     };
+    let mut versions = Vec::new();
     for (id, text) in [(1, "a"), (2, "b"), (3, "a")] {
         adapter
             .write(FIRST, WriteMode::Append, row(id, text))
             .unwrap();
-        adapter.commit().unwrap();
+        versions.push(adapter.commit().unwrap());
     }
-    let found = adapter.distinct(FIRST, "text").unwrap();
-    assert_eq!(found.into_iter().collect::<Vec<_>>(), ["a", "b"]);
-    let error = adapter.distinct(SECOND, "text").unwrap_err();
+    let distinct = |table: &str, version: &VersionRef| adapter.distinct(table, "text", version);
+    let texts = |version: &VersionRef| -> Vec<String> {
+        distinct(FIRST, version).unwrap().into_iter().collect()
+    };
+    assert_eq!(texts(&versions[2]), ["a", "b"]);
+    assert_eq!(texts(&versions[0]), ["a"]);
+    let error = distinct(SECOND, &versions[2]).unwrap_err();
     assert!(
         matches!(error, AdapterError::VersionUnavailable { .. }),
         "{error}"

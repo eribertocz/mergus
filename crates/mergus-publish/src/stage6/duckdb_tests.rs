@@ -272,6 +272,7 @@ pub(super) fn target() -> PublishTarget {
     let own = SqlCatalog {
         catalog: store_catalog(&warehouse, None).unwrap(),
         name: warehouse.catalog.name(),
+        snapshot: None,
     };
     PublishTarget {
         stores: Stores {

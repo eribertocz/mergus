@@ -70,6 +70,7 @@ fn the_schema_raw_of_the_store_is_shown_as_raw() {
             encrypted: false,
         },
         name: "warehouse/catalog.sqlite".to_owned(),
+        snapshot: None,
     };
     let message = "Catalog Error: Table with name t does not exist in mergus_store.raw";
     assert_eq!(
@@ -88,6 +89,7 @@ fn mg_req_0532_only_a_catalog_not_attached_is_named_by_its_name() {
             encrypted: false,
         },
         name: "warehouse/catalog.sqlite".to_owned(),
+        snapshot: None,
     };
     let shown = |name: &'static str| {
         let message = Text::new("command-hint-use")

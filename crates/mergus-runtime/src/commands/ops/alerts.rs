@@ -64,10 +64,20 @@ struct Place<'p> {
 }
 
 impl Ops<'_> {
+    /// Keeps the project `read`, for the check of alerts of a run that plans nothing because raw is
+    /// not complete.
+    pub(crate) fn keep_project(&mut self, read: &ReadProject) {
+        let models = read.models.iter();
+        let inputs = models.map(|model| (model.options.name.clone(), model.inputs.clone()));
+        self.alerts.keep(inputs.collect(), read);
+    }
+
     /// Keeps the model graph of `plan` and the owners of its models in `read` for the check
     /// of alerts.
     pub(crate) fn keep_models(&mut self, plan: &Plan, read: &ReadProject) {
-        self.alerts.keep(plan, read);
+        let steps = plan.document().steps.iter();
+        let inputs = steps.map(|step| (step.model.clone(), step.inputs.clone()));
+        self.alerts.keep(inputs.collect(), read);
     }
 
     /// The ops of a run followed by `retries_left` retries, from `--retries-left`, for the
@@ -87,7 +97,7 @@ impl Ops<'_> {
         else {
             return Vec::new();
         };
-        if !matches!(self.action.as_str(), "run" | "backfill") {
+        if !matches!(self.action.as_str(), "run" | "backfill" | "load") {
             return Vec::new();
         }
         let lines = self.files.read(journal.path()).ok().and_then(|bytes| {
@@ -143,15 +153,10 @@ impl<'a> Alerts<'a> {
         }
     }
 
-    /// Keeps the model graph of `plan`, each model with its input tables (MG-REQ-1124.7),
+    /// Keeps the model graph `inputs`, each model with its input tables (MG-REQ-1124.7),
     /// and the declared owner of each of its models in `read` (MG-REQ-1125.4).
-    fn keep(&mut self, plan: &Plan, read: &ReadProject) {
-        self.inputs = plan
-            .document()
-            .steps
-            .iter()
-            .map(|step| (step.model.clone(), step.inputs.clone()))
-            .collect();
+    fn keep(&mut self, inputs: BTreeMap<String, Vec<String>>, read: &ReadProject) {
+        self.inputs = inputs;
         self.owners = read
             .models
             .iter()

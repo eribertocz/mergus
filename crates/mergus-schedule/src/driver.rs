@@ -83,6 +83,15 @@ struct Running {
     interrupted: bool,
 }
 
+/// The run to start.
+struct Wanted {
+    reasons: Vec<String>,
+    selection: Vec<String>,
+    retries_left: u32,
+    /// Whether it is a `mergus load`.
+    loads: bool,
+}
+
 impl Scheduler<'_> {
     /// Runs the schedule until it is stopped, and returns its exit code: 0 after the first
     /// Ctrl-C once its child ended, 7 after a second Ctrl-C or a termination request.
@@ -183,7 +192,10 @@ impl Scheduler<'_> {
                     if run.run_id.is_some() {
                         state.last_run_id.clone_from(&run.run_id);
                     }
-                    state.failed_runs = state.failed_runs.saturating_add(1);
+                    // MG-REQ-0737.4: what only loads says nothing of the models.
+                    if !run.loads {
+                        state.failed_runs = state.failed_runs.saturating_add(1);
+                    }
                     None
                 }
             }
@@ -246,8 +258,13 @@ impl Scheduler<'_> {
         let Some((reasons, selection)) = decision.start else {
             return Ok(None);
         };
-        let started = (reasons, selection, decision.retries_left);
-        self.start(now, started, &decision.reached, out).map(Some)
+        let wanted = Wanted {
+            reasons,
+            selection,
+            retries_left: decision.retries_left,
+            loads: decision.loads,
+        };
+        self.start(now, wanted, &decision.reached, out).map(Some)
     }
 
     /// The checks of the `source` triggers due at `now`, done without the state lock
@@ -264,24 +281,20 @@ impl Scheduler<'_> {
             .collect())
     }
 
-    /// `mergus run --env <environment> --json --retries-left <n>`, then the run options and
-    /// `selection`, with the scheduler's own executable (MG-REQ-0748.4).
-    fn command(
-        &self,
-        selection: &[String],
-        retries_left: u32,
-    ) -> Result<ProcessCommand, ScheduleError> {
+    /// `mergus run --env <environment> --json --retries-left <n>`, then the run options and its
+    /// selection, with the scheduler's own executable (MG-REQ-0748.4); or `mergus load`, which
+    /// tries again by itself (MG-REQ-0736.5).
+    fn command(&self, wanted: &Wanted) -> Result<ProcessCommand, ScheduleError> {
         let exe = self.ports.spawner.current_exe().map_err(start_error)?;
-        let mut args = vec![
-            "run".to_owned(),
-            "--env".to_owned(),
-            self.files.environment.clone(),
-            "--json".to_owned(),
-            "--retries-left".to_owned(),
-            retries_left.to_string(),
-        ];
+        let name = if wanted.loads { "load" } else { "run" };
+        let environment = self.files.environment.as_str();
+        let args = [name, "--env", environment, "--json"].map(str::to_owned);
+        let mut args = args.to_vec();
+        if !wanted.loads {
+            args.extend(["--retries-left".to_owned(), wanted.retries_left.to_string()]);
+        }
         args.extend(self.run_options.iter().cloned());
-        args.extend(selection.iter().cloned());
+        args.extend(wanted.selection.iter().cloned());
         Ok(ProcessCommand {
             program: exe.display().to_string(),
             args,
@@ -290,16 +303,22 @@ impl Scheduler<'_> {
         })
     }
 
-    /// Starts the run of `selection` (MG-REQ-0748.4) and records it in progress, with the
+    /// Starts the run that is `wanted` (MG-REQ-0748.4) and records it in progress, with the
     /// tables it reaches as run.
     fn start(
         &self,
         now: Timestamp,
-        (reasons, selection, retries_left): (Vec<String>, Vec<String>, u32),
+        wanted: Wanted,
         reached: &[String],
         out: &mut dyn ScheduleOutput,
     ) -> Result<Running, ScheduleError> {
-        let command = self.command(&selection, retries_left)?;
+        let command = self.command(&wanted)?;
+        let Wanted {
+            reasons,
+            selection,
+            retries_left,
+            loads,
+        } = wanted;
         let mut child = self.ports.spawner.spawn(&command).map_err(start_error)?;
         let pid = child.id();
         let shown = reasons.iter().map(|reason| recorded(reason)).collect();
@@ -312,18 +331,18 @@ impl Scheduler<'_> {
                 reasons: reasons.clone(),
                 selection: selection.clone(),
                 retries_left,
+                loads,
+                loads_failed: false,
             });
         })?;
         let lines = stream(child.as_mut());
         let reasons = mergus_contracts::Value::Listed(shown, "; ");
-        out.decision(&if selection.is_empty() {
-            text!("schedule-started", reasons)
-        } else {
-            text!(
-                "schedule-started-selection",
-                selection = selection.join(" "),
-                reasons
-            )
+        let selection = selection.join(" ");
+        out.decision(&match (loads, selection.is_empty()) {
+            (true, true) => text!("schedule-loading", reasons),
+            (true, false) => text!("schedule-loading-some", selection, reasons),
+            (false, true) => text!("schedule-started", reasons),
+            (false, false) => text!("schedule-started-selection", selection, reasons),
         });
         Ok(Running {
             child,
@@ -359,10 +378,16 @@ impl Scheduler<'_> {
     }
 
     fn line(&self, line: &str, out: &mut dyn ScheduleOutput) -> Result<(), ScheduleError> {
-        let started = serde_json::from_str::<Value>(line)
-            .ok()
-            .filter(|event| event["type"] == "run_started")
-            .and_then(|event| event["run_id"].as_str().map(str::to_owned));
+        let event = serde_json::from_str::<Value>(line).unwrap_or_default();
+        if event["failed_part"] == "loads" {
+            self.update(|state| {
+                if let Some(run) = state.run_in_progress.as_mut() {
+                    run.loads_failed = true;
+                }
+            })?;
+        }
+        let run_id = event["run_id"].as_str().map(str::to_owned);
+        let started = run_id.filter(|_| event["type"] == "run_started");
         if let Some(run_id) = started {
             self.update(|state| {
                 let Some(run) = state.run_in_progress.as_mut() else {

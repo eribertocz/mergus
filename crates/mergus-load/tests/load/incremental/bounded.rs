@@ -146,6 +146,7 @@ fn load(world: &mut World, raw: &mut Counting, rows: &[Row], before: Option<i64>
         random: &world.random,
         cancel: None,
         witness: None,
+        parts: world.work.parts(),
     };
     load_table(&mut stores, &mut attached, &load).unwrap();
     world.clock.advance(std::time::Duration::from_secs(60));
@@ -167,10 +168,11 @@ fn mg_req_0460_loads_filter_in_sql() {
         let before = (at > 0).then(|| (at - 1) * 2);
         read.push(load(&mut world, &mut raw, &rows, before));
     }
-    // The first load finds no current table to change; each one after it does the same work.
+    // The first load finds no current table to change, and reads back nothing of what it read:
+    // that is in the work folder. Each one after it does the same work.
     let (first, second) = (read[0], read[1]);
-    assert!(first > 0, "a load reads back the rows it wrote");
-    assert!(second <= 30, "{read:?}");
+    assert_eq!(first, 0, "{read:?}");
+    assert!((1..=30).contains(&second), "{read:?}");
     assert!(read[1..].iter().all(|read| *read == second), "{read:?}");
     // Every row is current, those read twice with their last amount.
     let current = raw.inner.latest("raw.sales");

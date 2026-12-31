@@ -27,6 +27,8 @@ pub(crate) mod language;
 pub(crate) mod lease;
 pub(crate) mod limits;
 pub(crate) mod lineage;
+pub(crate) mod load;
+pub(crate) mod loads;
 pub(crate) mod ls;
 pub(crate) mod metrics;
 pub(crate) mod models;

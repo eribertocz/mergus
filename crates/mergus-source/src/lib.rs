@@ -92,7 +92,6 @@ mod index;
 mod inspect;
 mod kind;
 mod listing;
-mod marks;
 mod names;
 mod newer;
 mod null_keys;
@@ -131,7 +130,7 @@ pub use folder::{
     ChangeRefused, FolderProposal, FoundTable, Presence, ProposedColumn, ProposedTable,
     propose_tables,
 };
-pub use impact::{PG_ESTIMATES, SCHEMA_ESTIMATES, TableImpact, source_impact};
+pub use impact::{PG_ESTIMATES, SCHEMA_ESTIMATES, TableImpact, estimated_rows, source_impact};
 pub use incremental::{Chunk, IncrementalReader, Start};
 pub use incremental_error::{ExtractError, LateRows};
 pub use index::{IndexWarning, PG_INDEXES, SCHEMA_INDEXES, Unindexed, check_indexes};

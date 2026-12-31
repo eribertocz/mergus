@@ -45,14 +45,20 @@ fn lists() -> impl Strategy<Value = Vec<String>> {
 
 fn in_progress() -> impl Strategy<Value = InProgress> {
     let counts = (any::<u32>(), any::<u32>());
-    (counts, times(), option::of(texts()), lists(), lists()).prop_map(
-        |((pid, retries_left), started_at, run_id, reasons, selection)| InProgress {
-            pid,
-            started_at,
-            run_id,
-            reasons,
-            selection,
-            retries_left,
+    let loads = (any::<bool>(), any::<bool>());
+    let run = (option::of(texts()), loads);
+    (counts, times(), run, lists(), lists()).prop_map(
+        |((pid, retries_left), started_at, (run_id, (loads, loads_failed)), reasons, selection)| {
+            InProgress {
+                pid,
+                started_at,
+                run_id,
+                reasons,
+                selection,
+                retries_left,
+                loads,
+                loads_failed,
+            }
         },
     )
 }
@@ -96,11 +102,13 @@ fn decisions() -> impl Strategy<Value = BTreeMap<String, TableDecision>> {
 
 fn schedule_states() -> impl Strategy<Value = ScheduleState> {
     let selections = option::of(btree_set(texts(), 0..3).prop_map(BTreeSet::from_iter));
-    let pending = (times(), lists(), selections).prop_map(|(since, reasons, selections)| Pending {
-        since,
-        reasons,
-        selections,
-    });
+    let pending = (times(), lists(), selections)
+        .prop_map(|(since, reasons, selections)| Pending {
+            since,
+            reasons,
+            selections,
+        })
+        .boxed();
     let retry = (times(), any::<u32>(), lists(), lists()).prop_map(
         |(at, retries_left, reasons, selection)| Retry {
             at,
@@ -110,7 +118,7 @@ fn schedule_states() -> impl Strategy<Value = ScheduleState> {
         },
     );
     let plain = (
-        any::<bool>(),
+        (any::<bool>(), any::<bool>()),
         option::of(texts()),
         any::<u32>(),
         option::of(times()),
@@ -119,20 +127,30 @@ fn schedule_states() -> impl Strategy<Value = ScheduleState> {
     );
     let runs = (
         option::of(in_progress()),
+        option::of(pending.clone()),
         option::of(pending),
         option::of(retry),
     );
     (plain, runs, triggers(), decisions()).prop_map(|(plain, runs, triggers, decisions)| {
-        let (paused, paused_reason, failed_runs, last_tick, last_run_id, brake_unrecorded) = plain;
-        let (run_in_progress, pending, retry) = runs;
+        let (
+            (paused, loads_paused),
+            paused_reason,
+            failed_runs,
+            last_tick,
+            last_run_id,
+            brake_unrecorded,
+        ) = plain;
+        let (run_in_progress, pending, pending_loads, retry) = runs;
         ScheduleState {
             paused,
+            loads_paused,
             paused_reason,
             failed_runs,
             last_tick,
             run_in_progress,
             triggers,
             pending,
+            pending_loads,
             retry,
             last_run_id,
             brake_unrecorded,

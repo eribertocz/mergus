@@ -86,7 +86,7 @@ pub use report::{
 pub use run_state::{CurrentStep, RunState, run_state};
 pub use schedule::{Changed, read_schedule, update_schedule};
 pub use settings::{DEFAULT_DETAIL_DAYS, DEFAULT_SUMMARY_MONTHS, OpsPlace, OpsSettings, Retention};
-pub use status::{Checked, status};
+pub use status::{Checked, MissingTable, status};
 pub use store::OpsStore;
 pub use time::{day, rfc3339};
 pub use why::{EarlierRun, NewestRun, RunStep, newest_run};

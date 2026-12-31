@@ -55,6 +55,9 @@ pub struct Node {
     /// Why the node is followed differently, such as `column lineage not available for Polars steps`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// The tables of raw it comes from whose rows are of an earlier load than the others, sorted by `table`; absent when there is none (MG-REQ-0755.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub older_inputs: Option<Vec<OlderInput>>,
 }
 
 /// Whether the node is a model or a raw table.
@@ -96,9 +99,19 @@ pub struct Edge {
     pub to: String,
 }
 
+/// A table of raw whose rows are of an earlier load than the others (MG-REQ-0755.3).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OlderInput {
+    /// The table, `raw.<table>`.
+    pub table: String,
+    /// When its rows were loaded, RFC 3339 in UTC.
+    pub loaded_at: String,
+}
+
 impl crate::Contract for MergusLineage {
     const NAME: &'static str = "mergus_lineage";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.0.0";
+    const SEMANTIC_VERSION: &'static str = "1.1.0";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_lineage/v1/schema.json");
 }

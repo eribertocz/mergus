@@ -299,6 +299,6 @@ fn read_python(
 }
 
 /// The [`ReadError::Invalid`] of `errors`, grouped.
-fn invalid(errors: Vec<ProjectError>) -> ReadError {
+pub(super) fn invalid(errors: Vec<ProjectError>) -> ReadError {
     ReadError::Invalid(group(errors))
 }

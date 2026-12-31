@@ -25,6 +25,8 @@ use serde_json::json;
 use fixture::{at, attach, declared, row, source};
 use world::{World, texts, versions};
 
+use crate::work::Dies;
+
 const ALL: [&str; 4] = ["sale_id", "amount", "updated_at", "removed"];
 
 #[test]
@@ -135,8 +137,14 @@ fn mg_req_0413_watermark_after_commit() {
         copy.load(&mut attached, &source, &table, Some(2), None)
             .unwrap();
         let mut attached = attach(&second, Some(2), DEFAULT_OVERLAP, &ALL);
-        copy.load(&mut attached, &source, &table, Some(2), Some(crash))
-            .unwrap_err();
+        copy.load(
+            &mut attached,
+            &source,
+            &table,
+            Some(2),
+            Some(Dies::AfterParts(crash)),
+        )
+        .unwrap_err();
         // Until its row of `mergus.loads` is committed, the watermark stays where it was.
         let last = copy.loads().last.unwrap();
         assert_eq!(
@@ -270,7 +278,7 @@ fn mg_req_0390_3_a_renamed_table_is_read_whole_after_a_crash() {
         let mut attached = attach(&rows, Some(1), DEFAULT_OVERLAP, &ALL);
         world.load(&mut attached, &source, &renamed, Some(1), crash)
     };
-    load(Some(1)).unwrap_err();
+    load(Some(Dies::AfterParts(1))).unwrap_err();
     assert_eq!(load(None).unwrap().rows, 3);
     assert_eq!(world.store.latest("raw.sold").num_rows(), 3);
 }

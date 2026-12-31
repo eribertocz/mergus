@@ -8,12 +8,13 @@ use std::path::Path;
 
 use mergus_adapter::{AdapterError, BatchStream, VersionRef};
 use mergus_adapter_ducklake::DuckLakeAdapter;
-use mergus_ports::FileSystem;
+use mergus_ports::{FileSystem, Timestamp};
 use mergus_project::{Configuration, Seed, Source};
 use mergus_source::{DeclaredTable, copied_tables, declared_tables};
 
-use super::planned::file_location;
+use super::planned::{Item, chosen, file_location};
 use super::{InputError, Registries};
+use crate::complete::{CompleteRaw, last_complete};
 use crate::file_current::texts;
 use crate::file_registry::FileStatus;
 use crate::raw_rows::METADATA;
@@ -43,8 +44,43 @@ struct Read<'c> {
     told: Told,
 }
 
+/// Raw as a plan reads it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RawRead {
+    /// The version of the store that every model reads (MG-REQ-0754.4); `None` before the first
+    /// one.
+    pub version: Option<VersionRef>,
+    /// The version of each table of raw and of each seed: the raw token of a declared table,
+    /// `None` before its first load (MG-REQ-0711.1), and the hash of a seed.
+    pub tokens: BTreeMap<String, Option<String>>,
+    /// The complete raw that it is; `None` when no run recorded one yet, and for another version.
+    pub complete: Option<CompleteRaw>,
+}
+
+/// How the loads of a table go.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TableState {
+    /// Since when it fails; `None` when its last load ended well (MG-REQ-0754.3).
+    pub failing_since: Option<Timestamp>,
+    /// When its last load that ended well did; `None` when it never loaded.
+    pub loaded_at: Option<Timestamp>,
+    /// The code of the error of its last load, when it failed with one.
+    pub code: Option<String>,
+}
+
+impl TableState {
+    /// That of `loads`.
+    pub(crate) fn of(loads: &TableLoads) -> Self {
+        Self {
+            failing_since: loads.failing_since,
+            loaded_at: loads.loaded_at(),
+            code: loads.last.as_ref().and_then(|last| last.error_code.clone()),
+        }
+    }
+}
+
 impl TriggerCheck<'_> {
-    /// The [`TriggerCheck::raw_tokens`] of a project no run loaded anything for, which need no
+    /// The tokens of [`TriggerCheck::raw`] of a project no run loaded anything for, which need no
     /// database: `None` when a load may be recorded, so that the store must be read.
     #[must_use]
     pub fn tokens_before_loads(
@@ -58,31 +94,42 @@ impl TriggerCheck<'_> {
         (reads.is_empty() || !written(files, &catalog)).then_some(found)
     }
 
-    /// The version of each of `inputs`, tables `raw.<table>`: the raw token of a declared
-    /// table, `None` before its first load (MG-REQ-0711.1), and the hash of a seed of `seeds`.
-    /// A name that is neither is not in the result. A project whose store was never
-    /// written has no load, and nothing of it is created. A table of a source read in place by
-    /// its mode, `connect` or `live`, is never loaded.
+    /// Raw as the version `at` of the store holds it, else as the last complete raw does
+    /// (MG-REQ-0757.2), or the latest version before any was recorded, with the token of each of
+    /// `inputs`, tables `raw.<table>`, and of each seed of `seeds`. A name that is neither has
+    /// none. A project whose store was never written has no load, and nothing of it is created. A
+    /// table of a source read in place by its mode, `connect` or `live`, is never loaded.
     ///
     /// # Errors
     ///
     /// - [`InputError::Secret`] when the secret of a catalog in PostgreSQL does not resolve;
     /// - [`InputError::Raw`] when the store cannot be opened or read.
-    pub fn raw_tokens(
+    pub fn raw(
         &self,
         seeds: &[Seed],
         inputs: &BTreeSet<String>,
-    ) -> Result<BTreeMap<String, Option<String>>, InputError> {
+        at: Option<&VersionRef>,
+    ) -> Result<RawRead, InputError> {
         let (mut found, reads) = known(self.configuration, seeds, inputs);
-        if reads.is_empty() {
-            return Ok(found);
+        let nothing = |tokens| RawRead {
+            tokens,
+            ..RawRead::default()
+        };
+        if inputs.is_empty() {
+            return Ok(nothing(found));
         }
         let Some(store) = self.store()? else {
-            return Ok(found);
+            return Ok(nothing(found));
         };
-        let Some(version) = store.latest().map_err(storage)? else {
-            return Ok(found);
+        let Some(latest) = store.latest().map_err(storage)? else {
+            return Ok(nothing(found));
         };
+        let complete = match at {
+            Some(_) => None,
+            None => last_complete(&store, &latest).map_err(InputError::Raw)?,
+        };
+        let of_complete = complete.as_ref().map(|complete| &complete.version);
+        let version = at.or(of_complete).unwrap_or(&latest).clone();
         let wanted = reads
             .iter()
             .map(|(_, read)| (read.source.name.clone(), read.table.name.clone()));
@@ -91,7 +138,44 @@ impl TriggerCheck<'_> {
             let token = token(&read, &registries, (&store, &version))?;
             found.insert(input.clone(), token);
         }
-        Ok(found)
+        Ok(RawRead {
+            version: Some(version),
+            tokens: found,
+            complete,
+        })
+    }
+
+    /// The last complete raw, and how the loads of each table that the models read by one of the
+    /// names `inputs`, or of every declared one, go now, by its lowercase name `raw.<table>`.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`TriggerCheck::raw`] does.
+    pub fn states(
+        &self,
+        seeds: &[Seed],
+        inputs: Option<&BTreeSet<String>>,
+    ) -> Result<(Option<CompleteRaw>, BTreeMap<String, TableState>), InputError> {
+        let items = chosen(self.configuration, seeds, inputs);
+        let mut found = BTreeMap::new();
+        let store = self.store()?;
+        let latest = store.as_ref().map(DuckLakeAdapter::latest).transpose();
+        let Some((store, version)) = store.as_ref().zip(latest.map_err(storage)?.flatten()) else {
+            let never = items
+                .iter()
+                .map(|item| (item.table(), TableState::default()));
+            return Ok((None, never.collect()));
+        };
+        let registries = Registries::of(items.iter().map(Item::recorded).collect());
+        for item in &items {
+            let (source, table) = item.recorded();
+            let loads = registries
+                .loads((store, &version), (&source, &table))
+                .map_err(InputError::Raw)?;
+            found.insert(item.table(), TableState::of(&loads));
+        }
+        let complete = last_complete(store, &version).map_err(InputError::Raw)?;
+        Ok((complete, found))
     }
 }
 
@@ -115,7 +199,7 @@ fn token(
     }
     let mut changed = match read.told {
         Told::Never => loads.ok.clone(),
-        Told::ByRows | Told::ByFiles => loads_in(store, &read.table.raw().changes)?,
+        Told::ByRows | Told::ByFiles => loads_in((store, version), &read.table.raw().changes)?,
     };
     if matches!(read.told, Told::ByFiles) {
         let files = registries.files((store, version), of);
@@ -223,9 +307,13 @@ fn left(rows: BatchStream, loads: &TableLoads) -> Result<BTreeSet<String>, RawEr
     Ok(found)
 }
 
-/// The loads with a row in `changes`, `raw.<table>`, of `store`; none when it does not hold it.
-fn loads_in(store: &DuckLakeAdapter, changes: &str) -> Result<BTreeSet<String>, InputError> {
-    match store.distinct(changes, METADATA[0]) {
+/// The loads with a row in `changes`, `raw.<table>`, of `store` at `version`; none when it does
+/// not hold it.
+fn loads_in(
+    (store, version): (&DuckLakeAdapter, &VersionRef),
+    changes: &str,
+) -> Result<BTreeSet<String>, InputError> {
+    match store.distinct(changes, METADATA[0], version) {
         Ok(found) => Ok(found),
         Err(AdapterError::VersionUnavailable { .. }) => Ok(BTreeSet::new()),
         Err(error) => Err(storage(error)),

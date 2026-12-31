@@ -5,8 +5,10 @@
 use std::collections::BTreeMap;
 
 use arrow::array::{Array, StringArray};
-use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_contracts::generated::mergus_status_v1::{MergusStatus, Table, TableState};
+use mergus_contracts::generated::mergus_manifest_v1::{self as manifest, MergusManifest};
+use mergus_contracts::generated::mergus_status_v1::{
+    self as status, MergusStatus, OlderInput, Table, TableState,
+};
 use mergus_contracts::{Contract, Told, ValidDocument, text, validate};
 use mergus_ports::{Database, FileSystem, SqlText, SqlValue, Timestamp, sql};
 
@@ -41,6 +43,21 @@ pub struct Checked<'a> {
     pub breaches: &'a BTreeMap<String, String>,
     /// When the health is computed.
     pub now: Timestamp,
+    /// When the raw that the tables come from was complete; `None` before the first one.
+    pub raw_completed_at: Option<Timestamp>,
+    /// The tables that raw lacks to be complete, sorted (MG-REQ-0754.3).
+    pub missing: &'a [MissingTable],
+}
+
+/// A table of raw that did not load, so that no model is computed (MG-REQ-0754.3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MissingTable {
+    /// Its lowercase name, `raw.<table>`.
+    pub table: String,
+    /// Since when it fails.
+    pub failing_since: Timestamp,
+    /// The code of its last error.
+    pub code: Option<String>,
 }
 
 /// The `mergus_status` document of `checked`, against the ops tables of `settings`
@@ -85,6 +102,13 @@ pub fn status(
                 .chain(freshness)
                 .chain(quality)
                 .collect(),
+            older_inputs: entry.older_inputs.as_ref().map(|older| {
+                let input = |input: &manifest::OlderInput| OlderInput {
+                    table: input.table.clone(),
+                    loaded_at: input.loaded_at.clone(),
+                };
+                older.iter().map(input).collect()
+            }),
         });
     }
     tables.sort_by(|left, right| left.name.cmp(&right.name));
@@ -95,12 +119,24 @@ pub fn status(
         manifest_id: manifest.manifest_id.clone(),
         checked_at: rfc3339(checked.now),
         tables,
+        missing_tables: missing(checked.missing),
+        raw_completed_at: checked.raw_completed_at.map(rfc3339),
     };
     validate(&document).map_err(|error| OpsError::Journal {
         path: settings.place.name(),
         line: 0,
         reason: error.text(),
     })
+}
+
+/// What the document says of the tables `missing`; `None` when there is none.
+fn missing(missing: &[MissingTable]) -> Option<Vec<status::MissingTable>> {
+    let table = |table: &MissingTable| status::MissingTable {
+        table: table.table.clone(),
+        failing_since: rfc3339(table.failing_since),
+        code: table.code.clone(),
+    };
+    (!missing.is_empty()).then(|| missing.iter().map(table).collect())
 }
 
 /// The run whose step of each model failed last after the run of `manifest`, by model.

@@ -35,7 +35,11 @@ pub fn store_of(
     let name = warehouse.catalog.name();
     let catalog = store_catalog(&warehouse, connection)
         .ok_or_else(|| InputError::Raw(RawError::MissingConnection(name.clone())))?;
-    Ok(SqlCatalog { catalog, name })
+    Ok(SqlCatalog {
+        catalog,
+        name,
+        snapshot: None,
+    })
 }
 
 /// The value of the secret of the catalog of `warehouse` when it is in PostgreSQL, kept in a
@@ -101,7 +105,7 @@ pub fn open_store(
     DuckLakeAdapter::open(database, &store.catalog, clock).map_err(RawError::Storage)
 }
 
-/// A session of `database` with `store` attached read-only, at its latest version.
+/// A session of `database` with `store` attached read-only, at its [`SqlCatalog::snapshot`].
 ///
 /// # Errors
 ///
@@ -112,7 +116,7 @@ pub fn read_store(
 ) -> Result<Box<dyn DatabaseConnection>, RawError> {
     let access = DuckLakeAccess {
         read_only: true,
-        snapshot: None,
+        snapshot: store.snapshot,
     };
     let attached = database.connect_own().and_then(|mut session| {
         session.attach_ducklake(&store.catalog, &access)?;
@@ -130,11 +134,14 @@ pub fn read_store(
     })
 }
 
-/// Takes the snapshot of the store for stage 5 (MG-REQ-0704): once the extractions are done, a
-/// session of `database` attaches it read-only and reads its latest snapshot.
+/// Takes the snapshot of the store for stage 5 (MG-REQ-0704): that of `store`, or its latest one,
+/// which a session of `database` that attaches it read-only reads.
 #[must_use]
 pub fn take_raw_snapshot<'a>(database: &'a dyn Database, store: SqlCatalog) -> RawSnapshot<'a> {
     Box::new(move || {
+        if store.snapshot.is_some() {
+            return Ok(store.snapshot);
+        }
         let read = read_store(database, &store).and_then(|mut session| {
             latest_snapshot(session.as_mut(), &store.catalog.alias).map_err(RawError::Storage)
         });

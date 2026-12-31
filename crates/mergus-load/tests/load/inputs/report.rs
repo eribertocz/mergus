@@ -1,18 +1,17 @@
-//! The report lines of the loads of a run reach the run's inputs (MG-REQ-0408, MG-REQ-0420):
+//! The report lines of the loads of a run reach the run (MG-REQ-0408, MG-REQ-0420):
 //! a name stored under a numbered raw name, and the very late rows of a `compare`.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use arrow::array::{ArrayRef, Int64Array, RecordBatch, StringArray};
-use mergus_load::{LoadReport, RunInputs};
-use mergus_ports::{CancelToken, Database, DatabaseLocation, SqlValue};
+use mergus_load::{LoadReport, RawLoads};
+use mergus_ports::{Database, DatabaseLocation, SqlValue};
 use mergus_project::Source;
 use mergus_sim::{DatabaseFaults, SimDatabase};
 use mergus_source::{AttachedSource, DEFAULT_OVERLAP, DatabaseEngine, EngineIdentity, SourceCare};
 
 use crate::inputs::fixture::{self, row};
-use crate::inputs::world::{self, World, column_names};
+use crate::inputs::world::{self, World};
 
 /// The source `erp`, a DuckDB file declaring `people`, keyed by `id`.
 const PEOPLE: &str = "kind = \"database\"\n\
@@ -82,13 +81,11 @@ fn people(chunk: u32) -> AttachedSource {
     }
 }
 
-/// Runs every extraction of `inputs` and returns what their loads reported.
+/// Runs every extraction of `loads` and returns what they reported.
 #[cfg(test)]
-fn extracted(inputs: &RunInputs<'_>) -> LoadReport {
-    for mut extraction in inputs.extractions() {
-        extraction(&CancelToken::new()).unwrap();
-    }
-    inputs.reported()
+fn extracted(loads: &RawLoads<'_>) -> LoadReport {
+    world::run_all(loads).unwrap();
+    loads.reported()
 }
 
 #[test]
@@ -108,16 +105,11 @@ fn mg_req_0408_run_reports_source_columns_equal_but_for_case() {
         ("code/models/people.sql", "SELECT id FROM raw_people"),
     ]);
     let project = world.read();
-    let plan = world::plan(&project, &BTreeSet::new());
-    let mut attach = |_: &Source, care: &SourceCare| Ok(people(care.budget().chunk_rows.get()));
-    let inputs = world.inputs_with(&project, &plan, &mut attach);
-    // The models see the raw names, before anything is loaded.
-    let columns = column_names(&inputs.columns()["raw.people"]);
-    assert_eq!(
-        columns[..3],
-        ["id BIGINT", "City VARCHAR", "city_1 VARCHAR"]
-    );
-    let report = extracted(&inputs);
+    let attach = |_: &Source, care: &SourceCare| Ok(people(care.budget().chunk_rows.get()));
+    let report = extracted(&world.loads_with(&project, Box::new(attach)));
+    let schema = world.store.latest("raw.people").schema();
+    let names: Vec<&String> = schema.fields().iter().map(|field| field.name()).collect();
+    assert_eq!(names[..3], ["id", "City", "city_1"]);
     assert_eq!(
         report.lines,
         ["people: city is stored as city_1, because City exists"]
@@ -143,7 +135,6 @@ fn mg_req_0420_run_reports_very_late_rows() {
     ]);
     let all = ["sale_id", "amount", "updated_at", "removed"];
     let project = world.read();
-    let plan = world::plan(&project, &BTreeSet::new());
     let runs: [&[fixture::Row]; 2] = [
         &[row(1, 10, Some(10))],
         // Rows 2 and 3 arrive with values older than `10:00 − 1h`.
@@ -156,12 +147,11 @@ fn mg_req_0420_run_reports_very_late_rows() {
     ];
     let mut reports = Vec::new();
     for rows in runs {
-        let mut attach = |_: &Source, care: &SourceCare| {
+        let attach = move |_: &Source, care: &SourceCare| {
             let chunk = care.budget().chunk_rows.get();
             Ok(fixture::attach(rows, Some(chunk), DEFAULT_OVERLAP, &all))
         };
-        let inputs = world.inputs_with(&project, &plan, &mut attach);
-        reports.push(extracted(&inputs));
+        reports.push(extracted(&world.loads_with(&project, Box::new(attach))));
     }
     assert!(reports[0].late.is_empty());
     let late: Vec<String> = reports[1].late.iter().map(ToString::to_string).collect();

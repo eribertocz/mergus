@@ -76,7 +76,32 @@ impl Database for SimOperations {
 pub struct SeenDatabase<'a> {
     database: &'a dyn Database,
     files: &'a dyn FileSystem,
-    made: Arc<Mutex<Vec<PathBuf>>>,
+    made: Arc<Made>,
+}
+
+/// The files that databases made.
+#[derive(Default)]
+struct Made {
+    paths: Mutex<Vec<PathBuf>>,
+    /// Where each one is seen as soon as it is made.
+    files: Option<Arc<dyn FileSystem>>,
+}
+
+impl Made {
+    fn add(&self, path: PathBuf) {
+        match &self.files {
+            Some(files) => leave(files.as_ref(), &path),
+            None => lock(&self.paths).push(path),
+        }
+    }
+}
+
+/// Leaves the file `path` in `files`. One that cannot be written is not seen.
+fn leave(files: &dyn FileSystem, path: &Path) {
+    if !files.exists(path).unwrap_or(true) {
+        let _ = files.create_dir_all(path.parent().unwrap_or(path));
+        let _ = files.write(path, b"");
+    }
 }
 
 impl<'a> SeenDatabase<'a> {
@@ -91,21 +116,32 @@ impl<'a> SeenDatabase<'a> {
         }
     }
 
+    /// What `database` makes, seen in `files` as soon as it is made: a command that writes a store
+    /// looks at it again before it ends.
+    #[must_use]
+    pub fn at_once(database: &'a dyn Database, files: &'a crate::SimFileSystem) -> Self {
+        let shared: Arc<dyn FileSystem> = Arc::new(files.clone());
+        let made = Made {
+            files: Some(shared),
+            ..Made::default()
+        };
+        Self {
+            database,
+            files,
+            made: Arc::new(made),
+        }
+    }
+
     /// `database`, a form of its own database, whose files are seen too.
     fn telling(&self, database: Box<dyn Database>) -> Option<Box<dyn Database>> {
         let made = Arc::clone(&self.made);
         Some(Box::new(Telling { database, made }))
     }
 
-    /// Leaves the files that were made in the simulated file system. One that cannot be written
-    /// is not seen.
+    /// Leaves the files that were made in the simulated file system.
     fn leave(&self) {
-        for path in lock(&self.made).drain(..) {
-            if !self.files.exists(&path).unwrap_or(true) {
-                let folder = path.parent().unwrap_or(&path);
-                let _ = self.files.create_dir_all(folder);
-                let _ = self.files.write(&path, b"");
-            }
+        for path in lock(&self.made.paths).drain(..) {
+            leave(self.files, &path);
         }
     }
 }
@@ -154,7 +190,7 @@ impl Database for SeenDatabase<'_> {
 /// A database that [`SeenDatabase`] gave with a limit or a folder of its own.
 struct Telling {
     database: Box<dyn Database>,
-    made: Arc<Mutex<Vec<PathBuf>>>,
+    made: Arc<Made>,
 }
 
 impl Telling {
@@ -200,7 +236,7 @@ impl Database for Telling {
 /// `inner`, which adds to `made` the files it makes.
 fn told(
     inner: Box<dyn DatabaseConnection>,
-    made: &Arc<Mutex<Vec<PathBuf>>>,
+    made: &Arc<Made>,
 ) -> Box<dyn DatabaseConnection> {
     let moved = Moved::Told(Arc::clone(made));
     Box::new(Attaching { inner, moved })
@@ -212,7 +248,7 @@ enum Moved {
     /// It attaches this file instead.
     To(String),
     /// It tells the place of those it can write.
-    Told(Arc<Mutex<Vec<PathBuf>>>),
+    Told(Arc<Made>),
 }
 
 /// A connection that attaches operations as `moved` says.
@@ -240,7 +276,7 @@ impl DatabaseConnection for Attaching {
             Moved::Told(made) => {
                 let done = self.inner.execute(sql, params)?;
                 if !sql.as_str().contains(READ_ONLY) {
-                    lock(made).push(PathBuf::from(attached));
+                    made.add(PathBuf::from(attached));
                 }
                 Ok(done)
             }
@@ -292,7 +328,7 @@ impl DatabaseConnection for Attaching {
         if let (Moved::Told(made), Some(file), false) =
             (&self.moved, catalog.sqlite(), access.read_only)
         {
-            lock(made).push(PathBuf::from(file));
+            made.add(PathBuf::from(file));
         }
         Ok(())
     }

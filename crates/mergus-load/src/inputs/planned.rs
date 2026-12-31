@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use mergus_ops::RawTable;
 use mergus_plan::Plan;
-use mergus_project::{ReadProject, Seed, Source};
+use mergus_project::{Configuration, ReadProject, Seed, Source};
 use mergus_source::{DeclaredTable, copied_tables};
 
 use crate::keeps_raw;
@@ -42,6 +42,19 @@ impl Item<'_> {
             Self::Table { source, table, .. } => (source.name.clone(), table.name.clone()),
             Self::Seed(seed) => (SEED.to_owned(), seed_table(seed).name),
         }
+    }
+
+    /// The table it is declared as.
+    pub(crate) fn declared(&self) -> DeclaredTable {
+        match self {
+            Self::Table { table, .. } => table.clone(),
+            Self::Seed(seed) => seed_table(seed),
+        }
+    }
+
+    /// Whether it is read in place, so that no load of it is recorded in the store.
+    pub(crate) fn is_raw_off(&self) -> bool {
+        matches!(self, Self::Table { source, raw: false, .. } if file_location(source).is_none())
     }
 
     /// Every lowercase name the models can read the item by: a table kept in raw also as
@@ -93,25 +106,69 @@ pub(crate) fn planned<'a>(project: &'a ReadProject, plan: &Plan) -> Vec<Item<'a>
         .flat_map(|step| step.inputs.iter())
         .map(|input| input.to_lowercase())
         .collect();
+    chosen(&project.configuration, &project.seeds.seeds, Some(&read))
+}
+
+/// The copied tables of each source of `configuration`, in the order of their names, then `seeds`:
+/// those that are read by a name of `wanted`, or all without it.
+pub(crate) fn chosen<'a>(
+    configuration: &'a Configuration,
+    seeds: &'a [Seed],
+    wanted: Option<&BTreeSet<String>>,
+) -> Vec<Item<'a>> {
+    let is_wanted = |item: &Item<'_>| {
+        wanted.is_none_or(|wanted| item.names().iter().any(|name| wanted.contains(name)))
+    };
     let mut items = Vec::new();
-    for source in &project.configuration.sources {
+    for source in &configuration.sources {
         let raw = keeps_raw(source);
         for table in copied_tables(source) {
             let item = Item::Table { source, table, raw };
-            if item.names().iter().any(|name| read.contains(name)) {
+            if is_wanted(&item) {
                 items.push(item);
             }
         }
     }
-    items.extend(
-        project
-            .seeds
-            .seeds
-            .iter()
-            .map(Item::Seed)
-            .filter(|item| read.contains(&item.table())),
-    );
+    items.extend(seeds.iter().map(Item::Seed).filter(is_wanted));
     items
+}
+
+/// Every table and seed, by its lowercase name `raw.<table>`.
+#[must_use]
+pub fn declared_names(configuration: &Configuration, seeds: &[Seed]) -> BTreeSet<String> {
+    let items = chosen(configuration, seeds, None);
+    items.iter().map(Item::table).collect()
+}
+
+/// The tables of `configuration` that a person said the models can go on without, with
+/// `optional = true` (MG-REQ-0755.2), each by its lowercase name `raw.<table>`.
+#[must_use]
+pub fn optional_tables(configuration: &Configuration) -> BTreeSet<String> {
+    let optional = |source: &Source, table: &str| {
+        let tables = source.file.value.get("tables");
+        let table = tables.and_then(|tables| tables.get(table));
+        table.and_then(|table| table.get("optional")) == Some(&serde_json::Value::Bool(true))
+    };
+    let sources = configuration.sources.iter();
+    sources
+        .flat_map(|source| {
+            let tables = copied_tables(source).into_iter();
+            tables.filter(move |table| optional(source, &table.name))
+        })
+        .map(|table| table.raw().current.to_lowercase())
+        .collect()
+}
+
+/// The tables and seeds that are read by one of `names`, each by its lowercase name
+/// `raw.<table>`.
+#[must_use]
+pub fn tables_read(
+    configuration: &Configuration,
+    seeds: &[Seed],
+    names: &BTreeSet<String>,
+) -> BTreeSet<String> {
+    let items = chosen(configuration, seeds, Some(names));
+    items.iter().map(Item::table).collect()
 }
 
 #[cfg(test)]

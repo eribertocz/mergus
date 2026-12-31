@@ -89,9 +89,9 @@ fn mg_req_0704_a_run_extracts_computes_and_tests() {
     );
     machine.run(&[]);
     machine.plan(&[]);
-    machine.run(&["intermediate.cities"]);
+    machine.run(&["+intermediate.cities"]);
     sold(&machine, &["INSERT INTO sales VALUES (3, 30)"]);
-    machine.run(&["intermediate.cities"]);
+    machine.run(&["+intermediate.cities"]);
     machine.plan(&["intermediate.cities"]);
     assert_story!(machine, "computed");
 }
@@ -99,6 +99,9 @@ fn mg_req_0704_a_run_extracts_computes_and_tests() {
 #[test]
 fn mg_req_0705_a_run_that_stops_keeps_what_ended() {
     let mut machine = Machine::new(&SHOP);
+    if !machine.has_ducklake() {
+        return;
+    }
     machine.write(
         "code/models/apart.sql",
         "SELECT CAST(error('apart') AS INTEGER) AS id\n",
@@ -139,7 +142,7 @@ fn mg_req_1205_a_developer_loads_raw_of_their_own() {
     // Nothing was loaded, and the source has no such table.
     machine.preview(&orders);
     sold(&machine, &["CREATE TABLE sale (id BIGINT)"]);
-    machine.run(&["intermediate.orders"]);
+    machine.run(&["+intermediate.orders"]);
     sold(
         &machine,
         &[
@@ -147,11 +150,11 @@ fn mg_req_1205_a_developer_loads_raw_of_their_own() {
             "INSERT INTO sales VALUES (1, 10), (2, 20)",
         ],
     );
-    machine.run(&["intermediate.orders"]);
+    machine.run(&["+intermediate.orders"]);
     machine.preview(&orders);
     machine.env = "dev-ana";
     machine.preview(&orders);
-    machine.run(&["intermediate.orders"]);
+    machine.run(&["+intermediate.orders"]);
     machine.preview(&orders);
     machine.plan(&["intermediate.orders"]);
     assert_story!(machine, "own_raw");
@@ -169,7 +172,7 @@ fn mg_req_0604_a_type_no_run_carries_is_found_through_raw() {
         "INSERT INTO sales VALUES (1, 10)",
     ];
     sold(&machine, &made);
-    machine.run(&["intermediate.orders"]);
+    machine.run(&["+intermediate.orders"]);
     machine.write(
         "code/models/apart.model.yaml",
         "pauta: 1\nname: intermediate.apart\ninputs: {sales: raw.sales}\n\
@@ -246,10 +249,10 @@ fn mg_req_0406_a_run_says_what_its_loads_found() {
         .create_dir_all(&machine.directory.join("files"))
         .unwrap();
     // No file matches: nothing is there to read.
-    machine.run(&["intermediate.apart", "intermediate.noted"]);
+    machine.run(&["+intermediate.apart", "+intermediate.noted"]);
     let notes = machine.directory.join("files/notes.csv");
     machine.files.write(&notes, b"id\n1\n").unwrap();
-    machine.run(&["intermediate.apart", "intermediate.noted"]);
+    machine.run(&["+intermediate.apart", "+intermediate.noted"]);
     let key = "k".repeat(32);
     machine.keychain = SimKeychain::with_entries([("mergus", "pii_key", key)]);
     sold(
@@ -261,7 +264,7 @@ fn mg_req_0406_a_run_says_what_its_loads_found() {
              FROM range(3, 60) AS r(i)",
         ],
     );
-    machine.run(&["intermediate.apart", "intermediate.noted"]);
+    machine.run(&["+intermediate.apart", "+intermediate.noted"]);
     assert_story!(machine, "found");
 }
 

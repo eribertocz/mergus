@@ -22,11 +22,11 @@ use std::sync::{Arc, Mutex};
 use arrow::array::AsArray;
 use arrow::datatypes::{DataType, Int64Type};
 use mergus_cycle::{Run, Work};
-use mergus_load::{LOADS, RunInputs, table_loads};
+use mergus_load::{LOADS, table_loads};
 use mergus_plan::Plan;
 use mergus_ports::{CancelToken, FileSystem};
 
-use world::{ERP, Probe, World, column_names, texts};
+use world::{ERP, Probe, World, texts};
 
 /// `code/project.toml`, with the seed `countries`.
 pub const PROJECT: &str = "name = \"sales\"\n\
@@ -70,15 +70,14 @@ fn mg_req_0704_extraction_runs_before_segments() {
     let run = Run::begin(&world.files, world::root(), "run1", CancelToken::new()).unwrap();
     let plan = world::plan(&project, run.available());
     let adopted = run.adopt(&plan).unwrap();
-    let inputs = world.inputs(&project, &plan);
-
-    columns_before_anything_runs(&inputs);
-    // Nothing is extracted before stage 5.
+    // Nothing is read before the loads run.
+    let loads = world.loads(&project);
     assert!(!world.store.has("raw.sales"));
+    world::run_all(&loads).unwrap();
+    columns_of_raw(&world);
 
     let seen = Arc::new(Mutex::new(Vec::new()));
     let mut work = Work {
-        extractions: inputs.extractions(),
         raw_snapshot: None,
         models: world.probes(&project, &seen),
         bytes_scanned: None,
@@ -127,10 +126,8 @@ fn mg_req_0704_execution_matches_plan_made_after_extractions() {
     let project = world.read();
     let run = Run::begin(&world.files, world::root(), "run1", CancelToken::new()).unwrap();
     let first = world::plan(&project, run.available());
-    let inputs = world.inputs(&project, &first);
     let cleared = world::cleared();
-    let ended = run.extract(&cleared, inputs.extractions()).unwrap();
-    assert!(ended.is_none(), "{ended:?}");
+    world::run_all(&world.loads(&project)).unwrap();
     assert!(world.store.has("raw.sales"));
     let commits = world.commits();
 
@@ -143,7 +140,6 @@ fn mg_req_0704_execution_matches_plan_made_after_extractions() {
 
     let seen = Arc::new(Mutex::new(Vec::new()));
     let mut work = Work {
-        extractions: Vec::new(),
         raw_snapshot: None,
         models: world.probes(&project, &seen),
         bytes_scanned: None,
@@ -162,26 +158,18 @@ fn mg_req_0704_execution_matches_plan_made_after_extractions() {
     world::end(next);
 }
 
-/// The columns of each raw table the plan reads, before anything executes: the source's, then
-/// the four metadata columns; a seed's, from its declaration.
-fn columns_before_anything_runs(inputs: &RunInputs<'_>) {
-    assert_eq!(
-        column_names(&inputs.columns()["raw.sales"]),
-        [
-            "sale_id BIGINT",
-            "amount BIGINT",
-            "updated_at TIMESTAMP",
-            "removed BOOLEAN",
-            "_load_id VARCHAR",
-            "_extracted_at TIMESTAMP WITH TIME ZONE",
-            "_deleted BOOLEAN",
-            "_deleted_at TIMESTAMP WITH TIME ZONE",
-        ]
-    );
-    assert_eq!(
-        column_names(&inputs.columns()["raw.seed__countries"]),
-        ["code VARCHAR", "population BIGINT"]
-    );
+/// The columns of each table of raw: the source's, then the four of its metadata; and those a
+/// seed declares.
+fn columns_of_raw(world: &World) {
+    let names = |table: &str| {
+        let schema = world.store.latest(table).schema();
+        let fields = schema.fields().iter();
+        fields.map(|field| field.name().clone()).collect::<Vec<_>>()
+    };
+    let source = ["sale_id", "amount", "updated_at", "removed"];
+    let metadata = ["_load_id", "_extracted_at", "_deleted", "_deleted_at"];
+    assert_eq!(names("raw.sales"), [source, metadata].concat());
+    assert_eq!(names("raw.seed__countries")[..2], ["code", "population"]);
 }
 
 // size: one seed through its runs, in order: loaded, unchanged, changed
@@ -273,7 +261,7 @@ fn a_seed_of_a_header_only_loads_no_rows() {
 }
 
 #[test]
-fn a_cancelled_load_stops_between_chunks_and_resumes() {
+fn a_cancelled_load_changes_nothing_and_the_next_one_goes_on() {
     let world = World::new(&[
         ("code/project.toml", "name = \"sales\"\n"),
         ("code/sources/erp.toml", ERP),
@@ -290,14 +278,14 @@ fn a_cancelled_load_stops_between_chunks_and_resumes() {
         ("code/models/sales.sql", "SELECT sale_id FROM raw_sales"),
     ]);
     let project = world.read();
-    let plan = world::plan(&project, &Default::default());
     let cancelled = CancelToken::new();
     cancelled.cancel();
-    let mut extractions = world.inputs(&project, &plan).extractions();
-    assert!(extractions[0](&cancelled).is_err());
+    let loads = world.loads(&project);
+    assert!(loads.extractions()[0].run(&cancelled).is_err());
+    drop(loads);
 
-    // The first chunk is committed to `__changes`, and the load is not recorded.
-    assert!(world.store.has("raw.sales__changes"));
+    // Nothing of it is in the store, and the load is not recorded.
+    assert!(!world.store.has("raw.sales__changes"));
     assert!(!world.store.has("raw.sales"));
     assert!(!world.store.has(LOADS));
 
@@ -310,7 +298,7 @@ fn a_cancelled_load_stops_between_chunks_and_resumes() {
 }
 
 #[test]
-fn the_last_extraction_releases_the_stores() {
+fn the_end_of_the_loads_releases_the_stores() {
     let world = World::new(&[
         ("code/project.toml", PROJECT),
         ("code/sources/erp.toml", ERP),
@@ -339,16 +327,16 @@ fn the_last_extraction_releases_the_stores() {
         ("code/models/codes.sql", "SELECT code FROM seed__countries"),
     ]);
     let project = world.read();
-    let plan = world::plan(&project, &Default::default());
-    let inputs = world.inputs(&project, &plan);
-    let mut extractions = inputs.extractions();
+    let loads = world.loads(&project);
+    let mut extractions = loads.extractions();
     assert_eq!(extractions.len(), 2);
-    extractions[0](&CancelToken::new()).unwrap();
-    // The stores stay open while an extraction is left.
-    assert_eq!(Arc::strong_count(&world.store.0), 2);
-    extractions[1](&CancelToken::new()).unwrap();
-    // The store is closed before any segment attaches it, though the inputs live on.
+    for extraction in &mut extractions {
+        extraction.run(&CancelToken::new()).unwrap();
+        // One that failed may be tried again, so the store stays open until they end.
+        assert_eq!(Arc::strong_count(&world.store.0), 2);
+    }
+    loads.end(None).unwrap();
+    // The store is closed before any segment attaches it, though the loads live on.
     assert_eq!(Arc::strong_count(&world.store.0), 1);
-    assert!(extractions[0](&CancelToken::new()).is_err());
-    drop(inputs);
+    assert!(extractions[0].run(&CancelToken::new()).is_err());
 }

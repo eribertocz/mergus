@@ -20,7 +20,7 @@ use mergus_contracts::{Diagnostic, text};
 /// the run report (MG-REQ-1106.2).
 pub(super) fn ended(
     outcome: &Result<Executed, RunError>,
-    plan: &Plan,
+    plan: Option<&Plan>,
     (stage6, held): (Option<Stage6>, Vec<Diagnostic>),
     output: &mut Output<'_>,
 ) -> Result<Ending, CommandError> {
@@ -63,8 +63,9 @@ pub(super) fn ended(
 
 /// What a finished run of `plan` made: the manifest it published, or none (MG-REQ-0710.3,
 /// MG-REQ-0719.3).
-fn ran(plan: &Plan, manifest_id: Option<String>) -> Outcome {
-    let steps = &plan.document().steps;
+fn ran(plan: Option<&Plan>, manifest_id: Option<String>) -> Outcome {
+    let steps = plan.map(|plan| plan.document().steps.as_slice());
+    let steps = steps.unwrap_or_default();
     let computed = steps
         .iter()
         .filter(|step| step.action == StepAction::Compute)

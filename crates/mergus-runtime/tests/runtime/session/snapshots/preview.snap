@@ -56,12 +56,15 @@ Result(
                     ],
                 ],
                 parameters: [],
+                version: None,
             },
         ),
         parameters: None,
         store_open: None,
         catalog_move: None,
         table_renamed: None,
+        loaded: None,
+        versions: None,
     },
 )
 exit code 0
@@ -108,12 +111,15 @@ Result(
                     ],
                 ],
                 parameters: [],
+                version: None,
             },
         ),
         parameters: None,
         store_open: None,
         catalog_move: None,
         table_renamed: None,
+        loaded: None,
+        versions: None,
     },
 )
 exit code 0

@@ -119,6 +119,7 @@ fn attached(setup: &[&str]) -> (AttachedSource, Arc<Mutex<Vec<String>>>) {
 #[derive(Default)]
 struct World {
     store: Memory,
+    work: crate::work::Work,
 }
 
 #[cfg(test)]
@@ -165,6 +166,7 @@ impl World {
             random: &random,
             cancel: None,
             witness: None,
+            parts: self.work.parts(),
         };
         let outcome = load_table(&mut stores, &mut attached, &load);
         let sent = sent.lock().unwrap().clone();

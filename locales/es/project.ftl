@@ -79,6 +79,8 @@ project-every-without-source = `every` es solo para un disparador `source`; quí
 project-trigger-source-unknown = `{ $name }` no es un origen declarado en `sources/`{ terms-did-you-mean }
 project-trigger-rest = es un origen `rest`
 project-trigger-mode = se lee en modo `connect` o `live`
+project-trigger-load = `load` es `"all"`, o una lista con al menos una conexión o una tabla cargada
+project-trigger-load-unknown = `{ $name }` no es una conexión ni una tabla que alguna cargue{ terms-did-you-mean }
 project-trigger-raw = tiene `raw = false`
 project-trigger-incremental = no tiene ninguna tabla con `incremental`
 project-schedule-key-meant = no es una clave de la programación; ¿quisiste decir `{ $name }`?

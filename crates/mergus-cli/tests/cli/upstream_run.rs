@@ -209,6 +209,9 @@ fn mg_req_0717_rows_extracted_by_the_run_make_a_result_stale() {
     };
     assert!(computed(&stepped(&root, &["run", "intermediate.after"])).is_empty());
     in_shop(&root, &["INSERT INTO orders VALUES (3, 30)"]);
+    // A model selected alone loads nothing (MG-REQ-0757.1), so that nothing changed for it.
+    assert!(computed(&stepped(&root, &["run", "intermediate.after"])).is_empty());
+    ok(&root, &["load"]);
     assert_stale(&refused(&root, &["run", "intermediate.after"]));
 }
 

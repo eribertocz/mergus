@@ -47,3 +47,5 @@ load-lacks-columns = { $file }: no tiene la columna `{ $columns }`; sus filas ll
 load-unread-sheet = { $file }: la hoja `{ $sheet }` contiene una tabla que nada lee; para añadirla a `{ $table }`, pon `sheet = { $line }`
 load-source-undeclared = el origen `{ $name }` no está declarado
 load-marks-table = la tabla del almacén `{ $table }`
+load-no-room = la tabla `{ $table }` de la fuente `{ $source_name }` necesita unos { $needed } MB en `{ $folder }` hasta estar en el almacén, y ese disco tiene { $free } MB libres: faltan { $missing } MB; no se leyó nada
+load-parts = lo leído no se pudo guardar en la carpeta de trabajo: { $error }

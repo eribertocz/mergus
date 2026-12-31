@@ -191,6 +191,7 @@ mod tests {
         let named = SqlCatalog {
             catalog,
             name: "raw.ducklake".to_owned(),
+            snapshot: None,
         };
         let create = sql!(
             "CREATE TABLE raw.orders AS SELECT range + 1 AS id, 'a' AS note, \

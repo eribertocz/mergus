@@ -10,4 +10,6 @@ pub struct SqlCatalog {
     /// The name errors give it: its file, or the reference of its secret, never the
     /// secret's value ([`mergus_project::Catalog::name`]).
     pub name: String,
+    /// The version a session that only reads it sees; `None` for the latest one.
+    pub snapshot: Option<i64>,
 }

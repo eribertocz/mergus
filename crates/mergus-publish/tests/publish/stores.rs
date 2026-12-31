@@ -12,6 +12,7 @@ pub fn own_store(read: &ReadProject) -> Stores {
     let own = SqlCatalog {
         catalog: store_catalog(&warehouse, None).unwrap(),
         name: warehouse.catalog.name(),
+        snapshot: None,
     };
     Stores {
         own,

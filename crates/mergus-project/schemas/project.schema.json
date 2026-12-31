@@ -251,6 +251,14 @@
             "type": "string",
             "default": "15 minutes",
             "examples": ["5 minutes", "1 hour"]
+          },
+          "load": {
+            "description": "Makes the trigger load raw and compute no model: all, for every table, or a list of connections and loaded tables, which then load on this schedule alone (MG-REQ-0733.8).",
+            "examples": ["all", ["erp", "raw.stock"]],
+            "oneOf": [
+              { "description": "all.", "type": "string", "examples": ["all"] },
+              { "description": "The connections and the loaded tables.", "type": "array", "examples": [["erp", "raw.stock"]], "items": { "description": "One connection or one loaded table.", "type": "string", "examples": ["erp"] } }
+            ]
           }
         }
       }

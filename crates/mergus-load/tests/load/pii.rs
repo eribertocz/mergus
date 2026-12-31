@@ -5,7 +5,6 @@
 use crate::raw::memory;
 
 use std::num::NonZeroU32;
-use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 
 use arrow::array::{Array, AsArray, RecordBatch};
@@ -25,6 +24,8 @@ use mergus_source::{AttachedSource, DatabaseEngine, EngineIdentity, declared_tab
 use serde_json::{Value, json};
 
 use memory::Memory;
+
+use crate::work::{Dies, Work};
 
 /// A key of 32 bytes.
 pub const KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -127,12 +128,13 @@ fn attached(changes: &[&str]) -> (AttachedSource, Arc<Mutex<Vec<String>>>) {
 #[derive(Default)]
 pub struct World {
     pub store: Memory,
+    pub work: Work,
 }
 
 #[cfg(test)]
 impl World {
     /// Loads `customers` of `source` with `key`, from the source after `changes`, by chunks of
-    /// `chunk` rows when given; the process crashes after `crash` commits of raw when given.
+    /// `chunk` rows when given; the process dies after `crash` parts when given.
     pub fn load(
         &mut self,
         source: &Source,
@@ -155,13 +157,14 @@ impl World {
             version: version(self.store.commits()),
             pii_key: key,
         };
-        self.store.crash = crash.map(|left| Arc::new(AtomicUsize::new(left)));
+        self.store.crash = self.work.start(crash.map(Dies::AfterParts));
         let mut stores = Stores {
             store: &mut self.store,
             clock: &clock,
             random: &random,
             cancel: None,
             witness: None,
+            parts: self.work.parts(),
         };
         let outcome = load_table(&mut stores, &mut attached, &load);
         self.store.crash = None;

@@ -33,7 +33,7 @@ fn engines(read: &ReadProject) -> BTreeMap<String, &'static str> {
 }
 
 /// The progress of one run, written to its output.
-pub(super) struct Progress<'o, 'a> {
+pub(crate) struct Progress<'o, 'a> {
     output: &'o mut Output<'a>,
     /// The engine of each model's segment, by model.
     engines: BTreeMap<String, &'static str>,
@@ -46,7 +46,7 @@ pub(super) struct Progress<'o, 'a> {
 
 impl<'o, 'a> Progress<'o, 'a> {
     /// The progress of a run of `read`, written to `output`.
-    pub(super) fn new(output: &'o mut Output<'a>, read: &ReadProject) -> Self {
+    pub(crate) fn new(output: &'o mut Output<'a>, read: &ReadProject) -> Self {
         Self {
             output,
             engines: engines(read),

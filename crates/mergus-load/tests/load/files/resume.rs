@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use arrow::array::{AsArray, RecordBatch};
 use arrow::datatypes::TimestampMicrosecondType;
+use mergus_ports::Clock as _;
 use mergus_ports::real::RealFileSystem;
 use serde_json::json;
 
@@ -19,9 +20,9 @@ fn times(rows: &RecordBatch) -> Vec<i64> {
     at.values().to_vec()
 }
 
-/// A file the load committed that did not change is not read again, and counts its rows.
+/// A file the load kept that did not change is not read again, and counts its rows.
 #[test]
-fn mg_req_0453_4_a_kept_file_counts_the_rows_it_committed() {
+fn mg_req_0453_4_a_kept_file_counts_its_rows() {
     let orders = source(json!({ "path": "*.csv", "format": "csv", "key": "id" }));
     let mut world = World::new("kept");
     // The load starts long after the files were written, so they are not read again.
@@ -31,17 +32,21 @@ fn mg_req_0453_4_a_kept_file_counts_the_rows_it_committed() {
     world.write("e.csv", b"id,amount\n6,60\n");
     let crash = world.load_with(&RealFileSystem, &orders, Some(1));
     assert!(crash.is_err());
-    let started = times(&world.changes())[0];
+    let started = (world.clock.now().unix_nanos() - 60_000_000_000) / 1_000;
+    let started = i64::try_from(started).unwrap();
+    assert_eq!(world.store.commits(), 0);
     let resumed = world.load(&orders).unwrap();
     assert!(resumed.resumed);
+    assert_eq!(world.work.kept(), 1);
+    assert_eq!(world.store.commits(), 1);
     let found = statuses(&world, &resumed.load_id);
     assert_eq!(found, ["d.csv read 2", "e.csv read 1"]);
     assert_eq!(sorted(&world.current(), "amount"), ["40", "50", "60"]);
-    // The load is the one that was interrupted, with its time (MG-REQ-0418.2).
+    // The load is the one that was interrupted, with its time (MG-REQ-0453.4).
     assert_eq!(times(&world.current()), [started; 3]);
 }
 
-/// A file read again with no row left takes the rows it committed out of raw.
+/// A file read again with no row left gives none of those it had.
 #[test]
 fn mg_req_0453_4_a_file_emptied_meanwhile_leaves_no_row() {
     let orders = source(json!({ "path": "*.csv", "format": "csv", "key": "id" }));
@@ -49,12 +54,12 @@ fn mg_req_0453_4_a_file_emptied_meanwhile_leaves_no_row() {
     world.write("d.csv", b"id,amount\n4,40\n");
     let crash = world.load_with(&RealFileSystem, &orders, Some(1));
     assert!(crash.is_err());
-    assert_eq!(world.changes().num_rows(), 1);
     world.write("d.csv", b"id,amount\n");
     let resumed = world.load(&orders).unwrap();
     assert!(resumed.resumed);
-    assert_eq!(world.changes().num_rows(), 0);
     assert_eq!(world.current().num_rows(), 0);
+    let tables = world.store.tables();
+    assert!(!tables.contains(&"raw.orders__changes".to_owned()), "{tables:?}");
 }
 
 /// The columns the path of a file with no row gives reach raw all the same (MG-REQ-0407).

@@ -167,6 +167,7 @@ fn triggers_of<'s>(schedule: &'s Schedule, gold: &ScheduledTable) -> Vec<&'s Tri
     schedule
         .triggers
         .iter()
+        .filter(|trigger| trigger.load.is_none())
         .filter(|trigger| match &trigger.kind {
             TriggerKind::Cron(_) => true,
             TriggerKind::Source { source, .. } => gold.sources.contains(source),
@@ -196,7 +197,7 @@ fn wanted_later(state: &ScheduleState, gold: &ScheduledTable) -> bool {
 pub(super) fn decide(state: &mut ScheduleState, tick: &Tick<'_>, decision: &mut Decision) {
     let held = held_by(state, tick);
     for (gold, judged) in tables(tick) {
-        if let Some((_, selection)) = &decision.start
+        if let Some((_, selection)) = decision.start.as_ref().filter(|_| !decision.loads)
             && gold.reached_by(selection)
         {
             decision.reached.push(gold.model.clone());

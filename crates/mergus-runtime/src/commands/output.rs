@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use mergus_contracts::generated::mergus_events_v1::{
-    Actor, CommandResult, MergusEvents, MergusEventsType, Step,
+    Actor, CommandResult, MergusEvents, MergusEventsFailedPart, MergusEventsType, Step,
 };
 use mergus_cycle::StepEnd;
 use mergus_ops::{Planned, rfc3339};
@@ -62,6 +62,8 @@ pub(crate) struct Output<'a> {
     handed: handover::Handed,
     /// What the command made, for `run_finished` (MG-REQ-0265).
     result: Option<CommandResult>,
+    /// What failed when a command that loads raw fails (MG-REQ-0737.4).
+    failed_part: Option<MergusEventsFailedPart>,
     /// The secrets of the arguments, which nothing shows (MG-REQ-1002).
     hidden: hidden::Hidden,
     /// What the command made, for its caller.
@@ -97,6 +99,7 @@ impl<'a> Output<'a> {
             files,
             handed: handover::Handed::default(),
             result: None,
+            failed_part: None,
             hidden: hidden::Hidden::default(),
             outcome: None,
             diagnostics: Vec::new(),
@@ -127,6 +130,11 @@ impl<'a> Output<'a> {
         if let Some(ops) = self.ops.as_mut() {
             update(ops.planned());
         }
+    }
+
+    /// Says that what fails is a load of the command, and not its models.
+    pub(crate) fn loads_failed(&mut self) {
+        self.failed_part = Some(MergusEventsFailedPart::Loads);
     }
 
     /// Sets the environment every event names (MG-REQ-0296.5, MG-REQ-1206.3).
@@ -217,6 +225,7 @@ impl<'a> Output<'a> {
         command: Command,
         args: &[String],
     ) -> Result<(), CommandError> {
+        self.failed_part = command.loads().then_some(MergusEventsFailedPart::Models);
         let mut event = self.event(MergusEventsType::RunStarted);
         event.command = Some(command.name().to_owned());
         event.arguments = Some(hidden::arguments(&without_language(args)));
@@ -351,6 +360,7 @@ impl<'a> Output<'a> {
             exit_code: None,
             retryable: None,
             result: None,
+            failed_part: None,
             trace_id: self.trace.as_ref().map(ToString::to_string),
         }
     }

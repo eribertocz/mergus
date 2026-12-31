@@ -2,16 +2,16 @@
 //! environment as healthy, warning or failing, with why (MG-REQ-1121). It changes nothing.
 //! The documents of `status`, `lineage` and `audit --at` are given here ([`report`]).
 
-use std::collections::BTreeMap;
-
-use mergus_cycle::{ReadPorts, read_project};
+use mergus_cycle::{RawNow, ReadPorts, raw_now, read_project};
 use mergus_ops::Checked;
-use mergus_project::{Configuration, read_configuration};
+use mergus_project::{Configuration, ReadProject, read_configuration};
 use mergus_publish::current_manifest;
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
+use crate::commands::freshness;
+use crate::commands::halt::Halt;
 use crate::commands::metrics;
 use crate::commands::ops::settings;
 use crate::commands::output::Output;
@@ -59,28 +59,40 @@ pub(crate) fn document(
     let settings = settings(ports, &root)?;
     let database = ports.operations()?;
     let now = ports.clock.now();
-    let breaches = breaches(ports, (&root, run_id), &seen, warnings);
+    let read = read(ports, (&root, run_id), &seen, warnings);
+    let breaches = read.as_ref().map(|read| {
+        let facts = freshness::facts(ports, &root, &[]);
+        freshness::breaches(ports, read, &facts)
+    });
+    let raw = match read.as_ref().map(|read| raw_now(&ports.cycle(), read)) {
+        Some(Ok(raw)) => raw,
+        // A store that cannot be read is not one whose raw is complete.
+        Some(Err(stop)) => return Halt::from(stop).ending().map(|(_, problems)| Err(problems)),
+        None => RawNow::default(),
+    };
     let checked = Checked {
         manifest: &manifest,
-        breaches: &breaches,
+        breaches: &breaches.unwrap_or_default(),
         now,
+        raw_completed_at: raw.completed_at,
+        missing: &raw.missing,
     };
     mergus_ops::status(database, ports.files, &settings, &checked)
         .map(Ok)
         .map_err(|error| CommandError::Unreadable(error.text()))
 }
 
-/// The reason of each table in breach now (MG-REQ-1121.2, MG-REQ-0732.1): a table is then
-/// `warning`. A project stage 1 cannot read has none. The project's Python reads its `.py`
-/// models; when it cannot be started, the warning `MG-0719` in `warnings` says the tables
-/// whose lineage passes through one are not judged (MG-REQ-0731.5).
-fn breaches(
+/// The project as the environment sees it, for its tables in breach (MG-REQ-1121.2,
+/// MG-REQ-0732.1) and what raw lacks (MG-REQ-0754.3); `None` when stage 1 cannot read it. The
+/// project's Python reads its `.py` models; when it cannot be started, the warning `MG-0719` in
+/// `warnings` says the tables whose lineage passes through one are not judged (MG-REQ-0731.5).
+fn read(
     ports: &Ports<'_>,
     (root, run_id): (&std::path::Path, &str),
     seen: &Configuration,
     warnings: &mut Vec<Diagnostic>,
-) -> BTreeMap<String, String> {
-    let python = crate::commands::freshness::project_python(ports, root, run_id)
+) -> Option<ReadProject> {
+    let python = freshness::project_python(ports, root, run_id)
         .map_err(|warning| warnings.push(*warning))
         .ok()
         .flatten();
@@ -90,13 +102,9 @@ fn breaches(
         python: python.as_deref(),
         database: database_of(ports),
     };
-    read_project(&read_ports, root)
-        .map(|mut read| {
-            read.configuration = seen.clone();
-            let facts = crate::commands::freshness::facts(ports, root, &[]);
-            crate::commands::freshness::breaches(ports, &read, &facts)
-        })
-        .unwrap_or_default()
+    let mut read = read_project(&read_ports, root).ok()?;
+    read.configuration = seen.clone();
+    Some(read)
 }
 
 /// The DuckDB of `ports`.

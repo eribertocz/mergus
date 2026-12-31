@@ -21,7 +21,7 @@ use crate::incremental::resume::Snapshot;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceFault {
     None,
-    /// The read of this number, from 0, of the attempt fails.
+    /// The chunk read of this number, from 0, of the attempt fails.
     Fails(u64),
     /// The chunk reads the key draws give only the first half of their rows.
     Partial(u64),
@@ -79,11 +79,11 @@ impl Faulty {
         params: &[SqlValue],
         batches: Vec<RecordBatch>,
     ) -> Result<Vec<RecordBatch>, PortError> {
-        let read = self.reads;
-        self.reads += 1;
         if !rows_of_sales(&batches) {
             return Ok(batches);
         }
+        let read = self.reads;
+        self.reads += 1;
         match self.fault {
             SourceFault::Fails(at) if at == read => Err(PortError::Failed(Message::said(
                 "simulated failure of the source mid-extraction",

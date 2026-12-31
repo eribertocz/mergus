@@ -32,6 +32,7 @@ fn store(dir: &Path, encrypted: bool) -> SqlCatalog {
             encrypted,
         },
         name: file,
+        snapshot: None,
     }
 }
 

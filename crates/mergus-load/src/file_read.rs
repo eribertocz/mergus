@@ -1,35 +1,35 @@
-//! Reading the files of a load, one commit each (MG-REQ-0453.4, MG-REQ-0453.5), and its last
-//! commit and registry rows (MG-REQ-0457, MG-REQ-0458).
+//! Reading the files of a load, a part each (MG-REQ-0453.4, MG-REQ-0453.5), and its commit with
+//! its registry rows (MG-REQ-0457, MG-REQ-0458, MG-REQ-0469).
 
 use mergus_contracts::Text;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
-use arrow::array::{BooleanArray, RecordBatch};
-use arrow::compute::filter_record_batch;
+use arrow::array::{RecordBatch, RecordBatchIterator};
+use arrow::compute::concat_batches;
 use arrow::datatypes::SchemaRef;
-use mergus_adapter::{RowFilter, VersionRef};
+use mergus_adapter::{BatchStream, RowFilter, WriteMode};
 use mergus_ports::{DatabaseConnection, FileSystem};
 use mergus_source::{FileOptions, RawNames, Vanished, read_file};
 
-use crate::chunk_finish::live_rows;
-use crate::chunk_rows::load_ids;
-use crate::file_current::{Leaving, final_rows, texts};
+use crate::chunk_rows::count;
+use crate::file_current::{Leaving, final_rows};
 use crate::file_error::FileLoadError;
 use crate::file_load::{FileLoad, FileOutcome, FilePorts, rows_error};
 use crate::file_notices::{notices, unread_sheets};
 use crate::file_pii::FilePii;
 use crate::file_plan::{Action, Plan, Planned, sha256};
-use crate::file_prepare::Prepared;
+use crate::file_prepare::{Prepared, prepare};
 use crate::file_registry::{FileRecord, FileStatus};
-use crate::file_resume::{begin, kept_dialect, prepare_all};
-use crate::file_rows::{FILE_COLUMNS, RawTypes, file_rows, widened};
+use crate::file_rows::{RawTypes, file_rows, widened};
 use crate::file_sample::sampled;
 use crate::file_step::FileStep;
 use crate::file_types::raw_types;
-use crate::file_write::{commit_file, replace, stage_changes};
 use crate::held::Detected;
-use crate::raw_reads::{columns_at, of_load, read as read_back, rows_at};
-use crate::raw_rows::holds;
+use crate::raw_reads::{columns_at, read as read_back, rows_at};
+use crate::raw_rows::{holds, raw_schema};
+use crate::room::check_room;
+use crate::unclassified::check_classified;
 use crate::{RawError, Stores, file_excel, file_forms};
 
 /// What a file load reads and writes, and how far it went.
@@ -39,28 +39,15 @@ pub(crate) struct Ctx<'a> {
     /// The load.
     pub(crate) load: &'a FileLoad<'a>,
     /// Its identity.
-    pub(crate) step: &'a FileStep,
+    pub(crate) step: &'a FileStep<'a>,
     /// The `[pii]` decisions of its table (MG-REQ-1031).
     pub(crate) pii: &'a FilePii<'a>,
     /// `__changes` inside the store.
     pub(crate) changes: String,
     /// The current table inside the store.
     pub(crate) current: String,
-    /// The latest version of raw.
-    pub(crate) version: Option<VersionRef>,
-    /// Whether the load committed a file.
-    pub(crate) committed: bool,
     /// The raw columns of the table and the names the load gives (MG-REQ-0455).
     pub(crate) names: RawNames,
-}
-
-impl Ctx<'_> {
-    /// How many rows of `file` the unfinished load it resumes committed.
-    fn committed_rows(&self, file: &str) -> i64 {
-        let committed = self.step.resumed.as_ref();
-        let rows = committed.and_then(|files| files.get(file));
-        rows.copied().unwrap_or_default()
-    }
 }
 
 /// The files a load read.
@@ -72,11 +59,10 @@ pub(crate) struct Read {
     pub(crate) rows: i64,
     /// The schema of the raw tables; `None` when the table has no column yet.
     pub(crate) schema: Option<SchemaRef>,
-    /// The files read again whose earlier rows of this load leave `__changes` with its next
-    /// commit (MG-REQ-0453.4).
-    pub(crate) again: BTreeSet<String>,
-    /// Whether the load adds a raw column `__changes` does not have yet: the first rows it
-    /// writes add it (MG-REQ-0285.1).
+    /// The files that gave a row, in the order they were read.
+    pub(crate) kept: Vec<String>,
+    /// Whether the load adds a raw column `__changes` does not have yet: the rows it writes add
+    /// it (MG-REQ-0285.1).
     pub(crate) widens: bool,
     /// Each file that lacks raw columns, with them.
     pub(crate) missing: Vec<(String, Vec<String>)>,
@@ -93,35 +79,43 @@ impl Read {
     fn add(&mut self, planned: &Planned, rows: i64, dialect: Option<String>) {
         self.records
             .insert(planned.file.path.clone(), planned.record(rows, dialect));
+        if rows > 0 {
+            self.kept.push(planned.file.path.clone());
+        }
         self.rows += rows;
     }
 }
 
-/// Reads the files of `plan` to read, in the order of their paths, and commits each one's
-/// rows to `__changes`. A file an unfinished load committed is not read again when it was
-/// not modified since that load started; otherwise its committed rows are dropped and it is
-/// read again (MG-REQ-0453.4).
+/// Reads the files of `plan` to read, in the order of their paths, and keeps the rows of each
+/// one as a part of the load. A file an unfinished load read is not read again when its bytes
+/// are the same (MG-REQ-0453.4).
 pub(crate) fn read_files(
-    stores: &mut Stores<'_>,
+    stores: &Stores<'_>,
     ports: FilePorts<'_>,
     ctx: &mut Ctx<'_>,
     plan: &Plan,
     history: Option<&RecordBatch>,
     held: Option<RawTypes>,
 ) -> Result<Read, FileLoadError> {
+    room(stores, ctx, plan)?;
     let mut connection = ports.database.connect_files(ctx.load.directory)?;
     let connection = connection.as_mut();
-    let (files, kept) = prepare_all((connection, ports.fs), ctx, plan)?;
+    let files = prepare_all((connection, ports.fs), ctx, plan)?;
     if files.is_empty() && history.is_none() {
         return Ok(Read::default());
     }
     let types = raw_types(ctx.options, &files, held.as_ref())?;
     let sampled = sampled(stores, (connection, ports.fs), ctx, &files, types)?;
     let (types, source, mut ahead) = (sampled.types, sampled.source, sampled.ahead);
-    let mut read = begin(ctx, &files, held.as_ref(), (&types, &source));
-    read.notices = notices(ctx.options, &files, held.as_ref(), &types);
-    read.unread = unread_sheets(&files);
-    read.detected = sampled.detected;
+    let schema = raw_schema(&source);
+    let mut read = Read {
+        schema: Some(Arc::clone(&schema)),
+        widens: held.as_ref().is_some_and(|held| held.len() != types.len()),
+        notices: notices(ctx.options, &files, held.as_ref(), &types),
+        unread: unread_sheets(&files),
+        detected: sampled.detected,
+        ..Read::default()
+    };
     for (index, file) in files.iter().enumerate() {
         if stores
             .cancel
@@ -129,24 +123,103 @@ pub(crate) fn read_files(
         {
             return Err(FileLoadError::Cancelled);
         }
-        let rows = match ahead.remove(&index) {
+        let planned = &file.planned;
+        let name = (planned.file.path.as_str(), planned.hash.as_str());
+        let rows = match kept_rows(ctx, name, &schema)? {
             Some(rows) => rows,
-            None => read_one(connection, ports.fs, ctx, file, (&types, &source))?,
+            None => {
+                let rows = match ahead.remove(&index) {
+                    Some(rows) => rows,
+                    None => read_one(connection, ports.fs, ctx, file, (&types, &source))?,
+                };
+                keep_file(ctx, &read, name, &rows)?
+            }
         };
-        let rows = commit_file(stores, ctx, &mut read, rows)?;
         let lacks = file.lacks(&types);
         if !lacks.is_empty() {
-            read.missing.push((file.planned.file.path.clone(), lacks));
+            read.missing.push((planned.file.path.clone(), lacks));
         }
         let dialect = file.dialect.as_ref().map(mergus_source::Dialect::to_json);
-        read.add(&file.planned, rows, dialect);
-    }
-    for planned in kept {
-        let rows = ctx.committed_rows(&planned.file.path);
-        let dialect = kept_dialect(connection, ctx, &planned)?;
-        read.add(&planned, rows, dialect);
+        read.add(planned, rows, dialect);
     }
     Ok(read)
+}
+
+/// Checks that the disk has room for the files of `plan` that are not kept yet, which take there
+/// about what they take now (MG-REQ-0469.5).
+fn room(stores: &Stores<'_>, ctx: &Ctx<'_>, plan: &Plan) -> Result<(), FileLoadError> {
+    let files = plan.files.iter();
+    let needed = files
+        .filter(|planned| planned.action == Action::Read)
+        .map(|planned| planned.file.size)
+        .sum();
+    if ctx.step.resumed {
+        return Ok(());
+    }
+    let table = (ctx.load.source.name.as_str(), ctx.load.table.name.as_str());
+    Ok(check_room(stores.parts, table, needed)?)
+}
+
+/// The files of `plan` to read, prepared. A Parquet file keeps the columns of the projection and
+/// the key (MG-REQ-0454.3).
+fn prepare_all(
+    (connection, fs): (&mut dyn DatabaseConnection, &dyn FileSystem),
+    ctx: &mut Ctx<'_>,
+    plan: &Plan,
+) -> Result<Vec<Prepared>, FileLoadError> {
+    let wanted: Option<BTreeSet<String>> = ctx
+        .load
+        .projection
+        .map(|columns| columns.iter().chain(&ctx.load.table.key).cloned().collect());
+    let files = plan.files.iter();
+    files
+        .filter(|planned| planned.action == Action::Read)
+        .map(|planned| {
+            prepare(
+                (&mut *connection, fs),
+                (ctx.load.directory, ctx.options, ctx.pii),
+                planned.clone(),
+                wanted.as_ref(),
+                &mut ctx.names,
+            )
+        })
+        .collect()
+}
+
+/// The rows that an unfinished load kept of the file `name`, a path and the hash of its bytes, with
+/// columns of `schema`; `None` when it must be read.
+fn kept_rows(
+    ctx: &Ctx<'_>,
+    name: (&str, &str),
+    schema: &SchemaRef,
+) -> Result<Option<i64>, FileLoadError> {
+    let parts = ctx.step.parts.borrow();
+    let part = parts.file(name, schema).map_err(FileLoadError::Parts)?;
+    Ok(part.map(|part| part.rows))
+}
+
+/// Keeps `rows`, those of the file `name`, a path and the hash of its bytes, until the load is in
+/// the store; returns their number.
+fn keep_file(
+    ctx: &Ctx<'_>,
+    read: &Read,
+    name: (&str, &str),
+    rows: &RecordBatch,
+) -> Result<i64, FileLoadError> {
+    if rows.num_rows() == 0 {
+        return Ok(0);
+    }
+    // INV-07 asserted before anything of the file is written (MG-REQ-0146).
+    let held: Vec<String> = read
+        .detected
+        .held
+        .iter()
+        .map(|held| held.column.clone())
+        .collect();
+    let table = (ctx.load.source.name.as_str(), ctx.load.table.name.as_str());
+    check_classified(table, &held, &rows.schema())?;
+    ctx.step.keep(name, rows).map_err(FileLoadError::Parts)?;
+    Ok(count(rows))
 }
 
 /// Reads `file` with the raw `types` and checks that it did not change while it was read
@@ -224,8 +297,8 @@ fn unchanged(fs: &dyn FileSystem, file: &Prepared) -> Result<bool, FileLoadError
         && sha256(fs, &file.path)? == file.planned.hash)
 }
 
-/// The last commit of the load, which changes the current table by file and holds its marks
-/// (MG-REQ-0457, MG-REQ-0458, MG-REQ-0542.1).
+/// The commit of the load, which adds its rows, changes the current table by file and holds its
+/// marks (MG-REQ-0469, MG-REQ-0457, MG-REQ-0458, MG-REQ-0542.1).
 pub(crate) fn finish(
     stores: &mut Stores<'_>,
     ctx: &mut Ctx<'_>,
@@ -233,7 +306,7 @@ pub(crate) fn finish(
     mut read: Read,
 ) -> Result<FileOutcome, FileLoadError> {
     if let Some(schema) = read.schema.clone() {
-        rewrite(stores, ctx, plan, &mut read, &schema)?;
+        rewrite(stores, ctx, plan, &read, &schema)?;
     }
     let mut records: Vec<FileRecord> = plan
         .files
@@ -250,7 +323,7 @@ pub(crate) fn finish(
         .register(stores, read.rows, &records, ctx.names.given())?;
     Ok(FileOutcome {
         load_id: ctx.step.load_id.clone(),
-        resumed: ctx.step.resumed.is_some(),
+        resumed: ctx.step.resumed,
         mode: ctx.step.mode,
         version,
         rows: read.rows,
@@ -266,14 +339,14 @@ pub(crate) fn finish(
     })
 }
 
-/// Appends the load's delete rows to `__changes` and changes the rows of the current table of
-/// the files, or of the keys, the load touched, for its last commit (MG-REQ-0457, MG-REQ-0518.1,
+/// Appends the rows of the load to `__changes`, with its deletes, and changes the rows of the
+/// current table of the files, or of the keys, the load touched (MG-REQ-0457, MG-REQ-0518.1,
 /// MG-REQ-0460.4).
 fn rewrite(
     stores: &mut Stores<'_>,
-    ctx: &mut Ctx<'_>,
+    ctx: &Ctx<'_>,
     plan: &Plan,
-    read: &mut Read,
+    read: &Read,
     schema: &SchemaRef,
 ) -> Result<(), FileLoadError> {
     let load = ctx.load;
@@ -283,7 +356,7 @@ fn rewrite(
     if leaving.is_empty() && is_unchanged(stores, ctx, read, schema)? {
         return Ok(());
     }
-    let loaded = loaded(stores, ctx, &read.again, schema)?;
+    let loaded = loaded(ctx, read, schema)?;
     let gone = gone(stores, ctx, &leaving, schema)?;
     let key = &load.table.key;
     let rows = final_rows(&gone, &loaded, &leaving, key, &step.metadata())
@@ -293,62 +366,55 @@ fn rewrite(
             table: load.table.name.clone(),
             key: repeated.key,
         })?;
-    if rows.deletes.num_rows() != 0 || read.widens || !read.again.is_empty() {
-        stage_changes(stores.store, ctx, read, rows.deletes)?;
+    let added = concat_batches(schema, [&loaded, &rows.deletes]).map_err(error)?;
+    if added.num_rows() != 0 || read.widens {
+        let written = stores
+            .store
+            .write(&ctx.changes, WriteMode::Append, stream(added));
+        written.map_err(RawError::Storage)?;
     }
-    let current = (ctx.current.as_str(), &*ctx);
-    replace(
-        stores.store,
-        current,
-        &rows.key,
-        rows.replaced,
-        rows.current,
-    )?;
-    Ok(())
+    let (replaced, current) = (stream(rows.replaced), stream(rows.current));
+    let version = load.version.as_ref();
+    let written = stores
+        .store
+        .write_rows(&ctx.current, version, &rows.key, replaced, current);
+    Ok(written.map_err(RawError::Storage)?)
 }
 
-/// Whether the load changes nothing in raw: it committed no file, resumes no load, and the
-/// current table already holds each column of `schema`. It then makes no commit of raw
-/// (MG-REQ-1355.2).
+/// Whether the load changes nothing in raw: no file gave a row, and the current table already
+/// holds each column of `schema`. It then writes nothing of raw (MG-REQ-1355.2).
 fn is_unchanged(
     stores: &Stores<'_>,
     ctx: &Ctx<'_>,
     read: &Read,
     schema: &SchemaRef,
 ) -> Result<bool, FileLoadError> {
-    if ctx.committed || ctx.step.resumed.is_some() || read.widens {
+    if !read.kept.is_empty() || read.widens {
         return Ok(false);
     }
-    let current = columns_at(stores.store, &ctx.current, ctx.version.as_ref())?;
+    let version = ctx.load.version.as_ref();
+    let current = columns_at(stores.store, &ctx.current, version)?;
     Ok(current.is_some_and(|current| holds(&current.schema(), schema)))
 }
 
-/// The rows the load committed to `__changes` that are not deletes, less those of the files
-/// `again`, whose rows leave it, with the columns of `schema`.
-fn loaded(
-    stores: &Stores<'_>,
-    ctx: &Ctx<'_>,
-    again: &BTreeSet<String>,
-    schema: &SchemaRef,
-) -> Result<RecordBatch, FileLoadError> {
-    let error = |error| rows_error(ctx.load, error);
-    let own = of_load(&ctx.step.load_id);
-    let rows = rows_at(stores.store, &ctx.changes, ctx.version.as_ref(), Some(&own))?;
+/// The rows of the files the load read, in the order of their paths, with the columns of
+/// `schema`.
+fn loaded(ctx: &Ctx<'_>, read: &Read, schema: &SchemaRef) -> Result<RecordBatch, FileLoadError> {
+    let parts = ctx.step.parts.borrow();
     let mut loaded = Vec::new();
-    for batch in rows.into_iter().flatten() {
-        let batch = live_rows(&read_back(batch)?).map_err(error)?;
-        let files = texts(&batch, FILE_COLUMNS[0]).map_err(error)?;
-        let kept: BooleanArray = files
-            .iter()
-            .map(|file| Some(file.as_ref().is_none_or(|file| !again.contains(file))))
-            .collect();
-        loaded.push(filter_record_batch(&batch, &kept).map_err(error)?);
+    for path in &read.kept {
+        loaded.extend(parts.rows_of(path).map_err(FileLoadError::Parts)?);
     }
-    Ok(widened(&loaded, schema).map_err(error)?)
+    Ok(widened(&loaded, schema).map_err(|error| rows_error(ctx.load, error))?)
 }
 
-/// The rows of the current table of the files `leaving` that other loads wrote, with the
-/// columns of `schema`.
+/// `rows` as a stream.
+fn stream(rows: RecordBatch) -> BatchStream {
+    let schema = rows.schema();
+    Box::new(RecordBatchIterator::new([Ok(rows)], schema))
+}
+
+/// The rows of the current table of the files `leaving`, with the columns of `schema`.
 fn gone(
     stores: &Stores<'_>,
     ctx: &Ctx<'_>,
@@ -362,13 +428,7 @@ fn gone(
         let files = RowFilter::Keys(files);
         let rows = rows_at(stores.store, &ctx.current, version, Some(&files))?;
         for batch in rows.into_iter().flatten() {
-            let batch = read_back(batch)?;
-            let others: BooleanArray = load_ids(&batch)
-                .map_err(error)?
-                .iter()
-                .map(|id| Some(*id != ctx.step.load_id))
-                .collect();
-            gone.push(filter_record_batch(&batch, &others).map_err(error)?);
+            gone.push(read_back(batch)?);
         }
     }
     Ok(widened(&gone, schema).map_err(error)?)

@@ -97,6 +97,7 @@ mod tests {
                 row([Some("11"), None]),
             ],
             parameters: Vec::new(),
+            version: None,
         };
         assert_eq!(
             lines(&shown),
@@ -127,6 +128,7 @@ mod tests {
                     rows
                 ],
                 parameters: Vec::new(),
+                version: None,
             };
             lines(&shown).lines().last().unwrap().to_owned()
         };

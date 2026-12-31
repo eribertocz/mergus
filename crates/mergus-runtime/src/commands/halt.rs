@@ -14,11 +14,22 @@ pub(crate) enum Halt {
     Cancelled,
     /// The project, or what is asked of it, has these problems.
     Refused(Vec<Diagnostic>),
+    /// What is asked of a project whose models have no error cannot be done, so that nothing is
+    /// executed, not even its loads (MG-REQ-0719.4).
+    Impossible(Vec<Diagnostic>),
     /// It cannot work.
     Failed(CommandError),
 }
 
 impl Halt {
+    /// The same halt, of a project whose models have no error.
+    pub(crate) fn whatever_the_models(self) -> Self {
+        match self {
+            Self::Refused(diagnostics) => Self::Impossible(diagnostics),
+            halt => halt,
+        }
+    }
+
     /// How the command ends: a cancelled one with exit code 7, a refused one with that of its
     /// diagnostics.
     ///
@@ -28,7 +39,9 @@ impl Halt {
     pub(crate) fn ending(self) -> Result<Ending, CommandError> {
         match self {
             Self::Cancelled => Ok((exit::CANCELLED, Vec::new())),
-            Self::Refused(diagnostics) => Ok((exit::SUCCESS, diagnostics)),
+            Self::Refused(diagnostics) | Self::Impossible(diagnostics) => {
+                Ok((exit::SUCCESS, diagnostics))
+            }
             Self::Failed(error) => Err(error),
         }
     }

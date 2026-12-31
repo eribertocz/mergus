@@ -208,6 +208,7 @@ pub fn table() -> Table {
         data_token: Some("7".to_owned()),
         row_count: Some(10),
         live: false,
+        older_inputs: None,
         freshness: Freshness {
             data_as_of: Some("2026-11-29T11:00:00.000Z".to_owned()),
             fresh: Some("1h".to_owned()),

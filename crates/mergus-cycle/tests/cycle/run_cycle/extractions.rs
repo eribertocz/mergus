@@ -1,34 +1,126 @@
-//! The extractions of stage 5, run before the plan is made again (MG-REQ-0704.3).
+//! The loads of a run, before any model is planned (MG-REQ-0753, MG-REQ-0754).
+
+#![cfg(test)]
+
+use std::cell::{Cell, RefCell};
 
 use mergus_contracts::Text;
-use mergus_cycle::{Executed, Run, RunError};
+use mergus_cycle::{Extracted, Retries, Run, RunError};
 use mergus_load::Extraction;
 use mergus_plan::StepFailure;
-use mergus_ports::CancelToken;
+use mergus_ports::{CancelToken, Clock, Timestamp};
+use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom};
 
-use crate::run_cycle::fixture::{cleared, end, project, work};
+use crate::run_cycle::fixture::{end, project, work};
 
-/// An extraction that fails, or a run cancelled before it, ends stage 5 there.
+/// The code of an error that can pass by itself.
+const PASSES: &str = "MG-0402";
+
+/// The code of one that does not.
+const STAYS: &str = "MG-0415";
+
+fn files() -> SimFileSystem {
+    project(&[("code/project.toml", "name = \"sales\"\n")])
+}
+
+fn clock() -> SimClock {
+    SimClock::new(7, Timestamp::from_unix_nanos(0), ClockFaults::default())
+}
+
+/// The failure of `table` with `code`.
+fn failure(table: &str, code: &'static str) -> StepFailure {
+    StepFailure {
+        rule: None,
+        name: table.to_owned(),
+        code: Some(code),
+        message: Text::verbatim("no network"),
+    }
+}
+
+/// Runs `extractions` in `run`, whose waits are measured on `clock`.
+fn extract(
+    run: &Run<'_>,
+    clock: &SimClock,
+    extractions: Vec<Extraction<'_>>,
+) -> Result<Extracted, RunError> {
+    let retries = Retries {
+        clock,
+        random: &SimRandom::new(7),
+        transient: &|code| code == PASSES,
+    };
+    run.extract(extractions, retries)
+}
+
+/// A table that fails leaves the others to load, and what can pass is tried again after 1, 2 and
+/// 4 minutes, each with its fifth more or less, while the others go on.
 #[test]
-fn mg_req_0704_extraction_that_does_not_end_stops_the_run() {
-    let files = project(&[("code/project.toml", "name = \"sales\"\n")]);
-    let cancel = CancelToken::new();
-    let run = Run::begin(&files, work(), "run1", cancel.clone()).unwrap();
-    let ended = run.extract(&cleared(), vec![Box::new(|_cancel| Ok(()))]);
-    assert_eq!(ended.unwrap(), None);
-    let fails: Extraction<'_> = Box::new(|_cancel| {
-        Err(StepFailure {
-            rule: None,
-            name: "raw.sales".to_owned(),
-            code: None,
-            message: Text::verbatim("no network"),
+fn mg_req_0753_a_failed_table_is_tried_again_alone() {
+    let (files, clock) = (files(), clock());
+    let run = Run::begin(&files, work(), "run1", CancelToken::new()).unwrap();
+    let told = RefCell::new(Vec::new());
+    // Each table with the code of its failures and how many it has.
+    let tables = [
+        ("raw.a", PASSES, 2),
+        ("raw.b", STAYS, 9),
+        ("raw.c", STAYS, 0),
+        ("raw.d", PASSES, 9),
+    ];
+    let minutes = || clock.monotonic().elapsed().as_secs_f64() / 60.0;
+    let extractions = tables.map(|(table, code, failures)| {
+        let left = Cell::new(failures);
+        let (told, minutes) = (&told, &minutes);
+        Extraction::new("erp", table, move |_: &CancelToken| {
+            told.borrow_mut().push((table, minutes()));
+            if left.get() == 0 {
+                return Ok(());
+            }
+            left.set(left.get() - 1);
+            Err(failure(table, code))
         })
     });
-    let error = run.extract(&cleared(), vec![fails]).unwrap_err();
-    assert!(matches!(error, RunError::Extraction(_)), "{error:?}");
-    cancel.cancel();
-    let never: Extraction<'_> = Box::new(|_cancel| panic!("extracted after the cancellation"));
-    let ended = run.extract(&cleared(), vec![never]).unwrap();
-    assert!(matches!(ended, Some(Executed::Cancelled)), "{ended:?}");
+    let ended = extract(&run, &clock, extractions.into()).unwrap();
+    end(run);
+    assert!(!ended.cancelled);
+    let failed: Vec<&str> = ended.failed.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!(failed, ["raw.b", "raw.d"]);
+
+    let told = told.into_inner();
+    let first: Vec<&str> = told[..4].iter().map(|(table, _)| *table).collect();
+    assert_eq!(first, ["raw.a", "raw.b", "raw.c", "raw.d"]);
+    let times = |wanted: &str| -> Vec<f64> {
+        let of = told.iter().filter(|(table, _)| *table == wanted);
+        of.map(|(_, at)| *at).collect()
+    };
+    assert_eq!(times("raw.b").len(), 1);
+    assert_eq!(times("raw.c").len(), 1);
+    for (table, tried) in [("raw.a", 3), ("raw.d", 4)] {
+        let times = times(table);
+        assert_eq!(times.len(), tried, "{table}: {times:?}");
+        for (pair, wait) in times.windows(2).zip([1.0, 2.0, 4.0]) {
+            let waited = pair[1] - pair[0];
+            // The run looks at its token again every fifth of a second.
+            let expected = wait * 0.8..=wait * 1.2 + 0.05;
+            assert!(expected.contains(&waited), "{table}: {times:?}");
+        }
+    }
+}
+
+/// A run cancelled before its loads, in one of them or while one waits ends cancelled there.
+#[test]
+fn mg_req_0754_cancelled_loads_end_the_run() {
+    let (files, clock) = (files(), clock());
+    let cancel = CancelToken::new();
+    let run = Run::begin(&files, work(), "run1", cancel.clone()).unwrap();
+    let stops = |code: &'static str| {
+        let cancel = cancel.clone();
+        Extraction::new("erp", "raw.sales", move |_: &CancelToken| {
+            cancel.cancel();
+            Err(failure("raw.sales", code))
+        })
+    };
+    let ended = extract(&run, &clock, vec![stops(PASSES)]).unwrap();
+    assert!(ended.cancelled && ended.failed.is_empty(), "{ended:?}");
+    let never = Extraction::new("erp", "raw.sales", |_: &CancelToken| panic!("loaded"));
+    assert!(extract(&run, &clock, vec![never]).unwrap().cancelled);
     end(run);
 }

@@ -12,6 +12,8 @@ use super::convert::{self, Segment};
 use super::cron::Cron;
 use super::{Configuration, Source, duration};
 use crate::ProjectError;
+use crate::layout::RAW;
+use crate::pauta::comparable;
 
 /// The time zone of every `cron` when `[schedule] time_zone` is unset.
 pub const DEFAULT_TIME_ZONE: &str = "UTC";
@@ -42,6 +44,43 @@ pub struct Trigger {
     pub name: String,
     /// What fires it.
     pub kind: TriggerKind,
+    /// What it loads, computing no model; `None` when it runs the models (MG-REQ-0733.8).
+    pub load: Option<TriggerLoad>,
+}
+
+/// What a trigger with `load` loads (MG-REQ-0733.8).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TriggerLoad {
+    /// Every table.
+    All,
+    /// These connections and loaded tables.
+    Named(Vec<String>),
+}
+
+/// The word that means every table.
+const ALL: &str = "all";
+
+impl TriggerLoad {
+    /// The connections and tables it names; `None` when it loads all of them.
+    #[must_use]
+    pub fn names(&self) -> Option<&[String]> {
+        match self {
+            Self::All => None,
+            Self::Named(names) => Some(names),
+        }
+    }
+
+    /// That of the value of `load`; `None` for a value that says none.
+    fn of(value: &Value) -> Option<Self> {
+        match value {
+            Value::String(all) if all == ALL => Some(Self::All),
+            Value::Array(names) if !names.is_empty() => {
+                let names = names.iter().map(|name| name.as_str().map(str::to_owned));
+                Some(Self::Named(names.collect::<Option<_>>()?))
+            }
+            _ => None,
+        }
+    }
 }
 
 /// What fires a trigger.
@@ -100,7 +139,11 @@ fn trigger(entry: &Value) -> Option<Trigger> {
         },
         _ => return None,
     };
-    Some(Trigger { name, kind })
+    let load = match entry.get("load") {
+        Some(load) => Some(TriggerLoad::of(load)?),
+        None => None,
+    };
+    Some(Trigger { name, kind, load })
 }
 
 /// The `every` of an entry, its default when unset.
@@ -197,7 +240,35 @@ fn entry_problems(entry: &Value, sources: &[Source]) -> Vec<(&'static str, Text)
             }
         }
     }
+    if let Some(problem) = entry
+        .get("load")
+        .and_then(|load| load_problem(load, sources))
+    {
+        found.push(("load", problem));
+    }
     found
+}
+
+/// What is wrong with the `load` of a trigger, if anything (MG-REQ-0733.8).
+fn load_problem(load: &Value, sources: &[Source]) -> Option<Text> {
+    let Some(load) = TriggerLoad::of(load) else {
+        return Some(text!("project-trigger-load"));
+    };
+    let connections = sources.iter().map(|source| source.name.clone());
+    let tables = sources.iter().flat_map(|source| {
+        let tables = source.file.value.get("tables").and_then(Value::as_object);
+        let tables = tables.into_iter().flat_map(serde_json::Map::keys);
+        tables.map(|table| format!("{RAW}.{}", source.raw_name(table)))
+    });
+    let known: Vec<String> = connections.chain(tables).collect();
+    let is_known = |name: &str| {
+        let named = [comparable(name), comparable(&format!("{RAW}.{name}"))];
+        let mut known = known.iter().map(|known| comparable(known));
+        known.any(|known| named.contains(&known))
+    };
+    let unknown = load.names()?.iter().find(|name| !is_known(name))?;
+    let closest = crate::closest_name(unknown, known.iter().map(String::as_str));
+    Some(text!("project-trigger-load-unknown", name = unknown).suggesting(closest))
 }
 
 /// Why `name` cannot be the source of a trigger, if it cannot (MG-REQ-0733.4).

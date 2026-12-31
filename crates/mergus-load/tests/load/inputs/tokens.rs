@@ -133,7 +133,7 @@ fn mg_req_0711_1_a_token_is_the_last_load_that_changed_a_row() {
     let token = || {
         let inputs = BTreeSet::from(["raw.orders".to_owned()]);
         let tokens = with_check(&database, &project, &root, |check| {
-            check.raw_tokens(&[], &inputs).unwrap()
+            check.raw(&[], &inputs, None).unwrap().tokens
         });
         tokens["raw.orders"].clone()
     };
@@ -351,6 +351,7 @@ fn mg_req_0704_the_columns_of_a_loaded_table_are_those_of_raw() {
         clock: &world.clock,
         random: &world.random,
         environment: "dev",
+        work: world::root(),
     };
     let mut attach = |_: &mergus_project::Source, _: &SourceCare| panic!("nothing is attached");
     let inputs = RunInputs::as_loaded(&ports, &read, &plan, Some(&store), &mut attach).unwrap();

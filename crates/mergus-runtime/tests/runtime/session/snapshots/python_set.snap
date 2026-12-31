@@ -69,6 +69,8 @@ Result(
         store_open: None,
         catalog_move: None,
         table_renamed: None,
+        loaded: None,
+        versions: None,
     },
 )
 exit code 0

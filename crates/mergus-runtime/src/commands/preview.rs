@@ -73,7 +73,9 @@ impl Refresh for LastStep {
             limit: DEFAULT_LIMIT,
         };
         match shown(ports, &asked, output) {
-            Ok(diagnostics) | Err(Halt::Refused(diagnostics)) => Ok(Some(diagnostics)),
+            Ok(diagnostics) | Err(Halt::Refused(diagnostics) | Halt::Impossible(diagnostics)) => {
+                Ok(Some(diagnostics))
+            }
             Err(Halt::Cancelled) => Ok(None),
             // The output that cannot be written, or a defect of Mergus: nothing to watch for.
             Err(Halt::Failed(
@@ -125,6 +127,7 @@ fn result(asked: &StepRequest<'_>, found: PreviewedStep) -> Preview {
         row_count: i64::try_from(found.page.row_count).unwrap_or(i64::MAX),
         offset: i64::try_from(asked.offset).unwrap_or(i64::MAX),
         parameters: Vec::new(),
+        version: None,
         untrusted_rows: found.page.rows.into_iter().map(cells).collect(),
     }
 }
