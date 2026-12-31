@@ -13,6 +13,7 @@ fn rows(record: QualityRecord<'_>) -> Vec<(LineKind, Value)> {
     rows.map(|(kind, row)| (kind, Value::Object(row))).collect()
 }
 
+// size: one row for each kind of record
 #[test]
 fn mg_req_0813_4_a_check_that_ended_is_one_row() {
     let test = TestResult {

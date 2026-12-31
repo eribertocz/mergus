@@ -49,19 +49,8 @@ fn mg_req_1313_the_same_arguments_get_the_same_answer_for_a_day() {
     answers.keep(&claim, &first, &answer).unwrap();
     assert_eq!(answers.find(&first), Ok(Found::Answer(answer.clone())));
     // What changes no result, and the order, do not count.
-    let again = [
-        "run",
-        "--env=dev",
-        "--lang",
-        "es",
-        "--retries-left",
-        "1",
-        "--project",
-        "/p",
-        "gold.a",
-        "--idempotency-key",
-        "k",
-    ];
+    let again = "run --env=dev --lang es --retries-left 1 --project /p gold.a --idempotency-key k";
+    let again: Vec<&str> = again.split(' ').collect();
     assert_eq!(
         answers.find(&asked(&again)),
         Ok(Found::Answer(answer.clone()))
