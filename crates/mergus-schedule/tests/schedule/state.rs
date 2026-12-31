@@ -7,6 +7,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use mergus_load::ListedFile;
+use mergus_ports::Clock as _;
+use mergus_ports::real::RealClock;
 use mergus_schedule::{
     InProgress, Retry, ScheduleState, Scheduler, SchedulerPorts, Signals, StateStore as _,
     TriggerState,
@@ -183,7 +185,7 @@ fn mg_req_0749_3_a_run_left_by_another_is_waited_for() {
                 stop.cancel();
             } else {
                 // What the run writes is read by a thread of its own.
-                std::thread::sleep(Duration::from_millis(1));
+                RealClock::new().sleep(Duration::from_millis(1));
             }
         })),
         ..World::default()

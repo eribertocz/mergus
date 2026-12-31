@@ -8,7 +8,7 @@ use mergus_ports::SqlValue;
 use mergus_sim::{DatabaseFaults, SimDatabase};
 use mergus_source::{
     AttachedSource, DatabaseEngine, PG_ESTIMATES, PG_INDEXES, SCHEMA_ESTIMATES, SCHEMA_INDEXES,
-    SourceCare, Unindexed, check_indexes, source_impact,
+    SourceCare, Unindexed, check_indexes, declared_tables, estimated_rows, source_impact,
 };
 use serde_json::json;
 
@@ -72,4 +72,7 @@ fn mg_req_0431_mg_req_0432_the_catalog_of_a_source_is_read() {
     assert_eq!(impact(120), (Some(120), Some("sales_pk".to_owned())));
     // A table never analyzed has no estimate.
     assert_eq!(impact(-1).0, None);
+    let table = &declared_tables(&keyed)[0];
+    let alone = |rows| estimated_rows(&mut postgres(rows), table).unwrap();
+    assert_eq!((alone(120), alone(-1)), (Some(120), None));
 }
