@@ -17,7 +17,7 @@
 //! commit writes them all with its record, and goes on after the last part of a load that was
 //! interrupted (MG-REQ-0469, MG-REQ-0412, MG-REQ-0413, MG-REQ-0415, MG-REQ-0420, MG-REQ-0143). It
 //! applies the source's `[pii]` decisions to every chunk before it is kept (MG-REQ-1031), with
-//! the key [`RunInputs::open`] resolves once, before any source is read (MG-REQ-1033.1).
+//! the key [`RawLoads::open`] resolves once, before any source is read (MG-REQ-1033.1).
 //!
 //! [`load_files`] loads a table of a `files` source: content decides what is read, each file
 //! read is a part of one commit, the current table is defined by file, `mergus.load_files` records
@@ -28,10 +28,10 @@
 //! detector: one that looks personal never reaches raw and is a [`HeldColumn`], an `MG-1008`
 //! warning; one that passes is a [`PassedColumn`] line of the report (MG-REQ-0406).
 //!
-//! [`RunInputs::open`] prepares what stage 5 extracts before any segment: the tables and seeds
-//! the plan reads, from the store, with the columns each gives the models that read it
-//! (MG-REQ-0704, MG-REQ-0645, MG-REQ-0517). It gives the run cycle one [`Extraction`] per
-//! table, the [`RawSnapshot`] the segments read and the [`BytesScanned`] of the plan.
+//! [`RawLoads`] loads the tables of raw before anything is planned, each one alone and in one
+//! commit (MG-REQ-0753), and records the last complete raw (MG-REQ-0757). [`RunInputs`] gives the
+//! models of a plan what they read of it, with the columns of each table (MG-REQ-0704,
+//! MG-REQ-0645, MG-REQ-0517): the [`RawSnapshot`] and the [`BytesScanned`] of the plan.
 //!
 //! [`check_source`] tells a `source` trigger of the schedule whether the source has data raw
 //! does not (MG-REQ-0733.4).

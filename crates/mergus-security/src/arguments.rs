@@ -54,7 +54,7 @@ impl Hidden {
     }
 }
 
-/// The arguments `args`, each secret replaced by [`PLACEHOLDER`] and what names it kept.
+/// The arguments `args`, each secret replaced by `<hidden>` and what names it kept.
 #[must_use]
 pub fn arguments(args: &[String]) -> Vec<String> {
     keyed(args)
