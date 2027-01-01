@@ -357,8 +357,15 @@ fn mg_req_0734_4_a_run_is_leased_while_a_lease_it_said_names_it() {
     }
     assert!(!is_leased(&files, runs, "a1").unwrap());
     let take = |run_id| {
-        let ports: (&dyn FileSystem, &dyn Fn(&str) -> bool) = (&files, &|_| false);
-        acquire(store(&files), ports, &clock, "prod", taker(run_id, "alpha")).unwrap()
+        let dead = |_: &str| false;
+        acquire(
+            store(&files),
+            (&files, &dead),
+            &clock,
+            "prod",
+            taker(run_id, "alpha"),
+        )
+        .unwrap()
     };
     let held = take("a1");
     assert!(is_leased(&files, runs, "a1").unwrap());

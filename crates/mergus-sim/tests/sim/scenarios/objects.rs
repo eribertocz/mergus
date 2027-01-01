@@ -41,13 +41,14 @@ const CAMPAIGN: Campaign = Campaign {
     invariants: &["MG-REQ-0140"],
 };
 
-/// The faults of a call of the store when a publication meets them: each one call in ten.
+/// The faults of a call of the store when a publication meets them: each one call in ten, but a lost
+/// write, which only a plain `put` can meet: half of them, because only a rollback makes one.
 const FAULTS: ObjectStoreFaults = ObjectStoreFaults {
     error: Rate::per_million(100_000),
     latency: Rate::per_million(100_000),
     latency_duration: Duration::from_secs(2),
     partial: Rate::per_million(100_000),
-    lost_write: Rate::per_million(100_000),
+    lost_write: Rate::per_million(500_000),
 };
 
 /// The prefix of the catalog's keys.
