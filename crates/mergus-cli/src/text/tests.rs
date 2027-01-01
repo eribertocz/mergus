@@ -315,6 +315,17 @@ fn mg_req_0754_3_the_status_names_what_raw_lacks() {
          raw is not complete: `raw.stock` has failed for 2 days (MG-0408)\n\
          the reports show the data of 2026-12-25\n"
     );
+    // The date is told only beside a table that is missing, and only when raw was complete once.
+    let mut whole = status.clone();
+    whole["missing_tables"] = json!([]);
+    assert_eq!(of_document(&whole), "");
+    let mut never = status;
+    never["raw_completed_at"] = Value::Null;
+    never["missing_tables"] = json!([missing("2026-12-28T06:00:00.000Z", None)]);
+    assert_eq!(
+        of_document(&never),
+        "raw is not complete: `raw.stock` fails since today\n"
+    );
 }
 
 #[test]
