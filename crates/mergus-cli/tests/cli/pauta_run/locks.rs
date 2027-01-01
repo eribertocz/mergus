@@ -119,7 +119,8 @@ fn project(name: &str) -> Option<PathBuf> {
     Some(root)
 }
 
-/// The files of the store of `root`, sorted.
+/// The files of the tables of the company in the store of `root`, sorted: a run whose models are
+/// refused loads raw all the same, and says so in the tables of Mergus (MG-REQ-0756.1).
 #[cfg(test)]
 fn stored(root: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
@@ -132,7 +133,10 @@ fn stored(root: &Path) -> Vec<PathBuf> {
             }
         }
     }
-    found.retain(|path| path.extension().is_some_and(|end| end == "parquet"));
+    found.retain(|path| {
+        let of_mergus = path.starts_with(root.join("warehouse/data/mergus"));
+        path.extension().is_some_and(|end| end == "parquet") && !of_mergus
+    });
     found.sort();
     found
 }

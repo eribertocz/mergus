@@ -188,17 +188,22 @@ fn mg_req_0737_schedule_pauses_after_failures() {
         triggers: vec![cron("every_minute", "* * * * *")],
         ..World::default()
     };
-    let children = vec![ends("f1", 1), ends("f2", 2), ends("f3", 10), ends("f4", 0)];
+    let mut children = vec![ends("f1", 1), ends("f2", 2), ends("f3", 10)];
+    children.extend((0..7).map(|_| ends("l", 0)));
     let (world, printed, spawned) = schedule(&states, world, children, 7);
-    // Three failed runs pause the schedule: no fourth run starts, what fires waits.
-    assert_eq!(spawned.len(), 3, "{:?}", printed.decisions);
+    // Three failed runs pause the models: no fourth run starts, and what fires waits. The loads go
+    // on (MG-REQ-0756.4).
+    let started: Vec<&str> = spawned.iter().map(|args| args[0].as_str()).collect();
+    assert_eq!(started[..3], ["run"; 3], "{:?}", printed.decisions);
+    assert!(started.len() > 4, "{:?}", printed.decisions);
+    assert!(started[3..].iter().all(|started| *started == "load"));
     let state = files(&states).read().unwrap();
-    assert!(state.paused);
+    assert!(state.paused && !state.loads_paused);
     assert!(
         state
             .paused_reason
             .as_deref()
-            .is_some_and(|reason| reason.contains("3 consecutive failed runs")),
+            .is_some_and(|reason| reason.contains("3 consecutive runs whose models failed")),
         "{state:?}"
     );
     assert!(state.pending.is_some());
@@ -233,6 +238,8 @@ fn mg_req_0737_schedule_pauses_after_failures() {
                 reasons: Vec::new(),
                 selection: Vec::new(),
                 retries_left: 3,
+                loads: false,
+                loads_failed: false,
             });
         })
         .unwrap();
@@ -240,14 +247,16 @@ fn mg_req_0737_schedule_pauses_after_failures() {
         triggers: vec![cron("every_minute", "* * * * *")],
         ..World::default()
     };
-    let (world, _, spawned) = schedule(&states, world, Vec::new(), 2);
-    assert!(spawned.is_empty());
+    let loads = vec![ends("l1", 0), ends("l2", 0)];
+    let (world, _, spawned) = schedule(&states, world, loads, 2);
+    assert!(spawned.iter().all(|args| args[0] == "load"), "{spawned:?}");
     assert!(files(&states).read().unwrap().paused);
     assert_eq!(*world.brakes.borrow(), [Some("crashed".to_owned())]);
 
-    // A pause by `schedule pause` opens no incident.
+    // A pause by `schedule pause` is of both halves, and opens no incident.
     let states = States::default();
-    files(&states).update(|state| state.paused = true).unwrap();
+    let pause = |state: &mut ScheduleState| (state.paused, state.loads_paused) = (true, true);
+    files(&states).update(pause).unwrap();
     let world = World {
         triggers: vec![cron("every_minute", "* * * * *")],
         ..World::default()

@@ -16,7 +16,6 @@ use mergus_schedule::{
 };
 
 use states::OpsSchedule;
-pub(crate) use world::breach_findings;
 use world::{Turn, World};
 
 use crate::Outcome;
@@ -144,6 +143,7 @@ fn change(
 ) -> Result<(), CommandError> {
     let changed = files.update(|state| {
         state.paused = paused;
+        state.loads_paused = paused;
         if paused {
             state.paused_reason = Some(text!("schedule-paused").to_string());
         } else {

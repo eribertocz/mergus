@@ -1,15 +1,15 @@
-//! MG-REQ-0140, INV-01 with the catalog on an object store (MG-REQ-0127): publications whose
-//! catalog calls meet the object-store faults the seed draws (errors, latency, partial
-//! responses and lost writes) and crashes at the writes of the store and of gold. After each,
-//! read without faults, the pointer names a complete manifest whose data gold committed; a
-//! failed publication leaves it where it was, unless it died just after moving it.
+//! MG-REQ-0140, INV-01 with the catalog on an object store (MG-REQ-0127): publications and
+//! rollbacks whose catalog calls meet the object-store faults the seed draws (errors, latency,
+//! partial responses and lost writes) and crashes at the writes of the store and of gold. After
+//! each, read without faults, the pointer names a complete manifest whose data gold committed; a
+//! failed publication or rollback leaves it where it was, unless it died just after moving it.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use mergus_catalog::CatalogStore;
-use mergus_ports::{ObjectStore, Random};
+use mergus_catalog::{CatalogStore, ManifestId, Rollback};
+use mergus_ports::{Clock, ObjectStore, Random};
 use mergus_publish::{PublishError, Published};
 use mergus_sim::{
     CrashPoint, CrashingObjectStore, FaultClass, ObjectStoreFaults, Rate, Reached, Scenario,
@@ -19,13 +19,14 @@ use mergus_sim::{
 use crate::scenarios::pointer::{
     Fault, Publication, checks_of, draw_fault, draw_writes, gold_faults, moved_on,
 };
-use crate::scenarios::world::{View, World, first};
+use crate::scenarios::world::{ENVIRONMENT, View, World, first};
 use crate::scenarios::{Campaign, ensure, guarded, simulate};
 
 /// How many tables a world has.
 const TABLES: usize = 2;
 
-/// The crash points of a publication into a catalog on an object store.
+/// The crash points of a publication into a catalog on an object store, and of a rollback there,
+/// which writes its markers with a plain put.
 const POINTS: [CrashPoint; 4] = [
     CrashPoint::ObjectPut,
     CrashPoint::ObjectPutIf,
@@ -40,23 +41,26 @@ const CAMPAIGN: Campaign = Campaign {
     invariants: &["MG-REQ-0140"],
 };
 
-/// The faults of a call of the store when a publication meets them: each one call in ten.
+/// The faults of a call of the store when a publication meets them: each one call in ten, but a lost
+/// write, which only a plain `put` can meet: half of them, because only a rollback makes one.
 const FAULTS: ObjectStoreFaults = ObjectStoreFaults {
     error: Rate::per_million(100_000),
     latency: Rate::per_million(100_000),
     latency_duration: Duration::from_secs(2),
     partial: Rate::per_million(100_000),
-    lost_write: Rate::per_million(100_000),
+    lost_write: Rate::per_million(500_000),
 };
 
 /// The prefix of the catalog's keys.
 const GOLD: &str = "gold";
 
-/// One publication, and whether its catalog calls meet the faults of the store.
+/// One publication, or the rollback of the one before when `rolls_back` and there is one to go
+/// back to, and whether its catalog calls meet the faults of the store.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
     publication: Publication,
     store_faults: bool,
+    rolls_back: bool,
 }
 
 /// INV-01 over publications into a catalog on a faulty object store.
@@ -91,6 +95,7 @@ impl Scenario for CatalogOnObjects {
                         fault,
                     },
                     store_faults: !random.next_u64().is_multiple_of(3),
+                    rolls_back: random.next_u64().is_multiple_of(4),
                 }
             })
             .collect()
@@ -125,9 +130,22 @@ fn apply(state: &mut Stored, step: &Step) -> Result<(), Violation> {
     state.runs += 1;
     let store = Arc::clone(&state.store);
     let faultless: &dyn ObjectStore = &*store;
+    state
+        .world
+        .end_left_in(&CatalogStore::object(faultless, GOLD))?;
     let before = state
         .world
         .check_in(&CatalogStore::object(faultless, GOLD))?;
+    let target = before
+        .as_ref()
+        .filter(|_| step.rolls_back)
+        .and_then(|view| {
+            let previous = view.manifest.previous_manifest_id.as_deref()?;
+            Some((view.id.clone(), ManifestId::parse(previous)?))
+        });
+    if let Some((current, target)) = target {
+        return roll_back(state, step, &current, &target);
+    }
     let (result, crash) = publish(state, step, before.is_some());
     let after = state
         .world
@@ -147,6 +165,44 @@ fn apply(state: &mut Stored, step: &Step) -> Result<(), Violation> {
     }
 }
 
+/// Rolls the pointer back from `current` to `target` under the faults of `step`, and checks that it
+/// names `target` when the rollback succeeded, and otherwise `current`, unless it died just after
+/// the move.
+fn roll_back(
+    state: &mut Stored,
+    step: &Step,
+    current: &ManifestId,
+    target: &ManifestId,
+) -> Result<(), Violation> {
+    let crash = crash_of(step);
+    let result = under_faults(state, step, &crash, |world, catalog| {
+        let result = catalog.roll_back(&Rollback {
+            environment: ENVIRONMENT,
+            current,
+            target,
+            withdrawn: std::slice::from_ref(current),
+            reason: "wrong prices",
+            at: world.clock.now(),
+            clock: &*world.clock,
+        });
+        (result, false)
+    });
+    let faultless: &dyn ObjectStore = &*state.store;
+    let after = state
+        .world
+        .check_in(&CatalogStore::object(faultless, GOLD))?;
+    let named = after.map(|view| view.id);
+    let moved = named.as_ref() == Some(target);
+    let kept = named.as_ref() == Some(current);
+    let as_expected = match &result {
+        Ok(()) => moved,
+        Err(_) => kept || (moved && crash.crashed()),
+    };
+    ensure(as_expected, || {
+        format!("a rollback that ended with {result:?} left the pointer at {named:?}")
+    })
+}
+
 /// Publishes `step` into the catalog on the store, whose calls meet its faults when the step
 /// says, records what the run met and restarts the world. The result is `None` when gold
 /// could not be opened.
@@ -155,39 +211,56 @@ fn publish(
     step: &Step,
     published: bool,
 ) -> (Option<Result<Published, PublishError>>, Arc<SimCrash>) {
-    let (world, store) = (&state.world, &state.store);
     let fault = &step.publication.fault;
-    let crash = Arc::new(match fault {
-        Fault::Crash(seed) => SimCrash::drawn_point(*seed, &POINTS),
-        _ => SimCrash::never(),
+    let crash = crash_of(step);
+    let seed = state.seed.wrapping_mul(1_000).wrapping_add(state.runs);
+    let writes = first(&step.publication.writes, published);
+    let result = under_faults(state, step, &crash, |world, catalog| {
+        match world.lake.open(&crash, None, gold_faults(fault), seed) {
+            Ok(mut gold) => {
+                let mut checks = checks_of(fault);
+                let result = world.publish_to(catalog, &mut gold, seed, &writes, &mut checks);
+                (Some(result), gold.catalog_error())
+            }
+            Err(_) => (None, true),
+        }
     });
+    (result, crash)
+}
+
+/// The crash `step` meets, at one of `POINTS`.
+fn crash_of(step: &Step) -> Arc<SimCrash> {
+    Arc::new(match step.publication.fault {
+        Fault::Crash(seed) => SimCrash::drawn_point(seed, &POINTS),
+        _ => SimCrash::never(),
+    })
+}
+
+/// Runs `command` on the catalog of the store, whose calls meet its faults when `step` says and
+/// die as `crash` says; records what the run met, where `command` also says whether the DuckLake
+/// catalog failed; and restarts the world.
+fn under_faults<T>(
+    state: &mut Stored,
+    step: &Step,
+    crash: &Arc<SimCrash>,
+    command: impl FnOnce(&World, &CatalogStore<'_>) -> (T, bool),
+) -> T {
+    let (world, store) = (&state.world, &state.store);
     let injected = store.injected();
     if step.store_faults {
         store.set_faults(FAULTS);
     }
-    let crashing = CrashingObjectStore::new(
-        Arc::clone(store) as Arc<dyn ObjectStore>,
-        Arc::clone(&crash),
-    );
-    let seed = state.seed.wrapping_mul(1_000).wrapping_add(state.runs);
-    let writes = first(&step.publication.writes, published);
-    let (result, catalog_error) = match world.lake.open(&crash, None, gold_faults(fault), seed) {
-        Ok(mut gold) => {
-            let catalog = CatalogStore::object(&crashing, GOLD);
-            let mut checks = checks_of(fault);
-            let result = world.publish_to(&catalog, &mut gold, seed, &writes, &mut checks);
-            (Some(result), gold.catalog_error())
-        }
-        Err(_) => (None, true),
-    };
+    let crashing =
+        CrashingObjectStore::new(Arc::clone(store) as Arc<dyn ObjectStore>, Arc::clone(crash));
+    let (result, catalog_error) = command(world, &CatalogStore::object(&crashing, GOLD));
     store.set_faults(ObjectStoreFaults::default());
     let mut met: BTreeSet<FaultClass> = store.injected().difference(&injected).copied().collect();
-    if catalog_error && *fault == Fault::Gold {
+    if catalog_error && step.publication.fault == Fault::Gold {
         met.insert(FaultClass::DuckLakeCatalogError);
     }
     state.reached.step(crash.reached(), met);
-    world.restart(&crash, seed);
-    (result, crash)
+    world.restart(crash, state.seed.wrapping_add(state.runs));
+    result
 }
 
 #[test]

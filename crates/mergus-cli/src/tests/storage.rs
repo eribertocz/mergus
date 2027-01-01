@@ -41,6 +41,7 @@ fn network(kind: &str) -> Disk {
     Disk {
         network: Some(kind.to_owned()),
         encrypted: None,
+        ..Disk::default()
     }
 }
 
@@ -101,6 +102,7 @@ fn mg_req_0543_4_doctor_names_the_disks_that_are_not_encrypted() {
             let disk = Disk {
                 network: None,
                 encrypted: disk,
+                ..Disk::default()
             };
             files.set_disk(&Path::new("/mnt/company").join(folder), disk);
         }

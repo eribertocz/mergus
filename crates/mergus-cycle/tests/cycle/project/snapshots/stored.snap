@@ -1,43 +1,48 @@
 ---
 source: crates/mergus-cycle/tests/cycle/project/computed.rs
 ---
+loaded [{"finished_at": String("2026-11-22T23:15:14.000Z"), "mode": String("full"), "rows": Number(2), "source": String("seed"), "started_at": String("2026-11-22T23:15:14.000Z"), "status": String("succeeded"), "table_name": String("codes"), "watermark": String("sha256:<hash 0>")}]
 planned
-  Step { model: "intermediate.cities", model_id: "mdl_hdh7ehung6cwnxqc", fingerprint: "<hash 0>", inputs: ["raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.shop.codes", model_id: "mdl_5avchs7cggyoiadw", fingerprint: "<hash 1>", inputs: ["raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.shop.codes"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.cities", model_id: "mdl_hdh7ehung6cwnxqc", fingerprint: "<hash 2>", inputs: ["raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 gated 8
-planned
-  Step { model: "intermediate.cities", model_id: "mdl_hdh7ehung6cwnxqc", fingerprint: "<hash 0>", inputs: ["raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-executing 1
+executing 2
+started gold.shop.codes
+finished gold.shop.codes true
 started intermediate.cities
 finished intermediate.cities true
 executed
 read {"column_name": String("id"), "input_column": String("id"), "input_table": String("raw.seed__codes"), "model": String("intermediate.cities")}
 read {"column_name": String("city"), "input_column": String("city"), "input_table": String("raw.seed__codes"), "model": String("intermediate.cities")}
-loaded [{"finished_at": String("2026-11-22T23:15:14.000Z"), "mode": String("full"), "rows": Number(2), "source": String("seed"), "started_at": String("2026-11-22T23:15:14.000Z"), "status": String("succeeded"), "table_name": String("codes"), "watermark": String("sha256:<hash 1>")}]
+read {"column_name": String("id"), "input_column": String("id"), "input_table": String("raw.seed__codes"), "model": String("gold.shop.codes")}
 $ run []
-  Step { model: "intermediate.cities", model_id: "mdl_hdh7ehung6cwnxqc", fingerprint: "<hash 0>", inputs: ["raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.shop.codes", model_id: "mdl_5avchs7cggyoiadw", fingerprint: "<hash 1>", inputs: ["raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.shop.codes"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.cities", model_id: "mdl_hdh7ehung6cwnxqc", fingerprint: "<hash 2>", inputs: ["raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 named {}
 withheld None
 RunReport {
     outcome: Ok(
         Finished {
             rows: {
+                "gold.shop.codes": 2,
                 "intermediate.cities": 2,
             },
         },
     ),
     warnings: [],
 }
-planned
-  Step { model: "intermediate.cities", model_id: "mdl_hdh7ehung6cwnxqc", fingerprint: "<hash 0>", inputs: ["raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-gated 8
-planned
-  Step { model: "intermediate.cities", model_id: "mdl_hdh7ehung6cwnxqc", fingerprint: "<hash 0>", inputs: ["raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-executing 1
-executed
 loaded []
+planned
+  Step { model: "gold.shop.codes", model_id: "mdl_5avchs7cggyoiadw", fingerprint: "<hash 1>", inputs: ["raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.shop.codes"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.cities", model_id: "mdl_hdh7ehung6cwnxqc", fingerprint: "<hash 2>", inputs: ["raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 2
+executed
+read {"column_name": String("id"), "input_column": String("id"), "input_table": String("raw.seed__codes"), "model": String("gold.shop.codes")}
 $ run []
-  Step { model: "intermediate.cities", model_id: "mdl_hdh7ehung6cwnxqc", fingerprint: "<hash 0>", inputs: ["raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-named {}
+  Step { model: "gold.shop.codes", model_id: "mdl_5avchs7cggyoiadw", fingerprint: "<hash 1>", inputs: ["raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.shop.codes"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.cities", model_id: "mdl_hdh7ehung6cwnxqc", fingerprint: "<hash 2>", inputs: ["raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {"gold.shop.codes": "<work>/runs/00000000000000000000000000000002/stored/gold.shop.codes.arrow"}
 withheld None
 RunReport {
     outcome: Ok(

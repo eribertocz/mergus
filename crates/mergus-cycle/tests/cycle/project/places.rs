@@ -26,6 +26,7 @@ fn project(text: &str) -> (SimFileSystem, Configuration) {
     let disk = Disk {
         network,
         encrypted: None,
+        ..Disk::default()
     };
     files.set_disk(Path::new(SHARE), disk);
     let configuration = read_configuration(&files, Path::new(ROOT)).unwrap();
@@ -128,7 +129,14 @@ fn mg_req_0543_4_each_disk_that_is_not_encrypted_is_told() {
     let told = |text: &str, encrypted: Option<bool>| {
         let (files, configuration) = project(text);
         let network = None;
-        files.set_disk(Path::new(ROOT), Disk { network, encrypted });
+        files.set_disk(
+            Path::new(ROOT),
+            Disk {
+                network,
+                encrypted,
+                ..Disk::default()
+            },
+        );
         disks_to_tell(&files, Path::new(ROOT), &configuration)
     };
     let every = ["warehouse.location", "warehouse.data", "files.location"];

@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use arrow::array::{ArrayRef, AsArray, Int64Array, RecordBatch, RecordBatchIterator, StringArray};
 use arrow::datatypes::Int64Type;
 use mergus_adapter::{AdapterError, BatchStream, StorageAdapter as _, VersionRef, WriteMode};
-use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeSession, store_code};
+use mergus_adapter_ducklake::{DuckLakeAdapter, DuckLakeSession, IntermediateTables, store_code};
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
@@ -23,7 +23,7 @@ const FIRST: &str = "gold.shop.sales__0a1b";
 const SECOND: &str = "gold.shop.sales__2c3d";
 
 /// A store in SQLite in a new folder.
-fn store() -> DuckLakeCatalog {
+pub fn store() -> DuckLakeCatalog {
     let folder = scratch();
     RealFileSystem.create_dir_all(&folder).unwrap();
     DuckLakeCatalog {
@@ -31,11 +31,12 @@ fn store() -> DuckLakeCatalog {
         metadata: format!("sqlite:{}", folder.join("catalog.sqlite").display()),
         data_path: format!("{}/", folder.join("data").display()),
         encrypted: false,
+        writer: None,
     }
 }
 
 /// One row with the number `id` and the text `text`.
-fn row(id: i64, text: &str) -> BatchStream {
+pub fn row(id: i64, text: &str) -> BatchStream {
     let ids: ArrayRef = Arc::new(Int64Array::from(vec![id]));
     let texts: ArrayRef = Arc::new(StringArray::from(vec![Some(text)]));
     let batch =
@@ -86,7 +87,10 @@ fn mg_req_0544_1_a_name_follows_the_table_that_is_published() {
     let Some(mut adapter) = open(&catalog) else {
         return;
     };
+    let tables = IntermediateTables::on(adapter.session().clone());
+    assert!(!tables.has_name(NAME).unwrap());
     let first = written(&mut adapter, FIRST, 1, Some(None));
+    assert!(tables.has_name(NAME).unwrap());
     assert_eq!(read(&catalog), Some(vec![1]));
     // It is the table as it is after each write, until another environment publishes it.
     written(&mut adapter, FIRST, 2, Some(None));
@@ -176,22 +180,63 @@ fn mg_req_0542_1_what_is_discarded_is_not_committed() {
     );
 }
 
-/// The texts of a column are read once each, at the latest version.
+/// MG-REQ-0906.1: what the next commit puts in a table is read where it waits, until that commit.
+#[test]
+fn mg_req_0906_1_what_waits_for_a_commit_is_read_where_it_is() {
+    let catalog = store();
+    let Some(mut adapter) = open(&catalog) else {
+        return;
+    };
+    let session = adapter.session().clone();
+    assert!(session.staged(FIRST).is_none());
+    adapter
+        .write(FIRST, WriteMode::Append, row(7, "a"))
+        .unwrap();
+    let staged = session.staged(FIRST).unwrap();
+    assert!(session.staged(SECOND).is_none());
+    let query = sql!("SELECT id FROM {staged}", staged);
+    let rows = session.connection().query_arrow(&query, &[]).unwrap();
+    assert_eq!(rows[0].column(0).as_primitive::<Int64Type>().values(), &[7]);
+    adapter.commit().unwrap();
+    assert!(session.staged(FIRST).is_none());
+}
+
+/// A commit that changes nothing makes no version: its version is the newest one, also when it is
+/// that of another writer.
+#[test]
+fn mg_req_0757_4_a_commit_without_changes_is_the_newest_version() {
+    let catalog = store();
+    let (Some(mut one), Some(mut other)) = (open(&catalog), open(&catalog)) else {
+        return;
+    };
+    let first = written(&mut one, FIRST, 1, None);
+    assert_eq!(one.commit().unwrap(), first);
+    let second = written(&mut other, SECOND, 2, None);
+    assert_ne!(first, second);
+    assert_eq!(one.commit().unwrap(), second);
+}
+
+/// The texts of a column are read once each, at the version asked.
 #[test]
 fn mg_req_0711_1_the_values_of_a_column_are_read_once() {
     let catalog = store();
     let Some(mut adapter) = open(&catalog) else {
         return;
     };
+    let mut versions = Vec::new();
     for (id, text) in [(1, "a"), (2, "b"), (3, "a")] {
         adapter
             .write(FIRST, WriteMode::Append, row(id, text))
             .unwrap();
-        adapter.commit().unwrap();
+        versions.push(adapter.commit().unwrap());
     }
-    let found = adapter.distinct(FIRST, "text").unwrap();
-    assert_eq!(found.into_iter().collect::<Vec<_>>(), ["a", "b"]);
-    let error = adapter.distinct(SECOND, "text").unwrap_err();
+    let distinct = |table: &str, version: &VersionRef| adapter.distinct(table, "text", version);
+    let texts = |version: &VersionRef| -> Vec<String> {
+        distinct(FIRST, version).unwrap().into_iter().collect()
+    };
+    assert_eq!(texts(&versions[2]), ["a", "b"]);
+    assert_eq!(texts(&versions[0]), ["a"]);
+    let error = distinct(SECOND, &versions[2]).unwrap_err();
     assert!(
         matches!(error, AdapterError::VersionUnavailable { .. }),
         "{error}"

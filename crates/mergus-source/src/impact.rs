@@ -123,8 +123,20 @@ pub fn source_impact(
 /// PostgreSQL, one for a DuckDB file, whose indexes are not read.
 type Catalog = (BTreeMap<String, u64>, BTreeMap<String, Vec<Index>>);
 
-/// Reads the [`Catalog`] of `attached`.
-fn catalog(attached: &mut AttachedSource) -> Result<Catalog, PortError> {
+/// The rows that the source of `attached` estimates `table` holds; `None` when it does not say.
+///
+/// # Errors
+///
+/// Fails with the [`PortError`] of the query.
+pub fn estimated_rows(
+    attached: &mut AttachedSource,
+    table: &DeclaredTable,
+) -> Result<Option<u64>, PortError> {
+    Ok(estimates(attached)?.remove(&table.name))
+}
+
+/// The estimates of the source of `attached`, by table.
+fn estimates(attached: &mut AttachedSource) -> Result<BTreeMap<String, u64>, PortError> {
     let alias = SqlValue::Text(attached.alias.clone());
     let (sql, params) = match attached.identity.engine {
         DatabaseEngine::PostgreSql => (
@@ -150,6 +162,12 @@ fn catalog(attached: &mut AttachedSource) -> Result<Catalog, PortError> {
             }
         }
     }
+    Ok(estimates)
+}
+
+/// Reads the [`Catalog`] of `attached`.
+fn catalog(attached: &mut AttachedSource) -> Result<Catalog, PortError> {
+    let estimates = estimates(attached)?;
     let indexes = if attached.identity.engine == DatabaseEngine::PostgreSql {
         schema_indexes(attached)?
     } else {

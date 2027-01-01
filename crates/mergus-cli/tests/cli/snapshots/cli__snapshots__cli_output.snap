@@ -41,7 +41,7 @@ compute intermediate.totals (no_result)
 
 $ mergus run
 exit code 0
-run: 2 computed, 0 skipped; nothing was published, the results stay as candidates in work
+run: 2 computed, 0 skipped; nothing was published, the results are kept for the next run
 
 $ mergus explain MG-0304
 exit code 0

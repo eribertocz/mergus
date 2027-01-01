@@ -16,6 +16,7 @@ use super::candidate::{Candidates, PREVIEWS};
 use super::deadline::watched;
 use super::events::{NoEvents, StepEvents};
 use super::execute::Stage;
+use super::extract::{Extracted, Retries, extract};
 use super::limits::Meter;
 use super::proof::Found;
 use super::work_zone::{open_scratch, other_run_alive, release, remove_scratch};
@@ -276,34 +277,32 @@ impl<'a> Run<'a> {
         self.candidates().remove(fingerprint)
     }
 
-    /// The first part of stage 5: runs `extractions` in order, once stage 4 cleared the plan,
-    /// within the run's limits. The plan is then made once more with the raw tokens they
-    /// leave, before [`Run::execute`] runs its steps (MG-REQ-0704.3). Returns
-    /// [`Executed::Cancelled`] when the run was cancelled, `None` when every one ran.
+    /// Runs `extractions` in order, before any model is planned (MG-REQ-0754), within the
+    /// run's limits: each alone, and again as `retries` says when its error can pass
+    /// (MG-REQ-0753.2).
     ///
     /// # Errors
     ///
-    /// Fails with [`RunError::Extraction`] for the first extraction that failed, or with
-    /// [`RunError::Limit`] when a limit stopped the run.
+    /// Fails with [`RunError::Limit`] when a limit stopped the run.
     pub fn extract(
         &self,
-        _cleared: &Cleared,
         mut extractions: Vec<mergus_load::Extraction<'_>>,
-    ) -> Result<Option<Executed>, RunError> {
+        retries: Retries<'_>,
+    ) -> Result<Extracted, RunError> {
         watched(&self.cancel, &self.meter, |engines| {
-            super::extract::extract(&mut extractions, (&self.cancel, engines), &self.meter)
+            let tokens = (&self.cancel, engines);
+            extract(&mut extractions, tokens, &self.meter, retries)
         })
     }
 
     /// Stage 5: executes the adopted plan, which stage 4 cleared, with `work`
-    /// (MG-REQ-0704), any extraction of `work` first, within the run's limits
+    /// (MG-REQ-0704), within the run's limits
     /// (MG-REQ-0718.2): the engines see a token that is set at the wall-time deadline, so the
     /// work in flight stops there.
     ///
     /// # Errors
     ///
-    /// Fails with the [`RunError`] of the first failed step in plan order, or of an
-    /// extraction, or with [`RunError::Limit`] when a limit stopped the run.
+    /// Fails with the [`RunError`] of the first failed step in plan order, or with [`RunError::Limit`] when a limit stopped the run.
     pub fn execute(
         &self,
         adopted: &Adopted<'_>,

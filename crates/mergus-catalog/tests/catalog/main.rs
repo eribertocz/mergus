@@ -11,7 +11,6 @@ mod location;
 mod manifest;
 mod members;
 mod menura_contract;
-mod pending;
 mod pins;
 mod properties;
 mod publish;

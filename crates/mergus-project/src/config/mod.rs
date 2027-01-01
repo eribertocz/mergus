@@ -26,6 +26,7 @@ pub use options::{Effective, ModelOptions, Origin, Setting, is_when_or_how, read
 pub use reference::{SecretForm, SecretUse, secret_references};
 pub use schedule::{
     DEFAULT_EVERY, DEFAULT_PAUSE_AFTER, DEFAULT_TIME_ZONE, Schedule, Trigger, TriggerKind,
+    TriggerLoad, VersionName,
 };
 pub use secret::secrets_of;
 pub use warehouse::{CODE, Catalog, MERGUS, Warehouse, plain};
@@ -33,6 +34,7 @@ pub use warehouse::{CODE, Catalog, MERGUS, Warehouse, plain};
 pub(crate) use convert::key_order;
 pub(crate) use folder::parent;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use mergus_ports::FileSystem;
@@ -143,15 +145,102 @@ pub fn read_configuration(
     files: &dyn FileSystem,
     root: &Path,
 ) -> Result<Configuration, LayoutError> {
-    let mut problems = Vec::new();
-    let project = read_file(
-        files,
-        root,
-        "code/project.toml",
-        ConfigKind::Project,
-        &mut problems,
-    )?;
-    let mut sources = Vec::new();
+    let mut read = read_files(files, root)?;
+    let project = read.project_problems;
+    let sources = read.broken.into_values().flatten();
+    let mut problems: Vec<ProjectError> = project.into_iter().chain(sources).collect();
+    problems.append(&mut read.schedule_problems);
+    match read.project {
+        Some(project) if problems.is_empty() => Ok(configuration(project, read.sources)),
+        _ => Err(LayoutError::Invalid(problems)),
+    }
+}
+
+/// The configuration of a project whose connections with an error are set apart, so that the
+/// others load (MG-REQ-0756.3).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Loadable {
+    /// The configuration, without the connections that have an error.
+    pub configuration: Configuration,
+    /// What is wrong in each other connection, by its name.
+    pub broken: BTreeMap<String, Vec<ProjectError>>,
+}
+
+/// Reads `project.toml` and every connection of the project at `root`, as
+/// [`read_configuration`] does, but an error of a connection stops that connection alone.
+///
+/// # Errors
+///
+/// Fails with [`LayoutError::Port`] and [`LayoutError::Schema`] as [`read_configuration`] does,
+/// and with [`LayoutError::Invalid`] for the problems of `project.toml`.
+pub fn read_loadable(files: &dyn FileSystem, root: &Path) -> Result<Loadable, LayoutError> {
+    let mut read = read_files(files, root)?;
+    let mut problems = read.project_problems;
+    if read.broken.is_empty() {
+        // A trigger can name a table of a connection that cannot be read.
+        problems.append(&mut read.schedule_problems);
+    }
+    let Some(project) = read.project.filter(|_| problems.is_empty()) else {
+        return Err(LayoutError::Invalid(problems));
+    };
+    let mut loadable = Loadable {
+        configuration: configuration(project, read.sources),
+        broken: read.broken,
+    };
+    let text = |path: &str| {
+        let bytes = files.read(&root.join(path)).ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    };
+    for problem in loadable.configuration.repeated_tables(&text) {
+        let sources = &mut loadable.configuration.sources;
+        if let Some(index) = sources
+            .iter()
+            .position(|source| source.file.path == problem.path())
+        {
+            let source = sources.remove(index);
+            loadable
+                .broken
+                .entry(source.name)
+                .or_default()
+                .push(problem);
+        }
+    }
+    Ok(loadable)
+}
+
+/// The configuration of every environment.
+fn configuration(project: ConfigFile, sources: Vec<Source>) -> Configuration {
+    Configuration {
+        project,
+        sources,
+        own_store: None,
+        environment: None,
+    }
+}
+
+/// The configuration files of a project, and what is wrong in each.
+struct Files {
+    project: Option<ConfigFile>,
+    project_problems: Vec<ProjectError>,
+    /// The connections without an error.
+    sources: Vec<Source>,
+    broken: BTreeMap<String, Vec<ProjectError>>,
+    /// What is wrong in `[schedule]` and `[[triggers]]`.
+    schedule_problems: Vec<ProjectError>,
+}
+
+/// Reads and validates each configuration file of the project at `root`.
+fn read_files(files: &dyn FileSystem, root: &Path) -> Result<Files, LayoutError> {
+    let mut read = Files {
+        project: None,
+        project_problems: Vec::new(),
+        sources: Vec::new(),
+        broken: BTreeMap::new(),
+        schedule_problems: Vec::new(),
+    };
+    let problems = &mut read.project_problems;
+    let path = "code/project.toml";
+    read.project = read_file(files, root, path, ConfigKind::Project, problems)?;
     let directory = root.join("code/sources");
     if files.exists(&directory)? {
         for entry in files.list_dir(&directory)? {
@@ -159,28 +248,23 @@ pub fn read_configuration(
                 continue;
             };
             let path = format!("code/sources/{name}.toml");
-            if let Some(file) = read_file(files, root, &path, ConfigKind::Source, &mut problems)? {
-                sources.push(Source { name, file });
+            let mut problems = Vec::new();
+            match read_file(files, root, &path, ConfigKind::Source, &mut problems)? {
+                Some(file) => read.sources.push(Source { name, file }),
+                None => {
+                    read.broken.insert(name, problems);
+                }
             }
         }
     }
-    if let Some(project) = &project {
-        let text = files.read(&root.join("code/project.toml"))?;
+    if let Some(project) = &read.project {
+        let text = files.read(&root.join(path))?;
         let text = String::from_utf8_lossy(&text);
-        let mut found = Vec::new();
-        schedule::check(&text, &project.value, &sources, &mut found);
-        sort_problems(&mut found);
-        problems.append(&mut found);
+        let found = &mut read.schedule_problems;
+        schedule::check(&text, &project.value, &read.sources, found);
+        sort_problems(found);
     }
-    match project {
-        Some(project) if problems.is_empty() => Ok(Configuration {
-            project,
-            sources,
-            own_store: None,
-            environment: None,
-        }),
-        _ => Err(LayoutError::Invalid(problems)),
-    }
+    Ok(read)
 }
 
 /// The stem of a `.toml` file of `sources/`.

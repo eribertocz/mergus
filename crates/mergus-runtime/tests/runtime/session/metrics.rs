@@ -200,6 +200,7 @@ fn mg_req_0538_4_the_places_of_the_environment_written_are_checked() {
     let disk = Disk {
         network,
         encrypted: None,
+        ..Disk::default()
     };
     machine.files.set_disk(Path::new("/share"), disk);
     let mut promoted = |from: &str, to: &str| {

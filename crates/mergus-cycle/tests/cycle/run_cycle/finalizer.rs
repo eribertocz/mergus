@@ -8,7 +8,6 @@ use mergus_cycle::{ModelWork, Run, RunError, StepContext};
 use mergus_plan::StepFailure;
 use mergus_ports::{CancelToken, FileSystem, Message, PortError, SeekRead};
 use mergus_publish::CANDIDATES;
-use mergus_sim::SimFileSystem;
 
 use crate::run_cycle::fixture::{
     COUNT, Log, at, cleared, database, fingerprint, models, orders, read, tree, work as folder,
@@ -155,9 +154,9 @@ fn mg_req_0709_a_run_dropped_unfinished_is_finalized() {
 
 /// The simulated file system, refusing to delete `dir`.
 #[cfg(test)]
-struct Stubborn<'a> {
-    inner: &'a SimFileSystem,
-    dir: PathBuf,
+pub struct Stubborn<'a> {
+    pub inner: &'a dyn FileSystem,
+    pub dir: PathBuf,
 }
 
 #[cfg(test)]
@@ -191,6 +190,10 @@ impl FileSystem for Stubborn<'_> {
 
     fn rename(&self, from: &Path, to: &Path) -> Result<(), PortError> {
         self.inner.rename(from, to)
+    }
+
+    fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), PortError> {
+        self.inner.rename_dir(from, to)
     }
 
     fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {

@@ -22,6 +22,7 @@ cycle-invalid-selector = `{ $given }` is not a selector: { $reason }
 cycle-unknown-name = { $kind ->
         [source] source
         [step] step
+        [table] table
        *[model] model
     } `{ $given }` does not exist{ terms-did-you-mean }
 cycle-no-database = no DuckDB is available: there is no user cache directory for its extensions
@@ -51,7 +52,10 @@ cycle-not-a-snapshot = the pinned snapshot `{ $snapshot }` of `{ $table }` is no
 cycle-of = `{ $name }`: { $error }
 cycle-no-count = `{ $table }` returned no count
 cycle-gold-not-attached = the gold is not attached
-cycle-not-stored = its result cannot be stored in `intermediate.{ $table }`: { $message }
+cycle-not-there-yet = `{ $table }` was not there yet in version { $version } of the store
+cycle-no-version = the store has no version `{ $given }`: the oldest one kept is { $oldest }, of { $at }
+cycle-no-version-yet = the store has no version `{ $given }`: nothing was written in it yet
+cycle-list-versions = `mergus versions` lists the versions the store keeps.
 cycle-clock = the clock is out of range
 cycle-computed-too = `{ $model }` is computed too: `{ $reader }` needs it and it has no current result
 cycle-not-selected = model `{ $model }` is published and not selected, and there is no result at hand with its current fingerprint; `{ $reader }` needs it: select it too, with `+{ $reader }`
@@ -105,3 +109,16 @@ cycle-no-project-name = the table `mergus.project` of the warehouse does not hol
 cycle-not-told = DuckDB cannot compute the query. What it says is not shown, because the model reads or gives personal data and it could hold a value
 cycle-not-computed = DuckDB cannot compute the query: { $error }
 cycle-python-not-told = the step `{ $step }` of `{ $model }` failed. What Python says is not shown, because the model reads or gives personal data and it could hold a value
+cycle-missing = { $message }. `{ $table }` { $days ->
+    [0] fails since today
+    [one] has failed for 1 day
+   *[other] has failed for { $days } days
+    }, so no model was computed: the reports show the data of { $date }
+cycle-missing-first = { $message }. `{ $table }` { $days ->
+    [0] fails since today
+    [one] has failed for 1 day
+   *[other] has failed for { $days } days
+    }, so no model was computed
+cycle-used-older = { $message }. The models use the rows of `{ $table }` of { $date }
+cycle-left-failing = `{ $table }` did not load in an earlier run, and this one does not load it
+cycle-never-loaded = `{ $table }` never loaded, so there are no rows of it to go on with

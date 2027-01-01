@@ -38,6 +38,7 @@ document {
   "contract_version": 1,
   "environment": "prod",
   "manifest_id": "da211e6a663bd37311aabecb86beda3f",
+  "raw_completed_at": "2026-11-22T23:15:14.000Z",
   "tables": [
     {
       "name": "gold.trade.sales",

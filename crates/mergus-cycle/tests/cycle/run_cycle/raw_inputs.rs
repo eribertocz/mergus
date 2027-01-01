@@ -94,12 +94,11 @@ fn run_reads_raw(files: &SimFileSystem, database: &RealDatabase, store: &SqlCata
     let adopted = run.adopt(&planned).unwrap();
     let taken = std::cell::Cell::new(None);
     let mut work = named_work(files, database, store);
-    work.extractions.push(Box::new(|_cancel: &CancelToken| {
+    {
         let mut raw = open_store(database, &RealFileSystem, store, clock()).unwrap();
         load_orders(&mut raw, &[(1, "PE"), (2, "CL")]);
         write_seed(&mut raw);
-        Ok(())
-    }));
+    }
     work.raw_snapshot = Some(Box::new(|| {
         let snapshot = take_raw_snapshot(database, store.clone())()?;
         taken.set(snapshot);
@@ -161,7 +160,6 @@ pub(crate) fn named_work<'a>(
         std::collections::BTreeMap::new();
     models.insert("intermediate.named_orders".to_owned(), Box::new(named));
     Work {
-        extractions: Vec::new(),
         raw_snapshot: None,
         models,
         bytes_scanned: None,
@@ -271,6 +269,7 @@ pub(crate) fn raw_store(dir: &Path) -> SqlCatalog {
     SqlCatalog {
         catalog: store_catalog(&warehouse, None).unwrap(),
         name: warehouse.catalog.name(),
+        snapshot: None,
     }
 }
 
@@ -283,8 +282,10 @@ fn mg_req_0532_segment_errors_hide_the_connection_of_the_store() {
             metadata: "postgres:password=hunter2".to_owned(),
             data_path: "s3://raw/".to_owned(),
             encrypted: false,
+            writer: None,
         },
         name: "{ secret = \"warehouse_catalog\" }".to_owned(),
+        snapshot: None,
     };
     assert!(!format!("{raw:?}").contains("hunter2"), "{raw:?}");
     let files = SimFileSystem::new();

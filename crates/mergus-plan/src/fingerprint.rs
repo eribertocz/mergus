@@ -7,8 +7,9 @@ use mergus_contracts::canonical_json;
 use mergus_contracts::hash::sha256_hex;
 use serde_json::{Map, Value};
 
+use crate::definition::table_name;
 use crate::period::hashed;
-use crate::{PlanRequest, Storage, stored_name};
+use crate::{PlanRequest, Storage};
 
 /// Everything a model's fingerprint is made of, and nothing else (MG-REQ-0743).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,9 +57,8 @@ pub(crate) struct Results<'h, 'a> {
 }
 
 impl Results<'_, '_> {
-    /// Whether the result of `model` is available: the request reuses it, or holds one of its
-    /// fingerprint. That of a stored intermediate is the one its row names (MG-REQ-0526.3); one
-    /// in work counts only when the environment cannot store its own (MG-REQ-0526.4).
+    /// Whether the result of `model` is available: the request reuses it, or one of its fingerprint
+    /// is in work or in the store (MG-REQ-0531.2).
     pub(crate) fn is_available(&self, model: &str) -> bool {
         if is_reused(self.request, self.definitions, model) {
             return true;
@@ -66,15 +66,10 @@ impl Results<'_, '_> {
         let Some(print) = self.fingerprints.get(model) else {
             return false;
         };
-        let in_work = self.request.available.contains(print);
-        if self.storage.get(model) != Some(&Storage::Internal) || (in_work && !self.request.stores)
-        {
-            return in_work;
-        }
-        self.definitions
-            .get(model)
-            .and_then(|definition| self.request.stored.get(&stored_name(model, definition)))
-            .is_some_and(|row| row.fingerprint == *print || (row.kept && in_work))
+        let table = self.storage.get(model).zip(self.definitions.get(model));
+        let table = table.map(|(storage, definition)| table_name(*storage, model, definition));
+        self.request.available.contains(print)
+            || table.is_some_and(|table| self.request.stored.get(&table) == Some(print))
     }
 }
 

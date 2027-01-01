@@ -2,16 +2,19 @@
 
 use std::collections::BTreeSet;
 
+use mergus_contracts::generated::mergus_manifest_v1::QualityStatus;
 use mergus_cycle::Run;
 use mergus_plan::Plan;
 use mergus_ports::{CancelToken, FileSystem};
 use mergus_project::ReadProject;
 use mergus_publish::{
-    ResultRecord, ResultTests, ResultVerdict, StageTests, TestPlan, TestedResult,
-    publication_target,
+    ResultRecord, ResultTests, ResultVerdict, RunPublication, StageTests, TestPlan, TestedResult,
+    publication_target, publish_run,
 };
 
-use super::{Lake, PROD, results};
+use serde_json::json;
+
+use super::{Computed, Lake, PROD, results};
 use crate::small_project::{cleared, end, fingerprint, root, work};
 
 /// Two intermediates, of which `orders` breaks its `key`, and the gold model `sold`.
@@ -69,7 +72,8 @@ fn mg_req_0803_4_a_run_tests_what_it_computes_or_publishes() {
     let all = ["gold.sales.sold", stored[0], stored[1]];
     assert_eq!(tested(&plan, &tests), all);
 
-    // Every result is in work, and none is published or in the store.
+    // Every result is in work, where its tests passed, and none is published: only what is
+    // published is tested again.
     let models = [
         "intermediate.customers",
         "intermediate.orders",
@@ -77,13 +81,13 @@ fn mg_req_0803_4_a_run_tests_what_it_computes_or_publishes() {
     ];
     let available: BTreeSet<String> = models.map(|model| fingerprint(&plan, model)).into();
     let (_, plan, tests) = planned(&lake, &available);
-    assert_eq!(tested(&plan, &tests), all);
+    assert_eq!(tested(&plan, &tests), ["gold.sales.sold"]);
     let withheld = tests.withheld();
-    assert_eq!(tested(&plan, &withheld), stored);
+    assert_eq!(tested(&plan, &withheld), [""; 0]);
 
     lake.publish("run1", PROD, &["gold.sales.sold"]);
     let (_, plan, tests) = planned(&lake, &available);
-    assert_eq!(tested(&plan, &tests), stored);
+    assert_eq!(tested(&plan, &tests), [""; 0]);
 
     // The table published holds another result of the same definition.
     let entry = lake.entry(PROD, "gold.sales.sold");
@@ -97,7 +101,7 @@ fn mg_req_0803_4_a_run_tests_what_it_computes_or_publishes() {
     let other = text.replace(&print, &"1".repeat(64));
     lake.files.write(&path, other.as_bytes()).unwrap();
     let (_, plan, tests) = planned(&lake, &available);
-    assert_eq!(tested(&plan, &tests), all);
+    assert_eq!(tested(&plan, &tests), ["gold.sales.sold"]);
     lake.publish("run2", PROD, &["gold.sales.sold"]);
     let now = lake.entry(PROD, "gold.sales.sold");
     assert_eq!(now.physical, entry.physical);
@@ -218,4 +222,57 @@ fn mg_req_0391_an_old_table_is_told() {
     };
     let recorded = lake.publish("run1", PROD, &[]);
     assert_eq!(recorded, ["gold.sales.a freshness.at = \"1 day\" 1"]);
+}
+
+/// MG-REQ-0803.4, MG-REQ-0819.1: a test reads the model that it names, and its warning reaches the
+/// models that read the one it tests, but not those that it reads.
+#[test]
+fn mg_req_0819_1_a_warning_reaches_the_models_downstream() {
+    let sold = "pauta: 1\nname: gold.sales.sold\ncode: {duckdb: sold.sql}\n\
+                columns: {customer: int32}\n";
+    let seen = "pauta: 1\nname: gold.sales.seen\ncode: {duckdb: seen.sql}\n\
+                inputs: {sold: gold.sales.sold}\ncolumns: {customer: int32}\n";
+    let mut files = FILES[..2].to_vec();
+    files.extend([
+        ("code/models/gold/sales/sold.model.yaml", sold),
+        ("code/models/gold/sales/sold.sql", "SELECT 7 AS customer"),
+        ("code/models/gold/sales/seen.model.yaml", seen),
+        ("code/models/gold/sales/seen.sql", "SELECT 1 AS customer"),
+    ]);
+    let Some(mut lake) = Lake::new("downstream", &files) else {
+        return;
+    };
+    let test = json!({"relationship": {"customer": "intermediate.customers.id"}});
+    lake.warns = Some(("gold.sales.sold", test));
+    let recorded = lake.publish("run1", PROD, &[]);
+    assert!(
+        recorded.iter().any(|line| line.contains("relationship")),
+        "{recorded:?}"
+    );
+    let quality = |model: &str| lake.entry(PROD, model).quality;
+    let (sold, seen) = (quality("gold.sales.sold"), quality("gold.sales.seen"));
+    assert_eq!((sold.status, sold.warned), (QualityStatus::Warned, 1));
+    assert_eq!((seen.status, seen.warned), (QualityStatus::Warned, 0));
+}
+
+/// MG-REQ-0531.2: a result in work that cannot be read stops the publication of a gold model, and
+/// nothing asks for that of an intermediate which the store has.
+#[test]
+fn mg_req_0531_2_only_the_results_of_gold_have_to_be_read() {
+    let Some(lake) = Lake::new("unreadable", &FILES) else {
+        return;
+    };
+    let models = ["intermediate.customers", "gold.sales.sold"];
+    lake.publish("run1", PROD, &models);
+    let publishes = |id: &str, model: &str| {
+        let broken = |publication: &RunPublication<'_>, of: &Computed<'_>| {
+            let result = &publication.named[model];
+            lake.files.write(result, b"not Arrow").unwrap();
+            publish_run(publication, &of.read, &of.plan, &of.target)
+        };
+        let of = (id, PROD);
+        lake.after(of, &models, &CancelToken::new(), broken).0
+    };
+    assert!(publishes("run2", models[0]).unwrap().is_some());
+    assert!(publishes("run3", models[1]).is_err());
 }

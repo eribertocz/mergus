@@ -1,13 +1,13 @@
-//! MG-REQ-0526: a plan reads the store its intermediates are in.
+//! MG-REQ-0531: a plan reads the store its intermediates are in.
 
 use mergus_sim::SimRandom;
 
 use super::{OPS_DATABASE, ROOT, Setup, project};
 
-/// MG-REQ-0526.3: a plan reads the store its intermediates are in, so it fails as a run
+/// MG-REQ-0531.1: a plan reads the store its intermediates are in, so it fails as a run
 /// does when that store cannot be opened (MG-REQ-0704).
 #[test]
-fn mg_req_0526_3_a_plan_reads_the_stored_intermediates() {
+fn mg_req_0531_a_plan_reads_the_stored_intermediates() {
     let files = project(&[
         ("code/project.toml", super::PROJECT),
         (

@@ -33,6 +33,7 @@ fn lake(folder: &Path) -> DuckLakeCatalog {
         metadata: format!("sqlite:{}", folder.join("catalog.sqlite").display()),
         data_path: folder.join("data").display().to_string(),
         encrypted: false,
+        writer: None,
     }
 }
 

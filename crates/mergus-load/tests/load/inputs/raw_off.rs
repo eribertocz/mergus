@@ -10,7 +10,7 @@ use arrow::datatypes::{DataType, Field, Schema};
 use mergus_cycle::{
     Executed, InPlace, InPlaceFile, InPlaceTable, ModelWork, Run, SqlRead, SqlWork, Work,
 };
-use mergus_load::RunInputs;
+use mergus_load::{RawLoads, RunInputs};
 use mergus_plan::StepFailure;
 use mergus_ports::{CancelToken, Database, DatabaseLocation, FileSystem, sql};
 use mergus_project::Source;
@@ -66,7 +66,7 @@ fn mg_req_0517_raw_off_source_read_in_same_run() {
     let run = Run::begin(&world.files, world::root(), "run1", CancelToken::new()).unwrap();
     let plan = world::plan(&project, run.available());
     let adopted = run.adopt(&plan).unwrap();
-    let mut attach = |source: &Source, _care: &SourceCare| {
+    let attach = |source: &Source, _care: &SourceCare| {
         attach_duckdb_file(&world.database, &source.name, &path).map_err(|error| StepFailure {
             rule: None,
             name: source.name.clone(),
@@ -74,6 +74,9 @@ fn mg_req_0517_raw_off_source_read_in_same_run() {
             message: Text::verbatim(error.to_string()),
         })
     };
+    let loads = world.loads_with(&project, Box::new(attach));
+    world::run_all(&loads).unwrap();
+    let mut attach = attach;
     let inputs = world.inputs_with(&project, &plan, &mut attach);
     columns_and_tables(&inputs);
     // A table read from its source is not in DuckLake: it scans no file (MG-REQ-0718.2).
@@ -87,7 +90,6 @@ fn mg_req_0517_raw_off_source_read_in_same_run() {
         Box::new(read_in_place(&world, &path, source_table)),
     );
     let mut work = Work {
-        extractions: inputs.extractions(),
         raw_snapshot: None,
         models,
         bytes_scanned: None,
@@ -100,10 +102,10 @@ fn mg_req_0517_raw_off_source_read_in_same_run() {
     };
     assert_eq!(rows["intermediate.sales"], 2);
     // Its load gave a token of its own (MG-REQ-0711.1).
-    let tokens = inputs.direct_tokens();
+    let tokens = loads.direct_tokens();
     assert_eq!(tokens.keys().collect::<Vec<_>>(), ["raw.sales"]);
     assert!(!tokens["raw.sales"].is_empty());
-    recorded_raw_off(&world, &inputs);
+    recorded_raw_off(&world, &loads);
 }
 
 /// The model reads the source under the name of its raw table, with its columns only.
@@ -169,9 +171,9 @@ fn read_in_place<'a>(world: &'a World, path: &Path, source_table: String) -> Sql
 
 /// MG-REQ-0517.1: the extraction is recorded as `raw_off`, and nothing is written to the store.
 #[cfg(test)]
-fn recorded_raw_off(world: &World, inputs: &RunInputs<'_>) {
+fn recorded_raw_off(world: &World, loads: &RawLoads<'_>) {
     assert_eq!(world.store.version(), None);
-    let recorded = inputs.committed_loads();
+    let recorded = loads.committed_loads();
     assert_eq!(recorded.len(), 1);
     assert_eq!(recorded[0]["source"], "erp");
     assert_eq!(recorded[0]["table_name"], "sales");

@@ -154,7 +154,7 @@ fn replanned(world: &World) {
     world.changed("prod", 0, 10);
     let advanced = world.manifest("prod");
     super::super::forget_candidates(&world.files);
-    super::change_big_orders(&world.files, 1);
+    super::change_big_orders(&world.files, 4);
     let replanned = world.ran(11, &PROMOTE);
     let skipped = ("skip".to_owned(), "result_available".to_owned());
     assert_eq!(step_of(&replanned, "gold.sales.orders"), skipped);

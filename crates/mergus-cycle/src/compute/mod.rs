@@ -2,8 +2,8 @@
 //! plan can compute, through `mergus-engine-duckdb`, whose text reads each input by its local
 //! name (MG-REQ-0388) and gives the declared columns (MG-REQ-0604), and one Polars work per
 //! `.py` model ([`polars`]). A model that reads `raw.<table>` gets the store, attached
-//! read-only at the snapshot of raw the run takes once after its extractions
-//! (MG-REQ-0704, MG-REQ-0515). The bytes the computed steps scan are measured at that
+//! read-only at the one version of raw that the run reads (MG-REQ-0754.4,
+//! MG-REQ-0515). The bytes the computed steps scan are measured at that
 //! snapshot (MG-REQ-0718.2).
 
 mod columns;
@@ -28,7 +28,7 @@ use mergus_ports::{Database, Python, SqlText};
 use mergus_project::{ReadModel, ReadProject, declared_result, model_sql};
 
 pub(crate) use columns::{Tables, declared};
-pub(crate) use inputs::{Tokens, loaded_inputs, raw_tokens, run_inputs};
+pub(crate) use inputs::{Tokens, open_loads, raw_read, run_inputs, states};
 pub(crate) use polars::{polars_work, python_model, steps_to};
 pub use source::attach_source;
 
@@ -48,9 +48,12 @@ pub struct WorkContext<'a> {
     pub python: Option<&'a dyn Python>,
     /// The run's scratch directory, where the Polars steps are planned.
     pub scratch: PathBuf,
+    /// The work folder of the project, where the loads keep what they read until it is in the
+    /// store (MG-REQ-0469.1).
+    pub work: PathBuf,
 }
 
-/// The works of the models of a run, described once, before anything is extracted.
+/// The works of the models of a run, described once, before anything is computed.
 pub(crate) struct Described<'w> {
     /// The work of each model the run can compute.
     pub(crate) models: BTreeMap<String, Box<dyn ModelWork + 'w>>,
@@ -61,9 +64,9 @@ pub(crate) struct Described<'w> {
 }
 
 /// The work of every step of `plan` that is not reused from another environment, whose raw
-/// tables and seeds `inputs` extracts first. `schemas` are those of the results of the models the
+/// tables and seeds `inputs` describes. `schemas` are those of the results of the models the
 /// plan reads and leaves out (MG-REQ-0717.1). A step `plan` skips has its work too: the plan made
-/// after the extractions can compute it (MG-REQ-0704.3). Every model is described before anything
+/// again without a damaged result can compute it (MG-REQ-0707.1). Every model is described before anything
 /// executes, and every external table that one reads is checked against its declaration.
 ///
 /// # Errors
@@ -115,7 +118,7 @@ pub(crate) fn work<'w, 'a: 'w>(
 }
 
 impl<'w> Described<'w> {
-    /// The work of `plan`, once `inputs` are extracted: the models, and, when a step it
+    /// The work of `plan`, which reads `inputs`: the models, and, when a step it
     /// computes reads raw, the bytes these steps scan and the snapshot of raw they read.
     pub(crate) fn of_plan<'a: 'w>(
         self,
@@ -126,7 +129,6 @@ impl<'w> Described<'w> {
         let scanned = inputs.scanned(plan);
         let raw = self.raw.filter(|_| !scanned.is_empty());
         Work {
-            extractions: Vec::new(),
             bytes_scanned: raw
                 .clone()
                 .map(|raw| measure_raw(context.database, raw, scanned)),
@@ -263,7 +265,7 @@ pub(crate) fn attached(
     raw: &mut Option<SqlCatalog>,
 ) -> Result<(InPlace, Vec<SqlCatalog>), Stop> {
     let off = read_in_place(read, inputs.raw_off());
-    let stores = raw_stores(context, project, read, &off, raw)?;
+    let stores = raw_stores(context, project, read, (inputs, &off), raw)?;
     let in_place = in_place(&context.ports, project, read, &off, !stores.is_empty())?;
     Ok((in_place, stores))
 }
@@ -288,7 +290,7 @@ fn raw_stores(
     context: &WorkContext<'_>,
     project: &ReadProject,
     inputs: &[String],
-    off: &[&RawOffTable],
+    (held, off): (&RunInputs<'_>, &[&RawOffTable]),
     raw: &mut Option<SqlCatalog>,
 ) -> Result<Vec<SqlCatalog>, Stop> {
     let in_raw = |input: &String| {
@@ -301,7 +303,10 @@ fn raw_stores(
     if let Some(found) = raw {
         return Ok(vec![found.clone()]);
     }
-    let found = raw_input(context, project)?;
+    let found = match held.store() {
+        Some(store) => store.clone(),
+        None => raw_input(context, project)?,
+    };
     *raw = Some(found.clone());
     Ok(vec![found])
 }

@@ -1,6 +1,7 @@
 ---
 source: crates/mergus-cycle/tests/cycle/project/in_place.rs
 ---
+loaded [{"finished_at": String("2026-11-22T23:15:14.000Z"), "mode": String("raw_off"), "rows": Number(0), "source": String("till"), "started_at": String("2026-11-22T23:15:14.000Z"), "status": String("succeeded"), "table_name": String("sales"), "watermark": Null}]
 planned
   Step { model: "intermediate.sold", model_id: "mdl_5fnczrp7r6nvvrol", fingerprint: "<hash 0>", inputs: ["raw.sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.sold"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 gated 8
@@ -8,8 +9,9 @@ $ run ["intermediate.sold"]
 refused:
 Diagnostic { code: "MG-1003", rule: None, warning: false, message: "till: secret `{ secret = \"till\" }` was not found: the environment variable `MERGUS_SECRET_TILL` is not set and the keychain has no entry of service `mergus` and account `till`", location: None, hint: None, next: [], source: None }
 
+loaded [{"finished_at": String("2026-11-22T23:15:14.000Z"), "mode": String("raw_off"), "rows": Number(0), "source": String("till"), "started_at": String("2026-11-22T23:15:14.000Z"), "status": String("succeeded"), "table_name": String("sales"), "watermark": Null}]
 planned
-  Step { model: "intermediate.sold", model_id: "mdl_5fnczrp7r6nvvrol", fingerprint: "<hash 0>", inputs: ["raw.sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.sold"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.sold", model_id: "mdl_5fnczrp7r6nvvrol", fingerprint: "<hash 1>", inputs: ["raw.sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.sold"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 gated 8
 $ run ["intermediate.sold"]
 refused:

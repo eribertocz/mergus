@@ -1,13 +1,16 @@
 //! Stages 1 to 5, and what they say.
 
-use mergus_cycle::StepRequest;
-use mergus_ports::FileSystem as _;
+use arrow::ipc::reader::FileReader;
+use mergus_adapter::{StorageAdapter as _, WriteMode};
+use mergus_adapter_ducklake::{Beside, DuckLakeAdapter, StoredRow, store_catalog};
+use mergus_cycle::{Asked, StepRequest, plan_run};
+use mergus_ports::{Clock as _, FileSystem as _};
 use mergus_sim::SimKeychain;
 
 use super::{Machine, assert_story};
 
 /// A project of a seed, a source and the models that read them.
-const SHOP: [(&str, &str); 15] = [
+pub(super) const SHOP: [(&str, &str); 15] = [
     (
         "code/project.toml",
         "name = \"shop\"\n[warehouse]\nlocation = \"<directory>/raw\"\n[environments.dev-ana]\n\
@@ -70,7 +73,7 @@ const SHOP: [(&str, &str); 15] = [
 ];
 
 /// Runs `statements` on the source.
-fn sold(machine: &Machine, statements: &[&str]) {
+pub(super) fn sold(machine: &Machine, statements: &[&str]) {
     machine.on_file("till.duckdb", statements);
 }
 
@@ -89,9 +92,9 @@ fn mg_req_0704_a_run_extracts_computes_and_tests() {
     );
     machine.run(&[]);
     machine.plan(&[]);
-    machine.run(&["intermediate.cities"]);
+    machine.run(&["+intermediate.cities"]);
     sold(&machine, &["INSERT INTO sales VALUES (3, 30)"]);
-    machine.run(&["intermediate.cities"]);
+    machine.run(&["+intermediate.cities"]);
     machine.plan(&["intermediate.cities"]);
     assert_story!(machine, "computed");
 }
@@ -99,6 +102,9 @@ fn mg_req_0704_a_run_extracts_computes_and_tests() {
 #[test]
 fn mg_req_0705_a_run_that_stops_keeps_what_ended() {
     let mut machine = Machine::new(&SHOP);
+    if !machine.has_ducklake() {
+        return;
+    }
     machine.write(
         "code/models/apart.sql",
         "SELECT CAST(error('apart') AS INTEGER) AS id\n",
@@ -135,11 +141,12 @@ fn mg_req_1205_a_developer_loads_raw_of_their_own() {
         step: None,
         offset: 0,
         limit: 10,
+        at: None,
     };
     // Nothing was loaded, and the source has no such table.
     machine.preview(&orders);
     sold(&machine, &["CREATE TABLE sale (id BIGINT)"]);
-    machine.run(&["intermediate.orders"]);
+    machine.run(&["+intermediate.orders"]);
     sold(
         &machine,
         &[
@@ -147,11 +154,11 @@ fn mg_req_1205_a_developer_loads_raw_of_their_own() {
             "INSERT INTO sales VALUES (1, 10), (2, 20)",
         ],
     );
-    machine.run(&["intermediate.orders"]);
+    machine.run(&["+intermediate.orders"]);
     machine.preview(&orders);
     machine.env = "dev-ana";
     machine.preview(&orders);
-    machine.run(&["intermediate.orders"]);
+    machine.run(&["+intermediate.orders"]);
     machine.preview(&orders);
     machine.plan(&["intermediate.orders"]);
     assert_story!(machine, "own_raw");
@@ -169,7 +176,7 @@ fn mg_req_0604_a_type_no_run_carries_is_found_through_raw() {
         "INSERT INTO sales VALUES (1, 10)",
     ];
     sold(&machine, &made);
-    machine.run(&["intermediate.orders"]);
+    machine.run(&["+intermediate.orders"]);
     machine.write(
         "code/models/apart.model.yaml",
         "pauta: 1\nname: intermediate.apart\ninputs: {sales: raw.sales}\n\
@@ -246,10 +253,10 @@ fn mg_req_0406_a_run_says_what_its_loads_found() {
         .create_dir_all(&machine.directory.join("files"))
         .unwrap();
     // No file matches: nothing is there to read.
-    machine.run(&["intermediate.apart", "intermediate.noted"]);
+    machine.run(&["+intermediate.apart", "+intermediate.noted"]);
     let notes = machine.directory.join("files/notes.csv");
     machine.files.write(&notes, b"id\n1\n").unwrap();
-    machine.run(&["intermediate.apart", "intermediate.noted"]);
+    machine.run(&["+intermediate.apart", "+intermediate.noted"]);
     let key = "k".repeat(32);
     machine.keychain = SimKeychain::with_entries([("mergus", "pii_key", key)]);
     sold(
@@ -261,13 +268,42 @@ fn mg_req_0406_a_run_says_what_its_loads_found() {
              FROM range(3, 60) AS r(i)",
         ],
     );
-    machine.run(&["intermediate.apart", "intermediate.noted"]);
+    machine.run(&["+intermediate.apart", "+intermediate.noted"]);
     assert_story!(machine, "found");
 }
 
-/// A model stored in raw is not computed again when work holds no result of it.
+impl Machine {
+    /// Keeps in the store the results that work holds, as a publication does.
+    fn store_results(&self) {
+        let view = self.view().unwrap();
+        let asked = Asked::of(&self.ports(), &view, &[], None).unwrap();
+        let plan = plan_run(&self.ports(), &view, asked).unwrap().plan;
+        let lake = store_catalog(&view.every.warehouse(&self.root()), None).unwrap();
+        let mut store = DuckLakeAdapter::open(&self.database, &lake, self.clock.clone()).unwrap();
+        let mut beside = Beside::default();
+        for step in &plan.document().steps {
+            let candidate = self.work().join("candidates").join(&step.fingerprint);
+            let rows = self.files.open(&candidate.join("result.arrow")).unwrap();
+            let row = StoredRow {
+                physical: plan.table(&step.model).unwrap(),
+                model: step.model.clone(),
+                fingerprint: step.fingerprint.clone(),
+                environment: self.env.to_owned(),
+                written_at: self.clock.now(),
+            };
+            let rows = Box::new(FileReader::try_new(rows, None).unwrap());
+            store.write(&row.table(), WriteMode::Replace, rows).unwrap();
+            beside.stored.push(row);
+        }
+        store.beside(beside);
+        store.commit().unwrap();
+    }
+}
+
+/// A model that the store holds is not computed again when work holds no result of it, and a
+/// table that no manifest names yet is published from there.
 #[test]
-fn mg_req_0526_3_a_stored_result_is_not_computed_again() {
+fn mg_req_0531_2_a_stored_result_is_not_computed_again() {
     let mut machine = Machine::new(&[
         SHOP[0],
         SHOP[1],
@@ -284,11 +320,21 @@ fn mg_req_0526_3_a_stored_result_is_not_computed_again() {
             "code/models/cities.sql",
             "SELECT id, city FROM seed__codes\n",
         ),
+        (
+            "code/models/gold/shop/codes.model.yaml",
+            "pauta: 1\nname: gold.shop.codes\ninputs: {seed__codes: raw.seed__codes}\n\
+             code: {duckdb: codes.sql}\ncolumns: {id: int64}\n",
+        ),
+        (
+            "code/models/gold/shop/codes.sql",
+            "SELECT id FROM seed__codes\n",
+        ),
     ]);
     if !machine.has_ducklake() {
         return;
     }
     machine.run(&[]);
+    machine.store_results();
     let work = machine.work().join("candidates");
     machine.files.remove_dir_all(&work).unwrap();
     machine.run(&[]);

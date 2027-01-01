@@ -98,7 +98,7 @@ fn checked(
             return Ok(Some(models));
         }
         Err(Halt::Cancelled) => return Ok(None),
-        Err(Halt::Refused(diagnostics)) => diagnostics,
+        Err(Halt::Refused(diagnostics) | Halt::Impossible(diagnostics)) => diagnostics,
         Err(Halt::Failed(error)) => vec![Diagnostic::from(&error)],
     };
     shown(diagnostics, output).map(|()| None)

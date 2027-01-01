@@ -1,0 +1,23 @@
+{
+  "contract": "mergus_schedule",
+  "contract_version": 1,
+  "environment": "prod",
+  "scheduler_running": false,
+  "paused": true,
+  "failed_runs": 3,
+  "triggers": [
+    {
+      "name": "stock",
+      "kind": "cron",
+      "load": [
+        "raw.stock"
+      ]
+    }
+  ],
+  "tables": [],
+  "loads_paused": false,
+  "pending_loads": [
+    "raw.stock",
+    "till"
+  ]
+}

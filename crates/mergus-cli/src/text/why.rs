@@ -29,6 +29,9 @@ pub(super) fn lines(value: &Value) -> Vec<Text> {
             "cli-why-decision",
             decision = text("decision").unwrap_or("none")
         )),
+        // MG-REQ-0757.4: what a run skips has the result that its inputs and its code give.
+        (text("decision") == Some("skipped") && text("error_code").is_none())
+            .then(|| text!("cli-why-unchanged")),
         text("run_id").map(|run_id| text!("cli-why-run", run_id)),
         reasons.map(|reasons| text!("cli-why-reasons", reasons)),
         items("changed_inputs").map(|inputs| text!("cli-why-changed", inputs = list(&inputs))),

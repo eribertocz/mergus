@@ -29,6 +29,7 @@ use serde_json::{Map, Value, json};
 use memory::Memory;
 
 use crate::simulation::{Campaign, simulate};
+use crate::work::Work;
 
 /// The columns a table may gain, each with what makes it personal, and its values by row.
 const COLUMNS: [(&str, Looks); 6] = [
@@ -109,6 +110,7 @@ struct UnclassifiedPii;
 /// Raw, ops and the key of pseudonyms, kept across the loads of a run.
 struct World {
     store: Memory,
+    work: Work,
     key: PiiKey,
     seed: u64,
 }
@@ -140,6 +142,7 @@ impl Scenario for UnclassifiedPii {
         let environment = SimEnvironment::new([(variable, "k".repeat(32))], None);
         World {
             store: Memory::default(),
+            work: Work::default(),
             key: pii_key("prod", &environment, &SimKeychain::new()).unwrap(),
             seed,
         }
@@ -272,6 +275,7 @@ impl World {
             random: &random,
             cancel: None,
             witness: None,
+            parts: self.work.parts(),
         };
         load_table(&mut stores, &mut attached, &table_load).map(|_| ())
     }

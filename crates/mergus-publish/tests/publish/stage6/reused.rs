@@ -3,7 +3,7 @@
 //! was built from.
 
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, PinKind, TableLevel};
-use mergus_publish::{GoldTable, PublicationStep, PublishError, publish};
+use mergus_publish::{GoldTable, PublicationStep, PublicationStore as _, PublishError, publish};
 use mergus_sim::SimRandom;
 
 use super::fixture::{
@@ -12,7 +12,7 @@ use super::fixture::{
 
 /// `a`, computed by this run, and `b`, copied from the `prod` manifest, where it last
 /// changed at the snapshot 7.
-fn tables() -> Vec<GoldTable> {
+fn tables() -> Vec<GoldTable<'static>> {
     let mut copied = kept("b");
     copied.entry.level = TableLevel::A;
     copied.entry.data_token = Some("7".to_owned());
@@ -48,7 +48,7 @@ fn mg_req_1209_reused_entry_pinned_at_the_new_snapshot() {
         .position(|e| e == "unchanged gold.b 7 10")
         .unwrap();
     assert!(checked > commit, "{entries:?}");
-    assert_eq!(published.version.as_str(), "10");
+    assert_eq!(published.version.unwrap().as_str(), "10");
 
     let bytes = catalog.read_manifest(&published.manifest_id).unwrap();
     let manifest: MergusManifest = serde_json::from_slice(&bytes).unwrap();
@@ -83,7 +83,7 @@ fn mg_req_1209_reused_table_written_by_prod_stops_the_run() {
     let mut gold = Gold::new(&log);
     gold.version = 9;
     let mut checks = Checks::new(&log);
-    checks.moved.push("gold.b".to_owned());
+    gold.besides.moved.push("gold.b".to_owned());
     let error = done(publish(&stage, &mut gold, tables(), &mut checks)).unwrap_err();
 
     // `prod` wrote `b` since the plan: `MG-1207`, and nothing reaches readers.
@@ -92,12 +92,15 @@ fn mg_req_1209_reused_table_written_by_prod_stops_the_run() {
     assert!(matches!(error, PublishError::Check { .. }));
     assert!(error.to_string().contains("`b`"), "{error}");
     assert_eq!(catalog.latest("staging").unwrap(), None);
-    assert!(!log.entries().contains(&"integrity".to_owned()));
+    // Its data is in the store, and nobody ends it: the publication is taken out.
+    let last: Vec<String> = log.entries().into_iter().rev().take(2).collect();
+    assert_eq!(last, ["withdraw staging", "unchanged gold.b 7 10"]);
+    assert_eq!(gold.left("staging").unwrap(), None);
 }
 
 /// `a`, computed by this run, and `b`, copied from the `prod` manifest of another gold, where
 /// its version is `version` and its pin the snapshot 7.
-fn beside(version: &str) -> Vec<GoldTable> {
+fn beside(version: &str) -> Vec<GoldTable<'static>> {
     let mut tables = tables();
     let copy = &mut tables[1].entry;
     copy.location = "/prod/lake/".to_owned();
@@ -108,7 +111,7 @@ fn beside(version: &str) -> Vec<GoldTable> {
 }
 
 /// The manifest of a run of `dev-ana` that publishes `tables`, of which it copies `copied`.
-fn dev(tables: Vec<GoldTable>, copied: &[&str]) -> Result<MergusManifest, String> {
+fn dev(tables: Vec<GoldTable<'_>>, copied: &[&str]) -> Result<MergusManifest, String> {
     let log = Log::default();
     let files = Files::new(&log);
     let catalog = catalog(&files);

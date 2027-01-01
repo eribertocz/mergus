@@ -36,7 +36,7 @@
 //! (MG-REQ-0661). A [`Backfill`] adds its range, widened to whole periods (MG-REQ-0657).
 //! [`Plan::storage`] says where each result is stored (MG-REQ-0389). A stored intermediate is
 //! skipped when the row of its table has its fingerprint, whatever the other available results
-//! ([`StoredTable`], MG-REQ-0526.3).
+//! (MG-REQ-0531.1).
 //!
 //! [`column_lineage`] gives the [`ColumnLineage`] of a SQL model from its parsed tree: the
 //! input columns each output column references (MG-REQ-1035.2), or none resolved
@@ -77,7 +77,7 @@ pub use gate::{
     RequiredSecret, evaluate,
 };
 pub use input::{
-    Backfill, DEFAULT_MAX_PARALLEL, PlanModel, PlanRequest, StoredTable, effective_config, lf_text,
+    Backfill, DEFAULT_MAX_PARALLEL, PlanModel, PlanRequest, effective_config, lf_text,
 };
 pub use lineage::{ColumnLineage, InputColumn, LineageEntry, column_lineage};
 pub use period::{Grain, Instant, Range};

@@ -23,33 +23,40 @@
 //! the promotion branch (MG-REQ-1222 to MG-REQ-1225); [`source_commit`] gives the commit a
 //! run is built from (MG-REQ-1209.3).
 //!
-//! [`Intermediates`] stores the intermediates in the store, apart
-//! from the raw tables (MG-REQ-0526). [`StepModels`] and [`read_page`] preview a step of a
-//! model and the pages of its result (MG-REQ-0680).
+//! [`StoredResults`] reads the results that the store holds (MG-REQ-0531). [`StepModels`] and
+//! [`read_page`] preview a step of a model and the pages of its result (MG-REQ-0680).
 
 #![forbid(unsafe_code)]
 
 mod change;
 mod compute;
 mod diff;
-mod intermediate;
+mod loads;
 mod names;
 mod places;
 mod planning;
 mod preview;
 mod promote;
+mod reported;
 mod reuse;
 mod run;
 mod selection;
 mod stages;
 mod stop;
+mod stored_results;
 mod stores;
+mod versions;
 mod view;
 
 pub use change::{ChangeClass, ManifestSchema, change_classes};
 pub use compute::{WorkContext, attach_source};
 pub use diff::{DiffError, DiffPorts, DiffProject, diff};
-pub use intermediate::{IntermediatePorts, Intermediates, needed_results};
+
+pub use loads::{
+    GoesOn, Loaded, Loading, Missing, RawNow, days_since, forget_loads, load_raw, raw_now,
+    run_loads,
+};
+pub use mergus_adapter_ducklake::Version;
 pub use places::{check_places, disks_to_tell};
 pub use planning::{Asked, PlannedRun, check_run, plan_run, selected};
 pub use preview::{
@@ -61,21 +68,23 @@ pub use promote::{
 };
 pub use reuse::{MIXED_RUN, MixedRun, Reuse, ReuseError, masked_models, reused, shares_prod_gold};
 pub use run::{
-    Adopted, CANCELLED_EXIT_CODE, COMPLETE, Executed, FileErrors, Found, InPlace, InPlaceFile,
-    InPlacePostgres, InPlaceTable, Limit, LimitStop, Limits, ModelTimeStop, ModelWork, PolarsModel,
-    PolarsParameter, PolarsSource, PolarsStep, PolarsWork, ReadError, ReadPorts, Run, RunError,
-    RunLock, RunReport, Shaped, Share, Shared, SqlInput, SqlRead, SqlWork, StepContext, StepEnd,
-    StepEvents, Work, WorkZone, judge_results, model_wall_times, plan_project, publishes,
-    read_project, sharing, with_share,
+    Adopted, CANCELLED_EXIT_CODE, COMPLETE, Executed, Extracted, FileErrors, Found, InPlace,
+    InPlaceFile, InPlacePostgres, InPlaceTable, Limit, LimitStop, Limits, ModelTimeStop, ModelWork,
+    PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, ReadError, ReadPorts,
+    Retries, Run, RunError, RunLock, RunReport, Shaped, Share, Shared, SqlInput, SqlRead, SqlWork,
+    StepContext, StepEnd, StepEvents, Work, WorkZone, judge_results, model_wall_times,
+    plan_project, publishes, read_laid_out, read_loads, read_project, sharing, with_share,
 };
 pub use run::{SharedLock, ended, runs_ended, shared_lock, shared_store, store_alone};
-pub use selection::{Selected, select};
+pub use selection::{Selected, raw_inputs, select};
 pub use stages::{Ran, Rows, RunProgress, Stage, run_stages};
 pub use stop::{
     CycleError, Stop, project_diagnostic, publication_diagnostics, secret_diagnostic,
     warning_diagnostic,
 };
+pub use stored_results::{StoredResults, needed_results};
 pub use stores::{MANIFEST_ELSEWHERE, check_stores, move_names, named_elsewhere, stores};
+pub use versions::{version_at, versions};
 pub use view::{CyclePorts, ProjectView, named_model, readers, seen};
 
 use view::find_model;

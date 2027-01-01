@@ -1,6 +1,8 @@
 //! The session of the integrity checks: each source name reads the version of its table that
 //! the manifest being built pins (MG-REQ-0234.3).
 
+use std::collections::BTreeSet;
+
 use mergus_adapter::VersionRef;
 use mergus_adapter_ducklake::qualified_table;
 use mergus_ports::{
@@ -22,12 +24,17 @@ pub struct PinnedTable {
     pub table: String,
     /// The version it is read at.
     pub version: VersionRef,
+    /// Where its rows are, quoted, when `version` is [`VersionRef::next`] and it writes them;
+    /// `None` reads the table as it is now, which that version leaves as it is.
+    pub staged: Option<SqlText>,
 }
 
 /// Makes each table of `tables` readable on `connection` by its logical `name`, at its pinned
 /// `version`, from the DuckLake catalog attached as `alias` (MG-REQ-0234.3, MG-REQ-0249): a
 /// view over the physical table at that snapshot, whose version is a bound session variable,
-/// named after `alias` so that the views of two catalogs stay apart. The SQL and the
+/// named after `alias` so that the views of two catalogs stay apart. At [`VersionRef::next`], the
+/// version that the publication is about to commit, it is a view over what that commit holds
+/// (MG-REQ-0906.1). The SQL and the
 /// parameters of the checks are not changed.
 ///
 /// A check names each part of a qualified name on its own: `gold.sales.orders` is the view
@@ -45,6 +52,18 @@ pub fn pin_sources(
     tables: &[PinnedTable],
 ) -> Result<(), PortError> {
     for (index, table) in tables.iter().enumerate() {
+        let physical = qualified_table(alias, &table.table);
+        if table.version.is_next() {
+            let view = place_of(connection, &table.name)?;
+            let rows = table.staged.clone().unwrap_or(physical);
+            let create = sql!(
+                "CREATE OR REPLACE {view} AS SELECT * FROM {rows}",
+                view,
+                rows
+            );
+            connection.execute(&create, &[])?;
+            continue;
+        }
         let snapshot: i64 = table.version.as_str().parse().map_err(|_| {
             PortError::Failed(message!(
                 "publish-pin-not-a-snapshot",
@@ -57,7 +76,6 @@ pub fn pin_sources(
         let set = sql!("SET VARIABLE {name} = ?", name);
         connection.execute(&set, &[SqlValue::Integer(snapshot)])?;
         let view = place_of(connection, &table.name)?;
-        let physical = qualified_table(alias, &table.table);
         let pinned = quote_literal(&variable);
         let create = sql!(
             "CREATE OR REPLACE {view} AS SELECT * FROM {physical} \
@@ -67,6 +85,29 @@ pub fn pin_sources(
             pinned
         );
         connection.execute(&create, &[])?;
+    }
+    Ok(())
+}
+
+/// Takes the databases of [`pin_sources`] off `connection`, so that a name of `gold` is again one of
+/// the store alone.
+///
+/// # Errors
+///
+/// Fails with the connection's error when one cannot be detached.
+pub(crate) fn unpin_sources<'n>(
+    connection: &mut dyn DatabaseConnection,
+    names: impl Iterator<Item = &'n str>,
+) -> Result<(), PortError> {
+    let parts = names.filter_map(relation_parts);
+    let databases: BTreeSet<String> = parts
+        .filter(|parts| parts.len() > 1)
+        .filter_map(|parts| parts.into_iter().next())
+        .collect();
+    for database in databases {
+        let database = quote_identifier(&database);
+        let detach = sql!("DETACH DATABASE IF EXISTS {database}", database);
+        connection.execute(&detach, &[])?;
     }
     Ok(())
 }
@@ -148,7 +189,22 @@ fn quoted_part(text: &str) -> Option<(String, &str)> {
 
 #[cfg(test)]
 mod tests {
-    use super::relation_parts;
+    use mergus_ports::{Database, DatabaseLocation};
+    use mergus_sim::{DatabaseFaults, SimDatabase};
+
+    use super::{relation_parts, unpin_sources};
+
+    /// A name of one part is in no database of its own.
+    #[test]
+    fn mg_req_0234_3_only_the_databases_of_the_names_are_taken_off() {
+        let database = SimDatabase::new(1, DatabaseFaults::default());
+        let detach = "DETACH DATABASE IF EXISTS \"gold\"";
+        database.record_execute(detach, Vec::new(), 0);
+        let names = ["orders", "gold.sales.orders", "gold.sales.lines"];
+        let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
+        unpin_sources(connection.as_mut(), names.into_iter()).unwrap();
+        assert_eq!(database.executed(), [(detach.to_owned(), Vec::new())]);
+    }
 
     #[test]
     fn mg_req_0234_3_a_source_is_read_as_menura_reads_it() {

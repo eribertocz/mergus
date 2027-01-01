@@ -32,7 +32,6 @@ load-passed-column = table { $source_name }.{ $table }: new column { $column } p
 load-role-key = key
 load-role-incremental = incremental column
 load-role-deletes = deletes column
-load-source-not-attached = internal error: source `{ $source_name }` is not attached
 load-stores-released = internal error: the stores of the run are released
 load-attach-not-found = it was not found
 load-attach-no-extension = its DuckDB extension is unavailable
@@ -47,3 +46,5 @@ load-lacks-columns = { $file }: has no column `{ $columns }`; its rows hold NULL
 load-unread-sheet = { $file }: sheet `{ $sheet }` holds a table that nothing reads; to add it to `{ $table }`, set `sheet = { $line }`
 load-source-undeclared = source `{ $name }` is not declared
 load-marks-table = the warehouse table `{ $table }`
+load-no-room = table `{ $table }` of source `{ $source_name }` needs about { $needed } MB in `{ $folder }` until it is in the store, and that disk has { $free } MB free: { $missing } MB are missing; nothing was read
+load-parts = what was read could not be kept in the work folder: { $error }

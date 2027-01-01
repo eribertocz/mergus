@@ -27,6 +27,8 @@ pub(crate) mod language;
 pub(crate) mod lease;
 pub(crate) mod limits;
 pub(crate) mod lineage;
+pub(crate) mod load;
+pub(crate) mod loads;
 pub(crate) mod ls;
 pub(crate) mod metrics;
 pub(crate) mod models;
@@ -54,6 +56,7 @@ pub(crate) mod status;
 pub(crate) mod trace;
 pub(crate) mod ui;
 pub(crate) mod validate;
+pub(crate) mod versions;
 pub(crate) mod why;
 
 pub(crate) use mergus_command::{args, table};

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use mergus_load::{BytesScanned, Extraction, RawSnapshot};
+use mergus_load::{BytesScanned, RawSnapshot};
 use mergus_plan::StepFailure;
 use mergus_ports::{CancelToken, Database, FileSystem, SessionLimit};
 
@@ -54,24 +54,10 @@ pub trait ModelWork: Send + Sync {
     ///
     /// Fails with the [`StepFailure`] of the engine.
     fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure>;
-
-    /// Stores the rows [`ModelWork::run`] left at [`StepContext::output`] where the model keeps
-    /// them besides its candidate, once they passed its tests (MG-REQ-0803.3). The default
-    /// stores nothing.
-    ///
-    /// # Errors
-    ///
-    /// Fails with the [`StepFailure`] of the store.
-    fn keep(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
-        let _ = context;
-        Ok(())
-    }
 }
 
 /// What stage 5 runs, beyond the plan.
 pub struct Work<'a> {
-    /// The extractions, run in order before any segment.
-    pub extractions: Vec<Extraction<'a>>,
     /// Takes the snapshot of raw the segments read, after the extractions; `None` when no
     /// segment reads raw.
     pub raw_snapshot: Option<RawSnapshot<'a>>,

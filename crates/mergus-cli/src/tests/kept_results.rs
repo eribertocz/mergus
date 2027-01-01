@@ -273,16 +273,9 @@ fn mg_req_0707_a_result_to_publish_is_checked() {
         .write(&Path::new(ROOT).join("code/project.toml"), toml.as_bytes())
         .unwrap();
     let (moved, _) = counted(&files, &database, 8);
-    // The tables of `intermediate` were in the other store.
-    assert_eq!(
-        computed(&moved),
-        [
-            "gold.sales.orders",
-            "intermediate.not_gold",
-            "intermediate.stg_orders"
-        ],
-        "{moved:?}"
-    );
+    // The table of the result that is not kept in work was in the other store.
+    let again = ["gold.sales.orders", "intermediate.not_gold"];
+    assert_eq!(computed(&moved), again, "{moved:?}");
     assert_eq!(files.read(&orders).unwrap(), whole);
     let manifest = published(&files).unwrap();
     assert_eq!(manifest.tables.len(), 2);
@@ -322,7 +315,7 @@ fn mg_req_0707_a_damaged_result_to_test_is_computed_again() {
 }
 
 #[test]
-fn mg_req_0707_a_damaged_result_of_a_model_left_out_stops_the_run() {
+fn mg_req_0707_a_damaged_result_of_a_model_left_out_is_read_from_the_store() {
     let Some((gold, database)) = lake("kept-left-out") else {
         return;
     };
@@ -339,20 +332,20 @@ fn mg_req_0707_a_damaged_result_of_a_model_left_out_stops_the_run() {
     let orders = result(&first, "gold.sales.orders");
     damage(&files, &orders);
 
-    // `orders` is published and not selected: it has no result now, and nothing is computed.
+    // `orders` is published and not selected: its result in work is deleted, and the table that
+    // holds the same rows is read (MG-REQ-0531.2).
     let ran = run_on(
         &files,
         &database,
         10,
         &["run", "intermediate.extra", "--json"],
     );
-    assert_eq!(ran.exit, 1, "{ran:?}");
-    assert_eq!(ran.of("diagnostic")[0]["code"], "MG-0720", "{ran:?}");
-    assert!(computed(&ran).is_empty(), "{ran:?}");
+    assert_eq!(ran.exit, 0, "{ran:?}");
+    assert_eq!(computed(&ran), ["intermediate.extra"], "{ran:?}");
     assert!(!files.exists(&orders).unwrap());
-    // A run of both computes it again.
+    // A run of both computes neither again.
     let (both, _) = counted(&files, &database, 11);
-    assert_eq!(computed(&both), ["gold.sales.orders", "intermediate.extra"]);
+    assert!(computed(&both).is_empty(), "{both:?}");
 }
 
 #[test]

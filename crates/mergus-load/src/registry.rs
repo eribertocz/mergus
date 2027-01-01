@@ -98,17 +98,27 @@ pub struct LoadRecord {
 }
 
 /// Writes `record` through `store`, for the commit of the last rows of its load
-/// (MG-REQ-0542.1), checked first for a secret value `witness` saw (MG-REQ-0145).
+/// (MG-REQ-0542.1), checked first for a secret value `witness` saw (MG-REQ-0145). It takes the
+/// place of the row of its load at the version `known`, when it is given.
 pub(crate) fn write_record(
     store: &mut dyn StorageAdapter,
     witness: Option<&Witness>,
-    record: &LoadRecord,
+    (record, known): (&LoadRecord, Option<&VersionRef>),
 ) -> Result<(), AdapterError> {
     let batch = row(record).map_err(|error| AdapterError::Storage(Box::new(error)))?;
     check_marks(witness, LOADS, &batch)?;
-    let schema = batch.schema();
-    let rows = Box::new(RecordBatchIterator::new([Ok(batch)], schema));
-    store.write(LOADS, WriteMode::Append, rows)
+    let stream = |batch: RecordBatch| {
+        let schema = batch.schema();
+        Box::new(RecordBatchIterator::new([Ok(batch)], schema))
+    };
+    match known {
+        None => store.write(LOADS, WriteMode::Append, stream(batch)),
+        Some(version) => {
+            let key = ["load_id".to_owned()];
+            let replaced = stream(batch.clone());
+            store.write_rows(LOADS, Some(version), &key, replaced, stream(batch))
+        }
+    }
 }
 
 /// [`write_record`] of a load that failed, in a commit of its own (MG-REQ-0542.1).
@@ -117,7 +127,7 @@ pub(crate) fn record_load(
     witness: Option<&Witness>,
     record: &LoadRecord,
 ) -> Result<VersionRef, AdapterError> {
-    write_record(store, witness, record)?;
+    write_record(store, witness, (record, None))?;
     store.commit()
 }
 
@@ -228,8 +238,7 @@ mod tests {
 
     use super::*;
 
-    /// A load of a clock that went back has an id after the last one all the same
-    /// (MG-REQ-0418.2).
+    /// A load of a clock that went back has an id after the last one all the same.
     #[test]
     fn mg_req_0514_a_load_id_is_after_the_last() {
         let clock = |hours: i128| {

@@ -10,7 +10,7 @@ use common::{FILES, NOW, database, reopen, settings, temp_root};
 use mergus_contracts::generated::mergus_manifest_v1::{
     HealthStatus, MergusManifest, QualityStatus, Table,
 };
-use mergus_ops::{Checked, OpsStore, breach_reason, publication_health, status};
+use mergus_ops::{Checked, MissingTable, OpsStore, breach_reason, publication_health, status};
 use mergus_ports::{FileSystem, SqlValue, Timestamp, sql};
 use serde_json::{Value, json};
 
@@ -246,6 +246,8 @@ fn mg_req_1121_status_combines_three_signals() {
         manifest: &manifest,
         breaches: &breaches,
         now: Timestamp::from_unix_nanos(NOW),
+        raw_completed_at: None,
+        missing: &[],
     };
     let document = status(&database(), &FILES, &settings(&root), &checked).unwrap();
     assert_eq!(document.value(), &expected());
@@ -260,6 +262,8 @@ fn mg_req_1121_status_without_ops_database_changes_nothing() {
         manifest: &manifest,
         breaches: &BTreeMap::new(),
         now: Timestamp::from_unix_nanos(NOW),
+        raw_completed_at: None,
+        missing: &[],
     };
     let document = status(&database(), &FILES, &settings, &checked).unwrap();
     assert_eq!(
@@ -267,6 +271,41 @@ fn mg_req_1121_status_without_ops_database_changes_nothing() {
         json!([{"name": "gold.sales.shops", "state": "healthy", "reasons": []}])
     );
     assert!(!FILES.exists(common::file(&settings)).unwrap());
+    assert_eq!(document.value().get("missing_tables"), None);
+    assert_eq!(document.value().get("raw_completed_at"), None);
+}
+
+/// The tables that raw lacks are told, with the date of the raw that the tables come from.
+#[test]
+fn mg_req_0754_3_the_status_has_the_tables_that_raw_lacks() {
+    let settings = settings(&temp_root("status-missing"));
+    let manifest = manifest(vec![table("gold.sales.shops", None, None, 0)]);
+    let missing = |table: &str, code: Option<&str>| MissingTable {
+        table: table.to_owned(),
+        failing_since: Timestamp::from_unix_nanos(0),
+        code: code.map(str::to_owned),
+    };
+    let checked = Checked {
+        manifest: &manifest,
+        breaches: &BTreeMap::new(),
+        now: Timestamp::from_unix_nanos(NOW),
+        raw_completed_at: Some(Timestamp::from_unix_nanos(1_000_000)),
+        missing: &[
+            missing("raw.rates", Some("MG-0408")),
+            missing("raw.stock", None),
+        ],
+    };
+    let document = status(&database(), &FILES, &settings, &checked).unwrap();
+    let since = "1970-01-01T00:00:00.000Z";
+    assert_eq!(
+        document.value()["missing_tables"],
+        json!([
+            {"table": "raw.rates", "failing_since": since, "code": "MG-0408"},
+            {"table": "raw.stock", "failing_since": since},
+        ])
+    );
+    let completed = &document.value()["raw_completed_at"];
+    assert_eq!(completed, "1970-01-01T00:00:00.001Z");
 }
 
 #[cfg(test)]

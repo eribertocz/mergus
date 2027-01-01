@@ -89,7 +89,24 @@ pub enum LeaseFound {
     Unreadable(LeaseVersion),
 }
 
+/// Whether `bytes`, those of the file of a lease, are a lease that names the run `run_id`.
+#[must_use]
+pub fn names_run(bytes: &[u8], run_id: &str) -> bool {
+    Lease::parse(bytes).is_some_and(|lease| lease.run_id == run_id)
+}
+
 impl CatalogStore<'_> {
+    /// The file of the lease of `environment`; `None` on an object store.
+    #[must_use]
+    pub fn lease_file(&self, environment: &str) -> Option<PathBuf> {
+        match &self.backend {
+            Backend::Files { root, .. } => {
+                Some(join(root, &layout::environment(environment)).join(LEASE))
+            }
+            Backend::Objects { .. } => None,
+        }
+    }
+
     /// Reads the lease of `environment`.
     ///
     /// # Errors

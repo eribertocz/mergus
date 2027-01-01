@@ -17,7 +17,7 @@
 | `load_table`, `TableLoad`, `Stores`, `LoadOutcome` | An incremental load by chunks, resumed when interrupted |
 | `LoadError` | Why `load_table` failed, with its code |
 | `table_loads`, `TableLoads`, `LastLoad` | The last load of a table and the ids of its recorded loads |
-| `load_files`, `FileLoad`, `FilePorts`, `FileOutcome`, `FileLoadError` | A load of a file table (`MG-0416`; MG-REQ-0453 to MG-REQ-0459): plan by size, time and SHA-256, one commit per file read, then the current table by file, `mergus.load_files` (`FileRecord`, `FileStatus`, `LOAD_FILES`) and `mergus.raw_columns` (`RAW_COLUMNS`, MG-REQ-0455.4, `MG-0419`) with `mergus.loads` in one commit |
+| `load_files`, `FileLoad`, `FilePorts`, `FileOutcome`, `FileLoadError` | A load of a file table (`MG-0416`; MG-REQ-0453 to MG-REQ-0459): plan by size, time and SHA-256, a part per file read, then `__changes`, the current table by file, `mergus.load_files` (`FileRecord`, `FileStatus`, `LOAD_FILES`) and `mergus.raw_columns` (`RAW_COLUMNS`, MG-REQ-0455.4, `MG-0419`) with `mergus.loads` in one commit |
 | `RunInputs`, `InputPorts`, `InputStores`, `CatalogSecrets`, `InputError` | What stage 5 extracts, opened before any segment |
 | `Extraction`, `RawSnapshot`, `BytesScanned` | The work `RunInputs` gives stage 5, each run once by the cycle |
 | `SqlCatalog` | The store a segment attaches, with the name errors give it |
@@ -27,7 +27,8 @@
 
 `RunInputs::open` opens the store, then gives one extraction per table the plan reads. Each
 extraction asks `mergus-source` for chunks or files, applies the `[pii]` decisions, refuses the
-columns nobody classified, commits its rows and their mark. Once all ran, the
+columns nobody classified, keeps what it read in the work folder, and commits its rows with their
+mark. A table that fails stops no other (MG-REQ-0753). Once all ran, the
 snapshot of the store is taken and its adapter closed, so that the segments attach it read-only.
 
 ## Writing raw
@@ -55,28 +56,24 @@ snapshot of the store is taken and its adapter closed, so that the segments atta
 ## Loads by chunks
 
 1. `load_table` reads `mergus.loads` for the table's last row, its watermark and
-   `deletes_checked_at`, and the ids of its recorded loads. It reads `__changes` at the latest
-   version: the latest load id there without a row, by `_extracted_at`, is unfinished.
-   For a table with `key` it is resumed: same load id, same `_extracted_at`, and the read
-   starts after its largest key, compared in Arrow's row format. A table missing at a
-   version reads as empty.
+   `deletes_checked_at`, and the ids of its recorded loads. The folder of the table in
+   `loads/<environment>` of the work folder says whether a load of it was interrupted: its id, its
+   start, its bound and what it reads. For a table with `key` whose reading did not change it is
+   gone on from: same load id, same `_extracted_at`, and the read starts after the largest key of
+   its last part. Otherwise its files are deleted and the load begins (MG-REQ-0469.2 to 0469.4).
 2. Each chunk is compared with the current table at the start of the load: a row whose source
    columns equal the current row of its key is dropped; a deleted row whose key is not
-   current is dropped too, since it changes nothing. What is left is appended and committed,
-   then the reader is told. An empty chunk commits nothing.
-3. The last commit reads the load's rows back from `__changes`, so the rows of a resumed load
-   count. The current rows are those of the start without the load's keys, plus its rows that
-   are not deletes. A due `compare` runs on them; its deletes, less those the load already
-   holds, are appended with `_deleted = true`, and their keys leave the current table. The
-   current table is replaced in the same commit.
-4. `watermark_after` is the largest one of the load's rows, or the previous watermark when none
-   has a value. The row of `mergus.loads` is in the last
-   commit.
-5. A failure before any commit of the load is recorded as `failed` with its code, `MG-0411`
-   among them. After a commit, nothing is recorded: the load is unfinished and the next one
-   resumes it (MG-REQ-0418.2). A key read twice in the load, across its chunks and those of
-   before a resume, is `MG-0504`, recorded `failed` even after commits; readers see only
-   loads recorded `ok` (MG-REQ-0518.1, MG-REQ-0518.3).
+   current is dropped too, since it changes nothing. What is left is written as a part, whole or
+   not at all, then the reader is told. Nothing of it is in the store.
+3. The commit reads the parts back one by one, so the rows of an interrupted load count. The rows
+   of the load's keys leave the current table and its rows that are not deletes enter it. A due
+   `compare` runs on them; its deletes, less those the load already holds, are appended with
+   `_deleted = true`, and their keys leave the current table.
+4. `watermark_after` is the bound of the load, or the previous watermark when the source had no
+   value. The row of `mergus.loads` is in the same commit, and the parts are deleted after it.
+5. A failure is recorded as `failed` with its code in a commit of its own, `MG-0411` among them;
+   the row of the load takes its place when a later one goes on from its parts and ends well. A key
+   read twice in the load is `MG-0504`, and its parts go (MG-REQ-0518.3).
 6. `rows` is the rows read; `deletes_checked_at` is the load's start when it compared, else
    NULL; the last compare is the latest non-NULL value (MG-REQ-0415.3).
 

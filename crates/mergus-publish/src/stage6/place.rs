@@ -2,7 +2,7 @@
 //! publishes, or, for an entry copied from the `prod` manifest of another gold, in the gold of
 //! `prod` at the pin of the entry (MG-REQ-1202.1, MG-REQ-0234.3).
 
-use mergus_contracts::{Text, Told};
+use mergus_contracts::{Text, Told, text};
 use std::collections::BTreeSet;
 
 use mergus_adapter::VersionRef;
@@ -10,7 +10,7 @@ use mergus_adapter_ducklake::{
     DuckLakeSession, STORE, SqlCatalog, manifest_location, qualified_table,
 };
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
-use mergus_ports::{DuckLakeAccess, DuckLakeCatalog, SqlText};
+use mergus_ports::{DuckLakeAccess, DuckLakeCatalog, SqlText, SqlValue, sql};
 use mergus_project::ReadProject;
 
 use super::documents::gold_columns;
@@ -22,6 +22,10 @@ use crate::{PROD_UNREADABLE, PinnedTable, ProdUnreadable, PublicationStep, Publi
 
 /// The name the gold of `prod` is attached as, when it is not the one published to.
 pub(super) const PROD_ALIAS: &str = "mergus_prod_gold";
+
+/// Where the rows of a table are, quoted, when the publication wrote them and did not commit them
+/// yet.
+pub(super) type Staged<'s> = &'s dyn Fn(&str) -> Option<SqlText>;
 
 /// Where one gold table is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,13 +72,47 @@ impl<'t> Place<'t> {
         qualified_table(self.alias, self.physical)
     }
 
-    /// How a session reads it by the logical `name`, in a publication of `version`.
-    pub(super) fn table(&self, name: &str, version: &VersionRef) -> PinnedTable {
+    /// How a session reads it by the logical `name`, in a publication of `version`, given where
+    /// the rows `staged` are.
+    pub(super) fn table(
+        &self,
+        name: &str,
+        version: &VersionRef,
+        staged: Staged<'_>,
+    ) -> PinnedTable {
         PinnedTable {
             name: name.to_owned(),
             table: self.physical.to_owned(),
             version: self.at(version),
+            staged: self.pin.is_none().then(|| staged(self.physical)).flatten(),
         }
+    }
+
+    /// What a query reads it from, with the values to bind: at its pin, else at `version`, whose
+    /// rows are those `staged` when it is the one that the publication is about to commit
+    /// (MG-REQ-0906.1); as it is now without a version.
+    ///
+    /// # Errors
+    ///
+    /// Fails, with a message, when the version is not a snapshot.
+    pub(super) fn source(
+        &self,
+        version: Option<&VersionRef>,
+        staged: Staged<'_>,
+    ) -> Result<(SqlText, Vec<SqlValue>), Text> {
+        let table = self.relation();
+        let Some(version) = self.pinned().or_else(|| version.cloned()) else {
+            return Ok((table, Vec::new()));
+        };
+        if version.is_next() {
+            return Ok((staged(self.physical).unwrap_or(table), Vec::new()));
+        }
+        let snapshot: i64 = version
+            .as_str()
+            .parse()
+            .map_err(|_| text!("publish-not-a-snapshot", version = version.as_str()))?;
+        let at = sql!("{table} AT (VERSION => ?)", table);
+        Ok((at, vec![SqlValue::Integer(snapshot)]))
     }
 }
 
@@ -163,7 +201,7 @@ impl ProdGold {
             .attach_ducklake(&self.store.catalog, &access)
             .map_err(|error| unreadable(error.text()))?;
         for place in places.filter(|place| place.alias == PROD_ALIAS) {
-            gold_columns(connection.as_mut(), place, None).map_err(unreadable)?;
+            gold_columns(connection.as_mut(), place, None, &|_| None).map_err(unreadable)?;
         }
         Ok(())
     }

@@ -62,14 +62,15 @@ mod rename;
 mod reuse;
 mod sql;
 mod tables;
+mod toml_string;
 
 pub use config::{
     CODE, Catalog, ConfigFile, ConfigKind, Configuration, Cron, DEFAULT_EVERY, DEFAULT_PAUSE_AFTER,
-    DEFAULT_PROMOTION_BRANCH, DEFAULT_TIME_ZONE, Effective, MERGUS, ModelOptions, Origin, PROD,
-    ProjectLimits, Schedule, SecretForm, SecretUse, Setting, Source, Trigger, TriggerKind,
-    UndeclaredEnvironment, Warehouse, catalog_of, dev_folder, is_dev, is_when_or_how, key_line,
-    parse_positive, parse_wall_time, plain, read_configuration, read_model_options,
-    secret_references, secrets_of, toml_to_json, work_folder,
+    DEFAULT_PROMOTION_BRANCH, DEFAULT_TIME_ZONE, Effective, Loadable, MERGUS, ModelOptions, Origin,
+    PROD, ProjectLimits, Schedule, SecretForm, SecretUse, Setting, Source, Trigger, TriggerKind,
+    TriggerLoad, UndeclaredEnvironment, VersionName, Warehouse, catalog_of, dev_folder, is_dev,
+    is_when_or_how, key_line, parse_positive, parse_wall_time, plain, read_configuration,
+    read_loadable, read_model_options, secret_references, secrets_of, toml_to_json, work_folder,
 };
 pub use error::{LayoutError, NameKind, ProjectError, ProjectWarning, PythonModelError};
 pub use ids::{IdKind, Identifier, Identifiers, Renames, derive_identifier, read_renames};
@@ -96,3 +97,4 @@ pub use sql::{
     is_one_with, model_sql, read_sql_steps,
 };
 pub use tables::{CHANGES, LoadedTable};
+pub use toml_string::toml_string;

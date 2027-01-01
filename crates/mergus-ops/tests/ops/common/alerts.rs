@@ -151,6 +151,8 @@ pub fn findings_retried(
     let owners = [("silver.orders".to_owned(), "sales-data".to_owned())].into();
     let title = |code: &str| (code == "MG-0701").then(|| "A secret is missing".to_owned());
     let facts = RunFacts {
+        missing: &BTreeMap::new(),
+        now: mergus_ports::Clock::now(&clock()),
         exit_code,
         retries_left,
         duration_ms,

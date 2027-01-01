@@ -158,6 +158,7 @@ fn orders(fail_after: usize) -> (Counting, DuckLakeAdapter) {
         metadata: "metadata.ducklake".to_owned(),
         data_path: "data/".to_owned(),
         encrypted: false,
+        writer: None,
     };
     let clock = SimClock::new(1, Timestamp::from_unix_nanos(0), ClockFaults::default());
     let adapter = DuckLakeAdapter::open(&database, &catalog, Arc::new(clock)).unwrap();
@@ -199,7 +200,7 @@ fn mg_req_0279_a_dropped_stream_stops_the_read() {
 
 #[test]
 fn mg_req_0279_a_table_is_written_from_its_own_stream() {
-    // The restore of MG-REQ-0902.3 does it: the write must not wait for the read to end.
+    // What writes a kept table back (MG-REQ-0906.4) does it: the write must not wait for the read to end.
     let (database, mut adapter) = orders(usize::MAX);
     let stream = adapter.read_at("orders", &VersionRef::new("1")).unwrap();
     adapter.write("orders", WriteMode::Replace, stream).unwrap();

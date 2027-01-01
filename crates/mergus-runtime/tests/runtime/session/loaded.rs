@@ -61,7 +61,7 @@ fn till() -> Option<Machine> {
 }
 
 /// Runs `statements` on the till of `machine`.
-fn sell(machine: &Machine, statements: &[&'static str]) {
+pub(super) fn sell(machine: &Machine, statements: &[&'static str]) {
     let till = DatabaseLocation::File(machine.directory.join("till.duckdb"));
     let mut session = machine.database.connect(&till).unwrap();
     for &statement in statements {
@@ -71,21 +71,29 @@ fn sell(machine: &Machine, statements: &[&'static str]) {
 
 /// Runs `statement`, which fails when it does not find what it looks for, on the operations of
 /// `machine`.
-fn operations_say(machine: &Machine, statement: &'static str) {
-    let mut session = operations(machine);
+pub(super) fn operations_say(machine: &Machine, statement: &'static str) {
+    let mut session = operations(
+        machine,
+        &sql!("ATTACH ? AS operations (TYPE sqlite, READ_ONLY)"),
+    );
     session.execute(&SqlText::external(statement), &[]).unwrap();
 }
 
-/// A session that reads the operations of `machine`.
-fn operations(machine: &Machine) -> Box<dyn DatabaseConnection> {
+/// Runs `statement`, which changes the operations of `machine`.
+pub(super) fn operations_change(machine: &Machine, statement: &'static str) {
+    let mut session = operations(machine, &sql!("ATTACH ? AS operations (TYPE sqlite)"));
+    session.execute(&SqlText::external(statement), &[]).unwrap();
+}
+
+/// A session that `attach` gives the operations of `machine`.
+pub(super) fn operations(machine: &Machine, attach: &SqlText) -> Box<dyn DatabaseConnection> {
     let mut session = machine
         .database
         .connect(&DatabaseLocation::InMemory)
         .unwrap();
     let file = machine.ops.file().unwrap().display().to_string();
     session.load_extension(Extension::Sqlite).unwrap();
-    let attach = sql!("ATTACH ? AS operations (TYPE sqlite, READ_ONLY)");
-    session.execute(&attach, &[SqlValue::Text(file)]).unwrap();
+    session.execute(attach, &[SqlValue::Text(file)]).unwrap();
     session
 }
 
@@ -221,7 +229,10 @@ impl Listener for Stopping<'_, '_> {
 
 /// How many incidents of `kind` the operations of `machine` hold.
 fn incidents(machine: &Machine, kind: &str) -> i64 {
-    let mut session = operations(machine);
+    let mut session = operations(
+        machine,
+        &sql!("ATTACH ? AS operations (TYPE sqlite, READ_ONLY)"),
+    );
     let count = sql!("SELECT count(*) FROM operations.main.alerts WHERE kind = ?");
     let kind = SqlValue::Text(kind.to_owned());
     let found = session.query_arrow(&count, &[kind]).unwrap();

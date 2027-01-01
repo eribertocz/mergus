@@ -62,6 +62,7 @@ fn in_environment<T>(
         database: None,
         witness: None,
         env,
+        writer: None,
     })
 }
 

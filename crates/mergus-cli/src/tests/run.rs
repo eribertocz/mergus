@@ -96,7 +96,7 @@ fn mg_req_0710_run_executes_into_candidates() {
     assert!(again.of("step_started").is_empty(), "{again:?}");
     assert!(again.of("step_finished").is_empty(), "{again:?}");
     let human = run_on_duckdb(&files, &["run"]);
-    let summary = "0 computed, 3 skipped; nothing was published";
+    let summary = "0 computed, 3 skipped; nothing changed, nothing was written";
     assert!(human.stdout.contains(summary), "{human:?}");
 }
 

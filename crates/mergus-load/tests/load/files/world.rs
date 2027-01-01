@@ -3,8 +3,6 @@
 #![cfg(test)]
 
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 
 use arrow::array::{Array, AsArray, RecordBatch};
@@ -23,6 +21,7 @@ use mergus_source::DeclaredTable;
 use serde_json::{Value, json};
 
 use crate::files::memory::Memory;
+use crate::work::{Dies, Work};
 
 /// 2026-01-01T12:00:00Z, in seconds since the epoch: the start of the simulated clock.
 pub const NOON: u64 = 1_767_268_800;
@@ -34,6 +33,7 @@ pub const LOCATION: &str = "data";
 pub struct World {
     pub root: PathBuf,
     pub store: Memory,
+    pub work: Work,
     pub clock: SimClock,
     pub random: SimRandom,
     pub database: RealDatabase,
@@ -55,6 +55,7 @@ impl World {
             database: RealDatabase::new(&root.join("cache")),
             root,
             store: Memory::default(),
+            work: Work::default(),
             clock: SimClock::new(
                 1,
                 Timestamp::from_unix_nanos(i128::from(NOON) * 1_000_000_000),
@@ -113,7 +114,7 @@ impl World {
     }
 
     /// Loads `table` of `source` through `fs`, in a process that crashes after `crash`
-    /// commits; `None` never crashes.
+    /// files are kept; `None` never crashes.
     pub fn load_with(
         &mut self,
         fs: &dyn FileSystem,
@@ -132,8 +133,7 @@ impl World {
         projection: Option<&[String]>,
     ) -> Result<FileOutcome, FileLoadError> {
         let table = declared(source);
-        let left = crash.map(|left| Arc::new(AtomicUsize::new(left)));
-        self.store.crash = left;
+        self.store.crash = self.work.start(crash.map(Dies::AfterParts));
         let directory = self.location();
         let load = FileLoad {
             source,
@@ -154,6 +154,7 @@ impl World {
             random: &self.random,
             cancel: Some(&cancel),
             witness: None,
+            parts: self.work.parts(),
         };
         let ports = FilePorts {
             fs,

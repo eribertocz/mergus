@@ -15,10 +15,12 @@ use mergus_ports::{Clock, FileSystem, MonotonicTime, Timestamp};
 
 mod dead;
 mod detached;
+mod said;
 
 pub use dead::live_for_reader;
 use dead::{expired_and_unchanged, proven_dead};
 pub use detached::Detached;
+pub use said::{LEASES, forget_leases, is_leased, say_lease};
 
 /// The code of a live lease held by another command (MG-REQ-0734.5).
 pub const LEASE_HELD: &str = "MG-0713";

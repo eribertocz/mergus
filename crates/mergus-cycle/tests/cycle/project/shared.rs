@@ -224,6 +224,7 @@ fn mg_req_1203_2_a_run_reads_what_prod_published() {
         step: None,
         offset: 0,
         limit: 10,
+        at: None,
     });
     assert!(!machine.publishes());
     machine.run(&[]);

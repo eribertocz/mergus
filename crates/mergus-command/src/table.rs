@@ -75,8 +75,15 @@ pub const IDEMPOTENCY_KEY: &str = "--idempotency-key";
 /// The flag of `run` that publishes despite the schema gate (MG-REQ-0233).
 pub const FORCE_SCHEMA: &str = "--force-schema";
 
-/// The option of `run` that gives why `--force-schema` is used (MG-REQ-0233).
+/// The option of `run` that gives why `--force-schema` or `--without` is used (MG-REQ-0233,
+/// MG-REQ-0755.1).
 pub const REASON: &str = "--reason";
+
+/// The option of `run` that names a table to go on without (MG-REQ-0755.1).
+pub const WITHOUT: &str = "--without";
+
+/// The tables and connections that `load` loads (MG-REQ-0756.2).
+pub const LOADED: &str = "loaded";
 
 /// The run limits of MG-REQ-0710.1 and MG-REQ-0718.1.
 pub const LIMITS: [&str; 3] = [
@@ -200,6 +207,8 @@ pub enum Command {
     Init,
     /// `mergus lineage` (MG-REQ-1122).
     Lineage,
+    /// `mergus load` (MG-REQ-0756.2).
+    Load,
     /// `mergus ls` (MG-REQ-1305).
     Ls,
     /// `mergus mv` (MG-REQ-0387.4, MG-REQ-0390).
@@ -242,12 +251,14 @@ pub enum Command {
     Ui,
     /// `mergus validate` (MG-REQ-1345).
     Validate,
+    /// `mergus versions` (MG-REQ-0552.2).
+    Versions,
     /// `mergus why` (MG-REQ-0740).
     Why,
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub const ALL: [Command; 36] = [
+pub const ALL: [Command; 38] = [
     Command::AddSource,
     Command::Audit,
     Command::AuditVerify,
@@ -262,6 +273,7 @@ pub const ALL: [Command; 36] = [
     Command::Fmt,
     Command::Init,
     Command::Lineage,
+    Command::Load,
     Command::Ls,
     Command::Mv,
     Command::NewModel,
@@ -283,11 +295,12 @@ pub const ALL: [Command; 36] = [
     Command::Status,
     Command::Ui,
     Command::Validate,
+    Command::Versions,
     Command::Why,
 ];
 
 /// The names of every command, sorted.
-pub const NAMES: [&str; 36] = [
+pub const NAMES: [&str; 38] = [
     "add source",
     "audit",
     "audit verify",
@@ -302,6 +315,7 @@ pub const NAMES: [&str; 36] = [
     "fmt",
     "init",
     "lineage",
+    "load",
     "ls",
     "mv",
     "new model",
@@ -323,6 +337,7 @@ pub const NAMES: [&str; 36] = [
     "status",
     "ui",
     "validate",
+    "versions",
     "why",
 ];
 
@@ -522,6 +537,35 @@ const EXCLUDED: Argument = Argument {
     ..option(EXCLUDE, None)
 };
 
+/// The tables and connections to load, all without one, and `--dry-run`, which loads nothing
+/// (MG-REQ-0756.2).
+const LOAD: [Argument; 9] = [
+    Argument {
+        repeatable: true,
+        ..positional(LOADED, false)
+    },
+    flag(DRY_RUN),
+    ENVIRONMENT,
+    KEY,
+    PROJECT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+    GLOBAL[3],
+];
+
+/// The table whose versions are listed, all of them without one, and how many (MG-REQ-0552.2).
+const VERSIONS: [Argument; 8] = [
+    positional(TABLE, false),
+    integer(option(LIMIT, Some("20"))),
+    ENVIRONMENT,
+    PROJECT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+    GLOBAL[3],
+];
+
 const LS: [Argument; 8] = [
     SELECTED,
     EXCLUDED,
@@ -600,9 +644,10 @@ const PLAN: [Argument; 9] = [
     GLOBAL[3],
 ];
 
-const PREVIEW: [Argument; 10] = [
+const PREVIEW: [Argument; 11] = [
     positional(MODEL, true),
     option(STEP, None),
+    option(AT, None),
     integer(option(LIMIT, Some("100"))),
     integer(option(OFFSET, Some("0"))),
     ENVIRONMENT,
@@ -622,8 +667,8 @@ const RETRIES: Argument = integer(option(RETRIES_LEFT, None));
 
 /// What `run` and `backfill` share with `plan`, then the limits and the key (MG-REQ-0710.1),
 /// then the retries that follow it (MG-REQ-0736.2), then what only `run` takes: forcing the
-/// schema gate (MG-REQ-0233.1).
-const RUN: [Argument; 16] = [
+/// schema gate (MG-REQ-0233.1) and going on without a table (MG-REQ-0755.1).
+const RUN: [Argument; 17] = [
     SELECTED,
     EXCLUDED,
     PARALLEL,
@@ -634,6 +679,10 @@ const RUN: [Argument; 16] = [
     KEY,
     RETRIES,
     flag(FORCE_SCHEMA),
+    Argument {
+        repeatable: true,
+        ..option(WITHOUT, None)
+    },
     option(REASON, None),
     PROJECT,
     GLOBAL[0],
@@ -908,6 +957,7 @@ impl Command {
             Self::Fmt => "command-summary-fmt",
             Self::Init => "command-summary-init",
             Self::Lineage => "command-summary-lineage",
+            Self::Load => "command-summary-load",
             Self::Ls => "command-summary-ls",
             Self::Mv => "command-summary-mv",
             Self::NewModel => "command-summary-new-model",
@@ -929,6 +979,7 @@ impl Command {
             Self::Status => "command-summary-status",
             Self::Ui => "command-summary-ui",
             Self::Validate => "command-summary-validate",
+            Self::Versions => "command-summary-versions",
             Self::Why => "command-summary-why",
         })
     }
@@ -945,6 +996,11 @@ impl Command {
             (Self::Promote, TARGET_ENV) => "command-purpose-target-env",
             (Self::CatalogMove, TO) => "command-purpose-catalog-to",
             (Self::AddSource, "name") => "command-purpose-add-source-name",
+            (Self::Preview, AT) => "command-purpose-version-at",
+            (Self::Versions, LIMIT) => "command-purpose-versions-limit",
+            (Self::Versions, TABLE) => "command-purpose-versions-table",
+            (_, LOADED) => "command-purpose-loaded",
+            (_, WITHOUT) => "command-purpose-without",
             (Self::Mv, TABLE) => "command-purpose-mv-table",
             (_, NEW_NAME) => "command-purpose-new-name",
             (Self::NewModel, "name") => "command-purpose-new-model-name",
@@ -1022,6 +1078,7 @@ impl Command {
             Self::Fmt => &FMT,
             Self::Init => &INIT,
             Self::Lineage => &LINEAGE,
+            Self::Load => &LOAD,
             Self::Ls => &LS,
             Self::BackupVerify => &BACKUP_VERIFY,
             Self::CatalogMove => &CATALOG_MOVE,
@@ -1042,6 +1099,7 @@ impl Command {
             Self::Status => &STATUS,
             Self::Ui => &UI,
             Self::Validate => &VALIDATE,
+            Self::Versions => &VERSIONS,
             Self::Why => &WHY,
         }
     }
@@ -1049,7 +1107,7 @@ impl Command {
     /// The exit codes the command may end with.
     pub fn exit_codes(self) -> &'static [u8] {
         match self {
-            Self::Run | Self::Backfill => &RUN_EXIT_CODES,
+            Self::Run | Self::Backfill | Self::Load => &RUN_EXIT_CODES,
             Self::AuditVerify | Self::BackupVerify => &AUDIT_EXIT_CODES,
             Self::Promote => &PROMOTE_EXIT_CODES,
             Self::Rollback => &ROLLBACK_EXIT_CODES,
@@ -1066,12 +1124,17 @@ impl Command {
     }
 
     /// Whether the command writes a journal and is in `runs`: `run`, `backfill`
-    /// (MG-REQ-1102.1), `promote` (MG-REQ-1222.4) and `rollback` (MG-REQ-1226.6).
+    /// (MG-REQ-1102.1), `load` (MG-REQ-0756.2), `promote` (MG-REQ-1222.4) and `rollback` (MG-REQ-1226.6).
     pub fn journals(self) -> bool {
         matches!(
             self,
-            Self::Run | Self::Backfill | Self::Promote | Self::Rollback
+            Self::Run | Self::Backfill | Self::Load | Self::Promote | Self::Rollback
         )
+    }
+
+    /// Whether the command loads raw: `run`, `backfill` and `load`.
+    pub fn loads(self) -> bool {
+        matches!(self, Self::Run | Self::Backfill | Self::Load)
     }
 
     /// Whether the command reads and parses each file of the project once: `validate`, `ls` and
@@ -1080,8 +1143,7 @@ impl Command {
         matches!(self, Self::Validate | Self::Ls | Self::Plan)
     }
 
-    /// Whether the command opens operations, a pending record or a catalog store, so
-    /// that the state version is checked before it runs (MG-REQ-1541.2); `schema`,
+    /// Whether the command opens operations or a catalog store, so that the state version is checked before it runs (MG-REQ-1541.2); `schema`,
     /// `validate`, `explain` and the commands that only read or write project
     /// files do not check it.
     pub fn needs_state(self) -> bool {
@@ -1095,6 +1157,7 @@ impl Command {
                 | Self::Dev
                 | Self::Diff
                 | Self::Lineage
+                | Self::Load
                 | Self::Mv
                 | Self::Plan
                 | Self::Preview
@@ -1104,6 +1167,7 @@ impl Command {
                 | Self::RunStatus
                 | Self::Status
                 | Self::Ui
+                | Self::Versions
                 | Self::Why
         ) || self.schedules()
     }
@@ -1115,6 +1179,7 @@ impl Command {
             self,
             Self::Backfill
                 | Self::Dev
+                | Self::Load
                 | Self::Preview
                 | Self::Promote
                 | Self::Rollback

@@ -116,6 +116,7 @@ fn apply(state: &mut Secretive, step: &Step) -> Result<(), Violation> {
     };
     state.world.witness = Some(witness(&value));
     let world = &state.world;
+    world.end_left()?;
     let before = world.check_pointer()?;
     let fault = &step.publication.fault;
     let mut checks = checks_of(fault);

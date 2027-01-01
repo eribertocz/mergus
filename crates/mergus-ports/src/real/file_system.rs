@@ -146,7 +146,9 @@ impl FileSystem for RealFileSystem {
         for entry in fs::read_dir(path).map_err(&error)? {
             entries.push(entry.map_err(&error)?.path());
         }
-        entries.sort();
+        // They differ only in their last component: comparing them whole, as text, is the same
+        // order and much less work.
+        entries.sort_by(|one, other| one.as_os_str().cmp(other.as_os_str()));
         Ok(entries)
     }
 

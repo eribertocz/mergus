@@ -10,7 +10,7 @@ use arrow::array::RecordBatch;
 use mergus_ports::real::{RealDatabase, RealFileSystem};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    FileSystem, LoadedExtension, Message, PortError, SqlText, SqlValue, sql,
+    FileSystem, LoadedExtension, Message, PortError, SqlText, SqlValue, Writer, sql,
 };
 use mergus_project::{Rename, Renamed, read_configuration, read_layout};
 use mergus_sim::WrittenModel;
@@ -320,4 +320,33 @@ fn mg_req_0390_loaded_table_renamed_whole_or_not_at_all() {
             }
         }
     });
+}
+
+/// MG-REQ-0552.1: the version of a rename says who asked for it and what it did.
+#[test]
+fn mg_req_0552_1_the_version_of_a_rename_is_signed() {
+    let Some(database) = database() else { return };
+    let root = project(&database, "signed");
+    let rename = plan(&root, "raw.orders", "raw.bills");
+    let mut catalog = side(&root, "old").store;
+    catalog.catalog.writer = Some(Writer {
+        who: "ana".to_owned(),
+        run_id: "r1".to_owned(),
+    });
+    let renaming = Renaming {
+        files: &RealFileSystem,
+        root: &root,
+        store: Some((&database, &catalog)),
+    };
+    renaming
+        .apply(("raw.orders", "raw.bills"), &rename, true)
+        .unwrap();
+    let mut session = opened(&database, &root);
+    let signed = sql!(
+        "SELECT count(*) FROM (SELECT * FROM ducklake_snapshots('mergus_store') \
+         ORDER BY snapshot_id DESC LIMIT 1) \
+         WHERE author = 'ana' AND commit_message = 'rename of raw.orders to raw.bills' \
+         AND commit_extra_info LIKE '%r1%'"
+    );
+    assert_eq!(number(session.as_mut(), &signed), 1);
 }

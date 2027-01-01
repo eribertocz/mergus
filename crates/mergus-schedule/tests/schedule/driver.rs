@@ -87,7 +87,7 @@ impl StateStore for States {
 const STARTED: &str = "{\"type\":\"run_started\",\"run_id\":\"0af7651916cd43dd8448eb211c80319c\"}\n{\"type\":\"run_finished\"}\n";
 
 #[cfg(test)]
-fn scheduler<'a>(
+pub fn scheduler<'a>(
     ports: SchedulerPorts<'a>,
     (world, states): (&'a World, &'a States),
     json: bool,
@@ -305,7 +305,7 @@ fn mg_req_0748_signals_stop_the_scheduler() {
 
 /// A table with `fresh`, not due, whose oldest input was checked an hour ago.
 #[cfg(test)]
-fn judged(model: &str, breach: bool) -> (FreshTable, Judged) {
+pub fn judged(model: &str, breach: bool) -> (FreshTable, Judged) {
     let hour = Duration::from_secs(3600);
     (
         FreshTable {

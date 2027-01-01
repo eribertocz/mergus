@@ -32,7 +32,6 @@ load-passed-column = tabla { $source_name }.{ $table }: la columna nueva { $colu
 load-role-key = clave
 load-role-incremental = columna incremental
 load-role-deletes = columna de borrados
-load-source-not-attached = error interno: el origen `{ $source_name }` no está conectado
 load-stores-released = error interno: los almacenes de la ejecución están liberados
 load-attach-not-found = no se encontró
 load-attach-no-extension = su extensión de DuckDB no está disponible
@@ -47,3 +46,5 @@ load-lacks-columns = { $file }: no tiene la columna `{ $columns }`; sus filas ll
 load-unread-sheet = { $file }: la hoja `{ $sheet }` contiene una tabla que nada lee; para añadirla a `{ $table }`, pon `sheet = { $line }`
 load-source-undeclared = el origen `{ $name }` no está declarado
 load-marks-table = la tabla del almacén `{ $table }`
+load-no-room = la tabla `{ $table }` de la fuente `{ $source_name }` necesita unos { $needed } MB en `{ $folder }` hasta estar en el almacén, y ese disco tiene { $free } MB libres: faltan { $missing } MB; no se leyó nada
+load-parts = lo leído no se pudo guardar en la carpeta de trabajo: { $error }

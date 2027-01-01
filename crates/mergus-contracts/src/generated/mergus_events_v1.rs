@@ -99,6 +99,9 @@ pub struct MergusEvents {
     /// The W3C trace the command belongs to, of the request or the caller that started it: 32 lowercase hexadecimal characters, not all zero; absent when it was given none (MG-REQ-1458).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace_id: Option<String>,
+    /// Which part of the run failed, on `run_finished` of a run that failed: `loads`, so that no model was computed, or `models` (MG-REQ-0737.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed_part: Option<MergusEventsFailedPart>,
 }
 
 /// What happened.
@@ -139,6 +142,17 @@ pub enum MergusEventsSeverity {
     /// `warning`.
     #[serde(rename = "warning")]
     Warning,
+}
+
+/// Which part of the run failed, on `run_finished` of a run that failed: `loads`, so that no model was computed, or `models` (MG-REQ-0737.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MergusEventsFailedPart {
+    /// `loads`.
+    #[serde(rename = "loads")]
+    Loads,
+    /// `models`.
+    #[serde(rename = "models")]
+    Models,
 }
 
 /// Who started a command.
@@ -230,6 +244,12 @@ pub struct CommandResult {
     /// `mv`: the table that has another name, or with `--dry-run` what would change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table_renamed: Option<TableRenamed>,
+    /// `load`: the tables loaded, or with `--dry-run` those that would be.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loaded: Option<Loaded>,
+    /// `versions`: the versions of the store, the newest first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub versions: Option<Vec<StoreVersion>>,
 }
 
 /// The lines that open the store in other programs, with no secret in them.
@@ -474,6 +494,9 @@ pub struct Preview {
     pub untrusted_rows: Vec<Vec<PreviewCell>>,
     /// Always empty: a step has no parameters since models are declarations.
     pub parameters: Vec<UsedParameter>,
+    /// The version of the store that `--at` names; absent without it (MG-REQ-0680.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<StoreVersion>,
 }
 
 /// A column of a preview.
@@ -527,9 +550,38 @@ pub struct DeclaredParameter {
     pub description: Option<String>,
 }
 
+/// The loads of the tables of raw.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Loaded {
+    /// The tables, sorted.
+    pub tables: Vec<String>,
+    /// Whether nothing was loaded: `true` with `--dry-run`.
+    pub dry_run: bool,
+}
+
+/// One version of the store (MG-REQ-0552).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StoreVersion {
+    /// Its number.
+    pub number: i64,
+    /// When it was committed, RFC 3339 in UTC.
+    pub committed_at: String,
+    /// What it was written for, such as `load of raw.sales`; absent for a version that another program wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Who wrote it; absent when it does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// The run that wrote it; absent for a version that another program wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+}
+
 impl crate::Contract for MergusEvents {
     const NAME: &'static str = "mergus_events";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.4.0";
+    const SEMANTIC_VERSION: &'static str = "1.5.0";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_events/v1/schema.json");
 }

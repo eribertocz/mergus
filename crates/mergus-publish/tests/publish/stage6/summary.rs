@@ -1,6 +1,6 @@
 //! MG-REQ-0237: summaries are built only from the checks of kind `summary`, in step 4, after
-//! the integrity checks: written with `replace`, committed in one more snapshot that the
-//! manifest pins (MG-REQ-0258.2), then verified by their checks on that snapshot.
+//! the candidates are written: written with `replace` for the one commit of the publication
+//! (MG-REQ-0906), and verified by their checks before it.
 
 use mergus_contracts::Text;
 use mergus_contracts::generated::mergus_manifest_v1::{HealthStatus, TableLevel};
@@ -39,32 +39,38 @@ fn plan(range: bool) -> SummaryPlan {
     }
 }
 
+// size: one publication and every summary it must hold
 #[test]
 fn mg_req_0237_summaries_built_from_requirements_only() {
     let mut world = World::new();
     world.checks.summaries = Ok(vec![plan(true)]);
     let published = world.publish(vec![written("a"), written("b")]).unwrap();
 
-    // Step 4 follows step 3: the build reads the version of step 2, the summary is written
-    // with `replace` and committed in a second snapshot, then checked on it.
+    // The build reads the candidates, the summary is written with `replace` beside them and
+    // checked, and then the integrity checks run and everything is committed at once.
     let log = world.entries();
     let at = |entry: &str| log.iter().position(|e| e == entry).unwrap();
-    assert!(at("integrity") < at("build by_month"));
+    assert!(at("write gold.b") < at("build by_month"));
     assert!(at("build by_month") < at("write by_month"));
-    assert_eq!(log.iter().filter(|e| *e == "commit").count(), 2);
+    assert_eq!(log.iter().filter(|e| *e == "commit").count(), 1);
     assert!(at("write by_month") < at("check by_month"));
-    assert!(at("check by_month") < at("documents"));
+    assert!(at("check by_month") < at("integrity"));
+    assert!(at("integrity") < at("commit"));
     assert_eq!(
         world.checks.summary_calls,
-        ["plan 1 a,b", "build by_month 1", "check by_month 2"]
+        [
+            "plan next a,b",
+            "build by_month next",
+            "check by_month next"
+        ]
     );
     let summary = world.gold.written.last().unwrap();
     assert_eq!(summary.0, "by_month");
     assert_eq!(summary.1, mergus_adapter::WriteMode::Replace);
     assert_eq!(summary.2, 2);
 
-    // The manifest pins the last snapshot; each table keeps the snapshot it changed at.
-    assert_eq!(published.version.as_str(), "2");
+    // The manifest pins the one version, at which every table changed.
+    assert_eq!(published.version.unwrap().as_str(), "1");
     let manifest = world.manifest(&published.manifest_id);
     let names: Vec<&str> = manifest.tables.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["a", "b", "by_month"]);
@@ -72,8 +78,8 @@ fn mg_req_0237_summaries_built_from_requirements_only() {
     assert_eq!(table("a").data_token.as_deref(), Some("1"));
     let built = table("by_month");
     assert_eq!(built.physical, "by_month");
-    assert_eq!(built.data_token.as_deref(), Some("2"));
-    assert_eq!(built.data_version.as_deref(), Some("2"));
+    assert_eq!(built.data_token.as_deref(), Some("1"));
+    assert_eq!(built.data_version.as_deref(), Some("1"));
     assert_eq!(built.row_count, Some(2));
     assert_eq!(built.level, TableLevel::A);
     assert_eq!(
@@ -85,9 +91,9 @@ fn mg_req_0237_summaries_built_from_requirements_only() {
         manifest
             .tables
             .iter()
-            .all(|t| t.pin.snapshot_id.is_none() || t.pin.snapshot_id.as_deref() == Some("2"))
+            .all(|t| t.pin.snapshot_id.is_none() || t.pin.snapshot_id.as_deref() == Some("1"))
     );
-    assert!(manifest.catalogs.iter().all(|c| c.snapshot_id == "2"));
+    assert!(manifest.catalogs.iter().all(|c| c.snapshot_id == "1"));
 }
 
 #[test]
@@ -106,8 +112,8 @@ fn incomplete_build_writes_nothing() {
     world.checks.summaries = Ok(vec![plan(true)]);
     world.checks.build_omitted = Some(OmitCause::Timeout);
     let published = world.publish(vec![written("a"), written("b")]).unwrap();
-    // No summary commit: the manifest has no entry for it, and a warning names the build.
-    assert_eq!(published.version.as_str(), "1");
+    // The manifest has no entry for it, and a warning names the build.
+    assert_eq!(published.version.unwrap().as_str(), "1");
     assert_eq!(world.entries().iter().filter(|e| *e == "commit").count(), 1);
     let manifest = world.manifest(&published.manifest_id);
     assert!(manifest.tables.iter().all(|t| t.name != "by_month"));
@@ -150,7 +156,7 @@ fn failed_summary_check_blocks_only_when_strict() {
 }
 
 #[test]
-fn summary_planning_failure_stops_before_any_summary_commit() {
+fn summary_planning_failure_stops_before_the_commit() {
     let mut world = World::new();
     world.checks.summaries = Err(StepFailure {
         rule: None,
@@ -164,6 +170,6 @@ fn summary_planning_failure_stops_before_any_summary_commit() {
     // The codes of MG-REQ-0237.2 and MG-REQ-0237.5.
     assert_eq!(SUMMARY_GRAIN, "MG-0213");
     assert_eq!(mergus_publish::SUMMARY_MEMBER_MISSING, "MG-0212");
-    assert_eq!(world.entries().iter().filter(|e| *e == "commit").count(), 1);
+    assert!(!world.entries().contains(&"commit".to_owned()));
     assert!(world.latest().is_none());
 }

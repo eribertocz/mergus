@@ -119,6 +119,7 @@ fn attached(setup: &[&str]) -> (AttachedSource, Arc<Mutex<Vec<String>>>) {
 #[derive(Default)]
 struct World {
     store: Memory,
+    work: crate::work::Work,
 }
 
 #[cfg(test)]
@@ -165,6 +166,7 @@ impl World {
             random: &random,
             cancel: None,
             witness: None,
+            parts: self.work.parts(),
         };
         let outcome = load_table(&mut stores, &mut attached, &load);
         let sent = sent.lock().unwrap().clone();
@@ -234,6 +236,28 @@ fn mg_req_1031_2_flagged_column_held_from_first_load() {
     );
     // MG-REQ-0406.3: no notice at a table's first load.
     assert!(outcome.passed.is_empty(), "{:?}", outcome.passed);
+}
+
+/// A load that goes on keeps what its beginning decided: the rows it has not read yet look like
+/// nothing personal, and the column stays out of raw all the same.
+#[test]
+fn mg_req_0406_1_a_load_that_goes_on_holds_what_it_held() {
+    let setup = [
+        "CREATE TABLE erp.customers (id BIGINT, contact VARCHAR, city VARCHAR)",
+        "INSERT INTO erp.customers VALUES (1, 'by post', 'Lima'), (2, 'by post', 'Cusco'), \
+         (3, 'by post', 'Quito')",
+    ];
+    let mut world = World::default();
+    world.work.start(Some(crate::work::Dies::AfterParts(1)));
+    let personal = ["UPDATE erp.customers SET contact = '+51 999 888 777'"];
+    let first = [&setup[..], &personal[..]].concat();
+    let died = world.try_load(&source(json!({})), &first, Some(1)).0;
+    assert!(died.is_err());
+    world.work.start(None);
+    let (outcome, _) = world.load(&source(json!({})), &setup, Some(1));
+    assert!(outcome.resumed);
+    assert_eq!(incidents(&outcome), [incident("contact", "phone")]);
+    assert_eq!(world.columns("raw.customers"), ["id", "city"]);
 }
 
 #[test]

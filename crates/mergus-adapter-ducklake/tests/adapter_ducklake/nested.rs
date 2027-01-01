@@ -54,6 +54,7 @@ fn mg_req_0604_4_a_nested_column_is_stored_exactly() {
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
         encrypted: false,
+        writer: None,
     };
     let Some(mut adapter) = open(&catalog) else {
         return;

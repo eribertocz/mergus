@@ -5,10 +5,12 @@ use std::sync::Arc;
 
 use arrow::array::{Float64Array, RecordBatch, RecordBatchIterator};
 use arrow::datatypes::{DataType, Field, Schema};
-use mergus_adapter::WriteMode;
+use mergus_adapter::{BatchStream, WriteMode};
+use mergus_adapter_ducklake::{Beside, Publication};
 use mergus_ports::CancelToken;
 use mergus_publish::{
-    GOLD_STORAGE, GoldTable, Previous, PublicationStep, PublishError, UNSTORABLE_TYPE, publish,
+    Candidate, GOLD_STORAGE, GoldTable, Previous, PublicationStep, PublishError, UNSTORABLE_TYPE,
+    publish,
 };
 
 use super::fixture::{GOLD, catalog, done, entry, levels, stage, written};
@@ -42,7 +44,7 @@ fn mg_req_0905_stage6_failures_are_typed() {
         world.fail_at(index);
         let error = world.publish(vec![written("a"), written("b")]).unwrap_err();
         assert_eq!(error.step(), Some(step), "{entry}");
-        let caller = ["tests", "schema", "integrity", "documents"].contains(&entry);
+        let caller = ["tests", "schema", "describe", "integrity", "documents"].contains(&entry);
         let code = if caller { "MG-0207" } else { GOLD_STORAGE };
         assert_eq!(error.code(), code, "{entry}: {error}");
         assert_ne!(error.code(), INTERNAL, "{entry}: {error}");
@@ -88,7 +90,9 @@ fn mg_req_0905_3_unstorable_type_stops_before_step_1() {
         entry: entry("b"),
         write: Some((
             WriteMode::Replace,
-            Box::new(RecordBatchIterator::new(vec![Ok(batch)], schema)),
+            Candidate::from(
+                Box::new(RecordBatchIterator::new(vec![Ok(batch)], schema)) as BatchStream
+            ),
         )),
     };
     let mut world = World::new();
@@ -131,20 +135,42 @@ fn mg_req_0905_4_cancelled_publication_publishes_nothing() {
 }
 
 /// MG-REQ-0905.5: the published manifest is read once, before step 1: a publication that
-/// another writer overtakes after that read fails at the pointer with `MG-0201`.
+/// another writer overtakes after that read fails with `MG-0201`, before it writes anything.
 #[test]
-fn mg_req_0905_5_overtaken_publication_fails_at_the_pointer() {
+fn mg_req_0905_5_overtaken_publication_writes_nothing() {
     let mut world = World::new();
     world.publish(vec![written("a"), written("b")]).unwrap();
     let read = Previous::read(&catalog(&world.files), "prod").unwrap();
     let overtaking = world.publish(vec![written("a"), written("b")]).unwrap();
+    let from = world.log.entries().len();
     let store = catalog(&world.files);
     let levels = levels(&["a", "b"]);
     let mut stage = stage(&store, &levels, &world.clock, &world.random);
     stage.previous = read.as_ref();
     let tables = vec![written("a"), written("b")];
     let error = done(publish(&stage, &mut world.gold, tables, &mut world.checks)).unwrap_err();
-    assert_eq!(error.step(), Some(PublicationStep::Pointer), "{error}");
+    assert_eq!(error.step(), Some(PublicationStep::Commit), "{error}");
     assert_eq!(error.code(), LOST_RACE, "{error}");
     assert_eq!(world.latest().as_ref(), Some(&overtaking.manifest_id));
+    assert_eq!(world.log.entries()[from..], ["tests", "schema"]);
+}
+
+/// Another publication of the environment that commits after this one looked: the commit of this
+/// one is undone (MG-REQ-0906.2).
+#[test]
+fn mg_req_0906_2_the_commit_of_an_overtaken_publication_is_undone() {
+    let mut world = World::new();
+    world.gold.first = Some(Beside {
+        publication: Some(Publication {
+            environment: "prod".to_owned(),
+            manifest_id: "1".repeat(32),
+            document: String::new(),
+            after: None,
+        }),
+        ..Beside::default()
+    });
+    let error = world.publish(vec![written("a"), written("b")]).unwrap_err();
+    assert_eq!(error.code(), LOST_RACE, "{error}");
+    assert_eq!(world.gold.version, 0);
+    assert_eq!(world.latest(), None);
 }

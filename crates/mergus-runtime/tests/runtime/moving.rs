@@ -217,6 +217,7 @@ fn mg_req_0544_1_a_rollback_moves_the_names_back() {
             metadata: format!("sqlite:{}", folder.join("catalog.sqlite").display()),
             data_path: format!("{}/", folder.join("data").display()).replace('\\', "/"),
             encrypted: false,
+            writer: None,
         };
         let mut session = machine.server.connect(&DatabaseLocation::InMemory).unwrap();
         session
@@ -266,9 +267,9 @@ fn mg_req_0194_a_run_loads_an_extension_a_few_times() {
         machine.runs("run");
         loads.push(machine.server.loads());
     }
-    // The store needs `sqlite` and `ducklake`, and operations, when they are open at the same time,
-    // `sqlite` once more. Here the first run has them open one after the other.
-    assert_eq!(loads, [2, 3]);
+    // The store needs `sqlite` and `ducklake`, and operations, which are open at the same time,
+    // `sqlite` once more.
+    assert_eq!(loads, [3, 3]);
 }
 
 /// MG-REQ-1541.1: a command that only reads marks no state, nor one that says what it would do.

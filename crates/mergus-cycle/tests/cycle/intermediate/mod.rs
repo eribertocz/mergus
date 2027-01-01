@@ -1,4 +1,4 @@
-//! The stored intermediates of a project over its runs (MG-REQ-0531), on a real DuckLake catalog.
+//! The stored results of a project over its runs (MG-REQ-0531), on a real DuckLake catalog.
 //! Each test returns at once when the `ducklake` extension is not cached and cannot be
 //! downloaded, except in CI (`CI` set), where that fails the test.
 
@@ -6,7 +6,6 @@ mod refused;
 mod store;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::Duration;
 
 use mergus_cycle::needed_results;
 use mergus_load::{InputPorts, RunInputs, SqlCatalog};
@@ -16,53 +15,52 @@ use mergus_project::Source;
 use mergus_sim::SimRandom;
 use mergus_source::SourceCare;
 
-use store::{Store, works};
+use store::Store;
 
 #[test]
-fn mg_req_0531_a_computed_intermediate_is_stored_then_read() {
+fn mg_req_0531_2_a_stored_result_is_read_and_not_computed() {
     let Some(store) = Store::new() else {
         return;
     };
     // A project that never ran has no table, and nothing is created to say so.
-    let none = store.stored("prod");
+    let none = store.stored();
     assert_eq!(none, BTreeMap::new());
     assert!(!RealFileSystem.exists(&store.dir.join("store")).unwrap());
 
     let plan = store.plan("prod", &none);
     let read = ["intermediate.base", "intermediate.codes", "raw.sales"].map(str::to_owned);
     assert_eq!(needed_results(&plan), BTreeSet::from(read));
-    let all = works(&[
-        ("intermediate.base", &[1]),
-        ("intermediate.codes", &[1, 2]),
-        ("intermediate.doubled", &[2]),
-    ]);
-    store.run("prod", &plan, all).unwrap();
-    let rows = store.rows();
-    let models = rows.iter().map(|(model, ..)| model.as_str());
-    assert!(models.eq([
-        "intermediate.base",
-        "intermediate.codes",
-        "intermediate.doubled"
-    ]));
-    assert!(rows.iter().all(|(_, owner, _)| owner == "prod"));
-    let written = rows[1].2;
+    store.keep("prod", &plan, &all(&[1, 2]));
 
-    // The plan made before the run computes its models: it reads no stored table.
-    let stored = store.stored("prod");
+    // The plan made before computes its models: it reads no stored table.
+    let stored = store.stored();
     assert_eq!(stored.len(), 3);
     let wanted = needed_results(&plan);
-    let open = || store.open("prod");
-    let files = open().stored_files(&plan, &stored, &wanted, &store.dir);
+    let files = store
+        .open()
+        .stored_files(&plan, &stored, &wanted, &store.dir);
     assert_eq!(files.unwrap(), BTreeMap::new());
-    store.clock.advance(Duration::from_secs(60));
 
-    // The next one skips it and reads its rows, and writes nothing.
+    // The next one skips them, and reads only the rows that a model or a test wants.
     let plan = store.plan("prod", &stored);
-    let files = open().stored_files(&plan, &stored, &BTreeSet::new(), &store.dir);
+    assert_eq!(needed_results(&plan), BTreeSet::new());
+    let files = store
+        .open()
+        .stored_files(&plan, &stored, &BTreeSet::new(), &store.dir);
     assert_eq!(files.unwrap(), BTreeMap::new());
-    assert_eq!(store.values(&open(), &plan, &stored), [1, 2]);
-    store.run("prod", &plan, works(&[])).unwrap();
-    assert_eq!(store.rows()[1].2, written);
+    assert_eq!(store.values(&store.open(), &plan, &stored), [1, 2]);
+    // Another environment that shares the store reads the same tables.
+    assert_eq!(needed_results(&store.plan("dev", &stored)), BTreeSet::new());
+}
+
+/// Every model of the project, with the rows `ids`.
+fn all(ids: &[i64]) -> [(&'static str, &[i64]); 3] {
+    [
+        "intermediate.base",
+        "intermediate.codes",
+        "intermediate.doubled",
+    ]
+    .map(|model| (model, ids))
 }
 
 #[test]
@@ -70,14 +68,8 @@ fn mg_req_0531_an_empty_intermediate_keeps_its_columns() {
     let Some(store) = Store::new() else {
         return;
     };
-    let plan = store.plan("prod", &BTreeMap::new());
-    let all = works(&[
-        ("intermediate.base", &[]),
-        ("intermediate.codes", &[]),
-        ("intermediate.doubled", &[]),
-    ]);
-    store.run("prod", &plan, all).unwrap();
-    let seen = store.open("prod");
+    store.keep("prod", &store.plan("prod", &BTreeMap::new()), &all(&[]));
+    let seen = store.open();
     let stored = seen.stored().unwrap();
     assert_eq!(
         store.values(&seen, &store.plan("prod", &stored), &stored),
@@ -86,66 +78,25 @@ fn mg_req_0531_an_empty_intermediate_keeps_its_columns() {
 }
 
 #[test]
-fn mg_req_0531_4_an_environment_replaces_only_its_own_tables() {
+fn mg_req_0531_2_a_plan_reads_the_rows_it_was_made_from() {
     let Some(store) = Store::new() else {
         return;
     };
-    let kept = |environment: &str| -> Vec<bool> {
-        let tables = store.stored(environment);
-        tables.values().map(|table| table.kept).collect()
-    };
-    let run = |environment: &str, value: i64| {
-        // Another load of raw gives `codes` another fingerprint, and the same table.
+    let run = |value: i64| {
+        // Another load of raw gives every model another fingerprint, and the same table.
         store.loads.set(store.loads.get() + 1);
-        let plan = store.plan(environment, &BTreeMap::new());
-        let all = works(&[
-            ("intermediate.base", &[value]),
-            ("intermediate.codes", &[value]),
-            ("intermediate.doubled", &[value]),
-        ]);
-        store.run(environment, &plan, all).unwrap();
-        let owners = store.rows().into_iter().map(|(_, owner, _)| owner);
-        owners.collect::<Vec<String>>()
+        let plan = store.plan("prod", &BTreeMap::new());
+        store.keep("prod", &plan, &all(&[value]));
     };
-    assert_eq!(run("dev", 1), ["dev"; 3]);
-    assert_eq!(kept("dev"), [false; 3]);
-    assert_eq!(kept("prod"), [false; 3]);
-    assert_eq!(kept("qa"), [true; 3]);
-    // Its own table, that of another environment, then as `prod`.
-    let first = store.stored("dev");
-    assert_eq!(run("dev", 2), ["dev"; 3]);
-    let second = store.stored("dev");
-    assert_ne!(second, first);
-    assert_eq!(run("qa", 3), ["dev"; 3]);
-    assert_eq!(store.stored("dev"), second);
-    assert_eq!(run("prod", 4), ["prod"; 3]);
-    assert_eq!(kept("dev"), [true; 3]);
-}
-
-#[test]
-fn mg_req_0531_3_a_plan_reads_the_rows_it_was_made_from() {
-    let Some(store) = Store::new() else {
-        return;
-    };
-    let run = |environment: &str, value: i64| {
-        store.loads.set(store.loads.get() + 1);
-        let plan = store.plan(environment, &BTreeMap::new());
-        let all = works(&[
-            ("intermediate.base", &[value]),
-            ("intermediate.codes", &[value]),
-            ("intermediate.doubled", &[value]),
-        ]);
-        store.run(environment, &plan, all).unwrap();
-    };
-    run("prod", 1);
-    let staging = store.open("staging");
-    let stored = staging.stored().unwrap();
+    run(1);
+    let seen = store.open();
+    let stored = seen.stored().unwrap();
     let plan = store.plan("staging", &stored);
-    // Another run replaces the same table before this one reads it.
-    run("prod", 2);
-    assert_eq!(store.values(&staging, &plan, &stored), [1]);
+    // Another run replaces the same tables before this one reads them.
+    run(2);
+    assert_eq!(store.values(&seen, &plan, &stored), [1]);
     // A run that starts now sees the new rows.
-    let now = store.open("staging");
+    let now = store.open();
     let latest = now.stored().unwrap();
     assert_ne!(latest, stored);
     let plan = store.plan("staging", &latest);
@@ -153,7 +104,7 @@ fn mg_req_0531_3_a_plan_reads_the_rows_it_was_made_from() {
 }
 
 #[test]
-fn mg_req_0531_7_a_result_that_cannot_be_stored_fails_its_step() {
+fn mg_req_0531_a_store_that_cannot_be_read_stops_the_plan() {
     let Some(store) = Store::new() else {
         return;
     };
@@ -162,20 +113,7 @@ fn mg_req_0531_7_a_result_that_cannot_be_stored_fails_its_step() {
     RealFileSystem.create_dir_all(&place).unwrap();
     let catalog = place.join("catalog.sqlite");
     RealFileSystem.write(&catalog, b"not a catalog").unwrap();
-    let plan = store.plan("prod", &BTreeMap::new());
-    let all = works(&[
-        ("intermediate.base", &[1]),
-        ("intermediate.codes", &[1]),
-        ("intermediate.doubled", &[1]),
-    ]);
-    let error = store.run("prod", &plan, all).unwrap_err().to_string();
-    assert!(error.contains("intermediate.base"), "{error}");
-    assert!(
-        error.contains("its result cannot be stored in `intermediate.base__"),
-        "{error}"
-    );
-    assert!(error.contains("DuckLake"), "{error}");
-    let failure = store.open("prod").stored().unwrap_err();
+    let failure = store.open().stored().unwrap_err();
     assert_eq!(failure.name, "raw");
     assert!(
         failure.message.to_string().contains("DuckLake"),
@@ -183,6 +121,7 @@ fn mg_req_0531_7_a_result_that_cannot_be_stored_fails_its_step() {
     );
 }
 
+// size: one story: raw never written, with another table, and with this one
 #[test]
 fn mg_req_0680_raw_is_described_as_the_last_loads_left_it() {
     let Some(store) = Store::new() else {
@@ -199,6 +138,7 @@ fn mg_req_0680_raw_is_described_as_the_last_loads_left_it() {
             clock: &store.clock,
             random: &random,
             environment: "dev",
+            work: &store.dir,
         };
         let mut attach = |_: &Source, _: &SourceCare| panic!("a source kept in raw is not read");
         let inputs = RunInputs::as_loaded(&ports, &project, &plan, catalog, &mut attach).unwrap();
@@ -207,6 +147,7 @@ fn mg_req_0680_raw_is_described_as_the_last_loads_left_it() {
     let catalog = SqlCatalog {
         catalog: Store::catalog(&place),
         name: "store".to_owned(),
+        snapshot: None,
     };
     // Raw was never written, and stays so.
     assert_eq!(columns(None), BTreeMap::new());

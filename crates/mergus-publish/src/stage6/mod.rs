@@ -14,6 +14,7 @@ mod gold;
 #[cfg(test)]
 mod gold_tests;
 mod integrity;
+mod intermediate;
 #[cfg(test)]
 mod options_tests;
 mod outputs;
@@ -30,7 +31,6 @@ mod tables;
 mod target;
 #[cfg(test)]
 mod tests;
-mod unchanged;
 
 use mergus_security::{PiiKey, Witness};
 use std::collections::BTreeSet;
@@ -40,23 +40,28 @@ use std::time::Duration;
 
 use mergus_adapter_ducklake::{DuckLakeAdapter, SqlCatalog, manifest_location};
 use mergus_catalog::{CatalogStore, DEFAULT_ROLLBACK_WINDOW};
-use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, OlderInput};
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Plan, StepFailure};
 use mergus_ports::{
     CancelToken, Clock, Database, DuckLakeCatalog, Environment, FileSystem, Process, Random,
     SqlParser,
 };
-use mergus_project::{ReadProject, Warehouse};
+use mergus_project::{PROD, ReadProject, Warehouse};
 
-pub use record::{ColumnProfile, MonitorHistory, NoRecorder, QualityRecord, QualityRecorder};
+pub use record::{
+    CheckEnded, ColumnProfile, MonitorHistory, NoRecorder, QualityRecord, QualityRecorder,
+};
 pub use results::{ResultPorts, StageTests, TestPlan};
 pub use target::{PublishTarget, TargetError, publication_target, semantic_model, writable};
 
 pub use gold::placed_today;
+pub use intermediate::store_results;
 
 use crate::published_in;
-use crate::{Previous, PublicationStep, PublishError, Published, SchemaForce, Stage6, publish};
+use crate::{
+    Previous, PublicationStep, PublishError, Published, Results, SchemaForce, Stage6, publish,
+};
 use checks::ProjectChecks;
 use place::ProdGold;
 
@@ -120,10 +125,14 @@ pub struct RunPublication<'a> {
     pub lease: Option<&'a dyn crate::PointerLease>,
     /// The reason of each table in breach at publication, by name (MG-REQ-0732.2).
     pub breaches: &'a std::collections::BTreeMap<String, String>,
+    /// The tables of raw whose rows are of an earlier load than the others that each table comes
+    /// from, by name (MG-REQ-0755.3).
+    pub older: &'a std::collections::BTreeMap<String, Vec<OlderInput>>,
     /// The `_extracted_at` of the newest load the run made of each raw table, which the
     /// `data_as_of` of the tables it writes comes from (MG-REQ-0259.1).
     pub extracted: &'a std::collections::BTreeMap<mergus_ops::RawTable, mergus_ports::Timestamp>,
-    /// The result file of each model that the tests name, by model (MG-REQ-0803.4).
+    /// The result file of each model that the tests name (MG-REQ-0803.4), or that is written from
+    /// the store and not from work, by model.
     pub named: &'a std::collections::BTreeMap<String, PathBuf>,
     /// Records what the blocking tests said of the results in work (MG-REQ-0803.3), or says why
     /// it cannot.
@@ -181,15 +190,16 @@ pub fn publish_run(
         ports.shares_prod,
         of_prod.as_ref(),
     );
-    let tables = tables::tables((ports.files, ports.work), read, plan, manifests)
-        .map_err(|error| unusable(error.text()))?;
+    let results = (ports.files, ports.work, ports.named);
+    let tables =
+        tables::tables(results, read, plan, manifests).map_err(|error| unusable(error.text()))?;
     definitions::check_definitions(&catalog, ports.environment, &tables)?;
-    let labels = pii::labels(ports, read, plan)?;
     let gold = gold::open(
         ports,
         (&location, &target.stores.own.catalog),
         (&tables, of_prod.as_ref()),
     )?;
+    let labels = pii::labels(ports, read, plan, &gold)?;
     let mut adapter = DuckLakeAdapter::on(gold.session.clone(), Arc::clone(&ports.adapter_clock));
     let place = (&catalog, location.as_str(), previous.as_ref());
     let stage = stage(ports, read, place, (&tables, &gold));
@@ -197,9 +207,14 @@ pub fn publish_run(
     let mut checks = ProjectChecks::new(ports, read, &tables, &gold, target, &catalog, manifest);
     checks.labels = Some(&labels);
     let fresh = freshness::members(read, ports.extracted, ports.clock.now())?;
-    let mut gold_tables = tables.gold(&at, target.warehouse.encrypted, &fresh);
+    let of_store = (at.as_str(), target.warehouse.encrypted);
+    let mut gold_tables = tables.gold(ports.files, of_store, &fresh);
     pii::label_tables(&labels, &mut gold_tables, &tables.columns());
-    publish(&stage, &mut adapter, gold_tables, &mut checks)
+    let results = Results {
+        gold: gold_tables,
+        intermediate: intermediate::results(ports, plan, (&location, &gold))?,
+    };
+    publish(&stage, &mut adapter, results, &mut checks)
 }
 
 /// The publication of the run of `read` that `ports` describes, of `tables` into `gold`, whose
@@ -233,6 +248,8 @@ fn stage<'a>(
         names: !ports.shares_prod,
         lease: ports.lease,
         breaches: ports.breaches,
+        older: ports.older,
+        replaces_others: ports.environment == PROD,
     }
 }
 
@@ -286,9 +303,7 @@ fn placed(
     let Some(beside) = beside else {
         return previous;
     };
-    previous
-        .with_places(|manifest| beside.place_both(manifest, prod, own))
-        .beside(Some(beside.at()))
+    previous.with_places(|manifest| beside.place_both(manifest, prod, own))
 }
 
 /// The manifest `prod` with the place that `gold`, when it is another gold than the one

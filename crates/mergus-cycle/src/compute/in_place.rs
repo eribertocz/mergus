@@ -226,6 +226,7 @@ mod tests {
             database: None,
             witness: None,
             env: "prod",
+            writer: None,
         };
         let sources = read_configuration(&files, root).unwrap().sources;
         let mut attached = InPlace::default();

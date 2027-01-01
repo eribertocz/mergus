@@ -10,10 +10,11 @@ mod preview;
 mod recorded;
 mod schedule;
 mod status;
+mod versions;
 mod why;
 
 use mergus_contracts::generated::mergus_events_v1::{
-    CommandResult, PythonEnvironment, SecretReference, StoreOpen,
+    CommandResult, Loaded, PythonEnvironment, SecretReference, StoreOpen,
 };
 use serde_json::Value;
 
@@ -94,6 +95,7 @@ fn of(command: Option<Command>, outcome: &Outcome) -> Vec<Text> {
             skipped,
             manifest_id,
         } => vec![ran((*computed, *skipped), manifest_id.as_deref())],
+        Outcome::Loaded(Loaded { tables, dry_run }) => vec![loaded(tables, *dry_run)],
         Outcome::Promoted {
             environment,
             source_manifest_id,
@@ -174,7 +176,18 @@ fn verbatim(items: &[String]) -> Vec<Text> {
 fn ran((computed, skipped): (usize, usize), manifest: Option<&str>) -> Text {
     match manifest {
         Some(manifest) => text!("cli-ran-published", computed, skipped, manifest),
+        None if computed == 0 => text!("cli-ran-unchanged", skipped),
         None => text!("cli-ran", computed, skipped),
+    }
+}
+
+/// The tables `load` loaded, or would load (MG-REQ-0756.2).
+fn loaded(tables: &[String], dry_run: bool) -> Text {
+    let names = list(tables);
+    match (tables.is_empty(), dry_run) {
+        (true, _) => text!("cli-loaded-none"),
+        (false, true) => text!("cli-would-load", tables = names),
+        (false, false) => text!("cli-loaded", tables = names),
     }
 }
 
@@ -228,6 +241,9 @@ fn of_document(document: &Value) -> Vec<Text> {
 fn of_result(command: Option<Command>, result: &CommandResult) -> Vec<Text> {
     if let Some(models) = &result.models {
         return listing::models(models);
+    }
+    if let Some(versions) = &result.versions {
+        return versions::lines(versions);
     }
     if let Some(shown) = &result.preview {
         return preview::lines(shown);

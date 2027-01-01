@@ -1,15 +1,12 @@
 ---
 source: crates/mergus-cycle/tests/cycle/project/polars.rs
 ---
+loaded [{"finished_at": String("2026-11-22T23:15:14.000Z"), "mode": String("full"), "rows": Number(2), "source": String("seed"), "started_at": String("2026-11-22T23:15:14.000Z"), "status": String("succeeded"), "table_name": String("codes"), "watermark": String("sha256:<hash 0>")}]
 planned
-  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "intermediate.rated", model_id: "mdl_nw3gmhgfbts2qbis", fingerprint: "<hash 1>", inputs: ["intermediate.orders", "raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: None, boundaries: None, periods: None }
-  Step { model: "intermediate.cities", model_id: "mdl_hdh7ehung6cwnxqc", fingerprint: "<hash 2>", inputs: ["intermediate.rated"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 1>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.rated", model_id: "mdl_nw3gmhgfbts2qbis", fingerprint: "<hash 2>", inputs: ["intermediate.orders", "raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: None, boundaries: None, periods: None }
+  Step { model: "intermediate.cities", model_id: "mdl_hdh7ehung6cwnxqc", fingerprint: "<hash 3>", inputs: ["intermediate.rated"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 gated 8
-planned
-  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "intermediate.rated", model_id: "mdl_nw3gmhgfbts2qbis", fingerprint: "<hash 1>", inputs: ["intermediate.orders", "raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: None, boundaries: None, periods: None }
-  Step { model: "intermediate.cities", model_id: "mdl_hdh7ehung6cwnxqc", fingerprint: "<hash 2>", inputs: ["intermediate.rated"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 executing 3
 started intermediate.orders
 finished intermediate.orders true
@@ -22,11 +19,10 @@ read {"column_name": String("city"), "input_column": String("city"), "input_tabl
 read {"column_name": String("price"), "input_column": String("price"), "input_table": String("intermediate.rated"), "model": String("intermediate.cities")}
 read {"column_name": Null, "input_column": Null, "input_table": String("intermediate.orders"), "model": String("intermediate.rated")}
 read {"column_name": Null, "input_column": Null, "input_table": String("raw.seed__codes"), "model": String("intermediate.rated")}
-loaded [{"finished_at": String("2026-11-22T23:15:14.000Z"), "mode": String("full"), "rows": Number(2), "source": String("seed"), "started_at": String("2026-11-22T23:15:14.000Z"), "status": String("succeeded"), "table_name": String("codes"), "watermark": String("sha256:<hash 3>")}]
 $ run []
-  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "intermediate.rated", model_id: "mdl_nw3gmhgfbts2qbis", fingerprint: "<hash 1>", inputs: ["intermediate.orders", "raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: None, boundaries: None, periods: None }
-  Step { model: "intermediate.cities", model_id: "mdl_hdh7ehung6cwnxqc", fingerprint: "<hash 2>", inputs: ["intermediate.rated"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 1>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.rated", model_id: "mdl_nw3gmhgfbts2qbis", fingerprint: "<hash 2>", inputs: ["intermediate.orders", "raw.seed__codes"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: None, boundaries: None, periods: None }
+  Step { model: "intermediate.cities", model_id: "mdl_hdh7ehung6cwnxqc", fingerprint: "<hash 3>", inputs: ["intermediate.rated"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 named {}
 withheld None
 RunReport {
@@ -41,7 +37,7 @@ RunReport {
     ),
     warnings: [],
 }
-$ StepRequest { model: "intermediate.rated", step: None, offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.rated", step: None, offset: 0, limit: 10, at: None }
 PreviewedStep {
     step: "rated",
     page: Page {
@@ -97,7 +93,7 @@ PreviewedStep {
     },
     warnings: [],
 }
-$ StepRequest { model: "intermediate.rated", step: Some("priced"), offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.rated", step: Some("priced"), offset: 0, limit: 10, at: None }
 PreviewedStep {
     step: "priced",
     page: Page {
@@ -143,27 +139,23 @@ PreviewedStep {
     },
     warnings: [],
 }
-$ StepRequest { model: "intermediate.rated", step: Some("prized"), offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.rated", step: Some("prized"), offset: 0, limit: 10, at: None }
 failed MG-1310: step `prized` does not exist; did you mean `priced`?
   hint Some("Use `priced`.")
+loaded []
 planned
-  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "intermediate.rated", model_id: "mdl_nw3gmhgfbts2qbis", fingerprint: "<hash 1>", inputs: ["intermediate.orders", "raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: None, boundaries: None, periods: None }
+  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.rated", model_id: "mdl_nw3gmhgfbts2qbis", fingerprint: "<hash 2>", inputs: ["intermediate.orders", "raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: None, boundaries: None, periods: None }
   Step { model: "intermediate.cities", model_id: "mdl_hdh7ehung6cwnxqc", fingerprint: "<hash 4>", inputs: ["intermediate.rated"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 gated 8
-planned
-  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "intermediate.rated", model_id: "mdl_nw3gmhgfbts2qbis", fingerprint: "<hash 1>", inputs: ["intermediate.orders", "raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: None, boundaries: None, periods: None }
-  Step { model: "intermediate.cities", model_id: "mdl_hdh7ehung6cwnxqc", fingerprint: "<hash 4>", inputs: ["intermediate.rated"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 executing 3
 started intermediate.cities
 finished intermediate.cities true
 executed
 read {"column_name": String("price"), "input_column": String("price"), "input_table": String("intermediate.rated"), "model": String("intermediate.cities")}
-loaded []
 $ run ["intermediate.cities"]
-  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "intermediate.rated", model_id: "mdl_nw3gmhgfbts2qbis", fingerprint: "<hash 1>", inputs: ["intermediate.orders", "raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: None, boundaries: None, periods: None }
+  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.rated", model_id: "mdl_nw3gmhgfbts2qbis", fingerprint: "<hash 2>", inputs: ["intermediate.orders", "raw.seed__codes"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: None, boundaries: None, periods: None }
   Step { model: "intermediate.cities", model_id: "mdl_hdh7ehung6cwnxqc", fingerprint: "<hash 4>", inputs: ["intermediate.rated"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.cities"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 named {}
 withheld None

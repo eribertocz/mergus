@@ -50,6 +50,7 @@ fn mg_req_0194_simulated_database_replays_recorded_results() {
         metadata: "metadata.ducklake".to_owned(),
         data_path: "data/".to_owned(),
         encrypted: false,
+        writer: None,
     };
     connection
         .attach_ducklake(&catalog, &DuckLakeAccess::default())
@@ -73,6 +74,7 @@ fn mg_req_0543_simulated_database_refuses_another_encryption() {
             metadata: "sqlite:catalog.sqlite".to_owned(),
             data_path: "data/".to_owned(),
             encrypted: !encrypted,
+            writer: None,
         };
         database.record_encryption("sqlite:catalog.sqlite", encrypted);
         assert_eq!(
@@ -89,6 +91,7 @@ fn mg_req_0543_simulated_database_refuses_another_encryption() {
         metadata: "sqlite:catalog.sqlite".to_owned(),
         data_path: "data/".to_owned(),
         encrypted: true,
+        writer: None,
     };
     connection.attach_ducklake(&same, &access).unwrap();
     assert_eq!(database.attached(), vec![same]);

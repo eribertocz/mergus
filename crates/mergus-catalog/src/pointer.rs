@@ -63,7 +63,8 @@ impl CatalogStore<'_> {
     /// the rename on a local file system, with a put-if-match on an object store.
     ///
     /// The pointer is checked before anything is written too, so a publication that already
-    /// lost writes nothing.
+    /// lost writes nothing. What a command that stopped before the pointer moved had written of
+    /// the same publication is kept, and one whose pointer moved is done (MG-REQ-0906.4).
     ///
     /// # Errors
     ///
@@ -77,7 +78,11 @@ impl CatalogStore<'_> {
     pub fn publish(&self, publication: &Publication<'_>) -> Result<(), CatalogError> {
         let manifest = publication.manifest;
         let environment = manifest.environment();
-        if self.latest(environment)?.as_ref() != manifest.previous_manifest_id() {
+        let latest = self.latest(environment)?;
+        if latest.as_ref() == Some(manifest.manifest_id()) {
+            return Ok(());
+        }
+        if latest.as_ref() != manifest.previous_manifest_id() {
             return Err(conflict(environment));
         }
         match publication.schema {
@@ -93,7 +98,7 @@ impl CatalogStore<'_> {
             manifest.state_document_id(),
             publication.state,
         )?;
-        self.write_manifest(manifest.manifest_id(), manifest.bytes())?;
+        self.keep_manifest(manifest)?;
         let pointer = json!({
             "manifest_id": manifest.manifest_id().as_str(),
             "moved_at": rfc3339(publication.moved_at),
@@ -139,6 +144,21 @@ impl CatalogStore<'_> {
         match self.write_document(kind, id, bytes) {
             Err(error @ CatalogError::AlreadyExists { .. }) => {
                 if self.read_document(kind, id)? == bytes {
+                    Ok(())
+                } else {
+                    Err(error)
+                }
+            }
+            written => written,
+        }
+    }
+
+    /// Stores `manifest`, or keeps the stored one when it holds the same bytes.
+    fn keep_manifest(&self, manifest: &Sealed) -> Result<(), CatalogError> {
+        let id = manifest.manifest_id();
+        match self.write_manifest(id, manifest.bytes()) {
+            Err(error @ CatalogError::AlreadyExists { .. }) => {
+                if self.read_manifest(id)? == manifest.bytes() {
                     Ok(())
                 } else {
                     Err(error)

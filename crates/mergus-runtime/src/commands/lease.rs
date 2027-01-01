@@ -2,10 +2,16 @@
 //! lock and before it changes anything, renewed while it works, removed by its finalizer.
 
 use std::path::Path;
+use std::sync::Arc;
 
-use mergus_cycle::{RunLock, SharedLock, ended, shared_lock, shared_store};
-use mergus_project::{Configuration, Warehouse};
-use mergus_publish::{Held, LeaseError, PointerLease as _, Taker, acquire, published_in};
+use mergus_cycle::{RunError, RunLock, SharedLock, ended, shared_lock, shared_store};
+use mergus_load::{open_store, store_of};
+use mergus_ports::real::RealClock;
+use mergus_project::{Catalog, Configuration, Warehouse};
+use mergus_publish::{
+    Ending, Held, LeaseError, PointerLease as _, Taker, acquire, finish_left, published_in,
+    say_lease,
+};
 
 use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
@@ -13,7 +19,7 @@ use crate::commands::moving;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
-use mergus_contracts::{Diagnostic, Told};
+use mergus_contracts::{Diagnostic, Told, text};
 
 /// The code of a store that failed, when the failure has none of its own.
 const STORE_FAILED: &str = "MG-0506";
@@ -64,16 +70,18 @@ pub(crate) fn lock_and_take<'a>(
         let work = project::work_of(ports.environment, ports.files, root)?;
         match RunLock::take(ports.files, &work, run_id) {
             Ok(lock) => Some(lock),
-            Err(error) => {
-                let code = error
-                    .code()
-                    .ok_or_else(|| CommandError::Internal(error.text()))?;
-                return Ok(Err(Box::new(Diagnostic::of_code(code, error.text()))));
-            }
+            Err(error) => return unlocked(&error).map(Err),
         }
     };
     let held = take_on(ports, (command, environment, run_id), root, warehouse)?;
     Ok(held.map(|held| (lock, held)))
+}
+
+/// Why the work zone of a command cannot be written.
+fn unlocked(error: &RunError) -> Result<Box<Diagnostic>, CommandError> {
+    let code = error.code();
+    let code = code.ok_or_else(|| CommandError::Internal(error.text()))?;
+    Ok(Box::new(Diagnostic::of_code(code, error.text())))
 }
 
 fn take_on<'a>(
@@ -106,10 +114,73 @@ fn take_on<'a>(
     let ended =
         |run: &str| matches!(&shared, Some((store, database)) if ended(*database, store, run));
     let catalog = published_in(ports.files, warehouse);
+    // MG-REQ-0734.4: said before the lease is written, so that a stop at any point leaves its proof.
+    if let Some(file) = catalog.lease_file(environment)
+        && let Err((file, error)) = say_lease(ports.files, &taker.work, run_id, &file)
+    {
+        let (path, message) = (file.display().to_string(), error.text());
+        return unlocked(&RunError::Scratch { path, message }).map(Err);
+    }
     let looked = (ports.files, &ended as &dyn Fn(&str) -> bool);
     match acquire(catalog, looked, ports.clock, environment, taker) {
         Ok(held) => Ok(Ok((held, lock))),
         Err(error) => diagnostic(&error).map(|diagnostic| Err(Box::new(diagnostic))),
+    }
+}
+
+/// Ends the publication that a stopped command left in the store of the project at `root` for
+/// `environment`, once its lease is `held` and before anything is planned or changed
+/// (MG-REQ-0906.4), and says so on `output`; why it cannot, if it cannot.
+///
+/// # Errors
+///
+/// Fails when the output cannot be written.
+pub(crate) fn end_left(
+    ports: &Ports<'_>,
+    (root, configuration): (&Path, &Configuration),
+    environment: &str,
+    held: &Held<'_>,
+    output: &mut Output<'_>,
+) -> Result<Result<(), Box<Diagnostic>>, CommandError> {
+    let (cycle, warehouse) = (ports.cycle(), configuration.warehouse(root));
+    let store = store_of(configuration, root, &cycle.catalog_secrets(), ports.files);
+    // A store whose secret has no value is not opened: what uses it says why.
+    let (Some(database), Ok(store)) = (ports.database, store) else {
+        return Ok(Ok(()));
+    };
+    if let Catalog::Sqlite { file } = &warehouse.catalog
+        && !ports.files.exists(file).unwrap_or(true)
+    {
+        return Ok(Ok(()));
+    }
+    let failed = |code, text| Ok(Err(Box::new(Diagnostic::of_code(code, text))));
+    let opened = open_store(database, ports.files, &store, Arc::new(RealClock::new()));
+    let mut store = match opened {
+        Ok(store) => store,
+        // As the loads of the run say it, which would open it next.
+        Err(error) => {
+            return failed(error.code().unwrap_or(STORE_FAILED), error.text());
+        }
+    };
+    let ending = Ending {
+        catalog: &published_in(ports.files, &warehouse),
+        environment,
+        location: &warehouse.location.display().to_string(),
+        clock: ports.clock,
+        lease: Some(held),
+    };
+    match finish_left(&ending, &mut store) {
+        Ok(None) => Ok(Ok(())),
+        Ok(Some(manifest)) => {
+            let ended = text!(
+                "runtime-publication-ended",
+                manifest = manifest.as_str(),
+                environment
+            );
+            output.progress(&ended)?;
+            Ok(Ok(()))
+        }
+        Err(error) => failed(error.code(), error.text()),
     }
 }
 
@@ -174,6 +245,10 @@ pub(crate) fn under_lease<T>(
     if let Some(moved) = moving::moved_meanwhile(ports, root, configuration)? {
         output.keep_lease(warehouse, (held.detach(), shared));
         return Ok(Err(Box::new(moved)));
+    }
+    if let Err(left) = end_left(ports, (root, configuration), holder.1, &held, output)? {
+        output.keep_lease(warehouse, (held.detach(), shared));
+        return Ok(Err(left));
     }
     let renewed = held.renew_before_move();
     output.keep_lease(warehouse, (held.detach(), shared));

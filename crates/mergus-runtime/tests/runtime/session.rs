@@ -4,10 +4,12 @@
 //! whole with a snapshot.
 
 mod authoring;
+mod failing;
 mod git;
 mod keyed;
 mod loaded;
 mod metrics;
+mod raw_first;
 mod reading;
 mod running;
 mod scheduling;
@@ -211,6 +213,7 @@ impl Machine {
             metadata: format!("sqlite:{}", self.directory.join("probe.sqlite").display()),
             data_path: format!("{}/", self.directory.join("probe").display()),
             encrypted: false,
+            writer: None,
         };
         match connection.attach_ducklake(&probe, &mergus_ports::DuckLakeAccess::default()) {
             Ok(()) => true,
@@ -278,7 +281,7 @@ impl Machine {
                 random: &self.random,
                 sql_parser: &RealSqlParser::new(),
                 keychain: &self.keychain,
-                database: Some(&SeenDatabase::new(&self.database, &self.files)),
+                database: Some(&SeenDatabase::at_once(&self.database, &self.files)),
                 ops_database: Some(&SeenDatabase::new(&self.ops, &self.files)),
                 spawner: &Interrupting(&self.spawner, call.cancel.clone()),
                 python: &SimPythonInstaller::new(&self.files),

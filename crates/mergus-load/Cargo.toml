@@ -9,7 +9,8 @@ description = "Load extracted rows into raw: chunks, files, resume and PII at lo
 
 [dependencies]
 # Raw rows cross the adapter contract as Arrow record batches; the version of `mergus-adapter`.
-arrow = { version = "60.2.0", default-features = false }
+# `ipc` writes the parts of a load that is not in the store yet (MG-REQ-0469).
+arrow = { version = "60.2.0", default-features = false, features = ["ipc"] }
 mergus-adapter = { path = "../mergus-adapter" }
 mergus-adapter-ducklake = { path = "../mergus-adapter-ducklake" }
 mergus-catalog = { path = "../mergus-catalog" }
@@ -22,6 +23,7 @@ mergus-project = { path = "../mergus-project" }
 # and ops.
 mergus-security = { path = "../mergus-security" }
 mergus-source = { path = "../mergus-source" }
+serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 thiserror = "2.0.21"
 

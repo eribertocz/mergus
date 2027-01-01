@@ -99,6 +99,14 @@
         "note": {
           "description": "Why the node is followed differently, such as `column lineage not available for Polars steps`.",
           "type": "string"
+        },
+        "older_inputs": {
+          "description": "The tables of raw it comes from whose rows are of an earlier load than the others, sorted by `table`; absent when there is none (MG-REQ-0755.3).",
+          "type": "array",
+          "items": {
+            "description": "One table.",
+            "$ref": "#/$defs/older_input"
+          }
         }
       }
     },
@@ -140,6 +148,25 @@
         },
         "to": {
           "description": "The `id` of the node that reads it.",
+          "type": "string"
+        }
+      }
+    },
+    "older_input": {
+      "description": "A table of raw whose rows are of an earlier load than the others (MG-REQ-0755.3).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "table",
+        "loaded_at"
+      ],
+      "properties": {
+        "table": {
+          "description": "The table, `raw.<table>`.",
+          "type": "string"
+        },
+        "loaded_at": {
+          "description": "When its rows were loaded, RFC 3339 in UTC.",
           "type": "string"
         }
       }

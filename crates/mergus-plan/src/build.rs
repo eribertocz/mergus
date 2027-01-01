@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use mergus_contracts::hash::sha256_hex;
 
-use crate::definition::definitions;
+use crate::definition::{definitions, table_name};
 use crate::fingerprint::{FingerprintInputs, Results, fingerprint, is_reused};
 use crate::graph::Graph;
 use crate::incremental::{self, Fields, Refreshes};
@@ -58,6 +58,14 @@ impl Plan {
     #[must_use]
     pub fn definition(&self, model: &str) -> Option<&str> {
         self.definitions.get(model).map(String::as_str)
+    }
+
+    /// The name of the table that keeps the result of `model` in the store (MG-REQ-0531.1), or `None`
+    /// when the plan has no step of that model.
+    #[must_use]
+    pub fn table(&self, model: &str) -> Option<String> {
+        let definition = self.definition(model)?;
+        Some(table_name(self.storage(model)?, model, definition))
     }
 
     /// Whether the step of `model` is skipped because the request's reused definition of it

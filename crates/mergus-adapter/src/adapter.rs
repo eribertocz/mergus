@@ -182,7 +182,8 @@ pub trait StorageAdapter: Send {
 
     /// Describes how to read `table` pinned at `version`. The recipe is stored in the
     /// manifest: the canonical JSON of exactly `format`, `table` and `version`, never a
-    /// location, a credential or a secret value (MG-REQ-0298).
+    /// location, a credential or a secret value (MG-REQ-0298). `version` may be
+    /// [`VersionRef::next`]: the recipe is then the one the next commit makes true.
     ///
     /// # Errors
     ///

@@ -1,12 +1,14 @@
 //! Seeds that cannot be loaded, and the row of a `raw_off` extraction (MG-REQ-0645.4,
 //! MG-REQ-0517.1).
 
+use std::collections::BTreeSet;
+
 use mergus_adapter::StorageAdapter;
-use mergus_load::{LOADS, table_loads};
-use mergus_ports::CancelToken;
+use mergus_cycle::raw_inputs;
+use mergus_load::{LOADS, table_loads, tables_read};
 
 use crate::inputs::PROJECT;
-use crate::inputs::world::{self, ERP, World, texts};
+use crate::inputs::world::{ERP, World, texts};
 
 // size: one seed that fails, the message it gives, and the load recorded
 #[test]
@@ -92,13 +94,10 @@ fn mg_req_0704_a_model_reading_changes_extracts_the_table() {
     ]);
     // Stage 1 knows the `__changes` of a source that keeps raw (MG-REQ-0667).
     let project = world.read();
-    let plan = world::plan(&project, &Default::default());
-    let inputs = world.inputs(&project, &plan);
-    let columns = &inputs.columns()["raw.sales__changes"];
-    assert_eq!(columns.len(), 8);
-    assert_eq!(columns, &inputs.columns()["raw.sales"]);
-    let mut extractions = inputs.extractions();
-    assert_eq!(extractions.len(), 1);
-    extractions[0](&CancelToken::new()).unwrap();
+    let read = raw_inputs(&project, [&"intermediate.history".to_owned()]);
+    let configuration = &project.configuration;
+    let tables = tables_read(configuration, &project.seeds.seeds, &read);
+    assert_eq!(tables, BTreeSet::from(["raw.sales".to_owned()]));
+    world.extract();
     assert!(world.store.has("raw.sales__changes"));
 }

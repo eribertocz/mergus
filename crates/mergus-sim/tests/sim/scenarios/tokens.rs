@@ -3,10 +3,10 @@
 //! writes (MG-REQ-0142.1): after each publication, every table it did not write keeps its
 //! data token, and every table it wrote gets a token the table never had, even when the rows
 //! written are the rows it held; a failed publication changes no visible token
-//! (MG-REQ-0142.2). A table read live, at level F, has no token. A table a run restores from
-//! the pending record of a failed run counts as written (MG-REQ-0902.3), and a table at level
-//! A it keeps reads, at its new pin, the rows of its previous pin: equal tokens mean equal
-//! data, so the rows of a failed run never reach it (MG-REQ-0902.1).
+//! (MG-REQ-0142.2). A table read live, at level F, has no token. A table at level A that a run
+//! keeps reads, at its new pin, the rows of its previous pin: equal tokens mean equal data.
+//! What a stopped run committed the next one ends first, and it counts as written
+//! (MG-REQ-0906.4).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,7 +16,7 @@ use mergus_ports::Random;
 use mergus_sim::{Reached, Scenario, Simulator, Violation};
 
 use crate::scenarios::pointer::{Fault, Publication, checks_of, draw_fault, moved_on, run};
-use crate::scenarios::world::{ENVIRONMENT, View, World, Write, catalog, first, pinned};
+use crate::scenarios::world::{View, World, Write, first, pinned};
 use crate::scenarios::{Campaign, PUBLICATION, ensure, guarded, simulate};
 
 /// The scenario of INV-03.
@@ -99,11 +99,11 @@ fn draw_writes(random: &dyn Random) -> Vec<Write> {
 
 fn apply(state: &mut Tokened, step: &Publication) -> Result<(), Violation> {
     state.runs += 1;
+    end_left(state)?;
     let world = &state.world;
     let before = world.check_pointer()?;
     let mut checks = checks_of(&step.fault);
     let writes = first(&step.writes, before.is_some());
-    let restoring = restoring(world, before.as_ref());
     let empty = emptiness(world);
     let seed = state.seed.wrapping_mul(1_000).wrapping_add(state.runs);
     let (result, crash) = run(
@@ -132,28 +132,34 @@ fn apply(state: &mut Tokened, step: &Publication) -> Result<(), Violation> {
             "INV-03: nothing is visible after a publication",
         ));
     };
-    let written = written(world, &writes, &restoring, &empty);
+    let written = written(world, &writes, &empty);
     check_tokens(before.as_ref(), &after, &written, &mut state.seen)?;
     let kept: Vec<bool> = writes.iter().map(Option::is_none).collect();
     check_kept_rows(world, before.as_ref(), &after, &kept)
 }
 
-/// For each table of `writes`, whether the run wrote it, restores included, and `None` when
+/// Ends what the run before left, whose tables then have had the tokens it gives them.
+fn end_left(state: &mut Tokened) -> Result<(), Violation> {
+    if state.world.end_left()?.is_none() {
+        return Ok(());
+    }
+    let ended = state.world.check_pointer()?;
+    for (table, token) in tokens(ended.as_ref()) {
+        state.seen.entry(table).or_default().extend(token);
+    }
+    Ok(())
+}
+
+/// For each table of `writes`, whether the run wrote it, and `None` when
 /// its write changes no row: a write that changes no row is no write (MG-REQ-0142.1, #836),
 /// and the table keeps its token, or gets the run's when other tables change.
-fn written(
-    world: &World,
-    writes: &[Write],
-    restoring: &BTreeSet<String>,
-    empty: &[bool],
-) -> Vec<Option<bool>> {
+fn written(world: &World, writes: &[Write], empty: &[bool]) -> Vec<Option<bool>> {
     let unchanged = changing_nothing(world, writes, empty);
     writes
         .iter()
-        .zip(world.levels.keys())
         .zip(&unchanged)
-        .map(|((write, name), unchanged)| {
-            let written = write.is_some() || restoring.contains(&format!("gold.{name}"));
+        .map(|(write, unchanged)| {
+            let written = write.is_some();
             (!(written && *unchanged)).then_some(written)
         })
         .collect()
@@ -161,7 +167,7 @@ fn written(
 
 /// For each table of `writes`, whether the run's write of it changes no row of gold, given
 /// whether the table held no row before the run (`empty`): an append of no row, or any
-/// write, a restore included, of a table that held no row and holds none after. DuckLake
+/// write of a table that held no row and holds none after. DuckLake
 /// commits no snapshot for them.
 fn changing_nothing(world: &World, writes: &[Write], empty: &[bool]) -> Vec<bool> {
     let now = emptiness(world);
@@ -189,29 +195,8 @@ fn emptiness(world: &World) -> Vec<bool> {
         .collect()
 }
 
-/// The tables the pending records of `world` list that `before` pins at a version, which
-/// the next run restores (MG-REQ-0902.3).
-fn restoring(world: &World, before: Option<&View>) -> BTreeSet<String> {
-    let files: &dyn mergus_ports::FileSystem = &*world.files;
-    let pinned: BTreeSet<&String> = before
-        .map(|view| &view.manifest.tables)
-        .into_iter()
-        .flatten()
-        .filter(|table| table.data_version.is_some())
-        .map(|table| &table.physical)
-        .collect();
-    catalog(files)
-        .pending(ENVIRONMENT)
-        .unwrap()
-        .into_iter()
-        .flat_map(|record| record.tables)
-        .filter(|table| pinned.contains(table))
-        .collect()
-}
-
 /// Checks that every table at level A the publication of `after` kept, where `kept` says,
-/// restored or not, reads at its new pin the rows it read at its pin in `before`
-/// (MG-REQ-0902.1).
+/// reads at its new pin the rows it read at its pin in `before`.
 fn check_kept_rows(
     world: &World,
     before: Option<&View>,

@@ -11,9 +11,9 @@ use std::time::Duration;
 use common::{manifest, manifest_id, table};
 use mergus_catalog::{
     CatalogStore, DEFAULT_ROLLBACK_WINDOW, FreshnessError, TableData, TokenError, data_token,
-    freshness, parse_rfc3339, readable_until, rfc3339, seal, stale_at,
+    freshness, parse_rfc3339, readable_until, rfc3339, seal,
 };
-use mergus_contracts::generated::mergus_manifest_v1::{Freshness, HealthStatus, TableLevel};
+use mergus_contracts::generated::mergus_manifest_v1::{HealthStatus, TableLevel};
 use mergus_ports::Timestamp;
 use mergus_sim::SimFileSystem;
 use serde_json::Value;
@@ -194,29 +194,6 @@ fn mg_req_0259_a_wrong_duration_is_refused() {
             Err(FreshnessError::Duration(wrong.to_owned())),
             "{wrong}"
         );
-    }
-}
-
-#[test]
-fn mg_req_1121_freshness_of_an_entry_judged_later() {
-    let member = |data_as_of: Option<&str>, fresh: Option<&str>| Freshness {
-        data_as_of: data_as_of.map(str::to_owned),
-        fresh: fresh.map(str::to_owned),
-    };
-    let six = Some("2026-11-29T06:00:00.000Z");
-    assert!(
-        !stale_at(&member(six, Some("6h")), noon(0)),
-        "equal is not older"
-    );
-    assert!(stale_at(&member(six, Some("6h")), noon(SECOND / 1_000)));
-    assert!(stale_at(&member(six, Some("359m")), noon(0)));
-    for unjudged in [
-        member(None, Some("1h")),
-        member(six, None),
-        member(six, Some("6x")),
-        member(Some("yesterday"), Some("1h")),
-    ] {
-        assert!(!stale_at(&unjudged, noon(100 * HOUR)), "{unjudged:?}");
     }
 }
 

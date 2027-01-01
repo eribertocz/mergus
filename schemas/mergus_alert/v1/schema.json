@@ -74,7 +74,7 @@
       "type": "string"
     },
     "cause": {
-      "description": "The probable cause: the English catalog title of `code`, or `test <test> failed` for a blocking test.",
+      "description": "The probable cause: the English catalog title of `code`, or `test <test> failed` for a blocking test; for a table that raw lacks, also since when it fails and the date of the data that the reports show (MG-REQ-0754.3).",
       "type": "string"
     },
     "affected_tables": {

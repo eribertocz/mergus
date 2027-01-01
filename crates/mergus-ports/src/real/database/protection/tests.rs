@@ -151,6 +151,7 @@ fn refused_before_any_statement() {
         metadata: format!("postgres:{insecure}"),
         data_path: user_cache.join("data").display().to_string(),
         encrypted: false,
+        writer: None,
     };
     let error = connection
         .attach_ducklake(&catalog, &mergus_ports::DuckLakeAccess::default())

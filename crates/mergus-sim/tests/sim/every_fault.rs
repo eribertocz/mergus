@@ -138,6 +138,7 @@ fn catalog() -> DuckLakeCatalog {
         metadata: "metadata.ducklake".to_owned(),
         data_path: "data/".to_owned(),
         encrypted: false,
+        writer: None,
     }
 }
 

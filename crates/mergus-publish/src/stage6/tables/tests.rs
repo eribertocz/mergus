@@ -1,5 +1,7 @@
 //! The entries that stage 6 starts from.
 
+use mergus_sim::SimFileSystem;
+
 use super::*;
 
 /// An entry at `/before`, not encrypted, of data of `before`, without a target.
@@ -46,7 +48,8 @@ fn mg_req_0259_only_entries_of_prod_keep_their_target() {
     };
     let names = ["skipped", "copied", "reused", "kept"];
     let declared: Members = names.map(|name| (name.to_owned(), declared.clone())).into();
-    let gold = tables.gold("/gold", true, &declared);
+    let files = SimFileSystem::new();
+    let gold = tables.gold(&files, ("/gold", true), &declared);
     let found: Vec<_> = gold
         .iter()
         .map(|table| {

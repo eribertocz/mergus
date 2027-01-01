@@ -125,10 +125,9 @@ pub fn run(root: &Path, args: &[&str]) -> (Vec<Value>, Option<i32>, String) {
     mergus(root, &all)
 }
 
-/// The events the command `args`, given `--json`, printed in `root`, its exit code and its
-/// standard error.
+/// Runs `mergus <args>` in `root`: what it prints, its exit code and what it says apart.
 #[cfg(test)]
-pub fn mergus(root: &Path, args: &[&str]) -> (Vec<Value>, Option<i32>, String) {
+pub fn said(root: &Path, args: &[&str]) -> (String, Option<i32>, String) {
     let command = ProcessCommand {
         program: env!("CARGO_BIN_EXE_mergus").to_owned(),
         args: args.iter().map(|arg| (*arg).to_owned()).collect(),
@@ -138,13 +137,22 @@ pub fn mergus(root: &Path, args: &[&str]) -> (Vec<Value>, Option<i32>, String) {
         clear_env: false,
     };
     let output = RealProcess.run(&command).unwrap();
-    let events = String::from_utf8(output.stdout)
-        .unwrap()
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    (events, output.code, stderr)
+    (
+        String::from_utf8(output.stdout).unwrap(),
+        output.code,
+        stderr,
+    )
+}
+
+/// The events the command `args`, given `--json`, printed in `root`, its exit code and its
+/// standard error.
+#[cfg(test)]
+pub fn mergus(root: &Path, args: &[&str]) -> (Vec<Value>, Option<i32>, String) {
+    let (stdout, code, stderr) = said(root, args);
+    let events = stdout.lines();
+    let events = events.map(|line| serde_json::from_str(line).unwrap());
+    (events.collect(), code, stderr)
 }
 
 /// The text of each cell of the rows of `preview`, the result of `mergus preview --json`;

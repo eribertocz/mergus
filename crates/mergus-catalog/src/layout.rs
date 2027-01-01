@@ -14,9 +14,6 @@ const ENVIRONMENTS: &str = "envs";
 /// The file name of the pointer of an environment.
 const LATEST: &str = "latest";
 
-/// The directory of the pending records of an environment (MG-REQ-0902.2).
-const PENDING: &str = "pending";
-
 /// The directory of the withdrawn markers of an environment (MG-REQ-0256).
 const WITHDRAWN: &str = "withdrawn";
 
@@ -74,13 +71,6 @@ pub(crate) fn environment(environment: &str) -> [String; 2] {
 /// The file name of the pointer in the directory of its environment.
 pub(crate) const fn latest() -> &'static str {
     LATEST
-}
-
-/// The parts of the directory of the pending records of `environment` under the catalog
-/// root: `envs/<encoded environment>/pending`.
-pub(crate) fn pending(environment: &str) -> [String; 3] {
-    let [envs, name] = self::environment(environment);
-    [envs, name, PENDING.to_owned()]
 }
 
 /// The parts of the withdrawn marker of the manifest `id` in `environment` under the catalog

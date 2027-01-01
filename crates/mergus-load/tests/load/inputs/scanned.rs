@@ -52,7 +52,6 @@ fn mg_req_0718_bytes_scanned_are_of_the_computed_steps_only() {
     let inputs = world.inputs(&project, &plan);
     assert_eq!(inputs.scanned(&plan), ["raw.sales", "raw.seed__countries"]);
     let mut work = Work {
-        extractions: inputs.extractions(),
         raw_snapshot: None,
         models: world.probes(&project, &Arc::new(Mutex::new(Vec::new()))),
         bytes_scanned: None,

@@ -3,6 +3,7 @@
 
 mod decisions;
 mod driver;
+mod loads;
 mod safety;
 #[path = "../../../mergus-load/tests/load/simulation.rs"]
 mod simulation;

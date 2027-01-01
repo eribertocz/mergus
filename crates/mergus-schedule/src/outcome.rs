@@ -3,16 +3,13 @@
 //! schedule.
 
 use mergus_contracts::{Text, text};
-use std::time::Duration;
 
 use mergus_catalog::rfc3339;
-use mergus_ports::{Random, Timestamp};
+use mergus_ports::{RETRIES, Random, Timestamp, retry_wait};
 use mergus_publish::add;
 
 use super::state::{Retry, ScheduleState};
 
-/// The wait before the first retry; each next one waits twice as long (MG-REQ-0736.1).
-const FIRST_WAIT: Duration = Duration::from_secs(60);
 /// The exit code of a cancelled run, which is not a failure (MG-REQ-0737.1).
 const CANCELLED: i32 = 7;
 
@@ -20,7 +17,8 @@ const CANCELLED: i32 = 7;
 /// the lines of its decisions: the end, then the retry planned (MG-REQ-0748.5). A run that ends with 3 or 4 and has retries left plans its retry
 /// after 1, 2 or 4 minutes times a factor from 0.8 to 1.2 drawn from `random`, and counts
 /// nothing yet; else 0 sets the count of failed runs to 0, 7 leaves it, and any other end adds
-/// one (MG-REQ-0736.4, MG-REQ-0737.1).
+/// one (MG-REQ-0736.4, MG-REQ-0737.1). A run whose loads failed tried them again itself, and says
+/// nothing of the models: it plans no retry and counts nothing (MG-REQ-0736.5, MG-REQ-0737.4).
 pub(super) fn ended(
     state: &mut ScheduleState,
     code: Option<i32>,
@@ -35,10 +33,16 @@ pub(super) fn ended(
         Some(code) => text!("schedule-ended", code),
         None => text!("schedule-ended-by-signal"),
     }];
+    if run
+        .as_ref()
+        .is_some_and(|run| run.loads || run.loads_failed)
+    {
+        return lines;
+    }
     match (code, run) {
         (Some(3 | 4), Some(run)) if run.retries_left > 0 => {
-            let attempt = super::tick::RETRIES.saturating_sub(run.retries_left).min(2);
-            let at = add(now, wait(attempt, random));
+            let attempt = RETRIES.saturating_sub(run.retries_left);
+            let at = add(now, retry_wait(attempt, random));
             lines.push(text!(
                 "schedule-retry-planned",
                 at = rfc3339(at),
@@ -58,14 +62,7 @@ pub(super) fn ended(
     lines
 }
 
-/// The wait before the retry after attempt `attempt`, counted from 0: `2^attempt` minutes
-/// times a factor from 0.8 to 1.2 (MG-REQ-0736.1).
-fn wait(attempt: u32, random: &dyn Random) -> Duration {
-    let per_mille = 800 + u32::try_from(random.next_u64() % 401).unwrap_or_default();
-    (FIRST_WAIT * (1 << attempt)) * per_mille / 1000
-}
-
-/// Pauses the schedule of `state` once its consecutive failed runs reach `pause_after`, and
+/// Pauses the computing of models of `state`, and not the loads (MG-REQ-0737.4), once its consecutive failed runs reach `pause_after`, and
 /// marks the brake's incident to record; returns the line of the decision (MG-REQ-0737).
 pub(super) fn brake(state: &mut ScheduleState, pause_after: u32) -> Option<Text> {
     if state.paused || pause_after == 0 || state.failed_runs < pause_after {

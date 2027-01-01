@@ -2,23 +2,26 @@
 //! written (MG-REQ-1345).
 
 use std::path::Path;
+use std::time::Duration;
 
 use crate::commands::diagnostic::source_diagnostic;
 use mergus_contracts::generated::mergus_manifest_v1::TableLevel;
 use mergus_cycle::{
     ReadError, check_places, project_diagnostic, secret_diagnostic, warning_diagnostic,
 };
+use mergus_ops::long_loads;
 use mergus_ports::FileSystem;
 use mergus_project::{
-    Configuration, Layout, LayoutError, Model, ReadProject, SecretForm, read_configuration,
-    read_layout, read_model_options,
+    Configuration, Layout, LayoutError, Model, ReadProject, SecretForm, Source, key_line,
+    read_configuration, read_layout, read_model_options,
 };
 use mergus_publish::{Guarantee, TableMode, gold_capabilities, guarantee, table_level};
 use mergus_quality::model_tests;
 use mergus_security::Reference;
-use mergus_source::check_sources;
+use mergus_source::{check_sources, declared_tables};
 
 use crate::commands::error::CommandError;
+use crate::commands::ops::settings;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -47,10 +50,11 @@ pub(crate) fn validate(
     let root = project::find(ports.environment, ports.files)?;
     let mut diagnostics = Vec::new();
     let (layout, configuration) = stage_1(ports, &root, &mut diagnostics)?;
-    if configuration.is_some() {
+    if let Some(configuration) = &configuration {
         diagnostics.extend(secret_files(ports, &root)?);
+        diagnostics.extend(long_without_key(ports, &root, configuration));
     }
-    if let Some(read) = whole_project(ports, &root, run_id, &mut diagnostics)
+    if let Some(read) = whole_project(ports, (&root, layout.as_ref()), run_id, &mut diagnostics)
         // MG-REQ-1323: `MG-0718` needs a clean project.
         && diagnostics.iter().all(|found| found.warning)
     {
@@ -91,6 +95,59 @@ fn secret_files(ports: &Ports<'_>, root: &Path) -> Result<Vec<Diagnostic>, Comma
     Ok(found)
 }
 
+/// The code of a table without `key` whose load takes long (MG-REQ-0469.3).
+const LONG_WITHOUT_KEY: &str = "MG-0430";
+
+/// The least time that a load takes long: a person waits for it again when it is interrupted.
+const LONG: Duration = Duration::from_mins(10);
+
+/// The warning of each table of a database without `key` whose last load took [`LONG`] or more:
+/// when a load of it is interrupted, the next one begins again (MG-REQ-0469.3). Operations that
+/// cannot be read say nothing.
+fn long_without_key(
+    ports: &Ports<'_>,
+    root: &Path,
+    configuration: &Configuration,
+) -> Vec<Diagnostic> {
+    let databases = configuration.sources.iter();
+    let databases = databases.filter(|source| source.file.value["kind"] == "database");
+    let without: Vec<(&Source, String)> = databases
+        .flat_map(|source| {
+            let tables = declared_tables(source).into_iter();
+            let tables = tables.filter(|table| table.key.is_empty());
+            tables.map(move |table| (source, table.name))
+        })
+        .collect();
+    if without.is_empty() {
+        return Vec::new();
+    }
+    let long = ports.operations().ok().and_then(|database| {
+        let settings = settings(ports, root).ok()?;
+        long_loads(database, ports.files, &settings, (ports.env, LONG)).ok()
+    });
+    let long = long.unwrap_or_default();
+    let found = without.into_iter();
+    let found =
+        found.filter(|(source, table)| long.contains(&(source.name.clone(), table.clone())));
+    found
+        .map(|(source, table)| {
+            let text = ports.files.read(&root.join(&source.file.path)).ok();
+            let text = text.and_then(|bytes| String::from_utf8(bytes).ok());
+            let line = text.and_then(|text| key_line(&text, &["tables", &table]));
+            let message = text!(
+                "runtime-long-without-key",
+                table,
+                source = &source.name,
+                minutes = LONG.as_secs() / 60
+            );
+            Diagnostic {
+                location: Some(Location::at(&source.file.path, line.or(Some(1)))),
+                ..Diagnostic::warning_of_code(LONG_WITHOUT_KEY, message)
+            }
+        })
+        .collect()
+}
+
 /// Runs the checks of stage 1 that read only the files of the project at `root` and adds
 /// their problems to `diagnostics`; returns its layout and its configuration, each when it is
 /// valid. No secret is resolved and no process started.
@@ -121,18 +178,18 @@ pub(crate) fn stage_1(
     Ok((layout, configuration))
 }
 
-/// Reads the whole project at `root`, its `.py` models with the project's Python, and adds
+/// Reads the whole project at `root`, of the layout `layout` when it has a valid one, its `.py` models with the project's Python, and adds
 /// to `diagnostics` each problem they do not have yet: those of the `.py` models and of
 /// `lib/` among them (MG-REQ-0687). When it reads, adds the Python functions its models apply
 /// to rows (MG-REQ-0689), and returns the project. When the Python cannot be started, the
 /// warning `MG-0719` comes first, and the `.py` models are not read (MG-REQ-0731.5).
 pub(crate) fn whole_project(
     ports: &Ports<'_>,
-    root: &Path,
+    (root, layout): (&Path, Option<&Layout>),
     run_id: &str,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<ReadProject> {
-    let python = crate::commands::freshness::project_python(ports, root, run_id)
+    let python = crate::commands::freshness::python_of(ports, (root, layout), run_id)
         .map_err(|warning| diagnostics.push(*warning))
         .ok()
         .flatten();
@@ -142,7 +199,7 @@ pub(crate) fn whole_project(
         python: python.as_deref(),
         database: ports.database,
     };
-    match mergus_cycle::read_project(&read_ports, root) {
+    match mergus_cycle::read_laid_out(&read_ports, root, layout.cloned()) {
         Ok(read) => {
             diagnostics.extend(read.warnings.iter().map(warning_diagnostic));
             Some(read)

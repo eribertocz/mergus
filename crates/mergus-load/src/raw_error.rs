@@ -32,6 +32,8 @@ pub enum RawError {
     Storage(#[from] AdapterError),
     /// The marks of the loads, `mergus.loads`, could not be written or read (MG-REQ-0542).
     Registry(AdapterError),
+    /// What the loads keep until it is in the store could not be deleted (MG-REQ-0469.4).
+    Kept(PortError),
 }
 
 impl RawError {
@@ -51,6 +53,7 @@ impl RawError {
             Self::Storage(error) => Some(store_code(error).unwrap_or("MG-0506")),
             Self::MissingConnection(_) => Some("MG-0507"),
             Self::Registry(error) => port_code(error),
+            Self::Kept(error) => error.code(),
         }
     }
 }
@@ -67,6 +70,7 @@ impl Told for RawError {
             Self::Rows { table, error } => text!("load-rows", table, error = error.to_string()),
             Self::Storage(error) => text!("load-storage", error),
             Self::Registry(error) => text!("load-registry", error),
+            Self::Kept(error) => text!("load-parts", error = error.text::<Text, _>()),
         }
     }
 }

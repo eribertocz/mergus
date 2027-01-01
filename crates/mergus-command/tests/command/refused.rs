@@ -5,6 +5,7 @@
 use mergus_command::args::{parse, wants_version};
 use mergus_command::{Command, Presentation};
 use mergus_contracts::Language;
+use mergus_project::VersionName;
 
 /// The words of `line`, split at its spaces.
 fn words(line: &str) -> Vec<String> {
@@ -131,6 +132,35 @@ fn mg_req_0233_1_a_forced_run_gives_its_reason() {
     assert_eq!(forced("").unwrap_err(), wrong);
     assert!(refused("run --force-schema").contains("needs the argument `--reason`"));
     assert!(refused("run --reason=x").contains("needs the argument `--force-schema`"));
+}
+
+/// The reason is of what a person forces, or of the tables that a run goes on without, each given
+/// by itself.
+#[test]
+fn mg_req_0755_1_going_on_without_tables_takes_a_reason() {
+    assert_eq!(refused("run --without raw.stock --reason=late"), "");
+    let line = words("run --without raw.stock --without rates");
+    let run = parse(&line).unwrap();
+    assert_eq!(run.values("--without"), ["raw.stock", "rates"]);
+}
+
+#[test]
+fn mg_req_0552_3_a_version_is_a_number_a_day_or_a_time() {
+    use mergus_command::values::version;
+    assert_eq!(version("41"), Some(VersionName::Number(41)));
+    let day = VersionName::Day("2026-12-26".to_owned());
+    assert_eq!(version("2026-12-26"), Some(day));
+    assert_eq!(
+        version("1970-01-01T01:00:01+01:00"),
+        Some(VersionName::Instant(1_000_000_000))
+    );
+    for wrong in ["", "yesterday", "-1", "2026-13-01", "9223372036854775808"] {
+        assert_eq!(version(wrong), None, "{wrong}");
+    }
+    // `audit` takes a time alone, and `preview` any of the three.
+    assert_eq!(refused("preview intermediate.a --at=41"), "");
+    assert!(refused("preview intermediate.a --at=yesterday").contains("yesterday"));
+    assert!(refused("audit sales --at=41").contains("RFC 3339"));
 }
 
 #[test]

@@ -309,3 +309,31 @@ fn mg_req_1431_1_a_secret_is_never_guessed() {
     assert!(Guessed.fill_secret(&mut bytes).is_err());
     assert_eq!(bytes, [0; 4]);
 }
+
+/// Draws always the same number.
+struct Same(u64);
+
+impl Random for Same {
+    fn next_u64(&self) -> u64 {
+        self.0
+    }
+
+    fn fill(&self, _: &mut [u8]) {}
+}
+
+/// 1, 2 and 4 minutes, and never more, times a factor from 0.8 to 1.2.
+#[test]
+fn mg_req_0736_1_the_wait_before_a_retry_doubles() {
+    for (attempt, drawn, seconds) in [
+        (0, 0, 48),
+        (0, 200, 60),
+        (0, 400, 72),
+        (0, 401, 48),
+        (1, 200, 120),
+        (2, 200, 240),
+        (3, 200, 240),
+    ] {
+        let wait = mergus_ports::retry_wait(attempt, &Same(drawn));
+        assert_eq!(wait, Duration::from_secs(seconds), "{attempt} {drawn}");
+    }
+}

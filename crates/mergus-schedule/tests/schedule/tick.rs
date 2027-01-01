@@ -36,6 +36,7 @@ fn schedule(triggers: Vec<Trigger>) -> Schedule {
 fn source(name: &str, source: &str, minutes: u64) -> Trigger {
     Trigger {
         name: name.to_owned(),
+        load: None,
         kind: TriggerKind::Source {
             source: source.to_owned(),
             every: Duration::from_secs(minutes * 60),
@@ -158,6 +159,7 @@ fn mg_req_0735_selections_are_united() {
     let fresh = vec![table("orders", true)];
     let mut state = ScheduleState {
         paused: true,
+        loads_paused: true,
         ..ScheduleState::default()
     };
     let fired = SourceCheck::Fired(Vec::new());
@@ -174,7 +176,7 @@ fn mg_req_0735_selections_are_united() {
     // The `source` trigger waits for its `every` before the next check.
     assert!(due_checks(&state, &schedule, minute(1)).is_empty());
     assert_eq!(due_checks(&state, &schedule, minute(5)).len(), 1);
-    state.paused = false;
+    (state.paused, state.loads_paused) = (false, false);
     let resumed = Tick {
         now: minute(1),
         ..paused

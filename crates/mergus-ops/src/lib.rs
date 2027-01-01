@@ -55,6 +55,7 @@ mod lineage;
 mod load;
 mod lock;
 mod log;
+mod long_loads;
 mod report;
 mod retention;
 mod run_state;
@@ -80,13 +81,14 @@ pub use lineage::{Direction, LoadedNames, Traced, lineage};
 pub use load::JournalLines;
 pub use lock::{JournalLock, journal_locked};
 pub use log::{Code, Field, Level, Log, Name, log_line};
+pub use long_loads::long_loads;
 pub use report::{
     CANCELLED, NO_GOLD, NOTHING_TO_PUBLISH, Planned, read_report, run_report, write_report,
 };
 pub use run_state::{CurrentStep, RunState, run_state};
 pub use schedule::{Changed, read_schedule, update_schedule};
 pub use settings::{DEFAULT_DETAIL_DAYS, DEFAULT_SUMMARY_MONTHS, OpsPlace, OpsSettings, Retention};
-pub use status::{Checked, status};
+pub use status::{Checked, MissingTable, status};
 pub use store::OpsStore;
 pub use time::{day, rfc3339};
 pub use why::{EarlierRun, NewestRun, RunStep, newest_run};

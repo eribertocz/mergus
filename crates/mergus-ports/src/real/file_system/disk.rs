@@ -10,7 +10,40 @@ pub(super) fn of(path: &Path) -> Disk {
     let real = path
         .ancestors()
         .find_map(|folder| std::fs::canonicalize(folder).ok());
-    system::of(&real.unwrap_or_else(|| PathBuf::from(path)))
+    let real = real.unwrap_or_else(|| PathBuf::from(path));
+    Disk {
+        free: free(&real),
+        ..system::of(&real)
+    }
+}
+
+/// The bytes the running user can still write on the disk of `path`, which exists.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn free(path: &Path) -> Option<u64> {
+    let found = nix::sys::statvfs::statvfs(path).ok()?;
+    // Their types are not the same on every system.
+    let blocks = u128::from(found.blocks_available());
+    u64::try_from(blocks * u128::from(found.fragment_size())).ok()
+}
+
+/// The bytes that can still be written on the disk of `path`, which exists: of the disks mounted
+/// above it, the nearest one. Windows gives the path as `\\?\C:\folder`, and the disk as `C:\`.
+#[cfg(windows)]
+fn free(path: &Path) -> Option<u64> {
+    let shown = path.to_string_lossy();
+    let path = Path::new(shown.strip_prefix(r"\\?\").unwrap_or(&shown));
+    let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
+    disks
+        .iter()
+        .filter(|disk| path.starts_with(disk.mount_point()))
+        .max_by_key(|disk| disk.mount_point().components().count())
+        .map(sysinfo::Disk::available_space)
+}
+
+/// No other system says it.
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+fn free(_: &Path) -> Option<u64> {
+    None
 }
 
 /// `kind` when it is a file system of the network.
@@ -78,6 +111,7 @@ mod system {
         Some(Disk {
             network: network(kind),
             encrypted: encrypted(&blocks.join(device), 0),
+            free: None,
         })
     }
 
@@ -216,8 +250,25 @@ mod system {
             let files = crate::real::RealFileSystem;
             for path in ["/", "/not-there/data"] {
                 let told = files.disk(Path::new(path));
+                assert!(told.free.is_some_and(|free| free > 0), "{path}");
+                let told = Disk { free: None, ..told };
                 assert_eq!(Some(told), there, "{path}");
             }
+        }
+
+        /// MG-REQ-0469.5: the room is the one that the system says, which other programs change a
+        /// little meanwhile.
+        #[test]
+        fn mg_req_0469_5_the_room_of_a_disk_is_what_the_system_says() {
+            let said = std::process::Command::new("stat")
+                .args(["--file-system", "--format=%a %S", "/"])
+                .output()
+                .unwrap();
+            let said = String::from_utf8(said.stdout).unwrap();
+            let (blocks, size) = said.trim().split_once(' ').unwrap();
+            let said = blocks.parse::<u64>().unwrap() * size.parse::<u64>().unwrap();
+            let told = super::super::free(Path::new("/")).unwrap();
+            assert!(told.abs_diff(said) < said / 4, "{told} and {said}");
         }
     }
 }
@@ -241,6 +292,7 @@ mod system {
         Disk {
             network,
             encrypted: of_system.then(file_vault).flatten(),
+            free: None,
         }
     }
 
@@ -272,6 +324,7 @@ mod system {
         Disk {
             network: far.then(|| "SMB".to_owned()),
             encrypted: None,
+            free: None,
         }
     }
 }

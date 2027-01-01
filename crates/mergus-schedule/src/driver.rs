@@ -2,6 +2,8 @@
 //! directory, a tick at second 0 of every minute, at most one child run at a time, and the
 //! signals that stop it.
 
+mod lines;
+
 use mergus_contracts::{Text, text};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -12,11 +14,9 @@ use mergus_load::SourceCheck;
 use mergus_ports::{
     CancelToken, Child, Clock, FileLock, FileSystem, ProcessCommand, Random, Spawner, Timestamp,
 };
-use serde_json::Value;
 
 use super::child::{next_minute, start_error, stream};
-use super::decision::{TableDecision, ran};
-use super::outcome;
+use super::decision::ran;
 use super::state::{InProgress, ScheduleFiles, ScheduleState};
 use super::tick::{Tick, due_checks, recorded, tick};
 use super::{ScheduleError, ScheduleWorld};
@@ -81,6 +81,15 @@ struct Running {
     child: Box<dyn Child>,
     lines: mpsc::Receiver<String>,
     interrupted: bool,
+}
+
+/// The run to start.
+struct Wanted {
+    reasons: Vec<String>,
+    selection: Vec<String>,
+    retries_left: u32,
+    /// Whether it is a `mergus load`.
+    loads: bool,
 }
 
 impl Scheduler<'_> {
@@ -183,7 +192,10 @@ impl Scheduler<'_> {
                     if run.run_id.is_some() {
                         state.last_run_id.clone_from(&run.run_id);
                     }
-                    state.failed_runs = state.failed_runs.saturating_add(1);
+                    // MG-REQ-0737.4: what only loads says nothing of the models.
+                    if !run.loads {
+                        state.failed_runs = state.failed_runs.saturating_add(1);
+                    }
                     None
                 }
             }
@@ -221,13 +233,7 @@ impl Scheduler<'_> {
         let fresh = self.fresh(now, out);
         self.breaches(&fresh, out);
         let gold = self.gold(out);
-        if foreign
-            .as_deref()
-            .is_some_and(|run_id| !self.world.run_alive(run_id))
-        {
-            *foreign = None;
-            self.update(|state| state.run_in_progress = None)?;
-        }
+        self.forget_ended(foreign)?;
         let leased = !child && foreign.is_none() && self.world.live_lease(now).is_some();
         let busy = child || foreign.is_some() || leased;
         let checks = self.source_checks(&schedule, now)?;
@@ -246,8 +252,23 @@ impl Scheduler<'_> {
         let Some((reasons, selection)) = decision.start else {
             return Ok(None);
         };
-        let started = (reasons, selection, decision.retries_left);
-        self.start(now, started, &decision.reached, out).map(Some)
+        let wanted = Wanted {
+            reasons,
+            selection,
+            retries_left: decision.retries_left,
+            loads: decision.loads,
+        };
+        self.start(now, wanted, &decision.reached, out).map(Some)
+    }
+
+    /// Forgets the run `foreign`, that an earlier scheduler left, once it ended.
+    fn forget_ended(&self, foreign: &mut Option<String>) -> Result<(), ScheduleError> {
+        let ended = |run_id: &str| !self.world.run_alive(run_id);
+        if foreign.as_deref().is_some_and(ended) {
+            *foreign = None;
+            self.update(|state| state.run_in_progress = None)?;
+        }
+        Ok(())
     }
 
     /// The checks of the `source` triggers due at `now`, done without the state lock
@@ -264,24 +285,20 @@ impl Scheduler<'_> {
             .collect())
     }
 
-    /// `mergus run --env <environment> --json --retries-left <n>`, then the run options and
-    /// `selection`, with the scheduler's own executable (MG-REQ-0748.4).
-    fn command(
-        &self,
-        selection: &[String],
-        retries_left: u32,
-    ) -> Result<ProcessCommand, ScheduleError> {
+    /// `mergus run --env <environment> --json --retries-left <n>`, then the run options and its
+    /// selection, with the scheduler's own executable (MG-REQ-0748.4); or `mergus load`, which
+    /// tries again by itself (MG-REQ-0736.5).
+    fn command(&self, wanted: &Wanted) -> Result<ProcessCommand, ScheduleError> {
         let exe = self.ports.spawner.current_exe().map_err(start_error)?;
-        let mut args = vec![
-            "run".to_owned(),
-            "--env".to_owned(),
-            self.files.environment.clone(),
-            "--json".to_owned(),
-            "--retries-left".to_owned(),
-            retries_left.to_string(),
-        ];
+        let name = if wanted.loads { "load" } else { "run" };
+        let environment = self.files.environment.as_str();
+        let args = [name, "--env", environment, "--json"].map(str::to_owned);
+        let mut args = args.to_vec();
+        if !wanted.loads {
+            args.extend(["--retries-left".to_owned(), wanted.retries_left.to_string()]);
+        }
         args.extend(self.run_options.iter().cloned());
-        args.extend(selection.iter().cloned());
+        args.extend(wanted.selection.iter().cloned());
         Ok(ProcessCommand {
             program: exe.display().to_string(),
             args,
@@ -290,16 +307,22 @@ impl Scheduler<'_> {
         })
     }
 
-    /// Starts the run of `selection` (MG-REQ-0748.4) and records it in progress, with the
+    /// Starts the run that is `wanted` (MG-REQ-0748.4) and records it in progress, with the
     /// tables it reaches as run.
     fn start(
         &self,
         now: Timestamp,
-        (reasons, selection, retries_left): (Vec<String>, Vec<String>, u32),
+        wanted: Wanted,
         reached: &[String],
         out: &mut dyn ScheduleOutput,
     ) -> Result<Running, ScheduleError> {
-        let command = self.command(&selection, retries_left)?;
+        let command = self.command(&wanted)?;
+        let Wanted {
+            reasons,
+            selection,
+            retries_left,
+            loads,
+        } = wanted;
         let mut child = self.ports.spawner.spawn(&command).map_err(start_error)?;
         let pid = child.id();
         let shown = reasons.iter().map(|reason| recorded(reason)).collect();
@@ -312,88 +335,23 @@ impl Scheduler<'_> {
                 reasons: reasons.clone(),
                 selection: selection.clone(),
                 retries_left,
+                loads,
+                loads_failed: false,
             });
         })?;
         let lines = stream(child.as_mut());
         let reasons = mergus_contracts::Value::Listed(shown, "; ");
-        out.decision(&if selection.is_empty() {
-            text!("schedule-started", reasons)
-        } else {
-            text!(
-                "schedule-started-selection",
-                selection = selection.join(" "),
-                reasons
-            )
+        let selection = selection.join(" ");
+        out.decision(&match (loads, selection.is_empty()) {
+            (true, true) => text!("schedule-loading", reasons),
+            (true, false) => text!("schedule-loading-some", selection, reasons),
+            (false, true) => text!("schedule-started", reasons),
+            (false, false) => text!("schedule-started-selection", selection, reasons),
         });
         Ok(Running {
             child,
             lines,
             interrupted: false,
         })
-    }
-
-    /// Passes the lines the child wrote so far on, and records its `run_id`.
-    fn drain(&self, run: &Running, out: &mut dyn ScheduleOutput) -> Result<(), ScheduleError> {
-        while let Ok(line) = run.lines.try_recv() {
-            self.line(&line, out)?;
-        }
-        Ok(())
-    }
-
-    /// Passes every line left on, once the child ended.
-    fn drain_to_end(
-        &self,
-        run: &Running,
-        out: &mut dyn ScheduleOutput,
-    ) -> Result<(), ScheduleError> {
-        loop {
-            match run.lines.recv_timeout(POLL) {
-                Ok(line) => self.line(&line, out)?,
-                Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    // A grandchild may hold the pipe open; the run itself has ended.
-                    return Ok(());
-                }
-            }
-        }
-    }
-
-    fn line(&self, line: &str, out: &mut dyn ScheduleOutput) -> Result<(), ScheduleError> {
-        let started = serde_json::from_str::<Value>(line)
-            .ok()
-            .filter(|event| event["type"] == "run_started")
-            .and_then(|event| event["run_id"].as_str().map(str::to_owned));
-        if let Some(run_id) = started {
-            self.update(|state| {
-                let Some(run) = state.run_in_progress.as_mut() else {
-                    return;
-                };
-                run.run_id = Some(run_id.clone());
-                // The tables the run was started for carry its `run_id` (MG-REQ-0740.1).
-                for decision in state.decisions.values_mut() {
-                    if let TableDecision::Ran { at, run_id: id, .. } = decision
-                        && *at == run.started_at
-                    {
-                        *id = Some(run_id.clone());
-                    }
-                }
-            })?;
-        }
-        if self.json {
-            out.event(line);
-        }
-        Ok(())
-    }
-
-    /// Records the end of the child with `code`: a retry planned, or the count of failed runs
-    /// (MG-REQ-0736, MG-REQ-0737.1).
-    fn ended(&self, code: Option<i32>, out: &mut dyn ScheduleOutput) -> Result<(), ScheduleError> {
-        let now = self.ports.clock.now();
-        let random = self.ports.random;
-        let (lines, _) = self.update(|state| outcome::ended(state, code, now, random))?;
-        for line in &lines {
-            out.decision(line);
-        }
-        Ok(())
     }
 }

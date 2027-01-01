@@ -17,7 +17,7 @@ use crate::settings::OpsSettings;
 use crate::store::OpsStore;
 use crate::tables::REPORTS;
 
-/// The cause of a run that published nothing because every step was skipped
+/// The cause of a run that published nothing because its environment had everything already
 /// (MG-REQ-1106.2).
 pub const NOTHING_TO_PUBLISH: &str = "nothing_to_publish";
 
@@ -38,7 +38,8 @@ pub struct Planned {
     pub models: Vec<Model>,
     /// One object per gate checked.
     pub gates: Vec<Gate>,
-    /// Why a run that reported no error published nothing: [`CANCELLED`], [`NO_GOLD`], or the
+    /// Why a run that reported no error published nothing: [`CANCELLED`], [`NO_GOLD`],
+    /// [`NOTHING_TO_PUBLISH`], or the
     /// warning code that stopped publication.
     pub not_published: Option<String>,
 }

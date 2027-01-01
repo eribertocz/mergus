@@ -77,6 +77,7 @@ impl FileSystem for Recorded {
         Disk {
             network: Some("nfs4".to_owned()),
             encrypted: Some(true),
+            ..Disk::default()
         }
     }
 }

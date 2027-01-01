@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use mergus_command::Help;
 use mergus_contracts::generated::mergus_events_v1::{
-    CommandResult, Planned, SecretReference, Step, StoreOpen,
+    CommandResult, Loaded, Planned, SecretReference, Step, StoreOpen,
 };
 use mergus_contracts::generated::mergus_plan_v1::Stale;
 use mergus_contracts::{Text, ValidDocument};
@@ -74,6 +74,8 @@ pub enum Outcome {
         /// The manifest it published; `None` when the results stay as candidates in work.
         manifest_id: Option<String>,
     },
+    /// The tables of raw that `load` loaded, or with `--dry-run` would (MG-REQ-0756.2).
+    Loaded(Loaded),
     /// The manifest `promote` moved `prod` to (MG-REQ-1222.4).
     Promoted {
         /// The environment whose tables `prod` points to now.

@@ -7,12 +7,8 @@ use mergus_upkeep::{State, UpkeepError};
 
 use crate::support::{PROJECT, PUBLISHED, ROOT, project, text, write};
 
-/// A pending record without a state version.
-const RECORD: &str =
-    r#"{"manifest_id":"1111111111111111111111111111111a","run_id":"r08","tables":["gold.a"]}"#;
-
-/// That record in the published documents of the project.
-const PENDING: &str = "mergus/published/catalog/envs/prod/pending/r08.json";
+/// A manifest of the published documents.
+const MANIFEST: &str = "mergus/published/catalog/manifests/m.json";
 
 /// The marker of the version of the binary.
 const MARKED: &str = "{\"state_version\":2}";
@@ -27,11 +23,7 @@ fn state(files: &SimFileSystem) -> State<'_> {
 
 /// The project with state that no marker versions.
 fn old() -> SimFileSystem {
-    project(&[
-        ("code/project.toml", PROJECT),
-        ("mergus/published/catalog/manifests/m.json", "{}"),
-        (PENDING, RECORD),
-    ])
+    project(&[("code/project.toml", PROJECT), (MANIFEST, "{}")])
 }
 
 /// The error of the state of another version at `path`.
@@ -74,7 +66,7 @@ fn mg_req_1541_state_version_checked() {
         assert_eq!(text(&files, MARKER).unwrap(), marker);
     }
     assert!(told(&refused("a", 3)).contains("use a newer binary, or move `a` away"));
-    assert_eq!(text(&files, PENDING).unwrap(), RECORD);
+    assert_eq!(text(&files, MANIFEST).unwrap(), "{}");
     write(&files, MARKER, MARKED);
     assert_eq!(state.check(), Ok(()));
 }

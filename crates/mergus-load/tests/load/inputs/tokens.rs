@@ -7,22 +7,18 @@ use std::path::{Path, PathBuf};
 
 use mergus_contracts::{Text, text};
 use mergus_load::{
-    CatalogSecrets, InputError, InputPorts, ListedFile, RawError, RunInputs, SourceCheck,
-    TriggerCheck, Watermarks, attach_kind, catalog_connection, check_source, load_raw, open_store,
-    store_of,
+    CatalogSecrets, InputError, ListedFile, RawError, SourceCheck, TableState, TriggerCheck,
+    Watermarks, check_source, load_raw, open_store, store_of,
 };
 use mergus_ports::real::{RealClock, RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{
-    Database, DatabaseLocation, Environment, FileSystem, Operation, Place, PortError, PortName,
-    SqlValue, sql,
+    Clock as _, Database, DatabaseLocation, Environment, FileSystem, SqlValue, Timestamp, sql,
 };
 use mergus_project::Configuration;
-use mergus_security::{ExposeSecret as _, SecretRef};
-use mergus_sim::{SimEnvironment, SimFileSystem, SimKeychain};
-use mergus_source::{AttachedSource, DatabaseEngine, EngineIdentity, SourceCare};
+use mergus_sim::SimKeychain;
+use mergus_source::{AttachedSource, DatabaseEngine, EngineIdentity};
 use serde_json::json;
 
-use crate::inputs::world::{self, World};
 use crate::raw::on_disk::{clock, extension_unavailable, orders, scratch};
 use crate::raw::retention::configuration;
 
@@ -40,13 +36,14 @@ fn stored(dir: &Path) -> Configuration {
 
 /// Runs `read` with the ports a secret of the catalog is resolved through.
 #[cfg(test)]
-fn with_secrets<T>(read: impl FnOnce(&CatalogSecrets<'_>) -> T) -> T {
+pub(super) fn with_secrets<T>(read: impl FnOnce(&CatalogSecrets<'_>) -> T) -> T {
     let keychain = SimKeychain::new();
     read(&CatalogSecrets {
         environment: &RealEnvironment,
         keychain: &keychain,
         clock: clock(),
         witness: None,
+        writer: None,
     })
 }
 
@@ -54,8 +51,20 @@ fn with_secrets<T>(read: impl FnOnce(&CatalogSecrets<'_>) -> T) -> T {
 #[cfg(test)]
 pub(super) fn load(
     database: &RealDatabase,
-    (project, root): (&Configuration, &Path),
+    place: (&Configuration, &Path),
     id: &str,
+    rows: &[(i64, &str)],
+) -> Result<(), RawError> {
+    let start = Timestamp::from_unix_nanos(0);
+    load_from(database, place, (id, start), rows)
+}
+
+/// [`load`], of a load that began at `start` and ends now.
+#[cfg(test)]
+fn load_from(
+    database: &RealDatabase,
+    (project, root): (&Configuration, &Path),
+    (id, start): (&str, Timestamp),
     rows: &[(i64, &str)],
 ) -> Result<(), RawError> {
     let files = &RealFileSystem;
@@ -69,6 +78,7 @@ pub(super) fn load(
     };
     let mut load = orders(rows);
     id.clone_into(&mut load.load_id);
+    load.extracted_at = start;
     let clock = RealClock::new();
     load_raw((&mut store, None), &clock, &load, previous.as_ref(), &marks)?;
     Ok(())
@@ -133,7 +143,7 @@ fn mg_req_0711_1_a_token_is_the_last_load_that_changed_a_row() {
     let token = || {
         let inputs = BTreeSet::from(["raw.orders".to_owned()]);
         let tokens = with_check(&database, &project, &root, |check| {
-            check.raw_tokens(&[], &inputs).unwrap()
+            check.raw(&[], &inputs, None).unwrap().tokens
         });
         tokens["raw.orders"].clone()
     };
@@ -143,6 +153,29 @@ fn mg_req_0711_1_a_token_is_the_last_load_that_changed_a_row() {
     // A load without a changed row keeps the token.
     load(&database, place, "l3", &[]).unwrap();
     assert_eq!(token().as_deref(), Some("l2"));
+}
+
+/// Two loads that overlap: the one that began first ends last, and its rows are those that raw
+/// holds. The token is its id, although the other one began after it.
+#[test]
+fn mg_req_0711_1_the_load_that_ended_last_gives_the_token() {
+    let Some((database, project, root)) = first_load() else {
+        return;
+    };
+    let place = (&project, root.as_path());
+    let inputs = BTreeSet::from(["raw.orders".to_owned()]);
+    let token = || {
+        with_check(&database, &project, &root, |check| {
+            let tokens = check.raw(&[], &inputs, None).unwrap().tokens;
+            tokens["raw.orders"].clone()
+        })
+    };
+    let now = RealClock::new().now();
+    load_from(&database, place, ("newer", now), &[(1, "CL")]).unwrap();
+    assert_eq!(token().as_deref(), Some("newer"));
+    let before = Timestamp::from_unix_nanos(now.unix_nanos() - 3_600_000_000_000);
+    load_from(&database, place, ("older", before), &[(1, "BO")]).unwrap();
+    assert_eq!(token().as_deref(), Some("older"));
 }
 
 /// The check asks the source for its newest rows only when `mergus.loads` says that it was
@@ -283,111 +316,31 @@ fn mg_req_0711_2_the_tokens_before_a_load_need_no_store() {
     assert_eq!(known(&["raw.other"]), Some(BTreeMap::new()));
 }
 
-/// MG-REQ-1002: what does not attach is told by its kind alone.
+/// MG-REQ-0754.3: how each declared table goes, before its first load and after it.
 #[test]
-fn mg_req_1002_the_kind_of_a_failed_attach_is_told() {
-    let extension = PortError::ExtensionUnavailable {
-        extension: "hunter2".to_owned(),
-        host: "hunter2".to_owned(),
-        cache_dir: PathBuf::from("hunter2"),
-    };
-    let place = Place::new(PortName::FileSystem, Operation::Read, "hunter2");
-    let kinds = [
-        PortError::NotFound(place),
-        extension,
-        PortError::Refused {
-            said: "hunter2".to_owned(),
-            line: None,
-        },
-    ];
-    let told = kinds.map(|error| attach_kind(&error).to_string());
-    assert!(
-        told.iter().all(|text| !text.contains("hunter2")),
-        "{told:?}"
-    );
-    assert_eq!(told.iter().collect::<BTreeSet<_>>().len(), 3, "{told:?}");
-}
-
-/// MG-REQ-0704: a table that raw holds is read under the names and the types it has there, and one
-/// never loaded is not known.
-#[test]
-fn mg_req_0704_the_columns_of_a_loaded_table_are_those_of_raw() {
+fn mg_req_0754_3_how_each_table_goes_is_read_from_the_store() {
+    let empty = scratch();
+    let database = RealDatabase::new(&empty);
+    let inputs = BTreeSet::from(["raw.orders".to_owned()]);
+    let project = stored(&empty);
+    with_check(&database, &project, &empty, |check| {
+        let raw = check.raw(&[], &inputs, None).unwrap();
+        assert_eq!(
+            raw.tokens,
+            BTreeMap::from([("raw.orders".to_owned(), None)])
+        );
+        let (complete, states) = check.states(&[], None).unwrap();
+        let never = BTreeMap::from([("raw.orders".to_owned(), TableState::default())]);
+        assert_eq!((complete, states), (None, never));
+    });
     let Some((database, project, root)) = first_load() else {
         return;
     };
-    let store = with_secrets(|secrets| store_of(&project, &root, secrets, &RealFileSystem));
-    let store = store.unwrap();
-    let source = "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"app.duckdb\"\n\
-                  [tables.orders]\nkey = \"id\"\n[tables.visits]\nkey = \"id\"\n";
-    let world = World::new(&[
-        ("code/project.toml", "name = \"sales\"\n"),
-        ("code/sources/app.toml", source),
-        (
-            "code/sources/orders.model.yaml",
-            "pauta: 1\nname: raw.orders\nexternal: true\ncolumns: {id: int64, changed: string}\n",
-        ),
-        (
-            "code/models/orders.model.yaml",
-            "pauta: 1\nname: intermediate.orders\ninputs: {raw_orders: raw.orders}\n\
-             code: {duckdb: orders.sql}\ncolumns: {id: int64}\n",
-        ),
-        ("code/models/orders.sql", "SELECT id FROM raw_orders"),
-        (
-            "code/sources/visits.model.yaml",
-            "pauta: 1\nname: raw.visits\nexternal: true\ncolumns: {id: int64}\n",
-        ),
-        (
-            "code/models/visits.model.yaml",
-            "pauta: 1\nname: intermediate.visits\ninputs: {raw_visits: raw.visits}\n\
-             code: {duckdb: visits.sql}\ncolumns: {id: int64}\n",
-        ),
-        ("code/models/visits.sql", "SELECT id FROM raw_visits"),
-    ]);
-    let read = world.read();
-    let plan = world::plan(&read, &BTreeSet::new());
-    let ports = InputPorts {
-        database: &database,
-        files: &world.files,
-        clock: &world.clock,
-        random: &world.random,
-        environment: "dev",
-    };
-    let mut attach = |_: &mergus_project::Source, _: &SourceCare| panic!("nothing is attached");
-    let inputs = RunInputs::as_loaded(&ports, &read, &plan, Some(&store), &mut attach).unwrap();
-    let columns = inputs.columns();
-    assert!(!columns.contains_key("raw.visits"), "{columns:?}");
-    assert!(columns.keys().all(|name| name.starts_with("raw.orders")));
-    let names = world::column_names(&columns["raw.orders"]);
-    assert_eq!(names[0], "id BIGINT", "{names:?}");
-    assert!(names.contains(&"_load_id VARCHAR".to_owned()), "{names:?}");
-}
-
-/// MG-REQ-1002: the connection of a catalog in PostgreSQL is the value of its secret, and one in
-/// SQLite has none.
-#[test]
-fn mg_req_1002_the_connection_of_a_catalog_is_its_secret() {
-    let root = Path::new("/work/shop");
-    let files = SimFileSystem::new();
-    let secret = SecretRef::from_name("lake").unwrap().variable();
-    let keychain = SimKeychain::new();
-    let connection = |catalog: serde_json::Value, value: Option<&str>| {
-        let variables = value.map(|value| (secret.as_str(), value));
-        let environment = SimEnvironment::new(variables, None);
-        let secrets = CatalogSecrets {
-            environment: &environment,
-            keychain: &keychain,
-            clock: clock(),
-            witness: None,
-        };
-        let mut project = configuration(&[]);
-        project.project.value = json!({ "warehouse": { "catalog": catalog } });
-        let warehouse = project.warehouse(root);
-        catalog_connection(&warehouse, &secrets, &files, root)
-    };
-    let lake = json!("{ secret = \"lake\" }");
-    let found = connection(lake.clone(), Some("host=db")).unwrap().unwrap();
-    assert_eq!(found.expose_secret(), "host=db");
-    assert!(connection(json!("sqlite"), None).unwrap().is_none());
-    let missing = connection(lake, None);
-    assert!(matches!(missing, Err(InputError::Secret(_))));
+    with_check(&database, &project, &root, |check| {
+        let (complete, states) = check.states(&[], Some(&inputs)).unwrap();
+        assert_eq!(complete, None);
+        assert_eq!(states.len(), 1);
+        assert!(states["raw.orders"].loaded_at.is_some());
+        assert_eq!(states["raw.orders"].failing_since, None);
+    });
 }

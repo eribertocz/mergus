@@ -35,6 +35,7 @@ pub fn store_catalog(warehouse: &Warehouse, connection: Option<&str>) -> Option<
         metadata,
         data_path,
         encrypted: warehouse.encrypted,
+        writer: None,
     })
 }
 

@@ -1,14 +1,14 @@
 // size: one scenario: its draws, the two worlds it runs and the comparison of what they show
 //! MG-REQ-0198 and MG-REQ-0143: INV-04 under `mergus-sim`.
 //!
-//! Each seed draws the loads of `sales`, read by chunks, the commit after which the process
+//! Each seed draws the loads of `sales`, read by chunks, the write after which the process
 //! of each load crashes, if it does, and what its source does mid-extraction
 //! ([`faulty`], MG-REQ-0127): it fails at a read of the interrupted world, or, in a load
 //! that does not crash, returns partial data or changed rows in both worlds alike. After every load, the world that crashed or
 //! failed and resumed must show what an uninterrupted world shows: every row of `__changes`,
-//! finished or not, the rows readers see, the current table and `mergus.loads`. The crash falls
-//! after a commit of raw or ops, stores in memory: no port call writes, so the scenario lists
-//! no crash point (MG-REQ-0119).
+//! the rows readers see, the current table and `mergus.loads`. The crash falls after a write to
+//! the work folder or a commit of the store, both in memory, which the scenario counts itself: it
+//! lists no crash point (MG-REQ-0119).
 //!
 //! `cargo xtask simulation` chooses the seeds through the environment:
 //! `MERGUS_SIMULATION_FIRST_SEED` and `MERGUS_SIMULATION_SEEDS` (by default 16 seeds from 0),
@@ -28,6 +28,7 @@ use crate::incremental::fixture::{Row, attach, attach_after, declared, source};
 use crate::incremental::resume::{Snapshot, snapshot};
 use crate::incremental::world::{World, texts, versions};
 use crate::simulation::{Campaign, replay_command, simulate};
+use crate::work::Dies;
 
 /// The scenario of INV-04.
 const CAMPAIGN: Campaign = Campaign {
@@ -45,7 +46,7 @@ const REGRESSION_SEEDS: [u64; 1] = [4_608_102_607_500_001_924];
 struct ExactlyOnce;
 
 /// One load of `sales`: the rows the source holds, the chunk size, and a number that
-/// chooses after how many of the load's commits its process crashes; `None` never crashes.
+/// chooses after how many of the load's writes its process crashes; `None` never crashes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Load {
     rows: Vec<Row>,
@@ -192,7 +193,6 @@ fn apply(worlds: &mut Worlds, load: &Load) -> Result<(), Violation> {
         ..
     } = worlds;
     let source_of = |fault| faulty(attached(load, earlier), fault);
-    let before = commits(whole);
     let mut attached = source_of(shared);
     let uninterrupted = in_world(UNINTERRUPTED, || {
         whole.load(&mut attached, source, table, Some(load.chunk), None)
@@ -203,7 +203,7 @@ fn apply(worlds: &mut Worlds, load: &Load) -> Result<(), Violation> {
         let message = format!("the uninterrupted load failed: {error}");
         return Err(Violation::new(message));
     }
-    let made = commits(whole) - before;
+    let made = whole.work.writes();
     let load_in = |fault, crash| {
         let mut attached = source_of(fault);
         in_world(CRASHED, || {
@@ -223,20 +223,20 @@ fn apply(worlds: &mut Worlds, load: &Load) -> Result<(), Violation> {
 #[cfg(test)]
 /// The interrupted world's load: it crashes where the load says, fails where its source
 /// does, then resumes. `load_in` runs one attempt on a source with a fault, crashing after a
-/// number of commits when given.
+/// number of writes when given.
 fn interrupted(
     load: &Load,
     shared: SourceFault,
     made: usize,
-    mut load_in: impl FnMut(SourceFault, Option<usize>) -> Result<Loaded, Violation>,
+    mut load_in: impl FnMut(SourceFault, Option<Dies>) -> Result<Loaded, Violation>,
 ) -> Result<Loaded, Violation> {
     if let Some(crash) = load.crash
         && made > 0
     {
         let after = usize::try_from(crash % u64::try_from(made).unwrap()).unwrap();
-        if load_in(shared, Some(after))?.is_ok() {
+        if load_in(shared, Some(Dies::AfterWrites(after)))?.is_ok() {
             return Err(Violation::new(format!(
-                "the load did not crash after {after} of its {made} commits"
+                "the load did not crash after {after} of its {made} writes"
             )));
         }
     }
@@ -312,12 +312,6 @@ fn shown(world: &World) -> Shown {
     (snapshot(world), changes, results)
 }
 
-#[cfg(test)]
-/// The commits of the store.
-fn commits(world: &World) -> usize {
-    world.store.commits()
-}
-
 #[test]
 fn mg_req_0143_resume_is_exactly_once_under_the_simulator() {
     simulate(&CAMPAIGN, ExactlyOnce, &REGRESSION_SEEDS);
@@ -375,7 +369,7 @@ fn mg_req_0198_a_duplicated_load_is_a_violation() {
 #[test]
 fn mg_req_0143_resume_is_exactly_once_after_a_load_of_no_rows() {
     // The minimal case of seed 4608102607500001924: a first load that reads no row, whose
-    // process crashes at its first commit, under both delete policies.
+    // process crashes at its first write, under both delete policies.
     let load = Load {
         rows: Vec::new(),
         chunk: 2,

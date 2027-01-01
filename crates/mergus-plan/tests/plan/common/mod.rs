@@ -52,7 +52,6 @@ pub fn request(selected: &[&str]) -> PlanRequest {
     let mut request = PlanRequest::new("0.1.0", "dev", names(selected));
     request.versions.insert("raw.orders".to_owned(), None);
     // A result in work is enough: the store holds none.
-    request.stores = false;
     request
 }
 

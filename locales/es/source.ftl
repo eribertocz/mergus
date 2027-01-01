@@ -73,7 +73,6 @@ source-mark-not-a-value = la marca de avance `{ $watermark }` no es un valor de 
 source-compare-without-key = no tiene una `key` que comparar
 source-window-not-a-date = su columna incremental falta o no es de fecha u hora
 source-no-files = ningún archivo corresponde a { $globs }
-source-no-count = el origen no devolvió ninguna cantidad
 source-no-null-count = el recuento de claves NULL no devolvió ninguna fila
 source-delete-no-key = no hay `key`; `compare` compara las claves del origen con raw
 source-delete-no-incremental = no hay `incremental`; la ventana se cuenta sobre una columna incremental de fecha u hora

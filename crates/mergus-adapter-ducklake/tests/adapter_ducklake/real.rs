@@ -88,6 +88,7 @@ fn ducklake_round_trip_keeps_uncommitted_rows_and_live_versions() {
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
         encrypted: false,
+        writer: None,
     };
     let Some(mut adapter) = open(&catalog) else {
         return;
@@ -133,6 +134,7 @@ fn mg_req_0718_file_bytes_are_the_sizes_of_the_files_on_disk() {
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
         encrypted: false,
+        writer: None,
     };
     let Some(mut adapter) = open(&catalog) else {
         return;
@@ -178,6 +180,7 @@ fn mg_req_0718_delete_files_count_in_bytes_scanned() {
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
         encrypted: false,
+        writer: None,
     };
     let Some(mut adapter) = open(&catalog) else {
         return;
@@ -207,6 +210,7 @@ fn mg_req_0718_table_existence_is_read_at_the_snapshot() {
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
         encrypted: false,
+        writer: None,
     };
     let Some(mut adapter) = open(&catalog) else {
         return;
@@ -278,6 +282,7 @@ fn mg_req_0285_1_write_adds_missing_columns() {
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
         encrypted: false,
+        writer: None,
     };
     let Some(mut adapter) = open(&catalog) else {
         return;
@@ -331,6 +336,7 @@ fn mg_req_0211_2_a_snapshot_of_its_own_is_new_and_changes_nothing() {
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
         encrypted: false,
+        writer: None,
     };
     let Some(mut adapter) = open(&catalog) else {
         return;

@@ -169,6 +169,7 @@ fn store(database: &dyn Database, dir: &Path) -> Option<DuckLakeCatalog> {
         metadata: format!("sqlite:{}", dir.join("catalog.sqlite").display()),
         data_path: format!("{}/", data.display()).replace('\\', "/"),
         encrypted: false,
+        writer: None,
     };
     let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
     for extension in [Extension::DuckLake, Extension::Sqlite] {

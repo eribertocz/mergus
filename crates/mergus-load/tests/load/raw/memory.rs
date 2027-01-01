@@ -40,6 +40,11 @@ impl Memory {
         self.versions.last().unwrap()[table].clone()
     }
 
+    /// The name of every table at the newest version.
+    pub fn tables(&self) -> Vec<String> {
+        self.versions.last().unwrap().keys().cloned().collect()
+    }
+
     /// The rows of `table` at version `version`, counted from 1.
     pub fn at(&self, table: &str, version: usize) -> RecordBatch {
         self.versions[version - 1][table].clone()

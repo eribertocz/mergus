@@ -304,6 +304,7 @@ fn compare(database: &RealDatabase, root: &Path, from: &str, to: &str) -> Result
             keychain: &keychain,
             clock: Arc::new(RealClock::new()),
             witness: None,
+            writer: None,
         },
         ops_database: database,
     };

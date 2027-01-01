@@ -14,6 +14,8 @@ mod prod;
 #[cfg(test)]
 mod results;
 #[cfg(test)]
+mod stored;
+#[cfg(test)]
 mod tables;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,6 +42,7 @@ use mergus_project::{Configuration, Effective, Origin, ReadProject, Setting};
 use mergus_publish::{
     MonitorHistory, PublishError, PublishTarget, Published, QualityRecord, QualityRecorder,
     ResultPorts, RunPublication, StageTests, Stores, TestPlan, publication_target, publish_run,
+    store_results,
 };
 use mergus_sim::{SimEnvironment, SimFileSystem, SimKeychain};
 use serde_json::{Value, json};
@@ -113,6 +116,8 @@ struct Lake {
     database: RealDatabase,
     files: SimFileSystem,
     menura: Menura,
+    /// A model, and the test that warns of it.
+    warns: Option<(&'static str, Value)>,
 }
 
 /// A run whose stage 5 ended.
@@ -147,6 +152,7 @@ impl Lake {
             metadata: format!("sqlite:{}", dir.join("probe.sqlite").display()),
             data_path: format!("{}/", dir.display()),
             encrypted: false,
+            writer: None,
         };
         match connection.attach_ducklake(&probe, &mergus_ports::DuckLakeAccess::default()) {
             Ok(()) => {}
@@ -170,6 +176,7 @@ impl Lake {
             database,
             files: system,
             menura: Menura(Vec::new(), Vec::new()),
+            warns: None,
         };
         lake.write("code/project.toml", &toml);
         lake.write("code/ossie/latest", "shop.yaml");
@@ -194,6 +201,37 @@ impl Lake {
         ids.flat_map(|ids| ids.iter().copied()).collect()
     }
 
+    /// Whose result of `model` the store of `prod` has, which from now on is of other data;
+    /// with whether it was so already.
+    fn stored_by(&self, model: &str) -> Vec<(String, bool)> {
+        let mut session = self.database.connect(&DatabaseLocation::InMemory).unwrap();
+        let store = own_store(&self.read(PROD)).own.catalog;
+        let access = mergus_ports::DuckLakeAccess::default();
+        session.attach_ducklake(&store, &access).unwrap();
+        let table = mergus_ports::quote_qualified(&[&store.alias, "mergus", "stored"]);
+        let query = mergus_ports::sql!(
+            "SELECT environment, fingerprint FROM {table} WHERE model = ?",
+            table
+        );
+        let model = [mergus_ports::SqlValue::Text(model.to_owned())];
+        let rows = session.query_arrow(&query, &model).unwrap();
+        let change = mergus_ports::sql!(
+            "UPDATE {table} SET fingerprint = 'other' WHERE model = ?",
+            table
+        );
+        session.execute(&change, &model).unwrap();
+        let mut found = Vec::new();
+        for batch in &rows {
+            let [owners, prints] = [0, 1].map(|index| batch.column(index).as_string::<i32>());
+            let each = owners.iter().zip(prints).map(|(owner, print)| {
+                let owner = owner.unwrap().to_owned();
+                (owner, print == Some("other"))
+            });
+            found.extend(each);
+        }
+        found
+    }
+
     fn write(&self, path: &str, text: &str) {
         let path = at(path);
         self.files.create_dir_all(path.parent().unwrap()).unwrap();
@@ -215,6 +253,17 @@ impl Lake {
                 origin: Origin::Default,
             });
             model.options.options.insert("partition_by".to_owned(), by);
+        }
+        let warned = |name: &str| self.warns.as_ref().filter(|(model, _)| *model == name);
+        for model in &mut project.models {
+            if let Some((_, test)) = warned(&model.options.name) {
+                let test = Setting {
+                    value: test.clone(),
+                    origin: Origin::Default,
+                };
+                let tests = Effective::List(vec![test]);
+                model.options.options.insert("warnings".to_owned(), tests);
+            }
         }
         project.configuration = project.configuration.for_environment(environment).unwrap();
         project
@@ -242,6 +291,7 @@ impl Lake {
             database: Some(&self.database),
             witness: None,
             env: environment,
+            writer: None,
         };
         let view = ProjectView::of(&ports, read(&self.files)).unwrap();
         let reuse = reused(&ports, &view).unwrap()?;
@@ -294,7 +344,6 @@ impl Lake {
             models.insert(model.options.name.clone(), Box::new(work));
         }
         Work {
-            extractions: Vec::new(),
             raw_snapshot: None,
             models,
             bytes_scanned: None,
@@ -335,6 +384,36 @@ impl Lake {
         environment: &str,
         selected: &[&str],
     ) -> (Result<Option<Published>, PublishError>, Vec<String>) {
+        let publishes = |publication: &RunPublication<'_>, of: &Computed<'_>| {
+            publish_run(publication, &of.read, &of.plan, &of.target)
+        };
+        self.after((id, environment), selected, &CancelToken::new(), publishes)
+    }
+
+    /// Runs `model` alone in `environment`, as the run `id`, and stores its result without a
+    /// publication, `cancelled` or not.
+    fn store(&self, id: &str, environment: &str, model: &str, cancelled: bool) {
+        let cancel = CancelToken::new();
+        if cancelled {
+            cancel.cancel();
+        }
+        let stores = |publication: &RunPublication<'_>, of: &Computed<'_>| {
+            let store = &of.target.stores.own.catalog;
+            store_results(publication, &of.plan, ("the store", store))
+        };
+        let (stored, _) = self.after((id, environment), &[model], &cancel, stores);
+        stored.unwrap();
+    }
+
+    /// What `ends` gives for the run `id` of the models `selected` in `environment`, after its
+    /// stage 5, and what was recorded.
+    fn after<T>(
+        &self,
+        (id, environment): (&str, &str),
+        selected: &[&str],
+        cancel: &CancelToken,
+        ends: impl FnOnce(&RunPublication<'_>, &Computed<'_>) -> T,
+    ) -> (T, Vec<String>) {
         let of = self.compute(id, environment, selected);
         let (recorded, random) = (Recorded::default(), RealRandom::new());
         let publication = RunPublication {
@@ -346,7 +425,7 @@ impl Lake {
             clock: &RealClock::new(),
             adapter_clock: Arc::new(RealClock::new()),
             random: &random,
-            cancel: &CancelToken::new(),
+            cancel,
             run_id: &format!("{:032x}", random.next_u64() | 1),
             environment,
             prod: of.prod.as_ref(),
@@ -361,6 +440,7 @@ impl Lake {
             force_schema: None,
             lease: None,
             breaches: &BTreeMap::new(),
+            older: &BTreeMap::new(),
             extracted: &BTreeMap::new(),
             named: &results(&of.run, &of.plan),
             judge: &|judged| {
@@ -368,9 +448,9 @@ impl Lake {
                     .map_err(|error| error.text())
             },
         };
-        let published = publish_run(&publication, &of.read, &of.plan, &of.target);
+        let ended = ends(&publication, &of);
         end(of.run);
-        (published, recorded.0.into_inner().unwrap())
+        (ended, recorded.0.into_inner().unwrap())
     }
 
     /// As [`Self::try_publish`], for a publication that must not fail nor omit a check.

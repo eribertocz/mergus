@@ -73,7 +73,6 @@ source-mark-not-a-value = the watermark `{ $watermark }` is not a value of the c
 source-compare-without-key = it has no `key` to compare
 source-window-not-a-date = its incremental column is missing or not a date or time column
 source-no-files = no files match { $globs }
-source-no-count = the source returned no count
 source-no-null-count = the count of NULL keys returned no row
 source-delete-no-key = no `key`; `compare` compares the keys of the source with raw
 source-delete-no-incremental = no `incremental`; the window is counted on a date or time incremental column

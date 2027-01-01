@@ -1,5 +1,7 @@
 //! What is asked of a project, and its plan, with nothing executed.
 
+use mergus_cycle::{Asked, CyclePorts, plan_run};
+
 use super::{Machine, assert_story};
 
 /// A project of four models, one of them gold.
@@ -81,6 +83,61 @@ fn mg_req_1305_words_select_the_models_and_say_why() {
     machine.select(&["source:erq"], None);
     machine.select(&["+"], None);
     assert_story!(machine, "selected");
+}
+
+/// MG-REQ-0757.1: a connection by its name loads its tables, and no other's.
+#[test]
+fn mg_req_0757_1_the_tables_of_a_connection_are_loaded_by_its_name() {
+    let machine = Machine::new(&SHOP);
+    for (source, table, sql) in [
+        ("erp", "sales", "SELECT id FROM sales\n"),
+        ("bank", "moves", "SELECT id FROM moves\n"),
+    ] {
+        let connection = format!(
+            "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"<directory>/{source}.duckdb\"\n\
+             [tables.{table}]\nkey = \"id\"\n"
+        );
+        machine.write(&format!("code/sources/{source}.toml"), &connection);
+        let declared =
+            format!("pauta: 1\nname: raw.{table}\nexternal: true\ncolumns: {{id: int64}}\n");
+        machine.write(&format!("code/sources/{table}.model.yaml"), &declared);
+        let read = format!(
+            "pauta: 1\nname: intermediate.of_{table}\ninputs: {{{table}: raw.{table}}}\n\
+             code: {{duckdb: of_{table}.sql}}\ncolumns: {{id: int64}}\n"
+        );
+        machine.write(&format!("code/models/of_{table}.model.yaml"), &read);
+        machine.write(&format!("code/models/of_{table}.sql"), sql);
+    }
+    let raw = |word: &str| {
+        let asked = Asked::of(&machine.ports(), &machine.view().unwrap(), &[word], None);
+        asked.unwrap().raw.unwrap()
+    };
+    assert_eq!(raw("source:erp"), ["raw.sales".to_owned()].into());
+    assert_eq!(raw("source:bank"), ["raw.moves".to_owned()].into());
+}
+
+/// MG-REQ-0711.2: a project that loaded nothing is planned without a database as with one, with
+/// the hash of each seed.
+#[test]
+fn mg_req_0711_2_a_plan_before_a_load_needs_no_database() {
+    let machine = Machine::new(&super::computed::SHOP);
+    if !machine.has_ducklake() {
+        return;
+    }
+    let view = machine.view().unwrap();
+    let prints = |ports: &CyclePorts<'_>| {
+        let asked = Asked::of(ports, &view, &["+intermediate.cities"], None).unwrap();
+        let planned = plan_run(ports, &view, asked).unwrap();
+        let steps = planned.plan.document().steps.iter();
+        steps
+            .map(|step| (step.model.clone(), step.fingerprint.clone()))
+            .collect::<Vec<_>>()
+    };
+    let without = CyclePorts {
+        database: None,
+        ..machine.ports()
+    };
+    assert_eq!(prints(&without), prints(&machine.ports()));
 }
 
 #[test]

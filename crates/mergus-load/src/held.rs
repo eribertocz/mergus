@@ -13,6 +13,7 @@ use arrow::error::ArrowError;
 use mergus_security::{PiiDecision, PiiKind, detect_name, detect_sample};
 use mergus_source::{DeclaredTable, DeletePolicy};
 
+use crate::pii_kinds::{kind_name, kind_of};
 use crate::raw_rows::offset_zone;
 
 /// The values of a column the detector samples (MG-REQ-0406.1).
@@ -294,6 +295,28 @@ impl Detector {
         }
     }
 
+    /// What it decided of each column it checked: the kind of one it flagged, `None` for one that
+    /// passed.
+    pub(crate) fn decided(&self) -> Vec<(String, Option<String>)> {
+        let name = |kind: &Option<PiiKind>| kind.map(|kind| kind_name(kind).to_owned());
+        self.checked
+            .iter()
+            .filter_map(|(column, found)| Some((column.clone(), name(found.as_ref()?))))
+            .collect()
+    }
+
+    /// Takes what the beginning of an interrupted load `decided` of the columns that wait for
+    /// their sample: the rows it kept have those that passed and no other (MG-REQ-0406.1).
+    pub(crate) fn resume(&mut self, decided: &[(String, Option<String>)]) {
+        for (column, found) in &mut self.checked {
+            if found.is_none()
+                && let Some((_, kind)) = decided.iter().find(|(name, _)| name == column)
+            {
+                *found = Some(kind.as_deref().and_then(kind_of));
+            }
+        }
+    }
+
     /// The columns flagged by their sample, removed from every batch before it is written.
     pub(crate) fn sampled(&self) -> Vec<String> {
         self.checked
@@ -363,17 +386,4 @@ pub(crate) fn required(table: &DeclaredTable, deletes: &DeletePolicy) -> Vec<(St
         _ => None,
     };
     key.chain(incremental).chain(deleted).collect()
-}
-
-/// The name of `kind` in the incident (MG-REQ-0406.2).
-fn kind_name(kind: PiiKind) -> &'static str {
-    match kind {
-        PiiKind::Email => "email",
-        PiiKind::Phone => "phone",
-        PiiKind::Document => "document",
-        PiiKind::Iban => "iban",
-        PiiKind::Card => "card",
-        PiiKind::Name => "name",
-        PiiKind::Address => "address",
-    }
 }

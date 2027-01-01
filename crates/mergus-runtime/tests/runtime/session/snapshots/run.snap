@@ -32,14 +32,11 @@ exit code 0
 $ run intermediate.orders
 event {"actor":{"id":"sim","kind":"person"},"arguments":["run","intermediate.orders"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
 event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"skip","model":"intermediate.orders","reason":"result_available"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
-event {"actor":{"id":"sim","kind":"person"},"environment":"prod","manifest_id":"f6d0c233a1c4cb77febe023d51d6fc53","sequence":3,"timestamp":"2026-11-22T23:15:14.000Z","type":"published"}
-event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":0,"retryable":false,"sequence":4,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":0,"retryable":false,"sequence":3,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
 Ran {
     computed: 0,
     skipped: 1,
-    manifest_id: Some(
-        "f6d0c233a1c4cb77febe023d51d6fc53",
-    ),
+    manifest_id: None,
 }
 exit code 0
 
@@ -51,7 +48,7 @@ document {
   "contract": "mergus_status",
   "contract_version": 1,
   "environment": "prod",
-  "manifest_id": "f6d0c233a1c4cb77febe023d51d6fc53",
+  "manifest_id": "022ab1ba804098e6cb293e6770eb3a95",
   "tables": [
     {
       "name": "gold.trade.sales",
@@ -81,14 +78,14 @@ document {
     }
   ],
   "environment": "prod",
-  "manifest_id": "f6d0c233a1c4cb77febe023d51d6fc53",
+  "manifest_id": "022ab1ba804098e6cb293e6770eb3a95",
   "nodes": [
     {
       "id": "gold.trade.sales",
       "kind": "model",
       "name": "gold.trade.sales",
       "version": {
-        "data_version": "2"
+        "data_version": "1"
       }
     },
     {
@@ -115,7 +112,7 @@ document {
     }
   ],
   "environment": "prod",
-  "manifest_id": "f6d0c233a1c4cb77febe023d51d6fc53",
+  "manifest_id": "022ab1ba804098e6cb293e6770eb3a95",
   "nodes": [
     {
       "column": "id",
@@ -123,7 +120,7 @@ document {
       "kind": "model",
       "name": "gold.trade.sales",
       "version": {
-        "data_version": "2"
+        "data_version": "1"
       }
     },
     {
@@ -131,7 +128,7 @@ document {
       "kind": "model",
       "name": "gold.trade.totals",
       "version": {
-        "data_version": "2"
+        "data_version": "1"
       }
     }
   ],
@@ -158,7 +155,7 @@ document {
   "contract": "mergus_audit_at",
   "contract_version": 1,
   "entry": {
-    "data_version": "2",
+    "data_version": "1",
     "freshness": {},
     "health": {
       "status": "healthy"
@@ -173,9 +170,25 @@ document {
   },
   "environment": "prod",
   "loads": [],
-  "manifest_id": "f6d0c233a1c4cb77febe023d51d6fc53",
+  "manifest_id": "022ab1ba804098e6cb293e6770eb3a95",
   "published_at": "2026-11-22T23:15:14.000Z",
-  "quality": [],
+  "quality": [
+    {
+      "failing_rows": 0,
+      "kind": "monitor",
+      "recorded_at": "2026-11-22T23:15:14.000Z",
+      "status": "skipped",
+      "test": "freshness"
+    },
+    {
+      "failing_rows": 0,
+      "kind": "monitor",
+      "measured": 3,
+      "recorded_at": "2026-11-22T23:15:14.000Z",
+      "status": "skipped",
+      "test": "volume"
+    }
+  ],
   "retained": true,
   "table": "gold.trade.sales",
   "withdrawn": false
@@ -188,7 +201,7 @@ event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"su
 ChainsWhole {
     entries: 2,
     environment: "prod",
-    manifests: 2,
+    manifests: 1,
 }
 exit code 0
 

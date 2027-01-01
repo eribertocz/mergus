@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use arrow::datatypes::Schema;
+use mergus_adapter::VersionRef;
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_contracts::{Diagnostic, Text, Told, text};
 use mergus_load::{RunInputs, SqlCatalog, take_raw_snapshot};
@@ -21,17 +22,20 @@ use mergus_project::{
     read_sql_steps,
 };
 
+use self::past::Past;
 use super::{Page, StepModels, as_text, crosses, read_page, salted};
 use crate::compute::{
-    Described, SqlModel, Tables, WorkContext, computed, is_personal, is_raw, loaded_inputs,
-    polars_work, python_model, steps_to, stored, work,
+    Described, SqlModel, Tables, WorkContext, computed, is_personal, is_raw, polars_work,
+    python_model, run_inputs, steps_to, stored, work,
 };
-use crate::planning::{last_tokens, request as plan_request, unplanned};
+use crate::planning::{last_raw, request as plan_request, unplanned};
 use crate::{
     CycleError, CyclePorts, Executed, ModelWork, ProjectView, Reuse, Run, RunError, Shaped, Stop,
     Work, find_model, named_model, needed_results, plan_project, project_diagnostic, reused,
     sharing, warning_diagnostic, with_share,
 };
+
+mod past;
 
 /// The code of a step that DuckDB cannot prepare: that of the rule it breaks, `T202`.
 const UNPREPARABLE: &str = "MG-0661";
@@ -47,6 +51,8 @@ pub struct StepRequest<'a> {
     pub offset: u64,
     /// The most rows to give.
     pub limit: u64,
+    /// The version of the store whose tables it reads (MG-REQ-0680.5); `None` for those of now.
+    pub at: Option<i64>,
 }
 
 impl StepRequest<'_> {
@@ -94,12 +100,15 @@ pub fn preview_step(
 ) -> Result<PreviewedStep, Stop> {
     let read = &view.read;
     let (model, database) = asked.found(ports, read)?;
-    // The raw tokens are those of the last loads (MG-REQ-0711.1): nothing is extracted, and no
-    // intermediate is stored.
+    // Raw is the last complete one (MG-REQ-0757.2): nothing is loaded, and no intermediate is
+    // stored.
     let mut request = plan_request(ports, BTreeSet::new())?;
-    request.stores = false;
-    request.versions = last_tokens(ports, read)?;
-    let reuse = reused(ports, view)?;
+    let past = asked.at.map(|at| VersionRef::new(at.to_string()));
+    let raw = last_raw(ports, read, past.as_ref())?;
+    request.versions = raw.tokens;
+    // A version of before gives every table: nothing of another moment is read.
+    let reuse = past.is_none().then(|| reused(ports, view));
+    let reuse = reuse.transpose()?.flatten();
     if let Some(reuse) = &reuse {
         reuse.give(&mut request);
     }
@@ -116,21 +125,28 @@ pub fn preview_step(
             database,
             python,
             scratch: cycle.scratch().to_path_buf(),
+            work: work.clone(),
         },
         cycle: &cycle,
         read,
         reuse,
         model,
         request,
+        past: asked.at.map(Past::new),
+        at: raw.version,
     };
     let mut found = preview.shown(asked.step, (asked.offset, asked.limit))?;
     drop(preview);
+    found.warnings.extend(ended(cycle)?);
+    Ok(found)
+}
+
+/// Ends the cycle of a preview, which computed nothing to keep: its warnings.
+fn ended(cycle: Run<'_>) -> Result<Vec<Diagnostic>, Stop> {
     let nothing = Ok(Executed::Finished {
         rows: BTreeMap::new(),
     });
-    let left = &cycle.finish(nothing).warnings;
-    found.warnings.extend(warnings(left)?);
-    Ok(found)
+    Ok(warnings(&cycle.finish(nothing).warnings)?)
 }
 
 /// The name of `step` of the model `model`: that of the model for its final query, which has none
@@ -161,6 +177,10 @@ struct Preview<'p> {
     reuse: Option<Reuse<'p>>,
     model: &'p ReadModel,
     request: PlanRequest,
+    /// The version of the store that raw is read at; `None` before the first one.
+    at: Option<VersionRef>,
+    /// The tables of the version that `--at` names.
+    past: Option<Past>,
 }
 
 /// The steps up to the one shown, as models, and the models they read, each with its work.
@@ -205,7 +225,7 @@ impl<'p> Preview<'p> {
 
     /// The steps of the `.py` model up to `step`: one child computes them together, so they are
     /// one model whose fingerprint is that of the whole file (MG-REQ-0680.3).
-    fn python(&self, step: Option<&str>) -> Result<Steps<'p>, Stop> {
+    fn python(&mut self, step: Option<&str>) -> Result<Steps<'p>, Stop> {
         let python = self.context.python;
         let python = python.ok_or_else(|| CycleError::Internal(text!("cycle-no-python")))?;
         // The project was read: what its models have wrong was said then.
@@ -250,7 +270,7 @@ impl<'p> Preview<'p> {
 
     /// The steps of the `.sql` model up to `step`, each a segment of its own; a step whose
     /// result cannot leave the engine is computed again in each one that reads it.
-    fn sql(&self, step: Option<&str>) -> Result<Steps<'p>, Stop> {
+    fn sql(&mut self, step: Option<&str>) -> Result<Steps<'p>, Stop> {
         let written = self.written();
         // The final query has no name of its own: it is the model.
         let whole = self.model.options.name.as_str();
@@ -414,7 +434,10 @@ impl<'p> Preview<'p> {
 
     /// The models `drafts` read, directly or through others, each with its work, and the raw
     /// tables and seeds all of them read.
-    fn upstream(&self, drafts: &[ReadModel]) -> Result<Upstream<'p>, Stop> {
+    fn upstream(&mut self, drafts: &[ReadModel]) -> Result<Upstream<'p>, Stop> {
+        if self.past.is_some() {
+            return self.upstream_then(drafts);
+        }
         let mut names = BTreeSet::new();
         let mut pending: Vec<&String> = drafts.iter().flat_map(|model| &model.inputs).collect();
         let mut models = Vec::new();
@@ -428,7 +451,7 @@ impl<'p> Preview<'p> {
         }
         let every = models.iter().chain(drafts).cloned().collect();
         let plan = self.plan(every, &BTreeSet::new())?;
-        let inputs = loaded_inputs(&self.context, self.read, &plan)?;
+        let inputs = run_inputs(&self.context, self.read, &plan, self.at.as_ref())?;
         self.loaded(&plan, &inputs)?;
         let plan = self.plan(models.clone(), &BTreeSet::new())?;
         let found = work(&self.context, self.read, &plan, &inputs, BTreeMap::new())?;
@@ -448,7 +471,10 @@ impl<'p> Preview<'p> {
             .filter(|input| is_raw(input) && !inputs.columns().contains_key(&input.to_lowercase()));
         let declared = unread.filter_map(|input| self.read.declaration(input));
         let missing: Vec<Diagnostic> = declared
-            .map(|declaration| project_diagnostic(&ProjectError::Pauta(declaration.missing())))
+            .map(|declaration| match &self.past {
+                Some(past) => past.missing(&declaration.name),
+                None => project_diagnostic(&ProjectError::Pauta(declaration.missing())),
+            })
             .collect();
         if missing.is_empty() {
             Ok(())
@@ -461,6 +487,10 @@ impl<'p> Preview<'p> {
     fn plan(&self, models: Vec<ReadModel>, available: &BTreeSet<String>) -> Result<Plan, Stop> {
         let mut request = self.request.clone();
         request.selected = models.iter().map(|it| it.options.name.clone()).collect();
+        let models = match &self.past {
+            Some(past) => past.among(self.read, models),
+            None => models,
+        };
         let project = ReadProject {
             models,
             ..self.read.clone()
@@ -471,18 +501,20 @@ impl<'p> Preview<'p> {
 
     /// Computes what `steps` lacks and reads the `rows` of the one shown (MG-REQ-0680.3).
     fn rows(&mut self, steps: Steps<'p>, rows: (u64, u64)) -> Result<Page, Stop> {
-        let store = stored::of_project(&self.context.ports, self.context.database, self.read)?;
-        if let Some(store) = &store {
-            self.request.stored = store.stored()?;
+        if let Some(past) = &self.past {
+            let files = past.files.clone();
+            let (plan, mut pinned) = self.reusing(&steps)?;
+            pinned.extend(files);
+            return self.execute(steps, &plan, pinned, rows);
         }
+        let store = stored::of_project(&self.context.ports, self.context.database, self.read)?;
+        self.request.stored = store.stored()?;
         let (plan, mut pinned) = self.reusing(&steps)?;
         let scratch = self.cycle.scratch();
-        if let Some(store) = &store {
-            let (stored, wanted) = (&self.request.stored, needed_results(&plan));
-            let read = store.stored_files(&plan, stored, &wanted, scratch);
-            for (model, file) in read? {
-                pinned.entry(model).or_insert(file);
-            }
+        let (stored, wanted) = (&self.request.stored, needed_results(&plan));
+        let read = store.stored_files(&plan, stored, &wanted, scratch);
+        for (model, file) in read? {
+            pinned.entry(model).or_insert(file);
         }
         if let Some(reuse) = &self.reuse {
             let read = reuse.pinned(&self.context, (&plan, &BTreeSet::new()), scratch);
@@ -585,7 +617,6 @@ impl<'p> Preview<'p> {
         };
         let database = self.context.database;
         let mut work = Work {
-            extractions: Vec::new(),
             bytes_scanned: None,
             raw_snapshot: (steps.raw).map(|raw| take_raw_snapshot(database, raw)),
             models: steps.works,

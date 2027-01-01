@@ -1,7 +1,8 @@
-//! An incremental load of one table by chunks: each chunk is a commit to `__changes`, the
-//! last commit changes the current rows of its keys and records the load
-//! (MG-REQ-0412, MG-REQ-0413, MG-REQ-0415, MG-REQ-0418, MG-REQ-0420).
+//! An incremental load of one table by chunks: each chunk is a part in the work folder, and one
+//! commit adds them all to `__changes`, changes the current rows of their keys and records the
+//! load (MG-REQ-0412, MG-REQ-0413, MG-REQ-0415, MG-REQ-0420, MG-REQ-0469).
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -10,24 +11,27 @@ use arrow::array::RecordBatch;
 use arrow::datatypes::{Schema, SchemaRef};
 use arrow::error::ArrowError;
 use mergus_adapter::{StorageAdapter, VersionRef};
-use mergus_ports::{CancelToken, Clock, Random};
+use mergus_contracts::hash::sha256_hex;
+use mergus_ports::{CancelToken, Clock, Random, Timestamp};
 use mergus_project::Source;
 use mergus_security::{PiiKey, Witness};
 use mergus_source::{
-    AttachedSource, DeclaredTable, IncrementalReader, LateRows, Renumbered, Start,
+    AttachedSource, DeclaredTable, IncrementalReader, LateRows, Renumbered, SourceColumn, Start,
 };
 
 use crate::chunk_names::{Named, name_columns};
-use crate::chunk_rows::{Unfinished, unfinished};
 use crate::chunk_step::{Step, finish, record_failed};
 use crate::file_names::recorded_names;
 use crate::held::{Detector, HeldColumn, PassedColumn, required};
 use crate::load_error::LoadError;
 use crate::mask::read_whole;
+use crate::parts::{Begun, PartFiles, Parts, what_is_read};
 use crate::pii::TablePii;
-use crate::raw_reads::{after_load, columns_at, rows_at};
+use crate::raw_reads::columns_at;
 use crate::raw_rows::METADATA;
+use crate::registry::micros;
 use crate::registry_read::{TableLoads, loads_of};
+use crate::room::{check_room, estimated, room_of};
 use crate::{RawError, chunk_bound};
 
 /// The stores and ports a load writes through.
@@ -44,6 +48,8 @@ pub struct Stores<'a> {
     /// The witness of the secret values the process read, which checks every mark written
     /// (MG-REQ-0145); `None` checks nothing.
     pub witness: Option<&'a Witness>,
+    /// Where what is read is kept until it is in the store (MG-REQ-0469.1).
+    pub parts: PartFiles<'a>,
 }
 
 /// One table to load.
@@ -65,9 +71,9 @@ pub struct TableLoad<'a> {
 /// What a load did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoadOutcome {
-    /// The load id, that of the unfinished load it resumed if any (MG-REQ-0418.2).
+    /// The load id, that of the unfinished load it went on from if any (MG-REQ-0469.2).
     pub load_id: String,
-    /// Whether it resumed an unfinished load.
+    /// Whether it went on from the parts of an unfinished load.
     pub resumed: bool,
     /// The version of the store after the load.
     pub version: VersionRef,
@@ -91,18 +97,21 @@ pub struct LoadOutcome {
 /// - The read starts at `watermark − overlap` of the last recorded load (MG-REQ-0412). Each
 ///   chunk appends to `__changes` the rows that differ from the current row of their key
 ///   (MG-REQ-0412.3) and the rows the delete column marks deleted (MG-REQ-0415.2), with the
-///   load's `_load_id` and `_extracted_at`, in a commit of its own; the read moves past a
-///   chunk only once it is committed (MG-REQ-0418.1).
-/// - The last commit appends the deletes a due `compare` found (MG-REQ-0415.3) and rewrites
-///   the current table from the load's rows, with its row of `mergus.loads` (MG-REQ-0413,
-///   MG-REQ-0542.1).
+///   load's `_load_id` and `_extracted_at`. Until the load ends they are a part of it in
+///   `stores.parts`, and the read moves past a chunk only once its part is written
+///   (MG-REQ-0469.2).
+/// - One commit appends the parts, then the deletes a due `compare` found (MG-REQ-0415.3), and
+///   rewrites the current table from the load's rows, with its row of `mergus.loads`
+///   (MG-REQ-0469, MG-REQ-0413, MG-REQ-0542.1).
 /// - Its `watermark_after` is the load's bound: the largest incremental value the source held
-///   before the first chunk, kept in raw from the commit of the load's first rows, so that a
+///   before the first chunk, written before the first part of the load, so that a
 ///   change made while the load reads, or is interrupted, is above it and the next load reads
 ///   it (MG-REQ-0465).
-/// - A load id of `__changes` with no `mergus.loads` row is resumed with the same id, after its
-///   largest key, when the table has a `key`; without one it is ignored and the table read
-///   again whole (MG-REQ-0418.2, MG-REQ-0418.3).
+/// - A load that was interrupted goes on with the same id after its last part, when the table
+///   has a `key`; without one, or once what the table reads, its source's columns or its last
+///   load changed, the table is read again whole (MG-REQ-0469.2 to MG-REQ-0469.4).
+/// - Before it reads, the disk must have the room of its estimate, or the load fails with
+///   `MG-0429` (MG-REQ-0469.5).
 ///
 /// - The `[pii]` decisions of the table apply from the first load (MG-REQ-1031): a blocked
 ///   column is not read, a pseudonymized one is read as DuckDB's `VARCHAR` and its values
@@ -117,14 +126,16 @@ pub struct LoadOutcome {
 ///   and one its sample flags is removed from every chunk. Each column held is an `MG-1008`
 ///   warning of the outcome; each that passes a report line, but at the table's first load.
 ///
-/// A load that fails before any commit is recorded as `failed` with its code; one that fails
-/// later is left unfinished for the next load to resume, not recorded as failed
-/// (MG-REQ-0418.2), except a repeated key, recorded `failed` with `MG-0504` (MG-REQ-0518.3).
+/// A load that fails is recorded as `failed` with its code, in a commit of its own, and changes
+/// nothing else in the store; the row of the load takes its place when a later one goes on from
+/// its parts and ends well. A repeated key, `MG-0504`, makes the next load begin again
+/// (MG-REQ-0518.3).
 ///
 /// # Errors
 ///
 /// - [`LoadError::Source`] when the source cannot be read, `MG-0411` and `MG-0413` among them;
-/// - [`LoadError::Raw`] when raw or `mergus.loads` cannot be read or written.
+/// - [`LoadError::Raw`] when raw or `mergus.loads` cannot be read or written;
+/// - [`LoadError::Parts`] and [`LoadError::NoRoom`] when what is read cannot be kept.
 pub fn load_table(
     stores: &mut Stores<'_>,
     attached: &mut AttachedSource,
@@ -135,47 +146,98 @@ pub fn load_table(
         table: whole.as_ref().unwrap_or(load.table),
         ..load.clone()
     };
+    let mut step = prepare(stores, stores.parts, load)?;
+    match read_table(stores, attached, &mut step, whole.is_some()) {
+        Ok(Some(outcome)) => Ok(outcome),
+        // The parts are of other columns than those the source has now (MG-REQ-0469.4).
+        Ok(None) => load_table(stores, attached, load),
+        Err(error) => Err(record_failed(stores, &step, error)),
+    }
+}
+
+/// Reads and writes the load of `step`, `whole` when it compares nothing with its source; `None`,
+/// its parts deleted, when it goes on from parts of other columns.
+fn read_table(
+    stores: &mut Stores<'_>,
+    attached: &mut AttachedSource,
+    step: &mut Step<'_>,
+    whole: bool,
+) -> Result<Option<LoadOutcome>, LoadError> {
+    let load = step.load;
     let names = load.table.raw();
     let (changes, current) = (names.changes, names.current);
-    let (mut step, resume) = prepare(stores, load, &changes)?;
-    let version = load.version.as_ref();
     // Its columns only: the rows are read by the keys of each chunk (MG-REQ-0460).
-    let columns = columns_at(stores.store, &current, version)?;
-    let last = resume.map(|resume| resume.last);
+    let columns = columns_at(stores.store, &current, load.version.as_ref())?;
     let start = Start {
         chunk_rows: load.chunk_rows,
         watermark: step.before.clone(),
-        resume_after: last.clone(),
-        whole: whole.is_some(),
+        resume_after: step.parts.borrow().last(),
+        whole,
     };
     let held = step.held.clone();
     let of_raw = (columns.as_ref(), &held);
-    let (mut reader, mut pii, mut detector, asked) = open_reader(attached, load, start, of_raw)
-        .map_err(|error| record_failed(stores, &step, step.resumed, error))?;
-    step.bound = step.bound.or(asked);
+    let (mut reader, mut pii, mut detector) = open_reader(attached, step, start, of_raw)?;
+    if !begun(stores, &reader, step, &mut detector)? {
+        return Ok(None);
+    }
     let skipped = [pii.blocked(), detector.named()].concat();
     step.named = name_columns(&mut reader, &load.table.name, of_raw, &skipped);
     pii.rename(step.named.renamed.clone());
-    let already = read_before(&mut reader, last.as_ref())
-        .map_err(|error| record_failed(stores, &step, true, error))?;
     let progress = crate::chunk_read::read_chunks(
         stores,
         (&mut reader, &pii, &mut detector),
-        &step,
-        (columns.as_ref(), &changes, &current),
-        (last, already),
+        step,
+        (columns.as_ref(), &current),
     )?;
-    let outcome = finish(stores, &mut reader, &step, progress, (&changes, &current))?;
-    Ok(reported(outcome, detector))
+    let outcome = finish(stores, &mut reader, step, progress, (&changes, &current))?;
+    Ok(Some(reported(outcome, detector)))
 }
 
-/// The rows a resumed load read, up to the key `last`, before it was interrupted
-/// (MG-REQ-0514).
-fn read_before(
-    reader: &mut IncrementalReader<'_>,
-    last: Option<&RecordBatch>,
-) -> Result<i64, LoadError> {
-    last.map_or(Ok(0), |last| Ok(reader.rows_through(Some(last))?))
+/// Writes what the load of `step` is before its first part (MG-REQ-0465.1), or gives `detector`
+/// what the parts it goes on from decided. Returns `false`, its parts deleted, when they are of
+/// other columns than those `reader` found.
+fn begun(
+    stores: &Stores<'_>,
+    reader: &IncrementalReader<'_>,
+    step: &Step<'_>,
+    detector: &mut Detector,
+) -> Result<bool, LoadError> {
+    let load = step.load;
+    let mut parts = step.parts.borrow_mut();
+    let columns = columns_hash(reader.columns());
+    if let Some(begun) = parts.begun() {
+        if begun.columns == columns {
+            detector.resume(&begun.decided);
+            return Ok(true);
+        }
+        parts.clear().map_err(LoadError::Parts)?;
+        return Ok(false);
+    }
+    check_room(
+        stores.parts,
+        (&load.source.name, &load.table.name),
+        step.room,
+    )?;
+    let begun = Begun {
+        load_id: step.load_id.clone(),
+        extracted_at: micros(step.extracted_at),
+        what: step.what.clone(),
+        columns,
+        after: step.after.clone(),
+        bound: step.bound.clone(),
+        ..Begun::default()
+    };
+    parts.begin(begun).map_err(LoadError::Parts)?;
+    Ok(true)
+}
+
+/// The hash of `columns`, in their order.
+fn columns_hash(columns: &[SourceColumn]) -> String {
+    let mut text = String::new();
+    for column in columns {
+        text.push_str(&format!("{:?} {:?}\n", column.name, column.data_type));
+    }
+    sha256_hex(text.as_bytes())
 }
 
 /// `outcome` with what `detector` reports (MG-REQ-0406.2, MG-REQ-0406.3).
@@ -186,32 +248,34 @@ fn reported(mut outcome: LoadOutcome, detector: Detector) -> LoadOutcome {
     outcome
 }
 
-/// The read of a table, with its `[pii]` decisions, its detector and its bound.
-type Opened<'r, 'k> = (
-    IncrementalReader<'r>,
-    TablePii<'k>,
-    Detector,
-    Option<String>,
-);
+/// The read of a table, with its `[pii]` decisions and its detector.
+type Opened<'r, 'k> = (IncrementalReader<'r>, TablePii<'k>, Detector);
 
-/// Opens the read of `load` at `start`, with the `[pii]` decisions of its table applied: the
-/// decisions are read, and the key checked, before the source is; a decided column must be
-/// in the source (MG-REQ-1031, MG-REQ-1033.1). The columns raw does not have pass through
-/// the PII detector: one its name flags is not read (MG-REQ-0406.1). A load that is not resumed
-/// also asks for its bound, given with the read (MG-REQ-0465.1).
+/// Opens the read of the load of `step` at `start`, with the `[pii]` decisions of its table
+/// applied: the decisions are read, and the key checked, before the source is; a decided column
+/// must be in the source (MG-REQ-1031, MG-REQ-1033.1). The columns raw does not have pass through
+/// the PII detector: one its name flags is not read (MG-REQ-0406.1). A load that begins also asks
+/// for its bound (MG-REQ-0465.1) and for the room it needs (MG-REQ-0469.5).
 fn open_reader<'r, 'k>(
     attached: &'r mut AttachedSource,
-    load: &TableLoad<'k>,
+    step: &mut Step<'k>,
     start: Start,
     (current_rows, held): (Option<&RecordBatch>, &BTreeMap<String, String>),
 ) -> Result<Opened<'r, 'k>, LoadError> {
+    let load = step.load;
+    let mut pii = TablePii::of(load.source, &load.table.name, load.pii_key)?;
     // Asked before the first chunk; its failure is told after those of the table itself,
     // which say more.
-    let asked = match start.resume_after {
-        Some(_) => Ok(None),
-        None => chunk_bound::largest(attached, load.table),
+    let begins = step.parts.borrow().begun().is_none();
+    let asked = match begins {
+        true => chunk_bound::largest(attached, load.table),
+        false => Ok(step.bound.clone()),
     };
-    let mut pii = TablePii::of(load.source, &load.table.name, load.pii_key)?;
+    let rows = match (begins, &step.before) {
+        (false, _) => Some(0),
+        (true, Some(_)) => step.last_rows,
+        (true, None) => estimated(attached, load.table),
+    };
     let mut reader = IncrementalReader::open(attached, load.source, load.table, start)?;
     pii.check(reader.columns(), current_rows)?;
     pii.mask(reader.columns());
@@ -236,60 +300,63 @@ fn open_reader<'r, 'k>(
     }
     let skipped = [pii.blocked(), detector.named()].concat();
     reader.project(&skipped, &pii.as_text());
-    Ok((reader, pii, detector, asked?))
+    step.bound = asked?;
+    step.room = room_of(rows.unwrap_or_default(), reader.columns());
+    Ok((reader, pii, detector))
 }
 
-/// The load to run: a new one, or the unfinished one of `changes` to resume, with the key
-/// its read resumes after and the rows it committed (MG-REQ-0418.2).
+/// The load to run: a new one, or the unfinished one whose parts the work folder holds, when it
+/// is one of the same reads and no load of the table ended since (MG-REQ-0469.2, MG-REQ-0469.4).
+/// A table without `key` begins again (MG-REQ-0469.3).
 fn prepare<'a>(
     stores: &Stores<'_>,
+    kept: PartFiles<'a>,
     load: &'a TableLoad<'a>,
-    changes: &str,
-) -> Result<(Step<'a>, Option<Unfinished>), LoadError> {
+) -> Result<Step<'a>, LoadError> {
+    let (source, table) = (load.source.name.as_str(), load.table.name.as_str());
     let loads = match &load.version {
-        Some(version) => loads_of(stores.store, version, &load.source.name, load.table)?,
+        Some(version) => loads_of(stores.store, version, source, load.table)?,
         None => TableLoads::default(),
     };
-    let last = loads.recorded.last().cloned().unwrap_or_default();
-    let resume = if load.table.key.is_empty() {
-        None
-    } else {
-        // A load is recorded before the next one starts, so an unfinished one comes after
-        // every recorded load.
-        let after = after_load(&last);
-        let version = load.version.as_ref();
-        match rows_at(stores.store, changes, version, Some(&after))? {
-            Some(rows) => unfinished(rows, &loads.recorded, &load.table.key)?,
-            None => None,
+    let after = loads.ok_order.last().map(|(_, load_id)| load_id.clone());
+    let what = what_is_read(load.source, table, load.pii_key);
+    let mut parts = Parts::open(kept, source, table);
+    if load.table.key.is_empty() {
+        parts.clear().map_err(LoadError::Parts)?;
+    }
+    let resumed = parts.resumed(&what, after.as_deref());
+    let resumed = resumed.map_err(LoadError::Parts)?.cloned();
+    let (load_id, extracted_at) = match &resumed {
+        Some(begun) => (
+            begun.load_id.clone(),
+            Timestamp::from_unix_nanos(i128::from(begun.extracted_at) * 1_000),
+        ),
+        None => {
+            let last = loads.recorded.last().cloned().unwrap_or_default();
+            let load_id = crate::registry::load_id_after(stores.clock, stores.random, &last);
+            (load_id, stores.clock.now())
         }
     };
-    let (load_id, extracted_at) = match &resume {
-        Some(resume) => (resume.load_id.clone(), resume.extracted_at),
-        None => (
-            crate::registry::load_id_after(stores.clock, stores.random, &last),
-            stores.clock.now(),
-        ),
-    };
-    let held = recorded_names(
-        stores.store,
-        load.version.as_ref(),
-        [load.source.name.as_str(), &load.table.name],
-        &loads.ok,
-    )?;
-    let before = loads.last.as_ref();
-    let before = before.and_then(|last| last.watermark_after.clone());
-    let step = Step {
+    let version = load.version.as_ref();
+    let held = recorded_names(stores.store, version, [source, table], &loads.ok)?;
+    let last = loads.last.as_ref();
+    Ok(Step {
         load,
-        bound: chunk_bound::recorded(stores.store, load, resume.as_ref())?,
+        bound: resumed.as_ref().and_then(|begun| begun.bound.clone()),
+        known: loads.recorded.contains(&load_id),
         load_id,
         extracted_at,
-        before,
+        before: last.and_then(|last| last.watermark_after.clone()),
         checked: loads.deletes_checked_at,
-        resumed: resume.is_some(),
+        last_rows: last.and_then(|last| u64::try_from(last.rows).ok()),
+        room: 0,
+        what,
+        after,
+        resumed: resumed.is_some(),
+        parts: RefCell::new(parts),
         held,
         named: Named::default(),
-    };
-    Ok((step, resume))
+    })
 }
 
 /// The schema of the source's columns: that of the rows read, else that of the current

@@ -6,9 +6,14 @@ use mergus_ports::sql;
 use std::time::Duration;
 
 use crate::alerts::common::alerts::{Bench, URL, findings, journal, kinds, pair, webhook};
-use mergus_ops::JournalLines;
-use mergus_ops::alerts::{AlertKind, Findings, Incident, Resolved, kind_code};
+use crate::common::{RUN, journal_of};
+use mergus_ops::alerts::{
+    AlertKind, Findings, Incident, Lacking, Resolved, RunFacts, kind_code, run_findings,
+};
+use mergus_ops::{JournalLines, LineKind};
+use mergus_ports::Timestamp;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 #[cfg(test)]
 /// A run in which `silver.orders`, `gold.revenue` downstream of it, and `silver.customers`
@@ -180,4 +185,91 @@ fn mg_req_1125_kinds_with_their_own_code() {
         Incident::coded(AlertKind::RunFailed, "x", Vec::new(), None),
         None
     );
+}
+
+/// The `number`th day of 1970.
+#[cfg(test)]
+fn day(number: i128) -> Timestamp {
+    Timestamp::from_unix_nanos((number - 1) * 86_400_000_000_000)
+}
+
+/// A run without a load of `orders` that ends well, or with one.
+#[cfg(test)]
+fn loads(loaded: bool) -> JournalLines {
+    let status = if loaded { "succeeded" } else { "failed" };
+    let load = json!({"run_id": RUN, "table_name": "Orders", "status": status});
+    let failed =
+        json!({"type": "diagnostic", "run_id": RUN, "severity": "error", "code": "MG-0701"});
+    let mut lines = vec![(LineKind::Load, load)];
+    if !loaded {
+        lines.push((LineKind::Event, failed));
+    }
+    journal_of(RUN, &lines)
+}
+
+/// The incidents that the run of `lines` opens and resolves, which exits with `exit_code` and
+/// lacks `missing`, in a project whose model reads `raw.Orders`.
+#[cfg(test)]
+fn lacking(lines: &JournalLines, exit_code: u8, missing: &BTreeMap<String, Lacking>) -> Findings {
+    let inputs = [("silver.orders".to_owned(), vec!["raw.Orders".to_owned()])].into();
+    run_findings(
+        lines,
+        &RunFacts {
+            exit_code,
+            retries_left: 0,
+            now: day(16),
+            missing,
+            duration_ms: 10,
+            inputs: &inputs,
+            owners: &BTreeMap::new(),
+            title: &|code| (code == "MG-0701").then(|| "A secret is missing".to_owned()),
+        },
+    )
+}
+
+/// The kind, root, code, affected tables and cause of each incident that `findings` open.
+#[cfg(test)]
+fn described(findings: &Findings) -> Vec<String> {
+    let opened = findings.opened.iter().map(|incident| {
+        let affected = incident.affected_tables.join(" ");
+        format!(
+            "{:?} {} {} [{affected}] {}",
+            incident.kind, incident.root, incident.code, incident.cause
+        )
+    });
+    opened.collect()
+}
+
+/// The alert of a table that raw lacks says its name, since when it fails, in days, and the date of
+/// the data that the reports show; the next load of it resolves it.
+#[test]
+fn mg_req_0754_3_an_alert_says_since_when_a_table_fails() {
+    let table = |shown, code: Option<&str>| Lacking {
+        since: day(13),
+        shown,
+        code: code.map(str::to_owned),
+    };
+    let missing = [
+        ("raw.orders".to_owned(), table(Some(day(12)), None)),
+        ("raw.stock".to_owned(), table(None, Some("MG-0408"))),
+    ];
+    let missing = missing.into();
+    let found = lacking(&loads(false), 6, &missing);
+    assert_eq!(
+        described(&found),
+        [
+            "RunFailed raw.Orders MG-0701 [raw.Orders silver.orders] A secret is missing; \
+             raw.orders fails since 1970-01-13, 3 days; the reports show the data of 1970-01-12",
+            "RunFailed raw.stock MG-0408 [raw.stock] MG-0408; raw.stock fails since 1970-01-13, \
+             3 days; the reports have no data yet",
+        ]
+    );
+    assert!(found.resolved.is_empty());
+    assert!(lacking(&loads(false), 0, &missing).opened.is_empty());
+    let found = lacking(&loads(true), 0, &BTreeMap::new());
+    let resolved = Resolved {
+        kind: AlertKind::RunFailed,
+        model: Some("raw.Orders".to_owned()),
+    };
+    assert_eq!(found.resolved, [resolved]);
 }

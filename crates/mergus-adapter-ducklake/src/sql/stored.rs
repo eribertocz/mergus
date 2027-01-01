@@ -1,29 +1,34 @@
 //! The statements of the intermediate results a store keeps, and of the table that lists them.
 
-use mergus_ports::{SqlText, quote_qualified, sql};
+use mergus_ports::{SqlText, sql};
 
-use super::create_schema;
+use super::{create_schema, qualified};
 
 /// The schema of the store that holds the stored intermediates.
 const INTERMEDIATE_SCHEMA: &str = "intermediate";
+/// How the name of a stored intermediate begins.
+pub(crate) const INTERMEDIATE: &str = "intermediate.";
 /// The schema of the store that is of Mergus alone (MG-REQ-0542.3).
-pub(crate) const MERGUS_SCHEMA: &str = "mergus";
-/// The table of that schema with one row for each stored intermediate.
-pub(crate) const STORED_TABLE: &str = "stored";
+const MERGUS_SCHEMA: &str = "mergus";
+/// The table with one row for each stored result.
+pub(crate) const STORED: &str = "mergus.stored";
+/// The table with the last publication of each environment.
+pub(crate) const PUBLICATION: &str = "mergus.publication";
 /// Whether the catalog bound first holds, in the schema bound second, the table bound third.
 pub(crate) const HAS_TABLE: SqlText = sql!(
     "SELECT count(*) AS found FROM duckdb_tables() \
                                     WHERE database_name = ? AND schema_name = ? AND table_name = ?"
 );
 
-/// `table` of the schema `intermediate` of the catalog `alias`, quoted.
-pub(crate) fn intermediate(alias: &str, table: &str) -> SqlText {
-    quote_qualified(&[alias, INTERMEDIATE_SCHEMA, table])
-}
+/// Whether the catalog bound first holds, in the schema bound second, the view bound third.
+pub(crate) const HAS_VIEW: SqlText = sql!(
+    "SELECT count(*) AS found FROM duckdb_views() \
+     WHERE database_name = ? AND schema_name = ? AND view_name = ?"
+);
 
-/// The table of the marks of the stored intermediates of the catalog `alias`, quoted.
+/// The table of the rows of the stored results of the catalog `alias`, quoted.
 fn stored(alias: &str) -> SqlText {
-    quote_qualified(&[alias, MERGUS_SCHEMA, STORED_TABLE])
+    qualified(alias, STORED)
 }
 
 /// The statements that create the schema `intermediate` of the catalog `alias` and the table
@@ -51,42 +56,81 @@ pub(crate) fn stored_rows(alias: &str) -> SqlText {
     )
 }
 
-/// The query of the environment in the row of the table bound first.
-pub(crate) fn stored_environment(alias: &str) -> SqlText {
+/// The query of the table and the environment of each stored result.
+pub(crate) fn stored_environments(alias: &str) -> SqlText {
     let stored = stored(alias);
+    sql!("SELECT physical, environment FROM {stored}", stored)
+}
+
+/// The statements that create the table `mergus.publication` of the catalog `alias` when it is
+/// missing.
+pub(crate) fn create_publication(alias: &str) -> [SqlText; 2] {
+    let publication = qualified(alias, PUBLICATION);
+    [
+        create_schema(alias, MERGUS_SCHEMA),
+        sql!(
+            "CREATE TABLE IF NOT EXISTS {publication} (environment VARCHAR, \
+             manifest_id VARCHAR, document VARCHAR)",
+            publication
+        ),
+    ]
+}
+
+/// The query of the publication of the environment bound first, with the version it committed.
+pub(crate) fn publication(alias: &str) -> SqlText {
+    let publication = qualified(alias, PUBLICATION);
     sql!(
-        "SELECT environment FROM {stored} WHERE physical = ?",
-        stored
+        "SELECT manifest_id, document, snapshot_id FROM {publication} WHERE environment = ?",
+        publication
     )
 }
 
-/// The statement that deletes the row of the table bound first.
-pub(crate) fn delete_stored(alias: &str) -> SqlText {
-    let stored = stored(alias);
-    sql!("DELETE FROM {stored} WHERE physical = ?", stored)
+/// The statement that deletes the publication of the environment bound first.
+pub(crate) fn delete_publication(alias: &str) -> SqlText {
+    let publication = qualified(alias, PUBLICATION);
+    sql!(
+        "DELETE FROM {publication} WHERE environment = ?",
+        publication
+    )
 }
 
-/// The statement that inserts a row of `mergus.stored`, its columns bound in order.
-pub(crate) fn insert_stored(alias: &str) -> SqlText {
-    let stored = stored(alias);
+/// The statement that deletes the publication of the environment bound first whose manifest is the
+/// one bound second.
+pub(crate) fn withdraw_publication(alias: &str) -> SqlText {
+    let publication = qualified(alias, PUBLICATION);
     sql!(
-        "INSERT INTO {stored} VALUES (?, ?, ?, ?, CAST(? AS TIMESTAMPTZ))",
-        stored
+        "DELETE FROM {publication} WHERE environment = ? AND manifest_id = ?",
+        publication
     )
+}
+
+/// The statement that inserts a publication, its columns bound in order.
+pub(crate) fn insert_publication(alias: &str) -> SqlText {
+    let publication = qualified(alias, PUBLICATION);
+    sql!("INSERT INTO {publication} VALUES (?, ?, ?)", publication)
+}
+
+/// The statement that deletes the rows of the `count` tables bound.
+pub(crate) fn delete_stored(alias: &str, count: usize) -> SqlText {
+    let (stored, tables) = (stored(alias), SqlText::placeholders(count));
+    sql!(
+        "DELETE FROM {stored} WHERE physical IN ({tables})",
+        stored,
+        tables
+    )
+}
+
+/// The statement that inserts `count` rows of `mergus.stored`, the columns of each bound in order.
+pub(crate) fn insert_stored(alias: &str, count: usize) -> SqlText {
+    let stored = stored(alias);
+    let row = sql!("(?, ?, ?, ?, CAST(? AS TIMESTAMPTZ))");
+    let rows = SqlText::join(std::iter::repeat_n(row, count), &sql!(", "));
+    sql!("INSERT INTO {stored} VALUES {rows}", stored, rows)
 }
 
 /// The statement that drops `target` when it exists.
 pub(crate) fn drop_table(target: &SqlText) -> SqlText {
     sql!("DROP TABLE IF EXISTS {target}", target)
-}
-
-/// The statement that creates `target` with the columns and the rows of `stage`.
-pub(crate) fn create_filled(target: &SqlText, stage: &SqlText) -> SqlText {
-    sql!(
-        "CREATE TABLE {target} AS SELECT * FROM {stage}",
-        target,
-        stage
-    )
 }
 
 /// The query of every row of `target`.

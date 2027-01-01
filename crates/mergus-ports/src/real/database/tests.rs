@@ -132,6 +132,7 @@ fn attach_and_use(connection: &mut dyn DatabaseConnection, dir: &Path) {
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
         encrypted: false,
+        writer: None,
     };
     connection
         .attach_ducklake(&catalog, &mergus_ports::DuckLakeAccess::default())
@@ -160,6 +161,7 @@ fn missing_and_unreachable(connection: &mut dyn DatabaseConnection, user_cache: 
         metadata: user_cache.join("metadata.ducklake").display().to_string(),
         data_path: user_cache.join("data").display().to_string(),
         encrypted: false,
+        writer: None,
     };
     let ducklake = connection
         .attach_ducklake(&catalog, &mergus_ports::DuckLakeAccess::default())

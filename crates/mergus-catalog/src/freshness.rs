@@ -5,7 +5,7 @@ use mergus_contracts::time::{Interval, Unit};
 use mergus_contracts::{Text, Told, displayed, text};
 use mergus_ports::Timestamp;
 
-use crate::time::{parse_rfc3339, rfc3339, truncate};
+use crate::time::{rfc3339, truncate};
 
 /// The freshness of a table at its publication.
 #[derive(Clone, Debug, PartialEq)]
@@ -70,19 +70,6 @@ pub fn freshness(
         },
         stale,
     })
-}
-
-/// Whether a table whose entry has the member `member` is older than its target at `at`
-/// (MG-REQ-0259.3): its `data_as_of` and its `fresh`, such as `6h`, read back and judged as at a
-/// publication at `at`. A table without `data_as_of` or `fresh`, or with one that cannot be read,
-/// is not (MG-REQ-1121.2, MG-REQ-1121.3).
-#[must_use]
-pub fn stale_at(member: &Freshness, at: Timestamp) -> bool {
-    let Some(data_as_of) = member.data_as_of.as_deref().and_then(parse_rfc3339) else {
-        return false;
-    };
-    let target = member.fresh.as_deref().and_then(Interval::from_compact);
-    target.is_some_and(|target| exceeds(data_as_of, &target, at))
 }
 
 /// Whether the time from `as_of` to `at`, both at the millisecond, exceeds `target`.

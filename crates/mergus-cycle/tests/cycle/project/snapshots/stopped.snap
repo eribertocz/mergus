@@ -1,6 +1,7 @@
 ---
 source: crates/mergus-cycle/tests/cycle/project/computed.rs
 ---
+loaded []
 planned
   Step { model: "intermediate.apart", model_id: "mdl_pfgo3dwpudtghy2r", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
   Step { model: "intermediate.after", model_id: "mdl_givaglhryevfor7l", fingerprint: "<hash 1>", inputs: ["intermediate.apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.after"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
@@ -9,7 +10,6 @@ executing 2
 started intermediate.apart
 finished intermediate.apart false
 executed
-loaded []
 $ run ["intermediate.apart", "intermediate.after"]
   Step { model: "intermediate.apart", model_id: "mdl_pfgo3dwpudtghy2r", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
   Step { model: "intermediate.after", model_id: "mdl_givaglhryevfor7l", fingerprint: "<hash 1>", inputs: ["intermediate.apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.after"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
@@ -32,6 +32,7 @@ RunReport {
     ),
     warnings: [],
 }
+loaded []
 planned
   Step { model: "intermediate.apart", model_id: "mdl_pfgo3dwpudtghy2r", fingerprint: "<hash 2>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
   Step { model: "intermediate.after", model_id: "mdl_givaglhryevfor7l", fingerprint: "<hash 3>", inputs: ["intermediate.apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.after"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
@@ -43,7 +44,6 @@ tested Test(TestResult { model: "intermediate.apart", test: "unique = [\"id\"]",
 tested Test(TestResult { model: "intermediate.apart", test: "not_null = \"id\"", action: Block, rule: Some("T206"), failing_rows: 0, total_rows: 2, examples: Keys([]) })
 tested FailingRows { model: "intermediate.apart", test: "unique = [\"id\"]", rows: [{"id": String("1")}, {"id": String("1")}] }
 executed
-loaded []
 $ run ["intermediate.apart", "intermediate.after"]
   Step { model: "intermediate.apart", model_id: "mdl_pfgo3dwpudtghy2r", fingerprint: "<hash 2>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
   Step { model: "intermediate.after", model_id: "mdl_givaglhryevfor7l", fingerprint: "<hash 3>", inputs: ["intermediate.apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.after"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
@@ -66,6 +66,7 @@ RunReport {
     ),
     warnings: [],
 }
+loaded []
 planned
   Step { model: "intermediate.apart", model_id: "mdl_pfgo3dwpudtghy2r", fingerprint: "<hash 4>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 gated 8
@@ -73,7 +74,6 @@ executing 1
 started intermediate.apart
 finished intermediate.apart false
 executed
-loaded []
 $ run ["intermediate.apart"]
   Step { model: "intermediate.apart", model_id: "mdl_pfgo3dwpudtghy2r", fingerprint: "<hash 4>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 named {}
@@ -90,17 +90,8 @@ RunReport {
     ),
     warnings: [],
 }
-planned
-  Step { model: "intermediate.apart", model_id: "mdl_pfgo3dwpudtghy2r", fingerprint: "<hash 4>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "intermediate.after", model_id: "mdl_givaglhryevfor7l", fingerprint: "<hash 5>", inputs: ["intermediate.apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.after"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-gated 8
-executing 2
-note `intermediate.apart` is computed too: `intermediate.after` needs it and it has no current result
-executed
 loaded []
 $ run ["intermediate.after"]
-  Step { model: "intermediate.apart", model_id: "mdl_pfgo3dwpudtghy2r", fingerprint: "<hash 4>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "intermediate.after", model_id: "mdl_givaglhryevfor7l", fingerprint: "<hash 5>", inputs: ["intermediate.apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.after"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 named {}
 withheld None
 RunReport {

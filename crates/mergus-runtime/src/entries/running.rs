@@ -158,6 +158,26 @@ commands! {
     /// ```
     pub fn run(RunRequest) is Run;
 
+    /// Loads the tables of raw, all of them or those named, and computes no model
+    /// (MG-REQ-0756.2).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let done = load(ports, call, &LoadRequest::new([]).unwrap(), listener).unwrap();
+    /// // This project has no source.
+    /// let Some(Outcome::Loaded(loaded)) = done.outcome else { panic!() };
+    /// assert!(loaded.tables.is_empty());
+    /// # }) }
+    /// ```
+    pub fn load(LoadRequest) is Load;
+
     /// Moves `prod` to the manifest of another environment (MG-REQ-1222).
     ///
     /// # Errors

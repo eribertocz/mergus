@@ -1,5 +1,4 @@
-//! What a load reads back from raw: the rows of one load, those of the loads after one, or
-//! those of given keys, each selected by the storage, never by reading a whole table
+//! What a load reads back from raw: the marks of a table, or the rows of given keys, selected by the storage, never by reading a whole table
 //! (MG-REQ-0460, MG-REQ-0285.2).
 
 use std::sync::Arc;
@@ -9,24 +8,6 @@ use arrow::error::ArrowError;
 use mergus_adapter::{AdapterError, BatchStream, RowFilter, StorageAdapter, VersionRef};
 
 use crate::RawError;
-use crate::raw_rows::METADATA;
-
-/// The rows of the load `load_id`.
-pub(crate) fn of_load(load_id: &str) -> RowFilter {
-    RowFilter::Load {
-        column: METADATA[0].to_owned(),
-        load_id: load_id.to_owned(),
-    }
-}
-
-/// The rows of the loads whose id is greater than `load_id`: ids grow with time
-/// (MG-REQ-0514).
-pub(crate) fn after_load(load_id: &str) -> RowFilter {
-    RowFilter::LoadsAfter {
-        column: METADATA[0].to_owned(),
-        load_id: load_id.to_owned(),
-    }
-}
 
 /// The marks of the table `table` of `source`.
 pub(crate) fn of_table(source: &str, table: &str) -> Result<RowFilter, ArrowError> {

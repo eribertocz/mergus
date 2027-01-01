@@ -4,9 +4,43 @@
 use mergus_plan::StepFailure;
 use mergus_ports::CancelToken;
 
+/// Loads one table, or says why it did not; it can run again after it failed.
+type Load<'a> = Box<dyn FnMut(&CancelToken) -> Result<(), StepFailure> + 'a>;
+
 /// One extraction, run before any segment (MG-REQ-0704): typically the chunk load of one
 /// table by [`crate::load_table`].
-pub type Extraction<'a> = Box<dyn FnMut(&CancelToken) -> Result<(), StepFailure> + 'a>;
+pub struct Extraction<'a> {
+    /// The connection of the table.
+    pub connection: String,
+    /// The lowercase name the models read the table by, `raw.<table>`.
+    pub table: String,
+    load: Load<'a>,
+}
+
+impl<'a> Extraction<'a> {
+    /// The extraction of `table` of `connection` by `load`, which can run again after it failed.
+    #[must_use]
+    pub fn new(
+        connection: impl Into<String>,
+        table: impl Into<String>,
+        load: impl FnMut(&CancelToken) -> Result<(), StepFailure> + 'a,
+    ) -> Self {
+        Self {
+            connection: connection.into(),
+            table: table.into(),
+            load: Box::new(load),
+        }
+    }
+
+    /// Loads the table; one that failed goes on from the last part it had (MG-REQ-0753.2).
+    ///
+    /// # Errors
+    ///
+    /// Fails with why the table was not loaded.
+    pub fn run(&mut self, cancel: &CancelToken) -> Result<(), StepFailure> {
+        (self.load)(cancel)
+    }
+}
 
 /// Takes the snapshot of raw that the segments read, once, after every extraction ran:
 /// typically [`crate::take_raw_snapshot`] of the store, which is closed then, so that the

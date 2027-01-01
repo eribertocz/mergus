@@ -87,20 +87,20 @@ fn mg_req_0803_3_a_proved_result_is_never_computed_again() {
     assert_eq!(results(&events), []);
 }
 
-/// A run that reuses the table of `prod` proves nothing of the result in work.
+/// The table that `prod` published is proved, with its result in work or without it: no run computes
+/// it again, and one that reads it alone goes on.
 #[test]
-fn mg_req_0803_3_a_reused_table_does_not_prove_the_result_in_work() {
+fn mg_req_0803_3_a_published_table_is_proved_without_its_result_in_work() {
     if !can_publish() {
         return;
     }
     let reader = reads_a("intermediate.reader", "SELECT id FROM a");
-    let root = gold_project("unproved-reused", &[a("SELECT 1 AS id"), reader]);
+    let root = gold_project("proved-in-the-store", &[a("SELECT 1 AS id"), reader]);
     let toml = root.join("code/project.toml");
     let mut text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
     text.push_str("\n[environments.dev-ana]\n");
     write(&toml, &text);
     passes(&root, &["run", "--json"]);
-    // `prod` has the table, and its result is computed again by a run that fails before stage 6.
     let work = work_of(&root).join("candidates");
     RealFileSystem.remove_dir_all(&work).unwrap();
     write(
@@ -109,14 +109,13 @@ fn mg_req_0803_3_a_reused_table_does_not_prove_the_result_in_work() {
     );
     let (events, code, _) = mergus(&root, &["run", "--json"]);
     assert_ne!(code, Some(0), "{events:#?}");
-    assert!(started(&events).contains(&"gold.sales.a"), "{events:#?}");
+    assert_eq!(started(&events), ["intermediate.reader"]);
     write(&code_of(&root, "reader"), "SELECT id + 0 AS id FROM a");
     let events = passes(
         &root,
         &["run", "--json", "gold.sales.a", "--env", "dev-ana"],
     );
     assert_eq!(started(&events), Vec::<&str>::new());
-    let (events, code, _) = mergus(&root, &["run", "--json", "intermediate.reader"]);
-    assert_eq!(code, Some(1), "{events:#?}");
-    assert_eq!(diagnosed(&events, "error")[0].0, "MG-0720");
+    let events = passes(&root, &["run", "--json", "intermediate.reader"]);
+    assert_eq!(started(&events), ["intermediate.reader"]);
 }

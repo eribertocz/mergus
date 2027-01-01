@@ -87,11 +87,8 @@ fn mg_req_0718_run_stops_at_limit_without_publishing() {
     let planned = plan(&project, run.available(), 1);
     let adopted = run.adopt(&planned).unwrap();
     let mut work = named_work(&files, &database, &store);
-    // Raw is empty until the extraction: only a measure after it finds any file.
-    work.extractions.push(Box::new(|_cancel: &CancelToken| {
-        extract_many(&database, &store);
-        Ok(())
-    }));
+    // Raw is empty until its load: only a measure after it finds any file.
+    extract_many(&database, &store);
     work.raw_snapshot = Some(take_raw_snapshot(&database, store.clone()));
     let tables = vec!["raw.orders".to_owned(), "raw.seed__countries".to_owned()];
     work.bytes_scanned = Some(measure_raw(&database, store.clone(), tables));

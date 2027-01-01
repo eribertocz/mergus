@@ -1,59 +1,63 @@
-//! The chunks of a load: each read, checked for a repeated key and committed to `__changes`
-//! before the read moves on (MG-REQ-0412.3, MG-REQ-0415.2, MG-REQ-0418.1, MG-REQ-0518.3).
+//! The chunks of a load: each read, checked for a repeated key and kept as a part of the load
+//! before the read moves on (MG-REQ-0412.3, MG-REQ-0415.2, MG-REQ-0469.2, MG-REQ-0518.3).
 
 use std::collections::{BTreeSet, VecDeque};
 
-use arrow::array::{RecordBatch, RecordBatchIterator};
+use arrow::array::RecordBatch;
 use arrow::datatypes::SchemaRef;
 use arrow::error::ArrowError;
 use arrow::row::OwnedRow;
-use mergus_adapter::{RowFilter, VersionRef, WriteMode};
+use mergus_adapter::RowFilter;
 use mergus_ports::CancelToken;
 use mergus_source::{Chunk, IncrementalReader};
 
 use crate::chunk_load::{Stores, TableLoad, rows_error, source_schema};
 use crate::chunk_rows::{Current, count, stamped};
-use crate::chunk_step::{Progress, Shape, Step, record_failed};
+use crate::chunk_step::{Progress, Shape, Step};
 use crate::held::Detector;
 use crate::load_error::LoadError;
 use crate::pii::TablePii;
 use crate::raw_reads::{read as read_back, rows_at};
 use crate::raw_rows::{Keys, Metadata, added_nullable, conform_added, holds, raw_schema};
 use crate::unclassified::check_classified;
-use crate::{RawError, UnclassifiedPii, chunk_bound};
+use crate::{RawError, UnclassifiedPii};
 
-/// Reads every chunk of `reader`, appending and committing what each changes to `changes`
-/// before the read moves on (MG-REQ-0418.1). A key read twice in the load, across all its
-/// chunks and those committed before a resume, fails it with `MG-0504`, recorded `failed`
-/// even after commits, so readers ignore its chunks (MG-REQ-0518.3). The columns `detector`
-/// samples are decided before the first chunk is written, and those it flags are removed from
-/// every chunk (MG-REQ-0406.1).
+/// Reads every chunk of `reader`, keeping what each changes as a part of the load of `step` before
+/// the read moves on (MG-REQ-0469.2). A key read twice in the load, across all its chunks and
+/// those of the parts it goes on from, fails it with `MG-0504` (MG-REQ-0518.3). The columns
+/// `detector` samples are decided before the first part is written, and those it flags are
+/// removed from every chunk (MG-REQ-0406.1).
 pub(crate) fn read_chunks(
     stores: &mut Stores<'_>,
     (reader, pii, detector): (&mut IncrementalReader<'_>, &TablePii<'_>, &mut Detector),
     step: &Step<'_>,
-    (columns, changes, current): (Option<&RecordBatch>, &str, &str),
-    (last, already): (Option<RecordBatch>, i64),
+    (columns, current): (Option<&RecordBatch>, &str),
 ) -> Result<Progress, LoadError> {
     let load = step.load;
-    let (mut progress, mut committed) = (start(load, already), step.resumed);
+    let mut progress = start(step);
+    let kept = Kept::of(step)?;
     let metadata = step.metadata();
     let (mut first, mut queue) = (true, Ahead::default());
     loop {
         let read = (&mut *reader, &mut *detector, &mut queue);
-        let Some(chunk) = next_sampled(stores, read, step, (committed, &mut first))? else {
+        let Some(chunk) = next_sampled(stores, read, step, &mut first)? else {
+            // The rows of the parts are all there is, once the source gives no more.
+            if progress.shape.is_none() {
+                progress.shape = shape_of(&nothing(), kept.columns.as_ref(), columns);
+                progress.held = is_held(progress.shape.as_ref(), columns);
+            }
             return Ok(progress);
         };
-        // MG-REQ-1031 and MG-REQ-0406: between reading and writing raw.
+        // MG-REQ-1031 and MG-REQ-0406: between reading and writing what was read.
         let chunk = stripped(pii, detector, chunk).map_err(|error| rows_error(load, error))?;
         // INV-07 asserted before anything of the chunk is written (MG-REQ-0146).
-        classified(detector, &chunk)
-            .map_err(|error| record_failed(stores, step, committed, error.into()))?;
-        progress.read += rows_in(&chunk);
+        classified(detector, &chunk)?;
+        let count = rows_in(&chunk);
+        progress.read += count;
         if progress.shape.is_none() {
-            progress.shape = shape_of(&chunk, last.as_ref(), columns);
+            progress.shape = shape_of(&chunk, kept.columns.as_ref(), columns);
             progress.held = is_held(progress.shape.as_ref(), columns);
-            progress.seen = keys_of(load, progress.shape.as_ref(), last.as_ref())
+            progress.seen = keys_of(load, progress.shape.as_ref(), kept.last.as_ref())
                 .map_err(|error| rows_error(load, error))?;
         }
         let Some((source, schema)) = &progress.shape else {
@@ -61,21 +65,45 @@ pub(crate) fn read_chunks(
             continue;
         };
         let held = columns.map(|_| current);
-        let rows = matched(stores, load, (source, schema), held, &chunk)
-            .map_err(|error| record_failed(stores, step, committed, error.into()))?;
+        let rows = matched(stores, load, (source, schema), held, &chunk)?;
         if let Some(error) = repeated_key(load, &rows, &mut progress.seen, &chunk)? {
-            return Err(record_failed(stores, step, false, error.into()));
+            return Err(error.into());
         }
-        let appended = chunk_changes(load, &rows, source, schema, &metadata, &chunk)
+        let changed = chunk_changes(load, &rows, source, schema, &metadata, &chunk)
             .map_err(|error| rows_error(load, error))?;
-        if appended.num_rows() > 0 {
-            let version = append(stores, step, (changes, committed), &progress, appended);
-            let version =
-                version.map_err(|error| record_failed(stores, step, committed, error.into()))?;
-            progress.version = Some(version);
-            committed = true;
-        }
+        let (part, decided) = ((count, chunk.end.as_ref()), detector.decided());
+        let added = step.parts.borrow_mut().add(&changed, part, &decided);
+        added.map_err(LoadError::Parts)?;
         reader.committed();
+    }
+}
+
+/// What the parts that a load goes on from say.
+struct Kept {
+    /// The columns of their rows, as a batch without rows.
+    columns: Option<RecordBatch>,
+    /// The key read last.
+    last: Option<RecordBatch>,
+}
+
+impl Kept {
+    /// What the parts of `step` say.
+    fn of(step: &Step<'_>) -> Result<Self, LoadError> {
+        let parts = step.parts.borrow();
+        Ok(Self {
+            columns: parts.columns().map_err(LoadError::Parts)?,
+            last: parts.last(),
+        })
+    }
+}
+
+/// A chunk without a row.
+fn nothing() -> Chunk {
+    Chunk {
+        rows: Vec::new(),
+        deleted: Vec::new(),
+        end: None,
+        last: true,
     }
 }
 
@@ -99,12 +127,12 @@ type Ahead = (VecDeque<Chunk>, bool);
 /// The next chunk to write: while `detector` waits for its sample, the chunks are read ahead
 /// into `queue` until the sample is complete or the read ends, and only then given in order
 /// (MG-REQ-0406.1). The read moves past a chunk read ahead, but nothing is written before the
-/// detector decides, and an interrupted load resumes from what raw holds (MG-REQ-0418.2).
+/// detector decides, and an interrupted load goes on from its parts (MG-REQ-0469.2).
 fn next_sampled(
-    stores: &mut Stores<'_>,
+    stores: &Stores<'_>,
     (reader, detector, queue): (&mut IncrementalReader<'_>, &mut Detector, &mut Ahead),
     step: &Step<'_>,
-    (committed, first): (bool, &mut bool),
+    first: &mut bool,
 ) -> Result<Option<Chunk>, LoadError> {
     loop {
         if !detector.waiting()
@@ -112,7 +140,7 @@ fn next_sampled(
         {
             return Ok(Some(chunk));
         }
-        let Some(chunk) = next_chunk(stores, reader, step, committed, *first)? else {
+        let Some(chunk) = next_chunk(stores, reader, *first)? else {
             detector.decide();
             return Ok(queue.0.pop_front());
         };
@@ -139,7 +167,7 @@ fn next_sampled(
             }
             // MG-REQ-0406.6: before anything of the table is written.
             if let Some(error) = detector.required_flagged() {
-                return Err(record_failed(stores, step, committed, error.into()));
+                return Err(error.into());
             }
         } else {
             reader.committed();
@@ -162,36 +190,33 @@ fn stripped(pii: &TablePii<'_>, detector: &Detector, chunk: Chunk) -> Result<Chu
     Ok(Chunk {
         rows: strip(&chunk.rows)?,
         deleted: strip(&chunk.deleted)?,
+        end: chunk.end,
         last: chunk.last,
     })
 }
 
 /// The next chunk of `reader`, `None` after the last. Before a chunk after the `first`, fails
-/// with [`LoadError::Cancelled`] when the run's token is set, leaving the chunks committed for
-/// the next load to resume (MG-REQ-0418.2).
+/// with [`LoadError::Cancelled`] when the run's token is set, leaving its parts for the next load
+/// to go on from (MG-REQ-0469.2).
 fn next_chunk(
-    stores: &mut Stores<'_>,
+    stores: &Stores<'_>,
     reader: &mut IncrementalReader<'_>,
-    step: &Step<'_>,
-    committed: bool,
     first: bool,
 ) -> Result<Option<Chunk>, LoadError> {
     if !first && stores.cancel.is_some_and(CancelToken::is_cancelled) {
         return Err(LoadError::Cancelled);
     }
-    reader
-        .next_chunk()
-        .map_err(|error| record_failed(stores, step, committed, error.into()))
+    Ok(reader.next_chunk()?)
 }
 
-/// The progress of a load before its first chunk: `already`, the rows a resumed load read
-/// before it was interrupted, count as read.
-fn start(load: &TableLoad<'_>, already: i64) -> Progress {
+/// The progress of the load of `step` before its first chunk: the rows its parts were read from
+/// count as read (MG-REQ-0514).
+fn start(step: &Step<'_>) -> Progress {
+    let parts = step.parts.borrow();
     Progress {
         shape: None,
         held: false,
-        version: load.version.clone(),
-        read: already,
+        read: parts.begun().map_or(0, |begun| begun.read),
         seen: BTreeSet::new(),
     }
 }
@@ -219,15 +244,15 @@ fn repeated_key(
     }))
 }
 
-/// The shape of the rows of `chunk`; when it has none, that of the rows a resumed load
-/// committed, of which `last` is one, so that its last commit still writes them
-/// (MG-REQ-0418.1), else of the current table, whose columns are `current`.
+/// The shape of the rows of `chunk`; when it has none, that of the parts of the load, whose
+/// columns are `kept`, so that they are still written, else of the current table, whose columns
+/// are `current`.
 fn shape_of(
     chunk: &Chunk,
-    last: Option<&RecordBatch>,
+    kept: Option<&RecordBatch>,
     current: Option<&RecordBatch>,
 ) -> Option<Shape> {
-    let source = source_schema(&chunk.rows, &chunk.deleted, last.or(current))?;
+    let source = source_schema(&chunk.rows, &chunk.deleted, kept.or(current))?;
     let source = added_nullable(source, current);
     let schema = raw_schema(&source);
     Some((source, schema))
@@ -242,7 +267,7 @@ fn is_held(shape: Option<&Shape>, current: Option<&RecordBatch>) -> bool {
     holds(&current.schema(), schema)
 }
 
-/// The key of `last`, the last row a resumed load committed, in the form of the keys of the
+/// The key of `last`, the last one the parts of the load were read up to, in the form of the keys of the
 /// rows of `shape`.
 fn keys_of(
     load: &TableLoad<'_>,
@@ -305,22 +330,4 @@ fn chunk_changes(
     let rows = current.changed(&rows)?;
     let deleted = current.present(&deleted)?;
     arrow::compute::concat_batches(schema, &[rows, deleted])
-}
-
-/// Appends `rows` of the load of `step` to `table` and commits; the first ones, when nothing of
-/// the load is `committed`, with its bound (MG-REQ-0465.1).
-fn append(
-    stores: &mut Stores<'_>,
-    step: &Step<'_>,
-    (table, committed): (&str, bool),
-    progress: &Progress,
-    rows: RecordBatch,
-) -> Result<VersionRef, RawError> {
-    let schema = rows.schema();
-    let rows = Box::new(RecordBatchIterator::new([Ok(rows)], schema));
-    stores.store.write(table, WriteMode::Append, rows)?;
-    if !committed {
-        chunk_bound::write(stores.store, progress.version.as_ref(), step)?;
-    }
-    Ok(stores.store.commit()?)
 }

@@ -3,13 +3,11 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use mergus_adapter::VersionRef;
 use mergus_quality::{Action, Examples, Gate, TestResult};
 
 use super::super::JudgedResults;
 use super::super::duckdb_tests::{gold, planned, with_checks};
 use super::super::tables::Tables;
-use crate::PublicationChecks as _;
 
 /// A test of `model` with one failing row.
 fn failing(model: &str, action: Action) -> TestResult {
@@ -64,26 +62,4 @@ fn mg_req_0803_3_only_a_blocking_test_fails_a_result_of_the_run() {
         |_: &JudgedResults<'_>| Err(mergus_contracts::Text::verbatim("the work zone is busy"));
     let failure = with_checks(&lake, &tables, &busy, |checks| checks.judge(&gate));
     assert_eq!(failure.unwrap_err().message, "the work zone is busy");
-}
-
-#[test]
-fn mg_req_1209_1_a_table_written_since_a_version_is_not_unchanged() {
-    let Some((lake, written)) = gold("stage6-unchanged") else {
-        return;
-    };
-    let tables = Tables {
-        planned: Vec::new(),
-        kept: Vec::new(),
-        levels: BTreeMap::new(),
-        crossed: BTreeSet::new(),
-        lineage: BTreeMap::new(),
-    };
-    // The next snapshot holds one more order.
-    let next: u64 = written.as_str().parse().unwrap();
-    let next = VersionRef::new((next + 1).to_string());
-    with_checks(&lake, &tables, &|_| Ok(()), |checks| {
-        let mut unchanged = |version| checks.unchanged_since("gold.sales__1", &written, version);
-        assert!(unchanged(&written).unwrap());
-        assert!(!unchanged(&next).unwrap());
-    });
 }

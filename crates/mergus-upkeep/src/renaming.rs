@@ -9,10 +9,11 @@ use std::path::{Path, PathBuf};
 
 use arrow::array::AsArray as _;
 use arrow::datatypes::Int64Type;
+use mergus_adapter_ducklake::signature;
 use mergus_contracts::{Text, Told, displayed, text};
 use mergus_load::{RAW, SqlCatalog};
 use mergus_ports::{
-    Database, DatabaseConnection, DuckLakeAccess, FileSystem, PortError, SqlText, SqlValue,
+    Database, DatabaseConnection, DuckLakeAccess, FileSystem, PortError, SqlText, SqlValue, Writer,
     quote_qualified, sql,
 };
 use mergus_project::{CHANGES, Rename, comparable};
@@ -137,6 +138,7 @@ impl Renaming<'_> {
         let mut moved = None;
         if let Some(store) = &mut store {
             store.run(&sql!("BEGIN TRANSACTION"))?;
+            store.sign(&raw(table(from)), &raw(table(to)))?;
             for (old, new) in tables(from, to) {
                 if store.renamed(&old, &new)? {
                     moved = Some(new);
@@ -265,6 +267,7 @@ impl Renaming<'_> {
         Ok(Some(Store {
             session,
             alias: store.catalog.alias.clone(),
+            writer: store.catalog.writer.clone(),
         }))
     }
 }
@@ -320,12 +323,22 @@ fn tables(from: &str, to: &str) -> [(String, String); 2] {
 struct Store {
     session: Box<dyn DatabaseConnection>,
     alias: String,
+    writer: Option<Writer>,
 }
 
 impl Store {
     /// The loaded table `name`, quoted.
     fn table(&self, name: &str) -> SqlText {
         quote_qualified(&[&self.alias, RAW, name])
+    }
+
+    /// Says in the version of the open transaction who asked for the rename (MG-REQ-0552.1).
+    fn sign(&mut self, from: &str, to: &str) -> Result<(), PortError> {
+        let Some(writer) = &self.writer else {
+            return Ok(());
+        };
+        let (sign, values) = signature(&self.alias, writer, &format!("rename of {from} to {to}"));
+        self.session.execute(&sign, &values).map(|_| ())
     }
 
     fn run(&mut self, statement: &SqlText) -> Result<(), PortError> {

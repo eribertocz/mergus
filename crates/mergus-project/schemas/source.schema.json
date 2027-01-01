@@ -133,6 +133,7 @@
       "additionalProperties": false,
       "properties": {
         "name": { "description": "The name of the table in raw, when it is not that of the table itself: raw.<name> (MG-REQ-0387.2).", "examples": ["shop_orders"], "$ref": "#/$defs/table_name" },
+        "optional": { "description": "Whether the models go on with its former rows when it fails to load, until this key is removed (MG-REQ-0755.2).", "default": false, "examples": [true], "type": "boolean" },
         "key": { "description": "The business key.", "examples": ["sale_id", ["country", "day"]], "$ref": "#/$defs/key" },
         "incremental": { "description": "The column that marks new and changed rows, as the table gives it (MG-REQ-0305.1).", "examples": ["updated_at"], "$ref": "#/$defs/column" },
         "overlap": { "description": "How far before the last mark a read starts.", "default": "1 hour", "examples": ["6 hours"], "$ref": "#/$defs/duration" },
@@ -151,6 +152,7 @@
           "required": ["path", "format"],
           "properties": {
             "name": { "description": "The name of the table in raw, when it is not that of the table itself: raw.<name> (MG-REQ-0387.2).", "examples": ["shop_orders"], "$ref": "#/$defs/table_name" },
+            "optional": { "description": "Whether the models go on with its former rows when it fails to load, until this key is removed (MG-REQ-0755.2).", "default": false, "examples": [true], "type": "boolean" },
             "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "examples": ["order_id", ["Order ID", "Line"]], "$ref": "#/$defs/raw_key" },
             "deletes": { "description": "How deleted rows are found, a logical-delete column or none: the file is the unit of change (MG-REQ-0451.4).", "default": "none", "examples": [{"column": "is_deleted"}], "$ref": "#/$defs/file_deletes" },
             "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "examples": ["orders/*.parquet", ["2025/*.parquet", "2026/*.parquet"]], "$ref": "#/$defs/globs" },
@@ -168,6 +170,7 @@
           "required": ["path", "format", "header", "names"],
           "properties": {
             "name": { "description": "The name of the table in raw, when it is not that of the table itself: raw.<name> (MG-REQ-0387.2).", "examples": ["shop_orders"], "$ref": "#/$defs/table_name" },
+            "optional": { "description": "Whether the models go on with its former rows when it fails to load, until this key is removed (MG-REQ-0755.2).", "default": false, "examples": [true], "type": "boolean" },
             "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "examples": ["order_id", ["Order ID", "Line"]], "$ref": "#/$defs/raw_key" },
             "deletes": { "description": "How deleted rows are found, a logical-delete column or none: the file is the unit of change (MG-REQ-0451.4).", "default": "none", "examples": [{"column": "is_deleted"}], "$ref": "#/$defs/file_deletes" },
             "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "examples": ["orders/*.parquet", ["2025/*.parquet", "2026/*.parquet"]], "$ref": "#/$defs/globs" },
@@ -194,6 +197,7 @@
           "required": ["path", "format"],
           "properties": {
             "name": { "description": "The name of the table in raw, when it is not that of the table itself: raw.<name> (MG-REQ-0387.2).", "examples": ["shop_orders"], "$ref": "#/$defs/table_name" },
+            "optional": { "description": "Whether the models go on with its former rows when it fails to load, until this key is removed (MG-REQ-0755.2).", "default": false, "examples": [true], "type": "boolean" },
             "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "examples": ["order_id", ["Order ID", "Line"]], "$ref": "#/$defs/raw_key" },
             "deletes": { "description": "How deleted rows are found, a logical-delete column or none: the file is the unit of change (MG-REQ-0451.4).", "default": "none", "examples": [{"column": "is_deleted"}], "$ref": "#/$defs/file_deletes" },
             "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "examples": ["orders/*.parquet", ["2025/*.parquet", "2026/*.parquet"]], "$ref": "#/$defs/globs" },
@@ -219,6 +223,7 @@
           "required": ["path", "format", "range"],
           "properties": {
             "name": { "description": "The name of the table in raw, when it is not that of the table itself: raw.<name> (MG-REQ-0387.2).", "examples": ["shop_orders"], "$ref": "#/$defs/table_name" },
+            "optional": { "description": "Whether the models go on with its former rows when it fails to load, until this key is removed (MG-REQ-0755.2).", "default": false, "examples": [true], "type": "boolean" },
             "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "examples": ["order_id", ["Order ID", "Line"]], "$ref": "#/$defs/raw_key" },
             "deletes": { "description": "How deleted rows are found, a logical-delete column or none: the file is the unit of change (MG-REQ-0451.4).", "default": "none", "examples": [{"column": "is_deleted"}], "$ref": "#/$defs/file_deletes" },
             "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "examples": ["orders/*.parquet", ["2025/*.parquet", "2026/*.parquet"]], "$ref": "#/$defs/globs" },
@@ -243,6 +248,7 @@
           "required": ["path", "format"],
           "properties": {
             "name": { "description": "The name of the table in raw, when it is not that of the table itself: raw.<name> (MG-REQ-0387.2).", "examples": ["shop_orders"], "$ref": "#/$defs/table_name" },
+            "optional": { "description": "Whether the models go on with its former rows when it fails to load, until this key is removed (MG-REQ-0755.2).", "default": false, "examples": [true], "type": "boolean" },
             "key": { "description": "The business key, in raw names (MG-REQ-0455.5).", "examples": ["order_id", ["Order ID", "Line"]], "$ref": "#/$defs/raw_key" },
             "deletes": { "description": "How deleted rows are found, a logical-delete column or none: the file is the unit of change (MG-REQ-0451.4).", "default": "none", "examples": [{"column": "is_deleted"}], "$ref": "#/$defs/file_deletes" },
             "path": { "description": "One glob or a non-empty list of globs under the location (MG-REQ-0451.1).", "examples": ["orders/*.parquet", ["2025/*.parquet", "2026/*.parquet"]], "$ref": "#/$defs/globs" },

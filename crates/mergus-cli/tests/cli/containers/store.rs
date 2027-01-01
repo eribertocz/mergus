@@ -71,14 +71,14 @@ pub(super) fn mergus(root: &Path, lake: &str, args: &[&str]) -> (Option<i32>, St
 }
 
 /// [`mergus`], which succeeds.
-pub(super) fn done(root: &Path, lake: &str, args: &[&str]) -> String {
+pub(crate) fn done(root: &Path, lake: &str, args: &[&str]) -> String {
     let (code, printed) = mergus(root, lake, args);
     assert_eq!(code, Some(0), "{args:?}: {printed}");
     printed
 }
 
 /// A project that publishes `gold.sales.codes`, the rows of a seed.
-pub(super) fn project(name: &str) -> PathBuf {
+pub(crate) fn project(name: &str) -> PathBuf {
     let root = new_project(name);
     let (seed, id) = ("raw.seed__codes", ["id: int64"]);
     let codes = "SELECT id FROM seed__codes\n";
@@ -88,7 +88,7 @@ pub(super) fn project(name: &str) -> PathBuf {
 }
 
 /// The ids that `mergus preview` gives of the model of [`project`].
-pub(super) fn ids(root: &Path, lake: &str) -> Vec<String> {
+pub(crate) fn ids(root: &Path, lake: &str) -> Vec<String> {
     let printed = done(root, lake, &["preview", "gold.sales.codes", "--json"]);
     let last: Value = serde_json::from_str(printed.lines().last().unwrap()).unwrap();
     let rows = &last["result"]["preview"]["untrusted_rows"];
@@ -157,7 +157,7 @@ fn mg_req_0535_a_project_goes_to_postgresql_and_back() {
     assert!(printed.contains("lake"), "{printed}");
     let would = result(&root, lake, &there, "catalog_move");
     assert_eq!(would["from"], "warehouse/catalog.sqlite", "{would}");
-    assert_eq!(would["copied"]["tables"], 4, "{would}");
+    assert_eq!(would["copied"]["tables"], 7, "{would}");
     assert_eq!(would["kept"], serde_json::json!([]), "{would}");
     assert_eq!(would["moved"], false, "{would}");
     assert_eq!(psql(&root, lake, SCHEMAS), "0");

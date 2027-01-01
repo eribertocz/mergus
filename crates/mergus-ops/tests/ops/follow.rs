@@ -44,6 +44,7 @@ fn audited(root: &Path, run: &str) {
         actor: None,
         host: None,
         exit_code: 0,
+        without: None,
     };
     append_audit(
         (&database(), &FILES, &clock()),

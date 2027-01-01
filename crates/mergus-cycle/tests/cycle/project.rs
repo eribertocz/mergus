@@ -9,22 +9,25 @@ mod named;
 mod places;
 mod planned;
 mod polars;
+mod raw_first;
 mod served;
 mod shared;
 mod shown;
 mod story;
 mod told;
+mod versions;
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mergus_cycle::{
-    Asked, CycleError, CyclePorts, Limits, ProjectView, ReadPorts, Reuse, Run, Stage, StepRequest,
-    Stop, WorkContext, check_run, plan_run, preview_step, read_project, reused, run_stages,
-    selected, stores,
+    Asked, CycleError, CyclePorts, Limits, Loading, ProjectView, ReadPorts, Reuse, Run, Stage,
+    StepRequest, Stop, WorkContext, check_run, plan_run, preview_step, raw_inputs, read_project,
+    reused, run_stages, selected, stores,
 };
 use mergus_ports::real::{
     RealDatabase, RealEnvironment, RealFileSystem, RealPython, RealRandom, RealSqlParser,
@@ -70,6 +73,8 @@ struct Machine {
     /// Set before a run to cancel it.
     cancel: CancelToken,
     limits: Limits,
+    /// The tables of raw that its runs go on without.
+    without: BTreeSet<String>,
     runs: u8,
     story: RefCell<String>,
 }
@@ -99,6 +104,7 @@ impl Machine {
             python: None,
             cancel: CancelToken::new(),
             limits: Limits::default(),
+            without: BTreeSet::new(),
             runs: 0,
             story: RefCell::default(),
         };
@@ -157,6 +163,7 @@ impl Machine {
             database: Some(&self.database),
             witness: None,
             env: self.env,
+            writer: None,
         }
     }
 
@@ -245,6 +252,7 @@ impl Machine {
         self.tell(&format!("run {words:?}"), &given);
     }
 
+    // size: one run of stages 1 to 5, whose length is the literals of its stage
     fn ran(&self, words: &[&str], run_id: &str) -> Result<String, Stop> {
         let view = self.view()?;
         let ports = self.ports();
@@ -268,6 +276,7 @@ impl Machine {
             database: &self.database,
             python: self.python(),
             scratch: run.scratch().to_path_buf(),
+            work: work.clone(),
         };
         let stage = Stage {
             context: &context,
@@ -279,18 +288,32 @@ impl Machine {
             target: target.as_ref(),
         };
         let mut told = Told(String::new());
-        let ran = run_stages(&stage, &asked.request, &mut told);
+        let mut loading = Loading::whole(&|_| false, &|_| None);
+        let every = view.read.models.iter().map(|model| &model.options.name);
+        loading.read = Some(raw_inputs(&view.read, every));
+        loading.wanted = asked.raw.clone();
+        loading.needed = raw_inputs(&view.read, &asked.request.selected);
+        loading.without.clone_from(&self.without);
+        let ran = run_stages(&stage, &asked.request, &loading, &mut told);
         self.story.borrow_mut().push_str(&told.0);
         let ran = ran?;
         let withheld = reuse
             .as_ref()
-            .map(|it: &Reuse<'_>| it.withheld(self.env, &ran.plan));
+            .zip(ran.plan.as_ref())
+            .map(|(it, plan): (&Reuse<'_>, _)| it.withheld(self.env, plan));
         let said = format!(
             "{}{}named {:?}\nwithheld {withheld:?}\n",
-            steps(&ran.plan),
-            lines(&ran.warnings),
+            ran.plan.as_ref().map(steps).unwrap_or_default(),
+            lines(&ran.diagnostics),
             ran.named,
         );
+        for (model, older) in &ran.older {
+            let older = older
+                .iter()
+                .map(|it| format!("{} {}", it.table, it.loaded_at));
+            let older: Vec<String> = older.collect();
+            self.tell(&format!("older {model}"), &Ok(older.join(", ")));
+        }
         Ok(format!("{said}{:#?}", run.finish(ran.outcome)))
     }
 

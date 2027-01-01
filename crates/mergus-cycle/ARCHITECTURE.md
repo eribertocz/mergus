@@ -17,7 +17,7 @@
 | `Limits`, `Limit`, `LimitStop`, `RunReport` | Run limits and their stop; the finalizer's report |
 | `check_places`, `disks_to_tell` | Where the parts of a project may be (MG-REQ-0538.4), and what only its disk protects |
 | `check_stores`, `stores` | The store of an environment and that of `prod`, where the project gives them (MG-REQ-0530) |
-| `Intermediates`, `IntermediatePorts` | The stored intermediates (MG-REQ-0526) |
+| `StoredResults` | The results that the store holds, read for a plan and its models (MG-REQ-0531) |
 | `StepModels`, `Page` | The steps of a model as models, and the pages of a preview (MG-REQ-0680) |
 | `diff`, `promote` | What compares the manifests of environments, and points `prod` to one |
 | `Reuse`, `reused` | What an environment reuses from `prod` (MG-REQ-1202) |

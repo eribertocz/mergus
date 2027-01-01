@@ -1,9 +1,11 @@
 //! The failures of an incremental load of one table.
 
 use mergus_contracts::{Text, Told, displayed, text};
+use mergus_ports::PortError;
 use mergus_source::{ExtractError, SchemaChange};
 
 use crate::RawError;
+use crate::room::NoRoom;
 
 /// Why an incremental load of a table failed.
 #[derive(Debug, thiserror::Error)]
@@ -13,8 +15,13 @@ pub enum LoadError {
     Source(#[from] ExtractError),
     /// Raw or the load registry could not be written or read.
     Raw(#[from] RawError),
-    /// The run's cancel token was set between two chunks: the chunks committed stay for the
-    /// next load to resume (MG-REQ-0708, MG-REQ-0418.2).
+    /// What was read could not be kept in the work folder, or read back from it
+    /// (MG-REQ-0469.1).
+    Parts(PortError),
+    /// The disk has no room for what the load would read (`MG-0429`, MG-REQ-0469.5).
+    NoRoom(#[from] NoRoom),
+    /// The run's cancel token was set between two chunks: the parts kept stay for the next
+    /// load to go on from (MG-REQ-0708, MG-REQ-0469.2).
     Cancelled,
     /// A decision of the table pseudonymizes and the run resolved no `pii_key`
     /// (MG-REQ-1033.1). Nothing of the table was read.
@@ -47,6 +54,8 @@ impl LoadError {
         match self {
             Self::Source(error) => error.code(),
             Self::Raw(error) => error.code(),
+            Self::Parts(error) => error.code(),
+            Self::NoRoom(error) => Some(error.code()),
             Self::Cancelled => None,
             Self::NoPiiKey => Some("MG-1003"),
             Self::MissingPiiColumn { .. } => Some("MG-1005"),
@@ -57,11 +66,25 @@ impl LoadError {
     }
 }
 
+impl LoadError {
+    /// Whether the next load must not go on from what this one read: it read a key twice, or what
+    /// it kept cannot be read back. A disk that is full spoils nothing.
+    pub(crate) fn spoils_parts(&self) -> bool {
+        match self {
+            Self::Raw(RawError::RepeatedKey { .. }) => true,
+            Self::Parts(error) => !matches!(error, PortError::StorageFull(_)),
+            _ => false,
+        }
+    }
+}
+
 impl Told for LoadError {
     fn text(&self) -> Text {
         match self {
             Self::Source(error) => error.text(),
             Self::Raw(error) => error.text(),
+            Self::Parts(error) => text!("load-parts", error = error.text::<Text, _>()),
+            Self::NoRoom(error) => error.text(),
             Self::Cancelled => text!("load-load-cancelled"),
             Self::NoPiiKey => text!("load-load-no-pii-key"),
             Self::MissingPiiColumn {

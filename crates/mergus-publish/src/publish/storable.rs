@@ -6,7 +6,7 @@ use mergus_adapter::StorageAdapter;
 use mergus_adapter_ducklake::in_utc;
 
 use super::error::PublishError;
-use super::stage::GoldTable;
+use super::results::{GoldTable, Intermediate};
 
 /// Whether every value of `data_type` is of a type in `exact`: those a list, a struct or a map
 /// holds, or its own.
@@ -21,7 +21,7 @@ fn is_exact(exact: &[DataType], data_type: &DataType) -> bool {
     }
 }
 
-/// Checks the type of each column of each candidate of `tables` against the types `gold`
+/// Checks the type of each column of each candidate of `tables` and `intermediate` against the types `gold`
 /// declares it stores exactly (`Capabilities::exact_types`). Gold stores the instants of a
 /// column with a time zone, and gives them back in UTC.
 ///
@@ -31,21 +31,23 @@ fn is_exact(exact: &[DataType], data_type: &DataType) -> bool {
 /// at the first column of another type.
 pub(super) fn storable(
     gold: &dyn StorageAdapter,
-    tables: &[GoldTable],
+    tables: &[GoldTable<'_>],
+    intermediate: &[Intermediate<'_>],
 ) -> Result<(), PublishError> {
     let exact = gold.capabilities().exact_types;
-    for table in tables {
-        let Some((_, data)) = &table.write else {
-            continue;
-        };
-        let schema = data.schema();
-        if let Some(field) = schema
+    let written = tables
+        .iter()
+        .filter_map(|table| Some((&table.model, &table.write.as_ref()?.1)));
+    let stored = intermediate.iter().map(|it| (&it.row.model, &it.rows));
+    for (model, rows) in written.chain(stored) {
+        if let Some(field) = rows
+            .schema()
             .fields()
             .iter()
             .find(|field| !is_exact(&exact, field.data_type()))
         {
             return Err(PublishError::UnstorableType {
-                model: table.model.clone(),
+                model: model.clone(),
                 column: field.name().clone(),
                 data_type: field.data_type().to_string(),
             });

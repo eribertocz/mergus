@@ -69,6 +69,7 @@ fn mg_req_0517_1_a_source_is_read_in_place_beside_raw() {
         step: None,
         offset: 0,
         limit: 10,
+        at: None,
     });
     assert_story!(machine, "in_place");
 }

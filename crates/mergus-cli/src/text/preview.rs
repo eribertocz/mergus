@@ -28,6 +28,10 @@ pub(super) fn lines(shown: &Preview) -> Vec<Text> {
         step = &shown.step,
         rows = shown.row_count
     )];
+    lines.extend(shown.version.as_ref().map(|version| {
+        let (number, at) = (version.number.to_string(), &version.committed_at);
+        text!("cli-preview-at", number, at)
+    }));
     for line in table {
         let cells: Vec<String> = line
             .iter()
@@ -51,7 +55,7 @@ pub(super) fn lines(shown: &Preview) -> Vec<Text> {
 
 /// `text` on one line, its control characters escaped: it comes from the sources, and could
 /// drive the terminal.
-fn printed(text: &str) -> String {
+pub(super) fn printed(text: &str) -> String {
     let mut line = String::with_capacity(text.len());
     for character in text.chars() {
         if character.is_control() {
@@ -97,6 +101,7 @@ mod tests {
                 row([Some("11"), None]),
             ],
             parameters: Vec::new(),
+            version: None,
         };
         assert_eq!(
             lines(&shown),
@@ -127,6 +132,7 @@ mod tests {
                     rows
                 ],
                 parameters: Vec::new(),
+                version: None,
             };
             lines(&shown).lines().last().unwrap().to_owned()
         };

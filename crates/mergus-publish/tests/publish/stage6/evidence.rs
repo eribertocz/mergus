@@ -108,14 +108,22 @@ impl PublicationChecks for Evidence {
         Ok(Vec::new())
     }
 
-    fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
+    fn check_integrity(
+        &mut self,
+        _version: &VersionRef,
+        _verified: &Verified,
+    ) -> Result<Integrity, StepFailure> {
         self.log.push("integrity");
+        Ok(Integrity::default())
+    }
+
+    fn describe(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
         Ok(Verified {
             integrity: Integrity::default(),
             schema_document_id: id(version.as_str()),
             schema: None,
             model_hash: Some("sha256:00".to_owned()),
-            summary_checks: Vec::new(),
+            checks: Vec::new(),
             summaries: mergus_publish::Summaries::default(),
         })
     }

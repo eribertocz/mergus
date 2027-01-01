@@ -13,6 +13,9 @@
 //! adds nothing to its module, so a step stays a plain function a Python test can call
 //! (MG-REQ-0619.1).
 //!
+//! [`Managed`] is the Python environment that a version of Mergus creates for them
+//! (MG-REQ-0681).
+//!
 //! Both take the run's cancel token: once it is set, a running child is killed, no other
 //! starts, the model's directory is deleted and the model fails with
 //! [`PolarsError::Cancelled`], which has no code (MG-REQ-0708.1).
@@ -23,8 +26,10 @@ mod child;
 mod error;
 mod exchange;
 mod frames;
+mod managed;
 mod model;
 
 pub use child::{Input, Output, Planned, Rows, child_environment, execute_model, plan_model};
 pub use error::{PolarsError, StepFailure};
+pub use managed::{Managed, PythonError, RemoveError};
 pub use model::{Model, Parameter, Source, Step, model_dir};

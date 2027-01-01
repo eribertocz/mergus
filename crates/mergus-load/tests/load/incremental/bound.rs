@@ -17,7 +17,8 @@ use mergus_source::{AttachedSource, DatabaseEngine, DeclaredTable, EngineIdentit
 use serde_json::json;
 
 use super::fixture::{declared, source};
-use super::world::{World, texts, versions};
+use super::world::{World, versions};
+use crate::work::Dies;
 
 /// The rows of a chunk: `sales` holds 6, so a load has 3 chunks of rows.
 const CHUNK: Option<u32> = Some(2);
@@ -197,13 +198,17 @@ impl Shop {
         self.attached.connection.execute(&statement, &[]).unwrap();
     }
 
-    /// Loads `sales` in a process that dies after `crash` commits.
+    /// Loads `sales` in a process that dies after it kept `crash` chunks.
     fn dies(&mut self, crash: usize) {
         let (source, table) = (&self.source, &self.table);
-        let loaded = self
-            .world
-            .load(&mut self.attached, source, table, CHUNK, Some(crash));
-        assert!(loaded.is_err(), "no crash after {crash} commits");
+        let loaded = self.world.load(
+            &mut self.attached,
+            source,
+            table,
+            CHUNK,
+            Some(Dies::AfterParts(crash)),
+        );
+        assert!(loaded.is_err(), "no crash after {crash} chunks");
     }
 
     fn load(&mut self) -> LoadOutcome {
@@ -301,51 +306,48 @@ fn mg_req_0465_change_between_two_interruptions_is_not_lost() {
     }
 }
 
-/// The row of `mergus.load_bounds` comes with the first rows of its load, the next load that
-/// writes rows replaces it, and a load that changes nothing commits its mark only
-/// (MG-REQ-0465.1, MG-REQ-0465.5).
+/// The bound of a load counts for it alone: the next one asks for its own, and nothing of it is in
+/// the store but the watermark of the load (MG-REQ-0465.5).
 #[test]
-fn mg_req_0465_5_one_bound_for_each_table() {
+fn mg_req_0465_5_a_bound_counts_for_its_load() {
     let marks = &MARKS[2];
     let mut shop = Shop::new(marks);
     shop.dies(1);
-    let row = |shop: &Shop| {
-        let bounds = shop.world.store.latest("mergus.load_bounds");
-        let schema = bounds.schema();
-        let names: Vec<&String> = schema.fields().iter().map(|field| field.name()).collect();
-        assert_eq!(names, ["connection", "table", "load_id", "column", "bound"]);
-        let cells = names.iter().map(|name| texts(&bounds, name));
-        cells
-            .map(|cells| {
-                let [cell] = cells.try_into().unwrap();
-                cell.unwrap()
-            })
-            .collect::<Vec<String>>()
-    };
-    let first = shop.load().load_id;
-    assert_eq!(row(&shop), ["erp", "sales", &first, "updated_at", "100"]);
+    shop.execute(&change("2", 7, marks.values[1]));
+    let resumed = shop.load();
+    assert!(resumed.resumed);
+    assert_eq!(resumed.watermark, marks.text(0));
+    assert!(
+        shop.world
+            .store
+            .tables()
+            .iter()
+            .all(|table| !table.contains("bound"))
+    );
     let writes = shop.world.store.writes.len();
-    assert_eq!(shop.load().watermark, marks.text(0));
+    assert_eq!(shop.load().watermark, marks.text(1));
+    assert_eq!(shop.amounts(), [0, 7, 0, 0, 0, 0]);
+    assert!(shop.world.store.writes.len() > writes);
+    // A load that changes nothing commits its mark only.
+    let writes = shop.world.store.writes.len();
+    assert_eq!(shop.load().watermark, marks.text(1));
     let [(mark, _)] = &shop.world.store.writes[writes..] else {
         panic!("not its mark only");
     };
     assert_eq!(mark, "mergus.loads");
-    assert_eq!(row(&shop), ["erp", "sales", &first, "updated_at", "100"]);
-    shop.execute(&change("2", 7, marks.values[1]));
-    let third = shop.load().load_id;
-    assert_eq!(row(&shop), ["erp", "sales", &third, "updated_at", "200"]);
 }
 
-/// A bound of a column that is no longer the incremental one does not count (MG-REQ-0465.6).
+/// A bound of a column that is no longer the incremental one does not count: the load begins
+/// again, with the bound of the new one (MG-REQ-0465.6).
 #[test]
 fn mg_req_0465_6_a_bound_of_another_column_does_not_count() {
     let mut shop = Shop::new(&MARKS[2]);
     shop.dies(1);
     shop.source = source(json!({ "deletes": "none", "incremental": "amount" }));
     shop.table = declared(&shop.source);
-    let resumed = shop.load();
-    assert!(resumed.resumed);
-    assert_eq!(resumed.watermark, None);
+    let next = shop.load();
+    assert!(!next.resumed);
+    assert_eq!(next.watermark, Some("0".to_owned()));
 }
 
 /// A source with no value in its incremental column keeps the previous watermark
@@ -358,15 +360,14 @@ fn mg_req_0465_2_no_value_keeps_the_watermark() {
     assert_eq!(shop.load().watermark, MARKS[2].text(0));
 }
 
-/// The first load of a source with no value in its incremental column writes that there is
-/// none, and leaves no watermark (MG-REQ-0465.2).
+/// The first load of a source with no value in its incremental column leaves no watermark, also
+/// when it was interrupted and the source has one since (MG-REQ-0465.2).
 #[test]
 fn mg_req_0465_2_a_load_without_a_bound_says_so() {
     let mut shop = Shop::new(&MARKS[2]);
     shop.execute("UPDATE erp.sales SET updated_at = NULL");
     shop.dies(1);
-    let bounds = shop.world.store.latest("mergus.load_bounds");
-    assert_eq!(texts(&bounds, "bound"), [None]);
+    shop.execute("UPDATE erp.sales SET updated_at = 100");
     let resumed = shop.load();
     assert!(resumed.resumed);
     assert_eq!(resumed.watermark, None);

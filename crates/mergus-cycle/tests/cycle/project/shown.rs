@@ -1,9 +1,10 @@
 //! The rows of a step (MG-REQ-0680).
 
-use mergus_cycle::StepRequest;
+use mergus_cycle::{CyclePorts, StepRequest, preview_step};
 use mergus_ports::FileSystem as _;
 
 use super::{Machine, assert_story};
+use crate::run_cycle::finalizer::Stubborn;
 
 /// A project of two models, one of two steps.
 const SHOP: [(&str, &str); 5] = [
@@ -35,6 +36,7 @@ fn asked<'a>(model: &'a str, step: Option<&'a str>) -> StepRequest<'a> {
         step,
         offset: 0,
         limit: 10,
+        at: None,
     }
 }
 
@@ -48,6 +50,7 @@ fn mg_req_0680_each_step_is_shown_with_what_it_reads() {
     machine.preview(&StepRequest {
         offset: 1,
         limit: 1,
+        at: None,
         ..asked("intermediate.orders", None)
     });
     machine.run(&["intermediate.orders"]);
@@ -66,6 +69,29 @@ fn mg_req_0680_3_a_preview_keeps_the_results_of_other_steps() {
     assert!(!before.is_empty());
     machine.preview(&asked("intermediate.large", Some("big")));
     assert_eq!(kept(), before);
+}
+
+/// MG-REQ-0709: what the cycle of a preview could not clean is a warning of it.
+#[test]
+fn mg_req_0709_a_preview_says_what_it_leaves() {
+    let machine = Machine::new(&SHOP);
+    let view = machine.view().unwrap();
+    let stubborn = Stubborn {
+        inner: &machine.files,
+        dir: machine.work().join("runs/preview"),
+    };
+    let ports = CyclePorts {
+        files: &stubborn,
+        ..machine.ports()
+    };
+    let run = ("preview", &machine.cancel);
+    let asked = asked("intermediate.orders", None);
+    let shown = preview_step(&ports, &view, None, run, &asked).unwrap();
+    assert_eq!(shown.page.rows.len(), 3);
+    let [warning] = shown.warnings.as_slice() else {
+        panic!("{:?}", shown.warnings);
+    };
+    assert_eq!((warning.code, warning.warning), ("MG-0508", true));
 }
 
 #[test]

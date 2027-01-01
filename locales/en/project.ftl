@@ -76,6 +76,8 @@ project-every-without-source = `every` is only for a `source` trigger; remove it
 project-trigger-source-unknown = `{ $name }` is not a source declared in `sources/`{ terms-did-you-mean }
 project-trigger-rest = is a `rest` source
 project-trigger-mode = is read in `connect` or `live` mode
+project-trigger-load = `load` is `"all"`, or a list with at least one connection or loaded table
+project-trigger-load-unknown = `{ $name }` is not a connection nor a table that one loads{ terms-did-you-mean }
 project-trigger-raw = has `raw = false`
 project-trigger-incremental = has no table with `incremental`
 project-schedule-key-meant = is not a key of the schedule; did you mean `{ $name }`?

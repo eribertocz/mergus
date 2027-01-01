@@ -26,19 +26,19 @@ Load extracted rows into raw: chunks, files, resume and PII at load.
 - Gives the retention of each source, 30 days unless it sets `retention`, and expires
   the store with the longest of the sources that keep raw (MG-REQ-0516), through the
   adapter's `expire`.
-- Loads an incremental table by chunks with `load_table` (MG-REQ-0412, MG-REQ-0413,
-  MG-REQ-0415, MG-REQ-0418, MG-REQ-0420): each chunk is a commit that appends to
-  `__changes` the rows that differ from the current row of their key and the rows the delete
-  column marks deleted; the last commit appends the deletes of a due `compare` and rewrites
-  the current table and writes the row of `mergus.loads`, with the largest incremental
-  value the source held before the first chunk as `watermark_after`, kept in
-  `raw._load_bounds` for a load that is resumed (MG-REQ-0465), the rows read as `rows` and,
-  after a compare, its time as `deletes_checked_at`, NULL otherwise. A key read twice across the
-  chunks is `MG-0504`, recorded `failed`; readers see only loads recorded `ok`. A load id of
-  `__changes` with no row of `mergus.loads` is resumed with the same id after its largest key;
-  without `key` it is ignored and the table read again.
+- Loads a table with `load_table` in one commit (MG-REQ-0469, MG-REQ-0412, MG-REQ-0413,
+  MG-REQ-0415, MG-REQ-0420). Each chunk is a part, a file of the work folder, with the rows that
+  differ from the current row of their key and the rows the delete column marks deleted. The commit
+  appends them to `__changes`, with the deletes of a due `compare`, brings the current table up to
+  date and writes the row of `mergus.loads`: the largest incremental value the source held before
+  the first chunk as `watermark_after`, which is kept beside the parts (MG-REQ-0465), the rows read
+  as `rows` and, after a compare, its time as `deletes_checked_at`, NULL otherwise. A key read twice
+  is `MG-0504`. A load that was interrupted goes on with the same id after its last part; without
+  `key` the table is read again. The parts go when the load is in the store, when the table is no
+  longer declared and when what it reads changed. Before it reads, the disk must have the room of
+  its estimate (`MG-0429`).
 - Loads a table of a `files` source with `load_files` (MG-REQ-0453 to MG-REQ-0459): new content
-  only, one commit per file, through DuckDB limited to the location; `_source_file` and
+  only, each file a part and one commit for all, through DuckDB limited to the location; `_source_file` and
   `_source_row` follow the columns; the current table is by file; `mergus.load_files` records each
   file, `mergus.raw_columns` the file's name of each new raw column (MG-REQ-0455).
 - Applies the `[pii]` decisions of the source to every chunk and file before raw is written

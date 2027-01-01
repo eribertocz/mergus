@@ -3,6 +3,7 @@
 //! last checked, and it is due when its age plus the expected duration of a run reaches
 //! `fresh`.
 
+mod breach;
 mod lineage;
 #[cfg(test)]
 mod tests;
@@ -17,6 +18,7 @@ use mergus_ports::Timestamp;
 use mergus_project::{Effective, ModelLanguage, ReadModel, ReadProject};
 use serde_json::Value;
 
+pub use breach::{breach_findings, in_breach};
 pub use lineage::{Lineage, Readers};
 
 /// The warning of a `fresh` target on a table that reads no raw table (MG-REQ-0731.3).
@@ -71,12 +73,6 @@ pub struct Judged {
 /// for any other text.
 fn target(text: &str) -> Option<Interval> {
     Interval::parse(text).filter(|target| target.shortest_unit() >= Unit::Minute)
-}
-
-/// The duration of a `fresh` target; `None` for any text that is not one.
-#[must_use]
-pub fn fresh_duration(text: &str) -> Option<Duration> {
-    target(text).map(|target| target.duration())
 }
 
 /// The gold tables of `read` with `fresh`, sorted by model. A table whose lineage passes

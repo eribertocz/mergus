@@ -1,7 +1,7 @@
 //! The steps of stage 6 that Mergus builds from the project for a run (MG-REQ-0719.2): the
 //! tests of the candidates, the schema gate on the `catalog_schema` described from them
-//! (MG-REQ-0720.2), Menura's integrity checks on the committed version and the catalog
-//! documents.
+//! (MG-REQ-0720.2), Menura's integrity checks on the version about to be committed and the
+//! catalog documents.
 
 use mergus_contracts::{Text, Told, text};
 use std::collections::BTreeSet;
@@ -11,7 +11,6 @@ use mergus_adapter::VersionRef;
 use mergus_adapter_ducklake::STORE;
 use mergus_catalog::{CatalogStore, DocumentId, SchemaRelation, copy_hash};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
-use mergus_menura::Check;
 use mergus_plan::{GateError, StepFailure};
 use mergus_ports::{DatabaseConnection, PortError};
 use mergus_project::{ReadProject, Warehouse};
@@ -29,9 +28,11 @@ use super::quality;
 use super::record::QualityRecord;
 use super::tables::Tables;
 use super::{INTERNAL, JudgedResults, MENURA, RunPublication, failure};
+use crate::publish::unpin_sources;
 use crate::{
-    CheckEvent, CheckSession, Documents, GOLD_STORAGE, OmitCause, ProjectPii, PublicationChecks,
-    Summaries, SummaryPlan, SummaryRows, Verified, pin_sources, published_in, run_checks,
+    CheckEvent, CheckSession, Documents, GOLD_STORAGE, Integrity, OmitCause, ProjectPii,
+    PublicationChecks, Summaries, SummaryPlan, SummaryRows, Verified, pin_sources, published_in,
+    run_checks,
 };
 
 /// One gold table as the `catalog_schema` describes it.
@@ -154,7 +155,7 @@ impl<'a> ProjectChecks<'a> {
     }
 
     /// The `catalog_schema` of the gold tables at `version`, and of the summaries `extra`
-    /// built for the first time, each described as the committed table holds it
+    /// built for the first time, each described as that version holds it
     /// (MG-REQ-0237.7).
     pub(super) fn build_schema(
         &self,
@@ -177,10 +178,12 @@ impl<'a> ProjectChecks<'a> {
         let mut all: Vec<(&str, Place<'_>, BTreeSet<String>)> = all.collect();
         all.sort_by_key(|(name, ..)| *name);
         for (name, place, not_null) in all {
-            let columns =
-                documents::gold_columns(connection, place, Some(version)).map_err(|message| {
-                    self.storage("catalog_schema", text!("publish-to-be-described"), message)
-                })?;
+            let columns = documents::gold_columns(connection, place, Some(version), &|table| {
+                self.gold.session.staged(table)
+            })
+            .map_err(|message| {
+                self.storage("catalog_schema", text!("publish-to-be-described"), message)
+            })?;
             described.push(SchemaRelation {
                 source: name.to_owned(),
                 columns,
@@ -227,7 +230,9 @@ impl<'a> ProjectChecks<'a> {
         for alias in [STORE, PROD_ALIAS] {
             let of_store = places.iter().filter(|(_, place)| place.alias == alias);
             let pinned: Vec<_> = of_store
-                .map(|(name, place)| place.table(name, version))
+                .map(|(name, place)| {
+                    place.table(name, version, &|table| self.gold.session.staged(table))
+                })
                 .collect();
             pin_sources(connection, alias, &pinned)?;
         }
@@ -280,18 +285,7 @@ impl PublicationChecks for ProjectChecks<'_> {
         self.blocking_schema_errors()
     }
 
-    fn unchanged_since(
-        &mut self,
-        physical: &str,
-        since: &VersionRef,
-        version: &VersionRef,
-    ) -> Result<bool, StepFailure> {
-        let mut connection = self.gold.session.connection();
-        super::unchanged::unchanged(connection.as_mut(), physical, since, version)
-            .map_err(|message| self.storage(physical, text!("publish-to-be-read"), message))
-    }
-
-    fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
+    fn describe(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
         let mut connection = self.gold.session.connection();
         let schema = self.build_schema(connection.as_mut(), version, &[])?;
         let Some(model) = self.model else {
@@ -307,10 +301,29 @@ impl PublicationChecks for ProjectChecks<'_> {
         let checks = generated
             .checks()
             .map_err(|error| unreadable(error.text()))?;
+        Ok(Verified {
+            integrity: Integrity::default(),
+            schema_document_id: schema.id,
+            schema: schema.bytes,
+            model_hash: Some(model_hash),
+            checks,
+            summaries: Summaries::default(),
+        })
+    }
+
+    fn check_integrity(
+        &mut self,
+        version: &VersionRef,
+        verified: &Verified,
+    ) -> Result<Integrity, StepFailure> {
+        if verified.checks.is_empty() {
+            return Ok(Integrity::default());
+        }
+        let mut connection = self.gold.session.connection();
+        let unpinned =
+            |error: PortError| self.storage("gold", text!("publish-to-pin-versions"), error.text());
         self.pin(connection.as_mut(), version, None)
-            .map_err(|error| {
-                self.storage("gold", text!("publish-to-pin-versions"), error.text())
-            })?;
+            .map_err(unpinned)?;
         let mut session = CheckSession {
             connection: connection.as_mut(),
             clock: self.ports.clock,
@@ -318,7 +331,7 @@ impl PublicationChecks for ProjectChecks<'_> {
         };
         let recorder = self.ports.quality;
         let mut unrecorded = None;
-        let integrity = run_checks(&mut session, &checks, &mut |event: CheckEvent<'_>| {
+        let integrity = run_checks(&mut session, &verified.checks, &mut |event| {
             if let (CheckEvent::Result(result), None) = (event, &unrecorded) {
                 unrecorded = recorder.record(QualityRecord::Integrity(result)).err();
             }
@@ -327,14 +340,8 @@ impl PublicationChecks for ProjectChecks<'_> {
             let message = text!("publish-output-not-recorded", message);
             return Err(failure("integrity_checks", INTERNAL, message));
         }
-        Ok(Verified {
-            integrity,
-            schema_document_id: schema.id,
-            schema: schema.bytes,
-            model_hash: Some(model_hash),
-            summary_checks: checks.into_iter().filter(Check::is_summary).collect(),
-            summaries: Summaries::default(),
-        })
+        unpin_sources(connection.as_mut(), self.tables.places().into_keys()).map_err(unpinned)?;
+        Ok(integrity)
     }
 
     fn plan_summaries(
@@ -343,7 +350,7 @@ impl PublicationChecks for ProjectChecks<'_> {
         verified: &Verified,
         written: &BTreeSet<String>,
     ) -> Result<Vec<SummaryPlan>, StepFailure> {
-        self.summary_plans(version, &verified.summary_checks, written)
+        self.summary_plans(version, &verified.checks, written)
     }
 
     fn build_summary(

@@ -4,13 +4,13 @@
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use arrow::array::RecordBatch;
 use mergus_adapter::StorageAdapter;
 use mergus_adapter_ducklake::DuckLakeAdapter;
-use mergus_load::{Stores, TableLoad, load_table};
+use mergus_load::{PartFiles, Stores, TableLoad, load_table};
 use mergus_ports::real::RealFileSystem;
 use mergus_ports::{
     Database, DatabaseLocation, DuckLakeCatalog, FileSystem, SqlValue, Timestamp, sql,
@@ -142,6 +142,8 @@ fn store(database: &dyn Database, file: &Path, rows: &BTreeMap<i64, Row>) {
 /// The store of one world, on real DuckLake, and its clock.
 struct Loaded {
     store: DuckLakeAdapter,
+    /// Where its loads keep what they read until it is in the store.
+    parts: PathBuf,
     clock: SimClock,
     random: SimRandom,
 }
@@ -155,9 +157,11 @@ impl Loaded {
             metadata: dir.join("catalog.ducklake").display().to_string(),
             data_path: dir.join("data").display().to_string(),
             encrypted: true,
+            writer: None,
         };
         let start = Timestamp::from_unix_nanos(i128::from(DAY_ONE + 100 * HOUR) * 1_000);
         Some(Self {
+            parts: dir.join("work").join("loads"),
             store: crate::differential::pinned::open(real, &catalog)?,
             clock: SimClock::new(seed, start, ClockFaults::default()),
             random: SimRandom::new(seed),
@@ -187,6 +191,10 @@ impl Loaded {
             random: &self.random,
             cancel: None,
             witness: None,
+            parts: PartFiles {
+                files: &RealFileSystem,
+                folder: &self.parts,
+            },
         };
         load_table(&mut stores, &mut attached, &load).unwrap();
         self.clock.advance(Duration::from_secs(60));

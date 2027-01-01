@@ -58,7 +58,7 @@ pub use column::{ResultColumn, is_column_type};
 pub use database::{Database, DatabaseConnection, DatabaseLocation, SqlValue};
 pub use disk::Disk;
 pub use download::{Undownloaded, download, host_of};
-pub use ducklake::{DuckLakeAccess, DuckLakeCatalog, catalog_tables};
+pub use ducklake::{DuckLakeAccess, DuckLakeCatalog, Writer, catalog_tables};
 pub use environment::Environment;
 pub use error::{PortError, said_of};
 pub use extension::{Extension, LoadedExtension};
@@ -81,7 +81,7 @@ pub use python_installer::{PythonInstallError, PythonInstaller, PythonVersions};
 pub use quote::{
     quote_identifier, quote_integer, quote_literal, quote_postgres_identifier, quote_qualified,
 };
-pub use random::Random;
+pub use random::{RETRIES, Random, retry_wait};
 pub use resources::{Resources, SessionLimit};
 pub use session::PostgresSource;
 pub use source::{SourceConnector, SourceReader};

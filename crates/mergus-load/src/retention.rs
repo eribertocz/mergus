@@ -9,6 +9,7 @@ use mergus_project::{Configuration, Source};
 use serde_json::Value;
 
 use crate::RawError;
+use crate::complete::last_complete;
 
 /// The retention of a source that sets none: 30 days of loads (MG-REQ-0516).
 pub const DEFAULT_RETENTION: Duration = Duration::from_secs(30 * DAY);
@@ -63,16 +64,22 @@ pub fn raw_retention(configuration: &Configuration) -> Option<Duration> {
 /// Expires the store through `raw`: maintenance work, never part of a run
 /// (MG-REQ-0513). Versions younger than [`raw_retention`], counted from their commit
 /// (MG-REQ-0516.1), and the versions `live` are kept; with no source keeping raw, the
-/// default retention applies.
+/// default retention applies. The last complete raw that the store records at `latest`, its latest
+/// version, is kept whatever its age (MG-REQ-0757.3).
 ///
 /// # Errors
 ///
-/// Returns [`RawError::Storage`] when the adapter cannot expire.
+/// Returns [`RawError::Storage`] when the adapter cannot expire, and [`RawError::Registry`] when
+/// the complete raws cannot be read: nothing is expired then.
 pub fn expire_raw(
     raw: &mut dyn StorageAdapter,
     configuration: &Configuration,
-    live: Vec<VersionRef>,
+    latest: Option<&VersionRef>,
+    mut live: Vec<VersionRef>,
 ) -> Result<(), RawError> {
+    let complete = latest.map(|latest| last_complete(raw, latest));
+    let complete = complete.transpose()?.flatten();
+    live.extend(complete.map(|complete| complete.version));
     let retention = Retention {
         live,
         rollback_window: raw_retention(configuration).unwrap_or(DEFAULT_RETENTION),

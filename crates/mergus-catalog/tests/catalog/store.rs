@@ -8,9 +8,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use common::{Recording, RecordingObjects, document_id, manifest_id, objects};
-use mergus_catalog::{CatalogError, CatalogStore, DocumentKind, encode};
-use mergus_ports::{FileSystem, ObjectStore};
-use mergus_sim::{CrashingFileSystem, SimCrash, SimFileSystem};
+use mergus_catalog::{CatalogError, CatalogStore, DocumentKind, Lease, encode, names_run};
+use mergus_ports::{FileSystem, ObjectStore, Timestamp};
+use mergus_sim::{ClockFaults, CrashingFileSystem, SimClock, SimCrash, SimFileSystem};
 
 #[test]
 fn mg_req_0245_documents_never_overwritten() {
@@ -160,4 +160,33 @@ fn mg_req_0257_documents_never_deleted() {
         .filter(|(name, _)| name == "delete")
         .collect();
     assert!(deleted.is_empty(), "no object is deleted: {deleted:?}");
+}
+
+/// The file of a lease, in a catalog of files, and the run that it names.
+#[test]
+fn mg_req_0734_4_the_file_of_a_lease_names_its_run() {
+    let fs = SimFileSystem::new();
+    let store = CatalogStore::local(&fs, Path::new("/lake/gold"));
+    let now = Timestamp::from_unix_nanos(0);
+    let lease = Lease {
+        run_id: "a1".to_owned(),
+        command: "run".to_owned(),
+        host: "alpha".to_owned(),
+        project: "/project".to_owned(),
+        pid: 7,
+        acquired_at: now,
+        expires_at: now,
+    };
+    let clock = SimClock::new(1, now, ClockFaults::default());
+    store.write_lease(&clock, "prod", None, &lease).unwrap();
+    let file = store.lease_file("prod").unwrap();
+    assert_eq!(file, Path::new("/lake/gold/catalog/envs/prod/.lease"));
+    let bytes = fs.read(&file).unwrap();
+    assert!(names_run(&bytes, "a1"));
+    assert!(!names_run(&bytes, "a"));
+    assert!(!names_run(b"no lease", "a1"));
+
+    let objects = objects();
+    let remote = CatalogStore::object(&objects, "lake/gold");
+    assert_eq!(remote.lease_file("prod"), None);
 }

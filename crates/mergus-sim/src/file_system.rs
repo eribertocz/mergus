@@ -45,12 +45,13 @@ pub struct FileSystemFaults {
 /// [`FileSystem::create`], the removals and the file a lock creates are volatile.
 /// [`SimFileSystem::crash`] drops what is volatile. Each write of bytes may fail with a full
 /// disk, as [`FileSystemFaults`] says, and then writes nothing.
-#[derive(Debug)]
+/// A clone is the same file system.
+#[derive(Clone, Debug)]
 pub struct SimFileSystem {
     state: Arc<Mutex<State>>,
-    modified: Mutex<BTreeMap<PathBuf, Timestamp>>,
+    modified: Arc<Mutex<BTreeMap<PathBuf, Timestamp>>>,
     /// The disk of each folder that has one of its own.
-    disks: Mutex<BTreeMap<PathBuf, mergus_ports::Disk>>,
+    disks: Arc<Mutex<BTreeMap<PathBuf, mergus_ports::Disk>>>,
     locks: Arc<Mutex<BTreeSet<PathBuf>>>,
 }
 
@@ -77,8 +78,8 @@ impl SimFileSystem {
                 faults,
                 crash: None,
             })),
-            modified: Mutex::default(),
-            disks: Mutex::default(),
+            modified: Arc::default(),
+            disks: Arc::default(),
             locks: Arc::default(),
         }
     }

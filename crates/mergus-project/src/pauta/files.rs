@@ -39,10 +39,12 @@ pub(super) fn read_files(
         }
     }
     paths.sort();
+    let inside = crate::plain(&root.join(inside));
     let reader = Reader {
         files,
         root,
-        inside: crate::plain(&root.join(inside)),
+        real: files.canonicalize(&inside).ok(),
+        inside,
     };
     let mut found = Files::default();
     let mut names: Vec<(String, String)> = Vec::new();
@@ -109,6 +111,8 @@ struct Reader<'a> {
     root: &'a Path,
     /// The folder that the code of a declaration has to be in.
     inside: PathBuf,
+    /// That folder once its symbolic links are followed; `None` when they lead nowhere.
+    real: Option<PathBuf>,
 }
 
 impl Reader<'_> {
@@ -239,11 +243,12 @@ impl Reader<'_> {
 
     /// Whether `path` is in the project once its symbolic links are followed.
     fn stays_inside(&self, path: &Path) -> bool {
-        let (path, inside) = (
-            self.files.canonicalize(path),
-            self.files.canonicalize(&self.inside),
-        );
-        path.is_ok_and(|path| inside.is_ok_and(|inside| path.starts_with(inside)))
+        let path = self.files.canonicalize(path);
+        path.is_ok_and(|path| {
+            self.real
+                .as_ref()
+                .is_some_and(|real| path.starts_with(real))
+        })
     }
 }
 

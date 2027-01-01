@@ -29,6 +29,7 @@ fn open(database: &SimDatabase) -> DuckLakeAdapter {
         metadata: "metadata.ducklake".to_owned(),
         data_path: "data/".to_owned(),
         encrypted: false,
+        writer: None,
     };
     let clock = SimClock::new(1, Timestamp::from_unix_nanos(0), ClockFaults::default());
     DuckLakeAdapter::open(database, &catalog, Arc::new(clock)).unwrap()

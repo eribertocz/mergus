@@ -156,6 +156,7 @@ fn apply(state: &mut Project, attempt: &Attempt) -> Result<(), Violation> {
     world
         .save(&at("code/models/stg_orders.sql"), sql.as_bytes())
         .map_err(|error| Violation::new(error.text::<mergus_contracts::Text, _>().to_string()))?;
+    world.end_left()?;
     let before = snapshot(world)?;
     let unchanged = |stage: &str, expected: Fault| {
         ensure(fault == expected, || {

@@ -36,7 +36,7 @@ pub(crate) fn move_names(
             let version = match newest {
                 Some(version) => version,
                 None => {
-                    let found = crate::adapter::newest(connection, alias)?;
+                    let found = crate::snapshots::newest(connection, alias)?;
                     *newest.insert(usize::try_from(found).unwrap_or_default())
                 }
             };

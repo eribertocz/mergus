@@ -2304,6 +2304,7 @@ dependencies = [
  "ctrlc",
  "divan",
  "insta",
+ "mergus-adapter",
  "mergus-adapter-ducklake",
  "mergus-catalog",
  "mergus-contracts",
@@ -2335,8 +2336,11 @@ version = "0.9.1"
 dependencies = [
  "insta",
  "mergus-contracts",
+ "mergus-ports",
  "mergus-project",
+ "mergus-sim",
  "proptest",
+ "serde_json",
  "thiserror",
 ]
 
@@ -2447,6 +2451,7 @@ dependencies = [
  "mergus-security",
  "mergus-sim",
  "mergus-source",
+ "serde",
  "serde_json",
  "thiserror",
 ]

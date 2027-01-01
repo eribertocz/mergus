@@ -76,6 +76,12 @@ pub(crate) fn final_rows(
     metadata: &Metadata,
 ) -> Result<Result<Final, Repeated>, ArrowError> {
     let schema = loaded.schema();
+    // Files without rows may give no column at all, so that no row has a key.
+    let given = |column: &String| schema.index_of(column).is_ok();
+    let key = match loaded.num_rows() {
+        0 if !key.iter().all(given) => &[],
+        _ => key,
+    };
     let by_file = [FILE_COLUMNS[0].to_owned()];
     let named = if key.is_empty() { &by_file } else { key };
     let keys = Keys::new(&schema, named)?;

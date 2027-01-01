@@ -170,6 +170,7 @@ fn mg_req_0532_a_store_that_a_command_makes_is_seen() {
         metadata: format!("sqlite:{}", file.display()),
         data_path: format!("{}/", folder.join("data").display()),
         encrypted: false,
+        writer: None,
     };
     let real = engine();
     for read_only in [false, true] {
@@ -193,6 +194,7 @@ fn mg_req_0528_a_simulated_folder_has_the_disk_it_is_given() {
     let disk = |kind: &str| Disk {
         network: Some(kind.to_owned()),
         encrypted: None,
+        ..Disk::default()
     };
     files.set_disk(Path::new("/share"), disk("nfs4"));
     files.set_disk(Path::new("/share/inner"), disk("cifs"));
@@ -239,6 +241,7 @@ fn mg_req_0128_attaching_the_store_is_a_step() {
         metadata: format!("sqlite:{}", folder.join("catalog.sqlite").display()),
         data_path: format!("{}/", folder.join("data").display()).replace('\\', "/"),
         encrypted: false,
+        writer: None,
     };
     let attached = |crash: SimCrash| {
         let database = CrashingDatabase::new(Arc::new(engine()), Arc::new(crash));
@@ -269,4 +272,17 @@ fn mg_req_0536_what_the_engine_is_told_goes_through_as_it_is() {
     cancel.cancel();
     let stopped = session.query_arrow(&query, &[]).unwrap_err();
     assert_eq!(stopped, PortError::Cancelled);
+}
+
+/// What is made at once is seen while its session is still open.
+#[test]
+fn mg_req_0536_what_a_command_makes_at_once_is_seen_before_it_ends() {
+    let folder = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "sim-at-once");
+    let made = folder.join("made.sqlite");
+    let real = engine();
+    let files = SimFileSystem::new();
+    let seen = SeenDatabase::at_once(&real, &files);
+    let mut session = connected(&seen);
+    attach(session.as_mut(), &made, false);
+    assert!(files.exists(&made).unwrap());
 }

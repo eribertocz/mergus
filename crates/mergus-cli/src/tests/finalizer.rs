@@ -33,6 +33,8 @@ impl Removals<'_> {
             "lease"
         } else if has("runs") && has("work") && name.ends_with(".lock") {
             "run lock"
+        } else if has("runs") && has("work") && name.ends_with(".lease") {
+            "leases said"
         } else if has("runs") && has("work") {
             "scratch"
         } else {
@@ -150,7 +152,7 @@ fn mg_req_1102_finalizer_removes_in_order() {
         .collect();
     assert_eq!(
         last,
-        ["journal", "lease", "scratch", "run lock"],
+        ["journal", "lease", "scratch", "leases said", "run lock"],
         "{removed:?}"
     );
 }
@@ -184,7 +186,7 @@ fn a_failed_removal_warns(args: &[&str]) {
     assert_eq!(ran.stderr.contains(".lease"), !json, "{}", ran.stderr);
     let removed = removals.removed.lock().unwrap().clone();
     assert!(
-        removed.ends_with(&["scratch".to_owned(), "run lock".to_owned()]),
+        removed.ends_with(&["scratch", "leases said", "run lock"].map(str::to_owned)),
         "{removed:?}"
     );
 }
