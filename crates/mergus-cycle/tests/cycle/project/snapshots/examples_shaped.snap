@@ -1,0 +1,38 @@
+---
+source: crates/mergus-cycle/tests/cycle/project/examples.rs
+---
+$ tries {"intermediate.days"}
+TriedModel {
+    model: "intermediate.days",
+    path: "code/models/days.model.yaml",
+    tried: Ok(
+        [
+            Tried {
+                example: "one",
+                line: 7,
+                difference: Difference {
+                    missing: [],
+                    extra: [],
+                },
+            },
+        ],
+    ),
+}
+
+$ tries {"intermediate.days"}
+TriedModel {
+    model: "intermediate.days",
+    path: "code/models/days.model.yaml",
+    tried: Err(
+        StepFailure {
+            name: "intermediate.days",
+            code: Some(
+                "MG-0661",
+            ),
+            rule: Some(
+                "T204",
+            ),
+            message: "`code/models/days.sql`: the code gives the column `m`, which is not in `columns`; did you mean `n`? (Pauta T204)",
+        },
+    ),
+}

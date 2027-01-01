@@ -105,3 +105,20 @@ fn mg_req_0660_1_the_examples_of_a_python_model_are_tried() {
     machine.run(&["intermediate.twice"]);
     assert_story!(machine, "examples_polars");
 }
+
+/// The columns of a `PIVOT` are those of its data, so they are compared with the declared ones when
+/// an example is computed (MG-REQ-0630.5).
+#[test]
+fn mg_req_0660_1_an_example_whose_columns_are_of_its_data() {
+    let machine = Machine::new(&SHOP);
+    let declaration = "pauta: 1\nname: intermediate.days\ninputs: {o: intermediate.orders}\n\
+         code: {duckdb: days.sql}\ncolumns: {day: date, n: int64}\nexamples:\n  \
+         - {name: one, given: {o: [{id: 1, day: 2026-01-01}]}, expect: [{day: 2026-01-01, n: 1}]}\n";
+    machine.write("code/models/days.model.yaml", declaration);
+    for name in ["n", "m"] {
+        let sql = format!("PIVOT (SELECT '{name}' AS name, day FROM o) ON name USING count(*)\n");
+        machine.write("code/models/days.sql", &sql);
+        machine.tries(&["intermediate.days"]);
+    }
+    assert_story!(machine, "examples_shaped");
+}
