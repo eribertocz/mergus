@@ -103,3 +103,30 @@ fn waiting(document: &Value) -> Vec<Text> {
     }
     lines
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::waiting;
+
+    /// What waits is told, each thing in a line, and nothing when nothing waits.
+    #[test]
+    fn mg_req_0750_1_what_waits_is_told() {
+        let document = json!({
+            "pending": {"since": "2026-11-23T01:00:00.000Z", "reasons": ["a person asked"]},
+            "pending_loads": ["raw.orders", "raw.visits"],
+            "retry": {"at": "2026-11-23T02:00:00.000Z", "retries_left": 2},
+        });
+        let lines: Vec<String> = waiting(&document).iter().map(ToString::to_string).collect();
+        assert_eq!(
+            lines,
+            [
+                "pending since 2026-11-23T01:00:00.000Z: a person asked",
+                "loads pending: raw.orders, raw.visits",
+                "retry at 2026-11-23T02:00:00.000Z, 2 left",
+            ]
+        );
+        assert!(waiting(&json!({})).is_empty());
+    }
+}
