@@ -1,7 +1,10 @@
 //! Stages 1 to 5, and what they say.
 
-use mergus_cycle::StepRequest;
-use mergus_ports::FileSystem as _;
+use arrow::ipc::reader::FileReader;
+use mergus_adapter::{StorageAdapter as _, WriteMode};
+use mergus_adapter_ducklake::{Beside, DuckLakeAdapter, StoredRow, store_catalog};
+use mergus_cycle::{Asked, StepRequest, plan_run};
+use mergus_ports::{Clock as _, FileSystem as _};
 use mergus_sim::SimKeychain;
 
 use super::{Machine, assert_story};
@@ -269,7 +272,36 @@ fn mg_req_0406_a_run_says_what_its_loads_found() {
     assert_story!(machine, "found");
 }
 
-/// A model stored in raw is not computed again when work holds no result of it.
+impl Machine {
+    /// Keeps in the store the results that work holds, as a publication does.
+    fn store_results(&self) {
+        let view = self.view().unwrap();
+        let asked = Asked::of(&self.ports(), &view, &[], None).unwrap();
+        let plan = plan_run(&self.ports(), &view, asked).unwrap().plan;
+        let lake = store_catalog(&view.every.warehouse(&self.root()), None).unwrap();
+        let mut store = DuckLakeAdapter::open(&self.database, &lake, self.clock.clone()).unwrap();
+        let mut beside = Beside::default();
+        for step in &plan.document().steps {
+            let candidate = self.work().join("candidates").join(&step.fingerprint);
+            let rows = self.files.open(&candidate.join("result.arrow")).unwrap();
+            let row = StoredRow {
+                physical: plan.table(&step.model).unwrap(),
+                model: step.model.clone(),
+                fingerprint: step.fingerprint.clone(),
+                environment: self.env.to_owned(),
+                written_at: self.clock.now(),
+            };
+            let rows = Box::new(FileReader::try_new(rows, None).unwrap());
+            store.write(&row.table(), WriteMode::Replace, rows).unwrap();
+            beside.stored.push(row);
+        }
+        store.beside(beside);
+        store.commit().unwrap();
+    }
+}
+
+/// A model that the store holds is not computed again when work holds no result of it, and a
+/// table that no manifest names yet is published from there.
 #[test]
 fn mg_req_0531_2_a_stored_result_is_not_computed_again() {
     let mut machine = Machine::new(&[
@@ -288,11 +320,21 @@ fn mg_req_0531_2_a_stored_result_is_not_computed_again() {
             "code/models/cities.sql",
             "SELECT id, city FROM seed__codes\n",
         ),
+        (
+            "code/models/gold/shop/codes.model.yaml",
+            "pauta: 1\nname: gold.shop.codes\ninputs: {seed__codes: raw.seed__codes}\n\
+             code: {duckdb: codes.sql}\ncolumns: {id: int64}\n",
+        ),
+        (
+            "code/models/gold/shop/codes.sql",
+            "SELECT id FROM seed__codes\n",
+        ),
     ]);
     if !machine.has_ducklake() {
         return;
     }
     machine.run(&[]);
+    machine.store_results();
     let work = machine.work().join("candidates");
     machine.files.remove_dir_all(&work).unwrap();
     machine.run(&[]);
