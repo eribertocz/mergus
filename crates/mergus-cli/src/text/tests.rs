@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use mergus_runtime::Outcome;
 use serde_json::{Value, json};
 
-use mergus_contracts::generated::mergus_events_v1::{Planned, Step};
+use mergus_contracts::generated::mergus_events_v1::{Location, Planned, Step, TriedExample};
 use mergus_contracts::{Language, Text};
 
 use super::shown;
@@ -356,4 +356,53 @@ fn mg_req_0757_4_plan_and_why_say_that_nothing_changed() {
     assert_eq!(last(&[step("skip"), step("skip")]), unchanged);
     assert_eq!(last(&[step("compute"), step("skip")]), "skip gold.a (r)");
     assert_eq!(last(&[]), "plan p: p.json");
+}
+
+#[test]
+fn mg_req_0609_5_a_draft_says_whether_it_was_written() {
+    let told = |lines: &[&'static str], written| {
+        let lines = lines.iter().map(|it| Text::verbatim(*it)).collect();
+        text(&Outcome::Declared { lines, written })
+    };
+    assert_eq!(told(&["one"], false), "one\n");
+    let written = told(&["one"], true);
+    assert!(
+        written.starts_with("one\n") && written.len() > 5,
+        "{written}"
+    );
+    let nothing = told(&[], false);
+    assert!(
+        !nothing.trim().is_empty() && !written.contains(&nothing),
+        "{nothing}"
+    );
+}
+
+#[test]
+fn mg_req_0660_1_each_example_says_whether_it_is_met() {
+    let example = |name: &str, met| TriedExample {
+        model: "gold.total".to_owned(),
+        name: name.to_owned(),
+        met,
+        location: Location {
+            file: "total.model.yaml".to_owned(),
+            line: 3,
+            column: None,
+        },
+        missing: Vec::new(),
+        extra: Vec::new(),
+    };
+    let examples = [
+        example("one", true),
+        example("two", false),
+        example("three", false),
+    ];
+    let told = shown(&super::listing::examples(&examples), Language::English);
+    let lines: Vec<&str> = told.lines().collect();
+    assert_eq!(lines.len(), 4, "{told}");
+    assert!(
+        lines[0].contains("one") && lines[1].contains("two"),
+        "{told}"
+    );
+    assert_ne!(lines[0].replace("one", "two"), lines[1]);
+    assert!(lines[3].contains('1') && lines[3].contains('3'), "{told}");
 }

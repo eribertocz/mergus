@@ -4,6 +4,7 @@
 
 mod breaking;
 mod computed;
+mod examples;
 mod in_place;
 mod moved;
 mod named;
