@@ -55,6 +55,9 @@ fn mg_req_0609_5_a_declaration_changes_when_the_person_confirms() {
         machine.refused("declare raw.orders");
         assert_eq!(text(&machine, ORDERS), own);
     }
+    // Who was asked saw them, and nobody else did.
+    machine.answer = Answer::Text("no".to_owned());
+    assert!(machine.does("declare raw.orders").outcome.is_none());
     machine.answer = Answer::Nothing;
     let done = machine.does("declare raw.orders");
     let (shown, written) = told(&done);
@@ -66,6 +69,27 @@ fn mg_req_0609_5_a_declaration_changes_when_the_person_confirms() {
     assert!(text(&machine, ORDERS).contains("city: string"));
     let (_, written) = told(&machine.runs("declare raw.orders --yes"));
     assert!(!written, "nothing more is known");
+}
+
+/// MG-REQ-0609.4: the load of a table that a model reads writes the declaration that it has not, and
+/// the run goes on with it.
+#[test]
+fn mg_req_0609_4_the_first_load_writes_the_declaration() {
+    let Some(mut machine) = shop("runtime-first-declares") else {
+        return;
+    };
+    let orders = machine.folder.join("shop").join(ORDERS);
+    for words in ["run", "load"] {
+        RealFileSystem.remove_file(&orders).unwrap();
+        let done = machine.runs(words);
+        assert!(text(&machine, ORDERS).contains("id: int64"), "{words}");
+        if words == "run" {
+            assert!(matches!(
+                done.outcome,
+                Some(Outcome::Ran { computed: 1, .. })
+            ));
+        }
+    }
 }
 
 /// MG-REQ-0609.1: the person says which of two tables a name is; without an answer it is an error.
