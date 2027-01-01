@@ -123,3 +123,58 @@ impl Drafted {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use mergus_contracts::Text;
+
+    use super::{AmendedLine, Drafted, DraftedFile};
+
+    /// A new declaration is told whole, and one that exists by the lines that change; the same is
+    /// given as data.
+    #[test]
+    fn mg_req_0609_5_what_was_drafted_is_told_by_its_lines() {
+        let of = |table: &str, before: Option<&str>, lines| DraftedFile {
+            table: table.to_owned(),
+            path: format!("code/{table}.model.yaml"),
+            before: before.map(str::to_owned),
+            text: "one\ntwo\n".to_owned(),
+            lines,
+        };
+        let line = |line, before: Option<&str>, after: &str| AmendedLine {
+            line,
+            before: before.map(str::to_owned),
+            after: after.to_owned(),
+        };
+        let lines = vec![line(1, Some("old"), "one"), line(2, None, "two")];
+        let drafted = Drafted {
+            files: vec![
+                of("new", None, Vec::new()),
+                of("there", Some("old\n"), lines),
+            ],
+            left: vec![Text::verbatim("the key is not known")],
+        };
+        let told: Vec<String> = drafted.lines().iter().map(ToString::to_string).collect();
+        assert_eq!(
+            told,
+            [
+                "code/new.model.yaml, new:",
+                "  one",
+                "  two",
+                "code/there.model.yaml, line 1:",
+                "  - old",
+                "  + one",
+                "code/there.model.yaml, line 2:",
+                "  + two",
+                "the key is not known",
+            ]
+        );
+        let result = drafted.result(true);
+        let files = result.files.iter();
+        let files: Vec<_> = files
+            .map(|it| (&*it.table, it.is_new, it.lines.len()))
+            .collect();
+        assert_eq!(files, [("new", true, 0), ("there", false, 2)]);
+        assert_eq!((result.unknown.len(), result.written), (1, true));
+    }
+}
