@@ -32,7 +32,6 @@ pub(crate) use progress::Progress;
 use crate::commands::args::Invocation;
 use crate::commands::asked::asked;
 use crate::commands::error::CommandError;
-use crate::commands::exit;
 use crate::commands::force_schema;
 use crate::commands::freshness;
 use crate::commands::halt::Halt;
@@ -83,7 +82,7 @@ fn loaded_first(
     output: &mut Output<'_>,
 ) -> Result<Ending, Halt> {
     let ((code, found), declared) = load::before_errors(ports, invocation, &problems, output)?;
-    let is_loaded = code == exit::SUCCESS && found.iter().all(|diagnostic| diagnostic.warning);
+    let is_loaded = found.iter().all(|diagnostic| diagnostic.warning);
     if declared {
         match stage1(ports, invocation, output.run_id()) {
             Ok(mut stage1) if is_loaded => {

@@ -92,6 +92,31 @@ fn mg_req_0609_4_the_first_load_writes_the_declaration() {
     }
 }
 
+/// MG-REQ-0756.1: when one table cannot be loaded, the declaration that another gets does not make
+/// the run go on.
+#[test]
+fn mg_req_0756_1_a_load_that_fails_stops_the_run_after_the_others() {
+    let Some(mut machine) = shop("runtime-declares-and-fails") else {
+        return;
+    };
+    let root = machine.folder.join("shop");
+    RealFileSystem.remove_file(&root.join(ORDERS)).unwrap();
+    let source = DatabaseLocation::File(root.join("shop.duckdb"));
+    let mut session = RealDatabase::new(&machine.folder.join("cache"))
+        .connect(&source)
+        .unwrap();
+    session.execute(&sql!("DROP TABLE lines"), &[]).unwrap();
+    drop(session);
+    let done = machine.does("run");
+    assert!(text(&machine, ORDERS).contains("id: int64"));
+    assert!(
+        !matches!(done.outcome, Some(Outcome::Ran { .. })),
+        "{done:?}"
+    );
+    let told = format!("{:?}", done.diagnostics);
+    assert!(told.contains("lines"), "{told}");
+}
+
 /// MG-REQ-0609.1: the person says which of two tables a name is; without an answer it is an error.
 #[test]
 fn mg_req_0609_1_the_person_says_which_table_a_name_is() {

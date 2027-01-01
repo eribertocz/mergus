@@ -199,6 +199,29 @@ fn mg_req_0803_3_only_the_failed_result_is_discarded() {
     assert_eq!(found.unproved, BTreeSet::new());
 }
 
+/// MG-REQ-0808.5: a check that fails names the rows by the key of the declaration, and each column of
+/// a result that is written has its profile.
+#[test]
+fn mg_req_0808_5_a_failed_check_names_rows_by_their_key() {
+    let declaration = "pauta: 1\nname: gold.sales.n\ncode: {duckdb: n.sql}\nkey: [id]\n\
+                       columns: {id: int32, name: {type: string, required: true}}\n";
+    let path = "code/models/gold/sales/n.sql";
+    let files = [
+        ("code/models/gold/sales/n.model.yaml", declaration),
+        (path, "SELECT 4711 AS id, NULL::VARCHAR AS name"),
+    ];
+    let Some(lake) = Lake::new("by-key", &files) else {
+        return;
+    };
+    let (published, _) = lake.try_publish("run1", PROD, &[]);
+    let said = published.unwrap_err().to_string();
+    assert!(said.contains("4711"), "{said}");
+    lake.write(path, "SELECT 4711 AS id, 'x' AS name");
+    lake.publish("run2", PROD, &[]);
+    let profiled = lake.profiled.lock().unwrap().clone();
+    assert_eq!(profiled, ["gold.sales.n.id", "gold.sales.n.name"]);
+}
+
 /// The warning of a folder file compares with the time of the run, and stops nothing.
 #[test]
 fn mg_req_0391_an_old_table_is_told() {

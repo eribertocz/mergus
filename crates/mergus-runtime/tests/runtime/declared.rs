@@ -1,6 +1,8 @@
 //! What a declaration says besides its columns, by the commands that a person runs: its examples
 //! (MG-REQ-0660), a breaking change (MG-REQ-0668) and how far its lineage is trusted (MG-REQ-1129).
 
+use mergus_ports::real::RealDatabase;
+use mergus_ports::{Database as _, DatabaseLocation, Extension, SqlValue, sql};
 use mergus_runtime::Outcome;
 use serde_json::json;
 
@@ -67,6 +69,23 @@ fn mg_req_0668_3_a_person_accepts_the_change_of_a_table() {
     let (_, said) = machine.refused("run --accept gold.shop.order");
     assert!(said.contains("gold.shop.order"), "{said}");
     machine.runs("run --accept GOLD.Shop.Orders");
+    // The audit log keeps what was accepted.
+    let mut session = RealDatabase::new(&machine.folder.join("cache"))
+        .connect(&DatabaseLocation::InMemory)
+        .unwrap();
+    session.load_extension(Extension::Sqlite).unwrap();
+    let file = machine
+        .folder
+        .join("shop/mergus/operations/operations.sqlite");
+    let file = SqlValue::Text(file.display().to_string());
+    let attach = sql!("ATTACH ? AS operations (TYPE sqlite, READ_ONLY)");
+    session.execute(&attach, &[file]).unwrap();
+    let kept = sql!(
+        "SELECT CASE WHEN count(*) <> 1 THEN error('not kept') END \
+         FROM operations.main.audit_log \
+         WHERE line LIKE '%\"accepted\"%gold.shop.orders%twice%'"
+    );
+    session.execute(&kept, &[]).unwrap();
 }
 
 #[test]

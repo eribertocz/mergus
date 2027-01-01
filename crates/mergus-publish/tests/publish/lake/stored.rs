@@ -4,10 +4,11 @@ use std::sync::Arc;
 
 use mergus_adapter::VersionRef;
 use mergus_adapter_ducklake::DuckLakeAdapter;
+use mergus_contracts::generated::mergus_manifest_v1::TableLineage;
 use mergus_ports::real::RealClock;
 use mergus_publish::PublicationStore;
 
-use super::{Lake, PROD, SHARED};
+use super::{Lake, OWN, PROD, SHARED};
 use crate::stores::own_store;
 
 /// The intermediate `c` and the gold models `a` and `b`, none of which reads another.
@@ -75,6 +76,23 @@ fn mg_req_0668_the_store_says_what_each_table_promised() {
     }
 }
 
+/// The manifest says how far the lineage of each table can be trusted, and a table that another
+/// environment takes from `prod` goes on saying what it was published with.
+#[test]
+fn mg_req_1129_5_the_manifest_says_what_each_table_was_published_with() {
+    let Some(lake) = Lake::new("trusted", &FILES) else {
+        return;
+    };
+    lake.publish("prod1", PROD, &[]);
+    let said = lake.entry(PROD, A);
+    assert_eq!(said.lineage, Some(TableLineage::None));
+    let cause = said.lineage_cause.unwrap();
+    assert!(cause.contains("line 2"), "{cause}");
+    lake.write(FILES[2].0, &["# Ours\n", FILES[2].1].concat());
+    lake.publish("dev1", OWN, &[]);
+    assert_eq!(lake.entry(OWN, A).lineage_cause, Some(cause));
+}
+
 /// The view of a model that is not stored has its name in the store, which an environment that
 /// shares the store of `prod` leaves as it is.
 #[test]
@@ -118,10 +136,19 @@ fn mg_req_0640_2_a_view_reads_what_its_store_holds() {
         lake.write(&format!("code/models/{name}.model.yaml"), &declaration);
         lake.write(&format!("code/models/{name}.sql"), "SELECT id FROM o");
     }
+    // One of gold beside them, which reads a table that the same run publishes.
+    lake.write(
+        "code/models/gold/sales/top.model.yaml",
+        "pauta: 1\nname: gold.sales.top\ninputs: {b: gold.sales.b, o: intermediate.second}\n\
+         code: {duckdb: top.sql}\ncolumns: {id: int32}\nstored: false\n",
+    );
+    let top = "SELECT b.id + o.id AS id FROM b CROSS JOIN o";
+    lake.write("code/models/gold/sales/top.sql", top);
     lake.publish("prod2", PROD, &[]);
     for name in ["intermediate.first", "intermediate.second"] {
         assert_eq!(lake.named(name), [7], "{name}");
     }
+    assert_eq!(lake.named("gold.sales.top"), [17]);
 }
 
 /// A run that publishes nothing stores its intermediates by the same rules, unless it is cancelled.
@@ -141,6 +168,23 @@ fn mg_req_0531_3_a_run_without_a_publication_stores_its_intermediates() {
     assert_eq!(lake.stored_by(C), of(PROD, false));
     lake.store("dev4", SHARED, C, false);
     assert_eq!(lake.stored_by(C), of(PROD, true));
+}
+
+/// Nor does it change the name of a view of `prod`, which only `prod` gives.
+#[test]
+fn mg_req_0640_2_a_run_without_a_publication_names_the_view_of_prod() {
+    let Some(lake) = Lake::new("only-views", &FILES) else {
+        return;
+    };
+    let declaration = [FILES[0].1, "stored: false\n"].concat();
+    lake.write("code/models/c.model.yaml", &declaration);
+    lake.store("prod1", PROD, C, false);
+    assert_eq!(lake.named(C), [1]);
+    lake.write("code/models/c.sql", "SELECT 2 AS id");
+    lake.store("dev1", SHARED, C, false);
+    assert_eq!(lake.named(C), [1]);
+    lake.store("prod2", PROD, C, false);
+    assert_eq!(lake.named(C), [2]);
 }
 
 /// A gold table that the run keeps, whose rows in the store are of another result, is written back

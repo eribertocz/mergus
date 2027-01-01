@@ -84,9 +84,10 @@ impl Process for Menura {
     }
 }
 
-/// Keeps the tests and the integrity checks that ended, and the samples of failing rows.
+/// Keeps the tests and the integrity checks that ended, and the samples of failing rows; and the
+/// columns whose profile was taken.
 #[derive(Default)]
-struct Recorded(Mutex<Vec<String>>);
+struct Recorded(Mutex<Vec<String>>, Mutex<Vec<String>>);
 
 #[cfg(test)]
 impl QualityRecorder for Recorded {
@@ -99,7 +100,12 @@ impl QualityRecorder for Recorded {
             QualityRecord::FailingRows { model, rows, .. } => {
                 format!("{model}: {} rows sampled", rows.len())
             }
-            _ => return Ok(()),
+            QualityRecord::Profile(it) => {
+                let profile = format!("{}.{}", it.model, it.column);
+                self.1.lock().unwrap().push(profile);
+                return Ok(());
+            }
+            QualityRecord::Monitor(_) => return Ok(()),
         };
         self.0.lock().unwrap().push(kept);
         Ok(())
@@ -116,6 +122,8 @@ struct Lake {
     database: RealDatabase,
     files: SimFileSystem,
     menura: Menura,
+    /// Each column whose profile the last run took.
+    profiled: Mutex<Vec<String>>,
 }
 
 /// A run whose stage 5 ended.
@@ -174,6 +182,7 @@ impl Lake {
             database,
             files: system,
             menura: Menura(Vec::new(), Vec::new()),
+            profiled: Mutex::default(),
         };
         lake.write("code/project.toml", &toml);
         lake.write("code/ossie/latest", "shop.yaml");
@@ -481,6 +490,7 @@ impl Lake {
         };
         let ended = ends(&publication, &of);
         end(of.run);
+        *self.profiled.lock().unwrap() = recorded.1.into_inner().unwrap();
         (ended, recorded.0.into_inner().unwrap())
     }
 
