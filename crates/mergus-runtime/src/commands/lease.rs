@@ -4,12 +4,13 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use mergus_cycle::{RunLock, SharedLock, ended, shared_lock, shared_store};
+use mergus_cycle::{RunError, RunLock, SharedLock, ended, shared_lock, shared_store};
 use mergus_load::{open_store, store_of};
 use mergus_ports::real::RealClock;
 use mergus_project::{Catalog, Configuration, Warehouse};
 use mergus_publish::{
     Ending, Held, LeaseError, PointerLease as _, Taker, acquire, finish_left, published_in,
+    say_lease,
 };
 
 use crate::commands::args::Invocation;
@@ -69,16 +70,18 @@ pub(crate) fn lock_and_take<'a>(
         let work = project::work_of(ports.environment, ports.files, root)?;
         match RunLock::take(ports.files, &work, run_id) {
             Ok(lock) => Some(lock),
-            Err(error) => {
-                let code = error
-                    .code()
-                    .ok_or_else(|| CommandError::Internal(error.text()))?;
-                return Ok(Err(Box::new(Diagnostic::of_code(code, error.text()))));
-            }
+            Err(error) => return unlocked(&error).map(Err),
         }
     };
     let held = take_on(ports, (command, environment, run_id), root, warehouse)?;
     Ok(held.map(|held| (lock, held)))
+}
+
+/// Why the work zone of a command cannot be written.
+fn unlocked(error: &RunError) -> Result<Box<Diagnostic>, CommandError> {
+    let code = error.code();
+    let code = code.ok_or_else(|| CommandError::Internal(error.text()))?;
+    Ok(Box::new(Diagnostic::of_code(code, error.text())))
 }
 
 fn take_on<'a>(
@@ -111,6 +114,13 @@ fn take_on<'a>(
     let ended =
         |run: &str| matches!(&shared, Some((store, database)) if ended(*database, store, run));
     let catalog = published_in(ports.files, warehouse);
+    // MG-REQ-0734.4: said before the lease is written, so that a stop at any point leaves its proof.
+    if let Some(file) = catalog.lease_file(environment)
+        && let Err((file, error)) = say_lease(ports.files, &taker.work, run_id, &file)
+    {
+        let (path, message) = (file.display().to_string(), error.text());
+        return unlocked(&RunError::Scratch { path, message }).map(Err);
+    }
     let looked = (ports.files, &ended as &dyn Fn(&str) -> bool);
     match acquire(catalog, looked, ports.clock, environment, taker) {
         Ok(held) => Ok(Ok((held, lock))),

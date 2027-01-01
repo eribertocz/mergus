@@ -66,8 +66,8 @@ pub use freshness::{
     fresh_tables, fresh_without_raw, in_breach, judge, with_loads,
 };
 pub use lease::{
-    Detached, Ended, Held, LEASE_HELD, LEASE_LOST, LeaseError, PointerLease, Taker, acquire,
-    live_for_reader,
+    Detached, Ended, Held, LEASE_HELD, LEASE_LOST, LEASES, LeaseError, PointerLease, Taker,
+    acquire, forget_leases, is_leased, live_for_reader, say_lease,
 };
 pub use manifest_chain::{
     BrokenManifest, ManifestChain, ManifestChainError, chain_from, current_manifest, manifest_chain,

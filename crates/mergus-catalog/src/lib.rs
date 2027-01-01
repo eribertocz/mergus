@@ -73,7 +73,7 @@ pub use freshness::{FreshnessError, TableFreshness, freshness};
 pub use history::{ManifestAt, StoredManifest};
 pub use id::ManifestId;
 pub use layout::{DocumentId, DocumentKind};
-pub use lease::{Lease, LeaseFound, LeaseVersion};
+pub use lease::{Lease, LeaseFound, LeaseVersion, names_run};
 pub use location::{LocationError, check_location};
 pub use menura::{
     AGGREGATE_TIME_ZONE, AggregateBuild, add_aggregate_builds, aggregate_build, aggregate_builds,

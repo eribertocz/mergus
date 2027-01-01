@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use mergus_ports::{Clock, FileLock, FileSystem, PortError, message};
-use mergus_publish::{RUNS, scratch_dir};
+use mergus_publish::{LEASES, RUNS, forget_leases, is_leased, scratch_dir};
 
 use super::RunError;
 
@@ -19,7 +19,8 @@ fn lock_file(runs: &Path, run_id: &str) -> PathBuf {
 const LOCK: &str = ".lock";
 
 /// Takes the lock of `run_id` under `work` (MG-REQ-0503.3), deletes the scratch directory and
-/// the lock file of every run that is not alive, a crash's leftovers, then creates the
+/// the lock file of every run that is not alive, a crash's leftovers, but the lock that proves a
+/// lease dead (MG-REQ-0734.4), then creates the
 /// scratch directory of `run_id`, readable and writable only by the running user, and
 /// returns it with the lock (MG-REQ-0503.1, MG-REQ-1053.2). The directory of a live run is
 /// never touched.
@@ -57,7 +58,8 @@ pub(crate) fn open_scratch(
     Ok((scratch, held))
 }
 
-/// The ids of the runs that left an entry in `runs`: a scratch directory, a lock file, or
+/// The ids of the runs that left an entry in `runs`: a scratch directory, a lock file, the leases
+/// they took, or
 /// any other entry, which is deleted as a dead run's.
 fn run_ids(files: &dyn FileSystem, runs: &Path) -> Result<BTreeSet<String>, PortError> {
     let entries = match files.list_dir(runs) {
@@ -71,13 +73,17 @@ fn run_ids(files: &dyn FileSystem, runs: &Path) -> Result<BTreeSet<String>, Port
         .filter_map(|entry| entry.file_name())
         .map(|name| {
             let name = name.to_string_lossy();
-            name.strip_suffix(LOCK).unwrap_or(&name).to_owned()
+            let run_id = name
+                .strip_suffix(LOCK)
+                .or_else(|| name.strip_suffix(LEASES));
+            run_id.unwrap_or(&name).to_owned()
         })
         .collect())
 }
 
 /// Deletes the scratch directory and the lock file of the run `run_id` when its lock can be
-/// taken: it is not alive (MG-REQ-0503.3).
+/// taken: it is not alive (MG-REQ-0503.3). The lock stays while a lease names the run: the next
+/// command that takes that lease needs it to prove it dead (MG-REQ-0734.4).
 fn sweep(files: &dyn FileSystem, runs: &Path, run_id: &str) -> Result<(), PortError> {
     let lock = lock_file(runs, run_id);
     let Some(held) = files.lock(&lock)? else {
@@ -87,6 +93,10 @@ fn sweep(files: &dyn FileSystem, runs: &Path, run_id: &str) -> Result<(), PortEr
     if files.exists(&scratch)? {
         remove_entry(files, &scratch)?;
     }
+    if is_leased(files, runs, run_id)? {
+        return Ok(());
+    }
+    forget_leases(files, runs, run_id)?;
     drop(held);
     remove_lock(files, &lock)
 }
@@ -141,16 +151,21 @@ pub fn runs_ended(
     Ok(false)
 }
 
-/// Releases `held`, the lock of the run `run_id`, and deletes its lock file (MG-REQ-0503.3).
+/// Releases `held`, the lock of the run `run_id`, and deletes its lock file (MG-REQ-0503.3) and
+/// what it said of its leases.
 pub(crate) fn release(
     files: &dyn FileSystem,
     work: &Path,
     run_id: &str,
     held: FileLock,
 ) -> Result<(), RunError> {
+    let runs = work.join(RUNS);
+    let lock = lock_file(&runs, run_id);
+    let forgotten = forget_leases(files, &runs, run_id);
     drop(held);
-    let lock = lock_file(&work.join(RUNS), run_id);
-    remove_lock(files, &lock).map_err(|error| RunError::scratch(&lock, &error))
+    remove_lock(files, &lock)
+        .and(forgotten)
+        .map_err(|error| RunError::scratch(&lock, &error))
 }
 
 /// Deletes the lock file `lock`, which another run may have deleted already.

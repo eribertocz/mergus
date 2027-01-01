@@ -6,7 +6,8 @@ use std::time::Duration;
 use mergus_catalog::{CatalogStore, LeaseFound};
 use mergus_ports::{FileSystem, Timestamp};
 use mergus_publish::{
-    LEASE_HELD, LEASE_LOST, LeaseError, PointerLease, Taker, acquire, live_for_reader,
+    LEASE_HELD, LEASE_LOST, LeaseError, PointerLease, Taker, acquire, forget_leases, is_leased,
+    live_for_reader, say_lease,
 };
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem};
 
@@ -337,4 +338,47 @@ fn mg_req_0734_2_a_command_that_ends_early_leaves_no_lease() {
     assert!(files.exists(&lease_path()).unwrap());
     drop(held);
     assert!(!files.exists(&lease_path()).unwrap());
+}
+
+/// What a run says of its leases tells whether one still names it, however it is stored.
+#[test]
+fn mg_req_0734_4_a_run_is_leased_while_a_lease_it_said_names_it() {
+    let files = SimFileSystem::new();
+    let clock = clock();
+    let (work, runs) = (Path::new("/work"), Path::new("/work/runs"));
+    files.create_dir_all(runs).unwrap();
+    assert!(!is_leased(&files, runs, "a1").unwrap());
+    assert_eq!(store(&files).lease_file("prod"), Some(lease_path()));
+    for lease in [
+        lease_path(),
+        Path::new(GOLD).join("catalog/envs/dev/.lease"),
+    ] {
+        say_lease(&files, work, "a1", &lease).unwrap();
+    }
+    assert!(!is_leased(&files, runs, "a1").unwrap());
+    let take = |run_id| {
+        let ports: (&dyn FileSystem, &dyn Fn(&str) -> bool) = (&files, &|_| false);
+        acquire(store(&files), ports, &clock, "prod", taker(run_id, "alpha")).unwrap()
+    };
+    let held = take("a1");
+    assert!(is_leased(&files, runs, "a1").unwrap());
+    held.release().unwrap();
+    let other = take("b2");
+    assert!(!is_leased(&files, runs, "a1").unwrap());
+    other.release().unwrap();
+
+    // One that cannot be read may name it.
+    files.create_dir_all(&lease_path()).unwrap();
+    assert!(is_leased(&files, runs, "a1").unwrap());
+    forget_leases(&files, runs, "a1").unwrap();
+    assert!(!files.exists(&runs.join("a1.lease")).unwrap());
+    forget_leases(&files, runs, "a1").unwrap();
+    assert!(!is_leased(&files, runs, "a1").unwrap());
+
+    // Neither what it said that cannot be read, nor written, goes unseen.
+    files.create_dir_all(&runs.join("a1.lease")).unwrap();
+    assert!(is_leased(&files, runs, "a1").is_err());
+    assert!(forget_leases(&files, runs, "a1").is_err());
+    let (file, _) = say_lease(&files, work, "a1", &lease_path()).unwrap_err();
+    assert_eq!(file, runs.join("a1.lease"));
 }
