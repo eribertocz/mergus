@@ -93,6 +93,37 @@ fn mg_req_0640_2_the_name_of_a_view_is_the_one_of_prod() {
     assert_eq!(lake.named(C), [2]);
 }
 
+/// A view reads the loaded tables of its store and the views before it: whoever reads it finds the
+/// rows that they have now.
+#[test]
+fn mg_req_0640_2_a_view_reads_what_its_store_holds() {
+    let Some(lake) = Lake::new("views-of", &FILES) else {
+        return;
+    };
+    lake.publish("prod1", PROD, &[]);
+    lake.load();
+    lake.write(
+        "code/sources/erp.toml",
+        "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"erp.duckdb\"\n\n[tables.o]\nkey = \"id\"\n",
+    );
+    lake.write(
+        "code/sources/o.model.yaml",
+        "pauta: 1\nname: raw.o\nexternal: true\ncolumns: {id: int32}\n",
+    );
+    for (name, reads) in [("first", "raw.o"), ("second", "intermediate.first")] {
+        let declaration = format!(
+            "pauta: 1\nname: intermediate.{name}\ninputs: {{o: {reads}}}\n\
+             code: {{duckdb: {name}.sql}}\ncolumns: {{id: int32}}\nstored: false\n"
+        );
+        lake.write(&format!("code/models/{name}.model.yaml"), &declaration);
+        lake.write(&format!("code/models/{name}.sql"), "SELECT id FROM o");
+    }
+    lake.publish("prod2", PROD, &[]);
+    for name in ["intermediate.first", "intermediate.second"] {
+        assert_eq!(lake.named(name), [7], "{name}");
+    }
+}
+
 /// A run that publishes nothing stores its intermediates by the same rules, unless it is cancelled.
 #[test]
 fn mg_req_0531_3_a_run_without_a_publication_stores_its_intermediates() {

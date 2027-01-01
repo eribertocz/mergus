@@ -243,6 +243,24 @@ impl Lake {
         shapes.map(|it| it.unwrap().to_owned()).collect()
     }
 
+    /// Loads the one row of `raw.o` in the store of `prod`, with the id 7.
+    fn load(&self) {
+        let mut session = self.database.connect(&DatabaseLocation::InMemory).unwrap();
+        let store = own_store(&self.read(PROD)).own.catalog;
+        let access = mergus_ports::DuckLakeAccess::default();
+        session.attach_ducklake(&store, &access).unwrap();
+        let schema = mergus_ports::quote_qualified(&[&store.alias, "raw"]);
+        for statement in [
+            mergus_ports::sql!("CREATE SCHEMA IF NOT EXISTS {schema}", schema = &schema),
+            mergus_ports::sql!(
+                "CREATE TABLE {schema}.o AS SELECT 7::INTEGER AS id, 'x' AS other",
+                schema = &schema
+            ),
+        ] {
+            session.execute(&statement, &[]).unwrap();
+        }
+    }
+
     fn write(&self, path: &str, text: &str) {
         let path = at(path);
         self.files.create_dir_all(path.parent().unwrap()).unwrap();
@@ -311,6 +329,8 @@ impl Lake {
         let names = all.filter(|name| selected.is_empty() || selected.contains(name));
         let names = names.map(str::to_owned).collect();
         let mut request = PlanRequest::new("0.4.0", environment, names);
+        let loaded = ("raw.o".to_owned(), Some("loaded".to_owned()));
+        request.versions.extend([loaded]);
         if let Some(prod) = prod {
             request.reuse = definitions(prod);
         }
@@ -323,11 +343,21 @@ impl Lake {
         connection.query_arrow(sql, &[]).unwrap()[0].schema()
     }
 
-    /// The work of each model of `read`, none of which reads another.
+    /// The work of each model of `read`, which gives one row with the id 1 for each table it reads.
     fn work(&self, read: &ReadProject) -> Work<'_> {
         let mut models: BTreeMap<String, Box<dyn ModelWork + '_>> = BTreeMap::new();
         for model in &read.models {
-            let sql = SqlText::external(&model.code);
+            let mut sql = SqlText::external(&model.code);
+            let inputs = model.declaration.inputs.iter();
+            let given = inputs.map(|input| {
+                let name = mergus_ports::quote_identifier(&input.local);
+                mergus_ports::sql!("{name} AS (SELECT 1::INTEGER AS id)", name)
+            });
+            let given: Vec<SqlText> = given.collect();
+            if !given.is_empty() {
+                let given = SqlText::join(given, &mergus_ports::sql!(", "));
+                sql = mergus_ports::sql!("WITH {given} {sql}", given, sql);
+            }
             let work = SqlWork {
                 database: &self.database,
                 files: &self.files,
