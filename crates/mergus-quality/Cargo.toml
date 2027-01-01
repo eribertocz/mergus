@@ -18,10 +18,12 @@ thiserror = "2.0.21"
 [lints]
 workspace = true
 
-# The tests of MG-REQ-0812 and MG-REQ-0814 run the compiled query on a real DuckDB.
+# The tests of MG-REQ-0808 and MG-REQ-0812 run the compiled query on a real DuckDB.
 # Dev-dependencies are not linked into other crates (MG-REQ-0126.5).
 [dev-dependencies]
 arrow = { version = "60.2.0", default-features = false }
 mergus-ports = { path = "../mergus-ports", features = ["real"] }
+# The declarations of the tests are read as a project's are, from simulated files.
+mergus-sim = { path = "../mergus-sim" }
 # MG-REQ-0157: the round-trip tests of the parsers and serializers.
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }

@@ -1,6 +1,8 @@
 //! The audit log, the table `audit_log` of operations: append-only, hash-chained line by line and
 //! never expired (MG-REQ-0536.2, MG-REQ-1054.1, MG-REQ-1055.1).
 
+use std::collections::BTreeMap;
+
 use mergus_contracts::{Told, canonical_json, text};
 use mergus_ports::{Clock, Database, FileSystem, SqlText, SqlValue, Timestamp, sql};
 use mergus_security::{FIRST_PREVIOUS, PREVIOUS, SEQUENCE, Witness, link_after};
@@ -43,6 +45,9 @@ pub struct AuditEntry<'a> {
     /// The tables of raw that a person went on without (MG-REQ-0755.5), sorted, and why, when it
     /// was given.
     pub without: Option<(&'a [String], Option<&'a str>)>,
+    /// The changes that a person accepted although they break who reads each table, by table
+    /// (MG-REQ-0668.2).
+    pub accepted: &'a BTreeMap<String, Vec<String>>,
 }
 
 impl AuditEntry<'_> {
@@ -66,6 +71,9 @@ impl AuditEntry<'_> {
             if let Some(reason) = reason {
                 members.insert("reason".to_owned(), json!(reason));
             }
+        }
+        if !self.accepted.is_empty() {
+            members.insert("accepted".to_owned(), json!(self.accepted));
         }
         members
     }

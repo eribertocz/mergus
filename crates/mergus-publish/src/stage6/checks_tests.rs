@@ -13,7 +13,7 @@ use super::super::tables::Tables;
 fn failing(model: &str, action: Action) -> TestResult {
     TestResult {
         model: model.to_owned(),
-        test: "unique(id)".to_owned(),
+        test: "key: [id]".to_owned(),
         action,
         rule: None,
         failing_rows: 1,

@@ -1,0 +1,31 @@
+{
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "run_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "timestamp": "2026-11-22T23:15:14.123Z",
+  "type": "run_finished",
+  "sequence": 3,
+  "status": "failed",
+  "exit_code": 2,
+  "retryable": false,
+  "duration_ms": 12,
+  "result": {
+    "examples": [
+      {
+        "model": "gold.sales",
+        "name": "returns count as zero",
+        "location": {
+          "file": "models/gold/sales.model.yaml",
+          "line": 14
+        },
+        "met": false,
+        "missing": [
+          "{id: 1, total: 0}"
+        ],
+        "extra": [
+          "{id: 1, total: 5}"
+        ]
+      }
+    ]
+  }
+}

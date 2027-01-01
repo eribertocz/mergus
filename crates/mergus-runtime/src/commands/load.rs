@@ -22,7 +22,7 @@ use crate::commands::output::{Output, no_result};
 use crate::commands::ports::Ports;
 use crate::commands::run::{Hold, Progress};
 use crate::commands::table::{DRY_RUN, LOADED, SELECTION};
-use crate::commands::{exit, lease, loads, models, project};
+use crate::commands::{declare, exit, lease, loads, models, project};
 
 /// The part of a project that its loads read.
 struct Source {
@@ -74,7 +74,7 @@ pub(crate) fn command(
         said(output, told(true))?;
         return Ok((exit::SUCCESS, problems));
     }
-    let (code, found) = loaded(ports, invocation, &source, output)?;
+    let ((code, found), _) = loaded(ports, invocation, &source, output)?;
     if code == exit::SUCCESS && found.iter().all(|diagnostic| diagnostic.warning) {
         said(output, told(false))?;
     }
@@ -83,7 +83,9 @@ pub(crate) fn command(
 }
 
 /// Loads raw for the run of `invocation`, whose models have the errors `problems`: every table, or
-/// those of the connections its selection names, and then says them (MG-REQ-0756.1).
+/// those of the connections its selection names (MG-REQ-0756.1). Returns how it ended, with what it
+/// found besides `problems`, and whether it wrote the declaration of a table, which can be what the
+/// models lacked (MG-REQ-0609.4).
 ///
 /// # Errors
 ///
@@ -91,12 +93,12 @@ pub(crate) fn command(
 pub(crate) fn before_errors(
     ports: &Ports<'_>,
     invocation: &Invocation,
-    problems: Vec<Diagnostic>,
+    problems: &[Diagnostic],
     output: &mut Output<'_>,
-) -> Result<Ending, Halt> {
+) -> Result<(Ending, bool), Halt> {
     let mut source = match read(ports) {
         Ok(source) => source,
-        Err(Halt::Refused(_)) => return Err(problems.into()),
+        Err(Halt::Refused(_)) => return Err(problems.to_vec().into()),
         Err(halt) => return Err(halt),
     };
     source.loading.broken = !source.broken.is_empty();
@@ -113,16 +115,15 @@ pub(crate) fn before_errors(
         ));
     }
     if to_load(&source).is_empty() {
-        return Err(problems.into());
+        return Err(problems.to_vec().into());
     }
-    let (code, found) = match loaded(ports, invocation, &source, output) {
+    let ((code, found), declared) = match loaded(ports, invocation, &source, output) {
         Ok(ended) => ended,
-        Err(Halt::Refused(found)) => (exit::SUCCESS, found),
+        Err(Halt::Refused(found)) => ((exit::SUCCESS, found), false),
         Err(halt) => return Err(halt),
     };
     let new = found.into_iter().filter(|found| !problems.contains(found));
-    let new: Vec<Diagnostic> = new.collect();
-    Ok((code, [problems, new].concat()))
+    Ok(((code, new.collect()), declared))
 }
 
 /// Says which tables were loaded, or would be.
@@ -191,13 +192,14 @@ fn to_load(source: &Source) -> BTreeSet<String> {
     }
 }
 
-/// Loads what `source` says as the command of `invocation`.
+/// Loads what `source` says as the command of `invocation`, and writes the declaration of each table
+/// that a model reads and that has none: whether it wrote one.
 fn loaded(
     ports: &Ports<'_>,
     invocation: &Invocation,
     source: &Source,
     output: &mut Output<'_>,
-) -> Result<Ending, Halt> {
+) -> Result<(Ending, bool), Halt> {
     let view = &source.view;
     let warehouse = view.read.configuration.warehouse(&view.read.root);
     let database = ports.cycle().needed_database()?;
@@ -239,5 +241,6 @@ fn loaded(
         Some(Ok(Executed::Finished { .. })) | None => exit::SUCCESS,
     };
     diagnostics.extend(ended.diagnostics);
-    Ok((code, diagnostics))
+    let declared = code == exit::SUCCESS && declare::of_loaded(ports, view, output)?;
+    Ok(((code, diagnostics), declared))
 }

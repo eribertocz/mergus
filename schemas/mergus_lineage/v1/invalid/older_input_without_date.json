@@ -10,7 +10,7 @@
       "id": "ranked",
       "kind": "model",
       "name": "ranked",
-      "note": "column lineage not available for Polars steps"
+      "note": "column lineage not available for Python models"
     },
     {
       "id": "scores",

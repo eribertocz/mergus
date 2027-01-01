@@ -25,8 +25,8 @@ use mergus_project::{
 use self::past::Past;
 use super::{Page, StepModels, as_text, crosses, read_page, salted};
 use crate::compute::{
-    Described, SqlModel, Tables, WorkContext, computed, is_personal, is_raw, polars_work,
-    python_model, run_inputs, steps_to, stored, work,
+    Described, SqlModel, Tables, WorkContext, computed, is_raw, polars_work, python_model,
+    run_inputs, steps_to, stored, work,
 };
 use crate::planning::{last_raw, request as plan_request, unplanned};
 use crate::{
@@ -229,8 +229,13 @@ impl<'p> Preview<'p> {
         let python = self.context.python;
         let python = python.ok_or_else(|| CycleError::Internal(text!("cycle-no-python")))?;
         // The project was read: what its models have wrong was said then.
-        let read = python_model(&self.context, self.read, python, self.model)
-            .map_err(|error| CycleError::Unreadable(error.text()))?;
+        let read = python_model(
+            &self.context,
+            self.read,
+            python,
+            (self.model, &self.model.tables()),
+        )
+        .map_err(|error| CycleError::Unreadable(error.text()))?;
         let step = step.unwrap_or(&read.name).to_owned();
         let step = step.as_str();
         let names: BTreeSet<String> = read.steps.iter().map(|step| step.name.clone()).collect();
@@ -346,7 +351,7 @@ impl<'p> Preview<'p> {
             }
             self.middle((&mut model, shown), types, from, steps)?
         };
-        sql.personal = is_personal(self.read, self.model);
+        sql.personal = self.read.is_personal(self.model);
         let raw = &mut steps.raw;
         let reads = (&sql, &from.tables);
         let segment = computed(&self.context, self.read, reads, &from.inputs, raw)?;
@@ -508,7 +513,7 @@ impl<'p> Preview<'p> {
             return self.execute(steps, &plan, pinned, rows);
         }
         let store = stored::of_project(&self.context.ports, self.context.database, self.read)?;
-        self.request.stored = store.stored()?;
+        self.request.stored = store.stored()?.fingerprints();
         let (plan, mut pinned) = self.reusing(&steps)?;
         let scratch = self.cycle.scratch();
         let (stored, wanted) = (&self.request.stored, needed_results(&plan));

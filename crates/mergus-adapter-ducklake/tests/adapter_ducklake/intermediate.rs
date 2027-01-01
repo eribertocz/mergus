@@ -33,6 +33,7 @@ fn result(name: &str, values: Vec<i64>) -> BatchStream {
 /// The row of [`TABLE`] with `fingerprint`, written by `environment` at `micros`.
 fn row(fingerprint: &str, environment: &str, micros: i128) -> StoredRow {
     StoredRow {
+        shape: String::new(),
         physical: TABLE.to_owned(),
         model: "stg_orders".to_owned(),
         fingerprint: fingerprint.to_owned(),
@@ -80,6 +81,8 @@ fn store_one(
     store.beside(Beside {
         stored: vec![row.clone()],
         replaces_others,
+        views: Vec::new(),
+        takes: std::collections::BTreeSet::new(),
         publication: None,
     });
     store.commit()
@@ -140,6 +143,8 @@ fn publish(
     store.beside(Beside {
         stored: Vec::new(),
         replaces_others: true,
+        views: Vec::new(),
+        takes: std::collections::BTreeSet::new(),
         publication: Some(Publication {
             environment: "prod".to_owned(),
             manifest_id: manifest.to_owned(),

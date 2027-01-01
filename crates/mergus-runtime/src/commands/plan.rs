@@ -1,10 +1,11 @@
 //! `mergus plan [<selection>]` (MG-REQ-0746): writes the plan of the selected models to
 //! `plans/<plan_id>.json` of the work folder and executes nothing.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use mergus_contracts::generated::mergus_events_v1::{
-    CommandResult, Planned, SourceImpact, Step as EventStep,
+    CommandResult, Planned, SourceImpact, Step as EventStep, StepLineage,
 };
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
 use mergus_contracts::{Diagnostic, Told, text};
@@ -12,7 +13,7 @@ use mergus_cycle::{PlannedRun, attach_source, plan_run, warning_diagnostic};
 use mergus_load::{raw_off_sources, raw_retention, show_retention};
 use mergus_plan::Plan;
 use mergus_ports::{FileSystem, PortError};
-use mergus_project::{Configuration, Model, ReadProject, Source};
+use mergus_project::{Configuration, Model, ReadProject, Source, Trust};
 use mergus_source::{ImpactUnknown, SourceCare, TableImpact, declared_tables, source_impact};
 
 use crate::Outcome;
@@ -56,7 +57,8 @@ pub(crate) fn command(
     let (plan, configuration) = (&planned.plan, &read.configuration);
     let work = ports.cycle().work(&read.root, configuration)?;
     let written = write(ports.files, &work, plan)?;
-    output.plan_ready(steps(plan))?;
+    let trust = read.trust();
+    output.plan_ready(steps(plan, &trust))?;
     let (impacts, warnings) = all_impacts(ports, &read.root, configuration);
     let mut models = read.layout.models.iter();
     let publishes = models.any(|model| Model::is_published(&model.name));
@@ -73,7 +75,7 @@ pub(crate) fn command(
     }
     output.outcome(Outcome::Planned {
         plan: Box::new(result),
-        steps: steps(plan),
+        steps: steps(plan, &trust),
         extracted_first: planned.extracted_first,
         stale_upstream: plan.document().stale_upstream.clone(),
         joined: planned.joined,
@@ -210,15 +212,25 @@ fn write(files: &dyn FileSystem, work: &Path, plan: &Plan) -> Result<String, Com
     Ok(shown)
 }
 
-/// The steps of `plan` as the `plan_ready` event carries them.
-pub(crate) fn steps(plan: &Plan) -> Vec<EventStep> {
+/// The steps of `plan` as the `plan_ready` event carries them, with how far the lineage of each
+/// can be trusted, as `trust` says (MG-REQ-1129.5).
+pub(crate) fn steps(plan: &Plan, trust: &BTreeMap<String, Trust>) -> Vec<EventStep> {
     plan.document()
         .steps
         .iter()
-        .map(|step| EventStep {
-            model: step.model.clone(),
-            action: action(step.action).to_owned(),
-            reason: reason(step.reason).to_owned(),
+        .map(|step| {
+            let trust = trust.get(&step.model);
+            EventStep {
+                model: step.model.clone(),
+                action: action(step.action).to_owned(),
+                reason: reason(step.reason).to_owned(),
+                lineage: trust.map(|trust| match trust {
+                    Trust::Complete => StepLineage::Complete,
+                    Trust::Partial(_) => StepLineage::Partial,
+                    Trust::None(_) => StepLineage::None,
+                }),
+                lineage_cause: trust.and_then(Trust::cause).map(ToString::to_string),
+            }
         })
         .collect()
 }

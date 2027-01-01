@@ -5,9 +5,6 @@
 
 use std::time::Duration;
 
-use mergus_contracts::generated::mergus_run_status_v1::{
-    CurrentStep, MergusRunStatus, MergusRunStatusStatus, RunReport,
-};
 use mergus_ops::{OpsSettings, RunState, run_state};
 use mergus_ports::Database;
 use mergus_project::parse_wall_time;
@@ -21,7 +18,7 @@ use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{RUN_ID, TIMEOUT, WAIT};
-use mergus_contracts::{Contract, Diagnostic, Told, ValidDocument, text, validate};
+use mergus_contracts::{Diagnostic, Told, text};
 
 /// The code of a run the ops directory does not know (MG-REQ-1316.2).
 const UNKNOWN: &str = "MG-1316";
@@ -84,7 +81,8 @@ pub(crate) fn command(
         let running = state.status == "running";
         if !wait || !running || now >= deadline {
             let timed_out = wait && running;
-            let document = document(run_id, &state, timed_out)?;
+            let document = state.document(run_id, timed_out);
+            let document = document.map_err(CommandError::Internal)?;
             output.outcome(Outcome::Document(document))?;
             return Ok((exit::SUCCESS, Vec::new()));
         }
@@ -148,58 +146,4 @@ fn is_run_id(run_id: &str) -> bool {
 /// The `MG-1316` of `run_id`.
 fn unknown(run_id: &str) -> Diagnostic {
     Diagnostic::of_code(UNKNOWN, text!("runtime-no-run", run_id))
-}
-
-/// The exit code of the run: none while it runs or when it crashed.
-fn exit_code(state: &RunState) -> Option<i64> {
-    state
-        .exit_code
-        .filter(|_| state.status != "running" && state.status != "crashed")
-}
-
-/// The `mergus_run_status` document of `state` (MG-REQ-1316.5).
-///
-/// # Errors
-///
-/// Fails with [`CommandError::Internal`] when the state or its report does not match the schema.
-fn document(
-    run_id: &str,
-    state: &RunState,
-    timed_out: bool,
-) -> Result<ValidDocument, CommandError> {
-    let internal = CommandError::Internal;
-    let status = match state.status.as_str() {
-        "running" => MergusRunStatusStatus::Running,
-        "crashed" => MergusRunStatusStatus::Crashed,
-        "succeeded" => MergusRunStatusStatus::Succeeded,
-        "failed" => MergusRunStatusStatus::Failed,
-        other => return Err(internal(text!("runtime-unknown-status", status = other))),
-    };
-    let report = state
-        .report
-        .clone()
-        .map(serde_json::from_value::<RunReport>)
-        .transpose()
-        .map_err(|error| internal(text!("runtime-invalid-report", error)))?;
-    let document = MergusRunStatus {
-        contract: MergusRunStatus::NAME.to_owned(),
-        contract_version: i64::from(MergusRunStatus::VERSION),
-        run_id: run_id.to_owned(),
-        status,
-        command: state.command.clone(),
-        environment: state.environment.clone(),
-        exit_code: exit_code(state),
-        current_steps: state
-            .current_steps
-            .iter()
-            .map(|step| CurrentStep {
-                step_id: step.step_id.clone(),
-                model: step.model.clone(),
-                started_at: step.started_at.clone(),
-            })
-            .collect(),
-        report,
-        timed_out,
-    };
-    validate(&document).map_err(|error| internal(error.text()))
 }

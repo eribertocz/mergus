@@ -2,6 +2,8 @@
 //! `mergus.stored`, one row for each stored result. [`crate::Beside`] writes a table and its row
 //! in one transaction.
 
+use std::collections::BTreeSet;
+
 use arrow::array::{AsArray, RecordBatch};
 use arrow::datatypes::SchemaRef;
 use mergus_adapter::AdapterError;
@@ -11,7 +13,8 @@ use crate::adapter::{described, has_table};
 use crate::error::port;
 use crate::held::{typed, with_types};
 use crate::session::DuckLakeSession;
-use crate::snapshots::{int_column, single_int};
+use crate::snapshots::int_column;
+use crate::views::has_view;
 use crate::{DuckLakeError, sql};
 
 /// The nanoseconds of a microsecond, the unit of the times of the catalog.
@@ -24,12 +27,16 @@ pub struct StoredRow {
     pub physical: String,
     /// The model it is the result of.
     pub model: String,
-    /// The fingerprint of the model whose rows it holds.
+    /// The fingerprint of the model whose rows it holds; empty for a model that only Mergus computes:
+    /// no table has its rows, and the row says what it promised (MG-REQ-0640.2, MG-REQ-0668).
     pub fingerprint: String,
     /// The environment that wrote it.
     pub environment: String,
     /// When it was written, to the microsecond.
     pub written_at: Timestamp,
+    /// What the declaration of the model promised to who reads the table, as the caller writes it
+    /// (MG-REQ-0668).
+    pub shape: String,
 }
 
 impl StoredRow {
@@ -37,6 +44,12 @@ impl StoredRow {
     #[must_use]
     pub fn table(&self) -> String {
         with_schema(&self.physical)
+    }
+
+    /// Whether the store has its table.
+    #[must_use]
+    pub const fn has_table(&self) -> bool {
+        !self.fingerprint.is_empty()
     }
 }
 
@@ -81,22 +94,23 @@ impl IntermediateTables {
         let batches = connection.query_arrow(&query, &[]).map_err(port)?;
         let texts = |index| text_column(&batches, index, &query);
         let times = |index| int_column(&batches, index, &query);
-        let columns = [texts(0)?, texts(1)?, texts(2)?, texts(3)?];
+        let columns = [texts(0)?, texts(1)?, texts(2)?, texts(3)?, texts(5)?];
         let written = times(4)?;
-        let [physicals, models, fingerprints, environments] = columns;
+        let [physicals, models, fingerprints, environments, shapes] = columns;
         let rows = physicals
             .into_iter()
             .zip(models)
             .zip(fingerprints.into_iter().zip(environments))
-            .zip(written);
+            .zip(written.into_iter().zip(shapes));
         Ok(rows
             .map(
-                |(((physical, model), (fingerprint, environment)), written)| StoredRow {
+                |(((physical, model), (fingerprint, environment)), (written, shape))| StoredRow {
                     physical,
                     model,
                     fingerprint,
                     environment,
                     written_at: timestamp(written),
+                    shape,
                 },
             )
             .collect())
@@ -108,14 +122,19 @@ impl IntermediateTables {
     ///
     /// Returns [`AdapterError::Storage`] when the catalog cannot be read.
     pub fn has_name(&self, name: &str) -> Result<bool, AdapterError> {
-        let (schema, view) = sql::parts(name);
-        let params = [self.session.alias(), schema, view];
-        let params = params.map(|text| SqlValue::Text(text.to_owned()));
         let mut connection = self.session.connection();
-        let rows = connection
-            .query_arrow(&sql::HAS_VIEW, &params)
-            .map_err(port)?;
-        Ok(single_int(&rows, &sql::HAS_VIEW)?.unwrap_or(0) > 0)
+        has_view(connection.as_mut(), (self.session.alias(), name))
+    }
+
+    /// The names of the tables and of the views of the store, each with its schema, that are of a
+    /// person: Mergus gives a name with a view of a table of its own (MG-REQ-0668).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AdapterError::Storage`] when the catalog cannot be read.
+    pub fn of_persons(&self) -> Result<BTreeSet<String>, AdapterError> {
+        let mut connection = self.session.connection();
+        crate::views::of_persons(connection.as_mut(), self.session.alias())
     }
 
     /// Calls `each` with each batch of the rows of the result `table`, as DuckDB gives them, and returns

@@ -7,6 +7,7 @@
 //! snapshot (MG-REQ-0718.2).
 
 mod columns;
+mod examples;
 mod in_place;
 mod inputs;
 mod polars;
@@ -28,6 +29,8 @@ use mergus_ports::{Database, Python, SqlText};
 use mergus_project::{ReadModel, ReadProject, declared_result, model_sql};
 
 pub(crate) use columns::{Tables, declared};
+pub use examples::{TriedModel, try_examples};
+pub use inputs::attached_source;
 pub(crate) use inputs::{Tokens, open_loads, raw_read, run_inputs, states};
 pub(crate) use polars::{polars_work, python_model, steps_to};
 pub use source::attach_source;
@@ -36,6 +39,7 @@ use crate::{
     CycleError, CyclePorts, InPlace, ModelWork, Shaped, SqlInput, SqlRead, SqlWork, Stop, Work,
     find_model,
 };
+use examples::tried_first;
 use in_place::{in_place, read_in_place};
 
 /// What the work of a run needs besides the project.
@@ -86,7 +90,13 @@ pub(crate) fn work<'w, 'a: 'w>(
         models: schemas,
     };
     let steps = &plan.document().steps;
-    let read: BTreeSet<&String> = steps.iter().flat_map(|step| &step.inputs).collect();
+    let of_step = |step: &PlanStep| Ok(model_of(project, step)?.declaration.referenced());
+    let checked: Vec<BTreeSet<String>> = steps
+        .iter()
+        .map(of_step)
+        .collect::<Result<_, CycleError>>()?;
+    let read = steps.iter().flat_map(|step| &step.inputs);
+    let read: BTreeSet<&String> = read.chain(checked.iter().flatten()).collect();
     tables.checked(project, read.into_iter())?;
     let mut models: BTreeMap<String, Box<dyn ModelWork + 'w>> = BTreeMap::new();
     let mut raw = None;
@@ -97,15 +107,17 @@ pub(crate) fn work<'w, 'a: 'w>(
             let from = (&tables, inputs);
             let work = polars_work(context, project, (model, None), from, &mut raw)?;
             if works {
-                models.insert(step.model.clone(), Box::new(work));
+                let work = tried_first(context, project, model, Box::new(work))?;
+                models.insert(step.model.clone(), work);
             }
         } else if works {
             let sql = SqlModel {
-                personal: is_personal(project, model),
+                personal: project.is_personal(model),
                 ..SqlModel::of(model)?
             };
             let work = computed(context, project, (&sql, &tables), inputs, &mut raw)?;
-            models.insert(step.model.clone(), Box::new(work));
+            let work = tried_first(context, project, model, Box::new(work))?;
+            models.insert(step.model.clone(), work);
         }
         let given = declared(&model.declaration)?;
         tables.models.insert(step.model.clone(), given);
@@ -201,16 +213,6 @@ impl SqlModel {
     }
 }
 
-/// Whether a column that `model` of `project` gives or reads is of personal data: then no message
-/// may hold a value of a table (`vendor/pauta/spec/1-core.md`).
-pub(crate) fn is_personal(project: &ReadProject, model: &ReadModel) -> bool {
-    let read = model.inputs.iter();
-    let read = read.filter_map(|table| project.declaration(table));
-    read.chain([&model.declaration])
-        .flat_map(|declaration| &declaration.columns)
-        .any(|column| column.personal_data == Some(true))
-}
-
 /// The DuckDB work of the query `sql`, which reads `tables` and those of `inputs`: the store it
 /// reads raw from, resolved once into `raw`, and the sources it reads in place.
 pub(crate) fn computed<'a>(
@@ -236,6 +238,7 @@ pub(crate) fn computed<'a>(
         Ok(SqlRead {
             name: name.clone(),
             columns: tables.seen(project, table)?,
+            named: tables.named(project, table),
             table: table.clone(),
         })
     });

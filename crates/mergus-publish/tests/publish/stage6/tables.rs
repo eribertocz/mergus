@@ -25,6 +25,8 @@ pub fn entry(name: &str) -> Table {
         row_count: Some(3),
         live: false,
         older_inputs: None,
+        lineage: None,
+        lineage_cause: None,
         freshness: Freshness {
             data_as_of: None,
             fresh: None,

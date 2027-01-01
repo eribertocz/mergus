@@ -2,13 +2,16 @@
 //! lineage of a model or one of its columns in the current manifest of an environment, with
 //! the version each node came from (MG-REQ-1122). It changes nothing.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use mergus_contracts::generated::mergus_lineage_v1::NodeLineage;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_cycle::{ReadPorts, read_project};
 use mergus_ops::{Direction, Traced};
 use mergus_project::{
-    Configuration, Layout, ModelLanguage, called, closest_table, read_configuration, read_layout,
+    Configuration, Layout, ModelLanguage, Trust, called, closest_table, read_configuration,
+    read_layout,
 };
 use mergus_publish::{current_manifest, published_columns};
 
@@ -171,7 +174,9 @@ fn walk(
         .filter(|model| model.language == ModelLanguage::Python)
         .map(|model| model.name.clone())
         .collect();
+    let trust = trust(read);
     let traced = Traced {
+        trust: &trust,
         loaded: &read.configuration.loaded_names(),
         manifest,
         polars: &polars,
@@ -184,6 +189,30 @@ fn walk(
     let database = ports.operations()?;
     mergus_ops::lineage(database, read.ports.files, &settings, &traced)
         .map_err(|error| CommandError::Unreadable(error.text()))
+}
+
+/// How far the lineage of each model of the project can be trusted, and why; empty for a project
+/// with something wrong in it, of which `validate` tells: this command changes nothing and shows
+/// what was published.
+fn trust(read: &Read<'_>) -> BTreeMap<String, (NodeLineage, Option<String>)> {
+    let ports = ReadPorts {
+        files: read.ports.files,
+        parser: read.ports.sql_parser,
+        python: None,
+        database: None,
+    };
+    let Ok(project) = read_project(&ports, read.root) else {
+        return BTreeMap::new();
+    };
+    let trust = project.trust().into_iter().map(|(model, trust)| {
+        let lineage = match trust {
+            Trust::Complete => NodeLineage::Complete,
+            Trust::Partial(_) => NodeLineage::Partial,
+            Trust::None(_) => NodeLineage::None,
+        };
+        (model, (lineage, trust.cause().map(ToString::to_string)))
+    });
+    trust.collect()
 }
 
 /// The `MG-1102` diagnostic of the unknown `kind` `given`, naming the closest of `names`

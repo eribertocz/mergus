@@ -1,5 +1,5 @@
 //! The durations, windows and delete columns of the project files (MG-REQ-0384), and the tables
-//! of tests of a model (MG-REQ-0806): the check of each value, whose error shows the accepted
+//! of tests of a model (MG-REQ-0808): the check of each value, whose error shows the accepted
 //! form.
 
 use mergus_contracts::time::{Interval, Unit};
@@ -33,7 +33,7 @@ const HOURS: Form = Form::Duration(Unit::Second);
 /// The key of a trigger that says how often its source is checked.
 const EVERY: &str = "every";
 
-/// The test whose values are durations, by column (MG-REQ-0806.3).
+/// The test whose values are durations, by column (MG-REQ-0808.3).
 const FRESHNESS: &str = "freshness";
 
 /// Reads the `every` of a trigger, in seconds, minutes, hours or days (MG-REQ-0384.1).

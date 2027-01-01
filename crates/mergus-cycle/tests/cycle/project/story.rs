@@ -4,7 +4,7 @@ use std::fmt::{Debug, Write as _};
 
 use mergus_contracts::Diagnostic;
 use mergus_contracts::generated::mergus_plan_v1::Step;
-use mergus_cycle::{CycleError, Rows, RunProgress, StepEnd, StepEvents, Stop};
+use mergus_cycle::{Accepted, CycleError, Rows, RunProgress, StepEnd, StepEvents, Stop};
 use mergus_plan::{GateReport, Plan};
 use mergus_project::ReadProject;
 use mergus_publish::ResultRecord;
@@ -29,6 +29,10 @@ impl StepEvents for Told {
 impl RunProgress for Told {
     fn planned(&mut self, plan: &Plan, _: &ReadProject) {
         write!(self.0, "planned\n{}", steps(plan)).unwrap();
+    }
+
+    fn accepted(&mut self, accepted: &Accepted) {
+        writeln!(self.0, "accepted {accepted:?}").unwrap();
     }
 
     fn gated(&mut self, gates: &GateReport) {

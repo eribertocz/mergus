@@ -3,6 +3,8 @@
 
 mod command;
 #[cfg(test)]
+mod declaring;
+#[cfg(test)]
 mod moving;
 #[cfg(test)]
 mod renaming;

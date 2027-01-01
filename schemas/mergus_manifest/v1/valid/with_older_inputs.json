@@ -54,7 +54,9 @@
           "table": "raw.stock",
           "loaded_at": "2026-12-26T06:00:00.000Z"
         }
-      ]
+      ],
+      "lineage": "partial",
+      "lineage_cause": "`models/gold/orders.model.yaml` line 3: `gold.orders` passes through Python: Mergus knows the tables it was given, and not what else it read"
     },
     {
       "name": "stock",
@@ -116,5 +118,5 @@
   "mergus_version": "0.5.0",
   "previous_manifest_id": "4bf92f3577b34da6a3ce929d0e0e4736",
   "previous_hash": "sha256:720b96781a007bb6d623ae83e87457462c32e2e4bb5a0edc1c4922f914405856",
-  "hash": "sha256:b096a3d00ece15fd3421be9f2f59102253a56572f900d7c66b4e486528fdd499"
+  "hash": "sha256:e556163d0c890b74f44a771b643eddf3897123348b1c439be32a3f7bc4c93726"
 }

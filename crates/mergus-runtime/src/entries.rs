@@ -46,7 +46,7 @@ macro_rules! commands {
         };
 
         $(
-            #[doc = concat!("The [`Request`] of [`", stringify!($function), "`].")]
+            #[doc = concat!("The [`Request`] of [`", stringify!($function), "()`].")]
             #[derive(Clone, Debug, PartialEq, Eq)]
             pub struct $request(Vec<String>);
 

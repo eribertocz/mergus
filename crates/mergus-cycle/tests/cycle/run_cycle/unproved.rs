@@ -39,7 +39,7 @@ impl ResultTests for Left {
         let blocked = (self.blocks == Some(tested.model)).then(|| StepFailure {
             rule: None,
             name: tested.model.to_owned(),
-            code: Some("MG-0804"),
+            code: Some("MG-0660"),
             message: Text::verbatim("blocked"),
         });
         Ok(ResultVerdict {

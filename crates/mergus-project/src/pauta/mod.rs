@@ -6,6 +6,8 @@ mod example;
 mod fault;
 mod fields;
 mod files;
+mod given;
+mod literal;
 mod names;
 mod pivot;
 mod prepare;
@@ -13,9 +15,11 @@ mod query;
 mod result;
 mod schema;
 mod script;
+mod shape;
 #[cfg(test)]
 mod tests;
 mod tool;
+mod trial;
 mod types;
 mod values;
 pub mod yaml;
@@ -25,13 +29,20 @@ use std::path::Path;
 use mergus_ports::FileSystem;
 
 pub(crate) use declaration::PYTHON;
-pub use declaration::{Check, Code, CodeFile, Column, DUCKDB, Declaration, History, Input, Parts};
+pub use declaration::{
+    Check, Code, CodeFile, Column, DUCKDB, Declaration, History, Input, Parts, RESULT,
+};
 pub use example::new_model_files;
 pub use fault::{Fault, Rule};
 pub(crate) use files::SUFFIX;
-pub use prepare::{code_alone, describe_query, prepare_queries};
-pub use query::{Query, read_query};
+pub use files::read_declaration;
+pub use given::accepted_columns;
+pub use literal::Literal;
+pub use prepare::{code_alone, describe_query, describe_reading, prepare_checks, prepare_queries};
+pub use query::{Query, read_names, read_query};
 pub use result::{check_result, declared_result};
+pub use shape::{Breaking, Shape, breaking_detail};
+pub use trial::{Difference, Example, Row, difference, row_query};
 pub use types::DataType;
 
 use crate::LayoutError;

@@ -2326,6 +2326,7 @@ dependencies = [
  "mergus-upkeep",
  "proptest",
  "rpassword",
+ "saphyr-parser",
  "serde_json",
  "sqllogictest",
 ]
@@ -2517,7 +2518,6 @@ dependencies = [
  "sys-locale",
  "sysinfo",
  "tar",
- "thiserror",
 ]
 
 [[package]]
@@ -2568,6 +2568,7 @@ dependencies = [
  "mergus-contracts",
  "mergus-ports",
  "mergus-project",
+ "mergus-sim",
  "proptest",
  "serde_json",
  "thiserror",

@@ -155,8 +155,7 @@ impl FileSystem for ReadOnce<'_> {
 /// [`ParseOnce::forget`] is called.
 pub struct ParseOnce<'a> {
     parser: &'a dyn SqlParser,
-    statements: Mutex<BTreeMap<String, String>>,
-    select_lists: Mutex<BTreeMap<String, String>>,
+    trees: Mutex<BTreeMap<String, String>>,
 }
 
 impl<'a> ParseOnce<'a> {
@@ -165,40 +164,23 @@ impl<'a> ParseOnce<'a> {
     pub fn new(parser: &'a dyn SqlParser) -> Self {
         Self {
             parser,
-            statements: Mutex::default(),
-            select_lists: Mutex::default(),
+            trees: Mutex::default(),
         }
     }
 
     /// Forgets every tree: the next call of each text goes to the parser.
     pub fn forget(&self) {
-        held(&self.statements).clear();
-        held(&self.select_lists).clear();
+        held(&self.trees).clear();
     }
-}
-
-/// The tree of `text` in `kept`, or the one `parse` gives, which `kept` then holds.
-fn once(
-    kept: &Mutex<BTreeMap<String, String>>,
-    text: &str,
-    parse: impl FnOnce(&str) -> Result<String, PortError>,
-) -> Result<String, PortError> {
-    if let Some(tree) = held(kept).get(text) {
-        return Ok(tree.clone());
-    }
-    let tree = parse(text)?;
-    held(kept).insert(text.to_owned(), tree.clone());
-    Ok(tree)
 }
 
 impl SqlParser for ParseOnce<'_> {
     fn parse(&self, sql: &str) -> Result<String, PortError> {
-        once(&self.statements, sql, |sql| self.parser.parse(sql))
-    }
-
-    fn parse_select_list(&self, expression: &str) -> Result<String, PortError> {
-        once(&self.select_lists, expression, |expression| {
-            self.parser.parse_select_list(expression)
-        })
+        if let Some(tree) = held(&self.trees).get(sql) {
+            return Ok(tree.clone());
+        }
+        let tree = self.parser.parse(sql)?;
+        held(&self.trees).insert(sql.to_owned(), tree.clone());
+        Ok(tree)
     }
 }

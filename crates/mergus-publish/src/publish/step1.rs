@@ -2,6 +2,7 @@
 //! commit (MG-REQ-0811, MG-REQ-0720.2).
 
 use mergus_plan::StepFailure;
+use mergus_project::Rule;
 use mergus_quality::Gate;
 
 use super::error::{PublicationStep, PublishError};
@@ -60,7 +61,7 @@ pub(crate) fn blocked(gate: &Gate, visible: Option<&str>) -> Option<StepFailure>
     Some(StepFailure {
         rule: gate.rule().map(str::to_owned),
         name: first.model.clone(),
-        code: Some(gate.code()),
+        code: Some(Rule::T206.code()),
         message: gate.message(visible)?,
     })
 }

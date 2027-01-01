@@ -1,63 +1,78 @@
-//! The tests of a model and their actions (MG-REQ-0806).
+//! The checks of a table: those of its declaration, and what a `mergus.toml` watches
+//! (MG-REQ-0808).
 
-use mergus_ports::SqlValue;
+use mergus_project::Literal;
 
-/// What a failed test does to the new version.
+/// What a check that finds something does to the new version.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Action {
-    /// A test of `checks`: the new version is not published.
+    /// `severity: error`: the new version is not published.
     Block,
-    /// A test of `warnings`: the new version is published with a visible warning.
+    /// `severity: warn`, and what a `mergus.toml` watches: it is published with a visible warning.
     Warn,
 }
 
-/// One test with its arguments.
+/// One check with what it compares with.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Test {
-    /// `not_null`: no nulls. A column may be a DuckDB `GLOB` pattern, such as `*_id`,
-    /// matched without case (MG-REQ-0806.2).
-    NotNull {
-        /// The column or the pattern, as written.
-        pattern: String,
+    /// `required`, which the columns of `key` are too: no empty value.
+    Required {
+        /// The column.
+        column: String,
     },
-    /// `unique`: no two rows with the same values of the columns.
+    /// `key`: no two rows with the same values of the columns.
     Unique {
         /// The columns.
         columns: Vec<String>,
     },
-    /// `one_row`: the table has exactly one row, as `key: []` says.
+    /// `key: []`: the table has exactly one row.
     OneRow,
-    /// `accepted_values`: only the listed values.
-    AcceptedValues {
+    /// `allowed`: only the listed values.
+    Allowed {
         /// The column.
         column: String,
-        /// The accepted values.
-        values: Vec<SqlValue>,
+        /// The values.
+        values: Vec<Literal>,
     },
-    /// `relationship`: every value exists in another model.
-    Relationship {
-        /// The column of the tested table.
+    /// `range`: no value out of the edges, which are in it.
+    Range {
+        /// The column.
         column: String,
-        /// The referenced model.
-        model: String,
-        /// The column of the referenced model.
-        model_column: String,
+        /// The least value.
+        min: Option<Literal>,
+        /// The largest value.
+        max: Option<Literal>,
     },
-    /// `expect`: the condition is true for every row.
-    Expr {
-        /// The SQL condition.
+    /// `reference`: another table has the values of each row.
+    Reference {
+        /// The columns.
+        columns: Vec<String>,
+        /// The other table, which may be the same one.
+        table: String,
+        /// Its columns, in the order of `columns`.
+        target: Vec<String>,
+    },
+    /// `rows`: how many rows the table has.
+    Rows {
+        /// The fewest.
+        min: Option<Literal>,
+        /// The most.
+        max: Option<Literal>,
+    },
+    /// `query`: a query that returns the bad rows.
+    Query {
+        /// The path of its code.
+        path: String,
+        /// The query, which reads the table as `result`.
         sql: String,
-        /// The run parameters it uses, in the order of the text (MG-REQ-0804.2).
-        parameters: Vec<ExprParameter>,
     },
-    /// `row_count_change`: the row count changed by at most this percentage from
-    /// the `row_count` of the table in the manifest the environment's pointer names.
+    /// `row_count_change`: the row count changed by at most this percentage from the `row_count`
+    /// of the table in the manifest the environment's pointer names.
     RowCountChange {
         /// The largest change allowed, in percent.
         max_percent: f64,
     },
-    /// `freshness`: the newest value is at most this duration older than
-    /// `$run_time`.
+    /// `freshness`: the newest value is at most this old when the run starts.
     Freshness {
         /// The column.
         column: String,
@@ -67,57 +82,44 @@ pub enum Test {
 }
 
 impl Test {
-    /// Whether the test is evaluated row by row, so that an incremental model evaluates it
-    /// only on the changed periods (MG-REQ-0814).
+    /// Whether the check judges each row of the table, so that its bad rows can be told.
     #[must_use]
     pub fn is_row_level(&self) -> bool {
-        !(self.is_health() || matches!(self, Self::OneRow))
+        matches!(
+            self,
+            Self::Required { .. }
+                | Self::Unique { .. }
+                | Self::Allowed { .. }
+                | Self::Range { .. }
+                | Self::Reference { .. }
+        )
     }
 
-    /// Whether the test says whether a table is late or its rows change a lot, and not which rows
-    /// are right: only a `mergus.toml` has it (MG-REQ-0391).
+    /// Whether the check watches the runs and not the table: whether it is late or its rows change
+    /// a lot. Only a `mergus.toml` has it (MG-REQ-0808.3).
     #[must_use]
     pub fn is_health(&self) -> bool {
         matches!(self, Self::RowCountChange { .. } | Self::Freshness { .. })
     }
 
-    /// The rule of Pauta that a table that fails the test breaks: `T206` for an empty column and
-    /// `T207` for its key (MG-REQ-0600.4); `None` for a test that Pauta does not have.
+    /// The rule of Pauta that a table that fails the check breaks (MG-REQ-0600.4): `None` for what
+    /// a `mergus.toml` watches, which breaks none.
     #[must_use]
     pub fn rule(&self) -> Option<&'static str> {
         match self {
-            Self::NotNull { .. } => Some("T206"),
+            Self::Required { .. } => Some("T206"),
             Self::Unique { .. } | Self::OneRow => Some("T207"),
-            _ => None,
+            _ if self.is_health() => None,
+            _ => Some("T209"),
         }
     }
 }
 
-/// One test of a model: an item of `checks` or `warnings`.
+/// One check of a table and what it does.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Check {
-    /// Its action: that of its table.
+    /// Its action.
     pub action: Action,
-    /// The test.
+    /// What it checks.
     pub test: Test,
-}
-
-/// A run parameter an `expect` may use (MG-REQ-0804.2).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum RunParameter {
-    /// `$run_date`: the `DATE` of the run's start time in UTC.
-    RunDate,
-    /// `$run_time`: the run's start time, a `TIMESTAMP` in UTC.
-    RunTime,
-}
-
-/// One use of a run parameter in the text of an `expect`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ExprParameter {
-    /// The byte offset of its `$` in the text.
-    pub start: usize,
-    /// The byte offset after its name.
-    pub end: usize,
-    /// The parameter.
-    pub name: RunParameter,
 }

@@ -22,22 +22,15 @@ use serde_json::json;
 use crate::error::port;
 use crate::session::DuckLakeSession;
 use crate::snapshots::{self, snapshot_id};
+use crate::views::{Named, has_view};
 use crate::{DuckLakeError, sql};
 
-pub use beside::{Beside, Left, Publication};
-pub(crate) use staged::has_table;
-use staged::{Staged, run};
+pub use beside::{Beside, Left, Publication, StoreView};
+use staged::Staged;
+pub(crate) use staged::{has_table, run};
 
 /// The write modes the adapter implements.
 const WRITE_MODES: [WriteMode; 2] = [WriteMode::Append, WriteMode::Replace];
-
-/// A name a commit gives to a physical table (MG-REQ-0544.1).
-pub(crate) struct Named {
-    pub(crate) name: String,
-    pub(crate) physical: String,
-    /// The snapshot it is read at; `None` for the latest one.
-    pub(crate) version: Option<usize>,
-}
 
 /// A storage adapter over one DuckLake catalog, reached through the `Database` port.
 ///
@@ -180,7 +173,8 @@ impl DuckLakeAdapter {
     }
 
     /// Whether `table` holds at `version` the rows it held at the version `since`: no snapshot
-    /// after the first, up to the second, inserted or deleted one, inlined rows included.
+    /// after the first, up to the second, inserted or deleted one, inlined rows included. A view
+    /// holds no rows that could change: what it shows is of the moment it is read at.
     ///
     /// # Errors
     ///
@@ -197,6 +191,9 @@ impl DuckLakeAdapter {
         };
         let (since, at) = (snapshot(since)?, snapshot(version)?);
         if at <= since {
+            return Ok(true);
+        }
+        if has_view(self.connection().as_mut(), (self.alias_name(), table))? {
             return Ok(true);
         }
         let (schema, name) = sql::parts(table);

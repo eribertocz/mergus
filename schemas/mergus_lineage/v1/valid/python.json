@@ -1,0 +1,26 @@
+{
+  "contract": "mergus_lineage",
+  "contract_version": 1,
+  "environment": "prod",
+  "manifest_id": "01JF0000000000000000000000",
+  "direction": "downstream",
+  "root": "scores",
+  "nodes": [
+    {
+      "id": "ranked",
+      "kind": "model",
+      "name": "ranked",
+      "note": "column lineage not available for Python models",
+      "lineage": "partial",
+      "lineage_cause": "`models/gold/ranked.model.yaml` line 3: `ranked` passes through Python: Mergus knows the tables it was given, and not what else it read"
+    },
+    {
+      "id": "scores",
+      "kind": "model",
+      "name": "scores"
+    }
+  ],
+  "edges": [
+    {"from": "scores", "to": "ranked"}
+  ]
+}

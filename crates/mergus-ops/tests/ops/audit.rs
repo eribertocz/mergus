@@ -14,6 +14,10 @@ use serde_json::{Value, json};
 const NOW: i128 = 1_795_389_314_000_000_000;
 
 #[cfg(test)]
+/// No change that a person accepted.
+static NONE: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+
+#[cfg(test)]
 /// An entry of `action` that ended with exit `code`.
 pub fn entry<'a>(
     action: &'a str,
@@ -21,6 +25,7 @@ pub fn entry<'a>(
     actor: Option<&'a Value>,
 ) -> AuditEntry<'a> {
     AuditEntry {
+        accepted: &NONE,
         time: Timestamp::from_unix_nanos(NOW),
         action,
         run_id: "4bf92f3577b34da6a3ce929d0e0e4736",

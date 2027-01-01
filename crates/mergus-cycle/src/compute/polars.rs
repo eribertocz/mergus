@@ -15,7 +15,7 @@ use mergus_project::{
 };
 
 use super::columns::{Tables, columns_of, declared};
-use super::{SqlModel, WorkContext, computed, is_personal, is_raw};
+use super::{SqlModel, WorkContext, computed, is_raw};
 use crate::{
     CycleError, PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork, SqlWork, Stop,
     project_diagnostic,
@@ -42,33 +42,83 @@ pub(crate) fn polars_work<'a>(
     (tables, inputs): (&Tables, &RunInputs<'_>),
     raw: &mut Option<SqlCatalog>,
 ) -> Result<PolarsWork<'a>, Stop> {
+    let python = located(context, model)?;
+    let read = python_model(context, project, python, (model, &model.tables()))?;
+    let mut work = unread(context, project, model, (python, steps_to(&read, step)?));
+    (work.schemas, work.raw) = read_by(&work.model.steps, (context, project), tables, inputs, raw)?;
+    planned(context, model, work, step.is_none())
+}
+
+/// The Polars work of the `.py` `model` whose function reads each input from the rows of `given`,
+/// by its local name, and not from the tables of the project.
+///
+/// # Errors
+///
+/// Fails as [`polars_work`] does.
+pub(crate) fn polars_apart<'a>(
+    context: &WorkContext<'a>,
+    project: &ReadProject,
+    model: &ReadModel,
+    given: &BTreeMap<String, SchemaRef>,
+) -> Result<PolarsWork<'a>, Stop> {
+    let python = located(context, model)?;
+    let own = given.keys().map(|local| (local.clone(), local.clone()));
+    let read = python_model(context, project, python, (model, &own.collect()))?;
+    let mut work = unread(context, project, model, (python, steps_to(&read, None)?));
+    let names = inputs_of(&work.model.steps).into_iter();
+    let schemas = names.filter_map(|name| Some((name.clone(), given.get(name)?.clone())));
+    work.schemas = schemas.collect();
+    work.personal = false;
+    planned(context, model, work, true)
+}
+
+/// The Python of the run, which computes `model`.
+pub(super) fn located<'a>(
+    context: &WorkContext<'a>,
+    model: &ReadModel,
+) -> Result<&'a dyn Python, CycleError> {
     let path = &model.options.path;
-    let python = context
-        .python
-        .ok_or_else(|| CycleError::Internal(text!("cycle-no-python-located", path)))?;
-    let read = python_model(context, project, python, model)?;
-    let steps = steps_to(&read, step)?;
-    let mut work = PolarsWork {
+    let python = context.python;
+    python.ok_or_else(|| CycleError::Internal(text!("cycle-no-python-located", path)))
+}
+
+/// The Polars work of the `steps` of `model`, without what they read nor what it gives.
+fn unread<'a>(
+    context: &WorkContext<'a>,
+    project: &ReadProject,
+    model: &ReadModel,
+    (python, steps): (&'a dyn Python, Vec<PolarsStep>),
+) -> PolarsWork<'a> {
+    PolarsWork {
         python,
         files: context.ports.files,
         model: PolarsModel {
             name: model.options.name.clone(),
-            module: under(&project.root, path),
+            module: under(&project.root, &model.options.path),
             lib: project.root.join(LIB),
             steps,
         },
         schemas: BTreeMap::new(),
         raw: BTreeMap::new(),
         output: None,
-        personal: is_personal(project, model),
-    };
-    (work.schemas, work.raw) = read_by(&work.model.steps, (context, project), tables, inputs, raw)?;
+        personal: project.is_personal(model),
+    }
+}
+
+/// `work`, planned against what it reads, and, when it `is_whole`, giving the declared columns of
+/// `model`.
+fn planned<'a>(
+    context: &WorkContext<'a>,
+    model: &ReadModel,
+    mut work: PolarsWork<'a>,
+    is_whole: bool,
+) -> Result<PolarsWork<'a>, Stop> {
     let given = work.describe(&context.scratch.join("plan"));
     let given = given.map_err(|failure| match failure.code {
         Some(code) => Stop::from(Diagnostic::of_code(code, failure.message)),
         None => CycleError::Internal(failure.text()).into(),
     })?;
-    if step.is_none() {
+    if is_whole {
         let faults = check_result(&model.declaration, &columns_of(&given));
         if !faults.is_empty() {
             let faults = faults.into_iter().map(ProjectError::Pauta);
@@ -78,6 +128,16 @@ pub(crate) fn polars_work<'a>(
         work.output = Some(declared(&model.declaration)?);
     }
     Ok(work)
+}
+
+/// The name of each input that `steps` read, once.
+fn inputs_of(steps: &[PolarsStep]) -> BTreeSet<&String> {
+    let parameters = steps.iter().flat_map(|step| &step.parameters);
+    let inputs = parameters.filter_map(|parameter| match &parameter.source {
+        PolarsSource::Input(name) => Some(name),
+        _ => None,
+    });
+    inputs.collect()
 }
 
 /// What Polars steps read: the schema of each input, by name, and the segment of each table of
@@ -93,16 +153,8 @@ fn read_by<'a>(
     inputs: &RunInputs<'_>,
     raw: &mut Option<SqlCatalog>,
 ) -> Result<Read<'a>, Stop> {
-    let names: BTreeSet<&String> = steps
-        .iter()
-        .flat_map(|step| &step.parameters)
-        .filter_map(|parameter| match &parameter.source {
-            PolarsSource::Input(name) => Some(name),
-            _ => None,
-        })
-        .collect();
     let (mut schemas, mut segments) = (BTreeMap::new(), BTreeMap::new());
-    for name in names {
+    for name in inputs_of(steps) {
         let schema = tables.seen(project, name)?;
         if is_raw(name) {
             // It gives the declared columns alone (MG-REQ-0388.3).
@@ -122,12 +174,13 @@ fn read_by<'a>(
     Ok((schemas, segments))
 }
 
-/// Reads `model` again as a `.py` model, with the project's `lib`.
+/// Reads `model` again as a `.py` model, with the project's `lib`, whose inputs are the `tables` of
+/// their local names.
 pub(crate) fn python_model(
     context: &WorkContext<'_>,
     project: &ReadProject,
     python: &dyn Python,
-    model: &ReadModel,
+    (model, tables): (&ReadModel, &BTreeMap<String, String>),
 ) -> Result<PythonModel, LayoutError> {
     let files = context.ports.files;
     let lib = read_python_lib(files, &project.root, python)?;
@@ -139,7 +192,7 @@ pub(crate) fn python_model(
         .find(|code| code.file.path == *path);
     let function = code.map_or("", |code| code.function.as_str());
     let place = (path.as_str(), function);
-    read_python_model(place, model.code.as_bytes(), &model.tables(), &lib, python)
+    read_python_model(place, model.code.as_bytes(), tables, &lib, python)
 }
 
 /// The steps the step `name` of `model`, its result when `None`, reads, directly or through

@@ -16,8 +16,6 @@ pub struct ColumnProfile {
     pub model: String,
     /// The column.
     pub column: String,
-    /// `full`, or `periods` when the tests read only the periods the run computed.
-    pub scope: &'static str,
     /// The rows profiled.
     pub row_count: i64,
     /// The null values among them.
@@ -45,7 +43,7 @@ impl ColumnProfile {
         object(json!({
             "model": self.model,
             "column_name": self.column,
-            "scope": self.scope,
+            "scope": "full",
             "row_count": self.row_count,
             "null_count": self.null_count,
             "null_ratio": self.null_ratio(),
@@ -68,7 +66,7 @@ pub enum QualityRecord<'r> {
     FailingRows {
         /// The model.
         model: &'r str,
-        /// The `checks` entry, as written.
+        /// The check, as its file writes it.
         test: &'r str,
         /// The rows.
         rows: &'r [Map<String, Value>],

@@ -40,6 +40,12 @@ pub struct Table {
     /// The tables of raw it comes from whose rows are of an earlier load than the others, sorted by `table`; absent when there is none (MG-REQ-0755.3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub older_inputs: Option<Vec<OlderInput>>,
+    /// How far the lineage of the table can be trusted: `complete` when every table it comes from is known, back to raw, and only through SQL; `partial` when some way passes through Python or some part does not come from raw; `none` when nothing comes from raw (MG-REQ-1129).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lineage: Option<TableLineage>,
+    /// Why it is not complete, in one sentence that names the model and the line; absent when it is (MG-REQ-1129.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lineage_cause: Option<String>,
 }
 
 /// The state of the table.
@@ -54,6 +60,20 @@ pub enum TableState {
     /// `failing`.
     #[serde(rename = "failing")]
     Failing,
+}
+
+/// How far the lineage of the table can be trusted: `complete` when every table it comes from is known, back to raw, and only through SQL; `partial` when some way passes through Python or some part does not come from raw; `none` when nothing comes from raw (MG-REQ-1129).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TableLineage {
+    /// `complete`.
+    #[serde(rename = "complete")]
+    Complete,
+    /// `partial`.
+    #[serde(rename = "partial")]
+    Partial,
+    /// `none`.
+    #[serde(rename = "none")]
+    None,
 }
 
 /// A table of raw whose rows are of an earlier load than the others (MG-REQ-0755.3).
@@ -82,6 +102,6 @@ pub struct MissingTable {
 impl crate::Contract for MergusStatus {
     const NAME: &'static str = "mergus_status";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.1.0";
+    const SEMANTIC_VERSION: &'static str = "1.2.0";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_status/v1/schema.json");
 }

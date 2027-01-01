@@ -72,6 +72,39 @@ pub fn prepare_queries<'a>(
     Ok(faults)
 }
 
+/// What is wrong in the SQL of the checks of `declarations` that are queries: that DuckDB cannot
+/// prepare it. `checks` are the ones to look at, each as [`Declaration::of_check`] gives it, with
+/// its query. What they return is bad rows, whatever their columns are.
+///
+/// # Errors
+///
+/// Fails when the database does.
+pub fn prepare_checks<'a>(
+    database: &dyn Database,
+    checks: impl IntoIterator<Item = (&'a Declaration, &'a Query)>,
+) -> Result<Vec<Fault>, PortError> {
+    let mut session: Option<Box<dyn DatabaseConnection>> = None;
+    let mut made = Made::new();
+    let mut faults = Vec::new();
+    for (declaration, query) in checks {
+        let Some(code) = declaration.code_of(super::DUCKDB) else {
+            continue;
+        };
+        if query.shaped_by_data {
+            continue;
+        }
+        let session = match &mut session {
+            Some(session) => session.as_mut(),
+            None => session.insert(locked(database)?).as_mut(),
+        };
+        for name in query.names.values().flatten() {
+            make(session, name, declaration, &mut made)?;
+        }
+        faults.extend(described_alone(session, &code.file)?.err());
+    }
+    Ok(faults)
+}
+
 /// A session that reads nothing.
 fn locked(database: &dyn Database) -> Result<Box<dyn DatabaseConnection>, PortError> {
     let mut session = database.connect(&DatabaseLocation::InMemory)?;
@@ -95,6 +128,25 @@ pub fn describe_query<'a>(
         session.create_empty_table(None, name, columns)?;
     }
     session.describe(&alone(code), &[])
+}
+
+/// The columns of the result of the SQL of `file`, which reads each of `read`, a name with its table,
+/// prepared without data; or why DuckDB refuses it.
+///
+/// # Errors
+///
+/// Fails when the database does.
+pub fn describe_reading<'a>(
+    database: &dyn Database,
+    file: &CodeFile,
+    read: impl IntoIterator<Item = (&'a str, &'a Declaration)>,
+) -> Result<Result<Vec<ResultColumn>, Fault>, PortError> {
+    let mut session = locked(database)?;
+    let mut made = Made::new();
+    for (name, table) in read {
+        make(session.as_mut(), name, table, &mut made)?;
+    }
+    described_alone(session.as_mut(), file)
 }
 
 /// The SQL of `declaration` as its columns are described, before [`declared_result`] takes them.
@@ -178,7 +230,10 @@ fn described(
         let given = given.as_ref().and_then(|given| given.get(at));
         let right = |given: &Vec<_>| check_result(declaration, given).is_empty();
         if !given.is_some_and(right) || hides_a_column_twice(declaration) {
-            faults.extend(described_alone(session, declaration, code)?);
+            match described_alone(session, code)? {
+                Ok(given) => faults.extend(check_result(declaration, &given)),
+                Err(fault) => faults.push(fault),
+            }
         }
     }
     Ok(faults)
@@ -232,24 +287,23 @@ fn hides_a_column_twice(declaration: &Declaration) -> bool {
     })
 }
 
-/// What is wrong in `code`, the SQL of `declaration`, whose inputs are in `session`.
+/// The columns that `code` gives, whose inputs are in `session`, or why DuckDB refuses it.
 fn described_alone(
     session: &mut dyn DatabaseConnection,
-    declaration: &Declaration,
     code: &CodeFile,
-) -> Result<Vec<Fault>, PortError> {
+) -> Result<Result<Vec<ResultColumn>, Fault>, PortError> {
     match session.describe(&alone(&code.text), &[]) {
-        Ok(columns) => Ok(check_result(declaration, &columns)),
+        Ok(columns) => Ok(Ok(columns)),
         // The query starts at the second line of what DuckDB prepares.
         Err(PortError::Refused { said, line }) => {
             let line = line.and_then(|line| line.checked_sub(1));
-            Ok(vec![Fault {
+            Ok(Err(Fault {
                 rule: Rule::T202,
                 path: code.path.clone(),
                 line,
                 column: None,
                 detail: text!("project-pauta-refused", error = said),
-            }])
+            }))
         }
         Err(error) => Err(error),
     }

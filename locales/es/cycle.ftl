@@ -82,6 +82,7 @@ cycle-select-source = lee el origen `{ $source }`
 cycle-select-path = está bajo `{ $path }`
 cycle-select-changed = cambió: no hay un resultado de `prod` disponible
 cycle-use = Usa `{ $closest }`.
+cycle-hint-accept = si es lo que quieres, ejecuta `mergus run --accept { $name }`
 cycle-hint-rename = Ponle el nombre válido que sugiere el mensaje.
 cycle-hint-secret = Guarda el valor en un almacén de secretos y haz referencia a él como `{"{"} secret = "<name>" {"}"}`.
 cycle-hint-run = Ejecuta `{ $command }`.
@@ -119,3 +120,6 @@ cycle-missing-first = { $message }. `{ $table }` { $days ->
 cycle-used-older = { $message }. Los modelos usan las filas de `{ $table }` del { $date }
 cycle-left-failing = `{ $table }` no se cargó en una ejecución anterior, y esta no la carga
 cycle-never-loaded = `{ $table }` nunca se cargó, así que no hay filas suyas con las que seguir
+cycle-lines =
+    { $said }
+    { $more }

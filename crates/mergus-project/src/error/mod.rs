@@ -83,15 +83,13 @@ pub enum ProjectError {
         /// The closest allowed value (MG-REQ-0359).
         suggestion: Option<String>,
     },
-    /// A test of a model is not valid: `mergus-quality`, which reads the tests, gives its code
-    /// and its message (MG-REQ-0806.7).
+    /// What a `mergus.toml` watches in a table is not valid: `mergus-quality`, which reads it,
+    /// gives the message (MG-REQ-0808.3).
     InvalidTest {
         /// The path of the file.
         path: String,
         /// The line of the test, from 1.
         line: usize,
-        /// The `MG-####` code.
-        code: &'static str,
         /// What is wrong.
         message: Text,
     },
@@ -333,7 +331,6 @@ impl Told for ProjectError {
                 path,
                 line,
                 message,
-                ..
             } => text!("project-invalid-test", path, line, message),
             Self::Expression { path, line, key } => text!("project-expression", path, line, key),
             Self::LiteralSecret { path, line, key } => {

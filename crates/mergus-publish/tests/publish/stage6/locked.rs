@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{Database, DatabaseLocation, SessionLock};
 use mergus_publish::{TableTests, test_candidates};
-use mergus_quality::{Relation, Scope};
+use mergus_quality::Relation;
 
-use super::quality::{blocking, entries};
+use super::quality::entries;
 
 #[test]
 fn mg_req_0134_refused_test_query_fails_the_run() {
@@ -19,7 +19,7 @@ fn mg_req_0134_refused_test_query_fails_the_run() {
         .unwrap();
     connection.lock(&SessionLock::default()).unwrap();
 
-    let checks = entries(blocking(&[("not_null", "id")]));
+    let (checks, _) = entries("key: [id]\n");
     // The checks of a project reach no file, so the candidate's name is made one: DuckDB
     // reads a name ending in `.csv` as a file.
     let name = ["/etc/hosts.csv".to_owned()];
@@ -33,8 +33,8 @@ fn mg_req_0134_refused_test_query_fails_the_run() {
             references: &references,
         },
         checks: &checks,
-        scope: Scope::Full,
         key: &[],
+        personal: false,
         published_rows: None,
     };
     let mut reported = Vec::new();

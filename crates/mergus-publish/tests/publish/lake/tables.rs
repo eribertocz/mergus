@@ -80,7 +80,7 @@ fn mg_req_0719_a_run_publishes_and_the_next_ones_keep_its_tables() {
     let recorded = lake.publish("run1", PROD, &[]);
     assert_eq!(
         recorded,
-        ["gold.sales.a not_null = \"id\" 0", "orphans passed 0"]
+        ["gold.sales.a id: {required: true} 0", "orphans passed 0"]
     );
     let names = ["gold.sales.a", "a_daily", "gold.sales.b"];
     assert_eq!(lake.names(PROD), names.map(published));
@@ -132,7 +132,7 @@ fn mg_req_0211_2_documents_without_a_table_take_their_own_snapshot() {
     let recorded = lake.publish("run1", PROD, &[]);
     assert_eq!(
         recorded,
-        ["gold.sales.a not_null = \"id\" 0", "orphans failed 1"]
+        ["gold.sales.a id: {required: true} 0", "orphans failed 1"]
     );
     let first = lake.manifest(PROD);
     lake.menura.0.clear();

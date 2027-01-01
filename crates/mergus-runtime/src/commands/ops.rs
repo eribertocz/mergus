@@ -8,16 +8,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Duration;
 
-use mergus_contracts::generated::mergus_events_v1::Actor;
+use mergus_cycle::Accepted;
 use mergus_ops::{
-    AuditEntry, Field, Journal, JournalLines, JournalLock, LOAD_FAILED, Level, LineKind, Log,
-    MonitorHistory, Name, OpsError, OpsSettings, Planned, append_audit, clean, load_incident,
-    monitor_history, prepare, rfc3339, run_report, write_report,
+    Field, Journal, JournalLines, JournalLock, LOAD_FAILED, Level, LineKind, Log, MonitorHistory,
+    Name, OpsError, OpsSettings, Planned, clean, load_incident, monitor_history, prepare, rfc3339,
+    run_report, write_report,
 };
 use mergus_ports::{Clock, Database, FileSystem};
 use mergus_security::Witness;
 use serde_json::{Map, Value, json};
 
+mod audited;
 mod log_lines;
 mod recovery;
 pub(crate) mod start;
@@ -57,6 +58,8 @@ pub(crate) struct Ops<'a> {
     action: String,
     /// The tables of raw it goes on without, and why (MG-REQ-0755.5).
     without: Option<(Vec<String>, Option<String>)>,
+    /// The changes that a person accepted, by table (MG-REQ-0668.2).
+    accepted: BTreeMap<String, Vec<String>>,
     /// The host name the operating system reports, the `host` of its audit entry.
     host: Option<String>,
     /// The witness that checks the audit entry (MG-REQ-0145).
@@ -115,6 +118,7 @@ impl<'a> Ops<'a> {
             warnings,
             action: String::new(),
             without: None,
+            accepted: BTreeMap::new(),
             host: ports.environment.host_name(),
             witness: ports.witness,
             planned: Planned::default(),
@@ -132,6 +136,16 @@ impl<'a> Ops<'a> {
     pub(crate) fn goes_on_without(&mut self, tables: &BTreeSet<String>, reason: Option<&str>) {
         let tables: Vec<String> = tables.iter().cloned().collect();
         self.without = (!tables.is_empty()).then(|| (tables, reason.map(str::to_owned)));
+    }
+
+    /// Keeps, for its audit entry, the changes `accepted` although they break who reads each table
+    /// (MG-REQ-0668.2).
+    pub(crate) fn accepts(&mut self, accepted: &Accepted) {
+        let told = |changes: &Vec<Text>| changes.iter().map(ToString::to_string).collect();
+        let accepted = accepted.iter();
+        self.accepted = accepted
+            .map(|(table, changes)| (table.clone(), told(changes)))
+            .collect();
     }
 
     /// The warnings of opening, once.
@@ -297,54 +311,6 @@ impl<'a> Ops<'a> {
             }
         }
         self.lock.take()
-    }
-
-    /// Appends the audit entry of the command, which ends with exit `code` on `environment`,
-    /// started by `actor` (MG-REQ-1055.1, MG-REQ-1107.2).
-    /// Nothing is appended when the work folder cannot hold the journal, whose warning was
-    /// given (MG-REQ-1055.2). Returns the warning `MG-1101` of an entry that could not be
-    /// appended.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`CommandError::Internal`] when the entry holds a secret value (MG-REQ-0145).
-    pub(crate) fn audit(
-        &self,
-        code: u8,
-        environment: &str,
-        actor: Option<&Actor>,
-    ) -> Result<Option<Diagnostic>, CommandError> {
-        let actor = actor.and_then(|actor| serde_json::to_value(actor).ok());
-        let (Some(_), Some(database)) = (&self.journal, self.database) else {
-            return Ok(None);
-        };
-        let entry = AuditEntry {
-            time: self.clock.now(),
-            action: &self.action,
-            run_id: &self.run_id,
-            environment,
-            actor: actor.as_ref(),
-            host: self.host.as_deref(),
-            exit_code: code,
-            without: self
-                .without
-                .as_ref()
-                .map(|(tables, reason)| (tables.as_slice(), reason.as_deref())),
-        };
-        match append_audit(
-            (database, self.files, self.clock),
-            &self.settings,
-            &entry,
-            self.witness,
-        ) {
-            Ok(()) => Ok(None),
-            Err(OpsError::SecretLeak(leak)) => Err(CommandError::Internal(leak)),
-            Err(error) => Ok(Some(warning(text!(
-                "runtime-audit-not-appended",
-                path = self.settings.place.name(),
-                error = &error
-            )))),
-        }
     }
 
     /// Writes the run report of the journal at `journal` (MG-REQ-1106.1).

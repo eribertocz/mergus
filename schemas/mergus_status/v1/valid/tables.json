@@ -23,7 +23,9 @@
     {
       "name": "gold.sales.shops",
       "state": "healthy",
-      "reasons": []
+      "reasons": [],
+      "lineage": "none",
+      "lineage_cause": "`models/gold/sales/shops.model.yaml` line 2: `gold.sales.shops` uses no table of raw: its lineage is not guaranteed"
     }
   ]
 }

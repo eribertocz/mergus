@@ -209,6 +209,8 @@ pub fn table() -> Table {
         row_count: Some(10),
         live: false,
         older_inputs: None,
+        lineage: None,
+        lineage_cause: None,
         freshness: Freshness {
             data_as_of: Some("2026-11-29T11:00:00.000Z".to_owned()),
             fresh: Some("1h".to_owned()),

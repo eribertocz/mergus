@@ -37,7 +37,7 @@ const LEADS: &str = "6bf92f3577b34da6a3ce929d0e0e4736";
 const LATE_LOAD: &str = "7bf92f3577b34da6a3ce929d0e0e4736";
 
 /// The note of a column of a model built by a Polars step (MG-REQ-1122.4).
-const POLARS_NOTE: &str = "column lineage not available for Polars steps";
+const PYTHON_NOTE: &str = "column lineage not available for Python models";
 
 #[cfg(test)]
 /// The entry of the table `name` at the data version `version`.
@@ -277,6 +277,7 @@ fn traced(root: &Path, model: &str, column: Option<&str>, direction: Direction) 
         ("raw.leads".to_owned(), table("crm", "leads")),
     ]);
     let traced = Traced {
+        trust: &BTreeMap::new(),
         manifest: &manifest,
         loaded: &loaded,
         polars: &polars,
@@ -339,7 +340,7 @@ fn mg_req_1122_lineage_with_versions() {
         {"id": "gold.sales.revenue.amount", "kind": "model", "name": "gold.sales.revenue", "column": "amount",
          "version": {"data_version": "7"}},
         {"id": "gold.sales.scores", "kind": "model", "name": "gold.sales.scores", "version": {"data_version": "3"},
-         "note": POLARS_NOTE},
+         "note": PYTHON_NOTE},
     ]);
     let edges = json!([
         {"from": "gold.sales.orders.amount", "to": "gold.sales.revenue.amount"},
@@ -364,7 +365,7 @@ fn mg_req_1122_lineage_follows_polars_steps_at_table_level() {
     let nodes = json!([
         {"id": "gold.sales.orders", "kind": "model", "name": "gold.sales.orders", "version": {"data_version": "12"}},
         {"id": "gold.sales.scores.score", "kind": "model", "name": "gold.sales.scores", "column": "score",
-         "version": {"data_version": "3"}, "note": POLARS_NOTE},
+         "version": {"data_version": "3"}, "note": PYTHON_NOTE},
         {"id": "raw.leads", "kind": "raw", "name": "raw.leads", "version":
          {"run_id": LEADS, "finished_at": "2026-11-22T07:00:00.000Z", "rows": 7}},
         {"id": "raw.orders", "kind": "raw", "name": "raw.orders", "version":

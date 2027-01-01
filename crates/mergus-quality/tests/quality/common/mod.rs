@@ -1,81 +1,73 @@
-//! A real in-memory DuckDB and a real SQL parser for the tests.
+//! A real in-memory DuckDB and the declaration of a table for the tests.
 
-// Each test crate uses only some of these helpers.
-#![allow(
-    dead_code,
-    reason = "each test crate that includes this module uses only some helpers"
-)]
-
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+use std::path::Path;
 
 use arrow::array::{Array, Int64Array};
-use mergus_ports::real::{RealDatabase, RealSqlParser};
-use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, SqlText, SqlValue};
-use mergus_project::{Effective, ModelOptions, Origin, Setting};
-use mergus_quality::{Check, CheckContext, CheckError, QualityQuery, ReadError, Test, read_checks};
-use serde_json::{Value, json};
+use mergus_ports::real::RealDatabase;
+use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, FileSystem, SqlText, SqlValue};
+use mergus_project::{Declaration, Effective, ModelOptions, Origin, Setting, read_declarations};
+use mergus_quality::{QualityQuery, Test, read_checks};
+use mergus_sim::SimFileSystem;
+use serde_json::Value;
 
-/// The models of the test project.
+/// A table that someone else fills.
+const CUSTOMERS: &str = "pauta: 1\nname: raw.customers\nexternal: true\n\
+                         columns: {id: int64, country: string}\n";
+
+/// The declaration of `gold.orders` with the columns `columns`, each on a line from the fifth, and
+/// then `more`. Its project has `raw.customers` too, and the files `code` in its folder.
 #[cfg(test)]
-pub fn models() -> BTreeSet<String> {
-    ["customers", "orders"].map(str::to_owned).into()
+pub fn orders(columns: &[&str], more: &str, code: &[(&str, &str)]) -> Declaration {
+    let columns: String = columns.iter().map(|it| format!("  {it}\n")).collect();
+    let orders = format!(
+        "pauta: 1\nname: gold.orders\ncode: {{duckdb: orders.sql}}\ncolumns:\n{columns}{more}"
+    );
+    let files = SimFileSystem::new();
+    let root = Path::new("/shop");
+    files.create_dir_all(root).unwrap();
+    let written = [
+        ("orders.model.yaml", orders.as_str()),
+        ("orders.sql", "SELECT 1"),
+        ("customers.model.yaml", CUSTOMERS),
+    ];
+    for (name, text) in written.iter().chain(code) {
+        files.write(&root.join(name), text.as_bytes()).unwrap();
+    }
+    let (declarations, faults) = read_declarations(&files, root, "", &[""]).unwrap();
+    assert!(faults.is_empty(), "{orders}\n{faults:?}");
+    let mut declarations = declarations.into_iter();
+    declarations.find(|it| it.name == "gold.orders").unwrap()
 }
 
-/// The model `orders` with these items of `checks` and `warnings`, each on a line of its own.
+/// The options of `gold.orders` whose `mergus.toml` watches `warnings`, each on a line of its own.
 #[cfg(test)]
-pub fn model(checks: &[Value], warnings: &[Value]) -> ModelOptions {
-    let list = |items: &[Value]| {
-        let settings = items.iter().enumerate().map(|(line, value)| Setting {
-            value: value.clone(),
-            origin: Origin::File {
-                path: "code/models/mergus.toml".to_owned(),
-                line: line + 1,
-            },
-        });
-        Effective::List(settings.collect())
-    };
+pub fn watching(warnings: &[Value]) -> ModelOptions {
+    let settings = warnings.iter().enumerate().map(|(line, value)| Setting {
+        value: value.clone(),
+        origin: Origin::File {
+            path: "code/models/mergus.toml".to_owned(),
+            line: line + 1,
+        },
+    });
     ModelOptions {
-        name: "orders".to_owned(),
+        name: "gold.orders".to_owned(),
         path: "code/models/orders.sql".to_owned(),
-        options: BTreeMap::from([
-            ("checks".to_owned(), list(checks)),
-            ("warnings".to_owned(), list(warnings)),
-        ]),
+        options: BTreeMap::from([("warnings".to_owned(), Effective::List(settings.collect()))]),
     }
 }
 
-/// Reads the one item `item` of `checks` with DuckDB's parser and the models of [`models`].
+/// The checks of `declaration`, whose `mergus.toml` watches `warnings`.
 #[cfg(test)]
-pub fn parse(item: &Value) -> Result<Check, CheckError> {
-    let parser = RealSqlParser::new();
-    let models = models();
-    let context = CheckContext {
-        parser: &parser,
-        models: &models,
-    };
-    match read_checks(&model(std::slice::from_ref(item), &[]), &context) {
-        Ok(mut entries) => Ok(entries.remove(0).check),
-        Err(ReadError::Invalid(mut errors)) => Err(errors.remove(0).error),
-        Err(error) => panic!("{error}"),
-    }
-}
-
-/// The test of a valid `item`.
-#[cfg(test)]
-pub fn test(item: &Value) -> Test {
-    parse(item).unwrap().test
-}
-
-/// The item of `expect` whose condition is `sql`.
-#[cfg(test)]
-pub fn expect(sql: &str) -> Value {
-    json!({ "expect": sql })
+pub fn tests(declaration: &Declaration, warnings: &[Value]) -> Vec<Test> {
+    let entries = read_checks(declaration, &watching(warnings)).unwrap();
+    entries.into_iter().map(|entry| entry.check.test).collect()
 }
 
 /// An in-memory connection where `setup` ran.
 #[cfg(test)]
 pub fn connection(setup: &str) -> Box<dyn DatabaseConnection> {
-    let cache = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("quality-cache");
+    let cache = Path::new(env!("CARGO_TARGET_TMPDIR")).join("quality-cache");
     let database = RealDatabase::new(&cache);
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
     for statement in setup.split(';').filter(|text| !text.trim().is_empty()) {

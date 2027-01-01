@@ -7,7 +7,7 @@ use crate::closest_name;
 use crate::pauta::declaration::{Column, Declaration};
 use crate::pauta::fault::Rule;
 use crate::pauta::types::DataType;
-use crate::pauta::yaml::{Node, Written};
+use crate::pauta::yaml::Node;
 
 /// `T103`, `T111` and `T113`: the checks.
 pub(super) fn checks(own: &Declaration, tables: &Tables<'_>, found: &mut Found) {
@@ -86,10 +86,7 @@ fn check_values(kind: &str, column: &Column, node: &Node, found: &mut Found) {
 
 /// What to say of `value`, which is not of the type of `column`.
 fn not_of_type(value: &Node, column: &Column) -> Text {
-    let value = match &value.written {
-        Written::Text(text) | Written::Number(text) => text.clone(),
-        _ => value.to_json().to_string(),
-    };
+    let value = value.scalar();
     let kind = column.data_type.to_string();
     text!(
         "project-pauta-not-of-type",

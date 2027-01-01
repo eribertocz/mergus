@@ -4,70 +4,43 @@
 
 | Type | Role |
 |---|---|
-| `CheckContext` | The `SqlParser` port and the names of the project's models |
-| `read_checks` | Reads every test of a `ModelOptions`, each with its `Origin` |
-| `model_tests` | Checks the tests of the whole project and gives the texts of each fingerprint |
-| `matches_column` | A `not_null` pattern: a DuckDB `GLOB` without case |
-| `Check`, `Action`, `Test` | A parsed item: `Block` or `Warn`, and the test with its values |
-| `ExprParameter`, `RunParameter` | A `$run_date` or `$run_time` of an `expect`, at its place in the text |
-| `CheckError` | `Malformed` (`MG-0802`), `NonDeterministic` (`MG-0803`), `OutsideRow` (`MG-0806`) |
-| `LocatedError`, `ReadError` | A `CheckError` with its file and line; a port failure or the invalid items |
-| `compile`, `CompileError` | Turns the tests of one table into one `QualityQuery` |
-| `Relation`, `Scope` | The candidate table, its columns and referenced relations; every row, or the changed periods |
+| `read_checks`, `CheckEntry` | The checks of a model, each with its text on one line |
+| `model_tests` | Checks those of the whole project and gives the texts of each fingerprint |
+| `Check`, `Action`, `Test` | What a check does, `Block` or `Warn`, and what it asks |
+| `compile`, `CompileError` | Turns the checks of one table into one `QualityQuery` |
+| `Relation` | The candidate table, its columns and the relations its `reference` checks look at |
 | `QualityQuery`, `Parameter` | The SQL, its parameters in placeholder order, its result columns |
-| `compile_examples` | The query of up to three keys of the rows that fail one row-level test |
-| `example_columns` | The `key` columns, else those of the first `unique` test |
-| `TestResult`, `Outcome`, `Examples` | One test's rows and example keys, no key, or whole table; passed, warned or failed |
-| `Gate`, `Tally`, `BLOCKED` | Whether the run is blocked, each model's counts, the blocked message |
+| `compile_examples` | The query of up to three keys of the rows that fail one check of rows |
+| `compile_sample`, `compile_profile` | The queries of a sample of the failing rows, and of what each column holds |
+| `TestResult`, `Outcome`, `Examples` | One check's rows and example keys; passed, warned or failed |
+| `Gate`, `Tally` | Whether the run is blocked and its message, each model's counts |
+| `Tried` | How an example of a model ended, with the rows that are missing or too many |
 | `propagate` | The models a warning reaches downstream through lineage |
 
 ## Data flow
 
-1. `read_checks` takes the options `checks` and `warnings`, the union of every folder level.
-   An item of a table is the JSON of that test alone, such as `{"not_null": "*_id"}`:
-   `syntax/table.rs` builds its `Test`. `syntax/item.rs` turns any `Check` back into its items,
-   whose TOML is the text of a report and of a fingerprint.
-2. For `expect`, it asks the
-   `SqlParser` port for the tree of `SELECT <text>` and walks it: the tree must be exactly
-   one expression with no clause, no `FUNCTION` node (nor a bare `COLUMN_REF`, which is how
-   DuckDB writes `current_date`) may name a clock or random function, and every `PARAMETER`
-   must be `$run_date` or `$run_time`, whose places in the text are kept. Bare `COLUMN_REF`s
-   match only the five names DuckDB binds without parentheses, so a column `uuid` is valid.
-   No node may be a `SUBQUERY` expression, a table reference (a node with a table `type`,
-   such as `BASE_TABLE` or `TABLE_FUNCTION`, and no `class`), or a `FUNCTION` that reads
-   state outside the row (`row.rs`, MG-REQ-0807). The walk keeps the first such construct
-   in preorder; a clock function still wins with `MG-0803`.
-   A second parse of the text as the query splices it, `NOT coalesce((<text>\n), false)`,
-   refuses what the first tree drops, such as an unused `WINDOW`; the newline ends a line
-   comment.
-3. `compile` writes one `SELECT` over one scan of the candidate table. The scan adds
-   `__mergus_changed` (true in `Scope::Full`, the bound half-open ranges of the
-   `partition_by` column in `Scope::Changed`) and, per `unique`, a `lag`/`lead` window that
-   marks the rows whose key has another row in the whole table. A windowed `count(*)` would
+1. `read_checks` takes the declaration, whose checks `mergus-project` has read and checked, and the
+   option `warnings`, the union of every folder level.
+2. `compile` writes one `SELECT` over one scan of the candidate table. The scan adds, for the `key`,
+   a `lag`/`lead` window that marks the rows whose key another row has. A windowed `count(*)` would
    be rewritten by DuckDB into a second scan.
-4. Each row-level test is `count(*) FILTER (WHERE __mergus_changed AND <violation>)`.
-   `relationship` joins the distinct values of the relation the caller gives for the model,
-   so no row is repeated. In `expect`, each run parameter becomes a bound placeholder.
-   `row_count_change` compares the row count with the bound published count `p`, and
-   `freshness` the newest value, a `DATE` read as midnight UTC, with the bound `$run_time`
-   minus the duration. `checked_rows` counts the changed rows.
-5. The runtime binds `QualityQuery::bind` and runs the query; the result is one row.
-6. For each row-level test that failed, the runtime runs `compile_examples`: the same scan,
-   joins and violation, grouped by the key columns, ordered by them, limited to three.
-7. The runtime gives every `TestResult` to a `Gate`. A failed test of
-   `checks` makes `Gate::blocks` true and `Gate::message` the text of `MG-0804`; a failed
-   test of `warnings` only counts in the model's `Tally`.
-8. After the commit, the runtime gives `propagate` the direct upstream models of each model
-   and the gold models whose own tests warned; it repeats one pass over the models, adding
-   each one an upstream model of which is already reached, until a pass adds none.
+3. Each check of rows is `count(*) FILTER (WHERE <violation>)`. A `reference` joins the distinct
+   values of the table it names, so no row is repeated. A `query` is a count of its own text, where
+   `result` is the candidate.
+4. `row_count_change` compares the row count with the bound published count, and `freshness` the
+   newest value, a `DATE` read as midnight UTC, with the bound start of the run minus the duration.
+5. The caller binds `QualityQuery::bind` and runs the query; the result is one row.
+6. For each check of rows that failed, the caller runs `compile_examples`: the same scan, joins and
+   violation, grouped by the key columns, ordered by them, limited to three.
+7. The caller gives every `TestResult` to a `Gate`. `Gate::message` is the text of a blocked run.
+8. After the commit, the caller gives `propagate` the direct upstream models of each model and the
+   gold models whose own checks warned; it repeats one pass over the models, adding each one an
+   upstream model of which is already reached, until a pass adds none.
 
 ## Dependencies
 
-- `mergus-ports`, without the feature `real`: `SqlValue`, `SqlParser` and `PortError`.
-- `mergus-contracts`: `Interval`, the one reader of durations.
-- `mergus-project`: `ModelOptions`, `Origin`, `ProjectError`, `LayoutError` and
-  `is_valid_name`.
-- `serde_json`: the values of the effective options and the parser's tree.
-- `thiserror`: derives the errors.
-- Dev-dependencies on `mergus-ports` with the feature `real` and on `arrow`, to parse with
-  DuckDB's real parser and run the compiled query on a real in-memory DuckDB.
+- `mergus-ports`, without the feature `real`: `SqlText`, `SqlValue` and `type_sql`.
+- `mergus-contracts`: `Interval`, the one reader of durations, and the texts.
+- `mergus-project`: `Declaration`, `ModelOptions` and `ProjectError`.
+- Dev-dependencies on `mergus-ports` with the feature `real` and on `arrow`, to run the compiled
+  query on a real in-memory DuckDB, and on `mergus-sim`, whose files hold the declarations.

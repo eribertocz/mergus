@@ -19,20 +19,13 @@ const DAY: u64 = 86_400;
 const HOUR: u64 = 3_600;
 const MINUTE: u64 = 60;
 
-/// Whether `source` keeps its loads in raw: it does unless it sets `raw = false`
-/// (MG-REQ-0517).
-#[must_use]
-pub fn keeps_raw(source: &Source) -> bool {
-    source.file.value.get("raw").and_then(Value::as_bool) != Some(false)
-}
-
 /// The names of the sources of `configuration` with `raw = false`, in its order.
 #[must_use]
 pub fn raw_off_sources(configuration: &Configuration) -> Vec<&str> {
     configuration
         .sources
         .iter()
-        .filter(|source| !keeps_raw(source))
+        .filter(|source| !source.keeps_raw())
         .map(|source| source.name.as_str())
         .collect()
 }
@@ -56,7 +49,7 @@ pub fn raw_retention(configuration: &Configuration) -> Option<Duration> {
     configuration
         .sources
         .iter()
-        .filter(|source| keeps_raw(source))
+        .filter(|source| source.keeps_raw())
         .map(source_retention)
         .max()
 }

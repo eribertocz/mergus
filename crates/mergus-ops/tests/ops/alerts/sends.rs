@@ -176,7 +176,7 @@ fn mg_req_1124_blocked_run_opens_and_resolves() {
             ("gold.revenue", "not_null_id", "test", "failed"),
             ("silver.orders", "volume", "monitor", "warned"),
         ],
-        Some("MG-0804"),
+        Some("MG-0660"),
     );
     bench.check(
         "prod",
@@ -194,7 +194,7 @@ fn mg_req_1124_blocked_run_opens_and_resolves() {
         ]
     );
     let quality = of_kind(&sent, "quality_blocked");
-    assert_eq!(quality["code"], "MG-0804");
+    assert_eq!(quality["code"], "MG-0660");
     assert_eq!(quality["cause"], "test not_null_id failed");
     let volume = of_kind(&sent, "volume_anomaly");
     assert_eq!(volume["code"], "MG-1106");

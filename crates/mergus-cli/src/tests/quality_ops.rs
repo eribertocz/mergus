@@ -112,9 +112,9 @@ fn mg_req_0813_metrics_stored_when_blocked() {
     assert_eq!(
         results(&events),
         [
-            "gold.sales.orders|unique = [\"id\"]|passed|0",
-            "gold.sales.orders|not_null = \"id\"|passed|0",
-            "gold.sales.orders|not_null = \"shown\"|failed|1",
+            "gold.sales.orders|key: [id]|passed|0",
+            "gold.sales.orders|id: {required: true}|passed|0",
+            "gold.sales.orders|shown: {required: true}|failed|1",
         ]
     );
     let last = events
@@ -131,9 +131,9 @@ fn mg_req_0813_metrics_stored_when_blocked() {
     assert_eq!(
         ops.strings(&QUALITY),
         [
-            format!("{run_id}|gold.sales.orders|not_null = \"id\"|test|passed|0|null"),
-            format!("{run_id}|gold.sales.orders|not_null = \"shown\"|test|failed|1|null"),
-            format!("{run_id}|gold.sales.orders|unique = [\"id\"]|test|passed|0|null"),
+            format!("{run_id}|gold.sales.orders|id: {{required: true}}|test|passed|0|null"),
+            format!("{run_id}|gold.sales.orders|key: [id]|test|passed|0|null"),
+            format!("{run_id}|gold.sales.orders|shown: {{required: true}}|test|failed|1|null"),
         ]
     );
     // A blocked run publishes nothing, so no monitor runs (MG-REQ-0817.1).
@@ -162,10 +162,12 @@ fn mg_req_0815_failing_rows_are_sampled() {
     let row = json!({"id": "2", "label": "n2", "shown": null});
     assert_eq!(
         failing_rows(&files),
-        [format!("gold.sales.orders|not_null = \"shown\"|1|{row}")]
+        [format!(
+            "gold.sales.orders|shown: {{required: true}}|1|{row}"
+        )]
     );
     // The default is 100; 0 stores no sample (MG-REQ-0815.1).
-    let test = "not_null = \"shown\"";
+    let test = "shown: {required: true}";
     assert_eq!(
         sample_with(&files, (&gold, &database), "", (M_LABELS, 8)),
         [

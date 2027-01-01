@@ -90,6 +90,11 @@ fn busy() -> Diagnostic {
 pub(crate) struct Store(Option<SqlCatalog>);
 
 impl Store {
+    /// It, when something was written in it.
+    pub(crate) fn as_ref(&self) -> Option<&SqlCatalog> {
+        self.0.as_ref()
+    }
+
     /// That of the project at `root`, read as `configuration`.
     pub(crate) fn of(
         ports: &Ports<'_>,
@@ -110,7 +115,7 @@ impl Store {
         Renaming {
             files: ports.files,
             root,
-            store: ports.database.zip(self.0.as_ref()),
+            store: ports.database.zip(self.as_ref()),
         }
     }
 }

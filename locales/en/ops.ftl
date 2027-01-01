@@ -29,4 +29,6 @@ ops-inputs-last-checked = inputs last checked { $checked_at }, older than { $fre
 ops-tests-warned = { $warned } tests warned
 ops-last-run-failed = last run { $run_id } failed
 ops-last-run-failed-with = last run { $run_id } failed: { $code }
-ops-no-polars-columns = column lineage not available for Polars steps
+ops-no-python-columns = column lineage not available for Python models
+ops-unknown-status = the run status `{ $status }` is not known
+ops-invalid-report = the run report is not valid: { $error }

@@ -5,6 +5,7 @@
 use mergus_contracts::Text;
 mod described;
 mod error;
+mod known;
 mod load;
 mod loading;
 mod open;
@@ -29,6 +30,7 @@ use crate::SqlCatalog;
 use crate::store_open::raw_failure;
 
 pub use error::InputError;
+pub use known::{KnownTable, known_tables};
 pub use loading::{Attach, InputStores, Loadable, RawLoads, Wanted};
 pub use open::CatalogSecrets;
 pub use tokens::{RawRead, TableState};

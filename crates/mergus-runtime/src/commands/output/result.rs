@@ -7,6 +7,7 @@ use super::Output;
 /// A result without any member, for a command to set its own.
 pub(crate) fn no_result() -> CommandResult {
     CommandResult {
+        declared: None,
         models: None,
         catalog: None,
         model: None,
@@ -14,6 +15,7 @@ pub(crate) fn no_result() -> CommandResult {
         plan: None,
         python: None,
         preview: None,
+        examples: None,
         parameters: None,
         store_open: None,
         catalog_move: None,

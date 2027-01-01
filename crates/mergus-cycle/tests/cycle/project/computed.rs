@@ -285,6 +285,7 @@ impl Machine {
             let candidate = self.work().join("candidates").join(&step.fingerprint);
             let rows = self.files.open(&candidate.join("result.arrow")).unwrap();
             let row = StoredRow {
+                shape: String::new(),
                 physical: plan.table(&step.model).unwrap(),
                 model: step.model.clone(),
                 fingerprint: step.fingerprint.clone(),

@@ -2,7 +2,7 @@
 
 use arrow::datatypes::SchemaRef;
 use mergus_adapter::{BatchStream, WriteMode};
-use mergus_adapter_ducklake::StoredRow;
+use mergus_adapter_ducklake::{StoreView, StoredRow};
 use mergus_contracts::generated::mergus_manifest_v1::Table;
 use mergus_plan::StepFailure;
 
@@ -25,6 +25,8 @@ pub struct Results<'a> {
     pub gold: Vec<GoldTable<'a>>,
     /// The intermediates of the plan that the store does not hold yet (MG-REQ-0531.1).
     pub intermediate: Vec<Intermediate<'a>>,
+    /// The views of those, of both kinds, that are computed when they are read (MG-REQ-0640.2).
+    pub views: Vec<StoreView>,
 }
 
 impl<'a> From<Vec<GoldTable<'a>>> for Results<'a> {
@@ -32,6 +34,7 @@ impl<'a> From<Vec<GoldTable<'a>>> for Results<'a> {
         Self {
             gold,
             intermediate: Vec::new(),
+            views: Vec::new(),
         }
     }
 }
@@ -41,7 +44,17 @@ pub struct Intermediate<'a> {
     /// Its row of `mergus.stored`, which names its table.
     pub row: StoredRow,
     /// Its rows.
-    pub rows: Candidate<'a>,
+    pub rows: Rows<'a>,
+}
+
+/// The rows of an intermediate that a publication stores.
+pub enum Rows<'a> {
+    /// The run computed them: its table gets them.
+    New(Candidate<'a>),
+    /// A view computes them for who reads it (MG-REQ-0640.2).
+    Computed,
+    /// Its table has them already.
+    Held,
 }
 
 /// The rows of a result, opened only when they are written: a run has as many results as models,

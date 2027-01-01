@@ -116,8 +116,6 @@ struct Lake {
     database: RealDatabase,
     files: SimFileSystem,
     menura: Menura,
-    /// A model, and the test that warns of it.
-    warns: Option<(&'static str, Value)>,
 }
 
 /// A run whose stage 5 ended.
@@ -176,7 +174,6 @@ impl Lake {
             database,
             files: system,
             menura: Menura(Vec::new(), Vec::new()),
-            warns: None,
         };
         lake.write("code/project.toml", &toml);
         lake.write("code/ossie/latest", "shop.yaml");
@@ -232,6 +229,20 @@ impl Lake {
         found
     }
 
+    /// What the store of `prod` says that each result of `model` promises to who reads it.
+    fn shapes(&self, model: &str) -> Vec<String> {
+        let mut session = self.database.connect(&DatabaseLocation::InMemory).unwrap();
+        let store = own_store(&self.read(PROD)).own.catalog;
+        let access = mergus_ports::DuckLakeAccess::default();
+        session.attach_ducklake(&store, &access).unwrap();
+        let table = mergus_ports::quote_qualified(&[&store.alias, "mergus", "stored"]);
+        let query = mergus_ports::sql!("SELECT shape FROM {table} WHERE model = ?", table);
+        let model = [mergus_ports::SqlValue::Text(model.to_owned())];
+        let rows = session.query_arrow(&query, &model).unwrap();
+        let shapes = rows.iter().flat_map(|it| it.column(0).as_string::<i32>());
+        shapes.map(|it| it.unwrap().to_owned()).collect()
+    }
+
     fn write(&self, path: &str, text: &str) {
         let path = at(path);
         self.files.create_dir_all(path.parent().unwrap()).unwrap();
@@ -253,17 +264,6 @@ impl Lake {
                 origin: Origin::Default,
             });
             model.options.options.insert("partition_by".to_owned(), by);
-        }
-        let warned = |name: &str| self.warns.as_ref().filter(|(model, _)| *model == name);
-        for model in &mut project.models {
-            if let Some((_, test)) = warned(&model.options.name) {
-                let test = Setting {
-                    value: test.clone(),
-                    origin: Origin::Default,
-                };
-                let tests = Effective::List(vec![test]);
-                model.options.options.insert("warnings".to_owned(), tests);
-            }
         }
         project.configuration = project.configuration.for_environment(environment).unwrap();
         project
@@ -399,7 +399,7 @@ impl Lake {
         }
         let stores = |publication: &RunPublication<'_>, of: &Computed<'_>| {
             let store = &of.target.stores.own.catalog;
-            store_results(publication, &of.plan, ("the store", store))
+            store_results(publication, (&of.read, &of.plan), ("the store", store))
         };
         let (stored, _) = self.after((id, environment), &[model], &cancel, stores);
         stored.unwrap();
@@ -441,6 +441,7 @@ impl Lake {
             lease: None,
             breaches: &BTreeMap::new(),
             older: &BTreeMap::new(),
+            accepted: &std::collections::BTreeSet::new(),
             extracted: &BTreeMap::new(),
             named: &results(&of.run, &of.plan),
             judge: &|judged| {

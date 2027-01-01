@@ -10,7 +10,7 @@ use mergus_upkeep::hold_writers;
 use crate::moving::machine::Machine;
 
 /// A project that loads `raw.orders` and `raw.lines` and publishes the ids of the orders.
-fn shop(name: &str) -> Option<Machine> {
+pub(crate) fn shop(name: &str) -> Option<Machine> {
     let machine = Machine::new(name)?;
     let root = machine.folder.join("shop");
     let database = RealDatabase::new(&machine.folder.join("cache"));

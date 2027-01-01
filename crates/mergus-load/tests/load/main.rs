@@ -7,6 +7,8 @@ mod files;
 mod held;
 mod incremental;
 mod inputs;
+#[cfg(test)]
+mod known;
 mod pii;
 mod pii_dev;
 mod raw;

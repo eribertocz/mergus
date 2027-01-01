@@ -2,7 +2,7 @@
 
 use mergus_ports::PythonImport;
 
-use super::stdlib::STDLIB;
+use super::stdlib::is_standard;
 use super::to_usize;
 use crate::PythonModelError;
 
@@ -51,7 +51,7 @@ pub(super) fn check(
 fn allowed(import: &PythonImport, is_lib: &dyn Fn(&str) -> bool) -> bool {
     let module = import.module.as_deref().unwrap_or_default();
     let first = module.split('.').next().unwrap_or_default();
-    first == POLARS || STDLIB.binary_search(&first).is_ok() || is_lib(first)
+    first == POLARS || is_standard(first) || is_lib(first)
 }
 
 /// The module of `lib/` that `import` would mean if `lib/` were a package: `x` in

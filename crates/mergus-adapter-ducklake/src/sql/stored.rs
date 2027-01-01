@@ -40,7 +40,8 @@ pub(crate) fn create_stored(alias: &str) -> [SqlText; 3] {
         create_schema(alias, MERGUS_SCHEMA),
         sql!(
             "CREATE TABLE IF NOT EXISTS {stored} (physical VARCHAR, model VARCHAR, \
-             fingerprint VARCHAR, environment VARCHAR, written_at TIMESTAMPTZ)",
+             fingerprint VARCHAR, environment VARCHAR, written_at TIMESTAMPTZ, \
+             shape VARCHAR)",
             stored
         ),
     ]
@@ -50,7 +51,7 @@ pub(crate) fn create_stored(alias: &str) -> [SqlText; 3] {
 pub(crate) fn stored_rows(alias: &str) -> SqlText {
     let stored = stored(alias);
     sql!(
-        "SELECT physical, model, fingerprint, environment, epoch_us(written_at) AS written \
+        "SELECT physical, model, fingerprint, environment, epoch_us(written_at) AS written, shape \
          FROM {stored} ORDER BY physical",
         stored
     )
@@ -123,7 +124,7 @@ pub(crate) fn delete_stored(alias: &str, count: usize) -> SqlText {
 /// The statement that inserts `count` rows of `mergus.stored`, the columns of each bound in order.
 pub(crate) fn insert_stored(alias: &str, count: usize) -> SqlText {
     let stored = stored(alias);
-    let row = sql!("(?, ?, ?, ?, CAST(? AS TIMESTAMPTZ))");
+    let row = sql!("(?, ?, ?, ?, CAST(? AS TIMESTAMPTZ), ?)");
     let rows = SqlText::join(std::iter::repeat_n(row, count), &sql!(", "));
     sql!("INSERT INTO {stored} VALUES {rows}", stored, rows)
 }

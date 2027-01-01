@@ -7,7 +7,7 @@ use std::sync::Arc;
 use arrow::datatypes::{Schema, SchemaRef};
 use mergus_contracts::text;
 use mergus_ports::{ResultColumn, types};
-use mergus_project::{Declaration, ProjectError, ReadProject};
+use mergus_project::{Declaration, ProjectError, ReadProject, comparable};
 
 use super::is_raw;
 use crate::{CycleError, Stop, project_diagnostic};
@@ -34,6 +34,21 @@ impl Tables {
             Some(declaration) => declared(declaration),
             None => self.result(table),
         }
+    }
+
+    /// The name that raw has for each declared column of `table` that Pauta writes in another way
+    /// (MG-REQ-0609.7).
+    pub(super) fn named(&self, project: &ReadProject, table: &str) -> BTreeMap<String, String> {
+        let given = self.raw.get(&table.to_lowercase());
+        let Some((declaration, given)) = project.declaration(table).zip(given) else {
+            return BTreeMap::new();
+        };
+        let given: Vec<&str> = given.iter().map(|it| it.name.as_str()).collect();
+        let connected = declaration.connected(&given).into_iter();
+        let other = connected.filter(|(declared, raw)| comparable(declared) != comparable(raw));
+        other
+            .map(|(declared, raw)| (declared.to_owned(), raw.to_owned()))
+            .collect()
     }
 
     /// The columns that the code sees of `table`, as DuckDB holds them.

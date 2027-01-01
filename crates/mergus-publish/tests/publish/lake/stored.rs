@@ -59,6 +59,22 @@ fn mg_req_0531_3_prod_replaces_the_intermediates_of_others() {
     assert_eq!(lake.stored_by(C), of(PROD, false));
 }
 
+/// The store says what the declaration of each result promised when it was made, which the next
+/// change of it is compared with.
+#[test]
+fn mg_req_0668_the_store_says_what_each_table_promised() {
+    let Some(lake) = Lake::new("shapes", &FILES) else {
+        return;
+    };
+    lake.publish("prod1", PROD, &[]);
+    let read = lake.read(PROD);
+    for model in [A, C] {
+        let shape = read.declaration(model).unwrap().shape().to_text();
+        assert!(shape.contains("int32"), "{shape}");
+        assert_eq!(lake.shapes(model), [shape], "{model}");
+    }
+}
+
 /// A run that publishes nothing stores its intermediates by the same rules, unless it is cancelled.
 #[test]
 fn mg_req_0531_3_a_run_without_a_publication_stores_its_intermediates() {

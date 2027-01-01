@@ -69,7 +69,7 @@ impl ResultTests for Ordered<'_> {
                     blocked: Some(StepFailure {
                         rule: None,
                         name: self.second.to_owned(),
-                        code: Some("MG-0804"),
+                        code: Some("MG-0660"),
                         message: Text::verbatim("blocked"),
                     }),
                 });
@@ -261,7 +261,7 @@ fn mg_req_0803_3_a_failed_result_that_another_run_may_read_is_marked() {
     let files = both();
     let failed = |id: &str| {
         let (ended, planned) = ran(&files, id, ("intermediate.orders_same", true));
-        assert_eq!(ended.unwrap_err().code(), Some("MG-0804"), "{id}");
+        assert_eq!(ended.unwrap_err().code(), Some("MG-0660"), "{id}");
         at("work/candidates").join(fingerprint(&planned, "intermediate.orders_same"))
     };
     let of_run = |dir: &std::path::Path| {

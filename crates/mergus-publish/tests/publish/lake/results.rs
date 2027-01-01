@@ -12,8 +12,6 @@ use mergus_publish::{
     publication_target, publish_run,
 };
 
-use serde_json::json;
-
 use super::{Computed, Lake, PROD, results};
 use crate::small_project::{cleared, end, fingerprint, root, work};
 
@@ -186,8 +184,8 @@ fn mg_req_0803_3_only_the_failed_result_is_discarded() {
     let (published, recorded) = lake.try_publish("run1", PROD, &[]);
     assert_eq!(published.unwrap_err().code(), "MG-0660");
     let expected = [
-        "gold.sales.a not_null = \"id\" 150",
-        "gold.sales.b not_null = \"id\" 0",
+        "gold.sales.a id: {required: true} 150",
+        "gold.sales.b id: {required: true} 0",
         "gold.sales.a: 100 rows sampled",
     ];
     assert_eq!(recorded, expected);
@@ -229,7 +227,9 @@ fn mg_req_0391_an_old_table_is_told() {
 #[test]
 fn mg_req_0819_1_a_warning_reaches_the_models_downstream() {
     let sold = "pauta: 1\nname: gold.sales.sold\ncode: {duckdb: sold.sql}\n\
-                columns: {customer: int32}\n";
+                columns: {customer: int32}\n\
+                checks:\n  - {type: reference, columns: [customer], severity: warn, \
+                to: {table: intermediate.customers, columns: [id]}}\n";
     let seen = "pauta: 1\nname: gold.sales.seen\ncode: {duckdb: seen.sql}\n\
                 inputs: {sold: gold.sales.sold}\ncolumns: {customer: int32}\n";
     let mut files = FILES[..2].to_vec();
@@ -239,14 +239,12 @@ fn mg_req_0819_1_a_warning_reaches_the_models_downstream() {
         ("code/models/gold/sales/seen.model.yaml", seen),
         ("code/models/gold/sales/seen.sql", "SELECT 1 AS customer"),
     ]);
-    let Some(mut lake) = Lake::new("downstream", &files) else {
+    let Some(lake) = Lake::new("downstream", &files) else {
         return;
     };
-    let test = json!({"relationship": {"customer": "intermediate.customers.id"}});
-    lake.warns = Some(("gold.sales.sold", test));
     let recorded = lake.publish("run1", PROD, &[]);
     assert!(
-        recorded.iter().any(|line| line.contains("relationship")),
+        recorded.iter().any(|line| line.contains("type: reference")),
         "{recorded:?}"
     );
     let quality = |model: &str| lake.entry(PROD, model).quality;

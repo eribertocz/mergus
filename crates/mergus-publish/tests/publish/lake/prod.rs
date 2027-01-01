@@ -65,7 +65,7 @@ fn mg_req_1202_1_another_store_reads_the_tables_of_prod() {
     let recorded = lake.publish("dev2", OWN, &[]);
     assert_eq!(
         recorded,
-        ["gold.sales.a not_null = \"id\" 0", "orphans failed 1"]
+        ["gold.sales.a id: {required: true} 0", "orphans failed 1"]
     );
     let own = lake.entry(OWN, "gold.sales.a");
     assert_ne!(own.location, of_prod[0].location);

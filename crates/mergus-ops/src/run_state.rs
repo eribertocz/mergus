@@ -3,6 +3,10 @@
 //! row of `runs`.
 
 use arrow::array::{Array, Int64Array, StringArray};
+use mergus_contracts::generated::mergus_run_status_v1::{
+    CurrentStep as StatusStep, MergusRunStatus, MergusRunStatusStatus, RunReport,
+};
+use mergus_contracts::{Contract, Text, Told, ValidDocument, text, validate};
 use mergus_ports::{Database, FileSystem, PortError, SqlValue, sql};
 use serde_json::Value;
 
@@ -39,6 +43,57 @@ pub struct RunState {
     pub current_steps: Vec<CurrentStep>,
     /// Its run report, once written.
     pub report: Option<Value>,
+}
+
+impl RunState {
+    /// The exit code of the run: none while it runs or when it crashed.
+    fn ended_with(&self) -> Option<i64> {
+        self.exit_code
+            .filter(|_| self.status != "running" && self.status != "crashed")
+    }
+
+    /// The `mergus_run_status` document of the run `run_id`, which a person waited for until it
+    /// `timed_out` or not (MG-REQ-1316.5).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the state or its report does not match the schema.
+    pub fn document(&self, run_id: &str, timed_out: bool) -> Result<ValidDocument, Text> {
+        let status = match self.status.as_str() {
+            "running" => MergusRunStatusStatus::Running,
+            "crashed" => MergusRunStatusStatus::Crashed,
+            "succeeded" => MergusRunStatusStatus::Succeeded,
+            "failed" => MergusRunStatusStatus::Failed,
+            other => return Err(text!("ops-unknown-status", status = other)),
+        };
+        let report = self
+            .report
+            .clone()
+            .map(serde_json::from_value::<RunReport>)
+            .transpose()
+            .map_err(|error| text!("ops-invalid-report", error))?;
+        let document = MergusRunStatus {
+            contract: MergusRunStatus::NAME.to_owned(),
+            contract_version: i64::from(MergusRunStatus::VERSION),
+            run_id: run_id.to_owned(),
+            status,
+            command: self.command.clone(),
+            environment: self.environment.clone(),
+            exit_code: self.ended_with(),
+            current_steps: self
+                .current_steps
+                .iter()
+                .map(|step| StatusStep {
+                    step_id: step.step_id.clone(),
+                    model: step.model.clone(),
+                    started_at: step.started_at.clone(),
+                })
+                .collect(),
+            report,
+            timed_out,
+        };
+        validate(&document).map_err(|error| error.text())
+    }
 }
 
 /// Reads the state of the run `run_id` of the project of `settings`, creating nothing: `running`

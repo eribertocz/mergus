@@ -21,6 +21,9 @@ impl Review<'_> {
             .filter(|part| !part.is_empty())
             .collect();
         let (name, table) = (written.join("."), comparable(parts[2]));
+        if self.is_of_check {
+            return text!("project-pauta-check-reads", name);
+        }
         // Its schema has dots, or it is the name of a table in the store, which says where it is.
         let own = [name.clone(), parts[1..].join(".")].map(|own| comparable(&own));
         let tables = self.declarations.iter();
@@ -44,7 +47,7 @@ impl Review<'_> {
             .map(|it| format!("`{local}: {}`", it.name))
             .collect();
         let reads = |table: &&Declaration| {
-            let mut inputs = self.declaration.inputs.iter();
+            let mut inputs = self.declared.iter();
             let input = inputs.find(|input| comparable(&input.table) == comparable(&table.name))?;
             Some(input.local.as_str())
         };

@@ -1,18 +1,27 @@
 //! What `plan` made, as text for a person (MG-REQ-0746).
 
-use mergus_contracts::generated::mergus_events_v1::{Planned, SourceImpact, Step};
+use mergus_contracts::generated::mergus_events_v1::{Planned, SourceImpact, Step, StepLineage};
 use mergus_contracts::generated::mergus_plan_v1::Stale;
 use mergus_contracts::{Text, text};
 
-use super::recorded;
+use super::{recorded, row};
 
-/// The file written and one line per step, then that nothing changed when nothing is to compute
+/// The file written and one line per step, which says a lineage that is not complete
+/// (MG-REQ-1129.5), then that nothing changed when nothing is to compute
 /// (MG-REQ-0757.4).
 pub(super) fn steps(plan: &Planned, steps_of: &[Step]) -> Vec<Text> {
     let file = text!("cli-plan", id = &plan.plan_id, file = &plan.file);
     let steps = steps_of.iter().map(|step| {
         let (action, model, reason) = (&step.action, &step.model, &step.reason);
-        Text::verbatim(format!("{action} {model} ({reason})"))
+        let line = Text::verbatim(format!("{action} {model} ({reason})"));
+        let trust = step.lineage_cause.as_ref().map(|cause| {
+            let state = match step.lineage {
+                Some(StepLineage::None) => "none",
+                _ => "partial",
+            };
+            super::status::lineage(state, recorded(cause))
+        });
+        row(std::iter::once(line).chain(trust).collect(), "  ")
     });
     let nothing = !steps_of.is_empty() && steps_of.iter().all(|step| step.action == "skip");
     let nothing = nothing.then(|| text!("cli-plan-unchanged"));

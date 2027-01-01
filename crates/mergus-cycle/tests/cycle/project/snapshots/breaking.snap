@@ -1,0 +1,119 @@
+---
+source: crates/mergus-cycle/tests/cycle/project/breaking.rs
+---
+loaded []
+planned
+  Step { model: "gold.sales", model_id: "mdl_gj2c5u4ltk4qiord", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.sales"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+$ run ["gold.sales"]
+refused:
+Diagnostic { code: "MG-0661", rule: Some("T213"), warning: false, message: "`code/models/sales.model.yaml` line 2: the change breaks who reads `gold.sales`: `amount` was `int64` and is `int32`. What changes is read by `intermediate.amounts` (Pauta T213)", location: Some(Location { file: "code/models/sales.model.yaml", line: Some(2), column: None }), hint: Some("when it is what you want, run `mergus run --accept gold.sales`"), next: [], source: None }
+
+loaded []
+planned
+  Step { model: "gold.sales", model_id: "mdl_gj2c5u4ltk4qiord", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.sales"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.stock", model_id: "mdl_rtjjqfg3raihknua", fingerprint: "<hash 1>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.stock"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+$ run ["gold.sales", "gold.stock"]
+refused:
+Diagnostic { code: "MG-0661", rule: Some("T213"), warning: false, message: "`code/models/sales.model.yaml` line 2: the change breaks who reads `gold.sales`: `amount` was `int64` and is `int32`. What changes is read by `intermediate.amounts` (Pauta T213)", location: Some(Location { file: "code/models/sales.model.yaml", line: Some(2), column: None }), hint: Some("when it is what you want, run `mergus run --accept gold.sales`"), next: [], source: None }
+Diagnostic { code: "MG-0661", rule: Some("T213"), warning: false, message: "`code/models/stock.model.yaml` line 2: the change breaks who reads `gold.stock`: it loses the column `id` (Pauta T213)", location: Some(Location { file: "code/models/stock.model.yaml", line: Some(2), column: None }), hint: Some("when it is what you want, run `mergus run --accept gold.stock`"), next: [], source: None }
+
+loaded []
+planned
+  Step { model: "gold.sales", model_id: "mdl_gj2c5u4ltk4qiord", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.sales"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.stock", model_id: "mdl_rtjjqfg3raihknua", fingerprint: "<hash 1>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.stock"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+$ run ["gold.sales", "gold.stock"]
+refused:
+Diagnostic { code: "MG-0661", rule: Some("T213"), warning: false, message: "`code/models/stock.model.yaml` line 2: the change breaks who reads `gold.stock`: it loses the column `id` (Pauta T213)", location: Some(Location { file: "code/models/stock.model.yaml", line: Some(2), column: None }), hint: Some("when it is what you want, run `mergus run --accept gold.stock`"), next: [], source: None }
+
+loaded []
+planned
+  Step { model: "gold.sales", model_id: "mdl_gj2c5u4ltk4qiord", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.sales"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+accepted {"gold.sales": ["the change breaks who reads `gold.sales`: `amount` was `int64` and is `int32`. What changes is read by `intermediate.amounts`"]}
+executing 1
+started gold.sales
+finished gold.sales true
+executed
+$ run ["gold.sales"]
+  Step { model: "gold.sales", model_id: "mdl_gj2c5u4ltk4qiord", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.sales"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {
+                "gold.sales": 1,
+            },
+        },
+    ),
+    warnings: [],
+}
+loaded []
+planned
+  Step { model: "gold.sales", model_id: "mdl_gj2c5u4ltk4qiord", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.sales"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 1
+executed
+$ run ["gold.sales"]
+  Step { model: "gold.sales", model_id: "mdl_gj2c5u4ltk4qiord", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.sales"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {"gold.sales": "<work>/candidates/<hash 0>/result.arrow"}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {},
+        },
+    ),
+    warnings: [],
+}
+loaded []
+planned
+  Step { model: "gold.sales", model_id: "mdl_gj2c5u4ltk4qiord", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.sales"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 1
+executed
+$ run ["gold.sales"]
+  Step { model: "gold.sales", model_id: "mdl_gj2c5u4ltk4qiord", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.sales"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {"gold.sales": "<work>/candidates/<hash 0>/result.arrow"}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {},
+        },
+    ),
+    warnings: [],
+}
+loaded []
+planned
+  Step { model: "gold.stock", model_id: "mdl_rtjjqfg3raihknua", fingerprint: "<hash 2>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.stock"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+$ run ["gold.stock"]
+refused:
+Diagnostic { code: "MG-0661", rule: Some("T213"), warning: false, message: "`code/models/stock.model.yaml` line 2: the store has a table or a view `gold.stock` that Mergus did not make, and the run would replace it (Pauta T213)", location: Some(Location { file: "code/models/stock.model.yaml", line: Some(2), column: None }), hint: Some("when it is what you want, run `mergus run --accept gold.stock`"), next: [], source: None }
+
+loaded []
+planned
+  Step { model: "gold.stock", model_id: "mdl_rtjjqfg3raihknua", fingerprint: "<hash 2>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.stock"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 1
+started gold.stock
+finished gold.stock true
+executed
+$ run ["gold.stock"]
+  Step { model: "gold.stock", model_id: "mdl_rtjjqfg3raihknua", fingerprint: "<hash 2>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.stock"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {
+                "gold.stock": 1,
+            },
+        },
+    ),
+    warnings: [],
+}

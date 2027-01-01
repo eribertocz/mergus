@@ -5,13 +5,17 @@
 //! (MG-REQ-1008). [`audit_chain`] and [`environment_chain`] walk the hash chains
 //! (MG-REQ-1054). [`verify`] checks a copy made while Mergus was stopped (MG-REQ-1551).
 //! [`roll_back`] moves the pointer of an environment back to the first earlier manifest never
-//! withdrawn, which [`find_rollback`] finds (MG-REQ-1226).
+//! withdrawn, which [`find_rollback`] finds (MG-REQ-1226). [`Declaring`] drafts the declaration of a
+//! table (MG-REQ-0609) and [`Renaming`] gives a loaded one another name (MG-REQ-0390). [`diff`]
+//! compares the current manifests of two environments (MG-REQ-1221), with the [`ChangeClass`] that
+//! [`change_classes`] gives each table (MG-REQ-1204.3).
 
 #![forbid(unsafe_code)]
 
 mod chains;
 mod change;
 mod copy;
+mod declaring;
 mod diff;
 mod error;
 mod finding;
@@ -29,6 +33,9 @@ use mergus_ports::{Database, FileSystem};
 pub use chains::{audit_chain, environment_chain};
 pub use change::{ChangeClass, ManifestSchema, change_classes};
 pub use copy::{PROJECT, missing_project};
+pub use declaring::{
+    Ambiguous, AmendedLine, DeclareError, Declaring, Drafted, DraftedFile, NOT_DRAFTED,
+};
 pub use diff::{DiffError, DiffPorts, DiffProject, diff};
 pub use error::UpkeepError;
 pub use moving::{

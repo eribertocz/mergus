@@ -315,6 +315,9 @@ fn dispatch(
         Command::Load => load::command(ports, invocation, output).or_else(Halt::ending),
         Command::Rollback => rollback::command(ports, invocation, output),
         Command::CatalogMove => moving::command(ports, invocation, output),
+        Command::Declare => {
+            super::declare::command(ports, invocation, output).or_else(Halt::ending)
+        }
         Command::Mv => super::renaming::command(ports, invocation, output),
         Command::RunStatus => run_status::command(ports, invocation, output),
         Command::Schedule
@@ -330,6 +333,7 @@ fn dispatch(
                 Command::Preview => preview::command(ports, invocation, output),
                 Command::Dev => dev::command(ports, invocation, output),
                 Command::Why => why::command(ports, invocation, output),
+                Command::Test => super::test::command(ports, invocation, output),
                 Command::Versions => super::versions::command(ports, invocation, output),
                 _ => execute(ports, invocation, output).map_err(Halt::from),
             };

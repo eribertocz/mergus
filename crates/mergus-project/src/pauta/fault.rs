@@ -40,6 +40,11 @@ pub enum Rule {
     T205 = 205,
     T206 = 206,
     T207 = 207,
+    T209 = 209,
+    T210 = 210,
+    /// The change breaks who reads the table, or replaces one that is not its own, and nobody
+    /// accepted it.
+    T213 = 213,
     T211 = 211,
     T214 = 214,
     T217 = 217,
@@ -51,7 +56,7 @@ impl Rule {
     #[must_use]
     pub fn code(self) -> &'static str {
         match self {
-            Self::T206 | Self::T207 => "MG-0660",
+            Self::T206 | Self::T207 | Self::T209 | Self::T210 => "MG-0660",
             _ if self < Self::T101 => "MG-0658",
             _ if self < Self::T201 => "MG-0659",
             _ => "MG-0661",

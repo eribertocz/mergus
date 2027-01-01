@@ -94,6 +94,19 @@
             "description": "One table.",
             "$ref": "#/$defs/older_input"
           }
+        },
+        "lineage": {
+          "description": "How far the lineage of the table can be trusted: `complete` when every table it comes from is known, back to raw, and only through SQL; `partial` when some way passes through Python or some part does not come from raw; `none` when nothing comes from raw (MG-REQ-1129).",
+          "type": "string",
+          "enum": [
+            "complete",
+            "partial",
+            "none"
+          ]
+        },
+        "lineage_cause": {
+          "description": "Why it is not complete, in one sentence that names the model and the line; absent when it is (MG-REQ-1129.5).",
+          "type": "string"
         }
       }
     },

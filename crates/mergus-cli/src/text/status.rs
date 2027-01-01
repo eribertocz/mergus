@@ -34,9 +34,25 @@ pub(super) fn lines(document: &Value) -> Vec<Text> {
             line.push(text!("cli-row", parts = Variable::Listed(reasons, "; ")));
         }
         line.extend(older(table));
+        line.extend(trust(table));
         row(line, GAP)
     });
     states.chain(missing(document)).collect()
+}
+
+/// What the document of a table says of its lineage when it is not complete (MG-REQ-1129.5).
+pub(super) fn trust(table: &Value) -> Option<Text> {
+    let state = table["lineage"].as_str()?;
+    let cause = recorded(table["lineage_cause"].as_str()?);
+    Some(lineage(state, cause))
+}
+
+/// That the lineage of a table is `state`, `partial` or `none`, because of `cause`.
+pub(super) fn lineage(state: &str, cause: Text) -> Text {
+    match state {
+        "none" => text!("cli-lineage-none", cause),
+        _ => text!("cli-lineage-partial", cause),
+    }
 }
 
 /// What the document of a table says of its inputs whose rows are of an earlier load than the

@@ -43,7 +43,7 @@ mod stores;
 mod versions;
 mod view;
 
-pub use compute::{WorkContext, attach_source};
+pub use compute::{TriedModel, WorkContext, attach_source, attached_source, try_examples};
 
 pub use loads::{
     GoesOn, Loaded, Loading, Missing, RawNow, days_since, forget_loads, load_raw, raw_now,
@@ -70,12 +70,12 @@ pub use run::{
 };
 pub use run::{SharedLock, ended, runs_ended, shared_lock, shared_store, store_alone};
 pub use selection::{Selected, raw_inputs, select};
-pub use stages::{Ran, Rows, RunProgress, Stage, run_stages};
+pub use stages::{Accepted, Ran, Rows, RunProgress, Stage, run_stages};
 pub use stop::{
     CycleError, Stop, project_diagnostic, publication_diagnostics, secret_diagnostic,
     warning_diagnostic,
 };
-pub use stored_results::{StoredResults, needed_results};
+pub use stored_results::{Made, StoredResults, needed_results};
 pub use stores::{MANIFEST_ELSEWHERE, check_stores, move_names, named_elsewhere, stores};
 pub use versions::{version_at, versions};
 pub use view::{CyclePorts, ProjectView, named_model, readers, seen};

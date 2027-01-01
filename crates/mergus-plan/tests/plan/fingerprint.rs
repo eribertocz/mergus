@@ -225,7 +225,6 @@ fn mg_req_0384_a_value_has_one_fingerprint_however_it_is_written() {
     assert_ne!(month, of("date_trunc('year', day)"));
 }
 
-/// MG-REQ-0806.8: the tests of a model are part of its fingerprint.
 /// MG-REQ-0743: what only describes a table, or says when it is made, is in no fingerprint; what
 /// says its rows is.
 #[test]
@@ -243,19 +242,34 @@ fn mg_req_0743_what_describes_a_table_is_in_no_fingerprint() {
     for line in ["description: one", "owner: sales", "tags: [a, b]"] {
         assert_eq!(of(line), plain, "{line}");
     }
-    assert_ne!(of("key: [id]"), plain);
+    for line in ["key: [id]", "stored: false"] {
+        assert_ne!(of(line), plain, "{line}");
+    }
 }
 
+/// MG-REQ-0743: the type of each column and whether it is `required` are part of the fingerprint.
 #[test]
-fn mg_req_0806_8_tests_are_part_of_the_fingerprint() {
+fn mg_req_0743_the_columns_are_part_of_the_fingerprint() {
+    let of = |column: &str| {
+        let written = WrittenModel::sql("gold.a", &[], &[column], "SELECT 1 AS id");
+        let model = PlanModel::from_project(&read(&written, "SELECT 1", &[]));
+        fingerprint_of(&planned(&[model], &request(&["gold.a"])), "gold.a")
+    };
+    let plain = of("id: int64");
+    let same = of("id: {type: int64, description: one}");
+    assert_eq!(same, plain);
+    assert_ne!(of("id: int32"), plain);
+    assert_ne!(of("id: {type: int64, required: true}"), plain);
+}
+
+/// MG-REQ-0743: the checks of a model are part of its fingerprint.
+#[test]
+fn mg_req_0743_checks_are_part_of_the_fingerprint() {
     let of = |tests: &[&str]| {
         let written = WrittenModel::sql("gold.a", &[], &["id: int64"], "SELECT 1 AS id");
         let model = PlanModel::from_project(&read(&written, "SELECT 1", tests));
         fingerprint_of(&planned(&[model], &request(&["gold.a"])), "gold.a")
     };
-    assert_ne!(of(&["block unique = \"id\""]), of(&[]));
-    assert_ne!(
-        of(&["block unique = \"id\""]),
-        of(&["warn unique = \"id\""])
-    );
+    assert_ne!(of(&["allowed id [1]"]), of(&[]));
+    assert_ne!(of(&["allowed id [1]"]), of(&["allowed id [1, 2]"]));
 }

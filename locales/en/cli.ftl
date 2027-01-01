@@ -123,6 +123,8 @@ cli-schedule-pending-loads = loads pending: { $names }
 cli-schedule-retry = retry at { $at }, { $left } left
 cli-health = { $state }
 cli-older = `{ $table }` is of { $date }
+cli-lineage-none = no lineage: { $cause }
+cli-lineage-partial = partial lineage: { $cause }
 cli-missing = raw is not complete: `{ $table }` { $days ->
     [0] fails since today
     [one] has failed for 1 day
@@ -152,3 +154,8 @@ cli-former-catalog = The former one is kept as { $place }. Mergus does not read 
 cli-catalog-moved = The project uses the new catalog. Run `mergus run` to write its place in the published documents, and restart `mergus schedule` and `mergus ui` if they are open.
 cli-store-of-a-server = Each reader connects with the user of its own: set PGUSER and PGPASSWORD, or use a password file.
 cli-table-renamed = `{ $from }` is `{ $to }`
+cli-example-met = `{ $model }`, example `{ $name }`: met
+cli-example-not-met = `{ $model }`, example `{ $name }`: not met
+cli-examples = { $met } of { $all } examples met
+cli-declared = declare: written
+cli-declared-nothing = declare: the declaration says all that is known; nothing was changed

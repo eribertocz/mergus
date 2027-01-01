@@ -19,7 +19,7 @@
 | `check_stores`, `stores` | The store of an environment and that of `prod`, where the project gives them (MG-REQ-0530) |
 | `StoredResults` | The results that the store holds, read for a plan and its models (MG-REQ-0531) |
 | `StepModels`, `Page` | The steps of a model as models, and the pages of a preview (MG-REQ-0680) |
-| `diff`, `promote` | What compares the manifests of environments, and points `prod` to one |
+| `promote` | What points `prod` to the manifest of another environment |
 | `Reuse`, `reused` | What an environment reuses from `prod` (MG-REQ-1202) |
 
 ## Data flow

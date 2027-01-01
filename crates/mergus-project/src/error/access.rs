@@ -23,7 +23,7 @@ impl ProjectError {
             Self::SeedWithoutFile { .. } => "MG-0614",
             Self::UnknownSeedKey { .. } => "MG-0615",
             Self::UnknownSeedType { .. } => "MG-0616",
-            Self::InvalidTest { code, .. } => code,
+            Self::InvalidTest { .. } => "MG-0802",
             Self::Pauta(fault) => fault.rule.code(),
             Self::Undeclared { .. } | Self::FormerForm { .. } => "MG-0662",
             Self::RepeatedTable { .. } => "MG-0317",

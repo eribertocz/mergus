@@ -2,6 +2,7 @@
 //! whose stages are called one after the other, and all that each one gives, compared whole with
 //! a snapshot.
 
+mod breaking;
 mod computed;
 mod in_place;
 mod moved;
@@ -75,6 +76,8 @@ struct Machine {
     limits: Limits,
     /// The tables of raw that its runs go on without.
     without: BTreeSet<String>,
+    /// The tables whose changes a person accepts.
+    accepted: BTreeSet<String>,
     runs: u8,
     story: RefCell<String>,
 }
@@ -105,6 +108,7 @@ impl Machine {
             cancel: CancelToken::new(),
             limits: Limits::default(),
             without: BTreeSet::new(),
+            accepted: BTreeSet::new(),
             runs: 0,
             story: RefCell::default(),
         };
@@ -286,6 +290,7 @@ impl Machine {
             asked: &asked.models,
             reuse: reuse.as_ref(),
             target: target.as_ref(),
+            accepted: &self.accepted,
         };
         let mut told = Told(String::new());
         let mut loading = Loading::whole(&|_| false, &|_| None);

@@ -170,12 +170,14 @@ Result(
         plan: None,
         python: None,
         preview: None,
+        examples: None,
         parameters: None,
         store_open: None,
         catalog_move: None,
         table_renamed: None,
         loaded: None,
         versions: None,
+        declared: None,
     },
 )
 exit code 0
@@ -197,12 +199,14 @@ Result(
         plan: None,
         python: None,
         preview: None,
+        examples: None,
         parameters: None,
         store_open: None,
         catalog_move: None,
         table_renamed: None,
         loaded: None,
         versions: None,
+        declared: None,
     },
 )
 exit code 0

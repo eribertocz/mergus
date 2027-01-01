@@ -40,7 +40,7 @@ pub struct PlanModel {
 impl PlanModel {
     /// Builds the model from what `mergus-project` read of it. A `.sql` model is one DuckDB step
     /// named like the model (MG-REQ-0631.2); a Python model gets no step here. Its tests are one
-    /// text each, whichever form writes it (MG-REQ-0806.8).
+    /// text each (MG-REQ-0391.3).
     #[must_use]
     pub fn from_project(read: &ReadModel) -> Self {
         let mut config = effective_config(read);
@@ -88,8 +88,9 @@ pub fn lf_text(text: &str) -> String {
 }
 
 /// What decides the table of `read` besides its code (MG-REQ-0743): the options of its
-/// declaration, without origins, its columns, and the function of its code when it has one. What
-/// says when and how it runs is not there (MG-REQ-0391.3), nor what only describes it.
+/// declaration, without origins, its columns, that it is not stored (MG-REQ-0640), and the function
+/// of its code when it has one. What says when and how it runs is not there (MG-REQ-0391.3), nor
+/// what only describes it.
 #[must_use]
 pub fn effective_config(read: &ReadModel) -> BTreeMap<String, Value> {
     let options = read.options.options.iter();
@@ -105,6 +106,9 @@ pub fn effective_config(read: &ReadModel) -> BTreeMap<String, Value> {
         .collect();
     let columns: Vec<Value> = read.declaration.columns.iter().map(column).collect();
     config.insert("columns".to_owned(), Value::from(columns));
+    if !read.declaration.stored {
+        config.insert("stored".to_owned(), Value::from(false));
+    }
     if read.query.is_none()
         && let Some(code) = read.declaration.code_of("python")
     {

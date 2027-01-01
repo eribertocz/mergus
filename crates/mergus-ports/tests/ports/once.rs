@@ -302,11 +302,6 @@ impl SqlParser for Counted {
         }
         Ok(format!("tree of {sql}"))
     }
-
-    fn parse_select_list(&self, expression: &str) -> Result<String, PortError> {
-        self.0.fetch_add(1, Ordering::Relaxed);
-        Ok(format!("list of {expression}"))
-    }
 }
 
 #[test]
@@ -315,18 +310,16 @@ fn mg_req_1355_a_text_is_parsed_once() {
     let parser = ParseOnce::new(&counted);
     for _ in 0..3 {
         assert_eq!(parser.parse("a").unwrap(), "tree of a");
-        assert_eq!(parser.parse_select_list("a").unwrap(), "list of a");
     }
-    assert_eq!(counted.0.load(Ordering::Relaxed), 2);
+    assert_eq!(counted.0.load(Ordering::Relaxed), 1);
     assert_eq!(parser.parse("b").unwrap(), "tree of b");
-    assert_eq!(counted.0.load(Ordering::Relaxed), 3);
+    assert_eq!(counted.0.load(Ordering::Relaxed), 2);
     // A failure is not kept.
     assert!(parser.parse("").is_err() && parser.parse("").is_err());
-    assert_eq!(counted.0.load(Ordering::Relaxed), 5);
+    assert_eq!(counted.0.load(Ordering::Relaxed), 4);
     parser.forget();
     parser.parse("a").unwrap();
-    parser.parse_select_list("a").unwrap();
-    assert_eq!(counted.0.load(Ordering::Relaxed), 7);
+    assert_eq!(counted.0.load(Ordering::Relaxed), 5);
 }
 
 /// MG-REQ-0528: the disk of a folder is asked of the file system.

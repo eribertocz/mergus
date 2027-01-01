@@ -8,6 +8,8 @@ mod environments;
 mod file_tables;
 mod folder;
 mod identifiers;
+#[cfg(test)]
+mod kept;
 mod layout;
 mod limits;
 mod names;
@@ -18,6 +20,7 @@ mod pauta;
 mod properties;
 mod python;
 mod python_interpreter;
+mod readers;
 mod references;
 mod reuse;
 mod schedule;

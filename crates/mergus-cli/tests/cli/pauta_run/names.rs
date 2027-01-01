@@ -4,15 +4,9 @@ use mergus_ports::FileSystem;
 use mergus_ports::real::RealFileSystem;
 use serde_json::Value;
 
-use super::{events, model, removed, rules, seen, shop, source, told};
+use super::{events, external, model, removed, rules, seen, shop, source, told};
 use crate::new_rows_run::computed;
 use crate::support::{published_in, write};
-
-/// A declaration of the loaded table `name` with `columns`.
-#[cfg(test)]
-fn external(name: &str, columns: &str) -> String {
-    format!("pauta: 1\nname: {name}\nexternal: true\ncolumns: {{{columns}}}\n")
-}
 
 // size: one project whose tables have names of any language, from its connection to gold
 /// `Año`, a word of SQL and a name that starts with a digit go from a connection to gold. The
@@ -29,10 +23,8 @@ fn mg_req_0608_names_of_any_language() {
     let Some(root) = shop("pauta-names", tables, &statements) else {
         return;
     };
-    let year = external("raw.Año", "señal: int64, select: string");
-    write(&root.join("code/sources/Año.model.yaml"), &year);
-    let order = external("raw.order", "id: int64, Group: int64");
-    write(&root.join("code/sources/order.model.yaml"), &order);
+    external(&root, "Año", "señal: int64, select: string");
+    external(&root, "order", "id: int64, Group: int64");
     // `n` and a tilde of its own is the letter `ñ`.
     model(
         &root,
@@ -129,8 +121,7 @@ fn orders(name: &str) -> Option<std::path::PathBuf> {
         "INSERT INTO orders VALUES (1, 10), (2, 20)",
     ];
     let root = shop(name, "[tables.orders]\nkey = \"id\"\n", &statements)?;
-    let raw = external("raw.orders", "id: int64");
-    write(&root.join("code/sources/orders.model.yaml"), &raw);
+    external(&root, "orders", "id: int64");
     model(
         &root,
         "clean/orders",
@@ -176,8 +167,7 @@ fn mg_req_0387_declaration_names_the_table() {
         "erp",
         "[tables.orders]\nname = \"erp_orders\"\nkey = \"id\"\n",
     );
-    let raw = external("raw.erp_orders", "hidden: int64");
-    write(&root.join("code/sources/erp_orders.model.yaml"), &raw);
+    external(&root, "erp_orders", "hidden: int64");
     model(
         &root,
         "both",

@@ -192,6 +192,26 @@ pub struct Step {
     pub action: String,
     /// Why the step is needed.
     pub reason: String,
+    /// How far the lineage of the model can be trusted: `complete` when every table it comes from is known, back to raw, and only through SQL; `partial` when some way passes through Python or some part does not come from raw; `none` when nothing comes from raw (MG-REQ-1129).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lineage: Option<StepLineage>,
+    /// Why it is not complete, in one sentence that names the model and the line; absent when it is (MG-REQ-1129.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lineage_cause: Option<String>,
+}
+
+/// How far the lineage of the model can be trusted: `complete` when every table it comes from is known, back to raw, and only through SQL; `partial` when some way passes through Python or some part does not come from raw; `none` when nothing comes from raw (MG-REQ-1129).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StepLineage {
+    /// `complete`.
+    #[serde(rename = "complete")]
+    Complete,
+    /// `partial`.
+    #[serde(rename = "partial")]
+    Partial,
+    /// `none`.
+    #[serde(rename = "none")]
+    None,
 }
 
 /// A place in a project file.
@@ -232,6 +252,9 @@ pub struct CommandResult {
     /// `preview`: the rows of a step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<Preview>,
+    /// `test`: the examples tried, in the order of their models and of their declarations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub examples: Option<Vec<TriedExample>>,
     /// No command gives it: a project has no parameters since models are declarations.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameters: Option<Vec<DeclaredParameter>>,
@@ -250,6 +273,9 @@ pub struct CommandResult {
     /// `versions`: the versions of the store, the newest first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub versions: Option<Vec<StoreVersion>>,
+    /// `declare`: the declarations drafted, and the lines that one that exists does not have.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declared: Option<TablesDeclared>,
 }
 
 /// The lines that open the store in other programs, with no secret in them.
@@ -476,6 +502,24 @@ pub struct PythonEnvironment {
     pub bytes: Option<i64>,
 }
 
+/// One example of a model, tried with its code on the rows that it gives.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TriedExample {
+    /// The model.
+    pub model: String,
+    /// The name of the example.
+    pub name: String,
+    /// Where it is written.
+    pub location: Location,
+    /// Whether the code gave exactly the rows expected.
+    pub met: bool,
+    /// The rows that were expected and did not come, each as the declaration writes one.
+    pub missing: Vec<String>,
+    /// The rows that came and were not expected, each as the declaration writes one.
+    pub extra: Vec<String>,
+}
+
 /// The rows of a step.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -579,9 +623,50 @@ pub struct StoreVersion {
     pub run_id: Option<String>,
 }
 
+/// The declarations that Mergus drafts from what it knows.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TablesDeclared {
+    /// The declarations that are new or that change.
+    pub files: Vec<DeclaredFile>,
+    /// What is not known and was left out, one sentence each, for a person to say.
+    pub unknown: Vec<String>,
+    /// Whether the files were written: `false` with `--dry-run` and when nothing changes.
+    pub written: bool,
+}
+
+/// One declaration that is new or that changes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeclaredFile {
+    /// The name of the table.
+    pub table: String,
+    /// The path of the declaration, relative to the project root, with `/`.
+    pub file: String,
+    /// Whether the table had no declaration.
+    pub is_new: bool,
+    /// The whole text of the declaration.
+    pub text: String,
+    /// The lines that change; none when it is new.
+    pub lines: Vec<DeclaredLine>,
+}
+
+/// One line of a declaration that changes or is added.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeclaredLine {
+    /// The line in the new text, from 1.
+    pub line: i64,
+    /// What it said; absent for a line that is added.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    /// What it says.
+    pub after: String,
+}
+
 impl crate::Contract for MergusEvents {
     const NAME: &'static str = "mergus_events";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.5.0";
+    const SEMANTIC_VERSION: &'static str = "1.6.0";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_events/v1/schema.json");
 }

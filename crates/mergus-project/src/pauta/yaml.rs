@@ -54,6 +54,18 @@ pub struct Unread {
     pub why: Text,
 }
 
+/// `text` as YAML writes it: in quotes when it could be read as something else.
+pub fn quoted(text: &str) -> String {
+    let is_plain = |it: char| it.is_alphanumeric() || matches!(it, '_' | '.' | '/');
+    let starts = text.starts_with(|first: char| first.is_alphabetic());
+    let words = ["true", "false", "null"];
+    if starts && text.chars().all(is_plain) && !words.contains(&&*text.to_lowercase()) {
+        text.to_owned()
+    } else {
+        Value::from(text).to_string()
+    }
+}
+
 impl Node {
     /// The value of the key `key`, when it is a mapping that has it.
     pub fn get(&self, key: &str) -> Option<&Node> {
@@ -92,6 +104,36 @@ impl Node {
         match &self.written {
             Written::Bool(value) => Some(*value),
             _ => None,
+        }
+    }
+
+    /// What a scalar that is not empty says, as written.
+    pub fn scalar(&self) -> String {
+        match &self.written {
+            Written::Text(text) | Written::Number(text) => text.clone(),
+            _ => self.to_json().to_string(),
+        }
+    }
+
+    /// The value on one line, as `{ }` and `[ ]` write it.
+    pub fn on_one_line(&self) -> String {
+        match &self.written {
+            Written::Null => "null".to_owned(),
+            Written::Bool(value) => value.to_string(),
+            Written::Number(written) => written.clone(),
+            Written::Text(text) => quoted(text),
+            Written::List(items) => {
+                let items: Vec<String> = items.iter().map(Self::on_one_line).collect();
+                format!("[{}]", items.join(", "))
+            }
+            Written::Map(entries) => {
+                let pair = |entry: &Entry| {
+                    let value = entry.value.on_one_line();
+                    format!("{}: {value}", quoted(&entry.key))
+                };
+                let entries: Vec<String> = entries.iter().map(pair).collect();
+                format!("{{{}}}", entries.join(", "))
+            }
         }
     }
 

@@ -100,11 +100,13 @@ fn mg_req_0532_5_a_table_of_a_person_is_not_touched() {
     );
     let second = "SELECT order_id FROM stg_orders";
     let notes = "SELECT order_id FROM seed__notes";
-    for (schema, name, tables) in [
+    for (schema, name, tables, code) in [
         (
             "gold",
             "sales.second",
             [WrittenModel::sql("gold.sales.second", &[stg], &id, second)].as_slice(),
+            // A person may accept that a model takes it (MG-REQ-0668).
+            "MG-0661",
         ),
         (
             "raw",
@@ -113,6 +115,7 @@ fn mg_req_0532_5_a_table_of_a_person_is_not_touched() {
                 WrittenModel::external(seed, &id),
                 WrittenModel::sql("intermediate.reads_notes", &[seed], &id, notes),
             ],
+            "MG-0517",
         ),
     ] {
         a_person_makes(&root, &["store", schema, name]);
@@ -126,7 +129,7 @@ fn mg_req_0532_5_a_table_of_a_person_is_not_touched() {
         }
         let errors = refused(&root, &["run"]);
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert_eq!(errors[0].0, "MG-0517", "{errors:?}");
+        assert_eq!(errors[0].0, code, "{errors:?}");
         let refused_name = format!("{schema}.{name}");
         assert!(errors[0].1.contains(&refused_name), "{errors:?}");
         assert_kept(&root, &["store", schema, name]);

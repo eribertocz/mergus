@@ -23,8 +23,27 @@ pub struct Beside {
     /// Whether it replaces a stored intermediate that another environment wrote; without it such a
     /// table is left as it is, with its row (MG-REQ-0531.3).
     pub replaces_others: bool,
+    /// The results that are computed each time they are read: each is a view, and the rows written
+    /// to a table of its name are left out.
+    pub views: Vec<StoreView>,
+    /// The names that the commit takes although a table or a view of a person has them, because a
+    /// person accepted it (MG-REQ-0668).
+    pub takes: BTreeSet<String>,
     /// The publication it is; `None` for a commit that publishes nothing.
     pub publication: Option<Publication>,
+}
+
+/// A view of the store, for a model whose rows it does not keep (MG-REQ-0640.2). Its query names the
+/// tables of the store with their schema and without the store, which each reader attaches under its
+/// own name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoreView {
+    /// The name of the view, with its schema.
+    pub table: String,
+    /// Its query.
+    pub query: SqlText,
+    /// The tables that the query names.
+    pub reads: BTreeSet<String>,
 }
 
 /// One publication, as `mergus.publication` keeps it: one row for each environment.
@@ -56,6 +75,11 @@ impl Beside {
     /// Whether `table` is a result that the commit stores.
     pub(super) fn has(&self, table: &str) -> bool {
         self.stored.iter().any(|stored| stored.table() == table)
+    }
+
+    /// Whether `table` is a view that the commit makes.
+    pub(super) fn computes(&self, table: &str) -> bool {
+        self.views.iter().any(|view| view.table == table)
     }
 
     /// Writes what it is in the catalog `alias`, inside the open transaction of `connection`, and
@@ -153,6 +177,7 @@ fn write_rows(
             text(&row.fingerprint),
             text(&row.environment),
             bound(row.written_at),
+            text(&row.shape),
         ]
     });
     let values: Vec<SqlValue> = values.collect();

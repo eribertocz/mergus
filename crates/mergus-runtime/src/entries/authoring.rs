@@ -42,6 +42,25 @@ commands! {
     /// ```
     pub fn new_model(NewModelRequest) is NewModel;
 
+    /// Drafts the declaration of a model or of a loaded table (MG-REQ-0609).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let request = DeclareRequest::new([Argument::Positional("gold.nothing")]).unwrap();
+    /// let stopped = declare(ports, call, &request, listener).unwrap_err();
+    /// // No table of the project has that name.
+    /// assert_eq!(stopped.exit_code, 2);
+    /// # }) }
+    /// ```
+    pub fn declare(DeclareRequest) is Declare;
+
     /// Creates the file of a source (MG-REQ-1304).
     ///
     /// # Errors

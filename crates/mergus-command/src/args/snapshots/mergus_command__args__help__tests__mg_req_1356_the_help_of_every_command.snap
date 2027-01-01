@@ -12,6 +12,7 @@ Commands:
   backup verify    Check a copy of the project and its stores made while nothing was running.
   catalog move     Move the catalog and the history of Mergus between SQLite and PostgreSQL; the data stays where it is.
   catalog open     Write the lines that open the store in DuckDB and in Python.
+  declare          Draft the declaration of a model or a loaded table, or show what one that exists lacks.
   dev              Watch the project: after each save, check it and show the rows of the saved models; publish nothing.
   diff             Compare the current manifests of two environments: models, schema, schema gate, rows, tests and cost.
   doctor           Show the origin of each setting and where each secret reference resolves, never its value; with `--source`, check the indexes of that source.
@@ -39,6 +40,7 @@ Commands:
   schema           Print the description of a command, or of every command, in JSON.
   secret set       Store a secret read from standard input in the keychain.
   status           Show each table of the current manifest as healthy, warning or failing, with why.
+  test             Try the examples of the selected models on the rows they give; read no table and publish nothing.
   ui               Serve the interface of the project in a browser until Ctrl-C; whoever opens its address can see and do everything, as you.
   validate         Check the layout and the configuration of the project.
   versions         List the versions of the store: when each was written, what for and by whom.
@@ -153,6 +155,24 @@ Usage: mergus catalog open [<options>]
 Write the lines that open the store in DuckDB and in Python.
 
 Options:
+  --env <value>      The environment to work on. Default: `prod`.
+  --project <value>  The folder of the project, instead of the one found from here.
+  --json             Print events in JSON.
+  --quiet            Show only errors.
+  --verbose          Add a line per stage.
+  --lang <en|es>     The language of the text for a person.
+
+----
+Usage: mergus declare <declared> [<options>]
+
+Draft the declaration of a model or a loaded table, or show what one that exists lacks.
+
+Arguments:
+  <declared>  The table, such as `gold.sales`, or the file with its code. Required.
+
+Options:
+  --dry-run          Show what would change; write nothing.
+  --yes              Do not ask for confirmation.
   --env <value>      The environment to work on. Default: `prod`.
   --project <value>  The folder of the project, instead of the one found from here.
   --json             Print events in JSON.
@@ -477,6 +497,7 @@ Options:
   --retries-left <number>       The retries that follow this run.
   --force-schema                Publish despite the schema gate; needs `--reason`.
   --without <value>             A table to go on without in this run: its rows of before are used.
+  --accept <value>              A table whose change, which breaks who reads it, is accepted in this run.
   --reason <value>              Why the schema gate is forced, or why the run goes on without a table.
   --project <value>             The folder of the project, instead of the one found from here.
   --json                        Print events in JSON.
@@ -599,6 +620,23 @@ Options:
   --quiet            Show only errors.
   --verbose          Add a line per stage.
   --lang <en|es>     The language of the text for a person.
+
+----
+Usage: mergus test [<selection>...] [<options>]
+
+Try the examples of the selected models on the rows they give; read no table and publish nothing.
+
+Arguments:
+  <selection>...  The models to select: names, `tag:<tag>`, `path:<path>`; all by default.
+
+Options:
+  --exclude <selection>  The models to leave out of the selection.
+  --env <value>          The environment to work on. Default: `prod`.
+  --project <value>      The folder of the project, instead of the one found from here.
+  --json                 Print events in JSON.
+  --quiet                Show only errors.
+  --verbose              Add a line per stage.
+  --lang <en|es>         The language of the text for a person.
 
 ----
 Usage: mergus ui [<options>]

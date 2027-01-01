@@ -18,7 +18,7 @@ use crate::complete::{CompleteRaw, last_complete};
 use crate::file_current::texts;
 use crate::file_registry::FileStatus;
 use crate::raw_rows::METADATA;
-use crate::{RawError, TableLoads, TriggerCheck, keeps_raw, written};
+use crate::{RawError, TableLoads, TriggerCheck, written};
 
 #[cfg(test)]
 mod tests;
@@ -257,7 +257,7 @@ fn declared(configuration: &Configuration) -> BTreeMap<String, Read<'_>> {
             let names = table.raw();
             let keyed = !table.key.is_empty();
             let told = match file_location(source) {
-                _ if !keeps_raw(source) => Told::Never,
+                _ if !source.keeps_raw() => Told::Never,
                 Some(_) if !keyed => Told::ByFiles,
                 None if !keyed => Told::Never,
                 _ => Told::ByRows,

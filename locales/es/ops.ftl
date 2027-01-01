@@ -29,4 +29,6 @@ ops-inputs-last-checked = entradas comprobadas por última vez { $checked_at }, 
 ops-tests-warned = pruebas con advertencia: { $warned }
 ops-last-run-failed = la última ejecución, { $run_id }, falló
 ops-last-run-failed-with = la última ejecución, { $run_id }, falló: { $code }
-ops-no-polars-columns = no hay linaje de columnas para los pasos de Polars
+ops-no-python-columns = no hay linaje de columnas para los modelos de Python
+ops-unknown-status = el estado de ejecución `{ $status }` no se conoce
+ops-invalid-report = el informe de la ejecución no es válido: { $error }

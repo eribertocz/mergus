@@ -123,20 +123,6 @@ pub enum CommandError {
     Internal(Text),
 }
 
-impl From<SettingError> for CommandError {
-    fn from(error: SettingError) -> Self {
-        match error {
-            SettingError::InvalidSetting { origin, given } => {
-                Self::InvalidSetting { origin, given }
-            }
-            SettingError::InvalidUserConfig { path, message } => {
-                Self::InvalidUserConfig { path, message }
-            }
-            SettingError::Unreadable(why) => Self::Unreadable(why),
-        }
-    }
-}
-
 impl CommandError {
     /// Returns the `MG-####` code of the error.
     ///
@@ -263,6 +249,20 @@ impl Told for CommandError {
 }
 
 displayed!(CommandError);
+
+impl From<SettingError> for CommandError {
+    fn from(error: SettingError) -> Self {
+        match error {
+            SettingError::InvalidSetting { origin, given } => {
+                Self::InvalidSetting { origin, given }
+            }
+            SettingError::InvalidUserConfig { path, message } => {
+                Self::InvalidUserConfig { path, message }
+            }
+            SettingError::Unreadable(why) => Self::Unreadable(why),
+        }
+    }
+}
 
 /// The line of `error` when the catalog cannot say more about it.
 pub(crate) fn unexpected(error: &CommandError) -> Text {

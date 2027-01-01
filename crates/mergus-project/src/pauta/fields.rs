@@ -14,7 +14,7 @@ use super::fault::{Fault, Rule};
 use super::types::DataType;
 use super::yaml::Node;
 use super::{comparable, script};
-use crate::closest_name;
+use crate::{RAW, closest_name};
 
 /// The declarations of a project, by their names, which every reference writes the same way.
 pub(super) type Tables<'a> = BTreeMap<&'a str, &'a Declaration>;
@@ -159,11 +159,12 @@ fn inputs(own: &Declaration, tables: &Tables<'_>, found: &mut Found) {
     for input in &own.inputs {
         if !tables.contains_key(input.table.as_str()) {
             let near = closest_name(&input.table, tables.keys().copied());
-            let detail = text!(
-                "project-pauta-no-table",
-                input = &input.local,
-                table = &input.table
-            );
+            let (local, table) = (&input.local, &input.table);
+            let schema = table.split('.').next().unwrap_or_default();
+            let detail = match comparable(schema) == RAW {
+                true => text!("project-pauta-no-declaration", input = local, table),
+                false => text!("project-pauta-no-table", input = local, table),
+            };
             found.push((Rule::T101, input.line, detail.suggesting(near)));
         }
     }

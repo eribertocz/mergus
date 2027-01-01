@@ -4,7 +4,7 @@ use mergus_contracts::{Text, text};
 use mergus_ports::ResultColumn;
 
 use super::fault::{Fault, Rule};
-use super::{Column, DUCKDB, DataType, Declaration, PYTHON, comparable};
+use super::{Column, DUCKDB, DataType, Declaration, PYTHON, accepted_columns, comparable};
 
 impl Declaration {
     /// What this declaration asks for that no version of Mergus gives: an extension (`T211`), or
@@ -20,6 +20,14 @@ impl Declaration {
         if !self.external && !runs(DUCKDB) && !runs(PYTHON) {
             faults.push(self.fault(Rule::T201, "code", text!("project-pauta-no-engine")));
         }
+        for check in self.checks.iter().filter(|check| !check.code.is_empty()) {
+            if !check.code.iter().any(|code| code.engine == DUCKDB) {
+                faults.push(Fault {
+                    line: Some(check.line),
+                    ..self.fault(Rule::T201, "checks", text!("project-pauta-no-engine"))
+                });
+            }
+        }
         faults
     }
 
@@ -32,16 +40,12 @@ impl Declaration {
         let asked = [
             ("parts", self.parts.is_some()),
             ("history", self.history.is_some()),
-            ("stored", !self.stored),
-            ("checks", !self.checks.is_empty()),
-            ("examples", !self.examples.is_empty()),
             ("code", python.is_some_and(|code| !code.includes.is_empty())),
         ];
         let asked = asked.into_iter().filter(|(_, asks)| *asks);
         asked
             .map(|(field, _)| {
                 let shown = match field {
-                    "stored" => "stored: false",
                     "code" => "includes",
                     field => field,
                 };
@@ -63,10 +67,20 @@ impl Declaration {
 
     /// What is wrong in `given`, the columns of the external table of this declaration: one that
     /// is not there, or is there twice, `T204`, and one whose values do not fit in the declared
-    /// type, `T205`. The table may have more.
+    /// type, `T205`. The table may have more, and a name that Pauta does not take is the one that
+    /// its declaration has (MG-REQ-0609.7).
     #[must_use]
     pub fn check_external(&self, given: &[ResultColumn]) -> Vec<Fault> {
         let mut faults = Vec::new();
+        let accepted = accepted_columns(given.iter().map(|it| it.name.as_str()));
+        let given: Vec<ResultColumn> = given
+            .iter()
+            .zip(accepted)
+            .map(|(it, name)| ResultColumn {
+                name,
+                data_type: it.data_type.clone(),
+            })
+            .collect();
         for column in &self.columns {
             let same = |it: &&ResultColumn| comparable(&it.name) == comparable(&column.name);
             let mut found = given.iter().filter(same);

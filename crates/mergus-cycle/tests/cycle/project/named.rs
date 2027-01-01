@@ -91,9 +91,8 @@ fn mg_req_0532_5_a_name_that_a_person_took_is_refused() {
     machine.in_store(PROD, &taken);
     let refused = machine.refused();
     let codes: Vec<_> = refused.iter().map(|(code, _)| code.as_str()).collect();
-    assert_eq!(codes, ["MG-0517", "MG-0517"], "{refused:?}");
-    assert!(refused[0].1.contains("gold.shop.sales"), "{refused:?}");
-    assert!(refused[1].1.contains("raw.seed__codes"), "{refused:?}");
+    assert_eq!(codes, ["MG-0517"], "{refused:?}");
+    assert!(refused[0].1.contains("raw.seed__codes"), "{refused:?}");
     machine.in_store(
         PROD,
         &[
@@ -101,7 +100,7 @@ fn mg_req_0532_5_a_name_that_a_person_took_is_refused() {
             sql!("CREATE TABLE mergus_store.gold.\"shop.sales\" AS SELECT 9 AS id"),
         ],
     );
-    assert_eq!(machine.refused().len(), 2);
+    assert_eq!(machine.refused().len(), 1);
     // A run of `staging` writes in its own store, and only reads that of `prod`.
     machine.env = "staging";
     machine.in_store("staging", &[sql!("CREATE SCHEMA mergus_store.gold")]);

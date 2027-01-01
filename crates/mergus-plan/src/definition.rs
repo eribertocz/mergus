@@ -42,6 +42,15 @@ pub(crate) fn table_name(storage: Storage, model: &str, definition: &str) -> Str
     }
 }
 
+/// That table with its schema.
+pub(crate) fn place(storage: Storage, model: &str, definition: &str) -> String {
+    let table = table_name(storage, model, definition);
+    match table.contains('.') {
+        true => table,
+        false => format!("intermediate.{table}"),
+    }
+}
+
 /// The definition hash of every model of `graph`, upstream models first (MG-REQ-1201.1): the
 /// lowercase hexadecimal SHA-256 of the canonical JSON of the object `code`, `config` and
 /// `output_contract`, as in its fingerprint, and `upstream`, the local name of each upstream model

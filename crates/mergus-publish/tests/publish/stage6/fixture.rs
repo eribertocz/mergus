@@ -313,6 +313,8 @@ pub fn stage<'a>(
         replaces_others: true,
         breaches: Box::leak(Box::default()),
         older: Box::leak(Box::default()),
+        shapes: std::collections::BTreeMap::new(),
+        takes: Box::leak(Box::default()),
     }
 }
 

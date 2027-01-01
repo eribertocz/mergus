@@ -22,7 +22,6 @@ use mergus_ports::{
     Environment, FileSystem, PortError, SqlText, sql,
 };
 use mergus_project::ReadProject;
-use mergus_quality::Scope;
 use mergus_sim::{SimFileSystem, SimProcess};
 
 use super::candidate::{Rows, load, read_file};
@@ -215,7 +214,7 @@ fn mg_req_0818_every_column_of_a_candidate_is_profiled() {
         run_time: 0,
     };
     let count = outputs
-        .profile(connection.as_mut(), "orders", &rows(), &Scope::Full)
+        .profile(connection.as_mut(), "orders", &rows())
         .unwrap();
     assert_eq!(count, 3);
     assert_eq!(
@@ -277,6 +276,7 @@ pub(super) fn with_ports<T>(
         lease: None,
         breaches: &BTreeMap::new(),
         older: &BTreeMap::new(),
+        accepted: &std::collections::BTreeSet::new(),
         extracted: &BTreeMap::new(),
         named: &BTreeMap::new(),
         judge,

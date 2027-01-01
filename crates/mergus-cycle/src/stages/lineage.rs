@@ -3,14 +3,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_contracts::generated::mergus_plan_v1::Step;
-use mergus_plan::{ColumnLineage, InputColumn, LineageEntry, Plan, Storage, column_lineage};
+use mergus_plan::{
+    Cleared, ColumnLineage, InputColumn, LineageEntry, Plan, Storage, column_lineage,
+};
 use mergus_ports::{PortError, SqlParser};
 use mergus_project::{ReadModel, ReadProject, comparable};
 use mergus_publish::ResultRecord;
 use serde_json::{Map, Value, json};
 
-use super::Rows;
+use super::{Rows, RunProgress, Stage};
 use crate::compute::Described;
+use crate::{Adopted, Executed, RunError, Work};
 use crate::{CycleError, StepEnd, StepEvents};
 
 /// The names of the columns of the results of the models, and of the raw tables and seeds they
@@ -97,6 +100,25 @@ impl<E: StepEvents> StepEvents for Computed<'_, E> {
     fn tested(&mut self, record: &ResultRecord) {
         self.events.tested(record);
     }
+}
+
+/// Runs the steps of the plan `adopted`, which passed the gates, with `work`: how it ended, and
+/// the models whose step succeeded.
+pub(super) fn executed<P: RunProgress>(
+    stage: &Stage<'_, '_>,
+    (adopted, cleared): (&Adopted<'_>, &Cleared),
+    mut work: Work<'_>,
+    progress: &mut P,
+) -> Result<(Result<Executed, RunError>, Vec<String>), CycleError> {
+    let mut computed = Computed {
+        events: &mut *progress,
+        models: Vec::new(),
+    };
+    let run = stage.cycle;
+    let outcome = run.execute_with_events(adopted, cleared, &mut work, &mut computed);
+    let models = computed.models;
+    progress.executed()?;
+    Ok((outcome, models))
 }
 
 /// The models whose lineage the run of `plan` writes: those of `computed`, and, when it

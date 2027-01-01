@@ -193,7 +193,6 @@ ports-uv-failed = `uv` falló: { $detail }
 ports-why-process-id = identificador de proceso { $pid }
 ports-parser-not-open = el analizador de SQL no puede leer una instrucción: no está abierto
 ports-parser-cannot-read = el analizador de SQL no puede leer una instrucción: { $error }
-ports-no-select-list = este analizador no puede analizar una lista de selección
 
 ports-why-archive-unreadable = el archivo comprimido no se puede leer
 ports-said = { $said }

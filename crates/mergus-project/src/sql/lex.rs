@@ -2,6 +2,8 @@
 //! a statement means but not where a step starts, ends or has a comment, so the steps of a
 //! model are located on its tokens (MG-REQ-0671, MG-REQ-0677).
 
+use super::name::unquoted;
+
 /// What a token is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TokenKind {
@@ -48,6 +50,12 @@ impl Token {
     /// Whether the token is the keyword `word`, in any case.
     pub(crate) fn is_word(&self, text: &str, word: &str) -> bool {
         self.kind == TokenKind::Word && self.of(text).eq_ignore_ascii_case(word)
+    }
+
+    /// The name that the token is, without its quotes; `None` when it is none.
+    pub(crate) fn name(&self, text: &str) -> Option<String> {
+        let is_name = matches!(self.kind, TokenKind::Word | TokenKind::Quoted);
+        is_name.then(|| unquoted(self.of(text)))
     }
 
     /// Whether the token is the character `symbol`.

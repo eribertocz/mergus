@@ -1,5 +1,5 @@
-//! MG-REQ-0812: all tests of a table are compiled into one query that reads the data once
-//! and counts the violations of each test.
+//! MG-REQ-0812: all the checks of a table are compiled into one query that reads the data once
+//! and counts the bad rows of each check.
 
 use crate::common;
 
@@ -7,13 +7,13 @@ use std::collections::BTreeMap;
 
 use arrow::array::{Array, StringArray};
 use mergus_ports::{DatabaseConnection, SqlText, SqlValue, sql};
-use mergus_quality::{CompileError, QualityQuery, Relation, Scope, Test, compile};
-use serde_json::{Value, json};
+use mergus_quality::{CompileError, QualityQuery, Relation, compile};
+use serde_json::json;
 
 const SETUP: &str = "
-CREATE TABLE customers (id INTEGER);
+CREATE TABLE customers (id BIGINT);
 INSERT INTO customers VALUES (10), (11), (11);
-CREATE TABLE orders (id INTEGER, customer_id INTEGER, status VARCHAR, amount INTEGER,
+CREATE TABLE orders (id BIGINT, customer_id BIGINT, status VARCHAR, amount BIGINT,
     loaded_at TIMESTAMP, day DATE);
 INSERT INTO orders VALUES
     (1, 10, 'open', 5, TIMESTAMP '2026-11-28 12:00:00', DATE '2026-11-29'),
@@ -23,96 +23,81 @@ INSERT INTO orders VALUES
     (5, 10, NULL, 200, TIMESTAMP '2026-11-24 12:00:00', DATE '2026-11-24');
 ";
 
+const COLUMNS: [&str; 6] = [
+    "id: int64",
+    "customer_id: int64",
+    "status: string",
+    "amount: int64",
+    "loaded_at: timestamp",
+    "day: date",
+];
+
+const CHECKS: &str = "key: [id]
+checks:
+  - {type: allowed, column: status, values: [open, closed]}
+  - {type: range, column: amount, min: 0, max: 100}
+  - {type: reference, columns: [customer_id], to: {table: raw.customers, columns: [id]}}
+  - {type: rows, min: 6}
+";
+
 /// Run start times, in microseconds since 1970-01-01 00:00:00 UTC.
 const NOV_29_11H: i64 = 1_795_950_000_000_000;
 const NOV_29_13H: i64 = 1_795_957_200_000_000;
-const NOV_26_13H: i64 = 1_795_698_000_000_000;
 const NOV_30_0H: i64 = 1_795_996_800_000_000;
 const NOV_30_0H01: i64 = 1_795_996_860_000_000;
 
-/// The tests of the table, in the order of the results.
+/// The query of the checks of the table, then of `more`.
 #[cfg(test)]
-fn checks() -> [Value; 12] {
-    [
-        json!({ "not_null": "*ID" }),
-        json!({ "unique": "id" }),
-        json!({ "accepted_values": { "status": ["open", "closed"] } }),
-        common::expect("amount IS NULL OR amount BETWEEN 0 AND 100"),
-        json!({ "relationship": { "customer_id": "customers.id" } }),
-        common::expect("amount < 90 OR status = 'closed'"),
+fn query(more: &str, code: &[(&str, &str)]) -> QualityQuery {
+    let declaration = common::orders(&COLUMNS, &format!("{CHECKS}{more}"), code);
+    let watched = [
         json!({ "row_count_change": 10 }),
         json!({ "freshness": { "loaded_at": "1 day" } }),
-        json!({ "not_null": "status" }),
-        common::expect("loaded_at < $run_time AND CAST(loaded_at AS DATE) < $run_date"),
         json!({ "freshness": { "day": "1 day" } }),
-        common::expect("amount < 150 -- a note"),
-    ]
-}
-
-#[cfg(test)]
-fn query() -> QualityQuery {
-    let tests: Vec<Test> = checks().iter().map(common::test).collect();
+    ];
+    let tests = common::tests(&declaration, &watched);
     let name = ["main".to_owned(), "orders".to_owned()];
     let columns = ["id", "customer_id", "status", "amount", "loaded_at", "day"].map(str::to_owned);
-    let references = BTreeMap::from([(
-        "customers".to_owned(),
-        vec!["main".to_owned(), "customers".to_owned()],
-    )]);
+    let customers = vec!["main".to_owned(), "customers".to_owned()];
+    let references = BTreeMap::from([("raw.customers".to_owned(), customers)]);
     let relation = Relation {
         name: &name,
         columns: &columns,
         references: &references,
     };
-    let query = compile(&relation, &tests, &Scope::Full).unwrap().unwrap();
-    assert_eq!(compile(&relation, &[], &Scope::Full), Ok(None));
+    let query = compile(&relation, &tests).unwrap().unwrap();
+    assert_eq!(compile(&relation, &[]), Ok(None));
     let none = BTreeMap::new();
     let missing = Relation {
         references: &none,
         ..relation
     };
-    let error = compile(&missing, &tests, &Scope::Full).unwrap_err();
-    assert_eq!(
-        error,
-        CompileError::MissingReference {
-            model: "customers".to_owned()
-        }
-    );
+    let error = compile(&missing, &tests).unwrap_err();
+    let table = "raw.customers".to_owned();
+    assert_eq!(error, CompileError::MissingReference { table });
+    assert!(error.to_string().contains("`raw.customers`"), "{error}");
     query
 }
 
 #[test]
 fn mg_req_0812_single_pass_per_table() {
-    let query = query();
-    assert_eq!(
-        query.sql.as_str().matches("\"orders\"").count(),
-        1,
-        "{}",
-        query.sql
-    );
-    for written in ["'open'", "$run_date", "$run_time"] {
-        assert!(
-            !query.sql.as_str().contains(written),
-            "values are bound: {}",
-            query.sql
-        );
+    let query = query("", &[]);
+    for written in ["'open'", "100"] {
+        let bound = !query.sql.as_str().replace("* 100.0", "").contains(written);
+        assert!(bound, "values are bound: {}", query.sql);
     }
     let mut connection = common::connection(SETUP);
     let mut run =
         |time, published| common::counts(&mut connection, &query, &query.bind(time, published));
-    assert_eq!(
-        run(NOV_29_11H, Some(4)),
-        [2, 2, 1, 2, 1, 2, 1, 0, 1, 0, 0, 1, 5]
-    );
+    // The key, its column, the four checks and the three that are watched, then the rows.
+    assert_eq!(run(NOV_29_11H, Some(4)), [2, 1, 1, 2, 1, 1, 1, 0, 0, 5]);
     // The time of day decides `freshness`: the newest `loaded_at` is 2026-11-28 12:00.
     assert_eq!(run(NOV_29_13H, Some(5))[6..8], [0, 1]);
     assert_eq!(run(NOV_29_11H, None)[6], 0);
-    // `$run_time` and `$run_date` are bound in `expect`: two rows are loaded after the run,
-    // and one on the day of the run.
-    assert_eq!(run(NOV_26_13H, Some(5))[9], 3);
     // A `DATE` is midnight UTC: the newest `day`, 2026-11-29, is one day old at midnight.
-    assert_eq!(run(NOV_30_0H, Some(5))[10], 0);
-    assert_eq!(run(NOV_30_0H01, Some(5))[10], 1);
-    // The plan scans `orders` once, and `customers` once for the relationship.
+    assert_eq!(run(NOV_30_0H, Some(5))[8], 0);
+    assert_eq!(run(NOV_30_0H01, Some(5))[8], 1);
+    // The plan scans `orders` once, and `customers` once for the reference.
     let plan = explain(
         &mut connection,
         &query.sql,
@@ -120,6 +105,22 @@ fn mg_req_0812_single_pass_per_table() {
     );
     assert_eq!(plan.matches("orders").count(), 1, "{plan}");
     assert_eq!(plan.matches("customers").count(), 1, "{plan}");
+}
+
+/// Each check that is a query reads the table once more, in the same query.
+#[test]
+fn mg_req_0812_a_query_of_a_person_reads_the_table_by_itself() {
+    let more = "  - {type: query, name: big, code: {duckdb: big.sql}}\n";
+    let query = query(
+        more,
+        &[("big.sql", "SELECT * FROM result WHERE amount > 50")],
+    );
+    let mut connection = common::connection(SETUP);
+    let values = query.bind(NOV_29_11H, Some(4));
+    let counts = common::counts(&mut connection, &query, &values);
+    assert_eq!(counts, [2, 1, 1, 2, 1, 1, 2, 1, 0, 0, 5]);
+    let plan = explain(&mut connection, &query.sql, &values);
+    assert_eq!(plan.matches("orders").count(), 2, "{plan}");
 }
 
 #[cfg(test)]

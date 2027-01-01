@@ -50,6 +50,16 @@ impl Output<'_> {
         !self.handed.zones.is_empty()
     }
 
+    /// Hands over now what the command holds, before it takes it again.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the warning of what it left behind cannot be written.
+    pub(crate) fn hand_over(&mut self) -> Result<(), CommandError> {
+        let left = self.hand_over_done();
+        self.left_behind(&left)
+    }
+
     /// Removes the leases, then the scratch directories and the run locks (MG-REQ-1102.6);
     /// returns the warnings of what failed, each naming what it left behind.
     pub(super) fn hand_over_done(&mut self) -> Vec<Diagnostic> {

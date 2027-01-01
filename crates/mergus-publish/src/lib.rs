@@ -48,6 +48,7 @@
 
 #![forbid(unsafe_code)]
 
+mod checksum;
 mod freshness;
 mod lease;
 mod manifest_chain;
@@ -61,6 +62,7 @@ mod schema_gate;
 mod stage6;
 mod work_zone;
 
+pub use checksum::{Checksummed, file_checksum};
 pub use freshness::{
     FRESH_WITHOUT_RAW, FreshTable, Judged, Lineage, Readers, add, breach_findings, breaches,
     fresh_tables, fresh_without_raw, in_breach, judge, with_loads,
@@ -83,12 +85,13 @@ pub use prod_store::{
 };
 pub use publish::{
     BuiltSummary, CHECK_OMITTED, CHECK_TIME_LIMIT, Candidate, CheckEvent, CheckResult,
-    CheckSession, CheckStatus, Documents, Ending, ExpireError, GOLD_STORAGE, GoldTable, Guarantee,
-    Integrity, Intermediate, OmitCause, OmittedCheck, PinnedTable, Previous, PublicationChecks,
-    PublicationStep, PublicationStore, PublishError, Published, Results, SUMMARY_GRAIN,
-    SUMMARY_MEMBER_MISSING, Stage6, Summaries, SummaryPlan, SummaryRows, TableMode, TableTests,
-    UNSTORABLE_TYPE, Verified, expire_gold, finish_left, gold_capabilities, guarantee, pin_sources,
-    plan_levels, publish, run_checks, table_level, test_candidates,
+    CheckSession, CheckStatus, Documents, Ending, ExpireError, GOLD_STORAGE, GoldGuarantee,
+    GoldTable, Guarantee, Integrity, Intermediate, IntermediateRows, OmitCause, OmittedCheck,
+    PinnedTable, Previous, PublicationChecks, PublicationStep, PublicationStore, PublishError,
+    Published, Results, SUMMARY_GRAIN, SUMMARY_MEMBER_MISSING, Stage6, Summaries, SummaryPlan,
+    SummaryRows, TableMode, TableTests, UNSTORABLE_TYPE, Verified, expire_gold, finish_left,
+    gold_capabilities, gold_guarantees, guarantee, pin_sources, plan_levels, publish, run_checks,
+    table_level, test_candidates,
 };
 pub use result_tests::{ResultRecord, ResultTests, ResultVerdict, TestedResult};
 pub use schema_gate::{

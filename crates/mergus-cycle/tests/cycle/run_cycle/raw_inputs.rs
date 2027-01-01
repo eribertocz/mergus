@@ -194,6 +194,7 @@ fn raw_reads() -> Vec<SqlRead> {
     ]
     .into_iter()
     .map(|(name, table, columns)| SqlRead {
+        named: std::collections::BTreeMap::new(),
         name: name.to_owned(),
         table: table.to_owned(),
         columns: Arc::new(Schema::new(columns)),

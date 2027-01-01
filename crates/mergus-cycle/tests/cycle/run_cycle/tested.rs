@@ -40,7 +40,7 @@ impl ResultTests for Named {
         let blocked = (self.blocks == Some(model)).then(|| StepFailure {
             rule: None,
             name: model.to_owned(),
-            code: Some("MG-0804"),
+            code: Some("MG-0660"),
             message: Text::verbatim("blocked"),
         });
         Ok(ResultVerdict {
@@ -183,7 +183,7 @@ fn mg_req_0803_3_a_result_a_test_blocks_is_not_read_and_not_reused() {
     let Err(RunError::Step(failure)) = ended else {
         panic!("{ended:?}");
     };
-    assert_eq!(failure.code, Some("MG-0804"));
+    assert_eq!(failure.code, Some("MG-0660"));
     let expected = [
         "start intermediate.stg_orders",
         "end intermediate.stg_orders",

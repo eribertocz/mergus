@@ -209,7 +209,7 @@ fn mg_req_0630_sql_model_runs_as_written() {
     // Only its rows say which columns a `PIVOT` without values gives.
     reads(
         &root,
-        "pivoted_by_its_rows",
+        "pivoted_without_a_column",
         "day: date, a: int64",
         "PIVOT orders ON kind USING max(id) GROUP BY day",
     );

@@ -10,8 +10,9 @@ use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use mergus_ports::{CancelToken, FileSystem, Message, PortError, message};
 
+use mergus_publish::Checksummed;
+
 use super::RunError;
-use super::checksum::Checksummed;
 use super::limits::{Meter, StepWatch};
 
 /// What [`copy_result`] wrote.

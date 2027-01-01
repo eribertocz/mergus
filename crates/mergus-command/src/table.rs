@@ -147,6 +147,13 @@ pub const LANGUAGES: [&str; 2] = ["en", "es"];
 pub const PRINTED_ALONE: [(&str, &str); 3] =
     [(MANIFEST, PORT), (MANIFEST, NO_OPEN), (MANIFEST, LANG)];
 
+/// The option of `run` that accepts the change of a table that breaks who reads it
+/// (MG-REQ-0668.1).
+pub const ACCEPT: &str = "--accept";
+
+/// The table or the file that `declare` drafts the declaration of (MG-REQ-0609).
+pub const DECLARED: &str = "declared";
+
 /// The positional words of a selection (MG-REQ-1305).
 pub const SELECTION: &str = "selection";
 
@@ -172,6 +179,9 @@ const RUN_STATUS_EXIT_CODES: [u8; 5] = [0, 1, 3, 7, 10];
 /// (MG-REQ-0748.6).
 const SCHEDULE_EXIT_CODES: [u8; 4] = [0, 1, 7, 10];
 
+/// The exit codes of `test`: 2 when an example is not met (MG-REQ-0660.1), 7 when cancelled.
+const TEST_EXIT_CODES: [u8; 5] = [0, 1, 2, 7, 10];
+
 /// The exit codes of `audit verify` and `backup verify`: 6 when a chain breaks
 /// (MG-REQ-1054.4) or the copied project is not valid (MG-REQ-1551.4).
 const AUDIT_EXIT_CODES: [u8; 4] = [0, 1, 6, 10];
@@ -193,6 +203,8 @@ pub enum Command {
     CatalogMove,
     /// `mergus catalog open` (MG-REQ-0544.4).
     CatalogOpen,
+    /// `mergus declare` (MG-REQ-0609).
+    Declare,
     /// `mergus dev` (MG-REQ-1308).
     Dev,
     /// `mergus diff` (MG-REQ-1221).
@@ -247,6 +259,8 @@ pub enum Command {
     SecretSet,
     /// `mergus status` (MG-REQ-1121).
     Status,
+    /// `mergus test` (MG-REQ-0660.1).
+    Test,
     /// `mergus ui` (MG-REQ-1430).
     Ui,
     /// `mergus validate` (MG-REQ-1345).
@@ -258,7 +272,7 @@ pub enum Command {
 }
 
 /// Every command, sorted by name (MG-REQ-1348).
-pub const ALL: [Command; 38] = [
+pub const ALL: [Command; 40] = [
     Command::AddSource,
     Command::Audit,
     Command::AuditVerify,
@@ -266,6 +280,7 @@ pub const ALL: [Command; 38] = [
     Command::BackupVerify,
     Command::CatalogMove,
     Command::CatalogOpen,
+    Command::Declare,
     Command::Dev,
     Command::Diff,
     Command::Doctor,
@@ -293,6 +308,7 @@ pub const ALL: [Command; 38] = [
     Command::Schema,
     Command::SecretSet,
     Command::Status,
+    Command::Test,
     Command::Ui,
     Command::Validate,
     Command::Versions,
@@ -300,7 +316,7 @@ pub const ALL: [Command; 38] = [
 ];
 
 /// The names of every command, sorted.
-pub const NAMES: [&str; 38] = [
+pub const NAMES: [&str; 40] = [
     "add source",
     "audit",
     "audit verify",
@@ -308,6 +324,7 @@ pub const NAMES: [&str; 38] = [
     "backup verify",
     "catalog move",
     "catalog open",
+    "declare",
     "dev",
     "diff",
     "doctor",
@@ -335,6 +352,7 @@ pub const NAMES: [&str; 38] = [
     "schema",
     "secret set",
     "status",
+    "test",
     "ui",
     "validate",
     "versions",
@@ -577,6 +595,32 @@ const LS: [Argument; 8] = [
     GLOBAL[3],
 ];
 
+/// The models whose examples are tried, all without one (MG-REQ-0660.1).
+const TEST: [Argument; 8] = [
+    SELECTED,
+    EXCLUDED,
+    ENVIRONMENT,
+    PROJECT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+    GLOBAL[3],
+];
+
+/// The table, or the file with its code, whose declaration is drafted, `--dry-run`, which writes
+/// nothing, and `--yes`, which does not ask (MG-REQ-0609).
+const DECLARE: [Argument; 9] = [
+    positional(DECLARED, true),
+    flag(DRY_RUN),
+    flag(YES),
+    ENVIRONMENT,
+    PROJECT,
+    GLOBAL[0],
+    GLOBAL[1],
+    GLOBAL[2],
+    GLOBAL[3],
+];
+
 const CATALOG_MOVE: [Argument; 9] = [
     Argument {
         values: &KINDS,
@@ -667,8 +711,9 @@ const RETRIES: Argument = integer(option(RETRIES_LEFT, None));
 
 /// What `run` and `backfill` share with `plan`, then the limits and the key (MG-REQ-0710.1),
 /// then the retries that follow it (MG-REQ-0736.2), then what only `run` takes: forcing the
-/// schema gate (MG-REQ-0233.1) and going on without a table (MG-REQ-0755.1).
-const RUN: [Argument; 17] = [
+/// schema gate (MG-REQ-0233.1), going on without a table (MG-REQ-0755.1) and accepting a change that breaks
+/// who reads a table (MG-REQ-0668).
+const RUN: [Argument; 18] = [
     SELECTED,
     EXCLUDED,
     PARALLEL,
@@ -682,6 +727,10 @@ const RUN: [Argument; 17] = [
     Argument {
         repeatable: true,
         ..option(WITHOUT, None)
+    },
+    Argument {
+        repeatable: true,
+        ..option(ACCEPT, None)
     },
     option(REASON, None),
     PROJECT,
@@ -950,6 +999,7 @@ impl Command {
             Self::BackupVerify => "command-summary-backup-verify",
             Self::CatalogMove => "command-summary-catalog-move",
             Self::CatalogOpen => "command-summary-catalog-open",
+            Self::Declare => "command-summary-declare",
             Self::Dev => "command-summary-dev",
             Self::Diff => "command-summary-diff",
             Self::Doctor => "command-summary-doctor",
@@ -977,6 +1027,7 @@ impl Command {
             Self::Schema => "command-summary-schema",
             Self::SecretSet => "command-summary-secret-set",
             Self::Status => "command-summary-status",
+            Self::Test => "command-summary-test",
             Self::Ui => "command-summary-ui",
             Self::Validate => "command-summary-validate",
             Self::Versions => "command-summary-versions",
@@ -1001,6 +1052,8 @@ impl Command {
             (Self::Versions, TABLE) => "command-purpose-versions-table",
             (_, LOADED) => "command-purpose-loaded",
             (_, WITHOUT) => "command-purpose-without",
+            (_, ACCEPT) => "command-purpose-accept",
+            (_, DECLARED) => "command-purpose-declared",
             (Self::Mv, TABLE) => "command-purpose-mv-table",
             (_, NEW_NAME) => "command-purpose-new-name",
             (Self::NewModel, "name") => "command-purpose-new-model-name",
@@ -1071,6 +1124,7 @@ impl Command {
             Self::Audit => &AUDIT,
             Self::AuditVerify => &AUDIT_VERIFY,
             Self::Backfill => &BACKFILL,
+            Self::Declare => &DECLARE,
             Self::Dev => &DEV,
             Self::Diff => &DIFF,
             Self::Doctor => &DOCTOR,
@@ -1097,6 +1151,7 @@ impl Command {
             Self::Schema => &SCHEMA,
             Self::SecretSet => &SECRET_SET,
             Self::Status => &STATUS,
+            Self::Test => &TEST,
             Self::Ui => &UI,
             Self::Validate => &VALIDATE,
             Self::Versions => &VERSIONS,
@@ -1113,6 +1168,7 @@ impl Command {
             Self::Rollback => &ROLLBACK_EXIT_CODES,
             Self::RunStatus => &RUN_STATUS_EXIT_CODES,
             Self::Schedule => &SCHEDULE_EXIT_CODES,
+            Self::Test => &TEST_EXIT_CODES,
             _ => &EXIT_CODES,
         }
     }
@@ -1154,6 +1210,7 @@ impl Command {
                 | Self::Backfill
                 | Self::CatalogMove
                 | Self::CatalogOpen
+                | Self::Declare
                 | Self::Dev
                 | Self::Diff
                 | Self::Lineage

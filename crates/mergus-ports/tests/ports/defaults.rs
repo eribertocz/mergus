@@ -11,7 +11,7 @@ use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
     FileSystem, LoadedExtension, Message, ObjectStore, PortError, PostgresSource, Process,
-    ProcessCommand, ProcessOutput, Random, SessionLimit, SqlParser, SqlText, SqlValue, sql,
+    ProcessCommand, ProcessOutput, Random, SessionLimit, SqlText, SqlValue, sql,
 };
 
 /// Implements only what each port requires.
@@ -70,12 +70,6 @@ impl FileSystem for Bare {
 impl Process for Bare {
     fn run(&self, _: &ProcessCommand) -> Result<ProcessOutput, PortError> {
         Err(PortError::Failed(Message::said("no program")))
-    }
-}
-
-impl SqlParser for Bare {
-    fn parse(&self, sql: &str) -> Result<String, PortError> {
-        Ok(sql.to_owned())
     }
 }
 
@@ -185,10 +179,9 @@ fn mg_req_0118_a_file_system_never_seems_to_have_done_what_it_cannot() {
 }
 
 #[test]
-fn mg_req_0688_5_a_process_and_a_parser_say_what_they_cannot_do() {
+fn mg_req_0688_5_a_process_says_what_it_cannot_do() {
     let unconfined = Process::confinement(&Bare).unwrap_err();
     assert!(matches!(unconfined, PortError::Unconfined(_)));
-    assert!(Bare.parse_select_list("a + b").is_err());
 }
 
 #[test]

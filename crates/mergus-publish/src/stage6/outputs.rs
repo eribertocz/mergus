@@ -11,8 +11,8 @@ use mergus_plan::StepFailure;
 use mergus_ports::{Clock, DatabaseConnection};
 use mergus_project::ReadProject;
 use mergus_quality::{
-    DEFAULT_FAILING_ROWS_SAMPLE, Gate, Monitor, ProfileColumn, QualityQuery, Scope, TestResult,
-    compile_profile, compile_sample, freshness, has_min_max, profile_scope, volume,
+    DEFAULT_FAILING_ROWS_SAMPLE, Gate, Monitor, ProfileColumn, QualityQuery, TestResult,
+    compile_profile, compile_sample, freshness, has_min_max, volume,
 };
 use mergus_security::{PiiKey, PiiLabel, TableLabels};
 use serde_json::{Map, Value};
@@ -116,7 +116,7 @@ impl Outputs<'_> {
     ) -> Result<(), StepFailure> {
         let mut counts = BTreeMap::new();
         for (table, rows) in written {
-            let count = self.profile(connection, &table.model, rows, &Scope::Full)?;
+            let count = self.profile(connection, &table.model, rows)?;
             counts.insert(table.model.as_str(), count);
         }
         if gate.blocks() {
@@ -156,14 +156,9 @@ impl Outputs<'_> {
             if result.failing_rows == 0 {
                 continue;
             }
-            let compiled = compile_sample(
-                &table.relation,
-                &entry.check.test,
-                &table.scope,
-                table.key,
-                self.sample,
-            )
-            .map_err(|error| failure(table.model, INTERNAL, error.text()))?;
+            let compiled =
+                compile_sample(&table.relation, &entry.check.test, table.key, self.sample)
+                    .map_err(|error| failure(table.model, INTERNAL, error.text()))?;
             let Some(query) = compiled else {
                 continue;
             };
@@ -212,7 +207,7 @@ impl Outputs<'_> {
     }
 
     /// Profiles every column of the candidate of `model`, loaded as the table `model`, over
-    /// the rows of `scope`, and reports each column (MG-REQ-0818); returns its row count.
+    /// all its rows, and reports each column (MG-REQ-0818); returns its row count.
     ///
     /// # Errors
     ///
@@ -222,7 +217,6 @@ impl Outputs<'_> {
         connection: &mut dyn DatabaseConnection,
         model: &str,
         rows: &Rows,
-        scope: &Scope,
     ) -> Result<i64, StepFailure> {
         let fields = rows.schema.fields();
         let columns: Vec<ProfileColumn<'_>> = fields
@@ -233,7 +227,7 @@ impl Outputs<'_> {
                     && self.labels(model, field.name()).is_empty(),
             })
             .collect();
-        let query = compile_profile(&[model.to_owned()], &columns, scope);
+        let query = compile_profile(&[model.to_owned()], &columns);
         let batches = connection
             .query_arrow(&query.sql, &query.bind(self.run_time, None))
             .map_err(|error| storage(model, error.text()))?;
@@ -251,7 +245,6 @@ impl Outputs<'_> {
             let profile = ColumnProfile {
                 model: model.to_owned(),
                 column: column.name.to_owned(),
-                scope: profile_scope(scope),
                 row_count,
                 null_count: integer(batch, at, model)?,
                 distinct_count: integer(batch, at + 1, model)?,

@@ -10,6 +10,13 @@ Check, mark, verify and roll back the state of a project.
   the version of new ones. Operations carries its own (MG-REQ-0536.4).
 - Moves the catalog of a store between SQLite and PostgreSQL with `Moving`, and operations with it,
   without moving a data file; both sides are compared before the project changes (MG-REQ-0535).
+- Renames a table with `Renamed` and `Renaming`: its declaration, those that read it and, for a loaded
+  one, its rows in the store, all or nothing (MG-REQ-0390).
+- Drafts the declaration of a table with `Declaring`: a model from its code, a loaded table from what
+  its load gave. It says what it does not know, and gives the lines that one that exists would change
+  (MG-REQ-0609).
+- Compares what two environments published with `diff` (MG-REQ-1221), each change with its class,
+  from `change_classes` (MG-REQ-1204.3).
 - Lists the secret references of the files of a project with `references` (MG-REQ-1008).
 - Walks the hash chains: `audit_chain` the audit lines, `environment_chain` the manifests of
   one environment (MG-REQ-1054).

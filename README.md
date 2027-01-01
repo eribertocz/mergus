@@ -152,10 +152,31 @@ GROUP BY order_date
 - `columns` says the types of the result. If the code gives another, the run stops and says the
   `CAST` to write.
 - A table loaded from a source is `raw.<table>`, and its own declaration has `external: true`.
+- `stored: false` keeps no table: the step is computed each time that it is read, which is how a
+  model of `intermediate` is drafted. A model of gold is always stored.
+- `checks` say what the rows must be, and `examples` what the code gives for rows that are written in
+  the declaration. A run that breaks one publishes nothing.
 - When and how a model runs (`every`, `fresh`, `wall_time`, `memory` and others) is in the
   `mergus.toml` of its folder. None of it changes the result, so changing it computes nothing again.
 
-`mergus new model <name>` writes both files. `mergus mv <table> <new name>` renames a table: its
+Tables go through three layers, which other tools call by other names:
+
+| Mergus | dbt | Databricks | What it holds |
+|---|---|---|---|
+| `raw` | sources | bronze | what the sources gave, as they gave it |
+| `intermediate` | staging, intermediate | silver | the steps that clean and join |
+| `gold` | marts | gold | what is published |
+
+An intermediate model that reads gold works, and `mergus validate` warns of it.
+
+`mergus new model <name>` writes both files. With the code alone, `mergus declare <table or file>`
+drafts the declaration: the tables that it reads and the types of its columns, as DuckDB gives them.
+The first load of a table that a model reads writes its declaration too. What is not known is said,
+never guessed, and a declaration that exists changes only when you confirm its lines. `mergus test`
+tries the examples of the models without reading any data.
+
+A run stops before it publishes a change that breaks who reads a table, such as a column that is
+removed, and says who reads it: `mergus run --accept <table>` goes on, and it is written who did. `mergus mv <table> <new name>` renames a table: its
 declaration, those that read it and, for a loaded table, the table in the store with its history,
 all or nothing; `--dry-run` shows what would change.
 

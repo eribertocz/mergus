@@ -348,6 +348,8 @@ fn mg_req_0757_4_plan_and_why_say_that_nothing_changed() {
         model: "gold.a".to_owned(),
         action: action.to_owned(),
         reason: "r".to_owned(),
+        lineage: None,
+        lineage_cause: None,
     };
     let last = |steps: &[Step]| super::plan::steps(&plan, steps).pop().unwrap().to_string();
     let unchanged = "nothing changed: no model is to be computed";

@@ -5,7 +5,7 @@ use mergus_contracts::{Text, text};
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_plan::{ColumnLineage, Gate, GateError, InputColumn, LineageEntry};
-use mergus_project::Source;
+use mergus_project::{Source, accepted_columns};
 
 use crate::{ModelPii, PiiDecisions, PiiEntry, PiiLabel};
 
@@ -205,9 +205,13 @@ fn raw_labels(sources: &[Source]) -> BTreeMap<String, TableLabels> {
             };
             for (column, decision) in decisions.table(table) {
                 if let Some(label) = decision.label() {
-                    let column = column.to_lowercase();
-                    labels.names.insert(column.clone());
-                    labels.columns.entry(column).or_default().insert(label);
+                    // The code reads it by the name that its declaration has (MG-REQ-0609.7).
+                    let declared = accepted_columns([column.as_str()]);
+                    for column in declared.into_iter().chain([column]) {
+                        let column = column.to_lowercase();
+                        labels.names.insert(column.clone());
+                        labels.columns.entry(column).or_default().insert(label);
+                    }
                 }
             }
             let name = format!("raw.{}", source.raw_name(table)).to_lowercase();

@@ -2,19 +2,26 @@
 //! declaration, of its names and of its SQL does to a run. The tests skip when the DuckDB
 //! extensions are not cached and cannot be downloaded and `CI` is unset.
 
+mod breaking;
+mod conformance;
+mod declared;
+mod examples;
+mod kept;
+mod layers;
 mod locks;
 mod names;
 mod renames;
 mod sql;
+mod trust;
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::FileSystem;
 use mergus_ports::real::RealFileSystem;
+use mergus_ports::{DatabaseConnection, FileSystem, SqlText};
 use serde_json::Value;
 
 use crate::new_rows_run::in_shop;
-use crate::support::{has_extensions, mergus, new_project, texts, write};
+use crate::support::{has_extensions, mergus, new_project, store_of, texts, write};
 
 /// A new project for the test `name` whose connection `shop` loads what `tables` of its file, a
 /// line of `code/sources/shop.toml` each, says; `None` skips the test.
@@ -44,6 +51,13 @@ fn model(root: &Path, path: &str, text: &str, sql: &str) {
     write(&code, sql);
     let text = format!("pauta: 1\n{text}code: {{duckdb: '{file}.sql'}}\n");
     write(&path.with_file_name(format!("{file}.model.yaml")), &text);
+}
+
+/// Writes the declaration of the loaded table `raw.<name>` of `root`, with `columns`.
+#[cfg(test)]
+fn external(root: &Path, name: &str, columns: &str) {
+    let text = format!("pauta: 1\nname: raw.{name}\nexternal: true\ncolumns: {{{columns}}}\n");
+    write(&root.join(format!("code/sources/{name}.model.yaml")), &text);
 }
 
 /// Removes the file or the folder at `path` of `root`.
@@ -105,6 +119,29 @@ fn seen(root: &Path, table: &str) -> Vec<Vec<String>> {
     let mut rows: Vec<Vec<String>> = texts(preview).into_iter().map(cells).collect();
     rows.sort();
     rows
+}
+
+/// The one number that `query` gives in the store of `root`, which DuckDB alone reads.
+#[cfg(test)]
+fn number(root: &Path, query: &str) -> i64 {
+    let (mut session, alias) = store_of(root);
+    session
+        .execute(&SqlText::external(format!("USE \"{alias}\"")), &[])
+        .unwrap();
+    first(session.as_mut(), query)
+}
+
+/// The first number of the rows of `query`.
+#[cfg(test)]
+fn first(session: &mut dyn DatabaseConnection, query: &str) -> i64 {
+    use arrow::array::AsArray as _;
+    use arrow::compute::cast;
+    use arrow::datatypes::{DataType, Int64Type};
+
+    let query = SqlText::external(query.to_owned());
+    let rows = session.query_arrow(&query, &[]).unwrap();
+    let number = cast(rows[0].column(0), &DataType::Int64).unwrap();
+    number.as_primitive::<Int64Type>().value(0)
 }
 
 /// The first two cells of each of `told`: its code and its rule.

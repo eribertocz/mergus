@@ -220,9 +220,9 @@ fn mg_req_0367_origin_shape() {
     assert_eq!(
         list(a, "checks"),
         [
-            (&json!({"unique": ["id"]}), &file(path, 9)),
-            (&json!({"not_null": "id"}), &file(path, 5)),
-            (&json!({"not_null": "note\\[x"}), &file(path, 6)),
+            (&json!("key: [id]"), &file(path, 9)),
+            (&json!("id: {required: true}"), &file(path, 5)),
+            (&json!("\"note[x\": {required: true}"), &file(path, 6)),
         ]
     );
     let decisions = json!({
@@ -232,7 +232,7 @@ fn mg_req_0367_origin_shape() {
     assert_eq!(single(a, "pii"), (&decisions, &file(path, 4)));
     let one = of(&models, "gold.one");
     let tests: Vec<&Value> = list(one, "checks").into_iter().map(|it| it.0).collect();
-    assert_eq!(tests, [&json!({"one_row": true})]);
+    assert_eq!(tests, [&json!("key: []")]);
 }
 
 #[test]

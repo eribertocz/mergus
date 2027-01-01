@@ -6,6 +6,8 @@ mod change_classification;
 #[cfg(test)]
 mod copies;
 #[cfg(test)]
+mod declaring;
+#[cfg(test)]
 mod diff;
 #[cfg(test)]
 mod ending;

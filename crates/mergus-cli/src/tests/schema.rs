@@ -9,7 +9,7 @@ use mergus_ports::FileSystem as _;
 use super::{PROJECT, mergus, project};
 
 /// Every command of the binary, sorted by name.
-const COMMANDS: [&str; 38] = [
+const COMMANDS: [&str; 40] = [
     "add source",
     "audit",
     "audit verify",
@@ -17,6 +17,7 @@ const COMMANDS: [&str; 38] = [
     "backup verify",
     "catalog move",
     "catalog open",
+    "declare",
     "dev",
     "diff",
     "doctor",
@@ -44,6 +45,7 @@ const COMMANDS: [&str; 38] = [
     "schema",
     "secret set",
     "status",
+    "test",
     "ui",
     "validate",
     "versions",
@@ -243,6 +245,7 @@ fn mg_req_1348_cli_schema_document() {
             [
                 "add source",
                 "catalog move",
+                "declare",
                 "fmt",
                 "init",
                 "load",

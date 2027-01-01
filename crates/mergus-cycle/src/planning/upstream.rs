@@ -13,7 +13,6 @@ use mergus_plan::{Plan, PlanRequest};
 use mergus_ports::FileSystem;
 use mergus_project::{Model, ReadProject};
 use mergus_publish::TestPlan;
-use mergus_quality::named_models;
 
 use super::plan;
 use crate::reuse::Reuse;
@@ -36,12 +35,11 @@ pub(crate) struct Left {
     pub(crate) kept: BTreeMap<String, String>,
 }
 
-/// The other models that the tests of each model of `project` name.
+/// The other tables that the tests of each model of `project` name.
 fn named(project: &ReadProject) -> BTreeMap<&str, BTreeSet<String>> {
-    let models = project.models.iter().map(|model| &model.options);
-    let names: BTreeSet<String> = models.clone().map(|options| options.name.clone()).collect();
+    let models = project.models.iter().map(|model| &model.declaration);
     models
-        .map(|options| (options.name.as_str(), named_models(options, &names)))
+        .map(|it| (it.name.as_str(), it.referenced()))
         .collect()
 }
 
@@ -251,4 +249,14 @@ pub(crate) fn schemas(
         Ok((model.clone(), rows.schema()))
     };
     results.files.iter().map(schema).collect()
+}
+
+/// Stops with `MG-1202` when `plan`, of the environment `environment`, would write a table of the
+/// `prod` manifest of `reuse` (MG-REQ-1202.2).
+pub(crate) fn not_shared(
+    reuse: Option<&Reuse<'_>>,
+    environment: &str,
+    plan: &Plan,
+) -> Result<(), Stop> {
+    reuse.map_or(Ok(()), |reuse| reuse.not_shared(environment, plan))
 }

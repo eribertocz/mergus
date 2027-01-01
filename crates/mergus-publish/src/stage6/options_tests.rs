@@ -10,7 +10,7 @@ use mergus_project::{Effective, Origin, ReadProject, Setting};
 use mergus_sim::SimFileSystem;
 
 use super::partitions::partition_by;
-use super::quality::{checks, options};
+use super::quality::checks;
 
 /// A project of `sales`, with `partition_by` and a check, and of `shops`, with neither.
 fn project() -> ReadProject {
@@ -67,14 +67,10 @@ fn mg_req_0218_3_only_the_model_with_partition_by_has_partitions() {
 #[test]
 fn mg_req_0803_each_model_is_tested_by_its_own_checks() {
     let read = project();
-    let name = |model| options(&read, model).map(|found| found.name.as_str());
-    assert_eq!(name("gold.s.sales"), Some("gold.s.sales"));
-    assert_eq!(name("gold.s.shops"), Some("gold.s.shops"));
-    assert_eq!(name("none"), None);
-    let parser = RealSqlParser::new();
-    let count = |model| checks(&parser, &read, model).unwrap().len();
-    assert_eq!(
-        ["gold.s.sales", "gold.s.shops", "none"].map(count),
-        [1, 0, 0]
-    );
+    let count = |name: &str| {
+        let mut models = read.models.iter();
+        let model = models.find(|model| model.options.name == name).unwrap();
+        checks(model).unwrap().len()
+    };
+    assert_eq!(["gold.s.sales", "gold.s.shops"].map(count), [1, 0]);
 }

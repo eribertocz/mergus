@@ -79,6 +79,7 @@ cycle-select-source = reads source `{ $source }`
 cycle-select-path = is under `{ $path }`
 cycle-select-changed = changed: no result of `prod` is available
 cycle-use = Use `{ $closest }`.
+cycle-hint-accept = when it is what you want, run `mergus run --accept { $name }`
 cycle-hint-rename = Rename it to the valid name the message suggests.
 cycle-hint-secret = Store the value in a secret backend and reference it as `{"{"} secret = "<name>" {"}"}`.
 cycle-hint-run = Run `{ $command }`.
@@ -116,3 +117,6 @@ cycle-missing-first = { $message }. `{ $table }` { $days ->
 cycle-used-older = { $message }. The models use the rows of `{ $table }` of { $date }
 cycle-left-failing = `{ $table }` did not load in an earlier run, and this one does not load it
 cycle-never-loaded = `{ $table }` never loaded, so there are no rows of it to go on with
+cycle-lines =
+    { $said }
+    { $more }

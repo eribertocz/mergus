@@ -96,7 +96,6 @@ fn mg_req_0815_the_failing_rows_and_the_profiles_are_rows() {
     let profile = ColumnProfile {
         model: "gold.a".to_owned(),
         column: "id".to_owned(),
-        scope: "full",
         row_count: 4,
         null_count: 1,
         distinct_count: 3,

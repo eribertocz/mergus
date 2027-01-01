@@ -81,8 +81,9 @@ fn name_of(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// The code of a declaration and the paths of every file it names.
-type Named = (Vec<Code>, Vec<String>);
+/// The code of a declaration, that of each of its checks that has some, in order, and the paths of
+/// every file it names.
+type Named = (Vec<Code>, Vec<Vec<Code>>, Vec<String>);
 
 /// Adds the name of `declaration`, of the file `path` shown as `shown`, to `names`; or says which
 /// rule it breaks: another name than that of its file, or one that another file has.
@@ -103,6 +104,12 @@ fn named(
     }
     names.push((compared, shown.to_owned()));
     Ok(())
+}
+
+/// The declaration that `text` is at `path`, without its code; `None` when it is not one.
+#[must_use]
+pub fn read_declaration(path: &str, text: &str) -> Option<Declaration> {
+    Declaration::of(path, read(text.as_bytes()).ok()?)
 }
 
 /// Reads one declaration at a time.
@@ -153,8 +160,13 @@ impl Reader<'_> {
             return Ok(Err(one(rule, name_line, detail)));
         }
         match self.code(path, &declaration)? {
-            Ok((code, files)) => {
+            Ok((code, of_checks, files)) => {
                 declaration.code = code;
+                let mut checks = declaration.checks.iter_mut();
+                let queries = checks.by_ref().filter(|check| check.kind == "query");
+                queries
+                    .zip(of_checks)
+                    .for_each(|(check, code)| check.code = code);
                 declaration.files = files;
                 Ok(Ok(declaration))
             }
@@ -162,8 +174,7 @@ impl Reader<'_> {
         }
     }
 
-    /// The code of `declaration`, at `path`, and the paths of all it names, that of its checks
-    /// included, which only has to be there.
+    /// The code of `declaration`, at `path`, that of its checks, and the paths of all it names.
     fn code(
         &self,
         path: &Path,
@@ -173,13 +184,14 @@ impl Reader<'_> {
         let checks = declaration.document.get("checks").map(Node::items);
         let checks = checks.unwrap_or_default().iter();
         // An external table has neither code nor checks: the schema says so.
-        let own = declaration.document.get("code").into_iter();
-        let mut found = Vec::new();
+        let own = declaration.document.get("code");
+        let nodes = own
+            .into_iter()
+            .chain(checks.filter_map(|it| it.get("code")));
+        let mut all = Vec::new();
         let mut paths = Vec::new();
-        for (at, node) in own
-            .chain(checks.filter_map(|it| it.get("code")))
-            .enumerate()
-        {
+        for node in nodes {
+            let mut found = Vec::new();
             for entry in node.entries() {
                 let file = entry.value.get("file").unwrap_or(&entry.value);
                 let includes = entry.value.get("includes").map(Node::items);
@@ -195,22 +207,20 @@ impl Reader<'_> {
                     }
                 }
                 let mut read = read.into_iter();
-                if let Some(file) = read.next().filter(|_| at == 0) {
+                if let Some(file) = read.next() {
+                    let function = entry.value.get("function").and_then(Node::text);
                     found.push(Code {
                         engine: entry.key.clone(),
-                        function: entry
-                            .value
-                            .get("function")
-                            .and_then(Node::text)
-                            .unwrap_or("model")
-                            .to_owned(),
+                        function: function.unwrap_or("model").to_owned(),
                         file,
                         includes: read.collect(),
                     });
                 }
             }
+            all.push(found);
         }
-        Ok(Ok((found, paths)))
+        let of_checks = all.split_off(usize::from(own.is_some()).min(all.len()));
+        Ok(Ok((all.pop().unwrap_or_default(), of_checks, paths)))
     }
 
     /// The code file that a declaration of `folder` writes as `written`.

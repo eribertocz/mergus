@@ -129,6 +129,12 @@ fn table(entry: &manifest::Table, checked: &Checked<'_>, last_run: Option<String
             };
             older.iter().map(input).collect()
         }),
+        lineage: entry.lineage.map(|lineage| match lineage {
+            manifest::TableLineage::Complete => status::TableLineage::Complete,
+            manifest::TableLineage::Partial => status::TableLineage::Partial,
+            manifest::TableLineage::None => status::TableLineage::None,
+        }),
+        lineage_cause: entry.lineage_cause.clone(),
     }
 }
 

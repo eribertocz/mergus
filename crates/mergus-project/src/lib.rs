@@ -53,7 +53,9 @@
 mod config;
 mod error;
 mod ids;
+mod kept;
 mod layout;
+mod metrics;
 mod names;
 mod pauta;
 mod python;
@@ -62,6 +64,7 @@ mod reuse;
 mod sql;
 mod tables;
 mod toml_string;
+mod trust;
 
 pub use config::{
     CODE, Catalog, ConfigFile, ConfigKind, Configuration, Cron, DEFAULT_EVERY, DEFAULT_PAUSE_AFTER,
@@ -73,16 +76,20 @@ pub use config::{
 };
 pub use error::{LayoutError, NameKind, ProjectError, ProjectWarning, PythonModelError};
 pub use ids::{IdKind, Identifier, Identifiers, Renames, derive_identifier, read_renames};
+pub use kept::{Kept, layer_warnings, unread_gold};
 pub use layout::{Layout, Model, ModelLanguage, RAW, is_reserved, read_layout};
+pub use metrics::metrics_of;
 pub use names::{
     called, closest_name, closest_table, is_table_name, is_valid_name, suggest_table_name,
     suggest_valid_name,
 };
 pub use pauta::{
-    Check, Code, CodeFile, Column, DUCKDB, DataType, Declaration, Fault, History, Input,
-    PAUTA_COMMIT, PAUTA_VERSION, Parts, Query, Rule, check_result, code_alone, comparable,
-    declared_result, describe_query, new_model_files, nfc, prepare_queries, read_declarations,
-    read_query, yaml,
+    Breaking, Check, Code, CodeFile, Column, DUCKDB, DataType, Declaration, Difference, Example,
+    Fault, History, Input, Literal, PAUTA_COMMIT, PAUTA_VERSION, Parts, Query, RESULT, Row, Rule,
+    Shape, accepted_columns, breaking_detail, check_result, code_alone, comparable,
+    declared_result, describe_query, describe_reading, difference, new_model_files, nfc,
+    prepare_checks, prepare_queries, read_declaration, read_declarations, read_names, read_query,
+    row_query, yaml,
 };
 pub use python::{
     InputSource, PythonLib, PythonLibModule, PythonModel, PythonStep, StepInput, read_python_lib,
@@ -96,3 +103,4 @@ pub use sql::{
 };
 pub use tables::{CHANGES, LoadedTable};
 pub use toml_string::toml_string;
+pub use trust::Trust;
