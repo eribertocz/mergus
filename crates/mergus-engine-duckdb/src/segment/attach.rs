@@ -81,3 +81,114 @@ pub(super) fn not_attached(name: Text, error: &PortError) -> EngineError {
         code: error.kind_code(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use arrow::array::RecordBatch;
+    use arrow::datatypes::Schema;
+    use mergus_ports::{
+        DatabaseConnection, DuckLakeAccess, DuckLakeCatalog, Extension, LoadedExtension, Message,
+        PortError, PostgresSource, SqlText, SqlValue, sql,
+    };
+
+    use super::attach_in_place;
+    use crate::{Boundary, EngineError, Segment, Table, Transport};
+
+    /// A session in which every statement fails.
+    struct Failing(PortError);
+
+    impl DatabaseConnection for Failing {
+        fn execute(&mut self, _: &SqlText, _: &[SqlValue]) -> Result<usize, PortError> {
+            Err(self.0.clone())
+        }
+
+        fn query_arrow(
+            &mut self,
+            _: &SqlText,
+            _: &[SqlValue],
+        ) -> Result<Vec<RecordBatch>, PortError> {
+            Err(self.0.clone())
+        }
+
+        fn append_arrow(&mut self, _: &str, _: &RecordBatch) -> Result<(), PortError> {
+            Err(self.0.clone())
+        }
+
+        fn attach_ducklake(
+            &mut self,
+            _: &DuckLakeCatalog,
+            _: &DuckLakeAccess,
+        ) -> Result<(), PortError> {
+            Err(self.0.clone())
+        }
+
+        fn attach_postgres(&mut self, _: &PostgresSource) -> Result<(), PortError> {
+            Err(self.0.clone())
+        }
+
+        fn load_extension(&mut self, _: Extension) -> Result<(), PortError> {
+            Err(self.0.clone())
+        }
+
+        fn loaded_extensions(&self) -> Vec<LoadedExtension> {
+            Vec::new()
+        }
+    }
+
+    /// A cancel while a source is attached is a cancel, and a parameter that the connection sets says
+    /// itself; any other failure names the source and its kind alone.
+    #[test]
+    fn mg_req_0517_1_why_a_source_is_not_attached() {
+        let mut file = Segment::new(
+            sql!("SELECT 1"),
+            Table {
+                name: "out".to_owned(),
+                schema: Arc::new(Schema::empty()),
+                boundary: Boundary {
+                    path: "out.arrow".into(),
+                    transport: Transport::SharedMemory,
+                },
+            },
+        );
+        let mut server = file.clone();
+        file.duckdb_files
+            .push(("erp".to_owned(), "erp.duckdb".into(), "`erp`".to_owned()));
+        let source = PostgresSource {
+            alias: "crm".to_owned(),
+            connection: "host=secret".to_owned(),
+            max_connections: 1,
+            query_timeout: Duration::from_secs(1),
+        };
+        server.postgres.push((source, "`crm`".to_owned()));
+        let ends = |segment: &Segment, error: PortError| {
+            attach_in_place(&mut Failing(error), segment).unwrap_err()
+        };
+        for segment in [&file, &server] {
+            let error = ends(segment, PortError::Cancelled);
+            assert!(matches!(error, EngineError::Cancelled), "{error:?}");
+        }
+        let error = ends(&file, PortError::Failed(Message::said("host=secret")));
+        assert!(
+            matches!(&error, EngineError::DuckDbFileNotAttached { name, .. } if name == "`erp`"),
+            "{error:?}"
+        );
+        let set = PortError::SessionParameterSet {
+            source_name: "crm".to_owned(),
+            parameter: "options".to_owned(),
+        };
+        let error = ends(&server, set.clone());
+        assert!(
+            matches!(&error, EngineError::Port(port) if *port == set),
+            "{error:?}"
+        );
+        let error = ends(&server, PortError::Failed(Message::said("host=secret")));
+        assert!(!format!("{error:?}").contains("secret"), "{error:?}");
+        assert!(
+            matches!(&error, EngineError::PostgresNotAttached { name, .. } if name == "`crm`"),
+            "{error:?}"
+        );
+    }
+}
