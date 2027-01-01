@@ -4,31 +4,27 @@
 use mergus_contracts::generated::mergus_cli_v1::{
     Argument, ArgumentKind, ArgumentType, Command as Described, MergusCli,
 };
-use mergus_contracts::{Contract, Told, ValidDocument, validate};
+use mergus_contracts::{Contract, EmitError, ValidDocument, validate};
 
-use crate::commands::args::Invocation;
-use crate::commands::error::CommandError;
-use crate::commands::name::VERSION;
-use crate::commands::table::{ALL, Command, Kind, Type};
+use crate::table::{ALL, Command, Kind, Type};
 
-/// The document `mergus schema` prints: the command it names, or every command with
-/// `--all`, sorted by name.
+/// The document `mergus schema` prints: the command `named`, or every command, sorted by name.
 ///
 /// # Errors
 ///
-/// Fails with [`CommandError::Internal`] when the document does not match its contract.
-pub(crate) fn document(invocation: &Invocation) -> Result<ValidDocument, CommandError> {
-    let chosen: Vec<Command> = match invocation.value("command").and_then(Command::named) {
+/// Fails when the document does not match its contract.
+pub fn schema(named: Option<Command>) -> Result<ValidDocument, EmitError> {
+    let chosen: Vec<Command> = match named {
         Some(command) => vec![command],
         None => ALL.to_vec(),
     };
     let document = MergusCli {
         contract: MergusCli::NAME.to_owned(),
         contract_version: i64::from(MergusCli::VERSION),
-        mergus_version: VERSION.to_owned(),
+        mergus_version: env!("CARGO_PKG_VERSION").to_owned(),
         commands: chosen.into_iter().map(describe).collect(),
     };
-    validate(&document).map_err(|error| CommandError::Internal(error.text()))
+    validate(&document)
 }
 
 fn describe(command: Command) -> Described {

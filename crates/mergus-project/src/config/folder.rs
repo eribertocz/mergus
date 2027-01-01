@@ -158,6 +158,7 @@ fn check_sections(
 }
 
 /// The folder of a path relative to the root: everything before its last `/`.
-pub(crate) fn parent(path: &str) -> &str {
+#[must_use]
+pub fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(folder, _)| folder)
 }

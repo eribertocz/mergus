@@ -18,7 +18,7 @@ mod tests;
 mod tool;
 mod types;
 mod values;
-pub(crate) mod yaml;
+pub mod yaml;
 
 use std::path::Path;
 

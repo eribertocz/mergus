@@ -51,7 +51,7 @@ pub struct Declaration {
     /// The paths of every file of code it names, that of its checks included.
     pub(crate) files: Vec<String>,
     /// The document as written, for the lines and the values of the rules.
-    pub(crate) document: Node,
+    pub document: Node,
 }
 
 /// One column of a table.
@@ -143,7 +143,7 @@ pub struct Check {
 
 impl CodeFile {
     /// Its name without its folder and its extension.
-    pub(crate) fn stem(&self) -> &str {
+    pub fn stem(&self) -> &str {
         let name = self.path.rsplit('/').next().unwrap_or(&self.path);
         name.rsplit_once('.').map_or(name, |(stem, _)| stem)
     }

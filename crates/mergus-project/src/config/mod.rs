@@ -32,7 +32,7 @@ pub use secret::secrets_of;
 pub use warehouse::{CODE, Catalog, MERGUS, Warehouse, plain};
 
 pub(crate) use convert::key_order;
-pub(crate) use folder::parent;
+pub use folder::parent;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

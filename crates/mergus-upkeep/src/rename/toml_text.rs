@@ -3,7 +3,7 @@
 
 use serde_json::{Map, Value};
 
-use crate::config::{key_line, toml_to_json};
+use mergus_project::{key_line, toml_to_json};
 
 /// What `text` says; `None` when it is not TOML.
 pub(super) fn value(text: &str) -> Option<Value> {

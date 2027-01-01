@@ -48,10 +48,10 @@ pub use machine::on_this_machine;
 pub use outcome::{Outcome, Setting};
 pub use request::Request;
 
-pub use commands::catalog::file_in as catalog_file;
 pub use commands::diagnostic::Resolved;
 pub use commands::error::CommandError;
 pub use commands::language::language;
+pub use mergus_command::catalog::file_in as catalog_file;
 pub use mergus_command::{Argument, Command, Help, Presentation, UsageError, Verbosity, help};
 pub use mergus_contracts::{Diagnostic, Language, Location, Text};
 pub use mergus_ports::CancelToken;

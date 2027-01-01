@@ -12,12 +12,9 @@
 //!
 //! Each model enters its fingerprint and definition hash with its code: a `.sql`
 //! model its parsed tree without locations, so a change of form only rebuilds nothing
-//! (MG-REQ-1204.1), a `.py` model its text (MG-REQ-1204.2). [`change_classes`] gives the
-//! [`ChangeClass`] of each table whose definition differs between two manifests, from their
-//! `catalog_schema` documents (MG-REQ-1204.3).
+//! (MG-REQ-1204.1), a `.py` model its text (MG-REQ-1204.2).
 //!
-//! [`diff`] compares the current manifests of two environments for `mergus diff`, in six
-//! sections: models, schema, schema gate, rows, tests and cost (MG-REQ-1221). [`promote`]
+//! [`promote`]
 //! points `prod` to the current manifest of an environment that writes to the `prod` store,
 //! by compare-and-swap, once [`read_source`] read it and [`check_commit`] found its commit on
 //! the promotion branch (MG-REQ-1222 to MG-REQ-1225); [`source_commit`] gives the commit a
@@ -28,9 +25,7 @@
 
 #![forbid(unsafe_code)]
 
-mod change;
 mod compute;
-mod diff;
 mod loads;
 mod names;
 mod places;
@@ -48,9 +43,7 @@ mod stores;
 mod versions;
 mod view;
 
-pub use change::{ChangeClass, ManifestSchema, change_classes};
 pub use compute::{WorkContext, attach_source};
-pub use diff::{DiffError, DiffPorts, DiffProject, diff};
 
 pub use loads::{
     GoesOn, Loaded, Loading, Missing, RawNow, days_since, forget_loads, load_raw, raw_now,

@@ -13,12 +13,11 @@ use std::path::Path;
 use mergus_contracts::{Text, Told, displayed, text};
 use mergus_ports::{FileSystem, PortError};
 
-use crate::pauta::{Declaration, comparable};
-use crate::tables::CHANGES;
-
-use crate::layout::is_reserved;
-use crate::{Configuration, Layout, RAW, closest_table, is_table_name};
 use change::Change;
+use mergus_project::{
+    CHANGES, Configuration, Declaration, Layout, RAW, closest_table, comparable, is_reserved,
+    is_table_name,
+};
 
 /// The end of the name of a declaration.
 const DECLARATION: &str = ".model.yaml";
@@ -102,14 +101,14 @@ impl Told for RenameError {
     fn text(&self) -> Text {
         match self {
             Self::Unknown { name, closest } => {
-                text!("project-rename-unknown", name).suggesting(closest.as_deref())
+                text!("upkeep-naming-unknown", name).suggesting(closest.as_deref())
             }
             Self::NotAName { name, loaded } if *loaded => {
-                text!("project-rename-not-loaded-name", name)
+                text!("upkeep-naming-not-loaded-name", name)
             }
-            Self::NotAName { name, .. } => text!("project-rename-not-model-name", name),
-            Self::Taken { name, path } => text!("project-rename-taken", name, path),
-            Self::ByHand { path, line } => text!("project-rename-by-hand", path, line),
+            Self::NotAName { name, .. } => text!("upkeep-naming-not-model-name", name),
+            Self::Taken { name, path } => text!("upkeep-naming-taken", name, path),
+            Self::ByHand { path, line } => text!("upkeep-naming-by-hand", path, line),
             Self::Port(error) => error.text(),
         }
     }

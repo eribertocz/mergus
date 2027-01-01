@@ -91,3 +91,27 @@ fn project_codes_are_in_the_catalog() {
         assert!(catalog::entry(code).is_some(), "{code} has a catalog entry");
     }
 }
+
+#[test]
+fn mg_req_1125_alert_codes_are_titled_as_in_the_catalog() {
+    // The `cause` of the kinds whose root is not a model is the English title of their
+    // code; these codes and `MG-1104` exit with 0 and are not retryable.
+    use mergus_ops::alerts::{AlertKind, kind_code};
+    for kind in [
+        AlertKind::FreshnessBreach,
+        AlertKind::VolumeAnomaly,
+        AlertKind::AbnormalDuration,
+        AlertKind::EmergencyBrake,
+    ] {
+        let (code, title) = kind_code(kind).unwrap();
+        assert_eq!(catalog::title(code).as_deref(), Some(title));
+        let coded = catalog::entry(code).unwrap();
+        assert_eq!((coded.exit_code, coded.retryable), (0, false));
+    }
+    let warning = catalog::entry("MG-1104").unwrap();
+    assert_eq!((warning.exit_code, warning.retryable), (0, false));
+    assert_eq!(
+        catalog::title("MG-1104").as_deref(),
+        Some("An alert could not be sent")
+    );
+}

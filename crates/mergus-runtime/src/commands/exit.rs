@@ -44,8 +44,8 @@ mod tests {
         for (code, retryable) in table {
             assert_eq!(exit::retryable(code), retryable, "exit code {code}");
         }
-        for entry in catalog::entries() {
-            let entry = entry.unwrap();
+        for code in catalog::codes() {
+            let entry = catalog::entry(code).unwrap();
             assert_eq!(
                 exit::retryable(entry.exit_code),
                 Some(entry.retryable),

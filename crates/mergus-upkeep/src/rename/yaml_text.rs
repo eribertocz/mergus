@@ -1,7 +1,7 @@
 //! One name instead of another in the text of a declaration, which keeps everything else as the
 //! person wrote it: comments, order and quotes.
 
-use crate::pauta::yaml::{Node, Written, read};
+use mergus_project::yaml::{Node, Written, read};
 
 use super::same;
 

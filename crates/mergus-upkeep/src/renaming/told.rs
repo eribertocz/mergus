@@ -2,7 +2,8 @@
 
 use mergus_contracts::generated::mergus_events_v1::{ChangedLine, TableRenamed};
 use mergus_contracts::{Diagnostic, Text, Told, text};
-use mergus_project::{Rename, RenamedLine};
+
+use crate::{Rename, RenamedLine};
 
 use super::{NOT_RENAMED, Renaming, RenamingError, RowsCopied};
 

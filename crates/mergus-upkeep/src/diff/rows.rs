@@ -158,9 +158,13 @@ impl<'a> Reader<'a> {
         };
         let environment = &self.compared.environment;
         let failed = |reason: Text| unreadable(environment, reason);
-        let snapshot: i64 = snapshot
-            .parse()
-            .map_err(|_| failed(text!("cycle-not-a-snapshot", snapshot, table = &table.name)))?;
+        let snapshot: i64 = snapshot.parse().map_err(|_| {
+            failed(text!(
+                "upkeep-diff-not-a-snapshot",
+                snapshot,
+                table = &table.name
+            ))
+        })?;
         let session = self.session()?;
         let mut selected = vec![sql!("count(*)")];
         selected.extend(
@@ -180,14 +184,14 @@ impl<'a> Reader<'a> {
             .query_arrow(&query, &[SqlValue::Integer(snapshot)])
             .map_err(|error| {
                 failed(text!(
-                    "cycle-of",
+                    "upkeep-diff-of",
                     name = &table.name,
                     error = error.text::<Text, _>()
                 ))
             })?;
         counted(&batches, summed)
             .map(Some)
-            .ok_or_else(|| failed(text!("cycle-no-count", table = &table.name)))
+            .ok_or_else(|| failed(text!("upkeep-diff-no-count", table = &table.name)))
     }
 
     /// The session where the store of this side is attached, only to read it.
@@ -211,9 +215,12 @@ impl<'a> Reader<'a> {
                 .map_err(|error| failed(error.text()))?;
             self.session = Some(session);
         }
-        self.session
-            .as_ref()
-            .ok_or_else(|| unreadable(&self.compared.environment, text!("cycle-gold-not-attached")))
+        self.session.as_ref().ok_or_else(|| {
+            unreadable(
+                &self.compared.environment,
+                text!("upkeep-diff-gold-not-attached"),
+            )
+        })
     }
 }
 

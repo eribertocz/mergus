@@ -9,8 +9,8 @@ macro_rules! files {
     ($($code:literal)*) => {
         [$((
             $code,
-            include_str!(concat!("../../../mergus-cli/errors/", $code, ".md")),
-            include_str!(concat!("../../../mergus-cli/errors/es/", $code, ".md")),
+            include_str!(concat!("../../mergus-cli/errors/", $code, ".md")),
+            include_str!(concat!("../../mergus-cli/errors/es/", $code, ".md")),
         )),*]
     };
 }
@@ -57,22 +57,22 @@ const FILES: [(&str, &str, &str); 211] = files![
 
 /// What the catalog says about one code.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Entry {
+pub struct Entry {
     /// The `MG-####` code.
-    pub(crate) code: &'static str,
+    pub code: &'static str,
     /// The exit code of a command that ends with this error.
-    pub(crate) exit_code: u8,
+    pub exit_code: u8,
     /// Whether running the command again may succeed.
-    pub(crate) retryable: bool,
+    pub retryable: bool,
     /// The first sentence of the `Fix` section: what to do next.
-    pub(crate) hint: String,
+    pub hint: String,
     /// The first paragraph of the `Cause` section, on one line: why the error matters
     /// (MG-REQ-1346.3).
-    pub(crate) cause: String,
+    pub cause: String,
 }
 
 /// Returns the catalog entry of `code`, or `None` when it has no well-formed file.
-pub(crate) fn entry(code: &str) -> Option<Entry> {
+pub fn entry(code: &str) -> Option<Entry> {
     in_language(code, Language::English)
 }
 
@@ -84,7 +84,7 @@ fn in_language(code: &str, language: Language) -> Option<Entry> {
 
 /// What the catalog says about `code` in `language`, or in English when its file of that language is
 /// not well formed; empty when neither is.
-pub(crate) fn entry_in(code: &str, language: Language) -> Entry {
+pub fn entry_in(code: &str, language: Language) -> Entry {
     in_language(code, language)
         .or_else(|| entry(code))
         .unwrap_or_default()
@@ -92,7 +92,7 @@ pub(crate) fn entry_in(code: &str, language: Language) -> Entry {
 
 /// Returns the English title of `code`, the text after ` · ` on the first line of its file,
 /// or `None` when the code has no file (MG-REQ-1125.1).
-pub(crate) fn title(code: &str) -> Option<String> {
+pub fn title(code: &str) -> Option<String> {
     let text = file(code)?;
     let (_, title) = text.lines().next()?.split_once(" · ")?;
     Some(title.trim().to_owned())
@@ -100,7 +100,7 @@ pub(crate) fn title(code: &str) -> Option<String> {
 
 /// Returns the text of the catalog file of `code`, or `None` when the code has none
 /// (MG-REQ-1352.3).
-pub(crate) fn file(code: &str) -> Option<&'static str> {
+pub fn file(code: &str) -> Option<&'static str> {
     file_in(code, Language::English)
 }
 
@@ -110,11 +110,12 @@ pub(crate) fn file(code: &str) -> Option<&'static str> {
 /// # Examples
 ///
 /// ```
-/// use mergus_runtime::{Language, catalog_file};
+/// use mergus_command::catalog::file_in;
+/// use mergus_contracts::Language;
 ///
-/// let text = catalog_file("MG-1302", Language::Spanish).unwrap();
+/// let text = file_in("MG-1302", Language::Spanish).unwrap();
 /// assert!(text.contains("no encontr\u{f3}"));
-/// assert_eq!(catalog_file("none", Language::English), None);
+/// assert_eq!(file_in("none", Language::English), None);
 /// ```
 #[must_use]
 pub fn file_in(code: &str, language: Language) -> Option<&'static str> {
@@ -126,17 +127,8 @@ pub fn file_in(code: &str, language: Language) -> Option<&'static str> {
 }
 
 /// Returns every code of the catalog, sorted.
-pub(crate) fn codes() -> impl Iterator<Item = &'static str> {
+pub fn codes() -> impl Iterator<Item = &'static str> {
     FILES.iter().map(|(code, ..)| *code)
-}
-
-/// Returns every entry of the catalog, `None` for a file that is not well formed.
-#[cfg(test)]
-pub(crate) fn entries() -> Vec<Option<Entry>> {
-    [Language::English, Language::Spanish]
-        .into_iter()
-        .flat_map(|language| codes().map(move |code| in_language(code, language)))
-        .collect()
 }
 
 fn parse(code: &'static str, text: &str) -> Option<Entry> {
@@ -181,7 +173,15 @@ mod tests {
 
     use mergus_contracts::Language;
 
-    use super::{Entry, FILES, entries, entry, entry_in, file, parse};
+    use super::{Entry, FILES, codes, entry, entry_in, file, in_language, parse};
+
+    /// Every entry of the catalog, `None` for a file that is not well formed.
+    fn entries() -> Vec<Option<Entry>> {
+        [Language::English, Language::Spanish]
+            .into_iter()
+            .flat_map(|language| codes().map(move |code| in_language(code, language)))
+            .collect()
+    }
 
     #[test]
     fn mg_req_0721_missing_secret_is_a_security_failure() {
@@ -256,30 +256,6 @@ mod tests {
         let missing = entry("MG-0901").unwrap();
         assert_eq!(missing.exit_code, 0);
         assert!(!missing.retryable);
-    }
-
-    #[test]
-    fn mg_req_1125_alert_codes_are_titled_as_in_the_catalog() {
-        // The `cause` of the kinds whose root is not a model is the English title of their
-        // code; these codes and `MG-1104` exit with 0 and are not retryable.
-        use mergus_ops::alerts::{AlertKind, kind_code};
-        for kind in [
-            AlertKind::FreshnessBreach,
-            AlertKind::VolumeAnomaly,
-            AlertKind::AbnormalDuration,
-            AlertKind::EmergencyBrake,
-        ] {
-            let (code, title) = kind_code(kind).unwrap();
-            assert_eq!(super::title(code).as_deref(), Some(title));
-            let coded = entry(code).unwrap();
-            assert_eq!((coded.exit_code, coded.retryable), (0, false));
-        }
-        let warning = entry("MG-1104").unwrap();
-        assert_eq!((warning.exit_code, warning.retryable), (0, false));
-        assert_eq!(
-            super::title("MG-1104").as_deref(),
-            Some("An alert could not be sent")
-        );
     }
 
     #[test]

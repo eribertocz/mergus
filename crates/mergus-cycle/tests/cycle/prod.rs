@@ -16,7 +16,7 @@ use mergus_project::{PROD, read_configuration};
 use mergus_publish::Previous;
 use mergus_sim::SimEnvironment;
 
-use crate::diff::{PROD_MANIFEST, project, publish_both, store};
+use crate::two_environments::{PROD_MANIFEST, project, publish_both, store};
 
 /// The current manifest of `prod` of the project at `root`.
 fn prod_manifest(root: &Path) -> MergusManifest {

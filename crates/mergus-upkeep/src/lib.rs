@@ -10,11 +10,14 @@
 #![forbid(unsafe_code)]
 
 mod chains;
+mod change;
 mod copy;
+mod diff;
 mod error;
 mod finding;
 mod moving;
 mod references;
+mod rename;
 mod renaming;
 mod rollback;
 mod state;
@@ -24,13 +27,16 @@ mod verify;
 use mergus_ports::{Database, FileSystem};
 
 pub use chains::{audit_chain, environment_chain};
+pub use change::{ChangeClass, ManifestSchema, change_classes};
 pub use copy::{PROJECT, missing_project};
+pub use diff::{DiffError, DiffPorts, DiffProject, diff};
 pub use error::UpkeepError;
 pub use moving::{
     Copied, MoveError, Moving, NOT_MOVED, ProjectMove, Side, former, hold_writers, left_behind,
     moved_project, moved_since, remembered, set_catalog, used,
 };
 pub use references::references;
+pub use rename::{Rename, RenameError, Renamed, RenamedFile, RenamedLine};
 pub use renaming::{NOT_RENAMED, RenameTold, Renaming, RenamingError, RowsCopied};
 pub use rollback::{RollbackError, RollbackPlan, find_rollback, roll_back};
 pub use state::State;

@@ -27,10 +27,10 @@ use super::secret::secret_set;
 use super::table::{Command, DRY_RUN, ENV, IDEMPOTENCY_KEY, PROJECT_FOLDER};
 use super::validate::validate_command;
 use super::{
-    backup, cli_schema, dev, diff, exit, explain, language, load, ls, moving, plan, preview,
-    promote, python, rollback, run, run_id, run_status, schedule, status, trace, ui, why,
+    backup, dev, diff, exit, explain, language, load, ls, moving, plan, preview, promote, python,
+    rollback, run, run_id, run_status, schedule, status, trace, ui, why,
 };
-use mergus_contracts::{Diagnostic, text};
+use mergus_contracts::{Diagnostic, Told as _, text};
 
 /// The last exit code of an internal error (MG-REQ-1128.3).
 const INTERNAL_LAST: u8 = 19;
@@ -270,7 +270,10 @@ fn drive<'a>(
         Ok(_) if let Some(invalid) = language.filter(|found| !found.warning) => vec![invalid],
         Err(error) => vec![Diagnostic::from(&CommandError::from(error))],
         Ok(invocation) if invocation.command == Command::Schema => {
-            output.outcome(Outcome::Document(cli_schema::document(&invocation)?))?;
+            let named = invocation.value("command").and_then(Command::named);
+            let document = mergus_command::schema(named);
+            let document = document.map_err(|error| CommandError::Internal(error.text()))?;
+            output.outcome(Outcome::Document(document))?;
             return Ok(exit::SUCCESS);
         }
         Ok(invocation) => {

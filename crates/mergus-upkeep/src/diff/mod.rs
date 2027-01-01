@@ -63,11 +63,13 @@ pub enum DiffError {
 impl Told for DiffError {
     fn text(&self) -> Text {
         match self {
-            Self::NeverPublished { environment } => text!("cycle-never-published", environment),
+            Self::NeverPublished { environment } => {
+                text!("upkeep-diff-never-published", environment)
+            }
             Self::Unreadable {
                 environment,
                 reason,
-            } => text!("cycle-unreadable", environment, reason),
+            } => text!("upkeep-diff-unreadable", environment, reason),
         }
     }
 }
@@ -180,7 +182,7 @@ fn compared(
         .read_document(DocumentKind::Schema, &id)
         .map_err(|error| failed(error.text()))?;
     let schema = serde_json::from_slice(&bytes)
-        .map_err(|error| failed(text!("cycle-schema-not-json", error)))?;
+        .map_err(|error| failed(text!("upkeep-diff-schema-not-json", error)))?;
     Ok(Compared {
         environment: environment.to_owned(),
         configuration,

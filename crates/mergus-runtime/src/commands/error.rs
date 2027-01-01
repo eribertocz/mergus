@@ -3,6 +3,7 @@
 
 use crate::commands::name::PRODUCT;
 use mergus_command::UsageError;
+use mergus_command::settings::SettingError;
 use mergus_contracts::{Diagnostic, Text, Told, displayed, text};
 use mergus_cycle::CycleError;
 
@@ -120,6 +121,20 @@ pub enum CommandError {
     Port(mergus_ports::PortError),
     /// A defect of Mergus itself.
     Internal(Text),
+}
+
+impl From<SettingError> for CommandError {
+    fn from(error: SettingError) -> Self {
+        match error {
+            SettingError::InvalidSetting { origin, given } => {
+                Self::InvalidSetting { origin, given }
+            }
+            SettingError::InvalidUserConfig { path, message } => {
+                Self::InvalidUserConfig { path, message }
+            }
+            SettingError::Unreadable(why) => Self::Unreadable(why),
+        }
+    }
 }
 
 impl CommandError {

@@ -6,7 +6,7 @@ use mergus_ports::FileSystem;
 use mergus_sim::{SimFileSystem, WrittenModel};
 
 use super::{Rename, RenameError, Renamed, toml_text, yaml_text};
-use crate::{read_configuration, read_layout};
+use mergus_project::{read_configuration, read_layout};
 
 const ROOT: &str = "/project";
 

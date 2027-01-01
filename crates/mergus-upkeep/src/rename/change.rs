@@ -6,8 +6,7 @@ use super::{
     DECLARATION, IDS, Rename, RenameError, Renamed, RenamedFile, RenamedLine, last, same,
     toml_text, yaml_text,
 };
-use crate::config::parent;
-use crate::tables::LoadedTable;
+use mergus_project::{LoadedTable, parent};
 
 /// A file with its text before and after.
 pub(super) struct Changed {

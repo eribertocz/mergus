@@ -58,7 +58,6 @@ mod names;
 mod pauta;
 mod python;
 mod read;
-mod rename;
 mod reuse;
 mod sql;
 mod tables;
@@ -69,12 +68,12 @@ pub use config::{
     DEFAULT_PROMOTION_BRANCH, DEFAULT_TIME_ZONE, Effective, Loadable, MERGUS, ModelOptions, Origin,
     PROD, ProjectLimits, Schedule, SecretForm, SecretUse, Setting, Source, Trigger, TriggerKind,
     TriggerLoad, UndeclaredEnvironment, VersionName, Warehouse, catalog_of, dev_folder, is_dev,
-    is_when_or_how, key_line, parse_positive, parse_wall_time, plain, read_configuration,
+    is_when_or_how, key_line, parent, parse_positive, parse_wall_time, plain, read_configuration,
     read_loadable, read_model_options, secret_references, secrets_of, toml_to_json, work_folder,
 };
 pub use error::{LayoutError, NameKind, ProjectError, ProjectWarning, PythonModelError};
 pub use ids::{IdKind, Identifier, Identifiers, Renames, derive_identifier, read_renames};
-pub use layout::{Layout, Model, ModelLanguage, RAW, read_layout};
+pub use layout::{Layout, Model, ModelLanguage, RAW, is_reserved, read_layout};
 pub use names::{
     called, closest_name, closest_table, is_table_name, is_valid_name, suggest_table_name,
     suggest_valid_name,
@@ -83,14 +82,13 @@ pub use pauta::{
     Check, Code, CodeFile, Column, DUCKDB, DataType, Declaration, Fault, History, Input,
     PAUTA_COMMIT, PAUTA_VERSION, Parts, Query, Rule, check_result, code_alone, comparable,
     declared_result, describe_query, new_model_files, nfc, prepare_queries, read_declarations,
-    read_query,
+    read_query, yaml,
 };
 pub use python::{
     InputSource, PythonLib, PythonLibModule, PythonModel, PythonStep, StepInput, read_python_lib,
     read_python_model,
 };
 pub use read::{ReadModel, ReadProject};
-pub use rename::{Rename, RenameError, Renamed, RenamedFile, RenamedLine};
 pub use reuse::{LARGE_SEED_BYTES, Seed, Seeds, read_seeds};
 pub use sql::{
     PARTITION_BY, PartitionBy, SqlSteps, StepHeader, WithNames, WrittenStep, canonical_sql,
