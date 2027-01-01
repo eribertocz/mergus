@@ -127,6 +127,33 @@ fn mg_req_0640_2_a_view_has_the_rows_of_what_it_reads() {
     assert_eq!(ids(&adapter, two), Some(vec![11, 12]));
 }
 
+/// The name that another environment gave to a view goes on with the rows of now: the commit that
+/// makes the view again, though it was given rows for it too, writes no table of it.
+#[test]
+fn mg_req_0640_2_the_name_of_a_view_follows_what_it_reads() {
+    let Some(mut adapter) = open(&store()) else {
+        return;
+    };
+    let one = "gold.one__0a1b";
+    let made = || {
+        let query = sql!("SELECT id FROM raw.orders");
+        let stored = vec![stored("one__0a1b", "gold.one")];
+        (vec![view(one, query, "raw.orders")], stored)
+    };
+    let raw = "raw.orders";
+    adapter.write(raw, WriteMode::Append, row(1, "a")).unwrap();
+    adapter.name_table("gold.one", one, None).unwrap();
+    commit(&mut adapter, made(), &[]).unwrap();
+    assert_eq!(ids(&adapter, "gold.one"), Some(vec![1]));
+
+    adapter.write(one, WriteMode::Replace, row(8, "a")).unwrap();
+    commit(&mut adapter, made(), &[]).unwrap();
+    adapter.write(raw, WriteMode::Append, row(2, "a")).unwrap();
+    adapter.commit().unwrap();
+    assert_eq!(ids(&adapter, one), Some(vec![1, 2]));
+    assert_eq!(ids(&adapter, "gold.one"), Some(vec![1, 2]));
+}
+
 #[test]
 fn mg_req_0668_a_commit_takes_the_names_that_a_person_gave_up() {
     let Some(mut adapter) = open(&store()) else {
