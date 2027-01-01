@@ -323,3 +323,34 @@ fn read_at(snapshot: Option<i64>) -> DuckLakeAccess {
 fn port(error: PortError) -> RawError {
     RawError::Storage(AdapterError::from(DuckLakeError::Port(error)))
 }
+
+#[cfg(test)]
+mod tests {
+    use mergus_adapter_ducklake::StoredRow;
+    use mergus_ports::Timestamp;
+
+    use super::Made;
+
+    /// A published table is compared with what it promised itself, whatever was made of its model
+    /// since.
+    #[test]
+    fn mg_req_0668_1_what_a_table_promised_is_told_by_its_own_name() {
+        let row = |physical: &str, shape: &str, at: i128| StoredRow {
+            physical: physical.to_owned(),
+            model: "gold.sales".to_owned(),
+            fingerprint: "print".to_owned(),
+            environment: "prod".to_owned(),
+            written_at: Timestamp::from_unix_nanos(at),
+            shape: shape.to_owned(),
+        };
+        let made = Made {
+            rows: vec![row("sales__1", "first", 1), row("sales__2", "second", 2)],
+            ..Made::default()
+        };
+        assert_eq!(made.shape_of("sales__1"), Some("first"));
+        assert_eq!(made.shape_of("sales__2"), Some("second"));
+        assert_eq!(made.shape_of("sales__3"), None);
+        assert_eq!(made.last_shape("gold.sales", "prod"), Some("second"));
+        assert_eq!(made.last_shape("gold.sales", "dev"), None);
+    }
+}

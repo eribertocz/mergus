@@ -135,3 +135,56 @@ pub(super) fn columns_of(schema: &Schema) -> Vec<ResultColumn> {
     });
     columns.collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::path::Path;
+
+    use mergus_ports::{FileSystem as _, ResultColumn};
+    use mergus_sim::{SimFileSystem, SimSqlParser};
+
+    use super::Tables;
+    use crate::{ReadPorts, read_project};
+
+    /// A column whose name Pauta writes in another way is read by the name that raw has; one that
+    /// differs only in capitals is the same for DuckDB.
+    #[test]
+    fn mg_req_0609_7_a_column_is_read_by_the_name_that_raw_has() {
+        let (files, root) = (SimFileSystem::new(), Path::new("/project"));
+        for (path, text) in [
+            ("code/project.toml", "name = \"shop\"\n"),
+            (
+                "code/sources/erp.toml",
+                "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"erp.duckdb\"\n\n\
+                 [tables.orders]\nkey = \"id\"\n",
+            ),
+            (
+                "code/sources/orders.model.yaml",
+                "pauta: 1\nname: raw.orders\nexternal: true\n\
+                 columns: {id: int64, order_date: date}\n",
+            ),
+        ] {
+            let path = root.join(path);
+            files.create_dir_all(path.parent().unwrap()).unwrap();
+            files.write(&path, text.as_bytes()).unwrap();
+        }
+        let ports = ReadPorts {
+            files: &files,
+            parser: &SimSqlParser::new(),
+            python: None,
+            database: None,
+        };
+        let project = read_project(&ports, root).unwrap();
+        let given = ["ID", "Order Date"].map(|name| ResultColumn {
+            name: name.to_owned(),
+            data_type: "DATE".to_owned(),
+        });
+        let tables = Tables {
+            raw: BTreeMap::from([("raw.orders".to_owned(), given.to_vec())]),
+            models: BTreeMap::new(),
+        };
+        let named = BTreeMap::from([("order_date".to_owned(), "Order Date".to_owned())]);
+        assert_eq!(tables.named(&project, "raw.orders"), named);
+    }
+}
