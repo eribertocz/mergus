@@ -216,6 +216,13 @@ impl Declaration {
         }
     }
 
+    /// Whether one of its columns is of personal data.
+    #[must_use]
+    pub fn is_personal(&self) -> bool {
+        let mut columns = self.columns.iter();
+        columns.any(|column| column.personal_data == Some(true))
+    }
+
     /// The columns its code returns: all of them, except the two that `history` adds.
     pub fn code_columns(&self) -> impl Iterator<Item = &Column> + Clone {
         let added = self

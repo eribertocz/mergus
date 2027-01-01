@@ -73,13 +73,9 @@ impl ReadProject {
     /// (`vendor/pauta/spec/1-core.md`).
     #[must_use]
     pub fn is_personal(&self, model: &ReadModel) -> bool {
-        let personal = |it: &Declaration| {
-            let mut columns = it.columns.iter();
-            columns.any(|column| column.personal_data == Some(true))
-        };
         let (mut seen, mut pending) = (BTreeSet::new(), vec![&model.declaration]);
         while let Some(declaration) = pending.pop() {
-            if personal(declaration) {
+            if declaration.is_personal() {
                 return true;
             }
             let read = declaration.inputs.iter();
@@ -87,7 +83,7 @@ impl ReadProject {
             for table in read.filter(|table| seen.insert(table.name.as_str())) {
                 if !table.stored {
                     pending.push(table);
-                } else if personal(table) {
+                } else if table.is_personal() {
                     return true;
                 }
             }

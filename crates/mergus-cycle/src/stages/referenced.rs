@@ -78,7 +78,6 @@ fn looked_at(read: &ReadProject, declaration: &Declaration) -> Result<SqlModel, 
     let fields = fields.filter(|it| looked.contains(it.name()));
     let output = Schema::new(fields.cloned().collect::<Vec<_>>());
     let columns = output.fields().iter().map(|it| quote_identifier(it.name()));
-    let mut declared = declaration.columns.iter();
     Ok(SqlModel {
         sql: sql!(
             "SELECT DISTINCT {columns} FROM {table}",
@@ -88,7 +87,7 @@ fn looked_at(read: &ReadProject, declaration: &Declaration) -> Result<SqlModel, 
         shaped: None,
         reads: vec![(TABLE.to_owned(), table.clone())],
         path: None,
-        personal: declared.any(|column| column.personal_data == Some(true)),
+        personal: declaration.is_personal(),
         output: Arc::new(output),
     })
 }
