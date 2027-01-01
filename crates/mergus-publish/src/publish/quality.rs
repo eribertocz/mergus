@@ -249,10 +249,10 @@ fn examples_of(
         Examples::WholeTable
     } else if table.key.is_empty() {
         Examples::NoKey
-    } else if failing_rows > 0 && !table.personal {
-        Examples::Keys(examples(connection, table, test, asked)?)
-    } else {
+    } else if failing_rows == 0 || table.personal {
         Examples::Keys(Vec::new())
+    } else {
+        Examples::Keys(examples(connection, table, test, asked)?)
     })
 }
 
