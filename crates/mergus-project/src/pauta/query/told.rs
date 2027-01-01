@@ -70,6 +70,25 @@ impl Review<'_> {
         (at < self.text.text.len()).then(|| self.text.written_at(at))
     }
 
+    /// The first place of what is inside `node`, for a node that has none: DuckDB gives no place to a
+    /// query nor to a list of values.
+    pub(super) fn place_inside(&self, node: &Map<String, Value>) -> Option<usize> {
+        node.values()
+            .filter_map(|value| match value {
+                Value::Array(items) => {
+                    let nodes = items.iter().filter_map(Value::as_object);
+                    nodes.filter_map(|it| self.first_place(it)).min()
+                }
+                value => value.as_object().and_then(|it| self.first_place(it)),
+            })
+            .min()
+    }
+
+    /// The place of `node`, or the first one inside it.
+    fn first_place(&self, node: &Map<String, Value>) -> Option<usize> {
+        self.place(node).or_else(|| self.place_inside(node))
+    }
+
     /// The place of the name after one of [`BEFORE_A_TABLE`], when the text begins with it: DuckDB
     /// says no place there.
     pub(super) fn after_a_word(&self) -> Option<usize> {

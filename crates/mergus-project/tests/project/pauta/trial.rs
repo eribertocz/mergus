@@ -96,6 +96,7 @@ fn mg_req_0660_1_the_same_value_is_the_same_in_each_type() {
         ("json", "null", "null"),
         ("json", "text", "\"text\""),
         ("{list: float64}", "[1.0, null]", "[1.0000000001, null]"),
+        ("{struct: {a: float64}}", "{a: 1.0}", "{a: 1.0000000001}"),
         (
             "{struct: {a: int64, b: string}}",
             "{a: 1}",
@@ -124,6 +125,7 @@ fn mg_req_0660_1_another_value_is_shown_as_an_example_writes_it() {
         ("int64", "9223372036854775807", "9223372036854775806"),
         ("float64", "1.5", "1.50001"),
         ("float64", "1.5", "-1.5"),
+        ("float64", "\"Infinity\"", "1.5"),
         ("float64", "\"NaN\"", "1.5"),
         ("float64", "\"Infinity\"", "\"-Infinity\""),
         ("float32", "1.5", "1.50001"),
@@ -219,6 +221,13 @@ fn mg_req_0660_1_rows_are_compared_whatever_their_order() {
     let found = compared("[]", "[{v: 3.0}]");
     assert_eq!((found.missing.len(), found.extra.len()), (0, 1));
     assert!(Row::read("[1]").is_none() && Row::read("{\"1\": \"a\"}").is_none());
+}
+
+/// The text `null` is not an empty value.
+#[test]
+fn mg_req_0660_1_a_text_that_says_null_is_not_empty() {
+    let found = compared(&mut *session(), "string", ["[{v: \"null\"}]", "[{}]"]);
+    assert_eq!((found.missing.len(), found.extra.len()), (1, 1));
 }
 
 /// A group of fields that is not there is not one whose fields are empty.

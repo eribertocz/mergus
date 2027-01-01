@@ -274,7 +274,8 @@ impl Review<'_> {
             _ => self.expression(node, at),
         }
         if made::is_made(node) {
-            let at = at.unwrap_or(0);
+            let own = self.place(node).or_else(|| self.place_inside(node));
+            let at = own.or(at).unwrap_or(0);
             self.made = Some(self.made.map_or(at, |first| first.min(at)));
         }
         let mut visible = std::mem::take(&mut self.visible);

@@ -96,6 +96,7 @@ fn files(drafted: &Drafted) -> Vec<(&str, bool)> {
 const ORDERS: &str = "code/sources/orders.model.yaml";
 const NEW: &str = "code/models/new.sql";
 
+// size: one model drafted by each way of naming it, before and after it is written
 /// The draft of a model is the same by its name, by its file and from inside its folder, and brings
 /// that of the loaded table that it reads.
 #[test]
@@ -134,7 +135,12 @@ fn mg_req_0609_1_a_model_is_drafted_by_its_name_or_its_file() {
 
     // Once written, nothing more is to say of either.
     drafted.write(&RealFileSystem, &shop.root).unwrap();
-    for given in ["intermediate.new", "raw.orders", "orders"] {
+    shop.current.clone_from(&shop.root);
+    let paths = [NEW, "code/models/new.model.yaml", ORDERS];
+    for given in ["intermediate.new", "raw.orders", "orders"]
+        .into_iter()
+        .chain(paths)
+    {
         assert_eq!(files(&shop.drafted(given, &[]).unwrap()), [], "{given}");
     }
     // What changed in between is not written over.

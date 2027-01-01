@@ -2,7 +2,7 @@
 
 use crate::pauta::trial::Example;
 use crate::pauta::types::DataType;
-use crate::pauta::yaml::{Entry, Node, Written};
+use crate::pauta::yaml::{Entry, Node};
 
 use super::{Check, Column, Declaration, History, Input, Parts};
 
@@ -130,17 +130,13 @@ fn check(node: &Node, own: &[Column]) -> Check {
     let columns = columns.map(names).unwrap_or_default();
     let of = |it: &&Column| columns.first() == Some(&it.name);
     let data_type = own.iter().find(of).map(|column| &column.data_type);
-    let literal = |value: &Node| match data_type {
-        Some(data_type) if data_type.holds(value) => data_type.literal(value),
-        _ => DataType::Float(64).literal(value),
-    };
+    let data_type = data_type.unwrap_or(&DataType::Float(64));
+    let literal = |value: &Node| data_type.literal(value);
     let values = node.get("values").map(Node::items).unwrap_or_default();
-    // An empty value always passes, so one in the list adds nothing.
-    let values = values.iter().filter(|value| value.written != Written::Null);
     Check {
         kind: owned(node, "type").unwrap_or_default(),
         to,
-        values: values.map(literal).collect(),
+        values: values.iter().map(literal).collect(),
         min: node.get("min").map(literal),
         max: node.get("max").map(literal),
         code: Vec::new(),

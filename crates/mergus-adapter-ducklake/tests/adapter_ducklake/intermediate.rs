@@ -42,6 +42,13 @@ fn row(fingerprint: &str, environment: &str, micros: i128) -> StoredRow {
     }
 }
 
+/// A result that only Mergus computes has a row that says what it promised, and no table.
+#[test]
+fn mg_req_0640_2_a_result_that_no_table_has() {
+    assert!(row("one", "dev", 1).has_table());
+    assert!(!row("", "dev", 1).has_table());
+}
+
 /// The column names and the values of [`TABLE`].
 #[cfg(test)]
 fn stored(tables: &IntermediateTables) -> (Vec<String>, Vec<i64>) {
