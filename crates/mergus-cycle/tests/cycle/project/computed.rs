@@ -341,3 +341,35 @@ fn mg_req_0531_2_a_stored_result_is_not_computed_again() {
     machine.run(&[]);
     assert_story!(machine, "stored");
 }
+
+/// A check looks for its values in a table that the model does not read: one that is not published
+/// joins the run, and the values of raw are copied once.
+#[test]
+fn mg_req_0808_a_check_names_tables_that_its_model_does_not_read() {
+    let mut machine = Machine::new(&SHOP);
+    if !machine.has_ducklake() {
+        return;
+    }
+    sold(
+        &machine,
+        &[
+            "CREATE TABLE sales AS SELECT 2::BIGINT AS id, 2::BIGINT AS amount",
+            "INSERT INTO sales VALUES (1, 2)",
+        ],
+    );
+    let apart = "pauta: 1\nname: intermediate.apart\ncode: {duckdb: apart.sql}\n\
+         columns: {id: int32}\nchecks:\n  \
+         - {type: reference, columns: [id], to: {table: raw.sales, columns: [amount]}}\n  \
+         - {type: reference, columns: [id], to: {table: intermediate.orders, columns: [id]}}\n";
+    machine.write("code/models/apart.model.yaml", apart);
+    machine.write("code/models/apart.sql", "SELECT 2 AS id\n");
+    machine.run(&["intermediate.apart"]);
+    // Only raw lacks this one.
+    machine.write(
+        "code/models/orders.sql",
+        "SELECT id + 1 AS id, amount FROM sales\n",
+    );
+    machine.write("code/models/apart.sql", "SELECT 3 AS id\n");
+    machine.run(&["intermediate.apart"]);
+    assert_story!(machine, "referenced");
+}

@@ -313,6 +313,9 @@ impl Machine {
             lines(&ran.diagnostics),
             ran.named,
         );
+        if !ran.accepted.is_empty() {
+            self.tell("accepted", &Ok(format!("{:?}", ran.accepted)));
+        }
         for (model, older) in &ran.older {
             let older = older
                 .iter()

@@ -8,8 +8,8 @@ use mergus_ports::{Clock as _, FileSystem as _, sql};
 
 use super::{Machine, assert_story};
 
-/// A project of two tables of gold, each with a reader.
-const SHOP: [(&str, &str); 9] = [
+/// A project of two tables of gold, and who reads one: two models and a metric.
+const SHOP: [(&str, &str); 11] = [
     (
         "code/project.toml",
         "name = \"shop\"\n[warehouse]\nlocation = \"<directory>/raw\"\n\
@@ -41,6 +41,14 @@ const SHOP: [(&str, &str); 9] = [
          code: {duckdb: amounts.sql}\ncolumns: {amount: int64}\n",
     ),
     ("code/models/amounts.sql", "SELECT amount FROM s\n"),
+    ("code/ossie/latest", "shop.yaml\n"),
+    (
+        "code/ossie/shop.yaml",
+        "semantic_model:\n  - name: shop\n    datasets:\n      - name: sold\n        \
+         source: gold.sales\n        fields:\n          - name: sum\n            expression:\n              \
+         dialects: [{dialect: ANSI_SQL, expression: amount}]\n    metrics:\n      - name: income\n        \
+         expression:\n          dialects: [{dialect: ANSI_SQL, expression: SUM(sold.sum)}]\n",
+    ),
 ];
 
 impl Machine {

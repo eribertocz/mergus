@@ -7,7 +7,7 @@ planned
 gated 8
 $ run ["gold.sales"]
 refused:
-Diagnostic { code: "MG-0661", rule: Some("T213"), warning: false, message: "`code/models/sales.model.yaml` line 2: the change breaks who reads `gold.sales`: `amount` was `int64` and is `int32`. What changes is read by `intermediate.amounts` (Pauta T213)", location: Some(Location { file: "code/models/sales.model.yaml", line: Some(2), column: None }), hint: Some("when it is what you want, run `mergus run --accept gold.sales`"), next: [], source: None }
+Diagnostic { code: "MG-0661", rule: Some("T213"), warning: false, message: "`code/models/sales.model.yaml` line 2: the change breaks who reads `gold.sales`: `amount` was `int64` and is `int32`. What changes is read by `intermediate.amounts`, `income` (Pauta T213)", location: Some(Location { file: "code/models/sales.model.yaml", line: Some(2), column: None }), hint: Some("when it is what you want, run `mergus run --accept gold.sales`"), next: [], source: None }
 
 loaded []
 planned
@@ -16,7 +16,7 @@ planned
 gated 8
 $ run ["gold.sales", "gold.stock"]
 refused:
-Diagnostic { code: "MG-0661", rule: Some("T213"), warning: false, message: "`code/models/sales.model.yaml` line 2: the change breaks who reads `gold.sales`: `amount` was `int64` and is `int32`. What changes is read by `intermediate.amounts` (Pauta T213)", location: Some(Location { file: "code/models/sales.model.yaml", line: Some(2), column: None }), hint: Some("when it is what you want, run `mergus run --accept gold.sales`"), next: [], source: None }
+Diagnostic { code: "MG-0661", rule: Some("T213"), warning: false, message: "`code/models/sales.model.yaml` line 2: the change breaks who reads `gold.sales`: `amount` was `int64` and is `int32`. What changes is read by `intermediate.amounts`, `income` (Pauta T213)", location: Some(Location { file: "code/models/sales.model.yaml", line: Some(2), column: None }), hint: Some("when it is what you want, run `mergus run --accept gold.sales`"), next: [], source: None }
 Diagnostic { code: "MG-0661", rule: Some("T213"), warning: false, message: "`code/models/stock.model.yaml` line 2: the change breaks who reads `gold.stock`: it loses the column `id` (Pauta T213)", location: Some(Location { file: "code/models/stock.model.yaml", line: Some(2), column: None }), hint: Some("when it is what you want, run `mergus run --accept gold.stock`"), next: [], source: None }
 
 loaded []
@@ -32,11 +32,13 @@ loaded []
 planned
   Step { model: "gold.sales", model_id: "mdl_gj2c5u4ltk4qiord", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.sales"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 gated 8
-accepted {"gold.sales": ["the change breaks who reads `gold.sales`: `amount` was `int64` and is `int32`. What changes is read by `intermediate.amounts`"]}
+accepted {"gold.sales": ["the change breaks who reads `gold.sales`: `amount` was `int64` and is `int32`. What changes is read by `intermediate.amounts`, `income`"]}
 executing 1
 started gold.sales
 finished gold.sales true
 executed
+$ accepted
+{"gold.sales"}
 $ run ["gold.sales"]
   Step { model: "gold.sales", model_id: "mdl_gj2c5u4ltk4qiord", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.sales"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 named {}
