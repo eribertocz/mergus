@@ -34,7 +34,7 @@ const SHOP: [(&str, &str); 11] = [
     (
         "code/models/cities.sql",
         "WITH large AS (\n  SELECT id, city FROM orders WHERE id >= 2\n)\n\
-         SELECT city, count(*) AS n FROM large GROUP BY city\n",
+         SELECT city, count(*) AS n FROM large GROUP BY city ORDER BY city\n",
     ),
     (
         "code/models/gold/trade/best.model.yaml",
