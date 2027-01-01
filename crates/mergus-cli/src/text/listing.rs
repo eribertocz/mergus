@@ -31,3 +31,39 @@ pub(super) fn models(selected: &[SelectedModel]) -> Vec<Text> {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use mergus_contracts::Language;
+    use mergus_contracts::generated::mergus_events_v1::{Location, TriedExample};
+
+    #[test]
+    fn mg_req_0660_1_each_example_says_whether_it_is_met() {
+        let example = |name: &str, met| TriedExample {
+            model: "gold.total".to_owned(),
+            name: name.to_owned(),
+            met,
+            location: Location {
+                file: "total.model.yaml".to_owned(),
+                line: 3,
+                column: None,
+            },
+            missing: Vec::new(),
+            extra: Vec::new(),
+        };
+        let examples = [
+            example("one", true),
+            example("two", false),
+            example("three", false),
+        ];
+        let told = crate::text::shown(&super::examples(&examples), Language::English);
+        let lines: Vec<&str> = told.lines().collect();
+        assert_eq!(lines.len(), 4, "{told}");
+        assert!(
+            lines[0].contains("one") && lines[1].contains("two"),
+            "{told}"
+        );
+        assert_ne!(lines[0].replace("one", "two"), lines[1]);
+        assert!(lines[3].contains('1') && lines[3].contains('3'), "{told}");
+    }
+}
