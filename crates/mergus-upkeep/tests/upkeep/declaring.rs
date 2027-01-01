@@ -163,7 +163,15 @@ fn mg_req_0609_5_what_is_declared_stays_as_it_is() {
     let Some(shop) = Shop::new("stays") else {
         return;
     };
-    // It lacks a column of the loaded table, which the model does not read.
+    // It lacks a column of the loaded table, which who reads it does not add.
+    shop.write(
+        ORDERS,
+        "pauta: 1\nname: raw.orders\nexternal: true\ncolumns: {id: int64}\n",
+    );
+    shop.write(NEW, "SELECT id FROM orders");
+    let drafted = shop.drafted(NEW, &[]).unwrap();
+    assert_eq!(files(&drafted), [("code/models/new.model.yaml", true)]);
+
     let orders = "pauta: 1\nname: raw.orders\nexternal: true\n\
                   columns: {id: int64, email: {type: string, personal_data: true}}\n";
     shop.write(ORDERS, orders);
