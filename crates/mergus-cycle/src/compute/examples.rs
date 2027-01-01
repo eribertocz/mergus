@@ -193,7 +193,6 @@ impl<'a> Examples<'a> {
         let own = StepContext {
             inputs: &inputs,
             output: &output,
-            scratch: folder,
             ..*step
         };
         self.work.run(&own)?;
@@ -254,7 +253,6 @@ impl<'a> Examples<'a> {
         let name = mergus_publish::RESULT.to_owned();
         let told = SqlWork {
             sql: row_query(self.declaration.code_columns(), &result),
-            path: None,
             output: Arc::new(output),
             ..apart(
                 self.database,
