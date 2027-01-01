@@ -139,21 +139,24 @@ fn left(
         };
     }
     if let Some(stored) = stored {
-        let own = stored.environment == environment || environment == PROD;
-        if stored.fingerprint == row.fingerprint || !own {
-            // A model that goes back to what it was has its table: only its row says that it is the
-            // last again.
-            return if own && !is_last(stored) {
-                Leaves::Row(row.clone())
-            } else {
-                Leaves::Nothing
-            };
+        let own = stored.environment == environment;
+        if !own && environment != PROD || own && is_same(stored, row) && is_last(stored) {
+            return Leaves::Nothing;
         }
     }
     match kept {
+        // Its name is given again too: it can be that of another view.
         Some(Kept::View) => Leaves::View,
+        // A model that goes back to what it was, or that another environment computed, has its
+        // table: only its row says whose it is, and that it is the last.
+        _ if stored.is_some_and(|stored| is_same(stored, row)) => Leaves::Row(row.clone()),
         _ => Leaves::Rows,
     }
+}
+
+/// Whether both rows are of one result.
+fn is_same(one: &StoredRow, two: &StoredRow) -> bool {
+    one.fingerprint == two.fingerprint
 }
 
 /// What the declaration of `model` promises to who reads its table.

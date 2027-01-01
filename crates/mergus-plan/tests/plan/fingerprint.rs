@@ -245,6 +245,10 @@ fn mg_req_0743_what_describes_a_table_is_in_no_fingerprint() {
     for line in ["key: [id]", "stored: false"] {
         assert_ne!(of(line), plain, "{line}");
     }
+    // Only a model that is not stored says so, and `true` is what nothing says.
+    assert_eq!(of("stored: true"), plain);
+    assert_eq!(plain.0.get("stored"), None);
+    assert_eq!(of("stored: false").0.get("stored"), Some(&json!(false)));
 }
 
 /// MG-REQ-0743: the type of each column and whether it is `required` are part of the fingerprint.

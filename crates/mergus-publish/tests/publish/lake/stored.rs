@@ -75,6 +75,24 @@ fn mg_req_0668_the_store_says_what_each_table_promised() {
     }
 }
 
+/// The view of a model that is not stored has its name in the store, which an environment that
+/// shares the store of `prod` leaves as it is.
+#[test]
+fn mg_req_0640_2_the_name_of_a_view_is_the_one_of_prod() {
+    let Some(lake) = Lake::new("views", &FILES) else {
+        return;
+    };
+    let (declaration, code) = ("code/models/c.model.yaml", "code/models/c.sql");
+    lake.write(declaration, &[FILES[0].1, "stored: false\n"].concat());
+    lake.publish("prod1", PROD, &[]);
+    assert_eq!(lake.named(C), [1]);
+    lake.write(code, "SELECT 2 AS id");
+    lake.publish("dev1", SHARED, &[]);
+    assert_eq!(lake.named(C), [1]);
+    lake.publish("prod2", PROD, &[]);
+    assert_eq!(lake.named(C), [2]);
+}
+
 /// A run that publishes nothing stores its intermediates by the same rules, unless it is cancelled.
 #[test]
 fn mg_req_0531_3_a_run_without_a_publication_stores_its_intermediates() {

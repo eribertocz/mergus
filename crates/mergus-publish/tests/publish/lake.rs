@@ -188,8 +188,8 @@ impl Lake {
         let access = mergus_ports::DuckLakeAccess::default();
         session.attach_ducklake(&store, &access).unwrap();
         // `gold.sales.a` is the table `sales.a` of the schema `gold`.
-        let name = model.trim_start_matches("gold.");
-        let table = mergus_ports::quote_qualified(&[&store.alias, "gold", name]);
+        let (schema, name) = model.split_once('.').unwrap();
+        let table = mergus_ports::quote_qualified(&[&store.alias, schema, name]);
         let query = mergus_ports::sql!("SELECT id FROM {table}", table);
         let rows = session.query_arrow(&query, &[]).unwrap();
         let ids = rows

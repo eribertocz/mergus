@@ -94,6 +94,7 @@ fn mg_req_0660_1_the_same_value_is_the_same_in_each_type() {
         ),
         ("json", "{a: 1, b: [1, {c: 2}]}", "{b: [1.0, {c: 2}], a: 1}"),
         ("json", "null", "null"),
+        ("json", "text", "\"text\""),
         ("{list: float64}", "[1.0, null]", "[1.0000000001, null]"),
         (
             "{struct: {a: int64, b: string}}",
@@ -159,6 +160,7 @@ fn mg_req_0660_1_another_value_is_shown_as_an_example_writes_it() {
             "{a: 1, b: x}",
             "{a: 1, b: null}",
         ),
+        ("{struct: {b: binary}}", "{b: cafe}", "{b: \"00ff\"}"),
         (
             "{struct: {a: {list: date}}}",
             "{a: [\"2026-01-31\"]}",

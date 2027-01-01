@@ -36,13 +36,19 @@ fn leaves(held: &[StoredRow], kept: Kept, environment: &str) -> String {
 
 #[test]
 fn mg_req_0531_1_a_run_leaves_what_the_store_has_not() {
-    for (kept, made) in [(Kept::Table, "rows"), (Kept::View, "view")] {
+    // A view is made again with its row, so that its name is given again too.
+    for (kept, made, again) in [
+        (Kept::Table, "rows", "row now"),
+        (Kept::View, "view", "view"),
+    ] {
         assert_eq!(leaves(&[], kept, "dev"), made);
         let same = [row("m__1", "now", "dev", 1)];
         assert_eq!(leaves(&same, kept, "dev"), "nothing");
         // A model that goes back to what it was: its row alone says that it is the last again.
         let back = [same[0].clone(), row("m__2", "other", "dev", 2)];
-        assert_eq!(leaves(&back, kept, "dev"), "row now");
+        assert_eq!(leaves(&back, kept, "dev"), again);
+        // `prod` makes its own what another environment computed first.
+        assert_eq!(leaves(&same, kept, "prod"), again);
         // Another result of the same definition, and one of another environment.
         assert_eq!(leaves(&[row("m__1", "old", "dev", 1)], kept, "dev"), made);
         let of_prod = [row("m__1", "old", "prod", 1)];
