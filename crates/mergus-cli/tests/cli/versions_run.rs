@@ -134,4 +134,11 @@ fn mg_req_0552_the_versions_of_two_runs_are_listed_and_read() {
     session.execute(&made, &[]).unwrap();
     let (human, ..) = said(&root, &["versions", "--limit", "1"]);
     assert!(human.contains("written by another program"), "{human}");
+
+    // When a model has an error, a person looks for a version before it.
+    let model = root.join("code/models").join("codes.sql");
+    write(&model, "SELECT nothing FROM seed__codes");
+    assert_eq!(refused(&root, &["validate"]).0, "MG-0661");
+    let listed = result(&root, &["versions", "gold.sales.sold"]);
+    assert_eq!(listed["versions"], of_gold["versions"]);
 }

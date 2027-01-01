@@ -278,3 +278,24 @@ fn modes_and_verbosity_4() {
         human_run.stderr
     );
 }
+
+/// MG-REQ-0756.2: a person reads which tables `load` would load, and that there is none.
+#[test]
+fn mg_req_0756_2_load_says_its_tables() {
+    let shop = project(&[
+        ("code/project.toml", "name = \"sales\"\n"),
+        (
+            "code/sources/shop.toml",
+            "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"shop.duckdb\"\n\
+             [tables.orders]\n[tables.visits]\n",
+        ),
+    ]);
+    let said = human(&shop, &["load", "--dry-run"], false, &[]);
+    assert_eq!(
+        said.stdout,
+        "load: would load raw.orders, raw.visits; nothing was changed\n"
+    );
+    let empty = project(&[("code/project.toml", "name = \"sales\"\n")]);
+    let said = human(&empty, &["load", "--dry-run"], false, &[]);
+    assert_eq!(said.stdout, "load: the project has no table to load\n");
+}
