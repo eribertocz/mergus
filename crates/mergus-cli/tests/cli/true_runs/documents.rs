@@ -104,8 +104,7 @@ fn mg_req_0245_a_deleted_model_leaves_the_schema_in_a_new_document() {
     }
     passes(&root, &["run", "--json"]);
     assert_eq!(documents(&root), second);
-    passes(&root, &["rollback", "prod", "--yes", "--json"]);
-    // The run above published one more manifest of the same tables.
+    // The run above changed nothing and published nothing (MG-REQ-0757.4): one step back.
     passes(&root, &["rollback", "prod", "--yes", "--json"]);
     let back = manifest(&root);
     assert_eq!(back.manifest_id, before.manifest_id);

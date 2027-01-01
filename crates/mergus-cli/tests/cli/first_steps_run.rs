@@ -164,8 +164,8 @@ fn mg_req_0604_4_a_python_model_of_any_zone_or_without_rows_is_stored() {
             .filter_map(|event| event["model"].as_str())
             .collect();
         computed.sort_unstable();
-        // Its two readers, whose results went with the work directory, and not `visits`.
-        assert_eq!(computed, ["gold.sales.counted", "gold.sales.zoned"]);
+        // The reader whose code changed: the store keeps the results of the others.
+        assert_eq!(computed, ["gold.sales.zoned"]);
         let again = preview(&root, "gold.sales.zoned");
         assert_eq!(again["untrusted_rows"], first["untrusted_rows"]);
         assert_eq!(again["columns"], first["columns"]);

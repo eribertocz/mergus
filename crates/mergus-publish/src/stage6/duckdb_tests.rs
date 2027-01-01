@@ -43,7 +43,10 @@ pub(super) fn rows() -> Rows {
     let batch = RecordBatch::try_from_iter([("id", ids), ("no\"te", notes)]).unwrap();
     static ROWS: OnceLock<PathBuf> = OnceLock::new();
     let path = ROWS.get_or_init(|| {
-        let path = scratch("stage6-rows").join("rows.arrow");
+        // Each test may run in a process of its own, at the same time as the others.
+        let thread = std::thread::current();
+        let test = thread.name().unwrap_or_default().replace("::", "-");
+        let path = scratch(&format!("stage6-rows-{test}")).join("rows.arrow");
         let file = RealFileSystem.create(&path).unwrap();
         let mut writer = FileWriter::try_new(file, &batch.schema()).unwrap();
         writer.write(&batch).unwrap();

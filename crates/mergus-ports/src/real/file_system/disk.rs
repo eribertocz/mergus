@@ -32,7 +32,8 @@ fn free(path: &Path) -> Option<u64> {
 fn free(path: &Path) -> Option<u64> {
     let shown = path.to_string_lossy();
     let path = Path::new(shown.strip_prefix(r"\\?\").unwrap_or(&shown));
-    sysinfo::Disks::new_with_refreshed_list()
+    let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
+    disks
         .iter()
         .filter(|disk| path.starts_with(disk.mount_point()))
         .max_by_key(|disk| disk.mount_point().components().count())

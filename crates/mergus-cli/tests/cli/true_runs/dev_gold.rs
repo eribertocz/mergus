@@ -145,15 +145,15 @@ fn mg_req_1202_1_a_gold_of_its_own_publishes_the_tables_of_prod() {
     }
     let root = project("dev-gold");
     passes(&root, PROD);
-    // Its intermediate is of its own store, which the first run writes.
-    for reader in ["compute", "skip"] {
+    // It shares the store, whose intermediate has its fingerprint (MG-REQ-0531.3).
+    for _ in 0..2 {
         let events = passes(&root, DEV);
         assert_eq!(orphans(&events), ("passed", 0));
         let found = actions(&events);
         let expected = [
             ("gold.sales.a", "skip"),
             ("gold.sales.b", "skip"),
-            ("intermediate.reader", reader),
+            ("intermediate.reader", "skip"),
         ];
         let expected = expected.map(|(model, action)| (model.to_owned(), action.to_owned()));
         assert_eq!(found, expected);
