@@ -13,6 +13,7 @@ mod journal;
 mod journal_durable;
 mod journal_lock;
 mod lineage;
+mod lineage_trust;
 mod log;
 mod report;
 mod retention;
