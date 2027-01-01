@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 
 use arrow::array::AsArray as _;
 use arrow::datatypes::{Schema, SchemaRef};
-use mergus_adapter::{AdapterError, BatchStream, WriteMode};
+use mergus_adapter::{AdapterError, BatchStream, VersionRef, WriteMode};
 use mergus_ports::{DatabaseConnection, SqlText, SqlValue, quote_identifier};
 
 use super::DuckLakeAdapter;
@@ -116,6 +116,23 @@ impl DuckLakeAdapter {
             false => "results",
         };
         what.to_owned()
+    }
+
+    /// Makes a version that changes no row, and returns it. DuckLake makes none of a transaction
+    /// that changes nothing, and a comment needs a table, which a gold of copied entries lacks: an
+    /// empty schema is created and dropped, each in a version, so that nothing is left of it. A run
+    /// stopped between the two left the schema, which the next one drops.
+    pub(super) fn empty_version(&mut self) -> Result<VersionRef, AdapterError> {
+        for statement in sql::empty_schema(self.alias_name()) {
+            self.session.transaction("empty version", |connection| {
+                connection.execute(&statement, &[]).map_err(port)
+            })?;
+        }
+        let version = match self.committed()? {
+            Some(made) => made,
+            None => self.newest()?,
+        };
+        Ok(VersionRef::new(version.to_string()))
     }
 
     /// Drops every staging table and forgets the staged writes.

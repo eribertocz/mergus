@@ -297,3 +297,17 @@ pub(crate) fn read_loads(target: &SqlText, column: &str, after: bool) -> SqlText
 pub(crate) fn read_at(target: &SqlText) -> SqlText {
     sql!("SELECT * FROM {target} AT (VERSION => ?)", target)
 }
+
+/// The schema that [`empty_schema`] creates and drops.
+const EMPTY_SCHEMA: &str = "mergus_snapshot";
+
+/// The statements that make a snapshot of the catalog `alias` without changing a table: they
+/// create an empty schema and drop it, after one that an interrupted run left.
+pub(crate) fn empty_schema(alias: &str) -> [SqlText; 3] {
+    let schema = quote_qualified(&[alias, EMPTY_SCHEMA]);
+    [
+        sql!("DROP SCHEMA IF EXISTS {schema}", schema),
+        sql!("CREATE SCHEMA {schema}", schema),
+        sql!("DROP SCHEMA {schema}", schema),
+    ]
+}

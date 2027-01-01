@@ -350,6 +350,10 @@ impl StorageAdapter for DuckLakeAdapter {
         Ok(())
     }
 
+    fn snapshot(&mut self) -> Result<VersionRef, AdapterError> {
+        self.empty_version()
+    }
+
     fn pin_recipe(&self, table: &str, version: &VersionRef) -> Result<PinRecipe, AdapterError> {
         let unknown = || DuckLakeError::UnknownVersion(version.clone());
         let id = snapshot_id(version).ok_or_else(unknown)?;

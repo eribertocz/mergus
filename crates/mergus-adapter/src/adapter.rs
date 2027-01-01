@@ -12,7 +12,8 @@ pub type BatchStream = Box<dyn RecordBatchReader + Send>;
 
 /// The contract every storage adapter implements: exactly six operations (MG-REQ-0285), the
 /// methods without a default body. [`read_rows_at`](Self::read_rows_at) and
-/// [`write_rows`](Self::write_rows) are two of them on some rows (MG-REQ-0285.2).
+/// [`write_rows`](Self::write_rows) are two of them on some rows (MG-REQ-0285.2), and
+/// [`snapshot`](Self::snapshot) is a [`commit`](Self::commit) of no row (MG-REQ-0211.2).
 ///
 /// ```
 /// use std::collections::BTreeMap;
@@ -163,6 +164,20 @@ pub trait StorageAdapter: Send {
     ) -> Result<(), AdapterError> {
         let _ = (name, physical, version);
         Ok(())
+    }
+
+    /// Commits a version of its own that changes no row of any table, and returns its
+    /// reference, which no commit returned before (MG-REQ-0211.2). Nothing is written and not
+    /// committed when it is called.
+    ///
+    /// The default commits nothing. An adapter whose storage then returns the version it is
+    /// already at MUST implement it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`AdapterError`] when the storage cannot commit.
+    fn snapshot(&mut self) -> Result<VersionRef, AdapterError> {
+        self.commit()
     }
 
     /// Describes how to read `table` pinned at `version`. The recipe is stored in the
