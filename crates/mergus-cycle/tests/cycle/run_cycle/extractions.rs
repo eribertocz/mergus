@@ -3,6 +3,7 @@
 #![cfg(test)]
 
 use std::cell::{Cell, RefCell};
+use std::time::Duration;
 
 use mergus_contracts::Text;
 use mergus_cycle::{Extracted, Retries, Run, RunError};
@@ -37,16 +38,18 @@ fn failure(table: &str, code: &'static str) -> StepFailure {
     }
 }
 
-/// Runs `extractions` in `run`, whose waits are measured on `clock`.
+/// Runs `extractions` in `run`, whose waits are measured on `clock` and begin with `rest`.
 fn extract(
     run: &Run<'_>,
     clock: &SimClock,
     extractions: Vec<Extraction<'_>>,
+    rest: &dyn Fn(),
 ) -> Result<Extracted, RunError> {
     let retries = Retries {
         clock,
         random: &SimRandom::new(7),
         transient: &|code| code == PASSES,
+        rest,
     };
     run.extract(extractions, retries)
 }
@@ -78,7 +81,7 @@ fn mg_req_0753_a_failed_table_is_tried_again_alone() {
             Err(failure(table, code))
         })
     });
-    let ended = extract(&run, &clock, extractions.into()).unwrap();
+    let ended = extract(&run, &clock, extractions.into(), &|| ()).unwrap();
     end(run);
     assert!(!ended.cancelled);
     let failed: Vec<&str> = ended.failed.iter().map(|it| it.name.as_str()).collect();
@@ -118,9 +121,43 @@ fn mg_req_0754_cancelled_loads_end_the_run() {
             Err(failure("raw.sales", code))
         })
     };
-    let ended = extract(&run, &clock, vec![stops(PASSES)]).unwrap();
+    let ended = extract(&run, &clock, vec![stops(PASSES)], &|| ()).unwrap();
     assert!(ended.cancelled && ended.failed.is_empty(), "{ended:?}");
     let never = Extraction::new("erp", "raw.sales", |_: &CancelToken| panic!("loaded"));
-    assert!(extract(&run, &clock, vec![never]).unwrap().cancelled);
+    assert!(
+        extract(&run, &clock, vec![never], &|| ())
+            .unwrap()
+            .cancelled
+    );
     end(run);
+}
+
+/// What the loads hold is released as soon as the run has nothing to do but wait, and only then.
+#[test]
+fn mg_req_0753_2_the_loads_rest_before_a_wait() {
+    let (files, clock) = (files(), clock());
+    let run = Run::begin(&files, work(), "run1", CancelToken::new()).unwrap();
+    let told = RefCell::new(Vec::new());
+    let extractions = [("raw.a", 1), ("raw.b", 0)].map(|(table, failures)| {
+        let (left, told) = (Cell::new(failures), &told);
+        Extraction::new("erp", table, move |_: &CancelToken| {
+            told.borrow_mut().push(table);
+            if left.get() == 0 {
+                return Ok(());
+            }
+            left.set(left.get() - 1);
+            Err(failure(table, PASSES))
+        })
+    });
+    let begun = clock.monotonic();
+    let rest = || {
+        let mut told = told.borrow_mut();
+        if told.last() != Some(&"rest") {
+            assert!(clock.monotonic().elapsed() - begun.elapsed() < Duration::from_millis(1));
+            told.push("rest");
+        }
+    };
+    extract(&run, &clock, extractions.into(), &rest).unwrap();
+    end(run);
+    assert_eq!(told.into_inner(), ["raw.a", "raw.b", "rest", "raw.a"]);
 }

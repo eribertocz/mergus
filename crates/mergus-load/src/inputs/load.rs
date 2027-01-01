@@ -71,8 +71,6 @@ pub(crate) struct Loader<'a> {
     /// Why a source could not be attached, with the tables that were told: one of them that asks
     /// again attaches it again.
     refused: BTreeMap<String, (StepFailure, BTreeSet<String>)>,
-    /// The tables whose last load failed: one that is loaded again attaches its source again.
-    failed: BTreeSet<String>,
     /// What the PII detector reported, shared with the inputs (MG-REQ-0406).
     pub(crate) detected: Rc<RefCell<Detected>>,
     /// The other report lines of the loads, shared with the inputs.
@@ -95,7 +93,6 @@ impl<'a> Loader<'a> {
             attach,
             attached: BTreeMap::new(),
             refused: BTreeMap::new(),
-            failed: BTreeSet::new(),
             detected: Rc::default(),
             report: Rc::default(),
         }
@@ -118,9 +115,6 @@ impl<'a> Loader<'a> {
         if self.goes_on(item)? {
             return Ok(());
         }
-        if self.failed.remove(&name) {
-            self.attached.remove(&item.recorded().0);
-        }
         let failure = |code: Option<&'static str>, message: Text| StepFailure {
             rule: None,
             name: name.clone(),
@@ -142,7 +136,8 @@ impl<'a> Loader<'a> {
         };
         // The failure of the load is the error reported; its rows are a best effort.
         let flushed = if loaded.is_err() {
-            self.failed.insert(name.clone());
+            // The next load attaches it again: until then its owner can write it, and fix it.
+            self.attached.remove(&item.recorded().0);
             self.flush()
         } else {
             self.keep();
@@ -160,6 +155,11 @@ impl<'a> Loader<'a> {
         let state = self.state(item).map_err(|error| told(item, &error))?;
         let loaded = state.loaded_at.is_some_and(|at| at >= since);
         Ok(loaded && state.failing_since.is_none())
+    }
+
+    /// Releases the sources, which the next load attaches again.
+    pub(crate) fn rest(&mut self) {
+        self.attached.clear();
     }
 
     /// How the loads of `item` go now.

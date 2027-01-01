@@ -36,7 +36,7 @@ incremental = \"updated_at\"\n\
 deletes = \"none\"\n";
 
 /// Every column of `erp.sales`.
-const ALL: [&str; 4] = ["sale_id", "amount", "updated_at", "removed"];
+pub const ALL: [&str; 4] = ["sale_id", "amount", "updated_at", "removed"];
 
 /// What each probe saw: its model and the raw tables that existed when it started.
 pub type Seen = Arc<Mutex<Vec<(String, Vec<String>)>>>;

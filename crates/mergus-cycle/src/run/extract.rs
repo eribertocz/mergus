@@ -29,6 +29,8 @@ pub struct Retries<'a> {
     pub random: &'a dyn Random,
     /// Whether an error of a code can pass by itself.
     pub transient: &'a dyn Fn(&str) -> bool,
+    /// Releases what the loads hold, before a wait.
+    pub rest: &'a dyn Fn(),
 }
 
 /// How the loads of a run ended.
@@ -73,7 +75,11 @@ pub(crate) fn extract(
         }
         let (index, attempt) = match next(&mut first, &mut waiting, retries.clock) {
             Next::Run(index, attempt) => (index, attempt),
-            Next::Waited => continue,
+            Next::Wait => {
+                (retries.rest)();
+                wait(&waiting, retries.clock);
+                continue;
+            }
             Next::Done => break,
         };
         let Some(extraction) = extractions.get_mut(index) else {
@@ -116,8 +122,8 @@ fn again(index: usize, attempt: u32, retries: Retries<'_>) -> Again {
 enum Next {
     /// Run the extraction, for this attempt.
     Run(usize, u32),
-    /// Look again: a step of the wait passed.
-    Waited,
+    /// Wait, and look again.
+    Wait,
     /// Nothing is left.
     Done,
 }
@@ -135,12 +141,12 @@ fn next(first: &mut Range<usize>, waiting: &mut Vec<Again>, clock: &dyn Clock) -
     if waiting.is_empty() {
         return Next::Done;
     }
-    wait(waiting, now, clock);
-    Next::Waited
+    Next::Wait
 }
 
 /// Waits for the first of `waiting`, a step of [`WAIT`] at most.
-fn wait(waiting: &[Again], now: MonotonicTime, clock: &dyn Clock) {
+fn wait(waiting: &[Again], clock: &dyn Clock) {
+    let now = clock.monotonic();
     let next = waiting.iter().map(|again| again.due).min();
     let left = next.map_or(Duration::ZERO, |due| {
         due.elapsed().saturating_sub(now.elapsed())

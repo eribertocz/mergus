@@ -149,10 +149,12 @@ pub fn load_raw(
         since: phase.since,
     };
     let loads = open_loads(context, project, (wanted, loading.stopped.clone()))?;
+    let rest = || loads.rest();
     let retries = Retries {
         clock: ports.clock,
         random: ports.random,
         transient: loading.transient,
+        rest: &rest,
     };
     let extracted = cycle.extract(loads.extractions(), retries);
     let mut loaded = match extracted {

@@ -165,6 +165,14 @@ impl<'a> RawLoads<'a> {
         self.items.iter().map(extraction).collect()
     }
 
+    /// Releases the sources while a run waits to try a table again: a file of DuckDB that a session
+    /// reads is closed to the program that writes it.
+    pub fn rest(&self) {
+        if let Some(open) = self.loader.borrow_mut().as_mut() {
+            open.rest();
+        }
+    }
+
     /// How the loads of each of `tables`, by its lowercase name `raw.<table>`, go now.
     ///
     /// # Errors

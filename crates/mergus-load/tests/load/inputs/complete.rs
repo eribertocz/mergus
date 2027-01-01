@@ -12,8 +12,8 @@ use mergus_plan::StepFailure;
 use mergus_ports::{CancelToken, Clock, FileSystem};
 use mergus_source::DEFAULT_OVERLAP;
 
-use crate::inputs::fixture::{attach_after, row};
-use crate::inputs::world::{ERP, World, at};
+use crate::inputs::fixture::{self, attach_after, row};
+use crate::inputs::world::{ALL, ERP, World, at};
 
 /// The names `tables`.
 #[cfg(test)]
@@ -256,4 +256,38 @@ fn mg_req_0753_2_a_source_that_does_not_answer_fails_each_of_its_tables() {
     let (before, after) = (of("watermark_before"), of("watermark_after"));
     assert!(after[1].is_some());
     assert_eq!(before[2], after[1]);
+}
+
+/// A source is not held after a load of it that failed, nor while the run rests: the file of a
+/// DuckDB can be written then. Else it is attached once.
+#[test]
+fn mg_req_0753_2_a_source_is_released_before_it_is_tried_again() {
+    let stock = "\n[tables.stock]\nkey = \"id\"\ndeletes = \"none\"\n";
+    for (erp, missing, asked_twice) in [
+        (ERP.to_owned(), vec![], 1),
+        (format!("{ERP}{stock}"), vec!["raw.stock"], 2),
+    ] {
+        let world = project(&erp);
+        let read = world.read();
+        let asked = Rc::new(Cell::new(0));
+        let count = Rc::clone(&asked);
+        let attach: Box<Attach<'_>> = Box::new(move |_, care| {
+            count.set(count.get() + 1);
+            Ok(fixture::attach(
+                &[row(1, 10, Some(1)), row(2, 20, Some(2))],
+                Some(care.budget().chunk_rows.get()),
+                DEFAULT_OVERLAP,
+                &ALL,
+            ))
+        });
+        let loads = world.loads_with(&read, attach);
+        assert_eq!(failing(&loads), missing);
+        assert_eq!(failing(&loads), missing);
+        assert_eq!(asked.get(), asked_twice);
+        loads.rest();
+        assert_eq!(failing(&loads), missing);
+        assert_eq!(asked.get(), asked_twice + 1);
+        loads.end(None).unwrap();
+        loads.rest();
+    }
 }
