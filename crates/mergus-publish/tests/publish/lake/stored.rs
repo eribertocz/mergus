@@ -69,9 +69,12 @@ fn mg_req_0531_3_a_run_without_a_publication_stores_its_intermediates() {
     assert_eq!(lake.stored_by(C), of(SHARED, false));
     lake.store("dev2", SHARED, C, true);
     assert_eq!(lake.stored_by(C), of(SHARED, true));
+    // An environment replaces its own.
+    lake.store("dev3", SHARED, C, false);
+    assert_eq!(lake.stored_by(C), of(SHARED, false));
     lake.store("prod1", PROD, C, false);
     assert_eq!(lake.stored_by(C), of(PROD, false));
-    lake.store("dev3", SHARED, C, false);
+    lake.store("dev4", SHARED, C, false);
     assert_eq!(lake.stored_by(C), of(PROD, true));
 }
 
