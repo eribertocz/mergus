@@ -156,6 +156,47 @@ fn mg_req_0609_1_a_model_is_drafted_by_its_name_or_its_file() {
     );
 }
 
+/// A declaration that is there is not changed by the draft of who reads it, and says by itself what is
+/// wrong in it; what a person has to say is asked until it is said.
+#[test]
+fn mg_req_0609_5_what_is_declared_stays_as_it_is() {
+    let Some(shop) = Shop::new("stays") else {
+        return;
+    };
+    // It lacks a column of the loaded table, which the model does not read.
+    let orders = "pauta: 1\nname: raw.orders\nexternal: true\n\
+                  columns: {id: int64, email: {type: string, personal_data: true}}\n";
+    shop.write(ORDERS, orders);
+    shop.write(NEW, "SELECT id, email FROM orders");
+    let drafted = shop.drafted(NEW, &[]).unwrap();
+    assert_eq!(files(&drafted), [("code/models/new.model.yaml", true)]);
+    drafted.write(&RealFileSystem, &shop.root).unwrap();
+    let asked = |shop: &Shop| {
+        let drafted = shop.drafted("intermediate.new", &[]).unwrap();
+        let left = drafted.left.iter().map(ToString::to_string);
+        left.filter(|it| it.contains("`email`")).count()
+    };
+    assert_eq!(asked(&shop), 1);
+    let own = shop.text("code/models/new.model.yaml");
+    let said = own.replace(
+        "email: string",
+        "email: {type: string, personal_data: true}",
+    );
+    shop.write("code/models/new.model.yaml", &said);
+    assert_eq!(asked(&shop), 0);
+
+    shop.write(
+        ORDERS,
+        &orders.replace("external: true", "external: true\nodd: 1"),
+    );
+    shop.write(
+        "code/models/new.model.yaml",
+        "pauta: 1\nname: intermediate.new\nlost: 1\n",
+    );
+    let refused = shop.refused("raw.orders");
+    assert!(refused.contains("`odd`"), "{refused}");
+}
+
 /// A name that two tables have is asked, and a declaration that says it is enough.
 #[test]
 fn mg_req_0609_1_a_name_of_two_tables_is_asked() {
