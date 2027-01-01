@@ -146,6 +146,29 @@ fn mg_req_0609_5_only_the_lines_that_change_are_written() {
     assert_eq!(amended(&draft, &text), (text.clone(), vec![], vec![]));
 }
 
+/// MG-REQ-0609.5: a line that other lines repeat is told as what it was, beside lines that are new.
+#[test]
+fn mg_req_0609_5_lines_that_repeat_are_told_each_by_itself() {
+    let draft = loaded(&[
+        "id: BIGINT",
+        "units: INTEGER",
+        "price: DECIMAL(12,2)",
+        "paid: BOOLEAN",
+    ]);
+    let long = "pauta: 1\nname: raw.orders\nexternal: true\ncolumns:\n  id:\n    type: int32\n  \
+                units:\n    type: int32\n  price: \"decimal(10,2)\"\n";
+    let (text, lines, _) = amended(&draft, long);
+    assert_eq!(
+        lines,
+        [
+            "6-    type: int32+    type: int64",
+            "9-  price: \"decimal(10,2)\"+  price: \"decimal(12,2)\"",
+            "10-nothing+  paid: boolean"
+        ],
+        "{text}"
+    );
+}
+
 /// MG-REQ-0609.5: columns on one line stay on it, and CRLF stays CRLF.
 #[test]
 fn mg_req_0609_5_the_form_of_the_file_stays() {

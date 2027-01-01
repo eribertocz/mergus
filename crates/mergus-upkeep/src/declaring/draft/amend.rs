@@ -43,7 +43,7 @@ impl Draft {
         current: &Declaration,
         written: &str,
     ) -> Result<Amended, Text> {
-        let mut text = written.to_owned();
+        let mut text = Edited::of(written);
         let mut left = Vec::new();
         for input in &self.inputs {
             if !current.inputs.iter().any(|it| same(&it.local, &input.0)) {
@@ -79,10 +79,50 @@ impl Draft {
         });
         left.extend(gone);
         Ok(Amended {
-            lines: changed(written, &text),
-            text,
+            lines: text.lines(written),
+            text: text.text,
             left,
         })
+    }
+}
+
+/// A text that changes, one line or one place at a time.
+struct Edited {
+    text: String,
+    /// The line of the first text, from 0, that each line comes from; `None` for a new one.
+    from: Vec<Option<usize>>,
+}
+
+impl Edited {
+    fn of(text: &str) -> Self {
+        Self {
+            text: text.to_owned(),
+            from: (0..text.lines().count()).map(Some).collect(),
+        }
+    }
+
+    /// Makes it `changed`, in which a line says something else or lines were added in one place.
+    fn set(&mut self, changed: String) {
+        let added = changed.lines().count().saturating_sub(self.from.len());
+        let pairs = self.text.lines().zip(changed.lines());
+        let at = pairs.take_while(|(old, new)| old == new).count();
+        self.from.splice(at..at, vec![None; added]);
+        self.text = changed;
+    }
+
+    /// The lines that the first text, `before`, has not.
+    fn lines(&self, before: &str) -> Vec<AmendedLine> {
+        let old: Vec<&str> = before.lines().collect();
+        let all = self.text.lines().zip(&self.from).enumerate();
+        let all = all.map(|(at, (after, from))| AmendedLine {
+            line: at + 1,
+            before: from
+                .and_then(|from| old.get(from))
+                .map(|it| (*it).to_owned()),
+            after: after.to_owned(),
+        });
+        all.filter(|it| it.before.as_ref() != Some(&it.after))
+            .collect()
     }
 }
 
@@ -105,7 +145,8 @@ impl Refused {
 }
 
 /// Adds `entry`, written `<name>: <value>`, at the end of the mapping `section` of `text`.
-fn add(text: &mut String, section: &str, entry: &str) -> Result<(), Refused> {
+fn add(edited: &mut Edited, section: &str, entry: &str) -> Result<(), Refused> {
+    let text = &edited.text;
     let refused = |line| Refused {
         line,
         written: format!("{section}: {entry}"),
@@ -144,7 +185,7 @@ fn add(text: &mut String, section: &str, entry: &str) -> Result<(), Refused> {
         let mut changed = text.clone();
         changed.insert_str(at, &added);
         if is(&changed, &wanted) {
-            *text = changed;
+            edited.set(changed);
             return Ok(());
         }
     }
@@ -162,11 +203,10 @@ fn places(text: &str, node: &Node, entry: &str, end: &str) -> Vec<(usize, String
     };
     let from = before_line(text, last.line);
     let indent: String = text[from..].chars().take_while(|it| *it == ' ').collect();
-    let first = deepest(&last.value);
     let lines = text.lines().count();
     let mut found = Vec::new();
-    // A text of more than one line ends after the line that it begins on.
-    for line in first..=lines {
+    // A value of more than one line ends after the line that it begins on.
+    for line in last.line..=lines {
         let at = before_line(text, line + 1);
         let before = match text[..at].ends_with('\n') {
             true => "",
@@ -188,7 +228,8 @@ fn braces(text: &str, from: usize) -> impl Iterator<Item = usize> {
 }
 
 /// The type of the column `name` of `text`, changed to that of `column`.
-fn retype(text: &mut String, name: &str, column: &DraftColumn) -> Result<(), Refused> {
+fn retype(edited: &mut Edited, name: &str, column: &DraftColumn) -> Result<(), Refused> {
+    let text = &edited.text;
     let new = type_text(&column.data_type);
     let refused = |line| Refused {
         line,
@@ -228,7 +269,7 @@ fn retype(text: &mut String, name: &str, column: &DraftColumn) -> Result<(), Ref
             let mut changed = text.clone();
             changed.replace_range(begin..end, &new);
             if is(&changed, &wanted) {
-                *text = changed;
+                edited.set(changed);
                 return Ok(());
             }
         }
@@ -258,15 +299,6 @@ fn joined(node: &Node, more: &Node) -> Node {
     }
 }
 
-/// The last line that a value inside `node` begins on.
-fn deepest(node: &Node) -> usize {
-    let inside = node
-        .items()
-        .iter()
-        .chain(node.entries().iter().map(|it| &it.value));
-    inside.map(deepest).max().unwrap_or(0).max(node.line)
-}
-
 /// The place where the line `line` of `text` begins, from 1, or where the text ends.
 fn before_line(text: &str, line: usize) -> usize {
     let lines = text.split_inclusive('\n').take(line.saturating_sub(1));
@@ -276,32 +308,4 @@ fn before_line(text: &str, line: usize) -> usize {
 /// How the lines of `text` end.
 fn newline(text: &str) -> &'static str {
     if text.contains("\r\n") { "\r\n" } else { "\n" }
-}
-
-/// The lines of `after` that `before` has not: lines are changed in their place or added.
-fn changed(before: &str, after: &str) -> Vec<AmendedLine> {
-    let (old, new): (Vec<&str>, Vec<&str>) = (before.lines().collect(), after.lines().collect());
-    let mut added = new.len().saturating_sub(old.len());
-    let mut lines = Vec::new();
-    let mut at = 0;
-    for (line, text) in new.iter().enumerate() {
-        let own = old.get(at).copied();
-        if own == Some(*text) {
-            at += 1;
-            continue;
-        }
-        // A line that is not there later is new, while lines were added.
-        let is_new = added > 0 && own.is_none_or(|own| new[line..].contains(&own));
-        let before = if is_new { None } else { own.map(str::to_owned) };
-        match is_new {
-            true => added -= 1,
-            false => at += 1,
-        }
-        lines.push(AmendedLine {
-            line: line + 1,
-            before,
-            after: (*text).to_owned(),
-        });
-    }
-    lines
 }
