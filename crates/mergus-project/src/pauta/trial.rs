@@ -247,7 +247,7 @@ impl DataType {
         }
         match (self, one, two) {
             (Self::Float(bits), Value::String(one), Value::String(two)) => {
-                near(one, two, *bits).unwrap_or(one == two)
+                near(one, two, *bits) == Some(true)
             }
             (Self::Json, Value::String(one), Value::String(two)) => {
                 let read = |text: &str| serde_json::from_str::<Value>(text).ok();
