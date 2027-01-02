@@ -106,6 +106,10 @@ fn mg_req_0600_4_a_declaration_is_told_what_the_schema_does_not_allow() {
             )],
         ),
         (
+            "checks:\n- {severity: warn}",
+            vec![(7, "`checks[0]` has no `type`, which it needs")],
+        ),
+        (
             "checks:\n- {column: id}",
             vec![(7, "`checks[0]` has no `type`, which it needs")],
         ),
