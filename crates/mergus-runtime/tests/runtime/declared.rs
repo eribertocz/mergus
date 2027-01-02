@@ -1,8 +1,8 @@
 //! What a declaration says besides its columns, by the commands that a person runs: its examples
 //! (MG-REQ-0660), a breaking change (MG-REQ-0668) and how far its lineage is trusted (MG-REQ-1129).
 
-use mergus_ports::real::RealDatabase;
-use mergus_ports::{Database as _, DatabaseLocation, Extension, SqlValue, sql};
+use mergus_ports::real::{RealDatabase, RealEnvironment};
+use mergus_ports::{Database as _, DatabaseLocation, Environment as _, Extension, SqlValue, sql};
 use mergus_runtime::Outcome;
 use serde_json::json;
 
@@ -70,7 +70,8 @@ fn mg_req_0668_3_a_person_accepts_the_change_of_a_table() {
     assert!(said.contains("gold.shop.order"), "{said}");
     machine.runs("run --accept GOLD.Shop.Orders");
     // The audit log keeps what was accepted.
-    let mut session = RealDatabase::new(&machine.folder.join("cache"))
+    // A library is never unloaded, and Windows cannot delete one: it is not in the folder.
+    let mut session = RealDatabase::new(&RealEnvironment.cache_dir().unwrap())
         .connect(&DatabaseLocation::InMemory)
         .unwrap();
     session.load_extension(Extension::Sqlite).unwrap();
