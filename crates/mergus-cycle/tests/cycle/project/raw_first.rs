@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use mergus_cycle::{
     Executed, GoesOn, Loaded, Loading, Run, RunError, Stop, WorkContext, forget_loads, run_loads,
 };
-use mergus_ports::{Clock as _, quote_identifier, sql};
+use mergus_ports::{Clock as _, FileSystem as _, quote_identifier, sql};
 
 use super::Machine;
 use super::computed::sold;
@@ -23,14 +23,22 @@ fn names() -> [String; 10] {
     std::array::from_fn(|at| format!("t{:02}", at + 1))
 }
 
-/// A project whose till has ten tables with one row each, all but `lost`.
-fn till(lost: &str) -> Option<Machine> {
+/// The connection `till`, which loads `tables`.
+fn declared(tables: &[String]) -> String {
     let mut declared = "kind = \"database\"\nengine = \"duckdb\"\n\
                         location = \"<directory>/till.duckdb\"\n"
         .to_owned();
+    for name in tables {
+        writeln!(declared, "[tables.{name}]\nkey = \"id\"").unwrap();
+    }
+    declared
+}
+
+/// A project whose till has ten tables with one row each, all but `lost`.
+fn till(lost: &str) -> Option<Machine> {
+    let declared = declared(&names());
     let mut models = Vec::new();
     for name in names() {
-        writeln!(declared, "[tables.{name}]\nkey = \"id\"").unwrap();
         models.push((
             format!("code/sources/{name}.model.yaml"),
             format!("pauta: 1\nname: raw.{name}\nexternal: true\ncolumns: {{id: int64}}\n"),
@@ -192,6 +200,41 @@ fn mg_req_0753_5_an_interrupted_run_is_gone_on_with() {
     let second = load(&machine, "r2", &|_| false, |_| ());
     assert!(second.ended.is_none(), "{:?}", second.ended);
     assert_eq!(with(&second, "succeeded"), names()[5..]);
+}
+
+/// A run that goes on with every load of one that was interrupted loads nothing, and computes the
+/// rows that they left.
+#[test]
+fn mg_req_0753_5_a_run_that_goes_on_with_every_load_computes_their_rows() {
+    let Some(mut machine) = till("") else {
+        return;
+    };
+    let model = "pauta: 1\nname: intermediate.ids\ninputs: {t: raw.t01}\n\
+                 code: {duckdb: ids.sql}\ncolumns: {id: int64}\n";
+    machine.write("code/models/ids.model.yaml", model);
+    machine.write("code/models/ids.sql", "SELECT id FROM t");
+    machine.run(&[]);
+    machine.clock.advance(std::time::Duration::from_secs(60));
+    sold(&machine, &["INSERT INTO t01 VALUES (2)", "DROP TABLE t10"]);
+    let cancel = machine.cancel.clone();
+    let interrupts = |_: &str| {
+        cancel.cancel();
+        true
+    };
+    let first = load(&machine, "r1", &interrupts, |_| ());
+    assert!(matches!(first.ended, Some(Ok(Executed::Cancelled))));
+    assert_eq!(with(&first, "succeeded"), names()[..9]);
+    machine.cancel = mergus_ports::CancelToken::new();
+    machine.clock.advance(std::time::Duration::from_secs(60));
+    // Nobody declares the one that failed any more.
+    machine.write("code/sources/till.toml", &declared(&names()[..9]));
+    let gone = machine.root().join("code/sources/t10.model.yaml");
+    machine.files.remove_file(&gone).unwrap();
+    machine.run(&[]);
+    let story = machine.story.borrow();
+    let last = story.rsplit("loaded ").next().unwrap();
+    assert!(last.starts_with("[]"), "{last}");
+    assert!(last.contains("\"intermediate.ids\": 2"), "{last}");
 }
 
 /// Loads that are asked never to go on load it all, and leave nothing to go on with.
