@@ -153,6 +153,41 @@ fn mg_req_0544_1_the_name_of_an_intermediate_is_that_of_its_last_result() {
     assert_eq!(lake.named(C), [5]);
 }
 
+/// Nothing but Mergus gives the rows of Python that is not stored: the name of what was before goes
+/// away. A run that changes another model leaves it.
+#[test]
+fn mg_req_0544_1_python_that_is_not_stored_has_no_name() {
+    let Some(lake) = Lake::new("names-of-python", &FILES) else {
+        return;
+    };
+    for (kept, publishes) in [("python", true), ("python-alone", false)] {
+        let stored = FILES[0].1;
+        lake.write("code/models/c.model.yaml", stored);
+        lake.publish(&format!("before-{kept}"), PROD, &[]);
+        let other = [FILES[2].1, "\ndescription: ", kept, "\n"].concat();
+        lake.write(FILES[2].0, &other);
+        lake.publish(&format!("again-{kept}"), PROD, &[]);
+        assert_eq!(lake.named(C), [1], "{kept}");
+        let python = [
+            &stored.replace("duckdb: c.sql", "python: c.py"),
+            "stored: false\n",
+        ];
+        lake.remove("code/models/c.sql");
+        lake.write("code/models/c.py", "def model():\n    return None\n");
+        lake.write("code/models/c.model.yaml", &python.concat());
+        if publishes {
+            lake.publish(kept, SHARED, &[]);
+            assert_eq!(lake.named(C), [1], "{kept}");
+            lake.publish(kept, PROD, &[]);
+        } else {
+            lake.store(kept, PROD, C, false);
+        }
+        assert_eq!(lake.named_by(PROD, C), None, "{kept}");
+        lake.remove("code/models/c.py");
+        lake.write("code/models/c.sql", FILES[1].1);
+    }
+}
+
 /// A view goes away with the table that it reads: an environment that reads it from `prod` again has
 /// not its rows in the store of its own, and the name would give a former result.
 #[test]

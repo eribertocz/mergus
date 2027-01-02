@@ -66,6 +66,11 @@ fn mg_req_0640_2_what_only_mergus_computes_leaves_its_shape_alone() {
     let said = |at| row("m__1", "", "dev", at);
     assert_eq!(leaves(&[], Kept::Run, "dev"), "row ");
     assert_eq!(leaves(&[said(1)], Kept::Run, "dev"), "nothing");
+    assert_eq!(leaves(&[said(1)], Kept::Run, "other"), "nothing");
+    // `prod` makes it its own, so that what it had before is not its last any more.
+    assert_eq!(leaves(&[said(1)], Kept::Run, "prod"), "row ");
+    let own = row("m__1", "", "prod", 1);
+    assert_eq!(leaves(&[own], Kept::Run, "prod"), "nothing");
     let other = StoredRow {
         shape: "another".to_owned(),
         ..said(1)

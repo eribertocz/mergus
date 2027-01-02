@@ -361,7 +361,9 @@ impl Lake {
     fn work(&self, read: &ReadProject) -> Work<'_> {
         let mut models: BTreeMap<String, Box<dyn ModelWork + '_>> = BTreeMap::new();
         for model in &read.models {
-            let mut sql = SqlText::external(&model.code);
+            // What a model in Python gives: nothing here runs its code.
+            let sql = model.declaration.code_of("duckdb").map(|_| &*model.code);
+            let mut sql = SqlText::external(sql.unwrap_or("SELECT 1 AS id"));
             let inputs = model.declaration.inputs.iter();
             let given = inputs.map(|input| {
                 let name = mergus_ports::quote_identifier(&input.local);

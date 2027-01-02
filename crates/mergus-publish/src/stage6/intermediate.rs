@@ -38,12 +38,8 @@ pub(super) fn results<'a>(
     let unread = || PublishError::gold(location, STEP, text!("publish-to-be-read"));
     let held = by_table(store.rows().map_err(unread())?);
     let of_plan = of_plan(ports, read, plan);
-    let has = |row: &StoredRow| held.get(&row.physical).is_some_and(|it| is_same(it, row));
-    // Those that only Mergus computes, and those that are read from `prod`.
-    let elsewhere = of_plan
-        .iter()
-        .filter(|(kept, row)| *kept == Some(Kept::Run) || plan.reused(&row.model) && !has(row));
-    let mut without: BTreeSet<String> = elsewhere.map(|(_, row)| row.model.clone()).collect();
+    let run = of_plan.iter().filter(|(kept, _)| *kept == Some(Kept::Run));
+    let mut without: BTreeSet<String> = run.map(|(_, row)| row.model.clone()).collect();
     let (mut results, mut computed) = (Vec::new(), Vec::new());
     for (kept, row) in of_plan {
         match left(&held, kept, &row, ports.environment) {
@@ -146,8 +142,11 @@ fn left(
     let stored = held.get(&row.physical);
     let is_last = |stored: &StoredRow| is_last(stored, held.values());
     if kept == Some(Kept::Run) {
-        let is_said =
-            |held: &StoredRow| !held.has_table() && held.shape == row.shape && is_last(held);
+        // `prod` says it too when another environment did first: its former result is not its last.
+        let is_said = |held: &StoredRow| {
+            let own = held.environment == environment || environment != PROD;
+            own && !held.has_table() && held.shape == row.shape && is_last(held)
+        };
         return if stored.is_some_and(is_said) {
             Leaves::Nothing
         } else {
