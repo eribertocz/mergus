@@ -9,7 +9,7 @@ use mergus_adapter::{StorageAdapter as _, WriteMode};
 use mergus_adapter_ducklake::{
     Beside, DuckLakeAdapter, IntermediateTables, StoreView, StoredRow, qualified_table,
 };
-use mergus_ports::{SqlText, Timestamp, sql};
+use mergus_ports::{SqlText, Timestamp, Writer, sql};
 
 use crate::named::{row, store};
 use crate::real::open;
@@ -206,7 +206,12 @@ fn mg_req_0668_a_commit_takes_the_names_that_a_person_gave_up() {
 /// stays.
 #[test]
 fn mg_req_0544_1_a_commit_takes_names_away() {
-    let Some(mut adapter) = open(&store()) else {
+    let mut catalog = store();
+    catalog.writer = Some(Writer {
+        who: "ana".to_owned(),
+        run_id: "r1".to_owned(),
+    });
+    let Some(mut adapter) = open(&catalog) else {
         return;
     };
     let (one, two) = ("intermediate.one", "intermediate.two");
@@ -237,6 +242,8 @@ fn mg_req_0544_1_a_commit_takes_names_away() {
         &[one, "intermediate.three", "intermediate.four"],
     );
     assert_ne!(after, before);
+    let last = adapter.session().versions().unwrap().remove(0);
+    assert_eq!(last.reason.as_deref(), Some("results"));
     assert_eq!(given(), BTreeSet::from([two.to_owned()]));
     assert_eq!(ids(&adapter, one), None);
     assert_eq!(ids(&adapter, "intermediate.three"), Some(vec![3]));

@@ -92,7 +92,7 @@ fn asked<'s>(
     };
     let mut loading = Loading::whole(transient, &|_| Some(GONE));
     change(&mut loading);
-    let mut told = Told(String::new());
+    let mut told = Told(String::new(), None);
     let of = (&view.read, &view.every);
     let loaded = run_loads(&context, &run, of, &loading, &mut told);
     let _ = run.finish(Ok(Executed::Cancelled));

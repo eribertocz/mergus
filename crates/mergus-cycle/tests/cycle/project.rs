@@ -74,6 +74,8 @@ struct Machine {
     python: Option<RealPython>,
     /// Set before a run to cancel it.
     cancel: CancelToken,
+    /// Whether the next runs are cancelled when their steps start.
+    interrupted: bool,
     limits: Limits,
     /// The tables of raw that its runs go on without.
     without: BTreeSet<String>,
@@ -107,6 +109,7 @@ impl Machine {
             env: "prod",
             python: None,
             cancel: CancelToken::new(),
+            interrupted: false,
             limits: Limits::default(),
             without: BTreeSet::new(),
             accepted: BTreeSet::new(),
@@ -293,7 +296,7 @@ impl Machine {
             target: target.as_ref(),
             accepted: &self.accepted,
         };
-        let mut told = Told(String::new());
+        let mut told = Told(String::new(), self.interrupted.then(|| self.cancel.clone()));
         let mut loading = Loading::whole(&|_| false, &|_| None);
         let every = view.read.models.iter().map(|model| &model.options.name);
         loading.read = Some(raw_inputs(&view.read, every));

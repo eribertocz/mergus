@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 
 use mergus_cycle::{Stop, try_examples};
+use mergus_ports::CancelToken;
 
 use super::{Machine, assert_story};
 
@@ -87,6 +88,11 @@ fn mg_req_0660_2_examples_are_tried_first_until_they_pass() {
     let wrong = SHOP[3].1.replace("n: 2", "n: 3");
     machine.write("code/models/days.model.yaml", &wrong);
     machine.run(&["intermediate.days"]);
+    // One that is cancelled meanwhile says so.
+    machine.interrupted = true;
+    machine.run(&["intermediate.days"]);
+    machine.interrupted = false;
+    machine.cancel = CancelToken::new();
     machine.run(&["intermediate.orders"]);
     machine.write("code/models/days.model.yaml", SHOP[3].1);
     machine.run(&["intermediate.days"]);
