@@ -186,7 +186,8 @@ maintenance never removes it, of whatever schema. Who wants to start over delete
 The `examples` of a model MUST be tried before it is computed, with its own code and without reading a table of the store:
 
 1. MG-REQ-0660.1: `mergus test [<selection>] [--json]` tries them alone, and says for each one that fails the rows that were expected and did not come, and the rows that came and were not expected.
-2. MG-REQ-0660.2: a run tries those of each model that it computes and whose code, declaration or engine changed since they last passed. One that fails is `T210`, and the model is not computed.
+2. MG-REQ-0660.2: a run tries those of each model that it selects, computed or skipped, whose code, declaration or engine changed since they last passed. One that fails is `T210`: the model is not computed,
+   and nothing is published, also when its result is already stored.
 3. MG-REQ-0660.3: their rows are written in the project, so a message may show them (MG-REQ-1038.2).
 
 - Kind: behavior
