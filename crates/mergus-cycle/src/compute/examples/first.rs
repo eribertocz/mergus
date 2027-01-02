@@ -57,6 +57,11 @@ pub(in crate::compute) fn tried_first<'a>(
 
 impl ModelWork for TriedFirst<'_> {
     fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
+        self.try_examples(context)?;
+        self.work.run(context)
+    }
+
+    fn try_examples(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
         let tried = self.examples.tried(context)?;
         let path = &self.examples.declaration.path;
         let failed = tried.iter().filter(|it| !it.is_met());
@@ -75,7 +80,7 @@ impl ModelWork for TriedFirst<'_> {
         let _ = files
             .create_dir_all(folder)
             .and_then(|()| files.write(passed, key.as_bytes()));
-        self.work.run(context)
+        Ok(())
     }
 }
 

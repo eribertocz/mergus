@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use super::{events, external, model, shop, told};
+use super::{events, external, model, number, shop, told};
 use crate::new_rows_run::computed;
 use crate::support::{said, write};
 
@@ -131,4 +131,36 @@ fn mg_req_0660_examples_tried_without_data() {
     assert_eq!(all[0][1], "T210", "{all:?}");
     total(&root, "5", SUM);
     assert!(computed(&events(&root, &["run"], 0)).is_empty());
+}
+
+/// An example can change while the result of its model stays: the run tries it, computes nothing and
+/// does not publish when it is not met.
+#[test]
+fn mg_req_0660_2_examples_of_a_model_that_is_not_computed_again() {
+    let statements = [
+        "CREATE TABLE orders (id BIGINT, day DATE, amount INTEGER)",
+        "INSERT INTO orders VALUES (1, '2026-02-01', 9)",
+    ];
+    let tables = "[tables.orders]\nkey = \"id\"\n";
+    let Some(root) = shop("pauta-examples-kept", tables, &statements) else {
+        return;
+    };
+    external(&root, "orders", "id: int64, day: date, amount: int32");
+    let other = "name: gold.other\ncolumns: {id: int64}\n";
+    model(&root, "other", other, "SELECT 1::BIGINT AS id");
+    total(&root, "5", SUM);
+    events(&root, &["run"], 0);
+
+    total(&root, "6", SUM);
+    model(&root, "other", other, "SELECT 2::BIGINT AS id");
+    let run = events(&root, &["run"], 2);
+    assert!(run.iter().any(|event| event["rule"] == "T210"), "{run:?}");
+    assert!(run.iter().all(|event| event["type"] != "step_finished"));
+    assert_eq!(number(&root, "SELECT id FROM gold.other"), 1);
+    // It is tried until it is met, by the runs that select its model.
+    events(&root, &["run"], 2);
+    events(&root, &["run", "gold.other"], 0);
+    assert_eq!(number(&root, "SELECT id FROM gold.other"), 2);
+    total(&root, "5", SUM);
+    events(&root, &["run"], 0);
 }

@@ -4,6 +4,7 @@
 
 mod again;
 mod breaking;
+mod examples;
 mod lineage;
 mod older;
 mod referenced;

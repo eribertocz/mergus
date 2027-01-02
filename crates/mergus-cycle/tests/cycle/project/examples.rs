@@ -81,6 +81,15 @@ fn mg_req_0660_2_examples_are_tried_first_until_they_pass() {
         "SELECT day, CAST(CAST(day AS VARCHAR) AS BIGINT) AS n FROM o\n",
     );
     machine.tries(&days);
+    // An example alone changes: its model is not computed again, and the run that selects it says
+    // that it is not met, before anything is computed; one that does not select it goes on.
+    machine.write("code/models/days.sql", SHOP[4].1);
+    let wrong = SHOP[3].1.replace("n: 2", "n: 3");
+    machine.write("code/models/days.model.yaml", &wrong);
+    machine.run(&["intermediate.days"]);
+    machine.run(&["intermediate.orders"]);
+    machine.write("code/models/days.model.yaml", SHOP[3].1);
+    machine.run(&["intermediate.days"]);
     machine.cancel.cancel();
     let models = BTreeSet::from(["intermediate.days".to_owned()]);
     let run = ("cancelled", &machine.cancel);

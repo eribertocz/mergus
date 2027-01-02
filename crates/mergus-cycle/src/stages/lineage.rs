@@ -11,7 +11,7 @@ use mergus_project::{ReadModel, ReadProject, comparable};
 use mergus_publish::ResultRecord;
 use serde_json::{Map, Value, json};
 
-use super::{Rows, RunProgress, Stage};
+use super::{Rows, RunProgress, Stage, examples};
 use crate::compute::Described;
 use crate::{Adopted, Executed, RunError, Work};
 use crate::{CycleError, StepEnd, StepEvents};
@@ -102,8 +102,8 @@ impl<E: StepEvents> StepEvents for Computed<'_, E> {
     }
 }
 
-/// Runs the steps of the plan `adopted`, which passed the gates, with `work`: how it ended, and
-/// the models whose step succeeded.
+/// Runs the steps of the plan `adopted`, which passed the gates, with `work`, once the examples of
+/// those it skips are met: how it ended, and the models whose step succeeded.
 pub(super) fn executed<P: RunProgress>(
     stage: &Stage<'_, '_>,
     (adopted, cleared): (&Adopted<'_>, &Cleared),
@@ -115,7 +115,11 @@ pub(super) fn executed<P: RunProgress>(
         models: Vec::new(),
     };
     let run = stage.cycle;
-    let outcome = run.execute_with_events(adopted, cleared, &mut work, &mut computed);
+    let outcome = match examples::of_skipped(stage, adopted.plan(), &work) {
+        // A cancelled run says so, whatever the examples said then.
+        Err(failure) if !run.cancel().is_cancelled() => Err(RunError::Step(failure)),
+        _ => run.execute_with_events(adopted, cleared, &mut work, &mut computed),
+    };
     let models = computed.models;
     progress.executed()?;
     Ok((outcome, models))
