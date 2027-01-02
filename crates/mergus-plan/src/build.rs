@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use mergus_contracts::hash::sha256_hex;
 
-use crate::definition::{definitions, table_name};
+use crate::definition::{definitions, place, table_name};
 use crate::fingerprint::{FingerprintInputs, Results, fingerprint, is_reused};
 use crate::graph::Graph;
 use crate::incremental::{self, Fields, Refreshes};
@@ -24,6 +24,7 @@ pub struct Plan {
     valid: ValidDocument,
     storage: BTreeMap<String, Storage>,
     definitions: BTreeMap<String, String>,
+    places: BTreeMap<String, String>,
     reused: BTreeSet<String>,
 }
 
@@ -66,6 +67,13 @@ impl Plan {
     pub fn table(&self, model: &str) -> Option<String> {
         let definition = self.definition(model)?;
         Some(table_name(self.storage(model)?, model, definition))
+    }
+
+    /// The table of the store, with its schema, that has the rows of `model`, a step of the plan or
+    /// one that it leaves out; `None` for a model that the project has not.
+    #[must_use]
+    pub fn place(&self, model: &str) -> Option<&str> {
+        self.places.get(model).map(String::as_str)
     }
 
     /// Whether the step of `model` is skipped because the request's reused definition of it
@@ -131,12 +139,18 @@ fn plan_graph(graph: &Graph<'_>, request: &PlanRequest) -> Result<Plan, PlanErro
     document.plan_id = plan_id(&validate(&document)?);
     let valid = validate(&document)?;
     let storage = storage_of(&document.steps, &refreshes);
+    let places = definitions.iter().filter_map(|(model, definition)| {
+        let storage = refreshes.storage.get(model)?;
+        Some(((*model).to_owned(), place(*storage, model, definition)))
+    });
+    let places = places.collect();
     let (definitions, reused) = planned_definitions(&document.steps, request, &definitions);
     Ok(Plan {
         document,
         valid,
         storage,
         definitions,
+        places,
         reused,
     })
 }

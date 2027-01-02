@@ -176,7 +176,7 @@ impl DataType {
     }
 
     /// Whether it is `date`, `timestamp` or `timestamptz`.
-    pub(crate) fn is_of_time(&self) -> bool {
+    pub fn is_of_time(&self) -> bool {
         matches!(self, Self::Date | Self::Timestamp | Self::TimestampTz)
     }
 
@@ -232,7 +232,7 @@ impl DataType {
     }
 
     /// The value the key `text` of a map with keys of this type is: YAML has it as text.
-    fn of_key(&self, text: &str, line: usize) -> Node {
+    pub(crate) fn of_key(&self, text: &str, line: usize) -> Node {
         let as_text = Written::Text(text.to_owned());
         let written = match self {
             Self::String | Self::Json => as_text,

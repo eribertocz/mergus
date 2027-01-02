@@ -126,6 +126,8 @@ cli-schedule-pending-loads = cargas pendientes: { $names }
 cli-schedule-retry = reintento a las { $at }, quedan { $left }
 cli-health = { $state }
 cli-older = `{ $table }` es del { $date }
+cli-lineage-none = sin linaje: { $cause }
+cli-lineage-partial = linaje parcial: { $cause }
 cli-missing = raw no está completo: `{ $table }` { $days ->
     [0] falla desde hoy
     [one] falla desde hace 1 día
@@ -155,3 +157,8 @@ cli-former-catalog = El anterior se guarda como { $place }. Mergus no lo lee; b�
 cli-catalog-moved = El proyecto usa el catálogo nuevo. Ejecuta `mergus run` para escribir su lugar en los documentos publicados, y reinicia `mergus schedule` y `mergus ui` si están abiertos.
 cli-store-of-a-server = Cada lector se conecta con su propio usuario: define PGUSER y PGPASSWORD, o usa un archivo de contraseñas.
 cli-table-renamed = `{ $from }` es `{ $to }`
+cli-example-met = `{ $model }`, ejemplo `{ $name }`: se cumple
+cli-example-not-met = `{ $model }`, ejemplo `{ $name }`: no se cumple
+cli-examples = { $met } de { $all } ejemplos se cumplen
+cli-declared = declare: escrito
+cli-declared-nothing = declare: la declaración dice todo lo que se sabe; no se cambió nada

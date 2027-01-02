@@ -1,15 +1,21 @@
 //! One segment: a DuckDB session that opens its inputs, runs the step's SQL, which reads each one
 //! by a name of its own, and leaves its rows at its output boundary.
 
-use mergus_contracts::{Text, text};
+mod attach;
+
+use mergus_contracts::text;
 use mergus_ports::{
     CancelToken, Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog,
-    FileSystem, Operation, PortError, PostgresSource, ResultColumn, SessionLock, SqlText, SqlValue,
-    message, quote_identifier, quote_qualified, sql,
+    FileSystem, Operation, PostgresSource, ResultColumn, SessionLock, SqlText, SqlValue, message,
+    quote_identifier, quote_qualified, sql,
 };
-use std::path::{MAIN_SEPARATOR, Path, PathBuf};
+use std::collections::BTreeMap;
+use std::path::{MAIN_SEPARATOR, PathBuf};
 
 use arrow::datatypes::SchemaRef;
+
+pub(crate) use attach::attach_file;
+use attach::{attach_in_place, not_attached};
 
 use crate::checks::{declared, described};
 use crate::error::{refused, rejected};
@@ -70,6 +76,9 @@ pub struct View {
     pub place: Vec<String>,
     /// The columns the SQL sees, each in the type it sees it in; it sees no other.
     pub columns: SchemaRef,
+    /// The name in the table of each of them that has another one there, by the name that the SQL
+    /// sees.
+    pub named: BTreeMap<String, String>,
 }
 
 /// A table at a boundary: an input a segment reads, or the output it writes.
@@ -284,10 +293,11 @@ fn create_view(session: &mut dyn DatabaseConnection, view: &View) -> Result<(), 
     for field in view.columns.fields() {
         let data_type = duckdb_type(field)
             .map_err(|reason| unrepresentable(&view.name, field.name(), reason))?;
-        let name = quote_identifier(field.name());
+        let there = view.named.get(field.name()).unwrap_or(field.name());
         columns.push(sql!(
-            "CAST({name} AS {data_type}) AS {name}",
-            name,
+            "CAST({there} AS {data_type}) AS {name}",
+            there = quote_identifier(there),
+            name = quote_identifier(field.name()),
             data_type
         ));
     }
@@ -299,80 +309,6 @@ fn create_view(session: &mut dyn DatabaseConnection, view: &View) -> Result<(), 
     );
     session.execute(&create, &[])?;
     Ok(())
-}
-
-/// Attaches each source `segment` reads in place read-only (MG-REQ-0517.1). A source that cannot be attached is
-/// named, with the kind of the failure only: DuckDB's text can hold its connection.
-fn attach_in_place(
-    session: &mut dyn DatabaseConnection,
-    segment: &Segment,
-) -> Result<(), EngineError> {
-    for (alias, path, name) in &segment.duckdb_files {
-        attach_file(session, alias, path).map_err(|error| match error {
-            PortError::Cancelled => EngineError::Cancelled,
-            _ => EngineError::DuckDbFileNotAttached {
-                name: name.clone(),
-                reason: reason(&error),
-            },
-        })?;
-    }
-    for (source, name) in &segment.postgres {
-        session
-            .attach_postgres(source)
-            .map_err(|error| match error {
-                PortError::SessionParameterSet { .. } | PortError::Cancelled => error.into(),
-                _ => EngineError::PostgresNotAttached {
-                    name: name.clone(),
-                    reason: reason(&error),
-                },
-            })?;
-    }
-    Ok(())
-}
-
-/// Attaches the DuckDB file at `path` read-only as `alias`, whatever its file name.
-pub(crate) fn attach_file(
-    session: &mut dyn DatabaseConnection,
-    alias: &str,
-    path: &Path,
-) -> Result<(), PortError> {
-    let path = path.to_str().ok_or_else(|| {
-        PortError::Failed(message!(
-            "engine-duckdb-file-not-unicode",
-            path = path.display()
-        ))
-    })?;
-    let attach = sql!(
-        "ATTACH ? AS {alias} (READ_ONLY)",
-        alias = quote_identifier(alias)
-    );
-    session
-        .execute(&attach, &[SqlValue::Text(path.to_owned())])
-        .map(|_| ())
-}
-
-/// Why a source or a catalog cannot be attached because of `error`: its kind, never its
-/// text, which can hold a connection.
-fn reason(error: &PortError) -> Text {
-    match error {
-        PortError::NotFound(_) => text!("engine-duckdb-not-found"),
-        PortError::AccessDenied(_) => text!("engine-duckdb-access-denied"),
-        PortError::ExtensionUnavailable { .. } => text!("engine-duckdb-no-extension"),
-        PortError::OtherEncryption { .. } => text!("engine-duckdb-other-encryption"),
-        _ => text!("engine-duckdb-connection-failed"),
-    }
-}
-
-/// The failure of `what`, a catalog, which cannot be attached because of `error`.
-fn not_attached(name: Text, error: &PortError) -> EngineError {
-    if let PortError::SessionParameterSet { .. } | PortError::Cancelled = error {
-        return error.clone().into();
-    }
-    EngineError::CatalogNotAttached {
-        name,
-        reason: reason(error),
-        code: error.kind_code(),
-    }
 }
 
 /// Fails with [`EngineError::Cancelled`] when `cancel` is set (MG-REQ-0708.1).

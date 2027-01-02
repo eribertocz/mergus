@@ -31,8 +31,8 @@ gated 8
 executing 1
 started intermediate.orders
 finished intermediate.orders true
-tested Test(TestResult { model: "intermediate.orders", test: "unique = [\"id\"]", action: Block, rule: Some("T207"), failing_rows: 0, total_rows: 1, examples: Keys([]) })
-tested Test(TestResult { model: "intermediate.orders", test: "not_null = \"id\"", action: Block, rule: Some("T206"), failing_rows: 0, total_rows: 1, examples: Keys([]) })
+tested Test(TestResult { model: "intermediate.orders", test: "key: [id]", action: Block, rule: Some("T207"), failing_rows: 0, total_rows: 1, examples: Keys([]) })
+tested Test(TestResult { model: "intermediate.orders", test: "id: {required: true}", action: Block, rule: Some("T206"), failing_rows: 0, total_rows: 1, examples: Keys([]) })
 executed
 read {"column_name": String("id"), "input_column": String("id"), "input_table": String("raw.sales"), "model": String("intermediate.orders")}
 read {"column_name": String("amount"), "input_column": String("amount"), "input_table": String("raw.sales"), "model": String("intermediate.orders")}
@@ -89,8 +89,8 @@ gated 8
 executing 1
 started intermediate.orders
 finished intermediate.orders true
-tested Test(TestResult { model: "intermediate.orders", test: "unique = [\"id\"]", action: Block, rule: Some("T207"), failing_rows: 0, total_rows: 1, examples: Keys([]) })
-tested Test(TestResult { model: "intermediate.orders", test: "not_null = \"id\"", action: Block, rule: Some("T206"), failing_rows: 0, total_rows: 1, examples: Keys([]) })
+tested Test(TestResult { model: "intermediate.orders", test: "key: [id]", action: Block, rule: Some("T207"), failing_rows: 0, total_rows: 1, examples: Keys([]) })
+tested Test(TestResult { model: "intermediate.orders", test: "id: {required: true}", action: Block, rule: Some("T206"), failing_rows: 0, total_rows: 1, examples: Keys([]) })
 executed
 read {"column_name": String("id"), "input_column": String("id"), "input_table": String("raw.sales"), "model": String("intermediate.orders")}
 read {"column_name": String("amount"), "input_column": String("amount"), "input_table": String("raw.sales"), "model": String("intermediate.orders")}

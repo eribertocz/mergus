@@ -21,6 +21,8 @@ thiserror = "2.0.21"
 workspace = true
 
 [dev-dependencies]
+# The catalog files of the repository, read as they are.
+mergus-ports = { path = "../mergus-ports", features = ["real"] }
 mergus-sim = { path = "../mergus-sim" }
 insta = { version = "1.49.0", default-features = false }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }

@@ -1,12 +1,12 @@
 //! Steps 5 to 8 of stage 6, and the helpers of steps 2 and 3: the candidates written, the integrity
 //! checks, the manifest entries, the catalog documents and the one commit.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-use mergus_adapter::{StorageAdapter, VersionRef, WriteMode};
+use mergus_adapter::{StorageAdapter, VersionRef};
 use mergus_adapter_ducklake::{Beside, DuckLakeError, Left, StoredRow};
 use mergus_catalog::ManifestId;
-use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
+use mergus_contracts::generated::mergus_manifest_v1::Table;
 use mergus_contracts::text;
 use mergus_ops::publication_health;
 use mergus_ports::Timestamp;
@@ -18,17 +18,17 @@ use super::invariant::check_complete;
 use super::lineage::qualities;
 use super::manifest::{Previous, entries, manifest};
 use super::record::{Ending, Record, complete, overtaken};
-use super::results::{GoldTable, Intermediate};
+use super::results::{Beyond, Intermediate};
 use super::stage::{Documents, PublicationChecks, Published, Stage6, Stop, Verified, proceed};
 use super::store::PublicationStore;
-use super::summary::{Entries, Written, follow_bases};
+use super::summary::{Entries, follow_bases};
 
 /// The step of what this module writes.
 const STEP: PublicationStep = PublicationStep::Commit;
 
 /// What `finish` stores with the gold tables, and the manifest of the last publication that the
 /// store held when this one began.
-pub(super) type Rest<'a> = (Vec<Intermediate<'a>>, Option<String>);
+pub(super) type Rest<'a> = (Beyond<'a>, Option<String>);
 
 /// Steps 5 to 8, once everything that can block passed: the entries, the catalog documents and the
 /// manifest of the version the commit will make, the one commit, and what follows it.
@@ -37,7 +37,7 @@ pub(super) fn finish(
     gold: &mut dyn PublicationStore,
     checks: &mut dyn PublicationChecks,
     (entries_of, verified): (&Entries, Verified),
-    (intermediate, after): Rest<'_>,
+    (beyond, after): Rest<'_>,
 ) -> Result<Published, Stop> {
     let manifest_id = ManifestId::draw(stage.random);
     let (now, next) = (stage.clock.now(), VersionRef::next());
@@ -45,18 +45,13 @@ pub(super) fn finish(
     let (tables, documents) = described(stage, gold, checks, of, (&manifest_id, &next))?;
     let mut omitted = verified.integrity.omitted;
     omitted.extend(verified.summaries.omitted);
-    let mut beside = Beside {
-        stored: stored(stage, entries_of, now),
-        replaces_others: stage.replaces_others,
-        publication: None,
-    };
+    let (mut beside, intermediate) = beside(stage, stored(stage, entries_of, now), beyond);
     if let Some(previous) = unchanged(stage, &tables, &documents) {
         // MG-REQ-0757.4: nothing new to publish, so no version and no manifest.
         store_alone(stage, gold, beside, intermediate)?;
-        let (manifest_id, version) = (previous.id().clone(), None);
         return Ok(Published {
-            manifest_id,
-            version,
+            manifest_id: previous.id().clone(),
+            version: None,
             omitted,
         });
     }
@@ -82,6 +77,24 @@ pub(super) fn finish(
     })
 }
 
+/// What the commit leaves beside its tables, whose rows are `stored`, and the intermediates of
+/// `beyond`, still to be written.
+fn beside<'a>(
+    stage: &Stage6<'_>,
+    stored: Vec<StoredRow>,
+    beyond: Beyond<'a>,
+) -> (Beside, Vec<Intermediate<'a>>) {
+    let beside = Beside {
+        stored,
+        replaces_others: stage.replaces_others,
+        views: beyond.views,
+        gone: beyond.gone,
+        takes: stage.takes.clone(),
+        publication: None,
+    };
+    (beside, beyond.intermediate)
+}
+
 /// Commits `intermediate`, if there is something to store, without a publication.
 fn store_alone(
     stage: &Stage6<'_>,
@@ -90,7 +103,9 @@ fn store_alone(
     intermediate: Vec<Intermediate>,
 ) -> Result<(), Stop> {
     store(stage, gold, &mut beside, intermediate)?;
-    if !beside.stored.is_empty() {
+    let stored: BTreeSet<String> = beside.stored.iter().map(StoredRow::table).collect();
+    beside.views.retain(|view| stored.contains(&view.table));
+    if !beside.stored.is_empty() || !beside.gone.is_empty() {
         commit(stage, gold, beside)?;
     }
     Ok(())
@@ -138,6 +153,7 @@ fn stored(stage: &Stage6<'_>, entries: &Entries, now: Timestamp) -> Vec<StoredRo
                 model: model.clone(),
                 fingerprint: entry.fingerprint.clone()?,
                 environment: stage.environment.to_owned(),
+                shape: stage.shapes.get(model).cloned().unwrap_or_default(),
                 written_at: now,
             })
         })
@@ -151,12 +167,9 @@ fn store(
     beside: &mut Beside,
     intermediate: Vec<Intermediate<'_>>,
 ) -> Result<(), Stop> {
-    for Intermediate { row, rows } in intermediate {
+    for it in intermediate {
         proceed(stage)?;
-        let table = row.table();
-        let writing = text!("publish-to-write", table = &table);
-        gold.write(&table, WriteMode::Replace, rows.open()?)
-            .map_err(PublishError::gold(stage.location, STEP, writing))?;
+        let row = it.write(gold, (stage.location, stage.names))?;
         beside.stored.push(row);
     }
     Ok(())
@@ -317,77 +330,4 @@ fn evidence(
         conform(stage.catalog, &documents, (tables, &left_out))?;
     }
     Ok(documents)
-}
-
-/// The level of each table, in the order of `tables`, before any step runs.
-pub(super) fn levels(
-    stage: &Stage6<'_>,
-    tables: &[GoldTable<'_>],
-) -> Result<Vec<TableLevel>, PublishError> {
-    tables
-        .iter()
-        .map(|table| {
-            stage
-                .levels
-                .get(&table.model)
-                .copied()
-                .ok_or_else(|| PublishError::NoLevel {
-                    model: table.model.clone(),
-                })
-        })
-        .collect()
-}
-
-/// Writes every candidate of `tables` for the one commit of the publication, and returns the entry
-/// of each with the version that commit makes when this run wrote it, and the names of those it
-/// only wrote again: a table that keeps its entry has the rows of it, which another publication,
-/// withdrawn since, can have replaced in the store.
-pub(super) fn write(
-    stage: &Stage6<'_>,
-    gold: &mut dyn PublicationStore,
-    tables: Vec<GoldTable<'_>>,
-) -> Result<(Written, BTreeSet<String>), PublishError> {
-    let reading = PublishError::gold(stage.location, STEP, text!("publish-to-be-read"));
-    let held = gold.stored().map_err(reading)?;
-    let (mut entries, mut again) = (Vec::with_capacity(tables.len()), BTreeSet::new());
-    for GoldTable { entry, write, .. } in tables {
-        let physical = &entry.physical;
-        let rows = match write {
-            Some((mode, rows)) => Some((mode, rows.open()?)),
-            None => replaced(stage, &entry, &held)
-                .map(|version| {
-                    again.insert(entry.name.clone());
-                    let reading = text!(
-                        "publish-to-read-at",
-                        table = physical,
-                        version = version.as_str()
-                    );
-                    let rows = gold.read_at(physical, &version);
-                    rows.map_err(PublishError::gold(stage.location, STEP, reading))
-                })
-                .transpose()?
-                .map(|rows| (WriteMode::Replace, rows)),
-        };
-        let written = rows.is_some().then(VersionRef::next);
-        if let Some((mode, rows)) = rows {
-            let writing = text!("publish-to-write", table = physical);
-            gold.write(physical, mode, rows)
-                .map_err(PublishError::gold(stage.location, STEP, writing))?;
-        }
-        entries.push((entry, written));
-    }
-    Ok((entries, again))
-}
-
-/// The version whose rows `entry`, which this run does not write, says it has, when the store
-/// `held` those of another result in its table.
-fn replaced(
-    stage: &Stage6<'_>,
-    entry: &Table,
-    held: &BTreeMap<String, String>,
-) -> Option<VersionRef> {
-    let of_prod = stage.copied.contains(&entry.name) || stage.reused.contains(&entry.name);
-    let own = entry.fingerprint.as_ref().filter(|_| !of_prod)?;
-    let version = entry.data_version.as_deref()?;
-    (held.get(&entry.physical)? != own).then(|| VersionRef::new(version))
 }

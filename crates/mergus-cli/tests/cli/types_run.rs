@@ -458,7 +458,9 @@ fn mg_req_0604_4_another_type_is_refused_with_a_cast_that_runs() {
         }
         // Exactly what the message proposes, over the value.
         tag(&root, &cast.replace("tags", value), pauta);
-        runs(&root);
+        // Each one is another type of the same column (MG-REQ-0668).
+        let (events, code, stderr) = run(&root, &["--accept", "intermediate.tagged"]);
+        assert_eq!(code, Some(0), "{:?}\n{stderr}", errors(&events));
     }
 }
 

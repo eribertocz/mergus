@@ -50,7 +50,6 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 # MG-REQ-0611: the tree of the `Python` port is a JSON document read into Rust types.
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-thiserror = "2.0.21"
 
 # MG-REQ-1108.1: the real `Environment` reads the account of the effective user id from the
 # system's user database (`getpwuid_r`) through a safe API, so that Mergus has no `unsafe`

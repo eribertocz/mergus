@@ -2,12 +2,16 @@
 
 mod fields;
 mod files;
+mod made;
 mod names;
 mod prepared;
+mod promised;
 mod query;
+mod round_trips;
 mod schema;
 mod together;
 mod tool;
+mod trial;
 
 use std::path::Path;
 

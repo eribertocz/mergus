@@ -6,7 +6,7 @@ use mergus_adapter::StorageAdapter;
 use mergus_adapter_ducklake::in_utc;
 
 use super::error::PublishError;
-use super::results::{GoldTable, Intermediate};
+use super::results::{GoldTable, Intermediate, Rows};
 
 /// Whether every value of `data_type` is of a type in `exact`: those a list, a struct or a map
 /// holds, or its own.
@@ -38,7 +38,11 @@ pub(super) fn storable(
     let written = tables
         .iter()
         .filter_map(|table| Some((&table.model, &table.write.as_ref()?.1)));
-    let stored = intermediate.iter().map(|it| (&it.row.model, &it.rows));
+    let stored = intermediate.iter();
+    let stored = stored.filter_map(|it| match &it.rows {
+        Rows::New(rows) => Some((&it.row.model, rows)),
+        Rows::Held => None,
+    });
     for (model, rows) in written.chain(stored) {
         if let Some(field) = rows
             .schema()

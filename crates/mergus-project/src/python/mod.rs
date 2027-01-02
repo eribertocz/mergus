@@ -20,7 +20,7 @@ mod row_functions;
 mod stdlib;
 mod wiring;
 
-pub(crate) use stdlib::STDLIB;
+pub(crate) use stdlib::is_standard;
 
 pub use lib_modules::{PythonLib, PythonLibModule, read_python_lib};
 

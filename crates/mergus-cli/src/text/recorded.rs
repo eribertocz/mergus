@@ -4,7 +4,7 @@ use mergus_contracts::{Recorded, Text};
 
 /// The messages that the documents of the commands hold in English (MG-REQ-1320.1), read here
 /// in the language of the person.
-const RECORDED: [Recorded; 24] = [
+const RECORDED: [Recorded; 27] = [
     ("cycle-select-every", &[]),
     ("cycle-select-upstream", &["name"]),
     ("cycle-select-downstream", &["name"]),
@@ -17,11 +17,14 @@ const RECORDED: [Recorded; 24] = [
     ("ops-tests-warned", &["warned"]),
     ("ops-last-run-failed-with", &["run_id", "code"]),
     ("ops-last-run-failed", &["run_id"]),
-    ("ops-no-polars-columns", &[]),
+    ("ops-no-python-columns", &[]),
     (
         "plan-numbered",
         &["model", "step", "name", "stored", "first"],
     ),
+    ("project-lineage-none", &["path", "line", "name"]),
+    ("project-lineage-python", &["path", "line", "name"]),
+    ("project-lineage-made", &["path", "line", "name"]),
     ("project-run-date", &[]),
     ("project-run-time", &[]),
     ("project-period-start", &[]),

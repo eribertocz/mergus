@@ -40,9 +40,9 @@ gated 8
 executing 2
 started intermediate.apart
 finished intermediate.apart false
-tested Test(TestResult { model: "intermediate.apart", test: "unique = [\"id\"]", action: Block, rule: Some("T207"), failing_rows: 2, total_rows: 2, examples: Keys(["1"]) })
-tested Test(TestResult { model: "intermediate.apart", test: "not_null = \"id\"", action: Block, rule: Some("T206"), failing_rows: 0, total_rows: 2, examples: Keys([]) })
-tested FailingRows { model: "intermediate.apart", test: "unique = [\"id\"]", rows: [{"id": String("1")}, {"id": String("1")}] }
+tested Test(TestResult { model: "intermediate.apart", test: "key: [id]", action: Block, rule: Some("T207"), failing_rows: 2, total_rows: 2, examples: Keys(["1"]) })
+tested Test(TestResult { model: "intermediate.apart", test: "id: {required: true}", action: Block, rule: Some("T206"), failing_rows: 0, total_rows: 2, examples: Keys([]) })
+tested FailingRows { model: "intermediate.apart", test: "key: [id]", rows: [{"id": String("1")}, {"id": String("1")}] }
 executed
 $ run ["intermediate.apart", "intermediate.after"]
   Step { model: "intermediate.apart", model_id: "mdl_pfgo3dwpudtghy2r", fingerprint: "<hash 2>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
@@ -60,7 +60,7 @@ RunReport {
                 rule: Some(
                     "T207",
                 ),
-                message: "T207: test `unique = [\"id\"]` of `intermediate.apart` failed on 2 of 2 rows; example keys: 1\nnothing was published: no version was published before",
+                message: "T207: check `key: [id]` of `intermediate.apart` failed on 2 of 2 rows; example keys: 1\nnothing was published: no version was published before",
             },
         ),
     ),

@@ -198,7 +198,8 @@ impl<'a> Loader<'a> {
     /// Commits the marks of the loads that changed nothing, with a complete raw when `complete`
     /// holds one: the names the models read, and the tables that a person goes on without
     /// (MG-REQ-0757.3). None is recorded when the last one is still what raw holds and no load was
-    /// made. Returns the version that holds raw as the loads left it.
+    /// made after it, by this run or by one that was stopped before it recorded its own. Returns
+    /// the version that holds raw as the loads left it.
     pub(crate) fn end(
         &mut self,
         complete: Option<(&BTreeSet<String>, &BTreeSet<String>)>,
@@ -206,8 +207,8 @@ impl<'a> Loader<'a> {
         let version = self.stores.store.version();
         if let (Some(found), Some(version)) = (complete, &version) {
             let last = last_complete(&self.stores.store, version)?;
-            let older = self.older(version, found)?;
-            let same = last.is_some_and(|last| last.older == older);
+            let (older, loaded_at) = self.older(version, found)?;
+            let same = last.is_some_and(|last| last.older == older && loaded_at <= Some(last.at));
             if !same || self.stores.store.waits() || self.before.as_ref() != Some(version) {
                 let complete = CompleteRaw {
                     version: version.clone(),
@@ -224,25 +225,26 @@ impl<'a> Loader<'a> {
 
     /// The tables of `read`, by the names the models read them, whose rows at `version` are of an
     /// earlier load: those whose last load failed, and those of `without`, sorted
-    /// (MG-REQ-0755.3).
+    /// (MG-REQ-0755.3); and when the last load of any of `read` ended well.
     fn older(
         &self,
         version: &VersionRef,
         (read, without): (&BTreeSet<String>, &BTreeSet<String>),
-    ) -> Result<Vec<OlderInput>, RawError> {
+    ) -> Result<(Vec<OlderInput>, Option<Timestamp>), RawError> {
         let without = tables_read(self.project.configuration, self.project.seeds, without);
-        let mut older = Vec::new();
+        let (mut older, mut last) = (Vec::new(), None);
         for item in chosen(self.project.configuration, self.project.seeds, Some(read)) {
             let store = &self.stores.store;
             let loads = loads_of(store, version, &item.recorded().0, &item.declared())?;
             let table = item.table();
+            last = last.max(loads.loaded_at());
             let late = loads.failing_since.is_some() || without.contains(&table);
             if let (true, Some(loaded_at)) = (late, loads.loaded_at()) {
                 older.push(OlderInput { table, loaded_at });
             }
         }
         older.sort();
-        Ok(older)
+        Ok((older, last))
     }
 
     /// Commits the registry rows of the loads that changed nothing.

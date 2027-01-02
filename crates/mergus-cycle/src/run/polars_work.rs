@@ -286,7 +286,7 @@ impl Output for StoredResult<'_> {
 
 /// The columns of `batch` in the order and the types of `schema`, by their names: every type is one
 /// that the given one fits in, so no value changes.
-fn given_as(batch: &RecordBatch, schema: &SchemaRef) -> Result<RecordBatch, ArrowError> {
+pub(crate) fn given_as(batch: &RecordBatch, schema: &SchemaRef) -> Result<RecordBatch, ArrowError> {
     let exact = CastOptions {
         safe: false,
         ..CastOptions::default()

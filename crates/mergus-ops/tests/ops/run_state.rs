@@ -6,7 +6,7 @@ use crate::common;
 use std::path::Path;
 
 use common::{FILES, RUN, database, finalize, finished, settings, started, temp_root};
-use mergus_ops::{Journal, JournalLock, LineKind, OpsError, run_state};
+use mergus_ops::{Journal, JournalLock, LineKind, OpsError, RunState, run_state};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, Timestamp,
 };
@@ -141,4 +141,32 @@ fn mg_req_1316_report_comes_before_the_journal() {
         ("failed", Some(2))
     );
     assert_eq!(state.report, Some(report));
+}
+
+/// The document of a run says how it ended, once it did: a code is not there while it runs, nor when
+/// it crashed.
+#[test]
+fn mg_req_1316_5_the_document_says_how_the_run_ended() {
+    let of = |status: &str, timed_out| {
+        let state = RunState {
+            status: status.to_owned(),
+            exit_code: Some(7),
+            command: Some("run".to_owned()),
+            ..RunState::default()
+        };
+        state.document(RUN, timed_out)
+    };
+    for (status, code) in [
+        ("running", json!(null)),
+        ("crashed", json!(null)),
+        ("succeeded", json!(7)),
+        ("failed", json!(7)),
+    ] {
+        let document = of(status, status == "running").unwrap();
+        let document = document.value();
+        let said = document.get("exit_code").cloned().unwrap_or_default();
+        assert_eq!((&document["status"], said), (&json!(status), code));
+        assert_eq!(document["timed_out"], json!(status == "running"));
+    }
+    assert!(of("other", false).is_err());
 }

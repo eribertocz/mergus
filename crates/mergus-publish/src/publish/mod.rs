@@ -27,6 +27,7 @@ mod storable;
 mod store;
 mod summary;
 mod write;
+mod written;
 
 pub use error::{GOLD_STORAGE, PublicationStep, PublishError, UNSTORABLE_TYPE};
 pub use expire::{ExpireError, expire_gold};
@@ -35,11 +36,14 @@ pub use integrity::{
     OmitCause, OmittedCheck, run_checks,
 };
 pub(crate) use integrity::{Ended, count_rows, timed};
-pub use level::{Guarantee, TableMode, gold_capabilities, guarantee, plan_levels, table_level};
+pub use level::{
+    GoldGuarantee, Guarantee, TableMode, gold_capabilities, gold_guarantees, guarantee,
+    plan_levels, table_level,
+};
 pub use manifest::Previous;
 pub use quality::{TableTests, test_candidates};
 pub use record::{Ending, finish_left};
-pub use results::{Candidate, GoldTable, Intermediate, Results};
+pub use results::{Beyond, Candidate, GoldTable, Intermediate, Results, Rows as IntermediateRows};
 pub(crate) use sources::unpin_sources;
 pub use sources::{PinnedTable, pin_sources};
 pub use stage::{Documents, PublicationChecks, Published, Stage6, Verified, publish};

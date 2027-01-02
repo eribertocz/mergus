@@ -57,12 +57,20 @@ fn mg_req_0600_what_stops_a_model_is_told() {
             .collect()
     };
     let warnings = warned(&machine);
-    let [(path, text)] = warnings.as_slice() else {
+    let [(path, text), (upward, layers)] = warnings.as_slice() else {
         panic!("{warnings:?}");
     };
+    // An intermediate that reads gold is told too (MG-REQ-0392).
+    assert_eq!(upward, "code/models/counted.model.yaml");
+    assert!(layers.contains("`gold.base`"), "{layers}");
     assert_eq!(path, "code/models/apart.model.yaml");
     assert!(text.contains("other.apart"), "{text}");
-    machine.write(SHOP[7].0, &format!("{}stored: false\n", SHOP[7].1));
+    machine.write(
+        SHOP[7].0,
+        "pauta: 1\nname: other.apart\ncode: {duckdb: apart.sql}\n\
+         columns: {id: int32, since: timestamptz, until: timestamptz}\n\
+         history: {by: id, valid_from: since, valid_to: until}\n",
+    );
     machine.run(&["other.apart"]);
     assert!(machine.story().contains("T214"), "{}", machine.story());
     machine.write(

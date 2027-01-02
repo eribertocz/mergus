@@ -33,7 +33,7 @@ const HIDDEN: [&str; 2] = ["constant", "compose"];
 
 /// The files outside tests that call `SqlText::external`, each with the text it wraps
 /// (MG-REQ-0151.3).
-const EXTERNAL: [(&str, &str); 9] = [
+const EXTERNAL: [(&str, &str); 7] = [
     (
         TYPE,
         "a type DuckDB named, checked against its scalar types",
@@ -42,14 +42,6 @@ const EXTERNAL: [(&str, &str); 9] = [
     (
         "crates/mergus-project/src/sql/step.rs",
         "the SQL of a model, which DuckDB parsed",
-    ),
-    (
-        "crates/mergus-quality/src/query/measure.rs",
-        "the condition of an `expr` test, which DuckDB parsed",
-    ),
-    (
-        "crates/mergus-quality/src/syntax/mod.rs",
-        "the condition of an `expr` test, for DuckDB to parse",
     ),
     (
         "crates/mergus-source/src/file_types.rs",

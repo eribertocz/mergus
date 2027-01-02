@@ -12,6 +12,7 @@ use mergus_load::{
     Wanted, written,
 };
 use mergus_plan::{Plan, StepFailure};
+use mergus_ports::Database;
 use mergus_project::{ReadProject, Source};
 use mergus_source::{AttachedSource, InspectError, SourceCare};
 
@@ -32,21 +33,26 @@ pub(crate) fn open_loads<'a>(
     let input_ports = input_ports(context);
     let secrets = context.ports.catalog_secrets();
     let root = project.root;
-    let attach = move |source: &Source, care: &SourceCare| attached(context, root, source, care);
+    let attach = move |source: &Source, care: &SourceCare| {
+        attached_source((&context.ports, context.database), root, source, care)
+    };
     let loads = RawLoads::open(&input_ports, &secrets, project, chosen, Box::new(attach));
     Ok(loads?)
 }
 
 /// `source` of the project at `root`, attached read-only with `care`.
-fn attached(
-    context: &WorkContext<'_>,
+///
+/// # Errors
+///
+/// Fails when the source cannot be opened, or is one that is not attached.
+pub fn attached_source(
+    (ports, database): (&CyclePorts<'_>, &dyn Database),
     root: &Path,
     source: &Source,
     care: &SourceCare,
 ) -> Result<AttachedSource, StepFailure> {
     // What a load compares with raw spills into the run's scratch directory (MG-REQ-0460.1).
-    let database = Some(context.database);
-    match attach_source(&context.ports, database, (root, source, care)) {
+    match attach_source(ports, Some(database), (root, source, care)) {
         Ok(Some(attached)) => Ok(attached),
         Ok(None) => {
             let error = InspectError::Unreachable {
@@ -90,7 +96,9 @@ pub(crate) fn run_inputs<'a>(
     }
     let input_ports = input_ports(context);
     let root = project.root.as_path();
-    let mut attach = |source: &Source, care: &SourceCare| attached(context, root, source, care);
+    let mut attach = |source: &Source, care: &SourceCare| {
+        attached_source((&context.ports, context.database), root, source, care)
+    };
     let inputs = RunInputs::as_loaded(&input_ports, project, plan, raw.as_ref(), &mut attach);
     Ok(inputs?)
 }

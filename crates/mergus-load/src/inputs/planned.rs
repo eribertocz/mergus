@@ -8,8 +8,6 @@ use mergus_plan::Plan;
 use mergus_project::{Configuration, RAW, ReadProject, Seed, Source};
 use mergus_source::{DeclaredTable, copied_tables};
 
-use crate::keeps_raw;
-
 /// The source of every seed in `mergus.loads`, so that a seed loads as `raw.seed__<name>`.
 pub(crate) const SEED: &str = "seed";
 
@@ -96,14 +94,17 @@ pub(crate) fn seed_table(seed: &Seed) -> DeclaredTable {
     }
 }
 
-/// The tables and seeds the steps of `plan` read, in order: the copied tables of each source
+/// The tables and seeds the steps of `plan` read, and those their checks look at, in order: the copied tables of each source
 /// of the configuration, in the order of their names, then the seeds.
 pub(crate) fn planned<'a>(project: &'a ReadProject, plan: &Plan) -> Vec<Item<'a>> {
-    let read: BTreeSet<String> = plan
-        .document()
-        .steps
-        .iter()
-        .flat_map(|step| step.inputs.iter())
+    let steps = &plan.document().steps;
+    let planned: BTreeSet<&str> = steps.iter().map(|step| step.model.as_str()).collect();
+    let models = project.models.iter();
+    let models = models.filter(|it| planned.contains(it.options.name.as_str()));
+    let checked = models.flat_map(|model| model.declaration.referenced());
+    let read = steps.iter().flat_map(|step| step.inputs.iter().cloned());
+    let read: BTreeSet<String> = read
+        .chain(checked)
         .map(|input| input.to_lowercase())
         .collect();
     chosen(&project.configuration, &project.seeds.seeds, Some(&read))
@@ -121,7 +122,7 @@ pub(crate) fn chosen<'a>(
     };
     let mut items = Vec::new();
     for source in &configuration.sources {
-        let raw = keeps_raw(source);
+        let raw = source.keeps_raw();
         for table in copied_tables(source) {
             let item = Item::Table { source, table, raw };
             if is_wanted(&item) {

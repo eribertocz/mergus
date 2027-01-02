@@ -12,9 +12,9 @@ use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
     FileSystem, LoadedExtension, Message, PortError, SqlText, SqlValue, Writer, sql,
 };
-use mergus_project::{Rename, Renamed, read_configuration, read_layout};
+use mergus_project::{read_configuration, read_layout};
 use mergus_sim::WrittenModel;
-use mergus_upkeep::{Renaming, RenamingError};
+use mergus_upkeep::{Rename, Renamed, Renaming, RenamingError};
 
 use crate::ending::Ending;
 use crate::moving::{database, number, side};

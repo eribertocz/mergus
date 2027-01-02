@@ -348,10 +348,31 @@ fn mg_req_0757_4_plan_and_why_say_that_nothing_changed() {
         model: "gold.a".to_owned(),
         action: action.to_owned(),
         reason: "r".to_owned(),
+        lineage: None,
+        lineage_cause: None,
     };
     let last = |steps: &[Step]| super::plan::steps(&plan, steps).pop().unwrap().to_string();
     let unchanged = "nothing changed: no model is to be computed";
     assert_eq!(last(&[step("skip"), step("skip")]), unchanged);
     assert_eq!(last(&[step("compute"), step("skip")]), "skip gold.a (r)");
     assert_eq!(last(&[]), "plan p: p.json");
+}
+
+#[test]
+fn mg_req_0609_5_a_draft_says_whether_it_was_written() {
+    let told = |lines: &[&'static str], written| {
+        let lines = lines.iter().map(|it| Text::verbatim(*it)).collect();
+        text(&Outcome::Declared { lines, written })
+    };
+    assert_eq!(told(&["one"], false), "one\n");
+    let written = told(&["one"], true);
+    assert!(
+        written.starts_with("one\n") && written.len() > 5,
+        "{written}"
+    );
+    let nothing = told(&[], false);
+    assert!(
+        !nothing.trim().is_empty() && !written.contains(&nothing),
+        "{nothing}"
+    );
 }

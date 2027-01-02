@@ -2,7 +2,9 @@
 //! whose stages are called one after the other, and all that each one gives, compared whole with
 //! a snapshot.
 
+mod breaking;
 mod computed;
+mod examples;
 mod in_place;
 mod moved;
 mod named;
@@ -72,9 +74,13 @@ struct Machine {
     python: Option<RealPython>,
     /// Set before a run to cancel it.
     cancel: CancelToken,
+    /// Whether the next runs are cancelled when their steps start.
+    interrupted: bool,
     limits: Limits,
     /// The tables of raw that its runs go on without.
     without: BTreeSet<String>,
+    /// The tables whose changes a person accepts.
+    accepted: BTreeSet<String>,
     runs: u8,
     story: RefCell<String>,
 }
@@ -103,8 +109,10 @@ impl Machine {
             env: "prod",
             python: None,
             cancel: CancelToken::new(),
+            interrupted: false,
             limits: Limits::default(),
             without: BTreeSet::new(),
+            accepted: BTreeSet::new(),
             runs: 0,
             story: RefCell::default(),
         };
@@ -286,8 +294,9 @@ impl Machine {
             asked: &asked.models,
             reuse: reuse.as_ref(),
             target: target.as_ref(),
+            accepted: &self.accepted,
         };
-        let mut told = Told(String::new());
+        let mut told = Told(String::new(), self.interrupted.then(|| self.cancel.clone()));
         let mut loading = Loading::whole(&|_| false, &|_| None);
         let every = view.read.models.iter().map(|model| &model.options.name);
         loading.read = Some(raw_inputs(&view.read, every));
@@ -307,6 +316,9 @@ impl Machine {
             lines(&ran.diagnostics),
             ran.named,
         );
+        if !ran.accepted.is_empty() {
+            self.tell("accepted", &Ok(format!("{:?}", ran.accepted)));
+        }
         for (model, older) in &ran.older {
             let older = older
                 .iter()

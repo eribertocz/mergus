@@ -17,6 +17,7 @@ exit code 0
 pauta: 1
 name: intermediate.days
 code: {duckdb: days.sql}
+stored: false
 columns:
   id: int32
 

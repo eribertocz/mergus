@@ -70,7 +70,7 @@ fn mg_req_0531_an_empty_intermediate_keeps_its_columns() {
     };
     store.keep("prod", &store.plan("prod", &BTreeMap::new()), &all(&[]));
     let seen = store.open();
-    let stored = seen.stored().unwrap();
+    let stored = seen.stored().unwrap().fingerprints();
     assert_eq!(
         store.values(&seen, &store.plan("prod", &stored), &stored),
         Vec::<i64>::new()
@@ -90,14 +90,14 @@ fn mg_req_0531_2_a_plan_reads_the_rows_it_was_made_from() {
     };
     run(1);
     let seen = store.open();
-    let stored = seen.stored().unwrap();
+    let stored = seen.stored().unwrap().fingerprints();
     let plan = store.plan("staging", &stored);
     // Another run replaces the same tables before this one reads them.
     run(2);
     assert_eq!(store.values(&seen, &plan, &stored), [1]);
     // A run that starts now sees the new rows.
     let now = store.open();
-    let latest = now.stored().unwrap();
+    let latest = now.stored().unwrap().fingerprints();
     assert_ne!(latest, stored);
     let plan = store.plan("staging", &latest);
     assert_eq!(store.values(&now, &plan, &latest), [2]);

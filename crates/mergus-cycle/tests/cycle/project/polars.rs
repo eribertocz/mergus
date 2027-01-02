@@ -54,7 +54,7 @@ const SHOP: [(&str, &str); 9] = [
 
 impl Machine {
     /// Gives it a Python that imports Polars, when there is one. In CI there must be.
-    fn with_polars(mut self) -> Option<Self> {
+    pub(super) fn with_polars(mut self) -> Option<Self> {
         let root = self.root();
         let shown = root.display().to_string();
         let command = mergus_security::python_command("python3", &[], &shown, &RealEnvironment);

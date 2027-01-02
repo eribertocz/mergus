@@ -1,0 +1,229 @@
+---
+source: crates/mergus-cycle/tests/cycle/project/examples.rs
+---
+$ tries {"intermediate.days", "intermediate.orders"}
+TriedModel {
+    model: "intermediate.days",
+    path: "code/models/days.model.yaml",
+    tried: Ok(
+        [
+            Tried {
+                example: "nothing",
+                line: 7,
+                difference: Difference {
+                    missing: [],
+                    extra: [],
+                },
+            },
+            Tried {
+                example: "two",
+                line: 8,
+                difference: Difference {
+                    missing: [],
+                    extra: [],
+                },
+            },
+        ],
+    ),
+}
+
+loaded []
+planned
+  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.days", model_id: "mdl_aqjkp3ce5ymo7yfp", fingerprint: "<hash 1>", inputs: ["intermediate.orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.days"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 2
+note `intermediate.orders` is computed too: `intermediate.days` needs it and it has no current result
+started intermediate.orders
+finished intermediate.orders true
+started intermediate.days
+finished intermediate.days true
+executed
+read {"column_name": String("day"), "input_column": String("day"), "input_table": String("intermediate.orders"), "model": String("intermediate.days")}
+$ run ["intermediate.days"]
+  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.days", model_id: "mdl_aqjkp3ce5ymo7yfp", fingerprint: "<hash 1>", inputs: ["intermediate.orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.days"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {
+                "intermediate.days": 1,
+                "intermediate.orders": 1,
+            },
+        },
+    ),
+    warnings: [],
+}
+$ tries {"intermediate.days", "intermediate.orders"}
+TriedModel {
+    model: "intermediate.days",
+    path: "code/models/days.model.yaml",
+    tried: Ok(
+        [
+            Tried {
+                example: "nothing",
+                line: 7,
+                difference: Difference {
+                    missing: [],
+                    extra: [
+                        "{day: \"2026-01-02\", n: 0}",
+                    ],
+                },
+            },
+            Tried {
+                example: "two",
+                line: 8,
+                difference: Difference {
+                    missing: [
+                        "{day: \"2026-01-01\", n: 2}",
+                    ],
+                    extra: [
+                        "{day: \"2026-01-02\", n: 2}",
+                    ],
+                },
+            },
+        ],
+    ),
+}
+
+loaded []
+planned
+  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.days", model_id: "mdl_aqjkp3ce5ymo7yfp", fingerprint: "<hash 2>", inputs: ["intermediate.orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.days"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 2
+started intermediate.days
+finished intermediate.days false
+executed
+$ run ["intermediate.days"]
+  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.days", model_id: "mdl_aqjkp3ce5ymo7yfp", fingerprint: "<hash 2>", inputs: ["intermediate.orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.days"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Err(
+        Step(
+            StepFailure {
+                name: "intermediate.days",
+                code: Some(
+                    "MG-0660",
+                ),
+                rule: Some(
+                    "T210",
+                ),
+                message: "`code/models/days.model.yaml` line 7: the example `nothing` is not met. Rows that came and were not expected:\n  {day: \"2026-01-02\", n: 0} (Pauta T210)\n`code/models/days.model.yaml` line 8: the example `two` is not met. Rows expected that did not come:\n  {day: \"2026-01-01\", n: 2}\nRows that came and were not expected:\n  {day: \"2026-01-02\", n: 2} (Pauta T210)",
+            },
+        ),
+    ),
+    warnings: [],
+}
+$ tries {"intermediate.days", "intermediate.orders"}
+TriedModel {
+    model: "intermediate.days",
+    path: "code/models/days.model.yaml",
+    tried: Err(
+        StepFailure {
+            name: "intermediate.days",
+            code: Some(
+                "MG-0708",
+            ),
+            rule: Some(
+                "T202",
+            ),
+            message: "`code/models/days.sql` line 1: DuckDB cannot compute the query: the database cannot run a statement: DuckDB failed: Conversion Error: Could not convert string '2026-01-01' to INT64 (Pauta T202)",
+        },
+    ),
+}
+
+loaded []
+planned
+  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.days", model_id: "mdl_aqjkp3ce5ymo7yfp", fingerprint: "<hash 1>", inputs: ["intermediate.orders"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.days"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 2
+executed
+$ run ["intermediate.days"]
+  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.days", model_id: "mdl_aqjkp3ce5ymo7yfp", fingerprint: "<hash 1>", inputs: ["intermediate.orders"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.days"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Err(
+        Step(
+            StepFailure {
+                name: "intermediate.days",
+                code: Some(
+                    "MG-0660",
+                ),
+                rule: Some(
+                    "T210",
+                ),
+                message: "`code/models/days.model.yaml` line 8: the example `two` is not met. Rows expected that did not come:\n  {day: \"2026-01-01\", n: 3}\nRows that came and were not expected:\n  {day: \"2026-01-01\", n: 2} (Pauta T210)",
+            },
+        ),
+    ),
+    warnings: [],
+}
+loaded []
+planned
+  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.days", model_id: "mdl_aqjkp3ce5ymo7yfp", fingerprint: "<hash 1>", inputs: ["intermediate.orders"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.days"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 2
+executed
+$ run ["intermediate.days"]
+  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.days", model_id: "mdl_aqjkp3ce5ymo7yfp", fingerprint: "<hash 1>", inputs: ["intermediate.orders"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.days"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Cancelled,
+    ),
+    warnings: [],
+}
+loaded []
+planned
+  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 1
+executed
+$ run ["intermediate.orders"]
+  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {},
+        },
+    ),
+    warnings: [],
+}
+loaded []
+planned
+  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.days", model_id: "mdl_aqjkp3ce5ymo7yfp", fingerprint: "<hash 1>", inputs: ["intermediate.orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.days"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 2
+started intermediate.days
+finished intermediate.days true
+executed
+read {"column_name": String("day"), "input_column": String("day"), "input_table": String("intermediate.orders"), "model": String("intermediate.days")}
+$ run ["intermediate.days"]
+  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.days", model_id: "mdl_aqjkp3ce5ymo7yfp", fingerprint: "<hash 1>", inputs: ["intermediate.orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.days"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {
+                "intermediate.days": 1,
+            },
+        },
+    ),
+    warnings: [],
+}

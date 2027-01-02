@@ -3,6 +3,7 @@
 
 use crate::commands::name::PRODUCT;
 use mergus_command::UsageError;
+use mergus_command::settings::SettingError;
 use mergus_contracts::{Diagnostic, Text, Told, displayed, text};
 use mergus_cycle::CycleError;
 
@@ -248,6 +249,20 @@ impl Told for CommandError {
 }
 
 displayed!(CommandError);
+
+impl From<SettingError> for CommandError {
+    fn from(error: SettingError) -> Self {
+        match error {
+            SettingError::InvalidSetting { origin, given } => {
+                Self::InvalidSetting { origin, given }
+            }
+            SettingError::InvalidUserConfig { path, message } => {
+                Self::InvalidUserConfig { path, message }
+            }
+            SettingError::Unreadable(why) => Self::Unreadable(why),
+        }
+    }
+}
 
 /// The line of `error` when the catalog cannot say more about it.
 pub(crate) fn unexpected(error: &CommandError) -> Text {

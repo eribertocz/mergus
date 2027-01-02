@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use mergus_adapter::{AdapterError, StorageAdapter, VersionRef};
-use mergus_adapter_ducklake::{Beside, DuckLakeAdapter, IntermediateTables, Left};
+use mergus_adapter_ducklake::{Beside, DuckLakeAdapter, IntermediateTables, Left, StoredRow};
 
 /// The adapter of the store, which commits the tables written and what goes with them at once.
 pub trait PublicationStore: StorageAdapter {
@@ -59,7 +59,7 @@ impl PublicationStore for DuckLakeAdapter {
 
     fn stored(&self) -> Result<BTreeMap<String, String>, AdapterError> {
         let rows = IntermediateTables::on(self.session().clone()).rows()?;
-        let rows = rows.into_iter();
+        let rows = rows.into_iter().filter(StoredRow::has_table);
         Ok(rows.map(|row| (row.physical, row.fingerprint)).collect())
     }
 

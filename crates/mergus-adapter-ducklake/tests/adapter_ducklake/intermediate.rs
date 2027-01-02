@@ -33,12 +33,20 @@ fn result(name: &str, values: Vec<i64>) -> BatchStream {
 /// The row of [`TABLE`] with `fingerprint`, written by `environment` at `micros`.
 fn row(fingerprint: &str, environment: &str, micros: i128) -> StoredRow {
     StoredRow {
+        shape: String::new(),
         physical: TABLE.to_owned(),
         model: "stg_orders".to_owned(),
         fingerprint: fingerprint.to_owned(),
         environment: environment.to_owned(),
         written_at: at(micros),
     }
+}
+
+/// A result that only Mergus computes has a row that says what it promised, and no table.
+#[test]
+fn mg_req_0640_2_a_result_that_no_table_has() {
+    assert!(row("one", "dev", 1).has_table());
+    assert!(!row("", "dev", 1).has_table());
 }
 
 /// The column names and the values of [`TABLE`].
@@ -80,7 +88,7 @@ fn store_one(
     store.beside(Beside {
         stored: vec![row.clone()],
         replaces_others,
-        publication: None,
+        ..Beside::default()
     });
     store.commit()
 }
@@ -138,7 +146,6 @@ fn publish(
 ) -> Result<VersionRef, AdapterError> {
     store.write("gold.sales__1", WriteMode::Replace, result("id", vec![1]))?;
     store.beside(Beside {
-        stored: Vec::new(),
         replaces_others: true,
         publication: Some(Publication {
             environment: "prod".to_owned(),
@@ -146,6 +153,7 @@ fn publish(
             document: format!("of {manifest}"),
             after: after.map(str::to_owned),
         }),
+        ..Beside::default()
     });
     store.commit()
 }

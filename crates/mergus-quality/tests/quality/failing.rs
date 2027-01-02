@@ -3,13 +3,13 @@
 use std::collections::BTreeMap;
 
 use arrow::array::{Array, AsArray};
-use mergus_quality::{QualityQuery, Relation, Scope, compile_examples, compile_sample};
+use mergus_quality::{QualityQuery, Relation, compile_examples, compile_sample};
 use serde_json::json;
 
 use crate::common;
 
 const SETUP: &str = "
-CREATE TABLE orders (id INTEGER, line VARCHAR, amount INTEGER);
+CREATE TABLE orders (id BIGINT, line VARCHAR, amount BIGINT);
 INSERT INTO orders VALUES (3, 'a', -1), (1, NULL, -5), (2, 'b', 7), (1, 'c', NULL), (3, 'a', -2);
 ";
 
@@ -55,13 +55,15 @@ fn mg_req_0815_3_mg_req_0816_failing_keys_and_rows() {
         columns: &columns,
         references: &references,
     };
-    let (range, whole) = (
-        common::test(&common::expect("amount IS NULL OR amount >= 0")),
-        common::test(&json!({ "row_count_change": 10 })),
-    );
+    let more = "checks: [{type: range, column: amount, min: 0}]\n";
+    let declaration = common::orders(&["id: int64", "line: string", "amount: int64"], more, &[]);
+    let tests = common::tests(&declaration, &[json!({ "row_count_change": 10 })]);
+    let [range, whole] = &tests[..] else {
+        panic!("{tests:?}");
+    };
     let keys = |key: &[&str]| {
         let key: Vec<String> = key.iter().map(|&column| column.to_owned()).collect();
-        let query = compile_examples(&relation, &range, &Scope::Full, &key).unwrap();
+        let query = compile_examples(&relation, range, &key).unwrap();
         query.map(|query| rows(&query))
     };
     // Each key once: the value of one column, or all of them between parentheses.
@@ -70,15 +72,12 @@ fn mg_req_0815_3_mg_req_0816_failing_keys_and_rows() {
     assert_eq!(keys(&[]), None);
     let id = ["id".to_owned()];
     let sample = |test, limit| {
-        let query = compile_sample(&relation, test, &Scope::Full, &id, limit).unwrap();
+        let query = compile_sample(&relation, test, &id, limit).unwrap();
         query.map(|query| rows(&query))
     };
-    assert_eq!(sample(&range, 2).unwrap(), ["1|-|-5", "3|a|-2"]);
-    assert_eq!(sample(&range, 0), None);
-    assert_eq!(sample(&whole, 2), None);
+    assert_eq!(sample(range, 2).unwrap(), ["1|-|-5", "3|a|-2"]);
+    assert_eq!(sample(range, 0), None);
+    assert_eq!(sample(whole, 2), None);
     // A test of the whole table fails no row.
-    assert_eq!(
-        compile_examples(&relation, &whole, &Scope::Full, &id),
-        Ok(None)
-    );
+    assert_eq!(compile_examples(&relation, whole, &id), Ok(None));
 }

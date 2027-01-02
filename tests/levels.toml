@@ -261,12 +261,32 @@ file = "crates/mergus-project/tests/project/properties.rs"
 test = "mg_req_0157_sql_steps_round_trip"
 
 [[parser]]
-function = "mergus_quality::read_checks"
-file = "crates/mergus-quality/tests/quality/properties.rs"
-test = "mg_req_0157_checks_round_trip"
+function = "mergus_project::Node::to_json"
+file = "crates/mergus-project/tests/project/pauta/round_trips.rs"
+test = "mg_req_0157_declaration_values_round_trip"
 
 [[parser]]
-function = "mergus_quality::parse_check"
+function = "mergus_project::read"
+file = "crates/mergus-project/tests/project/pauta/round_trips.rs"
+test = "mg_req_0157_declaration_values_round_trip"
+
+[[parser]]
+function = "mergus_project::read_declaration"
+file = "crates/mergus-project/tests/project/pauta/round_trips.rs"
+test = "mg_req_0157_declarations_round_trip"
+
+[[parser]]
+function = "mergus_project::Shape::parse"
+file = "crates/mergus-project/tests/project/pauta/round_trips.rs"
+test = "mg_req_0157_shapes_round_trip"
+
+[[parser]]
+function = "mergus_project::Row::read"
+file = "crates/mergus-project/tests/project/pauta/round_trips.rs"
+test = "mg_req_0157_result_rows_round_trip"
+
+[[parser]]
+function = "mergus_quality::read_checks"
 file = "crates/mergus-quality/tests/quality/properties.rs"
 test = "mg_req_0157_checks_round_trip"
 

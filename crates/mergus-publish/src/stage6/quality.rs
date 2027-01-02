@@ -1,6 +1,6 @@
 //! Step 1 of stage 6 for a run: the `checks` of each gold model whose candidate the run
 //! writes, on a DuckDB session where each candidate is a table named after its model
-//! (MG-REQ-0811), and the blocking `not_null` columns of each model (MG-REQ-0216.1).
+//! (MG-REQ-0811), and the columns of each model that are never empty (MG-REQ-0216.1).
 
 use mergus_contracts::{Text, text};
 use std::collections::{BTreeMap, BTreeSet};
@@ -8,14 +8,10 @@ use std::path::PathBuf;
 
 use mergus_plan::StepFailure;
 use mergus_ports::{
-    CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError,
-    SessionLock, SqlParser,
+    CancelToken, Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, SessionLock,
 };
-use mergus_project::{Effective, ModelOptions, ReadProject};
-use mergus_quality::{
-    Action, CheckContext, CheckEntry, Gate, ReadError, Relation, Scope, Test, matches_column,
-};
-use serde_json::Value;
+use mergus_project::{ReadModel, ReadProject};
+use mergus_quality::{CheckEntry, Gate, Relation, Test, read_checks};
 
 use super::candidate::{self, Rows};
 use super::outputs::Outputs;
@@ -23,13 +19,13 @@ use super::tables::{PlanTable, Tables};
 use super::{INTERNAL, failure};
 use crate::{GOLD_STORAGE, TableTests};
 
-/// The result file of each model that tests name, and the files to read it through.
+/// The result file of each table that tests name, and the files to read it through.
 pub(super) type Named<'n> = (&'n dyn FileSystem, &'n BTreeMap<String, PathBuf>);
 
-/// The relation of each model that a session of tests holds, by model.
+/// The relation of each table that a session of tests holds, by model.
 pub(super) type References = BTreeMap<String, Vec<String>>;
 
-/// Loads on `connection` the rows of each model that `entries` name and that is not in
+/// Loads on `connection` the rows of each table that `entries` name and that is not in
 /// `references`, from its file of `results`, and adds it there (MG-REQ-0803.4).
 ///
 /// # Errors
@@ -53,10 +49,10 @@ pub(super) fn load_named<'e>(
     Ok(())
 }
 
-/// The model that the test of `entry` names.
+/// The table that the check of `entry` looks at besides its own.
 pub(super) fn named(entry: &CheckEntry) -> Option<&str> {
     match &entry.check.test {
-        Test::Relationship { model, .. } => Some(model),
+        Test::Reference { table, .. } => Some(table),
         _ => None,
     }
 }
@@ -74,7 +70,6 @@ pub(super) fn named(entry: &CheckEntry) -> Option<&str> {
 /// its tests cannot run or an output cannot be read or recorded.
 pub(super) fn run_tests(
     database: &dyn Database,
-    parser: &dyn SqlParser,
     read: &ReadProject,
     tables: &Tables,
     outputs: &Outputs<'_>,
@@ -102,7 +97,7 @@ pub(super) fn run_tests(
             .map_err(|error| failed(&table.model, error))?;
         references.insert(table.model.clone(), vec![table.model.clone()]);
     }
-    let prepared = prepare(parser, read, &written)?;
+    let prepared = prepare(read, &written)?;
     let entries = prepared.iter().flat_map(|table| &table.entries);
     load_named(connection.as_mut(), entries, *named, &mut references)
         .map_err(|(model, error)| failed(model, error))?;
@@ -124,7 +119,8 @@ struct Prepared<'t> {
     name: Vec<String>,
     columns: Vec<String>,
     entries: Vec<CheckEntry>,
-    key: Vec<String>,
+    key: &'t [String],
+    personal: bool,
     published: Option<i64>,
 }
 
@@ -139,8 +135,8 @@ impl Prepared<'_> {
                 references,
             },
             checks: &self.entries,
-            scope: Scope::Full,
-            key: &self.key,
+            key: self.key,
+            personal: self.personal,
             published_rows: self.published,
         }
     }
@@ -152,14 +148,15 @@ impl Prepared<'_> {
 ///
 /// Fails, naming the model, when its checks cannot be read.
 fn prepare<'t>(
-    parser: &dyn SqlParser,
-    read: &ReadProject,
+    read: &'t ReadProject,
     written: &[(&'t PlanTable, &'t Rows)],
 ) -> Result<Vec<Prepared<'t>>, StepFailure> {
     let mut prepared = Vec::new();
     for (table, rows) in written {
-        let entries = checks(parser, read, &table.model)
-            .map_err(|message| failure(&table.model, INTERNAL, message))?;
+        let Some(model) = model_of(read, &table.model) else {
+            continue;
+        };
+        let entries = checks(model)?;
         if entries.is_empty() {
             continue;
         }
@@ -168,113 +165,42 @@ fn prepare<'t>(
             name: vec![table.model.clone()],
             columns: rows.columns(),
             entries,
-            key: options(read, &table.model).map(key).unwrap_or_default(),
+            key: key(model),
+            personal: read.is_personal(model),
             published: table.previous.as_ref().and_then(|entry| entry.row_count),
         });
     }
     Ok(prepared)
 }
 
-/// The effective options of `model`.
-pub(super) fn options<'r>(read: &'r ReadProject, model: &str) -> Option<&'r ModelOptions> {
-    read.models
-        .iter()
-        .find(|candidate| candidate.options.name == model)
-        .map(|candidate| &candidate.options)
+/// The model `name` of `read`.
+pub(super) fn model_of<'r>(read: &'r ReadProject, name: &str) -> Option<&'r ReadModel> {
+    read.models.iter().find(|model| model.options.name == name)
 }
 
-/// The `checks` entries of `model`.
+/// The checks of `model`.
 ///
 /// # Errors
 ///
-/// Fails, with a message, when they cannot be read; stage 1 already rejected invalid ones.
-pub(super) fn checks(
-    parser: &dyn SqlParser,
-    read: &ReadProject,
-    model: &str,
-) -> Result<Vec<CheckEntry>, Text> {
-    let Some(options) = options(read, model) else {
-        return Ok(Vec::new());
-    };
-    let models: BTreeSet<String> = read.models.iter().map(|m| m.options.name.clone()).collect();
-    let context = CheckContext {
-        parser,
-        models: &models,
-    };
-    mergus_quality::read_checks(options, &context).map_err(|error| match error {
-        ReadError::Port(error) => error.text(),
-        ReadError::Invalid(errors) => text!("publish-invalid-checks", count = errors.len()),
+/// Fails, naming it, when they cannot be read; stage 1 already rejected invalid ones.
+pub(super) fn checks(model: &ReadModel) -> Result<Vec<CheckEntry>, StepFailure> {
+    read_checks(&model.declaration, &model.options).map_err(|errors| {
+        let message = text!("publish-invalid-checks", count = errors.len());
+        failure(&model.options.name, INTERNAL, message)
     })
 }
 
-/// The columns of its `key` option: a column name or a list of them.
-pub(super) fn key(options: &ModelOptions) -> Vec<String> {
-    let Some(Effective::Single(setting)) = options.options.get("key") else {
-        return Vec::new();
-    };
-    match &setting.value {
-        Value::String(column) => vec![column.clone()],
-        Value::Array(columns) => columns
-            .iter()
-            .filter_map(Value::as_str)
-            .map(str::to_owned)
-            .collect(),
-        _ => Vec::new(),
-    }
+/// The columns that identify a row of `model`; none when it promises none.
+pub(super) fn key(model: &ReadModel) -> &[String] {
+    model.declaration.key.as_deref().unwrap_or_default()
 }
 
-/// The columns of `columns` that a blocking `not_null` test of `entries` names, directly or
-/// by a pattern (MG-REQ-0216.1, MG-REQ-0806.2).
-pub(super) fn not_null(entries: &[CheckEntry], columns: &[String]) -> BTreeSet<String> {
-    let patterns: Vec<&str> = entries
-        .iter()
-        .filter(|entry| entry.check.action == Action::Block)
-        .filter_map(|entry| match &entry.check.test {
-            Test::NotNull { pattern } => Some(pattern.as_str()),
-            _ => None,
-        })
-        .collect();
-    columns
-        .iter()
-        .filter(|column| {
-            patterns
-                .iter()
-                .any(|pattern| matches_column(pattern, column))
-        })
-        .cloned()
-        .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use mergus_project::Origin;
-    use mergus_quality::{Action, Check, CheckEntry, Test};
-
-    use super::not_null;
-
-    /// A `not_null` test of `pattern` with `action`.
-    fn entry(action: Action, pattern: &str) -> CheckEntry {
-        CheckEntry {
-            text: format!("not_null = \"{pattern}\""),
-            check: Check {
-                action,
-                test: Test::NotNull {
-                    pattern: pattern.to_owned(),
-                },
-            },
-            origin: Origin::Default,
-        }
-    }
-
-    #[test]
-    fn mg_req_0806_2_blocking_patterns_name_the_columns_never_null() {
-        let entries = [
-            entry(Action::Block, "day"),
-            entry(Action::Block, "*_ID"),
-            entry(Action::Warn, "note"),
-        ];
-        let columns = ["day", "order_id", "note", "amount"].map(str::to_owned);
-        let found: Vec<String> = not_null(&entries, &columns).into_iter().collect();
-        assert_eq!(found, ["day", "order_id"]);
-    }
+/// The columns that no row of `entries`, the checks of a table that is published, leaves empty
+/// (MG-REQ-0216.1).
+pub(super) fn not_null(entries: &[CheckEntry]) -> BTreeSet<String> {
+    let columns = entries.iter().filter_map(|entry| match &entry.check.test {
+        Test::Required { column } => Some(column.clone()),
+        _ => None,
+    });
+    columns.collect()
 }

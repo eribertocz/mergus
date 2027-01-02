@@ -61,7 +61,7 @@ fn branch(
     path.pop();
 }
 
-/// The version, the note and the older inputs of `node`.
+/// The version, the note, the older inputs of `node` and how far its lineage can be trusted.
 fn describe(node: &Value) -> Vec<Text> {
     let version = &node["version"];
     let mut words = Vec::new();
@@ -84,6 +84,7 @@ fn describe(node: &Value) -> Vec<Text> {
         words.push(text!("cli-note", note = recorded(note)));
     }
     words.extend(super::status::older(node));
+    words.extend(super::status::trust(node));
     words
 }
 

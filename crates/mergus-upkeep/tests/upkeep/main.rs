@@ -2,7 +2,13 @@
 //! program for the crate (MG-REQ-0136.9).
 
 #[cfg(test)]
+mod change_classification;
+#[cfg(test)]
 mod copies;
+#[cfg(test)]
+mod declaring;
+#[cfg(test)]
+mod diff;
 #[cfg(test)]
 mod ending;
 #[cfg(test)]
@@ -11,6 +17,8 @@ mod moving;
 mod moving_there;
 #[cfg(test)]
 mod moving_told;
+#[cfg(test)]
+mod names;
 #[cfg(test)]
 mod references;
 #[cfg(test)]
@@ -29,3 +37,5 @@ mod server;
 mod state;
 #[cfg(test)]
 mod support;
+#[path = "../../../mergus-cycle/tests/cycle/two_environments.rs"]
+mod two_environments;

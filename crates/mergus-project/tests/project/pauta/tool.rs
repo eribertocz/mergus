@@ -52,12 +52,6 @@ fn mg_req_0600_what_does_not_run_yet_says_so() {
     assert_eq!(report(sql).unsupported(), []);
     for (fields, named) in [
         ("parts: {by: id}", "parts"),
-        ("stored: false", "stored: false"),
-        ("checks: [{type: rows, min: 1}]", "checks"),
-        (
-            "examples: [{name: one, given: {orders: [{id: 1}]}, expect: []}]",
-            "examples",
-        ),
         (
             "history: {by: id, valid_from: day, valid_to: until}",
             "history",
@@ -93,6 +87,20 @@ fn mg_req_0600_what_mergus_does_not_know_is_refused() {
     let asked = told(report("code: {postgres: report.sql}").unknown());
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert_eq!((asked[0].0.as_str(), asked[0].1), ("T201", Some(5)));
+    // So is a check whose query no engine of Mergus runs, at its line.
+    let of_check = |engine: &str| {
+        let check = format!("{{type: query, name: odd, code: {{{engine}: report.sql}}}}");
+        told(
+            report(&format!(
+                "{sql}\nchecks:\n  - {{type: rows, min: 1}}\n  - {check}"
+            ))
+            .unknown(),
+        )
+    };
+    assert_eq!(of_check("duckdb"), []);
+    let asked = of_check("postgres");
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!((asked[0].0.as_str(), asked[0].1), ("T201", Some(8)));
     // An external table has no code.
     let external = "pauta: 1\nname: raw.report\nexternal: true\ncolumns: {id: int64}\n";
     assert_eq!(one(external).unknown(), []);

@@ -54,6 +54,16 @@ pub trait ModelWork: Send + Sync {
     ///
     /// Fails with the [`StepFailure`] of the engine.
     fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure>;
+
+    /// Tries the examples of the model, when something that decides its result changed since they
+    /// last passed (MG-REQ-0660.2): a model that the run does not compute again has them too.
+    ///
+    /// # Errors
+    ///
+    /// Fails with `T210` when one is not met, and when its code cannot compute one.
+    fn try_examples(&self, _context: &StepContext<'_>) -> Result<(), StepFailure> {
+        Ok(())
+    }
 }
 
 /// What stage 5 runs, beyond the plan.

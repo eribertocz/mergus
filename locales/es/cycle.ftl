@@ -1,7 +1,5 @@
 # The texts of `mergus-cycle` (MG-REQ-1318).
 
-cycle-never-published = el entorno `{ $environment }` nunca publicó: no tiene un manifiesto actual
-cycle-unreadable = el entorno `{ $environment }` no se puede comparar: { $reason }
 cycle-not-prod-store = `{ $environment }` no se puede promover a `prod`: la promoción necesita un entorno que escriba en el almacén de `prod`, como `staging`
 cycle-promote-never-published = el entorno `{ $environment }` nunca publicó: no tiene un manifiesto actual
 cycle-not-on-branch = el commit `{ $commit }` no es alcanzable desde la rama `{ $branch }`: solo un commit de `{ $branch }` se promueve a `prod`
@@ -50,11 +48,7 @@ cycle-extracts = esta versión de Mergus extrae archivos, PostgreSQL y DuckDB
 cycle-no-model = no hay un modelo `{ $name }`
 cycle-no-python-located = `{ $path }` es un paso de Polars, pero no se encontró ningún Python
 cycle-no-step-in = `{ $path }` no tiene un paso `{ $name }`
-cycle-schema-not-json = su documento `catalog_schema` no es JSON: { $error }
-cycle-not-a-snapshot = la instantánea fijada `{ $snapshot }` de `{ $table }` no es una instantánea de DuckLake
 cycle-of = `{ $name }`: { $error }
-cycle-no-count = `{ $table }` no devolvió ninguna cantidad
-cycle-gold-not-attached = el gold no está conectado
 cycle-not-there-yet = `{ $table }` todavía no estaba en la versión { $version } del almacén
 cycle-no-version = el almacén no tiene la versión `{ $given }`: la más antigua que conserva es la { $oldest }, de { $at }
 cycle-no-version-yet = el almacén no tiene la versión `{ $given }`: todavía no se escribió nada en él
@@ -88,6 +82,7 @@ cycle-select-source = lee el origen `{ $source }`
 cycle-select-path = está bajo `{ $path }`
 cycle-select-changed = cambió: no hay un resultado de `prod` disponible
 cycle-use = Usa `{ $closest }`.
+cycle-hint-accept = si es lo que quieres, ejecuta `mergus run --accept { $name }`
 cycle-hint-rename = Ponle el nombre válido que sugiere el mensaje.
 cycle-hint-secret = Guarda el valor en un almacén de secretos y haz referencia a él como `{"{"} secret = "<name>" {"}"}`.
 cycle-hint-run = Ejecuta `{ $command }`.
@@ -125,3 +120,6 @@ cycle-missing-first = { $message }. `{ $table }` { $days ->
 cycle-used-older = { $message }. Los modelos usan las filas de `{ $table }` del { $date }
 cycle-left-failing = `{ $table }` no se cargó en una ejecución anterior, y esta no la carga
 cycle-never-loaded = `{ $table }` nunca se cargó, así que no hay filas suyas con las que seguir
+cycle-lines =
+    { $said }
+    { $more }

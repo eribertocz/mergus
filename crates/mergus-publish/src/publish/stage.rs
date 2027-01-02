@@ -21,10 +21,11 @@ use super::manifest::Previous;
 use super::record::committed_last;
 use super::results::Results;
 use super::step1::step1;
-use super::steps::{finish, levels, verify, write};
+use super::steps::{finish, verify};
 use super::storable::storable;
 use super::store::PublicationStore;
 use super::summary::{Entries, Summaries, SummaryPlan, SummaryRows, step4};
+use super::written::{levels, write};
 
 /// The steps of stage 6 that the caller gives: the tests of the candidates, Menura's
 /// integrity checks and the catalog documents of the publication.
@@ -238,6 +239,11 @@ pub struct Stage6<'a> {
     /// The tables of raw whose rows are of an earlier load than the others that each table comes
     /// from, by name (MG-REQ-0755.3).
     pub older: &'a BTreeMap<String, Vec<OlderInput>>,
+    /// What each model promises to who reads its table, as [`mergus_project::Shape`] writes it
+    /// (MG-REQ-0668).
+    pub shapes: BTreeMap<String, String>,
+    /// The tables whose changes a person accepted (MG-REQ-0668).
+    pub takes: &'a BTreeSet<String>,
 }
 
 /// A publication that ended.
@@ -314,7 +320,7 @@ fn steps(
 ) -> Result<Published, Stop> {
     let mut tables = results.gold;
     let levels = levels(stage, &tables)?;
-    storable(gold, &tables, &results.intermediate)?;
+    storable(gold, &tables, &results.beyond.intermediate)?;
     let expected: Vec<String> = tables.iter().map(|t| t.entry.name.clone()).collect();
     let models: Vec<String> = tables.iter().map(|t| t.model.clone()).collect();
     proceed(stage)?;
@@ -343,6 +349,6 @@ fn steps(
         gold,
         checks,
         (&entries, verified),
-        (results.intermediate, after),
+        (results.beyond, after),
     )
 }

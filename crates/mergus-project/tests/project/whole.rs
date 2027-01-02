@@ -3,10 +3,9 @@
 
 use std::path::Path;
 
-use mergus_contracts::Told as _;
 use mergus_project::{
-    Fault, ModelOptions, ProjectError, ReadModel, ReadProject, RenameError, Renamed, Rule, Seeds,
-    read_configuration, read_layout, read_model_options,
+    Fault, ModelOptions, ProjectError, ReadModel, ReadProject, Rule, Seeds, read_configuration,
+    read_layout, read_model_options,
 };
 use mergus_sim::{SimFileSystem, WrittenModel};
 
@@ -141,64 +140,6 @@ fn mg_req_0388_a_model_and_its_steps_have_their_inputs() {
     // MG-REQ-0389.1.
     assert!(sold.options.is_published());
     assert!(!read("intermediate.clean").1.options.is_published());
-}
-
-/// MG-REQ-0390.1: a new name is refused when it is no name for the table, or is that of another.
-// size: one project and the names that each table refuses
-#[test]
-fn mg_req_0390_1_a_name_that_a_table_cannot_have_is_refused() {
-    let root = Path::new(ROOT);
-    let files = files(&models());
-    let (layout, configuration) = (
-        read_layout(&files, root).unwrap(),
-        read_configuration(&files, root).unwrap(),
-    );
-    let renamed = Renamed {
-        files: &files,
-        root,
-        layout: &layout,
-        configuration: &configuration,
-    };
-    let refused = |from: &str, to: &str| renamed.plan(from, to).unwrap_err();
-    let mut said = Vec::new();
-    for (from, to, loaded) in [
-        ("raw.orders", "gold.orders", true),
-        ("raw.orders", "raw.sold__changes", true),
-        ("gold.sold", "raw.sold", false),
-        ("gold.sold", "sold", false),
-    ] {
-        let error = refused(from, to);
-        let RenameError::NotAName { loaded: of, .. } = &error else {
-            panic!("{from} to {to}: {error:?}");
-        };
-        assert_eq!(*of, loaded, "{from} to {to}");
-        said.push(error.text().to_string().replace(to, "it"));
-    }
-    assert!(
-        said[0] == said[1] && said[1] != said[2] && said[2] == said[3],
-        "{said:?}"
-    );
-    for (from, to, path) in [
-        ("raw.orders", "raw.LINES", "code/sources/shop.toml"),
-        ("raw.orders", "raw.orders", "code/sources/orders.model.yaml"),
-        ("raw.lines", "raw.lines", ""),
-        (
-            "gold.sold",
-            "Intermediate.Clean",
-            "code/models/clean.model.yaml",
-        ),
-        ("gold.sold", "gold.sold", "code/models/sold.model.yaml"),
-    ] {
-        match renamed.plan(from, to) {
-            Err(RenameError::Taken { path: of, .. }) => assert_eq!(of, path, "{from} to {to}"),
-            other => assert!(path.is_empty(), "{from} to {to}: {other:?}"),
-        }
-    }
-    // Another case is another name for the same table.
-    for (from, to) in [("raw.orders", "raw.Orders"), ("gold.sold", "gold.SOLD")] {
-        let plan = renamed.plan(from, to).unwrap();
-        assert!(!plan.lines.is_empty(), "{from} to {to}");
-    }
 }
 
 /// MG-REQ-0600.4: what is wrong in a model says its rule and its place.

@@ -17,12 +17,16 @@
 
 pub mod answers;
 pub mod args;
+pub mod catalog;
 mod error;
 pub mod request;
+mod schema;
+pub mod settings;
 pub mod table;
 pub mod values;
 
 pub use args::{Help, Presentation, Verbosity, help};
 pub use error::UsageError;
 pub use request::Argument;
+pub use schema::schema;
 pub use table::Command;

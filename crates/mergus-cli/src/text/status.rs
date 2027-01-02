@@ -34,9 +34,25 @@ pub(super) fn lines(document: &Value) -> Vec<Text> {
             line.push(text!("cli-row", parts = Variable::Listed(reasons, "; ")));
         }
         line.extend(older(table));
+        line.extend(trust(table));
         row(line, GAP)
     });
     states.chain(missing(document)).collect()
+}
+
+/// What the document of a table says of its lineage when it is not complete (MG-REQ-1129.5).
+pub(super) fn trust(table: &Value) -> Option<Text> {
+    let state = table["lineage"].as_str()?;
+    let cause = recorded(table["lineage_cause"].as_str()?);
+    Some(lineage(state, cause))
+}
+
+/// That the lineage of a table is `state`, `partial` or `none`, because of `cause`.
+pub(super) fn lineage(state: &str, cause: Text) -> Text {
+    match state {
+        "none" => text!("cli-lineage-none", cause),
+        _ => text!("cli-lineage-partial", cause),
+    }
 }
 
 /// What the document of a table says of its inputs whose rows are of an earlier load than the
@@ -78,4 +94,59 @@ fn missing(document: &Value) -> Vec<Text> {
 /// The day of the time `at`.
 fn day(at: &Value) -> &str {
     at.as_str().and_then(|at| at.get(..10)).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use mergus_contracts::Language;
+    use mergus_contracts::generated::mergus_events_v1::{Planned, Step, StepLineage};
+    use serde_json::json;
+
+    use crate::text::{of_document, plan, shown};
+
+    /// `status`, `lineage` and `plan` say a lineage that is not complete, with its cause.
+    #[test]
+    fn mg_req_1129_5_a_lineage_that_is_not_complete_is_told() {
+        let told = |document| shown(&of_document(&document), Language::English);
+        let status = json!({"contract": "mergus_status", "tables": [
+            {"name": "a", "state": "healthy", "lineage": "complete"},
+            {"name": "b", "state": "healthy", "lineage": "partial", "lineage_cause": "x"},
+            {"name": "c", "state": "healthy", "lineage": "none", "lineage_cause": "y"},
+        ]});
+        assert_eq!(
+            told(status),
+            "a  healthy\nb  healthy  partial lineage: x\nc  healthy  no lineage: y\n"
+        );
+        let tree = json!({"contract": "mergus_lineage", "direction": "upstream", "root": "b",
+            "edges": [], "nodes": [{"id": "b", "version": {"data_version": "7"},
+                "lineage": "none", "lineage_cause": "y"}]});
+        let tree = told(tree);
+        assert!(
+            tree.contains("data_version 7") && tree.contains("no lineage: y"),
+            "{tree}"
+        );
+
+        let plan = Planned {
+            plan_id: "p".to_owned(),
+            file: "p.json".to_owned(),
+            impacts: Vec::new(),
+            numbered: Vec::new(),
+            raw_off: Vec::new(),
+            raw_retention: None,
+        };
+        let step = |lineage| Step {
+            model: "gold.a".to_owned(),
+            action: "compute".to_owned(),
+            reason: "r".to_owned(),
+            lineage: Some(lineage),
+            lineage_cause: Some("z".to_owned()),
+        };
+        let steps = [step(StepLineage::None), step(StepLineage::Partial)];
+        let lines = shown(&plan::steps(&plan, &steps), Language::English);
+        assert_eq!(
+            lines,
+            "plan p: p.json\ncompute gold.a (r)  no lineage: z\n\
+             compute gold.a (r)  partial lineage: z\n"
+        );
+    }
 }

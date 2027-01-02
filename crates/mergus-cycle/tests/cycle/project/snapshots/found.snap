@@ -19,8 +19,8 @@ gated 8
 executing 2
 started intermediate.apart
 finished intermediate.apart false
-tested Test(TestResult { model: "intermediate.apart", test: "not_null = \"shown\"", action: Block, rule: Some("T206"), failing_rows: 1, total_rows: 2, examples: NoKey })
-tested FailingRows { model: "intermediate.apart", test: "not_null = \"shown\"", rows: [{"id": String("1"), "phone": Null, "shown": Null}] }
+tested Test(TestResult { model: "intermediate.apart", test: "shown: {required: true}", action: Block, rule: Some("T206"), failing_rows: 1, total_rows: 2, examples: NoKey })
+tested FailingRows { model: "intermediate.apart", test: "shown: {required: true}", rows: [{"id": String("1"), "phone": Null, "shown": Null}] }
 executed
 $ run ["+intermediate.apart", "+intermediate.noted"]
   Step { model: "intermediate.apart", model_id: "mdl_pfgo3dwpudtghy2r", fingerprint: "<hash 0>", inputs: ["raw.sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
@@ -38,7 +38,7 @@ RunReport {
                 rule: Some(
                     "T206",
                 ),
-                message: "T206: test `not_null = \"shown\"` of `intermediate.apart` failed on 1 of 2 rows; the model has no key\nnothing was published: no version was published before",
+                message: "T206: check `shown: {required: true}` of `intermediate.apart` failed on 1 of 2 rows; the model has no key\nnothing was published: no version was published before",
             },
         ),
     ),
@@ -53,8 +53,8 @@ gated 8
 executing 2
 started intermediate.apart
 finished intermediate.apart false
-tested Test(TestResult { model: "intermediate.apart", test: "not_null = \"shown\"", action: Block, rule: Some("T206"), failing_rows: 1, total_rows: 59, examples: NoKey })
-tested FailingRows { model: "intermediate.apart", test: "not_null = \"shown\"", rows: [{"id": String("1"), "phone": String("<hash 4>"), "shown": Null}] }
+tested Test(TestResult { model: "intermediate.apart", test: "shown: {required: true}", action: Block, rule: Some("T206"), failing_rows: 1, total_rows: 59, examples: NoKey })
+tested FailingRows { model: "intermediate.apart", test: "shown: {required: true}", rows: [{"id": String("1"), "phone": String("<hash 4>"), "shown": Null}] }
 executed
 $ run ["+intermediate.apart", "+intermediate.noted"]
   Step { model: "intermediate.apart", model_id: "mdl_pfgo3dwpudtghy2r", fingerprint: "<hash 3>", inputs: ["raw.sales"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
@@ -73,7 +73,7 @@ RunReport {
                 rule: Some(
                     "T206",
                 ),
-                message: "T206: test `not_null = \"shown\"` of `intermediate.apart` failed on 1 of 59 rows; the model has no key\nnothing was published: no version was published before",
+                message: "T206: check `shown: {required: true}` of `intermediate.apart` failed on 1 of 59 rows; the model has no key\nnothing was published: no version was published before",
             },
         ),
     ),

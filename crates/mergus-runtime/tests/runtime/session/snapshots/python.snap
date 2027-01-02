@@ -41,21 +41,26 @@ Result(
         plan: None,
         python: None,
         preview: None,
+        examples: None,
         parameters: None,
         store_open: None,
         catalog_move: None,
         table_renamed: None,
         loaded: None,
         versions: None,
+        declared: None,
     },
 )
 exit code 0
 
 $ ls
 event {"arguments":["ls"],"command":"ls","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
-event {"code":"MG-0719","hint":"Run `mergus python install`, or correct `[python] interpreter` in `code/project.toml`, then run the command again.","message":"no Python can read the `.py` models (the Python environment at `/home/ana/.cache/mergus/python/<version>` is not created yet; run `mergus python install`): the inputs of those models are not known, and the tables whose lineage passes through one are not judged for freshness","sequence":2,"severity":"warning","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+event {"code":"MG-0321","hint":"Move what they share to a model of `intermediate` that both read, or make the reader a model of `gold` with `mergus mv`.","location":{"file":"code/models/rated.model.yaml","line":3},"message":"`code/models/rated.model.yaml` line 3: `intermediate.rated` reads `gold.trade.best`, and tables go from raw to gold","sequence":2,"severity":"warning","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0321", rule: None, warning: true, message: "`code/models/rated.model.yaml` line 3: `intermediate.rated` reads `gold.trade.best`, and tables go from raw to gold", location: Some(Location { file: "code/models/rated.model.yaml", line: Some(3), column: None }), hint: None, next: [], source: None }, hint: "Move what they share to a model of `intermediate` that both read, or make the reader a model of `gold` with `mergus mv`.", why: "A warning. Tables go from raw to gold: `intermediate` cleans, joins and computes, and `gold` holds the final tables. This model goes back. It blocks neither a run nor a publication.", exit_code: 0 })
+event {"code":"MG-0719","hint":"Run `mergus python install`, or correct `[python] interpreter` in `code/project.toml`, then run the command again.","message":"no Python can read the `.py` models (the Python environment at `/home/ana/.cache/mergus/python/<version>` is not created yet; run `mergus python install`): the inputs of those models are not known, and the tables whose lineage passes through one are not judged for freshness","sequence":3,"severity":"warning","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
 Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-0719", rule: None, warning: true, message: "no Python can read the `.py` models (the Python environment at `/home/ana/.cache/mergus/python/<version>` is not created yet; run `mergus python install`): the inputs of those models are not known, and the tables whose lineage passes through one are not judged for freshness", location: None, hint: None, next: [], source: None }, hint: "Run `mergus python install`, or correct `[python] interpreter` in `code/project.toml`, then run the command again.", why: "`status`, `validate`, `ls`, `explain`, `why` and the scheduler read the `.py` models with the Python of the Polars steps: the interpreter `[python] interpreter` sets, else the environment Mergus manages. These commands never create that environment, and it is not created yet, or the configured interpreter cannot be used. The gold tables whose lineage passes through a `.py` model are not judged: they are neither due nor in breach, and get no `MG-0718`. `ls`, `explain` and `why` do not follow what a `.py` model reads, so a selector such as `+orders` misses the models upstream of one. `validate` and these commands do not check the `.py` files either, so they do not report `MG-0644`, `MG-0645` or `MG-0646`. The command goes on with exit code 0. `plan` and `run` create the environment instead, and fail when they cannot.", exit_code: 0 })
-event {"duration_ms":0,"exit_code":0,"result":{"models":[{"name":"gold.trade.best","reasons":["no selection: every model"]},{"name":"intermediate.arrivals","reasons":["no selection: every model"]},{"name":"intermediate.cities","reasons":["no selection: every model"]},{"name":"intermediate.orders","reasons":["no selection: every model"]},{"name":"intermediate.rated","reasons":["no selection: every model"]}]},"retryable":false,"sequence":3,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+event {"duration_ms":0,"exit_code":0,"result":{"models":[{"name":"gold.trade.best","reasons":["no selection: every model"]},{"name":"intermediate.arrivals","reasons":["no selection: every model"]},{"name":"intermediate.cities","reasons":["no selection: every model"]},{"name":"intermediate.orders","reasons":["no selection: every model"]},{"name":"intermediate.rated","reasons":["no selection: every model"]}]},"retryable":false,"sequence":4,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+Diagnostic { code: "MG-0321", rule: None, warning: true, message: "`code/models/rated.model.yaml` line 3: `intermediate.rated` reads `gold.trade.best`, and tables go from raw to gold", location: Some(Location { file: "code/models/rated.model.yaml", line: Some(3), column: None }), hint: None, next: [], source: None }
 Diagnostic { code: "MG-0719", rule: None, warning: true, message: "no Python can read the `.py` models (the Python environment at `/home/ana/.cache/mergus/python/<version>` is not created yet; run `mergus python install`): the inputs of those models are not known, and the tables whose lineage passes through one are not judged for freshness", location: None, hint: None, next: [], source: None }
 Result(
     CommandResult {
@@ -99,12 +104,14 @@ Result(
         plan: None,
         python: None,
         preview: None,
+        examples: None,
         parameters: None,
         store_open: None,
         catalog_move: None,
         table_renamed: None,
         loaded: None,
         versions: None,
+        declared: None,
     },
 )
 exit code 0
@@ -130,12 +137,14 @@ Result(
             },
         ),
         preview: None,
+        examples: None,
         parameters: None,
         store_open: None,
         catalog_move: None,
         table_renamed: None,
         loaded: None,
         versions: None,
+        declared: None,
     },
 )
 exit code 0
@@ -167,12 +176,14 @@ Result(
             },
         ),
         preview: None,
+        examples: None,
         parameters: None,
         store_open: None,
         catalog_move: None,
         table_renamed: None,
         loaded: None,
         versions: None,
+        declared: None,
     },
 )
 exit code 0
@@ -204,12 +215,14 @@ Result(
             },
         ),
         preview: None,
+        examples: None,
         parameters: None,
         store_open: None,
         catalog_move: None,
         table_renamed: None,
         loaded: None,
         versions: None,
+        declared: None,
     },
 )
 exit code 0
@@ -235,12 +248,14 @@ Result(
             },
         ),
         preview: None,
+        examples: None,
         parameters: None,
         store_open: None,
         catalog_move: None,
         table_renamed: None,
         loaded: None,
         versions: None,
+        declared: None,
     },
 )
 exit code 0
@@ -266,12 +281,14 @@ Result(
             },
         ),
         preview: None,
+        examples: None,
         parameters: None,
         store_open: None,
         catalog_move: None,
         table_renamed: None,
         loaded: None,
         versions: None,
+        declared: None,
     },
 )
 exit code 0

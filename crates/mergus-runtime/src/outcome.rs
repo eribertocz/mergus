@@ -123,6 +123,14 @@ pub enum Outcome {
     },
     /// The catalog `catalog move` was asked for is the one of the project.
     CatalogStays,
+    /// What `declare` drafted (MG-REQ-0609).
+    Declared {
+        /// The declarations that are new, the lines of the others that change, and what is not
+        /// known.
+        lines: Vec<Text>,
+        /// Whether the files were written: not with `--dry-run`, nor when nothing changes.
+        written: bool,
+    },
     /// What `mv` changed, or with `--dry-run` would (MG-REQ-0387.4, MG-REQ-0390).
     TableRenamed {
         /// The lines that change, and the rows copied.

@@ -5,6 +5,7 @@
 use mergus_contracts::Text;
 mod candidate;
 mod checks;
+mod computed;
 mod definitions;
 mod documents;
 #[cfg(test)]
@@ -33,7 +34,7 @@ mod target;
 mod tests;
 
 use mergus_security::{PiiKey, Witness};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -127,7 +128,10 @@ pub struct RunPublication<'a> {
     pub breaches: &'a std::collections::BTreeMap<String, String>,
     /// The tables of raw whose rows are of an earlier load than the others that each table comes
     /// from, by name (MG-REQ-0755.3).
-    pub older: &'a std::collections::BTreeMap<String, Vec<OlderInput>>,
+    pub older: &'a BTreeMap<String, Vec<OlderInput>>,
+    /// The tables whose changes a person accepted, although they break who reads them
+    /// (MG-REQ-0668).
+    pub accepted: &'a BTreeSet<String>,
     /// The `_extracted_at` of the newest load the run made of each raw table, which the
     /// `data_as_of` of the tables it writes comes from (MG-REQ-0259.1).
     pub extracted: &'a std::collections::BTreeMap<mergus_ops::RawTable, mergus_ports::Timestamp>,
@@ -209,12 +213,24 @@ pub fn publish_run(
     let fresh = freshness::members(read, ports.extracted, ports.clock.now())?;
     let of_store = (at.as_str(), target.warehouse.encrypted);
     let mut gold_tables = tables.gold(ports.files, of_store, &fresh);
+    tables::say_trust(&tables, &mut gold_tables, &read.trust());
     pii::label_tables(&labels, &mut gold_tables, &tables.columns());
+    let written = tables.written();
+    let of = (read, plan, &written);
+    let beyond = intermediate::results(ports, of, (&location, &gold))?;
     let results = Results {
         gold: gold_tables,
-        intermediate: intermediate::results(ports, plan, (&location, &gold))?,
+        beyond,
     };
     publish(&stage, &mut adapter, results, &mut checks)
+}
+
+/// What each model of `read` promises to who reads its table, by its name (MG-REQ-0668).
+fn shapes(read: &ReadProject) -> BTreeMap<String, String> {
+    let models = read.models.iter().map(|model| &model.declaration);
+    models
+        .map(|model| (model.name.clone(), model.shape().to_text()))
+        .collect()
 }
 
 /// The publication of the run of `read` that `ports` describes, of `tables` into `gold`, whose
@@ -249,6 +265,8 @@ fn stage<'a>(
         lease: ports.lease,
         breaches: ports.breaches,
         older: ports.older,
+        shapes: shapes(read),
+        takes: ports.accepted,
         replaces_others: ports.environment == PROD,
     }
 }

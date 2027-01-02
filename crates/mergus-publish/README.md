@@ -5,12 +5,12 @@ Stage 6: judge the candidates and publish gold, catalog and manifest.
 ## What it does
 
 - Runs the tests of the candidates in step 1 of stage 6 with `test_candidates`, before the
-  commit to gold (MG-REQ-0811): one query per table, then up to three keys of each failing
-  row-level test, each result given to the caller as a `quality_result`. A failing test
-  without prefix or with `block` stops `publish` with `MG-0804` (exit code 2), naming the
-  test, the model, the failing and total rows, the example keys and the manifest that stays
-  visible (MG-REQ-0803, MG-REQ-0816); a failing `warn` test publishes, and the table's
-  `quality` entry is `warned` with its counts.
+  commit to gold (MG-REQ-0811): one query per table, then up to three keys of each failing check of
+  rows, each result given to the caller as a `quality_result`. A failing check stops `publish` with
+  `MG-0660` (exit code 2) and the rule of Pauta that it breaks, naming the check, the model, the
+  failing and total rows, the example keys and the manifest that stays visible (MG-REQ-0803,
+  MG-REQ-0816); one that only warns publishes, and the table's `quality` entry is `warned` with its
+  counts. The keys of a table with personal data are never shown.
 - Sets each table's `quality` (MG-REQ-0819): its own counts, kept from the previous manifest
   when not recomputed, and `warned` while it or a gold table upstream through
   `Stage6::lineage`, of any layer, warns; otherwise `passed`.

@@ -54,7 +54,9 @@
           "table": "raw.stock",
           "loaded_at": "2026-12-26T06:00:00.000Z"
         }
-      ]
+      ],
+      "lineage": "partial",
+      "lineage_cause": "`models/gold/orders.model.yaml` line 3: `gold.orders` passes through Python: Mergus knows the tables it was given, and not what else it read"
     },
     {
       "name": "stock",

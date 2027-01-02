@@ -156,12 +156,17 @@ fn told<'e, 'a>(
         ValidationErrorKind::Required { property } => property.as_str().map(str::to_owned),
         _ => None,
     };
-    let has_no_type = errors
-        .iter()
-        .any(|it| missing(it).as_deref() == Some("type"));
+    let is_type = move |it: &ValidationError<'a>| missing(it).as_deref() == Some("type");
+    let has_no_type = errors.iter().any(is_type);
+    let needs = |it: &ValidationError<'a>| {
+        matches!(
+            it.kind(),
+            ValidationErrorKind::Required { .. } | ValidationErrorKind::AnyOf { .. }
+        )
+    };
     errors
         .iter()
-        .filter(move |it| !has_no_type || missing(it).is_none_or(|field| field == "type"))
+        .filter(move |it| !has_no_type || !needs(it) || is_type(it))
 }
 
 /// Whether `error` is of the value at the depth `depth`, and not of one inside it.

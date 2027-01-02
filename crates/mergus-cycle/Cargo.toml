@@ -24,7 +24,7 @@ mergus-plan = { path = "../mergus-plan" }
 mergus-ports = { path = "../mergus-ports" }
 mergus-project = { path = "../mergus-project" }
 mergus-publish = { path = "../mergus-publish" }
-# Stage 1 checks the tests of the models (MG-REQ-0806.7).
+# Stage 1 checks the tests of the models (MG-REQ-0808).
 mergus-quality = { path = "../mergus-quality" }
 mergus-security = { path = "../mergus-security" }
 mergus-source = { path = "../mergus-source" }

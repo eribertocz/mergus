@@ -20,10 +20,10 @@ use mergus_project::{ProjectError, ReadModel, ReadProject};
 
 pub(crate) use basis::Basis;
 pub(crate) use gates::{blocked, gates};
-pub(crate) use upstream::{Files, Left, joined, results, schemas};
+pub(crate) use upstream::{Files, Left, joined, not_shared, results, schemas};
 
 use crate::compute::{Tokens, is_raw, raw_read, stored};
-use crate::reuse::{Reuse, reused};
+use crate::reuse::reused;
 use crate::selection::{Selected, asks_changed, raw_reached, select};
 use crate::{
     CycleError, CyclePorts, Found, ProjectView, Run, Stop, find_model, plan_project,
@@ -146,7 +146,9 @@ fn basis(
     }
     request.versions = last_raw(ports, &view.read, None)?.tokens;
     if let Some(database) = ports.database {
-        request.stored = stored::of_project(ports, database, &view.read)?.stored()?;
+        request.stored = stored::of_project(ports, database, &view.read)?
+            .stored()?
+            .fingerprints();
     }
     Ok(Basis::new(
         request,
@@ -387,14 +389,4 @@ pub fn check_run(
             Ok(read.models.iter().map(named).collect())
         }
     }
-}
-
-/// Stops with `MG-1202` when `plan`, of the environment `environment`, would write a table of the
-/// `prod` manifest of `reuse` (MG-REQ-1202.2).
-pub(crate) fn not_shared(
-    reuse: Option<&Reuse<'_>>,
-    environment: &str,
-    plan: &Plan,
-) -> Result<(), Stop> {
-    reuse.map_or(Ok(()), |reuse| reuse.not_shared(environment, plan))
 }

@@ -41,7 +41,7 @@ pub(super) struct Relation<'t> {
     pub(super) name: &'t str,
     /// Where it is read.
     pub(super) place: Place<'t>,
-    /// The columns a blocking `not_null` test names.
+    /// The columns that are never empty.
     pub(super) not_null: BTreeSet<String>,
     /// The rows of its candidate, when this run writes it.
     pub(super) rows: Option<&'t Rows>,
@@ -120,10 +120,10 @@ impl<'a> ProjectChecks<'a> {
         let mut relations = Vec::new();
         for table in &self.tables.planned {
             let not_null = match &table.rows {
-                Some(rows) => {
-                    let entries = quality::checks(self.ports.parser, self.read, &table.model)
-                        .map_err(|message| failure(&table.model, INTERNAL, message))?;
-                    quality::not_null(&entries, &rows.columns())
+                Some(_) => {
+                    let model = quality::model_of(self.read, &table.model);
+                    let entries = model.map(quality::checks).transpose()?;
+                    quality::not_null(&entries.unwrap_or_default())
                 }
                 None if table.copied || table.reused => never_null(&of_prod, &table.name),
                 None => never_null(&current, &table.name),
@@ -271,7 +271,6 @@ impl PublicationChecks for ProjectChecks<'_> {
         };
         let gate = quality::run_tests(
             self.ports.database,
-            self.ports.parser,
             self.read,
             self.tables,
             &outputs,

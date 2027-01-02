@@ -1,123 +1,113 @@
-//! The number of violations of each test, as an aggregate over the one scan of the table.
-
-use std::collections::BTreeMap;
+//! The number of bad rows of each check, as an aggregate over the one scan of the table.
 
 use mergus_ports::{SqlText, SqlValue, quote_identifier, quote_qualified, sql};
+use mergus_project::{Literal, RESULT, model_sql};
 
-use super::{CompileError, Parameter};
-use crate::{ExprParameter, RunParameter, Test, matches_column};
+use super::{CompileError, Parameter, Relation};
+use crate::Test;
 
-/// The aggregates of the tests, with the window columns and joins they need.
+/// The aggregates of the checks, with the window columns and joins they need.
 pub(super) struct Measures<'a> {
-    columns: &'a [String],
-    references: &'a BTreeMap<String, Vec<String>>,
+    relation: &'a Relation<'a>,
     /// The parameters of the aggregates, in order.
     pub(super) parameters: Vec<Parameter>,
-    /// The window columns added to the scan, for `unique`.
+    /// The window columns added to the scan, for `key`.
     pub(super) windows: Vec<SqlText>,
-    /// The joins on the distinct keys of referenced models, for `relationship`.
+    /// The joins on the distinct values of other tables, for `reference`.
     pub(super) joins: Vec<SqlText>,
 }
 
 impl<'a> Measures<'a> {
-    pub(super) fn new(
-        columns: &'a [String],
-        references: &'a BTreeMap<String, Vec<String>>,
-    ) -> Self {
+    pub(super) fn new(relation: &'a Relation<'a>) -> Self {
         Self {
-            columns,
-            references,
+            relation,
             parameters: Vec::new(),
             windows: Vec::new(),
             joins: Vec::new(),
         }
     }
 
-    /// The `BIGINT` aggregate counting the violations of `test`, the test number `index`.
+    /// The `BIGINT` aggregate counting the bad rows of `test`, the check number `index`.
     pub(super) fn measure(&mut self, index: usize, test: &Test) -> Result<SqlText, CompileError> {
         Ok(match test {
             Test::RowCountChange { max_percent } => self.row_count_change(*max_percent),
             Test::OneRow => sql!("CAST(count(*) <> 1 AS BIGINT)"),
+            Test::Rows { min, max } => {
+                let out = self.out_of(&sql!("count(*)"), min.as_ref(), max.as_ref());
+                sql!("CAST(({out}) AS BIGINT)", out)
+            }
+            Test::Query { sql, .. } => self.query(sql),
             Test::Freshness {
                 column,
                 max_minutes,
             } => self.freshness(column, *max_minutes),
             _ => {
                 let violation = self.violation(index, test)?;
-                sql!(
-                    "count(*) FILTER (WHERE t.__mergus_changed AND ({violation}))",
-                    violation
-                )
+                sql!("count(*) FILTER (WHERE {violation})", violation)
             }
         })
     }
 
-    /// The condition of a row that violates the row-level `test`.
+    /// The condition of a bad row of the row-level `test`; of any other check, no row.
     pub(super) fn violation(&mut self, index: usize, test: &Test) -> Result<SqlText, CompileError> {
         Ok(match test {
-            Test::NotNull { pattern } => self.not_null(pattern),
+            Test::Required { column } => sql!("{column} IS NULL", column = column_of(column)),
             Test::Unique { columns } => self.unique(index, columns),
-            Test::AcceptedValues { column, values } => {
-                let marks = SqlText::placeholders(values.len());
-                self.values(values.iter().cloned());
-                let column = column_of(column);
+            Test::Allowed { column, values } => {
+                let values: Vec<SqlText> = values.iter().map(|it| self.literal(it)).collect();
+                let values = SqlText::join(values, &sql!(", "));
                 sql!(
-                    "{column} IS NOT NULL AND {column} NOT IN ({marks})",
-                    column,
-                    marks
+                    "{column} NOT IN ({values})",
+                    column = column_of(column),
+                    values
                 )
             }
-            Test::Relationship {
-                column,
-                model,
-                model_column,
-            } => self.relationship(index, column, model, model_column)?,
-            Test::Expr { sql, parameters } => self.expr(sql, parameters),
-            Test::OneRow | Test::RowCountChange { .. } | Test::Freshness { .. } => sql!("false"),
+            Test::Range { column, min, max } => {
+                self.out_of(&column_of(column), min.as_ref(), max.as_ref())
+            }
+            Test::Reference {
+                columns,
+                table,
+                target,
+            } => self.reference(index, columns, (table, target))?,
+            _ => sql!("false"),
         })
     }
 
-    /// A row for which the condition is false or null. Each `$run_date` and `$run_time` of
-    /// the text, at the places the parser gave, becomes a bound placeholder (MG-REQ-0812.3).
-    fn expr(&mut self, sql: &str, parameters: &[ExprParameter]) -> SqlText {
-        let written = |from, to| SqlText::external(sql.get(from..to).unwrap_or_default());
-        let mut text = SqlText::default();
-        let mut at = 0;
-        for parameter in parameters {
-            text.push(&written(at, parameter.start));
-            let (placeholder, bound) = match parameter.name {
-                RunParameter::RunDate => (sql!("CAST(? AS DATE)"), Parameter::RunDate),
-                RunParameter::RunTime => (sql!("CAST(? AS TIMESTAMP)"), Parameter::RunTime),
-            };
-            text.push(&placeholder);
-            self.parameters.push(bound);
-            at = parameter.end;
-        }
-        text.push(&written(at, sql.len()));
-        crate::expr::negated(&text)
+    /// The expression of `literal`, whose values are the next parameters.
+    fn literal(&mut self, literal: &Literal) -> SqlText {
+        let values = literal.values.iter().cloned();
+        self.parameters.extend(values.map(Parameter::Value));
+        literal.sql.clone()
     }
 
-    fn values(&mut self, values: impl IntoIterator<Item = SqlValue>) {
-        self.parameters
-            .extend(values.into_iter().map(Parameter::Value));
+    /// The condition of a `value` less than `min` or greater than `max`. It is neither for an
+    /// empty one.
+    fn out_of(&mut self, value: &SqlText, min: Option<&Literal>, max: Option<&Literal>) -> SqlText {
+        let min = min.map(|min| {
+            let edge = self.literal(min);
+            sql!("{value} < {edge}", value, edge)
+        });
+        let max = max.map(|max| {
+            let edge = self.literal(max);
+            sql!("{value} > {edge}", value, edge)
+        });
+        SqlText::join(min.into_iter().chain(max), &sql!(" OR "))
     }
 
-    fn not_null(&self, pattern: &str) -> SqlText {
-        let nulls: Vec<SqlText> = self
-            .columns
-            .iter()
-            .filter(|column| matches_column(pattern, column))
-            .map(|column| sql!("{column} IS NULL", column = column_of(column)))
-            .collect();
-        if nulls.is_empty() {
-            sql!("false")
-        } else {
-            SqlText::join(nulls, &sql!(" OR "))
-        }
+    /// The number of rows that the query `code` of a person returns. It reads the table by itself,
+    /// by the only name it knows.
+    fn query(&self, code: &str) -> SqlText {
+        sql!(
+            "(SELECT count(*) FROM (WITH {result} AS (SELECT * FROM {table}) \
+             SELECT * FROM (\n{code}\n)))",
+            result = quote_identifier(RESULT),
+            table = quote_qualified(self.relation.name),
+            code = model_sql(code)
+        )
     }
 
-    /// A changed row whose key, with no null part, appears more than once in the whole
-    /// table (MG-REQ-0814).
+    /// A row whose key, with no empty part, appears more than once.
     fn unique(&mut self, index: usize, columns: &[String]) -> SqlText {
         let window = quote_identifier(&format!("__mergus_unique_{}", index + 1));
         let keys = columns.iter().map(|column| quote_identifier(column));
@@ -131,42 +121,45 @@ impl<'a> Measures<'a> {
             keys,
             window
         ));
-        let present = columns
-            .iter()
-            .map(|column| sql!("{column} IS NOT NULL", column = column_of(column)));
-        let present = SqlText::join(present, &sql!(" AND "));
+        let present = present(columns);
         sql!("{present} AND t.{window}", present, window)
     }
 
-    /// A changed row whose value is missing from the whole referenced model, joined on its
-    /// distinct values so that no row is repeated (MG-REQ-0814.4).
-    fn relationship(
+    /// A row whose values, with none empty, no row of the other table has. The join is on its
+    /// distinct values, so that no row is repeated.
+    fn reference(
         &mut self,
         index: usize,
-        column: &str,
-        model: &str,
-        target: &str,
+        columns: &[String],
+        (table, target): (&str, &[String]),
     ) -> Result<SqlText, CompileError> {
-        let relation =
-            self.references
-                .get(model)
-                .ok_or_else(|| CompileError::MissingReference {
-                    model: model.to_owned(),
-                })?;
+        let relation = self.relation.references.get(table);
+        let relation = relation.ok_or_else(|| CompileError::MissingReference {
+            table: table.to_owned(),
+        })?;
         let alias = quote_identifier(&format!("__mergus_reference_{}", index + 1));
-        let column = column_of(column);
+        let key = |at: usize| quote_identifier(&format!("__mergus_key_{}", at + 1));
+        let keys = target.iter().enumerate().map(|(at, column)| {
+            let (column, key) = (quote_identifier(column), key(at));
+            sql!("{column} AS {key}", column, key)
+        });
+        let pairs = columns.iter().enumerate().map(|(at, column)| {
+            let (column, key) = (column_of(column), key(at));
+            sql!("{column} = {alias}.{key}", column, alias, key)
+        });
         self.joins.push(sql!(
-            "LEFT JOIN (SELECT DISTINCT {target} AS __mergus_key FROM {relation}) AS {alias} \
-             ON {column} = {alias}.__mergus_key",
-            target = quote_identifier(target),
+            "LEFT JOIN (SELECT DISTINCT {keys} FROM {relation}) AS {alias} ON {pairs}",
+            keys = SqlText::join(keys, &sql!(", ")),
             relation = quote_qualified(relation),
             alias,
-            column
+            pairs = SqlText::join(pairs, &sql!(" AND "))
         ));
+        let (present, key) = (present(columns), key(0));
         Ok(sql!(
-            "{column} IS NOT NULL AND {alias}.__mergus_key IS NULL",
-            column,
-            alias
+            "{present} AND {alias}.{key} IS NULL",
+            present,
+            alias,
+            key
         ))
     }
 
@@ -185,8 +178,8 @@ impl<'a> Measures<'a> {
         )
     }
 
-    /// 1 when the newest non-null value of the whole table is older than `$run_time` minus
-    /// `max_minutes`, or there is none; 0 otherwise. A `DATE` is read as midnight UTC.
+    /// 1 when the newest value of the column is older than the run's start minus `max_minutes`, or
+    /// there is none; 0 otherwise. A `DATE` is read as midnight UTC.
     fn freshness(&mut self, column: &str, max_minutes: i64) -> SqlText {
         self.parameters.extend([
             Parameter::RunTime,
@@ -202,6 +195,14 @@ impl<'a> Measures<'a> {
             newest
         )
     }
+}
+
+/// That no column of `columns` is empty.
+fn present(columns: &[String]) -> SqlText {
+    let present = columns
+        .iter()
+        .map(|column| sql!("{column} IS NOT NULL", column = column_of(column)));
+    SqlText::join(present, &sql!(" AND "))
 }
 
 /// The column `name` of the scan.

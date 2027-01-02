@@ -1,19 +1,18 @@
 //! Step 1 of stage 6: the tests of the candidates run before the commit (MG-REQ-0811), a
-//! failing test of `checks` blocks and one of `warnings` publishes (MG-REQ-0803), and a blocked
+//! failing check blocks and one that warns publishes (MG-REQ-0803), and a blocked
 //! publication explains itself (MG-REQ-0816).
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use mergus_contracts::generated::mergus_manifest_v1::QualityStatus;
 use mergus_plan::StepFailure;
-use mergus_ports::real::{RealDatabase, RealSqlParser};
-use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, SqlText};
-use mergus_project::{Effective, ModelOptions, Origin, Setting};
+use mergus_ports::real::RealDatabase;
+use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, FileSystem, SqlText};
+use mergus_project::{ModelOptions, read_declarations};
 use mergus_publish::{PublishError, TableTests, test_candidates};
-use mergus_quality::{
-    CheckContext, CheckEntry, Examples, Gate, Relation, Scope, TestResult, read_checks,
-};
-use serde_json::json;
+use mergus_quality::{CheckEntry, Examples, Gate, Relation, TestResult, read_checks};
+use mergus_sim::SimFileSystem;
 
 use super::World;
 use super::fixture::written;
@@ -29,14 +28,19 @@ INSERT INTO candidate_a VALUES (1, 'open', 5), (3, NULL, 500), (4, NULL, 600), (
 /// A run start time, in microseconds since 1970-01-01 00:00:00 UTC.
 const RUN_TIME: i64 = 1_795_950_000_000_000;
 
-/// Blocking tests of `a`: of its `id`, of its `status` and of its large amounts.
-const IDS: (&str, &str) = ("not_null", "id");
-const STATUS: (&str, &str) = ("not_null", "status");
-const LARGE: (&str, &str) = ("expect", "amount <= 100");
+/// What identifies a row of `a`.
+const KEY: &str = "key: [id]\n";
+
+/// The check of the large amounts of `a`, which blocks, and the one that warns.
+const LARGE: &str = "{type: range, column: amount, max: 100}";
+const LARGE_WARNS: &str = "{type: range, column: amount, max: 100, severity: warn}";
+
+/// A query that DuckDB prepares and cannot compute.
+const BAD: &str = "SELECT *\nFROM result\nWHERE CAST(status AS BIGINT) > 0";
 
 /// An in-memory DuckDB with the candidate of `a`.
 fn connection() -> Box<dyn DatabaseConnection> {
-    let cache = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("quality-cache");
+    let cache = Path::new(env!("CARGO_TARGET_TMPDIR")).join("quality-cache");
     let mut connection = RealDatabase::new(&cache)
         .connect(&DatabaseLocation::InMemory)
         .unwrap();
@@ -48,76 +52,47 @@ fn connection() -> Box<dyn DatabaseConnection> {
     connection
 }
 
-/// The tests of `a`: those of `checks` block and those of `warnings` warn.
-#[derive(Clone, Copy)]
-pub(super) struct Tests<'t> {
-    pub(super) checks: &'t [(&'t str, &'t str)],
-    pub(super) warnings: &'t [(&'t str, &'t str)],
-}
-
-/// Tests that block, alone.
-pub(super) fn blocking<'t>(checks: &'t [(&'t str, &'t str)]) -> Tests<'t> {
-    Tests {
-        checks,
-        warnings: &[],
+/// The checks of `a` with `more` in its declaration, as a project has them, and its key. The code
+/// of a query is `bad.sql`.
+pub(super) fn entries(more: &str) -> (Vec<CheckEntry>, Vec<String>) {
+    let declaration = format!(
+        "pauta: 1\nname: gold.a\ncode: {{duckdb: a.sql}}\n\
+         columns: {{id: int64, status: string, amount: int64}}\n{more}"
+    );
+    let files = SimFileSystem::new();
+    let root = Path::new("/shop");
+    files.create_dir_all(root).unwrap();
+    for (name, text) in [
+        ("a.model.yaml", declaration.as_str()),
+        ("a.sql", "SELECT 1"),
+        ("bad.sql", BAD),
+    ] {
+        files.write(&root.join(name), text.as_bytes()).unwrap();
     }
-}
-
-/// The entries of `tests`, read with DuckDB's parser. A declaration says a key and the required
-/// columns alone, so the options of `a` are written here.
-pub(super) fn entries(tests: Tests<'_>) -> Vec<CheckEntry> {
-    let list = |items: &[(&str, &str)]| {
-        let settings = items.iter().zip(1..).map(|((test, value), line)| Setting {
-            value: json!({ *test: value.parse::<i64>().map_or(json!(value), Into::into) }),
-            origin: Origin::File {
-                path: "code/models/a.model.yaml".to_owned(),
-                line,
-            },
-        });
-        Effective::List(settings.collect())
-    };
+    let (read, faults) = read_declarations(&files, root, "", &[""]).unwrap();
+    assert!(faults.is_empty(), "{faults:?}");
     let options = ModelOptions {
         name: "a".to_owned(),
-        path: "code/models/a.sql".to_owned(),
-        options: BTreeMap::from([
-            ("checks".to_owned(), list(tests.checks)),
-            ("warnings".to_owned(), list(tests.warnings)),
-        ]),
+        path: "a.sql".to_owned(),
+        options: BTreeMap::new(),
     };
-    let context = CheckContext {
-        parser: &RealSqlParser::new(),
-        models: &["a".to_owned()].into(),
-    };
-    read_checks(&options, &context).unwrap()
+    let key = read[0].key.clone().unwrap_or_default();
+    (read_checks(&read[0], &options).unwrap(), key)
 }
 
-/// Runs `checks` on the candidate of `a`, keyed by `id`, and reports each result.
-fn gate(checks: Tests<'_>) -> (Gate, Vec<TestResult>) {
-    gate_of(checks, &["id"], None)
-}
-
-/// Runs `checks` on the candidate of `a` with the `key` option `key` and the published row
-/// count `published_rows`, and reports each result.
-fn gate_of(
-    checks: Tests<'_>,
-    key: &[&str],
-    published_rows: Option<i64>,
-) -> (Gate, Vec<TestResult>) {
-    let (gate, reported) = tested(checks, key, published_rows);
+/// Runs the checks of `more` on the candidate of `a`, and reports each result.
+fn gate(more: &str) -> (Gate, Vec<TestResult>) {
+    let (gate, reported) = tested(more, false);
     (gate.unwrap(), reported)
 }
 
-/// As [`gate_of`], with the failure of the tests that cannot run.
-fn tested(
-    checks: Tests<'_>,
-    key: &[&str],
-    published_rows: Option<i64>,
-) -> (Result<Gate, StepFailure>, Vec<TestResult>) {
-    let checks = entries(checks);
+/// As [`gate`], with the failure of the checks that cannot run; `personal` when `a` has personal
+/// data.
+fn tested(more: &str, personal: bool) -> (Result<Gate, StepFailure>, Vec<TestResult>) {
+    let (checks, key) = entries(more);
     let name = ["candidate_a".to_owned()];
     let columns = ["id", "status", "amount"].map(str::to_owned);
     let references = BTreeMap::new();
-    let key: Vec<String> = key.iter().map(|column| (*column).to_owned()).collect();
     let table = TableTests {
         model: "a",
         relation: Relation {
@@ -126,9 +101,9 @@ fn tested(
             references: &references,
         },
         checks: &checks,
-        scope: Scope::Full,
         key: &key,
-        published_rows,
+        personal,
+        published_rows: None,
     };
     let mut reported = Vec::new();
     let mut connection = connection();
@@ -145,7 +120,7 @@ fn mg_req_0811_tests_before_commit() {
     let mut world = World::new();
     let first = world.publish(vec![written("a"), written("b")]).unwrap();
     let before = world.log.entries().len();
-    let (gate, reported) = gate(blocking(&[STATUS]));
+    let (gate, reported) = gate("checks: [{type: allowed, column: id, values: [1, 2, 5]}]\n");
     assert_eq!(reported.len(), 1);
     assert_eq!(reported[0].failing_rows, 2);
     world.checks.gate = gate;
@@ -155,23 +130,25 @@ fn mg_req_0811_tests_before_commit() {
     assert_eq!(world.latest().as_ref(), Some(&first.manifest_id));
 }
 
-/// A failing test without prefix or with `block` blocks the whole run with `MG-0804`, whose
-/// exit code is 2; a failing `warn` test publishes and its table carries the warning.
+/// A failing check blocks the whole run with the rule of Pauta that it breaks, whose code exits
+/// with 2; one that only warns publishes, and its table carries the warning.
 #[test]
 fn mg_req_0803_block_default_warn_publishes() {
     let mut world = World::new();
-    world.checks.gate = gate(blocking(&[IDS, LARGE])).0;
+    world.checks.gate = gate(&format!("{KEY}checks: [{LARGE}]\n")).0;
     let error = world.publish(vec![written("a"), written("b")]).unwrap_err();
-    assert!(matches!(error, PublishError::Check { .. }), "{error}");
-    assert_eq!(error.code(), "MG-0804");
+    let PublishError::Check { failure, .. } = &error else {
+        panic!("{error}");
+    };
+    assert_eq!(failure.rule.as_deref(), Some("T209"));
+    assert_eq!(error.code(), "MG-0660");
     assert!(!world.log.entries().contains(&"commit".to_owned()));
     assert_eq!(world.latest(), None);
 
     let mut world = World::new();
-    let (gate, reported) = gate(Tests {
-        checks: &[IDS],
-        warnings: &[LARGE],
-    });
+    let (gate, reported) = gate(&format!(
+        "checks: [{{type: rows, min: 1}}, {LARGE_WARNS}]\n"
+    ));
     let statuses: Vec<_> = reported.iter().map(|r| r.outcome().as_str()).collect();
     assert_eq!(statuses, ["passed", "warned"]);
     world.checks.gate = gate;
@@ -191,137 +168,94 @@ fn mg_req_0803_block_default_warn_publishes() {
     assert_eq!(quality("b").status, QualityStatus::Passed);
 }
 
-/// A test DuckDB cannot compute is the error `MG-0808`, never a failed test: it names the
-/// model and carries DuckDB's message, whether the test blocks or warns (MG-REQ-0806.9). The
-/// tests end in step 1, before the commit, so nothing is published.
+/// A query that DuckDB cannot compute breaks `T202` at its file and its line, never as a failed
+/// check, whether it blocks or warns; of personal data, without what DuckDB says. The other checks
+/// of the table are not what failed.
 #[test]
-fn mg_req_0806_a_test_that_cannot_be_computed_is_mg_0808() {
-    let wrong = [("expect", "CAST(status AS BIGINT) > 0")];
-    let warned = Tests {
-        checks: &[],
-        warnings: &wrong,
-    };
-    for tests in [blocking(&wrong), warned] {
-        let (gate, reported) = tested(tests, &["id"], None);
+fn mg_req_0808_1_a_query_that_cannot_be_computed_breaks_t202() {
+    for (severity, personal) in [("error", false), ("warn", false), ("error", true)] {
+        let bad = format!(
+            "checks:\n  - {LARGE}\n  - {{type: query, name: bad, severity: {severity}, \
+             code: {{duckdb: bad.sql}}}}\n"
+        );
+        let (gate, reported) = tested(&bad, personal);
         let failure = gate.unwrap_err();
-        assert!(reported.is_empty(), "not a failed test: {reported:?}");
-        assert_eq!(failure.code, Some("MG-0808"), "{failure:?}");
+        assert!(reported.is_empty(), "not a failed check: {reported:?}");
+        assert_eq!(failure.code, Some("MG-0661"), "{failure:?}");
+        assert_eq!(failure.rule.as_deref(), Some("T202"));
         assert_eq!(failure.name, "a");
-        for part in ["model `a`", "Conversion Error: ", "'open'"] {
-            assert!(
-                failure.message.to_string().contains(part),
-                "{}",
-                failure.message
-            );
+        let message = failure.message.to_string();
+        assert!(message.contains("`bad.sql`"), "{message}");
+        for part in ["Conversion Error: ", "'open'"] {
+            assert_eq!(message.contains(part), !personal, "{message}");
         }
     }
 }
 
-/// The message names the test, the model, the failing and total row counts, up to three
-/// example keys and the manifest that stays visible.
+/// The message names the check by its text in the declaration, the model, the failing and total row
+/// counts, up to three example keys and the manifest that stays visible.
 #[test]
 fn mg_req_0816_failure_message_contents() {
     let mut world = World::new();
     let first = world.publish(vec![written("a"), written("b")]).unwrap();
-    world.checks.gate = gate(Tests {
-        checks: &[LARGE],
-        warnings: &[STATUS],
-    })
-    .0;
+    world.checks.gate = gate(&format!("{KEY}checks: [{LARGE}]\n")).0;
     let error = world.publish(vec![written("a"), written("b")]).unwrap_err();
     let PublishError::Check { failure, .. } = error else {
         panic!("{error}");
     };
-    assert_eq!(failure.code, Some("MG-0804"));
+    assert_eq!(failure.code, Some("MG-0660"));
     assert_eq!(failure.name, "a");
     assert_eq!(
         failure.message,
         format!(
-            "test `expect = \"amount <= 100\"` of `a` failed on 4 of 5 rows; example keys: 2, 3, 4\n\
+            "T209: check `{LARGE}` of `a` failed on 4 of 5 rows; example keys: 2, 3, 4\n\
              nothing was published: manifest `{}` stays visible",
             first.manifest_id.as_str()
         )
     );
 
     let mut world = World::new();
-    world.checks.gate = gate(blocking(&[STATUS])).0;
+    world.checks.gate = gate("key: [status]\n").0;
     let error = world.publish(vec![written("a"), written("b")]).unwrap_err();
-    assert!(error.to_string().ends_with(
-        "test `not_null = \"status\"` of `a` failed on 2 of 5 rows; example keys: 3, 4\n\
-         nothing was published: no version was published before"
-    ));
+    let message = error.to_string();
+    assert!(
+        message.ends_with(
+            "T206: check `status: {required: true}` of `a` failed on 2 of 5 rows; \
+             example keys: NULL\n\
+             nothing was published: no version was published before"
+        ),
+        "{message}"
+    );
 }
 
-/// MG-REQ-0816.1. A model without a `key` option is named by its first `unique` test, and one
-/// with neither has no key.
+/// MG-REQ-0816.1, MG-REQ-0816.3: what names the bad rows of each kind of check, and no value of a
+/// table with personal data.
 #[test]
-fn mg_req_0816_1_failure_message_without_a_key_option() {
-    let cases = [
-        (
-            gate_of(
-                Tests {
-                    checks: &[STATUS],
-                    warnings: &[("unique", "status")],
-                },
-                &[],
-                None,
-            )
-            .0,
-            "T206: test `not_null = \"status\"` of `a` failed on 2 of 5 rows; example keys: NULL\n",
-        ),
-        (
-            gate_of(blocking(&[STATUS]), &[], None).0,
-            "T206: test `not_null = \"status\"` of `a` failed on 2 of 5 rows; the model has no key\n",
-        ),
-        // MG-REQ-0816.3. A test that judges the whole table prints no row counts and no keys.
-        (
-            gate_of(blocking(&[("row_count_change", "10")]), &["id"], Some(100)).0,
-            "test `row_count_change = 10` of `a` failed: the test judges the whole table\n",
-        ),
-    ];
-    for (gate, expected) in cases {
-        let message = gate.message(None).unwrap();
-        assert!(message.to_string().starts_with(expected), "{message}");
-    }
+fn mg_req_0816_1_what_names_the_bad_rows() {
+    let said = |more: &str, personal: bool| {
+        let message = tested(more, personal).0.unwrap().message(None).unwrap();
+        message.to_string().lines().next().unwrap().to_owned()
+    };
+    let large = format!("checks: [{LARGE}]\n");
+    let bad = format!("T209: check `{LARGE}` of `a` failed on 4 of 5 rows");
+    assert_eq!(said(&large, false), format!("{bad}; the model has no key"));
+    assert_eq!(said(&format!("{KEY}{large}"), true), bad);
+    assert_eq!(
+        said("checks: [{type: rows, max: 4}]\n", false),
+        "T209: check `{type: rows, max: 4}` of `a` failed: the check judges the whole table"
+    );
 }
 
-/// A key of several columns reads `(a, b)`, a null part `NULL`, and a test with no failing
+/// A key of several columns reads `(a, b)`, a null part `NULL`, and a check with no failing
 /// row shows no key.
 #[test]
 fn mg_req_0816_example_keys_of_a_composite_key() {
-    let checks = entries(blocking(&[LARGE, IDS]));
-    let name = ["candidate_a".to_owned()];
-    let columns = ["id", "status", "amount"].map(str::to_owned);
-    let references = BTreeMap::new();
-    let key = ["status".to_owned(), "id".to_owned()];
-    let table = TableTests {
-        model: "a",
-        relation: Relation {
-            name: &name,
-            columns: &columns,
-            references: &references,
-        },
-        checks: &checks,
-        scope: Scope::Full,
-        key: &key,
-        published_rows: None,
-    };
-    let mut connection = connection();
-    let gate = test_candidates(connection.as_mut(), &[table], RUN_TIME, &mut |_| {}).unwrap();
-    let keys: Vec<_> = gate
-        .results()
-        .iter()
-        .map(|result| result.examples.clone())
-        .collect();
-    assert_eq!(
-        keys,
-        [
-            Examples::Keys(
-                ["(open, 2)", "(open, 5)", "(NULL, 3)"]
-                    .map(str::to_owned)
-                    .to_vec()
-            ),
-            Examples::Keys(Vec::new())
-        ]
-    );
+    let more = format!("key: [status, id]\nchecks: [{LARGE}]\n");
+    let gate = gate(&more).0;
+    let keys = gate.results().iter().map(|result| result.examples.clone());
+    let keys: Vec<Examples> = keys.collect();
+    let named = |keys: &[&str]| Examples::Keys(keys.iter().map(|&it| it.to_owned()).collect());
+    let empty = named(&["(NULL, 3)", "(NULL, 4)"]);
+    let large = named(&["(open, 2)", "(open, 5)", "(NULL, 3)"]);
+    assert_eq!(keys, [named(&[]), named(&[]), empty, large]);
 }

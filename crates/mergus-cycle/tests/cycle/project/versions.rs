@@ -49,6 +49,7 @@ impl Machine {
         let batch = RecordBatch::try_from_iter([("id", ids), ("amount", amounts)]).unwrap();
         let schema = batch.schema();
         let row = StoredRow {
+            shape: String::new(),
             physical: physical.to_owned(),
             model: "intermediate.orders".to_owned(),
             fingerprint: "f1".to_owned(),
@@ -62,7 +63,7 @@ impl Machine {
         store.beside(Beside {
             stored: vec![row],
             replaces_others: true,
-            publication: None,
+            ..Beside::default()
         });
         store.commit().unwrap().as_str().parse().unwrap()
     }

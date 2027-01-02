@@ -4,7 +4,7 @@
 use mergus_contracts::{Text, text};
 
 use super::declaration::Code;
-use crate::python::STDLIB;
+use crate::python::is_standard;
 
 /// The line that begins the block.
 const OPENS: &str = "# /// script";
@@ -31,7 +31,7 @@ pub(super) fn problems(code: &Code) -> Vec<Text> {
                 file = &file.written
             ));
         }
-        if STDLIB.contains(&file.stem()) {
+        if is_standard(file.stem()) {
             let name = file.stem();
             found.push(text!(
                 "project-pauta-hides-python",

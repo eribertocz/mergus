@@ -1,9 +1,9 @@
 //! Stored results in the plan (MG-REQ-0531.2).
 
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
-use mergus_plan::{PHYSICAL_SUFFIX, Plan, PlanRequest};
+use mergus_plan::{PHYSICAL_SUFFIX, Plan, PlanModel, PlanRequest};
 
-use crate::common::{fingerprint_of, planned, request, shop};
+use crate::common::{fingerprint_of, model, planned, request, shop};
 
 /// The action and the reason of the step of `model` in `plan`.
 #[cfg(test)]
@@ -94,4 +94,21 @@ fn mg_req_1203_2_a_model_is_skipped_for_its_own_definition_only() {
         (StepAction::Compute, StepReason::NoResult)
     );
     assert!(!other.reused("stg_orders"));
+}
+
+/// The place of every model of the project is known, also of those that the plan leaves out.
+#[test]
+fn mg_req_0640_2_a_plan_says_where_each_table_is() {
+    let gold = PlanModel {
+        published: true,
+        ..model("gold.sales.a", &["intermediate.c", "b"])
+    };
+    let models = [model("b", &[]), model("intermediate.c", &["b"]), gold];
+    let plan = planned(&models, &request(&["gold.sales.a"]));
+    let suffix = &plan.definition("gold.sales.a").unwrap()[..PHYSICAL_SUFFIX];
+    let place = |model: &str| plan.place(model).unwrap().rsplit_once("__").unwrap();
+    assert_eq!(place("gold.sales.a"), ("gold.sales.a", suffix));
+    assert_eq!(place("intermediate.c").0, "intermediate.c");
+    assert_eq!(place("b").0, "intermediate.b");
+    assert_eq!(plan.place("gold.other"), None);
 }

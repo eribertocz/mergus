@@ -84,9 +84,10 @@ impl Process for Menura {
     }
 }
 
-/// Keeps the tests and the integrity checks that ended, and the samples of failing rows.
+/// Keeps the tests and the integrity checks that ended, and the samples of failing rows; and the
+/// columns whose profile was taken.
 #[derive(Default)]
-struct Recorded(Mutex<Vec<String>>);
+struct Recorded(Mutex<Vec<String>>, Mutex<Vec<String>>);
 
 #[cfg(test)]
 impl QualityRecorder for Recorded {
@@ -99,7 +100,12 @@ impl QualityRecorder for Recorded {
             QualityRecord::FailingRows { model, rows, .. } => {
                 format!("{model}: {} rows sampled", rows.len())
             }
-            _ => return Ok(()),
+            QualityRecord::Profile(it) => {
+                let profile = format!("{}.{}", it.model, it.column);
+                self.1.lock().unwrap().push(profile);
+                return Ok(());
+            }
+            QualityRecord::Monitor(_) => return Ok(()),
         };
         self.0.lock().unwrap().push(kept);
         Ok(())
@@ -116,8 +122,8 @@ struct Lake {
     database: RealDatabase,
     files: SimFileSystem,
     menura: Menura,
-    /// A model, and the test that warns of it.
-    warns: Option<(&'static str, Value)>,
+    /// Each column whose profile the last run took.
+    profiled: Mutex<Vec<String>>,
 }
 
 /// A run whose stage 5 ended.
@@ -176,7 +182,7 @@ impl Lake {
             database,
             files: system,
             menura: Menura(Vec::new(), Vec::new()),
-            warns: None,
+            profiled: Mutex::default(),
         };
         lake.write("code/project.toml", &toml);
         lake.write("code/ossie/latest", "shop.yaml");
@@ -186,19 +192,24 @@ impl Lake {
 
     /// The ids that a reader finds in the store of `prod` by the name of `model`.
     fn named(&self, model: &str) -> Vec<i32> {
+        self.named_by(PROD, model).unwrap()
+    }
+
+    /// As [`Lake::named`], in the store of `environment`; `None` when nothing has the name there.
+    fn named_by(&self, environment: &str, model: &str) -> Option<Vec<i32>> {
         let mut session = self.database.connect(&DatabaseLocation::InMemory).unwrap();
-        let store = own_store(&self.read(PROD)).own.catalog;
+        let store = self.stores(&self.read(environment)).own.catalog;
         let access = mergus_ports::DuckLakeAccess::default();
         session.attach_ducklake(&store, &access).unwrap();
         // `gold.sales.a` is the table `sales.a` of the schema `gold`.
-        let name = model.trim_start_matches("gold.");
-        let table = mergus_ports::quote_qualified(&[&store.alias, "gold", name]);
+        let (schema, name) = model.split_once('.').unwrap();
+        let table = mergus_ports::quote_qualified(&[&store.alias, schema, name]);
         let query = mergus_ports::sql!("SELECT id FROM {table}", table);
-        let rows = session.query_arrow(&query, &[]).unwrap();
+        let rows = session.query_arrow(&query, &[]).ok()?;
         let ids = rows
             .iter()
             .map(|batch| batch.column(0).as_primitive::<Int32Type>().values());
-        ids.flat_map(|ids| ids.iter().copied()).collect()
+        Some(ids.flat_map(|ids| ids.iter().copied()).collect())
     }
 
     /// Whose result of `model` the store of `prod` has, which from now on is of other data;
@@ -232,6 +243,38 @@ impl Lake {
         found
     }
 
+    /// What the store of `prod` says that each result of `model` promises to who reads it.
+    fn shapes(&self, model: &str) -> Vec<String> {
+        let mut session = self.database.connect(&DatabaseLocation::InMemory).unwrap();
+        let store = own_store(&self.read(PROD)).own.catalog;
+        let access = mergus_ports::DuckLakeAccess::default();
+        session.attach_ducklake(&store, &access).unwrap();
+        let table = mergus_ports::quote_qualified(&[&store.alias, "mergus", "stored"]);
+        let query = mergus_ports::sql!("SELECT shape FROM {table} WHERE model = ?", table);
+        let model = [mergus_ports::SqlValue::Text(model.to_owned())];
+        let rows = session.query_arrow(&query, &model).unwrap();
+        let shapes = rows.iter().flat_map(|it| it.column(0).as_string::<i32>());
+        shapes.map(|it| it.unwrap().to_owned()).collect()
+    }
+
+    /// Loads the one row of `raw.o` in the store of `prod`, with the id 7.
+    fn load(&self) {
+        let mut session = self.database.connect(&DatabaseLocation::InMemory).unwrap();
+        let store = own_store(&self.read(PROD)).own.catalog;
+        let access = mergus_ports::DuckLakeAccess::default();
+        session.attach_ducklake(&store, &access).unwrap();
+        let schema = mergus_ports::quote_qualified(&[&store.alias, "raw"]);
+        for statement in [
+            mergus_ports::sql!("CREATE SCHEMA IF NOT EXISTS {schema}", schema = &schema),
+            mergus_ports::sql!(
+                "CREATE TABLE {schema}.o AS SELECT 7::INTEGER AS id, 'x' AS other",
+                schema = &schema
+            ),
+        ] {
+            session.execute(&statement, &[]).unwrap();
+        }
+    }
+
     fn write(&self, path: &str, text: &str) {
         let path = at(path);
         self.files.create_dir_all(path.parent().unwrap()).unwrap();
@@ -253,17 +296,6 @@ impl Lake {
                 origin: Origin::Default,
             });
             model.options.options.insert("partition_by".to_owned(), by);
-        }
-        let warned = |name: &str| self.warns.as_ref().filter(|(model, _)| *model == name);
-        for model in &mut project.models {
-            if let Some((_, test)) = warned(&model.options.name) {
-                let test = Setting {
-                    value: test.clone(),
-                    origin: Origin::Default,
-                };
-                let tests = Effective::List(vec![test]);
-                model.options.options.insert("warnings".to_owned(), tests);
-            }
         }
         project.configuration = project.configuration.for_environment(environment).unwrap();
         project
@@ -311,6 +343,8 @@ impl Lake {
         let names = all.filter(|name| selected.is_empty() || selected.contains(name));
         let names = names.map(str::to_owned).collect();
         let mut request = PlanRequest::new("0.4.0", environment, names);
+        let loaded = ("raw.o".to_owned(), Some("loaded".to_owned()));
+        request.versions.extend([loaded]);
         if let Some(prod) = prod {
             request.reuse = definitions(prod);
         }
@@ -323,11 +357,23 @@ impl Lake {
         connection.query_arrow(sql, &[]).unwrap()[0].schema()
     }
 
-    /// The work of each model of `read`, none of which reads another.
+    /// The work of each model of `read`, which gives one row with the id 1 for each table it reads.
     fn work(&self, read: &ReadProject) -> Work<'_> {
         let mut models: BTreeMap<String, Box<dyn ModelWork + '_>> = BTreeMap::new();
         for model in &read.models {
-            let sql = SqlText::external(&model.code);
+            // What a model in Python gives: nothing here runs its code.
+            let sql = model.declaration.code_of("duckdb").map(|_| &*model.code);
+            let mut sql = SqlText::external(sql.unwrap_or("SELECT 1 AS id"));
+            let inputs = model.declaration.inputs.iter();
+            let given = inputs.map(|input| {
+                let name = mergus_ports::quote_identifier(&input.local);
+                mergus_ports::sql!("{name} AS (SELECT 1::INTEGER AS id)", name)
+            });
+            let given: Vec<SqlText> = given.collect();
+            if !given.is_empty() {
+                let given = SqlText::join(given, &mergus_ports::sql!(", "));
+                sql = mergus_ports::sql!("WITH {given} {sql}", given, sql);
+            }
             let work = SqlWork {
                 database: &self.database,
                 files: &self.files,
@@ -399,7 +445,7 @@ impl Lake {
         }
         let stores = |publication: &RunPublication<'_>, of: &Computed<'_>| {
             let store = &of.target.stores.own.catalog;
-            store_results(publication, &of.plan, ("the store", store))
+            store_results(publication, (&of.read, &of.plan), ("the store", store))
         };
         let (stored, _) = self.after((id, environment), &[model], &cancel, stores);
         stored.unwrap();
@@ -441,6 +487,7 @@ impl Lake {
             lease: None,
             breaches: &BTreeMap::new(),
             older: &BTreeMap::new(),
+            accepted: &std::collections::BTreeSet::new(),
             extracted: &BTreeMap::new(),
             named: &results(&of.run, &of.plan),
             judge: &|judged| {
@@ -450,6 +497,7 @@ impl Lake {
         };
         let ended = ends(&publication, &of);
         end(of.run);
+        *self.profiled.lock().unwrap() = recorded.1.into_inner().unwrap();
         (ended, recorded.0.into_inner().unwrap())
     }
 

@@ -4,14 +4,16 @@
 //! skipped (MG-REQ-0710.3, MG-REQ-0719). It loads raw first, also when its models have errors
 //! (MG-REQ-0754, MG-REQ-0756).
 
+use std::collections::BTreeSet;
+
 use crate::commands::cycle::Ending;
 use mergus_contracts::{Diagnostic, Told, text};
 use mergus_cycle::{
-    Asked, Loading, ProjectView, Ran, Reuse, Stage, forget_loads, reused, run_stages,
-    warning_diagnostic,
+    Asked, CycleError, GoesOn, Loading, ProjectView, Ran, Reuse, Stage, forget_loads, reused,
+    run_stages, warning_diagnostic,
 };
 use mergus_ports::{Database, Python};
-use mergus_project::ReadProject;
+use mergus_project::{ReadProject, called};
 use mergus_publish::PublishTarget;
 
 mod check;
@@ -40,7 +42,7 @@ use crate::commands::metrics;
 use crate::commands::models::{self, Opened};
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
-use crate::commands::table::REASON;
+use crate::commands::table::{ACCEPT, REASON};
 use publication::{Origin, RunContext, Stage6};
 
 /// Runs stages 1 to 6 for `invocation` and returns the exit code the run itself ends with,
@@ -64,10 +66,39 @@ pub(crate) fn command(
     let ended = match stage1 {
         Ok(mut stage1) => ready(ports, invocation, &mut stage1, output)
             .and_then(|()| begun(ports, invocation, &stage1, output)),
-        Err(Halt::Refused(problems)) => load::before_errors(ports, invocation, problems, output),
+        Err(Halt::Refused(problems)) => loaded_first(ports, invocation, problems, output),
         Err(halt) => Err(halt),
     };
     ended.or_else(Halt::ending)
+}
+
+/// Loads raw for a run whose models have the errors `problems` and says them (MG-REQ-0756.1). When
+/// that was the first load of tables that lacked only their declaration, and nothing else is wrong,
+/// the run goes on with what it loaded (MG-REQ-0609.4).
+fn loaded_first(
+    ports: &Ports<'_>,
+    invocation: &Invocation,
+    mut problems: Vec<Diagnostic>,
+    output: &mut Output<'_>,
+) -> Result<Ending, Halt> {
+    let ((code, found), declared) = load::before_errors(ports, invocation, &problems, output)?;
+    let is_loaded = found.iter().all(|diagnostic| diagnostic.warning);
+    if declared {
+        match stage1(ports, invocation, output.run_id()) {
+            Ok(mut stage1) if is_loaded => {
+                // The run takes the lock and the lease again, which the loads hold.
+                output.hand_over()?;
+                stage1.goes_on = GoesOn::Always;
+                ready(ports, invocation, &mut stage1, output)?;
+                let (code, diagnostics) = begun(ports, invocation, &stage1, output)?;
+                return Ok((code, [diagnostics, found].concat()));
+            }
+            Ok(_) => problems.clear(),
+            Err(Halt::Refused(now)) => problems = now,
+            Err(halt) => return Err(halt),
+        }
+    }
+    Ok((code, [problems, found].concat()))
 }
 
 /// Finds what the run of `stage1` publishes with, before it writes anything: the Menura that checks
@@ -154,11 +185,15 @@ fn execute<'s>(
 ) -> Result<Ending, Halt> {
     let stage1 = begun.stage1;
     let read = &stage1.view.read;
-    let loading = loads::of_run(invocation, read, &stage1.asked)?;
+    let mut loading = loads::of_run(invocation, read, &stage1.asked)?;
+    if stage1.goes_on != GoesOn::default() {
+        loading.goes_on = stage1.goes_on;
+    }
     if let Some(ops) = output.ops() {
         ops.keep_project(read);
         ops.goes_on_without(&loading.without, invocation.value(REASON));
     }
+    let accepted = accepted(invocation, read)?;
     let python = stage1.python.as_deref();
     let (worked, lease) = hold.working(ports, python, |context, cycle, held| {
         let stage = Stage {
@@ -169,6 +204,7 @@ fn execute<'s>(
             asked: &stage1.asked.models,
             reuse: begun.reuse,
             target: stage1.target.as_ref(),
+            accepted: &accepted,
         };
         lease::renewing(held, || {
             stages(ports, invocation, (&begun, &stage, held), &loading, output)
@@ -222,12 +258,31 @@ fn stages(
     run.older = ran.older.clone();
     run.extracted = facts.last_checked;
     run.named = ran.named.clone();
+    run.accepted = ran.accepted.clone();
     let outcome = &ran.outcome;
     let stage6 = publication::after_stage5(ports, &run, read, plan, stage.target, outcome, output);
     if outcome.is_ok() && !matches!(stage6, Some(Stage6::Failed(_) | Stage6::Cancelled)) {
         forget_loads(&stage.context.ports, work).map_err(CommandError::Port)?;
     }
     Ok((ran, stage6))
+}
+
+/// The tables of `--accept`, by their names in the project, however they are written
+/// (MG-REQ-0608).
+///
+/// # Errors
+///
+/// Fails with [`CycleError::UnknownName`] for one that no model of `read` makes.
+fn accepted(invocation: &Invocation, read: &ReadProject) -> Result<BTreeSet<String>, CycleError> {
+    let names = || read.models.iter().map(|it| it.declaration.name.as_str());
+    let given = invocation.values(ACCEPT);
+    given
+        .iter()
+        .map(|given| match called(given, names()) {
+            Some(name) => Ok(name.to_owned()),
+            None => Err(CycleError::unknown("model", given, names())),
+        })
+        .collect()
 }
 
 /// What stage 1 gives a run.
@@ -239,6 +294,8 @@ struct Stage1<'p> {
     database: &'p dyn Database,
     /// Where the run publishes; `None` when it does not.
     target: Option<PublishTarget>,
+    /// Whether it goes on with loads that it made before its models could be read.
+    goes_on: GoesOn,
 }
 
 /// Stage 1 of the run `run_id` of `invocation`: its project and its request, seen from the
@@ -264,5 +321,6 @@ fn stage1<'p>(
         python,
         database,
         target,
+        goes_on: GoesOn::default(),
     })
 }

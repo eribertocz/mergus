@@ -5,11 +5,8 @@ use mergus_contracts::{Text, text};
 
 use crate::Action;
 
-/// The code of a publication blocked by a failing test (MG-REQ-0803).
-pub const BLOCKED: &str = "MG-0804";
-
 /// The code of a publication blocked because a table breaks what its declaration promises
-/// (MG-REQ-0600.4).
+/// (MG-REQ-0600.4, MG-REQ-0803).
 pub const BROKEN: &str = "MG-0660";
 
 /// How one test ended.
@@ -17,9 +14,9 @@ pub const BROKEN: &str = "MG-0660";
 pub enum Outcome {
     /// No row failed.
     Passed,
-    /// Rows failed a `warn` test: the table is published with the warning.
+    /// A check that only warns found something: the table is published with the warning.
     Warned,
-    /// Rows failed a test without prefix or with `block`: nothing is published.
+    /// A check that blocks found something: nothing is published.
     Failed,
 }
 
@@ -41,8 +38,10 @@ impl Outcome {
 pub enum Examples {
     /// Up to three keys of failing rows, in the order of the key; empty when none failed.
     Keys(Vec<String>),
-    /// The model has neither a `key` option nor a `unique` test.
+    /// The model has no `key`.
     NoKey,
+    /// The check is a query, whose rows are the bad ones.
+    Query,
     /// The test judges the whole table.
     WholeTable,
 }
@@ -52,16 +51,16 @@ pub enum Examples {
 pub struct TestResult {
     /// The model.
     pub model: String,
-    /// The TOML of the test alone (MG-REQ-0806.5).
+    /// The check as its file writes it, on one line (MG-REQ-0808.2).
     pub test: String,
-    /// The action of its prefix.
+    /// What it does when it finds something.
     pub action: Action,
     /// The rule of Pauta that a failure breaks: its [`crate::Test::rule`].
     pub rule: Option<&'static str>,
     /// The rows that fail it, its violations; for a test that judges the whole table, 1
     /// when the table fails it and 0 otherwise.
     pub failing_rows: i64,
-    /// The rows it read, `checked_rows` (MG-REQ-0816.2).
+    /// The rows of the table, `checked_rows` (MG-REQ-0816.2).
     pub total_rows: i64,
     /// What names its failing rows.
     pub examples: Examples,
@@ -83,6 +82,7 @@ impl TestResult {
         let failed = match &self.examples {
             Examples::WholeTable => text!("quality-failed-table"),
             Examples::NoKey => text!("quality-failed-no-key"),
+            Examples::Query => text!("quality-failed-query", count = self.failing_rows),
             Examples::Keys(keys) if !keys.is_empty() => {
                 text!("quality-failed-keys", keys = keys.join(", "))
             }
@@ -146,17 +146,7 @@ impl Gate {
         self.failures().next().is_some()
     }
 
-    /// The code of a gate that blocks: [`BROKEN`] when the first failing test is of the
-    /// declaration of its model, else [`BLOCKED`].
-    #[must_use]
-    pub fn code(&self) -> &'static str {
-        match self.rule() {
-            Some(_) => BROKEN,
-            None => BLOCKED,
-        }
-    }
-
-    /// The rule of Pauta that the first failing test breaks, when it is one of a declaration.
+    /// The rule of Pauta that the first failing check breaks.
     #[must_use]
     pub fn rule(&self) -> Option<&'static str> {
         self.failures().next().and_then(|failure| failure.rule)
@@ -197,27 +187,23 @@ impl Gate {
 
 #[cfg(test)]
 mod tests {
-    use super::{Action, BLOCKED, BROKEN, Examples, Gate, TestResult};
+    use super::{Action, Examples, Gate, TestResult};
 
     #[test]
     fn mg_req_0816_a_failed_test_names_its_rows_or_its_table() {
-        let of = |rule: Option<&'static str>, examples: Examples| {
+        let said = |examples: Examples| {
             let gate = Gate::new(vec![TestResult {
                 model: "orders".to_owned(),
-                test: "unique(id)".to_owned(),
+                test: "key: [id]".to_owned(),
                 action: Action::Block,
-                rule,
+                rule: Some("T207"),
                 failing_rows: 2,
                 total_rows: 9,
                 examples,
             }]);
-            let code = if rule.is_some() { BROKEN } else { BLOCKED };
-            assert_eq!((gate.code(), gate.rule()), (code, rule));
+            assert_eq!(gate.rule(), Some("T207"));
             gate.message(None).unwrap().to_string()
         };
-        let said = |examples: Examples| of(None, examples);
-        let broken = of(Some("T207"), Examples::NoKey);
-        assert!(broken.contains("T207: test `unique(id)`"), "{broken}");
         let keys = Examples::Keys(vec!["7".to_owned(), "8".to_owned()]);
         for (examples, expected) in [
             (keys, "failed on 2 of 9 rows; example keys: 7, 8"),
@@ -225,13 +211,14 @@ mod tests {
                 Examples::NoKey,
                 "failed on 2 of 9 rows; the model has no key",
             ),
+            (Examples::Query, "failed: its query returned 2 rows"),
             (
                 Examples::WholeTable,
-                "failed: the test judges the whole table",
+                "failed: the check judges the whole table",
             ),
         ] {
             let said = said(examples);
-            let expected = format!("test `unique(id)` of `orders` {expected}");
+            let expected = format!("T207: check `key: [id]` of `orders` {expected}");
             assert!(said.contains(&expected), "{said}");
         }
         let unnamed = said(Examples::Keys(Vec::new()));

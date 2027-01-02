@@ -315,3 +315,12 @@ fn mg_req_0359_a_line_without_command_names_its_unknown_option() {
         "{missing}"
     );
 }
+
+/// Each table that changes, or that is left out, has its own option.
+#[test]
+fn mg_req_0668_more_than_one_table_is_accepted() {
+    let line = "run --accept gold.a --accept gold.b --without raw.a --without raw.b --reason asked";
+    let given = parse(&words(line)).unwrap();
+    assert_eq!(given.values("--accept"), ["gold.a", "gold.b"]);
+    assert_eq!(given.values("--without"), ["raw.a", "raw.b"]);
+}

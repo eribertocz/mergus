@@ -4,16 +4,20 @@
 //! where only what is known is accepted.
 
 mod calls;
+mod made;
 mod told;
+mod tree;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_contracts::{Text, text};
-use mergus_ports::{PortError, SqlParser, message};
+use mergus_ports::SqlParser;
 use serde_json::{Map, Value};
 
 use super::pivot::{Valued, valued};
-use super::{CodeFile, DUCKDB, Declaration, Fault, Rule, comparable};
+use tree::{aliases, is_bare, is_error, is_not_sql, member, parse};
+
+use super::{CodeFile, DUCKDB, Declaration, Fault, Input, Rule, comparable};
 use crate::LayoutError;
 use crate::sql::lex::tokens;
 use crate::sql::{Position, WithNames};
@@ -45,6 +49,8 @@ pub struct Query {
     pub names: BTreeMap<String, BTreeSet<String>>,
     /// Whether only its data say which columns it gives, as in a `PIVOT` without values.
     pub shaped_by_data: bool,
+    /// The line of its first part whose rows come from no table, as those of `VALUES` or `range`.
+    pub made: Option<usize>,
     /// The tree of DuckDB for it.
     pub tree: Value,
 }
@@ -68,7 +74,8 @@ pub fn read_query(
     let inputs = declaration.inputs.iter();
     let review = Review {
         file,
-        declaration,
+        declared: &declaration.inputs,
+        is_of_check: declaration.is_of_check(),
         declarations,
         inputs: inputs
             .map(|it| (comparable(&it.local), it.local.as_str()))
@@ -78,9 +85,40 @@ pub fn read_query(
         visible: WithNames::default(),
         names: BTreeMap::new(),
         aliases: BTreeSet::new(),
+        made: None,
         faults: Vec::new(),
+        is_drafted: false,
     };
     review.run(parser).map(Some)
+}
+
+/// Reads the SQL of `file`, which no declaration names, as [`read_query`] does: each table that it
+/// names is an input with that name (MG-REQ-0609.1). `declarations` are those of the project.
+///
+/// # Errors
+///
+/// Fails when the parser cannot be reached.
+pub fn read_names(
+    file: &CodeFile,
+    declarations: &[Declaration],
+    parser: &dyn SqlParser,
+) -> Result<Result<Query, Vec<Fault>>, LayoutError> {
+    let review = Review {
+        file,
+        declared: &[],
+        is_of_check: false,
+        declarations,
+        inputs: BTreeMap::new(),
+        columns: BTreeSet::new(),
+        text: Valued::plain(&file.text),
+        visible: WithNames::default(),
+        names: BTreeMap::new(),
+        aliases: BTreeSet::new(),
+        made: None,
+        faults: Vec::new(),
+        is_drafted: true,
+    };
+    review.run(parser)
 }
 
 /// The names of the columns of the tables `declaration` reads.
@@ -94,30 +132,13 @@ fn columns_read(declaration: &Declaration, declarations: &[Declaration]) -> BTre
     columns.map(|column| comparable(&column.name)).collect()
 }
 
-/// The tree of `text` that `parser` gives.
-fn parse(text: &str, parser: &dyn SqlParser) -> Result<Value, LayoutError> {
-    serde_json::from_str(&parser.parse(text)?).map_err(|error| {
-        LayoutError::Port(PortError::Failed(message!(
-            "project-ports-tree",
-            error = error.to_string()
-        )))
-    })
-}
-
-/// Whether `tree` is the error of a text without a tree.
-fn is_error(tree: &Value) -> bool {
-    tree.get("error").and_then(Value::as_bool) != Some(false)
-}
-
-/// Whether `tree` is the error of a text that is not SQL, and not of a statement that is no query.
-fn is_not_sql(tree: &Value) -> bool {
-    tree.get("error_type").and_then(Value::as_str) == Some("parser")
-}
-
 /// The walk over the tree of a query.
 struct Review<'a> {
     file: &'a CodeFile,
-    declaration: &'a Declaration,
+    /// The inputs of the declaration.
+    declared: &'a [Input],
+    /// Whether it is the query of a check.
+    is_of_check: bool,
     declarations: &'a [Declaration],
     /// The local name of each input by the form names are compared in.
     inputs: BTreeMap<String, &'a str>,
@@ -128,7 +149,11 @@ struct Review<'a> {
     names: BTreeMap<String, BTreeSet<String>>,
     /// The names the query gives to its own columns.
     aliases: BTreeSet<String>,
+    /// The first place of a part whose rows come from no table.
+    made: Option<usize>,
     faults: Vec<Fault>,
+    /// Whether the text has no declaration yet, so that what it names is an input.
+    is_drafted: bool,
 }
 
 impl Review<'_> {
@@ -165,6 +190,7 @@ impl Review<'_> {
         if self.faults.is_empty() {
             return Ok(Ok(Query {
                 names: self.names,
+                made: self.made.map(|at| Position::of(&self.file.text, at).line),
                 shaped_by_data: self.text.is_changed(),
                 tree,
             }));
@@ -247,6 +273,11 @@ impl Review<'_> {
             "PIVOT" => self.pivot(node, at),
             _ => self.expression(node, at),
         }
+        if made::is_made(node) {
+            let own = self.place(node).or_else(|| self.place_inside(node));
+            let at = own.or(at).unwrap_or(0);
+            self.made = Some(self.made.map_or(at, |first| first.min(at)));
+        }
         let mut visible = std::mem::take(&mut self.visible);
         visible.each(node, |visible, key, child| {
             std::mem::swap(&mut self.visible, visible);
@@ -296,6 +327,13 @@ impl Review<'_> {
             spelled.insert(name.to_owned());
             return;
         }
+        if self.is_drafted && is_bare(node) && !name.is_empty() {
+            let mut known = self.names.keys();
+            let known = known.find(|it| comparable(it) == comparable(name));
+            let local = known.cloned().unwrap_or_else(|| name.to_owned());
+            self.names.entry(local).or_default().insert(name.to_owned());
+            return;
+        }
         let at = at.or_else(|| self.after_a_word());
         let detail = self.undeclared(&[
             member(node, "catalog_name"),
@@ -329,31 +367,5 @@ impl Review<'_> {
     /// Whether `name` is that of an input.
     fn is_input(&self, name: &str) -> bool {
         self.inputs.contains_key(&comparable(name))
-    }
-}
-
-/// Whether `node` names its table with no schema and no catalog.
-fn is_bare(node: &Map<String, Value>) -> bool {
-    let is_empty = |key: &str| member(node, key).is_empty();
-    is_empty("catalog_name") && is_empty("schema_name")
-}
-
-/// The text of the key `key` of `node`, empty when it has none.
-fn member<'a>(node: &'a Map<String, Value>, key: &str) -> &'a str {
-    node.get(key).and_then(Value::as_str).unwrap_or("")
-}
-
-/// Adds to `found` the names that `value` gives to columns.
-fn aliases(value: &Value, found: &mut BTreeSet<String>) {
-    match value {
-        Value::Array(items) => items.iter().for_each(|item| aliases(item, found)),
-        Value::Object(node) => {
-            let alias = member(node, "alias");
-            if !alias.is_empty() {
-                found.insert(comparable(alias));
-            }
-            node.values().for_each(|child| aliases(child, found));
-        }
-        _ => {}
     }
 }

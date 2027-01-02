@@ -27,11 +27,15 @@ expression: "events(&root, &[\"run\", \"--json\"])"
   "steps": [
     {
       "action": "compute",
+      "lineage": "none",
+      "lineage_cause": "`code/models/orders.model.yaml` line 2: `intermediate.orders` uses no table of raw: its lineage is not guaranteed",
       "model": "intermediate.orders",
       "reason": "no_result"
     },
     {
       "action": "compute",
+      "lineage": "none",
+      "lineage_cause": "`code/models/totals.model.yaml` line 2: `intermediate.totals` uses no table of raw: its lineage is not guaranteed",
       "model": "intermediate.totals",
       "reason": "no_result"
     }

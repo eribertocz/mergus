@@ -1,8 +1,7 @@
 //! The integration tests of `mergus-cycle`, in one test binary so that each system links
 //! one program for the crate (MG-REQ-0136.9).
 
-mod change_classification;
-mod diff;
+mod code_hashes;
 #[cfg(test)]
 mod fingerprint;
 mod intermediate;
@@ -21,3 +20,4 @@ mod scratch;
 #[path = "../../../mergus-ports/tests/server/mod.rs"]
 mod server;
 mod spill;
+mod two_environments;

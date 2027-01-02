@@ -137,6 +137,15 @@ fn of_change(command: Option<Command>, outcome: &Outcome) -> Vec<Text> {
             }
             lines
         }
+        Outcome::Declared { lines, written } => {
+            let mut lines = lines.clone();
+            if *written {
+                lines.push(text!("cli-declared"));
+            } else if lines.is_empty() {
+                lines.push(text!("cli-declared-nothing"));
+            }
+            lines
+        }
         Outcome::TableRenamed { lines, renamed } => {
             let mut lines = lines.clone();
             if let Some((from, to)) = renamed {
@@ -244,6 +253,9 @@ fn of_result(command: Option<Command>, result: &CommandResult) -> Vec<Text> {
     }
     if let Some(versions) = &result.versions {
         return versions::lines(versions);
+    }
+    if let Some(examples) = &result.examples {
+        return listing::examples(examples);
     }
     if let Some(shown) = &result.preview {
         return preview::lines(shown);

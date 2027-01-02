@@ -5,10 +5,9 @@ use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 
 use mergus_adapter::AdapterError;
 use mergus_adapter_ducklake::{
-    DuckLakeError, STORE, manifest_location, opening, opening_statements, reads_own, store_catalog,
-    store_code,
+    DuckLakeError, STORE, manifest_location, opening, opening_statements, store_catalog, store_code,
 };
-use mergus_ports::{DuckLakeCatalog, FileSystem, Message, PortError, quote_qualified, sql};
+use mergus_ports::{DuckLakeCatalog, FileSystem, Message, PortError};
 use mergus_project::{Catalog, LayoutError, Warehouse, read_configuration};
 use mergus_sim::SimFileSystem;
 
@@ -176,16 +175,4 @@ fn mg_req_0532_4_a_store_tells_the_code_of_its_failure() {
     let other = PortError::OtherEncryption { catalog, encrypted };
     assert_eq!(code(other), Some("MG-0512"));
     assert_eq!(code(PortError::Failed(Message::said("full"))), None);
-}
-
-#[test]
-fn mg_req_0532_5_a_view_of_mergus_reads_the_table_of_its_name() {
-    let reads = |name: &str, table: &str| {
-        let table = quote_qualified(&["gold", table]);
-        let made = sql!("CREATE VIEW x AS SELECT * FROM {table};", table);
-        reads_own(name, made.as_str())
-    };
-    assert!(reads("gold.shop.Sales", "shop.sales__0a1b"));
-    assert!(!reads("gold.shop.sales", "shop.sales_2__0a1b"));
-    assert!(!reads("gold.shop.sales", "shop.sales"));
 }

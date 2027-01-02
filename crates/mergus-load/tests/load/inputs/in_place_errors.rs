@@ -75,6 +75,7 @@ fn failure(world: &World, in_place: InPlace) -> StepFailure {
         path: None,
         personal: false,
         reads: vec![SqlRead {
+            named: std::collections::BTreeMap::new(),
             name: "sales".to_owned(),
             table: "raw.sales".to_owned(),
             columns: Arc::new(Schema::new(vec![Field::new(

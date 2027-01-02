@@ -21,7 +21,7 @@ use crate::file_registry::file_states;
 use crate::inputs::{CatalogSecrets, InputError, Registries, file_location};
 use crate::registry_read::TableLoads;
 use crate::store_open::read_store;
-use crate::{keeps_raw, store_of, written};
+use crate::{store_of, written};
 
 /// One file of the listing of a files source (MG-REQ-0733.4).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -167,7 +167,7 @@ fn checked_in(
     previous: &[ListedFile],
     attach: &mut AttachSource<'_>,
 ) -> Result<SourceCheck, Text> {
-    let direct = !keeps_raw(source);
+    let direct = !source.keeps_raw();
     let Some(Registry { store, version }) = registry else {
         // Nothing of a source read directly is in the store: only its files or its values tell.
         return if direct {

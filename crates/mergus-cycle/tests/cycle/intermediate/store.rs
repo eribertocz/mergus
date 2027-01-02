@@ -166,7 +166,7 @@ impl Store {
 
     /// The fingerprint of each table that the store holds.
     pub fn stored(&self) -> BTreeMap<String, String> {
-        self.open().stored().unwrap()
+        self.open().stored().unwrap().fingerprints()
     }
 
     /// The plan of every model in `environment`, made from the tables `stored`.
@@ -192,6 +192,7 @@ impl Store {
             let steps = &plan.document().steps;
             let step = steps.iter().find(|step| step.model == *model).unwrap();
             let row = StoredRow {
+                shape: String::new(),
                 physical: plan.table(model).unwrap(),
                 model: (*model).to_owned(),
                 fingerprint: step.fingerprint.clone(),

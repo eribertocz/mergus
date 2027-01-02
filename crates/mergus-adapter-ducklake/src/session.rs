@@ -1,7 +1,7 @@
 //! The one connection where a DuckLake catalog is attached, shared by the adapter and every
 //! reader of the same publication.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use mergus_adapter::AdapterError;
@@ -11,10 +11,10 @@ use mergus_ports::{
 };
 use serde_json::json;
 
-use crate::adapter::Named;
 use crate::error::port;
 use crate::sql;
 use crate::versions::RUN;
+use crate::views::Named;
 use crate::views::move_names;
 
 /// An in-memory DuckDB connection where one DuckLake catalog is attached, once. Its clones
@@ -93,7 +93,7 @@ impl DuckLakeSession {
             })
             .collect();
         self.transaction("names", |connection| {
-            move_names(connection, &self.alias, &names, &[])
+            move_names(connection, &self.alias, (&names, &BTreeSet::new()), &[])
         })
     }
 

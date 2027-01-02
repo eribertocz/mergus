@@ -29,6 +29,9 @@ fn mg_req_0756_2_a_load_is_a_run_that_only_loads() {
         (Command::Promote, true, false, &[0, 1, 3, 4, 6, 7, 10]),
         (Command::Rollback, true, false, &[0, 1, 3, 4, 10]),
         (Command::Plan, false, false, &[0, 1, 10]),
+        (Command::RunStatus, false, false, &[0, 1, 3, 7, 10]),
+        (Command::Schedule, false, false, &[0, 1, 7, 10]),
+        (Command::Test, false, false, &[0, 1, 2, 7, 10]),
     ] {
         let found = (command.journals(), command.loads(), command.exit_codes());
         assert_eq!(found, (journals, loads, codes), "{}", command.name());

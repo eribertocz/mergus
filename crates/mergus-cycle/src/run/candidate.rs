@@ -7,10 +7,9 @@ use std::path::{Path, PathBuf};
 use arrow::ipc::reader::FileReader;
 use mergus_plan::Plan;
 use mergus_ports::{FileSystem, PortError};
-use mergus_publish::{CANDIDATES, RESULT};
+use mergus_publish::{CANDIDATES, RESULT, file_checksum};
 
 use super::RunError;
-use super::checksum;
 use super::copy::Copied;
 use super::owners::newest;
 use super::work_zone::remove_entry;
@@ -103,7 +102,7 @@ impl<'a> Candidates<'a> {
             return Ok(false);
         };
         let result = self.result(fingerprint);
-        match checksum::of_file(self.files, &result) {
+        match file_checksum(self.files, &result) {
             Ok(actual) => Ok(actual == recorded),
             Err(PortError::NotFound(_)) => Ok(false),
             Err(error) => Err(RunError::work(&result, &error)),

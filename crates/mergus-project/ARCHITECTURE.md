@@ -11,7 +11,6 @@
 | `Layout` | The declarations and the models of a project |
 | `Model`, `ModelLanguage` | One declaration that is computed: name, path, SQL or Python |
 | `LoadedTable` | A table of a connection and its name in `raw` |
-| `Renamed`, `Rename`, `RenameError` | What a rename reads, the lines that it changes, and why there is none |
 | `ProjectError` | A problem with its `MG-####` code, message and path |
 | `NameKind` | What an invalid name names: model, folder, schema, source or seed |
 | `LayoutError` | A port failure, a broken bundled schema, or every `ProjectError` found |

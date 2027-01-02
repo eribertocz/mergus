@@ -228,6 +228,19 @@
         "reason": {
           "description": "Why the step is needed.",
           "type": "string"
+        },
+        "lineage": {
+          "description": "How far the lineage of the model can be trusted: `complete` when every table it comes from is known, back to raw, and only through SQL; `partial` when some way passes through Python or some part does not come from raw; `none` when nothing comes from raw (MG-REQ-1129).",
+          "type": "string",
+          "enum": [
+            "complete",
+            "partial",
+            "none"
+          ]
+        },
+        "lineage_cause": {
+          "description": "Why it is not complete, in one sentence that names the model and the line; absent when it is (MG-REQ-1129.5).",
+          "type": "string"
         }
       }
     },
@@ -295,6 +308,14 @@
           "description": "`preview`: the rows of a step.",
           "$ref": "#/$defs/preview"
         },
+        "examples": {
+          "description": "`test`: the examples tried, in the order of their models and of their declarations.",
+          "type": "array",
+          "items": {
+            "description": "One example.",
+            "$ref": "#/$defs/tried_example"
+          }
+        },
         "parameters": {
           "description": "No command gives it: a project has no parameters since models are declarations.",
           "type": "array",
@@ -326,6 +347,10 @@
             "description": "One version.",
             "$ref": "#/$defs/store_version"
           }
+        },
+        "declared": {
+          "description": "`declare`: the declarations drafted, and the lines that one that exists does not have.",
+          "$ref": "#/$defs/tables_declared"
         }
       }
     },
@@ -798,6 +823,53 @@
         }
       }
     },
+    "tried_example": {
+      "description": "One example of a model, tried with its code on the rows that it gives.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "name",
+        "location",
+        "met",
+        "missing",
+        "extra"
+      ],
+      "properties": {
+        "model": {
+          "description": "The model.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name of the example.",
+          "type": "string"
+        },
+        "location": {
+          "description": "Where it is written.",
+          "$ref": "#/$defs/location"
+        },
+        "met": {
+          "description": "Whether the code gave exactly the rows expected.",
+          "type": "boolean"
+        },
+        "missing": {
+          "description": "The rows that were expected and did not come, each as the declaration writes one.",
+          "type": "array",
+          "items": {
+            "description": "One row.",
+            "type": "string"
+          }
+        },
+        "extra": {
+          "description": "The rows that came and were not expected, each as the declaration writes one.",
+          "type": "array",
+          "items": {
+            "description": "One row.",
+            "type": "string"
+          }
+        }
+      }
+    },
     "preview": {
       "description": "The rows of a step.",
       "type": "object",
@@ -1007,6 +1079,99 @@
         },
         "run_id": {
           "description": "The run that wrote it; absent for a version that another program wrote.",
+          "type": "string"
+        }
+      }
+    },
+    "tables_declared": {
+      "description": "The declarations that Mergus drafts from what it knows.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "files",
+        "unknown",
+        "written"
+      ],
+      "properties": {
+        "files": {
+          "description": "The declarations that are new or that change.",
+          "type": "array",
+          "items": {
+            "description": "One declaration.",
+            "$ref": "#/$defs/declared_file"
+          }
+        },
+        "unknown": {
+          "description": "What is not known and was left out, one sentence each, for a person to say.",
+          "type": "array",
+          "items": {
+            "description": "One sentence, in English.",
+            "type": "string"
+          }
+        },
+        "written": {
+          "description": "Whether the files were written: `false` with `--dry-run` and when nothing changes.",
+          "type": "boolean"
+        }
+      }
+    },
+    "declared_file": {
+      "description": "One declaration that is new or that changes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "table",
+        "file",
+        "is_new",
+        "text",
+        "lines"
+      ],
+      "properties": {
+        "table": {
+          "description": "The name of the table.",
+          "type": "string"
+        },
+        "file": {
+          "description": "The path of the declaration, relative to the project root, with `/`.",
+          "type": "string"
+        },
+        "is_new": {
+          "description": "Whether the table had no declaration.",
+          "type": "boolean"
+        },
+        "text": {
+          "description": "The whole text of the declaration.",
+          "type": "string"
+        },
+        "lines": {
+          "description": "The lines that change; none when it is new.",
+          "type": "array",
+          "items": {
+            "description": "One line.",
+            "$ref": "#/$defs/declared_line"
+          }
+        }
+      }
+    },
+    "declared_line": {
+      "description": "One line of a declaration that changes or is added.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "line",
+        "after"
+      ],
+      "properties": {
+        "line": {
+          "description": "The line in the new text, from 1.",
+          "type": "integer"
+        },
+        "before": {
+          "description": "What it said; absent for a line that is added.",
+          "type": "string"
+        },
+        "after": {
+          "description": "What it says.",
           "type": "string"
         }
       }

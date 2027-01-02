@@ -1,11 +1,24 @@
 //! A declaration with its short forms and its default values written out
 //! (`vendor/pauta/spec/1-core.md`, section 3).
 
+mod read;
+
+use std::collections::BTreeSet;
+
+use super::comparable;
+use super::literal::Literal;
+use super::trial::Example;
 use super::types::DataType;
-use super::yaml::{Entry, Node};
+use super::yaml::{Node, quoted};
 
 /// The name that DuckDB has in `code`.
 pub const DUCKDB: &str = "duckdb";
+
+/// The name by which the code of a check reads the table that it looks at.
+pub const RESULT: &str = "result";
+
+/// The kind of a check that is a query.
+const QUERY: &str = "query";
 
 /// The name that Python has in `code`.
 pub(crate) const PYTHON: &str = "python";
@@ -38,8 +51,8 @@ pub struct Declaration {
     pub history: Option<History>,
     /// The checks of its data.
     pub checks: Vec<Check>,
-    /// The tests of its calculation, by name.
-    pub examples: Vec<String>,
+    /// The tests of its calculation.
+    pub examples: Vec<Example>,
     /// What the table holds.
     pub description: Option<String>,
     /// Who answers for it.
@@ -51,7 +64,7 @@ pub struct Declaration {
     /// The paths of every file of code it names, that of its checks included.
     pub(crate) files: Vec<String>,
     /// The document as written, for the lines and the values of the rules.
-    pub(crate) document: Node,
+    pub document: Node,
 }
 
 /// One column of a table.
@@ -131,7 +144,7 @@ pub struct History {
 }
 
 /// One check of the data of a table.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Check {
     /// `allowed`, `range`, `reference`, `rows` or `query`.
     pub kind: String,
@@ -139,11 +152,26 @@ pub struct Check {
     pub columns: Vec<String>,
     /// The table and the columns that a `reference` looks for them in.
     pub to: Option<(String, Vec<String>)>,
+    /// The values that `allowed` accepts.
+    pub values: Vec<Literal>,
+    /// The least that `range` or `rows` accepts.
+    pub min: Option<Literal>,
+    /// The most that `range` or `rows` accepts.
+    pub max: Option<Literal>,
+    /// The code of a `query`, one file for each engine.
+    pub code: Vec<Code>,
+    /// Whether what it finds is told and stops nothing: `severity: warn`.
+    pub warns: bool,
+    /// The check as the declaration writes it, on one line.
+    pub text: String,
+    /// The line it is declared on, from 1.
+    pub line: usize,
 }
 
 impl CodeFile {
     /// Its name without its folder and its extension.
-    pub(crate) fn stem(&self) -> &str {
+    #[must_use]
+    pub fn stem(&self) -> &str {
         let name = self.path.rsplit('/').next().unwrap_or(&self.path);
         name.rsplit_once('.').map_or(name, |(stem, _)| stem)
     }
@@ -188,8 +216,15 @@ impl Declaration {
         }
     }
 
+    /// Whether one of its columns is of personal data.
+    #[must_use]
+    pub fn is_personal(&self) -> bool {
+        let mut columns = self.columns.iter();
+        columns.any(|column| column.personal_data == Some(true))
+    }
+
     /// The columns its code returns: all of them, except the two that `history` adds.
-    pub fn code_columns(&self) -> impl Iterator<Item = &Column> {
+    pub fn code_columns(&self) -> impl Iterator<Item = &Column> + Clone {
         let added = self
             .history
             .as_ref()
@@ -205,8 +240,7 @@ impl Declaration {
         self.code.iter().find(|code| code.engine == engine)
     }
 
-    /// The tables that must be ready before it: its inputs and those of its `reference` checks,
-    /// each with the line that names it.
+    /// The tables that must be ready before it: its inputs and those of its `reference` checks.
     pub(crate) fn reads(&self) -> impl Iterator<Item = &str> {
         let checked = self.checks.iter().filter_map(|check| check.to.as_ref());
         let checked = checked.map(|(table, _)| table.as_str());
@@ -215,6 +249,62 @@ impl Declaration {
             .iter()
             .map(|input| input.table.as_str())
             .chain(checked)
+    }
+
+    /// The other tables that its `reference` checks look at (MG-REQ-0803.4).
+    #[must_use]
+    pub fn referenced(&self) -> BTreeSet<String> {
+        let checks = self.checks.iter().filter_map(|check| check.to.as_ref());
+        checks
+            .map(|(table, _)| table.clone())
+            .filter(|table| *table != self.name)
+            .collect()
+    }
+
+    /// The declaration that the code of `check`, a `query`, is held to: it reads the table that is
+    /// made, as [`RESULT`], and nothing else. `None` for any other check.
+    #[must_use]
+    pub fn of_check(&self, check: &Check) -> Option<Self> {
+        (check.kind == QUERY).then(|| Self {
+            inputs: vec![Input {
+                local: RESULT.to_owned(),
+                table: self.name.clone(),
+                line: check.line,
+                part: None,
+            }],
+            code: check.code.clone(),
+            checks: Vec::new(),
+            ..self.clone()
+        })
+    }
+
+    /// Every check of the data of the table, as its text and its line: that of its key, those of
+    /// the columns that are never empty, and its `checks` (MG-REQ-0808.2).
+    #[must_use]
+    pub fn promises(&self) -> Vec<(String, usize)> {
+        let key = self.key.as_ref().map(|key| {
+            let key: Vec<String> = key.iter().map(|name| quoted(name)).collect();
+            (format!("key: [{}]", key.join(", ")), self.line_of(&["key"]))
+        });
+        let required = self.never_empty().map(|column| {
+            let text = format!("{}: {{required: true}}", quoted(&column.name));
+            (text, column.line)
+        });
+        let checks = self.checks.iter();
+        let checks = checks.map(|check| (check.text.clone(), check.line));
+        key.into_iter().chain(required).chain(checks).collect()
+    }
+
+    /// The columns that are never empty: the `required` ones and those of the key.
+    pub fn never_empty(&self) -> impl Iterator<Item = &Column> {
+        let key: Vec<String> = self.key.iter().flatten().map(|it| comparable(it)).collect();
+        let columns = self.columns.iter();
+        columns.filter(move |it| it.required || key.contains(&comparable(&it.name)))
+    }
+
+    /// Whether it is that of the code of a check, which reads the table itself.
+    pub(super) fn is_of_check(&self) -> bool {
+        matches!(self.inputs.as_slice(), [input] if input.table == self.name)
     }
 
     /// The line of the key at `keys`, a path from the root of the document, or of the last of
@@ -233,117 +323,9 @@ impl Declaration {
         line
     }
 
-    /// The declaration of `document`, which the schema accepts, at `path`; its code comes later.
-    /// `None` when a type of a column has more decimals than digits.
-    pub(super) fn of(path: &str, document: Node) -> Option<Self> {
-        let text = |key: &str| Some(document.get(key)?.text()?.to_owned());
-        let texts = |key: &str| document.get(key).map(names);
-        let parts = document.get("parts").map(|parts| Parts {
-            by: parts.get("by").map(names).unwrap_or_default(),
-            every: owned(parts, "every"),
-            timezone: owned(parts, "timezone").unwrap_or_else(|| "UTC".to_owned()),
-        });
-        let history = document.get("history").map(|history| History {
-            by: history.get("by").map(names).unwrap_or_default(),
-            valid_from: owned(history, "valid_from").unwrap_or_default(),
-            valid_to: owned(history, "valid_to").unwrap_or_default(),
-        });
-        let columns = document
-            .get("columns")
-            .map(Node::entries)
-            .unwrap_or_default();
-        let inputs = document
-            .get("inputs")
-            .map(Node::entries)
-            .unwrap_or_default();
-        let bool = |key: &str| document.get(key).and_then(Node::bool);
-        let checks = document.get("checks").map(Node::items).unwrap_or_default();
-        let examples = document
-            .get("examples")
-            .map(Node::items)
-            .unwrap_or_default();
-        let by = parts.as_ref().map(|parts| parts.by.as_slice());
-        Some(Self {
-            path: path.to_owned(),
-            name: text("name").unwrap_or_default(),
-            external: bool("external").unwrap_or(false),
-            columns: columns.iter().map(column).collect::<Option<_>>()?,
-            inputs: inputs.iter().map(|entry| input(entry, by)).collect(),
-            code: Vec::new(),
-            files: Vec::new(),
-            key: texts("key"),
-            stored: bool("stored").unwrap_or(true),
-            repeatable: bool("repeatable").unwrap_or(true),
-            checks: checks.iter().map(check).collect(),
-            examples: examples.iter().filter_map(|it| owned(it, "name")).collect(),
-            description: text("description"),
-            owner: text("owner"),
-            tags: texts("tags").unwrap_or_default(),
-            requires: texts("requires").unwrap_or_default(),
-            parts,
-            history,
-            document,
-        })
-    }
-}
-
-/// The text of the key `key` of `node`.
-fn owned(node: &Node, key: &str) -> Option<String> {
-    Some(node.get(key)?.text()?.to_owned())
-}
-
-/// The names `node` writes: one, or a list of them.
-pub(super) fn names(node: &Node) -> Vec<String> {
-    match node.text() {
-        Some(one) => vec![one.to_owned()],
-        None => {
-            let items = node.items().iter().filter_map(Node::text);
-            items.map(str::to_owned).collect()
-        }
-    }
-}
-
-/// The column of `entry`, in its short or its long form.
-fn column(entry: &Entry) -> Option<Column> {
-    let long = entry.value.get("type");
-    let bool = |key: &str| entry.value.get(key).and_then(Node::bool);
-    Some(Column {
-        name: entry.key.clone(),
-        line: entry.line,
-        data_type: DataType::read(long.unwrap_or(&entry.value))?,
-        required: long.is_some() && bool("required").unwrap_or(false),
-        personal_data: long.and_then(|_| bool("personal_data")),
-        description: long.and_then(|_| owned(&entry.value, "description")),
-    })
-}
-
-/// The input of `entry`, separated by default by the columns `by` of the result.
-fn input(entry: &Entry, by: Option<&[String]>) -> Input {
-    let table = entry.value.text().map(str::to_owned);
-    let whole = entry.value.get("whole").is_some();
-    let part = entry.value.get("part").map(names);
-    Input {
-        local: entry.key.clone(),
-        table: table
-            .or_else(|| owned(&entry.value, "from"))
-            .unwrap_or_default(),
-        line: entry.line,
-        part: by
-            .filter(|_| !whole)
-            .map(|by| part.unwrap_or_else(|| by.to_vec())),
-    }
-}
-
-/// The check that `node` writes.
-fn check(node: &Node) -> Check {
-    let columns = node.get("column").or_else(|| node.get("columns"));
-    let to = node.get("to").map(|to| {
-        let columns = to.get("columns").map(names).unwrap_or_default();
-        (owned(to, "table").unwrap_or_default(), columns)
-    });
-    Check {
-        kind: owned(node, "type").unwrap_or_default(),
-        columns: columns.map(names).unwrap_or_default(),
-        to,
+    /// Everything that the file says, on one line: no comment nor form of it changes it.
+    #[must_use]
+    pub fn written(&self) -> String {
+        self.document.on_one_line()
     }
 }

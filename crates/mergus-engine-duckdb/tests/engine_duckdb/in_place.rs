@@ -65,6 +65,7 @@ fn file(stem: &str, path: PathBuf) -> (String, PathBuf, String) {
 fn view(name: &str, place: &[&str]) -> View {
     let place = place.iter().map(|part| (*part).to_owned());
     View {
+        named: std::collections::BTreeMap::new(),
         name: name.to_owned(),
         place: place.collect(),
         columns: ids_schema(),

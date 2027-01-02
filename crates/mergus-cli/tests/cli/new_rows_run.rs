@@ -103,13 +103,13 @@ pub fn gold_orders(sql: &str) -> WrittenModel {
 
 /// Runs `statements` on the DuckDB file `shop.duckdb` of `root`, the source `shop`.
 #[cfg(test)]
-pub fn in_shop(root: &Path, statements: &[&str]) {
+pub fn in_shop<S: Clone + Into<String>>(root: &Path, statements: &[S]) {
     let database = RealDatabase::new(&root.join("cache"));
     let file = DatabaseLocation::File(root.join("shop.duckdb"));
     let mut connection = database.connect(&file).unwrap();
     for statement in statements {
         connection
-            .execute(&SqlText::external(*statement), &[])
+            .execute(&SqlText::external(statement.clone()), &[])
             .unwrap();
     }
 }

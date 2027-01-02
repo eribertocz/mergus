@@ -199,10 +199,6 @@ fn mg_req_0153_sim_programs_and_entries_are_missing() {
     let parser = SimSqlParser::new();
     let parsed = parser.parse("SELECT 1").unwrap_err();
     check(&parsed, missing, &["SELECT 1"]);
-    let parsed = parser.parse_select_list("a + 1").unwrap_err();
-    check(&parsed, missing, &["a + 1"]);
-    parser.record_select_list("a + 1", "{}");
-    assert_eq!(parser.parse_select_list("a + 1").unwrap(), "{}");
 }
 
 #[test]

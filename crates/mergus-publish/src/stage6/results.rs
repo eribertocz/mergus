@@ -1,5 +1,5 @@
 //! The tests of the results stage 6 does not test, which stage 5 runs as soon as each is
-//! computed (MG-REQ-0803.3), and the models the tests of a run name (MG-REQ-0803.4).
+//! computed (MG-REQ-0803.3), and the tables the tests of a run name (MG-REQ-0803.4).
 
 use mergus_contracts::{Text, Told, text};
 use std::cell::RefCell;
@@ -9,12 +9,12 @@ use mergus_contracts::generated::mergus_plan_v1::{Step, StepAction};
 use mergus_plan::{Plan, StepFailure, Storage};
 use mergus_ports::{Database, DatabaseLocation, FileSystem, PortError, SessionLock, SqlParser};
 use mergus_project::ReadProject;
-use mergus_quality::{Action, CheckEntry, Gate, Relation, Scope, named_models};
+use mergus_quality::{Action, CheckEntry, Gate, Relation};
 use mergus_security::PiiKey;
 
 use super::candidate;
 use super::outputs::{self, Outputs};
-use super::quality::{checks, key, load_named, named, options};
+use super::quality::{checks, key, load_named, model_of, named};
 use super::record::{MonitorHistory, QualityRecord, QualityRecorder};
 use super::{INTERNAL, PublishTarget, failure};
 use crate::freshness::published_names;
@@ -34,7 +34,7 @@ pub struct TestPlan {
     current: BTreeMap<String, String>,
     /// The names of the published models.
     published: BTreeSet<String>,
-    /// The other models the tests of each model name.
+    /// The other tables the tests of each model name.
     named: BTreeMap<String, BTreeSet<String>>,
     /// Whether the run publishes.
     publishes: bool,
@@ -59,7 +59,6 @@ impl TestPlan {
         };
         let manifest = previous.as_ref().map(Previous::manifest);
         let tables = manifest.into_iter().flat_map(|manifest| &manifest.tables);
-        let names: BTreeSet<String> = read.models.iter().map(|m| m.options.name.clone()).collect();
         let models = read.models.iter();
         Ok(Self {
             visible: manifest.map(|manifest| manifest.manifest_id.clone()),
@@ -71,7 +70,7 @@ impl TestPlan {
                 .map(str::to_owned)
                 .collect(),
             named: models
-                .map(|m| (m.options.name.clone(), named_models(&m.options, &names)))
+                .map(|m| (m.options.name.clone(), m.declaration.referenced()))
                 .collect(),
             publishes: target.is_some(),
         })
@@ -103,7 +102,7 @@ impl TestPlan {
             && current != Some(&step.fingerprint)
     }
 
-    /// The other models that the tests of the run of `plan` name (MG-REQ-0803.4).
+    /// The other tables that the tests of the run of `plan` name (MG-REQ-0803.4).
     #[must_use]
     pub fn named(&self, plan: &Plan) -> BTreeSet<String> {
         let steps = plan.document().steps.iter();
@@ -122,7 +121,7 @@ pub struct ResultPorts<'a> {
     pub files: &'a dyn FileSystem,
     /// The DuckDB that runs the tests.
     pub database: &'a dyn Database,
-    /// The parser of the SQL conditions.
+    /// The parser of the SQL that the labels of personal data are followed through.
     pub parser: &'a dyn SqlParser,
     /// The clock, whose time is the tests' `run_time`.
     pub clock: &'a dyn mergus_ports::Clock,
@@ -134,6 +133,7 @@ pub struct ResultPorts<'a> {
 struct Tested {
     entries: Vec<CheckEntry>,
     key: Vec<String>,
+    personal: bool,
 }
 
 /// The tests of the results of a run that stage 6 does not publish.
@@ -166,8 +166,10 @@ impl<'a> StageTests<'a> {
             if step.action != StepAction::Compute {
                 continue;
             }
-            let entries = checks(ports.parser, read, model)
-                .map_err(|message| failure(model, INTERNAL, message))?;
+            let Some(found) = model_of(read, model) else {
+                continue;
+            };
+            let entries = checks(found)?;
             if tests.in_stage6(plan, model) {
                 if entries.iter().any(|it| it.check.action == Action::Block) {
                     left.insert(model.clone());
@@ -177,8 +179,12 @@ impl<'a> StageTests<'a> {
             if entries.is_empty() {
                 continue;
             }
-            let key = options(read, model).map(key).unwrap_or_default();
-            models.insert(model.clone(), Tested { entries, key });
+            let tested = Tested {
+                entries,
+                key: key(found).to_vec(),
+                personal: read.is_personal(found),
+            };
+            models.insert(model.clone(), tested);
         }
         let labels = if models.is_empty() {
             None
@@ -197,12 +203,12 @@ impl<'a> StageTests<'a> {
         })
     }
 
-    /// Runs `entries`, tests of `tested` with the key `key`, on a session that holds its rows
-    /// and those of the models they name, and is locked before the first query (MG-REQ-0134).
+    /// Runs `entries`, tests of `tested`, the result of `model`, on a session that holds its rows
+    /// and those of the tables they name, and is locked before the first query (MG-REQ-0134).
     fn gate(
         &self,
         tested: &TestedResult<'_>,
-        (entries, key): (&[CheckEntry], &[String]),
+        (entries, model): (&[CheckEntry], &Tested),
         outputs: &Outputs<'_>,
     ) -> Result<Gate, StepFailure> {
         let failed = |error: PortError| {
@@ -234,8 +240,8 @@ impl<'a> StageTests<'a> {
                 references: &references,
             },
             checks: entries,
-            scope: Scope::Full,
-            key,
+            key: &model.key,
+            personal: model.personal,
             // No manifest has the rows of a result that is not published.
             published_rows: None,
         };
@@ -279,7 +285,7 @@ impl ResultTests for StageTests<'_> {
             sample: self.sample,
             run_time: self.run_time,
         };
-        let gate = self.gate(tested, (&due, &model.key), &outputs)?;
+        let gate = self.gate(tested, (&due, model), &outputs)?;
         Ok(ResultVerdict {
             records: kept.0.into_inner(),
             blocked: blocked(&gate, self.visible.as_deref()),

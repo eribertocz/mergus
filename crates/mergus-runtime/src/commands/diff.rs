@@ -1,8 +1,8 @@
 //! `mergus diff <from> <to> [--json]`: how the current manifests of two environments differ,
 //! in six sections (MG-REQ-1221). It changes nothing and exits 0 whatever the differences.
 
-use mergus_cycle::{DiffError, DiffPorts, DiffProject, diff};
 use mergus_project::read_configuration;
+use mergus_upkeep::{DiffError, DiffPorts, DiffProject, diff};
 
 use crate::Outcome;
 use crate::commands::args::Invocation;

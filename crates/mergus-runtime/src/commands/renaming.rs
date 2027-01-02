@@ -6,10 +6,10 @@ use std::path::Path;
 use mergus_cycle::{CycleError, runs_ended, store_alone};
 use mergus_load::{SqlCatalog, store_of, written};
 use mergus_ports::{Database, FileLock};
-use mergus_project::{
-    Configuration, PROD, RAW, Rename, Renamed, comparable, read_configuration, read_layout,
+use mergus_project::{Configuration, PROD, RAW, comparable, read_configuration, read_layout};
+use mergus_upkeep::{
+    MoveError, NOT_RENAMED, Rename, RenameTold, Renamed, Renaming, RowsCopied, hold_writers,
 };
-use mergus_upkeep::{MoveError, NOT_RENAMED, RenameTold, Renaming, RowsCopied, hold_writers};
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
@@ -90,6 +90,11 @@ fn busy() -> Diagnostic {
 pub(crate) struct Store(Option<SqlCatalog>);
 
 impl Store {
+    /// It, when something was written in it.
+    pub(crate) fn as_ref(&self) -> Option<&SqlCatalog> {
+        self.0.as_ref()
+    }
+
     /// That of the project at `root`, read as `configuration`.
     pub(crate) fn of(
         ports: &Ports<'_>,
@@ -110,7 +115,7 @@ impl Store {
         Renaming {
             files: ports.files,
             root,
-            store: ports.database.zip(self.0.as_ref()),
+            store: ports.database.zip(self.as_ref()),
         }
     }
 }

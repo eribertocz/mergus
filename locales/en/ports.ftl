@@ -193,7 +193,6 @@ ports-uv-failed = `uv` failed: { $detail }
 ports-why-process-id = process id { $pid }
 ports-parser-not-open = the SQL parser cannot read a statement: it is not open
 ports-parser-cannot-read = the SQL parser cannot read a statement: { $error }
-ports-no-select-list = this parser cannot parse a select list
 
 ports-why-archive-unreadable = the archive is not readable
 ports-said = { $said }

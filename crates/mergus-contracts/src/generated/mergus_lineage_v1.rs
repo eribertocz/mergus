@@ -52,12 +52,18 @@ pub struct Node {
     /// The version the node came from; absent when none is known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<Version>,
-    /// Why the node is followed differently, such as `column lineage not available for Polars steps`.
+    /// Why the node is followed differently, such as `column lineage not available for Python models`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     /// The tables of raw it comes from whose rows are of an earlier load than the others, sorted by `table`; absent when there is none (MG-REQ-0755.3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub older_inputs: Option<Vec<OlderInput>>,
+    /// How far the lineage of the node can be trusted: `complete` when every table it comes from is known, back to raw, and only through SQL; `partial` when some way passes through Python or some part does not come from raw; `none` when nothing comes from raw (MG-REQ-1129).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lineage: Option<NodeLineage>,
+    /// Why it is not complete, in one sentence that names the model and the line; absent when it is (MG-REQ-1129.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lineage_cause: Option<String>,
 }
 
 /// Whether the node is a model or a raw table.
@@ -69,6 +75,20 @@ pub enum NodeKind {
     /// `raw`.
     #[serde(rename = "raw")]
     Raw,
+}
+
+/// How far the lineage of the node can be trusted: `complete` when every table it comes from is known, back to raw, and only through SQL; `partial` when some way passes through Python or some part does not come from raw; `none` when nothing comes from raw (MG-REQ-1129).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NodeLineage {
+    /// `complete`.
+    #[serde(rename = "complete")]
+    Complete,
+    /// `partial`.
+    #[serde(rename = "partial")]
+    Partial,
+    /// `none`.
+    #[serde(rename = "none")]
+    None,
 }
 
 /// For a model, the `data_version` of its manifest entry; for a raw table, the newest succeeded load that finished before the reading run started.
@@ -112,6 +132,6 @@ pub struct OlderInput {
 impl crate::Contract for MergusLineage {
     const NAME: &'static str = "mergus_lineage";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.1.0";
+    const SEMANTIC_VERSION: &'static str = "1.2.0";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_lineage/v1/schema.json");
 }

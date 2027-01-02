@@ -73,6 +73,7 @@ exit code 0
 pauta: 1
 name: intermediate.sales
 code: {duckdb: sales.sql}
+stored: false
 columns:
   id: int32
 

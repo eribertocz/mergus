@@ -24,6 +24,10 @@ freshness = { day = \"1 day\" }
 #[test]
 fn mg_req_0391_the_folder_file_has_warnings_and_no_checks() {
     let root = project("check-tables", TABLES);
+    let columns = ["id: int32", "amount: int32", "day: date"];
+    let orders = "SELECT 1 AS id, 1 AS amount, DATE '2026-01-01' AS day";
+    let orders = WrittenModel::sql("intermediate.orders", &[], &columns, orders);
+    declare(&root, &[orders]);
     assert_eq!(validated(&root), (Vec::new(), Some(0)));
     let before = fingerprints(&root);
     write(&folder(&root), &TABLES.replace("50", "10"));

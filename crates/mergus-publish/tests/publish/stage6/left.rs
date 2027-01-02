@@ -355,6 +355,8 @@ fn mg_req_0906_4_a_record_that_cannot_be_read_stops() {
     let id = world.lake.besides.left("prod").unwrap().manifest_id;
     world.lake.besides.withdraw("prod", &id);
     world.lake.beside(Beside {
+        views: Vec::new(),
+        takes: std::collections::BTreeSet::new(),
         publication: Some(mergus_adapter_ducklake::Publication {
             environment: "prod".to_owned(),
             manifest_id: id,

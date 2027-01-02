@@ -36,8 +36,8 @@ options:
 $ mergus plan
 exit code 0
 plan <hash>: <work>/plans/<hash>.json
-compute intermediate.orders (no_result)
-compute intermediate.totals (no_result)
+compute intermediate.orders (no_result)  no lineage: `code/models/orders.model.yaml` line 2: `intermediate.orders` uses no table of raw: its lineage is not guaranteed
+compute intermediate.totals (no_result)  no lineage: `code/models/totals.model.yaml` line 2: `intermediate.totals` uses no table of raw: its lineage is not guaranteed
 
 $ mergus run
 exit code 0

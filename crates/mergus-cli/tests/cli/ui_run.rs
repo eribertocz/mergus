@@ -2,7 +2,7 @@
 //! that it asks for is a run like any other (MG-REQ-1430, MG-REQ-1409, MG-REQ-1458).
 
 #[cfg(test)]
-mod browser;
+pub mod browser;
 
 use mergus_ports::real::{RealFileSystem, RealNetwork, RealSpawner};
 use mergus_ports::{FileSystem as _, Network as _, ProcessCommand, Spawner as _, sql};

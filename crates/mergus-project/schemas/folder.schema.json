@@ -51,13 +51,13 @@
       "additionalProperties": false,
       "properties": {
         "row_count_change": {
-          "description": "The largest change of the row count from the previous publication, in percent (MG-REQ-0806.3).",
+          "description": "The largest change of the row count from the previous publication, in percent (MG-REQ-0808.3).",
           "examples": [20],
           "type": "number",
           "minimum": 0
         },
         "freshness": {
-          "description": "For each column of dates or times, how old its newest value may be when the run starts (MG-REQ-0806.3).",
+          "description": "For each column of dates or times, how old its newest value may be when the run starts (MG-REQ-0808.3).",
           "examples": [{"sale_date": "6 hours"}],
           "$ref": "#/$defs/freshness"
         }

@@ -102,11 +102,13 @@ fn mg_req_0544_stores_read_without_mergus() {
             ("raw.orders", 200),
             ("raw.orders__changes", 200),
             ("gold.sales.orders", 200),
+            ("intermediate.stg_orders", 200),
         ] {
             assert_eq!(tables.get(table), Some(&rows), "{table}: {tables:?}");
         }
         let stored = |name: &&String| name.starts_with("intermediate.");
-        assert_eq!(tables.keys().filter(stored).count(), 1, "{tables:?}");
+        // Its table and its name.
+        assert_eq!(tables.keys().filter(stored).count(), 2, "{tables:?}");
     }
 }
 

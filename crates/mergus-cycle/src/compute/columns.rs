@@ -7,7 +7,7 @@ use std::sync::Arc;
 use arrow::datatypes::{Schema, SchemaRef};
 use mergus_contracts::text;
 use mergus_ports::{ResultColumn, types};
-use mergus_project::{Declaration, ProjectError, ReadProject};
+use mergus_project::{Declaration, ProjectError, ReadProject, comparable};
 
 use super::is_raw;
 use crate::{CycleError, Stop, project_diagnostic};
@@ -34,6 +34,21 @@ impl Tables {
             Some(declaration) => declared(declaration),
             None => self.result(table),
         }
+    }
+
+    /// The name that raw has for each declared column of `table` that Pauta writes in another way
+    /// (MG-REQ-0609.7).
+    pub(super) fn named(&self, project: &ReadProject, table: &str) -> BTreeMap<String, String> {
+        let given = self.raw.get(&table.to_lowercase());
+        let Some((declaration, given)) = project.declaration(table).zip(given) else {
+            return BTreeMap::new();
+        };
+        let given: Vec<&str> = given.iter().map(|it| it.name.as_str()).collect();
+        let connected = declaration.connected(&given).into_iter();
+        let other = connected.filter(|(declared, raw)| comparable(declared) != comparable(raw));
+        other
+            .map(|(declared, raw)| (declared.to_owned(), raw.to_owned()))
+            .collect()
     }
 
     /// The columns that the code sees of `table`, as DuckDB holds them.
@@ -119,4 +134,57 @@ pub(super) fn columns_of(schema: &Schema) -> Vec<ResultColumn> {
             .map_or_else(|| field.data_type().to_string(), Into::into),
     });
     columns.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::path::Path;
+
+    use mergus_ports::{FileSystem as _, ResultColumn};
+    use mergus_sim::{SimFileSystem, SimSqlParser};
+
+    use super::Tables;
+    use crate::{ReadPorts, read_project};
+
+    /// A column whose name Pauta writes in another way is read by the name that raw has; one that
+    /// differs only in capitals is the same for DuckDB.
+    #[test]
+    fn mg_req_0609_7_a_column_is_read_by_the_name_that_raw_has() {
+        let (files, root) = (SimFileSystem::new(), Path::new("/project"));
+        for (path, text) in [
+            ("code/project.toml", "name = \"shop\"\n"),
+            (
+                "code/sources/erp.toml",
+                "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"erp.duckdb\"\n\n\
+                 [tables.orders]\nkey = \"id\"\n",
+            ),
+            (
+                "code/sources/orders.model.yaml",
+                "pauta: 1\nname: raw.orders\nexternal: true\n\
+                 columns: {id: int64, order_date: date}\n",
+            ),
+        ] {
+            let path = root.join(path);
+            files.create_dir_all(path.parent().unwrap()).unwrap();
+            files.write(&path, text.as_bytes()).unwrap();
+        }
+        let ports = ReadPorts {
+            files: &files,
+            parser: &SimSqlParser::new(),
+            python: None,
+            database: None,
+        };
+        let project = read_project(&ports, root).unwrap();
+        let given = ["ID", "Order Date"].map(|name| ResultColumn {
+            name: name.to_owned(),
+            data_type: "DATE".to_owned(),
+        });
+        let tables = Tables {
+            raw: BTreeMap::from([("raw.orders".to_owned(), given.to_vec())]),
+            models: BTreeMap::new(),
+        };
+        let named = BTreeMap::from([("order_date".to_owned(), "Order Date".to_owned())]);
+        assert_eq!(tables.named(&project, "raw.orders"), named);
+    }
 }

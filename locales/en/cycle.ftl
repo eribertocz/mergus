@@ -1,7 +1,5 @@
 # The texts of `mergus-cycle` (MG-REQ-1318).
 
-cycle-never-published = the environment `{ $environment }` never published: it has no current manifest
-cycle-unreadable = the environment `{ $environment }` cannot be compared: { $reason }
 cycle-not-prod-store = `{ $environment }` cannot be promoted to `prod`: promotion needs an environment that writes to the `prod` store, such as `staging`
 cycle-promote-never-published = the environment `{ $environment }` never published: it has no current manifest
 cycle-not-on-branch = the commit `{ $commit }` is not reachable from the branch `{ $branch }`: only a commit of `{ $branch }` is promoted to `prod`
@@ -47,11 +45,7 @@ cycle-extracts = this version of Mergus extracts files, PostgreSQL and DuckDB
 cycle-no-model = no model `{ $name }`
 cycle-no-python-located = `{ $path }` is a Polars step, but no Python was located
 cycle-no-step-in = `{ $path }` has no step `{ $name }`
-cycle-schema-not-json = its `catalog_schema` document is not JSON: { $error }
-cycle-not-a-snapshot = the pinned snapshot `{ $snapshot }` of `{ $table }` is not a DuckLake snapshot
 cycle-of = `{ $name }`: { $error }
-cycle-no-count = `{ $table }` returned no count
-cycle-gold-not-attached = the gold is not attached
 cycle-not-there-yet = `{ $table }` was not there yet in version { $version } of the store
 cycle-no-version = the store has no version `{ $given }`: the oldest one kept is { $oldest }, of { $at }
 cycle-no-version-yet = the store has no version `{ $given }`: nothing was written in it yet
@@ -85,6 +79,7 @@ cycle-select-source = reads source `{ $source }`
 cycle-select-path = is under `{ $path }`
 cycle-select-changed = changed: no result of `prod` is available
 cycle-use = Use `{ $closest }`.
+cycle-hint-accept = when it is what you want, run `mergus run --accept { $name }`
 cycle-hint-rename = Rename it to the valid name the message suggests.
 cycle-hint-secret = Store the value in a secret backend and reference it as `{"{"} secret = "<name>" {"}"}`.
 cycle-hint-run = Run `{ $command }`.
@@ -122,3 +117,6 @@ cycle-missing-first = { $message }. `{ $table }` { $days ->
 cycle-used-older = { $message }. The models use the rows of `{ $table }` of { $date }
 cycle-left-failing = `{ $table }` did not load in an earlier run, and this one does not load it
 cycle-never-loaded = `{ $table }` never loaded, so there are no rows of it to go on with
+cycle-lines =
+    { $said }
+    { $more }

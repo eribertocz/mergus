@@ -174,6 +174,7 @@ fn apply(state: &mut Chained, step: &Publication) -> Result<(), Violation> {
     };
     let run_id = format!("{seed:032x}");
     let entry = AuditEntry {
+        accepted: &std::collections::BTreeMap::new(),
         time: world.clock.now(),
         action: "run",
         run_id: &run_id,

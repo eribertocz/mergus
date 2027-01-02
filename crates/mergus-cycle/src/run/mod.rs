@@ -5,7 +5,6 @@
 mod adopted;
 mod cancel;
 mod candidate;
-mod checksum;
 mod copy;
 mod cycle;
 mod deadline;
@@ -44,6 +43,7 @@ pub use extract::{Extracted, Retries};
 pub use handover::WorkZone;
 pub use limits::{Limit, LimitStop, Limits, ModelTimeStop, model_wall_times};
 pub use plan::plan_project;
+pub(crate) use polars_work::given_as;
 pub use polars_work::{PolarsModel, PolarsParameter, PolarsSource, PolarsStep, PolarsWork};
 pub use proof::{Found, judge_results, publishes};
 pub use read::{ReadError, ReadPorts, read_laid_out, read_project};
@@ -52,6 +52,7 @@ pub use read_loads::read_loads;
 pub use report::RunReport;
 pub use share::{Share, Shared, sharing, with_share};
 pub use shared_lock::{SharedLock, ended, shared_lock, shared_store, store_alone};
+pub(crate) use sql_work::broken;
 pub use sql_work::{
     InPlace, InPlaceFile, InPlacePostgres, InPlaceTable, Shaped, SqlInput, SqlRead, SqlWork,
 };

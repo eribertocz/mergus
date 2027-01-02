@@ -161,6 +161,8 @@ fn mg_req_0905_5_overtaken_publication_writes_nothing() {
 fn mg_req_0906_2_the_commit_of_an_overtaken_publication_is_undone() {
     let mut world = World::new();
     world.gold.first = Some(Beside {
+        views: Vec::new(),
+        takes: std::collections::BTreeSet::new(),
         publication: Some(Publication {
             environment: "prod".to_owned(),
             manifest_id: "1".repeat(32),

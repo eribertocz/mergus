@@ -34,7 +34,9 @@ pub(crate) fn asked(
     let flag = invocation
         .value(MAX_PARALLEL)
         .map(|value| (MAX_PARALLEL, value));
-    asked.request.max_parallel = max_parallel(flag, ports.environment, ports.files)?.value;
+    asked.request.max_parallel = max_parallel(flag, ports.environment, ports.files)
+        .map_err(CommandError::from)?
+        .value;
     if let (Some(model), Some(start)) = (backfilled, asked.request.run_start) {
         let range = range(invocation, start)?;
         asked.request.backfill.insert(model.to_owned(), range);

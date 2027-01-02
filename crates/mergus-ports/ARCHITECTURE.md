@@ -59,7 +59,6 @@ Every trait is `Send + Sync` and takes `&self`, so one value can be shared behin
 
 ## Dependencies
 
-- `thiserror`: derives `PortError`.
 - `serde` (with `derive`) and `serde_json`: read and write the JSON tree of the `Python`
   port, and compare trees as JSON values in tests.
 - `arrow` (default features off): the record batches of the `Database` port, at the version

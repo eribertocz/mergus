@@ -14,8 +14,8 @@ started intermediate.apart
 finished intermediate.apart true
 started intermediate.orders
 finished intermediate.orders true
-tested Test(TestResult { model: "intermediate.orders", test: "unique = [\"id\"]", action: Block, rule: Some("T207"), failing_rows: 0, total_rows: 1, examples: Keys([]) })
-tested Test(TestResult { model: "intermediate.orders", test: "not_null = \"id\"", action: Block, rule: Some("T206"), failing_rows: 0, total_rows: 1, examples: Keys([]) })
+tested Test(TestResult { model: "intermediate.orders", test: "key: [id]", action: Block, rule: Some("T207"), failing_rows: 0, total_rows: 1, examples: Keys([]) })
+tested Test(TestResult { model: "intermediate.orders", test: "id: {required: true}", action: Block, rule: Some("T206"), failing_rows: 0, total_rows: 1, examples: Keys([]) })
 started intermediate.after
 finished intermediate.after true
 started intermediate.cities
@@ -94,8 +94,8 @@ gated 8
 executing 2
 started intermediate.orders
 finished intermediate.orders true
-tested Test(TestResult { model: "intermediate.orders", test: "unique = [\"id\"]", action: Block, rule: Some("T207"), failing_rows: 0, total_rows: 2, examples: Keys([]) })
-tested Test(TestResult { model: "intermediate.orders", test: "not_null = \"id\"", action: Block, rule: Some("T206"), failing_rows: 0, total_rows: 2, examples: Keys([]) })
+tested Test(TestResult { model: "intermediate.orders", test: "key: [id]", action: Block, rule: Some("T207"), failing_rows: 0, total_rows: 2, examples: Keys([]) })
+tested Test(TestResult { model: "intermediate.orders", test: "id: {required: true}", action: Block, rule: Some("T206"), failing_rows: 0, total_rows: 2, examples: Keys([]) })
 started intermediate.cities
 finished intermediate.cities true
 executed

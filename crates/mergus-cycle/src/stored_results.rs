@@ -36,6 +36,43 @@ pub struct StoredResults<'a> {
     seen: Mutex<Option<i64>>,
 }
 
+/// What the store holds when a run starts: its results, and the tables that are not of Mergus.
+#[derive(Clone, Debug, Default)]
+pub struct Made {
+    rows: Vec<StoredRow>,
+    /// The names of the tables and views of a person, each with its schema, in lowercase.
+    of_persons: BTreeSet<String>,
+}
+
+impl Made {
+    /// The fingerprint of each stored result, by the name of its table, for
+    /// [`mergus_plan::PlanRequest::stored`] (MG-REQ-0531.2).
+    #[must_use]
+    pub fn fingerprints(&self) -> BTreeMap<String, String> {
+        let rows = self.rows.iter().filter(|row| row.has_table());
+        rows.map(|row| (row.physical.clone(), row.fingerprint.clone()))
+            .collect()
+    }
+
+    /// Whether a person has a table or a view named `name`, as DuckDB compares names (MG-REQ-0668).
+    pub(crate) fn is_of_person(&self, name: &str) -> bool {
+        self.of_persons.contains(&name.to_lowercase())
+    }
+
+    /// What the declaration of the table `physical` promised when it was made.
+    pub(crate) fn shape_of(&self, physical: &str) -> Option<&str> {
+        let row = self.rows.iter().find(|row| row.physical == physical)?;
+        Some(&row.shape)
+    }
+
+    /// What the declaration of `model` promised when `environment` last stored it.
+    pub(crate) fn last_shape(&self, model: &str, environment: &str) -> Option<&str> {
+        let rows = self.rows.iter();
+        let own = rows.filter(|row| row.model == model && row.environment == environment);
+        Some(&own.max_by_key(|row| row.written_at)?.shape)
+    }
+}
+
 impl<'a> StoredResults<'a> {
     /// The stored results of the project at `root` with `configuration`, whose store `database`
     /// attaches. Attaches nothing.
@@ -58,30 +95,33 @@ impl<'a> StoredResults<'a> {
         })
     }
 
-    /// The fingerprint of each stored result, by the name of its table, for [`mergus_plan::PlanRequest::stored`]
-    /// (MG-REQ-0531.2); none when raw was never written, and nothing of it is created.
+    /// What the store holds; nothing when raw was never written, and nothing of it is created.
     /// [`StoredResults::stored_files`] reads them as they are now.
     ///
     /// # Errors
     ///
     /// Fails when the store cannot be attached or read.
-    pub fn stored(&self) -> Result<BTreeMap<String, String>, StepFailure> {
+    pub fn stored(&self) -> Result<Made, StepFailure> {
         if !written(self.files, &self.catalog) {
-            return Ok(BTreeMap::new());
+            return Ok(Made::default());
         }
         // The snapshot is taken first, and the rows are those of it.
         let Some(snapshot) = take_raw_snapshot(self.database, self.store.clone())()? else {
-            return Ok(BTreeMap::new());
+            return Ok(Made::default());
         };
         *self.seen.lock().unwrap_or_else(PoisonError::into_inner) = Some(snapshot);
-        let rows = self
-            .attach(&read_at(Some(snapshot)))
-            .and_then(|tables| Ok(tables.rows()?))
-            .map_err(|error| self.failure(RAW, &error))?;
-        Ok(rows
-            .into_iter()
-            .map(|row| (row.physical, row.fingerprint))
-            .collect())
+        let made = |tables: IntermediateTables| {
+            Ok(Made {
+                rows: tables.rows()?,
+                of_persons: tables
+                    .of_persons()?
+                    .iter()
+                    .map(|it| it.to_lowercase())
+                    .collect(),
+            })
+        };
+        let found = self.attach(&read_at(Some(snapshot))).and_then(made);
+        found.map_err(|error| self.failure(RAW, &error))
     }
 
     /// Reads into the run's `scratch` directory the stored table of each model of `wanted` that
@@ -224,6 +264,7 @@ impl<'a> StoredResults<'a> {
 fn held_by<'r>(rows: &'r [StoredRow], model: &str, environment: &str) -> Option<&'r str> {
     let last = |environment: &str| {
         rows.iter()
+            .filter(|row| row.has_table())
             .filter(|row| row.model == model && row.environment == environment)
             .max_by_key(|row| row.written_at)
     };
@@ -281,4 +322,35 @@ fn read_at(snapshot: Option<i64>) -> DuckLakeAccess {
 /// The storage failure of a port.
 fn port(error: PortError) -> RawError {
     RawError::Storage(AdapterError::from(DuckLakeError::Port(error)))
+}
+
+#[cfg(test)]
+mod tests {
+    use mergus_adapter_ducklake::StoredRow;
+    use mergus_ports::Timestamp;
+
+    use super::Made;
+
+    /// A published table is compared with what it promised itself, whatever was made of its model
+    /// since.
+    #[test]
+    fn mg_req_0668_1_what_a_table_promised_is_told_by_its_own_name() {
+        let row = |physical: &str, shape: &str, at: i128| StoredRow {
+            physical: physical.to_owned(),
+            model: "gold.sales".to_owned(),
+            fingerprint: "print".to_owned(),
+            environment: "prod".to_owned(),
+            written_at: Timestamp::from_unix_nanos(at),
+            shape: shape.to_owned(),
+        };
+        let made = Made {
+            rows: vec![row("sales__1", "first", 1), row("sales__2", "second", 2)],
+            ..Made::default()
+        };
+        assert_eq!(made.shape_of("sales__1"), Some("first"));
+        assert_eq!(made.shape_of("sales__2"), Some("second"));
+        assert_eq!(made.shape_of("sales__3"), None);
+        assert_eq!(made.last_shape("gold.sales", "prod"), Some("second"));
+        assert_eq!(made.last_shape("gold.sales", "dev"), None);
+    }
 }

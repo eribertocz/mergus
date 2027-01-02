@@ -169,6 +169,7 @@ pub fn models<'a>(
             _ => (vec![stg.clone()], schema("n", DataType::Int64)),
         };
         let reads = inputs.iter().map(|input: &SqlInput| SqlRead {
+            named: std::collections::BTreeMap::new(),
             name: "stg_orders".to_owned(),
             table: input.name.clone(),
             columns: input.schema.clone(),

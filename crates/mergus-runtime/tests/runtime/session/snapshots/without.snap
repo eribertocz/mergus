@@ -20,7 +20,7 @@ exit code 1
 
 $ run --max-parallel=1
 event {"actor":{"id":"sim","kind":"person"},"arguments":["run","--max-parallel=1"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
-event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"compute","model":"intermediate.left","reason":"no_result"},{"action":"compute","model":"intermediate.orders","reason":"no_result"},{"action":"compute","model":"gold.trade.sales","reason":"no_result"},{"action":"compute","model":"gold.trade.totals","reason":"no_result"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"compute","lineage":"complete","model":"intermediate.left","reason":"no_result"},{"action":"compute","lineage":"complete","model":"intermediate.orders","reason":"no_result"},{"action":"compute","lineage":"complete","model":"gold.trade.sales","reason":"no_result"},{"action":"compute","lineage":"complete","model":"gold.trade.totals","reason":"no_result"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
 event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"intermediate.left","sequence":3,"step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
 Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"intermediate.left\",\"rows\":2},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"616750997ac05e226953798876a2c369\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
 event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"intermediate.left","rows":2,"sequence":4,"status":"succeeded","step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
@@ -58,7 +58,7 @@ exit code 1
 
 $ run --max-parallel=1 --without=stock --reason=the till is being repaired
 event {"actor":{"id":"sim","kind":"person"},"arguments":["run","--max-parallel=1","--without=stock","--reason=the till is being repaired"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-23T23:15:14.000Z","type":"run_started"}
-event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"skip","model":"intermediate.left","reason":"result_available"},{"action":"compute","model":"intermediate.orders","reason":"no_result"},{"action":"compute","model":"gold.trade.sales","reason":"no_result"},{"action":"compute","model":"gold.trade.totals","reason":"no_result"}],"timestamp":"2026-11-23T23:15:14.000Z","type":"plan_ready"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"skip","lineage":"complete","model":"intermediate.left","reason":"result_available"},{"action":"compute","lineage":"complete","model":"intermediate.orders","reason":"no_result"},{"action":"compute","lineage":"complete","model":"gold.trade.sales","reason":"no_result"},{"action":"compute","lineage":"complete","model":"gold.trade.totals","reason":"no_result"}],"timestamp":"2026-11-23T23:15:14.000Z","type":"plan_ready"}
 event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"intermediate.orders","sequence":3,"step_id":"<hash 4>","timestamp":"2026-11-23T23:15:14.000Z","type":"step_started"}
 Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"intermediate.orders\",\"rows\":3},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"30ce495ddfd60ce7e9b91f3a331fd8f5\",\"timestamp\":\"2026-11-23T23:15:14.000Z\"}")
 event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"intermediate.orders","rows":3,"sequence":4,"status":"succeeded","step_id":"<hash 4>","timestamp":"2026-11-23T23:15:14.000Z","type":"step_finished"}
@@ -95,11 +95,13 @@ document {
   "raw_completed_at": "2026-11-23T23:15:14.000Z",
   "tables": [
     {
+      "lineage": "complete",
       "name": "gold.trade.sales",
       "reasons": [],
       "state": "healthy"
     },
     {
+      "lineage": "complete",
       "name": "gold.trade.totals",
       "older_inputs": [
         {
@@ -153,6 +155,7 @@ document {
     {
       "id": "gold.trade.sales",
       "kind": "model",
+      "lineage": "complete",
       "name": "gold.trade.sales",
       "version": {
         "data_version": "9"
@@ -161,6 +164,7 @@ document {
     {
       "id": "gold.trade.totals",
       "kind": "model",
+      "lineage": "complete",
       "name": "gold.trade.totals",
       "older_inputs": [
         {
@@ -175,11 +179,13 @@ document {
     {
       "id": "intermediate.left",
       "kind": "model",
+      "lineage": "complete",
       "name": "intermediate.left"
     },
     {
       "id": "intermediate.orders",
       "kind": "model",
+      "lineage": "complete",
       "name": "intermediate.orders"
     },
     {
@@ -217,7 +223,7 @@ exit code 1
 
 $ run --max-parallel=1 gold.trade.sales
 event {"actor":{"id":"sim","kind":"person"},"arguments":["run","--max-parallel=1","gold.trade.sales"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-23T23:15:14.000Z","type":"run_started"}
-event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"skip","model":"intermediate.orders","reason":"result_available"},{"action":"compute","model":"gold.trade.sales","reason":"no_result"}],"timestamp":"2026-11-23T23:15:14.000Z","type":"plan_ready"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"skip","lineage":"complete","model":"intermediate.orders","reason":"result_available"},{"action":"compute","lineage":"complete","model":"gold.trade.sales","reason":"no_result"}],"timestamp":"2026-11-23T23:15:14.000Z","type":"plan_ready"}
 event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"gold.trade.sales","sequence":3,"step_id":"<hash 7>","timestamp":"2026-11-23T23:15:14.000Z","type":"step_started"}
 Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"gold.trade.sales\",\"rows\":3},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"e10dd28948f0d4a4c95f55cdaa077aeb\",\"timestamp\":\"2026-11-23T23:15:14.000Z\"}")
 event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"gold.trade.sales","rows":3,"sequence":4,"status":"succeeded","step_id":"<hash 7>","timestamp":"2026-11-23T23:15:14.000Z","type":"step_finished"}

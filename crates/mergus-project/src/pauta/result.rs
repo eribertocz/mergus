@@ -65,15 +65,21 @@ impl DataType {
     /// is held in this one.
     #[must_use]
     pub fn takes(&self, given: &str) -> bool {
-        let known = match given {
+        Self::of_table(given).is_some_and(|known| known.fits(self))
+    }
+
+    /// The type that holds every value of the type of DuckDB `given`, that of a table Mergus did not
+    /// make; `None` when none does.
+    #[must_use]
+    pub fn of_table(given: &str) -> Option<Self> {
+        match given {
             "UTINYINT" => Some(Self::Integer(16)),
             "USMALLINT" => Some(Self::Integer(32)),
             "UINTEGER" => Some(Self::Integer(64)),
             "TIMESTAMP_S" | "TIMESTAMP_MS" => Some(Self::Timestamp),
             enumeration if enumeration.starts_with("ENUM(") => Some(Self::String),
             _ => Self::of_duckdb(given),
-        };
-        known.is_some_and(|known| known.fits(self))
+        }
     }
 }
 

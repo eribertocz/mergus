@@ -5,7 +5,6 @@ mod diagnostics;
 mod errors;
 mod freshness;
 mod grouping;
-mod guarantee;
 mod hidden;
 mod language;
 mod listener;

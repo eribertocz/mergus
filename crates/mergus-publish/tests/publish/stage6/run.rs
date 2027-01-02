@@ -103,6 +103,7 @@ fn mg_req_0719_a_run_without_its_candidate_fails() {
         lease: None,
         breaches: &BTreeMap::new(),
         older: &BTreeMap::new(),
+        accepted: &std::collections::BTreeSet::new(),
         extracted: &BTreeMap::new(),
         named: &BTreeMap::new(),
         judge: &|_| Ok(()),

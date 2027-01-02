@@ -1,130 +1,186 @@
-//! The tests of a model, from its effective options (MG-REQ-0806).
+//! The checks of a model: those of its declaration, and what its `mergus.toml` watches
+//! (MG-REQ-0808).
 
-use mergus_contracts::{Text, Told, displayed, text};
 use std::collections::BTreeSet;
 
-use mergus_ports::{PortError, SqlParser};
-use mergus_project::{Effective, LayoutError, ModelOptions, Origin, ProjectError};
+use mergus_contracts::time::{Interval, Unit};
+use mergus_contracts::{Text, text};
+use mergus_project::{DUCKDB, Declaration, Effective, ModelOptions, Origin, ProjectError, Setting};
+use serde_json::Value;
 
-use crate::syntax::{named, parse_check, table_text, texts};
-use crate::{Action, Check, CheckContext, LocatedError};
+use crate::{Action, Check, Test};
 
-/// One parsed test and where it is written.
+/// One check and where it is written.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CheckEntry {
-    /// The TOML of the item alone (MG-REQ-0806.5).
+    /// The check as its file writes it, on one line (MG-REQ-0808.2).
     pub text: String,
-    /// The parsed check.
+    /// The check.
     pub check: Check,
-    /// Where it is written.
-    pub origin: Origin,
 }
 
-/// Why the tests of a model cannot be read.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum ReadError {
-    /// The SQL parser cannot be reached.
-    Port(#[from] PortError),
-    /// Some tests are invalid: every error, in the order of the tests.
-    Invalid(Vec<LocatedError>),
-}
-
-impl Told for ReadError {
-    fn text(&self) -> Text {
-        match self {
-            Self::Port(error) => error.text(),
-            Self::Invalid(error) => text!("quality-invalid", value = error.len()),
-        }
-    }
-}
-
-displayed!(ReadError);
-
-/// Reads every test of `model`, those of `checks` and then those of `warnings`, each in the
-/// order of its effective option (MG-REQ-0806.1).
+/// Every check of the model with this `declaration` and these `options`: that of its key, those of
+/// the columns that are never empty, its `checks` and the `warnings` of its `mergus.toml`, each in
+/// the order written.
 ///
 /// # Errors
 ///
-/// Fails with [`ReadError::Port`] when the parser cannot be reached, and with
-/// [`ReadError::Invalid`] holding the error of every test that is not valid.
+/// Every one of `warnings` that is not valid.
 pub fn read_checks(
-    model: &ModelOptions,
-    context: &CheckContext<'_>,
-) -> Result<Vec<CheckEntry>, ReadError> {
-    let mut entries = Vec::new();
+    declaration: &Declaration,
+    options: &ModelOptions,
+) -> Result<Vec<CheckEntry>, Vec<ProjectError>> {
+    let texts = declaration.promises().into_iter().map(|(text, _)| text);
+    let mut entries: Vec<CheckEntry> = texts
+        .zip(declared(declaration))
+        .map(|(text, check)| CheckEntry { text, check })
+        .collect();
     let mut errors = Vec::new();
-    for (option, action) in [("checks", Action::Block), ("warnings", Action::Warn)] {
-        let settings = match model.options.get(option) {
-            Some(Effective::List(settings)) => settings.as_slice(),
-            Some(Effective::Single(setting)) => std::slice::from_ref(setting),
-            None => &[],
-        };
-        for setting in settings {
-            let origin = setting.origin.clone();
-            match parse_check(&setting.value, action, context)? {
-                Ok(check) => entries.push(CheckEntry {
-                    text: table_text(&setting.value),
-                    check,
-                    origin,
-                }),
-                Err(error) => errors.push(LocatedError { origin, error }),
-            }
+    let watched = match options.options.get("warnings") {
+        Some(Effective::List(settings)) => settings.as_slice(),
+        _ => &[],
+    };
+    for setting in watched {
+        let (text, test) = watch(&setting.value, declaration);
+        match test {
+            Ok(test) => entries.push(CheckEntry {
+                text,
+                check: Check {
+                    action: Action::Warn,
+                    test,
+                },
+            }),
+            Err(reason) => errors.push(malformed(setting, &text, reason)),
         }
     }
     if errors.is_empty() {
         Ok(entries)
     } else {
-        Err(ReadError::Invalid(errors))
+        Err(errors)
     }
 }
 
-/// The other models of `models` that the tests of `model` name, those of `checks` and of
-/// `warnings`: each `relationship` reads the one it names (MG-REQ-0803.4). A test that is not
-/// valid names none.
-#[must_use]
-pub fn named_models(model: &ModelOptions, models: &BTreeSet<String>) -> BTreeSet<String> {
-    let settings = ["checks", "warnings"]
-        .into_iter()
-        .filter_map(|option| model.options.get(option))
-        .flat_map(|effective| match effective {
-            Effective::List(settings) => settings.as_slice(),
-            Effective::Single(setting) => std::slice::from_ref(setting),
+/// The checks of `declaration`, in the order of [`Declaration::promises`].
+fn declared(declaration: &Declaration) -> Vec<Check> {
+    let blocks = |test| Check {
+        action: Action::Block,
+        test,
+    };
+    let key = declaration
+        .key
+        .iter()
+        .map(|columns| match columns.as_slice() {
+            [] => Test::OneRow,
+            columns => Test::Unique {
+                columns: columns.to_vec(),
+            },
         });
-    settings
-        .filter_map(|setting| named(&setting.value, models))
-        .filter(|name| *name != model.name)
-        .collect()
+    let required = declaration.never_empty().map(|column| Test::Required {
+        column: column.name.clone(),
+    });
+    let mut checks: Vec<Check> = key.chain(required).map(blocks).collect();
+    checks.extend(declaration.checks.iter().map(|check| Check {
+        action: if check.warns {
+            Action::Warn
+        } else {
+            Action::Block
+        },
+        test: test_of(check),
+    }));
+    checks
 }
 
-/// Checks the tests of every model of `models`, the whole project (MG-REQ-0806.7), and returns
-/// for each, in order, the texts its fingerprint takes (MG-REQ-0806.8): what a `mergus.toml` says of
-/// the health of a table is not there, for it changes no row (MG-REQ-0391.3).
+/// What `check` checks.
+fn test_of(check: &mergus_project::Check) -> Test {
+    let column = || check.columns.first().cloned().unwrap_or_default();
+    let (min, max) = (check.min.clone(), check.max.clone());
+    match (check.kind.as_str(), &check.to) {
+        ("allowed", _) => Test::Allowed {
+            column: column(),
+            values: check.values.clone(),
+        },
+        ("range", _) => Test::Range {
+            column: column(),
+            min,
+            max,
+        },
+        (_, Some((table, target))) => Test::Reference {
+            columns: check.columns.clone(),
+            table: table.clone(),
+            target: target.clone(),
+        },
+        ("rows", _) => Test::Rows { min, max },
+        _ => {
+            let mut codes = check.code.iter();
+            let file = codes.find(|code| code.engine == DUCKDB);
+            let file = file.map(|code| (code.file.path.clone(), code.file.text.clone()));
+            let (path, sql) = file.unwrap_or_default();
+            Test::Query { path, sql }
+        }
+    }
+}
+
+/// The text of `value`, one key of `warnings` alone, and what it watches in the table of
+/// `declaration`, or what is wrong with it. The schema of the file says which keys there are.
+fn watch(value: &Value, declaration: &Declaration) -> (String, Result<Test, Text>) {
+    if let Some(max) = value.get("row_count_change") {
+        let max_percent = max.as_f64().unwrap_or_default();
+        let test = Test::RowCountChange { max_percent };
+        return (format!("row_count_change = {max}"), Ok(test));
+    }
+    let columns = value.get("freshness").and_then(Value::as_object);
+    let Some((column, age)) = columns.and_then(|columns| columns.iter().next()) else {
+        return (value.to_string(), Err(text!("quality-not-one-test")));
+    };
+    let text = format!("freshness.{column} = {age}");
+    let known = declaration.column(column);
+    if !known.is_some_and(|column| column.data_type.is_of_time()) {
+        return (text, Err(text!("quality-not-of-time", column)));
+    }
+    let test = age.as_str().and_then(minutes);
+    let test = test.map(|max_minutes| Test::Freshness {
+        column: column.clone(),
+        max_minutes,
+    });
+    (text, test.ok_or_else(|| text!("quality-not-a-duration")))
+}
+
+/// The minutes of the duration `text`, in minutes, hours or days (MG-REQ-0384.1).
+fn minutes(text: &str) -> Option<i64> {
+    let read = Interval::parse(text).filter(|read| read.shortest_unit() >= Unit::Minute)?;
+    i64::try_from(read.duration().as_secs() / Unit::Minute.seconds()).ok()
+}
+
+/// The problem of the project that `setting`, shown as `entry`, is, because of `reason`.
+fn malformed(setting: &Setting, entry: &str, reason: Text) -> ProjectError {
+    let (path, line) = match &setting.origin {
+        Origin::File { path, line } => (path.clone(), *line),
+        Origin::Default => (String::new(), 1),
+    };
+    ProjectError::InvalidTest {
+        path,
+        line,
+        message: text!("quality-malformed", entry, reason),
+    }
+}
+
+/// The texts of the checks that the fingerprint of each of `models` takes, in order, once every
+/// check of the project is valid. What a `mergus.toml` watches is not there, for it changes no row
+/// (MG-REQ-0391.3).
 ///
 /// # Errors
 ///
-/// Fails with [`LayoutError::Port`] when `parser` cannot be reached, and with
-/// [`LayoutError::Invalid`] holding the error of every test that is not valid, once however
-/// many models inherit it, by file and line.
-pub fn model_tests(
-    models: &[ModelOptions],
-    parser: &dyn SqlParser,
-) -> Result<Vec<Vec<String>>, LayoutError> {
-    let names: BTreeSet<String> = models.iter().map(|model| model.name.clone()).collect();
-    let context = CheckContext {
-        parser,
-        models: &names,
-    };
-    let mut tests = Vec::with_capacity(models.len());
+/// Every check that is not valid, once however many models inherit it, by file and line.
+pub fn model_tests<'m>(
+    models: impl IntoIterator<Item = (&'m Declaration, &'m ModelOptions)>,
+) -> Result<Vec<Vec<String>>, Vec<ProjectError>> {
+    let mut tests = Vec::new();
     let mut problems: Vec<ProjectError> = Vec::new();
-    for model in models {
-        match read_checks(model, &context) {
-            Ok(entries) => {
-                let checks = entries.iter().map(|entry| &entry.check);
-                tests.push(texts(checks.filter(|check| !check.test.is_health())));
-            }
-            Err(ReadError::Port(error)) => return Err(LayoutError::Port(error)),
-            Err(ReadError::Invalid(errors)) => {
-                for problem in errors.into_iter().map(ProjectError::from) {
+    for (declaration, options) in models {
+        match read_checks(declaration, options) {
+            Ok(entries) => tests.push(texts(&entries)),
+            Err(errors) => {
+                for problem in errors {
                     if !problems.contains(&problem) {
                         problems.push(problem);
                     }
@@ -136,5 +192,20 @@ pub fn model_tests(
         return Ok(tests);
     }
     problems.sort_by(|left, right| (left.path(), left.line()).cmp(&(right.path(), right.line())));
-    Err(LayoutError::Invalid(problems))
+    Err(problems)
+}
+
+/// The texts of `entries` as a fingerprint takes them: each once, sorted, with the code of a query.
+fn texts(entries: &[CheckEntry]) -> Vec<String> {
+    let deciding = entries.iter().filter(|it| !it.check.test.is_health());
+    let texts: BTreeSet<String> = deciding
+        .map(|entry| match &entry.check.test {
+            Test::Query { sql, .. } => {
+                let sql = sql.replace("\r\n", "\n");
+                format!("{}\n{sql}", entry.text)
+            }
+            _ => entry.text.clone(),
+        })
+        .collect();
+    texts.into_iter().collect()
 }

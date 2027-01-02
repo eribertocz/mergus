@@ -12,12 +12,9 @@
 //!
 //! Each model enters its fingerprint and definition hash with its code: a `.sql`
 //! model its parsed tree without locations, so a change of form only rebuilds nothing
-//! (MG-REQ-1204.1), a `.py` model its text (MG-REQ-1204.2). [`change_classes`] gives the
-//! [`ChangeClass`] of each table whose definition differs between two manifests, from their
-//! `catalog_schema` documents (MG-REQ-1204.3).
+//! (MG-REQ-1204.1), a `.py` model its text (MG-REQ-1204.2).
 //!
-//! [`diff`] compares the current manifests of two environments for `mergus diff`, in six
-//! sections: models, schema, schema gate, rows, tests and cost (MG-REQ-1221). [`promote`]
+//! [`promote`]
 //! points `prod` to the current manifest of an environment that writes to the `prod` store,
 //! by compare-and-swap, once [`read_source`] read it and [`check_commit`] found its commit on
 //! the promotion branch (MG-REQ-1222 to MG-REQ-1225); [`source_commit`] gives the commit a
@@ -28,9 +25,7 @@
 
 #![forbid(unsafe_code)]
 
-mod change;
 mod compute;
-mod diff;
 mod loads;
 mod names;
 mod places;
@@ -48,9 +43,7 @@ mod stores;
 mod versions;
 mod view;
 
-pub use change::{ChangeClass, ManifestSchema, change_classes};
-pub use compute::{WorkContext, attach_source};
-pub use diff::{DiffError, DiffPorts, DiffProject, diff};
+pub use compute::{TriedModel, WorkContext, attach_source, attached_source, try_examples};
 
 pub use loads::{
     GoesOn, Loaded, Loading, Missing, RawNow, days_since, forget_loads, load_raw, raw_now,
@@ -77,12 +70,12 @@ pub use run::{
 };
 pub use run::{SharedLock, ended, runs_ended, shared_lock, shared_store, store_alone};
 pub use selection::{Selected, raw_inputs, select};
-pub use stages::{Ran, Rows, RunProgress, Stage, run_stages};
+pub use stages::{Accepted, Ran, Rows, RunProgress, Stage, run_stages};
 pub use stop::{
     CycleError, Stop, project_diagnostic, publication_diagnostics, secret_diagnostic,
     warning_diagnostic,
 };
-pub use stored_results::{StoredResults, needed_results};
+pub use stored_results::{Made, StoredResults, needed_results};
 pub use stores::{MANIFEST_ELSEWHERE, check_stores, move_names, named_elsewhere, stores};
 pub use versions::{version_at, versions};
 pub use view::{CyclePorts, ProjectView, named_model, readers, seen};

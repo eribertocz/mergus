@@ -11,9 +11,12 @@ use mergus_ports::{Database, FileSystem, Python, SqlParser};
 use mergus_project::{
     Configuration, Fault, Identifier, Identifiers, Layout, LayoutError, Model, ModelLanguage,
     ModelOptions, ProjectError, ProjectWarning, Query, ReadModel, ReadProject, Renames, Seeds,
-    prepare_queries, read_configuration, read_layout, read_model_options, read_python_lib,
-    read_python_model, read_query, read_renames, read_seeds,
+    layer_warnings, prepare_checks, prepare_queries, read_configuration, read_layout,
+    read_model_options, read_python_lib, read_python_model, read_query, read_renames, read_seeds,
+    unread_gold,
 };
+
+use mergus_quality::model_tests;
 
 use super::read_errors::{FileErrors, group};
 
@@ -73,7 +76,7 @@ impl Passes {
 }
 
 /// Reads the project at `root`: its declarations and the code they name, its configuration,
-/// identifiers, folder options, the tests of its models (MG-REQ-0806.7), the SQL and the Python
+/// identifiers, folder options, the checks of its models (MG-REQ-0808), the SQL and the Python
 /// of its models, seeds and `lib/`. Every pass whose inputs are valid runs, so every error is
 /// found at once. Reads no table data and runs no code of the project (MG-REQ-0701).
 ///
@@ -201,44 +204,63 @@ fn find(
         found.options = passes.take(read_model_options(files, root, layout))?;
         found.queries = queries(ports, layout, passes)?;
         found.warnings.extend(unpublished(layout));
+        found.warnings.extend(layer_warnings(&layout.declarations));
         found
             .warnings
             .extend(read_python(ports, root, layout, passes)?);
     }
     if let Some(options) = &found.options {
-        found.tests = passes.take(mergus_quality::model_tests(options, ports.parser))?;
+        let declarations = found.layout.iter().flat_map(|layout| &layout.models);
+        let declarations = declarations.map(|model| &model.declaration);
+        let tests = model_tests(declarations.zip(options)).map_err(LayoutError::Invalid);
+        found.tests = passes.take(tests)?;
     }
     if let (Some(renames), Some(options)) = (&renames, &found.options) {
         found.identifiers = Some(identifiers(renames, options, passes));
     }
     if let Some(configuration) = &found.configuration {
-        let text = |path: &str| {
-            let bytes = files.read(&root.join(path)).ok()?;
-            Some(String::from_utf8_lossy(&bytes).into_owned())
-        };
-        passes.errors.extend(configuration.repeated_tables(&text));
-        if let Some(layout) = &found.layout {
-            let unloaded = configuration.unloaded(&layout.declarations);
-            passes.errors.extend(unloaded);
-        }
-        if let Some(seeds) = passes.take(read_seeds(files, root, configuration))? {
-            passes.errors.extend(seeds.problems.iter().cloned());
-            found.seeds = Some(seeds);
-        }
+        found.seeds = of_sources(files, root, (configuration, found.layout.as_ref()), passes)?;
     }
     Ok(found)
 }
 
-/// The SQL of each model of `layout`, by its name, with what is wrong in it: what this Mergus does
-/// not know, what the text reads, then what DuckDB says when it prepares it. The faults go to
-/// `passes`.
+/// Checks what `configuration` says of the sources against the declarations of `layout`, and reads
+/// the seeds.
+fn of_sources(
+    files: &dyn FileSystem,
+    root: &Path,
+    (configuration, layout): (&Configuration, Option<&Layout>),
+    passes: &mut Passes,
+) -> Result<Option<Seeds>, ReadError> {
+    let text = |path: &str| {
+        let bytes = files.read(&root.join(path)).ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    };
+    passes.errors.extend(configuration.repeated_tables(&text));
+    if let Some(layout) = layout {
+        let unloaded = configuration.unloaded(&layout.declarations);
+        passes.errors.extend(unloaded);
+        let unread = unread_gold(&layout.declarations, configuration);
+        let unread = unread.into_iter().map(ProjectError::Pauta);
+        passes.errors.extend(unread);
+    }
+    let seeds = passes.take(read_seeds(files, root, configuration))?;
+    if let Some(seeds) = &seeds {
+        passes.errors.extend(seeds.problems.iter().cloned());
+    }
+    Ok(seeds)
+}
+
+/// The SQL of each model of `layout`, by its name, with what is wrong in it and in that of its
+/// checks: what this Mergus does not know, what the text reads, then what DuckDB says when it
+/// prepares it. The faults go to `passes`.
 fn queries(
     ports: &ReadPorts<'_>,
     layout: &Layout,
     passes: &mut Passes,
 ) -> Result<BTreeMap<String, Query>, ReadError> {
     let mut faults: Vec<Fault> = Vec::new();
-    let mut queries = BTreeMap::new();
+    let (mut queries, mut checks) = (BTreeMap::new(), Vec::new());
     let declarations = &layout.declarations;
     for declaration in declarations {
         faults.extend(declaration.unknown());
@@ -250,6 +272,17 @@ fn queries(
             Some(Err(found)) => faults.extend(found),
             None => {}
         }
+        for check in &declaration.checks {
+            let Some(check) = declaration.of_check(check) else {
+                continue;
+            };
+            let read = read_query(&check, declarations, ports.parser);
+            match read.map_err(ReadError::Unreadable)? {
+                Some(Ok(query)) => checks.push((check, query)),
+                Some(Err(found)) => faults.extend(found),
+                None => {}
+            }
+        }
     }
     if let Some(database) = ports.database {
         let models = declarations
@@ -258,6 +291,8 @@ fn queries(
         let prepared = prepare_queries(database, models, declarations);
         let port = |error| ReadError::Unreadable(LayoutError::Port(error));
         faults.extend(prepared.map_err(port)?);
+        let checks = checks.iter().map(|(check, query)| (check, query));
+        faults.extend(prepare_checks(database, checks).map_err(port)?);
     }
     passes
         .errors

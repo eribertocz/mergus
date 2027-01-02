@@ -178,6 +178,8 @@ impl World {
             replaces_others: true,
             breaches: Box::leak(Box::default()),
             older: Box::leak(Box::default()),
+            shapes: std::collections::BTreeMap::new(),
+            takes: Box::leak(Box::default()),
         };
         let tables = self
             .levels
@@ -316,6 +318,8 @@ pub fn entry(name: &str) -> Table {
         row_count: None,
         live: false,
         older_inputs: None,
+        lineage: None,
+        lineage_cause: None,
         freshness: Freshness {
             data_as_of: None,
             fresh: None,

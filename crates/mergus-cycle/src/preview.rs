@@ -159,6 +159,7 @@ impl<'a> StepModels<'a> {
         let query = Query {
             names: declaration.inputs.iter().map(names).collect(),
             shaped_by_data: false,
+            made: None,
             tree: Value::Null,
         };
         let code = self.composed(&inline, position, step);

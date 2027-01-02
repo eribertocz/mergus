@@ -1,13 +1,14 @@
 //! The level of each gold table (`publish/levels.md`, MG-REQ-0911) and its guarantee
 //! (`storage/profiles.md`, MG-REQ-0522).
 
-use mergus_contracts::{Text, text};
+use mergus_contracts::{Diagnostic, Location, Text, text};
 use std::collections::BTreeMap;
 use std::fmt;
 
 use mergus_adapter::{Capabilities, Versioning};
 use mergus_contracts::generated::mergus_manifest_v1::TableLevel;
 use mergus_plan::{Plan, Storage};
+use mergus_project::{Layout, Model};
 
 /// How Mergus gets the data of a gold table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,3 +112,91 @@ pub fn guarantee(level: TableLevel) -> Guarantee {
         TableLevel::F => Guarantee::Live,
     }
 }
+
+/// The code of the warning of a gold table that is not Verified (MG-REQ-0522.4).
+const NOT_VERIFIED: &str = "MG-0509";
+
+/// The guarantee of one gold table (MG-REQ-0522).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GoldGuarantee {
+    /// The published name, that of its model.
+    table: String,
+    /// The file of its model, relative to the project root.
+    file: String,
+    level: TableLevel,
+    guarantee: Guarantee,
+}
+
+impl GoldGuarantee {
+    /// The guarantee of `table`, computed by `file`, at `level`.
+    #[must_use]
+    pub fn new(table: &str, file: &str, level: TableLevel) -> Self {
+        Self {
+            table: table.to_owned(),
+            file: file.to_owned(),
+            level,
+            guarantee: guarantee(level),
+        }
+    }
+
+    /// `guarantee <table>: <Guarantee> (level <level>)`, and `: <reason>` when it is not
+    /// Verified (MG-REQ-0522.2, MG-REQ-0522.3).
+    #[must_use]
+    pub fn line(&self) -> Text {
+        let guarantee = text!(
+            "publish-guarantee",
+            table = &self.table,
+            guarantee = self.guarantee.to_string(),
+            level = level_name(self.level)
+        );
+        match self.guarantee.reason() {
+            Some(reason) => text!("publish-guarantee-because", guarantee, reason),
+            None => guarantee,
+        }
+    }
+
+    /// The warning of `--json` for a table that is not Verified, located at the first line of
+    /// its model; `None` for a Verified table (MG-REQ-0522.4).
+    #[must_use]
+    pub fn warning(&self) -> Option<Diagnostic> {
+        self.guarantee.reason()?;
+        Some(Diagnostic {
+            location: Some(Location {
+                file: self.file.clone(),
+                line: Some(1),
+                column: None,
+            }),
+            ..Diagnostic::warning_of_code(NOT_VERIFIED, self.line())
+        })
+    }
+}
+
+/// The guarantee of every gold model of `layout`, in model order. Every gold table is a copy
+/// written by the DuckLake adapter (MG-REQ-0522.1).
+#[must_use]
+pub fn gold_guarantees(layout: &Layout) -> Vec<GoldGuarantee> {
+    let level = table_level(&gold_capabilities(), TableMode::Copy);
+    layout
+        .models
+        .iter()
+        .filter_map(|model| {
+            let is_published = Model::is_published(&model.name);
+            is_published.then(|| GoldGuarantee::new(&model.name, &model.path, level))
+        })
+        .collect()
+}
+
+/// The level as the manifest writes it.
+fn level_name(level: TableLevel) -> &'static str {
+    match level {
+        TableLevel::A => "A",
+        TableLevel::AExt => "A-ext",
+        TableLevel::B => "B",
+        TableLevel::C => "C",
+        TableLevel::CPlus => "C+",
+        TableLevel::F => "F",
+    }
+}
+
+#[cfg(test)]
+mod tests;

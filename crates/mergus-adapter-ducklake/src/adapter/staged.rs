@@ -9,7 +9,7 @@ use arrow::datatypes::{Schema, SchemaRef};
 use mergus_adapter::{AdapterError, BatchStream, VersionRef, WriteMode};
 use mergus_ports::{DatabaseConnection, SqlText, SqlValue, quote_identifier};
 
-use super::DuckLakeAdapter;
+use super::{DuckLakeAdapter, StoreView};
 use crate::error::port;
 use crate::snapshots::single_int;
 use crate::{DuckLakeError, sql};
@@ -65,15 +65,21 @@ impl DuckLakeAdapter {
             .staged
             .iter()
             .map(|staged| sql::parts(&staged.table).0)
+            .chain(self.beside.views.iter().map(|it| sql::parts(&it.table).0))
             .collect();
         for schema in schemas {
             run(connection, &sql::create_schema(self.alias_name(), schema))?;
         }
-        let mine = |staged: &&Staged| !others.contains(&staged.table);
+        let views = self.beside.views.iter();
+        let views: Vec<&StoreView> = views.filter(|it| !others.contains(&it.table)).collect();
+        let mine = |staged: &&Staged| {
+            !others.contains(&staged.table) && !self.beside.computes(&staged.table)
+        };
         for staged in self.staged.iter().filter(mine) {
             let target = sql::qualified(self.alias_name(), &staged.table);
             let stage = quote_identifier(&staged.stage);
             if self.beside.has(&staged.table) {
+                crate::views::leave(connection, (self.alias_name(), &staged.table))?;
                 made_again(connection, (self.alias_name(), &staged.table), &stage)?;
             }
             run(connection, &sql::create_target(&target, &stage))?;
@@ -88,12 +94,17 @@ impl DuckLakeAdapter {
             }
             run(connection, &sql::insert(&target, &stage))?;
         }
+        crate::views::compute(connection, self.alias_name(), views)?;
+        // A view has the rows of what it reads: no name of it is of an earlier version.
         let written: Vec<&str> = self
             .staged
             .iter()
+            .filter(|staged| !self.beside.computes(&staged.table))
             .map(|staged| staged.table.as_str())
             .collect();
-        crate::views::move_names(connection, self.alias_name(), &self.names, &written)
+        crate::views::forget_names(connection, self.alias_name(), &self.beside.gone)?;
+        let names = (&self.names[..], &self.beside.takes);
+        crate::views::move_names(connection, self.alias_name(), names, &written)
     }
 
     /// What the next commit does, as its version says it (MG-REQ-0552.1): it names tables, and
@@ -111,7 +122,7 @@ impl DuckLakeAdapter {
             let tables: Vec<String> = loaded.into_iter().collect();
             return format!("load of {}", tables.join(", "));
         }
-        let what = match self.beside.stored.is_empty() {
+        let what = match self.beside.stored.is_empty() && self.beside.gone.is_empty() {
             true => "record of loads",
             false => "results",
         };
@@ -149,7 +160,7 @@ impl DuckLakeAdapter {
 }
 
 /// Runs the statement `sql` without parameters.
-pub(super) fn run(
+pub(crate) fn run(
     connection: &mut dyn DatabaseConnection,
     sql: &SqlText,
 ) -> Result<(), AdapterError> {

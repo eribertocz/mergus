@@ -4,13 +4,14 @@ use std::fmt::{Debug, Write as _};
 
 use mergus_contracts::Diagnostic;
 use mergus_contracts::generated::mergus_plan_v1::Step;
-use mergus_cycle::{CycleError, Rows, RunProgress, StepEnd, StepEvents, Stop};
+use mergus_cycle::{Accepted, CycleError, Rows, RunProgress, StepEnd, StepEvents, Stop};
 use mergus_plan::{GateReport, Plan};
+use mergus_ports::CancelToken;
 use mergus_project::ReadProject;
 use mergus_publish::ResultRecord;
 
-/// What a run says.
-pub(super) struct Told(pub(super) String);
+/// What a run says, and the token that is cancelled when its steps start.
+pub(super) struct Told(pub(super) String, pub(super) Option<CancelToken>);
 
 impl StepEvents for Told {
     fn started(&mut self, step: &Step) {
@@ -31,12 +32,17 @@ impl RunProgress for Told {
         write!(self.0, "planned\n{}", steps(plan)).unwrap();
     }
 
+    fn accepted(&mut self, accepted: &Accepted) {
+        writeln!(self.0, "accepted {accepted:?}").unwrap();
+    }
+
     fn gated(&mut self, gates: &GateReport) {
         writeln!(self.0, "gated {}", gates.results().len()).unwrap();
     }
 
     fn executing(&mut self, plan: &Plan) -> Result<(), CycleError> {
         writeln!(self.0, "executing {}", plan.document().steps.len()).unwrap();
+        self.1.iter().for_each(CancelToken::cancel);
         Ok(())
     }
 

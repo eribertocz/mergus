@@ -53,44 +53,49 @@
 mod config;
 mod error;
 mod ids;
+mod kept;
 mod layout;
+mod metrics;
 mod names;
 mod pauta;
 mod python;
 mod read;
-mod rename;
 mod reuse;
 mod sql;
 mod tables;
 mod toml_string;
+mod trust;
 
 pub use config::{
     CODE, Catalog, ConfigFile, ConfigKind, Configuration, Cron, DEFAULT_EVERY, DEFAULT_PAUSE_AFTER,
     DEFAULT_PROMOTION_BRANCH, DEFAULT_TIME_ZONE, Effective, Loadable, MERGUS, ModelOptions, Origin,
     PROD, ProjectLimits, Schedule, SecretForm, SecretUse, Setting, Source, Trigger, TriggerKind,
     TriggerLoad, UndeclaredEnvironment, VersionName, Warehouse, catalog_of, dev_folder, is_dev,
-    is_when_or_how, key_line, parse_positive, parse_wall_time, plain, read_configuration,
+    is_when_or_how, key_line, parent, parse_positive, parse_wall_time, plain, read_configuration,
     read_loadable, read_model_options, secret_references, secrets_of, toml_to_json, work_folder,
 };
 pub use error::{LayoutError, NameKind, ProjectError, ProjectWarning, PythonModelError};
 pub use ids::{IdKind, Identifier, Identifiers, Renames, derive_identifier, read_renames};
-pub use layout::{Layout, Model, ModelLanguage, RAW, read_layout};
+pub use kept::{Kept, layer_warnings, unread_gold};
+pub use layout::{Layout, Model, ModelLanguage, RAW, is_reserved, read_layout};
+pub use metrics::metrics_of;
 pub use names::{
     called, closest_name, closest_table, is_table_name, is_valid_name, suggest_table_name,
     suggest_valid_name,
 };
 pub use pauta::{
-    Check, Code, CodeFile, Column, DUCKDB, DataType, Declaration, Fault, History, Input,
-    PAUTA_COMMIT, PAUTA_VERSION, Parts, Query, Rule, check_result, code_alone, comparable,
-    declared_result, describe_query, new_model_files, nfc, prepare_queries, read_declarations,
-    read_query,
+    Breaking, Check, Code, CodeFile, Column, DUCKDB, DataType, Declaration, Difference, Example,
+    Fault, History, Input, Literal, PAUTA_COMMIT, PAUTA_VERSION, Parts, Query, RESULT, Row, Rule,
+    Shape, accepted_columns, breaking_detail, check_result, code_alone, comparable,
+    declared_result, describe_query, describe_reading, difference, new_model_files, nfc,
+    prepare_checks, prepare_queries, read_declaration, read_declarations, read_names, read_query,
+    row_query, yaml,
 };
 pub use python::{
     InputSource, PythonLib, PythonLibModule, PythonModel, PythonStep, StepInput, read_python_lib,
     read_python_model,
 };
 pub use read::{ReadModel, ReadProject};
-pub use rename::{Rename, RenameError, Renamed, RenamedFile, RenamedLine};
 pub use reuse::{LARGE_SEED_BYTES, Seed, Seeds, read_seeds};
 pub use sql::{
     PARTITION_BY, PartitionBy, SqlSteps, StepHeader, WithNames, WrittenStep, canonical_sql,
@@ -98,3 +103,4 @@ pub use sql::{
 };
 pub use tables::{CHANGES, LoadedTable};
 pub use toml_string::toml_string;
+pub use trust::Trust;

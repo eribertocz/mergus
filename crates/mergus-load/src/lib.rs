@@ -93,9 +93,9 @@ pub use file_load::{FileLoad, FileOutcome, FilePorts, load_files};
 pub use file_registry::{FileRecord, FileStatus};
 pub use held::{Detected, HeldColumn, PassedColumn, RequiredColumn};
 pub use inputs::{
-    Attach, CatalogSecrets, InputError, InputPorts, InputStores, LoadReport, Loadable, RawLoads,
-    RawOffTable, RawRead, RunInputs, TableState, Wanted, declared_name, declared_names,
-    optional_tables, own_schedule, tables_of, tables_read,
+    Attach, CatalogSecrets, InputError, InputPorts, InputStores, KnownTable, LoadReport, Loadable,
+    RawLoads, RawOffTable, RawRead, RunInputs, TableState, Wanted, declared_name, declared_names,
+    known_tables, optional_tables, own_schedule, tables_of, tables_read,
 };
 pub use load_error::LoadError;
 pub use mergus_adapter_ducklake::SqlCatalog;
@@ -123,4 +123,3 @@ pub use unclassified::UnclassifiedPii;
 pub use watermarks::last_watermarks;
 
 use file_names::RAW_COLUMNS;
-use retention::keeps_raw;

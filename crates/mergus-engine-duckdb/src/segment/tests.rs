@@ -6,7 +6,7 @@ use mergus_ports::{Message, Operation, Place, PortError, PortName};
 #[test]
 fn mg_req_0153_a_catalog_that_refuses_access_says_so() {
     let place = Place::new(PortName::FileSystem, Operation::Open, "/gold.db");
-    let error = super::not_attached(
+    let error = super::attach::not_attached(
         Text::verbatim("gold"),
         &PortError::AccessDenied(place.because("")),
     );
@@ -35,6 +35,6 @@ fn mg_req_0153_a_source_that_is_not_attached_says_why_without_its_connection() {
             text!("engine-duckdb-connection-failed"),
         ),
     ] {
-        assert_eq!(super::reason(&error), expected);
+        assert_eq!(super::attach::reason(&error), expected);
     }
 }

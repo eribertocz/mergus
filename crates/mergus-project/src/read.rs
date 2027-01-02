@@ -1,6 +1,6 @@
 //! The whole project, as stage 1 of a run gives it (MG-REQ-0701).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use crate::{
@@ -23,7 +23,7 @@ pub struct ReadModel {
     /// The code its fingerprint and definition hash take: its parsed tree for a
     /// `.sql` model, its text for a `.py` one (MG-REQ-1204.1, MG-REQ-1204.2).
     pub definition_code: String,
-    /// The texts of its tests its fingerprint and definition hash take (MG-REQ-0806.8).
+    /// The texts of its tests its fingerprint and definition hash take (MG-REQ-0391.3).
     pub tests: Vec<String>,
     /// The tables it reads, each once, in the order of their names.
     pub inputs: Vec<String>,
@@ -66,5 +66,28 @@ impl ReadProject {
     #[must_use]
     pub fn declaration(&self, name: &str) -> Option<&Declaration> {
         self.layout.declarations.iter().find(|it| it.name == name)
+    }
+
+    /// Whether a column that `model` gives or reads, also through a table that is not stored, is of
+    /// personal data: then no message may hold a value of a table
+    /// (`vendor/pauta/spec/1-core.md`).
+    #[must_use]
+    pub fn is_personal(&self, model: &ReadModel) -> bool {
+        let (mut seen, mut pending) = (BTreeSet::new(), vec![&model.declaration]);
+        while let Some(declaration) = pending.pop() {
+            if declaration.is_personal() {
+                return true;
+            }
+            let read = declaration.inputs.iter();
+            let read = read.filter_map(|input| self.declaration(&input.table));
+            for table in read.filter(|table| seen.insert(table.name.as_str())) {
+                if !table.stored {
+                    pending.push(table);
+                } else if table.is_personal() {
+                    return true;
+                }
+            }
+        }
+        false
     }
 }

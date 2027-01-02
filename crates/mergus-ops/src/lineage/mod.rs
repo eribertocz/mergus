@@ -8,7 +8,7 @@ mod walk;
 use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_contracts::generated::mergus_lineage_v1::{
-    Edge, MergusLineage, MergusLineageDirection, Node, NodeKind,
+    Edge, MergusLineage, MergusLineageDirection, Node, NodeKind, NodeLineage,
 };
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::{Contract, Told, ValidDocument, validate};
@@ -42,7 +42,10 @@ pub struct Traced<'a> {
     pub manifest: &'a MergusManifest,
     /// The table of a source that each raw table holds.
     pub loaded: &'a LoadedNames,
-    /// The models built by a Polars step (MG-REQ-1122.4).
+    /// How far the lineage of each model of the project can be trusted, and why, for those that are
+    /// not published (MG-REQ-1129.5).
+    pub trust: &'a BTreeMap<String, (NodeLineage, Option<String>)>,
+    /// The models in Python (MG-REQ-1122.4).
     pub polars: &'a BTreeSet<String>,
     /// The model the walk starts from.
     pub model: &'a str,
@@ -114,10 +117,11 @@ pub(crate) fn raw_upstream(
     model: &str,
 ) -> Result<Vec<Node>, OpsError> {
     let readings = readings(store, manifest)?;
-    let polars = BTreeSet::new();
+    let (polars, trust) = (BTreeSet::new(), BTreeMap::new());
     let traced = Traced {
         manifest,
         loaded,
+        trust: &trust,
         polars: &polars,
         model,
         column: None,

@@ -21,6 +21,9 @@ impl Review<'_> {
             .filter(|part| !part.is_empty())
             .collect();
         let (name, table) = (written.join("."), comparable(parts[2]));
+        if self.is_of_check {
+            return text!("project-pauta-check-reads", name);
+        }
         // Its schema has dots, or it is the name of a table in the store, which says where it is.
         let own = [name.clone(), parts[1..].join(".")].map(|own| comparable(&own));
         let tables = self.declarations.iter();
@@ -44,7 +47,7 @@ impl Review<'_> {
             .map(|it| format!("`{local}: {}`", it.name))
             .collect();
         let reads = |table: &&Declaration| {
-            let mut inputs = self.declaration.inputs.iter();
+            let mut inputs = self.declared.iter();
             let input = inputs.find(|input| comparable(&input.table) == comparable(&table.name))?;
             Some(input.local.as_str())
         };
@@ -65,6 +68,25 @@ impl Review<'_> {
         let at = node.get("query_location").and_then(Value::as_u64)?;
         let at = usize::try_from(at).ok()?;
         (at < self.text.text.len()).then(|| self.text.written_at(at))
+    }
+
+    /// The first place of what is inside `node`, for a node that has none: DuckDB gives no place to a
+    /// query nor to a list of values.
+    pub(super) fn place_inside(&self, node: &Map<String, Value>) -> Option<usize> {
+        node.values()
+            .filter_map(|value| match value {
+                Value::Array(items) => {
+                    let nodes = items.iter().filter_map(Value::as_object);
+                    nodes.filter_map(|it| self.first_place(it)).min()
+                }
+                value => value.as_object().and_then(|it| self.first_place(it)),
+            })
+            .min()
+    }
+
+    /// The place of `node`, or the first one inside it.
+    fn first_place(&self, node: &Map<String, Value>) -> Option<usize> {
+        self.place(node).or_else(|| self.place_inside(node))
     }
 
     /// The place of the name after one of [`BEFORE_A_TABLE`], when the text begins with it: DuckDB

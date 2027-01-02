@@ -83,6 +83,25 @@ commands! {
     /// ```
     pub fn preview(PreviewRequest) is Preview;
 
+    /// Tries the examples of the selected models on the rows that they give (MG-REQ-0660).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let done = test(ports, call, &TestRequest::new([]).unwrap(), listener).unwrap();
+    /// let Some(Outcome::Result(result)) = done.outcome else { panic!() };
+    /// // Its model has none.
+    /// assert_eq!(result.examples.unwrap().len(), 0);
+    /// # }) }
+    /// ```
+    pub fn test(TestRequest) is Test;
+
     /// Lists the versions that the store keeps, the newest first, or those that changed a table
     /// (MG-REQ-0552.2).
     ///

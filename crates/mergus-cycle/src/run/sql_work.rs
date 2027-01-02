@@ -1,5 +1,7 @@
 //! The work of a model run by DuckDB in one segment, through `mergus-engine-duckdb`.
 
+mod words;
+
 use arrow::datatypes::SchemaRef;
 use mergus_contracts::{Text, Told, text};
 use mergus_engine_duckdb::{
@@ -8,6 +10,7 @@ use mergus_engine_duckdb::{
 use mergus_load::{RAW, SqlCatalog};
 use mergus_plan::StepFailure;
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
@@ -16,6 +19,7 @@ use mergus_project::{Declaration, Fault, Rule, check_result, code_alone};
 
 use super::{ModelWork, StepContext};
 use crate::preview::carried_result;
+use words::replace_word;
 
 /// The variable of a message that names a catalog.
 const CATALOG: &str = "catalog";
@@ -29,6 +33,9 @@ pub struct SqlRead {
     pub table: String,
     /// The columns that the SQL sees of it.
     pub columns: SchemaRef,
+    /// The name that raw has for each of them that Pauta writes in another way, by the name that
+    /// the SQL sees (MG-REQ-0609.7).
+    pub named: BTreeMap<String, String>,
 }
 
 /// The columns that a query has to give, when only its data say which ones it gives.
@@ -233,6 +240,7 @@ impl SqlWork<'_> {
             name: read.name.clone(),
             place: place.unwrap_or_else(|| vec![held(&read.table)]),
             columns: read.columns.clone(),
+            named: read.named.clone(),
         }
     }
 
@@ -354,7 +362,7 @@ impl SqlWork<'_> {
 }
 
 /// The failure of `model` because its code breaks `fault`, with the code `code`.
-fn broken(model: &str, code: &'static str, fault: &Fault) -> StepFailure {
+pub(crate) fn broken(model: &str, code: &'static str, fault: &Fault) -> StepFailure {
     StepFailure {
         name: model.to_owned(),
         code: Some(code),
@@ -367,30 +375,6 @@ fn broken(model: &str, code: &'static str, fault: &Fault) -> StepFailure {
 /// space, so none is hidden by it.
 fn held(name: &str) -> String {
     format!("result {name}")
-}
-
-/// `message` with each occurrence of `word` that is a whole word replaced by `by`: one that
-/// no letter, digit or underscore precedes or follows.
-fn replace_word(message: &str, word: &str, by: &str) -> String {
-    let in_word = |character: char| character.is_alphanumeric() || character == '_';
-    if word.is_empty() {
-        return message.to_owned();
-    }
-    let mut replaced = String::with_capacity(message.len());
-    let mut rest = message;
-    let mut before = None;
-    while let Some(at) = rest.find(word) {
-        let (head, tail) = rest.split_at(at);
-        let after = &tail[word.len()..];
-        let preceded = head.chars().next_back().or(before).is_some_and(in_word);
-        let followed = after.chars().next().is_some_and(in_word);
-        replaced.push_str(head);
-        replaced.push_str(if preceded || followed { word } else { by });
-        before = word.chars().next_back();
-        rest = after;
-    }
-    replaced.push_str(rest);
-    replaced
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 //! Stage 6 of `mergus run` and `mergus backfill` (MG-REQ-0719): whether the run publishes,
 //! checked before anything is executed, and the publication once stage 5 has no failed step.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -101,6 +101,8 @@ pub(super) struct RunContext<'a> {
     /// The tables of raw whose rows are of an earlier load than the others, by published model
     /// (MG-REQ-0755.3).
     pub(super) older: BTreeMap<String, Vec<OlderInput>>,
+    /// The tables whose changes a person accepted (MG-REQ-0668).
+    pub(super) accepted: BTreeSet<String>,
     /// The `_extracted_at` of the newest load of each raw table, by this run or an earlier one
     /// of its environment (MG-REQ-0259.1).
     pub(super) extracted: BTreeMap<RawTable, Timestamp>,
@@ -148,6 +150,7 @@ impl<'a> RunContext<'a> {
             lease: None,
             breaches: None,
             older: BTreeMap::new(),
+            accepted: BTreeSet::new(),
             extracted: BTreeMap::new(),
             named: BTreeMap::new(),
         }
@@ -225,6 +228,7 @@ fn stage6(
         lease: run.lease,
         breaches: run.breaches.unwrap_or(&no_breach),
         older: &run.older,
+        accepted: &run.accepted,
         extracted: &run.extracted,
         named: &run.named,
         judge: &|judged| {
@@ -260,7 +264,7 @@ fn stored(
     };
     let location = read.configuration.warehouse(&read.root).location;
     let location = location.display().to_string();
-    let stored = store_results(publication, plan, (&location, &store.catalog));
+    let stored = store_results(publication, (read, plan), (&location, &store.catalog));
     let error = stored.err()?;
     Some(Stage6::Failed(publication_diagnostics(&error)))
 }

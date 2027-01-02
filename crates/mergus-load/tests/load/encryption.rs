@@ -22,7 +22,7 @@ const SENTINEL: &str = "mergus-plaintext-sentinel";
 
 /// The store at `dir`, encrypted or not.
 #[cfg(test)]
-fn store(dir: &Path, encrypted: bool) -> SqlCatalog {
+pub(crate) fn store(dir: &Path, encrypted: bool) -> SqlCatalog {
     let file = dir.join("catalog.sqlite").display().to_string();
     SqlCatalog {
         catalog: DuckLakeCatalog {
@@ -39,7 +39,7 @@ fn store(dir: &Path, encrypted: bool) -> SqlCatalog {
 
 /// Loads two notes into the store at `dir`, one after the other.
 #[cfg(test)]
-fn loaded(database: &RealDatabase, dir: &Path, encrypted: bool) -> Result<(), RawError> {
+pub(crate) fn loaded(database: &RealDatabase, dir: &Path, encrypted: bool) -> Result<(), RawError> {
     let mut adapter = open_store(database, &RealFileSystem, &store(dir, encrypted), clock())?;
     let (time, marks) = (RealClock::new(), Watermarks::default());
     let first = load_raw((&mut adapter, None), &time, &notes(1), None, &marks).unwrap();

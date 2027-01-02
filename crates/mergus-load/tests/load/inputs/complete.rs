@@ -14,6 +14,7 @@ use mergus_source::DEFAULT_OVERLAP;
 
 use crate::inputs::fixture::{self, attach_after, row};
 use crate::inputs::world::{ALL, ERP, World, at};
+use crate::inputs::{COUNTRIES, PROJECT};
 
 /// The names `tables`.
 #[cfg(test)]
@@ -164,6 +165,78 @@ fn mg_req_0757_3_a_complete_raw_says_what_is_of_an_earlier_load() {
     assert!(sales.failing_since.is_some_and(|since| since >= failed));
     assert_eq!(sales.loaded_at, Some(loaded_at));
     assert_eq!(sales.code.as_deref(), Some("MG-0504"));
+}
+
+/// The project with the source `erp` and the seed `countries`, which a model reads.
+#[cfg(test)]
+fn with_seed() -> World {
+    let declared = "pauta: 1\nname: raw.seed__countries\nexternal: true\n\
+                    columns: {code: string, population: int64}\n";
+    let model = "pauta: 1\nname: intermediate.codes\ninputs: {codes: raw.seed__countries}\n\
+                 code: {duckdb: codes.sql}\ncolumns: {code: string}\n";
+    let world = World::new(&[
+        ("code/project.toml", PROJECT),
+        ("code/sources/erp.toml", ERP),
+        ("code/sources/seed__countries.model.yaml", declared),
+        ("code/models/codes.model.yaml", model),
+        ("code/models/codes.sql", "SELECT code FROM codes"),
+    ]);
+    world.write("code/seeds/countries.csv", COUNTRIES.as_bytes());
+    world
+}
+
+/// A run that was stopped after its loads and before it recorded the raw that they left: the one
+/// that goes on with them records it, whether it loads the rest or nothing. Then nothing is new.
+#[test]
+fn mg_req_0757_3_a_run_that_goes_on_records_what_another_loaded() {
+    let world = with_seed();
+    let project = world.read();
+    let read = names(&["raw.sales", "raw.seed__countries"]);
+    let last = || world.loads(&project).last_complete().unwrap();
+    for (already, whole) in [(0, true), (1, true), (2, true), (2, false)] {
+        world.clock.advance(Duration::from_secs(60));
+        let before = last();
+        let began = world.clock.now();
+        world.clock.advance(Duration::from_secs(1));
+        let interrupted = world.loads(&project);
+        for load in interrupted.extractions().iter_mut().take(already) {
+            load.run(&CancelToken::new()).unwrap();
+        }
+        drop(interrupted);
+        assert_eq!(last(), before);
+
+        world.clock.advance(Duration::from_secs(1));
+        let goes_on = || {
+            let rows = [row(1, 10, Some(1)), row(2, 20, Some(2))];
+            let attach: Box<Attach<'_>> = Box::new(move |_, care| {
+                let chunk = care.budget().chunk_rows.get();
+                Ok(fixture::attach(&rows, Some(chunk), DEFAULT_OVERLAP, &ALL))
+            });
+            world.loads_of(&project, Some(began), world.stores(), attach)
+        };
+        let loads = goes_on();
+        for mut load in loads.extractions() {
+            load.run(&CancelToken::new()).unwrap();
+        }
+        // One that does not say that raw is complete records nothing.
+        let version = loads.end(whole.then_some((&read, &names(&[])))).unwrap();
+        drop(loads);
+        if !whole {
+            assert_eq!(last(), before);
+            continue;
+        }
+        let recorded = last().unwrap();
+        assert_eq!(Some(&recorded.version), version.as_ref(), "{already}");
+        assert!(before.is_none_or(|before| recorded.at > before.at));
+        // At the same time and later, nothing is new.
+        let commits = world.commits();
+        for _ in 0..2 {
+            goes_on().end(Some((&read, &names(&[])))).unwrap();
+            assert_eq!(last().as_ref(), Some(&recorded));
+            world.clock.advance(Duration::from_secs(60));
+        }
+        assert_eq!(world.commits(), commits);
+    }
 }
 
 /// Nothing is recorded again while raw is as it was: only another table of an earlier load, a load

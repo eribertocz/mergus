@@ -149,6 +149,7 @@ pub fn read(written: &WrittenModel, definition: &str, tests: &[&str]) -> ReadMod
     let query = Query {
         names: BTreeMap::new(),
         shaped_by_data: false,
+        made: None,
         tree: Value::Null,
     };
     ReadModel {

@@ -37,6 +37,7 @@ fn told(events: &[Value]) -> Vec<(&str, &str)> {
 /// Appends the audit entry of `run`.
 fn audited(root: &Path, run: &str) {
     let entry = AuditEntry {
+        accepted: &std::collections::BTreeMap::new(),
         time: clock().now(),
         action: "run",
         run_id: run,

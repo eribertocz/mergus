@@ -42,8 +42,8 @@ pub enum Effective {
     /// An option taken whole from the most specific level that sets it.
     Single(Setting),
     /// A list option, `checks`, `warnings` or `tags`, with one origin per item. An item of
-    /// `checks` or `warnings` is the table of that test alone, such as
-    /// `{ "row_count_change": 20 }` (MG-REQ-0806.5).
+    /// `checks` is the text of the check in the declaration, and one of `warnings` the table of
+    /// that test alone, such as `{ "row_count_change": 20 }` (MG-REQ-0808).
     List(Vec<Setting>),
 }
 
@@ -213,9 +213,8 @@ fn resolve(model: &Model, sections: &Sections<'_>) -> ModelOptions {
     }
 }
 
-/// What `declaration` says of its table, as options, each at its line: what identifies a row and
-/// what is never empty as the tests that hold them, what is about a person as its decision, and
-/// who answers for it.
+/// What `declaration` says of its table, as options, each at its line: what its data has to meet as
+/// the texts of its checks, what is about a person as its decision, and who answers for it.
 fn declared(declaration: &Declaration) -> BTreeMap<String, Effective> {
     let at = |line: usize| Origin::File {
         path: declaration.path.clone(),
@@ -230,31 +229,19 @@ fn declared(declaration: &Declaration) -> BTreeMap<String, Effective> {
     let text = |field: &str, value: &Option<String>| single(field, json!(value));
     let key = declaration.key.as_ref();
     let shown_key = key.map_or(Value::Null, |key| json!(key));
-    let mut checks: Vec<Setting> = key
-        .map(|key| match key.as_slice() {
-            [] => json!({ "one_row": true }),
-            key => json!({ "unique": key }),
-        })
-        .map(|test| setting("key", test))
+    let checks = declaration
+        .promises()
         .into_iter()
-        .collect();
-    for column in &declaration.columns {
-        let named = |name: &String| comparable(name) == comparable(&column.name);
-        if column.required || key.is_some_and(|key| key.iter().any(named)) {
-            // `[` begins a set in the patterns of the test, and is a letter like any other here.
-            let pattern = column.name.replace('[', "\\[");
-            checks.push(Setting {
-                value: json!({ "not_null": pattern }),
-                origin: at(column.line),
-            });
-        }
-    }
+        .map(|(text, line)| Setting {
+            value: json!(text),
+            origin: at(line),
+        });
     let tags = declaration
         .tags
         .iter()
         .map(|tag| setting("tags", json!(tag)));
     BTreeMap::from([
-        ("checks".to_owned(), Effective::List(checks)),
+        ("checks".to_owned(), Effective::List(checks.collect())),
         (
             "description".to_owned(),
             text("description", &declaration.description),

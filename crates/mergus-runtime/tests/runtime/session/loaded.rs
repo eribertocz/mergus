@@ -195,9 +195,10 @@ fn mg_req_1102_2_a_run_writes_down_what_it_loads_and_checks() {
         "pauta: 1\nname: gold.trade.totals\ninputs: {sales: gold.trade.sales}\n\
          code: {duckdb: totals.sql}\ncolumns: {total: int64}\n",
     );
-    ask!(machine, run, RunRequest);
-    let reason = option("--reason", "agreed");
-    ask!(machine, run, RunRequest, flag("--force-schema"), reason);
+    let accept = || option("--accept", "gold.trade.totals");
+    ask!(machine, run, RunRequest, accept());
+    let (force, reason) = (flag("--force-schema"), option("--reason", "agreed"));
+    ask!(machine, run, RunRequest, accept(), force, reason);
     assert_story!(machine, "written_down");
     for statement in [
         "SELECT CASE WHEN count(*) = 0 THEN error('no loads') END FROM operations.main.loads",

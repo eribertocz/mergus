@@ -4,14 +4,16 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use mergus_contracts::Text;
-use mergus_contracts::generated::mergus_lineage_v1::{Node, NodeKind, OlderInput, Version};
+use mergus_contracts::generated::mergus_lineage_v1::{
+    Node, NodeKind, NodeLineage, OlderInput, Version,
+};
 use mergus_contracts::generated::mergus_manifest_v1 as manifest;
 
 use super::read::{RAW, Reader, Reading};
 use super::{Direction, Traced};
 
-/// The note of a column of a model built by a Polars step (MG-REQ-1122.4).
-const POLARS_NOTE: &str = "ops-no-polars-columns";
+/// The note of a column of a model in Python (MG-REQ-1122.4).
+const PYTHON_NOTE: &str = "ops-no-python-columns";
 
 /// A table, model or raw, and one of its columns or `None` for the whole table.
 type Key = (String, Option<String>);
@@ -165,6 +167,7 @@ impl<'a> Walk<'a> {
                 };
                 older.iter().map(input).collect()
             });
+        let trust = self.trust(model, entry);
         let version = entry
             .and_then(|entry| entry.data_version.clone())
             .map(|data_version| Version {
@@ -182,11 +185,31 @@ impl<'a> Walk<'a> {
                 name: model.to_owned(),
                 column: column.map(str::to_owned),
                 version,
-                note: note.then(|| Text::new(POLARS_NOTE).to_string()),
+                note: note.then(|| Text::new(PYTHON_NOTE).to_string()),
                 older_inputs,
+                lineage: trust.as_ref().map(|(lineage, _)| *lineage),
+                lineage_cause: trust.and_then(|(_, cause)| cause),
             },
         );
         key
+    }
+
+    /// How far the lineage of `model` can be trusted, and why: as its `entry` says, which it was
+    /// published with, or as the project does of a model that is not published (MG-REQ-1129.5).
+    fn trust(
+        &self,
+        model: &str,
+        entry: Option<&manifest::Table>,
+    ) -> Option<(NodeLineage, Option<String>)> {
+        let Some(entry) = entry else {
+            return self.traced.trust.get(model).cloned();
+        };
+        let lineage = match entry.lineage? {
+            manifest::TableLineage::Complete => NodeLineage::Complete,
+            manifest::TableLineage::Partial => NodeLineage::Partial,
+            manifest::TableLineage::None => NodeLineage::None,
+        };
+        Some((lineage, entry.lineage_cause.clone()))
     }
 
     /// Adds the node of the raw table `table` and its `column`, without its version yet;
@@ -201,6 +224,8 @@ impl<'a> Walk<'a> {
             version: None,
             note: None,
             older_inputs: None,
+            lineage: None,
+            lineage_cause: None,
         });
         key
     }

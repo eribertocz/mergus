@@ -4,10 +4,9 @@ pub(crate) mod asked;
 pub(crate) mod audit;
 pub(crate) mod audit_at;
 pub(crate) mod backup;
-pub(crate) mod catalog;
-pub(crate) mod cli_schema;
 pub(crate) mod confirm;
 pub(crate) mod cycle;
+pub(crate) mod declare;
 pub(crate) mod dev;
 pub(crate) mod diagnostic;
 pub(crate) mod diff;
@@ -50,16 +49,16 @@ pub(crate) mod run_status;
 pub(crate) mod scaffold;
 pub(crate) mod schedule;
 pub(crate) mod secret;
-pub(crate) mod settings;
 pub(crate) mod state;
 pub(crate) mod status;
+pub(crate) mod test;
 pub(crate) mod trace;
 pub(crate) mod ui;
 pub(crate) mod validate;
 pub(crate) mod versions;
 pub(crate) mod why;
 
-pub(crate) use mergus_command::{args, table};
+pub(crate) use mergus_command::{args, catalog, settings, table};
 
 #[cfg(test)]
 mod tests;

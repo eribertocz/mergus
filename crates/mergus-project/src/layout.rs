@@ -37,7 +37,8 @@ const RESERVED: [&str; 6] = [
 ];
 
 /// Whether the table `name` is in a schema that is not for models.
-pub(crate) fn is_reserved(name: &str) -> bool {
+#[must_use]
+pub fn is_reserved(name: &str) -> bool {
     let schema = comparable(name.split('.').next().unwrap_or_default());
     RESERVED.contains(&schema.as_str())
 }
