@@ -26,6 +26,9 @@ pub struct Beside {
     /// The results that are computed each time they are read: each is a view, and the rows written
     /// to a table of its name are left out.
     pub views: Vec<StoreView>,
+    /// The names that go away: the store has the rows of none of these models any more, so each would
+    /// give those of a former result. A view of a person with one of them stays.
+    pub gone: BTreeSet<String>,
     /// The names that the commit takes although a table or a view of a person has them, because a
     /// person accepted it (MG-REQ-0668).
     pub takes: BTreeSet<String>,

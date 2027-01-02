@@ -126,6 +126,17 @@ impl IntermediateTables {
         has_view(connection.as_mut(), (self.session.alias(), name))
     }
 
+    /// The names that Mergus gave in the store to tables and views of its own, each with its schema
+    /// (MG-REQ-0544.1).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AdapterError::Storage`] when the catalog cannot be read.
+    pub fn given_names(&self) -> Result<BTreeSet<String>, AdapterError> {
+        let mut connection = self.session.connection();
+        crate::views::given(connection.as_mut(), self.session.alias())
+    }
+
     /// The names of the tables and of the views of the store, each with its schema, that are of a
     /// person: Mergus gives a name with a view of a table of its own (MG-REQ-0668).
     ///

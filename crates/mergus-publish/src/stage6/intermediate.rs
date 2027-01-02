@@ -1,10 +1,10 @@
 //! The intermediates of a run, stored in the transaction of its publication, or in one of their own
 //! when it publishes nothing (MG-REQ-0906, MG-REQ-0531.1).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use mergus_adapter::{StorageAdapter, WriteMode};
+use mergus_adapter::{AdapterError, StorageAdapter};
 use mergus_adapter_ducklake::{Beside, DuckLakeAdapter, IntermediateTables, StoreView, StoredRow};
 use mergus_contracts::text;
 use mergus_plan::{Plan, Storage};
@@ -16,7 +16,7 @@ use super::gold::{self, GoldLake};
 use super::tables::Tables;
 use super::{RunPublication, candidate, unusable};
 use crate::IntermediateRows as Rows;
-use crate::{Intermediate, PublicationStep, PublishError};
+use crate::{Beyond, Intermediate, PublicationStep, PublishError};
 
 /// The step of what this module does.
 const STEP: PublicationStep = PublicationStep::Commit;
@@ -25,33 +25,30 @@ const STEP: PublicationStep = PublicationStep::Commit;
 type Run<'r> = (&'r ReadProject, &'r Plan, &'r BTreeMap<String, String>);
 
 /// The intermediates of the plan of `run` whose results are in work and that `gold`, at `location`,
-/// does not hold yet: those the run computed, and those that a run which stored nothing left; and
-/// the views of the store that the run makes, of gold too. One that another environment stored is
-/// left as it is, unless the run is of `prod` (MG-REQ-0531.3). One that only Mergus can compute is
-/// not among them: no table has it (MG-REQ-0640.2).
+/// does not hold yet: those the run computed, and those that a run which stored nothing left; the
+/// views of the store that the run makes, of gold too; and the names that go away. One that another
+/// environment stored is left as it is, unless the run is of `prod` (MG-REQ-0531.3). One that only
+/// Mergus can compute has no table (MG-REQ-0640.2).
 pub(super) fn results<'a>(
     ports: &RunPublication<'a>,
     (read, plan, written): Run<'_>,
     (location, gold): (&str, &GoldLake),
-) -> Result<(Vec<Intermediate<'a>>, Vec<StoreView>), PublishError> {
-    let held = IntermediateTables::on(gold.session.clone()).rows();
-    let held = held.map_err(PublishError::gold(
-        location,
-        STEP,
-        text!("publish-to-be-read"),
-    ))?;
-    let held: BTreeMap<String, StoredRow> = held
-        .into_iter()
-        .map(|row| (row.physical.clone(), row))
-        .collect();
+) -> Result<Beyond<'a>, PublishError> {
+    let store = IntermediateTables::on(gold.session.clone());
+    let unread = || PublishError::gold(location, STEP, text!("publish-to-be-read"));
+    let held = by_table(store.rows().map_err(unread())?);
+    let of_plan = of_plan(ports, read, plan);
+    let has = |row: &StoredRow| held.get(&row.physical).is_some_and(|it| is_same(it, row));
+    // Those that only Mergus computes, and those that are read from `prod`.
+    let elsewhere = of_plan
+        .iter()
+        .filter(|(kept, row)| *kept == Some(Kept::Run) || plan.reused(&row.model) && !has(row));
+    let mut without: BTreeSet<String> = elsewhere.map(|(_, row)| row.model.clone()).collect();
     let (mut results, mut computed) = (Vec::new(), Vec::new());
-    for (kept, row) in of_plan(ports, read, plan) {
+    for (kept, row) in of_plan {
         match left(&held, kept, &row, ports.environment) {
             Leaves::Nothing => {}
-            Leaves::Row(row) => results.push(Intermediate {
-                row,
-                rows: Rows::Held,
-            }),
+            Leaves::Row(row) => results.push(Intermediate::held(row)),
             Leaves::View => computed.push(row),
             Leaves::Rows => {
                 let rows = candidate::read(ports.files, ports.work, &row.fingerprint);
@@ -66,18 +63,41 @@ pub(super) fn results<'a>(
     let tables = rows.filter(|row| row.has_table()).map(StoredRow::table);
     let tables = tables.chain(written.keys().cloned()).collect();
     let mut views = Views::new((read, plan), &gold.session, tables).of_plan();
-    let mut made = Vec::new();
+    let made = written.values().filter_map(|model| views.remove(model));
+    let mut made: Vec<StoreView> = made.collect();
     for row in computed {
         if let Some(view) = views.remove(&row.model) {
             made.push(view);
-            results.push(Intermediate {
-                row,
-                rows: Rows::Computed,
-            });
+            results.push(Intermediate::held(row));
+        } else {
+            without.insert(row.model);
         }
     }
-    made.extend(written.values().filter_map(|model| views.remove(model)));
-    Ok((results, made))
+    Ok(Beyond {
+        intermediate: results,
+        views: made,
+        gone: gone(ports, &store, &without).map_err(unread())?,
+    })
+}
+
+/// Each of `rows` by its table.
+fn by_table(rows: Vec<StoredRow>) -> BTreeMap<String, StoredRow> {
+    let rows = rows.into_iter();
+    rows.map(|row| (row.physical.clone(), row)).collect()
+}
+
+/// The names that `store` gives to models of `without`, whose rows it does not have: they would be
+/// those of a former result. Who shares the store of `prod` gives no name, and takes none away.
+fn gone(
+    ports: &RunPublication<'_>,
+    store: &IntermediateTables,
+    without: &BTreeSet<String>,
+) -> Result<BTreeSet<String>, AdapterError> {
+    if without.is_empty() || ports.shares_prod {
+        return Ok(BTreeSet::new());
+    }
+    let given = store.given_names()?;
+    Ok(given.intersection(without).cloned().collect())
 }
 
 /// The row of each intermediate of `plan` with how the store keeps it, in order.
@@ -192,35 +212,20 @@ pub fn store_results(
     }
     let gold = gold::open(ports, (location, store), (&Tables::default(), None))?;
     let none = BTreeMap::new();
-    let (results, views) = results(ports, (read, plan, &none), (location, &gold))?;
-    if results.is_empty() {
+    let beyond = results(ports, (read, plan, &none), (location, &gold))?;
+    if beyond.intermediate.is_empty() && beyond.gone.is_empty() {
         return Ok(());
     }
     let mut adapter = DuckLakeAdapter::on(gold.session.clone(), Arc::clone(&ports.adapter_clock));
     let mut stored = Vec::new();
-    for Intermediate { row, rows } in results {
-        let table = row.table();
-        match rows {
-            Rows::New(rows) => {
-                let writing = text!("publish-to-write", table = &table);
-                adapter
-                    .write(&table, WriteMode::Replace, rows.open()?)
-                    .map_err(PublishError::gold(location, STEP, writing))?;
-            }
-            Rows::Computed if !ports.shares_prod => {
-                let naming = text!("publish-to-name", table = &row.model);
-                adapter
-                    .name_table(&row.model, &table, None)
-                    .map_err(PublishError::gold(location, STEP, naming))?;
-            }
-            Rows::Computed | Rows::Held => {}
-        }
-        stored.push(row);
+    for it in beyond.intermediate {
+        stored.push(it.write(&mut adapter, (location, !ports.shares_prod))?);
     }
     adapter.beside(Beside {
         stored,
         replaces_others: ports.environment == PROD,
-        views,
+        views: beyond.views,
+        gone: beyond.gone,
         takes: ports.accepted.clone(),
         publication: None,
     });

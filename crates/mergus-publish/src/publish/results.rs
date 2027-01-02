@@ -1,9 +1,12 @@
 //! What a publication writes: the results of a run, each opened only when it is written.
 
+use std::collections::BTreeSet;
+
 use arrow::datatypes::SchemaRef;
-use mergus_adapter::{BatchStream, WriteMode};
+use mergus_adapter::{BatchStream, StorageAdapter, WriteMode};
 use mergus_adapter_ducklake::{StoreView, StoredRow};
 use mergus_contracts::generated::mergus_manifest_v1::Table;
+use mergus_contracts::text;
 use mergus_plan::StepFailure;
 
 use super::error::{PublicationStep, PublishError};
@@ -23,18 +26,26 @@ pub struct GoldTable<'a> {
 pub struct Results<'a> {
     /// The gold tables of the plan.
     pub gold: Vec<GoldTable<'a>>,
+    /// What is not of gold, and every view.
+    pub beyond: Beyond<'a>,
+}
+
+/// What a run leaves in the store that is not a table of gold.
+#[derive(Default)]
+pub struct Beyond<'a> {
     /// The intermediates of the plan that the store does not hold yet (MG-REQ-0531.1).
     pub intermediate: Vec<Intermediate<'a>>,
     /// The views of those, of both kinds, that are computed when they are read (MG-REQ-0640.2).
     pub views: Vec<StoreView>,
+    /// The intermediates whose name the store gives and whose rows it has no more.
+    pub gone: BTreeSet<String>,
 }
 
 impl<'a> From<Vec<GoldTable<'a>>> for Results<'a> {
     fn from(gold: Vec<GoldTable<'a>>) -> Self {
         Self {
             gold,
-            intermediate: Vec::new(),
-            views: Vec::new(),
+            beyond: Beyond::default(),
         }
     }
 }
@@ -47,13 +58,47 @@ pub struct Intermediate<'a> {
     pub rows: Rows<'a>,
 }
 
+impl Intermediate<'_> {
+    /// The one of `row`, whose rows the store has or computes.
+    pub(crate) const fn held(row: StoredRow) -> Self {
+        Self {
+            row,
+            rows: Rows::Held,
+        }
+    }
+
+    /// Writes it in `store`, at `location`, for the next commit, and returns its row. When `names`
+    /// says so its table gets the name of its model, by which any program finds it
+    /// (MG-REQ-0544.1).
+    pub(crate) fn write(
+        self,
+        store: &mut dyn StorageAdapter,
+        (location, names): (&str, bool),
+    ) -> Result<StoredRow, PublishError> {
+        const STEP: PublicationStep = PublicationStep::Commit;
+        let Self { row, rows } = self;
+        let table = row.table();
+        if let Rows::New(rows) = rows {
+            let writing = text!("publish-to-write", table = &table);
+            store
+                .write(&table, WriteMode::Replace, rows.open()?)
+                .map_err(PublishError::gold(location, STEP, writing))?;
+        }
+        if names && row.has_table() {
+            let naming = text!("publish-to-name", table = &row.model);
+            store
+                .name_table(&row.model, &table, None)
+                .map_err(PublishError::gold(location, STEP, naming))?;
+        }
+        Ok(row)
+    }
+}
+
 /// The rows of an intermediate that a publication stores.
 pub enum Rows<'a> {
     /// The run computed them: its table gets them.
     New(Candidate<'a>),
-    /// A view computes them for who reads it (MG-REQ-0640.2).
-    Computed,
-    /// Its table has them already.
+    /// Its table has them already, or a view computes them for who reads it (MG-REQ-0640.2).
     Held,
 }
 

@@ -102,6 +102,7 @@ impl DuckLakeAdapter {
             .filter(|staged| !self.beside.computes(&staged.table))
             .map(|staged| staged.table.as_str())
             .collect();
+        crate::views::forget_names(connection, self.alias_name(), &self.beside.gone)?;
         let names = (&self.names[..], &self.beside.takes);
         crate::views::move_names(connection, self.alias_name(), names, &written)
     }
@@ -121,7 +122,7 @@ impl DuckLakeAdapter {
             let tables: Vec<String> = loaded.into_iter().collect();
             return format!("load of {}", tables.join(", "));
         }
-        let what = match self.beside.stored.is_empty() {
+        let what = match self.beside.stored.is_empty() && self.beside.gone.is_empty() {
             true => "record of loads",
             false => "results",
         };

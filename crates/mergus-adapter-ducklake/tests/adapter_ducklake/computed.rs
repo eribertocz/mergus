@@ -46,7 +46,7 @@ fn commit(
         replaces_others: true,
         views,
         takes: takes.iter().map(|name| (*name).to_owned()).collect(),
-        publication: None,
+        ..Beside::default()
     });
     adapter.commit().map(|_| ())
 }
@@ -200,4 +200,46 @@ fn mg_req_0668_a_commit_takes_the_names_that_a_person_gave_up() {
         !found.contains("gold.stock") && !found.contains("gold.sales"),
         "{found:?}"
     );
+}
+
+/// A name that goes away is one that Mergus gave, in the version of the commit; the view of a person
+/// stays.
+#[test]
+fn mg_req_0544_1_a_commit_takes_names_away() {
+    let Some(mut adapter) = open(&store()) else {
+        return;
+    };
+    let (one, two) = ("intermediate.one", "intermediate.two");
+    for name in [one, two] {
+        let table = format!("{name}__0a1b");
+        adapter
+            .write(&table, WriteMode::Replace, row(1, "a"))
+            .unwrap();
+        adapter.name_table(name, &table, None).unwrap();
+    }
+    let before = adapter.commit().unwrap();
+    person(
+        &adapter,
+        &sql!("CREATE VIEW lake.intermediate.three AS SELECT 3 AS id"),
+    );
+    let tables = IntermediateTables::on(adapter.session().clone());
+    let given = || tables.given_names().unwrap();
+    assert_eq!(given(), BTreeSet::from([one, two].map(str::to_owned)));
+    let take = |adapter: &mut DuckLakeAdapter, names: &[&str]| {
+        adapter.beside(Beside {
+            gone: names.iter().map(|name| (*name).to_owned()).collect(),
+            ..Beside::default()
+        });
+        adapter.commit().unwrap()
+    };
+    let after = take(
+        &mut adapter,
+        &[one, "intermediate.three", "intermediate.four"],
+    );
+    assert_ne!(after, before);
+    assert_eq!(given(), BTreeSet::from([two.to_owned()]));
+    assert_eq!(ids(&adapter, one), None);
+    assert_eq!(ids(&adapter, "intermediate.three"), Some(vec![3]));
+    // Nothing is left to take away, so no version is made.
+    assert_eq!(take(&mut adapter, &[one]), after);
 }

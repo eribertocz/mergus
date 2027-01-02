@@ -43,7 +43,7 @@ pub use level::{
 pub use manifest::Previous;
 pub use quality::{TableTests, test_candidates};
 pub use record::{Ending, finish_left};
-pub use results::{Candidate, GoldTable, Intermediate, Results, Rows as IntermediateRows};
+pub use results::{Beyond, Candidate, GoldTable, Intermediate, Results, Rows as IntermediateRows};
 pub(crate) use sources::unpin_sources;
 pub use sources::{PinnedTable, pin_sources};
 pub use stage::{Documents, PublicationChecks, Published, Stage6, Verified, publish};

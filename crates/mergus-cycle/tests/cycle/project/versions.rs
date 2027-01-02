@@ -63,9 +63,7 @@ impl Machine {
         store.beside(Beside {
             stored: vec![row],
             replaces_others: true,
-            views: Vec::new(),
-            takes: std::collections::BTreeSet::new(),
-            publication: None,
+            ..Beside::default()
         });
         store.commit().unwrap().as_str().parse().unwrap()
     }

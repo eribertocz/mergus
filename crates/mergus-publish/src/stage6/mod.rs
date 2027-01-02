@@ -217,11 +217,10 @@ pub fn publish_run(
     pii::label_tables(&labels, &mut gold_tables, &tables.columns());
     let written = tables.written();
     let of = (read, plan, &written);
-    let (intermediate, views) = intermediate::results(ports, of, (&location, &gold))?;
+    let beyond = intermediate::results(ports, of, (&location, &gold))?;
     let results = Results {
         gold: gold_tables,
-        intermediate,
-        views,
+        beyond,
     };
     publish(&stage, &mut adapter, results, &mut checks)
 }

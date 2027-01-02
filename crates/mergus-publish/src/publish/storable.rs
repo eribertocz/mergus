@@ -41,7 +41,7 @@ pub(super) fn storable(
     let stored = intermediate.iter();
     let stored = stored.filter_map(|it| match &it.rows {
         Rows::New(rows) => Some((&it.row.model, rows)),
-        Rows::Computed | Rows::Held => None,
+        Rows::Held => None,
     });
     for (model, rows) in written.chain(stored) {
         if let Some(field) = rows

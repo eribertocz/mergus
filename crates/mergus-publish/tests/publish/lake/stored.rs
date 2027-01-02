@@ -111,6 +111,71 @@ fn mg_req_0640_2_the_name_of_a_view_is_the_one_of_prod() {
     assert_eq!(lake.named(C), [2]);
 }
 
+/// Any program finds an intermediate by the name of its model, with the rows of its last result,
+/// whether the store keeps them or computes them, and whether or not the run publishes.
+#[test]
+fn mg_req_0544_1_the_name_of_an_intermediate_is_that_of_its_last_result() {
+    let Some(lake) = Lake::new("intermediate-names", &FILES) else {
+        return;
+    };
+    let results = [
+        "SELECT 1 AS id",
+        "SELECT 2 AS id",
+        "SELECT 3 AS id",
+        "SELECT 4 AS id",
+        "SELECT 5 AS id",
+    ];
+    for (id, stored, rows, publishes) in [
+        ("stored", true, 1, true),
+        ("other-rows", true, 2, true),
+        ("view", false, 3, true),
+        ("stored-again", true, 4, true),
+        ("former", false, 3, true),
+        ("former-alone", true, 4, false),
+        ("other-rows-alone", true, 5, false),
+        ("view-alone", false, 1, false),
+        ("stored-alone", true, 5, false),
+    ] {
+        let declaration = format!("{}stored: {stored}\n", FILES[0].1);
+        lake.write("code/models/c.model.yaml", &declaration);
+        lake.write("code/models/c.sql", results[rows - 1]);
+        if publishes {
+            lake.publish(id, PROD, &[]);
+        } else {
+            lake.store(id, PROD, C, false);
+        }
+        assert_eq!(lake.named(C), [i32::try_from(rows).unwrap()], "{id}");
+    }
+    // An environment that shares the store leaves the name as it is.
+    lake.write("code/models/c.sql", "SELECT 6 AS id");
+    lake.publish("shared", SHARED, &[]);
+    lake.store("shared-alone", SHARED, C, false);
+    assert_eq!(lake.named(C), [5]);
+}
+
+/// A view goes away with the table that it reads: an environment that reads it from `prod` again has
+/// not its rows in the store of its own, and the name would give a former result.
+#[test]
+fn mg_req_0544_1_a_view_that_the_store_cannot_compute_has_no_name() {
+    let Some(lake) = Lake::new("names-beside", &FILES) else {
+        return;
+    };
+    let c = "pauta: 1\nname: intermediate.c\ninputs: {b: gold.sales.b}\n\
+             code: {duckdb: c.sql}\ncolumns: {id: int32}\nstored: false\n";
+    lake.write("code/models/c.model.yaml", c);
+    lake.write("code/models/c.sql", "SELECT id FROM b");
+    lake.publish("prod1", PROD, &[]);
+    assert_eq!(lake.named(C), [10]);
+    lake.write("code/models/gold/sales/b.sql", "SELECT 11 AS id");
+    lake.publish("dev1", OWN, &[]);
+    assert_eq!(lake.named_by(OWN, C), Some(vec![11]));
+    lake.write("code/models/gold/sales/b.sql", FILES[5].1);
+    lake.publish("dev2", OWN, &[]);
+    assert_eq!(lake.named_by(OWN, C), None);
+    lake.publish("dev3", OWN, &[]);
+    assert_eq!(lake.named(C), [10]);
+}
+
 /// A view reads the loaded tables of its store and the views before it: whoever reads it finds the
 /// rows that they have now.
 #[test]

@@ -192,19 +192,24 @@ impl Lake {
 
     /// The ids that a reader finds in the store of `prod` by the name of `model`.
     fn named(&self, model: &str) -> Vec<i32> {
+        self.named_by(PROD, model).unwrap()
+    }
+
+    /// As [`Lake::named`], in the store of `environment`; `None` when nothing has the name there.
+    fn named_by(&self, environment: &str, model: &str) -> Option<Vec<i32>> {
         let mut session = self.database.connect(&DatabaseLocation::InMemory).unwrap();
-        let store = own_store(&self.read(PROD)).own.catalog;
+        let store = self.stores(&self.read(environment)).own.catalog;
         let access = mergus_ports::DuckLakeAccess::default();
         session.attach_ducklake(&store, &access).unwrap();
         // `gold.sales.a` is the table `sales.a` of the schema `gold`.
         let (schema, name) = model.split_once('.').unwrap();
         let table = mergus_ports::quote_qualified(&[&store.alias, schema, name]);
         let query = mergus_ports::sql!("SELECT id FROM {table}", table);
-        let rows = session.query_arrow(&query, &[]).unwrap();
+        let rows = session.query_arrow(&query, &[]).ok()?;
         let ids = rows
             .iter()
             .map(|batch| batch.column(0).as_primitive::<Int32Type>().values());
-        ids.flat_map(|ids| ids.iter().copied()).collect()
+        Some(ids.flat_map(|ids| ids.iter().copied()).collect())
     }
 
     /// Whose result of `model` the store of `prod` has, which from now on is of other data;

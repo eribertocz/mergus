@@ -88,9 +88,7 @@ fn store_one(
     store.beside(Beside {
         stored: vec![row.clone()],
         replaces_others,
-        views: Vec::new(),
-        takes: std::collections::BTreeSet::new(),
-        publication: None,
+        ..Beside::default()
     });
     store.commit()
 }
@@ -148,16 +146,14 @@ fn publish(
 ) -> Result<VersionRef, AdapterError> {
     store.write("gold.sales__1", WriteMode::Replace, result("id", vec![1]))?;
     store.beside(Beside {
-        stored: Vec::new(),
         replaces_others: true,
-        views: Vec::new(),
-        takes: std::collections::BTreeSet::new(),
         publication: Some(Publication {
             environment: "prod".to_owned(),
             manifest_id: manifest.to_owned(),
             document: format!("of {manifest}"),
             after: after.map(str::to_owned),
         }),
+        ..Beside::default()
     });
     store.commit()
 }

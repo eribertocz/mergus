@@ -320,7 +320,7 @@ fn steps(
 ) -> Result<Published, Stop> {
     let mut tables = results.gold;
     let levels = levels(stage, &tables)?;
-    storable(gold, &tables, &results.intermediate)?;
+    storable(gold, &tables, &results.beyond.intermediate)?;
     let expected: Vec<String> = tables.iter().map(|t| t.entry.name.clone()).collect();
     let models: Vec<String> = tables.iter().map(|t| t.model.clone()).collect();
     proceed(stage)?;
@@ -349,6 +349,6 @@ fn steps(
         gold,
         checks,
         (&entries, verified),
-        ((results.intermediate, results.views), after),
+        (results.beyond, after),
     )
 }

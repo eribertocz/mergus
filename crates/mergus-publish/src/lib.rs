@@ -84,7 +84,7 @@ pub use prod_store::{
     PROD_UNREADABLE, ProdUnreadable, prod_warehouse, published_columns, published_in,
 };
 pub use publish::{
-    BuiltSummary, CHECK_OMITTED, CHECK_TIME_LIMIT, Candidate, CheckEvent, CheckResult,
+    Beyond, BuiltSummary, CHECK_OMITTED, CHECK_TIME_LIMIT, Candidate, CheckEvent, CheckResult,
     CheckSession, CheckStatus, Documents, Ending, ExpireError, GOLD_STORAGE, GoldGuarantee,
     GoldTable, Guarantee, Integrity, Intermediate, IntermediateRows, OmitCause, OmittedCheck,
     PinnedTable, Previous, PublicationChecks, PublicationStep, PublicationStore, PublishError,

@@ -3,8 +3,8 @@
 
 use std::collections::BTreeSet;
 
-use mergus_adapter::{StorageAdapter, VersionRef, WriteMode};
-use mergus_adapter_ducklake::{Beside, DuckLakeError, Left, StoreView, StoredRow};
+use mergus_adapter::{StorageAdapter, VersionRef};
+use mergus_adapter_ducklake::{Beside, DuckLakeError, Left, StoredRow};
 use mergus_catalog::ManifestId;
 use mergus_contracts::generated::mergus_manifest_v1::Table;
 use mergus_contracts::text;
@@ -18,16 +18,13 @@ use super::invariant::check_complete;
 use super::lineage::qualities;
 use super::manifest::{Previous, entries, manifest};
 use super::record::{Ending, Record, complete, overtaken};
-use super::results::{Intermediate, Rows};
+use super::results::{Beyond, Intermediate};
 use super::stage::{Documents, PublicationChecks, Published, Stage6, Stop, Verified, proceed};
 use super::store::PublicationStore;
 use super::summary::{Entries, follow_bases};
 
 /// The step of what this module writes.
 const STEP: PublicationStep = PublicationStep::Commit;
-
-/// What is not of gold: the intermediates, and every view of the publication.
-type Beyond<'a> = (Vec<Intermediate<'a>>, Vec<StoreView>);
 
 /// What `finish` stores with the gold tables, and the manifest of the last publication that the
 /// store held when this one began.
@@ -40,7 +37,7 @@ pub(super) fn finish(
     gold: &mut dyn PublicationStore,
     checks: &mut dyn PublicationChecks,
     (entries_of, verified): (&Entries, Verified),
-    ((intermediate, views), after): Rest<'_>,
+    (beyond, after): Rest<'_>,
 ) -> Result<Published, Stop> {
     let manifest_id = ManifestId::draw(stage.random);
     let (now, next) = (stage.clock.now(), VersionRef::next());
@@ -48,13 +45,7 @@ pub(super) fn finish(
     let (tables, documents) = described(stage, gold, checks, of, (&manifest_id, &next))?;
     let mut omitted = verified.integrity.omitted;
     omitted.extend(verified.summaries.omitted);
-    let mut beside = Beside {
-        stored: stored(stage, entries_of, now),
-        replaces_others: stage.replaces_others,
-        views,
-        takes: stage.takes.clone(),
-        publication: None,
-    };
+    let (mut beside, intermediate) = beside(stage, stored(stage, entries_of, now), beyond);
     if let Some(previous) = unchanged(stage, &tables, &documents) {
         // MG-REQ-0757.4: nothing new to publish, so no version and no manifest.
         store_alone(stage, gold, beside, intermediate)?;
@@ -86,6 +77,24 @@ pub(super) fn finish(
     })
 }
 
+/// What the commit leaves beside its tables, whose rows are `stored`, and the intermediates of
+/// `beyond`, still to be written.
+fn beside<'a>(
+    stage: &Stage6<'_>,
+    stored: Vec<StoredRow>,
+    beyond: Beyond<'a>,
+) -> (Beside, Vec<Intermediate<'a>>) {
+    let beside = Beside {
+        stored,
+        replaces_others: stage.replaces_others,
+        views: beyond.views,
+        gone: beyond.gone,
+        takes: stage.takes.clone(),
+        publication: None,
+    };
+    (beside, beyond.intermediate)
+}
+
 /// Commits `intermediate`, if there is something to store, without a publication.
 fn store_alone(
     stage: &Stage6<'_>,
@@ -96,7 +105,7 @@ fn store_alone(
     store(stage, gold, &mut beside, intermediate)?;
     let stored: BTreeSet<String> = beside.stored.iter().map(StoredRow::table).collect();
     beside.views.retain(|view| stored.contains(&view.table));
-    if !beside.stored.is_empty() {
+    if !beside.stored.is_empty() || !beside.gone.is_empty() {
         commit(stage, gold, beside)?;
     }
     Ok(())
@@ -158,22 +167,9 @@ fn store(
     beside: &mut Beside,
     intermediate: Vec<Intermediate<'_>>,
 ) -> Result<(), Stop> {
-    for Intermediate { row, rows } in intermediate {
+    for it in intermediate {
         proceed(stage)?;
-        let table = row.table();
-        match rows {
-            Rows::New(rows) => {
-                let writing = text!("publish-to-write", table = &table);
-                gold.write(&table, WriteMode::Replace, rows.open()?)
-                    .map_err(PublishError::gold(stage.location, STEP, writing))?;
-            }
-            Rows::Computed if stage.names => {
-                let naming = text!("publish-to-name", table = &row.model);
-                gold.name_table(&row.model, &table, None)
-                    .map_err(PublishError::gold(stage.location, STEP, naming))?;
-            }
-            Rows::Computed | Rows::Held => {}
-        }
+        let row = it.write(gold, (stage.location, stage.names))?;
         beside.stored.push(row);
     }
     Ok(())

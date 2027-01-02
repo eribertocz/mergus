@@ -1,7 +1,7 @@
 //! `stored`: whether the rows of a table are kept, or computed when they are read (MG-REQ-0640).
 
 use super::layers::warned;
-use super::{events, external, model, number, seen, shop, told};
+use super::{events, external, model, number, removed, seen, shop, told};
 use crate::new_rows_run::{computed, in_shop};
 use crate::support::write;
 
@@ -120,6 +120,56 @@ fn mg_req_0640_stored_or_computed_when_read() {
     assert!(failed.iter().any(|it| it[1] == "T206"), "{failed:?}");
     // Nothing was published: the view is the one before, of what raw has now.
     assert_eq!(number(&root, sum), 64);
+}
+
+/// The name of an intermediate gives the rows of its last result, whatever it was before; one that
+/// only Mergus computes has no name.
+#[test]
+fn mg_req_0544_1_an_intermediate_is_found_by_its_name() {
+    let tables = "[tables.orders]\nkey = \"id\"\n";
+    let statements = [
+        "CREATE TABLE orders (id BIGINT)",
+        "INSERT INTO orders VALUES (1), (2)",
+    ];
+    let Some(root) = shop("pauta-names-of-kept", tables, &statements) else {
+        return;
+    };
+    external(&root, "orders", "id: int64");
+    let columns = "columns: {id: int64}\n";
+    let reader = format!("name: gold.total\ninputs: {{m: intermediate.m}}\n{columns}");
+    model(
+        &root,
+        "total",
+        &reader,
+        "SELECT sum(id)::BIGINT AS id FROM m",
+    );
+    let text = format!("name: intermediate.m\ninputs: {{o: raw.orders}}\n{columns}stored: ");
+    for (stored, sql, sum) in [
+        (false, "SELECT id FROM o", 3),
+        (true, "SELECT id + 1 AS id FROM o", 5),
+        (false, "SELECT id + 2 AS id FROM o", 7),
+        (true, "SELECT id + 1 AS id FROM o", 5),
+    ] {
+        model(&root, "m", &format!("{text}{stored}\n"), sql);
+        events(&root, &["run"], 0);
+        for query in [
+            "SELECT sum(id) FROM intermediate.m",
+            "SELECT sum(id) FROM gold.total",
+        ] {
+            assert_eq!(number(&root, query), sum, "{query} {stored} {sql}");
+        }
+    }
+    removed(&root, "code/models/m.sql");
+    write(
+        &root.join("code/models/m.py"),
+        "import polars as pl\n\n\ndef model(o):\n    return o.select(pl.col(\"id\") + 9)\n",
+    );
+    let declaration = format!("pauta: 1\n{text}false\ncode: {{python: m.py}}\n");
+    write(&root.join("code/models/m.model.yaml"), &declaration);
+    events(&root, &["run"], 0);
+    assert_eq!(number(&root, "SELECT sum(id) FROM gold.total"), 21);
+    let named = "SELECT count(*) FROM duckdb_views() WHERE view_name = 'm'";
+    assert_eq!(number(&root, named), 0);
 }
 
 #[test]

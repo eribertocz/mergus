@@ -132,6 +132,33 @@ pub(crate) fn leave(
     Ok(())
 }
 
+/// Takes away each of `names` that Mergus gave in the store `alias`, inside the open transaction of
+/// `connection`.
+pub(crate) fn forget_names(
+    connection: &mut dyn DatabaseConnection,
+    alias: &str,
+    names: &BTreeSet<String>,
+) -> Result<(), AdapterError> {
+    if names.is_empty() {
+        return Ok(());
+    }
+    let given = given(connection, alias)?;
+    for name in names.intersection(&given) {
+        leave(connection, (alias, name))?;
+    }
+    Ok(())
+}
+
+/// The names that Mergus gave in the store `alias`, each with its schema.
+pub(crate) fn given(
+    connection: &mut dyn DatabaseConnection,
+    alias: &str,
+) -> Result<BTreeSet<String>, AdapterError> {
+    let views = views(connection, alias)?.into_iter();
+    let views = views.filter(|(name, said)| reads_own(name, said));
+    Ok(views.map(|(name, _)| name).collect())
+}
+
 /// Whether the store `alias` has the view `name`, as `connection` sees it.
 pub(crate) fn has_view(
     connection: &mut dyn DatabaseConnection,
